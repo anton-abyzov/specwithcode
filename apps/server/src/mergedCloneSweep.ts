@@ -37,6 +37,7 @@ const DEPENDENCY_FIND_DEPTH = 4;
 const DEPENDENCY_FIND_LIMIT = 5_000;
 export const DEPENDENCY_IDLE_WALK_LIMIT = 200_000;
 const COMMAND_TIMEOUT_MS = 20_000;
+const REGENERATED_CLONE_FOLDERS = ["node_modules", "dist", "build", ".next", ".vite"];
 
 export interface CloneCandidate {
   readonly path: string;
@@ -315,7 +316,14 @@ async function checkCloneRepoState(clone: string, statusFirst: boolean): Promise
   const nestedReason = nestedGitKeepReason(clone, await inspectNestedGitCheckouts(clone));
   if (nestedReason !== null) return nestedReason;
 
-  return statusFirst ? null : checkCloneStatus(clone);
+  const statusReason = statusFirst ? null : await checkCloneStatus(clone);
+  if (statusReason !== null) return statusReason;
+  const exclusions = REGENERATED_CLONE_FOLDERS.map((folder) => `:(exclude,glob)**/${folder}/**`);
+  const ignoredArgs = ["ls-files", "--others", "--ignored", "--exclude-standard", "-z", "--"];
+  const ignored = await git(clone, ...ignoredArgs, ...exclusions);
+  if (ignored.code !== 0) return "cannot check for ignored files";
+  if (ignored.stdout.length > 0) return "has ignored files outside dependency and build folders";
+  return null;
 }
 
 /**
@@ -499,7 +507,7 @@ export interface RegisteredRepositories {
   readonly checkouts: ReadonlyArray<string>;
   /** `package.json` names of those checkouts, to recognize exported source trees. */
   readonly sourceTreeNames: ReadonlyArray<string>;
-  /** Where clones are looked for besides the app's scratch and the system temp folders. */
+  /** Where clones are looked for besides the app's scratch folder. */
   readonly projectRoots: ReadonlyArray<string>;
 }
 
@@ -651,10 +659,7 @@ export function lsofSpellings(path: string): ReadonlyArray<string> {
   ];
 }
 
-/**
- * Whether lsof's `-Fn` listing names an open file inside `folder` (or one of
- * its spellings), at any depth. Names are compared as lsof writes them.
- */
+/** Match lsof's `-Fn` paths against the folder's literal and escaped Unix spellings. */
 export function lsofListsFileInside(
   stdout: string,
   folders: ReadonlyArray<string>,
@@ -666,7 +671,7 @@ export function lsofListsFileInside(
     .some(
       (line) =>
         line.startsWith("n/") &&
-        spelled.some((folder) => pathInside(folder, line.slice(1), foldCase)),
+        spelled.some((folder) => pathInside(folder, line.slice(1), foldCase, NodePath.posix)),
     );
 }
 
@@ -1471,11 +1476,7 @@ export function cloneSweepLivePaths(
   ];
 }
 
-/**
- * Where clones are looked for: the app's scratch folder, managed worktrees
- * folders (for stray full clones beside linked worktrees), the system temp
- * folders, and each project's `scratch` and `.artifacts`.
- */
+/** Scan app scratch, managed worktree roots, and project scratch and artifact folders. */
 export function cloneSweepRoots(
   home: string,
   projectRoots: ReadonlyArray<string>,
@@ -1489,8 +1490,6 @@ export function cloneSweepRoots(
     ...new Set([
       NodePath.join(home, "scratch"),
       ...safeWorktreeRoots,
-      NodeOS.tmpdir(),
-      ...(NodePath.sep === "/" ? ["/tmp"] : []),
       ...projectRoots.flatMap((root) => [
         NodePath.join(root, "scratch"),
         NodePath.join(root, ".artifacts"),

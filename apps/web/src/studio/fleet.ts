@@ -52,6 +52,7 @@ import {
   requestWorkGrants,
 } from "./fleetRequest";
 import { environmentConnectedAtom } from "./connected";
+import { refreshRemoteWorkersAfterSettled } from "./remoteWorkerRequests";
 import { noteFleetMachines } from "./knownMachines";
 import {
   fleetRetainsWorkers,
@@ -109,9 +110,6 @@ const workGrantsAtom = Atom.family((environmentId: EnvironmentId | null) =>
     })
     .pipe(Atom.setIdleTTL(30_000), Atom.withLabel(`studio-work-grants:${environmentId}`)),
 );
-/** How often the project page re-reads workers it started on other machines. */
-export const REMOTE_WORKERS_REFRESH_MS = 10_000;
-
 const remoteWorkersAtom = Atom.family((key: string) => {
   const { environmentId, projectId } = JSON.parse(key) as {
     environmentId: EnvironmentId;
@@ -136,7 +134,7 @@ const remoteWorkersAtom = Atom.family((key: string) => {
       return requestRemoteWorkers(prepared, projectId);
     })
     .pipe(
-      Atom.withRefresh(REMOTE_WORKERS_REFRESH_MS),
+      refreshRemoteWorkersAfterSettled,
       Atom.setIdleTTL(30_000),
       Atom.withLabel(`studio-remote-workers:${key}`),
     );
@@ -175,9 +173,6 @@ export function useProjectRemoteWorkers(environmentId: EnvironmentId, projectId:
     workers: Option.getOrNull(AsyncResult.value(result))?.workers ?? [],
     /** The first answer is in, so an empty list means none rather than not yet known. */
     loaded: remoteWorkersLoaded(result, fleet),
-    /** Whether there is anything to poll for. */
-    available: fleetRunsWorkers(Option.getOrNull(AsyncResult.value(fleet))),
-    refresh: () => appAtomRegistry.refresh(atom),
   };
 }
 

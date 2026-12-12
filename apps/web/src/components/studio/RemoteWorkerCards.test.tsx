@@ -6,7 +6,7 @@ import type { StudioFleetRemoteWorker } from "@specweave-studio/contracts/studio
 vi.mock("./shell/Tip", () => ({
   Tip: ({ children }: { children: React.ReactNode }) => children,
 }));
-vi.mock("../../studio/fleet", () => ({ REMOTE_WORKERS_REFRESH_MS: 10_000 }));
+vi.mock("../../studio/fleet", () => ({ useProjectRemoteWorkers: () => ({ workers: [] }) }));
 const state = vi.hoisted(() => ({
   bootstrapped: true,
   checking: false,
@@ -17,7 +17,6 @@ vi.mock("../../state/entities", () => ({
   useAllEnvironmentShellsBootstrapped: () => state.bootstrapped,
 }));
 vi.mock("../../hooks/useOpenThread", () => ({ useOpenThread: () => ({}) }));
-vi.mock("../../hooks/useLiveRefresh", () => ({ useLiveRefresh: () => {} }));
 vi.mock("../../studio/machineChecking", () => ({
   useMachineStillChecking: () => () => state.checking,
 }));

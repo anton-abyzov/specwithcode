@@ -619,8 +619,8 @@ const WINDOWS_PRIMARY_NATIVE_PROBE_TIMEOUT = Duration.seconds(30);
 
 const WINDOWS_PRIMARY_FFF_PROBE_SOURCE = `
 const { join } = await import("node:path");
-const { pathToFileURL } = await import("node:url");
-const { FileFinder } = await import(pathToFileURL(process.argv[1]).href);
+const { createRequire } = await import("node:module");
+const { FileFinder } = createRequire(join(process.argv[1], "package.json"))("@ff-labs/fff-node");
 const probeRoot = process.argv[2];
 const result = FileFinder.create({
   basePath: probeRoot,
@@ -3596,10 +3596,6 @@ export const verifyWindowsPrimaryFffNativeLoad = Effect.fn(
   const probeRoot = yield* fs.makeTempDirectoryScoped({
     prefix: "studio-windows-primary-native-probe-",
   });
-  const fffEntryPath = path.join(
-    input.asarPath,
-    "node_modules/@ff-labs/fff-node/dist/src/index.js",
-  );
   const probeEnv = { ...process.env };
   delete probeEnv.ELECTRON_NO_ASAR;
   delete probeEnv.NODE_OPTIONS;
@@ -3612,7 +3608,7 @@ export const verifyWindowsPrimaryFffNativeLoad = Effect.fn(
         "--input-type=module",
         "--eval",
         WINDOWS_PRIMARY_FFF_PROBE_SOURCE,
-        fffEntryPath,
+        input.asarPath,
         probeRoot,
       ],
       {

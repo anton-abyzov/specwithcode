@@ -43,6 +43,8 @@ const THREAD_ID_ENV = "SPECWEAVE_STUDIO_THREAD_ID";
 export const HEAVY_CHECK_EXIT_WAIT_TIMEOUT = 75;
 /** The command could not be started. */
 export const HEAVY_CHECK_EXIT_NOT_STARTED = 127;
+/** The checkout did not match the expected commit. The command did not run. */
+export const HEAVY_CHECK_EXIT_REF_MISMATCH = 3;
 
 export const HEAVY_CHECK_POLL_MS = 250;
 export const HEAVY_CHECK_PROGRESS_MS = 30_000;
@@ -67,12 +69,13 @@ export interface HeavyCheckRecord {
   /** Unique per acquisition; also what a nested call compares. */
   readonly id: string;
   readonly pid: number;
-  /** `ps -o lstart=` of `pid`, or null where it cannot be read. */
+  /** OS process start time, or null where it cannot be read. */
   readonly startedAt: string | null;
   /** The command the holder started, once it runs. */
   readonly childPid?: number;
   readonly childStartedAt?: string | null;
   readonly host: string;
+  readonly machineIdentity?: string;
   readonly label: string | null;
   readonly command: ReadonlyArray<string>;
   readonly cwd: string;
@@ -86,6 +89,7 @@ export interface HeavyCheckTicket {
   readonly pid: number;
   readonly startedAt: string | null;
   readonly host: string;
+  readonly machineIdentity?: string;
   readonly label: string | null;
   readonly cwd: string;
   readonly threadId: string | null;
@@ -96,13 +100,32 @@ export interface HeavyCheckTicket {
 export interface ProcessProbe {
   readonly isRunning: (pid: number) => boolean;
   readonly startTimeOf: (pid: number) => string | null;
+  readonly machineIdentity?: () => string | undefined;
 }
 
-/** When `pid` started, as `ps` prints it; null when unknown (no such process, no `ps`, Windows). */
+/** When `pid` started, compared with another observation from the same OS. */
 export function processStartTime(pid: number): string | null {
-  // oxlint-disable-next-line studio/no-global-process-runtime -- plain Node shared with child processes; no Effect runtime.
-  if (process.platform === "win32" || !Number.isInteger(pid) || pid <= 0) return null;
+  if (!Number.isInteger(pid) || pid <= 0) return null;
   try {
+    // oxlint-disable-next-line studio/no-global-process-runtime -- plain Node shared with child processes; no Effect runtime.
+    if (process.platform === "win32") {
+      const ticks = NodeChildProcess.execFileSync(
+        "powershell.exe",
+        [
+          "-NoProfile",
+          "-NonInteractive",
+          "-Command",
+          `(Get-Process -Id ${pid} -ErrorAction Stop).StartTime.ToUniversalTime().Ticks`,
+        ],
+        {
+          encoding: "utf8",
+          timeout: 3_000,
+          windowsHide: true,
+          stdio: ["ignore", "pipe", "ignore"],
+        },
+      ).trim();
+      return /^\d+$/.test(ticks) ? ticks : null;
+    }
     const out = NodeChildProcess.execFileSync("ps", ["-o", "lstart=", "-p", String(pid)], {
       encoding: "utf8",
       env: { ...process.env, LC_ALL: "C", LANG: "C" },
@@ -113,6 +136,53 @@ export function processStartTime(pid: number): string | null {
   } catch {
     return null;
   }
+}
+
+let cachedMachineIdentity: string | null | undefined;
+
+/** A lock records only a hash. Legacy locks still use the hostname. */
+function machineIdentity(): string | undefined {
+  if (cachedMachineIdentity !== undefined) return cachedMachineIdentity ?? undefined;
+  cachedMachineIdentity = null;
+  const commandOptions: NodeChildProcess.ExecFileSyncOptionsWithStringEncoding = {
+    encoding: "utf8",
+    timeout: 3_000,
+    windowsHide: true,
+    stdio: ["ignore", "pipe", "ignore"],
+  };
+  let raw: string | undefined;
+  try {
+    // oxlint-disable-next-line studio/no-global-process-runtime -- plain Node shared with child processes; no Effect runtime.
+    switch (process.platform) {
+      case "darwin":
+        raw = NodeChildProcess.execFileSync(
+          "/usr/sbin/ioreg",
+          ["-rd1", "-c", "IOPlatformExpertDevice"],
+          commandOptions,
+        ).match(/"IOPlatformUUID"\s*=\s*"([a-f0-9-]+)"/i)?.[1];
+        break;
+      case "linux":
+        // Container images can share an ID across machines.
+        if (!NodeFS.existsSync("/.dockerenv") && !NodeFS.existsSync("/run/.containerenv"))
+          raw = NodeFS.readFileSync("/etc/machine-id", "utf8").trim();
+        break;
+      case "win32":
+        raw = NodeChildProcess.execFileSync(
+          "reg.exe",
+          ["query", "HKLM\\SOFTWARE\\Microsoft\\Cryptography", "/v", "MachineGuid", "/reg:64"],
+          commandOptions,
+        ).match(/MachineGuid\s+REG_SZ\s+([a-f0-9-]+)/i)?.[1];
+        break;
+    }
+  } catch {
+    return undefined;
+  }
+  const normalized = raw?.replaceAll("-", "").toLowerCase();
+  if (normalized !== undefined && /^[a-f0-9]{32}$/.test(normalized))
+    cachedMachineIdentity = NodeCrypto.createHash("sha256")
+      .update(`specwithcode heavy check gate\n${normalized}`)
+      .digest("hex");
+  return cachedMachineIdentity ?? undefined;
 }
 
 function pidRunning(pid: number): boolean {
@@ -129,6 +199,7 @@ function pidRunning(pid: number): boolean {
 export const systemProcessProbe: ProcessProbe = {
   isRunning: pidRunning,
   startTimeOf: processStartTime,
+  machineIdentity,
 };
 
 /** `pid` runs and is still the process that started at `startedAt`. Unknown times count as the same. */
@@ -142,11 +213,15 @@ function sameProcessRuns(pid: number, startedAt: string | null, probe: ProcessPr
 /** Whether the process a record or ticket names, or the command it started, still runs. */
 export function holderAlive(
   record: Pick<HeavyCheckRecord, "pid" | "startedAt" | "host"> &
-    Partial<Pick<HeavyCheckRecord, "childPid" | "childStartedAt">>,
+    Partial<Pick<HeavyCheckRecord, "childPid" | "childStartedAt" | "machineIdentity">>,
   probe: ProcessProbe = systemProcessProbe,
 ): boolean {
-  // Another machine sharing this folder: its PIDs mean nothing here, so never take over.
-  if (record.host !== NodeOS.hostname()) return true;
+  // A foreign lock can live in a shared folder. Only interpret PIDs from this machine.
+  const sameMachine =
+    record.machineIdentity === undefined
+      ? record.host === NodeOS.hostname()
+      : record.machineIdentity === (probe.machineIdentity ?? machineIdentity)();
+  if (!sameMachine) return true;
   if (sameProcessRuns(record.pid, record.startedAt, probe)) return true;
   return (
     record.childPid !== undefined &&
@@ -313,7 +388,8 @@ export async function acquireHeavyCheckLock(options: AcquireOptions): Promise<Ac
   const { paths } = options;
   const probe = options.probe ?? systemProcessProbe;
   const env = options.env ?? process.env;
-  const pollMs = options.pollMs ?? HEAVY_CHECK_POLL_MS;
+  // oxlint-disable-next-line studio/no-global-process-runtime -- plain Node shared with child processes; no Effect runtime.
+  const pollMs = options.pollMs ?? (process.platform === "win32" ? 1_000 : HEAVY_CHECK_POLL_MS);
   const progressMs = options.progressMs ?? HEAVY_CHECK_PROGRESS_MS;
   NodeFS.mkdirSync(paths.queueDir, { recursive: true });
 
@@ -322,6 +398,7 @@ export async function acquireHeavyCheckLock(options: AcquireOptions): Promise<Ac
   const label = options.label ?? null;
   const threadId = env[THREAD_ID_ENV]?.trim() || null;
   const host = NodeOS.hostname();
+  const identity = machineIdentity();
   const began = Date.now();
 
   // Sorts by arrival time, then PID; the random tail keeps names unique.
@@ -333,6 +410,7 @@ export async function acquireHeavyCheckLock(options: AcquireOptions): Promise<Ac
       pid: process.pid,
       startedAt,
       host,
+      machineIdentity: identity,
       label,
       cwd,
       threadId,
@@ -351,6 +429,7 @@ export async function acquireHeavyCheckLock(options: AcquireOptions): Promise<Ac
           pid: process.pid,
           startedAt,
           host,
+          ...(identity === undefined ? {} : { machineIdentity: identity }),
           label,
           command: redactArgv(options.command),
           cwd,
@@ -408,11 +487,13 @@ export function tryAcquireHeavyCheckLock(
   const { paths } = options;
   NodeFS.mkdirSync(paths.queueDir, { recursive: true });
   if (!options.skipQueuePrune && readQueue(paths, options.probe).length > 0) return null;
+  const identity = machineIdentity();
   const record: HeavyCheckRecord = {
     id: NodeCrypto.randomUUID(),
     pid: process.pid,
     startedAt: processStartTime(process.pid),
     host: NodeOS.hostname(),
+    ...(identity === undefined ? {} : { machineIdentity: identity }),
     label: options.label ?? null,
     command: redactArgv(options.command),
     cwd: options.cwd ?? process.cwd(),
@@ -445,6 +526,7 @@ export function describeHolder(record: HeavyCheckRecord, now = Date.now()): stri
     ...(record.threadId === null ? [] : [`thread ${record.threadId}`]),
     `PID ${record.pid}`,
     `since ${record.acquiredAt}${Number.isFinite(held) ? ` (${seconds(held)} ago)` : ""}`,
+    ...(record.startedAt === null ? ["process start time unavailable"] : []),
   ].join(", ");
 }
 
@@ -461,6 +543,7 @@ export interface RunOptions extends Omit<AcquireOptions, "onWait"> {
   /** Where waiting and failure lines go. */
   readonly log?: (line: string) => void;
   readonly stdio?: NodeChildProcess.StdioOptions;
+  readonly expectedRef?: string;
   /** Runs right before spawning the command, once the gate is held. */
   readonly beforeSpawn?: () => void;
   /** Runs right after the command exits, while the gate is still held. */
@@ -477,12 +560,28 @@ export interface RunResult {
 
 const FORWARDED_SIGNALS: ReadonlyArray<NodeJS.Signals> = ["SIGINT", "SIGTERM", "SIGHUP"];
 
-function spawnAndWait(
+async function spawnAndWait(
   options: RunOptions,
   env: NodeJS.ProcessEnv,
   onSpawn: (child: NodeChildProcess.ChildProcess) => void,
 ): Promise<Pick<RunResult, "exitCode" | "signal">> {
-  return new Promise((resolve) => {
+  if (options.expectedRef !== undefined) {
+    const head = NodeChildProcess.spawnSync("git", ["rev-parse", "--verify", "HEAD"], {
+      cwd: options.cwd ?? process.cwd(),
+      env,
+      encoding: "utf8",
+      timeout: 5_000,
+    });
+    const actual = head.status === 0 ? head.stdout.trim() : undefined;
+    if (actual !== options.expectedRef) {
+      options.log?.(
+        `checks: expected commit ${options.expectedRef}, found ${actual ?? "no readable HEAD"}. The command did not run.`,
+      );
+      return { exitCode: HEAVY_CHECK_EXIT_REF_MISMATCH, signal: null };
+    }
+  }
+  options.beforeSpawn?.();
+  const result = await new Promise<Pick<RunResult, "exitCode" | "signal">>((resolve) => {
     const [file, ...args] = options.command;
     const child = NodeChildProcess.spawn(file!, args, {
       cwd: options.cwd ?? process.cwd(),
@@ -512,6 +611,8 @@ function spawnAndWait(
       });
     });
   });
+  options.afterExit?.(result);
+  return result;
 }
 
 /**
@@ -526,9 +627,7 @@ export async function runUnderHeavyCheckGate(options: RunOptions): Promise<RunRe
   if (options.command.length === 0) throw new Error("checks run needs a command after --");
 
   if (insideHeavyCheckGate(paths, env)) {
-    options.beforeSpawn?.();
     const result = await spawnAndWait(options, env, () => {});
-    options.afterExit?.(result);
     return { ...result, nested: true, timedOut: false };
   }
 
@@ -558,7 +657,6 @@ export async function runUnderHeavyCheckGate(options: RunOptions): Promise<RunRe
   };
   process.on("exit", onExit);
   try {
-    options.beforeSpawn?.();
     const result = await spawnAndWait(
       options,
       { ...env, [HEAVY_CHECK_LOCK_ID_ENV]: record.id },
@@ -575,7 +673,6 @@ export async function runUnderHeavyCheckGate(options: RunOptions): Promise<RunRe
         });
       },
     );
-    options.afterExit?.(result);
     return { ...result, nested: false, timedOut: false };
   } finally {
     childRunning = false;

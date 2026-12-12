@@ -12,6 +12,7 @@ import {
   acquireHeavyCheckLock,
   describeHolder,
   HEAVY_CHECK_EXIT_NOT_STARTED,
+  HEAVY_CHECK_EXIT_REF_MISMATCH,
   HEAVY_CHECK_EXIT_WAIT_TIMEOUT,
   HEAVY_CHECK_LOCK_ID_ENV,
   type HeavyCheckPaths,
@@ -241,6 +242,77 @@ function exitedPid(): number {
 }
 
 describe("heavy-check gate", () => {
+  it("takes over a dead holder after this machine was renamed and preserves foreign locks", async () => {
+    const stale = writeLock({
+      pid: exitedPid(),
+      startedAt: null,
+      host: NodeOS.hostname() + "-old",
+      machineIdentity: "this-machine",
+    });
+    const probe = {
+      isRunning: (pid: number) => pid === process.pid,
+      startTimeOf: () => null,
+      machineIdentity: () => "this-machine",
+    };
+    assert.isFalse(holderAlive(stale, probe));
+    assert.isTrue(holderAlive({ ...stale, machineIdentity: "foreign-machine" }, probe));
+    const result = await runUnderHeavyCheckGate({
+      paths,
+      probe,
+      command: work("after-rename"),
+      pollMs: 10,
+      waitTimeoutMs: 1_000,
+    });
+    assert.strictEqual(result.exitCode, 0);
+    assert.include(NodeFS.readFileSync(log, "utf8"), "start after-rename");
+  });
+
+  it("checks the expected commit before starting the command and releases the gate on refusal", async () => {
+    const cwd = NodePath.join(root, "copy");
+    NodeFS.mkdirSync(cwd);
+    const git = (...args: ReadonlyArray<string>) =>
+      NodeChildProcess.execFileSync(
+        "git",
+        ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.com", ...args],
+        { cwd, encoding: "utf8" },
+      ).trim();
+    git("init", "--quiet");
+    git("commit", "--quiet", "--allow-empty", "-m", "first");
+    const expectedRef = git("rev-parse", "HEAD");
+    const command = work("guarded");
+    const receiptEvents: string[] = [];
+    const messages: Array<string> = [];
+    const options = {
+      paths,
+      cwd,
+      command,
+      expectedRef,
+      log: (line: string) => messages.push(line),
+      beforeSpawn: () => {
+        assert.isNotNull(readHolder(paths));
+        receiptEvents.push("beforeSpawn");
+      },
+      afterExit: () => {
+        assert.isNotNull(readHolder(paths));
+        receiptEvents.push("afterExit");
+      },
+    };
+    git("commit", "--quiet", "--allow-empty", "-m", "second");
+
+    const refused = await runUnderHeavyCheckGate(options);
+    assert.strictEqual(refused.exitCode, HEAVY_CHECK_EXIT_REF_MISMATCH);
+    assert.deepStrictEqual(receiptEvents, []);
+    assert.strictEqual(NodeFS.readFileSync(log, "utf8"), "");
+    assert.include(messages[0], git("rev-parse", "HEAD"));
+    assert.isNull(readHolder(paths));
+
+    git("checkout", "--quiet", "--detach", expectedRef);
+    const ran = await runUnderHeavyCheckGate(options);
+    assert.strictEqual(ran.exitCode, 0);
+    assert.include(NodeFS.readFileSync(log, "utf8"), "start guarded");
+    assert.deepStrictEqual(receiptEvents, ["beforeSpawn", "afterExit"]);
+  });
+
   it("starts the second command only after the first has exited, and says who it waits for", async () => {
     const first = gateProcess("first suite", held("a"));
     await control.running("a");

@@ -9,12 +9,17 @@ import type { EnvironmentId, ProjectId } from "@specweave-studio/contracts";
 import type {
   StudioFleetAddInput,
   StudioFleetInviteInput,
+  StudioFleetRemoteWorkersResult,
   StudioFleetWorkersAccountJoinInput,
   StudioFleetWorkersAllowInput,
   StudioFleetWorkersIncomingInput,
   StudioWorkGrantUpdateInput,
 } from "@specweave-studio/contracts/studioFleet";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import type * as Option from "effect/Option";
+
+import { makeRemoteWorkerRequests } from "./remoteWorkerRequests";
 
 export function requestFleet(prepared: PreparedConnection) {
   return Effect.gen(function* () {
@@ -248,21 +253,56 @@ export function requestFleetWorkersStop(prepared: PreparedConnection, id: string
     });
   });
 }
+function fetchRemoteWorkers(
+  prepared: PreparedConnection,
+  signer: Option.Option<ManagedRelay.ManagedRelayDpopSigner["Service"]>,
+  remoteAuthorization: Option.Option<RemoteEnvironmentAuthorization["Service"]>,
+  projectIds: ReadonlyArray<ProjectId>,
+) {
+  const [projectId, ...additionalIds] = projectIds;
+  return executeAuthenticatedEnvironmentHttpRequest({
+    prepared,
+    signer,
+    remoteAuthorization,
+    group: "studioFleet",
+    method: "GET",
+    // DPoP binds the path, not the query.
+    url: (base) => environmentEndpointUrl(base, "/api/studio/fleet/remote-workers"),
+    timeoutMs: 10000,
+    request: ({ client, headers }) =>
+      client.remoteWorkers({
+        headers,
+        query: {
+          projectId: projectId!,
+          ...(additionalIds.length ? { projectIds: additionalIds } : {}),
+        },
+      }),
+  });
+}
+
+type RemoteWorkerError = Effect.Error<ReturnType<typeof fetchRemoteWorkers>>;
+const remoteWorkerRequests = makeRemoteWorkerRequests<RemoteWorkerError>();
+
 /** Workers this server started on other machines for one project. */
 export function requestRemoteWorkers(prepared: PreparedConnection, projectId: ProjectId) {
   return Effect.gen(function* () {
     const signer = yield* Effect.serviceOption(ManagedRelay.ManagedRelayDpopSigner);
     const remoteAuthorization = yield* Effect.serviceOption(RemoteEnvironmentAuthorization);
-    return yield* executeAuthenticatedEnvironmentHttpRequest({
-      prepared,
-      signer,
-      remoteAuthorization,
-      group: "studioFleet",
-      method: "GET",
-      // DPoP binds the path, not the query. The HTTP client adds projectId below.
-      url: (base) => environmentEndpointUrl(base, "/api/studio/fleet/remote-workers"),
-      timeoutMs: 10000,
-      request: ({ client, headers }) => client.remoteWorkers({ headers, query: { projectId } }),
+    const context = yield* Effect.context<Effect.Services<ReturnType<typeof fetchRemoteWorkers>>>();
+    return yield* Effect.callback<StudioFleetRemoteWorkersResult, RemoteWorkerError>((resume) => {
+      const cancel = remoteWorkerRequests.enqueue(
+        prepared,
+        projectId,
+        (ids) =>
+          Effect.runPromiseExitWith(context)(
+            fetchRemoteWorkers(prepared, signer, remoteAuthorization, ids),
+          ),
+        (result) =>
+          resume(
+            Exit.isSuccess(result) ? Effect.succeed(result.value) : Effect.failCause(result.cause),
+          ),
+      );
+      return Effect.sync(cancel);
     });
   });
 }

@@ -1,17 +1,22 @@
 // @effect-diagnostics nodeBuiltinImport:off globalDate:off globalTimers:off - one test waits on a real recursive file watch.
+import { once } from "node:events";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
-import { describe, expect, it } from "vite-plus/test";
+import * as Chokidar from "chokidar";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import {
   type SearchRefreshClock,
   isIgnoredSearchEvent,
   makeSearchRefresh,
   watchSearchRoot,
+  watchSearchRootOnLinux,
   watchedSearchRootCount,
 } from "./WorkspaceSearchRefresh.ts";
+
+vi.mock(import("chokidar"), { spy: true });
 
 /** A clock the test moves by hand; timers fire in due order as time passes. */
 function fakeClock() {
@@ -218,7 +223,112 @@ describe("makeSearchRefresh", () => {
   });
 });
 
+it("ignores ancestor paths offered by a watcher for a missing root", () => {
+  expect(isIgnoredSearchEvent("..")).toBe(true);
+  expect(isIgnoredSearchEvent("../other-project")).toBe(true);
+  expect(isIgnoredSearchEvent("..\\other-project")).toBe(true);
+  expect(isIgnoredSearchEvent("..drafts/readme.md")).toBe(false);
+});
+
 describe("watchSearchRoot", () => {
+  it("watches source changes through the Linux adapter and prunes ignored trees", async () => {
+    const root = NodeFS.realpathSync(
+      NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "search-refresh-linux-")),
+    );
+    NodeFS.mkdirSync(NodePath.join(root, "src"));
+    NodeFS.mkdirSync(NodePath.join(root, "scratch"));
+    const source = NodePath.join("src", "change.ts");
+    const ignored = NodePath.join("scratch", "change.ts");
+    const sourceChanged = Promise.withResolvers<void>();
+    const onChange = vi.fn((path: string | null) => {
+      if (path === source) sourceChanged.resolve();
+    });
+    const watch = vi.mocked(Chokidar.watch);
+    const stop = watchSearchRootOnLinux(root, onChange);
+    try {
+      const opened = watch.mock.results.at(-1);
+      if (opened?.type !== "return") throw new Error("The Linux watcher did not open");
+      const watcher = opened.value;
+      await once(watcher, "ready");
+      expect(watcher.getWatched()[root]).toContain("src");
+      expect(watcher.getWatched()[root]).not.toContain("scratch");
+      NodeFS.writeFileSync(NodePath.join(root, ignored), "ignored");
+      NodeFS.writeFileSync(NodePath.join(root, source), "export {};\n");
+      await sourceChanged.promise;
+      expect(onChange).toHaveBeenCalledWith(source);
+      expect(onChange).not.toHaveBeenCalledWith(ignored);
+    } finally {
+      stop();
+      watch.mockClear();
+      NodeFS.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("backs off between failed watches and keeps both subscribed indexes", () => {
+    const opens: Array<{
+      error: () => void;
+      ready: () => void;
+      change: (path: string) => void;
+      close: ReturnType<typeof vi.fn>;
+    }> = [];
+    const openWatch: NonNullable<Parameters<typeof watchSearchRoot>[2]> = (
+      _root,
+      _options,
+      onChange,
+    ) => {
+      const opened = {
+        error: () => {},
+        ready: () => {},
+        change: (path: string) => onChange("change", path),
+        close: vi.fn(),
+      };
+      opens.push(opened);
+      return {
+        on: (_event, listener) => {
+          opened.error = listener;
+        },
+        onReady: (listener) => {
+          opened.ready = listener;
+        },
+        close: opened.close,
+      };
+    };
+    const before = watchedSearchRootCount();
+    const first = vi.fn();
+    const second = vi.fn();
+    vi.useFakeTimers();
+    const stopFirst = watchSearchRoot("recovered-watch", first, openWatch);
+    const stopSecond = watchSearchRoot("recovered-watch", second, openWatch);
+    try {
+      expect(opens).toHaveLength(1);
+      opens[0]!.error();
+      expect(opens[0]!.close).toHaveBeenCalledOnce();
+      expect(opens).toHaveLength(1);
+      vi.advanceTimersByTime(1_000);
+      expect(opens).toHaveLength(2);
+      opens[1]!.error();
+      opens[1]!.ready();
+      expect(first).not.toHaveBeenCalled();
+      expect(opens).toHaveLength(2);
+      vi.advanceTimersByTime(1_000);
+      expect(opens).toHaveLength(2);
+      vi.advanceTimersByTime(1_000);
+      expect(opens).toHaveLength(3);
+      opens[2]!.ready();
+      expect(watchedSearchRootCount()).toBe(before + 1);
+      opens[0]!.change("stale.ts");
+      opens[2]!.change("new.ts");
+      expect(first.mock.calls).toEqual([[null], ["new.ts"]]);
+      expect(second.mock.calls).toEqual([[null], ["new.ts"]]);
+    } finally {
+      stopFirst();
+      stopSecond();
+      vi.useRealTimers();
+    }
+    expect(opens[2]!.close).toHaveBeenCalledOnce();
+    expect(watchedSearchRootCount()).toBe(before);
+  });
+
   it("shares one watch per root and releases it with the last index", async () => {
     const root = NodeFS.realpathSync(
       NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "search-refresh-watch-")),

@@ -120,7 +120,7 @@ describe("PersonalShareEngine: two machines that accept each other", () => {
       const { laptop, desktop } = yield* pair;
       yield* laptop.write("MEMORY.md", "# Memory\n");
       yield* laptop.write("plain.md", "Plain note.");
-      yield* laptop.write("keys.md", "GITHUB_TOKEN=ghp_1234567890abcdefghijklmnopqrstuvwx");
+      yield* laptop.write("keys.md", 'export GITHUB_TOKEN="abcdefgh12"');
       yield* laptop.write("here-only.md", "Kept on this machine.");
       yield* laptop.projects.update({
         projectId: laptop.projectId,
