@@ -1,11 +1,11 @@
 # Grok Build with a Cursor account
 
-Cursor was renamed Grok Build on November 30, 2026. Persi shows it as one provider,
-**Grok Build**, with two ways to connect: the `grok` CLI (see
-[GitHub Copilot, Grok Build and Gemini](../studio/copilot-and-grok.md)) and a Cursor account
-through the SDK, which this page covers. In lists that can hold both, this connection reads
-**Grok Build (Cursor account)**. An existing Cursor provider keeps its sign-in, settings and
-threads; only the name and logo changed.
+Choose **Settings > Providers > Add provider > Cursor**, then **Add Cursor**.
+Sign in or enter your Cursor API key in the provider settings. In the chat model picker,
+choose **Grok Build (Cursor account)** or your custom label to see the models available
+to your account. Usage reporting is optional and does not unlock models.
+
+For the separate CLI connection, choose [Grok Build](../studio/copilot-and-grok.md).
 
 Cursor V2 runs through the official [`@cursor/sdk`](https://cursor.com/docs/api/sdk/typescript)
 TypeScript package. It does not use Cursor's ACP transport for V2 execution.
