@@ -41,7 +41,9 @@ export class VoiceVocabularyStore {
     };
   }
 
-  async save(text: string, watchLive = false) {
+  async save(text: string, watchLive?: boolean) {
+    // A client without the new checkbox may still edit the words.
+    watchLive ??= watchLiveEnabled(await NodeFSP.readFile(this.path, "utf8").catch(() => ""));
     const { terms, refused } = parseVocabulary(text);
     await NodeFSP.mkdir(NodePath.dirname(this.path), { recursive: true, mode: 0o700 });
     const partial = `${this.path}.saving`;

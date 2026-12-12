@@ -1,7 +1,15 @@
 import { describe, expect, it } from "@effect/vitest";
-import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
+import * as Queue from "effect/Queue";
+import * as ServerConfig from "../../config.ts";
+import { VoiceBridge } from "./VoiceBridge.ts";
+import { PHONE, START, event, listen, makeHarness, tick } from "./VoiceBridge.testkit.ts";
+import { VoiceTranscripts } from "./VoiceTranscripts.ts";
+import type { LiveTranscriptSnapshot } from "./liveTranscript.ts";
 import { encodeStoredVocabulary, parseVocabulary } from "@specweave-studio/shared/voiceVocabulary";
 import {
   initialLiveConversation,
@@ -27,10 +35,13 @@ describe("Watch request vocabulary", () => {
     );
     expect(watchCorrector([{ phrase: "git hub", replacement: "MyHub" }])("git hub")).toBe("MyHub");
   });
-  it("uses only opted-in local terms and rechecks on the next call", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "watch-terms-"));
-    try {
-      await mkdir(join(dir, "voice"));
+  it.effect("uses only opted-in local terms and rechecks on the next call", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const { join } = yield* Path.Path;
+      const dir = yield* fs.makeTempDirectoryScoped();
+      const read = (dir: string) => Effect.promise(() => readWatchCorrector(dir));
+      yield* fs.makeDirectory(join(dir, "voice"));
       const path = join(dir, "voice", "vocabulary.json");
       for (const contents of [
         "{",
@@ -38,23 +49,105 @@ describe("Watch request vocabulary", () => {
         encodeStoredVocabulary(terms, false),
         JSON.stringify({ version: 1, terms, watchLive: "true" }),
       ]) {
-        await writeFile(path, contents);
-        expect((await readWatchCorrector(dir))("easy champ")).toBe("easy champ");
+        yield* fs.writeFileString(path, contents);
+        expect((yield* read(dir))("easy champ")).toBe("easy champ");
       }
-      await writeFile(
+      yield* fs.writeFileString(
         path,
         encodeStoredVocabulary(
           [...terms, { phrase: "address", replacement: "test@example.org" }],
           true,
         ),
       );
-      expect((await readWatchCorrector(dir))("easy champ address")).toBe("EasyChamp address");
-      await rm(path);
-      expect((await readWatchCorrector(dir))("easy champ")).toBe("easy champ");
-    } finally {
-      await rm(dir, { recursive: true, force: true });
-    }
-  });
+      expect((yield* read(dir))("easy champ address")).toBe("EasyChamp address");
+      yield* fs.remove(path);
+      expect((yield* read(dir))("easy champ")).toBe("easy champ");
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("only falls back for a matching managed home and honors its local opt-out", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const { join } = yield* Path.Path;
+      const root = join(yield* fs.makeTempDirectoryScoped(), ".specwithcode");
+      const home = join(root, "mac");
+      yield* fs.makeDirectory(join(root, "voice"), { recursive: true });
+      yield* fs.makeDirectory(join(home, "voice"), { recursive: true });
+      yield* fs.writeFileString(
+        join(root, "voice", "vocabulary.json"),
+        encodeStoredVocabulary(terms, true),
+      );
+      const read = () => Effect.promise(async () => (await readWatchCorrector(home))("easy champ"));
+      expect(yield* read()).toBe("easy champ");
+      for (const identity of ["other", "mac"]) {
+        yield* fs.writeFileString(
+          join(home, "installation.json"),
+          JSON.stringify({
+            schemaVersion: 1,
+            identity,
+            studioHome: home,
+            stateDir: join(home, "userdata"),
+          }),
+        );
+        expect(yield* read()).toBe(identity === "mac" ? "EasyChamp" : "easy champ");
+      }
+      yield* fs.writeFileString(
+        join(home, "voice", "vocabulary.json"),
+        encodeStoredVocabulary(terms, false),
+      );
+      expect(yield* read()).toBe("easy champ");
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("the live bridge corrects only Watch delegations and preserves the heard words", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const { join } = yield* Path.Path;
+      const dir = yield* fs.makeTempDirectoryScoped();
+      yield* fs.makeDirectory(join(dir, "voice"));
+      yield* fs.writeFileString(
+        join(dir, "voice", "vocabulary.json"),
+        encodeStoredVocabulary(terms, true),
+      );
+      for (const surface of ["watch", "phone", "carplay", "siri"] as const) {
+        const harness = yield* makeHarness({});
+        const snapshots: LiveTranscriptSnapshot[] = [];
+        const capture = (snapshot: LiveTranscriptSnapshot) =>
+          Effect.sync(() => void snapshots.push(snapshot));
+        const layer = harness.layer.pipe(
+          Layer.provide(
+            Layer.merge(
+              ServerConfig.layerTest(dir, dir),
+              Layer.succeed(VoiceTranscripts)({
+                progress: capture,
+                save: capture,
+                saveInBackground: capture,
+              }),
+            ),
+          ),
+        );
+        yield* Effect.gen(function* () {
+          const bridge = yield* VoiceBridge;
+          const { sessionId } = yield* bridge.liveStart(PHONE, { ...START, surface });
+          yield* listen(bridge, sessionId);
+          const socket = harness.openAi();
+          for (const delta of ["find easy ", "champ"])
+            yield* Queue.offer(socket, event({ type: "session.input_transcript.delta", delta }));
+          yield* Queue.offer(
+            socket,
+            event({ type: "session.delegation.created", delegation: { id: "dlg_1" } }),
+          );
+          yield* tick(600);
+          const expected = surface === "watch" ? "find EasyChamp" : "find easy champ";
+          expect(harness.sent[0]?.text).toContain(expected);
+          expect(snapshots.at(-1)?.entries).toMatchObject([
+            { kind: "you", text: "find easy champ" },
+            { kind: "asked", text: expected },
+          ]);
+        }).pipe(Effect.provide(layer));
+      }
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
   it("settles split words once across replay and leaves raw provider history untouched", () => {
     let state = initialLiveConversation;
     const run = (input: LiveConversationInput) => {
