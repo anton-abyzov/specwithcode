@@ -142,6 +142,20 @@ import SWCWire
     #expect(!settings.worksWhenLocked)
   }
 
+  @Test func offlineOrCancelledPermissionDoesNotEnableThePhone() async {
+    let settings = VoiceSettings(defaults: defaults())
+    let offline = FixedStatus(nil)
+    #expect(await settings.enableLockedVoice(from: offline) { true } == .unavailable)
+    let grant = FixedStatus(VoiceStatus(liveKeySaved: true, liveAvailable: true, lockedPhoneVoice: true))
+    let pending = Task { @MainActor in
+      await settings.enableLockedVoice(from: grant) { true }
+    }
+    pending.cancel()
+    #expect(await pending.value == .unavailable)
+    #expect(!settings.worksWhenLocked)
+    #expect(!settings.lockedPhoneReady)
+  }
+
   @Test func noSourceReadsAsUnavailable() async {
     let settings = VoiceSettings(defaults: defaults())
     settings.apply(VoiceStatus(liveKeySaved: true, liveAvailable: true, lockedPhoneVoice: true))
@@ -152,7 +166,7 @@ import SWCWire
 
 @MainActor final class FixedStatus: VoiceStatusSource {
   let status: VoiceStatus?
-  init(_ status: VoiceStatus) { self.status = status }
+  init(_ status: VoiceStatus?) { self.status = status }
   func voiceStatus() async -> VoiceStatus? { status }
 }
 

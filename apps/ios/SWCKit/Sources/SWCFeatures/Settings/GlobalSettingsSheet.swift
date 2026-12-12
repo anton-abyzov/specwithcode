@@ -430,7 +430,9 @@ struct VoiceSettingsCard: View {
       let host = VoiceTalk.voiceMachine(model, locked: false)
       let current = VoiceTalk.machineRoute(model).map { RpcVoiceStatusSource(rpc: $0) }
       let result = await settings.enableLockedVoice(from: current) {
+        // A previously selected Mac can still be the locked route while offline.
         host != nil && host == VoiceTalk.voiceMachine(model, locked: false)
+          && host == VoiceTalk.voiceMachine(model, locked: true)
       }
       guard !Task.isCancelled else { return }
       if result != .allowed {
