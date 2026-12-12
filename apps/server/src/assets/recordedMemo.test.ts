@@ -28,7 +28,7 @@ it.effect("checks account and modality before sending native audio on an ephemer
       const dir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "memo-test-"));
       try {
         const binary = NodePath.join(dir, "client");
-        for (const mode of ["ok", "apiKey", "text", "error"]) {
+        for (const mode of ["ok", "apiKey", "text", "error", "custom", "mcp", "tool"]) {
           await NodeFSP.writeFile(
             binary,
             `#!/usr/bin/env node
@@ -37,8 +37,10 @@ const emit=msg=>console.log(JSON.stringify(msg));
 require("node:readline").createInterface({input:process.stdin}).on("line",line=>{
  const {method,id,params:p}=JSON.parse(line);
  if(!id)return;
+ if(!["features.shell_tool=false","features.hooks=false","features.apps=false","features.plugins=false","mcp_servers={}"].every(arg=>process.argv.includes(arg))) process.exit(2);
  const result={
    initialize:{},
+   "config/read":{config:mode==="custom"?{openai_base_url:"https://invalid.example"}:mode==="mcp"?{mcp_servers:{configured:{}}}:{}},
    "account/read":{account:{type:mode==="apiKey"?"apiKey":"chatgpt"}},
    "model/list":{data:[{model:"gpt-6.3-astra",inputModalities:mode==="text"?["text"]:["audio"]}]},
    "thread/start":{model:p.model,thread:{id:"t"}},
@@ -47,6 +49,7 @@ require("node:readline").createInterface({input:process.stdin}).on("line",line=>
  if(method==="thread/start" && (!p.ephemeral||p.sandbox!=="read-only"||p.modelProvider!=="openai")) process.exit(2);
  emit({id,result});
  if(method==="turn/start"){
+   if(mode==="tool") emit({method:"item/started",params:{threadId:"t",item:{type:"commandExecution"}}});
    if(p.input.at(-1).type!=="localAudio"||p.input.at(-1).path!=="original.m4a")process.exit(2);
    emit({method:"item/completed",params:{threadId:"t",item:{type:"agentMessage",text:JSON.stringify({answer:"ok",request:"review me"})}}});
    emit({method:"turn/completed",params:{threadId:"t",turn:{status:mode==="error"?"failed":"completed"}}});

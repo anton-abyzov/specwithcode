@@ -164,9 +164,12 @@ const FileAttachmentCreateUploadUrlInput = Schema.Struct({
   ),
 });
 
-export const AttachmentCreateUploadUrlInput = Schema.Union([
+export const PersistentAttachmentUploadInput = Schema.Union([
   ImageAttachmentCreateUploadUrlInput,
   FileAttachmentCreateUploadUrlInput,
+]);
+export const AttachmentCreateUploadUrlInput = Schema.Union([
+  PersistentAttachmentUploadInput,
   // Never stage recordings as reusable chat attachments.
   Schema.Struct({
     type: Schema.Literal("audio"),

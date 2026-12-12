@@ -12,6 +12,10 @@ struct MemoView: View {
     ScrollView {
       if recording {
         Button("Stop") { stop() }
+          .task {
+            while mic?.isRecording == true { try? await Task.sleep(for: .milliseconds(500)); if Task.isCancelled { return } }
+            if !Task.isCancelled { stop() }
+          }
       } else if let mic {
         Text("Send audio to your iPhone? Choose a chat there before sharing with OpenAI.")
         Button("Send to iPhone") {
@@ -19,7 +23,7 @@ struct MemoView: View {
           guard session.activationState == .activated else { status = "Connect your iPhone first."; return }
           session.transferFile(mic.url, metadata: ["persiMemo": true])
           self.mic = nil
-          status = "Queued. On iPhone, open Attach → Voice or Video Memo within 10 minutes of delivery."
+          status = "Queued. Open Attach → Voice or Video Memo on iPhone now. Closing the app or waiting 10 minutes can lose the memo."
         }
         Button("Discard", role: .destructive) { discard() }
       } else {

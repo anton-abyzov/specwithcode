@@ -34,6 +34,7 @@ import * as ConnectDeviceTrust from "../fleet/ConnectDeviceTrust.ts";
 import { bindingRefused, requestDeviceClaim } from "../fleet/deviceBoundTransfers.ts";
 import * as ServerConfig from "../config.ts";
 import { CodexInstallation } from "../provider/CodexInstallation.ts";
+import { ServerSettingsService } from "../serverSettings.ts";
 import { analyzeMemo } from "./recordedMemo.ts";
 import { inferImageExtension } from "../imageMime.ts";
 
@@ -43,6 +44,11 @@ export const ATTACHMENT_UPLOAD_ROUTE_PREFIX = "/api/attachments/upload";
 const SIGNING_SECRET_NAME = "asset-access-signing-key";
 const PENDING_ATTACHMENT_SWEEP_INTERVAL_MS = 15 * 60_000;
 const lastPendingSweepByDirectory = new Map<string, number>();
+
+// One use per signed recording, forgotten on restart. Bound both unused
+// tickets and simultaneous app-server processes, independent of file size.
+const memoTickets = new Map<string, number>();
+let activeMemos = 0;
 
 const AttachmentUploadClaims = Schema.Struct({
   version: Schema.Literal(1),
@@ -109,6 +115,14 @@ export const issueAttachmentUploadUrl = Effect.fn("AttachmentUpload.issueUrl")(f
   );
   const expiresAt = nowMs + ATTACHMENT_UPLOAD_URL_TTL_MS;
   const approvedDevice = yield* requestDeviceClaim(yield* ConnectDeviceTrust.ConnectDeviceTrust);
+  if (attachmentType === "audio" || attachmentType === "video") {
+    for (const [id, expiry] of memoTickets) if (expiry <= nowMs) memoTickets.delete(id);
+    if (memoTickets.size >= 256)
+      return yield* Effect.fail(
+        new AttachmentUploadSigningKeyError({ cause: "Too many outstanding recordings" }),
+      );
+    memoTickets.set(attachmentId, expiresAt);
+  }
   const encodedPayload = base64UrlEncode(
     encodeAttachmentUploadClaims({
       version: 1,
@@ -156,6 +170,11 @@ export const validateAttachmentUploadToken = Effect.fn("AttachmentUpload.validat
   // Signed for a device: only while that device's approval stands (1327).
   if (yield* bindingRefused(yield* ConnectDeviceTrust.ConnectDeviceTrust, claims.approvedDevice))
     return null;
+  if (
+    (claims.type === "audio" || claims.type === "video") &&
+    !memoTickets.delete(claims.attachmentId)
+  )
+    return null;
   return claims;
 });
 
@@ -177,11 +196,28 @@ export const storeAttachmentUpload = Effect.fn("AttachmentUpload.store")(functio
 
   if (claims.type === "audio" || claims.type === "video") {
     const kind = claims.type;
-    if (!claims.consent || (yield* HostProcessPlatform) !== "darwin") {
+    if (!claims.consent || (kind === "video" && (yield* HostProcessPlatform) !== "darwin")) {
       return { ok: false, status: 403, detail: "Recorded input unavailable." } as const;
     }
     return yield* Effect.scoped(
       Effect.gen(function* () {
+        const admitted = yield* Effect.acquireRelease(
+          Effect.sync(() => {
+            if (activeMemos >= 2) return false;
+            activeMemos++;
+            return true;
+          }),
+          (held) =>
+            Effect.sync(() => {
+              if (held) activeMemos--;
+            }),
+        );
+        if (!admitted) return yield* Effect.fail("Busy");
+        const settings = yield* Effect.serviceOption(ServerSettingsService);
+        const codex = Option.isSome(settings)
+          ? (yield* settings.value.getSettings).providers.codex
+          : undefined;
+        if (codex && !codex.enabled) return yield* Effect.fail("Disabled");
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
         const installation = yield* Effect.serviceOption(CodexInstallation);
@@ -195,9 +231,10 @@ export const storeAttachmentUpload = Effect.fn("AttachmentUpload.store")(functio
           source.pipe(Stream.takeWhile((chunk) => (received += chunk.length) <= claims.sizeBytes)),
           fs.sink(file),
         );
-        if (received !== claims.sizeBytes) return yield* Effect.fail("Invalid size");
+        if (received !== claims.sizeBytes)
+          return { ok: false, status: 400, detail: "Incorrect recording length." } as const;
         const answer = yield* Effect.tryPromise((signal) =>
-          analyzeMemo(binary.executablePath, directory, file, kind, signal),
+          analyzeMemo(binary.executablePath, directory, file, kind, signal, codex?.homePath),
         );
         return { ok: true, answer } as const;
       }),

@@ -13,13 +13,17 @@ import UniformTypeIdentifiers
 let asset = AVURLAsset(url: URL(fileURLWithPath: CommandLine.arguments[1]))
 let seconds = asset.duration.seconds
 guard seconds.isFinite, seconds > 0, seconds <= 360, !asset.tracks(withMediaType: .audio).isEmpty else { exit(1) }
+guard let video = asset.tracks(withMediaType: .video).first else { exit(1) }
+let start = max(0, video.timeRange.start.seconds)
+let span = min(seconds, video.timeRange.end.seconds) - start
+guard span.isFinite, span > 0 else { exit(1) }
 let frames = AVAssetImageGenerator(asset: asset)
 frames.appliesPreferredTrackTransform = true
 frames.maximumSize = CGSize(width: 768, height: 768)
-frames.requestedTimeToleranceBefore = .zero
-frames.requestedTimeToleranceAfter = .zero
+frames.requestedTimeToleranceBefore = CMTime(seconds: 0.1, preferredTimescale: 600)
+frames.requestedTimeToleranceAfter = frames.requestedTimeToleranceBefore
 for index in 0..<8 {
-  let time = CMTime(seconds: seconds * (Double(index) + 0.5) / 8, preferredTimescale: 600)
+  let time = CMTime(seconds: start + span * (Double(index) + 0.5) / 8, preferredTimescale: 600)
   let image = try frames.copyCGImage(at: time, actualTime: nil)
   let url = URL(fileURLWithPath: "frame-\\(index).jpg")
   guard let writer = CGImageDestinationCreateWithURL(url as CFURL, UTType.jpeg.identifier as CFString, 1, nil) else { exit(1) }
@@ -36,11 +40,20 @@ guard export.status == .completed else { exit(1) }
 `;
 
 export async function splitMemo(directory: string, file: string, signal: AbortSignal) {
-  await NodeUtil.promisify(NodeChildProcess.execFile)("/usr/bin/swift", ["-e", split, file], {
+  // Avoid triggering a developer tools installation dialog on a user's Mac.
+  const exec = NodeUtil.promisify(NodeChildProcess.execFile);
+  const env = { PATH: "/usr/bin:/bin", HOME: process.env.HOME, TMPDIR: directory };
+  await exec("/usr/bin/xcode-select", ["-p"], { signal, env, timeout: 3000 });
+  const { stdout } = await exec("/usr/bin/xcrun", ["--find", "swift"], {
+    signal,
+    env,
+    timeout: 3000,
+  });
+  await exec(stdout.trim(), ["-e", split, file], {
     cwd: directory,
     signal,
     timeout: 45000,
-    env: { PATH: "/usr/bin:/bin", HOME: process.env.HOME },
+    env,
   });
   return {
     audio: NodePath.join(directory, "track.m4a"),
