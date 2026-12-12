@@ -5,6 +5,9 @@ import * as Path from "node:path";
 
 import {
   expandHome,
+  chunkCount,
+  readPinned,
+  inboxFolder,
   FileTransferRefusal,
   isCredentialLocation,
   isWithin,
@@ -41,19 +44,52 @@ const checkName = (name: string) => {
     refuse("The folder contains a reserved or non-portable name.");
 };
 
+// readPinned checks credentials in each block. Inspect the seam too, before
+// opening the first remote offer. Keep only the suffix, never a whole file.
+async function digestForSend(file: PinnedFile) {
+  const hash = Crypto.createHash("sha256");
+  let tail = "";
+  let total = 0;
+  for (let i = 0; i < chunkCount(file.size); i++) {
+    const bytes = await readPinned(file, i);
+    const text = bytes.toString("latin1");
+    const window = tail + text;
+    if (
+      tail &&
+      /"(?:client_secret|private_key)"\s*:|-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/u.test(window)
+    )
+      refuse("The folder contains a credential. Send that file separately with owner approval.");
+    tail = text.slice(-256);
+    // An arbitrarily long run of spaces must not conceal a split marker.
+    if (
+      i + 1 < chunkCount(file.size) &&
+      /"(?:client_secret|private_key)"\s*$|-----BEGIN [A-Z0-9 ]*$/u.test(window)
+    )
+      refuse("A file in the folder may contain a credential.");
+    hash.update(bytes);
+    total += bytes.length;
+  }
+  if (total !== file.size) refuse("A file changed while checking the folder.");
+  return hash.digest("hex");
+}
+
 export async function inventory(path: string, scope: Scope) {
   const asked = expandHome(path);
-  if (!Path.isAbsolute(asked) || !(await Fs.lstat(asked)).isDirectory())
-    refuse("Name an absolute folder path, without a symbolic link.");
+  if (!Path.isAbsolute(asked) || !(await Fs.lstat(asked).catch(() => null))?.isDirectory())
+    refuse(`Folder ${path} is missing or is not an absolute, unlinked directory.`);
   const root = await Fs.realpath(asked);
   if (!scope.roots.some((base) => isWithin(base, root)))
     refuse("The folder is outside this thread's project and approved folders.");
+  const inbox = await Fs.realpath(inboxFolder(scope.stateDir)).catch(() =>
+    inboxFolder(scope.stateDir),
+  );
   const entries: Entry[] = [];
   const hash = Crypto.createHash("sha256");
   let size = 0;
   async function visit(real: string, relative: string) {
     if (entries.length >= 100000 || relative.split("/").length > 128)
       refuse("Split this folder into smaller trees before sending it.");
+    if (isWithin(inbox, real)) refuse("The shared transfer inbox cannot be sent as a folder.");
     const stat = await Fs.lstat(real);
     if (
       stat.isSymbolicLink() ||
@@ -79,13 +115,31 @@ export async function inventory(path: string, scope: Scope) {
     const file = await pinResolved(real);
     if (file.secret)
       refuse("The folder contains a secret. Send it separately with owner approval.");
-    entries.push({ relative, file, digest: await sha256Pinned(file) });
+    entries.push({ relative, file, digest: await digestForSend(file) });
     size += file.size;
   }
   await visit(root, "");
   for (const entry of entries)
     hash.update(JSON.stringify([entry.relative, entry.file?.size ?? null, entry.digest]) + "\n");
   return { entries, size, digest: hash.digest("hex") };
+}
+
+// Canonicalize aliases above the first granted root, e.g. /tmp on macOS.
+// Never follow a link inside that root, even if it leads back to the same tree.
+async function canonicalDestination(path: string, roots: Scope["roots"]) {
+  if (roots.some((root) => isWithin(root, path))) return path;
+  const base = Path.parse(path).root;
+  let prefix = base;
+  for (const segment of Path.relative(base, path).split(Path.sep)) {
+    prefix = Path.join(prefix, segment);
+    const real = await Fs.realpath(prefix).catch(() => null);
+    if (!real) break;
+    if (roots.some((root) => isWithin(root, real))) {
+      if (roots.includes(real)) return Path.join(real, Path.relative(prefix, path));
+      break;
+    }
+  }
+  return path;
 }
 
 // A retry trusts the receiver's current bytes, never a saved progress counter.
@@ -98,7 +152,7 @@ export async function prepareEntry(
 ) {
   const expanded = expandHome(destination);
   if (!Path.isAbsolute(expanded)) refuse("Name the destination by its absolute path.");
-  const wanted = Path.resolve(expanded);
+  const wanted = await canonicalDestination(Path.resolve(expanded), scope.roots);
   const final = await landingPath({
     name: "entry",
     destinationPath: wanted,

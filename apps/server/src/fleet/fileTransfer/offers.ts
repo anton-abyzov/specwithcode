@@ -72,6 +72,7 @@ interface Receiving {
   /** Set by the last chunk; a repeat of it after a lost answer gets the same outcome. */
   finishing: Promise<string> | null;
   cancelled: boolean;
+  settled: boolean;
 }
 type Offer = (Serving | Receiving) & { readonly owner: string; lastUsed: number };
 
@@ -108,16 +109,17 @@ export class FileOffers {
   private async sweep() {
     await sweepStaging(inboxFolder(this.stateDir), this.now());
     for (const [id, offer] of this.offers) {
-      const finished = offer.kind === "serve" ? offer.finished : offer.finishing !== null;
+      const finished = offer.kind === "serve" ? offer.finished : offer.settled;
       if (this.now() - offer.lastUsed >= (finished ? FINISHED_IDLE_MS : OFFER_IDLE_MS))
         await this.close(id, offer);
     }
-    // A served file holds nothing open, so an idle one gives way before anyone is refused.
+    // Keep replay answers until capacity is needed. Never evict an in-flight publish.
     for (const [id, offer] of this.offers) {
       if (this.offers.size < MAX_OFFERS) break;
       if (
-        offer.kind === "serve" &&
-        (offer.finished || this.now() - offer.lastUsed >= EVICTABLE_IDLE_MS)
+        offer.kind === "serve"
+          ? offer.finished || this.now() - offer.lastUsed >= EVICTABLE_IDLE_MS
+          : offer.settled
       )
         await this.close(id, offer);
     }
@@ -239,6 +241,7 @@ export class FileOffers {
       key,
       finishing: null,
       cancelled: false,
+      settled: false,
       owner: caller.coordinatorEnvironmentId,
       lastUsed: this.now(),
     });
@@ -307,28 +310,32 @@ export class FileOffers {
       return { path: null };
     }
     // Reserve finalization before yielding. An overlapping retry joins this write and publish.
-    offer.finishing = written.then(async () => {
-      if (offer.cancelled) {
-        await offer.incoming.abandon();
-        throw new FileTransferRefusal("That transfer was cancelled before publication.");
-      }
-      if (offer.folderFile !== undefined) {
-        const parent = Path.dirname(offer.folderFile);
-        if (
-          !caller.mayCarrySecrets ||
-          !caller.roots.some((root) => isWithin(root, offer.folderFile!)) ||
-          (await Fs.realpath(parent).catch(() => null)) !== parent
-        ) {
+    offer.finishing = written
+      .then(async () => {
+        if (offer.cancelled) {
           await offer.incoming.abandon();
-          throw new FileTransferRefusal(
-            "The destination or grant changed during the folder transfer.",
-          );
+          throw new FileTransferRefusal("That transfer was cancelled before publication.");
         }
-      }
-      return offer.incoming.finish(offer.sha256).catch((cause: unknown) => {
-        throw writeFailure(cause);
+        if (offer.folderFile !== undefined) {
+          const parent = Path.dirname(offer.folderFile);
+          if (
+            !caller.mayCarrySecrets ||
+            !caller.roots.some((root) => isWithin(root, offer.folderFile!)) ||
+            (await Fs.realpath(parent).catch(() => null)) !== parent
+          ) {
+            await offer.incoming.abandon();
+            throw new FileTransferRefusal(
+              "The destination or grant changed during the folder transfer.",
+            );
+          }
+        }
+        return offer.incoming.finish(offer.sha256).catch((cause: unknown) => {
+          throw writeFailure(cause);
+        });
+      })
+      .finally(() => {
+        offer.settled = true;
       });
-    });
     return { path: await offer.finishing };
   }
 }

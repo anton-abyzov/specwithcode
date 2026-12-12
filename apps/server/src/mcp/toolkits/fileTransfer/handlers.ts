@@ -328,6 +328,20 @@ const pull = Effect.fn("mcp.fileTransfer.pull")(function* (
   };
 });
 
+const unsupportedFolder = (plan: TransferPlan, offerId: string | null) =>
+  Effect.gen(function* () {
+    if (offerId !== null)
+      yield* call(
+        plan,
+        "studio_file_chunk",
+        { offerId, index: 0, abort: true },
+        CHUNK_TIMEOUT_MS,
+      ).pipe(Effect.ignore);
+    return yield* invalid(
+      "The receiving machine lacks folder support. Please update it and try again.",
+    );
+  });
+
 const push = Effect.fn("mcp.fileTransfer.push")(function* (
   plan: TransferPlan,
   file: PinnedFile,
@@ -345,8 +359,7 @@ const push = Effect.fn("mcp.fileTransfer.push")(function* (
   }).pipe(Effect.flatMap((answer) => decodeOffer(plan.machine.label, answer)));
   if (digest && offer.entryStatus === "verified" && offer.sha256 === digest && offer.path)
     return { status: "done", path: offer.path, message: "Already verified." };
-  if (digest && offer.entryStatus !== "ready")
-    return yield* invalid("The receiving machine did not confirm folder support.");
+  if (digest && offer.entryStatus !== "ready") return yield* unsupportedFolder(plan, offer.offerId);
   if (offer.offerId === null)
     return yield* invalid(`${plan.machine.label} did not open the transfer.`);
   const offerId = offer.offerId;
@@ -463,12 +476,18 @@ const pushFolder = Effect.fn("mcp.fileTransfer.folder")(function* (
       const answer = yield* call(plan, "studio_file_offer", {
         direction: "send",
         entryKind: "directory",
-        name: "folder",
+        // Omit name so an older peer refuses before allocating a file offer.
         destinationPath,
         sizeBytes: 0,
-      }).pipe(Effect.flatMap((value) => decodeOffer(plan.machine.label, value)));
-      if (answer.entryStatus !== "verified")
-        return yield* invalid("The receiving machine did not confirm folder support.");
+      }).pipe(
+        Effect.mapError((error) =>
+          error.message === "Pass name and sizeBytes."
+            ? invalid("The receiving machine lacks folder support. Please update it and try again.")
+            : error,
+        ),
+        Effect.flatMap((value) => decodeOffer(plan.machine.label, value)),
+      );
+      if (answer.entryStatus !== "verified") return yield* unsupportedFolder(plan, answer.offerId);
     }
   }
   return {
@@ -651,9 +670,10 @@ export const layer = McpToolAccess.toLayer(FileTransferToolkit, {
         );
         return { ...answer, recipientKey: null };
       }
-      if (input.name === undefined || input.sizeBytes === undefined)
+      const name = input.entryKind === "directory" ? "folder" : input.name;
+      if (name === undefined || input.sizeBytes === undefined)
         return yield* invalid("Pass name and sizeBytes.");
-      const { name, sizeBytes } = input;
+      const { sizeBytes } = input;
       let folderFile: string | undefined;
       if (input.entryKind) {
         const destination = input.destinationPath;
