@@ -5370,7 +5370,6 @@ export const ja: PhraseCatalog = {
   "Try again.": "もう一度お試しください。",
   "Turning away…": "拒否しています…",
   "6 characters": "6文字",
-  "Type the code shown on {device}": "{device} に表示されたコードを入力",
   "another device": "別のデバイス",
   "the update": "アップデート",
   "{coordinatorLabel} receives a key to {hereLabel} for a year: terminals, files, settings and sign-ins, plus access, updates and skills. Its work is capped at {cap}. Project limits stay in force. Each secret transfer asks first, on {coordinatorLabel}.":
@@ -6078,8 +6077,6 @@ export const ja: PhraseCatalog = {
     "コードは、{machine} が承認待ちと表示されている場所にあります。",
   "Each device shows its code where it lists {machine} as waiting for approval. On an iPhone, look at the top of the screen or in a chat on {machine}.":
     "各デバイスは、{machine} が承認待ちと表示されている場所にコードを表示します。iPhone では画面上部、または {machine} のチャットを確認してください。",
-  "Later hides it in every window of this machine.":
-    "「あとで」を押すと、このマシンのすべてのウィンドウで非表示になります。",
   // Quick guides on Overview.
   "Plan an increment": "インクリメントを計画する",
   "Open your project's Board and select Set up SpecWeave if needed. Ask the coordinator to plan one feature. The increment records what to build, how to check it, and the tasks.":

@@ -5414,7 +5414,6 @@ export const fr: PhraseCatalog = {
   "Try again.": "Réessayez.",
   "Turning away…": "Refus…",
   "6 characters": "6 caractères",
-  "Type the code shown on {device}": "Saisissez le code affiché sur {device}",
   "another device": "un autre appareil",
   "the update": "la mise à jour",
   "{coordinatorLabel} receives a key to {hereLabel} for a year: terminals, files, settings and sign-ins, plus access, updates and skills. Its work is capped at {cap}. Project limits stay in force. Each secret transfer asks first, on {coordinatorLabel}.":
@@ -6121,8 +6120,6 @@ export const fr: PhraseCatalog = {
     "Le code s’affiche là où {machine} est indiquée en attente d’approbation.",
   "Each device shows its code where it lists {machine} as waiting for approval. On an iPhone, look at the top of the screen or in a chat on {machine}.":
     "Chaque appareil affiche son code là où {machine} est indiquée en attente d’approbation. Sur un iPhone, regardez en haut de l’écran ou dans une discussion sur {machine}.",
-  "Later hides it in every window of this machine.":
-    "« Plus tard » le masque dans toutes les fenêtres de cette machine.",
   // Quick guides on Overview.
   "Plan an increment": "Planifier un incrément",
   "Open your project's Board and select Set up SpecWeave if needed. Ask the coordinator to plan one feature. The increment records what to build, how to check it, and the tasks.":
