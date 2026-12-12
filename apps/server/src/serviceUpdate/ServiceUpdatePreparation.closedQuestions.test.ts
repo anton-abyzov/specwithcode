@@ -237,7 +237,7 @@ it.live(
           .filter((blocker) => blocker.waitsOnPerson)
           .map((blocker) => blocker.threadId),
       );
-      assert.deepEqual(yield* marked, ["t2"]);
+      assert.deepEqual(yield* marked, [ThreadId.make("t2")]);
       yield* sql`INSERT INTO orchestration_v2_projection_provider_threads VALUES
         ('pt2', NULL, 't2', 'invalid')`;
       let reads = 0;
