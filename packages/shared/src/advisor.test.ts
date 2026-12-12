@@ -6,6 +6,7 @@ import {
   ProviderInstanceId,
   type ServerProvider,
 } from "@specweave-studio/contracts";
+import { fallbackSelectionKey } from "./providerFallback.ts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -186,6 +187,33 @@ describe("resolveAdvisor", () => {
     expect(result.skipped.map((skip) => skip.reason)).toEqual(["same-model", "same-model"]);
   });
 
+  it("keeps the configured order past a held source, an excluded model and the caller", () => {
+    const grok = provider("grok", "grok", ["grok-4.3"], null);
+    const saved = sel("grok", "grok-4.3");
+    const thread = sel("codex", "gpt-6.1-sol");
+    const next = sel("muse", "muse-wonder-1.0");
+    const input = {
+      ...base,
+      providers: [grok, ...providers],
+      thread,
+      model: saved,
+      lanes: complex(
+        thread,
+        sel("claudeAgent", "claude-fable-5-2"),
+        next,
+        sel("codex", "gpt-6-astra"),
+      ),
+      excludedModels: [{ model: "claude-fable-5-2" }],
+    };
+    expect(resolveAdvisor(input).advisor).toEqual(saved);
+    const heldSelections = new Set([fallbackSelectionKey(saved)]);
+    expect(resolveAdvisor({ ...input, heldSelections }).advisor).toEqual(next);
+    expect(
+      resolveAdvisor({ ...input, heldSelections, limitedInstanceIds: new Set(["muse", "codex"]) })
+        .advisor,
+    ).toBeNull();
+  });
+
   it("is refused when nothing else can run", () => {
     const result = resolveAdvisor({
       ...base,
@@ -211,6 +239,20 @@ describe("resolveAdvisor", () => {
       selection: sel("claudeAgent", "claude-fable-5-2"),
       reason: "signed-out",
     });
+  });
+
+  it("a runtime retry cannot start metered Gemini even when it is named", () => {
+    const gemini = provider("acpRegistry_gemini", "acpRegistry", ["gemini-4-carbon"], 5);
+    const result = resolveAdvisor({
+      ...base,
+      providers: [gemini, muse],
+      automaticRetry: true,
+      model: sel("acpRegistry_gemini", "gemini-4-carbon"),
+      thread: sel("codex", "gpt-6.1-sol"),
+      lanes: complex(sel("muse", "muse-wonder-1.0")),
+    });
+    expect(result.advisor).toEqual(sel("muse", "muse-wonder-1.0"));
+    expect(result.skipped[0]?.reason).toBe("per-token");
   });
 
   it("never picks a Gemini spend account from the built-in order", () => {

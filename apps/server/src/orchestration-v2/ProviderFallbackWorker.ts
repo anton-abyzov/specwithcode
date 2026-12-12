@@ -42,7 +42,8 @@ import {
   shouldSwitchBeforeTurn,
 } from "@specweave-studio/shared/providerFallback";
 import * as Cause from "effect/Cause";
-import * as Context from "effect/Context";
+import { ProviderFallbackEnv } from "./AdvisorFallback.ts";
+export { ProviderFallbackEnv };
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -225,12 +226,6 @@ export function limitStopIsCurrent(thread: FallbackThread, nowMs: number): boole
 /** The stop came from `STUDIO_SIMULATE_USAGE_LIMIT`, whether or not it is still set. */
 const simulatedStop = (thread: FallbackThread): boolean =>
   thread.lastError === SIMULATED_USAGE_LIMIT_MESSAGE;
-
-/** The process environment the sweep reads `STUDIO_SIMULATE_USAGE_LIMIT` from. */
-export const ProviderFallbackEnv = Context.Reference<Readonly<Record<string, string | undefined>>>(
-  "@specweave-studio/server/orchestration-v2/ProviderFallbackWorker/Env",
-  { defaultValue: () => process.env },
-);
 
 /**
  * What the `switch` rule does for one thread, or null. A turn that stopped on
@@ -2024,6 +2019,8 @@ export const makeSweep = Effect.gen(function* () {
         return shell;
       });
     for (const listed of snapshot.threads) {
+      // The advisor has its own order, caller exclusions and one result delivery.
+      if (listed.purpose === "advisor" && listed.lastErrorClass === "usage_limit") continue;
       const thread = yield* withRequestDetail(listed);
       let found = projectsById.get(thread.projectId);
       if (found === undefined) {

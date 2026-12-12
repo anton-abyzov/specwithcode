@@ -23,7 +23,8 @@ import {
   invalidatesDeferredResolution,
 } from "./DeferredThreadResolution.ts";
 import { runtimeModeSessionsToDetach } from "./RuntimeModeSessions.ts";
-import { fallbackMove } from "./providerOpenFailure.ts";
+import { makeAdvisorFallback } from "./AdvisorFallback.ts";
+import { LIMIT_FALLBACK_MESSAGE_PREFIX, fallbackMove } from "./providerOpenFailure.ts";
 import { delegatedCompletionWakeText } from "./DelegatedCompletionText.ts";
 import * as ProjectAdmission from "../project/ProjectAdmission.ts";
 import { guardProjectCreation } from "../project/ProjectCommandAdmission.ts";
@@ -1345,6 +1346,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
 
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
+  const advisorFallback = yield* makeAdvisorFallback;
   const providerAdapters = yield* ProviderAdapterRegistryV2;
   const continuationRequests = yield* ProviderContinuationRequests;
   const providerSessions = yield* ProviderSessionManagerV2;
@@ -12678,6 +12680,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       );
       const updatedTask: OrchestrationV2Subagent = {
         ...task,
+        ...(task.purpose === "advisor"
+          ? {
+              driver:
+                childControls.providerThreads.find(
+                  (provider) => provider.id === childRun.providerThreadId,
+                )?.driver ?? task.driver,
+              providerInstanceId: childRun.providerInstanceId,
+              model: childRun.modelSelection.model,
+            }
+          : {}),
         providerThreadId: childRun.providerThreadId,
         status: terminalStatus,
         result: result.text,
@@ -12774,7 +12786,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           threadId: parentThreadId,
           ...(task.runId === null ? {} : { runId: task.runId }),
           nodeId: task.id,
-          driver: task.driver,
+          driver: updatedTask.driver,
           occurredAt: now,
           payload: completionPlan.task,
         },
@@ -12820,7 +12832,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 threadId: parentThreadId,
                 ...(parentNode.runId === null ? {} : { runId: parentNode.runId }),
                 nodeId: parentNode.id,
-                driver: task.driver,
+                driver: updatedTask.driver,
                 occurredAt: now,
                 payload: {
                   ...parentNode,
@@ -12838,7 +12850,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 threadId: parentThreadId,
                 ...(parentTurnItem.runId === null ? {} : { runId: parentTurnItem.runId }),
                 ...(parentTurnItem.nodeId === null ? {} : { nodeId: parentTurnItem.nodeId }),
-                driver: task.driver,
+                driver: updatedTask.driver,
                 occurredAt: now,
                 payload: {
                   ...parentTurnItem,
@@ -14130,6 +14142,56 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   const nonPrClosureWokenKeys = new Set<string>();
   const nonPrClosureWakeInFlight = new Map<string, Promise<boolean>>();
 
+  // Before the parent sees a terminal result, give a limited advisor another
+  // source. Dispatch outside both locks. The ordinary limit continuation
+  // rechecks Stop, the latest run, archive state and pending requests.
+  const retryLimitedAdvisor = (parentId: ThreadId, run: OrchestrationV2Run) =>
+    Effect.gen(function* () {
+      const threadId = run.threadId;
+      const child = yield* projectionStore.getThread(threadId);
+      if (child.purpose !== "advisor" || child.archivedAt !== null || child.deletedAt !== null)
+        return;
+      const records = yield* projectionStore.getThreadRecords(threadId, ["turnItems", "runs"], {
+        turnItemRunId: run.id,
+        turnItemTypes: ["error"],
+      });
+      const failure = latestRootProviderFailure(run, records.turnItems);
+      if (failure?.class !== "usage_limit" || latestExecutedRun(records.runs)?.id !== run.id)
+        return;
+      const parent = yield* projectionStore.getThreadRecords(parentId, ["subagents"]);
+      const task = parent.subagents.find(
+        (entry) => entry.childThreadId === threadId && entry.purpose === "advisor",
+      );
+      if (
+        !task ||
+        task.result !== null ||
+        task.completionDelivery?.state === "disposed" ||
+        parent.thread.archivedAt !== null ||
+        parent.thread.deletedAt !== null
+      )
+        return;
+      const target = yield* advisorFallback(parent.thread, run, records.runs, failure.resetAt);
+      if (!target || !task.prompt) return;
+      const identity = LIMIT_FALLBACK_MESSAGE_PREFIX + threadId + ":" + run.id;
+      yield* dispatchWithReceipt({
+        type: "message.dispatch",
+        commandId: CommandId.make(identity),
+        messageId: MessageId.make(identity),
+        threadId,
+        manualContinuationOfRunId: run.id,
+        modelSelection: target,
+        text: task.prompt,
+        attachments: [],
+        dispatchMode: { type: "start_immediately" },
+        createdBy: "user",
+        creationSource: "server",
+      });
+    }).pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning("Advisor fallback declined", { runId: run.id, cause }),
+      ),
+    );
+
   const handleTerminalRun = (stored: OrchestrationV2StoredEvent) =>
     Effect.gen(function* () {
       const threadId = stored.event.threadId;
@@ -14176,6 +14238,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       }
       const parentThreadId = yield* appOwnedSubagentParentThreadId(threadId);
       if (parentThreadId !== undefined) {
+        if (stored.event.type === "run.updated" && stored.event.payload.status === "failed")
+          yield* retryLimitedAdvisor(parentThreadId, stored.event.payload);
         yield* threadDispatch.withLock(parentThreadId, finalizeAppOwnedSubagent(threadId));
       }
       if (stored.event.type === "run.updated") {

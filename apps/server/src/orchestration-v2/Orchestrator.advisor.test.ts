@@ -11,6 +11,7 @@ import {
   ProviderInstanceId,
   RunId,
   ThreadId,
+  TurnItemId,
   type ProviderInteractionMode,
   type RuntimeMode,
 } from "@specweave-studio/contracts";
@@ -19,6 +20,9 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
+import { ProviderRegistry } from "../provider/ProviderRegistry.ts";
+import { AdvisorLimits, advisorHolds } from "./AdvisorFallback.ts";
+
 import * as EventSink from "./EventSink.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
@@ -110,6 +114,7 @@ const delegate = (
   parent: { threadId: ThreadId; run: { id: RunId; rootNodeId: unknown } },
   key: string,
   purpose?: "advisor",
+  selection = advisorSelection,
 ) =>
   Effect.flatMap(Orchestrator.OrchestratorV2, (orchestrator) =>
     orchestrator.dispatch({
@@ -119,7 +124,7 @@ const delegate = (
       parentRunId: parent.run.id,
       parentNodeId: parent.run.rootNodeId as never,
       task: "Review the work so far",
-      modelSelection: purpose === "advisor" ? advisorSelection : modelSelection,
+      modelSelection: purpose === "advisor" ? selection : modelSelection,
       runtimeMode: "full-access",
       interactionMode: "plan",
       completionWake: "settled_only",
@@ -128,6 +133,151 @@ const delegate = (
       creationSource: "mcp",
     }),
   );
+
+const grokSelection = { instanceId: ProviderInstanceId.make("grok"), model: "grok-4.6" };
+const nextSelection = { instanceId: ProviderInstanceId.make("muse"), model: "muse-wonder-1.0" };
+const fallbackLayer = ProviderReplayHarness.layerWithRegistry(
+  { name: "advisor-limit" },
+  ProviderAdapterRegistry.layerFromAdapters([
+    adapter,
+    { ...adapter, instanceId: grokSelection.instanceId, driver: ProviderDriverKind.make("grok") },
+    { ...adapter, instanceId: nextSelection.instanceId, driver: ProviderDriverKind.make("muse") },
+  ]),
+  {
+    databaseLayer: layerDatabase,
+    runEffectWorker: false,
+    projectSettingsOverrides: {
+      [projectId]: {
+        advisor: { model: grokSelection },
+        modelLanes: { complex: [grokSelection, nextSelection] },
+      },
+    },
+  },
+).pipe(
+  Layer.provide(
+    Layer.mock(ProviderRegistry)({
+      getProviders: Effect.succeed(
+        [grokSelection, nextSelection].map(({ instanceId, model }) => ({
+          instanceId,
+          driver: ProviderDriverKind.make(instanceId),
+          enabled: true,
+          installed: true,
+          status: "ready" as const,
+          auth: { status: "authenticated" as const },
+          checkedAt: "2026-01-01T00:00:00.000Z",
+          version: null,
+          models: [{ slug: model, name: model, isCustom: false, capabilities: null }],
+          slashCommands: [],
+          skills: [],
+        })),
+      ),
+    }),
+  ),
+);
+
+const limitAttempt = (threadId: ThreadId, taskId: string, name: string) =>
+  Effect.gen(function* () {
+    const events = yield* EventSink.EventSinkV2;
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const run = (yield* orchestrator.getThreadProjection(threadId)).runs.at(-1)!;
+    const now = yield* DateTime.now;
+    const afterSequence = yield* events.latestSequence();
+    yield* events.write({
+      commandId: CommandId.make(`advisor-limit:failure:${name}`),
+      events: [
+        {
+          id: EventId.make(`advisor-limit:run:${name}`),
+          type: "run.updated",
+          threadId,
+          occurredAt: now,
+          payload: {
+            ...run,
+            status: "failed",
+            startedAt: now,
+            completedAt: now,
+          },
+        },
+        {
+          id: EventId.make(`advisor-limit:error:${name}`),
+          type: "turn-item.updated",
+          threadId,
+          occurredAt: now,
+          payload: {
+            id: TurnItemId.make(`advisor-limit:error:${name}`),
+            type: "error",
+            threadId,
+            runId: run.id,
+            nodeId: run.rootNodeId,
+            providerThreadId: null,
+            providerTurnId: null,
+            nativeItemRef: null,
+            parentItemId: null,
+            ordinal: 2,
+            status: "failed",
+            title: "Usage limit reached",
+            startedAt: now,
+            completedAt: now,
+            updatedAt: now,
+            failure: {
+              class: "usage_limit",
+              message: "Grok usage limit reached. Try again later.",
+              code: "-32003",
+              retryable: null,
+              resetAt: null,
+            },
+          },
+        },
+      ],
+    });
+
+    yield* events.stream({ afterSequence }).pipe(
+      Stream.filter(
+        ({ event }) =>
+          (event.type === "run.created" &&
+            event.threadId === threadId &&
+            event.payload.id !== run.id) ||
+          (event.type === "subagent.updated" &&
+            event.payload.id === taskId &&
+            event.payload.status === "failed"),
+      ),
+      Stream.runHead,
+    );
+  });
+const withFallback = Layer.merge(
+  ProjectionStore.layer.pipe(Layer.provide(layerDatabase)),
+  fallbackLayer,
+);
+it.effect("continues a limited advisor in one child and settles once when the order is spent", () =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+
+    const parent = yield* threadWithRun("limit");
+    yield* delegate(parent, "limit", "advisor", grokSelection);
+    const task = (yield* orchestrator.getThreadProjection(parent.threadId)).subagents[0]!;
+    const threadId = task.childThreadId!;
+    const now = yield* DateTime.now;
+    for (const name of ["first", "last"]) {
+      yield* limitAttempt(threadId, task.id, name);
+      const child = yield* orchestrator.getThreadProjection(threadId);
+      const tasks = (yield* orchestrator.getThreadProjection(parent.threadId)).subagents;
+      assert.equal(tasks.length, 1);
+      assert.equal(child.runs.length, 2);
+      assert.equal(child.runs[1]!.providerInstanceId, nextSelection.instanceId);
+      assert.equal(child.thread.runtimeMode, "approval-required");
+      if (name === "first") {
+        assert.isNull(tasks[0]!.result);
+        const ms = DateTime.toEpochMillis(now);
+        assert.isTrue((yield* advisorHolds(ms)).limitedInstanceIds.has(grokSelection.instanceId));
+        assert.isFalse(
+          (yield* advisorHolds(ms + 3600001)).limitedInstanceIds.has(grokSelection.instanceId),
+        );
+      } else {
+        assert.equal(tasks[0]!.status, "failed");
+        assert.equal(tasks[0]!.providerInstanceId, nextSelection.instanceId);
+      }
+    }
+  }).pipe(Effect.provide(withFallback), Effect.provideService(AdvisorLimits, new Map())),
+);
 
 it.effect("stores a thread's advisor choice in its projection and shell", () =>
   Effect.gen(function* () {
@@ -342,13 +492,18 @@ it.effect("ends a stuck advisor child the way a consult does: no wake-up, stoppe
  * says nothing), and the wake-up goes out as the caller's queued message, the
  * way the continuation service sends it.
  */
-const consultToWakeUp = (name: string, advice: string | null) =>
+const consultToWakeUp = (name: string, advice: string | null, limited = false) =>
   Effect.gen(function* () {
     const orchestrator = yield* Orchestrator.OrchestratorV2;
     const projections = yield* ProjectionStore.ProjectionStoreV2;
     const eventSink = yield* EventSink.EventSinkV2;
     const parent = yield* threadWithRun(name);
-    yield* delegate(parent, `${name}-advisor`, "advisor");
+    yield* delegate(
+      parent,
+      `${name}-advisor`,
+      "advisor",
+      limited ? grokSelection : advisorSelection,
+    );
     const task = (yield* projections.getThreadProjection(parent.threadId)).subagents[0]!;
     const childThreadId = task.childThreadId!;
     // The call that gave up waiting armed the wake-up, as `wait` does.
@@ -360,8 +515,9 @@ const consultToWakeUp = (name: string, advice: string | null) =>
       completionWake: "always",
     });
 
+    if (limited) yield* limitAttempt(childThreadId, task.id, name);
     // The advisor's run ends, with or without an answer.
-    const childRun = (yield* projections.getThreadProjection(childThreadId)).runs[0]!;
+    const childRun = (yield* projections.getThreadProjection(childThreadId)).runs.at(-1)!;
     const now = yield* DateTime.now;
     const afterAnswer = yield* eventSink.latestSequence();
     yield* eventSink.write({
@@ -531,4 +687,23 @@ it.effect(
         observedByRunId: wakeRun.id,
       });
     }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("a slow consult wakes once with the second provider's answer after Grok refuses", () =>
+  Effect.gen(function* () {
+    const { parent, message, childThreadId } = yield* consultToWakeUp(
+      "fallback",
+      "Check the first frame.",
+      true,
+    );
+    const store = yield* ProjectionStore.ProjectionStoreV2;
+    const result = yield* store.getThreadProjection(parent.threadId);
+    const child = yield* store.getThreadProjection(childThreadId);
+    assert.equal(child.runs.length, 2);
+    assert.equal(result.subagents.length, 1);
+    assert.equal(result.subagents[0]!.providerInstanceId, nextSelection.instanceId);
+    assert.equal(result.contextTransfers.filter((t) => t.type === "subagent_result").length, 1);
+    assert.include(message.text, "Check the first frame.");
+    assert.notInclude(message.text, "Grok usage limit");
+  }).pipe(Effect.provide(withFallback), Effect.provideService(AdvisorLimits, new Map())),
 );

@@ -423,6 +423,25 @@ function fake(input: {
 }
 
 describe("consultAdvisor", () => {
+  it("attributes the answer to the fallback without charging another consult", async () => {
+    const { calls, ports } = fake({
+      driver: "codex",
+      results: [
+        {
+          ...taskResult("a1", "completed", "ok"),
+          providerInstanceId: ProviderInstanceId.make("muse"),
+          model: "muse-wonder-1.0",
+        },
+      ],
+    });
+    expect(await Effect.runPromise(consultAdvisor(ports, {}))).toMatchObject({
+      status: "advice",
+      advisorModel: { instanceId: "muse", model: "muse-wonder-1.0" },
+      consultsRemaining: 2,
+    });
+    expect(calls.starts).toBe(1);
+    expect(calls.waits).toHaveLength(1);
+  });
   it("advises a Codex-shaped caller inside a 45 second wait and archives the child", async () => {
     const { calls, ports } = fake({
       driver: "codex",
