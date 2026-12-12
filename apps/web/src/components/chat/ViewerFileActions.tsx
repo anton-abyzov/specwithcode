@@ -32,9 +32,7 @@ export function ViewerFileActions(props: {
   const tx = useTx();
   const files = useFileContextMenu(props.environmentId);
   const [editor] = usePreferredEditor(files.capabilities.editorIds);
-  const target = props.path
-    ? { environmentId: props.environmentId, filePath: props.path, workspaceRoot: undefined }
-    : null;
+  const target = props.path ? { environmentId: props.environmentId, hostPath: props.path } : null;
   const canEdit = target !== null && editor !== null && editor !== "file-manager";
   const revealLabel = target ? files.capabilities.revealLabel : undefined;
   const otherEditors = target

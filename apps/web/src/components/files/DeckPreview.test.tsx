@@ -16,8 +16,9 @@ const state = vi.hoisted(() => ({
     failure: unknown;
   },
   asked: [] as unknown[],
-  activated: [] as Array<{ action: string; filePath: string }>,
-  files: { canOpenDefault: true, revealLabel: "Show in Finder" as string | undefined },
+  launch: vi.fn(),
+  toast: vi.fn(),
+  files: { canOpenDefault: true, revealLabel: "Reveal in Finder" as string | undefined },
 }));
 
 vi.mock("~/state/entities", () => ({
@@ -33,18 +34,27 @@ vi.mock("~/state/query", () => ({
 vi.mock("~/studio/design", () => ({
   design: { previewDeck: (target: unknown) => ({ previewDeck: target }) },
 }));
-vi.mock("~/fileContextMenu", () => ({
-  useFileContextMenu: () => ({
-    capabilities: { ...state.files, editorIds: [] },
-    activate: async (action: string, target: { filePath: string }) => {
-      state.activated.push({ action, filePath: target.filePath });
-    },
-  }),
+vi.mock("~/state/use-atom-command", () => ({ useAtomCommand: () => state.launch }));
+vi.mock("~/state/server", () => ({
+  serverEnvironment: { configValueAtom: (id: string) => id },
 }));
+vi.mock("@effect/atom-react", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@effect/atom-react")>()),
+  useAtomValue: (id: string) =>
+    id === "deck-host"
+      ? {
+          availableEditors: state.files.canOpenDefault ? ["file-manager"] : [],
+          shellRevealInFileManager: !!state.files.revealLabel,
+          shellRevealInFileManagerKind: "finder",
+        }
+      : null,
+}));
+vi.mock("~/components/ui/toast", () => ({ toastManager: { add: state.toast } }));
 vi.mock("../design/slides/SlideThumbnail", () => ({
   SlideThumbnail: (props: { page: DesignPage }) => <div data-slide-page={props.page.name} />,
 }));
 
+import { useFileContextMenu } from "~/fileContextMenu";
 import { FilePreviewCard, HostDeckPreview } from "./DeckPreview";
 import { hostFilePreview, noPreviewReason } from "./hostFilePreview";
 
@@ -83,8 +93,9 @@ beforeEach(() => {
   state.capabilities = { designDeckPreview: true };
   state.query = { data: null, error: null, failure: null };
   state.asked = [];
-  state.activated = [];
-  state.files = { canOpenDefault: true, revealLabel: "Show in Finder" };
+  state.launch.mockReset().mockResolvedValue({ _tag: "Success" });
+  state.toast.mockReset();
+  state.files = { canOpenDefault: true, revealLabel: "Reveal in Finder" };
 });
 afterEach(async () => {
   await act(async () => renderer?.unmount());
@@ -161,10 +172,35 @@ it("turns a deck that cannot be previewed into a card that opens it in its app",
   expect(text()).toContain("No preview: The deck has no slides.");
   expect(text()).toContain(DECK);
   await act(async () => button("Open in default app")!.props.onClick());
-  await act(async () => button("Show in Finder")!.props.onClick());
-  expect(state.activated).toEqual([
-    { action: "open", filePath: DECK },
-    { action: "reveal-in-folder", filePath: DECK },
+  await act(async () => button("Reveal in Finder")!.props.onClick());
+  expect(state.launch.mock.calls).toEqual([
+    [{ environmentId, input: { cwd: DECK, editor: "file-manager" } }],
+    [{ environmentId, input: { cwd: DECK, editor: "file-manager", reveal: true } }],
+  ]);
+});
+
+it("passes a mounted file unchanged to its host and reports failed actions", async () => {
+  const cwd = "/Volumes/Test Drive/Sample file.bin";
+  state.launch.mockResolvedValue({ _tag: "Failure" });
+  await act(async () => {
+    renderer = create(
+      <FilePreviewCard
+        environmentId={environmentId}
+        path={cwd}
+        name="Sample file.bin"
+        reason="No preview"
+      />,
+    );
+  });
+  await act(async () => button("Open in default app")!.props.onClick());
+  await act(async () => button("Reveal in Finder")!.props.onClick());
+  expect(state.launch.mock.calls).toEqual([
+    [{ environmentId, input: { cwd, editor: "file-manager" } }],
+    [{ environmentId, input: { cwd, editor: "file-manager", reveal: true } }],
+  ]);
+  expect(state.toast.mock.calls.map(([toast]) => toast.title)).toEqual([
+    "Could not open file",
+    "Unable to reveal file",
   ]);
 });
 
@@ -192,4 +228,30 @@ it("offers the path to copy when the host cannot open files", async () => {
   });
   expect(button("Open in default app")).toBeUndefined();
   expect(button("Copy path")).toBeDefined();
+});
+
+it("refuses relative paths, traversal and targets from another machine before dispatch", async () => {
+  function Probe() {
+    const files = useFileContextMenu(environmentId);
+    return (
+      <button
+        onClick={async () => {
+          await files.activate("open", { environmentId, hostPath: "relative.txt" });
+          await files.activate("reveal-in-folder", { environmentId, hostPath: "/tmp/../file" });
+          await files.activate("open", {
+            environmentId: EnvironmentId.make("other-host"),
+            hostPath: "/tmp/file",
+          });
+        }}
+      >
+        Try
+      </button>
+    );
+  }
+  await act(async () => {
+    renderer = create(<Probe />);
+  });
+  await act(async () => renderer!.root.findByType("button").props.onClick());
+  expect(state.launch).not.toHaveBeenCalled();
+  expect(state.toast).toHaveBeenCalledTimes(3);
 });

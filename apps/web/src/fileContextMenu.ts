@@ -11,6 +11,7 @@ import {
   type EditorId,
   type EnvironmentId,
 } from "@specweave-studio/contracts";
+import { isWindowsAbsolutePath } from "@specweave-studio/shared/path";
 import { useCallback, useMemo } from "react";
 
 import { resolveDiffPathForWorkspace } from "./diffFileActions";
@@ -41,7 +42,19 @@ export interface FileContextMenuTarget {
   readonly repositoryRoot?: string | undefined;
 }
 
-/** Absolute path on the environment host, or null when it cannot be resolved. */
+// Only host previews supply an absolute path. Diff paths must still go through
+// resolveDiffPathForWorkspace, even when there is no workspace root.
+interface PreviewTarget {
+  readonly environmentId: EnvironmentId;
+  readonly hostPath: string;
+}
+
+function previewPath(path: string): string | null {
+  if (path.includes("\0") || path.trim() !== path || path.split(/[\\/]/).includes(".."))
+    return null;
+  return path.startsWith("/") || (path.length > 2 && isWindowsAbsolutePath(path)) ? path : null;
+}
+
 /**
  * Absolute path on the environment host for a diff-style target, resolving
  * repo-relative paths through the workspace root like every other diff
@@ -136,12 +149,28 @@ export function useFileContextMenu(environmentId: EnvironmentId | null) {
 
     const activate = async (
       action: FileContextMenuAction,
-      target: FileContextMenuTarget,
+      target: FileContextMenuTarget | PreviewTarget,
     ): Promise<void> => {
-      const absolutePath = resolveFileContextMenuAbsolutePath(target);
-      if (absolutePath === null || environmentId === null) return;
-
       const reveal = action === "reveal-in-folder";
+      const absolutePath =
+        "hostPath" in target
+          ? previewPath(target.hostPath)
+          : resolveFileContextMenuAbsolutePath(target);
+      if (
+        absolutePath === null ||
+        environmentId === null ||
+        target.environmentId !== environmentId ||
+        (reveal && !capabilities.revealLabel) ||
+        (action === "open" && !capabilities.canOpenDefault)
+      ) {
+        toastManager.add({
+          type: "error",
+          title: "File action unavailable",
+          description: "Check the file path and connection to its machine.",
+        });
+        return;
+      }
+
       const editor =
         action === "open" || reveal
           ? ("file-manager" as const)
