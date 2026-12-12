@@ -31,6 +31,7 @@ export const DESKTOP_VOICE_MAX_SPOKEN_CHARACTERS = 4_000;
 
 /** The vocabulary as editable text, and how many saved lines were refused as secret-like. */
 export const DesktopVoiceVocabularySchema = Schema.Struct({
+  watchLive: Schema.optionalKey(Schema.Boolean),
   text: Schema.String,
   count: Schema.Number,
   refused: Schema.Number,
@@ -39,6 +40,7 @@ export const DesktopVoiceVocabularySchema = Schema.Struct({
 });
 export type DesktopVoiceVocabulary = typeof DesktopVoiceVocabularySchema.Type;
 export const DesktopVoiceVocabularySaveInputSchema = Schema.Struct({
+  watchLive: Schema.optionalKey(Schema.Boolean),
   text: Schema.String.check(Schema.isMaxLength(256 * 1024)),
 });
 

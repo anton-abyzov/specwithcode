@@ -4,6 +4,10 @@
   "license": "MIT",
   "type": "module",
   "exports": {
+    "./voiceVocabulary": {
+      "types": "./src/voiceVocabulary.ts",
+      "import": "./src/voiceVocabulary.ts"
+    },
     "./destructiveCloudAction": {
       "types": "./src/destructiveCloudAction.ts",
       "import": "./src/destructiveCloudAction.ts"

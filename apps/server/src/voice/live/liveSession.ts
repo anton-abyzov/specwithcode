@@ -187,6 +187,7 @@ export interface LiveSession {
 }
 
 export interface LiveSessionDeps {
+  readonly correct?: (text: string) => string;
   readonly surface: VoiceSurface;
   readonly percy: PercyTarget;
   readonly reservation: VoiceLiveReservation;
@@ -735,7 +736,11 @@ export const runLiveSession = (session: LiveSession, deps: LiveSessionDeps) =>
             yield* endAs(session, session.cutBy() ?? "error");
             return yield* finish(null);
           }
-          const step = stepLiveConversation(yield* Ref.get(session.conversation), next);
+          const step = stepLiveConversation(
+            yield* Ref.get(session.conversation),
+            next,
+            deps.correct,
+          );
           yield* Ref.set(session.conversation, step.state);
           if (next.type === "percy") {
             const dropped = step.commands.find((command) => command.type === "dropped");

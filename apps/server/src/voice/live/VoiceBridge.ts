@@ -52,6 +52,8 @@ import * as ProjectStore from "../../orchestration-v2/ProjectStore.ts";
 import * as ServiceUpdateHold from "../../serviceUpdate/ServiceUpdateHold.ts";
 import { currentTeamRules } from "../../teamRules/TeamRules.ts";
 import { GptLive, type GptLiveConnection, type GptLiveHistoryTurn } from "./gptLivePort.ts";
+import { ServerConfig } from "../../config.ts";
+import { readWatchCorrector, watchCorrector } from "./watchVocabulary.ts";
 import { liveInstructions } from "./instructions.ts";
 import { VoiceLiveBudget } from "./liveBudget.ts";
 import { endedDownlink } from "./liveRelay.ts";
@@ -176,6 +178,7 @@ const make = Effect.gen(function* () {
   const liveVoices = Option.getOrNull(yield* Effect.serviceOption(LiveVoices));
   /** Absent in tests that do not need it: no transcript is saved (1795 AC-06). */
   const transcripts = Option.getOrNull(yield* Effect.serviceOption(VoiceTranscripts));
+  const config = Option.getOrNull(yield* Effect.serviceOption(ServerConfig));
   const bridgeScope = yield* Effect.scope;
   const starting = yield* Semaphore.make(1);
   /**
@@ -327,6 +330,12 @@ const make = Effect.gen(function* () {
                   ),
                 );
           const voice = resolveLiveVoice(input.voice, offered);
+          const correct =
+            surface !== "watch"
+              ? undefined
+              : config === null
+                ? watchCorrector([])
+                : yield* Effect.promise(() => readWatchCorrector(config.baseDir));
           // From the reservation on, nothing stops halfway (the phone dropping
           // or cancelling the call): the start either fails with the scope
           // closed and the reservation committed, or leaves a session in `live`
@@ -455,6 +464,7 @@ const make = Effect.gen(function* () {
               }
               const session = admitted;
               yield* runLiveSession(session, {
+                ...(correct ? { correct } : {}),
                 surface,
                 percy,
                 reservation,
