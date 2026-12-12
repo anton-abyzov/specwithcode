@@ -134,9 +134,13 @@ public final class WatchLiveRelay {
     if !canRun {
       switch packet {
       case .end: break
-      case .start, .exchange:
+      case .start:
         suspend()
         return .failed(.phoneSuspended)
+      case let .exchange(id, _):
+        suspend()
+        // This reply is the pause notice. A late retry must not repeat it.
+        return .failed(takeSuspended(id) ? .phoneSuspended : .unreachable)
       }
     }
     switch packet {

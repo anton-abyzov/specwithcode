@@ -106,6 +106,8 @@ import SWCWire
     #expect(world.pickCalls == 0 && world.readyCalls == 0 && world.opened.isEmpty)
     #expect(started(await relay.handle(.start(id, locale: "en_US"))) == "live-voice")
     #expect(failed(await relay.handle(.exchange(id, [.interrupt]), canRun: false)) == .phoneSuspended)
+    #expect(failed(await relay.handle(.exchange(id, []))) == .unreachable)
+    #expect(failed(await relay.handle(.exchange(id, []), canRun: false)) == .unreachable)
     #expect(world.opened.first?.sent == [.close])
     #expect(!relay.isActive && world.released.count == 1)
     _ = await relay.handle(.end(id), canRun: false)

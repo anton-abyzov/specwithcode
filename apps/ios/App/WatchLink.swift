@@ -59,7 +59,7 @@ final class WatchLink: NSObject {
           if self.backgroundTask == .invalid { self.live?.suspend() }
         }
       },
-      NotificationCenter.default.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { [weak self] _ in
+      NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
         MainActor.assumeIsolated { self?.endBackgroundWindow() }
       },
       NotificationCenter.default.addObserver(forName: UIApplication.protectedDataWillBecomeUnavailableNotification, object: nil, queue: .main) { _ in
@@ -103,7 +103,11 @@ final class WatchLink: NSObject {
       return await bridge.replyAudio(packet, unlocked: { !VoiceTalk.shared.isLocked() })
     }
     if let live, data.starts(with: Data("bplist".utf8)), let packet = try? PropertyListDecoder().decode(WatchLivePacket.self, from: data) {
-      keepEngineUpInBackground()
+      // The Watch acknowledges a pause with End. Never open a new window for it.
+      switch packet {
+      case .end: break
+      case .start, .exchange: keepEngineUpInBackground()
+      }
       let canRun = UIApplication.shared.applicationState != .background || backgroundTask != .invalid
       return (try? PropertyListEncoder().encode(await live.handle(packet, canRun: canRun))) ?? Data()
     }

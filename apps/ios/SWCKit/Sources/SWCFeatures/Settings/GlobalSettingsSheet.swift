@@ -400,7 +400,7 @@ struct VoiceSettingsCard: View {
         .accessibilityIdentifier("settings.voice.spend")
       WeaveToggleRow(
         "Talk while locked",
-        subtitle: "\(VoiceSettings.lockedSubtitle)\n\(VoiceSettings.watchKeepAliveLine)",
+        subtitle: "\(VoiceSettings.lockedSubtitle)\n\(VoiceSettings.watchPauseLine)",
         symbol: "iphone",
         // Shown as it is even when the Mac could not be asked: a failed call
         // keeps the switch (1795 AC-02), so it must not read as off.
