@@ -552,8 +552,8 @@ export const ko: PhraseCatalog = {
   "Pushes each sync to origin under refs/specwithcode/handoff, including uncommitted and untracked files. Moves don't need it. Your branches are never pushed.":
     "각 동기화를 origin의 refs/specwithcode/handoff로 푸시하며, 커밋하지 않은 파일과 추적하지 않는 파일도 포함합니다. 이동에는 필요하지 않습니다. 내 브랜치는 절대 푸시되지 않습니다.",
   Query: "쿼리",
-  "Show Cursor plan limits and history by reading this machine's Cursor sign-in. Cursor has no public usage API, so this stays off until you turn it on.":
-    "이 기기의 Cursor 로그인을 읽어 Cursor 요금제 한도와 기록을 표시합니다. Cursor에는 공개 사용량 API가 없으므로 직접 켜기 전까지는 꺼져 있습니다.",
+  "Show Cursor plan limits and history by reading this machine's Cursor sign-in. Off by default: Cursor has no public usage API and says calling its private endpoints breaks its terms and can get your account banned.":
+    "이 기기의 Cursor 로그인을 읽어 Cursor 요금제 한도와 기록을 표시합니다. 기본값은 꺼짐입니다. Cursor에는 공개 사용량 API가 없으며, 비공개 엔드포인트 호출은 약관 위반으로 계정이 차단될 수 있다고 밝혔습니다.",
   "Turn on Cursor account usage?": "Cursor 계정 사용량을 켤까요?",
   "Cursor has no public usage API. The app reads your Cursor sign-in and calls Cursor's private endpoints, which Cursor says breaks its terms and can get your account banned.":
     "Cursor에는 공개 사용량 API가 없습니다. 앱이 Cursor 로그인을 읽고 Cursor의 비공개 엔드포인트를 호출하는데, Cursor는 이것이 약관 위반이며 계정이 차단될 수 있다고 밝혔습니다.",

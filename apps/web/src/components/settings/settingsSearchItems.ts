@@ -807,7 +807,7 @@ export const SETTINGS_SEARCH_ITEMS = [
     id: "cursor-keychain-usage",
     title: "Cursor account usage",
     to: "/settings/providers",
-    searchTerms: ["cursor sign-in login keychain usage tokens cost limits permission terms"],
+    searchTerms: ["cursor sign-in login keychain usage tokens cost limits permission terms ban"],
     providerSettingsOnly: true,
   },
   {
