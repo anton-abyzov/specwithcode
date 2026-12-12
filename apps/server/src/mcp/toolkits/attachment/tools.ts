@@ -51,12 +51,10 @@ const AttachmentSendTool = Tool.make("studio_thread_send_attachments", {
   description:
     "Send uploaded attachments to this thread or any other thread in this environment. Cross-project agent sends into or out of a personal assistant are refused; use studio_project_route for explicitly requested outgoing work and read tools for requested reports. Each call is a new message, without a retry key. Acceptance does not mean the provider can consume the attachment or has finished the turn. The target cannot have broader permission modes than the caller; failures retain claimed files when dispatch outcome is uncertain.",
   parameters: Schema.Struct({
-    threadId: Schema.optional(
-      ThreadId.annotate({
-        description:
-          "Target thread; omit to send to this thread. Required when the caller is not a Persi thread (otherwise the call fails with target_required).",
-      }),
-    ),
+    threadId: Schema.optional(ThreadId).annotate({
+      description:
+        "Target thread; omit to send to this thread. Required when the caller is not a Persi thread (otherwise the call fails with target_required).",
+    }),
     message: Schema.optional(
       Schema.String.check(Schema.isMaxLength(120000)).annotate({
         description:

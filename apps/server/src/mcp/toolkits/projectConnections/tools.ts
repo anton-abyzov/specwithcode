@@ -32,12 +32,9 @@ export const ProjectConnectionsToolkit = Toolkit.make(
         description:
           "Skill name, alias or a provider's name for it, as the project's skill list shows it.",
       }),
-      projectId: Schema.optional(
-        ProjectId.annotate({
-          description:
-            "Omitted means the calling thread's project; another project's id is refused.",
-        }),
-      ),
+      projectId: Schema.optional(ProjectId).annotate({
+        description: "Omitted means the calling thread's project; another project's id is refused.",
+      }),
     }),
     success: Schema.Array(
       Schema.Struct({

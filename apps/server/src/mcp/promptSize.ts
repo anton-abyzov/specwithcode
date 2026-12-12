@@ -32,6 +32,9 @@ import * as fileTransfer from "./toolkits/fileTransfer/tools.ts";
 import * as google from "./toolkits/google/tools.ts";
 import * as html from "./toolkits/html/tools.ts";
 import * as machines from "./toolkits/machines/tools.ts";
+import * as officeDocument from "./toolkits/office/document.ts";
+import * as officeForm from "./toolkits/office/form.ts";
+import * as officeWhiteboard from "./toolkits/office/whiteboard.ts";
 import * as office from "./toolkits/office/tools.ts";
 import * as orchestrator from "./toolkits/orchestrator/tools.ts";
 import * as preview from "./toolkits/preview/tools.ts";
@@ -49,7 +52,7 @@ import * as specweave from "./toolkits/specweave/tools.ts";
 import * as thread from "./toolkits/thread/tools.ts";
 import * as worktree from "./toolkits/worktree/tools.ts";
 
-/** One module per folder of `toolkits/`. Add a new toolkit here so its size is counted. */
+/** One entry per toolkit module registered by McpHttpServer. Add a new toolkit here so its size is counted. */
 export const TOOLKIT_MODULES: Readonly<Record<string, Record<string, unknown>>> = {
   attachment,
   chrome,
@@ -65,6 +68,9 @@ export const TOOLKIT_MODULES: Readonly<Record<string, Record<string, unknown>>> 
   html,
   machines,
   office,
+  officeDocument,
+  officeForm,
+  officeWhiteboard,
   orchestrator,
   preview,
   previewControls,

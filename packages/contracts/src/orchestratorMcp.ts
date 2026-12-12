@@ -260,12 +260,10 @@ const OrchestratorMcpTargetFields = {
       description: "Model option selections advertised by orchestrator_capabilities.",
     }),
   ),
-  effort: Schema.optional(
-    TrimmedNonEmptyString.annotate({
-      description:
-        "Reasoning effort the user asked for, e.g. 'low', 'medium', 'high', 'xhigh' (extra high) or 'max'. Mapped to the model's own effort option; when the model lacks that level the nearest one it offers is used, and a model without an effort setting is rejected.",
-    }),
-  ),
+  effort: Schema.optional(TrimmedNonEmptyString).annotate({
+    description:
+      "Reasoning effort the user asked for, e.g. 'low', 'medium', 'high', 'xhigh' (extra high) or 'max'. Mapped to the model's own effort option; when the model lacks that level the nearest one it offers is used, and a model without an effort setting is rejected.",
+  }),
   tier: Schema.optional(OrchestratorMcpTierHint),
 };
 // An unknown key (for example `reasoningEffort`) must fail the call instead

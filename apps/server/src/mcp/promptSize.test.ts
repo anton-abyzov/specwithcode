@@ -17,6 +17,16 @@ describe("prompt size", () => {
     }
   });
 
+  it("counts the office tools registered outside the sheet toolkit", () => {
+    const names = Object.values(TOOLKIT_MODULES).flatMap((module) =>
+      toolSizes(module).map((tool) => tool.name),
+    );
+    for (const prefix of ["sheet", "form", "whiteboard", "doc"]) {
+      expect(names).toContain(`${prefix}_read`);
+      expect(names).toContain(`${prefix}_write`);
+    }
+  });
+
   it("keeps every layer at or under its recorded ceiling", () => {
     // Text every thread pays for on every provider. To add some, cut some, or
     // record the new size with `node scripts/prompt-size.ts --write` and say why.

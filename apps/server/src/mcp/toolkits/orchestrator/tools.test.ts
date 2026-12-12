@@ -1,4 +1,4 @@
-import { assert, describe, it } from "@effect/vitest";
+import { assert, describe, expect, it } from "@effect/vitest";
 import { Tool } from "effect/ai";
 
 import {
@@ -7,21 +7,21 @@ import {
   OrchestratorToolkit,
   ScheduleTaskTool,
 } from "./tools.ts";
-import { INCREMENT_LAUNCH_INSTRUCTION } from "../../../project/launchIncrement.ts";
+import { advertisedJsonSchema } from "../../advertisedJsonSchema.ts";
+import { AttachmentToolkit } from "../attachment/tools.ts";
+import { ProjectConnectionsToolkit } from "../projectConnections/tools.ts";
 import { ProjectToolkit } from "../project/tools.ts";
 
 describe("orchestrator MCP tool guidance", () => {
   it("asks for an increment on every launch tool in a SpecWeave project", () => {
-    // studio_thread_launch carries the sentence in its description.
-    assert.include(
-      ProjectToolkit.tools.studio_thread_launch.description ?? "",
-      INCREMENT_LAUNCH_INSTRUCTION,
-    );
-    // delegate_task and create_threads carry it in the shared increment parameter (1757).
-    for (const tool of [DelegateTaskTool, CreateThreadsTool]) {
+    for (const tool of [
+      DelegateTaskTool,
+      CreateThreadsTool,
+      ProjectToolkit.tools.studio_thread_launch,
+    ]) {
       // The published schema must carry it: a description only on the refined string is dropped.
       const descriptions: Array<string> = [];
-      JSON.stringify(Tool.getJsonSchema(tool), (key, value: unknown) => {
+      JSON.stringify(advertisedJsonSchema(tool), (key, value: unknown) => {
         if (key === "description" && typeof value === "string") descriptions.push(value);
         return value;
       });
@@ -34,6 +34,26 @@ describe("orchestrator MCP tool guidance", () => {
       assert.include(increment, "call request_specweave_setup instead");
       assert.include(increment, "never run `specweave create-increment` there");
       assert.include(increment, "Post the returned spec as [NNNN](<specPath>)");
+    }
+  });
+
+  it("publishes the contracts moved from tool descriptions to optional fields", () => {
+    for (const [tool, path, phrase] of [
+      [ProjectToolkit.tools.studio_thread_launch, "machineProjectId", "refuses a worker"],
+      [ProjectToolkit.tools.studio_thread_launch, "provider", "user names a provider"],
+      [ProjectToolkit.tools.studio_thread_launch, "effort", "xhigh"],
+      [DelegateTaskTool, "target.properties.effort", "xhigh"],
+      [AttachmentToolkit.tools.studio_thread_send_attachments, "threadId", "target_required"],
+      [
+        ProjectConnectionsToolkit.tools.studio_workflow_capabilities,
+        "projectId",
+        "another project's id is refused",
+      ],
+    ] as const) {
+      expect(advertisedJsonSchema(tool), tool.name).toHaveProperty(
+        `properties.${path}.description`,
+        expect.stringContaining(phrase),
+      );
     }
   });
 

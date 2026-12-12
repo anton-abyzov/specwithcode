@@ -66,7 +66,6 @@ import * as ThreadManagementService from "../../../orchestration-v2/ThreadManage
 import * as SourceControlRepositoryService from "../../../sourceControl/SourceControlRepositoryService.ts";
 import * as GitVcsDriver from "../../../vcs/GitVcsDriver.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
-import { INCREMENT_LAUNCH_INSTRUCTION } from "../../../project/launchIncrement.ts";
 import { AgentCloneInput } from "./agentClone.ts";
 
 const shared = {
@@ -349,9 +348,7 @@ const ThreadLaunchTool = Tool.make("studio_thread_launch", {
   ...shared,
   description:
     "Create a top-level thread with its workspace bound before its agent starts. For a child task of the calling thread use delegate_task. Where it runs is workspaceStrategy (see that field). Omitted, it is the project root, or a new worktree off the project's checked-out branch when the project's Use worktrees setting is on, never the caller's worktree. Work on a branch needs no worktree: name the branch in message. A worktree the agent creates in its own shell is not bound to the thread. Omit projectId, modelSelection and modes to inherit them from the calling thread (a project coordinator uses the project worker model, else this host's default worker model). A caller outside a Persi thread must pass projectId and gets the project's default model. The new thread may not run with broader runtime or interaction modes than the caller: the calling Persi thread's own modes, or the permission mode an outside agent was approved with. For a thread without a project, see scratch. Attachments must be pending uploads. Each call creates a new launch with no retry key: keep threadId and follow preparation with studio_thread_read or studio_thread_wait. After an error or a lost response, check studio_thread_list before calling again. Called from a thread, each run of the new thread that completes or fails wakes the caller, on this machine too." +
-    " In a Persi conversation, search a paired machine through a worker launched here that names the machine and only its task; read its reply, and fetch a file into the inbox with studio_file_transfer direction get. " +
-    INCREMENT_LAUNCH_INSTRUCTION +
-    ' With increment "new" in a project without SpecWeave it starts no thread and returns launched false with needs "specweave"; call request_specweave_setup then.',
+    " In a Persi conversation, search a paired machine through a worker launched here that names the machine and only its task; read its reply, and fetch a file into the inbox with studio_file_transfer direction get.",
   parameters: Schema.Struct({
     machine: Schema.optional(
       OrchestratorMcpMachineTarget.annotate({
@@ -359,12 +356,10 @@ const ThreadLaunchTool = Tool.make("studio_thread_launch", {
           'Run the thread on another machine in the owner\'s fleet: its id or label from studio_machine_list, or "local" for this one; a named machine that cannot take it is refused, never substituted, and never skipped for load, so call studio_machine_list first and name only a machine whose status is "ready" with a project that matches this one (any other status is refused, and its allow step is the user\'s to take). Omitted means the project\'s worker machines in saved order when a project coordinator calls (skipping unreachable, ungranted, model-lacking, or currently busy machines to the next free machine in order, and reporting why in placement.skipped and placement.note), otherwise this machine. The thread runs in the matching project there, with no broader modes than the user allowed for that machine; its completion wakes the caller unless reportBack is false.',
       }),
     ),
-    machineProjectId: Schema.optional(
-      ProjectId.annotate({
-        description:
-          "The project on that machine, when studio_machine_list reports no single match. Its id there, not here. A machine that grants this one only some projects refuses a worker outside them; pass the id of a project it allows.",
-      }),
-    ),
+    machineProjectId: Schema.optional(ProjectId).annotate({
+      description:
+        "The project on that machine, when studio_machine_list reports no single match. Its id there, not here. A machine that grants this one only some projects refuses a worker outside them; pass the id of a project it allows.",
+    }),
     needs: Schema.optional(
       Schema.Array(OrchestratorMcpLaunchNeed)
         .check(Schema.isMinLength(1), Schema.isMaxLength(2))
@@ -396,21 +391,17 @@ const ThreadLaunchTool = Tool.make("studio_thread_launch", {
       description: `The thread's name: ${THREAD_TITLE_RULE}`,
     }),
     modelSelection: Schema.optional(ModelSelection),
-    provider: Schema.optional(
-      ProviderInstanceId.annotate({
-        description:
-          "A provider instance id from orchestrator_capabilities, when the user names a provider but no model: the thread starts on that provider's tier model (see tier). Ignored when modelSelection is passed. This machine only; for another machine pass modelSelection.",
-      }),
-    ),
+    provider: Schema.optional(ProviderInstanceId).annotate({
+      description:
+        "A provider instance id from orchestrator_capabilities, when the user names a provider but no model: the thread starts on that provider's tier model (see tier). Ignored when modelSelection is passed. This machine only; for another machine pass modelSelection.",
+    }),
     tier: Schema.optional(OrchestratorMcpTierHint),
     taskClass: Schema.optional(OrchestratorMcpTaskClassHint),
     taskLane: Schema.optional(OrchestratorMcpTaskLaneHint),
-    effort: Schema.optional(
-      TrimmedNonEmptyString.annotate({
-        description:
-          "Reasoning effort the user asked for, e.g. 'low', 'medium', 'high', 'xhigh' (extra high) or 'max'. Mapped to the chosen model's own effort option; when the model lacks that level the nearest one it offers is used, and a model without an effort setting is rejected.",
-      }),
-    ),
+    effort: Schema.optional(TrimmedNonEmptyString).annotate({
+      description:
+        "Reasoning effort the user asked for, e.g. 'low', 'medium', 'high', 'xhigh' (extra high) or 'max'. Mapped to the chosen model's own effort option; when the model lacks that level the nearest one it offers is used, and a model without an effort setting is rejected.",
+    }),
     runtimeMode: Schema.optional(RuntimeMode),
     interactionMode: Schema.optional(ProviderInteractionMode),
     workspaceStrategy: Schema.optional(
