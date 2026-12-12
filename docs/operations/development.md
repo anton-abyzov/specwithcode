@@ -29,7 +29,7 @@ Add `--browser` to open a browser automatically.
 Linked worktrees default to their own `.specweave-studio/userdata`, even when `STUDIO_HOME` is set.
 The main checkout defaults to `~/.specweave-studio/dev/userdata`. An explicit `--home-dir` wins in both cases.
 Never run a development server against the live `~/.specweave-studio/userdata`.
-See [test data](../../AGENTS.md#test-data) for copying a consistent database snapshot.
+See [test data](./live-database.md) for copying a consistent database snapshot.
 
 Read ports from the `[dev-runner]` output. Worktrees derive stable preferences from their paths,
 but occupied ports can shift them. `STUDIO_PORT_OFFSET` or `STUDIO_DEV_INSTANCE` can select a
