@@ -24,7 +24,12 @@ import {
 } from "./DeferredThreadResolution.ts";
 import { runtimeModeSessionsToDetach } from "./RuntimeModeSessions.ts";
 import { makeAdvisorFallback } from "./AdvisorFallback.ts";
-import { LIMIT_FALLBACK_MESSAGE_PREFIX, fallbackMove } from "./providerOpenFailure.ts";
+import { isAdvisorGatewayFailure } from "./AdvisorGateway.ts";
+import {
+  LIMIT_FALLBACK_MESSAGE_PREFIX,
+  PROVIDER_FALLBACK_MESSAGE_PREFIX,
+  fallbackMove,
+} from "./providerOpenFailure.ts";
 import { delegatedCompletionWakeText } from "./DelegatedCompletionText.ts";
 import * as ProjectAdmission from "../project/ProjectAdmission.ts";
 import { guardProjectCreation } from "../project/ProjectCommandAdmission.ts";
@@ -5991,9 +5996,21 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       }
       if (continuesUnofferedStartOnlyRun(command, projection))
         return yield* startRefusal(command, START_ONLY_NOT_CONTINUED);
+      // Advisor retries exhaust a finite configured order. Recheck the source
+      // failure below before admitting this server continuation.
+      const gatewayRetry =
+        projection.thread.purpose === "advisor" &&
+        command.creationSource === "server" &&
+        command.manualContinuationOfRunId !== undefined &&
+        command.messageId ===
+          PROVIDER_FALLBACK_MESSAGE_PREFIX +
+            command.threadId +
+            ":" +
+            command.manualContinuationOfRunId &&
+        command.commandId.toString() === command.messageId.toString();
       // A thread whose last runs all failed stops re-running itself.
       const breakerRefusal = failedRunBreakerRefusal(
-        isBreakerGuardedRun(command),
+        !gatewayRetry && isBreakerGuardedRun(command),
         projection.runs,
         projection.messages,
       );
@@ -6039,7 +6056,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           command.dispatchMode.type !== "start_immediately" ||
           source === undefined ||
           (source.status !== "interrupted" &&
-            !(source.status === "failed" && limited?.class === "usage_limit") &&
+            !(
+              source.status === "failed" &&
+              (limited?.class === "usage_limit" ||
+                (gatewayRetry && isAdvisorGatewayFailure(limited)))
+            ) &&
             // A person's Continue after a provider, storage or busy-turn
             // failure. Server automation never reopens a failed run this way.
             !(
@@ -6069,7 +6090,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         if (
           !isLimitRecoveryResume(command) &&
           source.status === "failed" &&
-          limited?.class === "usage_limit" &&
+          (limited?.class === "usage_limit" ||
+            (gatewayRetry && isAdvisorGatewayFailure(limited))) &&
           (yield* providerSessions.replacementPending?.(continuesOn) ?? Effect.succeed(false))
         ) {
           return yield* new OrchestratorDispatchError({
@@ -7579,8 +7601,15 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         targetProviderThread === undefined
           ? undefined
           : lastDeliveredRunForProviderThread(projection, targetProviderThread.id);
+      // An Advisor retry already supplies the complete brief. Do not replay
+      // earlier failed attempts (including raw gateway text) into the prompt.
+      const advisorRetry =
+        projection.thread.purpose === "advisor" && isFallbackContinuation(command);
       const providerSwitchCoveredRuns =
-        !isProviderSwitch || canResumeAcrossInstances || latestHandoffRun === undefined
+        advisorRetry ||
+        !isProviderSwitch ||
+        canResumeAcrossInstances ||
+        latestHandoffRun === undefined
           ? []
           : projection.runs.filter(
               (run) =>
@@ -14142,21 +14171,24 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   const nonPrClosureWokenKeys = new Set<string>();
   const nonPrClosureWakeInFlight = new Map<string, Promise<boolean>>();
 
-  // Before the parent sees a terminal result, give a limited advisor another
+  // Before the parent sees a terminal result, give an unavailable advisor another
   // source. Dispatch outside both locks. The ordinary limit continuation
   // rechecks Stop, the latest run, archive state and pending requests.
-  const retryLimitedAdvisor = (parentId: ThreadId, run: OrchestrationV2Run) =>
+  const retryAdvisor = (parentId: ThreadId, run: OrchestrationV2Run) =>
     Effect.gen(function* () {
       const threadId = run.threadId;
       const child = yield* projectionStore.getThread(threadId);
       if (child.purpose !== "advisor" || child.archivedAt !== null || child.deletedAt !== null)
         return;
       const records = yield* projectionStore.getThreadRecords(threadId, ["turnItems", "runs"], {
-        turnItemRunId: run.id,
         turnItemTypes: ["error"],
       });
       const failure = latestRootProviderFailure(run, records.turnItems);
-      if (failure?.class !== "usage_limit" || latestExecutedRun(records.runs)?.id !== run.id)
+      if (
+        !failure ||
+        (failure.class !== "usage_limit" && !isAdvisorGatewayFailure(failure)) ||
+        latestExecutedRun(records.runs)?.id !== run.id
+      )
         return;
       const parent = yield* projectionStore.getThreadRecords(parentId, ["subagents"]);
       const task = parent.subagents.find(
@@ -14170,9 +14202,19 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         parent.thread.deletedAt !== null
       )
         return;
-      const target = yield* advisorFallback(parent.thread, run, records.runs, failure.resetAt);
+      const target = yield* advisorFallback(
+        parent.thread,
+        run,
+        records.runs,
+        failure,
+        records.turnItems,
+      );
       if (!target || !task.prompt) return;
-      const identity = LIMIT_FALLBACK_MESSAGE_PREFIX + threadId + ":" + run.id;
+      const prefix =
+        failure.class === "usage_limit"
+          ? LIMIT_FALLBACK_MESSAGE_PREFIX
+          : PROVIDER_FALLBACK_MESSAGE_PREFIX;
+      const identity = prefix + threadId + ":" + run.id;
       yield* dispatchWithReceipt({
         type: "message.dispatch",
         commandId: CommandId.make(identity),
@@ -14186,6 +14228,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         createdBy: "user",
         creationSource: "server",
       });
+      return true;
     }).pipe(
       Effect.catchCause((cause) =>
         Effect.logWarning("Advisor fallback declined", { runId: run.id, cause }),
@@ -14238,9 +14281,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       }
       const parentThreadId = yield* appOwnedSubagentParentThreadId(threadId);
       if (parentThreadId !== undefined) {
-        if (stored.event.type === "run.updated" && stored.event.payload.status === "failed")
-          yield* retryLimitedAdvisor(parentThreadId, stored.event.payload);
-        yield* threadDispatch.withLock(parentThreadId, finalizeAppOwnedSubagent(threadId));
+        // A fast replacement can already have failed by the time dispatch
+        // returns. Its own terminal event must decide whether to retry it.
+        const continued =
+          stored.event.type === "run.updated" &&
+          stored.event.payload.status === "failed" &&
+          (yield* retryAdvisor(parentThreadId, stored.event.payload));
+        if (!continued)
+          yield* threadDispatch.withLock(parentThreadId, finalizeAppOwnedSubagent(threadId));
       }
       if (stored.event.type === "run.updated") {
         yield* threadDispatch.withLock(

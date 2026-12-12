@@ -137,6 +137,7 @@ import {
   backgroundWorkNotification,
 } from "../Notification.ts";
 import { makeProviderFailure, makeProviderRetryTurnItem } from "../ProviderFailure.ts";
+import { advisorGatewayFailure } from "../AdvisorGateway.ts";
 import { limitReplyTurnFailure, usageLimitErrorFailure } from "./acpLimitReply.ts";
 import { modelUnavailableTurnFailure } from "./acpModelUnavailableReply.ts";
 import { nativeHistoryInvalidFailure } from "./acpHistoryError.ts";
@@ -1472,11 +1473,11 @@ interface ActiveTextStream {
 }
 
 /**
- * The failure for a turn that did no work and replied only with a usage
- * limit notice (see limitReplyTurnFailure); null for anything else.
+ * Classify provider diagnostics delivered as successful ACP replies.
  */
-function acpLimitReplyFailure(
+function acpReplyFailure(
   context: ActiveAcpTurn,
+  driver: string,
   nowMs: number | null,
 ): OrchestrationV2ProviderFailure | null {
   const turn = {
@@ -1485,6 +1486,14 @@ function acpLimitReplyFailure(
     didWork: context.tools.size > 0 || context.subagents.size > 0,
     assistantText: [...context.closedAssistantText, context.assistant.current?.text ?? ""],
   };
+  if (driver === "antigravity" && context.input.appThread.purpose === "advisor") {
+    const gateway = advisorGatewayFailure(
+      turn.didWork
+        ? (turn.assistantText.findLast((text) => text.trim()) ?? "")
+        : turn.assistantText.join(""),
+    );
+    if (gateway) return gateway;
+  }
   // A reply that only says the model is not offered to the account fails too.
   return (
     limitReplyTurnFailure({ ...(nowMs === null ? {} : { nowMs }), ...turn }) ??
@@ -7192,10 +7201,11 @@ export function makeAcpAdapterV2(
           // Every normal end (prompt return, deferred finalize, wake settle)
           // passes here: a turn whose whole reply is the agent's limit notice
           // stopped on that limit, so the limit fallback can move the thread.
-          const limitReply =
+          const replyFailure =
             requestedStatus === "completed" && !context.interrupted
-              ? acpLimitReplyFailure(
+              ? acpReplyFailure(
                   context,
+                  driver,
                   // Only GitHub Copilot's monthly quota is known to reset on
                   // the 1st (UTC); another agent's notice names no reset.
                   flavor.specweaveTool === "copilot"
@@ -7203,15 +7213,20 @@ export function makeAcpAdapterV2(
                     : null,
                 )
               : null;
-          if (limitReply !== null)
-            yield* Effect.logInfo("orchestration-v2.acp-limit-reply", {
-              driver,
-              providerSessionId: input.providerSessionId,
-              providerTurnId: context.providerTurnId,
-              runId: context.input.runId,
-            });
-          const status = limitReply === null ? requestedStatus : "failed";
-          const failure = limitReply ?? requestedFailure;
+          if (replyFailure !== null)
+            yield* Effect.logInfo(
+              replyFailure.class === "usage_limit"
+                ? "orchestration-v2.acp-limit-reply"
+                : "orchestration-v2.acp-failed-reply",
+              {
+                driver,
+                providerSessionId: input.providerSessionId,
+                providerTurnId: context.providerTurnId,
+                runId: context.input.runId,
+              },
+            );
+          const status = replyFailure === null ? requestedStatus : "failed";
+          const failure = replyFailure ?? requestedFailure;
           const settledStatus = context.interrupted ? "interrupted" : status;
           context.finalizedStatus = settledStatus;
           context.finalized = true;
@@ -7984,6 +7999,14 @@ export function makeAcpAdapterV2(
                     // A provider that classified its own failure keeps that
                     // classification: neither text guess below overrules it.
                     const typedFailure = flavor.promptFailureIsTyped?.(promptCause) === true;
+                    const gatewayError =
+                      driver === "antigravity" &&
+                      context.input.appThread.purpose === "advisor" &&
+                      failure.class === "provider_error" &&
+                      !typedFailure
+                        ? (advisorGatewayFailure(promptCauseMessage, "rejection") ??
+                          advisorGatewayFailure(failure.message, "rejection"))
+                        : null;
                     const limitError =
                       failure.class === "provider_error" && !typedFailure
                         ? (usageLimitErrorFailure(failure.message, limitNowMs) ??
@@ -8012,7 +8035,7 @@ export function makeAcpAdapterV2(
                     yield* finalizeTurn(
                       context,
                       context.interrupted ? "interrupted" : "failed",
-                      historyError ?? limitError ?? failure,
+                      historyError ?? limitError ?? gatewayError ?? failure,
                     ).pipe(
                       Effect.andThen(
                         Effect.logWarning("orchestration-v2.acp-prompt-failed", {
