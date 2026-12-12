@@ -381,7 +381,7 @@ describe("BoardPane", () => {
       button("Review and close 0003 Title 0003-check with the coordinator")!.click(),
     );
     expect(asked).toEqual([
-      "Start increment 0001-plan and pick up its next open task.",
+      "Start increment 0001-plan and complete every remaining task.",
       "Continue increment 0002-build: pick up its next open task.",
       "Verify, review and close increment 0003-check.",
     ]);

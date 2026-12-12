@@ -380,6 +380,7 @@ export async function readIncrementReviews(
   const value = records
     .slice(0, PROJECT_BOARD_CARD_REVIEWS)
     .map((record): ProjectBoardCardReview => ({
+      ...(record.repo ? { repo: record.repo } : {}),
       model: record.model ?? null,
       family: canonicalOr(record.family),
       author: record.author === null ? null : canonicalOr(record.author),
@@ -432,9 +433,10 @@ export async function readIncrementRepos(specPath: string): Promise<ReadonlyArra
 /** Every review record of an increment that names its reviewed commit, newest first. */
 export async function readIncrementReviewRecords(
   specPath: string,
+  alsoFrom: ReadonlyArray<string> = [],
 ): Promise<ReadonlyArray<ReviewRecord & { readonly head: string }>> {
   const records = await readReviewRecords(
-    await listReviewFilesOf(NodePath.dirname(specPath), []),
+    await listReviewFilesOf(NodePath.dirname(specPath), alsoFrom),
     null,
   );
   return records.filter(

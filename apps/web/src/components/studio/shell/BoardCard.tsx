@@ -215,12 +215,18 @@ export function BoardCard({
             ) : null}
           </span>
         </span>
-        {inReview || readyToClose || showKindBadge ? (
+        {inReview || readyToClose || showKindBadge || card.reviews?.length ? (
           <span className="sws-board-card-tags">
             {inReview ? (
               <span className="sws-board-card-tag">In review</span>
             ) : readyToClose ? (
               <span className="sws-board-card-tag sws-board-card-tag-ready">Ready to close</span>
+            ) : null}
+            {card.reviews?.[0] ? (
+              <span className="sws-board-card-tag">
+                {card.reviews[0].verdict === "fix first" ? "Fix first" : "Reviewed"} ·{" "}
+                {card.reviews.length}
+              </span>
             ) : null}
             {showKindBadge ? <BoardKindChip kind={workKind} /> : null}
           </span>

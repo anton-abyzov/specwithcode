@@ -75,7 +75,7 @@ import * as ProjectEnrichmentService from "./ProjectEnrichmentService.ts";
 import * as ProjectAdmission from "./ProjectAdmission.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
-import * as FirstFeatureSample from "./firstFeatureSample.ts";
+
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 import { machineAssistantOf } from "@specweave-studio/shared/personalAssistant";
 
@@ -1248,6 +1248,19 @@ export const make = Effect.gen(function* () {
       return index === -1 ? times : [...times.slice(0, index), ...times.slice(index + 1)];
     });
 
+  const removeOverrides = (projectId: ProjectId) =>
+    Effect.gen(function* () {
+      const service = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
+      if (Option.isNone(service)) return;
+      const settings = yield* service.value.getSettings;
+      if (settings.projectSettingsOverrides[projectId] === undefined) return;
+      yield* service.value.updateSettings({ projectSettingsOverrides: { [projectId]: null } });
+    }).pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning("Could not remove deleted project settings", { projectId, cause }),
+      ),
+    );
+
   const deleteProject: ProjectService["Service"]["delete"] = Effect.fn("ProjectService.delete")(
     function* (input) {
       const { projectId } = input;
@@ -1261,6 +1274,7 @@ export const make = Effect.gen(function* () {
       const project = existing.value;
       if (project.deletedAt !== null) {
         yield* commit({ type: "project.delete", commandId: input.commandId, projectId });
+        yield* removeOverrides(projectId);
         if (project.workspaceRoot !== null)
           yield* projectEnrichment.invalidate([project.workspaceRoot]);
         return yield* readCommitted(projectId);
@@ -1293,10 +1307,7 @@ export const make = Effect.gen(function* () {
       yield* slot === undefined
         ? remove
         : remove.pipe(Effect.onError(() => releaseClientDelete(slot)));
-      // The sample's own review switch goes with it (1398 AC-21).
-      if (FirstFeatureSample.isFirstFeatureSample(project)) {
-        yield* FirstFeatureSample.dropSampleAutoReview(projectId);
-      }
+      yield* removeOverrides(projectId);
       // Deletion cannot be undone; this line is how the next incident shows who and what.
       yield* Effect.logInfo("project.deleted", {
         projectId,

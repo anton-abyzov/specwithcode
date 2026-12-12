@@ -2434,6 +2434,7 @@ export const OrchestrationV2ThreadPlanProgress = Schema.Struct({
 export type OrchestrationV2ThreadPlanProgress = typeof OrchestrationV2ThreadPlanProgress.Type;
 
 export const OrchestrationV2ThreadShell = Schema.Struct({
+  reviewOf: Schema.optional(OrchestrationV2ReviewOf),
   /** Authoritative current and preferred models, independent of client drafts. */
   modelIdentity: Schema.optional(
     Schema.Struct({

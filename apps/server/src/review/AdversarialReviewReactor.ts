@@ -27,7 +27,10 @@ import {
   type ThreadIncrementProgress,
   type ThreadId,
 } from "@specweave-studio/contracts";
-import { threadReviewState } from "@specweave-studio/shared/adversarialReview";
+import * as DateTime from "effect/DateTime";
+import * as EventSink from "../orchestration-v2/EventSink.ts";
+import * as IdAllocator from "../orchestration-v2/IdAllocator.ts";
+import { REVIEWER_SKIP_NOTES, threadReviewState } from "@specweave-studio/shared/adversarialReview";
 import { resolveProjectSettings } from "@specweave-studio/shared/projectSettings";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -232,11 +235,15 @@ export const start = Effect.gen(function* () {
   // The launch receipt already dedupes; this also skips re-reading the
   // reviewer chain for every later run of a finished increment's threads.
   const started = new Set<string>();
+  const sink = yield* EventSink.EventSinkV2;
+  const ids = yield* IdAllocator.IdAllocatorV2;
+  const notified = new Set<string>();
 
   const startReview = Effect.fn("AdversarialReviewReactor.startReview")(function* (
     threadId: ThreadId,
     projectId: ProjectId,
     progress: ThreadIncrementProgress,
+    run: OrchestrationV2Run,
   ) {
     const commandId = autoReviewCommandId(projectId, progress.incrementId);
     if (started.has(commandId)) return;
@@ -260,6 +267,56 @@ export const start = Effect.gen(function* () {
     if (result.status === "no-reviewer") {
       // Nothing could review yet: a later run of the increment tries again.
       started.delete(commandId);
+      // The separate receipt survives restarts without consuming the launch
+      // command. A later run may still find an available reviewer.
+      if (notified.has(commandId)) return;
+      const noticeId = CommandId.make(`skip:${commandId}`);
+      const now = yield* DateTime.now;
+      const message = [
+        "No automatic review: no model from another family is ready.",
+        ...result.skipped.map(
+          ({ selection, reason }) =>
+            `${selection.model} (${selection.instanceId}): ${REVIEWER_SKIP_NOTES[reason]}.`,
+        ),
+      ].join(" ");
+      yield* sink.commitCommand({
+        commandId: noticeId,
+        threadId,
+        commandType: "review.auto-skipped",
+        acceptedAt: now,
+        effects: [],
+        events: [
+          {
+            id: yield* ids.allocate.event({ threadId, commandId: noticeId }),
+            type: "turn-item.updated",
+            threadId,
+            runId: run.id,
+            providerInstanceId: run.providerInstanceId,
+            occurredAt: now,
+            ...(run.rootNodeId === null ? {} : { nodeId: run.rootNodeId }),
+            payload: {
+              id: ids.derive.runSignalTurnItem({ runId: run.id, signal: "review-skipped" }),
+              threadId,
+              runId: run.id,
+              nodeId: run.rootNodeId,
+              providerThreadId: run.providerThreadId,
+              providerTurnId: null,
+              nativeItemRef: null,
+              parentItemId: null,
+              ordinal: run.ordinal * 100 + 98,
+              status: "completed",
+              title: "Automatic review skipped",
+              startedAt: now,
+              completedAt: now,
+              updatedAt: now,
+              type: "system_notice",
+              message,
+            },
+          },
+        ],
+      });
+      notified.add(commandId);
+      if (notified.size > MAX_STARTED_INCREMENTS) notified.delete(notified.values().next().value!);
       yield* Effect.logInfo("review.adversarial.auto-skipped", {
         threadId,
         incrementId: progress.incrementId,
@@ -315,8 +372,9 @@ export const start = Effect.gen(function* () {
 
   const review = Effect.fn("AdversarialReviewReactor.review")(function* (
     threadId: ThreadId,
-    userMessageId: OrchestrationV2Run["userMessageId"],
+    run: OrchestrationV2Run,
   ) {
+    const userMessageId = run.userMessageId;
     const admitted = yield* admit(threadId, userMessageId);
     if (admitted === undefined) return;
     const { thread, project } = admitted;
@@ -329,7 +387,7 @@ export const start = Effect.gen(function* () {
     const progress = yield* progressOf;
     if (progress === undefined || !bindingTakesAutoReview(progress.binding)) return;
     if (featureCompleteForReview(progress))
-      return yield* startReview(thread.id, project.id, progress);
+      return yield* startReview(thread.id, project.id, progress, run);
     // Possibly a cached read from before the run's last task: look once more, without
     // holding up the events behind this one.
     yield* progressOf.pipe(
@@ -343,7 +401,7 @@ export const start = Effect.gen(function* () {
               Effect.flatMap((still) =>
                 still === undefined || still.project.id !== project.id
                   ? Effect.void
-                  : startReview(thread.id, project.id, later),
+                  : startReview(thread.id, project.id, later, run),
               ),
             )
           : Effect.void,
@@ -359,7 +417,7 @@ export const start = Effect.gen(function* () {
     Stream.runForEach(threads.streamDomainEvents, (event) => {
       const candidate = completedRunCandidate(event);
       if (candidate === null) return Effect.void;
-      return review(candidate.threadId, candidate.run.userMessageId).pipe(
+      return review(candidate.threadId, candidate.run).pipe(
         Effect.catchCause((cause) =>
           Effect.logDebug("Automatic adversarial review failed", {
             threadId: candidate.threadId,

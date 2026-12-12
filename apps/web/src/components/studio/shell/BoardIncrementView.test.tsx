@@ -477,6 +477,31 @@ describe("BoardIncrementView", () => {
     ]);
   });
 
+  it("links the review thread and lists both rounds on Done", async () => {
+    const record = {
+      model: "Gemini 4 Neon",
+      family: "google",
+      author: "openai",
+      at: "2026-11-15T12:00:00.000Z",
+    };
+    const card = makeCard({
+      column: "done",
+      status: "completed",
+      tasks: { total: 6, done: 6 },
+      reviews: [
+        { ...record, verdict: "ship", at: "2026-11-15T13:00:00.000Z" },
+        { ...record, verdict: "fix first" },
+      ],
+    });
+    runtime.reply = detail(card, { doneTasks: 6, closedAt: "2026-11-15T14:00:00.000Z" });
+    await render({ card, reviewThreads: [thread("review", "resolved").thread] });
+    const text = section("Reviews")!.textContent;
+    expect(text).toContain("Round 1 · Gemini 4 Neon (google) · fix first");
+    expect(text).toContain("Round 2 · Gemini 4 Neon (google) · ship");
+    await click(byText("Open review thread · Thread review"));
+    expect(opened).toEqual(["review"]);
+  });
+
   it("shows the verify and review line on a done increment, with no primary action", async () => {
     const card = makeCard({ column: "done", status: "completed", tasks: { total: 6, done: 6 } });
     runtime.reply = detail(card, {
@@ -554,7 +579,7 @@ describe("BoardIncrementView", () => {
       [
         "Start",
         makeCard({ column: "planned", status: "planned", tasks: { total: 3, done: 0 } }),
-        `Start increment ${ID} and pick up its next open task.`,
+        `Start increment ${ID} and complete every remaining task.`,
       ],
       [
         "Review and close",

@@ -6,7 +6,7 @@ import * as NodePath from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { repositoryInspectionEnv } from "../project/ProjectRepositoryInspection.ts";
-import { readBranchReviewRounds } from "./reviewBranch.ts";
+import { boardReviewHeads, readBranchReviewRounds } from "./reviewBranch.ts";
 
 const APP = "repositories/acme/app";
 let root: string;
@@ -71,6 +71,15 @@ beforeEach(() => {
 });
 afterEach(() => NodeFS.rmSync(root, { recursive: true, force: true }));
 
+it("a board approval stops covering the increment after a new commit", async () => {
+  const spec = NodePath.join(increment, "spec.md");
+  const tip = commit("List.tsx");
+  record("review-1.md", tip, "ship");
+  expect(await boardReviewHeads(spec, root, [])).toMatchObject([[{ head: tip, verdict: "ship" }]]);
+  commit("List.tsx", "changed");
+  expect(await boardReviewHeads(spec, root, [])).toEqual([[]]);
+});
+
 describe("readBranchReviewRounds", () => {
   it("counts the rounds of this branch, not those of sibling pull requests", async () => {
     // Three sibling pull requests of the increment, one round each.
@@ -110,6 +119,8 @@ describe("readBranchReviewRounds", () => {
       repo: ".",
       verdict: "fix first",
       reportPath: again,
+      depth: "standard",
+      highFinding: false,
       family: "google",
       model: "gemini-4-neon",
       author: "claude",

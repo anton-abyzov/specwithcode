@@ -243,7 +243,13 @@ export function viewPrimaryAction(input: {
   // Work that is ready to close with only idle threads on it is closed by an
   // agent, not continued in one of them.
   const busy = input.busyThreads ?? input.liveThreads;
-  if (input.liveThreads > 0 && !(busy === 0 && boardCardReadyToClose(card)))
+  const planned =
+    card.column === "planned" &&
+    card.status === "planned" &&
+    card.tasks.total > 0 &&
+    !boardCardPaused(card) &&
+    card.specPath !== null;
+  if (input.liveThreads > 0 && !(busy === 0 && (planned || boardCardReadyToClose(card))))
     return { kind: "thread" };
   // Another copy whose files could not be read: its spec and tasks are
   // unknown, not missing, so nothing asks to plan them.

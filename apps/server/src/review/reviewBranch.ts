@@ -66,6 +66,8 @@ export interface ReviewedHead {
   readonly family: string;
   readonly model: string | null;
   readonly author: string | null;
+  readonly depth?: string | null;
+  readonly highFinding?: boolean;
 }
 
 export interface BranchReviewRounds extends IncrementReviewRounds {
@@ -105,6 +107,52 @@ async function isCheckoutRoot(git: ReviewGit, dir: string): Promise<boolean> {
   if (top.code !== 0 || top.stdout === "") return false;
   const [asked, found] = await Promise.all([realpath(dir), realpath(top.stdout)]);
   return asked !== null && asked === found;
+}
+
+const reviewedHead = (
+  record: Awaited<ReturnType<typeof readIncrementReviewRecords>>[number],
+): ReviewedHead => ({
+  head: record.head,
+  repo: record.repo,
+  verdict: record.verdict,
+  reportPath: record.path,
+  family: record.family,
+  model: record.model,
+  author: record.author,
+  depth: record.depth ?? null,
+  highFinding: record.highFinding,
+});
+
+/** Board reads need only HEAD, never history or a diff. Only inspect task
+ * repositories within the checkout, never paths supplied by report headers. */
+export async function boardReviewHeads(
+  specPath: string,
+  root: string,
+  alsoFrom: ReadonlyArray<string>,
+) {
+  const [records, repos, base] = await Promise.all([
+    readIncrementReviewRecords(specPath, alsoFrom),
+    readIncrementRepos(specPath),
+    realpath(root),
+  ]);
+  if (!base) return null;
+  const result: ReviewedHead[][] = [];
+  for (const repo of repos.length ? repos : ["."]) {
+    const dir = await realpath(NodePath.resolve(root, repo));
+    if (!dir || (dir !== base && !dir.startsWith(base + NodePath.sep))) return null;
+    const head = await runGit(dir, ["rev-parse", "--show-toplevel", "HEAD"]);
+    const [top, tip] = head.stdout.split("\n");
+    if (head.code !== 0 || !top || !tip || (await realpath(top)) !== dir) return null;
+    result.push(
+      records
+        .filter(
+          (record) =>
+            reviewRepoKey(record.repo) === reviewRepoKey(repo) && sameCommit(record.head, tip),
+        )
+        .map(reviewedHead),
+    );
+  }
+  return result;
 }
 
 /** The commit a branch left the default branch at, or null. */
@@ -211,15 +259,6 @@ export async function readBranchReviewRounds(input: {
       ? matches.reduce((a, b) => (b!.atMs > a!.atMs ? b : a))!
       : null;
 
-  const reviewedHead = (record: (typeof records)[number]): ReviewedHead => ({
-    head: record.head,
-    repo: record.repo,
-    verdict: record.verdict,
-    reportPath: record.path,
-    family: record.family,
-    model: record.model,
-    author: record.author,
-  });
   const headRecords =
     underReview.length > 0 && underReview.length === wanted.length
       ? underReview.map((repo) =>
