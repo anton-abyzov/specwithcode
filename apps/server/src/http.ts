@@ -664,6 +664,10 @@ export const layerAttachmentUploadRoute = HttpRouter.add(
     // Keep the request stream in the route scope until the response is sent.
     const bodyPull = yield* Stream.toPull(request.stream);
     const stored = yield* storeAttachmentUpload(claims, Stream.fromPull(Effect.succeed(bodyPull)));
+    if (stored.ok && "answer" in stored)
+      return HttpServerResponse.jsonUnsafe(stored.answer, {
+        headers: { "cache-control": "no-store" },
+      });
     return stored.ok
       ? HttpServerResponse.empty({ status: 204 })
       : HttpServerResponse.text(stored.detail, { status: stored.status });

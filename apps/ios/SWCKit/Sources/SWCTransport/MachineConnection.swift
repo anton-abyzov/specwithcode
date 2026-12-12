@@ -288,9 +288,10 @@ public actor MachineConnection {
   }
 
   /// Posts bytes to a signed URL this machine issued, on the route in use.
-  public func uploadSigned(_ body: Data, contentType: String, relativeURL: String) async throws {
+  @discardableResult
+  public func uploadSigned(_ body: Data, contentType: String, relativeURL: String) async throws -> Data {
     guard status.state == .connected, let route = status.route else { throw TransportError.unreachable("Offline") }
-    try await http.uploadSigned(body, contentType: contentType, relativeURL: relativeURL, at: route.httpBase)
+    return try await http.uploadSigned(body, contentType: contentType, relativeURL: relativeURL, at: route.httpBase)
   }
 
   /// A fresh ticket for the device hub, bought on the route in use with that
