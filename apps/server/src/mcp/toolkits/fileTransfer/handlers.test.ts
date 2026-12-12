@@ -829,3 +829,75 @@ it.effect("explains a labeled older peer refusal without allocating a file", () 
     expect(result.message).toMatch(/update it/i);
   }),
 );
+
+it.live("auto-detects a folder and moves verified batches both ways through granted toolkits", () =>
+  Effect.gen(function* () {
+    const source = NodePath.join(localProject, "input");
+    NodeFS.mkdirSync(source);
+    NodeFS.writeFileSync(NodePath.join(source, "first"), "one");
+    NodeFS.writeFileSync(NodePath.join(source, "second"), "two");
+    NodeFS.writeFileSync(NodePath.join(source, "third"), Buffer.alloc(2097163, 9));
+    NodeFS.writeFileSync(NodePath.join(source, ".env"), "synthetic");
+    const seen: Array<Record<string, unknown>> = [];
+    const send = caller({ runtimeMode: "full-access", proxy: overTheFleet(seen) });
+    const there = NodePath.join(remoteProject, "received");
+    const sent = yield* send("studio_file_transfer", {
+      machine: "m1",
+      direction: "send",
+      path: source,
+      destinationPath: there,
+    });
+    expect(sent).toMatchObject({
+      status: "done",
+      copied: 3,
+      skipped: 1,
+      failed: 0,
+      bytesDone: 2097169,
+    });
+    expect(seen.filter((r) => String(r.offerId).startsWith("small:"))).toHaveLength(1);
+    expect(NodeFS.existsSync(NodePath.join(there, ".env"))).toBe(false);
+    const back = yield* send("studio_file_transfer", {
+      machine: "m1",
+      direction: "get",
+      path: there,
+    });
+    expect(back).toMatchObject({ status: "done", copied: 3, failed: 0 });
+    expect(NodeFS.readFileSync(NodePath.join(String(back.path), "first"), "utf8")).toBe("one");
+    expect(
+      NodeFS.readFileSync(NodePath.join(String(back.path), "third")).equals(
+        Buffer.alloc(2097163, 9),
+      ),
+    ).toBe(true);
+    expect((yield* send("studio_file_transfer", { transferId: sent.transferId })).status).toBe(
+      "done",
+    );
+    expect((yield* send("studio_file_bulk", { request: "{}" })).code).toBe("capability_denied");
+  }),
+);
+
+it.effect("asks for an update when an older machine cannot serve a folder or large file", () =>
+  Effect.gen(function* () {
+    for (const message of [
+      "M1: source is not a regular file.",
+      "M1: source is 5 GB; the limit is 4 GB.",
+    ]) {
+      const get = caller({
+        runtimeMode: "full-access",
+        proxy: (request) =>
+          Effect.fail(
+            new OrchestratorMcpFailure(
+              request.tool === "studio_file_bulk"
+                ? { code: "machine_unsupported", message: "Unsupported" }
+                : { code: "invalid_request", message },
+            ),
+          ),
+      });
+      const result = yield* get("studio_file_transfer", {
+        machine: "m1",
+        direction: "get",
+        path: remoteProject,
+      });
+      expect(result.message).toMatch(/update it/i);
+    }
+  }),
+);

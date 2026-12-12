@@ -8,6 +8,8 @@ import * as ProjectService from "../../../project/ProjectService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 
+import { BulkParameters, BulkResult } from "./bulkTools.ts";
+
 const shared = {
   failure: OrchestratorMcpFailure,
   failureMode: "return" as const,
@@ -22,7 +24,18 @@ const shared = {
 const Direction = Schema.Literals(["get", "send"]);
 
 export const FileTransferResult = Schema.Struct({
-  status: Schema.Literals(["done", "running", "awaiting_user"]),
+  status: Schema.Literals(["done", "running", "awaiting_user", "interrupted"]),
+  filesDone: Schema.optional(Schema.Number),
+  filesTotal: Schema.optional(Schema.Number),
+  bytesDone: Schema.optional(Schema.Number),
+  bytesTotal: Schema.optional(Schema.Number),
+  bytesPerSecond: Schema.optional(Schema.Number),
+  currentFile: Schema.optional(Schema.String),
+  copied: Schema.optional(Schema.Number),
+  alreadyThere: Schema.optional(Schema.Number),
+  skipped: Schema.optional(Schema.Number),
+  failed: Schema.optional(Schema.Number),
+  issues: Schema.optional(Schema.Array(Schema.String)),
   transferId: Schema.optional(Schema.String),
   approvalId: Schema.optional(Schema.String),
   /** Where the file now is, on `machine`. */
@@ -38,7 +51,7 @@ const FileTransferTool = Tool.make("studio_file_transfer", {
   ...shared,
   dependencies: [...shared.dependencies, ProjectActionRequests.ProjectActionRequests],
   description:
-    'Transfer over an existing Persi grant. Prefer a cheap local rebuild. Never use SSH, Remote Login, Tailscale, AirDrop, scp or rsync. Report any refusal verbatim to the coordinator or owner. Use "get" for a remote file or "send" for a local file. Without destinationPath a file lands in a new inbox folder. SHA-256 verified, no overwrites. For folders use folder=true, "send", full access and a dedicated destinationPath. Repeat to resume at verified file boundaries. Conflicts, links and secrets stop the copy. Limit 4 GB per file. Use studio_project_add_to_machine for project setup. Send ignored files separately before launch or migration. A secret (.env, keystore or key, up to 1 MB) needs owner approval and travels encrypted with owner-only access. Never read, print or paste it. On awaiting_user end the turn, then repeat with approvalId. On running pass transferId alone to check progress.',
+    'Transfer over an existing Persi grant. Prefer a cheap local rebuild. Never use SSH, Remote Login, Tailscale, AirDrop, scp or rsync. Report any refusal verbatim to the coordinator or owner. Use "get" for a remote file or "send" for a local file. Without destinationPath a file lands in a new inbox folder. SHA-256 verified, no overwrites. Folders and large files work both ways. Omit folder for automatic detection. Resume with transferId or repeat the call. Check skipped and failed entries. Choosing a destination requires full access. The owner adds external drives to project folders. Use studio_project_add_to_machine for project setup. Send ignored files separately before launch or migration. A secret (.env, keystore or key, up to 1 MB) needs owner approval and travels encrypted with owner-only access. Never read, print or paste it. On awaiting_user end the turn, then repeat with approvalId. Use transferId alone for progress.',
   parameters: Schema.Struct({
     machine: Schema.optional(
       Schema.String.annotate({ description: "A machine id or label from studio_machine_list." }),
@@ -130,4 +143,20 @@ const FileChunkTool = Tool.make("studio_file_chunk", {
   .annotate(Tool.Destructive, false)
   .annotate(Tool.OpenWorld, false);
 
-export const FileTransferToolkit = Toolkit.make(FileTransferTool, FileOfferTool, FileChunkTool);
+const FileBulkTool = Tool.make("studio_file_bulk", {
+  ...shared,
+  description: "Internal fleet transfer control. Agents never call this.",
+  parameters: BulkParameters,
+  success: BulkResult,
+})
+  .annotate(Tool.Title, "Coordinate a transfer")
+  .annotate(Tool.Readonly, false)
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.OpenWorld, false);
+
+export const FileTransferToolkit = Toolkit.make(
+  FileTransferTool,
+  FileOfferTool,
+  FileChunkTool,
+  FileBulkTool,
+);

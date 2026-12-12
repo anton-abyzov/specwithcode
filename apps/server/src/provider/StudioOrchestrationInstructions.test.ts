@@ -116,6 +116,9 @@ describe("Persi orchestration provider instructions", () => {
       "the only route for moving a secret between machines",
       "do not fall back to SSH or Remote Login",
       "ahead of a launch or move",
+      "folders and large files",
+      "Resume with `transferId`",
+      "owner adds external drives to project folders",
       "your coordinator sends it",
       "x-apple.systempreferences:",
     ])
