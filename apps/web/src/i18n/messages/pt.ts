@@ -184,6 +184,7 @@ export const pt: Messages = {
   "limit.sentenceJoin": ". ",
   "limit.reset.unavailable": "Horário de reinício indisponível",
   "limit.reset.in": "Reinicia em {duration} ({clock})",
+  "limit.reset.monthlyEstimate": "Redefinição mensal prevista para {clock}",
   "limit.reset.at": "Reinicia às {clock}",
   "limit.next.waiting":
     "O reinício está perto, então esta thread espera e continua aqui em vez de trocar.",
@@ -191,7 +192,7 @@ export const pt: Messages = {
   "limit.next.continuesAtReset":
     "Esta thread continua sozinha no reinício, ou antes se o limite for liberado mais cedo.",
   "limit.next.continuingNow": "Continuando agora que o limite reiniciou.",
-  "limit.next.byRule": "Continuando com {label} pela regra do projeto.",
+  "limit.next.byRule": "O projeto tentará usar {label} se estiver disponível.",
   "limit.title.credits": "Créditos de API esgotados",
   "limit.title.included": "Limite de uso incluído atingido",
   "limit.title.usage": "Limite de uso atingido",

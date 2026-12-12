@@ -19,6 +19,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import * as Instances from "../provider/ProviderInstanceRegistry.ts";
 import * as Providers from "../provider/ProviderRegistry.ts";
+import { MachineLimitHandoff } from "./MachineLimitHandoff.ts";
 import { fallbackPolicyTestLayer } from "./providerFallbackPolicyTestHelpers.ts";
 import * as Projects from "../project/ProjectService.ts";
 import { provider } from "../studio/fixtures.ts";
@@ -2066,25 +2067,46 @@ describe("sweep switch path with a stale fallback read", () => {
     return { ...codex, usageLimits: { ...codex.usageLimits!, windows } };
   };
 
-  function harness(fresh: (at: number) => ServerProvider) {
+  function harness(fresh: (at: number) => ServerProvider, withPeer = false) {
     const state = {
       providers: [
         withUsage(provider(claudeId, "claudeAgent", stoppedAt), 100),
         codexAt(stoppedAt - 20 * 60_000),
       ],
       refreshed: [] as string[],
+      probes: [] as number[],
       dispatched: [] as OrchestrationV2ServerCommand[],
     };
     const deps = Layer.mergeAll(
       Layer.mock(Projects.ProjectService)({
         getById: () => Effect.succeed(Option.some(legacyProject)),
       }),
-      fallbackPolicyTestLayer(settings),
+      fallbackPolicyTestLayer(
+        withPeer
+          ? {
+              ...settings,
+              threadModelMode: "tracks",
+              modelLanes: {
+                routine: [limited.modelSelection, { instanceId: codexId, model: "gpt-6" }],
+                complex: [],
+              },
+              providerLimitMachineTargets: [
+                {
+                  environmentId: "other" as never,
+                  label: "Peer",
+                  modelSelection: limited.modelSelection,
+                },
+              ],
+            }
+          : settings,
+      ),
       Layer.mock(Providers.ProviderRegistry)({
         getProviders: Effect.sync(() => state.providers),
         refreshInstance: (id) =>
           Effect.gen(function* () {
             state.refreshed.push(id);
+            // A real usage probe never finishes at the instant the sweep started.
+            yield* TestClock.adjust("1 millis");
             const at = DateTime.toEpochMillis(yield* DateTime.now);
             state.providers = state.providers.map((entry) =>
               entry.instanceId === id ? fresh(at) : entry,
@@ -2110,8 +2132,36 @@ describe("sweep switch path with a stale fallback read", () => {
       yield* TestClock.setTime(stoppedAt + 30_000);
       const sweep = yield* makeSweep;
       return { state, sweep };
-    }).pipe(Effect.provide(deps), Effect.provideService(ProviderFallbackEnv, {}));
+    }).pipe(
+      Effect.provide(deps),
+      Effect.provideService(ProviderFallbackEnv, {}),
+      Effect.provideService(MachineLimitHandoff, {
+        bind: () => Effect.void,
+        consider: ({ nowMs }) =>
+          Effect.sync(() => {
+            state.probes.push(nowMs);
+            return "skipped" as const;
+          }),
+        holds: () => Effect.succeed(false),
+        localTurnBlocked: () => Effect.succeed(false),
+        candidates: () => Effect.die("No live peers"),
+      }),
+    );
   }
+
+  itEffect.effect("checks the local track after the read before asking a peer", () =>
+    Effect.gen(function* () {
+      const open = yield* harness(codexAt, true);
+      yield* open.sweep();
+      expect(open.state.refreshed).toEqual([codexId]);
+      expect(open.state.probes).toEqual([]);
+      expect(open.state.dispatched).toHaveLength(1);
+
+      const stale = yield* harness((at) => codexAt(at - 20 * 60_000), true);
+      yield* stale.sweep();
+      expect(stale.state.probes).toEqual([stoppedAt + 30_001]);
+    }),
+  );
 
   itEffect.effect("reads the signed-in fallback and moves the stopped thread to it", () =>
     Effect.gen(function* () {

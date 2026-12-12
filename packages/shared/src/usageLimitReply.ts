@@ -105,6 +105,8 @@ export function usageLimitReplyResetAt(text: string, nowMs: number): string | nu
   return DateTime.formatIso(reset);
 }
 
+export const MONTHLY_QUOTA_NOTICE = "Monthly quota used up on this provider.";
+
 /**
  * The short line shown for a limit notice reply instead of the raw text,
  * which carries an `Error:` prefix and a request id nobody needs.
@@ -113,7 +115,7 @@ export function usageLimitReplyNotice(text: string): string | null {
   if (!isUsageLimitReply(text)) return null;
   switch (noticeWindow(text)) {
     case "monthly":
-      return "Monthly quota used up on this provider.";
+      return MONTHLY_QUOTA_NOTICE;
     case "weekly":
       return "Weekly limit used up on this provider.";
     case "daily":

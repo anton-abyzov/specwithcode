@@ -187,6 +187,7 @@ export const de: Messages = {
   "limit.sentenceJoin": ". ",
   "limit.reset.unavailable": "Zeitpunkt des Zurücksetzens unbekannt",
   "limit.reset.in": "Wird in {duration} zurückgesetzt ({clock})",
+  "limit.reset.monthlyEstimate": "Voraussichtlicher monatlicher Reset am {clock}",
   "limit.reset.at": "Zurückgesetzt um {clock}",
   "limit.next.waiting":
     "Das Zurücksetzen steht kurz bevor, daher wartet dieser Thread und macht hier weiter, statt zu wechseln.",
@@ -194,7 +195,7 @@ export const de: Messages = {
   "limit.next.continuesAtReset":
     "Dieser Thread macht beim Zurücksetzen von selbst weiter, oder früher, wenn das Limit vorher frei wird.",
   "limit.next.continuingNow": "Das Limit wurde zurückgesetzt, es geht weiter.",
-  "limit.next.byRule": "Weiter mit {label} laut Projektregel.",
+  "limit.next.byRule": "Das Projekt versucht es mit {label}, falls verfügbar.",
   "limit.title.credits": "API-Guthaben aufgebraucht",
   "limit.title.included": "Inklusive Nutzungslimit erreicht",
   "limit.title.usage": "Nutzungslimit erreicht",

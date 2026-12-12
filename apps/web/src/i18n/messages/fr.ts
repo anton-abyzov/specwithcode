@@ -183,6 +183,7 @@ export const fr: Messages = {
   "limit.sentenceJoin": ". ",
   "limit.reset.unavailable": "Heure de réinitialisation inconnue",
   "limit.reset.in": "Réinitialisation dans {duration} ({clock})",
+  "limit.reset.monthlyEstimate": "Réinitialisation mensuelle prévue le {clock}",
   "limit.reset.at": "Réinitialisation à {clock}",
   "limit.next.waiting":
     "La réinitialisation est proche, donc ce fil attend et reprend ici au lieu de changer.",
@@ -190,7 +191,7 @@ export const fr: Messages = {
   "limit.next.continuesAtReset":
     "Ce fil reprend tout seul à la réinitialisation, ou plus tôt si la limite se libère avant.",
   "limit.next.continuingNow": "Reprise maintenant que la limite est réinitialisée.",
-  "limit.next.byRule": "Reprise avec {label} selon la règle du projet.",
+  "limit.next.byRule": "Le projet essaiera {label} si disponible.",
   "limit.title.credits": "Crédits API épuisés",
   "limit.title.included": "Limite d’utilisation incluse atteinte",
   "limit.title.usage": "Limite d’utilisation atteinte",

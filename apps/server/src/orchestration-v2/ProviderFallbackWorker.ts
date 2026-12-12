@@ -1576,7 +1576,12 @@ export const makeSweep = Effect.gen(function* () {
             !canTakeTurn(provider) &&
             provider.auth.status !== "unauthenticated" &&
             !firstRead.has(provider.instanceId) &&
-            ruleNamesInstance(rule, provider.instanceId),
+            (ruleNamesInstance(rule, provider.instanceId) ||
+              (isReviewWork(thread) &&
+                !isPerTokenProvider(provider) &&
+                rule.adversarialReview?.reviewers?.some(
+                  (entry) => entry.instanceId === provider.instanceId,
+                ))),
         )
         .map((provider) => provider.instanceId),
     );
@@ -2127,8 +2132,10 @@ export const makeSweep = Effect.gen(function* () {
         preswitchWindowHeld(sentIds, current.id, current.providerInstanceId, at);
       const idleHeld = (current: FallbackThread, commandId: string) =>
         sentIds.has(commandId) || windowHeld(current, now);
-      const stepFor = (current: FallbackThread) => {
-        const next = providerLimitStep(current, providersFor(current), resolved, now, options);
+      // A read can finish after the sweep began. Judging its timestamp
+      // against the start of the sweep would reject it as a future reading.
+      const stepFor = (current: FallbackThread, at: number) => {
+        const next = providerLimitStep(current, providersFor(current), resolved, at, options);
         return next?.type === "switch" &&
           next.command.type === "thread.model-selection.set" &&
           idleHeld(current, next.command.commandId)
@@ -2174,7 +2181,7 @@ export const makeSweep = Effect.gen(function* () {
             return yield* commit;
           }),
         );
-      let step = stepFor(thread);
+      let step = stepFor(thread, DateTime.toEpochMillis(yield* DateTime.now));
       // Every later read, step, handoff and retry needs a step, a stop that
       // could not open, or a limit stop under the switch rule.
       if (
@@ -2214,15 +2221,15 @@ export const makeSweep = Effect.gen(function* () {
           idleWithoutTarget,
         ))
       ) {
-        providers = yield* registry.getProviders;
-        step = stepFor(thread);
+        yield* rereadProviders;
+        step = stepFor(thread, DateTime.toEpochMillis(yield* DateTime.now));
       }
       if (
         step?.type === "switch" &&
         (yield* checkUnreportedTarget(step.command, providersFor(thread), now))
       ) {
-        providers = withSimulatedUsage(yield* registry.getProviders, now, env);
-        step = stepFor(thread);
+        yield* rereadProviders;
+        step = stepFor(thread, DateTime.toEpochMillis(yield* DateTime.now));
       }
       // Another machine whose provider has room goes first unless the
       // project puts this machine's fallback models first (0968).
@@ -2265,20 +2272,21 @@ export const makeSweep = Effect.gen(function* () {
       };
       // A parked chain moves to no other machine by itself either: its card's
       // "Continue on" is the one way on (1460 D-04).
+      const handoffAt = DateTime.toEpochMillis(yield* DateTime.now);
       const trigger =
         options.parked && stoppedOnLimit(thread)
           ? null
-          : triggerFor(thread, providersFor(thread), resolved, step?.type ?? null, now);
+          : triggerFor(thread, providersFor(thread), resolved, step?.type ?? null, handoffAt);
       // Asked before each target. A Stop made during the fleet probe or an
       // earlier attempt holds the move: no orchestrator check sits behind it,
       // so it reads afresh, and an unread Stop holds too.
       const admitHandoff = withCurrentPolicy(thread, (current, rule, currentProject) =>
         Effect.gen(function* () {
           if (yield* stopHoldsThread(current, true)) return false;
-          const at = DateTime.toEpochMillis(yield* DateTime.now);
           // The sign-ins are read again too: one that reset here while a machine
           // answered keeps the thread (1390 AC-37).
           yield* rereadProviders;
+          const at = DateTime.toEpochMillis(yield* DateTime.now);
           const own = teamRulesFilterProviders(
             yield* teamRulesForFolder(current.worktreePath ?? currentProject.workspaceRoot),
             providersFor(current, currentProject),
@@ -2315,7 +2323,7 @@ export const makeSweep = Effect.gen(function* () {
           trigger,
           providers: providersFor(thread),
           projectTitle: project.title,
-          nowMs: now,
+          nowMs: handoffAt,
           admit: admitHandoff,
         })) === "handled"
       )

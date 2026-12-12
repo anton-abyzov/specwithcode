@@ -13,7 +13,7 @@ import { ProviderFallbackEnv } from "../orchestration-v2/ProviderFallbackWorker.
 import { fallbackSelectionKey } from "@specweave-studio/shared/providerFallback";
 import { accountInGrant } from "../fleet/workGrantPolicy.ts";
 import { advisorHolds } from "../orchestration-v2/AdvisorFallback.ts";
-import { heldInstances } from "../orchestration-v2/UnopenableHolds.ts";
+import { heldInstances, heldLimitSources } from "../orchestration-v2/UnopenableHolds.ts";
 import { readIncrementReviewPolicy } from "../review/incrementReview.ts";
 import { selectionFamily } from "@specweave-studio/shared/adversarialReview";
 import { readBranchReviewRounds } from "../review/reviewBranch.ts";
@@ -2375,6 +2375,7 @@ const make = Effect.gen(function* () {
         policy: input.policy,
         nowMs,
         limitedInstanceIds: limited,
+        heldSelections: yield* heldLimitSources(nowMs),
       });
     });
 
