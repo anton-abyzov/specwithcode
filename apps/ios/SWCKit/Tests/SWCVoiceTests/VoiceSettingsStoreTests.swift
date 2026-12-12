@@ -128,6 +128,34 @@ import SWCWire
     #expect(!settings.worksWhenLocked, "An explicit answer counts whatever its values")
   }
 
+  @Test func aTapRechecksPermissionEvenWhenTheLastAnswerWasOff() async {
+    let settings = VoiceSettings(defaults: defaults())
+    let off = FixedStatus(VoiceStatus(liveKeySaved: true, liveAvailable: true, lockedPhoneVoice: false))
+    let on = FixedStatus(VoiceStatus(liveKeySaved: true, liveAvailable: true, lockedPhoneVoice: true))
+    #expect(await settings.enableLockedVoice(from: off) { true } == .needsPermission)
+    #expect(await settings.enableLockedVoice(from: on) { true } == .allowed)
+    #expect(settings.worksWhenLocked)
+    settings.worksWhenLocked = false
+    #expect(await settings.enableLockedVoice(from: FailingStatus()) { true } == .unavailable)
+    #expect(await settings.enableLockedVoice(from: nil) { true } == .unavailable)
+    #expect(await settings.enableLockedVoice(from: on) { false } == .unavailable)
+    #expect(!settings.worksWhenLocked)
+  }
+
+  @Test func offlineOrCancelledPermissionDoesNotEnableThePhone() async {
+    let settings = VoiceSettings(defaults: defaults())
+    let offline = FixedStatus(nil)
+    #expect(await settings.enableLockedVoice(from: offline) { true } == .unavailable)
+    let grant = FixedStatus(VoiceStatus(liveKeySaved: true, liveAvailable: true, lockedPhoneVoice: true))
+    let pending = Task { @MainActor in
+      await settings.enableLockedVoice(from: grant) { true }
+    }
+    pending.cancel()
+    #expect(await pending.value == .unavailable)
+    #expect(!settings.worksWhenLocked)
+    #expect(!settings.lockedPhoneReady)
+  }
+
   @Test func noSourceReadsAsUnavailable() async {
     let settings = VoiceSettings(defaults: defaults())
     settings.apply(VoiceStatus(liveKeySaved: true, liveAvailable: true, lockedPhoneVoice: true))
@@ -138,7 +166,7 @@ import SWCWire
 
 @MainActor final class FixedStatus: VoiceStatusSource {
   let status: VoiceStatus?
-  init(_ status: VoiceStatus) { self.status = status }
+  init(_ status: VoiceStatus?) { self.status = status }
   func voiceStatus() async -> VoiceStatus? { status }
 }
 

@@ -65,7 +65,28 @@ public final class VoiceSettings {
   public static let lockedSubtitle = "Anyone who can use Persi from your Lock Screen or paired Watch can ask about your work and request actions. Your usual approvals still require a tap."
   public static let watchPauseLine = "If your iPhone pauses a conversation in the background, start it again on your Apple Watch."
   public static let noSpend = "Shown once your computer counts it"
-  public static let notYetLine = "GPT-Live and Talk while locked arrive with a Persi update on your computer."
+  public enum LockedCheck: Equatable, Sendable {
+    case allowed, needsPermission, unavailable
+
+    public var guidance: String? {
+      switch self {
+      case .allowed: nil
+      case .needsPermission: "On your Mac, open Persi → Settings → Persi and turn on “Talk while your iPhone is locked”. Then tap the switch here again."
+      case .unavailable: "Couldn’t check permission. Open Persi on your Mac, then tap the switch again."
+      }
+    }
+  }
+
+  /// Only a fresh answer from the same voice host can enable this phone.
+  /// A cached grant can outlive a revocation, a host change or a disconnect.
+  public func enableLockedVoice(from source: (any VoiceStatusSource)?, stillCurrent: () -> Bool) async -> LockedCheck {
+    guard let source, case let .answered(answer) = await source.voiceAnswer(),
+          !Task.isCancelled, stillCurrent() else { return .unavailable }
+    apply(answer)
+    guard answer.lockedPhoneVoice else { return .needsPermission }
+    worksWhenLocked = true
+    return .allowed
+  }
 
   /// What the computer last reported. GPT-Live and the locked-phone key need
   /// its voice RPCs (1690 T-04 to T-06); until it says they are ready, both
@@ -102,7 +123,9 @@ public final class VoiceSettings {
 
   public func refresh(from source: (any VoiceStatusSource)?) async {
     guard let source else { return apply(.unavailable, explicit: false) }
-    switch await source.voiceAnswer() {
+    let answer = await source.voiceAnswer()
+    guard !Task.isCancelled else { return }
+    switch answer {
     case let .answered(status): apply(status)
     // A failed call is not a "no" from the owner: keep the switch.
     case .failed: apply(.unavailable, explicit: false)
