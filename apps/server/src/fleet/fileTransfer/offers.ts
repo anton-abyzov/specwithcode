@@ -4,6 +4,8 @@
  * to serve or receive, for whom. An offer is good only for the machine that
  * asked for it, and lapses an hour after its last use.
  */
+import * as Fs from "node:fs/promises";
+import * as Path from "node:path";
 import * as NodeCrypto from "node:crypto";
 
 import {
@@ -63,12 +65,14 @@ interface Serving {
 interface Receiving {
   readonly kind: "receive";
   readonly incoming: IncomingFile;
+  readonly folderFile: string | undefined;
   readonly sha256: string | null;
   readonly chunks: number;
   readonly key: ReceivingKey | null;
   /** Set by the last chunk; a repeat of it after a lost answer gets the same outcome. */
   finishing: Promise<string> | null;
   cancelled: boolean;
+  settled: boolean;
 }
 type Offer = (Serving | Receiving) & { readonly owner: string; lastUsed: number };
 
@@ -105,16 +109,17 @@ export class FileOffers {
   private async sweep() {
     await sweepStaging(inboxFolder(this.stateDir), this.now());
     for (const [id, offer] of this.offers) {
-      const finished = offer.kind === "serve" ? offer.finished : offer.finishing !== null;
+      const finished = offer.kind === "serve" ? offer.finished : offer.settled;
       if (this.now() - offer.lastUsed >= (finished ? FINISHED_IDLE_MS : OFFER_IDLE_MS))
         await this.close(id, offer);
     }
-    // A served file holds nothing open, so an idle one gives way before anyone is refused.
+    // Keep replay answers until capacity is needed. Never evict an in-flight publish.
     for (const [id, offer] of this.offers) {
       if (this.offers.size < MAX_OFFERS) break;
       if (
-        offer.kind === "serve" &&
-        (offer.finished || this.now() - offer.lastUsed >= EVICTABLE_IDLE_MS)
+        offer.kind === "serve"
+          ? offer.finished || this.now() - offer.lastUsed >= EVICTABLE_IDLE_MS
+          : offer.settled
       )
         await this.close(id, offer);
     }
@@ -184,6 +189,7 @@ export class FileOffers {
       readonly sha256?: string | undefined;
       readonly secret: boolean;
       readonly destinationPath?: string | undefined;
+      readonly folderFile?: string | undefined;
     },
   ) {
     await this.sweep();
@@ -211,6 +217,8 @@ export class FileOffers {
       inbox,
       id: offerId,
     });
+    if (input.folderFile !== undefined && input.folderFile !== final)
+      throw new FileTransferRefusal("The destination changed while opening the folder transfer.");
     if (await isCredentialLocation(final, this.baseDir, this.stateDir))
       throw new FileTransferRefusal(
         `${input.destinationPath ?? final} is in a credential or app folder. Omit destinationPath to receive it in the transfer inbox.`,
@@ -227,11 +235,13 @@ export class FileOffers {
     this.offers.set(offerId, {
       kind: "receive",
       incoming,
+      folderFile: input.folderFile,
       sha256: input.sha256 ?? null,
       chunks: chunkCount(input.sizeBytes),
       key,
       finishing: null,
       cancelled: false,
+      settled: false,
       owner: caller.coordinatorEnvironmentId,
       lastUsed: this.now(),
     });
@@ -300,15 +310,32 @@ export class FileOffers {
       return { path: null };
     }
     // Reserve finalization before yielding. An overlapping retry joins this write and publish.
-    offer.finishing = written.then(async () => {
-      if (offer.cancelled) {
-        await offer.incoming.abandon();
-        throw new FileTransferRefusal("That transfer was cancelled before publication.");
-      }
-      return offer.incoming.finish(offer.sha256).catch((cause: unknown) => {
-        throw writeFailure(cause);
+    offer.finishing = written
+      .then(async () => {
+        if (offer.cancelled) {
+          await offer.incoming.abandon();
+          throw new FileTransferRefusal("That transfer was cancelled before publication.");
+        }
+        if (offer.folderFile !== undefined) {
+          const parent = Path.dirname(offer.folderFile);
+          if (
+            !caller.mayCarrySecrets ||
+            !caller.roots.some((root) => isWithin(root, offer.folderFile!)) ||
+            (await Fs.realpath(parent).catch(() => null)) !== parent
+          ) {
+            await offer.incoming.abandon();
+            throw new FileTransferRefusal(
+              "The destination or grant changed during the folder transfer.",
+            );
+          }
+        }
+        return offer.incoming.finish(offer.sha256).catch((cause: unknown) => {
+          throw writeFailure(cause);
+        });
+      })
+      .finally(() => {
+        offer.settled = true;
       });
-    });
     return { path: await offer.finishing };
   }
 }
