@@ -1,3 +1,4 @@
+import * as TestClock from "effect/testing/TestClock";
 // @effect-diagnostics globalDate:off -- drives the chrome_* handlers with a fake extension and a fake fleet.
 import { TeamRules, teamRulesOf } from "../../../teamRules/TeamRules.ts";
 import {
@@ -800,6 +801,44 @@ describe("chrome_peer", () => {
 });
 
 describe("payment actions", () => {
+  it.effect("starts the retry window at the answer and preserves it across a cloud hold", () =>
+    Effect.gen(function* () {
+      const cards = cardThreads();
+      const a = machineA(null, true, cards.layer);
+      yield* a.call("dual", "chrome_open", { url: "https://console.cloud.google.com/" });
+      a.chrome!.target = SHUT_DOWN;
+      a.chrome!.paymentProbe = {
+        origin: "https://console.cloud.google.com",
+        payment: true,
+        amount: "$42",
+        payee: "Merchant",
+        documentId: 1,
+      };
+      const click = () => a.exit("dual", "chrome_click", { ref: "e1" });
+      expect(Exit.isFailure(yield* click())).toBe(true);
+      yield* TestClock.adjust("3 minutes");
+      cards.answer("Allow once", 180000);
+      expect(Exit.isFailure(yield* click())).toBe(true);
+      expect(cards.recorded[1]!.requestId).toMatch(/^cloud-delete:/);
+      expect(clicksOf(a.chrome!)).toBe(0);
+      cards.answer(ALLOW_LABEL, 180000);
+      expect(Exit.isSuccess(yield* click())).toBe(true);
+      expect(cards.recorded).toHaveLength(2);
+      expect(clicksOf(a.chrome!)).toBe(1);
+      expect(Exit.isFailure(yield* click())).toBe(true);
+      expect(clicksOf(a.chrome!)).toBe(1);
+    }),
+  );
+  it.effect("surfaces a missing tab without asking for payment", () =>
+    Effect.gen(function* () {
+      const cards = cardThreads();
+      const a = machineA(null, true, cards.layer);
+      const result = yield* a.exit("no-tab", "chrome_click", { ref: "e1" });
+      expect(JSON.stringify(result)).toContain("tab_not_found");
+      expect(cards.recorded).toHaveLength(0);
+    }),
+  );
+
   it.effect("binds one confirmation to the checkout and one retry", () =>
     Effect.gen(function* () {
       const cards = cardThreads();

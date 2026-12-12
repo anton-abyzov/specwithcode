@@ -1,3 +1,4 @@
+import { stringifyJson } from "../../json.ts";
 import {
   CommandId,
   NodeId,
@@ -90,9 +91,10 @@ export function paymentPage(value: unknown): Payment | null {
 export const PAYMENT_ALLOW = "Allow once";
 const takeover = "I'll take over";
 const ttl = 2 * 60_000;
-// A grant is spendable only by the process that issued it, once. Removing
-// the nonce synchronously before dispatch prevents concurrent retry/replay.
-const issued = new Map<string, number>();
+// Record consumption synchronously, only after the person answers. Entries
+// expire when the answer does. A restart changes the salt and invalidates
+// all earlier grants, so a stale read cannot recreate a spent grant.
+const spent = new Map<string, number>();
 const salt = randomBytes(32);
 const refuse = (message: string) =>
   new OrchestratorMcpFailure({ code: "invalid_request", message });
@@ -150,9 +152,9 @@ export const checkPayment = Effect.fn("mcp.checkPayment")(function* (
     .getThreadRecords(threadId, ["runs", "runtimeRequests"])
     .pipe(Effect.mapError(() => fail));
   const now = DateTime.toEpochMillis(yield* DateTime.now);
-  for (const [id, expiry] of issued) if (expiry <= now) issued.delete(id);
+  for (const [id, expiry] of spent) if (expiry <= now) spent.delete(id);
   const digest = sha256(
-    [salt, JSON.stringify([threadId, target, action, page, canAllow ? input : null])],
+    [salt, stringifyJson([threadId, target, action, page, canAllow ? input : null])],
     "hex",
   );
   const prefix = "payment:v1:" + digest + ":";
@@ -175,7 +177,15 @@ export const checkPayment = Effect.fn("mcp.checkPayment")(function* (
       answer === PAYMENT_ALLOW ||
       (Array.isArray(answer) && answer.length === 1 && answer[0] === PAYMENT_ALLOW);
     if (canAllow && last.status === "resolved" && allowed) {
-      if (issued.delete(base(last.id))) return;
+      const id = base(last.id);
+      if (!spent.has(id)) {
+        spent.set(id, DateTime.toEpochMillis(last.resolvedAt) + ttl);
+        // Only a confirmed pre-action cloud hold may release the reservation.
+        // An ambiguous network failure might have completed the purchase.
+        return () => {
+          spent.delete(id);
+        };
+      }
     } else
       return yield* refuse("The user did not authorize this action. Leave the payment to them.");
   }
@@ -183,9 +193,6 @@ export const checkPayment = Effect.fn("mcp.checkPayment")(function* (
   if (!run || run.rootNodeId === null || run.providerInstanceId !== scope.thread.providerInstanceId)
     return yield* fail;
   const id = prefix + String(cards.length + 1);
-  // Register before yielding to the dispatch so a delayed duplicate cannot
-  // restore a spent grant. Idempotent dispatch uses the same command id.
-  if (canAllow && !issued.has(id)) issued.set(id, now + ttl);
   yield* threads
     .dispatch({
       type: "user_input_request.record",

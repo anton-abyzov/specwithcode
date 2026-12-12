@@ -504,15 +504,23 @@ const dispatchChrome = <N extends ChromeToolName>(action: N, input: Record<strin
       // thread's own cards, and never from the agent's arguments. One card
       // covers the host and kind of resource, whichever tool asked.
       const probeInput = { expression: PAYMENT_PROBE, tabId: input.tabId, profile: input.profile };
+      let releaseOnCloudHold: (() => void) | undefined;
       const act = (approved?: string) =>
         Effect.gen(function* () {
-          const page = yield* (
-            target.kind === "local"
-              ? runLocal(threadId, "chrome_evaluate", probeInput)
-              : forward(target.machine, threadId, "chrome_evaluate", probeInput)
-          ).pipe(Effect.orElseSucceed(() => null));
+          releaseOnCloudHold = undefined;
+          const page = yield* Effect.gen(function* () {
+            if (target.kind === "local")
+              return yield* runLocal(threadId, "chrome_evaluate", probeInput);
+            return yield* forward(target.machine, threadId, "chrome_evaluate", probeInput);
+          }).pipe(
+            Effect.catch((error) =>
+              isChromeFailure(error) && (error.code === "page_error" || error.code === "timeout")
+                ? Effect.succeed(null)
+                : Effect.fail(error),
+            ),
+          );
           const pinned = { ...input, tabId: page?.tabId, profile: page?.profile };
-          yield* checkPayment(
+          releaseOnCloudHold = yield* checkPayment(
             scope,
             page?.value,
             action,
@@ -549,6 +557,9 @@ const dispatchChrome = <N extends ChromeToolName>(action: N, input: Record<strin
           }),
         );
         if (result.ok) return result.value;
+        // No click or key was dispatched. Recheck the same page and grant on
+        // retry, including when the cloud question needs a later turn.
+        releaseOnCloudHold?.();
         yield* settleHeldCloudClick(
           scope,
           result.held,

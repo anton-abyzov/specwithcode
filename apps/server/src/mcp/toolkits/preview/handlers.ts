@@ -6,6 +6,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Schema from "effect/Schema";
 import {
+  OrchestratorMcpFailure,
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
   PREVIEW_RECORDING_STOP_TIMEOUT_MS,
   PreviewAutomationRecordingTransferError,
@@ -63,8 +64,7 @@ const invoke = Effect.fn("PreviewToolkit.invoke")(function* <A>(
   tabId?: PreviewTabId,
 ): Effect.fn.Return<
   { result: A; toolIcon?: ToolActivityIcon },
-  | import("@specweave-studio/contracts").PreviewAutomationError
-  | import("@specweave-studio/contracts").OrchestratorMcpFailure,
+  import("@specweave-studio/contracts").PreviewAutomationError | OrchestratorMcpFailure,
   | McpInvocationContext.McpInvocationContext
   | PreviewAutomationBroker.PreviewAutomationBroker
   | ThreadManagement.ThreadManagementService
@@ -74,28 +74,37 @@ const invoke = Effect.fn("PreviewToolkit.invoke")(function* <A>(
   let targetTabId = tabId;
   if (["click", "press", "type", "evaluate"].includes(operation)) {
     if (targetTabId === undefined) {
-      const status = yield* broker
-        .invoke<PreviewAutomationStatus>({
-          scope,
-          operation: "status",
-          input: {},
-          updateCurrentTab: false,
-        })
-        .pipe(Effect.orElseSucceed(() => null));
+      const status = yield* broker.invoke<PreviewAutomationStatus>({
+        scope,
+        operation: "status",
+        input: {},
+        updateCurrentTab: false,
+      });
       targetTabId = status?.tabId ?? undefined;
     }
-    const page =
-      targetTabId === undefined
-        ? null
-        : yield* broker
-            .invoke<unknown>({
-              scope,
-              operation: "evaluate",
-              input: { expression: PAYMENT_PROBE },
-              tabId: targetTabId,
-              updateCurrentTab: false,
-            })
-            .pipe(Effect.orElseSucceed(() => null));
+    if (targetTabId === undefined)
+      return yield* new OrchestratorMcpFailure({
+        code: "invalid_request",
+        message: "No active preview tab was found. Call preview_open first.",
+      });
+    const page = yield* broker
+      .invoke<unknown>({
+        scope,
+        operation: "evaluate",
+        input: { expression: PAYMENT_PROBE },
+        tabId: targetTabId,
+        updateCurrentTab: false,
+      })
+      .pipe(
+        Effect.catch((error) =>
+          error._tag === "PreviewAutomationExecutionError" ||
+          error._tag === "PreviewAutomationTimeoutError" ||
+          error._tag === "PreviewAutomationMalformedResponseError" ||
+          error._tag === "PreviewAutomationResultTooLargeError"
+            ? Effect.succeed(null)
+            : Effect.fail(error),
+        ),
+      );
     yield* checkPayment(scope, page, "preview_" + operation, String(targetTabId), input);
   }
   const result = yield* broker.invoke<A>({
