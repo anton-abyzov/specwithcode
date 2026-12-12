@@ -5,7 +5,7 @@
  */
 import { CHATGPT_USAGE_URL } from "./usageLimits.ts";
 
-type ProviderUsageLinkKind = "claude" | "chatgpt" | "copilot" | "cursor";
+type ProviderUsageLinkKind = "claude" | "chatgpt" | "copilot" | "cursor" | "devin";
 
 export interface ProviderUsageLink {
   readonly kind: ProviderUsageLinkKind;
@@ -15,6 +15,11 @@ export interface ProviderUsageLink {
 }
 
 const LINKS: Record<ProviderUsageLinkKind, ProviderUsageLink> = {
+  devin: {
+    kind: "devin",
+    url: "https://windsurf.com/subscription/manage-plan",
+    label: "Devin usage",
+  },
   claude: { kind: "claude", url: "https://claude.ai/settings/usage", label: "Claude usage" },
   chatgpt: { kind: "chatgpt", url: CHATGPT_USAGE_URL, label: "ChatGPT usage" },
   copilot: {
@@ -53,6 +58,9 @@ export function providerUsageLink(input: {
     BY_DRIVER[driver] ??
     (acp && /github-copilot|\bcopilot\b/i.test(input.agentId ?? input.label ?? "")
       ? "copilot"
+      : undefined) ??
+    (acp && /^(?:acpRegistry_)?devin(?:_\d+)?$/i.test(input.agentId ?? input.label ?? "")
+      ? "devin"
       : undefined) ??
     (acp && /^cursor/i.test(input.agentId ?? "") ? "cursor" : undefined);
   return kind ? LINKS[kind] : null;

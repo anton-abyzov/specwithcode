@@ -42,7 +42,9 @@ export function providerFilterKeyOf(source: ProviderGroupSource): string {
 /** A provider's name as the Usage page reads it: Cost's label, or the registry agent's. */
 export function providerSourceLabel(source: ProviderGroupSource): string {
   const group = providerGroupOf(source);
-  return group.driver === REGISTRY_DRIVER ? group.label : driverLabel(String(source.driver));
+  return group.key === "deepseek" || group.driver === REGISTRY_DRIVER
+    ? group.label
+    : driverLabel(String(source.driver));
 }
 
 /** Empty selection keeps everything. */

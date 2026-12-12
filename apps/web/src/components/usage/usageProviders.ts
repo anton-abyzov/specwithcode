@@ -45,6 +45,24 @@ export const PROVIDER_PRESENTATION = {
     color: "#8c7bd1",
     driverKind: ProviderDriverKind.make("antigravity"),
   },
+  deepseek: {
+    label: "DeepSeek",
+    color: "#536dfe",
+    driverKind: ProviderDriverKind.make("deepseek"),
+  },
+  gemini: { label: "Gemini CLI", color: "#4285f4", driverKind: ProviderDriverKind.make("gemini") },
+  copilot: {
+    label: "GitHub Copilot",
+    color: "#78909c",
+    driverKind: ProviderDriverKind.make("copilot"),
+  },
+  devin: { label: "Devin", color: "#239f9f", driverKind: ProviderDriverKind.make("devin") },
+  muse: { label: "Muse Code", color: "#b38438", driverKind: ProviderDriverKind.make("muse") },
+  other: {
+    label: "Other recorded providers",
+    color: "#7d8892",
+    driverKind: ProviderDriverKind.make("other"),
+  },
 } satisfies Record<UsageProviderKind, UsageProviderPresentation>;
 
 /** Stable provider reading order across charts, summaries, tables, and hover rows. */

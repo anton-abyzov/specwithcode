@@ -286,7 +286,13 @@ function resolveRate(table: RateTable, model: string): ModelRate | null {
 /** The parts of a transcript record that decide its price. */
 export type PricedRecord = Pick<
   UsageRecord,
-  "model" | "rateModel" | "totals" | "speed" | "reportedCostUsd" | "oneHourCacheCreationTokens"
+  | "unpriceable"
+  | "model"
+  | "rateModel"
+  | "totals"
+  | "speed"
+  | "reportedCostUsd"
+  | "oneHourCacheCreationTokens"
 >;
 
 export interface PricedUsage {
@@ -344,6 +350,7 @@ export function priceUsage(
     categoryCostUsd: null,
     speedPremiumUsd: 0,
   });
+  if (record.unpriceable) return unsplit(0, "unpriced");
   const rate = override ?? lookupRate(table, record.rateModel ?? model);
   if (rate === null) {
     return reported === null ? unsplit(0, "unpriced") : unsplit(reported, "providerReported");
@@ -380,6 +387,7 @@ export function cacheSavingsUsd(
   record: PricedRecord,
   overrides?: RateTable,
 ): number {
+  if (record.unpriceable) return 0;
   const rate =
     overrides?.get(record.model.trim()) ?? lookupRate(table, record.rateModel ?? record.model);
   if (rate === null) return 0;

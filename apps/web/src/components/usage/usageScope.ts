@@ -57,7 +57,14 @@ export const SCOPE_FILTER_LABEL: Record<UsageScopeFilter, string> = {
 };
 
 const DRIVER_BY_KIND = Object.fromEntries(
-  PROVIDER_ORDER.map((kind) => [kind, String(PROVIDER_PRESENTATION[kind].driverKind)]),
+  PROVIDER_ORDER.map((kind) => [
+    kind,
+    kind === "copilot" || kind === "gemini"
+      ? "acpRegistry:" + kind
+      : kind === "devin"
+        ? "acpRegistry:agent:devin"
+        : String(PROVIDER_PRESENTATION[kind].driverKind),
+  ]),
 ) as Record<UsageProviderKind, string>;
 
 export function driverOfUsageKind(kind: UsageProviderKind): string {

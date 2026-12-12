@@ -104,6 +104,7 @@ import {
   type UsagePagePreferences,
 } from "./usagePagePreferences";
 
+import { RecordedUsageCoverage } from "./RecordedUsageCoverage";
 import { UsageCostBasis } from "./UsageCostBasis";
 import { UsageScopeBar } from "./UsageScopeBar";
 import { UsageEnvironmentFilter } from "./UsageEnvironmentFilter";
@@ -113,7 +114,6 @@ import {
   driverOfUsageKind,
   driversWithoutCost,
   notAppliedNotes,
-  usageKindOfDriver,
   usageKindsOfDrivers,
 } from "./usageScope";
 import {
@@ -319,7 +319,7 @@ export function UsagePage({
     ...(metric === "cost" || metric === "tokens"
       ? driversWithoutCost(filters.drivers, providersWithUsage(fullMerged.providers)).map(
           (driver) =>
-            `No measured ${metric === "cost" ? "cost" : "tokens"} for ${providerLabel(driver)} in this range${usageKindOfDriver(driver) === null ? ": it keeps no readable token history here" : ""}.`,
+            `No measured ${metric === "cost" ? "cost" : "tokens"} for ${providerLabel(driver)} in this range.`,
         )
       : []),
     ...(rangeIsPast && !showingLimits
@@ -1023,11 +1023,16 @@ export function UsagePage({
                     onOpenLimits={() => selectMetric("limits")}
                   />
                 ) : null}
+                <RecordedUsageCoverage
+                  environments={selectedEnvironments}
+                  selected={selectedKinds}
+                  filtered={filters.drivers.size > 0}
+                />
                 {billing.untracked.length > 0 ? (
                   <p className="text-xs text-muted-foreground">
-                    <span className="font-medium text-foreground">Not in these totals: </span>
-                    {billing.untracked.join(", ")}. These providers do not report readable token
-                    history here.
+                    <span className="font-medium text-foreground">Other sources </span>
+                    {billing.untracked.join(", ")}. Only recorded turns with token counts contribute
+                    to totals.
                   </p>
                 ) : null}
                 <section className="flex flex-col gap-2">

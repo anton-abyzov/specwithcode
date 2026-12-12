@@ -142,6 +142,9 @@ function accountKey(
   email: string | undefined,
   limits?: ServerProviderUsageLimits,
 ): string | null {
+  // Copilot supplies the login + plan digest even for an external CLI sign-in.
+  if (limits?.subscriptionKey?.startsWith("copilot:sha256:"))
+    return `${driver}:subscription:${limits.subscriptionKey}`;
   const normalizedEmail = email?.trim().toLowerCase();
   if (normalizedEmail) return `${driver}:${normalizedEmail}`;
   return limits?.credentialFingerprint

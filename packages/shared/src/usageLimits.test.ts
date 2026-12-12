@@ -113,6 +113,38 @@ describe("pools", () => {
   };
   const laptop = { entry: { target: { label: "Laptop" } } };
 
+  it("pools Copilot CLI routes by subscription and keeps other plans separate", () => {
+    const route = (id: string, key: string, usedPercent: number, minutes: number) =>
+      provider({
+        driver: ProviderDriverKind.make("acpRegistry"),
+        instanceId: ProviderInstanceId.make(id),
+        auth: { status: "unknown" },
+        usageLimits: {
+          subscriptionKey: "copilot:sha256:" + key,
+          checkedAt: new Date(Date.parse(checkedAt) + minutes * 60000).toISOString(),
+          windows: [{ ...weekly, usedPercent }],
+        },
+      });
+    const accounts = collectLimitAccounts(
+      new Map([
+        [
+          EnvironmentId.make("env"),
+          {
+            ...laptop,
+            serverConfig: {
+              providers: [
+                route("one", "a", 100, 0),
+                route("two", "a", 70, 1),
+                route("three", "b", 30, 2),
+              ],
+            },
+          },
+        ],
+      ]),
+    );
+    expect(accounts.map((a) => a.limits.windows[0]?.usedPercent).sort()).toEqual([30, 70]);
+  });
+
   it("merges one account reported natively on two environments and by a hub into one entry", () => {
     const native = provider({
       driver: claude,

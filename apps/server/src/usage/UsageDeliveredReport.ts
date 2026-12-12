@@ -59,6 +59,7 @@ import * as ThreadIncrementProgressService from "../project/ThreadIncrementProgr
 import { INCREMENTS_DIR } from "../project/ThreadReports.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import { deepSeekInstance } from "./recordedUsage.ts";
 import { totalsForTurn } from "./projectUsageAggregation.ts";
 import { resolveModelAliases } from "./usageAggregation.ts";
 import {
@@ -242,7 +243,9 @@ const make = Effect.gen(function* () {
       };
     };
     const driverOfInstance = (instanceId: string): string =>
-      instances.get(instanceId)?.driver ?? configured[instanceId]?.driver ?? instanceId;
+      deepSeekInstance(currentSettings.providerInstances, instanceId)
+        ? "deepseek"
+        : (instances.get(instanceId)?.driver ?? configured[instanceId]?.driver ?? instanceId);
 
     // A day starts up to 14 hours before its UTC date, so read a day of slack.
     const turnsSinceIso = DateTime.formatIso(

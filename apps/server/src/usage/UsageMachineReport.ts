@@ -57,6 +57,7 @@ import * as ServerConfig from "../config.ts";
 import { RpcInstrumentation } from "../observability/RpcInstrumentation.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import { deepSeekInstance } from "./recordedUsage.ts";
 import { totalsForTurn } from "./projectUsageAggregation.ts";
 import {
   CLAUDE_SESSION_OWNERS_FILE,
@@ -166,7 +167,12 @@ export const make = Effect.gen(function* () {
       const now = yield* Clock.currentTimeMillis;
       for (const provider of current) {
         // Only a signed-in instance names an account; a signed-out one keeps its last span.
-        if (provider.auth.status !== "authenticated") continue;
+        if (
+          provider.auth.status !== "authenticated" &&
+          (provider.auth.status === "unauthenticated" ||
+            !provider.usageLimits?.subscriptionKey?.startsWith("copilot:sha256:"))
+        )
+          continue;
         if (recordSighting(spans, provider.instanceId, usageAccountKey(provider), now)) {
           version += 1;
         }
@@ -360,9 +366,14 @@ export const make = Effect.gen(function* () {
     // An attempt records its instance, not its driver: the registry or the
     // settings name the driver, and a default instance is named after it.
     const driverOfInstance = (instanceId: string): string =>
-      instances.get(instanceId)?.driver ?? configured[instanceId]?.driver ?? instanceId;
+      deepSeekInstance(currentSettings.providerInstances, instanceId)
+        ? "deepseek"
+        : (instances.get(instanceId)?.driver ?? configured[instanceId]?.driver ?? instanceId);
     const signedInKey = (provider: ServerProvider | undefined): string | null =>
-      provider !== undefined && provider.auth.status === "authenticated"
+      provider !== undefined &&
+      (provider.auth.status === "authenticated" ||
+        (provider.auth.status !== "unauthenticated" &&
+          provider.usageLimits?.subscriptionKey?.startsWith("copilot:sha256:")))
         ? usageAccountKey(provider)
         : null;
 
@@ -393,7 +404,8 @@ export const make = Effect.gen(function* () {
       return makeAccountResolver({
         spans: owners.map((id): readonly AccountSpan[] => spans.get(id) ?? []),
         readings: driverInstances.length <= 1 ? (readingsByDriver.get(driver) ?? []) : null,
-        currentAccountKey: new Set(signedIn).size === 1 ? signedIn[0]! : null,
+        currentAccountKey:
+          driver !== "acpRegistry" && new Set(signedIn).size === 1 ? signedIn[0]! : null,
         unknownAccountKey,
       });
     };
@@ -525,7 +537,10 @@ export const make = Effect.gen(function* () {
       let resolve = turnResolvers.get(instanceId);
       if (resolve === undefined) {
         // With nobody signed in, the instance itself is what the turns share.
-        resolve = resolverFor(driver, [instanceId], `${driver}:instance:${instanceId}`);
+        resolve =
+          driver === "deepseek"
+            ? () => ({ accountKey: `deepseek:instance:${instanceId}`, rule: "unknown" as const })
+            : resolverFor(driver, [instanceId], `${driver}:instance:${instanceId}`);
         turnResolvers.set(instanceId, resolve);
       }
       const turnUsage = Option.getOrUndefined(decodeTurnUsage(row.usage_json ?? ""));
