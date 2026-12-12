@@ -226,7 +226,7 @@ try {
         }
       }
       if (-not $sumsFound) {
-        Fail "specweave-studio $version has no release archive for win32-$arch; releases before the self-contained CLI can only be installed with 'npm install -g specweave-studio@$version'"
+        Fail "specweave-studio $version has no release archive for win32-$arch; releases before the self-contained CLI can only be installed with 'npm install -g specwithcode@$version'"
       }
       if (-not $expected) { Fail "$archive is not listed in $($sumsFiles -join ' or ')" }
       Fetch "$baseUrl/v$version/$archive" (Join-Path $staging $archive) -progress
