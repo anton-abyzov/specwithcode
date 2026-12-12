@@ -1965,8 +1965,11 @@ export const makeSweep = Effect.gen(function* () {
       new Set(snapshot.threads.map((thread) => thread.id)),
     );
     yield* Ref.set(limitChains, chainsNow);
+    // Advisor refusals still inform capacity, but only the consult may act on
+    // the child. This also excludes open failures and idle return moves.
+    const workers = snapshot.threads.filter((thread) => thread.purpose !== "advisor");
     const { stops: unopenable, failures: openFailures } = yield* unopenableStops(
-      snapshot.threads,
+      workers,
       providers,
     );
     // The selection that could not open counts as tried for the stop it answered.
@@ -2018,9 +2021,7 @@ export const makeSweep = Effect.gen(function* () {
         coordinators.set(coordinatorThreadId, shell);
         return shell;
       });
-    for (const listed of snapshot.threads) {
-      // The advisor has its own order, caller exclusions and one result delivery.
-      if (listed.purpose === "advisor" && listed.lastErrorClass === "usage_limit") continue;
+    for (const listed of workers) {
       const thread = yield* withRequestDetail(listed);
       let found = projectsById.get(thread.projectId);
       if (found === undefined) {

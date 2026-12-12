@@ -223,7 +223,10 @@ const limitAttempt = (threadId: ThreadId, taskId: string, name: string) =>
               message: "Grok usage limit reached. Try again later.",
               code: "-32003",
               retryable: null,
-              resetAt: null,
+              resetAt:
+                name === "first"
+                  ? DateTime.formatIso(DateTime.subtract(now, { seconds: 1 }))
+                  : null,
             },
           },
         },

@@ -3263,12 +3263,13 @@ const make = Effect.gen(function* () {
       );
     const blocked = (childThreadId: ThreadId) =>
       threadManagement.getThreadShell(childThreadId).pipe(
-        Effect.map(
-          (shell) =>
-            shell !== null && shell.deletedAt === null && shell.pendingRuntimeRequest !== null,
+        Effect.map((shell) =>
+          shell !== null && shell.deletedAt === null && shell.pendingRuntimeRequest !== null
+            ? shell.modelSelection
+            : null,
         ),
-        Effect.catch(() => Effect.succeed(false)),
-        Effect.catchCause(() => Effect.succeed(false)),
+        Effect.catch(() => Effect.succeed(null)),
+        Effect.catchCause(() => Effect.succeed(null)),
       );
     /**
      * A child that asked for an approval or an answer nobody gives an

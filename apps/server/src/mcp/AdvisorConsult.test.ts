@@ -412,7 +412,7 @@ function fake(input: {
       Effect.sync(() => {
         calls.archived.push(ids);
       }),
-    blocked: (childThreadId) => Effect.succeed(input.blocked?.has(childThreadId) ?? false),
+    blocked: (childThreadId) => Effect.succeed(input.blocked?.has(childThreadId) ? fable : null),
     serialize: (effect) => effect,
     abandon: (task) =>
       Effect.sync(() => {
@@ -628,10 +628,16 @@ describe("consultAdvisor", () => {
     let checks = 0;
     const blockedLater: typeof ports = {
       ...ports,
-      blocked: () => Effect.sync(() => ++checks > 1),
+      blocked: () =>
+        Effect.sync(() =>
+          ++checks > 1
+            ? { instanceId: ProviderInstanceId.make("muse"), model: "muse-wonder-1.0" }
+            : null,
+        ),
     };
     const result = await Effect.runPromise(consultAdvisor(blockedLater, {}));
     expect(result.status).toBe("failed");
+    expect(result.advisorModel).toEqual({ instanceId: "muse", model: "muse-wonder-1.0" });
     expect(calls.waits.map((wait) => wait.taskId)).toEqual(["a1"]);
     expect(calls.abandoned).toEqual([{ taskId: "a1", childThreadId: "thread:child:a1" }]);
   });

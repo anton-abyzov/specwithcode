@@ -63,19 +63,20 @@ export const makeAdvisorFallback = Effect.gen(function* () {
       const limits = yield* AdvisorLimits;
       const key = fallbackSelectionKey(run.modelSelection);
       const reset = Date.parse(resetAt ?? "");
-      const until = Number.isFinite(reset)
-        ? reset
-        : DateTime.toEpochMillis(run.completedAt ?? now) + LIMIT_SOURCE_BACKOFF_MS;
+      const until =
+        Number.isFinite(reset) && reset > nowMs
+          ? reset
+          : DateTime.toEpochMillis(run.completedAt ?? now) + LIMIT_SOURCE_BACKOFF_MS;
       if (Option.isNone(registry) || Option.isNone(settings)) return null;
       const catalog = yield* registry.value.getProviders;
       // Grok's rate_limit stop names no model window. The same account can
       // serve many Complex entries, so changing only its model is no escape.
-      const grok = catalog.some(
-        (p) => p.instanceId === run.providerInstanceId && p.driver === "grok",
+      const grokAccounts = new Set(
+        catalog.filter((p) => p.driver === "grok").map((p) => p.instanceId),
       );
       limits.set(key, {
         until: Math.max(until, limits.get(key)?.until ?? 0),
-        ...(grok ? { account: run.providerInstanceId } : {}),
+        ...(grokAccounts.has(run.providerInstanceId) ? { account: run.providerInstanceId } : {}),
       });
       const row = yield* projects.getShell(parent.projectId);
       if (Option.isNone(row)) return null;
@@ -94,8 +95,11 @@ export const makeAdvisorFallback = Effect.gen(function* () {
       });
       const holds = yield* advisorHolds(nowMs);
       // Never revisit a source within one consult, even if a reset just passed.
-      for (const attempt of attempts)
+      for (const attempt of attempts) {
         holds.heldSelections.add(fallbackSelectionKey(attempt.modelSelection));
+        if (grokAccounts.has(attempt.providerInstanceId))
+          holds.limitedInstanceIds.add(attempt.providerInstanceId);
+      }
       const capable = new Set(yield* adapters.list());
       for (const provider of providers)
         if (!capable.has(provider.instanceId)) holds.limitedInstanceIds.add(provider.instanceId);
