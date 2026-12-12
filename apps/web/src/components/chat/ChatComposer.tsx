@@ -1216,6 +1216,11 @@ import { serverEnvironment } from "../../state/server";
 import type { ReviewCommentContext } from "../../reviewCommentContext";
 import { isAppSheetOpen } from "../ui/appSheetState";
 import { composerDraftStartOptions } from "./composerModelPick";
+import {
+  clearWorkspaceProviderRefresh,
+  isWorkspaceProviderRefreshFresh,
+  recordWorkspaceProviderRefresh,
+} from "./workspaceProviderRefreshCache";
 
 const WORKSPACE_SNAPSHOT_RETRY_COOLDOWN_MS = 10_000;
 
@@ -2410,12 +2415,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     key: string;
     notBefore: number;
   } | null>(null);
-  // Per thread: opening a thread checks again for skills installed outside
-  // the app. The server scans only a snapshot older than a minute.
-  const workspaceRefreshScopeKey =
+  // Per workspace+provider: opening a thread checks for skills installed outside
+  // the app at most once per minute (matching the server's snapshot freshness window).
+  const workspaceRefreshTtlKey =
     gitCwd && selectedProviderEntry
-      ? `${environmentId}:${selectedProviderEntry.instanceId}:${gitCwd}:${activeThreadId ?? ""}`
+      ? `${environmentId}:${selectedProviderEntry.instanceId}:${gitCwd}`
       : null;
+  const workspaceRefreshScopeKey =
+    workspaceRefreshTtlKey !== null ? `${workspaceRefreshTtlKey}:${activeThreadId ?? ""}` : null;
   const workspaceSlashCommandsPending =
     selectedProviderStatus?.workspaceSnapshots?.some(
       (snapshot) => snapshot.cwd === gitCwd && snapshot.slashCommandsPending === true,
@@ -2442,14 +2449,18 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       gitCwd,
     );
     if (hadWorkspaceSnapshotRef.current && !hasWorkspaceSnapshot) {
+      if (workspaceRefreshTtlKey !== null) {
+        clearWorkspaceProviderRefresh(workspaceRefreshTtlKey);
+      }
       workspaceRefreshKeyRef.current = null;
       setWorkspaceRefreshRetry(null);
     }
     hadWorkspaceSnapshotRef.current = hasWorkspaceSnapshot;
-  }, [gitCwd, selectedProviderStatus]);
+  }, [gitCwd, selectedProviderStatus, workspaceRefreshTtlKey]);
   useEffect(() => {
     const key = workspaceRefreshScopeKey;
-    if (!key || !gitCwd || !selectedProviderEntry) return;
+    const ttlKey = workspaceRefreshTtlKey;
+    if (!key || !ttlKey || !gitCwd || !selectedProviderEntry) return;
     const hasWorkspaceSnapshot = hasCompleteProviderWorkspaceSnapshot(
       selectedProviderStatus,
       gitCwd,
@@ -2458,10 +2469,23 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     if (hasWorkspaceSnapshot) {
       workspaceRefreshKeyRef.current = key;
       setWorkspaceRefreshRetry(null);
-      void refreshProviders({
-        environmentId,
-        input: { instanceId: selectedProviderEntry.instanceId, cwd: gitCwd },
-      });
+      if (!isWorkspaceProviderRefreshFresh(ttlKey)) {
+        const startedAt = Date.now();
+        recordWorkspaceProviderRefresh(ttlKey, startedAt);
+        void refreshProviders({
+          environmentId,
+          input: { instanceId: selectedProviderEntry.instanceId, cwd: gitCwd },
+        }).then(
+          (result) => {
+            if (result._tag !== "Success") {
+              clearWorkspaceProviderRefresh(ttlKey, startedAt);
+            }
+          },
+          () => {
+            clearWorkspaceProviderRefresh(ttlKey, startedAt);
+          },
+        );
+      }
       return;
     }
     const retry = workspaceRefreshRetry;
@@ -2487,7 +2511,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           ),
           gitCwd,
         );
-      if (!hasWorkspaceSnapshot && workspaceRefreshKeyRef.current === key) {
+      if (hasWorkspaceSnapshot) {
+        recordWorkspaceProviderRefresh(ttlKey);
+      } else if (workspaceRefreshKeyRef.current === key) {
         retryLater();
       }
     }, retryLater);
@@ -2499,6 +2525,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     selectedProviderEntry,
     workspaceRefreshRetry,
     workspaceRefreshScopeKey,
+    workspaceRefreshTtlKey,
   ]);
   const selectedProviderModels = useMemo<ReadonlyArray<ServerProvider["models"][number]>>(
     () => selectedProviderEntry?.models ?? [],

@@ -826,3 +826,27 @@ describe("a listed thread whose own run is over", () => {
     });
   });
 });
+
+it("returns 0 immediately from runningSubagentCount when a parent has no child shells or backed projected records", () => {
+  const lone = shell("lone", COORDINATOR);
+  const unrelated = shell("other", COORDINATOR);
+  expect(runningSubagentCount([lone, unrelated], lone)).toBe(0);
+  expect(
+    runningSubagentCount([lone, unrelated], lone, undefined, [
+      {
+        id: "runless",
+        childThreadId: null,
+        threadId: "lone",
+        title: "Starting",
+        prompt: "",
+        status: "running",
+        origin: "provider_native",
+        providerInstanceId: "codex",
+        model: null,
+        result: null,
+        startedAt: null,
+        completedAt: null,
+      } as never,
+    ]),
+  ).toBe(0);
+});

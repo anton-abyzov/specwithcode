@@ -288,4 +288,3 @@ it("shows the matching child agent details and refreshes them when the agent set
   await act(async () => renderer.update(cloneElement(panel)));
   expect(text()).toContain("Lineage · 1 running");
 });
-

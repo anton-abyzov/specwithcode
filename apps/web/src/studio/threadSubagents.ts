@@ -315,6 +315,14 @@ export function runningSubagentCount(
   projected: readonly ProjectedSubagent[] = [],
   unreachable?: ReadonlySet<string>,
 ): number {
+  const backedProjected =
+    projected.length === 0 ? projected : projected.filter((agent) => agent.childThreadId !== null);
+  if (
+    backedProjected.length === 0 &&
+    !lineageIndex(shells, parent.environmentId, coordinatorIds).children.has(parent.id)
+  ) {
+    return 0;
+  }
   return workingSubagentEntryCount(
     threadSubagentEntries({
       parent,
@@ -322,7 +330,7 @@ export function runningSubagentCount(
       coordinatorIds,
       unreachable,
       // Records without a loaded backing thread are counted by the popover, not the list.
-      projected: projected.filter((agent) => agent.childThreadId !== null),
+      projected: backedProjected,
     }).filter((entry) => entry.childThreadId !== null),
   );
 }
