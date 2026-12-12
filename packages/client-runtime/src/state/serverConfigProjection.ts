@@ -4,6 +4,7 @@ import {
   type ServerConfigStreamEvent,
 } from "@specweave-studio/contracts";
 import * as Effect from "effect/Effect";
+import * as Equal from "effect/Equal";
 import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
 import * as Ref from "effect/Ref";
@@ -68,6 +69,47 @@ export function withCopilotProviderIcons(config: ServerConfig): ServerConfig {
     return { ...provider, iconUrl };
   });
   return changed ? { ...config, providers } : config;
+}
+
+// Each status frame decodes a fresh catalog even when only a quota or
+// timestamp changed. A UI callback retaining a prior frame should not keep
+// another copy of every workspace's skills. Compare only with the last frame
+// for this machine, without a global cache or serialized copies.
+function reuseCatalogs(
+  previous: ServerConfig["providers"],
+  incoming: ServerConfig["providers"],
+): ServerConfig["providers"] {
+  if (!previous?.length || previous === incoming) return incoming;
+  const byId = new Map(previous.map((provider) => [provider.instanceId, provider]));
+  return incoming.map((provider) => {
+    const prior = byId.get(provider.instanceId);
+    if (!prior || prior.driver !== provider.driver || prior === provider) return provider;
+    const { workspaceSnapshots, skills, slashCommands, models } = provider;
+    const workspaces = new Map(prior.workspaceSnapshots?.map((entry) => [entry.cwd, entry]));
+    return {
+      ...provider,
+      ...(skills && Equal.equals(skills, prior.skills) ? { skills: prior.skills } : {}),
+      ...(models && Equal.equals(models, prior.models) ? { models: prior.models } : {}),
+      ...(slashCommands && Equal.equals(slashCommands, prior.slashCommands)
+        ? { slashCommands: prior.slashCommands }
+        : {}),
+      ...(workspaceSnapshots === undefined
+        ? {}
+        : {
+            workspaceSnapshots: workspaceSnapshots.map((entry) => {
+              const old = workspaces.get(entry.cwd);
+              if (!old || old === entry) return entry;
+              return {
+                ...entry,
+                skills: Equal.equals(entry.skills, old.skills) ? old.skills : entry.skills,
+                slashCommands: Equal.equals(entry.slashCommands, old.slashCommands)
+                  ? old.slashCommands
+                  : entry.slashCommands,
+              };
+            }),
+          }),
+    };
+  });
 }
 
 export function applyServerConfigProjection(
@@ -148,7 +190,7 @@ function applyServerConfigEvent(
         return {
           config: {
             ...config,
-            providers: event.payload.providers,
+            providers: reuseCatalogs(config.providers, event.payload.providers),
             ...(event.payload.teamRules === undefined
               ? {}
               : { teamRules: event.payload.teamRules }),
