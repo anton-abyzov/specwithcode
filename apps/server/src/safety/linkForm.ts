@@ -30,7 +30,7 @@ export function linkForm(raw: string): string {
   if (checked.link.scheme === "http") warnings.push("the link does not use HTTPS");
   return warnings.length
     ? `Warning: ${warnings.join("; ")}. ${scope}`
-    : `Link form checked. ${scope}`;
+    : `Requested link form checked. ${scope}`;
 }
 
 /** Blank tabs, history and environment ports have no named URL to check. */

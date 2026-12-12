@@ -11,7 +11,25 @@ import {
   parseThreadSegmentFromAttachmentId,
 } from "../../../attachmentStore.ts";
 import * as ServerConfig from "../../../config.ts";
-import { claimPreviewRecording, normalizePreviewOpenInput } from "./handlers.ts";
+import { claimPreviewRecording, normalizePreviewOpenInput, previewLinkCheck } from "./handlers.ts";
+
+describe("previewLinkCheck", () => {
+  it("checks the destination preview resolves for open and both navigate forms", () => {
+    expect(previewLinkCheck("open", { url: "bücher.de" })).toMatchObject({
+      linkCheck: expect.stringContaining("Punycode"),
+    });
+    expect(previewLinkCheck("navigate", { url: "localhost:5173" })).toMatchObject({
+      linkCheck: expect.stringContaining("HTTPS"),
+    });
+    expect(
+      previewLinkCheck("navigate", { target: { kind: "url", url: "user:pass@аpple.example" } }),
+    ).toMatchObject({ linkCheck: expect.stringMatching(/sign-in.*mixes scripts/) });
+    expect(
+      previewLinkCheck("navigate", { target: { kind: "environment-port", port: 5173 } }),
+    ).toEqual({});
+    expect(previewLinkCheck("open", {})).toEqual({});
+  });
+});
 
 describe("normalizePreviewOpenInput", () => {
   it("leaves an unstated visibility for the client preference to decide", () => {

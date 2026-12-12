@@ -1,10 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@effect/vitest";
 import { linkForm, namedLinkCheck } from "./linkForm.ts";
 
 describe("named browser links", () => {
   it("reports the limits of the check and skips history and blank tabs", () => {
     expect(linkForm("https://example.org")).toBe(
-      "Link form checked. No threat list was consulted.",
+      "Requested link form checked. No threat list was consulted.",
     );
     expect(namedLinkCheck(undefined)).toEqual({});
   });

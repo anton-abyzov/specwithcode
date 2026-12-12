@@ -1,3 +1,4 @@
+import { normalizePreviewUrl } from "@specweave-studio/shared/preview";
 import { namedLinkCheck } from "../../../safety/linkForm.ts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -99,6 +100,32 @@ const invoke = Effect.fn("PreviewToolkit.invoke")(function* <A>(
   };
 });
 
+export function previewLinkCheck(
+  operation: PreviewAutomationOperation,
+  input: Record<string, unknown>,
+) {
+  if (operation !== "open" && operation !== "navigate") return {};
+  const target = input.target;
+  const raw =
+    input.url ??
+    (target &&
+    typeof target === "object" &&
+    "kind" in target &&
+    target.kind === "url" &&
+    "url" in target
+      ? target.url
+      : undefined);
+  if (typeof raw !== "string") return {};
+  let url: string;
+  try {
+    url = normalizePreviewUrl(raw);
+  } catch {
+    // Leave invalid input to the browser's existing validation.
+    return namedLinkCheck(raw);
+  }
+  return namedLinkCheck(url);
+}
+
 const invokeTargeted = <A extends object>(
   operation: PreviewAutomationOperation,
   input: {
@@ -107,7 +134,7 @@ const invokeTargeted = <A extends object>(
   },
   timeoutMs?: number,
 ) => {
-  const check = operation === "open" || operation === "navigate" ? namedLinkCheck(input.url) : {};
+  const check = previewLinkCheck(operation, input);
   const { tabId, ...operationInput } = input;
   return invoke<A>(operation, operationInput, timeoutMs, tabId).pipe(
     Effect.map(({ result, toolIcon }) => ({
