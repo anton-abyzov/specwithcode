@@ -1,4 +1,11 @@
-import type { OrchestrationV2AppThread, OrchestrationV2Run } from "@specweave-studio/contracts";
+import { latestRootProviderFailure } from "@specweave-studio/shared/orchestrationV2ThreadError";
+import { isAdvisorGatewayFailure } from "./AdvisorGateway.ts";
+import type {
+  OrchestrationV2AppThread,
+  OrchestrationV2Run,
+  OrchestrationV2ProviderFailure,
+  OrchestrationV2TurnItem,
+} from "@specweave-studio/contracts";
 import { resolveAdvisor } from "@specweave-studio/shared/advisor";
 import { fitCodexSpeed } from "@specweave-studio/shared/codexSpeed";
 import { resolveProjectSettings } from "@specweave-studio/shared/projectSettings";
@@ -55,18 +62,12 @@ export const makeAdvisorFallback = Effect.gen(function* () {
     parent: OrchestrationV2AppThread,
     run: OrchestrationV2Run,
     attempts: readonly OrchestrationV2Run[],
-    resetAt: string | null | undefined,
+    failure: OrchestrationV2ProviderFailure,
+    errors: readonly OrchestrationV2TurnItem[],
   ) =>
     Effect.gen(function* () {
       const now = yield* DateTime.now;
       const nowMs = DateTime.toEpochMillis(now);
-      const limits = yield* AdvisorLimits;
-      const key = fallbackSelectionKey(run.modelSelection);
-      const reset = Date.parse(resetAt ?? "");
-      const until =
-        Number.isFinite(reset) && reset > nowMs
-          ? reset
-          : DateTime.toEpochMillis(run.completedAt ?? now) + LIMIT_SOURCE_BACKOFF_MS;
       if (Option.isNone(registry) || Option.isNone(settings)) return null;
       const catalog = yield* registry.value.getProviders;
       // Grok's rate_limit stop names no model window. The same account can
@@ -74,10 +75,19 @@ export const makeAdvisorFallback = Effect.gen(function* () {
       const grokAccounts = new Set(
         catalog.filter((p) => p.driver === "grok").map((p) => p.instanceId),
       );
-      limits.set(key, {
-        until: Math.max(until, limits.get(key)?.until ?? 0),
-        ...(grokAccounts.has(run.providerInstanceId) ? { account: run.providerInstanceId } : {}),
-      });
+      if (failure.class === "usage_limit") {
+        const limits = yield* AdvisorLimits;
+        const key = fallbackSelectionKey(run.modelSelection);
+        const reset = Date.parse(failure.resetAt ?? "");
+        const until =
+          Number.isFinite(reset) && reset > nowMs
+            ? reset
+            : DateTime.toEpochMillis(run.completedAt ?? now) + LIMIT_SOURCE_BACKOFF_MS;
+        limits.set(key, {
+          until: Math.max(until, limits.get(key)?.until ?? 0),
+          ...(grokAccounts.has(run.providerInstanceId) ? { account: run.providerInstanceId } : {}),
+        });
+      }
       const row = yield* projects.getShell(parent.projectId);
       if (Option.isNone(row)) return null;
       const project = row.value;
@@ -97,7 +107,11 @@ export const makeAdvisorFallback = Effect.gen(function* () {
       // Never revisit a source within one consult, even if a reset just passed.
       for (const attempt of attempts) {
         holds.heldSelections.add(fallbackSelectionKey(attempt.modelSelection));
-        if (grokAccounts.has(attempt.providerInstanceId))
+        // A broken gateway rules out this account for the consult only.
+        if (
+          grokAccounts.has(attempt.providerInstanceId) ||
+          isAdvisorGatewayFailure(latestRootProviderFailure(attempt, errors))
+        )
           holds.limitedInstanceIds.add(attempt.providerInstanceId);
       }
       const capable = new Set(yield* adapters.list());
