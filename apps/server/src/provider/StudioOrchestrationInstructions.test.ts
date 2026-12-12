@@ -27,12 +27,9 @@ describe("Persi orchestration provider instructions", () => {
     // Moved out of the per-turn prose; the tool carries it to whoever calls it.
     assert.include(
       DelegateTaskTool.description,
-      "call delegate_task again with the original brief",
+      "Each review round is a new delegate_task call with the original brief",
     );
-    assert.include(
-      DelegateTaskTool.description,
-      "not the target for starting another delegated review round",
-    );
+    assert.include(DelegateTaskTool.description, "never a studio_thread_send to childThreadId");
     assert.include(ScheduleTaskTool.description, "STRUCTURED OBJECT, never JSON text");
     assert.include(ScheduleTaskTool.description, "bindToCurrentThread=true");
     assert.notInclude(STUDIO_CODE_ORCHESTRATION_INSTRUCTIONS, "everyMs");
@@ -62,7 +59,7 @@ describe("Persi orchestration provider instructions", () => {
     // The Settings menu line (about 130 tokens, built from the shared map) stops
     // agents sending people to areas that no longer exist, such as
     // the retired Agents area (1762).
-    assert.isAtMost(STUDIO_CODE_ORCHESTRATION_INSTRUCTIONS.length, 4_480);
+    assert.isAtMost(STUDIO_CODE_ORCHESTRATION_INSTRUCTIONS.length, 4_520);
   });
 
   it("tells every provider and both roles never to put a review round to the user (1677)", () => {
@@ -114,9 +111,10 @@ describe("Persi orchestration provider instructions", () => {
   it("gives one route for a file on another machine", () => {
     for (const phrase of [
       "rebuild it when its sources and toolchain are here",
-      "`studio_file_transfer`, never SSH, chat or logs",
+      "Never move files over SSH, chat or logs",
       "never ask to enable SSH, Remote Login, Tailscale, AirDrop",
-      "the only route for secrets",
+      "the only route for moving a secret between machines",
+      "do not fall back to SSH or Remote Login",
       "ahead of a launch or move",
       "your coordinator sends it",
       "x-apple.systempreferences:",
@@ -155,7 +153,7 @@ describe("Persi orchestration provider instructions", () => {
       fallback.slice(0, fallback.indexOf("</studio_code_instructions>")),
       /\d+\.\d+\.\d+/,
     );
-    assert.notMatch(fallback, /update SpecWithCode/i);
+    assert.notMatch(fallback, /update (?:Persi|SpecWithCode)/i);
     // Agents without the bridge are not told about it.
     assert.notInclude(STUDIO_CODE_ORCHESTRATION_INSTRUCTIONS, "approval prompts are disabled");
     assert.notInclude(

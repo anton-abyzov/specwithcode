@@ -205,14 +205,14 @@ const rows: ReadonlyArray<
   ],
   [
     "R12 a held repository, warm",
-    "route a feature request to the SpecWithCode project",
+    "route a feature request to the SpecWithCode project", // persi-rename-keep: repository name
     warm,
     ["specweave: specwithcode -> specwithcode, repository, exact"],
     [],
   ],
   [
     "R12 a held repository, cold",
-    "route a feature request to the SpecWithCode project",
+    "route a feature request to the SpecWithCode project", // persi-rename-keep: repository name
     cold,
     [],
     [],
@@ -295,8 +295,8 @@ const rows: ReadonlyArray<
     [],
   ],
   ["R23 no edit distance", "Install the PDF skill for me.", warm, [], []],
-  // Gadget's goal says SpecWithCode; a goal is never a name source.
-  ["R24 a goal is never a name", "Fix SpecWithCode", [candidate("Gadget", "/w/gadget")], [], []],
+  // A name in Gadget's goal cannot identify the project.
+  ["R24 a goal is never a name", "Fix SpecWithCode", [candidate("Gadget", "/w/gadget")], [], []], // persi-rename-keep: repository name
   // Only the first 8,000 characters are matched, cut at a word.
   [
     "R26 an archived project yields the word to a live one",

@@ -79,6 +79,9 @@ export const RequestSpecweaveSetupResult = Schema.Struct({
 });
 export type RequestSpecweaveSetupResult = typeof RequestSpecweaveSetupResult.Type;
 
-/** The orchestration line and the launch tools' description (AC-06). */
+/**
+ * The no-SpecWeave rule (AC-06). Since 1757 no tool description concatenates it:
+ * the increment parameter and request_specweave_setup state it.
+ */
 export const SPECWEAVE_SETUP_INSTRUCTION =
   "In a project without SpecWeave, when the user asks for a plan, a spec or an increment, call request_specweave_setup and end your turn; never run `specweave create-increment` there.";

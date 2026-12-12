@@ -11,14 +11,20 @@
     "839602c74dbd58626c0fc8081379ae584aafabc5",
     "1c75728fbbe49bd38d250e306633c238a4e673ed",
     "a4631cf4ac2b7a1dc72575346fe1bd87828496d3",
-    "722be77e8547f912b1e4de1e9016821603258136"
+    "722be77e8547f912b1e4de1e9016821603258136",
+    "944ad3cc9285c0b9582aa6f10ec8630922e5b7dd",
+    "9711da37d267f69028045000a98eb81d78c46d41",
+    "bd3b86240eb4e7464a06fae703be126150eb243d",
+    "13d45472d7015b3847d84c048d9980950cd600a6"
   ],
   "reasons": {
     "product-identity-metadata": "Exact reviewed product identity replacements in provider initialization metadata, repository origin URLs, instruction keys/wrappers and deterministic message IDs; protocol frames, ID suffixes/references and user prose preserved.",
     "type-import": "Exact @t3tools/contracts to @specweave-studio/contracts type/module import rename; test fixture behavior unchanged.",
     "strict-regex-product-identity": "Exact /^msg_t3_turn_/ to /^msg_studio_turn_/ expected prefix rename, retaining equally strict protocol assertion.",
-    "product-name-prose": "Original product name replaced by SpecWithCode in comments, assertion messages and the contracts import of fixture helpers; replay behavior unchanged.",
-    "studio-test-assertion": "Reviewed product-name rename followed by a reviewed Studio change to the assertions this replay helper makes about Studio's own orchestration; recorded provider bytes are untouched."
+    "product-name-prose": "Product name updates in comments, assertion messages and contracts imports. Replay behavior unchanged.",
+    "studio-test-assertion": "Replay helpers track app-specific assertions and wait conditions. Recorded provider replies are unchanged.",
+    "agent-sender": "Three outbound turn requests identify the sending agent. Recorded provider replies are unchanged.",
+    "interrupt-wait": "The interrupt step waits for the background roster to clear before reading the result."
   },
   "entries": [
     {
@@ -83,6 +89,15 @@
       "reviewedMode": "100644",
       "reviewCommit": "e9a3cb08f2a073e594699446e7c28d67b5cb2f2a",
       "reason": "product-name-prose"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/testkit/fixtures/claude_background_task_interrupt/input.ts",
+      "upstreamSha256": "af94bcb2c34d70390c36f942e969451b41eaaac8ee9aa7b2d65ee1c29b0140bd",
+      "reviewedSha256": "340ccd392051db7bad7f89aa226151ce18e5ee68a7370c048cde7836dc7a0a9a",
+      "upstreamMode": "100644",
+      "reviewedMode": "100644",
+      "reviewCommit": "9711da37d267f69028045000a98eb81d78c46d41",
+      "reason": "interrupt-wait"
     },
     {
       "path": "apps/server/src/orchestration-v2/testkit/fixtures/claude_background_task_interrupt/output.ts",
@@ -231,11 +246,11 @@
     {
       "path": "apps/server/src/orchestration-v2/testkit/fixtures/delegated_task_status/codex_transcript.ndjson",
       "upstreamSha256": "c53d40949d7b24383eabd12d0328129d587317bb14374c2d4fb0583e56d1365c",
-      "reviewedSha256": "22874e42d1c7e4a7755765c5934f38155a4451d5654c78fce5a9f2492802d219",
+      "reviewedSha256": "8f2a1aed859bbcdfe21638404d76350fb5322e26d4cf350247d05979a2a2e512",
       "upstreamMode": "100644",
       "reviewedMode": "100644",
-      "reviewCommit": "e9a3cb08f2a073e594699446e7c28d67b5cb2f2a",
-      "reason": "product-identity-metadata"
+      "reviewCommit": "bd3b86240eb4e7464a06fae703be126150eb243d",
+      "reason": "agent-sender"
     },
     {
       "path": "apps/server/src/orchestration-v2/testkit/fixtures/grok_auto_blocked_command/grok_transcript.ndjson",
@@ -249,10 +264,10 @@
     {
       "path": "apps/server/src/orchestration-v2/testkit/fixtures/grok_auto_blocked_command/output.ts",
       "upstreamSha256": "d8eda60a3b859f098d10b1e4870e71cba1528e1e6d0f447b8bac8108b0098891",
-      "reviewedSha256": "d1e5187412d97801df503fb9e65126e7988f98ef37ea021990130d4a38c58c1d",
+      "reviewedSha256": "e50bfbc4c17e80893037e814be2ed606b24ad19fdbdf04b20c35da73e70bbc8e",
       "upstreamMode": "100644",
       "reviewedMode": "100644",
-      "reviewCommit": "9d03b0c63a2611aaff707d7b55a344de27437387",
+      "reviewCommit": "bd3b86240eb4e7464a06fae703be126150eb243d",
       "reason": "product-name-prose"
     },
     {
@@ -366,11 +381,11 @@
     {
       "path": "apps/server/src/orchestration-v2/testkit/fixtures/index.ts",
       "upstreamSha256": "5e29af10831f2eca1ff4e352ce44fcbe34699999316d370c5fc2d16e17238e70",
-      "reviewedSha256": "505e750d9d57cb749d535b9032789e77f68a587b87182f29584e29f2c475547e",
+      "reviewedSha256": "b735a01a7843cfa2f64ab32a4958428e2ab0acac312a137ea0e1c42cdef8ac1e",
       "upstreamMode": "100644",
       "reviewedMode": "100644",
-      "reviewCommit": "e9a3cb08f2a073e594699446e7c28d67b5cb2f2a",
-      "reason": "type-import"
+      "reviewCommit": "bd3b86240eb4e7464a06fae703be126150eb243d",
+      "reason": "product-name-prose"
     },
     {
       "path": "apps/server/src/orchestration-v2/testkit/fixtures/message_steering/claude_output.ts",
@@ -519,10 +534,10 @@
     {
       "path": "apps/server/src/orchestration-v2/testkit/fixtures/opencode2_background/input.ts",
       "upstreamSha256": "aec65e71d9a1b7e3b35aecd3d65baa857e2707369d3c494b01379c9b48459263",
-      "reviewedSha256": "6a4ba55fcb21bb8fcd87a3708f2bf72b70c98f29980d864fe42777e892e7b0c3",
+      "reviewedSha256": "02a08a435d2f576c9ac4231659562d7c8016db7581d0327c84294ec8ad4e6009",
       "upstreamMode": "100644",
       "reviewedMode": "100644",
-      "reviewCommit": "e9a3cb08f2a073e594699446e7c28d67b5cb2f2a",
+      "reviewCommit": "bd3b86240eb4e7464a06fae703be126150eb243d",
       "reason": "product-name-prose"
     },
     {
@@ -537,10 +552,10 @@
     {
       "path": "apps/server/src/orchestration-v2/testkit/fixtures/opencode2_background/output.ts",
       "upstreamSha256": "d7c0fc2bc9dc0d02dff53c96ebba155911bfe4f7ed36e8a255cbbbb5c733b065",
-      "reviewedSha256": "7e27c22cd34df6a81b9cb7019b62cd4baa115de3aab9ddf8774d7d1c79a079c1",
+      "reviewedSha256": "eb154ad302ac9c33d939de5def733e2cfb029418ac09c1def671a0e7b2972475",
       "upstreamMode": "100644",
       "reviewedMode": "100644",
-      "reviewCommit": "e9a3cb08f2a073e594699446e7c28d67b5cb2f2a",
+      "reviewCommit": "bd3b86240eb4e7464a06fae703be126150eb243d",
       "reason": "product-name-prose"
     },
     {
@@ -600,10 +615,10 @@
     {
       "path": "apps/server/src/orchestration-v2/testkit/fixtures/opencode2_inbox/output.ts",
       "upstreamSha256": "4a4bfa23282aafdfccba48c7158b0fd434f2b0237e58740bf1d16855c8edd8db",
-      "reviewedSha256": "115b4c9251d6e8685a567b575fe171895d5361c16d2fbb1aad44e152f62e023a",
+      "reviewedSha256": "41f79d07b6cc4cd004cb850a12970bb54dff740c7825892c39fcfd7d84700ae7",
       "upstreamMode": "100644",
       "reviewedMode": "100644",
-      "reviewCommit": "e9a3cb08f2a073e594699446e7c28d67b5cb2f2a",
+      "reviewCommit": "bd3b86240eb4e7464a06fae703be126150eb243d",
       "reason": "strict-regex-product-identity"
     },
     {
@@ -690,10 +705,10 @@
     {
       "path": "apps/server/src/orchestration-v2/testkit/fixtures/opencode2_resume_after_restart/output.ts",
       "upstreamSha256": "cbded808b579accbac3804cacd016dc5ebc235e4a860c4e9947def9a0ba0f3ec",
-      "reviewedSha256": "9d4f6a86166cec414cf86703e207eeeb07b6d0e825a64247d792ad15cff2b7ca",
+      "reviewedSha256": "c03579c9e0ca0bda95f357f6b5de06dacc844dfac0718ec956bc3c700d160d5a",
       "upstreamMode": "100644",
       "reviewedMode": "100644",
-      "reviewCommit": "e9a3cb08f2a073e594699446e7c28d67b5cb2f2a",
+      "reviewCommit": "bd3b86240eb4e7464a06fae703be126150eb243d",
       "reason": "product-name-prose"
     },
     {
@@ -1023,10 +1038,10 @@
     {
       "path": "apps/server/src/orchestration-v2/testkit/fixtures/shared.ts",
       "upstreamSha256": "e32bdcc5823d9c8cbc65570f8ad1ab00b67cc3cdd9b2401b25e38bcf59882cc4",
-      "reviewedSha256": "75de0d8e56b4e7cdda0a3250cdbcd2a27d2bc8bbe3085d33e78cdb0fdcd2abbb",
+      "reviewedSha256": "3a3f43c2feb278e99556e720d23cdbb83fae96ac449d6b3044a83b77760e9690",
       "upstreamMode": "100644",
       "reviewedMode": "100644",
-      "reviewCommit": "1c75728fbbe49bd38d250e306633c238a4e673ed",
+      "reviewCommit": "bd3b86240eb4e7464a06fae703be126150eb243d",
       "reason": "studio-test-assertion"
     },
     {
@@ -1428,11 +1443,11 @@
     {
       "path": "apps/server/src/orchestration-v2/testkit/fixtures/todo_list/codex_output.ts",
       "upstreamSha256": "61db2467b1a66503e6b441388ac673558ebd5ce3b0a18dc307fe8aa2a4d8695b",
-      "reviewedSha256": "d6cfa114b77bb5f64a7edc0205ebee9bf677e22d93a68550e990764c531a955d",
+      "reviewedSha256": "0e7aed529b14557b7e1b3bb69a39ef5ee3a8441b861817a52ddf981d49c6ab48",
       "upstreamMode": "100644",
       "reviewedMode": "100644",
-      "reviewCommit": "e9a3cb08f2a073e594699446e7c28d67b5cb2f2a",
-      "reason": "product-name-prose"
+      "reviewCommit": "13d45472d7015b3847d84c048d9980950cd600a6",
+      "reason": "studio-test-assertion"
     },
     {
       "path": "apps/server/src/orchestration-v2/testkit/fixtures/todo_list/codex_transcript.ndjson",
@@ -1554,10 +1569,10 @@
     {
       "path": "apps/server/src/orchestration-v2/testkit/fixtures/tool_call_read_only_on_request/output.ts",
       "upstreamSha256": "2d2a68b6d090a6ec7a0869ec05c6dbbd4c104d7246d68d526b9d9c8b15df49b5",
-      "reviewedSha256": "9e78c8aa0c0f76c63db5036dbe28e416ca9e9fe3776f24af5ad097ae3f542160",
+      "reviewedSha256": "f65535e01646b703e90522dbc1e606c38234b80ae3532c45775790a9b05f5f95",
       "upstreamMode": "100644",
       "reviewedMode": "100644",
-      "reviewCommit": "722be77e8547f912b1e4de1e9016821603258136",
+      "reviewCommit": "bd3b86240eb4e7464a06fae703be126150eb243d",
       "reason": "studio-test-assertion"
     },
     {
