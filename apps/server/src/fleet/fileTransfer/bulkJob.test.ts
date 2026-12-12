@@ -108,7 +108,7 @@ it("continues after fresh endpoints reopen a partial and never resends the saved
   expect(finished).toMatchObject({ copied: 1, failed: 0 });
   expect(seen.filter((r) => r.action === "write").map((r) => r.index)).toEqual([4]);
 });
-for (const mode of ["restart", "changed", "retry", "alias"] as const)
+for (const mode of ["restart", "changed", "retry", "alias", "late chunk"] as const)
   it("handles " + mode + " during a two-file transfer", async () => {
     const path = Path.join(root, "source"),
       dest = Path.join(root, "dest"),
@@ -143,6 +143,11 @@ for (const mode of ["restart", "changed", "retry", "alias"] as const)
           failed = true;
           return yield* fresh(r);
         }
+        if (!failed && mode === "late chunk" && r.action === "write") {
+          failed = true;
+          const refusal = yield* Effect.flip(call({ ...r, digest: "0".repeat(64) }));
+          expect(refusal.message).toContain("Invalid file piece.");
+        }
         const answer = yield* call(r);
         if (mode === "retry" && ["hash", "receive", "finish"].includes(r.action)) {
           expect(answer.ticket).toBeTruthy();
@@ -153,6 +158,7 @@ for (const mode of ["restart", "changed", "retry", "alias"] as const)
     const result = await Effect.runPromise(
       runBulk(args, state, progress(), wrap(sender), wrap(receiver)),
     );
+    if (mode === "late chunk") expect(failed).toBe(true);
     if (mode === "restart") {
       expect(result).toMatchObject({ status: "interrupted", failed: 0 });
       const record = await readJob(state, jobId(args), "a");

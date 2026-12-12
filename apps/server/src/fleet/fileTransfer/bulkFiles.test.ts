@@ -116,7 +116,7 @@ it("cleans up a rejected staged file", async () => {
   await expect(staged.finish(hashText(data))).rejects.toThrow();
   expect(await Fs.readdir(root)).toEqual([]);
 });
-it("closes an in-flight receive and rejects a previous file's late chunk", async () => {
+it("releases an in-flight receive so its staging file can be reopened", async () => {
   const offers = new BulkOffers();
   const id = hashText("closing"),
     digest = hashText("abc");
@@ -137,18 +137,14 @@ it("closes an in-flight receive and rejects a previous file's late chunk", async
   const first = await offers.call(scope(), receive);
   expect(first.ticket).toBeTruthy();
   await offers.call(scope(), { id, action: "close" });
-  await offers.call(scope(), destination);
-  let result = await offers.call(scope(), receive);
-  while (result.ticket) {
-    await new Promise((resolve) => setTimeout(resolve, 5));
-    result = await offers.call(scope(), { id, action: "status", ticket: result.ticket });
-  }
-  expect(result.next).toBe(0);
-  const write = { id, action: "write" as const, index: 0, data: "YWJj" };
-  await expect(offers.call(scope(), { ...write, digest: hashText("old") })).rejects.toThrow(
-    /Invalid file piece/,
+  const resumed = await ResumableIncoming.open(
+    Path.join(destination.path, receive.entry.relative),
+    scope().owner + ":" + id,
+    receive.entry.size,
+    receive.entry.mtime,
+    digest,
   );
-  expect(await offers.call(scope(), { ...write, digest })).toEqual({ next: 1 });
-  await offers.call(scope(), { id, action: "close", abandon: true });
+  expect(resumed.next).toBe(0);
+  await resumed.close(true);
   expect(await Fs.readdir(destination.path)).toEqual([]);
 });
