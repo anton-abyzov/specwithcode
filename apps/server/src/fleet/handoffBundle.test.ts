@@ -278,6 +278,12 @@ describe("comparing a retained context with its preview", () => {
     notes: [],
     threads: [],
   };
+  it("compares thread mode only when the saved preview carried it", () => {
+    const current = { ...context, threadModelMode: "tracks" as const };
+    expect(comparableContext(current, context)).toEqual(context);
+    const saved = { ...context, threadModelMode: "model" as const };
+    expect(comparableContext(current, saved)).toEqual(current);
+  });
   it("keeps the previewed worker summary but still sees a summary appear or vanish", () => {
     const saved = { ...context, retention: retention("2026-10-30T00:00:00.000Z") };
     const later = { ...context, retention: retention("2026-10-30T00:05:00.000Z") };

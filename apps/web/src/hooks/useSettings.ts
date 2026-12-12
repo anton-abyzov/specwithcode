@@ -17,8 +17,8 @@ import {
   requiredScopesForServerSettingsPatch,
   type EnvironmentId,
   type ProviderInstanceMutation,
-  ServerSettings,
-  type ServerSettingsPatch,
+  type ServerSettings,
+  ServerSettingsPatch,
   sessionGrantsScope,
 } from "@specweave-studio/contracts";
 import {
@@ -377,7 +377,9 @@ export function updateStoredClientSetting<K extends keyof ClientSettings>(
 
 // ── Key sets for routing patches ─────────────────────────────────────
 
-const SERVER_SETTINGS_KEYS = new Set<string>(Struct.keys(ServerSettings.fields));
+// The write schema includes operations such as projectSettingsOverrideChanges
+// that never appear in a settings snapshot.
+const SERVER_SETTINGS_KEYS = new Set<string>(Struct.keys(ServerSettingsPatch.fields));
 
 function splitPatch(patch: UnifiedSettingsPatch): {
   serverPatch: ServerSettingsPatch;

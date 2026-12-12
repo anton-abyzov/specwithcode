@@ -79,9 +79,10 @@ export function comparableContext(
     versioned.retention && saved.retention
       ? { ...versioned, retention: saved.retention }
       : versioned;
-  if (saved.runtimeMode !== undefined) return current;
-  const { runtimeMode: _runtimeMode, ...rest } = current;
-  return rest;
+  const comparable = { ...current };
+  if (saved.threadModelMode === undefined) delete comparable.threadModelMode;
+  if (saved.runtimeMode === undefined) delete comparable.runtimeMode;
+  return comparable;
 }
 const isMachineHandoffBundle = Schema.is(MachineHandoffBundle);
 /**

@@ -2,11 +2,14 @@ import type { ThreadModelMode } from "@specweave-studio/contracts";
 
 import { useTx } from "../../i18n";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
-import { planScopedSettingsPatch } from "./scopedSettings";
+import {
+  planScopedSettingsClear,
+  planScopedSettingsPatch,
+  unreachableScopeMachines,
+} from "./scopedSettings";
 import { useSettingsScope } from "./SettingsScopeContext";
 import { SettingResetButton, SettingsRow } from "./settingsLayout";
 import {
-  useClearScopedSettings,
   useRunScopedPlan,
   useScopedSettings,
   useScopedSettingsMixed,
@@ -24,7 +27,6 @@ export function ThreadModelModeSetting() {
   const settings = useScopedSettings();
   const { scope, environments } = useSettingsScope();
   const run = useRunScopedPlan();
-  const clearSettings = useClearScopedSettings();
   const mixed = useScopedSettingsMixed(["threadModelMode"]);
   const source = useScopedSettingSource(["threadModelMode"]);
   const projectScope = scope.kind === "project" || scope.kind === "checkout";
@@ -39,29 +41,28 @@ export function ThreadModelModeSetting() {
       )
       .map((environment) => environment.environmentId),
   );
-  const offlineLabels = [
-    ...new Set(
-      (projectScope ? scope.members.map((member) => member.environmentId) : scope.environmentIds)
-        .filter((environmentId) => !connected.has(environmentId))
+  const skipped = projectScope
+    ? unreachableScopeMachines(scope, environments)
+    : scope.environmentIds
+        .filter((id) => !connected.has(id))
         .map(
-          (environmentId) =>
-            environments.find((environment) => environment.environmentId === environmentId)
-              ?.label ?? tx("a machine"),
-        ),
-    ),
-  ];
+          (id) => environments.find((environment) => environment.environmentId === id)?.label ?? id,
+        );
+  const feedback =
+    skipped.length === 0
+      ? undefined
+      : {
+          title: tx("New threads use saved"),
+          description: tx("Not saved on {machines}. Reconnect or update the app and try again.", {
+            machines: skipped.join(", "),
+          }),
+        };
   const save = (value: ThreadModelMode) =>
-    void run(
-      planScopedSettingsPatch(scope, environments, { threadModelMode: value }),
-      offlineLabels.length === 0
-        ? undefined
-        : {
-            title: tx("New threads use saved"),
-            description: tx("Not saved on {machines} (offline). Set it again when it reconnects.", {
-              machines: offlineLabels.join(", "),
-            }),
-          },
-    );
+    void run(planScopedSettingsPatch(scope, environments, { threadModelMode: value }), feedback);
+  const reset = () =>
+    projectScope
+      ? void run(planScopedSettingsClear(scope, environments, ["threadModelMode"]), feedback)
+      : save("tracks");
   return (
     <SettingsRow
       serverScoped
@@ -84,10 +85,7 @@ export function ThreadModelModeSetting() {
             ? source === "project" || source === "mixed"
             : settings.threadModelMode !== "tracks"
         ) ? (
-          <SettingResetButton
-            label={tx("new thread model choice")}
-            onClick={() => (projectScope ? clearSettings(["threadModelMode"]) : save("tracks"))}
-          />
+          <SettingResetButton label={tx("new thread model choice")} onClick={reset} />
         ) : null
       }
       control={
