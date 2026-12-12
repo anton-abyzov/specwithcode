@@ -4688,7 +4688,6 @@ export const es: PhraseCatalog = {
     "Esta máquina solo se alcanza por Persi Connect, y la cuenta de Connect de esta app aún no la muestra. Inicia sesión aquí en Persi Connect con la misma cuenta, espera un momento y vuelve a pulsar Conectar.",
   "1 chosen project (could not read this machine's projects)":
     "1 proyecto elegido (no se pudieron leer los proyectos de esta máquina)",
-  "1 more machine": "1 máquina más",
   "1 running thread": "1 hilo en curso",
   "1 running thread stops at {time}": "1 hilo en curso se detiene a las {time}",
   "Active until {time}": "Activo hasta las {time}",
@@ -4834,12 +4833,10 @@ export const es: PhraseCatalog = {
   "Who is it for": "Para quién es",
   "Whose machine {machine} is": "De quién es la máquina {machine}",
   "Work from {machine}": "Trabajo de {machine}",
-  "Work {machine} starts here may itself start work on one more machine, and no further. It can never loop back to {machine}.":
-    "El trabajo que {machine} inicia aquí puede a su vez iniciar trabajo en una máquina más, y no más allá. Nunca puede volver a {machine}.",
-  "Work {machine} starts here may itself start work on {count} more machines, and no further. It can never loop back to {machine}.":
-    "El trabajo que {machine} inicia aquí puede a su vez iniciar trabajo en {count} máquinas más, y no más allá. Nunca puede volver a {machine}.",
-  "Work {machine} starts here stays here: it cannot start work on another machine from this one.":
-    "El trabajo que {machine} inicia aquí se queda aquí: no puede iniciar trabajo en otra máquina desde esta.",
+  "Only work started on {machine} can arrive here through it. The limit is one hop.":
+    "Solo puede llegar aquí a través de {machine} el trabajo iniciado allí. El límite es de un salto.",
+  "Work from {machine} can arrive here directly or after one earlier hop. A return trip counts toward the two-hop limit.":
+    "El trabajo de {machine} puede llegar aquí directamente o tras un salto previo. La vuelta también cuenta para el límite de dos saltos.",
   "archived, uncheck to remove": "archivado, desmárcalo para quitarlo",
   "automated, uncheck to remove": "automatizado, desmárcalo para quitarlo",
   "checking…": "comprobando…",
@@ -4853,7 +4850,6 @@ export const es: PhraseCatalog = {
   "up to {access}": "hasta {access}",
   "{count} chosen projects (could not read this machine's projects)":
     "{count} proyectos elegidos (no se pudieron leer los proyectos de esta máquina)",
-  "{count} more machines": "{count} máquinas más",
   "{count} running threads": "{count} hilos en curso",
   "{count} running threads stop at {time}": "{count} hilos en curso se detienen a las {time}",
   "{machine} sets it the next time it starts work here. It is the most a thread it starts here may do without asking.":

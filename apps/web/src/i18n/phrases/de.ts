@@ -4687,7 +4687,6 @@ export const de: PhraseCatalog = {
     "Dieser Rechner ist nur über Persi Connect erreichbar, und das Connect-Konto dieser App listet ihn noch nicht. Melde dich hier mit demselben Konto bei Persi Connect an, warte kurz und drücke dann erneut auf Verbinden.",
   "1 chosen project (could not read this machine's projects)":
     "1 ausgewähltes Projekt (Projekte dieses Rechners konnten nicht gelesen werden)",
-  "1 more machine": "1 weiterer Rechner",
   "1 running thread": "1 laufender Thread",
   "1 running thread stops at {time}": "1 laufender Thread stoppt um {time}",
   "Active until {time}": "Aktiv bis {time}",
@@ -4833,12 +4832,10 @@ export const de: PhraseCatalog = {
   "Who is it for": "Für wen ist er",
   "Whose machine {machine} is": "Wem {machine} gehört",
   "Work from {machine}": "Arbeit von {machine}",
-  "Work {machine} starts here may itself start work on one more machine, and no further. It can never loop back to {machine}.":
-    "Arbeit, die {machine} hier startet, darf selbst Arbeit auf einem weiteren Rechner starten, aber nicht weiter. Sie kann nie zu {machine} zurückführen.",
-  "Work {machine} starts here may itself start work on {count} more machines, and no further. It can never loop back to {machine}.":
-    "Arbeit, die {machine} hier startet, darf selbst Arbeit auf {count} weiteren Rechnern starten, aber nicht weiter. Sie kann nie zu {machine} zurückführen.",
-  "Work {machine} starts here stays here: it cannot start work on another machine from this one.":
-    "Arbeit, die {machine} hier startet, bleibt hier: Sie kann von diesem Rechner aus keine Arbeit auf einem anderen Rechner starten.",
+  "Only work started on {machine} can arrive here through it. The limit is one hop.":
+    "Über {machine} kann hier nur Arbeit ankommen, die dort gestartet wurde. Es ist nur ein Sprung erlaubt.",
+  "Work from {machine} can arrive here directly or after one earlier hop. A return trip counts toward the two-hop limit.":
+    "Arbeit von {machine} kann hier direkt oder nach einem vorherigen Sprung ankommen. Auch der Rückweg zählt zum Limit von zwei Sprüngen.",
   "archived, uncheck to remove": "archiviert, zum Entfernen abhaken",
   "automated, uncheck to remove": "automatisiert, zum Entfernen abhaken",
   "checking…": "wird geprüft…",
@@ -4852,7 +4849,6 @@ export const de: PhraseCatalog = {
   "up to {access}": "bis zu {access}",
   "{count} chosen projects (could not read this machine's projects)":
     "{count} ausgewählte Projekte (Projekte dieses Rechners konnten nicht gelesen werden)",
-  "{count} more machines": "{count} weitere Rechner",
   "{count} running threads": "{count} laufende Threads",
   "{count} running threads stop at {time}": "{count} laufende Threads stoppen um {time}",
   "{machine} sets it the next time it starts work here. It is the most a thread it starts here may do without asking.":

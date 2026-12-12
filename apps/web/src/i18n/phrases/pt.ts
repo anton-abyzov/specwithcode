@@ -4672,7 +4672,6 @@ export const pt: PhraseCatalog = {
     "Esta máquina só é acessível pelo Persi Connect, e a conta do Connect deste app ainda não a lista. Entre aqui no Persi Connect com a mesma conta, aguarde um instante e pressione Conectar novamente.",
   "1 chosen project (could not read this machine's projects)":
     "1 projeto escolhido (não foi possível ler os projetos desta máquina)",
-  "1 more machine": "mais 1 máquina",
   "1 running thread": "1 thread em execução",
   "1 running thread stops at {time}": "1 thread em execução para às {time}",
   "Active until {time}": "Ativa até {time}",
@@ -4817,12 +4816,10 @@ export const pt: PhraseCatalog = {
   "Who is it for": "Para quem é",
   "Whose machine {machine} is": "De quem é a máquina {machine}",
   "Work from {machine}": "Trabalho de {machine}",
-  "Work {machine} starts here may itself start work on one more machine, and no further. It can never loop back to {machine}.":
-    "O trabalho que {machine} inicia aqui pode iniciar trabalho em mais uma máquina, e não além disso. Ele nunca pode voltar para {machine}.",
-  "Work {machine} starts here may itself start work on {count} more machines, and no further. It can never loop back to {machine}.":
-    "O trabalho que {machine} inicia aqui pode iniciar trabalho em mais {count} máquinas, e não além disso. Ele nunca pode voltar para {machine}.",
-  "Work {machine} starts here stays here: it cannot start work on another machine from this one.":
-    "O trabalho que {machine} inicia aqui fica aqui: não pode iniciar trabalho em outra máquina a partir desta.",
+  "Only work started on {machine} can arrive here through it. The limit is one hop.":
+    "Só pode chegar aqui por {machine} o trabalho iniciado nessa máquina. O limite é de um salto.",
+  "Work from {machine} can arrive here directly or after one earlier hop. A return trip counts toward the two-hop limit.":
+    "O trabalho de {machine} pode chegar aqui diretamente ou após um salto anterior. A volta também conta para o limite de dois saltos.",
   "archived, uncheck to remove": "arquivado, desmarque para remover",
   "automated, uncheck to remove": "automático, desmarque para remover",
   "checking…": "verificando…",
@@ -4836,7 +4833,6 @@ export const pt: PhraseCatalog = {
   "up to {access}": "até {access}",
   "{count} chosen projects (could not read this machine's projects)":
     "{count} projetos escolhidos (não foi possível ler os projetos desta máquina)",
-  "{count} more machines": "mais {count} máquinas",
   "{count} running threads": "{count} threads em execução",
   "{count} running threads stop at {time}": "{count} threads em execução param às {time}",
   "{machine} sets it the next time it starts work here. It is the most a thread it starts here may do without asking.":

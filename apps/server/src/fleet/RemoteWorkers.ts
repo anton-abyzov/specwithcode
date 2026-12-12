@@ -52,7 +52,7 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as PhoneLinks from "./phoneLinks.ts";
 import * as FleetWorkerGrants from "./FleetWorkerGrants.ts";
 import * as RemoteStudioMcpClient from "./RemoteStudioMcpClient.ts";
-import { failure, grantFailure, noMachines, remoteFailure } from "./remoteFailure.ts";
+import { allowWorkersStep, failure, grantFailure, noMachines, remoteFailure } from "./remoteFailure.ts";
 import * as RemoteWorkerAdoption from "./RemoteWorkerAdoption.ts";
 import * as RemoteWorkerFollower from "./RemoteWorkerFollower.ts";
 import {
@@ -925,7 +925,7 @@ const make = Effect.gen(function* () {
               input.delegation.singleHop && error.reason === "not_allowed"
                 ? failure(
                     "machine_not_authorized",
-                    `I don’t have access to ${machine.label}. On ${name}, open Settings > Machines and choose Allow on ${machine.label}’s card to let agents start work there.`,
+                    `I don’t have access to ${machine.label}. ${allowWorkersStep(name, machine.label)}`,
                   )
                 : grantFailure(machine, error, name),
             ),

@@ -4700,7 +4700,6 @@ export const fr: PhraseCatalog = {
     "Cette machine n'est joignable que par Persi Connect, et le compte Connect de cette app ne la liste pas encore. Connectez-vous ici à Persi Connect avec le même compte, patientez un instant, puis appuyez de nouveau sur Connecter.",
   "1 chosen project (could not read this machine's projects)":
     "1 projet choisi (impossible de lire les projets de cette machine)",
-  "1 more machine": "1 machine de plus",
   "1 running thread": "1 fil en cours",
   "1 running thread stops at {time}": "1 fil en cours s’arrête à {time}",
   "Active until {time}": "Actif jusqu’à {time}",
@@ -4846,12 +4845,10 @@ export const fr: PhraseCatalog = {
   "Who is it for": "Pour qui",
   "Whose machine {machine} is": "À qui appartient {machine}",
   "Work from {machine}": "Travail venant de {machine}",
-  "Work {machine} starts here may itself start work on one more machine, and no further. It can never loop back to {machine}.":
-    "Le travail que {machine} lance ici peut lui-même lancer du travail sur une machine de plus, et pas au-delà. Il ne peut jamais revenir vers {machine}.",
-  "Work {machine} starts here may itself start work on {count} more machines, and no further. It can never loop back to {machine}.":
-    "Le travail que {machine} lance ici peut lui-même lancer du travail sur {count} machines de plus, et pas au-delà. Il ne peut jamais revenir vers {machine}.",
-  "Work {machine} starts here stays here: it cannot start work on another machine from this one.":
-    "Le travail que {machine} lance ici reste ici : il ne peut pas lancer de travail sur une autre machine depuis celle-ci.",
+  "Only work started on {machine} can arrive here through it. The limit is one hop.":
+    "Seul le travail lancé sur {machine} peut arriver ici par son intermédiaire. La limite est d’un saut.",
+  "Work from {machine} can arrive here directly or after one earlier hop. A return trip counts toward the two-hop limit.":
+    "Le travail de {machine} peut arriver ici directement ou après un saut préalable. Le retour compte dans la limite de deux sauts.",
   "archived, uncheck to remove": "archivé, décochez pour retirer",
   "automated, uncheck to remove": "automatisé, décochez pour retirer",
   "checking…": "vérification…",
@@ -4865,7 +4862,6 @@ export const fr: PhraseCatalog = {
   "up to {access}": "jusqu’à {access}",
   "{count} chosen projects (could not read this machine's projects)":
     "{count} projets choisis (impossible de lire les projets de cette machine)",
-  "{count} more machines": "{count} machines de plus",
   "{count} running threads": "{count} fils en cours",
   "{count} running threads stop at {time}": "{count} fils en cours s’arrêtent à {time}",
   "{machine} sets it the next time it starts work here. It is the most a thread it starts here may do without asking.":

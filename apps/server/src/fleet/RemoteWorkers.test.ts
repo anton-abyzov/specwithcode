@@ -973,17 +973,15 @@ describe("RemoteWorkers", () => {
         .pipe(Effect.flip);
       expect(missing.code).toBe("machine_not_authorized");
       // A relayed error keeps the step on the machine it is done on: this one, not the target.
-      expect(missing.message).toContain(
-        'Workers are not allowed on Machine B yet. On Machine A (not on Machine B), the user opens Settings > Machines and chooses Allow on Machine B\'s card, on the line "Agents on … can start work on Machine B".',
-      );
+      const step =
+        "On Machine A, open Settings > Machines, expand Machine B’s card and choose Set up… for work from Machine A to Machine B. In Connection details, choose Allow under “Most access for agents from Machine A”. This requires Manage access.";
+      expect(missing.message).toContain(`Workers are not allowed on Machine B yet. ${step}`);
       expect(missing.message).not.toContain("this machine");
       const personal = launchInput({ machine: { ...M1, label: "Machine B" } });
       const denied = yield* workers
         .launch({ ...personal, delegation: { ...personal.delegation, singleHop: true } })
         .pipe(Effect.flip);
-      expect(denied.message).toBe(
-        "I don’t have access to Machine B. On Machine A, open Settings > Machines and choose Allow on Machine B’s card to let agents start work there.",
-      );
+      expect(denied.message).toBe(`I don’t have access to Machine B. ${step}`);
     }).pipe(Effect.provide(layer.pipe(Layer.provide(named))));
   });
 

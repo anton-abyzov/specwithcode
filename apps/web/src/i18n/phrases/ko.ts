@@ -4613,7 +4613,6 @@ export const ko: PhraseCatalog = {
     "이 기기는 Persi Connect로만 연결되며, 이 앱의 Connect 계정에는 아직 표시되지 않습니다. 여기서 같은 계정으로 Persi Connect에 로그인하고 잠시 기다린 뒤 연결을 다시 누르세요.",
   "1 chosen project (could not read this machine's projects)":
     "선택한 프로젝트 1개 (이 컴퓨터의 프로젝트를 읽지 못함)",
-  "1 more machine": "컴퓨터 1대 더",
   "1 running thread": "실행 중인 스레드 1개",
   "1 running thread stops at {time}": "실행 중인 스레드 1개가 {time}에 중지됩니다",
   "Active until {time}": "{time}까지 활성",
@@ -4757,12 +4756,10 @@ export const ko: PhraseCatalog = {
   "Who is it for": "누구를 위한 것인가요",
   "Whose machine {machine} is": "{machine}의 소유자",
   "Work from {machine}": "{machine}의 작업",
-  "Work {machine} starts here may itself start work on one more machine, and no further. It can never loop back to {machine}.":
-    "{machine}이(가) 여기서 시작한 작업은 컴퓨터 1대에서만 더 작업을 시작할 수 있으며 그 이상은 안 됩니다. {machine}(으)로 되돌아갈 수는 없습니다.",
-  "Work {machine} starts here may itself start work on {count} more machines, and no further. It can never loop back to {machine}.":
-    "{machine}이(가) 여기서 시작한 작업은 컴퓨터 {count}대에서만 더 작업을 시작할 수 있으며 그 이상은 안 됩니다. {machine}(으)로 되돌아갈 수는 없습니다.",
-  "Work {machine} starts here stays here: it cannot start work on another machine from this one.":
-    "{machine}이(가) 여기서 시작한 작업은 여기에 머뭅니다. 이 컴퓨터에서 다른 컴퓨터로 작업을 시작할 수 없습니다.",
+  "Only work started on {machine} can arrive here through it. The limit is one hop.":
+    "{machine}에서 시작한 작업만 해당 기기를 통해 여기에 도착할 수 있습니다. 한도는 1홉입니다.",
+  "Work from {machine} can arrive here directly or after one earlier hop. A return trip counts toward the two-hop limit.":
+    "{machine}에서 보내는 작업은 직접 오거나 이전에 1홉을 거친 경우에만 여기에 도착할 수 있습니다. 돌아가는 경로도 2홉 한도에 포함됩니다.",
   "archived, uncheck to remove": "보관됨, 체크 해제하여 제거",
   "automated, uncheck to remove": "자동화됨, 체크 해제하여 제거",
   "checking…": "확인 중…",
@@ -4776,7 +4773,6 @@ export const ko: PhraseCatalog = {
   "up to {access}": "최대 {access}",
   "{count} chosen projects (could not read this machine's projects)":
     "선택한 프로젝트 {count}개 (이 컴퓨터의 프로젝트를 읽지 못함)",
-  "{count} more machines": "컴퓨터 {count}대 더",
   "{count} running threads": "실행 중인 스레드 {count}개",
   "{count} running threads stop at {time}": "실행 중인 스레드 {count}개가 {time}에 중지됩니다",
   "{machine} sets it the next time it starts work here. It is the most a thread it starts here may do without asking.":

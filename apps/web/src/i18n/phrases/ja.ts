@@ -4662,7 +4662,6 @@ export const ja: PhraseCatalog = {
     "このマシンには Persi Connect 経由でしか接続できず、このアプリの Connect アカウントにはまだ表示されていません。ここで同じアカウントで Persi Connect にサインインし、少し待ってからもう一度「接続」を押してください。",
   "1 chosen project (could not read this machine's projects)":
     "選択したプロジェクト 1 件（このマシンのプロジェクトを読み取れませんでした）",
-  "1 more machine": "ほかに 1 台のマシン",
   "1 running thread": "実行中のスレッド 1 件",
   "1 running thread stops at {time}": "実行中のスレッド 1 件は {time} に停止します",
   "Active until {time}": "{time} まで有効",
@@ -4807,12 +4806,10 @@ export const ja: PhraseCatalog = {
   "Who is it for": "対象者",
   "Whose machine {machine} is": "{machine} の所有者",
   "Work from {machine}": "{machine} からの作業",
-  "Work {machine} starts here may itself start work on one more machine, and no further. It can never loop back to {machine}.":
-    "{machine} がここで開始した作業は、さらにもう 1 台のマシンで作業を開始できますが、それ以上はできません。{machine} に戻ることはありません。",
-  "Work {machine} starts here may itself start work on {count} more machines, and no further. It can never loop back to {machine}.":
-    "{machine} がここで開始した作業は、さらに {count} 台のマシンで作業を開始できますが、それ以上はできません。{machine} に戻ることはありません。",
-  "Work {machine} starts here stays here: it cannot start work on another machine from this one.":
-    "{machine} がここで開始した作業はここにとどまります。このマシンから別のマシンで作業を開始することはできません。",
+  "Only work started on {machine} can arrive here through it. The limit is one hop.":
+    "{machine} 経由でここに届くのは、そのマシンで開始した作業だけです。上限は 1 ホップです。",
+  "Work from {machine} can arrive here directly or after one earlier hop. A return trip counts toward the two-hop limit.":
+    "{machine} からここに届く作業は、直接送られたものか、すでに 1 ホップ経由したものに限られます。元のマシンに戻る場合も上限の 2 ホップに含まれます。",
   "archived, uncheck to remove": "アーカイブ済み、チェックを外すと削除",
   "automated, uncheck to remove": "自動化、チェックを外すと削除",
   "checking…": "確認中…",
@@ -4826,7 +4823,6 @@ export const ja: PhraseCatalog = {
   "up to {access}": "最大 {access}",
   "{count} chosen projects (could not read this machine's projects)":
     "選択したプロジェクト {count} 件（このマシンのプロジェクトを読み取れませんでした）",
-  "{count} more machines": "ほかに {count} 台のマシン",
   "{count} running threads": "実行中のスレッド {count} 件",
   "{count} running threads stop at {time}": "実行中のスレッド {count} 件は {time} に停止します",
   "{machine} sets it the next time it starts work here. It is the most a thread it starts here may do without asking.":
