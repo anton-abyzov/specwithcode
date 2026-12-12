@@ -38,6 +38,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { readThreadActivity, type TreeRow } from "./threadActivity.ts";
 import { knownNamespaces } from "../orchestration-v2/skillUseStamp.ts";
 
 const encodeIdList = Schema.encodeSync(Schema.fromJsonString(Schema.Array(Schema.String)));
@@ -64,13 +65,6 @@ const SKILL_USE_KINDS: ReadonlySet<string> = new Set<SkillUseKind>([
   "read_skill",
   "skill_file_read",
 ]);
-
-interface TreeRow {
-  readonly rootId: string;
-  readonly threadId: string;
-  readonly usedBy: ThreadSkillUser;
-  readonly depth: number;
-}
 
 interface ItemRow {
   readonly turnItemId: string;
@@ -683,24 +677,44 @@ export const readThreadSkillUses = (
     // Each listed thread and everything under it. `visited` keeps a cycle from
     // looping; UNION folds duplicate edges. The last edge names the user: a
     // native subagent under a worker is that worker's subagent.
+    // 1418: automatic reviews may have no delegation edge. Materialize only
+    // this project's review links, once per explicit activity request. Keep
+    // the board and closed-header skill reads off the project scan.
+    const reviews = input.includeActivity
+      ? sql`
+      SELECT thread_id, project_id, json_extract(payload_json, '$.reviewOf.threadId') AS parent_id
+      FROM orchestration_v2_projection_threads
+      WHERE project_id IN (
+        SELECT project_id FROM orchestration_v2_projection_threads
+        WHERE thread_id IN (SELECT value FROM json_each(${encodeIdList(roots)}))
+      ) AND deleted_at IS NULL AND instr(payload_json, '"reviewOf"') > 0
+    `
+      : sql`SELECT NULL, NULL, NULL WHERE 0`;
     const tree = yield* sql<TreeRow>`
-      WITH RECURSIVE tree(root_id, thread_id, used_by, depth, visited) AS (
-        SELECT value, value, 'thread', 0, '|' || value || '|'
-        FROM json_each(${encodeIdList(roots)})
+      WITH RECURSIVE reviews(thread_id, project_id, parent_id) AS MATERIALIZED (${reviews}),
+      tree(root_id, project_id, thread_id, parent_id, used_by, depth, visited) AS (
+        SELECT thread_id, project_id, thread_id, NULL, 'thread', 0, '|' || thread_id || '|'
+        FROM orchestration_v2_projection_threads
+        WHERE thread_id IN (SELECT value FROM json_each(${encodeIdList(roots)}))
         UNION
-        SELECT tree.root_id,
-          edge.child_thread_id,
+        SELECT tree.root_id, tree.project_id, child.thread_id, tree.thread_id,
           CASE edge.origin WHEN 'app_owned' THEN 'worker' ELSE 'subagent' END,
-          tree.depth + 1,
-          tree.visited || edge.child_thread_id || '|'
+          tree.depth + 1, tree.visited || child.thread_id || '|'
         FROM tree
         JOIN orchestration_v2_projection_subagents edge ON edge.thread_id = tree.thread_id
-        WHERE edge.child_thread_id IS NOT NULL
-          AND tree.depth < ${THREAD_SKILL_USES_MAX_DEPTH}
-          AND instr(tree.visited, '|' || edge.child_thread_id || '|') = 0
+        JOIN orchestration_v2_projection_threads child ON child.thread_id = edge.child_thread_id
+          AND child.project_id = tree.project_id AND child.deleted_at IS NULL
+        WHERE tree.depth < ${THREAD_SKILL_USES_MAX_DEPTH}
+          AND instr(tree.visited, '|' || child.thread_id || '|') = 0
+        UNION
+        SELECT tree.root_id, tree.project_id, r.thread_id, tree.thread_id, 'worker',
+          tree.depth + 1, tree.visited || r.thread_id || '|'
+        FROM tree JOIN reviews r ON r.parent_id = tree.thread_id AND r.project_id = tree.project_id
+        WHERE tree.depth < ${THREAD_SKILL_USES_MAX_DEPTH}
+          AND instr(tree.visited, '|' || r.thread_id || '|') = 0
       )
-      SELECT root_id AS "rootId", thread_id AS "threadId", used_by AS "usedBy", depth
-      FROM tree
+      SELECT root_id AS "rootId", thread_id AS "threadId", parent_id AS "parentId",
+        used_by AS "usedBy", depth FROM tree
     `;
     // The shallowest path to each thread under each root wins.
     const sourcesOf = new Map<string, Map<string, TreeRow>>();
@@ -716,6 +730,9 @@ export const readThreadSkillUses = (
 
     // The newest `maxItems` uses over the whole set: each thread's own newest
     // `maxItems + 1` hold them, and one more says whether any were left out.
+    const activity = input.includeActivity
+      ? yield* readThreadActivity(sql, threadIds, sourcesOf, THREAD_SKILL_USES_MAX_DEPTH)
+      : undefined;
     const perThread = yield* threadCandidates(sql, cache, threadIds, maxItems + 1, budget);
     const items = [...perThread.candidates.entries()]
       .flatMap(([threadId, candidates]) => candidates.map((candidate) => ({ threadId, candidate })))
@@ -762,7 +779,12 @@ export const readThreadSkillUses = (
           sourceTitle: titles.get(row.sourceThreadId) ?? null,
         }))
         .toSorted(compareUses);
-      return { threadId: ThreadId.make(rootId), complete, skills };
+      return {
+        threadId: ThreadId.make(rootId),
+        complete,
+        skills,
+        ...(activity ? { activity: activity.get(rootId) } : {}),
+      };
     });
     return { threads } satisfies ThreadSkillUsesSnapshot;
   }).pipe(

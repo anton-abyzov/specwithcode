@@ -1,6 +1,11 @@
 import { assert, it } from "@effect/vitest";
-import { ThreadId, type ThreadSkillUses } from "@specweave-studio/contracts";
+import {
+  ThreadId,
+  type ThreadSkillUses,
+  ThreadSkillUsesSnapshot,
+} from "@specweave-studio/contracts";
 import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
@@ -87,6 +92,114 @@ const threadOf = (threads: ReadonlyArray<ThreadSkillUses>, id: string) => {
 };
 
 layer("threadSkillUses", (it) => {
+  it.effect("attributes started runs to work, advisors and linked review threads once", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const root = yield* addThread("activity-root");
+      const worker = yield* addThread("activity-worker");
+      const review = yield* addThread("activity-review");
+      const automatic = yield* addThread("activity-automatic");
+      const delegated = yield* addThread("activity-delegated");
+      const advisor = yield* addThread("activity-advisor");
+      const foreign = yield* addThread("activity-foreign");
+      const unrelated = yield* addThread("activity-unrelated");
+      const mark = (id: string, data: object) =>
+        sql`UPDATE orchestration_v2_projection_threads SET payload_json = ${JSON.stringify(data)} WHERE thread_id = ${id}`;
+      yield* mark(root, { modelSelection: { model: "unused" } });
+      yield* mark(advisor, { purpose: "advisor" });
+      yield* mark(delegated, { routing: { taskClass: "review", reviewFamily: "openai" } });
+      for (const id of [review, automatic, foreign]) {
+        const threadId = id === automatic ? worker : root;
+        yield* mark(id, { reviewOf: { threadId, incrementId: "1418" } });
+      }
+      yield* sql`UPDATE orchestration_v2_projection_threads SET project_id = 'elsewhere' WHERE thread_id = ${foreign}`;
+      yield* mark(unrelated, { reviewOf: { threadId: "other-work", incrementId: "1418" } });
+      for (const child of [worker, review, delegated, advisor])
+        yield* addEdge(root, child, "app_owned");
+      const native = yield* addThread("activity-native");
+      yield* addEdge(review, native, "provider_native");
+      yield* sql`UPDATE orchestration_v2_projection_subagents SET started_at = updated_at, payload_json = '{"model":"gemini-4-neon","providerInstanceId":"antigravity"}' WHERE child_thread_id = ${native}`;
+      yield* addItem(automatic, skillCall("sw-review"));
+      const run = (
+        id: string,
+        n: number,
+        provider: string,
+        model: string,
+        status = "completed",
+      ) => {
+        const payload = JSON.stringify({
+          modelSelection: { model, instanceId: provider },
+          startedAt: status === "completed" ? "2026-12-01T00:00:00Z" : null,
+          startMessageId: n === 2 ? `limit-fallback:${id}:hop-1:r` : "user",
+          userMessageId: "steered",
+        });
+        return sql`INSERT INTO orchestration_v2_projection_runs (run_id, thread_id, ordinal, provider, provider_instance_id, status, requested_at, payload_json) VALUES (${id + ":" + n}, ${id}, ${n}, ${provider}, ${provider}, ${status}, '2026-12-01T00:00:00Z', ${payload})`;
+      };
+      yield* run(root, 1, "codex", "gpt-6.3-astra");
+      yield* run(root, 2, "copilot", "claude-fable-5-2");
+      yield* run(root, 3, "copilot", "claude-fable-5-2");
+      yield* run(root, 4, "codex", "unused", "queued");
+      yield* run(worker, 1, "codex", "gpt-6.3-astra");
+      yield* run(review, 1, "copilot", "unused", "failed");
+      yield* run(review, 2, "antigravity", "gemini-4-neon");
+      yield* run(delegated, 1, "copilot", "gemini-4-neon");
+      yield* run(automatic, 1, "antigravity", "unknown-vendor");
+      yield* run(advisor, 1, "antigravity", "gemini-4-neon");
+      const result = yield* readThreadSkillUses({
+        threadIds: [root, review],
+        includeActivity: true,
+      });
+      const [summary, own] = Schema.decodeUnknownSync(ThreadSkillUsesSnapshot)(result).threads;
+      const sources = summary!.activity!.sources;
+      assert.equal(sources.length, 7);
+      const source = (id: string) => sources.find((s) => s.threadId === id)!;
+      assert.deepEqual(
+        source(root).models.map((m) => [m.model, m.runs, m.fallbackRuns]),
+        [
+          ["gpt-6.3-astra", 1, 0],
+          ["claude-fable-5-2", 2, 1],
+        ],
+      );
+      assert.equal(source(worker).role, "implementation");
+      assert.equal(source(advisor).role, "advisor");
+      assert.equal(source(native).role, "review");
+      assert.equal(source(native).models[0]!.nativeTasks, 1);
+      assert.equal(source(native).models[0]!.runs, 0);
+      assert.equal(source(review).role, "review");
+      assert.equal(source(review).models.length, 1);
+      assert.equal(source(review).models[0]!.provider, "antigravity");
+      assert.equal(source(review).models[0]!.fallbackRuns, 1);
+      assert.equal(source(delegated).role, "review");
+      assert.equal(source(delegated).models[0]!.family, "google");
+      assert.equal(source(automatic).role, "review");
+      assert.isNull(source(automatic).models[0]!.family);
+      assert.equal(summary!.skills[0]!.sourceThreadId, automatic);
+      assert.equal(own!.activity!.sources[0]!.role, "review");
+      assert.isUndefined((yield* read([root])).threads[0]!.activity);
+    }),
+  );
+
+  it.effect("keeps empty, imported and incomplete model histories distinct", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const empty = yield* addThread("activity-empty");
+      const imported = yield* addThread("activity-imported");
+      const missing = yield* addThread("activity-missing");
+      const runless = yield* addThread("activity-runless");
+      yield* addItem(runless, skillCall("sw-review"));
+      yield* sql`UPDATE orchestration_v2_projection_threads SET payload_json = '{"historyOrigin":"v1_import"}' WHERE thread_id = ${imported}`;
+      yield* addRun(missing, "codex");
+      const { threads } = yield* readThreadSkillUses({
+        threadIds: [empty, imported, missing, runless],
+        includeActivity: true,
+      });
+      assert.deepEqual(
+        threads.map((t) => t.activity!.sources[0]!.history),
+        ["complete", "unrecorded", "unrecorded", "unrecorded"],
+      );
+    }),
+  );
+
   it.effect("rolls up the thread, a native subagent and a worker two levels down", () =>
     Effect.gen(function* () {
       const parent = yield* addThread("thread:rollup:parent");
