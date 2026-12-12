@@ -116,7 +116,7 @@ public final class WatchLiveRelay {
   public var onActivity: ((Bool) -> Void)?
   private var reported = false
 
-  public init(routes: Routes, selectedVoice: @escaping () -> String?, startLimit: Duration = .seconds(13), silenceLimit: Duration = .seconds(8), handoverLimit: Duration = .seconds(10), makeChannel: @escaping (any VoiceRpc) -> any LiveRelayChannel = { RpcLiveRelayChannel(rpc: $0) }) {
+  public init(routes: Routes, selectedVoice: @escaping () -> String?, startLimit: Duration = .seconds(13), silenceLimit: Duration = .seconds(12), handoverLimit: Duration = .seconds(10), makeChannel: @escaping (any VoiceRpc) -> any LiveRelayChannel = { RpcLiveRelayChannel(rpc: $0) }) {
     self.startLimit = startLimit
     self.silenceLimit = silenceLimit
     self.handoverLimit = handoverLimit

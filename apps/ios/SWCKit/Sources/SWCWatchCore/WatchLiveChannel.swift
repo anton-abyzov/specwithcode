@@ -53,11 +53,14 @@ public final class WatchLiveChannel: LiveRelayChannel {
   private let startLimit: Duration
   private let exchangeLimit: Duration
 
-  /// `startLimit` bounds the whole start, so "Connecting…" always ends;
-  /// `exchangeLimit` bounds each later round trip, and stays under the 8
-  /// seconds after which the iPhone gives a silent Watch up, so the Watch
-  /// reports a lost link itself.
-  public init(startLimit: Duration = .seconds(20), exchangeLimit: Duration = .seconds(6), exchange: @escaping @Sendable (WatchLivePacket) async throws -> WatchLiveAnswer) {
+  private let recoveryLimit: Duration
+  private var recovering = false
+  public var onRecoveryChange: ((Bool) -> Void)?
+
+  /// Recovery includes the original exchange and fits inside the phone's
+  /// 12-second silence limit. A start is never retried.
+  public init(startLimit: Duration = .seconds(20), exchangeLimit: Duration = .seconds(6), recoveryLimit: Duration = .seconds(10), exchange: @escaping @Sendable (WatchLivePacket) async throws -> WatchLiveAnswer) {
+    self.recoveryLimit = recoveryLimit
     self.exchange = exchange
     self.startLimit = startLimit
     self.exchangeLimit = exchangeLimit
@@ -97,11 +100,12 @@ public final class WatchLiveChannel: LiveRelayChannel {
           let batch = Array(queue.prefix(VoiceMethod.sendMax))
           queue.removeFirst(batch.count)
           let sent = generation
-          let result = try await bounded(.exchange(id, batch), limit: exchangeLimit)
+          let result = try await exchangeOnce(batch)
           guard !closed else { return }
           if case let .failed(problem) = result { throw problem }
           guard case let .messages(messages) = result else { throw LiveUnavailable.unreachable }
           for event in messages {
+            guard !closed else { return }
             if case .audio = event, generation != sent { continue }
             onMessage(event)
             if case .ended = event { closed = true; loop = nil; return }
@@ -117,8 +121,49 @@ public final class WatchLiveChannel: LiveRelayChannel {
     return info
   }
 
+  private func transient(_ error: any Error) -> Bool {
+    if error is WatchLiveLimit.TimedOut { return true }
+    // WCError: not reachable, reply failed/timed out, delivery failed.
+    guard case let WatchLiveStall.link(domain, code) = error else { return false }
+    return domain == "WCErrorDomain" && [7007, 7011, 7012, 7014].contains(code)
+  }
+
+  private func exchangeOnce(_ batch: [LiveUplink]) async throws -> WatchLiveAnswer {
+    let deadline = ContinuousClock.now + recoveryLimit
+    do {
+      return try await bounded(.exchange(id, batch), limit: exchangeLimit)
+    } catch {
+      guard !closed, transient(error) else { throw error }
+      // A lost reply says nothing about whether the phone processed the
+      // batch. Never resend it or forward speech queued during the outage.
+      recovering = true
+      queue.removeAll()
+      onRecoveryChange?(true)
+      while !closed, ContinuousClock.now < deadline {
+        try await Task.sleep(for: min(.milliseconds(300), deadline - .now))
+        let remaining = deadline - ContinuousClock.now
+        guard !closed, remaining > .zero else { break }
+        do {
+          let answer = try await bounded(.exchange(id, []), limit: min(remaining, .milliseconds(1500)))
+          guard !closed, ContinuousClock.now < deadline else { break }
+          if case .messages = answer {
+            recovering = false
+            onRecoveryChange?(false)
+          }
+          return answer
+        } catch let probeError {
+          guard transient(probeError) else { throw probeError }
+        }
+      }
+      throw error
+    }
+  }
+
   private func bounded(_ packet: WatchLivePacket, limit: Duration) async throws -> WatchLiveAnswer {
-    try await WatchLiveLimit.run(limit) { [exchange] in try await exchange(packet) }
+    try await WatchLiveLimit.run(limit) { [exchange, weak self] in
+      guard self?.closed == false else { throw CancellationError() }
+      return try await exchange(packet)
+    }
   }
 
   /// Keeps a link failure for the Watch's message and reads it as the cause.
@@ -140,10 +185,12 @@ public final class WatchLiveChannel: LiveRelayChannel {
     switch message {
     case .close: hangUp()
     case .interrupt:
+      guard !recovering else { return }
       generation += 1
       queue.removeAll { if case .interrupt = $0 { true } else { false } }
       queue.insert(.interrupt, at: 0)
     case .audio:
+      guard !recovering else { return }
       if queue.count >= 50, let first = queue.firstIndex(where: { if case .audio = $0 { true } else { false } }) {
         queue.remove(at: first)
       }
