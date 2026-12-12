@@ -84,6 +84,11 @@ private final class WatchLiveRun {
           self.finish(.audioInterrupted, "\(what) Start again to continue.")
         }
         let channel = WatchLiveChannel(exchange: WatchLiveConnection.exchange)
+        channel.onRecoveryChange = { [weak self] recovering in
+          guard let self, self.attempt == id, self.busy else { return }
+          self.status = recovering ? "Reconnecting. Please wait to speak." : "Listening again. Repeat anything missed."
+          Self.log.notice("live reconnecting: \(recovering, privacy: .public) after \(self.seconds, privacy: .public) s")
+        }
         let turn = LiveTurn(transport: RelayLiveTransport(channel: channel), microphone: audio, playback: audio)
         self.turn = turn
         self.channel = channel
