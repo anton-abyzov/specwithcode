@@ -4,6 +4,8 @@
  * to serve or receive, for whom. An offer is good only for the machine that
  * asked for it, and lapses an hour after its last use.
  */
+import * as Fs from "node:fs/promises";
+import * as Path from "node:path";
 import * as NodeCrypto from "node:crypto";
 
 import {
@@ -63,6 +65,7 @@ interface Serving {
 interface Receiving {
   readonly kind: "receive";
   readonly incoming: IncomingFile;
+  readonly folderFile: string | undefined;
   readonly sha256: string | null;
   readonly chunks: number;
   readonly key: ReceivingKey | null;
@@ -184,6 +187,7 @@ export class FileOffers {
       readonly sha256?: string | undefined;
       readonly secret: boolean;
       readonly destinationPath?: string | undefined;
+      readonly folderFile?: string | undefined;
     },
   ) {
     await this.sweep();
@@ -211,6 +215,8 @@ export class FileOffers {
       inbox,
       id: offerId,
     });
+    if (input.folderFile !== undefined && input.folderFile !== final)
+      throw new FileTransferRefusal("The destination changed while opening the folder transfer.");
     if (await isCredentialLocation(final, this.baseDir, this.stateDir))
       throw new FileTransferRefusal(
         `${input.destinationPath ?? final} is in a credential or app folder. Omit destinationPath to receive it in the transfer inbox.`,
@@ -227,6 +233,7 @@ export class FileOffers {
     this.offers.set(offerId, {
       kind: "receive",
       incoming,
+      folderFile: input.folderFile,
       sha256: input.sha256 ?? null,
       chunks: chunkCount(input.sizeBytes),
       key,
@@ -304,6 +311,19 @@ export class FileOffers {
       if (offer.cancelled) {
         await offer.incoming.abandon();
         throw new FileTransferRefusal("That transfer was cancelled before publication.");
+      }
+      if (offer.folderFile !== undefined) {
+        const parent = Path.dirname(offer.folderFile);
+        if (
+          !caller.mayCarrySecrets ||
+          !caller.roots.some((root) => isWithin(root, offer.folderFile!)) ||
+          (await Fs.realpath(parent).catch(() => null)) !== parent
+        ) {
+          await offer.incoming.abandon();
+          throw new FileTransferRefusal(
+            "The destination or grant changed during the folder transfer.",
+          );
+        }
       }
       return offer.incoming.finish(offer.sha256).catch((cause: unknown) => {
         throw writeFailure(cause);

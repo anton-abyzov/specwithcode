@@ -601,3 +601,96 @@ it.effect("keeps file bytes out of the trace, for a refused or malformed call to
     ]);
   }),
 );
+
+it.effect("resumes nested folders from verified files and preserves empty directories", () =>
+  Effect.gen(function* () {
+    const destinationPath = NodePath.join(remoteProject, "received");
+    NodeFS.mkdirSync(NodePath.join(localProject, "empty"));
+    NodeFS.mkdirSync(NodePath.join(localProject, "nested"));
+    NodeFS.writeFileSync(NodePath.join(localProject, "a"), "complete");
+    NodeFS.writeFileSync(NodePath.join(localProject, "nested", "b"), Buffer.alloc(3145728, 9));
+
+    const seen: Array<Record<string, unknown>> = [];
+    const send = caller({ proxy: overTheFleet(seen), runtimeMode: "full-access" });
+    const args = {
+      machine: "m1",
+      direction: "send",
+      path: localProject,
+      folder: true,
+      destinationPath,
+    };
+    const connected = overTheFleet();
+    const interrupted = caller({
+      runtimeMode: "full-access",
+      proxy: (request) =>
+        request.arguments.index === 1 && request.arguments.data !== undefined
+          ? Effect.fail(
+              new OrchestratorMcpFailure({ code: "orchestration_error", message: "interrupted" }),
+            )
+          : connected(request),
+    });
+    expect((yield* interrupted("studio_file_transfer", args)).message).toContain("interrupted");
+    expect(NodeFS.readFileSync(NodePath.join(destinationPath, "a"), "utf8")).toBe("complete");
+    expect(NodeFS.existsSync(NodePath.join(destinationPath, "nested", "b"))).toBe(false);
+    const result = yield* send("studio_file_transfer", args);
+    expect(result).toMatchObject({ status: "done", sizeBytes: 3145736 });
+    expect(NodeFS.statSync(NodePath.join(destinationPath, "empty")).isDirectory()).toBe(true);
+    expect(
+      NodeFS.readFileSync(NodePath.join(destinationPath, "nested", "b")).equals(
+        Buffer.alloc(3145728, 9),
+      ),
+    ).toBe(true);
+    expect(seen.filter((x) => x.data)).toHaveLength(2);
+    seen.length = 0;
+    const again = yield* send("studio_file_transfer", args);
+    expect(again.sha256).toBe(result.sha256);
+    expect(seen.filter((x) => x.data)).toHaveLength(0);
+  }),
+);
+
+it.effect("refuses folder links and secrets before opening a remote offer", () =>
+  Effect.gen(function* () {
+    const seen: Array<Record<string, unknown>> = [];
+    const send = caller({ proxy: overTheFleet(seen), runtimeMode: "full-access" });
+    const args = {
+      machine: "m1",
+      direction: "send",
+      path: localProject,
+      folder: true,
+      destinationPath: remoteProject,
+    };
+    NodeFS.writeFileSync(NodePath.join(localProject, ".env"), "private");
+    expect((yield* send("studio_file_transfer", args)).message).toContain("secret");
+    NodeFS.unlinkSync(NodePath.join(localProject, ".env"));
+    NodeFS.symlinkSync(remoteProject, NodePath.join(localProject, "link"), "dir");
+    expect((yield* send("studio_file_transfer", args)).message).toContain("link");
+    expect(seen).toHaveLength(0);
+  }),
+);
+
+it.effect("refuses a different file with the same length and a linked destination", () =>
+  Effect.gen(function* () {
+    const target = toolkitFor(remoteMachine(), {
+      scope: { client: { sessionId: "s", label: "M4", access: "full-access" } },
+      grant: unscopedGrant(EnvironmentId.make("env-m4")),
+    });
+    const destinationPath = NodePath.join(remoteProject, "original");
+    NodeFS.writeFileSync(destinationPath, "keep");
+    const args = {
+      direction: "send",
+      entryKind: "file",
+      name: "original",
+      sizeBytes: 4,
+      sha256: "a".repeat(64),
+      destinationPath,
+    };
+    expect((yield* target("studio_file_offer", args)).message).toContain("differs");
+    expect(NodeFS.readFileSync(destinationPath, "utf8")).toBe("keep");
+    const link = NodePath.join(remoteProject, "link");
+    NodeFS.symlinkSync(remoteProject, link, "dir");
+    expect(
+      (yield* target("studio_file_offer", { ...args, destinationPath: NodePath.join(link, "new") }))
+        .message,
+    ).toContain("link");
+  }),
+);

@@ -33,6 +33,7 @@ import {
   safeFileName,
   sha256Pinned,
 } from "../../../fleet/fileTransfer/files.ts";
+import { inventory, prepareEntry } from "../../../fleet/fileTransfer/folder.ts";
 import { FileOffers, type OfferCaller } from "../../../fleet/fileTransfer/offers.ts";
 import { newReceivingKey, seal, unseal } from "../../../fleet/fileTransfer/seal.ts";
 import * as RemoteWorkers from "../../../fleet/RemoteWorkers.ts";
@@ -130,6 +131,7 @@ const offerCaller = Effect.gen(function* () {
   );
   return {
     offers: offersFor(config.baseDir, config.stateDir),
+    config,
     caller: {
       coordinatorEnvironmentId: work.grant.coordinatorEnvironmentId,
       coordinatorLabel: work.coordinatorLabel,
@@ -329,16 +331,22 @@ const pull = Effect.fn("mcp.fileTransfer.pull")(function* (
 const push = Effect.fn("mcp.fileTransfer.push")(function* (
   plan: TransferPlan,
   file: PinnedFile,
+  digest?: string,
 ): Effect.fn.Return<Result, OrchestratorMcpFailure> {
-  const sha256 = file.secret ? undefined : yield* io(() => sha256Pinned(file));
+  const sha256 = file.secret ? undefined : (digest ?? (yield* io(() => sha256Pinned(file))));
   const offer = yield* call(plan, "studio_file_offer", {
     direction: "send",
     name: safeFileName(file.real),
+    ...(digest ? { entryKind: "file" } : {}),
     sizeBytes: file.size,
     secret: file.secret,
     ...(sha256 === undefined ? {} : { sha256 }),
     ...(plan.destinationPath === undefined ? {} : { destinationPath: plan.destinationPath }),
   }).pipe(Effect.flatMap((answer) => decodeOffer(plan.machine.label, answer)));
+  if (digest && offer.entryStatus === "verified" && offer.sha256 === digest && offer.path)
+    return { status: "done", path: offer.path, message: "Already verified." };
+  if (digest && offer.entryStatus !== "ready")
+    return yield* invalid("The receiving machine did not confirm folder support.");
   if (offer.offerId === null)
     return yield* invalid(`${plan.machine.label} did not open the transfer.`);
   const offerId = offer.offerId;
@@ -437,6 +445,44 @@ const askOwner = (
     } satisfies Result;
   });
 
+const pushFolder = Effect.fn("mcp.fileTransfer.folder")(function* (
+  plan: TransferPlan,
+  path: string,
+  destination: string,
+): Effect.fn.Return<Result, OrchestratorMcpFailure> {
+  const tree = yield* io(() => inventory(path, plan));
+  let count = 0;
+  for (const entry of tree.entries) {
+    const destinationPath = entry.relative
+      ? destination.replace(/[\\/]+$/, "") + "/" + entry.relative
+      : destination;
+    if (entry.file) {
+      yield* push({ ...plan, destinationPath }, entry.file, entry.digest);
+      count++;
+    } else {
+      const answer = yield* call(plan, "studio_file_offer", {
+        direction: "send",
+        entryKind: "directory",
+        name: "folder",
+        destinationPath,
+        sizeBytes: 0,
+      }).pipe(Effect.flatMap((value) => decodeOffer(plan.machine.label, value)));
+      if (answer.entryStatus !== "verified")
+        return yield* invalid("The receiving machine did not confirm folder support.");
+    }
+  }
+  return {
+    status: "done",
+    transferId: plan.transferId,
+    machine: plan.machine.label,
+    path: destination,
+    sizeBytes: tree.size,
+    sha256: tree.digest,
+    secret: false,
+    message: `Verified ${count} files on ${plan.machine.label}. SHA-256 covers the folder manifest.`,
+  };
+});
+
 export const layer = McpToolAccess.toLayer(FileTransferToolkit, {
   studio_file_transfer: McpToolAccess.actsAsCaller((input) =>
     Effect.gen(function* () {
@@ -494,7 +540,15 @@ export const layer = McpToolAccess.toLayer(FileTransferToolkit, {
           "Only a full-access thread can choose where a transferred file lands. Omit destinationPath to receive it in the transfer inbox.",
         );
       // The card and the approval name the file itself: a link could lead anywhere, or change later.
-      const sending = direction === "send" ? yield* io(() => resolveFile(path)) : null;
+      const folder = input.folder === true;
+      if (
+        folder &&
+        (direction !== "send" || !input.destinationPath || input.approvalId !== undefined)
+      )
+        return yield* invalid(
+          "Send folders with direction send and destinationPath, without approvalId.",
+        );
+      const sending = !folder && direction === "send" ? yield* io(() => resolveFile(path)) : null;
       let approved = false;
       let approvedPath: string | null = null;
       if (input.approvalId !== undefined) {
@@ -551,7 +605,9 @@ export const layer = McpToolAccess.toLayer(FileTransferToolkit, {
           },
         });
       let moving: Effect.Effect<Result, OrchestratorMcpFailure>;
-      if (sending !== null) {
+      if (folder) {
+        moving = pushFolder(plan, path, input.destinationPath!);
+      } else if (sending !== null) {
         const { real } = sending;
         yield* refuseProtected(real, path);
         const file = yield* io(() => pinResolved(real));
@@ -586,7 +642,7 @@ export const layer = McpToolAccess.toLayer(FileTransferToolkit, {
   ),
   studio_file_offer: McpToolAccess.writes((input) =>
     Effect.gen(function* () {
-      const { offers, caller } = yield* offerCaller;
+      const { offers, caller, config } = yield* offerCaller;
       if (input.direction === "get") {
         if (input.path === undefined) return yield* invalid("Pass path.");
         const path = input.path;
@@ -598,8 +654,43 @@ export const layer = McpToolAccess.toLayer(FileTransferToolkit, {
       if (input.name === undefined || input.sizeBytes === undefined)
         return yield* invalid("Pass name and sizeBytes.");
       const { name, sizeBytes } = input;
+      let folderFile: string | undefined;
+      if (input.entryKind) {
+        const destination = input.destinationPath;
+        if (!caller.mayCarrySecrets || !destination || input.secret)
+          return yield* invalid(
+            "Folder delivery needs a full-access owner grant and an explicit destination.",
+          );
+        const prepared = yield* io(() =>
+          prepareEntry(
+            {
+              roots: caller.roots,
+              baseDir: config.baseDir,
+              stateDir: config.stateDir,
+            },
+            destination,
+            input.entryKind === "directory",
+            sizeBytes,
+            input.sha256,
+          ),
+        );
+        if (prepared.verified)
+          return {
+            entryStatus: "verified" as const,
+            offerId: null,
+            path: prepared.final,
+            name,
+            sizeBytes,
+            sha256: input.sha256 ?? null,
+            secret: false,
+            sealed: null,
+            recipientKey: null,
+          };
+        folderFile = prepared.final;
+      }
       const answer = yield* io(() =>
         offers.offerSend(caller, {
+          folderFile,
           name,
           sizeBytes,
           sha256: input.sha256,
@@ -608,6 +699,7 @@ export const layer = McpToolAccess.toLayer(FileTransferToolkit, {
         }),
       );
       return {
+        ...(input.entryKind ? { entryStatus: "ready" as const } : {}),
         offerId: answer.offerId,
         path: answer.path,
         name,
