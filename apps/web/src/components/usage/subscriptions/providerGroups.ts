@@ -108,10 +108,8 @@ export const UNNAMED_REGISTRY_AGENT = "Registry agent";
  * driver by its own label.
  */
 export function providerDisplayLabel(source: ProviderGroupSource): string {
-  if (source.driver !== REGISTRY_DRIVER) {
-    return getDriverOption(source.driver)?.label ?? String(source.driver);
-  }
   const group = providerGroupOf(source);
+  if (group.key === "deepseek") return "DeepSeek";
   return group.key === REGISTRY_DRIVER ? UNNAMED_REGISTRY_AGENT : group.label;
 }
 

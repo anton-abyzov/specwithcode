@@ -34,7 +34,7 @@ function turn(instance: string, id: string, status = "complete"): RecordedTurn {
     selection: JSON.stringify({ instanceId: instance, model: "example" }),
   };
 }
-function read(rows: RecordedTurn[]) {
+function read(rows: RecordedTurn[], instances: Parameters<typeof recordedSources>[1] = {}) {
   const aggregator = new UsageAggregator({
     ...input,
     rates: new Map([
@@ -51,7 +51,7 @@ function read(rows: RecordedTurn[]) {
       ],
     ]),
   });
-  const result = recordedSources(rows, {}, input, aggregator, "host", "state", "dev:inode");
+  const result = recordedSources(rows, instances, input, aggregator, "host", "state", "dev:inode");
   return { ...result, buckets: aggregator.finish().buckets };
 }
 describe("Recorded usage", () => {
@@ -108,4 +108,16 @@ it("uses persisted drivers for removed sources and recognizes secondary registry
     local: { driver: ProviderDriverKind.make("acpRegistry"), config: { commandPath: "/bin/dsh" } },
   } as const;
   expect(reportingDriver(instances, "local", "acpRegistry")).toBe("deepseek");
+});
+
+it("uses the official registry identity for a renamed agent without a stored icon", () => {
+  const driver = ProviderDriverKind.make("acpRegistry");
+  const result = read([turn("remote", "1"), turn("local", "2")], {
+    remote: { driver, displayName: "Work", config: { agentId: "kilo" } },
+    local: { driver, displayName: "Local", config: { agentId: "kilo", source: "local" } },
+  });
+  expect(result.sources[0]?.recorded?.iconUrl).toBe(
+    "https://cdn.agentclientprotocol.com/registry/v1/latest/kilo.svg",
+  );
+  expect(result.sources[1]?.recorded?.iconUrl).toBeUndefined();
 });

@@ -113,7 +113,10 @@ describe("providerUsageReading", () => {
   it("links Devin to its plan without inventing a quota", () => {
     expect(
       providerUsageReading(
-        provider("acpRegistry_devin", "acpRegistry", undefined, { displayName: "Devin" }),
+        provider("acpRegistry_devin", "acpRegistry", undefined, {
+          displayName: "Work agent",
+          iconUrl: "https://cdn.agentclientprotocol.com/registry/v1/latest/devin.svg",
+        }),
         now,
       ),
     ).toMatchObject({

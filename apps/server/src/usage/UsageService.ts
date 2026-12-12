@@ -939,6 +939,12 @@ const makeService = Effect.fn("UsageService.make")(function* (sql?: SqlClient.Sq
         detail: `sinceDay '${input.sinceDay}' is not a valid date`,
       });
     }
+    const windowEnd = DateTime.make(`${input.untilDay}T00:00:00Z`);
+    if (Option.isNone(windowEnd))
+      return yield* new UsageReadError({
+        reason: "invalidWindow",
+        detail: `untilDay '${input.untilDay}' is not a valid date`,
+      });
     const windowStartMs =
       (hourlyWindow?.sinceTimeMs ?? DateTime.toEpochMillis(windowStart.value)) - MTIME_SLACK_MS;
 
@@ -970,7 +976,7 @@ const makeService = Effect.fn("UsageService.make")(function* (sql?: SqlClient.Sq
             sql,
             DateTime.formatIso(DateTime.makeUnsafe(windowStartMs)),
             DateTime.formatIso(
-              DateTime.makeUnsafe(Date.parse(input.untilDay + "T00:00:00Z") + 2 * 86400000),
+              DateTime.makeUnsafe(DateTime.toEpochMillis(windowEnd.value) + 2 * 86400000),
             ),
           )
         : []);

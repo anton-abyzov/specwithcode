@@ -8,28 +8,41 @@ export function RecordedUsageCoverage({
   drivers,
   otherDrivers,
 }: {
-  environments: readonly { label: string; summary?: UsageSummary | null | undefined }[];
+  environments: readonly {
+    environmentId: string;
+    label: string;
+    summary?: UsageSummary | null | undefined;
+  }[];
   selected: ReadonlySet<UsageProviderKind>;
   filtered: boolean;
   drivers: ReadonlySet<string>;
   otherDrivers: ReadonlyMap<string, string>;
 }) {
   const seen = new Set<string>();
-  const rows = environments.flatMap(
-    ({ label, summary }) =>
-      summary?.sources.flatMap(({ fingerprint, recorded }) => {
-        if (!recorded || (filtered && !selected.has(fingerprint.provider))) return [];
-        if (
-          filtered &&
-          fingerprint.provider === "other" &&
-          !drivers.has(otherDrivers.get(fingerprint.resolvedHomePath) ?? "other")
-        )
-          return [];
-        const key = fingerprintKey(fingerprint);
-        if (seen.has(key)) return [];
-        seen.add(key);
-        return [{ ...recorded, key, label }];
-      }) ?? [],
+  // Same precedence as usageMerge: complete scans first, newest read, then environment id.
+  const ordered = environments.toSorted(
+    (a, b) =>
+      (Date.parse(b.summary?.readAt ?? "") || 0) - (Date.parse(a.summary?.readAt ?? "") || 0) ||
+      a.environmentId.localeCompare(b.environmentId),
+  );
+  const rows = (["ok", "partial", "failed"] as const).flatMap((status) =>
+    ordered.flatMap(
+      ({ label, summary }) =>
+        summary?.sources.flatMap(({ fingerprint, recorded, status: sourceStatus }) => {
+          if (status !== sourceStatus) return [];
+          if (!recorded || (filtered && !selected.has(fingerprint.provider))) return [];
+          if (
+            filtered &&
+            fingerprint.provider === "other" &&
+            !drivers.has(otherDrivers.get(fingerprint.resolvedHomePath) ?? "other")
+          )
+            return [];
+          const key = fingerprintKey(fingerprint);
+          if (seen.has(key)) return [];
+          seen.add(key);
+          return [{ ...recorded, key, label }];
+        }) ?? [],
+    ),
   );
   if (!rows.length) return null;
   return (

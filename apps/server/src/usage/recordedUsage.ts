@@ -8,6 +8,8 @@ import {
   type UsageSummaryInput,
   isLocalDeepSeekHarnessCommand,
   GITHUB_COPILOT_AGENT_ID,
+  officialAcpRegistryIconUrlForAgentId,
+  resolveOfficialAcpRegistryIconUrl,
 } from "@specweave-studio/contracts";
 import { openModelPresetOfEnvironment } from "@specweave-studio/shared/openModelPresets";
 import * as Effect from "effect/Effect";
@@ -145,12 +147,23 @@ export function recordedSources(
       continue;
     const source = stateDir + "/recorded/" + volumeId + "/" + row.instance;
     const driver = reportingDriver(instances, row.instance, row.driver);
-    const iconUrl = (instances[row.instance]?.config as { registryIconUrl?: unknown } | undefined)
-      ?.registryIconUrl;
+    const config = instances[row.instance]?.config as
+      | { registryIconUrl?: unknown; agentId?: unknown; source?: unknown }
+      | undefined;
+    // Use the catalog identity even when the registry instance has a custom name.
+    const iconUrl =
+      driver === "acpRegistry" && config?.source !== "local"
+        ? (resolveOfficialAcpRegistryIconUrl(
+            typeof config?.registryIconUrl === "string" ? config.registryIconUrl : null,
+          ) ??
+          officialAcpRegistryIconUrlForAgentId(
+            typeof config?.agentId === "string" ? config.agentId : null,
+          ))
+        : null;
     const group = groups.get(source) ?? {
       provider,
       driver,
-      ...(typeof iconUrl === "string" && iconUrl.trim() ? { iconUrl } : {}),
+      ...(iconUrl ? { iconUrl } : {}),
       name: instances[row.instance]?.displayName?.trim() || row.instance,
       tokens: 0,
       partial: 0,

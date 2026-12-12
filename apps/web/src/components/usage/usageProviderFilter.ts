@@ -82,6 +82,7 @@ export function providerKeyLabel(key: string): string {
     return key === REGISTRY_DRIVER ? "Other registry agents" : driverLabel(key);
   }
   const rest = key.slice(REGISTRY_DRIVER.length + 1);
+  if (rest === "agent:devin") return "Devin";
   if (rest.startsWith("agent:")) return rest.slice("agent:".length);
   if (rest.startsWith("name:")) return rest.slice("name:".length);
   return providerGroupOf({ driver: REGISTRY_DRIVER as ServerProvider["driver"], displayName: rest })
