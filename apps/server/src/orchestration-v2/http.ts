@@ -34,7 +34,10 @@ import {
 } from "./threadHistoryPaging.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
 import * as ProjectStore from "./ProjectStore.ts";
-import { compactActiveThreadShells, loadActiveSubagentChildIds } from "./ShellCompaction.ts";
+import {
+  compactActiveThreadShellsWithAncestors,
+  loadActiveSubagentChildIds,
+} from "./ShellCompaction.ts";
 import { buildActiveShellSnapshot } from "./ShellStream.ts";
 import {
   projectProjectedTurnItemForWire,
@@ -111,10 +114,11 @@ export const layer = HttpApiBuilder.group(
           const projects = yield* projectStore.listShells();
           const snapshotSequence = yield* applicationEvents.latestApplicationSequence;
           const activeThreads = compact
-            ? compactActiveThreadShells({
+            ? yield* compactActiveThreadShellsWithAncestors({
                 threads: threads.threads,
                 projects,
                 activeSubagentChildIds: yield* loadActiveSubagentChildIds(sql),
+                loadThreadShell: (threadId) => threadManagement.getThreadShell(threadId),
               })
             : threads.threads;
           return buildActiveShellSnapshot({

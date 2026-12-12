@@ -371,6 +371,50 @@ describe("useProjectPaneSelection compact-shell direct-link hydration", () => {
     );
   });
 
+  it("hydrates a missing intermediate ancestor when the nested leaf shell itself is already loaded (active or archived pinned)", async () => {
+    const host = makeShell("worker-1");
+    const middleId = "archived-middle" as ThreadId;
+    const loadedLeaf = makeShell("pinned-leaf", {
+      archivedAt: "2026-10-01T02:00:00.000Z" as never,
+      lineage: {
+        parentThreadId: middleId,
+        relationshipToParent: "subagent",
+        rootThreadId: "project-coordinator:proj-1" as ThreadId,
+      },
+    });
+    setProjection("env-local", {
+      id: middleId,
+      projectId: "proj-1" as ProjectId,
+      deletedAt: null,
+      lineage: {
+        parentThreadId: host.id,
+        relationshipToParent: "subagent",
+        rootThreadId: "project-coordinator:proj-1" as ThreadId,
+      },
+    });
+    const setSelected = vi.fn();
+    const onPeekSubagent = vi.fn();
+
+    await act(async () =>
+      root.render(
+        <Harness
+          shells={[host, loadedLeaf]}
+          selected={loadedLeaf.id}
+          threadsLoaded={false}
+          setSelected={setSelected}
+          onPeekSubagent={onPeekSubagent}
+        />,
+      ),
+    );
+
+    expect(setSelected).toHaveBeenCalledWith(host.id, {
+      replace: true,
+      environmentId: "env-local",
+    });
+    expect(onPeekSubagent).toHaveBeenCalledWith(host.id, loadedLeaf.id);
+    expect(mockState.navigate).not.toHaveBeenCalled();
+  });
+
   it("waits without toasting while an omitted target is synchronizing, then closes on 404", async () => {
     const toastSpy = vi.spyOn(toastManager, "add");
     const setSelected = vi.fn();

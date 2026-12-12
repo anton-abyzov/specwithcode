@@ -87,11 +87,49 @@ export function useProjectPaneSelection(input: {
   const isTargetMemberEnvironment =
     missingTargetEnvironmentId === scope.environmentId ||
     (scope.members?.some((member) => member.environmentId === missingTargetEnvironmentId) ?? false);
-  const hasLoadedShellOnTarget =
-    selected !== null &&
-    shells.some(
-      (shell) => shell.environmentId === missingTargetEnvironmentId && shell.id === selected,
+  const loadedTargetShell = useMemo(
+    () =>
+      selected === null
+        ? null
+        : (shells.find(
+            (shell) => shell.environmentId === missingTargetEnvironmentId && shell.id === selected,
+          ) ?? null),
+    [missingTargetEnvironmentId, selected, shells],
+  );
+  const hasLoadedShellOnTarget = loadedTargetShell !== null;
+  const loadedNestedSubagent =
+    loadedTargetShell !== null &&
+    loadedTargetShell.deletedAt === null &&
+    isTargetMemberEnvironment &&
+    isNestedSubagentThread(loadedTargetShell, coordinatorIds)
+      ? loadedTargetShell
+      : null;
+  const loadedNestedSubagentHost = useMemo(() => {
+    if (loadedNestedSubagent === null) return null;
+    const byId = new Map(
+      shells
+        .filter((shell) => shell.environmentId === loadedNestedSubagent.environmentId)
+        .map((shell) => [shell.id as string, shell]),
     );
+    const host = subagentHostThread(loadedNestedSubagent, (id) => byId.get(id), coordinatorIds);
+    if (host === null) return null;
+    return projectPaneThread(shells, scope, host.id, host.environmentId).kind === "pane"
+      ? host
+      : null;
+  }, [coordinatorIds, loadedNestedSubagent, scope, shells]);
+  const loadedNestedSubagentHasCompleteChain = useMemo(() => {
+    if (loadedNestedSubagent === null) return false;
+    const byId = new Map(
+      shells
+        .filter((shell) => shell.environmentId === loadedNestedSubagent.environmentId)
+        .map((shell) => [shell.id as string, shell]),
+    );
+    return subagentHostThread(loadedNestedSubagent, (id) => byId.get(id), coordinatorIds) !== null;
+  }, [coordinatorIds, loadedNestedSubagent, shells]);
+  const needsLoadedSubagentAncestors =
+    loadedNestedSubagent !== null &&
+    !loadedNestedSubagentHasCompleteChain &&
+    !input.restoringThread;
   const shouldHydrateMissingTarget =
     selected !== null &&
     !input.restoringThread &&
@@ -100,10 +138,11 @@ export function useProjectPaneSelection(input: {
       (decision?.kind === "elsewhere" &&
         decision.environmentId === missingTargetEnvironmentId &&
         isTargetMemberEnvironment));
-  // Hydrate an omitted compact-shell target as soon as its own environment is
-  // live, even if another paired machine is offline and `threadsLoaded` is false.
+  // Hydrate an omitted compact-shell target (or missing intermediate ancestors
+  // of a loaded nested leaf) as soon as its own environment is live, even if
+  // another paired machine is offline and `threadsLoaded` is false.
   const missingTargetEnvironmentLive = useEnvironmentShellLive(
-    shouldHydrateMissingTarget ? missingTargetEnvironmentId : null,
+    shouldHydrateMissingTarget || needsLoadedSubagentAncestors ? missingTargetEnvironmentId : null,
   );
   const missingTargetReady = threadsLoaded || missingTargetEnvironmentLive;
   const missingTargetRef = useMemo(
@@ -133,14 +172,34 @@ export function useProjectPaneSelection(input: {
   const activeDeadAncestors =
     ancestorCache.key === selectionKey ? ancestorCache.dead : EMPTY_DEAD_ANCESTORS;
 
+  const subagentSeed = useMemo(() => {
+    if (needsLoadedSubagentAncestors && loadedNestedSubagent !== null) {
+      return {
+        id: loadedNestedSubagent.id,
+        deleted: loadedNestedSubagent.deletedAt !== null,
+        purpose: loadedNestedSubagent.source?.purpose,
+        lineage: loadedNestedSubagent.lineage,
+      };
+    }
+    if (missingLoadedThread !== null) {
+      return {
+        id: missingLoadedThread.id,
+        deleted: missingLoadedThread.deletedAt !== null,
+        purpose: missingLoadedThread.purpose,
+        lineage: missingLoadedThread.lineage,
+      };
+    }
+    return null;
+  }, [loadedNestedSubagent, missingLoadedThread, needsLoadedSubagentAncestors]);
+
   const missingSubagentResolution = useMemo(() => {
     if (
-      missingLoadedThread === null ||
-      missingLoadedThread.deletedAt !== null ||
+      subagentSeed === null ||
+      subagentSeed.deleted ||
       !isNestedSubagentThread(
         {
-          lineage: missingLoadedThread.lineage,
-          source: { purpose: missingLoadedThread.purpose } as EnvironmentThreadShell["source"],
+          lineage: subagentSeed.lineage,
+          source: { purpose: subagentSeed.purpose } as EnvironmentThreadShell["source"],
         },
         coordinatorIds,
       )
@@ -152,8 +211,8 @@ export function useProjectPaneSelection(input: {
         .filter((shell) => shell.environmentId === missingTargetEnvironmentId)
         .map((shell) => [shell.id as string, shell]),
     );
-    const visited = new Set<string>([missingLoadedThread.id]);
-    let currentId: ThreadId | null = missingLoadedThread.lineage.parentThreadId;
+    const visited = new Set<string>([subagentSeed.id]);
+    let currentId: ThreadId | null = subagentSeed.lineage.parentThreadId;
     for (let step = 0; currentId !== null && step < MAX_SUBAGENT_ANCESTOR_STEPS; step += 1) {
       if (visited.has(currentId)) return { kind: "outside" as const };
       visited.add(currentId);
@@ -162,7 +221,7 @@ export function useProjectPaneSelection(input: {
         if (!isNestedSubagentThread(shell, coordinatorIds)) {
           const hostDecision = projectPaneThread(shells, scope, shell.id, shell.environmentId);
           return hostDecision.kind === "pane"
-            ? { kind: "found" as const, host: shell, subagentId: missingLoadedThread.id }
+            ? { kind: "found" as const, host: shell, subagentId: subagentSeed.id }
             : { kind: "outside" as const };
         }
         currentId = shell.lineage.parentThreadId;
@@ -195,7 +254,7 @@ export function useProjectPaneSelection(input: {
     activeDeadAncestors,
     activeLoadedAncestors,
     coordinatorIds,
-    missingLoadedThread,
+    subagentSeed,
     missingTargetEnvironmentId,
     scope,
     shells,
@@ -254,24 +313,19 @@ export function useProjectPaneSelection(input: {
   }, [nextAncestorId, nextAncestorLoadedThread, nextAncestorStatus, selectionKey]);
 
   const missingTargetPending =
-    (shouldHydrateMissingTarget && !missingTargetReady) ||
+    ((shouldHydrateMissingTarget || needsLoadedSubagentAncestors) && !missingTargetReady) ||
     (missingTargetRef !== null &&
       missingLoadedThread === null &&
       (missingTargetStatus === "empty" || missingTargetStatus === "synchronizing")) ||
     nextAncestorId !== null;
 
   // A `?thread=` naming a subagent shows the thread that started it, including
-  // historical nested subagents whose shell was omitted in compact mode.
+  // historical nested subagents whose shell or intermediate ancestors were omitted.
   const subagentHost = useMemo(() => {
-    if (decision?.kind === "pane" && isNestedSubagentThread(decision.thread, coordinatorIds)) {
-      const byId = new Map(
-        shells
-          .filter((shell) => shell.environmentId === decision.thread.environmentId)
-          .map((shell) => [shell.id as string, shell]),
-      );
+    if (loadedNestedSubagent !== null && loadedNestedSubagentHost !== null) {
       return {
-        subagentId: decision.thread.id,
-        host: subagentHostThread(decision.thread, (id) => byId.get(id), coordinatorIds),
+        subagentId: loadedNestedSubagent.id,
+        host: loadedNestedSubagentHost,
       };
     }
     if (missingSubagentResolution?.kind === "found") {
@@ -281,7 +335,7 @@ export function useProjectPaneSelection(input: {
       };
     }
     return null;
-  }, [decision, missingSubagentResolution, shells, coordinatorIds]);
+  }, [loadedNestedSubagent, loadedNestedSubagentHost, missingSubagentResolution]);
   const selectedThread =
     decision?.kind !== "pane" ? null : subagentHost ? subagentHost.host : decision.thread;
 
@@ -387,10 +441,11 @@ export function useProjectPaneSelection(input: {
       : (missingLoadedThread !== null && missingLoadedThread.deletedAt !== null) ||
           (shouldHydrateMissingTarget && missingTargetStatus === "deleted")
         ? { kind: "close" as const }
-        : missingLoadedThread !== null &&
-            (threadsLoaded ||
-              decision?.kind === "elsewhere" ||
-              missingSubagentResolution?.kind === "outside")
+        : (missingLoadedThread !== null &&
+              (threadsLoaded ||
+                decision?.kind === "elsewhere" ||
+                missingSubagentResolution?.kind === "outside")) ||
+            (needsLoadedSubagentAncestors && missingSubagentResolution?.kind === "outside")
           ? { kind: "elsewhere" as const, environmentId: missingTargetEnvironmentId }
           : paneSelectionCorrection(decision, threadsLoaded);
   const correctionEnvironment = correction.kind === "elsewhere" ? correction.environmentId : null;

@@ -14,9 +14,11 @@ import * as Effect from "effect/Effect";
 
 import {
   compactActiveThreadShells,
+  compactActiveThreadShellsWithAncestors,
   compactArchivedThreadShells,
   compactThreadShellForWire,
   indexProjectsById,
+  resolveCompactArchivedBatchThreadShells,
   resolveCompactBatchThreadShells,
 } from "./ShellCompaction.ts";
 
@@ -399,5 +401,111 @@ describe("resolveCompactBatchThreadShells", () => {
 
       expect(resolved[0]?.ancestors?.map((a) => a.id)).toEqual([omittedMiddle.id]);
     }),
+  );
+});
+
+describe("cross-archive ancestor chain retention", () => {
+  const projects = [projectFixture()];
+  const projectsById = indexProjectsById(projects);
+
+  it.effect(
+    "retains an archived unpinned middle parent for an active running pinned grandchild",
+    () =>
+      Effect.gen(function* () {
+        const archivedAt = at("2026-10-01T02:00:00.000Z");
+        const host = subagentShell("worker-host", COORDINATOR_ID);
+        const archivedMiddle = subagentShell("archived-middle", "worker-host", { archivedAt });
+        const runningPinnedLeaf = subagentShell("running-pinned-leaf", "archived-middle", {
+          pinnedAt: at("2026-10-01T01:30:00.000Z"),
+          status: "running",
+        });
+
+        const activeResult = yield* compactActiveThreadShellsWithAncestors({
+          projects,
+          threads: [host, runningPinnedLeaf],
+          loadThreadShell: (id) => Effect.succeed(id === archivedMiddle.id ? archivedMiddle : null),
+        });
+
+        expect(activeResult.map((t) => t.id)).toEqual([
+          "worker-host",
+          "running-pinned-leaf",
+          "archived-middle",
+        ]);
+      }),
+  );
+
+  it("retains an archived unpinned middle parent for an archived pinned grandchild", () => {
+    const archivedAt = at("2026-10-01T02:00:00.000Z");
+    const archivedMiddle = subagentShell("archived-middle", "worker-host", { archivedAt });
+    const archivedPinnedLeaf = subagentShell("archived-pinned-leaf", "archived-middle", {
+      archivedAt,
+      pinnedAt: at("2026-10-01T01:30:00.000Z"),
+    });
+    const unrelatedArchivedNested = subagentShell("archived-unrelated", "worker-host", {
+      archivedAt,
+    });
+
+    const result = compactArchivedThreadShells({
+      projects,
+      threads: [archivedMiddle, archivedPinnedLeaf, unrelatedArchivedNested],
+    });
+
+    expect(result.map((t) => t.id)).toEqual(["archived-middle", "archived-pinned-leaf"]);
+  });
+
+  it.effect(
+    "keeps an archived middle as a live bridge when archived while an active descendant is subscribed, and attaches archived ancestors on live child updates",
+    () =>
+      Effect.gen(function* () {
+        const archivedAt = at("2026-10-01T02:00:00.000Z");
+        const host = subagentShell("worker-host", COORDINATOR_ID);
+        const archivedMiddle = subagentShell("archived-middle", "worker-host", { archivedAt });
+        const runningLeaf = subagentShell("running-leaf", "archived-middle", { status: "running" });
+
+        // Case 1: middle is archived while leaf is already known active on the stream.
+        const knownIds = new Set<ThreadId>([host.id, archivedMiddle.id, runningLeaf.id]);
+        const knownParents = new Map<ThreadId, ThreadId | null>([
+          [host.id, COORDINATOR_ID],
+          [archivedMiddle.id, host.id],
+          [runningLeaf.id, archivedMiddle.id],
+        ]);
+        const archivedTransition = yield* resolveCompactBatchThreadShells({
+          entries: [{ threadId: archivedMiddle.id, shell: archivedMiddle }],
+          knownThreadIds: knownIds,
+          knownParents,
+          getProjectsById: () => Effect.succeed(projectsById),
+          loadThreadShell: () => Effect.succeed(null),
+        });
+        expect(archivedTransition[0]?.keepArchivedBridge).toBe(true);
+        expect(archivedTransition[0]?.shell?.id).toBe(archivedMiddle.id);
+        expect(knownIds.has(archivedMiddle.id)).toBe(true);
+
+        // Case 2: leaf updates when archived middle was not previously known.
+        const freshKnownIds = new Set<ThreadId>([host.id]);
+        const freshKnownParents = new Map<ThreadId, ThreadId | null>([[host.id, COORDINATOR_ID]]);
+        const childUpdate = yield* resolveCompactBatchThreadShells({
+          entries: [{ threadId: runningLeaf.id, shell: runningLeaf }],
+          knownThreadIds: freshKnownIds,
+          knownParents: freshKnownParents,
+          getProjectsById: () => Effect.succeed(projectsById),
+          loadThreadShell: (id) => Effect.succeed(id === archivedMiddle.id ? archivedMiddle : null),
+        });
+        expect(childUpdate[0]?.ancestors?.map((a) => a.id)).toEqual([archivedMiddle.id]);
+
+        // Case 3: archived stream emits omitted archived middle when a pinned grandchild arrives.
+        const archivedPinnedLeaf = subagentShell("archived-pinned-leaf", "archived-middle", {
+          archivedAt,
+          pinnedAt: at("2026-10-01T01:30:00.000Z"),
+        });
+        const knownArchivedParents = new Map<ThreadId, ThreadId | null>();
+        const archivedStreamResult = yield* resolveCompactArchivedBatchThreadShells({
+          entries: [{ threadId: archivedPinnedLeaf.id, shell: archivedPinnedLeaf }],
+          projectsById,
+          knownArchivedParents,
+          loadThreadShell: (id) => Effect.succeed(id === archivedMiddle.id ? archivedMiddle : null),
+        });
+        expect(archivedStreamResult[0]?.omit).toBeUndefined();
+        expect(archivedStreamResult[0]?.ancestors?.map((a) => a.id)).toEqual([archivedMiddle.id]);
+      }),
   );
 });

@@ -276,9 +276,10 @@ export function shellStreamItemFromThreadShell(input: {
   readonly stored: Extract<ShellApplicationEvent, { readonly event: unknown }>;
   readonly shell: OrchestrationV2ThreadShell | null;
   readonly ancestors?: ReadonlyArray<OrchestrationV2ThreadShell>;
+  readonly keepArchivedBridge?: boolean;
 }): Exclude<OrchestrationV2ShellStreamItem, { readonly kind: "snapshot" }> {
   if (input.shell !== null) {
-    if (input.shell.archivedAt !== null) {
+    if (input.shell.archivedAt !== null && input.keepArchivedBridge !== true) {
       return {
         kind: "thread.removed",
         sequence: input.stored.sequence,
