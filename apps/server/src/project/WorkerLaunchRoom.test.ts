@@ -1,6 +1,7 @@
 import { expect, it } from "@effect/vitest";
 import {
   DEFAULT_PROJECT_WORKSPACE_SETTINGS,
+  DEFAULT_SERVER_SETTINGS,
   type Project,
   ProjectId,
   ProviderDriverKind,
@@ -9,9 +10,11 @@ import {
 } from "@specweave-studio/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
 
 import { UnopenableHolds } from "../orchestration-v2/UnopenableHolds.ts";
 import { ProviderFallbackEnv } from "../orchestration-v2/ProviderFallbackWorker.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import { workerLaunchWithRoom } from "./WorkerLaunchRoom.ts";
 
 const nowIso = DateTime.formatIso(DateTime.makeUnsafe("2026-10-24T12:00:00.000Z"));
@@ -58,7 +61,14 @@ const launch = (env: Record<string, string>) =>
     coordinator,
     providers: [provider("claude", "claudeAgent"), provider("codex", "codex")],
     runtimePolicy: { runtimeMode: "full-access", interactionMode: "default" },
-  }).pipe(Effect.provideService(ProviderFallbackEnv, env));
+  }).pipe(
+    Effect.provideService(ProviderFallbackEnv, env),
+    Effect.provide(
+      Layer.mock(ServerSettings.ServerSettingsService)({
+        getSettings: Effect.succeed({ ...DEFAULT_SERVER_SETTINGS, threadModelMode: "model" }),
+      }),
+    ),
+  );
 
 it.effect("names no stand-in while the worker model has room", () =>
   Effect.gen(function* () {

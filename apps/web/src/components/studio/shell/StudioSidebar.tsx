@@ -186,6 +186,7 @@ import { canRenameChat, checkChatTitle } from "../../../studio/threadTitles";
 import { ModelBadgeMark, useProviderEntriesByEnvironment } from "./ModelBadge";
 import { fallbackReason } from "../../chat/ModelStateTag";
 import { QuotaAlerts } from "../../usage/alerts/QuotaAlertBanner";
+import { TracksMigrationPrompt } from "../../settings/TracksMigrationPrompt";
 import { SidebarChatRow } from "./SidebarChatRow";
 import {
   designsProjectId,
@@ -918,6 +919,7 @@ export default function StudioSidebar() {
   const boostProjects = codeProjects.map((group) => ({
     name: displayNameOf(group, displayedCheckouts.get(group.projectKey)),
     ids: [...new Set([group.id, ...(group.memberProjectRefs ?? []).map((ref) => ref.projectId)])],
+    modelSelection: group.defaultModelSelection ?? null,
   }));
   // A row with no copy here names its machine in a colored chip; its hint does not repeat it.
   const nameHints = sameNameHints(
@@ -1054,6 +1056,7 @@ export default function StudioSidebar() {
           </div>
 
           <QuotaAlerts onOpen={closeMobile} projects={boostProjects} />
+          <TracksMigrationPrompt projects={boostProjects} />
 
           <div className="sws-side-section" role="group" aria-labelledby="sws-side-projects">
             <div className="sws-side-heading">

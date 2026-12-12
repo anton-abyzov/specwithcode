@@ -1282,6 +1282,19 @@ it.layer(NodeServices.layer)("server settings", (it) => {
     }).pipe(Effect.provide(layerServerSettings())),
   );
 
+  it.effect("keeps an explicit machine One model choice across a sparse save and decode", () =>
+    Effect.gen(function* () {
+      const settings = yield* ServerSettingsModule.ServerSettingsService;
+      const config = yield* ServerConfig.ServerConfig;
+      const fs = yield* FileSystem.FileSystem;
+      assert.equal((yield* decodeServerSettings({})).threadModelMode, "tracks");
+      yield* settings.updateSettings({ threadModelMode: "model" });
+      const saved = yield* fs.readFileString(config.settingsPath);
+      assert.equal(JSON.parse(saved).threadModelMode, "model");
+      assert.equal((yield* decodeServerSettingsJson(saved)).threadModelMode, "model");
+    }).pipe(Effect.provide(layerServerSettings())),
+  );
+
   it.effect("writes non-default settings and explicit optional provider defaults to disk", () =>
     Effect.gen(function* () {
       const serverSettings = yield* ServerSettingsModule.ServerSettingsService;
@@ -1336,6 +1349,8 @@ it.layer(NodeServices.layer)("server settings", (it) => {
           },
         },
         storageCleanup: { worktreeOnMerge: true },
+        // The 1653 tracks-default migration ran on first load.
+        threadModelModeMigrated: true,
         backgroundActivity: {
           schemaVersion: 1,
           profile: "custom",
@@ -1393,7 +1408,15 @@ it.layer(NodeServices.layer)("server settings", (it) => {
       );
       assert.equal(error.operation, "write-secret");
       assert.strictEqual(error.cause, cause);
-      assert.equal(yield* fs.readFileString(config.settingsPath), original);
+      // The load may have rewritten the file (the 1653 migration adds its
+      // flag), but the failed secret move left the inline value on disk.
+      const onDisk = yield* decodeServerSettings(
+        JSON.parse(yield* fs.readFileString(config.settingsPath)),
+      );
+      assert.equal(
+        onDisk.providerInstances[instanceId]?.environment?.[0]?.value,
+        "inline-test-token",
+      );
       const settings = yield* service.getSettings;
       assert.equal(
         settings.providerInstances[instanceId]?.environment?.[0]?.value,
@@ -2400,8 +2423,14 @@ it.layer(NodeServices.layer)("server settings", (it) => {
             defaultModelSelection: model,
             defaultThreadEnvMode: "worktree",
             defaultAutoPull: true,
+            // The 1653 migration: a deliberate saved model keeps one model.
+            threadModelMode: "model",
           },
-          [scriptedProject]: { defaultAutoPull: true, defaultProjectScripts: [script] },
+          [scriptedProject]: {
+            defaultAutoPull: true,
+            defaultProjectScripts: [script],
+            threadModelMode: "tracks",
+          },
         },
       );
       // Derived legacy views keep older clients reading the same values.
@@ -2461,7 +2490,9 @@ it.layer(NodeServices.layer)("server settings", (it) => {
       assert.equal(settings.defaultThreadEnvMode, "local");
       assert.equal(settings.providerLimitAction, "switch");
       assert.deepEqual(settings.projectSettingsOverrides, {
-        [ProjectId.make("alpha")]: { providerLimitAction: "ask" },
+        [ProjectId.make("alpha")]: { providerLimitAction: "ask", threadModelMode: "tracks" },
+        // The 1653 migration writes every live project's mode explicitly.
+        [ProjectId.make("beta")]: { threadModelMode: "tracks" },
       });
       const persisted = yield* decodeServerSettings(
         JSON.parse(yield* fileSystem.readFileString(serverConfig.settingsPath)),

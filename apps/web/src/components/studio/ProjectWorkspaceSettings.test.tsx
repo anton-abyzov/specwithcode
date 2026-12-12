@@ -641,7 +641,10 @@ describe("project settings and memory", () => {
     state.hostSettings = {
       ...DEFAULT_SERVER_SETTINGS,
       projectSettingsOverrides: {
-        project: { defaultModelSelection: { instanceId: "codex", model: "codex-override" } },
+        project: {
+          threadModelMode: "model",
+          defaultModelSelection: { instanceId: "codex", model: "codex-override" },
+        },
       },
     };
     await render("models");

@@ -711,11 +711,15 @@ export const make = Effect.gen(function* () {
         entry.defaultThreadEnvMode === undefined
           ? { defaultThreadEnvMode: "worktree" as const }
           : {}),
-        // A new project starts its threads on the tracks. One created with a
-        // model named for it, or arriving from another machine, keeps one model,
-        // as every project that existed before tracks does.
-        ...(kind !== "personal" && !arriving && !namedModel && entry.threadModelMode === undefined
-          ? { threadModelMode: "tracks" as const }
+        // A new project starts its threads on the tracks, the recommendation.
+        // One created with a model named for it keeps one model, written
+        // explicitly so the saved mode survives any later default change. One
+        // arriving from another machine carries its own mode in the bundle.
+        ...(!arriving && entry.threadModelMode === undefined
+          ? {
+              threadModelMode:
+                kind !== "personal" && !namedModel ? ("tracks" as const) : ("model" as const),
+            }
           : {}),
       };
       if (Object.keys(set).length === 0) return;
