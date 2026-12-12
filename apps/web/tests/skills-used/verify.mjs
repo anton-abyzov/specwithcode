@@ -37,10 +37,33 @@ const browser = await chromium.launch({
 
 /** Each scene: whether to open the header menu, the texts it must show and those it must not. */
 const SCENES = {
+  activity: {
+    open: true,
+    expect: [
+      "Implementation",
+      "GPT-6.3 Astra",
+      "8 runs",
+      "Fable 5.2",
+      "Fallback",
+      "Adversarial review",
+      "Gemini 4 Neon",
+      "Antigravity",
+      "2 runs",
+      "Skills used",
+      "check-diff",
+    ],
+    reject: ["No linked review", "Model history not recorded"],
+  },
+  imported: {
+    open: true,
+    expect: ["Model history not recorded", "Review history not recorded"],
+    reject: ["No linked review", "No runs yet"],
+  },
   menu: {
     open: true,
     expect: [
       "Skills used",
+      "Model history unavailable",
       "Showing the most recent uses.",
       "Used",
       "sw-review",
@@ -68,6 +91,8 @@ const SCENES = {
       "Skills used",
       "No skill use recorded",
       "Some agents give no signal when they load a skill.",
+      "No runs yet",
+      "No linked review",
     ],
     reject: ["sw-review", "none"],
   },
@@ -97,7 +122,7 @@ const problems = [];
 for (const theme of ["light", "dark"]) {
   for (const [scene, spec] of Object.entries(SCENES)) {
     const page = await browser.newPage({
-      viewport: { width: 760, height: scene === "menu" ? 760 : 420 },
+      viewport: { width: 760, height: scene === "menu" || scene === "activity" ? 760 : 420 },
       deviceScaleFactor: 2,
     });
     const errors = [];
@@ -125,7 +150,8 @@ for (const theme of ["light", "dark"]) {
     }
     if (spec.open) {
       const label = await page.locator("[data-skills-used]").getAttribute("aria-label");
-      const want = scene === "empty" ? "Skills used" : "Skills used: 3 skills";
+      const skillCount = scene === "menu" ? 3 : scene === "activity" ? 2 : 0;
+      const want = "Models and reviews. Skills used" + (skillCount ? `: ${skillCount} skills` : "");
       if (label !== want)
         problems.push(`${theme} ${scene}: button label "${label}", want "${want}"`);
     }

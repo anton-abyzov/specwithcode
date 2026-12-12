@@ -1,6 +1,11 @@
 import { assert, it } from "@effect/vitest";
-import { ThreadId, type ThreadSkillUses } from "@specweave-studio/contracts";
+import {
+  ThreadId,
+  type ThreadSkillUses,
+  ThreadSkillUsesSnapshot,
+} from "@specweave-studio/contracts";
 import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
@@ -12,6 +17,7 @@ import {
   skillDisplayName,
 } from "./threadSkillUses.ts";
 
+const decodeSnapshot = Schema.decodeUnknownSync(ThreadSkillUsesSnapshot);
 const layer = it.layer(SqlitePersistence.layerMemory);
 
 let seq = 0;
@@ -87,6 +93,227 @@ const threadOf = (threads: ReadonlyArray<ThreadSkillUses>, id: string) => {
 };
 
 layer("threadSkillUses", (it) => {
+  it.effect("attributes started runs to work, advisors and linked review threads once", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const root = yield* addThread("activity-root");
+      const worker = yield* addThread("activity-worker");
+      const review = yield* addThread("activity-review");
+      const automatic = yield* addThread("activity-automatic");
+      const delegated = yield* addThread("activity-delegated");
+      const advisor = yield* addThread("activity-advisor");
+      const foreign = yield* addThread("activity-foreign");
+      const unrelated = yield* addThread("activity-unrelated");
+      const mark = (id: string, data: object) =>
+        sql`UPDATE orchestration_v2_projection_threads SET payload_json = ${JSON.stringify(data)} WHERE thread_id = ${id}`;
+      yield* mark(root, { modelSelection: { model: "unused" } });
+      yield* mark(advisor, { purpose: "advisor" });
+      yield* mark(delegated, { routing: { taskClass: "review", reviewFamily: "openai" } });
+      for (const id of [review, automatic, foreign]) {
+        const threadId = id === automatic ? worker : root;
+        yield* mark(id, { reviewOf: { threadId, incrementId: "1418" } });
+      }
+      yield* sql`UPDATE orchestration_v2_projection_threads SET project_id = 'elsewhere' WHERE thread_id = ${foreign}`;
+      yield* mark(unrelated, { reviewOf: { threadId: "other-work", incrementId: "1418" } });
+      for (const child of [worker, review, delegated, advisor])
+        yield* addEdge(root, child, "app_owned");
+      const native = yield* addThread("activity-native");
+      yield* addEdge(review, native, "provider_native");
+      yield* sql`UPDATE orchestration_v2_projection_subagents SET started_at = updated_at, payload_json = '{"model":"gemini-4-neon","providerInstanceId":"antigravity"}' WHERE child_thread_id = ${native}`;
+      // An older task for the same child should not replace its newer evidence.
+      yield* sql`UPDATE orchestration_v2_projection_subagents SET updated_at = '2026-12-02T00:00:00Z' WHERE child_thread_id = ${native}`;
+      yield* addEdge(review, native, "provider_native");
+      yield* addItem(automatic, skillCall("sw-review"));
+      const run = (
+        id: string,
+        n: number,
+        provider: string,
+        model: string,
+        status = "completed",
+      ) => {
+        const payload = JSON.stringify({
+          modelSelection: { model, instanceId: provider },
+          startedAt: status === "completed" ? "2026-12-01T00:00:00Z" : null,
+          startMessageId:
+            n === 2 ? `limit-fallback:${id}:hop-1:r` : n === 3 ? `limit-api:${id}:r` : "user",
+          userMessageId: "steered",
+        });
+        return sql`INSERT INTO orchestration_v2_projection_runs (run_id, thread_id, ordinal, provider, provider_instance_id, status, requested_at, payload_json) VALUES (${id + ":" + n}, ${id}, ${n}, ${provider}, ${provider}, ${status}, '2026-12-01T00:00:00Z', ${payload})`;
+      };
+      yield* run(root, 1, "codex", "gpt-6.3-astra");
+      yield* run(root, 2, "copilot", "claude-fable-5-2");
+      yield* run(root, 3, "copilot", "claude-fable-5-2");
+      yield* run(root, 4, "copilot", "claude-fable-5-2");
+      yield* run(root, 5, "codex", "unused", "queued");
+      yield* run(worker, 1, "codex", "gpt-6.3-astra");
+      yield* run(review, 1, "copilot", "unused", "failed");
+      yield* run(review, 2, "antigravity", "gemini-4-neon");
+      yield* run(delegated, 1, "copilot", "gemini-4-neon");
+      yield* run(automatic, 1, "antigravity", "unknown-vendor");
+      yield* run(advisor, 1, "antigravity", "gemini-4-neon");
+      const result = yield* readThreadSkillUses({
+        threadIds: [root, review],
+        includeActivity: true,
+      });
+      const [summary, own] = decodeSnapshot(result).threads;
+      const sources = summary!.activity!.sources;
+      assert.equal(sources.length, 7);
+      const source = (id: string) => sources.find((s) => s.threadId === id)!;
+      assert.deepEqual(
+        source(root).models.map((m) => [m.model, m.runs, m.fallbackRuns]),
+        [
+          ["gpt-6.3-astra", 1, 0],
+          ["claude-fable-5-2", 3, 2],
+        ],
+      );
+      assert.equal(source(worker).role, "implementation");
+      assert.equal(source(advisor).role, "advisor");
+      assert.equal(source(native).role, "review");
+      assert.equal(source(native).models[0]!.nativeTasks, 1);
+      assert.equal(source(native).models[0]!.runs, 0);
+      assert.equal(source(review).role, "review");
+      assert.equal(source(review).models.length, 1);
+      assert.equal(source(review).models[0]!.provider, "antigravity");
+      assert.equal(source(review).models[0]!.fallbackRuns, 1);
+      assert.equal(source(delegated).role, "review");
+      assert.equal(source(delegated).models[0]!.family, "google");
+      assert.equal(source(automatic).role, "review");
+      assert.isNull(source(automatic).models[0]!.family);
+      assert.equal(summary!.skills[0]!.sourceThreadId, automatic);
+      assert.equal(own!.activity!.sources[0]!.role, "review");
+      assert.isUndefined((yield* read([root])).threads[0]!.activity);
+    }),
+  );
+
+  it.effect("marks only the launched substitute when the user switches before the first run", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const launched = yield* addThread("activity-launched");
+      const switched = yield* addThread("activity-switched");
+      const home = { instanceId: "codex", model: "gpt-6.3-astra" };
+      const substitute = { instanceId: "copilot", model: "gemini-4-neon" };
+      const at = "2026-12-01T00:00:00Z";
+      for (const id of [launched, switched]) {
+        const creation = JSON.stringify({ modelSelection: substitute, launchFallbackFrom: home });
+        yield* sql`INSERT INTO orchestration_events (event_id, aggregate_kind, stream_id, stream_version, event_type, occurred_at, actor_kind, payload_json, metadata_json, application_event_version) VALUES (${id}, 'thread', ${id}, 1, 'thread.created', ${at}, 'server', ${creation}, '{}', 2)`;
+        const modelSelection = id === launched ? substitute : home;
+        const runId = yield* addRun(id, modelSelection.instanceId);
+        yield* sql`UPDATE orchestration_v2_projection_runs SET payload_json = ${JSON.stringify({ modelSelection, startedAt: at })} WHERE run_id = ${runId}`;
+      }
+      const { threads } = yield* readThreadSkillUses({
+        threadIds: [launched, switched],
+        includeActivity: true,
+      });
+      assert.deepEqual(
+        threads.map((t) => t.activity!.sources[0]!.models[0]!.fallbackRuns),
+        [1, 0],
+      );
+    }),
+  );
+
+  it.effect("skips an unoffered prompt requeued behind a live turn", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const id = yield* addThread("activity-requeued");
+      const runId = yield* addRun(id, "codex");
+      const startedAt = "2026-12-01T00:00:00Z";
+      const original = JSON.stringify({
+        id: runId,
+        startedAt,
+        status: "running",
+        activeAttemptId: "busy",
+        modelSelection: { model: "gpt-6.3-astra" },
+      });
+      yield* sql`INSERT INTO orchestration_events (event_id, aggregate_kind, stream_id, stream_version, event_type, occurred_at, actor_kind, payload_json, metadata_json, application_event_version) VALUES ('busy-start', 'thread', ${id}, 1, 'run.updated', ${startedAt}, 'server', ${original}, '{}', 2)`;
+      yield* sql`UPDATE orchestration_v2_projection_runs SET status = 'queued', payload_json = '{"activeAttemptId":"requeued"}' WHERE run_id = ${runId}`;
+      yield* sql`INSERT INTO orchestration_v2_projection_run_attempts (attempt_id, thread_id, run_id, attempt_ordinal, root_node_id, provider, provider_thread_id, status, payload_json) VALUES
+        ('busy', ${id}, ${runId}, 1, 'same-node', 'codex', 'pt', 'cancelled', ${JSON.stringify({ startedAt })}),
+        ('requeued', ${id}, ${runId}, 2, 'same-node', 'codex', 'pt', 'pending', '{}')`;
+      const summary = () =>
+        readThreadSkillUses({ threadIds: [id], includeActivity: true }).pipe(
+          Effect.map((r) => r.threads[0]!.activity!.sources[0]!),
+        );
+      assert.deepEqual(yield* summary(), {
+        threadId: id,
+        role: "implementation",
+        history: "complete",
+        models: [],
+      });
+      yield* sql`UPDATE orchestration_v2_projection_run_attempts SET provider_turn_id = 'accepted' WHERE attempt_id = 'busy'`;
+      assert.equal((yield* summary()).models[0]!.runs, 1);
+    }),
+  );
+
+  it.effect("credits the started model when a steering restart never opens", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const id = yield* addThread("activity-restart");
+      const runId = yield* addRun(id, "copilot");
+      const startedAt = "2026-12-01T00:00:00Z";
+      const original = {
+        id: runId,
+        startedAt,
+        status: "running",
+        activeAttemptId: "first",
+        modelSelection: { instanceId: "codex", model: "gpt-6.3-astra" },
+      };
+      const replacement = {
+        ...original,
+        status: "failed",
+        activeAttemptId: "second",
+        modelSelection: { instanceId: "copilot", model: "not-started" },
+      };
+      yield* sql`UPDATE orchestration_v2_projection_runs SET status = 'failed', payload_json = ${JSON.stringify(replacement)} WHERE run_id = ${runId}`;
+      for (const [attempt, ordinal, started] of [
+        ["first", 1, startedAt],
+        ["second", 2, null],
+      ] as const) {
+        yield* sql`INSERT INTO orchestration_v2_projection_run_attempts (attempt_id, thread_id, run_id, attempt_ordinal, root_node_id, provider, provider_thread_id, status, payload_json) VALUES (${attempt}, ${id}, ${runId}, ${ordinal}, 'node', ${started ? "codex" : "copilot"}, 'pt', 'failed', ${JSON.stringify({ startedAt: started })})`;
+      }
+      yield* sql`WITH RECURSIVE earlier(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM earlier WHERE n<1100)
+        INSERT INTO orchestration_events (event_id, aggregate_kind, stream_id, stream_version, event_type, occurred_at, actor_kind, payload_json, metadata_json, application_event_version)
+        SELECT 'older-'||n, 'thread', ${id}, n, 'message.updated', ${startedAt}, 'server', '{}', '{}', 2 FROM earlier`;
+      yield* sql`INSERT INTO orchestration_events (event_id, aggregate_kind, stream_id, stream_version, event_type, occurred_at, actor_kind, payload_json, metadata_json, application_event_version) VALUES ('first-start', 'thread', ${id}, 1101, 'run.updated', ${startedAt}, 'server', ${JSON.stringify(original)}, '{}', 2)`;
+      // A start can be buried under thousands of later messages. Place it
+      // between two long stretches of unrelated activity to exercise paging.
+      yield* sql`WITH RECURSIVE noise(n) AS (VALUES(2) UNION ALL SELECT n+1 FROM noise WHERE n<5000)
+        INSERT INTO orchestration_events (event_id, aggregate_kind, stream_id, stream_version, event_type, occurred_at, actor_kind, payload_json, metadata_json, application_event_version)
+        SELECT 'noise-'||n, 'thread', ${id}, n+1100, 'turn-item.updated', ${startedAt}, 'server', '{}', '{}', 2 FROM noise`;
+      const summary = () =>
+        readThreadSkillUses({ threadIds: [id], includeActivity: true }).pipe(
+          Effect.map((result) => result.threads[0]!.activity!.sources[0]!),
+        );
+      const source = yield* summary();
+      assert.deepEqual(
+        source.models.map((m) => m.model),
+        ["gpt-6.3-astra"],
+      );
+      yield* sql`DELETE FROM orchestration_events WHERE event_id = 'first-start'`;
+      assert.equal((yield* summary()).history, "unrecorded");
+    }),
+  );
+
+  it.effect("keeps empty, imported and incomplete model histories distinct", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const empty = yield* addThread("activity-empty");
+      const imported = yield* addThread("activity-imported");
+      const missing = yield* addThread("activity-missing");
+      const runless = yield* addThread("activity-runless");
+      yield* addItem(runless, skillCall("sw-review"));
+      yield* sql`UPDATE orchestration_v2_projection_threads SET payload_json = '{"historyOrigin":"v1_import"}' WHERE thread_id = ${imported}`;
+      yield* addRun(missing, "codex");
+      const { threads } = yield* readThreadSkillUses({
+        threadIds: [empty, imported, missing, runless],
+        includeActivity: true,
+      });
+      assert.deepEqual(
+        threads.map((t) => t.activity!.sources[0]!.history),
+        ["complete", "unrecorded", "unrecorded", "unrecorded"],
+      );
+    }),
+  );
+
   it.effect("rolls up the thread, a native subagent and a worker two levels down", () =>
     Effect.gen(function* () {
       const parent = yield* addThread("thread:rollup:parent");

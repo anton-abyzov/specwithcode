@@ -4,18 +4,20 @@
  * list of each skill with its version at use, its short hash, who used it and
  * how often. Reads of a skill file list apart, under "Read".
  *
- * One read when the header shows the thread, again when its turn completes and
- * when the menu opens on stale data. No polling.
+ * The badge and the open panel share one query so both include linked
+ * reviews and see the same completion refresh. No polling.
  */
 import { scopeThreadRef } from "@specweave-studio/client-runtime/environment";
 import {
   AuthOrchestrationReadScope,
   type ScopedThreadRef,
+  type ThreadActivity,
   type ThreadSkillUse,
 } from "@specweave-studio/contracts";
 import { SparklesIcon } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import type { ProviderInstanceEntry } from "../../providerInstances";
 import { cn } from "~/lib/utils";
 import { useThreadShell } from "../../state/entities";
 import { useEnvironmentQuery } from "../../state/query";
@@ -23,6 +25,7 @@ import { useEnvironmentScope } from "../../state/session";
 import { projectWorkspace } from "../../studio/projectWorkspace";
 import { providerShortLabel } from "../../studio/shellModel";
 import { useProviderEntries } from "../studio/shell/ModelBadge";
+import { ThreadActivityModels } from "./ThreadActivityModels";
 import { Button } from "../ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
@@ -34,7 +37,6 @@ import {
   skillsUsedButtonLabel,
   SKILLS_USED_EMPTY_NOTE,
   SKILLS_USED_EMPTY_TITLE,
-  SKILLS_USED_ERROR,
   SKILLS_USED_PARTIAL_NOTE,
   SKILLS_USED_READ_NOTE,
   type ProviderNamer,
@@ -47,6 +49,8 @@ export type SkillsUsedState =
   | { readonly status: "error" }
   | {
       readonly status: "ready";
+      readonly activity?: ThreadActivity | undefined;
+      readonly providers?: ReadonlyMap<string, ProviderInstanceEntry>;
       readonly uses: ReadonlyArray<ThreadSkillUse>;
       /** False when the read stopped at its cap. */
       readonly complete: boolean;
@@ -66,15 +70,28 @@ export function SkillsUsedMenu(props: { readonly threadRef: ScopedThreadRef | nu
   );
   const shell = useThreadShell(ref);
   const canRead = useEnvironmentScope(environmentId, AuthOrchestrationReadScope);
+  const [open, setOpen] = useState(false);
+  const [openedAt, setOpenedAt] = useState(() => Date.now());
   const atom = useMemo(
     () =>
       canRead && environmentId !== null && threadId !== null
-        ? projectWorkspace.threadSkillUses({ environmentId, input: { threadIds: [threadId] } })
+        ? projectWorkspace.threadSkillUses({
+            environmentId,
+            input: { threadIds: [threadId], includeActivity: true },
+          })
         : null,
     [canRead, environmentId, threadId],
   );
   const query = useEnvironmentQuery(atom);
   const { refresh, isPending, dataUpdatedAt } = query;
+
+  // Refresh at most once per opening, even when a stale request fails.
+  const lastOpen = useRef<number | null>(null);
+  useEffect(() => {
+    if (!open || lastOpen.current === openedAt) return;
+    lastOpen.current = openedAt;
+    if (!isPending && dataUpdatedAt && openedAt - dataUpdatedAt > REOPEN_STALE_MS) refresh();
+  }, [open, openedAt, isPending, dataUpdatedAt, refresh]);
 
   // A finished turn may have loaded a skill: read again once it completes.
   const completedAt = shell?.latestRun?.completedAt ?? null;
@@ -91,16 +108,20 @@ export function SkillsUsedMenu(props: { readonly threadRef: ScopedThreadRef | nu
     (provider) => providerShortLabel(entries.get(provider) ?? null, provider),
     [entries],
   );
-  const [open, setOpen] = useState(false);
-  const [openedAt, setOpenedAt] = useState(() => Date.now());
 
   if (props.threadRef === null || atom === null) return null;
   const answer = query.data?.threads.find((entry) => entry.threadId === threadId) ?? null;
   const failed = query.failure !== null || query.error !== null;
   const state: SkillsUsedState =
-    query.data !== null
-      ? { status: "ready", uses: answer?.skills ?? [], complete: answer?.complete ?? true }
-      : failed && !isPending
+    answer !== null && !failed
+      ? {
+          status: "ready",
+          uses: answer.skills,
+          complete: answer.complete,
+          activity: answer.activity,
+          providers: entries,
+        }
+      : (failed || query.data !== null) && !isPending
         ? { status: "error" }
         : { status: "loading" };
   return (
@@ -112,7 +133,6 @@ export function SkillsUsedMenu(props: { readonly threadRef: ScopedThreadRef | nu
       onOpenChange={(next) => {
         if (next) {
           setOpenedAt(Date.now());
-          if (!isPending && Date.now() - dataUpdatedAt > REOPEN_STALE_MS) refresh();
         }
         setOpen(next);
       }}
@@ -134,19 +154,26 @@ export function SkillsUsedMenuView(props: {
   const count = certainSkillCount(uses);
   return (
     <Popover open={props.open} onOpenChange={props.onOpenChange}>
-      <PopoverTrigger
-        render={
-          <Button
-            size="xs"
-            variant="ghost"
-            aria-label={skillsUsedButtonLabel(count)}
-            data-skills-used={count}
-          />
-        }
-      >
-        <SparklesIcon aria-hidden />
-        {count > 0 ? <span className="tabular-nums">{count}</span> : null}
-      </PopoverTrigger>
+      <Tooltip disabled={props.open}>
+        <TooltipTrigger
+          render={
+            <PopoverTrigger
+              render={
+                <Button
+                  size="xs"
+                  variant="ghost"
+                  aria-label={`Models and reviews. ${skillsUsedButtonLabel(count)}`}
+                  data-skills-used={count}
+                />
+              }
+            />
+          }
+        >
+          <SparklesIcon aria-hidden />
+          {count > 0 ? <span className="tabular-nums">{count}</span> : null}
+        </TooltipTrigger>
+        <TooltipPopup side="bottom">Models, reviews and skills</TooltipPopup>
+      </Tooltip>
       <PopoverPopup align="end" padding="none" width="lg">
         <SkillsUsedPanel
           state={props.state}
@@ -173,23 +200,28 @@ export function SkillsUsedPanel(props: {
   );
   return (
     <div
-      className="flex max-h-[min(30rem,var(--available-height,30rem))] flex-col"
+      className="flex max-h-[min(34rem,var(--available-height,34rem))] flex-col"
       data-skills-used-panel
     >
-      <header className="flex items-baseline justify-between gap-2 px-3 pt-3 pb-2">
-        <h3 className="font-semibold text-foreground text-sm">Skills used</h3>
-        {state.status === "ready" && !state.complete ? (
-          <span className="text-muted-foreground text-xs">{SKILLS_USED_PARTIAL_NOTE}</span>
-        ) : null}
-      </header>
       <div className="min-h-0 flex-1 overflow-y-auto pb-2">
+        {state.status === "ready" ? (
+          <>
+            <ThreadActivityModels activity={state.activity} providers={state.providers} />
+            <header className="flex items-baseline justify-between gap-2 border-border border-t px-3 pt-2.5 pb-1">
+              <h3 className="font-semibold text-foreground text-sm">Skills used</h3>
+              {!state.complete ? (
+                <span className="text-muted-foreground text-xs">{SKILLS_USED_PARTIAL_NOTE}</span>
+              ) : null}
+            </header>
+          </>
+        ) : null}
         {state.status === "loading" ? (
-          <p className="px-3 pb-2 text-muted-foreground text-xs" role="status">
-            Reading skill use…
+          <p className="px-3 pt-3 text-muted-foreground text-xs" role="status">
+            Reading thread activity…
           </p>
         ) : state.status === "error" ? (
-          <div className="flex items-center justify-between gap-2 px-3 pb-2" role="alert">
-            <span className="text-error-foreground text-xs">{SKILLS_USED_ERROR}</span>
+          <div className="flex items-center justify-between gap-2 px-3 pt-2" role="alert">
+            <span className="text-error-foreground text-xs">Could not read thread activity.</span>
             <Button size="xs" variant="outline" onClick={props.onRetry}>
               Retry
             </Button>
@@ -202,7 +234,12 @@ export function SkillsUsedPanel(props: {
         ) : (
           <>
             {groups.used.length > 0 ? (
-              <SkillsUsedGroup label="Used" rows={groups.used} now={props.now} />
+              <SkillsUsedGroup
+                label="Used"
+                showHeading={groups.read.length > 0}
+                rows={groups.used}
+                now={props.now}
+              />
             ) : null}
             {groups.used.length > 0 && groups.read.length > 0 ? (
               <div className="mx-3 my-1.5 border-border border-t" aria-hidden />
@@ -224,13 +261,16 @@ export function SkillsUsedPanel(props: {
 
 function SkillsUsedGroup(props: {
   readonly label: string;
+  readonly showHeading?: boolean;
   readonly note?: string;
   readonly rows: ReadonlyArray<SkillsUsedRow>;
   readonly now: number;
 }) {
   return (
     <section aria-label={props.label} data-skills-used-group={props.label}>
-      <h4 className="px-3 pt-1 font-medium text-muted-foreground text-xs">{props.label}</h4>
+      {props.showHeading !== false ? (
+        <h4 className="px-3 pt-1 font-medium text-muted-foreground text-xs">{props.label}</h4>
+      ) : null}
       {props.note ? <p className="px-3 text-muted-foreground text-xs">{props.note}</p> : null}
       <ul className="mt-1">
         {props.rows.map((row) => (

@@ -1,9 +1,9 @@
 // The skills a thread used (increment 1781), on synthetic data: the header's
 // Skills menu, its empty state, a timeline skill row with its version tag and
 // the board's skills line. Query:
-//   ?scene=menu|empty|timeline|board&theme=light|dark
+//   ?scene=activity|imported|menu|empty|timeline|board&theme=light|dark
 // verify.mjs opens the menu, asserts the text and screenshots each scene.
-import { ThreadId, type ThreadSkillUse } from "@specweave-studio/contracts";
+import { ThreadId, type ThreadActivity, type ThreadSkillUse } from "@specweave-studio/contracts";
 import { FileTextIcon, SparklesIcon } from "lucide-react";
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -23,6 +23,7 @@ const ago = (minutes: number) => new Date(NOW - minutes * 60_000).toISOString();
 const PROVIDERS: Record<string, string> = {
   claudeAgent: "Claude Code",
   codex: "Codex",
+  antigravity: "Antigravity",
   acpRegistry_gemini_cli: "Gemini CLI",
 };
 const providerName = (provider: string) => PROVIDERS[provider] ?? provider;
@@ -94,6 +95,50 @@ const USES: ReadonlyArray<ThreadSkillUse> = [
     path: "/work/project/.agents/skills/docs-style/SKILL.md",
   }),
 ];
+
+const activity: ThreadActivity = {
+  complete: true,
+  sources: [
+    {
+      threadId: ThreadId.make("thread-root"),
+      role: "implementation",
+      history: "complete",
+      models: [
+        {
+          model: "gpt-6.3-astra",
+          provider: "codex",
+          family: "openai",
+          runs: 8,
+          fallbackRuns: 0,
+          nativeTasks: 0,
+        },
+        {
+          model: "claude-fable-5-2",
+          provider: "claudeAgent",
+          family: "claude",
+          runs: 1,
+          fallbackRuns: 1,
+          nativeTasks: 0,
+        },
+      ],
+    },
+    {
+      threadId: ThreadId.make("thread-review"),
+      role: "review",
+      history: "complete",
+      models: [
+        {
+          model: "gemini-4-neon",
+          provider: "antigravity",
+          family: "google",
+          runs: 2,
+          fallbackRuns: 0,
+          nativeTasks: 0,
+        },
+      ],
+    },
+  ],
+};
 
 function HeaderMenu(props: { readonly state: SkillsUsedState }) {
   const [open, setOpen] = useState(false);
@@ -195,15 +240,43 @@ function Board() {
 function App() {
   if (scene === "timeline") return <Timeline />;
   if (scene === "board") return <Board />;
-  return (
-    <HeaderMenu
-      state={
-        scene === "empty"
-          ? { status: "ready", uses: [], complete: true }
-          : { status: "ready", uses: USES, complete: false }
-      }
-    />
-  );
+  if (scene === "activity")
+    return (
+      <HeaderMenu
+        state={{
+          status: "ready",
+          uses: [
+            { ...USES[0]!, name: "sw-do", key: "sw-do", count: 1, provider: "codex" },
+            { ...USES[1]!, name: "check-diff", key: "check-diff", provider: "antigravity" },
+          ],
+          complete: true,
+          activity,
+        }}
+      />
+    );
+  if (scene === "imported" || scene === "empty") {
+    return (
+      <HeaderMenu
+        state={{
+          status: "ready",
+          uses: [],
+          complete: true,
+          activity: {
+            complete: true,
+            sources: [
+              {
+                threadId: ThreadId.make("thread-root"),
+                role: "implementation",
+                history: scene === "empty" ? "complete" : "unrecorded",
+                models: [],
+              },
+            ],
+          },
+        }}
+      />
+    );
+  }
+  return <HeaderMenu state={{ status: "ready", uses: USES, complete: false }} />;
 }
 
 createRoot(document.getElementById("root")!).render(<App />);

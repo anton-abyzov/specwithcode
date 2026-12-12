@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **See which models worked and which reviewed.** Open the sparkles in a thread header to see run counts by model and provider, including fallbacks, alongside the skills used. Linked reviews and advisor runs appear separately. Missing model history is marked.
+
 - **A Slack or Google sign-in is no longer lost after the macOS Keychain refuses a write.** When the login Keychain was locked or denied access while a token changed, the new token went to the app's secret file but the old one stayed in the Keychain, and the next start read the old one. The app now reads the file copy first, moves it into the Keychain when it can, and drops a Keychain copy it could not verify.
 
 - **Slack: a channel read now says when Slack's plan hides older messages.** On a free Slack plan, Slack returns only about the last 90 days, so a channel with older messages could read as empty. `studio_slack_read_channel` now sets `historyLimited` and adds a notice, so an agent no longer reports such a channel as empty. The send check also confirms the channel was found in the workspace the card was made for before the approval is used up.
