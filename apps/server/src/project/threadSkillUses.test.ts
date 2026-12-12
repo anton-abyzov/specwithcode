@@ -17,6 +17,7 @@ import {
   skillDisplayName,
 } from "./threadSkillUses.ts";
 
+const decodeSnapshot = Schema.decodeUnknownSync(ThreadSkillUsesSnapshot);
 const layer = it.layer(SqlitePersistence.layerMemory);
 
 let seq = 0;
@@ -149,7 +150,7 @@ layer("threadSkillUses", (it) => {
         threadIds: [root, review],
         includeActivity: true,
       });
-      const [summary, own] = Schema.decodeUnknownSync(ThreadSkillUsesSnapshot)(result).threads;
+      const [summary, own] = decodeSnapshot(result).threads;
       const sources = summary!.activity!.sources;
       assert.equal(sources.length, 7);
       const source = (id: string) => sources.find((s) => s.threadId === id)!;
@@ -176,6 +177,47 @@ layer("threadSkillUses", (it) => {
       assert.equal(summary!.skills[0]!.sourceThreadId, automatic);
       assert.equal(own!.activity!.sources[0]!.role, "review");
       assert.isUndefined((yield* read([root])).threads[0]!.activity);
+    }),
+  );
+
+  it.effect("credits the started model when a steering restart never opens", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const id = yield* addThread("activity-restart");
+      const runId = yield* addRun(id, "copilot");
+      const startedAt = "2026-12-01T00:00:00Z";
+      const original = {
+        id: runId,
+        startedAt,
+        status: "running",
+        activeAttemptId: "first",
+        modelSelection: { instanceId: "codex", model: "gpt-6.3-astra" },
+      };
+      const replacement = {
+        ...original,
+        status: "failed",
+        activeAttemptId: "second",
+        modelSelection: { instanceId: "copilot", model: "not-started" },
+      };
+      yield* sql`UPDATE orchestration_v2_projection_runs SET status = 'failed', payload_json = ${JSON.stringify(replacement)} WHERE run_id = ${runId}`;
+      for (const [attempt, ordinal, started] of [
+        ["first", 1, startedAt],
+        ["second", 2, null],
+      ] as const) {
+        yield* sql`INSERT INTO orchestration_v2_projection_run_attempts (attempt_id, thread_id, run_id, attempt_ordinal, root_node_id, provider, provider_thread_id, status, payload_json) VALUES (${attempt}, ${id}, ${runId}, ${ordinal}, 'node', ${started ? "codex" : "copilot"}, 'pt', 'failed', ${JSON.stringify({ startedAt: started })})`;
+      }
+      yield* sql`INSERT INTO orchestration_events (event_id, aggregate_kind, stream_id, stream_version, event_type, occurred_at, actor_kind, payload_json, metadata_json, application_event_version) VALUES ('first-start', 'thread', ${id}, 1, 'run.updated', ${startedAt}, 'server', ${JSON.stringify(original)}, '{}', 2)`;
+      const summary = () =>
+        readThreadSkillUses({ threadIds: [id], includeActivity: true }).pipe(
+          Effect.map((result) => result.threads[0]!.activity!.sources[0]!),
+        );
+      const source = yield* summary();
+      assert.deepEqual(
+        source.models.map((m) => m.model),
+        ["gpt-6.3-astra"],
+      );
+      yield* sql`DELETE FROM orchestration_events WHERE event_id = 'first-start'`;
+      assert.equal((yield* summary()).history, "unrecorded");
     }),
   );
 

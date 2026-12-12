@@ -41,6 +41,8 @@ interface SourceRow {
 }
 
 interface RunRow {
+  priorAttempt: string | null;
+  attemptOrdinal: number;
   threadId: string;
   ordinal: number;
   provider: string;
@@ -107,6 +109,7 @@ function summarize(
     if (kind === "fallback") entry.fallbackRuns++;
     models.set(key, entry);
   }
+  const counted = new Set<string>();
   for (const run of runs) {
     if (!run.started) {
       if (["running", "waiting", "completed", "interrupted", "rolled_back"].includes(run.status))
@@ -117,9 +120,13 @@ function summarize(
       missing = true;
       continue;
     }
+    // Count each model once per run, including when a retry reuses it.
+    const key = JSON.stringify([run.ordinal, run.provider, run.model]);
+    if (counted.has(key)) continue;
+    counted.add(key);
     const fallback =
       fallbackMove(row.threadId, run.messageId ?? "") !== null ||
-      (run.ordinal === 1 && row.launchFallback !== null);
+      (run.ordinal === 1 && run.attemptOrdinal === 1 && row.launchFallback !== null);
     record(run.provider, run.model.trim(), fallback ? "fallback" : "run");
   }
   // Native children may be represented only by the provider task. An app-owned
@@ -155,7 +162,12 @@ export const readThreadActivity = (
       coalesce(json_extract(s.payload_json, '$.routing.taskClass'), json_extract(t.payload_json, '$.routing.taskClass')) AS "taskClass",
       coalesce(json_extract(s.payload_json, '$.routing.reviewFamily'), json_extract(t.payload_json, '$.routing.reviewFamily')) AS "reviewFamily",
       json_extract(t.payload_json, '$.routing.reviewAuthorFamily') AS "authorFamily",
-      json_extract(t.payload_json, '$.launchFallbackFrom.model') AS "launchFallback",
+      coalesce(json_extract(t.payload_json, '$.launchFallbackFrom.model'), (
+        SELECT json_extract(created.payload_json, '$.launchFallbackFrom.model')
+        FROM orchestration_events created
+        WHERE created.aggregate_kind = 'thread' AND created.application_event_version = 2
+          AND created.event_type = 'thread.created' AND created.stream_id = t.thread_id LIMIT 1
+      )) AS "launchFallback",
       s.origin, s.status AS "taskStatus",
       EXISTS(SELECT 1 FROM orchestration_v2_projection_turn_items item WHERE item.thread_id = t.thread_id) AS "hasItems",
       CASE WHEN s.started_at IS NOT NULL THEN json_extract(s.payload_json, '$.model') END AS "nativeModel",
@@ -165,20 +177,58 @@ export const readThreadActivity = (
     WHERE t.thread_id IN (SELECT value FROM json_each(${ids})) AND t.deleted_at IS NULL
   `;
     const metadata = new Map(rows.map((row) => [row.threadId, row]));
+    // Steering can replace the selection on a run before the replacement
+    // starts. When attempts exist, each attempt owns its own start time.
     const runs = yield* sql<RunRow>`
-    SELECT thread_id AS "threadId", ordinal, status,
-      coalesce(provider_instance_id, provider) AS provider,
-      json_extract(payload_json, '$.modelSelection.model') AS model,
-      json_extract(payload_json, '$.startedAt') AS started,
-      coalesce(json_extract(payload_json, '$.startMessageId'), json_extract(payload_json, '$.userMessageId')) AS "messageId"
-    FROM orchestration_v2_projection_runs
-    WHERE thread_id IN (SELECT value FROM json_each(${ids}))
-    ORDER BY thread_id, ordinal LIMIT ${MAX_RUNS + 1}
-  `;
+      SELECT r.thread_id AS "threadId", r.ordinal, coalesce(a.status, r.status) AS status,
+        coalesce(a.attempt_ordinal, 1) AS "attemptOrdinal",
+        coalesce(a.provider_instance_id, a.provider, r.provider_instance_id, r.provider) AS provider,
+        json_extract(r.payload_json, '$.modelSelection.model') AS model,
+        CASE WHEN a.attempt_id IS NULL THEN json_extract(r.payload_json, '$.startedAt')
+          ELSE json_extract(a.payload_json, '$.startedAt') END AS started,
+        CASE WHEN a.attempt_id IS NOT json_extract(r.payload_json, '$.activeAttemptId')
+          THEN a.attempt_id END AS "priorAttempt",
+        coalesce(json_extract(r.payload_json, '$.startMessageId'), json_extract(r.payload_json, '$.userMessageId')) AS "messageId"
+      FROM orchestration_v2_projection_runs r
+      LEFT JOIN orchestration_v2_projection_run_attempts a ON a.run_id = r.run_id
+      WHERE r.thread_id IN (SELECT value FROM json_each(${ids}))
+      ORDER BY r.thread_id, r.ordinal, a.attempt_ordinal LIMIT ${MAX_RUNS + 1}
+    `;
+    const priorThreads = new Set(
+      runs.filter((run) => run.started && run.priorAttempt).map((run) => run.threadId),
+    );
+    // The attempt stores its provider but not its model. Only restarted runs
+    // need the immutable start event. Bound the index walk before reading
+    // payloads. A pruned or older start is unknown, never today's selection.
+    const starts =
+      priorThreads.size === 0
+        ? []
+        : yield* sql<{
+            attempt: string;
+            model: string | null;
+            messageId: string | null;
+          }>`
+      WITH recent AS MATERIALIZED (
+        SELECT sequence FROM orchestration_events
+        WHERE aggregate_kind = 'thread' AND stream_id IN (SELECT value FROM json_each(${JSON.stringify([...priorThreads])}))
+        ORDER BY stream_id DESC, sequence DESC LIMIT 4096
+      )
+      SELECT json_extract(e.payload_json, '$.activeAttemptId') AS attempt,
+        json_extract(e.payload_json, '$.modelSelection.model') AS model,
+        coalesce(json_extract(e.payload_json, '$.startMessageId'), json_extract(e.payload_json, '$.userMessageId')) AS "messageId"
+      FROM recent JOIN orchestration_events e ON e.sequence = recent.sequence
+      WHERE e.event_type = 'run.updated' AND e.application_event_version = 2
+        AND json_extract(e.payload_json, '$.status') = 'running'
+        AND json_extract(e.payload_json, '$.startedAt') = e.occurred_at
+    `;
+    const prior = new Map(starts.map((start) => [start.attempt, start]));
     const byThread = new Map<string, RunRow[]>();
     for (const run of runs.slice(0, MAX_RUNS)) {
       const group = byThread.get(run.threadId) ?? [];
-      group.push(run);
+      if (run.priorAttempt) {
+        const start = prior.get(run.priorAttempt);
+        group.push({ ...run, model: start?.model ?? null, messageId: start?.messageId ?? null });
+      } else group.push(run);
       byThread.set(run.threadId, group);
     }
     const result = new Map<string, ThreadActivity>();
