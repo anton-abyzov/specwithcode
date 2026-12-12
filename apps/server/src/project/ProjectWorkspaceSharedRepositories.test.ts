@@ -154,7 +154,7 @@ it.effect(
           );
         yield* read();
         const service = yield* Workspace.ProjectWorkspaceService;
-        const words = "route a feature request to the SpecWithCode project";
+        const words = "route a feature request to the SpecWithCode project"; // persi-rename-keep: repository name
         let reads = 0;
         const typed = Effect.sync(() => {
           reads += 1;
@@ -186,7 +186,7 @@ it.effect(
           force: true,
         });
         yield* read(true);
-        yield* settle("umbrella", { goal: "SpecWithCode desktop app" });
+        yield* settle("umbrella", { goal: "SpecWithCode desktop app" }); // persi-rename-keep: repository name
         assert.equal(yield* note("assistant", "assistant-coordinator"), "");
       } finally {
         forgetProjectRepositories();

@@ -95,7 +95,7 @@ describe("projectNamedIn", () => {
     expect(projectNamedIn(m1, umbrella, both)).toBe(false);
     expect(projectNamedIn(m2, umbrella, both)).toBe(false);
     expect(
-      projectNamedIn("route a feature request to the SpecWithCode project", umbrella, both),
+      projectNamedIn("route a feature request to the SpecWithCode project", umbrella, both), // persi-rename-keep: repository name
     ).toBe(false);
   });
 });

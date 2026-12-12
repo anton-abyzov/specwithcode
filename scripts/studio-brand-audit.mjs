@@ -455,8 +455,27 @@ function isUpstreamReferenceFile(p, inUpstreamTree) {
 // The one upstream package name that a retained evidence log quotes verbatim.
 const QUOTED_CONTRACTS_IMPORT = /@t3tools\/contracts/g;
 
-// Single deliberate references inside files Studio otherwise owns. Only the
-// quoted fragment is tolerated, so a second reference in the same file fails.
+// Published comparison evidence. A changed file or a new path gets the full name scan.
+const BENCHMARK = "docs/benchmarks/2026-12-04-t3-code/";
+const BENCHMARK_BLOBS = new Map([
+  [BENCHMARK + "README.md", "c64960963ad9c5794d453d6e0e8dd7f0f9222847"],
+  [BENCHMARK + "harness/bench-provider-overhead.mjs", "d2f2867c0d27e1fade6dd33bf0fb52c1764166ab"],
+  [BENCHMARK + "harness/bench-server-rpc.mjs", "225599b1bc9cee90ce8f6bfa81ce402b3b2b2ad1"],
+  [BENCHMARK + "harness/bench-ui-chromium.mjs", "f8960d313b58ad9c28b35fc8d677e95dab082a2a"],
+  [BENCHMARK + "harness/run-benchmarks.mjs", "ad91327fed1d87c2489c5d4c1cd30e52199e2a14"],
+  [
+    BENCHMARK + "raw-rerun/results-provider-overhead.json",
+    "993fd725e2982fdbf46d25710e4c02e412609324",
+  ],
+  [BENCHMARK + "raw-rerun/results-server-rpc.json", "63495bd732084606616fdc6ab691d26b3151fbe1"],
+  [BENCHMARK + "raw-rerun/results-ui-chromium.json", "3b0b5842c9ba5532b2bbcc3fae0a5d7a7346283c"],
+  [BENCHMARK + "raw-results.json", "26f394df6b9ddd54694de99d0fd982d566c60c48"],
+  [BENCHMARK + "raw/results-provider-overhead.json", "9f0f963c3f351daca855a797aac64bee24319a7d"],
+  [BENCHMARK + "raw/results-server-rpc.json", "9abd734c6ba160e0cac54cb05fbe5f30ca271180"],
+  [BENCHMARK + "raw/results-ui-chromium.json", "a316c658153ffc7ed0691c1903289600b713f8a7"],
+]);
+
+// Strip only quoted references, leaving the rest of each line under audit.
 const UPSTREAM_REFERENCE_FRAGMENTS = [
   // Retained verification evidence: a past module-resolution error, verbatim.
   ["reports/t26-resolution-lifecycle/README.md", QUOTED_CONTRACTS_IMPORT],
@@ -564,7 +583,8 @@ const DERIVED_UPSTREAM_ARTWORK = new Map([
     "apps/mobile/assets/android-splash-icon-nightly.png",
     {
       blob: "7cf60549170354609be8f722dcd316027fad1824",
-      depicts: "the Persi E-rise emblem with its gold planet over that night sky and the two clouds",
+      depicts:
+        "the Persi E-rise emblem with its gold planet over that night sky and the two clouds",
       differs:
         "Persi's foreground composed over android-icon-background-nightly.png by scripts/brand/persi-channel-icons.py",
     },
@@ -659,8 +679,9 @@ function findUpstreamLeftovers() {
     }
     if (!stat.isFile()) continue;
     const reference = isUpstreamReferenceFile(p, (path) => upstreamBlobAt.has(path));
-    if (!reference && UPSTREAM_NAME.test(p)) found.names.push(`${p}: path name`);
     const bytes = readFileSync(join(root, p));
+    const benchmark = BENCHMARK_BLOBS.has(p) && BENCHMARK_BLOBS.get(p) === gitBlobId(bytes);
+    if (!reference && !benchmark && UPSTREAM_NAME.test(p)) found.names.push(`${p}: path name`);
 
     if (IMAGE_FILE.test(p) || ANDROID_DRAWABLE.test(p)) {
       const object = gitBlobId(bytes);
@@ -709,10 +730,20 @@ function findUpstreamLeftovers() {
         if (label) found.accounts.push(`${p}:${lineOf(text, match.index)}: ${label}`);
       }
     }
-    if (!UPSTREAM_NAME.test(text)) continue;
+    if (benchmark || !UPSTREAM_NAME.test(text)) continue;
     const allowed = allowances.filter((allowance) => allowance.path === p);
+    // Only the comparison table and its source note cite the other product.
+    let comparing = false;
     text.split("\n").forEach((line, index) => {
-      let rest = line;
+      if (p === "README.md" && /^#{1,2} /.test(line)) comparing = line === "## How it compares";
+      let rest = comparing
+        ? line
+            .replace(/https:\/\/github\.com\/pingdotgg\/t3code(?=\)|\/blob\/v0\.1\.13\/)/g, " ")
+            .replace(
+              /(?<=\[)T3 Code(?=\]\()|(?<=\| )T3 Code(?= +\|)|(?<=running in )T3 Code(?=\])/g,
+              " ",
+            )
+        : line;
       for (const allowance of allowed) {
         const stripped = rest.replace(allowance.fragment, " ");
         if (stripped !== rest) allowance.used = true;

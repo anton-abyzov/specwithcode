@@ -1,19 +1,11 @@
-import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { createHash } from "node:crypto";
-import {
-  chmodSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
-import test from "node:test";
+import * as NodeAssert from "node:assert/strict";
+import * as NodeChildProcess from "node:child_process";
+import * as NodeCrypto from "node:crypto";
+import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+import * as NodeURL from "node:url";
+import * as NodeTest from "node:test";
 import {
   FIXTURE_MANIFEST_SHA256,
   STUDIO_ASSERTION_HELPERS,
@@ -22,6 +14,16 @@ import {
   validateFixtureManifest,
   verifyFixtureTree,
 } from "./fixture-preservation-audit.mjs";
+
+const assert = NodeAssert;
+const { execFileSync } = NodeChildProcess;
+const { createHash } = NodeCrypto;
+const { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } =
+  NodeFS;
+const { tmpdir } = NodeOS;
+const { dirname, join, resolve } = NodePath;
+const { fileURLToPath } = NodeURL;
+const { test } = NodeTest;
 
 const sourceRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const manifestPath = "scripts/studio-toolchain/reviewed-fixture-migrations.json";
@@ -196,9 +198,9 @@ test("references cannot be added to the approval list", (t) => {
   f.approvals[0].path = ".repos/reference.txt";
   assert.throws(f.run, /Ineligible migration path/);
 });
-test("the committed 197-file manifest matches its independent digest", () => {
+test("the committed 198-file manifest matches its independent digest", () => {
   assert.equal(sha(pinnedBytes), FIXTURE_MANIFEST_SHA256);
-  assert.equal(loadReviewedFixtureManifest(sourceRoot).entries.length, 197);
+  assert.equal(loadReviewedFixtureManifest(sourceRoot).entries.length, 198);
 });
 test("only the closed list of helpers may carry the assertion reason", () => {
   const m = structuredClone(pinnedManifest);
@@ -231,7 +233,7 @@ for (const mutation of ["missing", "extra", "hash", "baseline", "review", "reaso
 test("manifest schema independently rejects missing entries and the wrong baseline", () => {
   const missing = structuredClone(pinnedManifest);
   missing.entries.pop();
-  assert.throws(() => validateFixtureManifest(missing), /exactly 197/);
+  assert.throws(() => validateFixtureManifest(missing), /exactly 198/);
   const wrong = structuredClone(pinnedManifest);
   wrong.upstreamCommit = "0".repeat(40);
   assert.throws(() => validateFixtureManifest(wrong), /Wrong fixture baseline/);

@@ -49,17 +49,35 @@ use_machine "$DN" 1.8.2
 stub_set "RELEASE_STUB_OUTPUT=desktop-pids=4242 desktop-command=$DN/Applications/SpecWithCode.app/Contents/MacOS/Persi" \
   RELEASE_STUB_STATUS=desktop-running=1
 desktop_mid_state_quit_ok() {
-  # The running app's bundle is there: the quit stage checks it is this app's before killing.
+  local rc=0
   mkdir -p "$DN/Applications/SpecWithCode.app/Contents/MacOS"
-  run 0 1.8.2 --stop-after desktop || { rm -rf "$DN/Applications"; return 1; }
-  rm -rf "$DN/Applications"
-  stage_line quit-desktop quit-desktop | grep -qxF 'kill -TERM 4242' || return 1
+  run 0 1.8.2 --stop-after desktop && stage_line quit-desktop quit-desktop | grep -qxF 'kill -TERM 4242' || rc=1
   use_machine "$DN" 1.8.3
   stub_set RELEASE_STUB_STATUS=desktop-running=1 \
     "RELEASE_STUB_OUTPUT=desktop-pids=4242 desktop-command=/Users/someone/Builds/Persi.app/Contents/MacOS/Persi"
-  run 0 1.8.3 --stop-after desktop && ! logged quit-desktop
+  run 0 1.8.3 --stop-after desktop && ! logged quit-desktop || rc=1
+  rm -rf "$DN/Applications"
+  return $rc
 }
 check 'the quit stage quits SpecWithCode.app running the Persi executable, and nothing outside the folder' desktop_mid_state_quit_ok
+stub_set RELEASE_STUB_OUTPUT= RELEASE_STUB_STATUS=
+
+# Persi is a name another program may carry: a Persi.app with another bundle id is not this app, so
+# the quit stage stops instead of sending it TERM.
+use_machine "$DN" 1.8.6
+# The process keeps running (kill -0 succeeds), so the stage cannot wait it out.
+stub_set RELEASE_STUB_STATUS= \
+  "RELEASE_STUB_OUTPUT=desktop-pids=4242 desktop-command=$DN/Applications/Persi.app/Contents/MacOS/Persi desktop-id=com.example.persi"
+desktop_foreign_persi_ok() {
+  local rc=0
+  mkdir -p "$DN/Applications/Persi.app/Contents/MacOS"
+  run 1 1.8.6 --stop-after desktop || rc=1
+  ! logged quit-desktop || rc=1
+  has "is not the app in" || rc=1
+  rm -rf "$DN/Applications"
+  return $rc
+}
+check 'the quit stage never sends TERM to another program named Persi.app' desktop_foreign_persi_ok
 stub_set RELEASE_STUB_OUTPUT= RELEASE_STUB_STATUS=
 
 # The previous release's zip is fetched under the name its asset list carries.
