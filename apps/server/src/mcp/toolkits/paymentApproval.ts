@@ -1,5 +1,6 @@
 import { stringifyJson } from "../../json.ts";
 import {
+  blockedPreviewQuestion,
   CommandId,
   NodeId,
   OrchestratorMcpFailure,
@@ -136,6 +137,7 @@ export const checkPayment = Effect.fn("mcp.checkPayment")(function* (
 ) {
   const page = paymentPage(probe);
   if (page === null) return;
+  const blockedPreview = page.unreadable && action.startsWith("preview_");
   const key = (input as { key?: unknown } | null)?.key;
   const canAllow =
     !page.unreadable &&
@@ -146,7 +148,9 @@ export const checkPayment = Effect.fn("mcp.checkPayment")(function* (
   const threads = yield* ThreadManagement.ThreadManagementService;
   const threadId = scope.thread.threadId;
   const fail = refuse(
-    "Payment review could not be requested. Stop and leave this step to the user.",
+    blockedPreview
+      ? "Preview could not read the page or notify the user. The action was blocked. Stop here."
+      : "Payment review could not be requested. Stop and leave this step to the user.",
   );
   const records = yield* threads
     .getThreadRecords(threadId, ["runs", "runtimeRequests"])
@@ -163,7 +167,9 @@ export const checkPayment = Effect.fn("mcp.checkPayment")(function* (
     (r) => r.kind === "user_input" && base(r.id).startsWith(prefix),
   );
   const waiting = refuse(
-    "Action held for a person-only payment card. End your turn. Only retry this exact action if the user selects Allow once. Never enter card details or use another route.",
+    blockedPreview
+      ? "Preview could not read the page. The action was blocked. End your turn. Do not retry or use another route."
+      : "Action held for a person-only payment card. End your turn. Only retry this exact action if the user selects Allow once. Never enter card details or use another route.",
   );
   if (cards.some((c) => c.status === "pending")) return yield* waiting;
   const last = cards
@@ -186,6 +192,8 @@ export const checkPayment = Effect.fn("mcp.checkPayment")(function* (
           spent.delete(id);
         };
       }
+    } else if (blockedPreview) {
+      return yield* refuse("The Preview action remains blocked. Leave this step to the user.");
     } else
       return yield* refuse("The user did not authorize this action. Leave the payment to them.");
   }
@@ -203,7 +211,9 @@ export const checkPayment = Effect.fn("mcp.checkPayment")(function* (
       requestNodeId: NodeId.make("node:" + id),
       requestId: RuntimeRequestId.make(id),
       turnItemId: TurnItemId.make("turn-item:" + id),
-      questions: [question(page, action, canAllow)],
+      questions: [
+        blockedPreview ? blockedPreviewQuestion(action) : question(page, action, canAllow),
+      ],
     })
     .pipe(Effect.mapError(() => fail));
   return yield* waiting;

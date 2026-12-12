@@ -82,6 +82,7 @@ import {
 } from "@specweave-studio/shared/threadPullRequests";
 import {
   ORCHESTRATION_V2_WORKSPACE_PREPARATION_FAILURE_CODE,
+  readBlockedPreviewQuestion,
   manualCreditBindingMatches,
   manualCreditDispatchAllowed,
   type ChatAttachment,
@@ -9305,7 +9306,17 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         });
       }
 
-      const approvalTurnItem = context.item;
+      // Keep the decision and its provenance verbatim. The conversation uses
+      // the same question and label the person saw, including on older cards.
+      const blockedPreview =
+        runtimeRequest.responseCapability.type === "message" &&
+        context.item?.type === "user_input_request"
+          ? readBlockedPreviewQuestion(command.requestId, context.item.questions)
+          : null;
+      const approvalTurnItem: typeof context.item =
+        blockedPreview && context.item?.type === "user_input_request"
+          ? { ...context.item, questions: [blockedPreview] }
+          : context.item;
       if (approvalTurnItem !== undefined) {
         yield* emitEvent({
           type: "turn-item.updated",
@@ -9392,7 +9403,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             });
           }
           attachments.push(...files);
-          replies.push({ label: labels[index]!, answer: text, files });
+          const answerText =
+            blockedPreview && text === blockedPreview.options[0].value
+              ? blockedPreview.options[0].label
+              : text;
+          replies.push({ label: labels[index]!, answer: answerText, files });
         }
         if (replies.length === 0) {
           return yield* new OrchestratorDispatchError({

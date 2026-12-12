@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { RuntimeRequestId } from "@specweave-studio/contracts";
+import { blockedPreviewQuestion, RuntimeRequestId } from "@specweave-studio/contracts";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
@@ -117,5 +117,81 @@ describe("nextCollapsedThreads", () => {
     expect(next).toHaveLength(QUESTION_CARD_COLLAPSED_LIMIT);
     expect(next[0]).toBe("t1");
     expect(next.at(-1)).toBe("new");
+  });
+});
+
+describe("blocked Preview actions", () => {
+  const blocked = (id: string, action: string): PendingUserInput => ({
+    ...prompt,
+    responseCapability: "message",
+    requestId: RuntimeRequestId.make("payment:v1:" + id.repeat(64) + ":1"),
+    questions: [
+      {
+        id: "allow",
+        header: "Page unavailable",
+        question:
+          "Persi could not read this page.\n\nSite: Unknown\nAmount: Unknown\nPayee: Unknown\n\nRequested action: " +
+          action +
+          ". Only enter card details yourself, directly on the site.\n\nThe agent will not perform this step. Continue on the page yourself or stop here.",
+        multiSelect: false,
+        allowCustomAnswer: false,
+        options: [
+          { label: "Stop payment", description: "Stop this action." },
+          { label: "I'll take over", description: "Leave this step to me." },
+        ],
+      },
+    ],
+  });
+
+  it("cancels only blocked Preview requests, including a reopened one, without sending a pending choice", async () => {
+    vi.useFakeTimers();
+    const first = blocked("a", "preview_evaluate");
+    const second = blocked("b", "preview_click");
+    const reopened = {
+      ...second,
+      questions: [blockedPreviewQuestion("preview_click")],
+      requestId: RuntimeRequestId.make("update-reopen:" + second.requestId),
+    };
+    const other = blocked("c", "chrome_evaluate");
+    const checkout = blocked("d", "preview_evaluate");
+    const pending = [
+      first,
+      prompt,
+      other,
+      { ...first, requestId: RuntimeRequestId.make("ask-user:unrelated") },
+      { ...checkout, questions: [{ ...checkout.questions[0]!, header: "Payment review" }] },
+      reopened,
+      reopened,
+    ];
+    const dismiss = vi.fn(),
+      advance = vi.fn();
+    const show = (busy: PendingUserInput[] = []) =>
+      act(async () =>
+        root.render(
+          <ComposerPendingUserInputPanel
+            pendingUserInputs={pending}
+            respondingRequestIds={busy.map((p) => p.requestId)}
+            answers={{}}
+            questionIndex={0}
+            onToggleOption={vi.fn()}
+            onAdvance={advance}
+            onDismiss={dismiss}
+          />,
+        ),
+      );
+    const recovery = () =>
+      container.querySelector<HTMLButtonElement>("[data-dismiss-blocked-preview]")!;
+    try {
+      await show([reopened]);
+      expect(recovery().disabled).toBe(true);
+      await show();
+      await act(async () => option("B").click());
+      await act(async () => recovery().click());
+      await act(async () => vi.advanceTimersByTimeAsync(300));
+      expect(dismiss.mock.calls).toEqual([[first.requestId], [reopened.requestId]]);
+      expect(advance).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

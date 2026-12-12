@@ -1,4 +1,5 @@
 import * as Schema from "effect/Schema";
+import type { OrchestrationV2UserInputQuestion } from "./orchestrationV2.ts";
 
 /**
  * Who answered a card, as the machine that holds the card saw it (1550).
@@ -83,6 +84,57 @@ const PROJECT_ACTION_PREFIX = "project-action:";
 const CLOUD_DELETE_PREFIX = "cloud-delete:";
 export const PAYMENT_DECLINE = "Stop payment";
 export const isPaymentCard = (id: string) => baseCardRequestId(id).startsWith("payment:");
+
+/** Same person-only request and decline value, including when displaying an older card. */
+export function blockedPreviewQuestion(action: string) {
+  return {
+    id: "allow",
+    header: "Page unavailable",
+    question: `Persi couldn’t read this page, so it blocked the action.\n\nRequested action: ${action}.`,
+    options: [
+      { label: "Stop this action", value: PAYMENT_DECLINE, description: "Keep this step blocked." },
+      { label: "I'll take over", description: "Leave this step to me." },
+    ],
+    multiSelect: false,
+    allowCustomAnswer: false,
+  } as const;
+}
+
+// Old unanswered requests survive upgrades. Only group the two known forms of
+// a blocked Preview read, never an actual checkout or another tool's question.
+export function readBlockedPreviewQuestion(
+  requestId: string,
+  questions: readonly OrchestrationV2UserInputQuestion[],
+) {
+  const [q] = questions;
+  if (
+    !/^(?:update-reopen:)*payment:v1:[a-f0-9]{64}:[1-9]\d*$/.test(requestId) ||
+    questions.length !== 1 ||
+    q?.id !== "allow" ||
+    q.header !== "Page unavailable" ||
+    q.multiSelect ||
+    q.allowCustomAnswer !== false ||
+    q.options.length !== 2 ||
+    (q.options[0]?.label !== PAYMENT_DECLINE && q.options[0]?.label !== "Stop this action") ||
+    q.options[1]?.label !== "I'll take over" ||
+    (q.options[0]?.value ?? q.options[0]?.label) !== PAYMENT_DECLINE ||
+    (q.options[1]?.value ?? q.options[1]?.label) !== "I'll take over"
+  )
+    return null;
+  const action = /Requested action: (preview_(?:click|type|press|evaluate))\./.exec(
+    q.question,
+  )?.[1];
+  if (!action) return null;
+  const current = blockedPreviewQuestion(action);
+  const legacy = [
+    "Persi could not read this page.",
+    "Site: Unknown\nAmount: Unknown\nPayee: Unknown",
+    `Requested action: ${action}. Only enter card details yourself, directly on the site.`,
+    "The agent will not perform this step. Continue on the page yourself or stop here.",
+  ].join("\n\n");
+  return q.question === current.question || q.question === legacy ? current : null;
+}
+
 /** Route confirm card ids (`project/routeApproval.ts` in the server, 1687). */
 const PROJECT_ROUTE_PREFIX = "project-route:";
 /** The route confirm card's decline (`DECLINE_LABEL` in `project/routeApproval.ts`). */
