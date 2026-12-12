@@ -1,5 +1,6 @@
 import {
   type EnvironmentId,
+  type ModelSelection,
   type QuotaBoost,
   type ServerProvider,
   savedProviderDisplayName,
@@ -186,6 +187,8 @@ function earlyWindowTitle(
 export interface QuotaBoostProject {
   readonly name: string;
   readonly ids: readonly string[];
+  /** The model saved on the project row, for pinned-band ranking (1653). */
+  readonly modelSelection?: ModelSelection | null;
 }
 
 /** "6:40 AM", with the weekday when that is not today. */
@@ -627,6 +630,7 @@ function LiveQuotaAlerts({
   const defaultModelProviders = usePrimarySettings((settings) => settings.defaultModelProviders);
   const threadModelMode = usePrimarySettings((settings) => settings.threadModelMode);
   const defaultModelSelection = usePrimarySettings((settings) => settings.defaultModelSelection);
+  const projectOverrides = usePrimarySettings((settings) => settings.projectSettingsOverrides);
   const subscriptionTargets = usePrimarySettings((settings) => settings.subscriptionTargets);
   const updateSettings = useUpdatePrimarySettings();
   const here = usePrimaryEnvironmentId();
@@ -758,6 +762,18 @@ function LiveQuotaAlerts({
     sourceOrder: defaultModelProviders,
     threadModelMode,
     defaultModelSelection,
+    // Projects pinned to one model while the machine runs on tracks: their
+    // accounts still rank in the pinned band (1653 AC-07). The pin lives in the
+    // override or on the project row itself.
+    pinnedModelSelections: Object.entries(projectOverrides ?? {}).flatMap(([projectId, entry]) => {
+      const mode = entry.threadModelMode ?? threadModelMode;
+      if (mode !== "model") return [];
+      const row = (projects ?? []).find((project) =>
+        project.ids.includes(projectId),
+      )?.modelSelection;
+      const selection = entry.defaultModelSelection ?? row ?? defaultModelSelection;
+      return selection != null ? [selection] : [];
+    }),
     now,
   });
   // A folded line names the account by the reading that says most: one with a plan or the

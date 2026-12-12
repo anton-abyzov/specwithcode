@@ -13,6 +13,8 @@ import {
   ProjectWorkspaceError,
   ThreadId,
 } from "@specweave-studio/contracts";
+import { DEFAULT_SERVER_SETTINGS, type ServerSettings } from "@specweave-studio/contracts";
+import { applyServerSettingsPatch } from "@specweave-studio/shared/serverSettings";
 import { stringifyJson } from "../json.ts";
 import type { LinkedMemorySync } from "../project/LinkedMemorySync.ts";
 import type * as ProjectWorkspaceService from "../project/ProjectWorkspaceService.ts";
@@ -276,6 +278,12 @@ describe("comparing a retained context with its preview", () => {
     notes: [],
     threads: [],
   };
+  it("compares thread mode only when the saved preview carried it", () => {
+    const current = { ...context, threadModelMode: "tracks" as const };
+    expect(comparableContext(current, context)).toEqual(context);
+    const saved = { ...context, threadModelMode: "model" as const };
+    expect(comparableContext(current, saved)).toEqual(current);
+  });
   it("keeps the previewed worker summary but still sees a summary appear or vanish", () => {
     const saved = { ...context, retention: retention("2026-10-30T00:00:00.000Z") };
     const later = { ...context, retention: retention("2026-10-30T00:05:00.000Z") };
@@ -309,6 +317,7 @@ describe("a coordinator moving to a copy that already has its own setup", () => 
   const resolved = {
     defaultModelSelection: { instanceId: "claudeAgent", model: "opus" },
     defaultRuntimeMode: "approval-required",
+    threadModelMode: "model",
     providerLimitExcludedModels: [],
     providerLimitSwitchAtPercent: 90,
     providerLimitWaitUnderMinutes: 5,
@@ -335,6 +344,43 @@ describe("a coordinator moving to a copy that already has its own setup", () => 
     expect(kept).toEqual({
       defaultModelSelection: resolved.defaultModelSelection,
       defaultRuntimeMode: "full-access",
+      threadModelMode: "model",
+    });
+  });
+
+  it("pins the thread-model mode the project ran in on the source", () => {
+    // The bundle carries the source's mode; without one (an older bundle) the
+    // destination's resolved mode is pinned, and a copy moving back keeps its own.
+    expect(destinationModelPolicy(resolved, undefined, undefined)).toMatchObject({
+      threadModelMode: "model",
+    });
+    expect(destinationModelPolicy(resolved, undefined, undefined, "tracks")).toMatchObject({
+      threadModelMode: "tracks",
+    });
+    const own = { threadModelMode: "tracks" } as Parameters<typeof destinationModelPolicy>[1];
+    expect(destinationModelPolicy(resolved, own, undefined, "model")).not.toHaveProperty(
+      "threadModelMode",
+    );
+  });
+
+  it("merges the pinned policy per key, keeping the destination's own override keys", () => {
+    const current = {
+      ...DEFAULT_SERVER_SETTINGS,
+      projectSettingsOverrides: {
+        [ProjectId.make("project")]: { threadModelMode: "tracks", defaultAutoPull: true },
+      },
+    } as unknown as ServerSettings;
+    const merged = applyServerSettingsPatch(current, {
+      projectSettingsOverrideChanges: {
+        [ProjectId.make("project")]: {
+          set: destinationModelPolicy(resolved, undefined, undefined, "model"),
+        },
+      },
+    });
+    expect(merged.projectSettingsOverrides?.[ProjectId.make("project")]).toMatchObject({
+      threadModelMode: "model",
+      defaultAutoPull: true,
+      defaultModelSelection: resolved.defaultModelSelection,
     });
   });
 

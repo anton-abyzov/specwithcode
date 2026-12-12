@@ -288,8 +288,9 @@ describe("coordinator handoff of a large project", () => {
       const service = yield* MachineHandoff.MachineHandoff;
       const { bundle } = yield* service.prepare(preview);
       expect("retention" in bundle.context).toBe(false);
+      // 1653: the bundle now also names the source's thread-model mode.
       expect(Object.keys(bundle.context).sort()).toEqual(
-        ["goal", "instructions", "notes", "runtimeMode", "threads"].sort(),
+        ["goal", "instructions", "notes", "runtimeMode", "threadModelMode", "threads"].sort(),
       );
       expect(bundle.context.threads.map((t) => [t.threadId, t.kind, t.messages.length])).toEqual([
         [threadId, "coordinator", 1],

@@ -89,7 +89,8 @@ const layerFor = (world: World, settings: Parameters<typeof ServerSettings.layer
     Layer.provideMerge(
       Layer.mergeAll(
         Persistence.layerMemory,
-        ServerSettings.layerTest(settings),
+        // Explicit one-model mode, as the 1653 migration leaves pinned projects.
+        ServerSettings.layerTest({ threadModelMode: "model", ...settings }),
         Layer.mock(ProjectService.ProjectService)({
           getById: (id) => Effect.succeed(Option.fromNullishOr(world.projects.get(id))),
           update: (input) => {

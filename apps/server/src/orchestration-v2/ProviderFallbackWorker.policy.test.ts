@@ -45,6 +45,8 @@ const phases: Phase[] = ["snapshot", "probe", "restart", "dispatch", "redemption
 function preferences(mode: Mode): ServerSettings {
   return {
     ...DEFAULT_SERVER_SETTINGS,
+    // These tests exercise the one-model limit policy; tracks is the default.
+    threadModelMode: "model",
     providerLimitAction: mode === "switch" ? "switch" : "ask",
     providerLimitRedeemResets: mode === "reset",
     providerLimitSpendCredits: mode === "credits",

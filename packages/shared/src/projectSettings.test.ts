@@ -444,7 +444,7 @@ describe("projectThreadModel", () => {
   it("keeps the project's saved model after the install folded its fields", () => {
     // Regression: the project dialog showed "Choose model" for every project with a
     // saved thread model, because the folded resolver no longer reads that field.
-    const folded = { ...enabled, projectSettingsFolded: true };
+    const folded = { ...enabled, projectSettingsFolded: true, threadModelMode: "model" as const };
     expect(
       resolveProjectSettings(folded, projectId, { defaultModelSelection: saved }).settings
         .defaultModelSelection,
@@ -457,6 +457,7 @@ describe("projectThreadModel", () => {
     const settings = {
       ...enabled,
       projectSettingsFolded: true,
+      threadModelMode: "model" as const,
       projectSettingsOverrides: { [projectId]: { defaultModelSelection: override } },
     };
     expect(projectThreadModel(settings, projectId, { defaultModelSelection: saved })).toEqual(

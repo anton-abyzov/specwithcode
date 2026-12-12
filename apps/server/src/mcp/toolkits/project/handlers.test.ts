@@ -230,9 +230,10 @@ it.effect("binds a launched thread to the increment it names, and refuses a bad 
           useWorktrees
             ? {
                 ...DEFAULT_SERVER_SETTINGS,
+                threadModelMode: "model" as const,
                 projectSettingsOverrides: { [projectId]: { defaultThreadEnvMode: "worktree" } },
               }
-            : DEFAULT_SERVER_SETTINGS,
+            : { ...DEFAULT_SERVER_SETTINGS, threadModelMode: "model" as const },
         ),
       }),
       Layer.mock(GitVcsDriver.GitVcsDriver)({}),

@@ -59,6 +59,24 @@ describe("simplifyProjectSettingsOverrides", () => {
     expect(result.projectSettingsOverrides).toEqual({ gone: { defaultThreadEnvMode: "worktree" } });
   });
 
+  it("keeps an explicit threadModelMode on the project, never promoting it", () => {
+    const result = simplifyProjectSettingsOverrides(
+      settings(
+        {
+          a: { threadModelMode: "model" },
+          b: { threadModelMode: "model", defaultAutoPull: true },
+        },
+        { threadModelMode: "model", defaultAutoPull: true },
+      ),
+      ["a", "b"],
+    );
+    expect(result.projectSettingsOverrides).toEqual({
+      a: { threadModelMode: "model" },
+      b: { threadModelMode: "model" },
+    });
+    expect(result.defaultAutoPull).toBe(true);
+  });
+
   it("runs once", () => {
     const done = settings({ a: { defaultAutoPull: true } }, { projectSettingsSimplified: true });
     expect(simplifyProjectSettingsOverrides(done, ["a"])).toBe(done);
