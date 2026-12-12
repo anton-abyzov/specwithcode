@@ -145,8 +145,11 @@ for (const mode of ["restart", "changed", "retry", "alias", "late chunk"] as con
         }
         if (!failed && mode === "late chunk" && r.action === "write") {
           failed = true;
-          const refusal = yield* Effect.flip(call({ ...r, digest: "0".repeat(64) }));
-          expect(refusal.message).toContain("Invalid file piece.");
+          const refusal = yield* Effect.result(call({ ...r, digest: "0".repeat(64) }));
+          expect(refusal).toMatchObject({
+            _tag: "Failure",
+            failure: { message: expect.stringContaining("Invalid file piece.") },
+          });
         }
         const answer = yield* call(r);
         if (mode === "retry" && ["hash", "receive", "finish"].includes(r.action)) {
