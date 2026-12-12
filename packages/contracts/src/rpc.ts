@@ -14,6 +14,7 @@ import { LINKED_MEMORY_RPC_METHODS, linkedMemoryRpcs } from "./linkedMemoryRpc.t
 import { HANDOFF_MODE_RPC_METHODS, handoffModeRpcs } from "./handoffModeRpc.ts";
 import { AWAY_RPC_METHODS, awayRpcs } from "./awayRpc.ts";
 import { HANDOFF_BATCH_RPC_METHODS, handoffBatchRpcs } from "./handoffBatchRpc.ts";
+import { ARTIFACT_SNAPSHOTS_RPC_METHODS, artifactSnapshotsRpcs } from "./artifactSnapshotsRpc.ts";
 import { projectSyncRpcs } from "./projectSync.ts";
 import { documentSessionRpcs } from "./documentSession.ts";
 import { PROJECT_PLAN_LINK_RPC_METHODS, projectPlanLinkRpcs } from "./projectPlanLinkRpc.ts";
@@ -493,6 +494,7 @@ export const WS_METHODS = {
   ...HANDOFF_MODE_RPC_METHODS,
   ...AWAY_RPC_METHODS,
   ...HANDOFF_BATCH_RPC_METHODS,
+  ...ARTIFACT_SNAPSHOTS_RPC_METHODS,
   ...PROJECT_PLAN_LINK_RPC_METHODS,
   ...LIMIT_HANDOFF_RPC_METHODS,
   ...USAGE_LIMIT_HISTORY_RPC_METHODS,
@@ -2656,6 +2658,11 @@ export const WsAwayRpcGroup = RpcGroup.make(...awayRpcs, ...handoffBatchRpcs).mi
   RpcScopeAuthorization,
 );
 
+/** Artifact snapshots (1747); its own group for the same depth reason. */
+export const WsArtifactSnapshotsRpcGroup = RpcGroup.make(...artifactSnapshotsRpcs).middleware(
+  RpcScopeAuthorization,
+);
+
 /** Project sync between machines (`projectSync.ts`); its own group for the same depth reason. */
 export const WsProjectSyncRpcGroup = RpcGroup.make(...projectSyncRpcs).middleware(
   RpcScopeAuthorization,
@@ -2754,6 +2761,7 @@ export const WsRpcGroup = WsCoreRpcGroup.merge(WsComposerDraftsRpcGroup)
   .merge(WsProjectFilesRpcGroup)
   .merge(WsHandoffModeRpcGroup)
   .merge(WsAwayRpcGroup)
+  .merge(WsArtifactSnapshotsRpcGroup)
   .merge(WsProjectSyncRpcGroup)
   .merge(WsCloneDestinationRpcGroup)
   .merge(WsOpenModelsRpcGroup)

@@ -358,6 +358,7 @@ const routeMatcher = (paths: ReadonlyArray<`/${string}`>) => {
  * which only the desktop app's own process uses.
  */
 const isMcpRequest = routeMatcher(["/mcp", LOOSE_FILE_GRANT_PATH]);
+const isSnapshotRequest = routeMatcher(["/api/snapshots/*"]);
 
 export const layerHttpCompression = HttpRouter.middleware(HttpMiddleware.compression(), {
   global: true,
@@ -391,7 +392,7 @@ export const layerBrowserApiCors = Layer.unwrap(
       (httpEffect) => {
         const withCors = cors(httpEffect);
         return Effect.flatMap(HttpServerRequest.HttpServerRequest, (request) =>
-          isMcpRequest(request) ? httpEffect : withCors,
+          isMcpRequest(request) || isSnapshotRequest(request) ? httpEffect : withCors,
         );
       },
       { global: true },
@@ -516,6 +517,7 @@ export const layerOtlpTracesProxyRoute = HttpRouter.add(
 // Signed URLs (webhooks, assets, attachment uploads) carry bearer tokens in
 // the path itself, where query redaction cannot reach them.
 const SIGNED_URL_ROUTES = [
+  "/api/snapshots/*",
   `${WEBHOOK_ROUTE_PREFIX}/*`,
   `${ASSET_ROUTE_PREFIX}/*`,
   `${ATTACHMENT_UPLOAD_ROUTE_PREFIX}/*`,

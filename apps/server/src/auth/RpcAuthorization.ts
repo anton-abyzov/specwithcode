@@ -493,6 +493,14 @@ const VOICE_OWNER_RPC_METHODS: ReadonlyArray<string> = [
   VOICE_RPC_METHODS.updatePreferences,
 ];
 
+/** The snapshot calls that change something; reads stay open to any reader of this machine. */
+const ARTIFACT_SNAPSHOT_PERSON_RPC_METHODS: ReadonlyArray<string> = [
+  WS_METHODS.artifactSnapshotsOpen,
+  WS_METHODS.artifactSnapshotsCreate,
+  WS_METHODS.artifactSnapshotsDelete,
+  WS_METHODS.artifactSnapshotsCopyToProject,
+];
+
 const OWNER_ONLY_RPC_METHODS: ReadonlySet<string> = new Set([
   WS_METHODS.awayDecideAccess,
   // Away moves this machine's threads, routines and coordinator to another
@@ -516,6 +524,9 @@ const OWNER_ONLY_RPC_METHODS: ReadonlySet<string> = new Set([
   // Approving a mod lets its code run in every window of this machine: a person's
   // call, never another machine's key that learned the mod's name and hash.
   WS_METHODS.modsApprove,
+  // A snapshot is made, removed or written into a project only by a person here (1747 AC-03);
+  // the handlers also check that this connection is a person.
+  ...ARTIFACT_SNAPSHOT_PERSON_RPC_METHODS,
   ...SIGN_IN_VIEW_RPC_METHODS,
   ...PERSONAL_DATA_RPC_METHODS,
   ...TEAM_USAGE_OWNER_RPC_METHODS,
@@ -533,15 +544,17 @@ const ownerOnlyRpcMessage = (method: string) =>
           ? "Only this machine's owner can raise the assistant's all-projects card."
           : method === WS_METHODS.modsApprove
             ? "Only a person using this machine can approve a mod."
-            : SIGN_IN_VIEW_RPC_METHODS.includes(method)
-              ? "Only this machine's owner can open or drive a sign-in view here."
-              : TEAM_USAGE_OWNER_RPC_METHODS.includes(method)
-                ? "Only a person on this machine can change what it shares with a team."
-                : PERSONAL_DATA_RPC_METHODS.includes(method)
-                  ? "Only this machine's owner can see or change personal data access here."
-                  : VOICE_OWNER_RPC_METHODS.includes(method)
-                    ? "Only this machine's owner can talk to its Persi by voice or change its voice settings."
-                    : "Only this machine's owner can start, stop or change Away here.";
+            : ARTIFACT_SNAPSHOT_PERSON_RPC_METHODS.includes(method)
+              ? "Only a person using this machine can open, make, delete or copy a snapshot."
+              : SIGN_IN_VIEW_RPC_METHODS.includes(method)
+                ? "Only this machine's owner can open or drive a sign-in view here."
+                : TEAM_USAGE_OWNER_RPC_METHODS.includes(method)
+                  ? "Only a person on this machine can change what it shares with a team."
+                  : PERSONAL_DATA_RPC_METHODS.includes(method)
+                    ? "Only this machine's owner can see or change personal data access here."
+                    : VOICE_OWNER_RPC_METHODS.includes(method)
+                      ? "Only this machine's owner can talk to its Persi by voice or change its voice settings."
+                      : "Only this machine's owner can start, stop or change Away here.";
 
 export const refusesOwnerOnlyRpc = (method: string, principal: AuthPrincipal | undefined) =>
   principal?.kind === "coordinator" && OWNER_ONLY_RPC_METHODS.has(method);

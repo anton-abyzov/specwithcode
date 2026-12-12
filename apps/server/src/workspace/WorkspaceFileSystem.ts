@@ -46,6 +46,7 @@ import * as WorkspaceEntries from "./WorkspaceEntries.ts";
 import * as WorkspacePaths from "./WorkspacePaths.ts";
 import * as WorkspaceSensitivePaths from "./WorkspaceSensitivePaths.ts";
 
+type SnapshotReadMode = "snapshot-html" | "snapshot-image";
 const PROJECT_READ_FILE_MAX_BYTES = 1024 * 1024;
 
 export class WorkspaceFileSystemOperationError extends Schema.TaggedError<WorkspaceFileSystemOperationError>()(
@@ -133,6 +134,7 @@ export class WorkspaceFileSystem extends Context.Service<
      */
     readonly readFile: (
       input: ProjectReadFileInput,
+      snapshotMode?: SnapshotReadMode,
     ) => Effect.Effect<
       ProjectReadFileResult,
       WorkspaceFileSystemError | WorkspacePaths.WorkspacePathOutsideRootError
@@ -557,6 +559,7 @@ export const make = Effect.gen(function* () {
 
   const readCheckedFile = Effect.fn("WorkspaceFileSystem.readCheckedFile")(function* (
     input: ProjectReadFileInput,
+    snapshotMode?: SnapshotReadMode,
   ) {
     const target = yield* resolveReadTarget(input);
     const realTargetPath = target.realTargetPath;
@@ -619,11 +622,16 @@ export const make = Effect.gen(function* () {
           const size = Number(stat.size);
           // Whiteboards carry their images inline, so they may be larger than other text.
           // A sheet may be saved up to its own limit, so it is read up to it too.
-          const cap = isWhiteboardPath(input.relativePath)
-            ? WHITEBOARD_LIMITS.bytes
-            : input.relativePath.toLowerCase().endsWith(SHEET_ARTIFACT_SUFFIX)
-              ? Math.max(SHEET_LIMITS.bytes, PROJECT_READ_FILE_MAX_BYTES)
-              : PROJECT_READ_FILE_MAX_BYTES;
+          const cap =
+            snapshotMode === "snapshot-image"
+              ? 10 * 1024 * 1024
+              : snapshotMode === "snapshot-html"
+                ? 25 * 1024 * 1024
+                : isWhiteboardPath(input.relativePath)
+                  ? WHITEBOARD_LIMITS.bytes
+                  : input.relativePath.toLowerCase().endsWith(SHEET_ARTIFACT_SUFFIX)
+                    ? Math.max(SHEET_LIMITS.bytes, PROJECT_READ_FILE_MAX_BYTES)
+                    : PROJECT_READ_FILE_MAX_BYTES;
           const limit = Math.min(input.maxBytes ?? Infinity, cap);
           const bytesToRead = Math.min(size, limit);
           const buffer = Buffer.alloc(bytesToRead);
@@ -654,7 +662,10 @@ export const make = Effect.gen(function* () {
           const truncated = size > limit || bytesRead < bytesToRead;
           // A file that is not UTF-8 text is refused, since a save of its lossy
           // decode would corrupt it. A character the limit split is dropped.
-          const contents = decodeEditableText(fileBytes, truncated);
+          const contents =
+            snapshotMode === "snapshot-image"
+              ? fileBytes.toString("base64")
+              : decodeEditableText(fileBytes, truncated);
           if (contents === null) {
             return yield* new WorkspaceBinaryFileError({
               workspaceRoot: input.cwd,
@@ -688,9 +699,9 @@ export const make = Effect.gen(function* () {
 
   const readFile: WorkspaceFileSystem["Service"]["readFile"] = Effect.fn(
     "WorkspaceFileSystem.readFile",
-  )(function* (input) {
+  )(function* (input, snapshotMode) {
     for (let attempt = 0; attempt < 2; attempt++) {
-      const result = yield* readCheckedFile(input);
+      const result = yield* readCheckedFile(input, snapshotMode);
       if (!("changed" in result)) return result;
     }
     // Replaced again while it was checked: a plain, retryable failure.
