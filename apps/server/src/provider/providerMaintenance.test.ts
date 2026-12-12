@@ -1075,7 +1075,10 @@ it.layer(NodeServices.layer)("providerMaintenance", (it) => {
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
-        const tempDir = yield* fs.makeTempDirectoryScoped({ prefix: "studio-npm-sibling-" });
+        // The prefix is found by following the link, so compare real paths (macOS /var is /private/var).
+        const tempDir = yield* fs.realPath(
+          yield* fs.makeTempDirectoryScoped({ prefix: "studio-npm-sibling-" }),
+        );
         const binDir = NodePath.join(tempDir, "bin");
         const pkgDir = NodePath.join(tempDir, "lib", "node_modules", "@example", "package-tool");
         const entry = NodePath.join(pkgDir, "bin", "tool.js");
