@@ -516,7 +516,7 @@ describe("ModelTracksSettings Ultracode", () => {
     const root = render();
     act(() => toggle(root, "Claude Fable 5.2", "Complex").props.onClick());
     const complex = state.update.mock.calls[0]![0].modelLanes.complex as ModelSelection[];
-    expect(complex.map((entry) => entry.model)).toEqual(["claude-fable-5-2", "gpt-6.2-astra"]);
+    expect(complex.map((entry) => entry.model)).toEqual(["claude-fable-5-2", "gpt-6.3-astra"]);
     expect(complex[0]?.options).toEqual([{ id: "effort", value: "medium" }, on]);
     expect(complex[1]?.options).toEqual([{ id: "reasoningEffort", value: "medium" }]);
   });
@@ -557,7 +557,7 @@ describe("ModelTracksSettings Ultracode", () => {
       modelLanes: {
         routine: [],
         // Saved on Codex, which no longer lists it.
-        complex: [{ instanceId: codex.instanceId, model: "gpt-6.3-astra" }],
+        complex: [{ instanceId: codex.instanceId, model: "gpt-6.1-nova" }],
       },
     };
     const root = render();
@@ -565,7 +565,7 @@ describe("ModelTracksSettings Ultracode", () => {
       (node) => node.props["data-track-speed"] === "standard",
     );
     expect(chip.props["aria-label"]).toBe(
-      "Speed for gpt-6.3-astra: Standard. Set once a source on this machine lists it",
+      "Speed for gpt-6.1-nova: Standard. Set once a source on this machine lists it",
     );
     expect(
       track(root, "Complex").findAll(
