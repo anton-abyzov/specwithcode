@@ -45,7 +45,11 @@ export function bulkRemote(remote: RemoteWorkersShape, machine: OrchestratorMcpM
         arguments: write
           ? batch
             ? { offerId: "small:" + request.id, index: 0, data: stringifyJson(request.batch) }
-            : { offerId: "bulk:" + request.id, index: request.index, data: request.data }
+            : {
+                offerId: "bulk:" + request.id + ":" + request.digest,
+                index: request.index,
+                data: request.data,
+              }
           : { request: stringifyJson(request) },
         timeoutMs: 60000,
       })

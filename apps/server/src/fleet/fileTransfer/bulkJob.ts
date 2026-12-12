@@ -197,7 +197,7 @@ export function runBulk(
               Effect.gen(function* () {
                 const { data } = yield* ask(source, { action: "read", index });
                 if (typeof data !== "string") return yield* invalid("Missing transfer piece.");
-                yield* ask(destination, { action: "write", index, data });
+                yield* ask(destination, { action: "write", index, data, digest });
                 update(Math.min(CHUNK_BYTES, entry.size - index * CHUNK_BYTES));
               }),
             { concurrency: 4, discard: true },

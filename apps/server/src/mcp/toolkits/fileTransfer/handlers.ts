@@ -157,10 +157,13 @@ const offerCaller = Effect.gen(function* () {
 });
 
 /** What the calling thread may read and write on this machine, real paths. */
-const localRoots = (thread: {
-  readonly projectId: ProjectId;
-  readonly worktreePath?: string | null | undefined;
-}) =>
+const localRoots = (
+  thread: {
+    readonly projectId: ProjectId;
+    readonly worktreePath?: string | null | undefined;
+  },
+  includeInbox: boolean,
+) =>
   Effect.gen(function* () {
     const config = yield* ServerConfig.ServerConfig;
     const projects = yield* ProjectService.ProjectService;
@@ -177,7 +180,7 @@ const localRoots = (thread: {
               ...(project.workspaceSettings?.environment?.additionalFolders ?? []),
             ]),
         ...(thread.worktreePath ? [thread.worktreePath] : []),
-        inboxFolder(config.stateDir),
+        ...(includeInbox ? [inboxFolder(config.stateDir)] : []),
       ]),
     );
   });
@@ -585,7 +588,6 @@ export const layer = McpToolAccess.toLayer(FileTransferToolkit, {
         })
       )
         return yield* coordinatorOnly(work.coordinatorLabel);
-      const roots = yield* localRoots(thread);
       // Writing into a project can change what agents there run, so the caller's own limits apply.
       if (input.destinationPath !== undefined)
         yield* assertFullAccess(
@@ -624,6 +626,7 @@ export const layer = McpToolAccess.toLayer(FileTransferToolkit, {
                     : Effect.fail(error),
                 ),
               )).bulk === true));
+      const roots = yield* localRoots(thread, !bulk);
       if (bulk) {
         yield* refuseNarrowProjectFileTransfer(thread.projectId, false);
         const transferId = jobId(args);
@@ -636,7 +639,7 @@ export const layer = McpToolAccess.toLayer(FileTransferToolkit, {
           owner: thread.id,
           baseDir: config.baseDir,
           stateDir: config.stateDir,
-          roots: roots.filter((root) => root !== inboxFolder(config.stateDir)),
+          roots,
           canChoose: input.destinationPath !== undefined,
         };
         jobs.set(transferId, job);
@@ -884,6 +887,8 @@ export const layer = McpToolAccess.toLayer(FileTransferToolkit, {
         return { data: stringifyJson(receipt), last: false, path: null };
       }
       if (input.offerId.startsWith("bulk:") && input.data !== undefined) {
+        const [, id, digest] = input.offerId.split(":");
+        if (!id || !digest) return yield* invalid("Missing transfer piece identity.");
         const data = input.data;
         const receipt = yield* io(() =>
           endpoint(
@@ -894,7 +899,7 @@ export const layer = McpToolAccess.toLayer(FileTransferToolkit, {
               owner: caller.coordinatorEnvironmentId,
               canChoose: caller.mayCarrySecrets,
             },
-            { action: "write", id: input.offerId.slice(5), index: input.index, data },
+            { action: "write", id, digest, index: input.index, data },
           ),
         );
         return { data: stringifyJson(receipt), last: false, path: null };

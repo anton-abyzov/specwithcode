@@ -116,3 +116,39 @@ it("cleans up a rejected staged file", async () => {
   await expect(staged.finish(hashText(data))).rejects.toThrow();
   expect(await Fs.readdir(root)).toEqual([]);
 });
+it("closes an in-flight receive and rejects a previous file's late chunk", async () => {
+  const offers = new BulkOffers();
+  const id = hashText("closing"),
+    digest = hashText("abc");
+  const destination = {
+    id,
+    action: "destination" as const,
+    path: Path.join(root, "out"),
+    name: "out",
+    folder: true,
+  };
+  const receive = {
+    id,
+    action: "receive" as const,
+    entry: { kind: "file" as const, relative: "asset", size: 3, mtime: 1 },
+    digest,
+  };
+  await offers.call(scope(), destination);
+  const first = await offers.call(scope(), receive);
+  expect(first.ticket).toBeTruthy();
+  await offers.call(scope(), { id, action: "close" });
+  await offers.call(scope(), destination);
+  let result = await offers.call(scope(), receive);
+  while (result.ticket) {
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    result = await offers.call(scope(), { id, action: "status", ticket: result.ticket });
+  }
+  expect(result.next).toBe(0);
+  const write = { id, action: "write" as const, index: 0, data: "YWJj" };
+  await expect(offers.call(scope(), { ...write, digest: hashText("old") })).rejects.toThrow(
+    /Invalid file piece/,
+  );
+  expect(await offers.call(scope(), { ...write, digest })).toEqual({ next: 1 });
+  await offers.call(scope(), { id, action: "close", abandon: true });
+  expect(await Fs.readdir(destination.path)).toEqual([]);
+});

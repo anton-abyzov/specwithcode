@@ -444,6 +444,7 @@ type Session = {
   incoming?: ResumableIncoming | undefined;
   digest?: string;
   pending?: {
+    settled?: Promise<void>;
     operation: string | undefined;
     action: BulkRequest["action"];
     ticket: string;
@@ -518,6 +519,8 @@ export class BulkOffers {
       if (p.error) fail(p.error);
       return p.answer ?? { ticket: p.ticket };
     }
+    // A receive may still be opening its file when the caller disconnects.
+    if (action === "close") await job.pending?.settled;
     if (job.pending && !job.pending.answer && !job.pending.error) fail("Transfer is busy.");
     if (["scan", "hash", "finish", "receive"].includes(action)) {
       const pending: NonNullable<Session["pending"]> = {
@@ -526,7 +529,7 @@ export class BulkOffers {
         ticket: Crypto.randomUUID(),
       };
       job.pending = pending;
-      void this.execute(scope, job, request).then(
+      pending.settled = this.execute(scope, job, request).then(
         (answer) => {
           pending.answer = answer;
         },
@@ -538,7 +541,7 @@ export class BulkOffers {
       return { ticket: pending.ticket };
     }
     const result = await this.execute(scope, job, request);
-    if (action === "close") this.sessions.delete(key);
+    if (action === "close" && this.sessions.get(key) === job) this.sessions.delete(key);
     return result;
   }
   private async execute(scope: BulkScope, job: Session, r: BulkRequest): Promise<BulkAnswer> {
@@ -667,7 +670,8 @@ export class BulkOffers {
           expanded = expandHome(r.path);
           if (!Path.isAbsolute(expanded)) fail("Choose an absolute destination.");
           checkRelative(Path.basename(expanded));
-          if (secretName(Path.resolve(expanded).split(Path.sep).join("/")))
+          const destination = Path.resolve(expanded).split(Path.sep).join("/");
+          if (secretName(destination) || (r.folder && secretName(destination + "/_")))
             fail("Protected destination name.");
         } else {
           await Fs.mkdir(scope.stateDir, { recursive: true, mode: 0o700 });
@@ -719,6 +723,8 @@ export class BulkOffers {
       case "write": {
         if (
           !job.incoming ||
+          !r.digest ||
+          r.digest !== job.digest ||
           typeof r.data !== "string" ||
           r.data.length > Math.ceil(CHUNK_BYTES / 3) * 4
         )
@@ -736,8 +742,11 @@ export class BulkOffers {
         return { verified: true };
       }
       case "discard": {
-        await job.incoming?.close(true);
-        job.incoming = undefined;
+        try {
+          await job.incoming?.close(true);
+        } finally {
+          job.incoming = undefined;
+        }
         return {};
       }
       case "close": {
