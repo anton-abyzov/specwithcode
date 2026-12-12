@@ -10,11 +10,90 @@
 import type {
   OrchestrationV2ConversationMessage,
   OrchestrationV2Subagent,
+  OrchestrationV2ThreadShell,
+  ProjectId,
 } from "@specweave-studio/contracts";
 
+import {
+  canonicalReviewFamily,
+  reviewPolicyAccepts,
+  type IncrementReviewPolicy,
+} from "@specweave-studio/shared/reviewPolicy";
+import * as Effect from "effect/Effect";
+import * as Semaphore from "effect/Semaphore";
 import type { IncrementReviewRounds } from "./incrementReview.ts";
 import type { ReviewedHead } from "./reviewBranch.ts";
 import { REVIEW_RISK_LABELS, REVIEW_ROUND_CAPS, type ReviewRiskTier } from "./reviewRisk.ts";
+
+/** The automatic reactor and delegation service share the same host. Hold
+ * admission through creation so two different parents cannot both pass. */
+const admissions = new Map<string, { lock: Semaphore.Semaphore; users: number }>();
+export function withIncrementReviewLock<A, E, R>(
+  projectId: ProjectId,
+  incrementId: string | undefined,
+  work: Effect.Effect<A, E, R>,
+) {
+  if (!incrementId) return work;
+  const key = JSON.stringify([projectId, incrementId]);
+  return Effect.acquireUseRelease(
+    Effect.sync(() => {
+      const entry = admissions.get(key) ?? { lock: Semaphore.makeUnsafe(1), users: 0 };
+      entry.users++;
+      admissions.set(key, entry);
+      return entry;
+    }),
+    (entry) => entry.lock.withPermits(1)(work),
+    (entry) =>
+      Effect.sync(() => {
+        if (--entry.users === 0) admissions.delete(key);
+      }),
+  );
+}
+
+export function hasRunningReview(
+  threads: ReadonlyArray<
+    Pick<
+      OrchestrationV2ThreadShell,
+      "reviewOf" | "activeRunId" | "activityRunStatus" | "archivedAt" | "deletedAt"
+    >
+  >,
+  incrementId: string,
+) {
+  return threads.some(
+    (t) =>
+      t.reviewOf?.incrementId === incrementId &&
+      t.archivedAt == null &&
+      t.deletedAt == null &&
+      (t.activeRunId != null || t.activityRunStatus != null),
+  );
+}
+
+/** Each repository needs a current, independent ship decision. A newer
+ * request for fixes supersedes an older approval on the same commit. */
+export function shippedReview(
+  heads: ReadonlyArray<ReadonlyArray<ReviewedHead>> | null,
+  authorFamily: string | null,
+  policy: IncrementReviewPolicy | null,
+): ReviewedHead | null {
+  if (!heads?.length) return null;
+  let first: ReviewedHead | null = null;
+  for (const records of heads) {
+    const review = records.find((record) => {
+      const author = canonicalReviewFamily(record.author ?? authorFamily);
+      if (!author || !reviewPolicyAccepts({ family: "cross-family" }, record, author)) return false;
+      // Any independent request for fixes supersedes prior approvals. A
+      // second approval outside the configured policy cannot displace one.
+      return (
+        record.highFinding ||
+        record.verdict === "fix first" ||
+        (record.verdict === "ship" && (!policy || reviewPolicyAccepts(policy, record, author)))
+      );
+    });
+    if (!review || review.verdict !== "ship" || review.highFinding) return null;
+    first ??= review;
+  }
+  return first;
+}
 
 /**
  * The brief lines for a re-review: which commit the last round read and that

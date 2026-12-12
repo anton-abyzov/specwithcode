@@ -6,7 +6,7 @@ import * as NodePath from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { repositoryInspectionEnv } from "../project/ProjectRepositoryInspection.ts";
-import { readBranchReviewRounds } from "./reviewBranch.ts";
+import { boardReviewHeads, readBranchReviewRounds } from "./reviewBranch.ts";
 
 const APP = "repositories/acme/app";
 let root: string;
@@ -71,6 +71,36 @@ beforeEach(() => {
 });
 afterEach(() => NodeFS.rmSync(root, { recursive: true, force: true }));
 
+it("a board approval stops covering the increment after a new commit", async () => {
+  const spec = NodePath.join(increment, "spec.md");
+  const tip = commit("List.tsx");
+  record("review-1.md", tip, "ship");
+  expect(await boardReviewHeads(spec, root, [])).toMatchObject([[{ head: tip, verdict: "ship" }]]);
+  commit("List.tsx", "changed");
+  expect(await boardReviewHeads(spec, root, [])).toEqual([[]]);
+});
+
+it("reads project reports and uses the implementing ledger for missing authors", async () => {
+  const project = NodePath.join(root, "project");
+  const dest = NodePath.join(project, ".specweave", "increments", NodePath.basename(increment));
+  NodeFS.mkdirSync(dest, { recursive: true });
+  const path = record("review-other.md", commit("List.tsx"), "ship");
+  NodeFS.writeFileSync(path, NodeFS.readFileSync(path, "utf8").replace(" author=claude", ""));
+  NodeFS.renameSync(NodePath.join(increment, "reports"), NodePath.join(dest, "reports"));
+  NodeFS.writeFileSync(
+    NodePath.join(increment, "ledger.jsonl"),
+    JSON.stringify({ e: "done", by: "codex@test" }),
+  );
+  const result = await readBranchReviewRounds({
+    root,
+    projectRoot: project,
+    specPath: NodePath.join(increment, "spec.md"),
+  });
+  expect(result.headRecords).toMatchObject([
+    [{ author: "openai", family: "google", verdict: "ship" }],
+  ]);
+});
+
 describe("readBranchReviewRounds", () => {
   it("counts the rounds of this branch, not those of sibling pull requests", async () => {
     // Three sibling pull requests of the increment, one round each.
@@ -110,6 +140,8 @@ describe("readBranchReviewRounds", () => {
       repo: ".",
       verdict: "fix first",
       reportPath: again,
+      depth: "standard",
+      highFinding: false,
       family: "google",
       model: "gemini-4-neon",
       author: "claude",

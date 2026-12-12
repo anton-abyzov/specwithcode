@@ -66,6 +66,8 @@ export interface ReviewedHead {
   readonly family: string;
   readonly model: string | null;
   readonly author: string | null;
+  readonly depth?: string | null;
+  readonly highFinding?: boolean;
 }
 
 export interface BranchReviewRounds extends IncrementReviewRounds {
@@ -107,6 +109,52 @@ async function isCheckoutRoot(git: ReviewGit, dir: string): Promise<boolean> {
   return asked !== null && asked === found;
 }
 
+const reviewedHead = (
+  record: Awaited<ReturnType<typeof readIncrementReviewRecords>>[number],
+): ReviewedHead => ({
+  head: record.head,
+  repo: record.repo,
+  verdict: record.verdict,
+  reportPath: record.path,
+  family: record.family,
+  model: record.model,
+  author: record.author,
+  depth: record.depth ?? null,
+  highFinding: record.highFinding,
+});
+
+/** Board reads need only HEAD, never history or a diff. Only inspect task
+ * repositories within the checkout, never paths supplied by report headers. */
+export async function boardReviewHeads(
+  specPath: string,
+  root: string,
+  alsoFrom: ReadonlyArray<string>,
+) {
+  const [records, repos, base] = await Promise.all([
+    readIncrementReviewRecords(specPath, alsoFrom),
+    readIncrementRepos(specPath),
+    realpath(root),
+  ]);
+  if (!base) return null;
+  const result: ReviewedHead[][] = [];
+  for (const repo of repos.length ? repos : ["."]) {
+    const dir = await realpath(NodePath.resolve(root, repo));
+    if (!dir || (dir !== base && !dir.startsWith(base + NodePath.sep))) return null;
+    const head = await runGit(dir, ["rev-parse", "--show-toplevel", "HEAD"]);
+    const [top, tip] = head.stdout.split("\n");
+    if (head.code !== 0 || !top || !tip || (await realpath(top)) !== dir) return null;
+    result.push(
+      records
+        .filter(
+          (record) =>
+            reviewRepoKey(record.repo) === reviewRepoKey(repo) && sameCommit(record.head, tip),
+        )
+        .map(reviewedHead),
+    );
+  }
+  return result;
+}
+
 /** The commit a branch left the default branch at, or null. */
 async function branchBase(git: ReviewGit, cwd: string, tip: string): Promise<string | null> {
   const origin = await git(cwd, ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"]);
@@ -127,6 +175,7 @@ export async function readBranchReviewRounds(input: {
   readonly specPath: string;
   /** The checkout the work is in: the thread's worktree, else the project folder. */
   readonly root: string;
+  readonly projectRoot?: string | null | undefined;
   /**
    * The branch the work is on. A project folder shared by several threads may
    * have another branch checked out, so the thread's branch is read where a
@@ -138,7 +187,15 @@ export async function readBranchReviewRounds(input: {
   readonly git?: ReviewGit | undefined;
 }): Promise<BranchReviewRounds> {
   const git = input.git ?? runGit;
-  const records = await readIncrementReviewRecords(input.specPath);
+  const folder = NodePath.dirname(input.specPath);
+  const id = NodePath.basename(folder);
+  const siblings = new Set<string>();
+  for (const root of [input.root, input.projectRoot]) {
+    if (!root) continue;
+    const other = NodePath.resolve(root, ".specweave", "increments", id);
+    if (other !== NodePath.resolve(folder)) siblings.add(other);
+  }
+  const records = await readIncrementReviewRecords(input.specPath, [...siblings]);
   const repos = input.repos ?? (await readIncrementRepos(input.specPath));
   const named = [...new Set(repos.map(reviewRepoKey))];
   const recorded = [...new Set(records.map((record) => reviewRepoKey(record.repo)))];
@@ -211,15 +268,6 @@ export async function readBranchReviewRounds(input: {
       ? matches.reduce((a, b) => (b!.atMs > a!.atMs ? b : a))!
       : null;
 
-  const reviewedHead = (record: (typeof records)[number]): ReviewedHead => ({
-    head: record.head,
-    repo: record.repo,
-    verdict: record.verdict,
-    reportPath: record.path,
-    family: record.family,
-    model: record.model,
-    author: record.author,
-  });
   const headRecords =
     underReview.length > 0 && underReview.length === wanted.length
       ? underReview.map((repo) =>

@@ -47,7 +47,7 @@ import * as ServerSettings from "../serverSettings.ts";
 import { adversarialReviewPrompt } from "./adversarialReviewPrompt.ts";
 import { readBranchReviewRounds, type ReviewedHead } from "./reviewBranch.ts";
 import { refreshReviewerUsage } from "./reviewerUsageRefresh.ts";
-import { isReviewDelegation, reviewDeltaLines } from "./reviewRounds.ts";
+import { isReviewDelegation, reviewDeltaLines, hasRunningReview } from "./reviewRounds.ts";
 
 /**
  * Every review thread's title starts with this (shared, so the composer can
@@ -190,11 +190,24 @@ const make = Effect.gen(function* () {
     if (records.subagents.some((task) => task.status === "running" && isReviewDelegation(task)))
       return { kind: "running" } satisfies StandingReview;
     const increment = yield* sourceIncrement(source);
+    if (
+      increment &&
+      hasRunningReview(
+        yield* threads.listProjectThreads({ projectId: source.projectId, includeSubagents: true }),
+        increment.incrementId,
+      )
+    )
+      return { kind: "running" } satisfies StandingReview;
     const project = Option.getOrUndefined(yield* projects.getById(source.projectId));
     const root = source.worktreePath ?? project?.workspaceRoot ?? null;
     if (increment?.specPath == null || root === null) return null;
     const rounds = yield* Effect.promise(() =>
-      readBranchReviewRounds({ specPath: increment.specPath!, root, branch: source.branch }),
+      readBranchReviewRounds({
+        specPath: increment.specPath!,
+        root,
+        projectRoot: project?.workspaceRoot,
+        branch: source.branch,
+      }),
     );
     const authorFamily = selectionFamily(
       yield* providerRegistry.getProviders,
@@ -323,6 +336,7 @@ const make = Effect.gen(function* () {
             readBranchReviewRounds({
               specPath: increment.specPath!,
               root: roundsRoot,
+              projectRoot: project?.workspaceRoot,
               branch: source.branch,
             }),
           );

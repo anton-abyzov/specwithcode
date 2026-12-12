@@ -182,6 +182,8 @@ export interface BoardPaneProps {
   setup: ReactNode;
   /** The project's threads on every machine; a card lists the ones working on it. */
   threads: ReadonlyArray<EnvironmentThreadShell>;
+  /** Includes archived, system and nested review threads that are not workers. */
+  reviewCandidates?: ReadonlyArray<EnvironmentThreadShell>;
   machineLabels?: ReadonlyMap<string, string> | undefined;
   onOpenThread: (thread: EnvironmentThreadShell) => void;
   /** Puts a request in the coordinator's composer; absent when the person cannot send. */
@@ -249,6 +251,7 @@ function BoardCards({
   workspaceRoot,
   bar,
   threads,
+  reviewCandidates,
   machineLabels,
   onOpenThread,
   onAsk,
@@ -1210,6 +1213,10 @@ function BoardCards({
         </div>
         {viewOpen && openId !== null ? (
           <BoardIncrementView
+            reviewThreads={(reviewCandidates ?? threads).filter(
+              (thread) =>
+                thread.source?.deletedAt == null && thread.source?.reviewOf?.incrementId === openId,
+            )}
             id={viewId}
             environmentId={environmentId}
             projectId={projectId}

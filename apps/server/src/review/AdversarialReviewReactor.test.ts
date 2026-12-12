@@ -14,6 +14,8 @@ import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
+import * as EventSink from "../orchestration-v2/EventSink.ts";
+import * as IdAllocator from "../orchestration-v2/IdAllocator.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ThreadIncrementProgressService from "../project/ThreadIncrementProgressService.ts";
@@ -328,6 +330,7 @@ const completed = (threadId: ThreadId, runId: string) =>
 
 const runReactor = (input: {
   readonly auto: boolean;
+  readonly notices?: string[];
   /** The source thread's own review choice. */
   readonly reviewMode?: "on" | "off" | null;
   /** The choice from the source thread's second read on, as if changed during the recheck wait. */
@@ -366,6 +369,14 @@ const runReactor = (input: {
       },
     };
     const services = Layer.mergeAll(
+      Layer.succeed(EventSink.EventSinkV2, {
+        commitCommand: (command: { events: { payload: { message: string } }[] }) =>
+          Effect.sync(() => input.notices?.push(command.events[0]!.payload.message)),
+      } as never),
+      Layer.succeed(IdAllocator.IdAllocatorV2, {
+        allocate: { event: () => Effect.succeed("event") },
+        derive: { runSignalTurnItem: () => "item" },
+      } as never),
       Layer.succeed(ThreadManagementService.ThreadManagementService, {
         streamDomainEvents: Stream.concat(
           Stream.fromIterable(input.events),
@@ -424,6 +435,16 @@ const runReactor = (input: {
         start: (request: AdversarialReviewService.AdversarialReviewStartInput) =>
           Effect.sync(() => {
             starts.push(request);
+            if (input.notices)
+              return {
+                status: "no-reviewer" as const,
+                skipped: [
+                  {
+                    selection: { instanceId: "copilot", model: "gemini-4-neon" } as never,
+                    reason: "limited" as const,
+                  },
+                ],
+              };
             return {
               status: "started" as const,
               threadId: reviewThreadId,
@@ -444,6 +465,21 @@ const runReactor = (input: {
   }).pipe(Effect.scoped);
 
 describe("AdversarialReviewReactor", () => {
+  it.effect("reports unavailable reviewers once without consuming later attempts", () =>
+    Effect.gen(function* () {
+      const notices: string[] = [];
+      const starts = yield* runReactor({
+        notices,
+        auto: true,
+        tasks: [task("done")],
+        events: [completed(sourceId, "one"), completed(sourceId, "two")],
+      });
+      expect(starts).toHaveLength(2);
+      expect(notices).toEqual([
+        "No automatic review: no model from another family is ready. gemini-4-neon (copilot): at its usage limit.",
+      ]);
+    }),
+  );
   it.effect("starts one review when the increment's last task finishes", () =>
     Effect.gen(function* () {
       const starts = yield* runReactor({

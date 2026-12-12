@@ -255,22 +255,3 @@ export const turnOffSampleAutoReview = (projectId: ProjectId) =>
       }).pipe(Effect.as(SAMPLE_AUTO_REVIEW_ERROR)),
     ),
   );
-
-/** AC-21: removing the sample removes its review override. Soft, after the delete. */
-export const dropSampleAutoReview = (projectId: ProjectId) =>
-  Effect.gen(function* () {
-    const settings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
-    if (Option.isNone(settings)) return;
-    const current = yield* settings.value.getSettings;
-    if (current.projectSettingsOverrides[projectId]?.adversarialReview === undefined) return;
-    yield* settings.value.updateSettings({
-      projectSettingsOverrideChanges: { [projectId]: { clear: ["adversarialReview"] } },
-    });
-  }).pipe(
-    Effect.catchCause((cause) =>
-      Effect.logWarning("Could not remove the removed sample project's review override", {
-        projectId,
-        cause,
-      }),
-    ),
-  );

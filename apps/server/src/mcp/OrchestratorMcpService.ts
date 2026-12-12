@@ -15,6 +15,7 @@ import { accountInGrant } from "../fleet/workGrantPolicy.ts";
 import { advisorHolds } from "../orchestration-v2/AdvisorFallback.ts";
 import { heldInstances } from "../orchestration-v2/UnopenableHolds.ts";
 import { readIncrementReviewPolicy } from "../review/incrementReview.ts";
+import { selectionFamily } from "@specweave-studio/shared/adversarialReview";
 import { readBranchReviewRounds } from "../review/reviewBranch.ts";
 import { REVIEW_SKILL_LOAD_LINE, reviewSkillHintWith } from "./reviewSkillHint.ts";
 import * as FileSystem from "effect/FileSystem";
@@ -22,6 +23,9 @@ import * as NodeOS from "node:os";
 import { refreshReviewerUsage } from "../review/reviewerUsageRefresh.ts";
 import {
   effectiveReviewRounds,
+  shippedReview,
+  withIncrementReviewLock,
+  hasRunningReview,
   messageFromCoordinator,
   messageFromPerson,
   priorReviewRoundsByTitle,
@@ -3953,9 +3957,30 @@ const make = Effect.gen(function* () {
                 readBranchReviewRounds({
                   specPath: reviewIncrement.increment!.specPath,
                   root: reviewRoot,
+                  projectRoot: project.workspaceRoot,
                   branch: parent.thread.branch,
                 }),
               );
+        const key = yield* requestKey(input.clientRequestId);
+        const commandId = stableCommandId({
+          scope,
+          requestKey: key,
+          operation: "delegate-task",
+        });
+        const retriedChildThreadId = deriveDelegatedTaskThread({ commandId });
+        const shipped = shippedReview(
+          reviewRounds?.headRecords ?? null,
+          selectionFamily(providers, parent.thread.modelSelection),
+          reviewPolicy,
+        );
+        if (
+          shipped !== null &&
+          !parent.subagents.some((task) => task.childThreadId === retriedChildThreadId)
+        )
+          return yield* failure(
+            "invalid_request",
+            `Another model family already approved the current commits. Use the recorded review at ${shipped.reportPath} and verify the remaining checks before closing.`,
+          );
         const reviewPick =
           reviewTask && !targetPinsModel(input.target)
             ? yield* reviewDelegationFor({
@@ -4087,12 +4112,6 @@ const make = Effect.gen(function* () {
           parent.thread.interactionMode,
           input.interactionMode,
         );
-        const key = yield* requestKey(input.clientRequestId);
-        const commandId = stableCommandId({
-          scope,
-          requestKey: key,
-          operation: "delegate-task",
-        });
         if (project.workspaceSettings?.paused || project.workspaceSettings?.archived) {
           return yield* failure(
             "invalid_request",
@@ -4101,7 +4120,6 @@ const make = Effect.gen(function* () {
         }
         // Harness limits on fan-out and nesting. A retry of a round that
         // already created its child is not a new delegation.
-        const retriedChildThreadId = deriveDelegatedTaskThread({ commandId });
         if (!parent.subagents.some((task) => task.childThreadId === retriedChildThreadId)) {
           // Subagent levels above the parent, bounded by a seen-set and
           // MAX_LINEAGE_WALK; a parent that cannot be loaded ends the walk.
@@ -4204,6 +4222,23 @@ const make = Effect.gen(function* () {
               ),
             );
           if (subagents.some((task) => task.childThreadId === retriedChildThreadId)) return;
+          if (increment.increment) {
+            const peers = yield* threadManagement
+              .listProjectThreads({ projectId: parent.thread.projectId, includeSubagents: true })
+              .pipe(
+                Effect.mapError(() =>
+                  failure(
+                    "orchestration_error",
+                    "Could not check for an active review. Try again.",
+                  ),
+                ),
+              );
+            if (hasRunningReview(peers, increment.increment.incrementId))
+              return yield* failure(
+                "invalid_request",
+                "A review is already running for this increment. Wait for its verdict.",
+              );
+          }
           const startMessage = parent.messages?.find(
             (message) => message.id === parentRun.userMessageId,
           );
@@ -4250,6 +4285,14 @@ const make = Effect.gen(function* () {
             ...(launchFallbackFrom === null ? {} : { launchFallbackFrom }),
             // A review is the second opinion; it does not also consult the advisor.
             ...(reviewTask ? { advisorMode: "off" as const } : {}),
+            ...(reviewTask && increment.increment
+              ? {
+                  reviewOf: {
+                    threadId: parent.thread.id,
+                    incrementId: increment.increment.incrementId,
+                  },
+                }
+              : {}),
             runtimeMode,
             interactionMode,
             // Async delegations wake the parent on every child terminal; wait
@@ -4268,7 +4311,11 @@ const make = Effect.gen(function* () {
         const result = reviewTask
           ? yield* withReviewStartLock(
               parent.thread.id,
-              reviewRoundGate.pipe(Effect.andThen(seedBinding), Effect.andThen(dispatchChild)),
+              withIncrementReviewLock(
+                parent.thread.projectId,
+                increment.increment?.incrementId,
+                reviewRoundGate.pipe(Effect.andThen(seedBinding), Effect.andThen(dispatchChild)),
+              ),
             )
           : yield* seedBinding.pipe(Effect.andThen(dispatchChild));
         const taskEvent = result.storedEvents.find(
