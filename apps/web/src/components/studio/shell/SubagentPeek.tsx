@@ -14,13 +14,19 @@ import { SelectedThreadShell } from "../../../state/selectedThreadShell";
 import {
   subagentEntryLabel,
   subagentStatusTone,
+  threadSubagentEntries,
+  threadWorkflowEntries,
   type SubagentEntry,
 } from "../../../studio/threadSubagents";
 import { AgentElapsed } from "../../chat/AgentElapsed";
 import ChatView from "../../ChatView";
 import { ModelBadge, useProviderEntriesByEnvironment } from "./ModelBadge";
 import { RoutingDecisionChip } from "./RoutingDecisionChip";
+import { SubagentsChip } from "./SubagentsChip";
 import { Tip } from "./Tip";
+
+const EMPTY_IDS: ReadonlySet<string> = new Set();
+const NO_CHILD_SUBAGENTS: SubagentEntry[] = [];
 import { isAppSheetOpen } from "../../ui/appSheetState";
 
 export function SubagentPeek(props: {
@@ -29,6 +35,10 @@ export function SubagentPeek(props: {
   readonly threadId?: ThreadId;
   readonly projectId?: ProjectId;
   readonly entry: SubagentEntry | null;
+  readonly shells?: readonly EnvironmentThreadShell[] | undefined;
+  readonly coordinatorIds?: ReadonlySet<string> | undefined;
+  readonly unreachable?: ReadonlySet<string> | undefined;
+  readonly onPeekSubagent?: ((subagentThreadId: ThreadId) => void) | undefined;
   readonly parentTitle: string;
   readonly onClose: () => void;
 }) {
@@ -53,6 +63,41 @@ export function SubagentPeek(props: {
   const projectId = thread?.projectId ?? projection?.thread.projectId ?? props.projectId;
   const status = entry?.status ?? null;
   const tone = status ? subagentStatusTone(status) : "idle";
+  const childSubagents = useMemo(() => {
+    if (!environmentId || !threadId || !props.onPeekSubagent) return NO_CHILD_SUBAGENTS;
+    const subagents = threadSubagentEntries({
+      parent: { environmentId, id: threadId },
+      projected: projection?.subagents ?? [],
+      shells: props.shells ?? [],
+      coordinatorIds: props.coordinatorIds ?? EMPTY_IDS,
+      unreachable: props.unreachable,
+    });
+    const workflows = threadWorkflowEntries({
+      parentThreadId: threadId,
+      turnItems: projection?.turnItems ?? [],
+      pendingBackgroundTasks: (projection?.providerThreads ?? [])
+        .filter(
+          (providerThread) =>
+            providerThread.appThreadId == null || providerThread.appThreadId === threadId,
+        )
+        .flatMap((providerThread) => providerThread.pendingBackgroundTasks ?? []),
+    });
+    return workflows.length === 0
+      ? subagents.length === 0
+        ? NO_CHILD_SUBAGENTS
+        : subagents
+      : [...workflows, ...subagents];
+  }, [
+    environmentId,
+    threadId,
+    projection?.subagents,
+    projection?.turnItems,
+    projection?.providerThreads,
+    props.shells,
+    props.coordinatorIds,
+    props.unreachable,
+    props.onPeekSubagent,
+  ]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -119,6 +164,13 @@ export function SubagentPeek(props: {
             ) : null}
           </span>
         </div>
+        {childSubagents.length > 0 && props.onPeekSubagent ? (
+          <SubagentsChip
+            environmentId={environmentId}
+            entries={childSubagents}
+            onPeek={props.onPeekSubagent}
+          />
+        ) : null}
         <Tip label="Close">
           <button
             type="button"

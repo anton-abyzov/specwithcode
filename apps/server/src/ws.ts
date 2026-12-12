@@ -77,7 +77,6 @@ import {
   type FileManagerRevealKind,
   type OrchestrationClientOrigin,
   type OrchestrationV2Command,
-  type OrchestrationV2ThreadShell,
   type GitActionProgressEvent,
   type GitManagerServiceError,
   type MessageId,
@@ -201,6 +200,7 @@ import {
   indexProjectsById,
   isNestedSubagentShell,
   loadActiveSubagentChildIds,
+  resolveCompactBatchThreadShells,
 } from "./orchestration-v2/ShellCompaction.ts";
 import { ORCHESTRATION_V2_PROJECTION_SCHEMA_VERSION } from "./orchestration-v2/ProjectionStore.ts";
 import { bufferLiveStream } from "./orchestration-v2/LiveStreamBudget.ts";
@@ -1224,37 +1224,6 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
       });
     });
 
-    const loadOmittedAncestors = Effect.fn("ws.orchestrationV2.loadOmittedAncestors")(function* (
-      shell: OrchestrationV2ThreadShell,
-    ) {
-      if (!compact || knownThreadIds === null) return undefined;
-      const projectsById = yield* getProjectsById();
-      if (!isNestedSubagentShell(shell, projectsById)) return undefined;
-      const ancestors: Array<OrchestrationV2ThreadShell> = [];
-      const seen = new Set<ThreadId>([shell.id]);
-      let parentId = shell.lineage.parentThreadId;
-      for (let depth = 0; parentId !== null && depth < 16; depth += 1) {
-        if (seen.has(parentId) || knownThreadIds.has(parentId)) break;
-        seen.add(parentId);
-        const parentShell = yield* threadManagement.getThreadShell(parentId);
-        if (
-          parentShell === null ||
-          parentShell.archivedAt !== null ||
-          parentShell.deletedAt !== null
-        ) {
-          break;
-        }
-        knownThreadIds.add(parentShell.id);
-        if (!isNestedSubagentShell(parentShell, projectsById)) {
-          // Host threads are never omitted in compact mode; stop walking.
-          break;
-        }
-        ancestors.unshift(compactThreadShellForWire(parentShell));
-        parentId = parentShell.lineage.parentThreadId;
-      }
-      return ancestors.length > 0 ? ancestors : undefined;
-    });
-
     // Coalescing makes each per-thread shell read represent every event
     // for that thread in the current window; reading only the affected
     // threads keeps the cost of a busy stream independent of how many
@@ -1262,31 +1231,51 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
     const projectShellItems = Effect.fn("ws.orchestrationV2.projectShellItems")(function* (
       events: ReadonlyArray<ShellApplicationEvent>,
     ) {
-      return yield* Effect.forEach(
-        coalesceShellApplicationEvents(events),
+      const coalesced = coalesceShellApplicationEvents(events);
+      // Read affected shells/projects concurrently without mutating stream state.
+      const loaded = yield* Effect.forEach(
+        coalesced,
         (stored) =>
           Effect.gen(function* () {
             if ("aggregateKind" in stored) {
-              return yield* projectItem(stored);
+              const item = yield* projectItem(stored);
+              return { kind: "project" as const, item };
             }
             const shell = yield* threadManagement.getThreadShell(stored.event.threadId);
-            if (!compact) {
-              return shellStreamItemFromThreadShell({ stored, shell });
-            }
-            if (shell === null || shell.archivedAt !== null) {
-              knownThreadIds?.delete(stored.event.threadId);
-              return shellStreamItemFromThreadShell({ stored, shell });
-            }
-            const ancestors = yield* loadOmittedAncestors(shell);
-            knownThreadIds?.add(shell.id);
-            return shellStreamItemFromThreadShell({
-              stored,
-              shell: compactThreadShellForWire(shell),
-              ...(ancestors === undefined ? {} : { ancestors }),
-            });
+            return { kind: "thread" as const, stored, shell };
           }),
         { concurrency: 8 },
       );
+      if (!compact || knownThreadIds === null) {
+        return loaded.map((entry) =>
+          entry.kind === "project"
+            ? entry.item
+            : shellStreamItemFromThreadShell({ stored: entry.stored, shell: entry.shell }),
+        );
+      }
+      // Resolve omitted ancestors and advance knownThreadIds strictly in
+      // delivery order so concurrent reads cannot attach a shared ancestor
+      // only to a later sibling.
+      const threadEntries = loaded.filter((entry) => entry.kind === "thread");
+      const resolved = yield* resolveCompactBatchThreadShells({
+        entries: threadEntries.map((entry) => ({
+          threadId: entry.stored.event.threadId,
+          shell: entry.shell,
+        })),
+        knownThreadIds,
+        getProjectsById,
+        loadThreadShell: (threadId) => threadManagement.getThreadShell(threadId),
+      });
+      let threadIndex = 0;
+      return loaded.map((entry) => {
+        if (entry.kind === "project") return entry.item;
+        const next = resolved[threadIndex++]!;
+        return shellStreamItemFromThreadShell({
+          stored: entry.stored,
+          shell: next.shell,
+          ...(next.ancestors === undefined ? {} : { ancestors: next.ancestors }),
+        });
+      });
     });
 
     const toShellStream = <E, R>(stream: Stream.Stream<ShellApplicationEvent, E, R>) =>
@@ -2158,7 +2147,12 @@ const layerWsRpc = (
                         shell !== null &&
                         shell.archivedAt !== null
                       ) {
-                        if (isNestedSubagentShell(shell, projectsById)) return null;
+                        if (
+                          isNestedSubagentShell(shell, projectsById) &&
+                          (shell.pinnedAt === null || shell.pinnedAt === undefined)
+                        ) {
+                          return null;
+                        }
                         return archivedShellStreamItemFromThreadShell({
                           stored,
                           shell: compactThreadShellForWire(shell),

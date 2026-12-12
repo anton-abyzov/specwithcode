@@ -9,11 +9,15 @@ import {
   type OrchestrationV2ThreadShell,
 } from "@specweave-studio/contracts";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
+import * as Effect from "effect/Effect";
 
 import {
   compactActiveThreadShells,
   compactArchivedThreadShells,
   compactThreadShellForWire,
+  indexProjectsById,
+  resolveCompactBatchThreadShells,
 } from "./ShellCompaction.ts";
 
 const at = (iso: string) => DateTime.makeUnsafe(iso);
@@ -267,6 +271,26 @@ describe("compactActiveThreadShells", () => {
     ]);
   });
 
+  it("retains the full ancestor chain for a pinned running grandchild below an idle middle subagent", () => {
+    const worker = subagentShell("worker-host", COORDINATOR_ID);
+    const idleMiddle = subagentShell("idle-middle", "worker-host");
+    const pinnedLeaf = subagentShell("pinned-leaf", "idle-middle", {
+      pinnedAt: at("2026-10-01T01:30:00.000Z"),
+      status: "running",
+      activeRunId: RunId.make("run-pinned"),
+    });
+
+    const result = compactActiveThreadShells({
+      projects,
+      threads: [worker, idleMiddle, pinnedLeaf],
+    });
+    expect(result.map((thread) => thread.id)).toEqual([
+      "worker-host",
+      "idle-middle",
+      "pinned-leaf",
+    ]);
+  });
+
   it("handles malformed lineage cycles without looping", () => {
     const a = subagentShell("cycle-a", "cycle-b", { status: "running" });
     const b = subagentShell("cycle-b", "cycle-a");
@@ -304,4 +328,76 @@ describe("compactArchivedThreadShells", () => {
     expect(result[0]?.limitRecovery).toBeNull();
     expect(result[1]?.routing).toEqual(archivedReview.routing);
   });
+});
+
+describe("resolveCompactBatchThreadShells", () => {
+  const projectsById = indexProjectsById([projectFixture()]);
+
+  it.effect(
+    "attaches omitted ancestors in delivery order even when an earlier sibling finishes reading slower",
+    () =>
+      Effect.gen(function* () {
+        const worker = subagentShell("worker-host", COORDINATOR_ID);
+        const omittedMiddle = subagentShell("omitted-middle", "worker-host");
+        const siblingFirst = subagentShell("sibling-11", "omitted-middle", { status: "running" });
+        const siblingSecond = subagentShell("sibling-12", "omitted-middle", { status: "running" });
+        const secondDone = yield* Deferred.make<void>();
+
+        // Simulate concurrent shell reads where sibling-11 resolves after sibling-12.
+        const fetched = yield* Effect.forEach(
+          [siblingFirst, siblingSecond],
+          (shell) =>
+            Effect.gen(function* () {
+              if (shell.id === siblingFirst.id) {
+                yield* Deferred.await(secondDone);
+              } else {
+                yield* Deferred.succeed(secondDone, undefined);
+              }
+              return { threadId: shell.id, shell };
+            }),
+          { concurrency: 2 },
+        );
+
+        const knownThreadIds = new Set<ThreadId>([worker.id]);
+        const resolved = yield* resolveCompactBatchThreadShells({
+          entries: fetched,
+          knownThreadIds,
+          getProjectsById: () => Effect.succeed(projectsById),
+          loadThreadShell: (id) =>
+            Effect.succeed(
+              id === omittedMiddle.id ? omittedMiddle : id === worker.id ? worker : null,
+            ),
+        });
+
+        expect(resolved).toHaveLength(2);
+        expect(resolved[0]?.shell?.id).toBe(siblingFirst.id);
+        expect(resolved[0]?.ancestors?.map((a) => a.id)).toEqual([omittedMiddle.id]);
+        expect(resolved[1]?.shell?.id).toBe(siblingSecond.id);
+        expect(resolved[1]?.ancestors).toBeUndefined();
+      }),
+  );
+
+  it.effect("attaches omitted ancestors for a pinned grandchild live update", () =>
+    Effect.gen(function* () {
+      const worker = subagentShell("worker-host", COORDINATOR_ID);
+      const omittedMiddle = subagentShell("omitted-middle", "worker-host");
+      const pinnedLeaf = subagentShell("pinned-leaf", "omitted-middle", {
+        pinnedAt: at("2026-10-01T01:30:00.000Z"),
+        status: "running",
+      });
+
+      const knownThreadIds = new Set<ThreadId>([worker.id]);
+      const resolved = yield* resolveCompactBatchThreadShells({
+        entries: [{ threadId: pinnedLeaf.id, shell: pinnedLeaf }],
+        knownThreadIds,
+        getProjectsById: () => Effect.succeed(projectsById),
+        loadThreadShell: (id) =>
+          Effect.succeed(
+            id === omittedMiddle.id ? omittedMiddle : id === worker.id ? worker : null,
+          ),
+      });
+
+      expect(resolved[0]?.ancestors?.map((a) => a.id)).toEqual([omittedMiddle.id]);
+    }),
+  );
 });

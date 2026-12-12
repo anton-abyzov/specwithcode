@@ -52,6 +52,10 @@ export function ProjectWorkerPane({
     readonly threadId: ThreadId;
     readonly projectId: ProjectId;
     readonly entry: SubagentEntry | null;
+    readonly shells?: readonly EnvironmentThreadShell[];
+    readonly coordinatorIds?: ReadonlySet<string>;
+    readonly unreachable?: ReadonlySet<string>;
+    readonly onPeekSubagent?: (subagentThreadId: ThreadId) => void;
     readonly onClose: () => void;
   } | null;
 }) {
@@ -95,6 +99,10 @@ export function ProjectWorkerPane({
               threadId={peek.threadId}
               projectId={peek.projectId}
               entry={peek.entry}
+              shells={peek.shells}
+              coordinatorIds={peek.coordinatorIds}
+              unreachable={peek.unreachable}
+              onPeekSubagent={peek.onPeekSubagent}
               parentTitle={thread.title || "this thread"}
               onClose={peek.onClose}
             />

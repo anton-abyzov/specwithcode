@@ -2485,6 +2485,11 @@ export function ProjectWorkspaceSurface({
                             subagents.find(
                               (entry) => entry.childThreadId === subagentPeek.subagentId,
                             ) ?? null,
+                          shells,
+                          coordinatorIds,
+                          unreachable: unreachableHosts,
+                          onPeekSubagent: (subagentId) =>
+                            peekSubagent(selectedThread.id, subagentId),
                           onClose: closeSubagentPeek,
                         }
                       : null

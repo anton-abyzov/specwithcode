@@ -5,7 +5,12 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 vi.mock("../../ChatView", () => ({ default: () => null }));
-vi.mock("../../../state/entities", () => ({ useThreadProjection: () => null }));
+const mockProjection = vi.hoisted(() => ({
+  current: null as unknown,
+}));
+vi.mock("../../../state/entities", () => ({
+  useThreadProjection: () => mockProjection.current,
+}));
 vi.mock("./ModelBadge", () => ({
   ModelBadge: (props: { model: string }) => <span className="sws-model">{props.model}</span>,
   useProviderEntriesByEnvironment: () => new Map(),
@@ -41,6 +46,7 @@ const thread = {
 let container: HTMLDivElement;
 let root: Root;
 beforeEach(() => {
+  mockProjection.current = null;
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   container = document.createElement("div");
   document.body.append(container);
@@ -124,6 +130,68 @@ describe("a subagent blocked on the person", () => {
     expect(container.textContent).toContain("Completed audit");
     expect(container.textContent).toContain("Done");
     expect(container.textContent).toContain("gpt-5.4");
+  });
+
+  it("lazily lists nested historical child subagents inside SubagentPeek from its hydrated projection", async () => {
+    const onPeekSubagent = vi.fn();
+    mockProjection.current = {
+      projection: {
+        thread: {
+          id: "historical-middle",
+          title: "Middle audit",
+          projectId: "project-1",
+          modelSelection: { instanceId: "codex", model: "gpt-5.4" },
+          routing: null,
+        },
+        subagents: [
+          {
+            id: "sub-leaf",
+            threadId: "historical-middle",
+            childThreadId: "historical-leaf",
+            title: "Leaf verification",
+            prompt: "Verify leaf",
+            status: "completed",
+            origin: "provider_native",
+            providerInstanceId: "codex",
+            model: "gpt-5.4",
+            result: "Verified",
+            startedAt: null,
+            completedAt: null,
+          },
+        ],
+        turnItems: [],
+        providerThreads: [],
+      },
+    };
+    await act(() =>
+      root.render(
+        <SubagentPeek
+          thread={null}
+          environmentId={"host" as never}
+          threadId={"historical-middle" as never}
+          projectId={"project-1" as never}
+          entry={entry("historical-middle", {
+            title: "Middle audit",
+            status: "completed",
+            shellLoaded: false,
+          })}
+          shells={[]}
+          onPeekSubagent={onPeekSubagent}
+          parentTitle="Worker"
+          onClose={vi.fn()}
+        />,
+      ),
+    );
+    const chip = container.querySelector<HTMLButtonElement>(".sws-subagents-chip")!;
+    expect(chip).not.toBeNull();
+    expect(chip.getAttribute("aria-label")).toContain("1 subagent");
+    await act(async () => chip.click());
+    const history = document.querySelector<HTMLDetailsElement>("[data-subagent-history]")!;
+    expect(history).not.toBeNull();
+    expect(history.textContent).toContain("Leaf verification");
+    const rowButton = history.querySelector<HTMLButtonElement>("button.sws-subagent-row")!;
+    await act(async () => rowButton.click());
+    expect(onPeekSubagent).toHaveBeenCalledWith("historical-leaf");
   });
 });
 
