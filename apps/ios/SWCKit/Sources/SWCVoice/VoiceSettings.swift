@@ -28,6 +28,26 @@ public enum VoiceEngineChoice: String, CaseIterable, Identifiable, Sendable {
 public protocol VoiceStatusSource: AnyObject {
   /// Nil when the computer could not be asked; the last answer then stands.
   func voiceStatus() async -> VoiceStatus?
+  /// The same, saying whether the computer itself answered (1795 AC-02).
+  func voiceAnswer() async -> VoiceStatusAnswer
+}
+
+/// What asking a computer for its voice status gave.
+public enum VoiceStatusAnswer: Hashable, Sendable {
+  /// The computer's own status.
+  case answered(VoiceStatus)
+  /// The call failed (no such call, refused, unreadable): it reads as
+  /// unavailable, but says nothing about the owner's switches.
+  case failed
+  /// The computer could not be reached.
+  case none
+}
+
+extension VoiceStatusSource {
+  public func voiceAnswer() async -> VoiceStatusAnswer {
+    guard let status = await voiceStatus() else { return .none }
+    return .answered(status)
+  }
 }
 
 /// The phone's voice settings (1690 AC-08). Kept in the App Group's defaults
@@ -43,6 +63,7 @@ public final class VoiceSettings {
 
   public static let consentLine = "GPT-Live sends what you say to OpenAI, on your own OpenAI key saved on your computer. Built-in keeps speech on this iPhone when your language allows."
   public static let lockedSubtitle = "Anyone who can use Persi from your Lock Screen or paired Watch can ask about your work and request actions. Your usual approvals still require a tap."
+  public static let watchPauseLine = "If your iPhone pauses a conversation in the background, start it again on your Apple Watch."
   public static let noSpend = "Shown once your computer counts it"
   public static let notYetLine = "GPT-Live and Talk while locked arrive with a Persi update on your computer."
 
@@ -70,18 +91,24 @@ public final class VoiceSettings {
   /// The engine a turn runs on: GPT-Live only while the computer has it ready.
   public var effectiveEngine: VoiceEngineChoice { engine == .gptLive && gptLiveReady ? .gptLive : .builtIn }
 
-  /// Takes the computer's status. Talk while locked turns itself off when the
-  /// computer can no longer mint the voice-only key.
-  public func apply(_ status: VoiceStatus) {
+  /// Takes the computer's status. Talk while locked turns itself off only
+  /// when the computer itself says it no longer mints the voice-only key
+  /// (`lockedPhoneVoice: false`); a status read from a failed call
+  /// (`explicit: false`) never does (1795 AC-02).
+  public func apply(_ status: VoiceStatus, explicit: Bool = true) {
     self.status = status
-    if !status.lockedPhoneReady, worksWhenLocked { worksWhenLocked = false }
+    if explicit, !status.lockedPhoneVoice, worksWhenLocked { worksWhenLocked = false }
   }
 
   public func refresh(from source: (any VoiceStatusSource)?) async {
-    guard let source else { return apply(.unavailable) }
+    guard let source else { return apply(.unavailable, explicit: false) }
+    switch await source.voiceAnswer() {
+    case let .answered(status): apply(status)
+    // A failed call is not a "no" from the owner: keep the switch.
+    case .failed: apply(.unavailable, explicit: false)
     // Offline for a moment is not a "no": keep the owner's settings.
-    guard let status = await source.voiceStatus() else { return }
-    apply(status)
+    case .none: return
+    }
   }
 
   @ObservationIgnored private let defaults: UserDefaults

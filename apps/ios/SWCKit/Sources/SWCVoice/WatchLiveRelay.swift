@@ -11,9 +11,15 @@ import SWCWire
 /// Unlocked, a session runs on the full session's voice calls. Locked, it runs
 /// only on the voice-only login the owner already allowed (Talk while locked),
 /// to Persi's chosen machine, with the machine's own switch, key and budget
-/// checks; never on the full session. A session opened unlocked is never
-/// carried over to the locked login: it ends when the phone locks, and the
-/// watch starts a fresh, limited one.
+/// checks; never on the full session.
+///
+/// 1795 D-01 and D-02 reverse 1702's rule that an unlocked session ends when
+/// the iPhone locks. With Talk while locked on, the same session (same turn)
+/// moves to the voice-only login on the same Mac, which then governs it
+/// with its own switch and budget; with it off, or on another Mac, the
+/// session ends. It never moves back on unlock. While a session runs, from
+/// its start's reservation to any end, `onActivity` reports it, so the
+/// phone can release its engine hold when the relay stops.
 @MainActor
 public final class WatchLiveRelay {
   public struct Routes {
@@ -28,13 +34,21 @@ public final class WatchLiveRelay {
     public var lockedReady: () async -> (any VoiceRpc)?
     /// A locked session ended: lets its connection go, and a refused login with it.
     public var lockedEnded: (LiveUnavailable?) -> Void
+    /// Chooses which of Persi's machines serves live voice (1719), unlocked
+    /// only; bounded by its owner (3 seconds at most).
+    public var pickMachine: () async -> Void
+    /// The machine the full (`false`) or locked (`true`) route reaches; a
+    /// session moves to the voice-only login only on the same one.
+    public var machine: (_ locked: Bool) -> String?
 
-    public init(isLocked: @escaping () -> Bool, full: @escaping () -> (any VoiceRpc)?, lockedEnabled: @escaping () -> Bool, lockedReady: @escaping () async -> (any VoiceRpc)?, lockedEnded: @escaping (LiveUnavailable?) -> Void) {
+    public init(isLocked: @escaping () -> Bool, full: @escaping () -> (any VoiceRpc)?, lockedEnabled: @escaping () -> Bool, lockedReady: @escaping () async -> (any VoiceRpc)?, lockedEnded: @escaping (LiveUnavailable?) -> Void, pickMachine: @escaping () async -> Void = {}, machine: @escaping (_ locked: Bool) -> String? = { _ in nil }) {
       self.isLocked = isLocked
       self.full = full
       self.lockedEnabled = lockedEnabled
       self.lockedReady = lockedReady
       self.lockedEnded = lockedEnded
+      self.pickMachine = pickMachine
+      self.machine = machine
     }
   }
 
@@ -85,10 +99,27 @@ public final class WatchLiveRelay {
   private var suspended: UUID?
   /// The session waiting for its route, reserved so nothing else starts.
   private var starting: UUID?
+  /// The open session's request and machine, for a move to the voice-only login.
+  private var activeRequest: LiveSessionRequest?
+  private var activeMachine: String?
+  /// The session moving to the voice-only login after the iPhone locked;
+  /// the Watch's audio waits in `held` until it has.
+  private var handover: UUID?
+  private var held: [LiveUplink] = []
+  /// A move the Mac or the iPhone refused, said once on the next exchange.
+  private var handoverRefused: (id: UUID, problem: LiveUnavailable)?
+  /// How long the voice-only login has to take the session over, inside the
+  /// Mac's 20 second grace for the full session's connection.
+  private let handoverLimit: Duration
+  /// Whether a session runs, from its start's reservation to its end; told
+  /// on every change.
+  public var onActivity: ((Bool) -> Void)?
+  private var reported = false
 
-  public init(routes: Routes, selectedVoice: @escaping () -> String?, startLimit: Duration = .seconds(13), silenceLimit: Duration = .seconds(8), makeChannel: @escaping (any VoiceRpc) -> any LiveRelayChannel = { RpcLiveRelayChannel(rpc: $0) }) {
+  public init(routes: Routes, selectedVoice: @escaping () -> String?, startLimit: Duration = .seconds(13), silenceLimit: Duration = .seconds(12), handoverLimit: Duration = .seconds(10), makeChannel: @escaping (any VoiceRpc) -> any LiveRelayChannel = { RpcLiveRelayChannel(rpc: $0) }) {
     self.startLimit = startLimit
     self.silenceLimit = silenceLimit
+    self.handoverLimit = handoverLimit
     self.selectedVoice = selectedVoice
     self.routes = routes
     self.makeChannel = makeChannel
@@ -96,7 +127,22 @@ public final class WatchLiveRelay {
 
   /// `arrived` is when the packet reached the iPhone, before any wait its
   /// caller made; the start's one deadline counts from there.
-  public func handle(_ packet: WatchLivePacket, arrived: ContinuousClock.Instant = .now) async -> WatchLiveAnswer {
+  public func handle(_ packet: WatchLivePacket, arrived: ContinuousClock.Instant = .now, canRun: Bool = true) async -> WatchLiveAnswer {
+    defer { report() }
+    // UIKit can deny execution on a cold wake or between packets. End is
+    // always safe. No audio, machine selection or login starts without time.
+    if !canRun {
+      switch packet {
+      case .end: break
+      case .start:
+        suspend()
+        return .failed(.phoneSuspended)
+      case let .exchange(id, _):
+        suspend()
+        // This reply is the pause notice. A late retry must not repeat it.
+        return .failed(takeSuspended(id) ? .phoneSuspended : .unreachable)
+      }
+    }
     switch packet {
     case let .start(id, locale):
       let deadline = arrived + startLimit
@@ -105,10 +151,22 @@ public final class WatchLiveRelay {
       guard active == nil, starting == nil else { return refuse(.unreachable, "another session is open") }
       suspended = nil
       lapsed = nil
+      handoverRefused = nil
       starting = id
+      // Report the reservation before waiting for the route.
+      report()
       defer {
         if starting == id { starting = nil }
         settleLocked()
+        report()
+      }
+      // Which machine serves live voice (1719): chosen after the reservation,
+      // so an end, a suspend or a second start during the pick is seen, and
+      // counted against the start's one deadline.
+      if !routes.isLocked() {
+        await routes.pickMachine()
+        guard starting == id else { return refuse(takeSuspended(id) ? .phoneSuspended : .unreachable, "ended while choosing the machine") }
+        guard ContinuousClock.now < deadline else { return refuse(.unreachable, "choosing the machine took too long") }
       }
       let locked = routes.isLocked()
       let rpc: any VoiceRpc
@@ -131,15 +189,17 @@ public final class WatchLiveRelay {
       }
       starting = nil
       let relay = makeChannel(rpc)
+      let request = LiveSessionRequest(turnId: id.uuidString, locale: locale, surface: .watch, voice: selectedVoice())
       active = id
       activeIsLocked = locked
+      activeRequest = request
+      activeMachine = routes.machine(locked)
       lockedProblem = nil
       channel = relay
       began = .now
       armExpiry(.seconds(30))
       Self.log.info("watch live start: \(locked ? "locked" : "unlocked", privacy: .public)")
       do {
-        let request = LiveSessionRequest(turnId: id.uuidString, locale: locale, surface: .watch, voice: selectedVoice())
         // Bounded by what is left of the start's one deadline: a Mac that
         // never answers still gets the Watch a reply, and the open is
         // cancelled so it cannot land on the Mac after a newer start.
@@ -149,7 +209,7 @@ public final class WatchLiveRelay {
         let info = try await WatchLiveLimit.run(left, onTask: { [weak self] in self?.opening = $0 }) { [weak self] in
           do {
             let info = try await relay.open(request) { [weak self] event in
-              guard self?.active == id else { return }
+              guard self?.active == id, self?.channel === relay else { return }
               self?.receive(event)
             }
             self?.openExited(id, relay, opened: true)
@@ -178,10 +238,22 @@ public final class WatchLiveRelay {
       if id == suspended { suspended = nil; return .failed(.phoneSuspended) }
       // Given up because the Watch went silent: the link lapsed, not the Mac.
       if id == lapsed { lapsed = nil; return .failed(.phoneUnreachable) }
+      // The move to the voice-only login was refused: say why, once.
+      if let refused = handoverRefused, refused.id == id { handoverRefused = nil; return .failed(refused.problem) }
       guard active == id, messages.count <= VoiceMethod.sendMax else { return .failed(.unreachable) }
-      // Opened on the full session and now locked: never carried over to
-      // the voice-only login. It ends; the watch may start a fresh one.
-      if !activeIsLocked, routes.isLocked() { end(.phoneLocked); return .failed(.needsUnlock) }
+      // Opened on the full session and now locked (1795 D-02).
+      if !activeIsLocked, routes.isLocked() {
+        // Talk while locked off: it ends, naming that switch.
+        guard routes.lockedEnabled() else { end(.phoneLocked); return .failed(.lockedDisabled) }
+        // The voice-only login reaches another Mac: the same turn cannot
+        // continue there, so it ends and the full session's one is closed.
+        guard routes.machine(true) == activeMachine else {
+          Self.log.error("watch live: iPhone locked, the voice login reaches another Mac")
+          end(.phoneLocked)
+          return .failed(.unreachable)
+        }
+        beginHandover(id)
+      }
       // Talk while locked turned off during a locked session: it ends now.
       if activeIsLocked, !routes.lockedEnabled() { end(.phoneLocked); return .failed(.lockedDisabled) }
       armExpiry(silenceLimit)
@@ -190,7 +262,7 @@ public final class WatchLiveRelay {
           pending.removeAll { if case .audio = $0 { true } else { false } }
           quietUntil = .now + .milliseconds(300)
         }
-        channel?.send(message)
+        if handover == id { hold(message) } else { channel?.send(message) }
       }
       let batch = Array(pending.prefix(6))
       pending.removeFirst(batch.count)
@@ -210,10 +282,103 @@ public final class WatchLiveRelay {
 
   public var isActive: Bool { active != nil || starting != nil }
 
+  /// A start, or an open session not on the voice-only login: it may use
+  /// the full session's logins.
+  public var usesFullSession: Bool { starting != nil || (active != nil && !activeIsLocked) }
+
+  private func report() {
+    guard isActive != reported else { return }
+    reported = isActive
+    onActivity?(reported)
+  }
+
+  // MARK: - The move to the voice-only login (1795 D-02)
+
+  /// The iPhone locked under an unlocked session: drop the full session's
+  /// stream without a close, so the Mac keeps the session for its grace, and
+  /// open the same turn over the voice-only login, which the Mac answers
+  /// with the same session. From here the session counts as locked, so any
+  /// end lets the voice-only connection go once.
+  private func beginHandover(_ id: UUID) {
+    Self.log.info("watch live: iPhone locked, moving to the voice login")
+    handover = id
+    activeIsLocked = true
+    lockedProblem = nil
+    channel?.cancel()
+    channel = nil
+    held = []
+    guard let request = activeRequest else { return handoverFailed(id, .unreachable, "no request to continue", beforeOpen: true) }
+    openingId = id
+    opening = Task { [weak self] in await self?.handOver(id, request) }
+  }
+
+  private func handOver(_ id: UUID, _ request: LiveSessionRequest) async {
+    let voice = await routes.lockedReady()
+    // Ended, suspended or given up while waiting: nothing was opened.
+    guard active == id, handover == id else { return openExited(id, nil, opened: false) }
+    guard routes.lockedEnabled() else { return handoverFailed(id, .lockedDisabled, "Talk while locked turned off", beforeOpen: true) }
+    guard let voice else { return handoverFailed(id, .needsUnlock, "no voice login", beforeOpen: true) }
+    let relay = makeChannel(voice)
+    do {
+      _ = try await WatchLiveLimit.run(handoverLimit, onTask: { [weak self] in self?.opening = $0 }) { [weak self] in
+        do {
+          let info = try await relay.open(request) { [weak self] event in
+            guard self?.active == id, self?.channel === relay else { return }
+            self?.receive(event)
+          }
+          // Taken over at once, so nothing the Mac sends next is dropped.
+          self?.tookOver(id, relay)
+          self?.openExited(id, relay, opened: true)
+          return info
+        } catch {
+          self?.openExited(id, relay, opened: false)
+          throw error
+        }
+      }
+    } catch {
+      // Still moving: refused, unreachable or out of time. A late open is
+      // then dropped through `releaseAfterOpen`, as for a start.
+      guard active == id, handover == id else { return }
+      let timedOut = error is WatchLiveLimit.TimedOut
+      handoverFailed(id, error as? LiveUnavailable ?? .unreachable, timedOut ? "the Mac did not answer in \(handoverLimit.components.seconds) s" : "the Mac refused or was unreachable", beforeOpen: false)
+    }
+  }
+
+  private func tookOver(_ id: UUID, _ relay: any LiveRelayChannel) {
+    guard active == id, handover == id else { return }
+    handover = nil
+    channel = relay
+    let waiting = held
+    held = []
+    for message in waiting { relay.send(message) }
+    Self.log.info("watch live: moved to the voice login")
+  }
+
+  /// Ends the session with the refusal, reported once on the next exchange.
+  /// The voice-only login is let go with that reason, once: at once when
+  /// nothing was opened (`beforeOpen`), else after an open still in flight exits.
+  private func handoverFailed(_ id: UUID, _ problem: LiveUnavailable, _ why: String, beforeOpen: Bool) {
+    Self.log.error("watch live: the move to the voice login failed: \(problem.rawValue, privacy: .public), \(why, privacy: .public)")
+    if beforeOpen, openingId == id { opening = nil; openingId = nil }
+    lockedProblem = problem
+    end(.phoneLocked)
+    handoverRefused = (id, problem)
+  }
+
+  /// The Watch's audio while the voice-only login takes over: the newest
+  /// 50 frames (one second) and every control message; the Mac drops any
+  /// frame it already has by its sequence number.
+  private func hold(_ message: LiveUplink) {
+    held.append(message)
+    let audio = held.indices.filter { if case .audio = held[$0] { true } else { false } }
+    if audio.count > 50 { held.remove(at: audio[0]) }
+  }
+
   /// iOS is taking the iPhone's background time back: end the session
   /// cleanly and tell the watch on its next exchange (1702 T-08). Never
   /// extends background time.
   public func suspend() {
+    defer { report() }
     if let id = starting {
       starting = nil
       suspended = id
@@ -262,8 +427,10 @@ public final class WatchLiveRelay {
     }
   }
 
-  /// The Mac's open returned or threw, possibly after its start was given up.
-  private func openExited(_ id: UUID, _ relay: any LiveRelayChannel, opened: Bool) {
+  /// The Mac's open returned or threw, possibly after its start was given
+  /// up; `relay` is nil when a move to the voice-only login ended before
+  /// opening anything.
+  private func openExited(_ id: UUID, _ relay: (any LiveRelayChannel)?, opened: Bool) {
     if openingId == id { opening = nil; openingId = nil }
     guard active != id else { return }
     let release = releaseAfterOpen.removeValue(forKey: id)
@@ -271,7 +438,7 @@ public final class WatchLiveRelay {
     // the Mac. Locked, only drop it here, since a close would bring the
     // voice-only connection back up; the Mac ends a session nobody listens
     // to after its own grace window.
-    if opened { if release != nil { relay.cancel() } else { relay.send(.close) } }
+    if opened, let relay { if release != nil { relay.cancel() } else { relay.send(.close) } }
     if let release { owe(release) }
     settleLocked()
   }
@@ -314,6 +481,10 @@ public final class WatchLiveRelay {
     channel?.send(.close)
     channel = nil
     active = nil
+    activeRequest = nil
+    activeMachine = nil
+    handover = nil
+    held = []
     pending.removeAll()
     quietUntil = .now
     if let ended, activeIsLocked {
@@ -322,5 +493,6 @@ public final class WatchLiveRelay {
     activeIsLocked = false
     lockedProblem = nil
     settleLocked()
+    report()
   }
 }

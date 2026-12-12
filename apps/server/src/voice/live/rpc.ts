@@ -28,8 +28,9 @@ import { VoiceBridge } from "./VoiceBridge.ts";
 /** The approved device behind the call; a window on this machine has none. */
 const callerDevice = Effect.map(ConnectDeviceTrust.RequestDevice, (key) => key ?? "local");
 
+/** Starts with the text the iPhone matches (`VoiceLockedPhone.switchedOff`) and names the Mac's switch. */
 export const LOCKED_PHONE_VOICE_OFF_MESSAGE =
-  "Locked-phone voice is turned off on this machine. Unlock your phone to talk to Persi.";
+  "Locked-phone voice is turned off on this machine. Unlock your phone to talk to Persi, or turn on Talk while your iPhone is locked in Persi's voice settings on your Mac.";
 
 export const layerRpcHandlers = WsVoiceTalkRpcGroup.middleware(RpcInstrumentation).toLayer(
   Effect.gen(function* () {

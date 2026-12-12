@@ -400,9 +400,11 @@ struct VoiceSettingsCard: View {
         .accessibilityIdentifier("settings.voice.spend")
       WeaveToggleRow(
         "Talk while locked",
-        subtitle: VoiceSettings.lockedSubtitle,
+        subtitle: "\(VoiceSettings.lockedSubtitle)\n\(VoiceSettings.watchPauseLine)",
         symbol: "iphone",
-        isOn: settings.lockedPhoneReady ? $settings.worksWhenLocked : .constant(false)
+        // Shown as it is even when the Mac could not be asked: a failed call
+        // keeps the switch (1795 AC-02), so it must not read as off.
+        isOn: settings.lockedPhoneReady ? $settings.worksWhenLocked : .constant(settings.worksWhenLocked)
       )
       .disabled(!settings.lockedPhoneReady)
       .accessibilityIdentifier("settings.voice.locked")

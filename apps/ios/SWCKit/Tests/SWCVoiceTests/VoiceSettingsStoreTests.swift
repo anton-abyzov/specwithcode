@@ -105,6 +105,29 @@ import SWCWire
     #expect(!settings.worksWhenLocked)
   }
 
+  /// 1795 AC-02: only the voice machine's own `lockedPhoneVoice: false`
+  /// turns Talk while locked off; a failed call never does.
+  @Test func aFailedStatusCallKeepsTalkWhileLockedOn() async {
+    let settings = VoiceSettings(defaults: defaults())
+    settings.apply(VoiceStatus(liveKeySaved: true, liveAvailable: true, lockedPhoneVoice: true))
+    settings.worksWhenLocked = true
+    await settings.refresh(from: FailingStatus())
+    #expect(settings.status == .unavailable, "A failed call still reads as unavailable")
+    #expect(settings.worksWhenLocked, "An error is not the Mac saying no")
+    await settings.refresh(from: nil)
+    #expect(settings.worksWhenLocked, "No route is not a no either")
+    await settings.refresh(from: FixedStatus(VoiceStatus(liveKeySaved: true, liveAvailable: true, lockedPhoneVoice: false)))
+    #expect(!settings.worksWhenLocked, "The voice machine's explicit no turns it off")
+  }
+
+  @Test func aMachineAnswerLookingLikeUnavailableStillCounts() async {
+    let settings = VoiceSettings(defaults: defaults())
+    settings.apply(VoiceStatus(liveKeySaved: true, liveAvailable: true, lockedPhoneVoice: true))
+    settings.worksWhenLocked = true
+    await settings.refresh(from: FixedStatus(.unavailable))
+    #expect(!settings.worksWhenLocked, "An explicit answer counts whatever its values")
+  }
+
   @Test func noSourceReadsAsUnavailable() async {
     let settings = VoiceSettings(defaults: defaults())
     settings.apply(VoiceStatus(liveKeySaved: true, liveAvailable: true, lockedPhoneVoice: true))
@@ -117,4 +140,10 @@ import SWCWire
   let status: VoiceStatus?
   init(_ status: VoiceStatus) { self.status = status }
   func voiceStatus() async -> VoiceStatus? { status }
+}
+
+/// A machine whose `voice.status` call fails.
+@MainActor final class FailingStatus: VoiceStatusSource {
+  func voiceStatus() async -> VoiceStatus? { .unavailable }
+  func voiceAnswer() async -> VoiceStatusAnswer { .failed }
 }

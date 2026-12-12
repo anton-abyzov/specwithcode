@@ -21,6 +21,7 @@ final class WatchLink: NSObject {
   private var engine: (any AppEngine)?
   private var backgroundTask: UIBackgroundTaskIdentifier = .invalid
   private var windDown: Task<Void, Never>?
+  private var lockWatch: [any NSObjectProtocol] = []
   /// How long the engine stays up for the watch after its last command
   /// while the app is in the background.
   private static let backgroundWindow: Duration = .seconds(25)
@@ -37,8 +38,10 @@ final class WatchLink: NSObject {
       // The voice list comes over the full session, so never while locked:
       // the watch keeps the last list and the chosen voice (1702 T-08).
       guard !VoiceTalk.shared.isLocked() else { return }
-      guard let model, let seat = model.aide, let engine = model.engine as? LiveEngine else { return }
-      await VoiceSettings.shared.refresh(from: RpcVoiceStatusSource(rpc: engine.voiceRpc(seat.ref.environmentId)))
+      // The voice machine (1719), as the settings card reads it: Persi's own
+      // may run an older app that answers no or fails (1795 AC-02).
+      guard let model, let rpc = VoiceTalk.machineRoute(model) else { return }
+      await VoiceSettings.shared.refresh(from: RpcVoiceStatusSource(rpc: rpc))
     }
     bridge.synthesizeReply = { [weak model] environment, words in
       guard let engine = model?.engine as? LiveEngine, !VoiceTalk.shared.isLocked() else { return nil }
@@ -46,6 +49,26 @@ final class WatchLink: NSObject {
                                                    unlocked: { !VoiceTalk.shared.isLocked() })
     }
     self.live = WatchLiveBridge(model: model)
+    // Locking: the watch's engine holds go before the full session's
+    // logins become unreadable, and are not taken again until unlocked (1795 AC-04).
+    lockWatch = [
+      NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
+        MainActor.assumeIsolated {
+          guard let self, self.live?.isActive == true else { return }
+          self.keepEngineUpInBackground()
+          if self.backgroundTask == .invalid { self.live?.suspend() }
+        }
+      },
+      NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+        MainActor.assumeIsolated { self?.endBackgroundWindow() }
+      },
+      NotificationCenter.default.addObserver(forName: UIApplication.protectedDataWillBecomeUnavailableNotification, object: nil, queue: .main) { _ in
+        MainActor.assumeIsolated { EngineHolds.shared.protectedData(going: true) }
+      },
+      NotificationCenter.default.addObserver(forName: UIApplication.protectedDataDidBecomeAvailableNotification, object: nil, queue: .main) { _ in
+        MainActor.assumeIsolated { EngineHolds.shared.protectedData(going: false) }
+      },
+    ]
     let talk = VoiceTalk.shared
     let locked = LockedWatchPersi(
       isLocked: { talk.isLocked() },
@@ -80,8 +103,13 @@ final class WatchLink: NSObject {
       return await bridge.replyAudio(packet, unlocked: { !VoiceTalk.shared.isLocked() })
     }
     if let live, data.starts(with: Data("bplist".utf8)), let packet = try? PropertyListDecoder().decode(WatchLivePacket.self, from: data) {
-      keepEngineUpInBackground()
-      return (try? PropertyListEncoder().encode(await live.handle(packet))) ?? Data()
+      // The Watch acknowledges a pause with End. Never open a new window for it.
+      switch packet {
+      case .end: break
+      case .start, .exchange: keepEngineUpInBackground()
+      }
+      let canRun = UIApplication.shared.applicationState != .background || backgroundTask != .invalid
+      return (try? PropertyListEncoder().encode(await live.handle(packet, canRun: canRun))) ?? Data()
     }
     guard let command = WatchCoding.decode(WatchCommand.self, from: data) else {
       return WatchCoding.encode(WatchReply.refused("Update Persi on your iPhone."))
@@ -101,13 +129,17 @@ final class WatchLink: NSObject {
       // iOS takes the time back when it ends: a live session says so to the
       // watch, which can start again; the time is never extended (1702 T-08).
       backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "watch") { [weak self] in
-        MainActor.assumeIsolated { self?.live?.suspend(); self?.endBackgroundWindow() }
+        MainActor.assumeIsolated {
+          // Never extend a grant or use phone audio to keep a Watch call alive.
+          if UIApplication.shared.applicationState == .background { self?.live?.suspend() }
+          self?.endBackgroundWindow()
+        }
       }
       // No background time granted: leave the engine as the scene left it.
       guard backgroundTask != .invalid else { return }
-      // Locked, the full session's logins are unreadable: its machines stay
-      // parked; locked requests open only the voice-only connection.
-      if !VoiceTalk.shared.isLocked() { EngineHolds.shared.hold("watch") }
+      // Locked or locking, the full session's logins are unreadable: its
+      // machines stay parked; locked requests open only the voice-only connection.
+      EngineHolds.shared.holdUnlocked("watch", locked: VoiceTalk.shared.isLocked())
     }
     windDown?.cancel()
     windDown = Task { [weak self] in

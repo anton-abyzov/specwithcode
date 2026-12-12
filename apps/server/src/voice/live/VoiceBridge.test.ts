@@ -921,6 +921,48 @@ describe("GPT-Live: how a session ends", () => {
     }),
   );
 
+  it.effect(
+    "a session the full login opened continues on the voice-only login with the same turn and ends when the Mac switch goes off",
+    () =>
+      Effect.gen(function* () {
+        const harness = yield* makeHarness({ lockedPhoneVoice: true });
+        yield* Effect.gen(function* () {
+          const bridge = yield* VoiceBridge;
+          const voiceOnly = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+            Effect.provideService(effect, VoiceOnlyCaller, true);
+          // The unlocked phone's full login opens the session and listens.
+          const opened = yield* bridge.liveStart(PHONE, START);
+          const listens = yield* listen(bridge, opened.sessionId);
+          yield* bridge.liveSend(PHONE, {
+            sessionId: opened.sessionId,
+            messages: [audio(0, tone())],
+          });
+          // An unlocked session on another phone, which the switch must leave alone.
+          const other = yield* bridge.liveStart(OTHER_PHONE, START);
+          const otherListens = yield* listen(bridge, other.sessionId, OTHER_PHONE);
+
+          // The phone locks: its voice-only login, same device key, retries the same turn.
+          const continued = yield* voiceOnly(bridge.liveStart(PHONE, START));
+          expect(continued.sessionId).toBe(opened.sessionId);
+          expect(continued.nextSeq).toBe(1);
+          expect(harness.connects).toHaveLength(2);
+          expect(harness.closedSockets).toEqual([]);
+
+          // Marked as a locked phone's session: the Mac's switch going off ends it.
+          yield* bridge.updatePreferences({ lockedPhoneVoice: false });
+          yield* tick(0);
+          expect(harness.closedSockets).toEqual([1]);
+          yield* Fiber.join(listens.fiber);
+          expect(listens.heard.at(-1)).toEqual({ ended: { reason: "notSetUp" } });
+          expect((yield* bridge.liveEnd(PHONE, opened.sessionId)).endedBy).toBe(
+            "locked-phone-off",
+          );
+          expect(otherListens.fiber.pollUnsafe()).toBeUndefined();
+          yield* Fiber.interrupt(otherListens.fiber);
+        }).pipe(Effect.provide(harness.layer));
+      }),
+  );
+
   it.effect("a locked phone joins a session only while the switch is on, and is swept", () =>
     Effect.gen(function* () {
       const harness = yield* makeHarness({ lockedPhoneVoice: false });

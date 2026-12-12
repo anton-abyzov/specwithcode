@@ -299,10 +299,11 @@ public struct VoiceConverseError: Error, Codable, Hashable, Sendable {
 /// The text a locked-phone voice login gets while the owner's switch is off.
 public enum VoiceLockedPhone {
   public static let switchedOff = "Locked-phone voice is turned off on this machine."
-  public static let switchedOffNotice = "Locked-phone voice is turned off on this machine. Unlock your phone to talk to Persi."
+  /// Names the Mac's switch and where it is (1795 AC-05).
+  public static let switchedOffNotice = "Locked-phone voice is turned off on this machine. Unlock your phone to talk to Persi, or turn on Talk while your iPhone is locked in Persi's voice settings on your Mac."
   public static let unlockNotice = "Unlock your phone to talk to Persi."
   /// Talk while locked is off on this phone (1702 AC-06): how to turn it on.
-  public static let offNotice = "Talk while locked is off. Unlock your phone to talk to Persi, or turn on Talk while locked in Persi's voice settings."
+  public static let offNotice = "Talk while locked is off. Unlock your phone to talk to Persi, or turn on Talk while locked in Persi on your iPhone."
   /// No voice login saved, or it expired or was refused: how to renew it.
   public static let renewNotice = "Talk while locked needs renewing. Unlock your phone and open Persi once, then ask again."
   /// The computer did not answer: nothing was lost, ask again.
