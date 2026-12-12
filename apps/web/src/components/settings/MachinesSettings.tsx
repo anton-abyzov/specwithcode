@@ -77,6 +77,7 @@ import {
   AddProjectToMachineDialog,
   type AddProjectTarget,
 } from "./AddProjectToMachine";
+import { RemoteWaitingDevices } from "../devices/ConnectDeviceHosts";
 import { ConnectDevicesSection } from "./ConnectDevicesSection";
 import {
   MachineHardwareLoadLine,
@@ -386,6 +387,7 @@ export function MachinesSettingsPanel() {
               parts.pairPhone
             )}
             <MachinesGroupHeading>{tx("Across machines")}</MachinesGroupHeading>
+            <RemoteWaitingDevices />
             {parts.otherMachines}
             {joinCard}
             <AwayAccessRequestsAll />

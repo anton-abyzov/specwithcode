@@ -379,12 +379,21 @@ export function DeviceApprovalPrompt({
               </p>
             )}
           </div>
+          <p className="text-xs text-muted-foreground">
+            {tx(
+              "Each machine needs its own approval. Review other requests in Settings > Machines.",
+            )}
+          </p>
           <CodeForm
+            key={JSON.stringify(requests.map((request) => request.id).sort())}
             id="prompt"
             label={
               only
-                ? tx("Type the code shown on {device}", { device: connectDeviceName(only, tx) })
-                : tx("Type the code shown on the device you want to allow")
+                ? tx("On {device}, find the code for {machine}", {
+                    machine,
+                    device: connectDeviceName(only, tx),
+                  })
+                : tx("Use the code for {machine} on the device you want to allow", { machine })
             }
             onApprove={(code) => answer.run(() => onApprove(code))}
             disabled={answer.running}
@@ -396,7 +405,9 @@ export function DeviceApprovalPrompt({
             {only && allowed.length === 0
               ? tx("Deny turns it away for a day.")
               : `${waitingCount} · ${tx("Deny turns it away for a day.")}`}
-            {laterOnMachine ? ` ${tx("Later hides it in every window of this machine.")}` : null}
+            {laterOnMachine
+              ? ` ${tx("Later hides this request for {machine} across devices.", { machine })}`
+              : null}
           </span>
           <Button variant="outline" size="sm" onClick={onLater}>
             {tx("Later")}
@@ -659,11 +670,13 @@ export function ConnectDevicesList({
   snapshot,
   actions,
   allowedOpenAtStart,
+  pendingOnlyFor,
 }: {
   snapshot: ConnectDevicesSnapshot;
   actions: ConnectDevicesListActions;
   /** Overrides whether the Allowed list starts open; collapsed unless a device needs a check. */
   allowedOpenAtStart?: boolean;
+  pendingOnlyFor?: string;
 }) {
   const tx = useTx();
   const [busy, setBusy] = useState<string | null>(null);
@@ -684,6 +697,54 @@ export function ConnectDevicesList({
     "These devices were in use when {machine} updated, so they were kept. Remove any you do not know.",
     { machine },
   );
+  const waiting =
+    snapshot.pending.length > 0 ? (
+      <div className="space-y-3 px-3 py-3 sm:px-4" data-connect-devices-waiting>
+        <p className="text-xs font-medium text-foreground">{tx("Waiting for approval")}</p>
+        {snapshot.pending.map((request) => (
+          <div
+            key={request.id}
+            className="flex items-start gap-3"
+            data-connect-device-waiting={request.id}
+          >
+            <div className="min-w-0 flex-1">
+              <p className="flex flex-wrap items-center gap-2 text-sm">
+                <span>
+                  {tx("{device} is waiting to use {machine}.", {
+                    device: connectDeviceName(request, tx),
+                    machine,
+                  })}
+                </span>
+                <ShortId device={request} />
+              </p>
+              <p className="text-xs text-muted-foreground">{connectDeviceDetails(request, tx)}</p>
+            </div>
+            {snapshot.canApprove ? (
+              <DenyButton
+                request={request}
+                disabled={busy !== null}
+                onDeny={(id) => act("deny", () => actions.onDeny(id))}
+              />
+            ) : null}
+          </div>
+        ))}
+        {snapshot.canApprove ? (
+          <CodeForm
+            compact
+            key={JSON.stringify(snapshot.pending.map((request) => request.id).sort())}
+            id={pendingOnlyFor ? "list-" + pendingOnlyFor : "list"}
+            label={
+              pendingOnlyFor
+                ? tx("Use the code for {machine} on the device you want to allow", { machine })
+                : tx("Type the code shown on the device you want to allow")
+            }
+            onApprove={(code) => act("allow", () => actions.onApprove(code))}
+            disabled={busy !== null}
+          />
+        ) : null}
+      </div>
+    ) : null;
+  if (pendingOnlyFor) return waiting;
   return (
     <div className="divide-y divide-border/60" data-connect-devices>
       {snapshot.health === "damaged" ? (
@@ -706,47 +767,7 @@ export function ConnectDevicesList({
           ) : null}
         </div>
       ) : null}
-      {snapshot.pending.length > 0 ? (
-        <div className="space-y-3 px-3 py-3 sm:px-4" data-connect-devices-waiting>
-          <p className="text-xs font-medium text-foreground">{tx("Waiting for approval")}</p>
-          {snapshot.pending.map((request) => (
-            <div
-              key={request.id}
-              className="flex items-start gap-3"
-              data-connect-device-waiting={request.id}
-            >
-              <div className="min-w-0 flex-1">
-                <p className="flex flex-wrap items-center gap-2 text-sm">
-                  <span>
-                    {tx("{device} is waiting to use {machine}.", {
-                      device: connectDeviceName(request, tx),
-                      machine,
-                    })}
-                  </span>
-                  <ShortId device={request} />
-                </p>
-                <p className="text-xs text-muted-foreground">{connectDeviceDetails(request, tx)}</p>
-              </div>
-              {snapshot.canApprove ? (
-                <DenyButton
-                  request={request}
-                  disabled={busy !== null}
-                  onDeny={(id) => act("deny", () => actions.onDeny(id))}
-                />
-              ) : null}
-            </div>
-          ))}
-          {snapshot.canApprove ? (
-            <CodeForm
-              compact
-              id="list"
-              label={tx("Type the code shown on the device you want to allow")}
-              onApprove={(code) => act("allow", () => actions.onApprove(code))}
-              disabled={busy !== null}
-            />
-          ) : null}
-        </div>
-      ) : null}
+      {waiting}
       {snapshot.needsReview ? (
         <div className="flex items-center gap-3 px-3 py-2 sm:px-4" data-connect-devices-review>
           <ShieldAlertIcon className="size-3.5 shrink-0 text-warning-foreground" aria-hidden />
