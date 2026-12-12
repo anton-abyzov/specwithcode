@@ -89,6 +89,32 @@ describe("connection matrix", () => {
     expect(text()).not.toContain("Not set up in");
     expect(text()).toContain("Results are incomplete");
   });
+  it("keeps alternate-home retries available without any declarations", async () => {
+    let retried = false;
+    await act(() => {
+      renderer = create(
+        <ConnectionMatrix
+          snapshot={{ ...snapshot, connections: [] }}
+          signInBar={
+            <button
+              onClick={() => {
+                retried = true;
+              }}
+            >
+              Try again
+            </button>
+          }
+        />,
+      );
+    });
+    await act(() =>
+      renderer.root
+        .findAllByType("button")
+        .find((b) => b.children.includes("Try again"))!
+        .props.onClick(),
+    );
+    expect(retried).toBe(true);
+  });
   it("keeps empty, failed and truncated scans distinct", async () => {
     await act(() => {
       renderer = create(<ConnectionMatrix snapshot={{ ...snapshot, connections: [] }} />);
