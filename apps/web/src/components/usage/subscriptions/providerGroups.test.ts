@@ -82,6 +82,12 @@ describe("providerDisplayLabel (1571)", () => {
       "Gemini CLI",
     );
     expect(providerDisplayLabel({ driver: registry })).toBe("Registry agent");
+    expect(
+      providerDisplayLabel({
+        driver: ProviderDriverKind.make("claudeAgent"),
+        openModelPreset: "deepseek",
+      }),
+    ).toBe("DeepSeek");
     expect(providerDisplayLabel({ driver: ProviderDriverKind.make("codex") })).toBe("Codex");
   });
 });

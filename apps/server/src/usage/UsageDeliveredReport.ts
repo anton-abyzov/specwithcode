@@ -59,6 +59,7 @@ import * as ThreadIncrementProgressService from "../project/ThreadIncrementProgr
 import { INCREMENTS_DIR } from "../project/ThreadReports.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import { reportingDriver, readRecordedTurns, uniqueTurns } from "./recordedUsage.ts";
 import { totalsForTurn } from "./projectUsageAggregation.ts";
 import { resolveModelAliases } from "./usageAggregation.ts";
 import {
@@ -241,8 +242,6 @@ const make = Effect.gen(function* () {
         ...(live?.iconUrl ? { instanceIconUrl: live.iconUrl } : {}),
       };
     };
-    const driverOfInstance = (instanceId: string): string =>
-      instances.get(instanceId)?.driver ?? configured[instanceId]?.driver ?? instanceId;
 
     // A day starts up to 14 hours before its UTC date, so read a day of slack.
     const turnsSinceIso = DateTime.formatIso(
@@ -281,26 +280,13 @@ const make = Effect.gen(function* () {
                    json_extract(payload_json, '$.pullRequests') AS pull_requests
             FROM orchestration_v2_projection_threads
           `;
-          const turns = yield* sql<{
-            readonly thread_id: string;
-            readonly started_at: string | null;
-            readonly completed_at: string | null;
-            readonly usage_json: string | null;
-            readonly provider_instance_id: string | null;
-            readonly selection_json: string | null;
-          }>`
-            SELECT pt.thread_id AS thread_id,
-                   pt.started_at AS started_at,
-                   pt.completed_at AS completed_at,
-                   json_extract(pt.payload_json, '$.turnTokenUsage') AS usage_json,
-                   a.provider_instance_id AS provider_instance_id,
-                   json_extract(r.payload_json, '$.modelSelection') AS selection_json
-            FROM orchestration_v2_projection_provider_turns pt
-            JOIN orchestration_v2_projection_run_attempts a ON a.attempt_id = pt.run_attempt_id
-            JOIN orchestration_v2_projection_runs r ON r.run_id = a.run_id
-            WHERE COALESCE(pt.completed_at, pt.started_at) >= ${turnsSinceIso}
-              AND a.provider_instance_id NOT IN ${sql.in(TRANSCRIPT_DRIVERS)}
-          `;
+          const turns = yield* readRecordedTurns(
+            sql,
+            turnsSinceIso,
+            DateTime.formatIso(
+              DateTime.makeUnsafe(Date.parse(input.untilDay + "T00:00:00Z") + 2 * DAY_MS),
+            ),
+          );
           return { owned, projects, threads, turns };
         }),
       )
@@ -344,6 +330,7 @@ const make = Effect.gen(function* () {
     yield* usage.visitRecords(
       { sinceDay: input.sinceDay, untilDay: input.untilDay, timeZone: input.timeZone },
       {
+        recordedTurns: snapshot.turns,
         onSource: (index, source) => {
           // Cursor's source is the vendor's account history, the same on every machine.
           if (source.provider === "cursor") {
@@ -399,19 +386,24 @@ const make = Effect.gen(function* () {
       );
     const priceOverrides = createOverrideRateTable(currentSettings.usagePriceOverrides);
     const modelAliases = resolveModelAliases(currentSettings.usageModelAliases);
-    for (const turn of snapshot.turns) {
-      const instanceId = turn.provider_instance_id;
-      const at = turn.completed_at ?? turn.started_at;
+    for (const turn of uniqueTurns(snapshot.turns)) {
+      const instanceId = turn.instance;
+      const at = turn.at;
       if (instanceId === null || !inRange(at)) continue;
-      const driver = driverOfInstance(instanceId);
+      const driver = reportingDriver(
+        currentSettings.providerInstances,
+        instanceId,
+        turn.driver ?? instances.get(instanceId)?.driver,
+      );
       // A second instance of a transcript provider is scanned from its folder.
       if ((TRANSCRIPT_DRIVERS as readonly string[]).includes(driver)) continue;
-      const turnUsage = Option.getOrUndefined(decodeTurnUsage(turn.usage_json ?? ""));
-      const selection = Option.getOrUndefined(decodeSelection(turn.selection_json ?? ""));
+      const turnUsage = Option.getOrUndefined(decodeTurnUsage(turn.usage ?? ""));
+      const selected = Option.getOrUndefined(decodeSelection(turn.selection ?? ""));
+      const selection = selected?.instanceId === instanceId ? selected : undefined;
       const totals = totalsForTurn(turnUsage, selection, rates, priceOverrides, modelAliases);
       addRow({
-        threadId: turn.thread_id,
-        sessionKey: turn.thread_id,
+        threadId: turn.thread,
+        sessionKey: turn.thread,
         driver,
         ...agentOfInstance(instanceId, driver),
         provider: null,

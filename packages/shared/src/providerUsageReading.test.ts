@@ -1,11 +1,13 @@
 import {
   ProviderDriverKind,
+  EnvironmentId,
   ProviderInstanceId,
   type ServerProvider,
   type ServerProviderUsageLimits,
 } from "@specweave-studio/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
+import { collectLimitAccounts } from "./usageLimits.ts";
 import { providerUsedPercent, usageResetAt } from "./providerFallback.ts";
 import { providerUsageReading, readsUsageOnDemand } from "./providerUsageReading.ts";
 
@@ -108,6 +110,20 @@ const antigravityWindows: ServerProviderUsageLimits["windows"] = [
 ];
 
 describe("providerUsageReading", () => {
+  it("links Devin to its plan without inventing a quota", () => {
+    expect(
+      providerUsageReading(
+        provider("acpRegistry_devin", "acpRegistry", undefined, {
+          displayName: "Work agent",
+          iconUrl: "https://cdn.agentclientprotocol.com/registry/v1/latest/devin.svg",
+        }),
+        now,
+      ),
+    ).toMatchObject({
+      kind: "not-reported",
+      link: { url: "https://windsurf.com/subscription/manage-plan" },
+    });
+  });
   it("room: Claude keeps today's account-wide number and drops the Fable group", () => {
     const reading = providerUsageReading(claude, now);
     expect(reading).toEqual({
@@ -520,4 +536,44 @@ describe("providerUsageReading", () => {
       readAt: Date.parse(checkedAt),
     });
   });
+});
+
+it("pools Copilot routes by subscription and keeps other plans separate", () => {
+  const route = (id: string, key: string, usedPercent: number, checkedAt: string) =>
+    provider(
+      id,
+      "acpRegistry",
+      {
+        subscriptionKey: "copilot:sha256:" + key,
+        checkedAt,
+        windows: [
+          {
+            id: "premium_interactions",
+            label: "Premium",
+            kind: "monthly",
+            usedPercent,
+            resetsAt: weeklyReset,
+          },
+        ],
+      },
+      { auth: { status: "unknown" } },
+    );
+  const accounts = collectLimitAccounts(
+    new Map([
+      [
+        EnvironmentId.make("env"),
+        {
+          entry: { target: { label: "Laptop" } },
+          serverConfig: {
+            providers: [
+              route("one", "a", 100, "2026-12-11T17:57:00.000Z"),
+              route("two", "a", 70, "2026-12-11T17:59:00.000Z"),
+              route("three", "b", 30, checkedAt),
+            ],
+          },
+        },
+      ],
+    ]),
+  );
+  expect(accounts.map((a) => a.limits.windows[0]?.usedPercent).sort()).toEqual([30, 70]);
 });

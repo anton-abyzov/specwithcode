@@ -128,7 +128,7 @@ export function collectExternalUsageLinks(presentations: LimitPresentations) {
   return [...links.values()];
 }
 
-/** Prefer the reported email; use an identical credential when no email is available. */
+/** Use the Copilot login and plan digest when reported. Otherwise prefer email, then credential. */
 export function limitAccountKey(
   driver: ServerProvider["driver"],
   email: string | undefined,
@@ -142,6 +142,9 @@ function accountKey(
   email: string | undefined,
   limits?: ServerProviderUsageLimits,
 ): string | null {
+  // Copilot supplies the login + plan digest even for an external CLI sign-in.
+  if (limits?.subscriptionKey?.startsWith("copilot:sha256:"))
+    return `${driver}:subscription:${limits.subscriptionKey}`;
   const normalizedEmail = email?.trim().toLowerCase();
   if (normalizedEmail) return `${driver}:${normalizedEmail}`;
   return limits?.credentialFingerprint

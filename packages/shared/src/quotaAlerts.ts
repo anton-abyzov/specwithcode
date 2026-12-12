@@ -193,9 +193,8 @@ export interface QuotaAlert {
  * The key an alert, a dismissal and a track priority go by: the account key
  * where there is one, else the subscription the provider names
  * (`<driver>:subscription:<subscriptionKey>`, the renewal key's form). Copilot
- * reports a GitHub login and a subscription key but no email, and without this
- * it could never warn. `limitAccountKey` itself stays as it is: history, the
- * reset ledger and renewal days are saved under it.
+ * uses the same login and plan digest as the pooled account, even when one
+ * machine also reports an email. This keeps alerts and track priorities aligned.
  */
 export function quotaAlertAccountKey(
   driver: ServerProvider["driver"],

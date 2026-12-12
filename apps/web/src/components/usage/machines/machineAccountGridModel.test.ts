@@ -41,6 +41,33 @@ const codex = (email: string) =>
 const range = { drivers: new Set<string>(), sinceDay: "2026-11-01", untilDay: "2026-11-30" };
 
 describe("buildAccountGrid", () => {
+  it("keeps a DeepSeek preset out of the Claude account and column", () => {
+    const deep = provider({
+      instanceId: "claudeAgent_deepseek",
+      openModelPreset: "deepseek",
+      displayName: "DeepSeek",
+    } as never);
+    const grid = buildAccountGrid({
+      ...range,
+      machines: [
+        {
+          machineId: "one",
+          name: "Machine",
+          online: true,
+          providers: [deep, claude("test@example.com")],
+          report: report([
+            { accountKey: "claudeAgent:test@example.com", day: "2026-11-20", costUsd: 5 },
+            { accountKey: "deepseek:instance:claudeAgent_deepseek", day: "2026-11-20", costUsd: 8 },
+          ]),
+        },
+      ],
+    });
+    expect(grid.columns.map((c) => c.label)).toEqual(["Claude", "DeepSeek"]);
+    expect(grid.rows[0]?.cells.map((c) => [c?.usage?.costUsd, c?.otherUsage?.costUsd])).toEqual([
+      [5, 0],
+      [8, 0],
+    ]);
+  });
   it("lays machines against providers with account, plan, sign-in and the period's use", () => {
     const machines: GridMachineSource[] = [
       {

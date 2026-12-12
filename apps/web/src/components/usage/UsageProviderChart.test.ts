@@ -90,6 +90,12 @@ describe("buildPeriodColumns", () => {
       { provider: "cursor", value: 0 },
       { provider: "opencode", value: 0 },
       { provider: "antigravity", value: 0 },
+      { provider: "deepseek", value: 0 },
+      { provider: "gemini", value: 0 },
+      { provider: "copilot", value: 0 },
+      { provider: "devin", value: 0 },
+      { provider: "muse", value: 0 },
+      { provider: "other", value: 0 },
     ]);
   });
 });

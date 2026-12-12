@@ -31,6 +31,7 @@
  */
 import {
   isGitHubCopilotIcon,
+  officialAcpRegistryIconUrlForAgentId,
   isPaidModelBilling,
   providerModelBilling,
   type ServerProvider,
@@ -333,7 +334,11 @@ function linkFor(provider: ServerProvider, perToken: boolean): ProviderUsageRead
   const copilotIcon = isGitHubCopilotIcon(null, provider.iconUrl);
   const link = providerUsageLink({
     driver: provider.driver,
-    agentId: copilotIcon ? "github-copilot" : null,
+    agentId: copilotIcon
+      ? "github-copilot"
+      : provider.iconUrl === officialAcpRegistryIconUrlForAgentId("devin")
+        ? "devin"
+        : null,
     label: provider.displayName ?? provider.instanceId,
     subscription: !perToken,
   });

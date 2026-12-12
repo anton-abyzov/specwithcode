@@ -12,6 +12,14 @@
  *
  * @module UsageService
  */
+import * as SqlClient from "effect/sql/SqlClient";
+import {
+  deepSeekNativeIds,
+  deepSeekInstance,
+  readRecordedTurns,
+  recordedSources,
+  type RecordedTurn,
+} from "./recordedUsage.ts";
 import * as NodeOS from "node:os";
 
 import {
@@ -173,6 +181,8 @@ export interface UsageRecordSource {
 }
 
 export interface UsageRecordVisitor {
+  /** Use the same turn snapshot as the report consuming the transcripts. */
+  readonly recordedTurns?: readonly RecordedTurn[];
   /** `sourceIndex` names the folder `onSource` described just before its first record. */
   readonly onRecord: (
     record: UsageRecord,
@@ -254,7 +264,7 @@ const layerTest = Layer.succeed(
   }),
 );
 
-export const make = Effect.gen(function* () {
+const makeService = Effect.fn("UsageService.make")(function* (sql?: SqlClient.SqlClient) {
   const crypto = yield* Crypto.Crypto;
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -389,9 +399,14 @@ export const make = Effect.gen(function* () {
       // Disabled accounts still have history. Explicit default slots replace
       // the legacy settings, just as they do in the provider registry.
       const instances: Array<
-        Pick<ProviderInstanceConfig, "config" | "environment"> & { instanceId: ProviderInstanceId }
+        Pick<ProviderInstanceConfig, "config" | "environment"> & {
+          instanceId: ProviderInstanceId;
+        }
       > = Object.entries(settings.providerInstances)
-        .filter(([, instance]) => instance.driver === driver)
+        .filter(
+          ([id, instance]) =>
+            instance.driver === driver && !deepSeekInstance(settings.providerInstances, id),
+        )
         .map(([id, instance]) => ({ ...instance, instanceId: ProviderInstanceId.make(id) }));
       if (!Object.hasOwn(settings.providerInstances, driver)) {
         instances.push({
@@ -924,6 +939,12 @@ export const make = Effect.gen(function* () {
         detail: `sinceDay '${input.sinceDay}' is not a valid date`,
       });
     }
+    const windowEnd = DateTime.make(`${input.untilDay}T00:00:00Z`);
+    if (Option.isNone(windowEnd))
+      return yield* new UsageReadError({
+        reason: "invalidWindow",
+        detail: `untilDay '${input.untilDay}' is not a valid date`,
+      });
     const windowStartMs =
       (hourlyWindow?.sinceTimeMs ?? DateTime.toEpochMillis(windowStart.value)) - MTIME_SLACK_MS;
 
@@ -948,7 +969,30 @@ export const make = Effect.gen(function* () {
       modelAliases: resolveModelAliases(settings.usageModelAliases),
     });
 
-    const sources: UsageSource[] = [];
+    const turns =
+      visit?.recordedTurns ??
+      (sql
+        ? yield* readRecordedTurns(
+            sql,
+            DateTime.formatIso(DateTime.makeUnsafe(windowStartMs)),
+            DateTime.formatIso(
+              DateTime.makeUnsafe(DateTime.toEpochMillis(windowEnd.value) + 2 * 86400000),
+            ),
+          )
+        : []);
+    const { sources, deepSeekSessions } = recordedSources(
+      turns,
+      settings.providerInstances,
+      input,
+      aggregator,
+      hostId,
+      config.stateDir,
+      yield* Effect.promise(() => readDirectoryVolumeId(config.stateDir)),
+    );
+    if (sql)
+      for (const { native } of yield* deepSeekNativeIds(sql, settings.providerInstances)) {
+        if (native) deepSeekSessions.add(native);
+      }
 
     // Cleanup may remove transcripts, but the usage we already saved still
     // contributes to its source through the normal aggregation and dedupe
@@ -998,6 +1042,8 @@ export const make = Effect.gen(function* () {
         scannedFiles += 1;
         const codexEventOccurrences = new Map<string, number>();
         for (const record of file.records) {
+          // DeepSeek shares the Claude home. Its persisted turns own these sessions.
+          if (record.provider === "claude" && deepSeekSessions.has(record.sessionId)) continue;
           let usageRecord = record;
           if (record.provider === "codex" && sharedSessions.has(record.sessionId)) {
             // Match moved rollout copies without collapsing repeated equal events
@@ -1030,7 +1076,12 @@ export const make = Effect.gen(function* () {
       }
 
       sources.push({
-        fingerprint: { hostId: sourceHostId ?? hostId, provider, resolvedHomePath: dir, volumeId },
+        fingerprint: {
+          hostId: sourceHostId ?? hostId,
+          provider,
+          resolvedHomePath: dir,
+          volumeId,
+        },
         // Clients exclude missing sources, so saved records remain an available source.
         status: files === null && scannedFiles === 0 ? "missing" : (status ?? "ok"),
         scannedFiles,
@@ -1256,4 +1307,5 @@ export const make = Effect.gen(function* () {
   } as const;
 });
 
-export const layer = Layer.effect(UsageService, make);
+export const make = makeService();
+export const layer = Layer.effect(UsageService, Effect.flatMap(SqlClient.SqlClient, makeService));

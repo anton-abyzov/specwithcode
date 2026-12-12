@@ -12,6 +12,12 @@ export const PROVIDER_ORDER: readonly UsageProviderKind[] = [
   "cursor",
   "opencode",
   "antigravity",
+  "deepseek",
+  "copilot",
+  "gemini",
+  "devin",
+  "muse",
+  "other",
 ];
 
 export const PROVIDER_LABEL: Record<UsageProviderKind, string> = {
@@ -21,6 +27,12 @@ export const PROVIDER_LABEL: Record<UsageProviderKind, string> = {
   cursor: "Grok Build (Cursor account)",
   opencode: "OpenCode",
   antigravity: "Antigravity",
+  deepseek: "DeepSeek",
+  copilot: "GitHub Copilot",
+  gemini: "Gemini CLI",
+  devin: "Devin",
+  muse: "Muse Code",
+  other: "Other recorded providers",
 };
 
 /**
@@ -36,6 +48,12 @@ export function useProviderColors(): Record<UsageProviderKind, string> {
     cursor: "#8b8b8b",
     opencode: "#5b9bbd",
     antigravity: "#8c7bd1",
+    deepseek: "#536dfe",
+    copilot: "#78909c",
+    gemini: "#4285f4",
+    devin: "#239f9f",
+    muse: "#b38438",
+    other: "#7d8892",
   };
 }
 

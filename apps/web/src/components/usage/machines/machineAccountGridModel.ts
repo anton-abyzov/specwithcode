@@ -99,6 +99,7 @@ function labelOfDriver(driver: string): string {
  */
 function columnOf(source: ProviderGroupSource): GridColumn {
   const group = providerGroupOf(source);
+  if (group.key === "deepseek") return { key: "deepseek", label: "DeepSeek" };
   return {
     key: group.key,
     label:
@@ -116,7 +117,8 @@ function entryOfProvider(provider: ServerProvider): GridEntry {
   const signIn: GridSignIn =
     auth.status === "authenticated" ? "in" : auth.status === "unauthenticated" ? "out" : "unknown";
   const name = auth.email ?? auth.login ?? null;
-  const driver = String(provider.driver);
+  const driver =
+    providerGroupOf(provider).key === "deepseek" ? "deepseek" : String(provider.driver);
   const instanceName = provider.displayName?.trim() || String(provider.instanceId);
   return {
     column: columnOf(provider),
@@ -128,7 +130,10 @@ function entryOfProvider(provider: ServerProvider): GridEntry {
       instance: maskedAccountText(instanceName),
     },
     // Keyed by the sign-in shown, so a machine's last known account still finds its use.
-    accountKey: usageAccountKey({ ...provider, auth }),
+    accountKey:
+      driver === "deepseek"
+        ? `deepseek:instance:${provider.instanceId}`
+        : usageAccountKey({ ...provider, auth }),
   };
 }
 

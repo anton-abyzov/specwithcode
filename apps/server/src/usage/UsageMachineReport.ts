@@ -33,6 +33,7 @@ import {
   type UsageMachineReportInput,
 } from "@specweave-studio/contracts";
 import {
+  isDeepSeekUsageSource,
   unknownUsageAccountKey,
   usageAccountKey,
   usageAccountKeyDriver,
@@ -57,6 +58,7 @@ import * as ServerConfig from "../config.ts";
 import { RpcInstrumentation } from "../observability/RpcInstrumentation.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import { reportingDriver, readRecordedTurns, uniqueTurns } from "./recordedUsage.ts";
 import { totalsForTurn } from "./projectUsageAggregation.ts";
 import {
   CLAUDE_SESSION_OWNERS_FILE,
@@ -166,7 +168,12 @@ export const make = Effect.gen(function* () {
       const now = yield* Clock.currentTimeMillis;
       for (const provider of current) {
         // Only a signed-in instance names an account; a signed-out one keeps its last span.
-        if (provider.auth.status !== "authenticated") continue;
+        if (
+          provider.auth.status !== "authenticated" &&
+          (provider.auth.status === "unauthenticated" ||
+            !provider.usageLimits?.subscriptionKey?.startsWith("copilot:sha256:"))
+        )
+          continue;
         if (recordSighting(spans, provider.instanceId, usageAccountKey(provider), now)) {
           version += 1;
         }
@@ -347,9 +354,10 @@ export const make = Effect.gen(function* () {
     const instances = new Map(current.map((provider) => [provider.instanceId as string, provider]));
     const instancesByDriver = new Map<string, ServerProvider[]>();
     for (const provider of current) {
-      const list = instancesByDriver.get(provider.driver) ?? [];
+      const driver = isDeepSeekUsageSource(provider) ? "deepseek" : provider.driver;
+      const list = instancesByDriver.get(driver) ?? [];
       list.push(provider);
-      instancesByDriver.set(provider.driver, list);
+      instancesByDriver.set(driver, list);
     }
     const currentSettings = yield* settings.getSettings.pipe(
       Effect.mapError(failed("Server settings could not be read.")),
@@ -357,12 +365,12 @@ export const make = Effect.gen(function* () {
     const configured = currentSettings.providerInstances as Readonly<
       Record<string, { readonly driver: string; readonly displayName?: string | undefined }>
     >;
-    // An attempt records its instance, not its driver: the registry or the
-    // settings name the driver, and a default instance is named after it.
-    const driverOfInstance = (instanceId: string): string =>
-      instances.get(instanceId)?.driver ?? configured[instanceId]?.driver ?? instanceId;
+
     const signedInKey = (provider: ServerProvider | undefined): string | null =>
-      provider !== undefined && provider.auth.status === "authenticated"
+      provider !== undefined &&
+      (provider.auth.status === "authenticated" ||
+        (provider.auth.status !== "unauthenticated" &&
+          provider.usageLimits?.subscriptionKey?.startsWith("copilot:sha256:")))
         ? usageAccountKey(provider)
         : null;
 
@@ -393,7 +401,8 @@ export const make = Effect.gen(function* () {
       return makeAccountResolver({
         spans: owners.map((id): readonly AccountSpan[] => spans.get(id) ?? []),
         readings: driverInstances.length <= 1 ? (readingsByDriver.get(driver) ?? []) : null,
-        currentAccountKey: new Set(signedIn).size === 1 ? signedIn[0]! : null,
+        currentAccountKey:
+          driver !== "acpRegistry" && new Set(signedIn).size === 1 ? signedIn[0]! : null,
         unknownAccountKey,
       });
     };
@@ -424,33 +433,13 @@ export const make = Effect.gen(function* () {
           const projects = yield* sql<{ readonly project_id: string; readonly title: string }>`
             SELECT project_id, title FROM projection_projects
           `;
-          const turns = yield* sql<{
-            readonly provider_turn_id: string;
-            readonly thread_id: string;
-            readonly started_at: string | null;
-            readonly completed_at: string | null;
-            readonly usage_json: string | null;
-            readonly provider_instance_id: string | null;
-            readonly driver: string | null;
-            readonly selection_json: string | null;
-            readonly project_id: string | null;
-          }>`
-            SELECT pt.provider_turn_id AS provider_turn_id,
-                   pt.thread_id AS thread_id,
-                   pt.started_at AS started_at,
-                   pt.completed_at AS completed_at,
-                   json_extract(pt.payload_json, '$.turnTokenUsage') AS usage_json,
-                   a.provider_instance_id AS provider_instance_id,
-                   a.provider AS driver,
-                   json_extract(r.payload_json, '$.modelSelection') AS selection_json,
-                   t.project_id AS project_id
-            FROM orchestration_v2_projection_provider_turns pt
-            JOIN orchestration_v2_projection_run_attempts a ON a.attempt_id = pt.run_attempt_id
-            JOIN orchestration_v2_projection_runs r ON r.run_id = a.run_id
-            LEFT JOIN orchestration_v2_projection_threads t ON t.thread_id = pt.thread_id
-            WHERE COALESCE(pt.completed_at, pt.started_at) >= ${turnsSinceIso}
-              AND a.provider_instance_id NOT IN ${sql.in(TRANSCRIPT_DRIVERS)}
-          `;
+          const turns = yield* readRecordedTurns(
+            sql,
+            turnsSinceIso,
+            DateTime.formatIso(
+              DateTime.makeUnsafe(Date.parse(input.untilDay + "T00:00:00Z") + 2 * DAY_MS),
+            ),
+          );
           return { owned, projects, turns };
         }),
       )
@@ -480,6 +469,7 @@ export const make = Effect.gen(function* () {
     yield* usage.visitRecords(
       { sinceDay: scanSinceDay, untilDay: input.untilDay, timeZone: input.timeZone },
       {
+        recordedTurns: snapshot.turns,
         onSource: (index, source) => {
           // Cursor's source is the vendor's account history, the same on every machine.
           if (source.provider === "cursor") return;
@@ -515,21 +505,29 @@ export const make = Effect.gen(function* () {
     const priceOverrides = createOverrideRateTable(currentSettings.usagePriceOverrides);
     const modelAliases = resolveModelAliases(currentSettings.usageModelAliases);
     const turnResolvers = new Map<string, ReturnType<typeof makeAccountResolver>>();
-    for (const row of snapshot.turns) {
-      const instanceId = row.provider_instance_id;
-      const at = Date.parse(row.completed_at ?? row.started_at ?? "");
+    for (const row of uniqueTurns(snapshot.turns)) {
+      const instanceId = row.instance;
+      const at = Date.parse(row.at);
       if (instanceId === null || Number.isNaN(at)) continue;
-      const driver = driverOfInstance(instanceId);
+      const driver = reportingDriver(
+        currentSettings.providerInstances,
+        instanceId,
+        row.driver ?? instances.get(instanceId)?.driver,
+      );
       // A second instance of a transcript provider is scanned from its folder.
       if ((TRANSCRIPT_DRIVERS as readonly string[]).includes(driver)) continue;
       let resolve = turnResolvers.get(instanceId);
       if (resolve === undefined) {
         // With nobody signed in, the instance itself is what the turns share.
-        resolve = resolverFor(driver, [instanceId], `${driver}:instance:${instanceId}`);
+        resolve =
+          driver === "deepseek"
+            ? () => ({ accountKey: `deepseek:instance:${instanceId}`, rule: "unknown" as const })
+            : resolverFor(driver, [instanceId], `${driver}:instance:${instanceId}`);
         turnResolvers.set(instanceId, resolve);
       }
-      const turnUsage = Option.getOrUndefined(decodeTurnUsage(row.usage_json ?? ""));
-      const selection = Option.getOrUndefined(decodeSelection(row.selection_json ?? ""));
+      const turnUsage = Option.getOrUndefined(decodeTurnUsage(row.usage ?? ""));
+      const selected = Option.getOrUndefined(decodeSelection(row.selection ?? ""));
+      const selection = selected?.instanceId === instanceId ? selected : undefined;
       const totals = totalsForTurn(turnUsage, selection, rates, priceOverrides, modelAliases);
       builder.addTurn({
         atMs: at,
@@ -540,8 +538,8 @@ export const make = Effect.gen(function* () {
             : (modelAliases.get(selection.model) ?? selection.model),
         tokens: totals.totalTokens,
         costUsd: totals.equivalentCostUsd,
-        projectId: row.project_id,
-        sessionKey: row.thread_id,
+        projectId: row.project ?? null,
+        sessionKey: row.thread,
       });
     }
 

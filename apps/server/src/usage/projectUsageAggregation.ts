@@ -83,7 +83,7 @@ export function localDay(epochMs: number): string {
   );
 }
 
-function speedOf(selection: ModelSelection): UsageSpeed {
+export function speedOf(selection: ModelSelection): UsageSpeed {
   const tier =
     getModelSelectionStringOptionValue(selection, "serviceTier") ??
     getModelSelectionStringOptionValue(selection, "speed");
