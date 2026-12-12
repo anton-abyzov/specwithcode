@@ -737,6 +737,14 @@ it.effect("blocks shared staging and credentials across a chunk boundary before 
         (yield* send("studio_file_transfer", { ...args, path: localProject })).message,
       ).toMatch(/credential|secret/);
     }
+    const header = "-----BEGIN " + "A".repeat(260) + "PRIVATE KEY----";
+    NodeFS.writeFileSync(
+      NodePath.join(localProject, "z"),
+      " ".repeat(2097152 - header.length) + header + "-",
+    );
+    expect((yield* send("studio_file_transfer", { ...args, path: localProject })).message).toMatch(
+      /credential|secret/,
+    );
     expect(seen).toHaveLength(0);
   }),
 );
@@ -794,5 +802,30 @@ it.effect("accepts an alias for a granted root but refuses a missing source", ()
     expect(NodeFS.readFileSync(NodePath.join(remoteProject, "copy", "file"), "utf8")).toBe(
       "contents",
     );
+  }),
+);
+
+it.effect("explains a labeled older peer refusal without allocating a file", () =>
+  Effect.gen(function* () {
+    const send = caller({
+      runtimeMode: "full-access",
+      proxy: (request) => {
+        expect(request.arguments.name).toBeUndefined();
+        return Effect.fail(
+          new OrchestratorMcpFailure({
+            code: "invalid_request",
+            message: "M1: Pass name and sizeBytes.",
+          }),
+        );
+      },
+    });
+    const result = yield* send("studio_file_transfer", {
+      machine: "m1",
+      direction: "send",
+      folder: true,
+      path: localProject,
+      destinationPath: remoteProject,
+    });
+    expect(result.message).toMatch(/update it/i);
   }),
 );

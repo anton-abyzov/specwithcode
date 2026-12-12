@@ -63,7 +63,9 @@ async function digestForSend(file: PinnedFile) {
     // An arbitrarily long run of spaces must not conceal a split marker.
     if (
       i + 1 < chunkCount(file.size) &&
-      /"(?:client_secret|private_key)"\s*$|-----BEGIN [A-Z0-9 ]*$/u.test(window)
+      /"(?:client_secret|private_key)"\s*$|-----BEGIN [A-Z0-9 ]*(?:PRIVATE KEY-{1,4})?$/u.test(
+        window,
+      )
     )
       refuse("A file in the folder may contain a credential.");
     hash.update(bytes);

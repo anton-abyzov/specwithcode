@@ -481,7 +481,8 @@ const pushFolder = Effect.fn("mcp.fileTransfer.folder")(function* (
         sizeBytes: 0,
       }).pipe(
         Effect.mapError((error) =>
-          error.message === "Pass name and sizeBytes."
+          error.message === "Pass name and sizeBytes." ||
+          error.message.endsWith(": Pass name and sizeBytes.")
             ? invalid("The receiving machine lacks folder support. Please update it and try again.")
             : error,
         ),
