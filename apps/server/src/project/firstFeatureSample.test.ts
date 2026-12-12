@@ -390,7 +390,7 @@ it.effect(
   60_000,
 );
 
-it.effect("removing an ordinary project leaves its review override alone", () =>
+it.effect("removing an ordinary project drops its entire settings override", () =>
   withSample(() =>
     Effect.gen(function* () {
       const folders = yield* ManagedProjectFolders.ManagedProjectFolders;
@@ -406,7 +406,7 @@ it.effect("removing an ordinary project leaves its review override alone", () =>
         commandId: CommandId.make("remove-plain"),
         projectId: plain.projectId,
       });
-      assert.isTrue(yield* autoReviewOverride(plain.projectId));
+      assert.isUndefined((yield* settings.getSettings).projectSettingsOverrides[plain.projectId]);
     }),
   ),
 );

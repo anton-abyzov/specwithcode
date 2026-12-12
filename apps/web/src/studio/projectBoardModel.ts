@@ -449,7 +449,13 @@ export function boardAsk(
     Partial<
       Pick<
         ProjectBoardCard,
-        "status" | "paused" | "pausedReason" | "blockedTasks" | "shelf" | "columnReason"
+        | "status"
+        | "paused"
+        | "pausedReason"
+        | "blockedTasks"
+        | "shelf"
+        | "columnReason"
+        | "reviewComplete"
       >
     >,
 ): { readonly label: string; readonly prompt: string } | null {
@@ -472,9 +478,11 @@ export function boardAsk(
   if (card.status !== undefined && isParkedIncrementStatus(card.status)) {
     return {
       label: "Start",
-      prompt: `Start increment ${card.incrementId} and pick up its next open task.`,
+      prompt: `Start increment ${card.incrementId} and complete every remaining task.`,
     };
   }
+  if (boardCardReadyToClose(card) && card.reviewComplete)
+    return { label: "Verify and close", prompt: `Verify and close increment ${card.incrementId}.` };
   if (boardCardReadyToClose(card))
     return {
       label: "Review and close",
@@ -486,7 +494,7 @@ export function boardAsk(
     label: started ? "Continue" : "Start",
     prompt: started
       ? `Continue increment ${card.incrementId}: pick up its next open task.`
-      : `Start work on increment ${card.incrementId}: read its spec and begin with the first task.`,
+      : `Start increment ${card.incrementId} and complete every remaining task.`,
   };
 }
 

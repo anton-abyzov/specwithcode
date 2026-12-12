@@ -12,6 +12,7 @@ import {
   readIncrementReviewRounds,
 } from "./incrementReview.ts";
 import {
+  shippedReview,
   effectiveReviewRounds,
   isReviewDelegation,
   messageFromCoordinator,
@@ -382,4 +383,23 @@ describe("rounds of a pull request review without an increment", () => {
     expect(effectiveReviewRounds(ROUNDS(5), 2).rounds).toBe(5);
     expect(effectiveReviewRounds(ROUNDS(1), 3)).toEqual({ ...ROUNDS(1), rounds: 3 });
   });
+});
+
+it("requires a current independent ship for every repository and respects later findings and policy", () => {
+  const ship = {
+    head: "a".repeat(40),
+    repo: ".",
+    family: "google",
+    model: "gemini-4-neon",
+    author: "openai",
+    reportPath: "review.md",
+    verdict: "ship" as const,
+  };
+  const own = { ...ship, author: "google" };
+  expect(shippedReview([[own, ship], [ship]], null, null)).toBe(ship);
+  expect(shippedReview([[ship], [own]], null, null)).toBeNull();
+  expect(shippedReview([[ship], []], null, null)).toBeNull();
+  expect(shippedReview([[{ ...ship, verdict: "fix first" }, ship]], null, null)).toBeNull();
+  expect(shippedReview([[ship]], null, { family: "cross-family", depth: "deep" })).toBeNull();
+  expect(shippedReview([[{ ...ship, author: null }]], null, null)).toBeNull();
 });

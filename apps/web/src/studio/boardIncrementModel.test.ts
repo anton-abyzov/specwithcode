@@ -451,3 +451,22 @@ describe("Ready to close with no thread holding it", () => {
     });
   });
 });
+
+it("starts every task beside an idle planning thread, but leaves busy work alone", () => {
+  const planned = card({ column: "planned", status: "planned", tasks: { total: 6, done: 0 } });
+  const action = (busyThreads: number) =>
+    viewPrimaryAction({ card: planned, liveThreads: 1, busyThreads, abandoned: false });
+  expect(action(0)).toMatchObject({
+    kind: "ask",
+    label: "Start",
+    prompt: "Start increment 0040-search and complete every remaining task.",
+  });
+  expect(action(1)).toEqual({ kind: "thread" });
+  expect(
+    viewPrimaryAction({
+      card: card({ column: "review", reviewComplete: true, tasks: { total: 6, done: 6 } }),
+      liveThreads: 0,
+      abandoned: false,
+    }),
+  ).toMatchObject({ label: "Verify and close", prompt: "Verify and close increment 0040-search." });
+});

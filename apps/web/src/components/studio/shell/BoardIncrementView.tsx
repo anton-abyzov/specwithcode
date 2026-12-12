@@ -99,6 +99,7 @@ export interface BoardIncrementViewProps {
   /** Its threads, not its files, put it in Active. */
   movedByThreads: boolean;
   threads: ReadonlyArray<BoardThread>;
+  reviewThreads?: ReadonlyArray<EnvironmentThreadShell>;
   showMachine: boolean;
   /** "Merged", "Open"… for the pull requests the project's threads know. */
   pullRequestStates: ReadonlyMap<string, string>;
@@ -227,6 +228,17 @@ export function BoardIncrementView(props: BoardIncrementViewProps) {
   const lead = liveThreads[0] ?? null;
   const abandoned = detail?.abandoned === true;
   const done = card?.column === "done";
+  const reviews = [...(card?.reviews ?? [])].reverse();
+  const rounds = new Map<string, number>();
+  const reviewThreads = [...(props.reviewThreads ?? [])];
+  for (const { thread } of threads) {
+    const routing = thread.source?.routing;
+    if (
+      (routing?.reviewFamily || routing?.taskClass === "review") &&
+      !reviewThreads.some((t) => t.id === thread.id && t.environmentId === thread.environmentId)
+    )
+      reviewThreads.push(thread);
+  }
   const paused = card !== null && boardCardPaused(card) && !done;
   const needsFix = paused && card !== null && boardCardShelf(card) === "needsFix";
   // A removed increment has nothing left to start, resume or open.
@@ -480,17 +492,47 @@ export function BoardIncrementView(props: BoardIncrementViewProps) {
             <span>{detail?.abandonedReason ?? "No reason was recorded."}</span>
           </div>
         ) : null}
-        {done && !abandoned && detail && (detail.verify || detail.review?.latest) ? (
+        {done &&
+        !abandoned &&
+        detail &&
+        (detail.verify || (!reviews.length && detail.review?.latest)) ? (
           <p className="sws-board-view-why">
             {detail.verify
               ? `${detail.verify.ok ? "Verified" : "Verify failed"} on ${longDate(detail.verify.ranAt)}. `
               : ""}
-            {detail.review?.latest
+            {!reviews.length && detail.review?.latest
               ? `Reviewed by ${detail.review.latest.model ?? detail.review.latest.family}${
                   detail.review.latest.verdict ? `: ${detail.review.latest.verdict}` : ""
                 }.`
               : ""}
           </p>
+        ) : null}
+
+        {reviews.length > 0 || reviewThreads.length > 0 ? (
+          <Section title="Reviews" note={String(reviews.length)}>
+            {reviews.map((review, index) => {
+              const repo = review.repo ?? "";
+              const round = rounds.get(repo) ?? 1;
+              rounds.set(repo, review.verdict === "fix first" ? round + 1 : 1);
+              return (
+                <p className="sws-board-view-why" key={index}>
+                  {repo && repo !== "." ? `${repo} · ` : ""}
+                  Round {round} · {review.model ?? "Unknown model"} ({review.family}) ·{" "}
+                  <strong>{review.verdict ?? "No verdict"}</strong>
+                </p>
+              );
+            })}
+            {reviewThreads.map((thread) => (
+              <button
+                type="button"
+                className="sws-board-view-more"
+                key={`${thread.environmentId}:${thread.id}`}
+                onClick={() => props.onOpenThread(thread)}
+              >
+                Open review thread · {thread.title}
+              </button>
+            ))}
+          </Section>
         ) : null}
 
         <BoardNeedsYouBlock entries={waits} place="view" onOpenThread={props.onOpenThread} />

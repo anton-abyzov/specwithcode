@@ -15,6 +15,7 @@ import { accountInGrant } from "../fleet/workGrantPolicy.ts";
 import { advisorHolds } from "../orchestration-v2/AdvisorFallback.ts";
 import { heldInstances } from "../orchestration-v2/UnopenableHolds.ts";
 import { readIncrementReviewPolicy } from "../review/incrementReview.ts";
+import { selectionFamily } from "@specweave-studio/shared/adversarialReview";
 import { readBranchReviewRounds } from "../review/reviewBranch.ts";
 import { REVIEW_SKILL_LOAD_LINE, reviewSkillHintWith } from "./reviewSkillHint.ts";
 import * as FileSystem from "effect/FileSystem";
@@ -22,6 +23,7 @@ import * as NodeOS from "node:os";
 import { refreshReviewerUsage } from "../review/reviewerUsageRefresh.ts";
 import {
   effectiveReviewRounds,
+  shippedReview,
   messageFromCoordinator,
   messageFromPerson,
   priorReviewRoundsByTitle,
@@ -3956,6 +3958,26 @@ const make = Effect.gen(function* () {
                   branch: parent.thread.branch,
                 }),
               );
+        const key = yield* requestKey(input.clientRequestId);
+        const commandId = stableCommandId({
+          scope,
+          requestKey: key,
+          operation: "delegate-task",
+        });
+        const retriedChildThreadId = deriveDelegatedTaskThread({ commandId });
+        const shipped = shippedReview(
+          reviewRounds?.headRecords ?? null,
+          selectionFamily(providers, parent.thread.modelSelection),
+          reviewPolicy,
+        );
+        if (
+          shipped !== null &&
+          !parent.subagents.some((task) => task.childThreadId === retriedChildThreadId)
+        )
+          return yield* failure(
+            "invalid_request",
+            `Another model family already approved the current commits. Use the recorded review at ${shipped.reportPath} and verify the remaining checks before closing.`,
+          );
         const reviewPick =
           reviewTask && !targetPinsModel(input.target)
             ? yield* reviewDelegationFor({
@@ -4087,12 +4109,6 @@ const make = Effect.gen(function* () {
           parent.thread.interactionMode,
           input.interactionMode,
         );
-        const key = yield* requestKey(input.clientRequestId);
-        const commandId = stableCommandId({
-          scope,
-          requestKey: key,
-          operation: "delegate-task",
-        });
         if (project.workspaceSettings?.paused || project.workspaceSettings?.archived) {
           return yield* failure(
             "invalid_request",
@@ -4101,7 +4117,6 @@ const make = Effect.gen(function* () {
         }
         // Harness limits on fan-out and nesting. A retry of a round that
         // already created its child is not a new delegation.
-        const retriedChildThreadId = deriveDelegatedTaskThread({ commandId });
         if (!parent.subagents.some((task) => task.childThreadId === retriedChildThreadId)) {
           // Subagent levels above the parent, bounded by a seen-set and
           // MAX_LINEAGE_WALK; a parent that cannot be loaded ends the walk.

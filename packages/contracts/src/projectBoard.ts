@@ -98,6 +98,7 @@ export const PROJECT_BOARD_CARD_REVIEWS = 10;
  * `reports/reviews/*.md`), as `specweave review` writes its record line.
  */
 export const ProjectBoardCardReview = Schema.Struct({
+  repo: Schema.optional(Schema.String),
   /** The reviewer model, such as `muse-wonder-full-1.0`; null when the record names none. */
   model: Schema.NullOr(Schema.String),
   /** The reviewer's family, canonical (`claude`, `openai`, `meta`, ...); `unknown` when unnamed. */
@@ -174,6 +175,7 @@ export const ProjectBoardCard = Schema.Struct({
    * The increment's recorded reviews, newest first, up to
    * PROJECT_BOARD_CARD_REVIEWS. Absent when it has none, and from older servers.
    */
+  reviewComplete: Schema.optional(Schema.Boolean),
   reviews: Schema.optional(
     Schema.Array(ProjectBoardCardReview).check(Schema.isMaxLength(PROJECT_BOARD_CARD_REVIEWS)),
   ),

@@ -1210,6 +1210,9 @@ function BoardCards({
         </div>
         {viewOpen && openId !== null ? (
           <BoardIncrementView
+            reviewThreads={threads.filter(
+              (thread) => thread.source?.reviewOf?.incrementId === openId,
+            )}
             id={viewId}
             environmentId={environmentId}
             projectId={projectId}

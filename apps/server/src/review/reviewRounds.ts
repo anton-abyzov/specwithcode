@@ -12,9 +12,40 @@ import type {
   OrchestrationV2Subagent,
 } from "@specweave-studio/contracts";
 
+import {
+  canonicalReviewFamily,
+  reviewPolicyAccepts,
+  type IncrementReviewPolicy,
+} from "@specweave-studio/shared/reviewPolicy";
 import type { IncrementReviewRounds } from "./incrementReview.ts";
 import type { ReviewedHead } from "./reviewBranch.ts";
 import { REVIEW_RISK_LABELS, REVIEW_ROUND_CAPS, type ReviewRiskTier } from "./reviewRisk.ts";
+
+/** Each repository needs a current, independent ship decision. A newer
+ * request for fixes supersedes an older approval on the same commit. */
+export function shippedReview(
+  heads: ReadonlyArray<ReadonlyArray<ReviewedHead>> | null,
+  authorFamily: string | null,
+  policy: IncrementReviewPolicy | null,
+): ReviewedHead | null {
+  if (!heads?.length) return null;
+  let first: ReviewedHead | null = null;
+  for (const records of heads) {
+    const review = records.find((record) => {
+      const author = canonicalReviewFamily(record.author ?? authorFamily);
+      return author !== null && reviewPolicyAccepts({ family: "cross-family" }, record, author);
+    });
+    if (
+      !review ||
+      review.verdict !== "ship" ||
+      review.highFinding ||
+      (policy && !reviewPolicyAccepts(policy, review, review.author ?? authorFamily))
+    )
+      return null;
+    first ??= review;
+  }
+  return first;
+}
 
 /**
  * The brief lines for a re-review: which commit the last round read and that
