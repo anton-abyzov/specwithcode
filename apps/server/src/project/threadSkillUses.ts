@@ -679,7 +679,7 @@ export const readThreadSkillUses = (
     // native subagent under a worker is that worker's subagent.
     // 1418: automatic reviews may have no delegation edge. Materialize only
     // this project's review links, once per explicit activity request. Keep
-    // the board and closed-header skill reads off the project scan.
+    // skill-only board reads off the project scan.
     const reviews = input.includeActivity
       ? sql`
       SELECT thread_id, project_id, json_extract(payload_json, '$.reviewOf.threadId') AS parent_id

@@ -18,7 +18,7 @@ import { SkillUseKind } from "./skillUse.ts";
 export const THREAD_SKILL_USES_MAX_THREADS = 100;
 
 export const ThreadSkillUsesInput = Schema.Struct({
-  /** Include model history and follow linked reviews, on demand in the thread header. */
+  /** Include model history and linked reviews for the thread header and reports. */
   includeActivity: Schema.optional(Schema.Boolean),
   /** Threads to read. Ids that are not live threads are left out of the answer. */
   threadIds: Schema.Array(ThreadId).check(

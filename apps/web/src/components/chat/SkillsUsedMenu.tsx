@@ -4,8 +4,8 @@
  * list of each skill with its version at use, its short hash, who used it and
  * how often. Reads of a skill file list apart, under "Read".
  *
- * Keep the lightweight count on the header. Only request model history
- * and linked reviews when the menu opens. No polling.
+ * The badge and the open panel share one query so both include linked
+ * reviews and see the same completion refresh. No polling.
  */
 import { scopeThreadRef } from "@specweave-studio/client-runtime/environment";
 import {
@@ -77,10 +77,10 @@ export function SkillsUsedMenu(props: { readonly threadRef: ScopedThreadRef | nu
       canRead && environmentId !== null && threadId !== null
         ? projectWorkspace.threadSkillUses({
             environmentId,
-            input: { threadIds: [threadId], ...(open ? { includeActivity: true } : {}) },
+            input: { threadIds: [threadId], includeActivity: true },
           })
         : null,
-    [canRead, environmentId, threadId, open],
+    [canRead, environmentId, threadId],
   );
   const query = useEnvironmentQuery(atom);
   const { refresh, isPending, dataUpdatedAt } = query;

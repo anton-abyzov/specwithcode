@@ -120,6 +120,9 @@ layer("threadSkillUses", (it) => {
       const native = yield* addThread("activity-native");
       yield* addEdge(review, native, "provider_native");
       yield* sql`UPDATE orchestration_v2_projection_subagents SET started_at = updated_at, payload_json = '{"model":"gemini-4-neon","providerInstanceId":"antigravity"}' WHERE child_thread_id = ${native}`;
+      // An older task for the same child should not replace its newer evidence.
+      yield* sql`UPDATE orchestration_v2_projection_subagents SET updated_at = '2026-12-02T00:00:00Z' WHERE child_thread_id = ${native}`;
+      yield* addEdge(review, native, "provider_native");
       yield* addItem(automatic, skillCall("sw-review"));
       const run = (
         id: string,
@@ -131,7 +134,8 @@ layer("threadSkillUses", (it) => {
         const payload = JSON.stringify({
           modelSelection: { model, instanceId: provider },
           startedAt: status === "completed" ? "2026-12-01T00:00:00Z" : null,
-          startMessageId: n === 2 ? `limit-fallback:${id}:hop-1:r` : "user",
+          startMessageId:
+            n === 2 ? `limit-fallback:${id}:hop-1:r` : n === 3 ? `limit-api:${id}:r` : "user",
           userMessageId: "steered",
         });
         return sql`INSERT INTO orchestration_v2_projection_runs (run_id, thread_id, ordinal, provider, provider_instance_id, status, requested_at, payload_json) VALUES (${id + ":" + n}, ${id}, ${n}, ${provider}, ${provider}, ${status}, '2026-12-01T00:00:00Z', ${payload})`;
@@ -139,7 +143,8 @@ layer("threadSkillUses", (it) => {
       yield* run(root, 1, "codex", "gpt-6.3-astra");
       yield* run(root, 2, "copilot", "claude-fable-5-2");
       yield* run(root, 3, "copilot", "claude-fable-5-2");
-      yield* run(root, 4, "codex", "unused", "queued");
+      yield* run(root, 4, "copilot", "claude-fable-5-2");
+      yield* run(root, 5, "codex", "unused", "queued");
       yield* run(worker, 1, "codex", "gpt-6.3-astra");
       yield* run(review, 1, "copilot", "unused", "failed");
       yield* run(review, 2, "antigravity", "gemini-4-neon");
@@ -158,7 +163,7 @@ layer("threadSkillUses", (it) => {
         source(root).models.map((m) => [m.model, m.runs, m.fallbackRuns]),
         [
           ["gpt-6.3-astra", 1, 0],
-          ["claude-fable-5-2", 2, 1],
+          ["claude-fable-5-2", 3, 2],
         ],
       );
       assert.equal(source(worker).role, "implementation");
@@ -177,6 +182,65 @@ layer("threadSkillUses", (it) => {
       assert.equal(summary!.skills[0]!.sourceThreadId, automatic);
       assert.equal(own!.activity!.sources[0]!.role, "review");
       assert.isUndefined((yield* read([root])).threads[0]!.activity);
+    }),
+  );
+
+  it.effect("marks only the launched substitute when the user switches before the first run", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const launched = yield* addThread("activity-launched");
+      const switched = yield* addThread("activity-switched");
+      const home = { instanceId: "codex", model: "gpt-6.3-astra" };
+      const substitute = { instanceId: "copilot", model: "gemini-4-neon" };
+      const at = "2026-12-01T00:00:00Z";
+      for (const id of [launched, switched]) {
+        const creation = JSON.stringify({ modelSelection: substitute, launchFallbackFrom: home });
+        yield* sql`INSERT INTO orchestration_events (event_id, aggregate_kind, stream_id, stream_version, event_type, occurred_at, actor_kind, payload_json, metadata_json, application_event_version) VALUES (${id}, 'thread', ${id}, 1, 'thread.created', ${at}, 'server', ${creation}, '{}', 2)`;
+        const modelSelection = id === launched ? substitute : home;
+        const runId = yield* addRun(id, modelSelection.instanceId);
+        yield* sql`UPDATE orchestration_v2_projection_runs SET payload_json = ${JSON.stringify({ modelSelection, startedAt: at })} WHERE run_id = ${runId}`;
+      }
+      const { threads } = yield* readThreadSkillUses({
+        threadIds: [launched, switched],
+        includeActivity: true,
+      });
+      assert.deepEqual(
+        threads.map((t) => t.activity!.sources[0]!.models[0]!.fallbackRuns),
+        [1, 0],
+      );
+    }),
+  );
+
+  it.effect("skips an unoffered prompt requeued behind a live turn", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const id = yield* addThread("activity-requeued");
+      const runId = yield* addRun(id, "codex");
+      const startedAt = "2026-12-01T00:00:00Z";
+      const original = JSON.stringify({
+        id: runId,
+        startedAt,
+        status: "running",
+        activeAttemptId: "busy",
+        modelSelection: { model: "gpt-6.3-astra" },
+      });
+      yield* sql`INSERT INTO orchestration_events (event_id, aggregate_kind, stream_id, stream_version, event_type, occurred_at, actor_kind, payload_json, metadata_json, application_event_version) VALUES ('busy-start', 'thread', ${id}, 1, 'run.updated', ${startedAt}, 'server', ${original}, '{}', 2)`;
+      yield* sql`UPDATE orchestration_v2_projection_runs SET status = 'queued', payload_json = '{"activeAttemptId":"requeued"}' WHERE run_id = ${runId}`;
+      yield* sql`INSERT INTO orchestration_v2_projection_run_attempts (attempt_id, thread_id, run_id, attempt_ordinal, root_node_id, provider, provider_thread_id, status, payload_json) VALUES
+        ('busy', ${id}, ${runId}, 1, 'same-node', 'codex', 'pt', 'cancelled', ${JSON.stringify({ startedAt })}),
+        ('requeued', ${id}, ${runId}, 2, 'same-node', 'codex', 'pt', 'pending', '{}')`;
+      const summary = () =>
+        readThreadSkillUses({ threadIds: [id], includeActivity: true }).pipe(
+          Effect.map((r) => r.threads[0]!.activity!.sources[0]!),
+        );
+      assert.deepEqual(yield* summary(), {
+        threadId: id,
+        role: "implementation",
+        history: "complete",
+        models: [],
+      });
+      yield* sql`UPDATE orchestration_v2_projection_run_attempts SET provider_turn_id = 'accepted' WHERE attempt_id = 'busy'`;
+      assert.equal((yield* summary()).models[0]!.runs, 1);
     }),
   );
 
@@ -206,7 +270,15 @@ layer("threadSkillUses", (it) => {
       ] as const) {
         yield* sql`INSERT INTO orchestration_v2_projection_run_attempts (attempt_id, thread_id, run_id, attempt_ordinal, root_node_id, provider, provider_thread_id, status, payload_json) VALUES (${attempt}, ${id}, ${runId}, ${ordinal}, 'node', ${started ? "codex" : "copilot"}, 'pt', 'failed', ${JSON.stringify({ startedAt: started })})`;
       }
-      yield* sql`INSERT INTO orchestration_events (event_id, aggregate_kind, stream_id, stream_version, event_type, occurred_at, actor_kind, payload_json, metadata_json, application_event_version) VALUES ('first-start', 'thread', ${id}, 1, 'run.updated', ${startedAt}, 'server', ${JSON.stringify(original)}, '{}', 2)`;
+      yield* sql`WITH RECURSIVE earlier(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM earlier WHERE n<1100)
+        INSERT INTO orchestration_events (event_id, aggregate_kind, stream_id, stream_version, event_type, occurred_at, actor_kind, payload_json, metadata_json, application_event_version)
+        SELECT 'older-'||n, 'thread', ${id}, n, 'message.updated', ${startedAt}, 'server', '{}', '{}', 2 FROM earlier`;
+      yield* sql`INSERT INTO orchestration_events (event_id, aggregate_kind, stream_id, stream_version, event_type, occurred_at, actor_kind, payload_json, metadata_json, application_event_version) VALUES ('first-start', 'thread', ${id}, 1101, 'run.updated', ${startedAt}, 'server', ${JSON.stringify(original)}, '{}', 2)`;
+      // A start can be buried under thousands of later messages. Place it
+      // between two long stretches of unrelated activity to exercise paging.
+      yield* sql`WITH RECURSIVE noise(n) AS (VALUES(2) UNION ALL SELECT n+1 FROM noise WHERE n<5000)
+        INSERT INTO orchestration_events (event_id, aggregate_kind, stream_id, stream_version, event_type, occurred_at, actor_kind, payload_json, metadata_json, application_event_version)
+        SELECT 'noise-'||n, 'thread', ${id}, n+1100, 'turn-item.updated', ${startedAt}, 'server', '{}', '{}', 2 FROM noise`;
       const summary = () =>
         readThreadSkillUses({ threadIds: [id], includeActivity: true }).pipe(
           Effect.map((result) => result.threads[0]!.activity!.sources[0]!),

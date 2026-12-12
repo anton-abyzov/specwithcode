@@ -35,7 +35,8 @@ switch the root's branch; the reviewer diffs the branch from where it is.
 ## See which models ran
 
 Open **Models, reviews and skills** (the sparkles in the thread header). The number on
-the button counts distinct confirmed skills. The panel separates implementation, adversarial
+the button counts distinct confirmed skills across the thread, its workers and linked
+reviews. The panel separates implementation, adversarial
 review and advisor runs. Each model shows its provider. A fallback counts once in the total.
 A provider-native task without its own app run is counted as a task. Reading a skill file
 is listed separately from invoking the skill.
@@ -49,7 +50,10 @@ For reports, request `projects.threadSkillUsesRead` with `threadIds` and `includ
 Each thread returns `activity.sources` by thread ID and role. Join skills on `sourceThreadId`.
 When combining overlapping roots, count each source thread once. Models retain raw provider
 and model IDs, the family where known, run and native task counts, and the subset of runs
-marked as fallbacks. Use the source's `history` and the separate model and skill `complete`
+marked as fallbacks. These include launch substitutions and continuations after a provider
+failure or usage limit, including a switch to API credit. Each model and provider counts
+once per run. If steering starts a second model, both models appear for that run.
+Use the source's `history` and the separate model and skill `complete`
 flags to qualify totals. Older servers omit `activity`.
 
 ## Who reviews
