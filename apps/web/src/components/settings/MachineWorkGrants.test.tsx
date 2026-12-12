@@ -436,17 +436,17 @@ describe("who can run work on this Mac", () => {
     }
   });
 
-  it("draws how far work from a machine may travel, in plain words", () => {
+  it("shows the receiving limit on the incoming route", () => {
     const own = workGrantHopPath({ machineLabel: "m4", hopLimit: 2 });
     expect(own.stops.map((stop) => [stop.label, stop.kind])).toEqual([
+      ["Another machine", "earlier"],
       ["m4", "sender"],
       ["This machine", "here"],
-      ["1 more machine", "onward"],
     ]);
-    expect(own.text).toContain("may itself start work on one more machine");
+    expect(own.text).toContain("after one earlier hop");
     const shared = workGrantHopPath({ machineLabel: "Friend", hopLimit: 1 });
-    expect(shared.stops.at(-1)).toEqual({ label: "Another machine", kind: "blocked" });
-    expect(shared.text).toContain("stays here");
+    expect(shared.stops[0]).toEqual({ label: "Another machine", kind: "blocked" });
+    expect(shared.text).toContain("The limit is one hop");
   });
 
   it("lists signed-in sign-ins first and keeps a chosen one the machine dropped", () => {

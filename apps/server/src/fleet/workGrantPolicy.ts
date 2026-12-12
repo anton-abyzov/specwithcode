@@ -239,9 +239,19 @@ export function delegationRefusal(
       : [...refusal.path, ownEnvironmentId],
     labels,
   );
-  return refusal.code === "delegation_cycle"
-    ? `Refused: this launch would loop back to a machine it came from (${path}). Run the work on a machine not on that path, or here.`
-    : `Refused: this launch came through ${path}, ${refusal.hops ?? "too many"} machine hops; this machine allows ${refusal.limit ?? "fewer"} for that sender. Start the work closer to where it began.`;
+  if (refusal.code === "delegation_cycle")
+    return `Refused: this launch would loop back to a machine it came from (${path}). Run the work on a machine not on that path, or here.`;
+  if (refusal.hops === undefined || refusal.limit === undefined)
+    return `Refused: this thread cannot delegate further (${path}). Start a new local thread on a machine with direct access to the destination.`;
+
+  // The receiver is appended for display. Each sender in the checked path
+  // represents one transfer. Returning to the sender can reset only the path.
+  const earlier = refusal.hops - refusal.path.length;
+  const history =
+    earlier > 0
+      ? ` This route omits ${earlier} earlier ${earlier === 1 ? "hop" : "hops"}. Returning to a sender keeps the total.`
+      : "";
+  return `Refused: ${path}. This launch would take ${refusal.hops} hops in total. The limit for this launch is ${refusal.limit}.${history} Start a new local thread on a machine with direct access to the destination.`;
 }
 
 /**
