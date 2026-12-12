@@ -21,6 +21,19 @@ it("only passes the subscription client environment", () => {
   ).toEqual({ HOME: "home" });
 });
 
+it("preserves Windows runtime paths without forwarding credentials", () => {
+  const paths = {
+    Path: "bin",
+    USERPROFILE: "home",
+    APPDATA: "profile",
+    LOCALAPPDATA: "local",
+    SystemRoot: "win",
+    TEMP: "temp",
+    TMP: "tmp",
+  };
+  expect(memoEnvironment({ ...paths, OpenAI_Api_Key: "secret" })).toEqual(paths);
+});
+
 it.effect("checks account and modality before sending native audio on an ephemeral turn", () =>
   Effect.gen(function* () {
     if ((yield* HostProcessPlatform) === "win32") return;
@@ -28,7 +41,7 @@ it.effect("checks account and modality before sending native audio on an ephemer
       const dir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "memo-test-"));
       try {
         const binary = NodePath.join(dir, "client");
-        for (const mode of ["ok", "apiKey", "text", "error", "custom", "mcp", "tool"]) {
+        for (const mode of ["ok", "apiKey", "text", "error", "custom", "mcp", "tool", "hooks"]) {
           await NodeFSP.writeFile(
             binary,
             `#!/usr/bin/env node
@@ -40,13 +53,14 @@ require("node:readline").createInterface({input:process.stdin}).on("line",line=>
  if(!["features.shell_tool=false","features.hooks=false","features.apps=false","features.plugins=false","mcp_servers={}"].every(arg=>process.argv.includes(arg))) process.exit(2);
  const result={
    initialize:{},
-   "config/read":{config:mode==="custom"?{openai_base_url:"https://invalid.example"}:mode==="mcp"?{mcp_servers:{configured:{}}}:{}},
+   "config/read":{config:mode==="custom"?{openai_base_url:"https://invalid.example"}:mode==="mcp"?{mcp_servers:{configured:{},"demo.local":{enabled:true}}}:mode==="hooks"?{features:{hooks:true}}:{}},
    "account/read":{account:{type:mode==="apiKey"?"apiKey":"chatgpt"}},
    "model/list":{data:[{model:"gpt-6.3-astra",inputModalities:mode==="text"?["text"]:["audio"]}]},
    "thread/start":{model:p.model,thread:{id:"t"}},
    "turn/start":{}
  }[method];
- if(method==="thread/start" && (!p.ephemeral||p.sandbox!=="read-only"||p.modelProvider!=="openai")) process.exit(2);
+ if(method==="thread/start" && mode==="mcp" && (p.config.mcp_servers?.configured?.enabled!==false || p.config.mcp_servers?.["demo.local"]?.enabled!==false))process.exit(2);
+ if(method==="thread/start" && (p.approvalPolicy!=="untrusted"||!p.ephemeral||p.sandbox!=="read-only"||p.modelProvider!=="openai")) process.exit(2);
  emit({id,result});
  if(method==="turn/start"){
    if(mode==="tool") emit({method:"item/started",params:{threadId:"t",item:{type:"commandExecution"}}});
@@ -58,7 +72,7 @@ require("node:readline").createInterface({input:process.stdin}).on("line",line=>
             { mode: 0o700 },
           );
           const call = analyzeMemo(binary, dir, "original.m4a", "audio", AbortSignal.timeout(3000));
-          if (mode === "ok")
+          if (mode === "ok" || mode === "mcp")
             await expect(call).resolves.toEqual({ answer: "ok", request: "review me" });
           else await expect(call).rejects.toThrow("Subscription audio unavailable");
         }
