@@ -210,6 +210,9 @@ describe("a Copilot quota reply in the fallback chain", () => {
       const grok = withWindow(provider("grok", "grok", now), neon, 16);
       const paid = withWindow(provider("acpRegistry_gemini_cli", "acpRegistry", now), neon, 0);
       const selection = { instanceId: source.instanceId, model: neon };
+      const other = { instanceId: agy.instanceId, model: neon };
+      const author = { instanceId: claudeId, model: "claude-opus-5-5" };
+      const astra = { instanceId: codexId, model: "gpt-6.3-astra" };
       const failure = usageLimitReplyFailure(COPILOT_QUOTA_REPLY, now)!;
       const thread = {
         ...stopped(workerId, source.instanceId, "review", failure.resetAt ?? null, failure.message),
@@ -220,7 +223,7 @@ describe("a Copilot quota reply in the fallback chain", () => {
           moved: false,
           tier: null,
           selection,
-          baseline: { instanceId: claudeId, model: "claude-opus-5-5" },
+          baseline: author,
           escalation: null,
           billing: "unknown",
           reason: "Independent review",
@@ -233,10 +236,17 @@ describe("a Copilot quota reply in the fallback chain", () => {
         ...DEFAULT_SERVER_SETTINGS,
         threadModelMode: "tracks" as const,
         providerLimitAction: "switch" as const,
-        adversarialReview: { ...DEFAULT_SERVER_SETTINGS.adversarialReview, reviewers: [selection] },
+        adversarialReview: {
+          ...DEFAULT_SERVER_SETTINGS.adversarialReview,
+          reviewers: [selection, author, astra],
+        },
       };
       const options = { resetAttempted: false };
-      const providers = [source, paid, grok, agy, claudeReady];
+      const outsideFamily = [
+        withWindow(claudeReady, author.model, 20),
+        withWindow(codexSpent, astra.model, 10),
+      ];
+      const providers = [source, paid, grok, agy, ...outsideFamily];
       const continuation = (instanceId: string) => ({
         type: "switch",
         command: {
@@ -303,7 +313,43 @@ describe("a Copilot quota reply in the fallback chain", () => {
           ]),
         }),
       ).toMatchObject(continuation("grok"));
-      expect(providerLimitStep(thread, [source, paid, claudeReady], rule, now, options)).toBeNull();
+      // Both later Review rows have room but the Google lock excludes them.
+      // Naming a source cannot override a hold, an exclusion or paid billing.
+      const named = {
+        ...rule,
+        adversarialReview: {
+          ...rule.adversarialReview,
+          reviewers: [selection, other, author, astra],
+        },
+      };
+      const locked = [
+        source,
+        paid,
+        agy,
+        { ...grok, auth: { status: "authenticated" as const, type: "apiKey" } },
+        ...outsideFamily,
+      ];
+      expect(
+        providerLimitStep(thread, locked, named, now, {
+          ...options,
+          failedTargets: new Set([fallbackSelectionKey(other)]),
+        }),
+      ).toBeNull();
+      expect(
+        providerLimitStep(
+          thread,
+          locked,
+          { ...named, providerLimitExcludedModels: [other] },
+          now,
+          options,
+        ),
+      ).toBeNull();
+      expect(
+        providerLimitStep(thread, locked, named, now, {
+          ...options,
+          limited: new Set([agy.instanceId]),
+        }),
+      ).toBeNull();
       for (const providerLimitAction of ["ask", "wait"] as const)
         expect(
           providerLimitStep(thread, providers, { ...rule, providerLimitAction }, now, options),
