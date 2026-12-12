@@ -193,6 +193,7 @@ export const UsageSource = Schema.Struct({
       turns: NonNegativeInt,
       partial: NonNegativeInt,
       missing: NonNegativeInt,
+      unpriced: NonNegativeInt,
       tokens: NonNegativeInt,
     }),
   ),

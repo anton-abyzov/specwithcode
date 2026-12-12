@@ -108,6 +108,17 @@ const antigravityWindows: ServerProviderUsageLimits["windows"] = [
 ];
 
 describe("providerUsageReading", () => {
+  it("links Devin to its plan without inventing a quota", () => {
+    expect(
+      providerUsageReading(
+        provider("acpRegistry_devin", "acpRegistry", undefined, { displayName: "Devin" }),
+        now,
+      ),
+    ).toMatchObject({
+      kind: "not-reported",
+      link: { url: "https://windsurf.com/subscription/manage-plan" },
+    });
+  });
   it("room: Claude keeps today's account-wide number and drops the Fable group", () => {
     const reading = providerUsageReading(claude, now);
     expect(reading).toEqual({

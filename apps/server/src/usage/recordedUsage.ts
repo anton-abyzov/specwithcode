@@ -101,6 +101,7 @@ export function recordedSources(
       tokens: number;
       partial: number;
       missing: number;
+      unpriced: number;
       turns: number;
       sessions: Set<string>;
     }
@@ -124,6 +125,7 @@ export function recordedSources(
       tokens: 0,
       partial: 0,
       missing: 0,
+      unpriced: 0,
       turns: 0,
       sessions: new Set<string>(),
     };
@@ -170,6 +172,7 @@ export function recordedSources(
       )
     )
       continue;
+    if (aggregator.lastUnpriced) group.unpriced++;
     if (partial) group.partial++;
     group.tokens += inputTokens + outputTokens;
     group.sessions.add(row.thread);
@@ -177,7 +180,10 @@ export function recordedSources(
   }
   const sources: UsageSource[] = Array.from(
     groups,
-    ([resolvedHomePath, { provider, name, turns, partial, missing, tokens, sessions }]) => ({
+    ([
+      resolvedHomePath,
+      { provider, name, turns, partial, missing, unpriced, tokens, sessions },
+    ]) => ({
       fingerprint: { hostId, provider, resolvedHomePath, volumeId: "" },
       status: partial || missing ? "partial" : "ok",
       scannedFiles: 0,
@@ -185,7 +191,7 @@ export function recordedSources(
       malformedRecords: 0,
       distinctSessions: sessions.size,
       message: null,
-      recorded: { name, turns, partial, missing, tokens },
+      recorded: { name, turns, partial, missing, unpriced, tokens },
     }),
   );
   return { sources, deepSeekSessions };

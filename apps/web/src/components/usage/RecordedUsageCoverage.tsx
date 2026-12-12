@@ -26,16 +26,16 @@ export function RecordedUsageCoverage({
     <section className="grid gap-2 rounded-xl border border-border p-4">
       <h2 className="text-sm font-medium text-foreground">Turns recorded by Persi</h2>
       <p className="text-xs text-muted-foreground">
-        These sources contribute to the totals above. Counts cover the full date range across all
-        models. Partial turns include only reported tokens. Missing turns add nothing. Account
-        balances and resets appear under Limits.
+        Counts cover all models in the selected date range. Partial turns contribute only known
+        tokens. Missing turns have no counts. Unpriced turns contribute tokens only. See Limits for
+        account balances and resets.
       </p>
       <div className="overflow-x-auto">
         <table className="w-full text-right text-xs tabular-nums">
           <thead className="text-muted-foreground">
             <tr>
               <th className="text-left font-medium">Source</th>
-              {["Tokens", "Turns", "Partial", "Missing"].map((title) => (
+              {["Tokens", "Turns", "Partial", "Missing", "Unpriced"].map((title) => (
                 <th key={title} className="px-2 py-1 font-medium">
                   {title}
                 </th>
@@ -52,7 +52,7 @@ export function RecordedUsageCoverage({
                 <td className="px-2">
                   {row.missing === row.turns ? "Unknown" : row.tokens.toLocaleString()}
                 </td>
-                {[row.turns, row.partial, row.missing].map((count, index) => (
+                {[row.turns, row.partial, row.missing, row.unpriced].map((count, index) => (
                   <td className="px-2" key={index}>
                     {count.toLocaleString()}
                   </td>
