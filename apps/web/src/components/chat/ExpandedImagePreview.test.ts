@@ -12,6 +12,7 @@ import type { ComposerFileAttachment } from "../../composerDraftStore";
 import {
   wrapExpandedImageIndex,
   attachVideoThumbnail,
+  buildAttachmentVideoPreview,
   buildExpandedImagePreview,
   resolveMarkdownMediaPreview,
 } from "./ExpandedImagePreview";
@@ -74,6 +75,33 @@ describe("resolveMarkdownMediaPreview", () => {
         hostOnly: true,
       },
     ]);
+  });
+});
+
+describe("buildAttachmentVideoPreview", () => {
+  it("uses the owning machine for a saved video and skips unavailable downloads", () => {
+    const environmentId = EnvironmentId.make("remote");
+    const video = {
+      type: "file" as const,
+      id: "video-1",
+      name: "demo.mp4",
+      mimeType: "video/mp4",
+      sizeBytes: 42,
+    };
+
+    expect(buildAttachmentVideoPreview(environmentId, video)?.images[0]).toMatchObject({
+      src: null,
+      type: "video",
+      actionsSource: {
+        asset: {
+          environmentId,
+          resource: { _tag: "attachment", attachmentId: video.id, fileName: video.name },
+        },
+      },
+    });
+    expect(
+      buildAttachmentVideoPreview(environmentId, { ...video, downloadable: false }),
+    ).toBeNull();
   });
 });
 
