@@ -14,7 +14,7 @@ import * as Tracer from "effect/Tracer";
 
 import Migration0074 from "../persistence/Migrations/074_ShellReadIndexes.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
-import { selectBackgroundBusyThreads } from "../serviceUpdate/ServiceUpdatePreparation.ts";
+import { selectBackgroundBusyThreads } from "../serviceUpdate/ServiceUpdateBackgroundWork.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import {
   PREVIOUS_ACTIVE_LOCATION_FILTER,
@@ -473,15 +473,32 @@ it.effect(
           id,
         );
       }
-      assert.deepStrictEqual(busyIds(yield* selectBackgroundBusyThreads(sql)), previousBusy);
+      const allIds = (yield* rowsOf(
+        "SELECT thread_id FROM orchestration_v2_projection_threads",
+      )).map((row) => String(row.thread_id));
+      assert.deepStrictEqual(
+        busyIds(yield* selectBackgroundBusyThreads(sql, new Set(allIds))),
+        previousBusy,
+      );
+      const candidates = new Set([...sampleIds, ...previousBusy.slice(1)]);
+      const busyQuery = selectBackgroundBusyThreads(sql, candidates);
+      assert.deepStrictEqual(
+        busyIds(yield* busyQuery),
+        previousBusy.filter((id) => candidates.has(id)),
+      );
 
-      const plan = (statement: string, params: ReadonlyArray<string> = []) =>
+      const plan = (statement: string, params: ReadonlyArray<unknown> = []) =>
         sql
           .unsafe<{ readonly detail: string }>(`EXPLAIN QUERY PLAN ${statement}`, params)
           .pipe(Effect.map((rows) => rows.map((row) => row.detail).join("\n")));
-      const busyPlan = yield* plan(PREVIOUS_BACKGROUND_BUSY_SQL);
+      const [busySql, busyParams] = busyQuery.compile();
+      const busyPlan = yield* plan(busySql, busyParams);
       assert.include(busyPlan, "orchestration_v2_projection_nodes_live_subagent_idx");
       assert.notMatch(busyPlan, /SCAN n$/m);
+      assert.include(
+        busyPlan,
+        "orchestration_v2_projection_provider_threads_thread_idx (thread_id=?)",
+      );
       const pagePlan = yield* plan(pageStatement as string, ["[]"]);
       for (const name of INDEX_NAMES.slice(1)) assert.include(pagePlan, name);
       assert.match(pagePlan, /SEARCH t USING INDEX \S+ \(thread_id=\?\)/);
