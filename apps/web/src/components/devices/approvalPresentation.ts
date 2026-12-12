@@ -21,19 +21,22 @@ export async function shouldPromptHere(host: EnvironmentId, local: boolean) {
 // A renderer has several independent host pollers. Only the first may interrupt.
 // A concurrent list stays available in Settings instead of opening another modal
 // when this one closes. No dismissal or approval is sent for those other hosts.
-let occupied = false;
+let owner: symbol | null = null;
 export function useApprovalSlot(key: string | null) {
-  const [selected, select] = useState<string | null>(null);
+  const [token] = useState(() => Symbol());
+  const [selected, select] = useState(false);
+  const open = key !== null;
+  // Keep the dialog (and any in-flight action) mounted across changes to this
+  // host's list. Only the code field resets when the requests change.
   useEffect(() => {
-    if (key === null || occupied) {
-      select(null);
-      return;
-    }
-    occupied = true;
-    select(key);
+    if (!open) return;
     return () => {
-      occupied = false;
+      if (owner === token) owner = null;
     };
-  }, [key]);
-  return key !== null && selected === key;
+  }, [open, token]);
+  useEffect(() => {
+    if (key !== null && owner === null) owner = token;
+    select(owner === token);
+  }, [key, token]);
+  return open && selected;
 }

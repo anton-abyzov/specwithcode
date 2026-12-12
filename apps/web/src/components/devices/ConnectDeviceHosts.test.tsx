@@ -150,9 +150,9 @@ vi.mock("../../studio/connectDevices", async () => {
         };
         return { status: "approved", device };
       },
-      later: async (_environmentId: string, requests: ReadonlyArray<string>) => {
+      later: async (environmentId: string, requests: ReadonlyArray<string>) => {
         if (world.state.laterFails) throw new Error("offline");
-        world.state.log.push(`later ${requests.join(" ")}`);
+        world.state.log.push(`later ${environmentId} ${requests.join(" ")}`);
         // The machine keeps the device of each request that still waits.
         const devices = world.state.pending.flatMap((request) =>
           requests.includes(request.id) && request.device ? [request.device] : [],
@@ -436,7 +436,7 @@ describe("Later kept by the machine (1447)", () => {
       "Deny turns it away for a day. Later hides this request for m4 across devices.",
     );
     await press("Later");
-    expect(world.state.log).toEqual(["later request-a"]);
+    expect(world.state.log).toEqual(["later env-m4 request-a"]);
     expect(prompt()).toBeNull();
     // Another window of the same machine: nothing in its own storage.
     await unmount();
@@ -627,10 +627,28 @@ describe("one active approval surface", () => {
     expect(rows()).toEqual([first.id]);
     expect(prompt()?.textContent).toContain("code for m4");
     await press("Later");
-    expect(world.state.log).toEqual(["later request-a"]);
+    expect(world.state.log).toEqual(["later env-m4 request-a"]);
     await machineChanged();
     expect(prompt()).toBeNull();
     expect(world.state.otherPending).toEqual([first]);
+  });
+
+  it("keeps the active host and dialog when two lists change together", async () => {
+    remote();
+    await mount(() => (
+      <>
+        <DeviceApprovalPromptHost />
+        <DeviceApprovalNoticesHost />
+      </>
+    ));
+    const active = prompt();
+    expect(active?.textContent).toContain("code for m5");
+    world.state.pending = [first];
+    world.state.otherPending = [first, second];
+    await machineChanged();
+    expect(prompt() === active).toBe(true);
+    expect(rows()).toEqual([first.id, second.id]);
+    expect(prompt()?.textContent).toContain("code for m5");
   });
 
   it("excludes expired requests and clears input on replacement or loss of focus", async () => {

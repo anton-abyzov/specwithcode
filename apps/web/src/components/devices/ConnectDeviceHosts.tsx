@@ -316,7 +316,7 @@ function DeviceApprovalPromptOn({
   const [closed, setClosed] = useState<ReadonlySet<string>>(NO_LATER);
   // Devices allowed while this pop-up is open, so it can say which one a code let in.
   const [allowed, setAllowed] = useState<ReadonlyArray<ConnectDevice>>([]);
-  const [, expire] = useState(0);
+  const [expiryTick, expire] = useState(0);
   const now = Date.now();
   const requests =
     environmentId === null || snapshot === null || !snapshot.canApprove
@@ -329,7 +329,7 @@ function DeviceApprovalPromptOn({
     if (!Number.isFinite(earliest)) return;
     const timer = window.setTimeout(() => expire((n) => n + 1), Math.max(0, earliest - Date.now()));
     return () => window.clearTimeout(timer);
-  }, [earliest]);
+  }, [earliest, expiryTick]);
   const open = requests.length > 0;
   const selected = useApprovalSlot(
     open ? JSON.stringify([environmentId, ...requests.map((r) => r.id).sort()]) : null,
