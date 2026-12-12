@@ -19,7 +19,9 @@ describe("museTurnProviderFailure", () => {
     "No credits remaining",
     "API error 403: This Muse model is not available to the signed-in account.",
     "You have no active subscription.",
-    "This Muse model is not available to the signed-in account. Refresh Providers or check the Muse Code plan.",
+    "Error: No credits remaining",
+    "API error: Insufficient credits",
+    "API error 400 [request_id=fixture]: Insufficient credits",
   ])("routes a model refusal to fallback: %s", (message) => {
     const failure = (kind: string) =>
       museTurnProviderFailure(

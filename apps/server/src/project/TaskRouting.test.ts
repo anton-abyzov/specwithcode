@@ -11,7 +11,8 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as TestClock from "effect/testing/TestClock";
 
-import { UnopenableHolds } from "../orchestration-v2/UnopenableHolds.ts";
+import { fallbackSelectionKey } from "@specweave-studio/shared/modelTiers";
+import { LimitSourceHoldsShared, UnopenableHolds } from "../orchestration-v2/UnopenableHolds.ts";
 import { UNOPENABLE_HOLD_MS } from "../orchestration-v2/unopenableFallback.ts";
 import { projectFixture } from "./ProjectWorkspace.testkit.ts";
 import type * as ServerSettings from "../serverSettings.ts";
@@ -301,6 +302,20 @@ it.effect("starts a Tracks project's worker on the first available Daily entry",
     assert.isTrue(decision?.moved);
     assert.strictEqual(decision?.selection.instanceId, claudeMax);
     assert.strictEqual(decision?.selection.model, "claude-opus-5-5");
+  }),
+);
+
+it.effect("skips only the refused model even when the account has room", () =>
+  Effect.gen(function* () {
+    const key = fallbackSelectionKey({ instanceId: claudeMax, model: "claude-opus-5-5" });
+    const decision = yield* routeWithJev(jevAnswering("routine", 1).send, "complex").pipe(
+      Effect.provideService(LimitSourceHoldsShared, {
+        get: Effect.succeed(new Map([[key, Number.MAX_SAFE_INTEGER]])),
+        set: () => Effect.void,
+      }),
+    );
+    assert.strictEqual(decision?.selection.model, "claude-sonnet-5-5");
+    assert.strictEqual(decision?.selection.instanceId, claudeMax);
   }),
 );
 

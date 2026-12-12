@@ -288,6 +288,7 @@ export interface ResolveLaneRoutingInput {
   readonly policy: Pick<TaskRoutingSettings, "excludedProviders" | "escalate"> &
     Partial<Pick<TaskRoutingSettings, "minimumTier" | "paidApi" | "mode" | "spendExpiringQuota">>;
   readonly switchAtPercent?: number | null | undefined;
+  readonly heldSelections?: ReadonlySet<string> | undefined;
   readonly limitedInstanceIds?: ReadonlySet<string> | undefined;
   readonly runnableInstanceIds?: ReadonlySet<string> | undefined;
 }
@@ -337,6 +338,7 @@ export function laneEntryUnavailable(
     | "nowMs"
     | "policy"
     | "switchAtPercent"
+    | "heldSelections"
     | "limitedInstanceIds"
     | "runnableInstanceIds"
   >,
@@ -353,6 +355,11 @@ export function laneEntryUnavailable(
   if (input.runnableInstanceIds && !input.runnableInstanceIds.has(provider.instanceId))
     return "cannot run workers here";
   if (isGeminiSpendProvider(provider)) return "Gemini and Vertex are never picked automatically";
+  if (
+    input.heldSelections?.has(selectionKey(selection)) ||
+    input.heldSelections?.has(selectionKey({ instanceId: provider.instanceId, model: model.slug }))
+  )
+    return "model at its usage limit";
   if (input.limitedInstanceIds?.has(provider.instanceId)) return "at its usage limit";
   if (!canTakeTurn(provider))
     return provider.auth.status === "unauthenticated" ? "signed out" : "not ready";

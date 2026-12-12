@@ -57,8 +57,10 @@ export function findMuseTurnFailure(cause: unknown): MuseTurnFailure | undefined
 const QUOTA_TEXT =
   /^(?:API error |HTTP |Error: )*429\b[^:\n]*:\s*[^'"`\n]*?\b(?:(?:subscription |usage )?quota (?:exhausted|exceeded)|rate limit (?:exceeded|reached))\b/iu;
 // Only a provider status line or a direct refusal, never a tool diagnostic.
-const BILLING_STATUS = /^(?:API error |HTTP |Error: )*402\b/iu;
-const REFUSAL_PREFIX = /^(?:API error |HTTP |Error: )*(?:403|429)\b[^:\n]*:\s*/iu;
+const BILLING_STATUS =
+  /^(?:Error: )?(?:(?:API error |HTTP )402\b|402(?:\s*[:[]| Payment Required\b))/iu;
+const REFUSAL_PREFIX =
+  /^(?:Error:\s*)?(?:API error:\s*|(?:API error |HTTP )?(?:400|403|429)\b[^:\n]*:\s*)?/iu;
 const PLAN_REFUSAL =
   /^(?:(?:you have|you are|your account has) )?(?:no (?:active )?(?:credits?|(?:Muse Code )?subscription|plan)|out of credits|insufficient credits|(?:Muse Code )?(?:subscription|plan) required|credits exhausted|this Muse model is not available to the signed-in account)\b/iu;
 const TEXT_QUOTA_KINDS: ReadonlySet<string> = new Set(["modelError"]);

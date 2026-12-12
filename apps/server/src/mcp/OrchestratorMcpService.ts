@@ -10,7 +10,7 @@ import {
 import { openDecisionOf } from "../orchestration-v2/openDecisionNote.ts";
 import { simulatedUsageLimitInstances } from "../orchestration-v2/ProviderFailure.ts";
 import { ProviderFallbackEnv } from "../orchestration-v2/ProviderFallbackWorker.ts";
-import { usageLimitHeldInstances } from "../orchestration-v2/UnopenableHolds.ts";
+import { heldInstances } from "../orchestration-v2/UnopenableHolds.ts";
 import { readIncrementReviewPolicy } from "../review/incrementReview.ts";
 import { readBranchReviewRounds } from "../review/reviewBranch.ts";
 import { REVIEW_SKILL_LOAD_LINE, reviewSkillHintWith } from "./reviewSkillHint.ts";
@@ -2355,7 +2355,7 @@ const make = Effect.gen(function* () {
       // Read after the refresh: a reading newer than the clock counts as unknown.
       const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
       const limited = new Set<string>(simulatedUsageLimitInstances(yield* ProviderFallbackEnv));
-      for (const instanceId of yield* usageLimitHeldInstances(nowMs)) limited.add(instanceId);
+      for (const instanceId of yield* heldInstances(nowMs)) limited.add(instanceId);
       return reviewDelegationTarget({
         providers,
         author: input.parent.thread.modelSelection,
@@ -3001,7 +3001,7 @@ const make = Effect.gen(function* () {
         const { scope, parent, project, providers } = input.context;
         const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
         const limited = new Set<string>(simulatedUsageLimitInstances(yield* ProviderFallbackEnv));
-        for (const instanceId of yield* usageLimitHeldInstances(nowMs)) limited.add(instanceId);
+        for (const instanceId of yield* heldInstances(nowMs)) limited.add(instanceId);
         // The child runs approval-required in the caller's checkout. An
         // advisor is a delegate worker: the narrow mode does not thin its pick.
         const runnable = projectCompatibleProviders({

@@ -36,7 +36,7 @@ const record = (value: unknown): Record<string, unknown> =>
 /**
  * Reads one run of `muse usage --json`. Undefined when the run says nothing
  * either way (a network failure, a version that prints something else): the
- * caller then keeps what the host's model list says.
+ * caller then requires host usage evidence before offering Full.
  */
 export function museCliAccount(
   run: { readonly exitCode: number; readonly stdout: string; readonly stderr: string },
@@ -60,9 +60,12 @@ export function museCliAccount(
     (value): value is string => typeof value === "string" && value.trim() !== "",
   );
   const limits = museUsageFromCliJson(run.stdout, nowMs);
+  const noPlan =
+    answer.reason === "no_plan" ||
+    (answer.allowance === null && tier === undefined && limits === undefined);
   return {
     signedIn: true,
-    ...(answer.reason === "no_plan" ? { noPlan: true } : {}),
+    ...(noPlan ? { noPlan: true } : {}),
     ...(tier === undefined ? {} : { plan: tier.trim() }),
     ...(limits === undefined ? {} : { limits }),
   };

@@ -60,6 +60,9 @@ describe("museCliAccount", () => {
 
   it("is signed in without a plan when the account has no allowance to show", () => {
     const stdout = JSON.stringify({ schemaVersion: 1, allowance: null, reason: "no_plan" });
+    expect(
+      museCliAccount({ exitCode: 0, stdout: '{"allowance":null}', stderr: "" }, 5)?.noPlan,
+    ).toBe(true);
     expect(museCliAccount({ exitCode: 0, stdout, stderr: "" }, 5)).toEqual({
       signedIn: true,
       noPlan: true,
