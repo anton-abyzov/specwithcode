@@ -247,10 +247,9 @@ export const layerHandlers = WsMcpSignInRpcGroup.middleware(RpcInstrumentation).
         Effect.gen(function* () {
           const status = tools.flow.status();
           if (!input.includeCopilotFailures) return status;
-          const rows = yield* Effect.tryPromise({
-            try: tools.copilotFailures,
-            catch: () => failure("Could not read Copilot sign-in records."),
-          });
+          // A missing Copilot snapshot must not interrupt another tool's active flow.
+          const rows = yield* Effect.promise(() => tools.copilotFailures().catch(() => undefined));
+          if (rows === undefined) return status;
           return {
             ...status,
             copilotFailures: rows,

@@ -829,6 +829,7 @@ export function ConnectionMatrix({
           {tx("Connection limit reached. Results are incomplete.")}
         </p>
       )}
+      {signInBar}
       {names.length === 0 ? (
         <p role="status">
           {issues.length || otherIssues.length || snapshot.truncated
@@ -908,7 +909,6 @@ export function ConnectionMatrix({
               ))}
             </div>
           </div>
-          {signInBar}
           {shownRows.length === 0 ? (
             <div role="status" className="connection-empty">
               {renderRich(tx("No connections match these filters.{button}"), {

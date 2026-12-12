@@ -45,13 +45,16 @@ const IDLE: McpSignInFlowState = {
 };
 
 /** Tools that record each call instead of running a CLI. */
-const fakeTools = () => {
+const fakeTools = (status: McpSignInFlowState = IDLE, unreadable = false) => {
   const calls: Array<string> = [];
   const layer = Layer.succeed(McpSignInRpc.McpSignInTools, {
-    copilotFailures: async () => [
-      { homeId: "first", name: "hf", reason: "Cancelled", failedAt: 12 },
-      { homeId: "second", name: "hf", reason: "Expired", failedAt: 13 },
-    ],
+    copilotFailures: async () => {
+      if (unreadable) throw new SyntaxError("Malformed Copilot state");
+      return [
+        { homeId: "first", name: "hf", reason: "Cancelled", failedAt: 12 },
+        { homeId: "second", name: "hf", reason: "Expired", failedAt: 13 },
+      ];
+    },
     clearCopilotFailure: async (name, id) => {
       calls.push("clear " + name + " " + id);
     },
@@ -68,7 +71,7 @@ const fakeTools = () => {
         calls.push(`start ${tool}:${name} in ${cwd}`);
         return { ...IDLE, flowId: "f1", phase: "starting", tool, name };
       },
-      status: () => IDLE,
+      status: () => status,
       submit: () => {
         calls.push("submit");
         throw new McpSignInRefused("Paste the whole address from the browser's address bar.");
@@ -260,5 +263,25 @@ it.effect("refuses a paired device with settings write permission", () =>
     }).pipe(Effect.flip);
     expect(refused._tag).toBe("EnvironmentAuthorizationError");
     expect(tools.calls).toEqual([]);
+  }).pipe(Effect.scoped),
+);
+
+it.effect("keeps the active browser link available when Copilot state is unreadable", () =>
+  Effect.gen(function* () {
+    for (const tool of ["codex", "claude"] as const) {
+      const status: McpSignInFlowState = {
+        ...IDLE,
+        flowId: "f1",
+        phase: "waiting",
+        tool,
+        name: "hf",
+        link: "https://example.test/login",
+      };
+      const tools = fakeTools(status, true);
+      const client = yield* clientFor([AuthSettingsWriteScope], tools.layer);
+      expect(yield* client[WS_METHODS.mcpSignInStatus]({ includeCopilotFailures: true })).toEqual(
+        status,
+      );
+    }
   }).pipe(Effect.scoped),
 );
