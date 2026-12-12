@@ -13,7 +13,7 @@
  * @module UsageService
  */
 import * as SqlClient from "effect/sql/SqlClient";
-import { readRecordedTurns, recordedSources } from "./recordedUsage.ts";
+import { readRecordedTurns, recordedSources, type RecordedTurn } from "./recordedUsage.ts";
 import * as NodeOS from "node:os";
 
 import {
@@ -175,6 +175,8 @@ export interface UsageRecordSource {
 }
 
 export interface UsageRecordVisitor {
+  /** Use the same turn snapshot as the report consuming the transcripts. */
+  readonly recordedTurns?: readonly RecordedTurn[];
   /** `sourceIndex` names the folder `onSource` described just before its first record. */
   readonly onRecord: (
     record: UsageRecord,
@@ -952,15 +954,17 @@ const makeService = Effect.fn("UsageService.make")(function* (sql?: SqlClient.Sq
       modelAliases: resolveModelAliases(settings.usageModelAliases),
     });
 
-    const turns = sql
-      ? yield* readRecordedTurns(
-          sql,
-          DateTime.formatIso(DateTime.makeUnsafe(windowStartMs)),
-          DateTime.formatIso(
-            DateTime.makeUnsafe(Date.parse(input.untilDay + "T00:00:00Z") + 2 * 86400000),
-          ),
-        )
-      : [];
+    const turns =
+      visit?.recordedTurns ??
+      (sql
+        ? yield* readRecordedTurns(
+            sql,
+            DateTime.formatIso(DateTime.makeUnsafe(windowStartMs)),
+            DateTime.formatIso(
+              DateTime.makeUnsafe(Date.parse(input.untilDay + "T00:00:00Z") + 2 * 86400000),
+            ),
+          )
+        : []);
     const { sources, deepSeekSessions } = recordedSources(
       turns,
       settings.providerInstances,

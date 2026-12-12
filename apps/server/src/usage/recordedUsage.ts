@@ -2,7 +2,7 @@ import {
   ModelSelection,
   TurnTokenUsage,
   UsageReadError,
-  type ServerSettings,
+  type ProviderInstanceConfig,
   type UsageProviderKind,
   type UsageSource,
   type UsageSummaryInput,
@@ -17,7 +17,7 @@ import type * as SqlClient from "effect/sql/SqlClient";
 import { makeDayFormatter, type UsageAggregator } from "./usageAggregation.ts";
 import { speedOf } from "./projectUsageAggregation.ts";
 
-type Instances = ServerSettings["providerInstances"];
+type Instances = Readonly<Record<string, ProviderInstanceConfig>>;
 export function deepSeekInstance(instances: Instances, id: string): boolean {
   const instance = instances[id];
   return instance
@@ -38,7 +38,11 @@ export function recordedKind(instances: Instances, id: string): UsageProviderKin
       (!instance && /^acpRegistry_github_copilot(_\d+)?$/.test(id))
     )
       return "copilot";
-    if (isLocalDeepSeekHarnessCommand(config?.commandPath)) return "deepseek";
+    if (
+      typeof config?.commandPath === "string" &&
+      isLocalDeepSeekHarnessCommand(config.commandPath)
+    )
+      return "deepseek";
     if (
       config?.agentId === "gemini" ||
       config?.agentId === "gemini-cli" ||
@@ -59,10 +63,26 @@ export interface RecordedTurn {
   selection: string | null;
   native: string | null;
   nativeTurn: string | null;
+  project?: string | null;
 }
 
 const decodeUsage = Schema.decodeUnknownOption(Schema.fromJsonString(TurnTokenUsage));
 const decodeSelection = Schema.decodeUnknownOption(Schema.fromJsonString(ModelSelection));
+
+/** Same identity as project usage. Imported copies can carry a new local turn id. */
+export function* uniqueTurns(rows: readonly RecordedTurn[]) {
+  const seen = new Set<string>();
+  for (const row of rows) {
+    const identity = JSON.stringify(
+      row.native && row.nativeTurn
+        ? [row.instance, row.native, row.nativeTurn]
+        : [row.instance, row.id],
+    );
+    if (seen.has(identity)) continue;
+    seen.add(identity);
+    yield row;
+  }
+}
 
 export function recordedSources(
   rows: readonly RecordedTurn[],
@@ -86,8 +106,7 @@ export function recordedSources(
     }
   >();
   const deepSeekSessions = new Set<string>();
-  const seen = new Set<string>();
-  for (const row of rows) {
+  for (const row of uniqueTurns(rows)) {
     const provider = recordedKind(instances, row.instance);
     if (!provider) continue;
     const at = Date.parse(row.at);
@@ -98,13 +117,6 @@ export function recordedSources(
         : day(at) < input.sinceDay || day(at) > input.untilDay
     )
       continue;
-    const identity = JSON.stringify(
-      row.native && row.nativeTurn
-        ? [row.instance, row.native, row.nativeTurn]
-        : [row.instance, row.id],
-    );
-    if (seen.has(identity)) continue;
-    seen.add(identity);
     const source = stateDir + "/recorded/" + row.instance;
     const group = groups.get(source) ?? {
       provider,
@@ -181,7 +193,7 @@ export function recordedSources(
 
 export const readRecordedTurns = (sql: SqlClient.SqlClient, since: string, until: string) =>
   sql<RecordedTurn>`
-    SELECT pt.provider_turn_id AS id, a.provider_instance_id AS instance, pt.thread_id AS thread,
+    SELECT t.project_id AS project, pt.provider_turn_id AS id, a.provider_instance_id AS instance, pt.thread_id AS thread,
       COALESCE(pt.completed_at,pt.started_at) AS at,
       json_extract(pt.payload_json,'$.turnTokenUsage') AS usage,
       json_extract(r.payload_json,'$.modelSelection') AS selection,
@@ -189,6 +201,7 @@ export const readRecordedTurns = (sql: SqlClient.SqlClient, since: string, until
       json_extract(a.payload_json,'$.nativeThreadId') AS native
     FROM orchestration_v2_projection_provider_turns pt
     JOIN orchestration_v2_projection_run_attempts a ON a.attempt_id=pt.run_attempt_id
+    LEFT JOIN orchestration_v2_projection_threads t ON t.thread_id=pt.thread_id
     LEFT JOIN orchestration_v2_projection_runs r ON r.run_id=a.run_id
     WHERE a.provider_instance_id IS NOT NULL AND a.provider_instance_id NOT IN ('claudeAgent','codex','grok','opencode','antigravity')
       AND COALESCE(pt.completed_at,pt.started_at) >= ${since}

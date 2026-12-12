@@ -57,7 +57,7 @@ import * as ServerConfig from "../config.ts";
 import { RpcInstrumentation } from "../observability/RpcInstrumentation.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
-import { deepSeekInstance } from "./recordedUsage.ts";
+import { deepSeekInstance, readRecordedTurns, uniqueTurns } from "./recordedUsage.ts";
 import { totalsForTurn } from "./projectUsageAggregation.ts";
 import {
   CLAUDE_SESSION_OWNERS_FILE,
@@ -436,33 +436,13 @@ export const make = Effect.gen(function* () {
           const projects = yield* sql<{ readonly project_id: string; readonly title: string }>`
             SELECT project_id, title FROM projection_projects
           `;
-          const turns = yield* sql<{
-            readonly provider_turn_id: string;
-            readonly thread_id: string;
-            readonly started_at: string | null;
-            readonly completed_at: string | null;
-            readonly usage_json: string | null;
-            readonly provider_instance_id: string | null;
-            readonly driver: string | null;
-            readonly selection_json: string | null;
-            readonly project_id: string | null;
-          }>`
-            SELECT pt.provider_turn_id AS provider_turn_id,
-                   pt.thread_id AS thread_id,
-                   pt.started_at AS started_at,
-                   pt.completed_at AS completed_at,
-                   json_extract(pt.payload_json, '$.turnTokenUsage') AS usage_json,
-                   a.provider_instance_id AS provider_instance_id,
-                   a.provider AS driver,
-                   json_extract(r.payload_json, '$.modelSelection') AS selection_json,
-                   t.project_id AS project_id
-            FROM orchestration_v2_projection_provider_turns pt
-            JOIN orchestration_v2_projection_run_attempts a ON a.attempt_id = pt.run_attempt_id
-            JOIN orchestration_v2_projection_runs r ON r.run_id = a.run_id
-            LEFT JOIN orchestration_v2_projection_threads t ON t.thread_id = pt.thread_id
-            WHERE COALESCE(pt.completed_at, pt.started_at) >= ${turnsSinceIso}
-              AND a.provider_instance_id NOT IN ${sql.in(TRANSCRIPT_DRIVERS)}
-          `;
+          const turns = yield* readRecordedTurns(
+            sql,
+            turnsSinceIso,
+            DateTime.formatIso(
+              DateTime.makeUnsafe(Date.parse(input.untilDay + "T00:00:00Z") + 2 * DAY_MS),
+            ),
+          );
           return { owned, projects, turns };
         }),
       )
@@ -492,6 +472,7 @@ export const make = Effect.gen(function* () {
     yield* usage.visitRecords(
       { sinceDay: scanSinceDay, untilDay: input.untilDay, timeZone: input.timeZone },
       {
+        recordedTurns: snapshot.turns,
         onSource: (index, source) => {
           // Cursor's source is the vendor's account history, the same on every machine.
           if (source.provider === "cursor") return;
@@ -527,9 +508,9 @@ export const make = Effect.gen(function* () {
     const priceOverrides = createOverrideRateTable(currentSettings.usagePriceOverrides);
     const modelAliases = resolveModelAliases(currentSettings.usageModelAliases);
     const turnResolvers = new Map<string, ReturnType<typeof makeAccountResolver>>();
-    for (const row of snapshot.turns) {
-      const instanceId = row.provider_instance_id;
-      const at = Date.parse(row.completed_at ?? row.started_at ?? "");
+    for (const row of uniqueTurns(snapshot.turns)) {
+      const instanceId = row.instance;
+      const at = Date.parse(row.at);
       if (instanceId === null || Number.isNaN(at)) continue;
       const driver = driverOfInstance(instanceId);
       // A second instance of a transcript provider is scanned from its folder.
@@ -543,8 +524,9 @@ export const make = Effect.gen(function* () {
             : resolverFor(driver, [instanceId], `${driver}:instance:${instanceId}`);
         turnResolvers.set(instanceId, resolve);
       }
-      const turnUsage = Option.getOrUndefined(decodeTurnUsage(row.usage_json ?? ""));
-      const selection = Option.getOrUndefined(decodeSelection(row.selection_json ?? ""));
+      const turnUsage = Option.getOrUndefined(decodeTurnUsage(row.usage ?? ""));
+      const selected = Option.getOrUndefined(decodeSelection(row.selection ?? ""));
+      const selection = selected?.instanceId === instanceId ? selected : undefined;
       const totals = totalsForTurn(turnUsage, selection, rates, priceOverrides, modelAliases);
       builder.addTurn({
         atMs: at,
@@ -555,8 +537,8 @@ export const make = Effect.gen(function* () {
             : (modelAliases.get(selection.model) ?? selection.model),
         tokens: totals.totalTokens,
         costUsd: totals.equivalentCostUsd,
-        projectId: row.project_id,
-        sessionKey: row.thread_id,
+        projectId: row.project ?? null,
+        sessionKey: row.thread,
       });
     }
 
