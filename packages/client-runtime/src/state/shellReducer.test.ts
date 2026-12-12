@@ -56,6 +56,28 @@ describe("applyShellStreamEvent", () => {
     expect(next.snapshotSequence).toBe(1);
   });
 
+  it("atomically restores omitted ancestors alongside a thread update at one sequence", () => {
+    const host = { ...v2ThreadShell, id: ThreadId.make("host") };
+    const parent = { ...v2ThreadShell, id: ThreadId.make("parent-subagent") };
+    const child = { ...v2ThreadShell, id: ThreadId.make("child-subagent") };
+    const next = applyShellStreamEvent(
+      { ...v2ShellSnapshot, snapshotSequence: 4, threads: [host] },
+      {
+        kind: "thread.updated",
+        sequence: 5,
+        location: "active",
+        ancestors: [parent],
+        thread: child,
+      },
+    );
+    expect(next.snapshotSequence).toBe(5);
+    expect(next.threads.map((thread) => thread.id)).toEqual([
+      "host",
+      "parent-subagent",
+      "child-subagent",
+    ]);
+  });
+
   it("ignores stale project updates without mutating the snapshot", () => {
     const snapshotWithProject = {
       ...v2ShellSnapshot,

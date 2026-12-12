@@ -36,7 +36,7 @@ import { threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
-import { useThreadShell } from "../../state/entities";
+import { useThreadProjection, useThreadShell } from "../../state/entities";
 import { ProjectFavicon } from "../ProjectFavicon";
 import { useProviderEntries } from "../studio/shell/ModelBadge";
 import { RoutingDecisionChip } from "../studio/shell/RoutingDecisionChip";
@@ -108,6 +108,7 @@ export const ChatHeader = memo(function ChatHeader({
     [activeThreadEnvironmentId, activeThreadId],
   );
   const activeThreadShell = useThreadShell(isServerThread ? activeThreadRef : null);
+  const activeThreadProjection = useThreadProjection(isServerThread ? activeThreadRef : null);
   // A helper another machine's project thread asked for names that project.
   const helperOrigin = useHelperChatOrigin(isChat ? activeThreadShell : null);
   const providerEntries = useProviderEntries(activeThreadEnvironmentId);
@@ -407,7 +408,7 @@ export const ChatHeader = memo(function ChatHeader({
       </WorkspaceBreadcrumb>
       <ThreadOriginBadge origin={activeThreadShell?.source?.origin} />
       <RoutingDecisionChip
-        routing={activeThreadShell?.routing}
+        routing={activeThreadProjection?.projection.thread.routing ?? activeThreadShell?.routing}
         entries={providerEntries}
         projectId={activeThreadShell?.projectId}
         environmentId={activeThreadRef.environmentId}

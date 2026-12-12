@@ -1,0 +1,307 @@
+import { describe, expect, it } from "@effect/vitest";
+import {
+  ProjectId,
+  ProviderInstanceId,
+  RunId,
+  RuntimeRequestId,
+  ThreadId,
+  type OrchestrationProjectShell,
+  type OrchestrationV2ThreadShell,
+} from "@specweave-studio/contracts";
+import * as DateTime from "effect/DateTime";
+
+import {
+  compactActiveThreadShells,
+  compactArchivedThreadShells,
+  compactThreadShellForWire,
+} from "./ShellCompaction.ts";
+
+const at = (iso: string) => DateTime.makeUnsafe(iso);
+
+const PROJECT_ID = ProjectId.make("project-1");
+const COORDINATOR_ID = ThreadId.make("project-coordinator:project-1");
+const CUSTOM_COORDINATOR_ID = ThreadId.make("custom-coord-1");
+
+function projectFixture(
+  overrides: Partial<OrchestrationProjectShell> = {},
+): OrchestrationProjectShell {
+  return {
+    id: PROJECT_ID,
+    title: "Atlas",
+    workspaceRoot: "/tmp/atlas",
+    repositoryIdentity: null,
+    defaultModelSelection: null,
+    scripts: [],
+    workspaceSettings: {
+      coordinatorThreadId: CUSTOM_COORDINATOR_ID,
+      revision: 1,
+      autoResume: true,
+      kind: "project",
+    },
+    createdAt: at("2026-10-01T00:00:00.000Z"),
+    updatedAt: at("2026-10-01T00:00:00.000Z"),
+    ...overrides,
+  } as unknown as OrchestrationProjectShell;
+}
+
+function routingFixture(overrides: Record<string, unknown> = {}) {
+  return {
+    taskClass: "coding",
+    confidence: 0.9,
+    moved: false,
+    tier: "standard",
+    lane: "daily",
+    selection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
+    baseline: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
+    escalation: null,
+    billing: "subscription",
+    reason: "default",
+    signals: [],
+    decidedAt: "2026-10-01T00:00:00.000Z",
+    ...overrides,
+  } as unknown as NonNullable<OrchestrationV2ThreadShell["routing"]>;
+}
+
+function shellFixture(
+  id: string,
+  overrides: Partial<OrchestrationV2ThreadShell> = {},
+): OrchestrationV2ThreadShell {
+  const threadId = ThreadId.make(id);
+  return {
+    id: threadId,
+    projectId: PROJECT_ID,
+    title: id,
+    providerInstanceId: ProviderInstanceId.make("codex"),
+    modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
+    runtimeMode: "full-access",
+    interactionMode: "default",
+    worktreePath: null,
+    activeProviderThreadId: null,
+    lineage: { rootThreadId: threadId, parentThreadId: null, relationshipToParent: null },
+    forkedFrom: null,
+    createdBy: "user",
+    creationSource: "web",
+    activeRunId: null,
+    latestVisibleMessage: null,
+    hasActionableProposedPlan: false,
+    itemCount: 1,
+    visibleItemCount: 1,
+    branch: null,
+    status: "completed",
+    pendingRuntimeRequest: null,
+    pendingBackgroundTasks: [],
+    providerInstanceHistory: [],
+    latestRunId: RunId.make(`${id}:run:1`),
+    latestRunCompletedAt: at("2026-10-01T01:00:00.000Z"),
+    latestUserMessageAt: null,
+    createdAt: at("2026-10-01T00:00:00.000Z"),
+    updatedAt: at("2026-10-01T01:00:00.000Z"),
+    archivedAt: null,
+    settledOverride: null,
+    settledAt: null,
+    deletedAt: null,
+    ...overrides,
+  };
+}
+
+function subagentShell(
+  id: string,
+  parentId: string,
+  overrides: Partial<OrchestrationV2ThreadShell> = {},
+): OrchestrationV2ThreadShell {
+  return shellFixture(id, {
+    lineage: {
+      rootThreadId: COORDINATOR_ID,
+      parentThreadId: ThreadId.make(parentId),
+      relationshipToParent: "subagent",
+    },
+    ...overrides,
+  });
+}
+
+describe("compactThreadShellForWire", () => {
+  it("strips stale limitRecovery and non-essential routing while preserving active/review payloads", () => {
+    const stale = shellFixture("stale", {
+      status: "completed",
+      latestRunId: RunId.make("run-2"),
+      limitRecovery: {
+        runId: RunId.make("run-1"),
+        resetAt: "2026-10-01T02:00:00.000Z",
+        autoResume: true,
+      },
+      routing: routingFixture(),
+    });
+    const compactedStale = compactThreadShellForWire(stale);
+    expect(compactedStale.limitRecovery).toBeNull();
+    expect(compactedStale.routing).toBeNull();
+
+    const activeFailed = shellFixture("active-failed", {
+      status: "failed",
+      latestRunId: RunId.make("run-2"),
+      limitRecovery: {
+        runId: RunId.make("run-2"),
+        resetAt: "2026-10-01T02:00:00.000Z",
+        autoResume: true,
+      },
+      routing: routingFixture({ lane: "complex" }),
+    });
+    const compactedFailed = compactThreadShellForWire(activeFailed);
+    expect(compactedFailed.limitRecovery).toEqual(activeFailed.limitRecovery);
+    expect(compactedFailed.routing).toEqual(activeFailed.routing);
+
+    const reviewThread = shellFixture("review", {
+      status: "completed",
+      routing: routingFixture({ taskClass: "review", reviewFamily: "claude" }),
+    });
+    expect(compactThreadShellForWire(reviewThread).routing).toEqual(reviewThread.routing);
+
+    const archivedFailed = shellFixture("archived-failed", {
+      status: "failed",
+      archivedAt: at("2026-10-01T03:00:00.000Z"),
+      latestRunId: RunId.make("run-2"),
+      limitRecovery: {
+        runId: RunId.make("run-2"),
+        resetAt: "2026-10-01T02:00:00.000Z",
+        autoResume: true,
+      },
+      routing: routingFixture(),
+    });
+    const compactedArchived = compactThreadShellForWire(archivedFailed);
+    expect(compactedArchived.limitRecovery).toBeNull();
+    expect(compactedArchived.routing).toBeNull();
+  });
+});
+
+describe("compactActiveThreadShells", () => {
+  const projects = [projectFixture()];
+
+  it("keeps listed threads and coordinator workers while omitting historical idle nested subagents", () => {
+    const coord = shellFixture(COORDINATOR_ID);
+    const worker = subagentShell("worker-1", COORDINATOR_ID);
+    const customWorker = subagentShell("worker-2", CUSTOM_COORDINATOR_ID);
+    const idleNested = subagentShell("nested-idle", "worker-1");
+    const idleAdvisor = subagentShell("advisor-idle", COORDINATOR_ID, { purpose: "advisor" });
+    const pinnedNested = subagentShell("nested-pinned", "worker-1", {
+      pinnedAt: at("2026-10-01T01:30:00.000Z"),
+    });
+
+    const result = compactActiveThreadShells({
+      projects,
+      threads: [coord, worker, customWorker, idleNested, idleAdvisor, pinnedNested],
+    });
+    expect(result.map((thread) => thread.id)).toEqual([
+      COORDINATOR_ID,
+      "worker-1",
+      "worker-2",
+      "nested-pinned",
+    ]);
+  });
+
+  it("retains nested subagents with live execution, attention, unread results, or active parent records, plus ancestors", () => {
+    const worker = subagentShell("worker", COORDINATOR_ID, {
+      latestRunCompletedAt: at("2026-10-01T01:00:00.000Z"),
+    });
+    const midIdle = subagentShell("mid-idle", "worker");
+    const deepRunning = subagentShell("deep-running", "mid-idle", {
+      status: "running",
+      activeRunId: RunId.make("run-active"),
+    });
+    const pendingAsk = subagentShell("pending-ask", "worker", {
+      pendingRuntimeRequest: {
+        id: RuntimeRequestId.make("req-1"),
+        kind: "user_input",
+        createdAt: at("2026-10-01T01:10:00.000Z"),
+      },
+    });
+    const withPlan = subagentShell("with-plan", "worker", { hasActionableProposedPlan: true });
+    const withHeldQueue = subagentShell("held-queue", "worker", { heldQueuedCount: 1 });
+    const withBlocker = subagentShell("with-blocker", "worker", { reportedBlocker: "Needs token" });
+    const withWait = subagentShell("with-wait", "worker", { reportedWait: "Waiting on CI" });
+    const withLostWork = subagentShell("lost-work", "worker", { lostBackgroundWork: ["build"] });
+    const withNativeRunning = subagentShell("native-running", "worker", {
+      nativeSubagentStatus: "running",
+    });
+    const withActiveParentRecord = subagentShell("parent-record-running", "worker");
+    const unreadFinished = subagentShell("unread-finished", "worker", {
+      status: "completed",
+      latestRunCompletedAt: at("2026-10-01T01:05:00.000Z"),
+    });
+    const readFinished = subagentShell("read-finished", "worker", {
+      status: "completed",
+      latestRunCompletedAt: at("2026-10-01T00:55:00.000Z"),
+    });
+
+    const result = compactActiveThreadShells({
+      projects,
+      activeSubagentChildIds: new Set(["parent-record-running"]),
+      threads: [
+        worker,
+        midIdle,
+        deepRunning,
+        pendingAsk,
+        withPlan,
+        withHeldQueue,
+        withBlocker,
+        withWait,
+        withLostWork,
+        withNativeRunning,
+        withActiveParentRecord,
+        unreadFinished,
+        readFinished,
+      ],
+    });
+
+    expect(result.map((thread) => thread.id)).toEqual([
+      "worker",
+      "mid-idle",
+      "deep-running",
+      "pending-ask",
+      "with-plan",
+      "held-queue",
+      "with-blocker",
+      "with-wait",
+      "lost-work",
+      "native-running",
+      "parent-record-running",
+      "unread-finished",
+    ]);
+  });
+
+  it("handles malformed lineage cycles without looping", () => {
+    const a = subagentShell("cycle-a", "cycle-b", { status: "running" });
+    const b = subagentShell("cycle-b", "cycle-a");
+    const result = compactActiveThreadShells({ projects, threads: [a, b] });
+    expect(result.map((thread) => thread.id)).toEqual(["cycle-a", "cycle-b"]);
+  });
+});
+
+describe("compactArchivedThreadShells", () => {
+  const projects = [projectFixture()];
+
+  it("omits archived nested subagents and strips stale payloads from listed archived threads", () => {
+    const archivedAt = at("2026-10-01T02:00:00.000Z");
+    const archivedWorker = subagentShell("archived-worker", COORDINATOR_ID, {
+      archivedAt,
+      routing: routingFixture(),
+      limitRecovery: {
+        runId: RunId.make("archived-worker:run:1"),
+        resetAt: "2026-10-01T03:00:00.000Z",
+        autoResume: true,
+      },
+    });
+    const archivedNested = subagentShell("archived-nested", "archived-worker", { archivedAt });
+    const archivedReview = shellFixture("archived-review", {
+      archivedAt,
+      routing: routingFixture({ taskClass: "review", reviewFamily: "codex" }),
+    });
+
+    const result = compactArchivedThreadShells({
+      projects,
+      threads: [archivedWorker, archivedNested, archivedReview],
+    });
+    expect(result.map((thread) => thread.id)).toEqual(["archived-worker", "archived-review"]);
+    expect(result[0]?.routing).toBeNull();
+    expect(result[0]?.limitRecovery).toBeNull();
+    expect(result[1]?.routing).toEqual(archivedReview.routing);
+  });
+});

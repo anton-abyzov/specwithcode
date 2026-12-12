@@ -100,6 +100,31 @@ describe("a subagent blocked on the person", () => {
     expect(status.textContent).toBe("Approval requested");
     expect(status.getAttribute("data-tone")).toBe("waiting");
   });
+
+  it("renders a historical subagent peek even when its shell was omitted in compact mode", async () => {
+    await act(() =>
+      root.render(
+        <SubagentPeek
+          thread={null}
+          environmentId={"host" as never}
+          threadId={"historical-child" as never}
+          projectId={"project-1" as never}
+          entry={entry("historical-child", {
+            title: "Completed audit",
+            status: "completed",
+            model: "gpt-5.4",
+            shellLoaded: false,
+          })}
+          parentTitle="Worker"
+          onClose={vi.fn()}
+        />,
+      ),
+    );
+    expect(container.querySelector("[data-subagent-peek='historical-child']")).not.toBeNull();
+    expect(container.textContent).toContain("Completed audit");
+    expect(container.textContent).toContain("Done");
+    expect(container.textContent).toContain("gpt-5.4");
+  });
 });
 
 it("counts only running execution as working and lists each other state", async () => {

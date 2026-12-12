@@ -2649,6 +2649,12 @@ export const OrchestrationV2ShellStreamItem = Schema.Union([
     sequence: NonNegativeInt,
     location: Schema.Literals(["active", "archive"]),
     thread: OrchestrationV2ThreadShell,
+    /**
+     * Omitted nested-subagent ancestors restored atomically alongside a live
+     * delta when subscribed in compact mode. Older clients never request
+     * compact mode and never receive this field.
+     */
+    ancestors: Schema.optionalKey(Schema.Array(OrchestrationV2ThreadShell)),
   }),
   Schema.Struct({
     kind: Schema.Literal("thread.removed"),
@@ -4246,8 +4252,25 @@ export const OrchestrationV2SubscribeShellInput = Schema.Struct({
   afterSequence: Schema.optionalKey(NonNegativeInt),
   /** Requests a marker between initial catch-up and live delivery. */
   requestCompletionMarker: Schema.optionalKey(Schema.Boolean),
+  /**
+   * Requests compact shell snapshots and deltas: historical idle nested
+   * subagents and stale or non-essential shell fields are omitted until live
+   * activity brings them back (with omitted ancestors attached). Older servers
+   * ignore it.
+   */
+  compact: Schema.optionalKey(Schema.Boolean),
 });
 export type OrchestrationV2SubscribeShellInput = typeof OrchestrationV2SubscribeShellInput.Type;
+
+export const OrchestrationV2ArchivedShellInput = Schema.Struct({
+  /**
+   * Requests compact archived shell snapshots and deltas: archived nested
+   * subagents and stale or non-essential shell fields are omitted. Older
+   * servers ignore it.
+   */
+  compact: Schema.optionalKey(Schema.Boolean),
+});
+export type OrchestrationV2ArchivedShellInput = typeof OrchestrationV2ArchivedShellInput.Type;
 
 export const OrchestrationV2SubscribeThreadInput = Schema.Struct({
   threadId: ThreadId,
@@ -4602,7 +4625,7 @@ export const OrchestrationV2RpcSchemas = {
     output: OrchestrationGetFullThreadDiffResult,
   },
   getArchivedShellSnapshot: {
-    input: Schema.Struct({}),
+    input: OrchestrationV2ArchivedShellInput,
     output: OrchestrationV2ArchivedShellSnapshot,
   },
   getThreadProjection: {
@@ -4626,7 +4649,7 @@ export const OrchestrationV2RpcSchemas = {
     output: StartAdversarialReviewResult,
   },
   subscribeArchivedShell: {
-    input: Schema.Struct({}),
+    input: OrchestrationV2ArchivedShellInput,
     output: OrchestrationV2ArchivedShellStreamItem,
   },
   subscribeShell: {

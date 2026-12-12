@@ -4,7 +4,12 @@ import type {
   EnvironmentProject,
   EnvironmentThreadShell,
 } from "@specweave-studio/client-runtime/state/shell";
-import type { ChatAttachment, ThreadId } from "@specweave-studio/contracts";
+import type {
+  ChatAttachment,
+  EnvironmentId,
+  ProjectId,
+  ThreadId,
+} from "@specweave-studio/contracts";
 import {
   ProjectMessageRoutingContext,
   type ProjectMessageRouting,
@@ -42,7 +47,10 @@ export function ProjectWorkerPane({
   toolsSlot: HTMLSpanElement | null;
   /** A subagent of this thread whose transcript slides over it, read-only. */
   peek?: {
-    readonly thread: EnvironmentThreadShell;
+    readonly thread: EnvironmentThreadShell | null;
+    readonly environmentId: EnvironmentId;
+    readonly threadId: ThreadId;
+    readonly projectId: ProjectId;
     readonly entry: SubagentEntry | null;
     readonly onClose: () => void;
   } | null;
@@ -83,6 +91,9 @@ export function ProjectWorkerPane({
           {peek ? (
             <SubagentPeek
               thread={peek.thread}
+              environmentId={peek.environmentId}
+              threadId={peek.threadId}
+              projectId={peek.projectId}
               entry={peek.entry}
               parentTitle={thread.title || "this thread"}
               onClose={peek.onClose}

@@ -229,8 +229,15 @@ export function skipUnchangedThreadShells<A extends OrchestrationV2ShellStreamIt
             return true;
           }
           if (item.kind !== "thread.updated") return true;
+          const hasAncestors = item.ancestors !== undefined && item.ancestors.length > 0;
+          if (hasAncestors) {
+            for (const ancestor of item.ancestors!) {
+              lastSent.set(ancestor.id, { thread: ancestor, sentAt: now });
+            }
+          }
           const previous = lastSent.get(item.thread.id);
           if (
+            !hasAncestors &&
             previous !== undefined &&
             now - previous.sentAt < UNCHANGED_THREAD_SHELL_RESEND_MS &&
             sameThreadShell(
@@ -268,6 +275,7 @@ export function coalesceStoredThreadEvents(
 export function shellStreamItemFromThreadShell(input: {
   readonly stored: Extract<ShellApplicationEvent, { readonly event: unknown }>;
   readonly shell: OrchestrationV2ThreadShell | null;
+  readonly ancestors?: ReadonlyArray<OrchestrationV2ThreadShell>;
 }): Exclude<OrchestrationV2ShellStreamItem, { readonly kind: "snapshot" }> {
   if (input.shell !== null) {
     if (input.shell.archivedAt !== null) {
@@ -283,6 +291,9 @@ export function shellStreamItemFromThreadShell(input: {
       sequence: input.stored.sequence,
       location: "active",
       thread: input.shell,
+      ...(input.ancestors !== undefined && input.ancestors.length > 0
+        ? { ancestors: input.ancestors }
+        : {}),
     };
   }
 

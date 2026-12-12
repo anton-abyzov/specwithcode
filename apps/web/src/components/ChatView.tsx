@@ -2859,7 +2859,24 @@ function useChatViewState(props: ChatViewProps) {
     containerWidth: workspaceLayoutWidth ?? undefined,
     widthStorageKey: `studio:preview-panel-width:${activeThreadKey}`,
   });
-  const activeThreadShell = useThreadShell(isServerThread ? activeThreadTarget : null);
+  const rawActiveThreadShell = useThreadShell(isServerThread ? activeThreadTarget : null);
+  const activeThreadShell = useMemo(() => {
+    if (rawActiveThreadShell === null) return null;
+    const routing = serverProjection?.thread.routing ?? rawActiveThreadShell.routing ?? null;
+    const limitRecovery =
+      serverProjection?.thread.limitRecovery ?? rawActiveThreadShell.limitRecovery ?? null;
+    if (
+      routing === rawActiveThreadShell.routing &&
+      limitRecovery === rawActiveThreadShell.limitRecovery
+    ) {
+      return rawActiveThreadShell;
+    }
+    return { ...rawActiveThreadShell, routing, limitRecovery };
+  }, [
+    rawActiveThreadShell,
+    serverProjection?.thread.limitRecovery,
+    serverProjection?.thread.routing,
+  ]);
   // A switch the server made (the project's limit rule, or a continuation on
   // another provider) moves the composer with the thread, so the picker shows
   // the provider the next message goes to. A provider the user picked in the

@@ -34,6 +34,7 @@ import {
 } from "./threadHistoryPaging.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
 import * as ProjectStore from "./ProjectStore.ts";
+import { compactActiveThreadShells, loadActiveSubagentChildIds } from "./ShellCompaction.ts";
 import { buildActiveShellSnapshot } from "./ShellStream.ts";
 import {
   projectProjectedTurnItemForWire,
@@ -101,14 +102,25 @@ export const layer = HttpApiBuilder.group(
         ),
     );
 
-    const loadShellSnapshot = Effect.fn("http.orchestration.loadShellSnapshot")(function* () {
+    const loadShellSnapshot = Effect.fn("http.orchestration.loadShellSnapshot")(function* (
+      compact = false,
+    ) {
       const base = yield* sql.withTransaction(
         Effect.gen(function* () {
           const threads = yield* threadManagement.getShellSnapshot({ location: "active" });
+          const projects = yield* projectStore.listShells();
+          const snapshotSequence = yield* applicationEvents.latestApplicationSequence;
+          const activeThreads = compact
+            ? compactActiveThreadShells({
+                threads: threads.threads,
+                projects,
+                activeSubagentChildIds: yield* loadActiveSubagentChildIds(sql),
+              })
+            : threads.threads;
           return buildActiveShellSnapshot({
-            projects: yield* projectStore.listShells(),
-            threads,
-            snapshotSequence: yield* applicationEvents.latestApplicationSequence,
+            projects,
+            threads: { ...threads, threads: activeThreads },
+            snapshotSequence,
           });
         }),
       );
@@ -185,7 +197,8 @@ export const layer = HttpApiBuilder.group(
         Effect.fn("environment.orchestration.shellSnapshot")(function* (args) {
           yield* annotateEnvironmentRequest(args.endpoint.name);
           yield* requireEnvironmentScope(AuthOrchestrationReadScope);
-          return yield* loadShellSnapshot().pipe(
+          const compact = args.query.compact === "1";
+          return yield* loadShellSnapshot(compact).pipe(
             traceLocalHandlerWork,
             Effect.catch((cause) =>
               failEnvironmentInternal("orchestration_snapshot_failed", cause),

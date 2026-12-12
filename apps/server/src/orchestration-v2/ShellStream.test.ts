@@ -585,4 +585,22 @@ describe("skipUnchangedThreadShells", () => {
       expect(sent).toEqual([1, 2, 3]);
     }),
   );
+
+  it.effect("never drops a thread update carrying restored ancestors", () =>
+    Effect.gen(function* () {
+      const child = shell("child");
+      const parent = shell("parent");
+      const sent = yield* run([
+        updated(1, child),
+        {
+          kind: "thread.updated",
+          sequence: 2,
+          location: "active",
+          thread: { ...child, updatedAt: at(100) },
+          ancestors: [parent],
+        },
+      ]);
+      expect(sent).toEqual([1, 2]);
+    }),
+  );
 });

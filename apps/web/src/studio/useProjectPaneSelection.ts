@@ -5,7 +5,12 @@ import { useNavigate } from "@tanstack/react-router";
 import { type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 
 import { toastManager } from "../components/ui/toast";
-import { readThreadShells } from "../state/entities";
+import {
+  readThreadShells,
+  useEnvironmentShellLive,
+  useThreadProjection,
+  useThreadStatus,
+} from "../state/entities";
 import { buildThreadRouteParams } from "../threadRoutes";
 import type { ProjectThreadOpenOptions } from "./projectMessageRouting";
 import { isNestedSubagentThread, subagentHostThread } from "./threadSubagents";
@@ -69,20 +74,84 @@ export function useProjectPaneSelection(input: {
     [scope, selected, shells, input.selectedEnvironmentId],
   );
   const coordinatorIds = useMemo(() => paneCoordinatorIds(scope), [scope]);
-  // A `?thread=` naming a subagent shows the thread that started it.
+  const missingTargetEnvironmentId = (input.selectedEnvironmentId ??
+    scope.environmentId) as EnvironmentId;
+  // Hydrate an omitted compact-shell target as soon as its own environment is
+  // live, even if another paired machine is offline and `threadsLoaded` is false.
+  const missingTargetEnvironmentLive = useEnvironmentShellLive(
+    selected !== null && decision?.kind === "unknown" && !input.restoringThread
+      ? missingTargetEnvironmentId
+      : null,
+  );
+  const missingTargetRef = useMemo(
+    () =>
+      selected !== null &&
+      decision?.kind === "unknown" &&
+      (threadsLoaded || missingTargetEnvironmentLive) &&
+      !input.restoringThread
+        ? scopeThreadRef(missingTargetEnvironmentId, selected)
+        : null,
+    [
+      decision?.kind,
+      input.restoringThread,
+      missingTargetEnvironmentId,
+      missingTargetEnvironmentLive,
+      selected,
+      threadsLoaded,
+    ],
+  );
+  const missingTargetProjection = useThreadProjection(missingTargetRef);
+  const missingTargetStatus = useThreadStatus(missingTargetRef);
+  const missingLoadedThread =
+    missingTargetRef !== null && missingTargetProjection?.projection.thread.id === selected
+      ? missingTargetProjection.projection.thread
+      : null;
+  const missingTargetPending =
+    missingTargetRef !== null &&
+    missingLoadedThread === null &&
+    (missingTargetStatus === "empty" || missingTargetStatus === "synchronizing");
+
+  // A `?thread=` naming a subagent shows the thread that started it, including
+  // historical nested subagents whose shell was omitted in compact mode.
   const subagentHost = useMemo(() => {
-    if (decision?.kind !== "pane" || !isNestedSubagentThread(decision.thread, coordinatorIds))
-      return null;
-    const byId = new Map(
-      shells
-        .filter((shell) => shell.environmentId === decision.thread.environmentId)
-        .map((shell) => [shell.id as string, shell]),
-    );
-    return {
-      subagent: decision.thread,
-      host: subagentHostThread(decision.thread, (id) => byId.get(id), coordinatorIds),
-    };
-  }, [decision, shells, coordinatorIds]);
+    if (decision?.kind === "pane" && isNestedSubagentThread(decision.thread, coordinatorIds)) {
+      const byId = new Map(
+        shells
+          .filter((shell) => shell.environmentId === decision.thread.environmentId)
+          .map((shell) => [shell.id as string, shell]),
+      );
+      return {
+        subagentId: decision.thread.id,
+        host: subagentHostThread(decision.thread, (id) => byId.get(id), coordinatorIds),
+      };
+    }
+    if (
+      missingLoadedThread !== null &&
+      missingLoadedThread.deletedAt === null &&
+      isNestedSubagentThread(
+        {
+          lineage: missingLoadedThread.lineage,
+          source: { purpose: missingLoadedThread.purpose } as EnvironmentThreadShell["source"],
+        },
+        coordinatorIds,
+      )
+    ) {
+      const parentId = missingLoadedThread.lineage.parentThreadId;
+      if (parentId === null) return null;
+      const byId = new Map(
+        shells
+          .filter((shell) => shell.environmentId === missingTargetEnvironmentId)
+          .map((shell) => [shell.id as string, shell]),
+      );
+      const parentShell = byId.get(parentId);
+      if (!parentShell) return null;
+      const host = isNestedSubagentThread(parentShell, coordinatorIds)
+        ? subagentHostThread(parentShell, (id) => byId.get(id), coordinatorIds)
+        : parentShell;
+      return host === null ? null : { subagentId: missingLoadedThread.id, host };
+    }
+    return null;
+  }, [decision, missingLoadedThread, missingTargetEnvironmentId, shells, coordinatorIds]);
   const selectedThread =
     decision?.kind !== "pane" ? null : subagentHost ? subagentHost.host : decision.thread;
 
@@ -166,7 +235,7 @@ export function useProjectPaneSelection(input: {
   // history entry, so Back does not land on the dead link again.
   const subagentHostId = subagentHost?.host?.id ?? null;
   const subagentHostEnvironment = subagentHost?.host?.environmentId ?? null;
-  const peekedSubagentId = subagentHost?.subagent.id ?? null;
+  const peekedSubagentId = subagentHost?.subagentId ?? null;
   useEffect(() => {
     if (subagentHostId === null || peekedSubagentId === null) return;
     setSelected(subagentHostId, {
@@ -183,7 +252,11 @@ export function useProjectPaneSelection(input: {
       : decision?.kind === "pane" && !decision.thread.archivedAt
         ? { kind: "none" as const }
         : { kind: "close" as const }
-    : paneSelectionCorrection(decision, threadsLoaded);
+    : missingTargetPending || subagentHostId !== null
+      ? { kind: "none" as const }
+      : threadsLoaded && missingLoadedThread !== null && missingLoadedThread.deletedAt === null
+        ? { kind: "elsewhere" as const, environmentId: missingTargetEnvironmentId }
+        : paneSelectionCorrection(decision, threadsLoaded);
   const correctionEnvironment = correction.kind === "elsewhere" ? correction.environmentId : null;
   // A thread the panel was showing closes quietly when it goes away. One a link
   // just asked for says why the panel stayed shut.
@@ -201,7 +274,8 @@ export function useProjectPaneSelection(input: {
       !(input.restoringThread && selectedThread.archivedAt));
   const dropForWhiteboard =
     input.whiteboardRequested === true && !selectionSettled && subagentHostId === null;
-  const closeReason = decision?.kind === "deleted" ? "deleted" : "missing";
+  const closeReason =
+    decision?.kind === "deleted" || missingLoadedThread?.deletedAt != null ? "deleted" : "missing";
   const restoring = input.restoringThread === true;
   useEffect(() => {
     if (selected === null) return;
