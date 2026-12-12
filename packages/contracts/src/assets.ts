@@ -167,6 +167,27 @@ const FileAttachmentCreateUploadUrlInput = Schema.Struct({
 export const AttachmentCreateUploadUrlInput = Schema.Union([
   ImageAttachmentCreateUploadUrlInput,
   FileAttachmentCreateUploadUrlInput,
+  // Never stage recordings as reusable chat attachments.
+  Schema.Struct({
+    type: Schema.Literal("audio"),
+    consent: Schema.Literal(true),
+    name: Schema.Literal("memo.m4a"),
+    mimeType: Schema.Literal("audio/mp4"),
+    sizeBytes: NonNegativeInt.check(
+      Schema.isGreaterThanOrEqualTo(1),
+      Schema.isLessThanOrEqualTo(10 * 1024 * 1024),
+    ),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("video"),
+    consent: Schema.Literal(true),
+    name: Schema.Literal("memo.mov"),
+    mimeType: Schema.Literals(["video/mp4", "video/quicktime"]),
+    sizeBytes: NonNegativeInt.check(
+      Schema.isGreaterThanOrEqualTo(1),
+      Schema.isLessThanOrEqualTo(50 * 1024 * 1024),
+    ),
+  }),
 ]);
 export type AttachmentCreateUploadUrlInput = typeof AttachmentCreateUploadUrlInput.Type;
 

@@ -32,6 +32,8 @@ import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ConnectDeviceTrust from "../fleet/ConnectDeviceTrust.ts";
 import { bindingRefused, requestDeviceClaim } from "../fleet/deviceBoundTransfers.ts";
 import * as ServerConfig from "../config.ts";
+import { CodexInstallation } from "../provider/CodexInstallation.ts";
+import { analyzeMemo } from "./recordedMemo.ts";
 import { inferImageExtension } from "../imageMime.ts";
 
 export const ATTACHMENT_UPLOAD_ROUTE_PREFIX = "/api/attachments/upload";
@@ -44,9 +46,10 @@ const lastPendingSweepByDirectory = new Map<string, number>();
 const AttachmentUploadClaims = Schema.Struct({
   version: Schema.Literal(1),
   kind: Schema.Literal("attachment-upload"),
-  type: Schema.Literals(["image", "file"]).pipe(
+  type: Schema.Literals(["image", "file", "audio", "video"]).pipe(
     Schema.withDecodingDefault(Effect.succeed("image" as const)),
   ),
+  consent: Schema.optionalKey(Schema.Literal(true)),
   attachmentId: Schema.String,
   name: Schema.String,
   mimeType: Schema.String,
@@ -110,6 +113,7 @@ export const issueAttachmentUploadUrl = Effect.fn("AttachmentUpload.issueUrl")(f
       version: 1,
       kind: "attachment-upload",
       type: attachmentType,
+      ...("consent" in input ? { consent: input.consent } : {}),
       attachmentId,
       name: input.name,
       mimeType: input.mimeType,
@@ -170,6 +174,38 @@ export const storeAttachmentUpload = Effect.fn("AttachmentUpload.store")(functio
     } satisfies StoreAttachmentUploadResult;
   }
 
+  if (claims.type === "audio" || claims.type === "video") {
+    const kind = claims.type;
+    if (!claims.consent || process.platform !== "darwin") {
+      return { ok: false, status: 403, detail: "Recorded input unavailable." } as const;
+    }
+    return yield* Effect.scoped(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const installation = yield* Effect.serviceOption(CodexInstallation);
+        if (Option.isNone(installation)) return yield* Effect.fail("No subscription client");
+        const binary = yield* installation.value.acquire();
+        const directory = yield* fs.makeTempDirectoryScoped({ prefix: "persi-memo-" });
+        const file = path.join(directory, claims.name);
+        let received = 0;
+        const source = body instanceof Uint8Array ? Stream.make(body) : body;
+        yield* Stream.run(
+          source.pipe(Stream.takeWhile((chunk) => (received += chunk.length) <= claims.sizeBytes)),
+          fs.sink(file),
+        );
+        if (received !== claims.sizeBytes) return yield* Effect.fail("Invalid size");
+        const answer = yield* Effect.tryPromise((signal) =>
+          analyzeMemo(binary.executablePath, directory, file, kind, signal),
+        );
+        return { ok: true, answer } as const;
+      }),
+    ).pipe(
+      Effect.orElseSucceed(
+        () => ({ ok: false, status: 503, detail: "Try on-device transcription." }) as const,
+      ),
+    );
+  }
   const config = yield* ServerConfig.ServerConfig;
   const extension =
     claims.type === "file"

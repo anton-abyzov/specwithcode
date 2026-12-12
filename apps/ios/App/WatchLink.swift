@@ -140,6 +140,14 @@ private nonisolated struct ReplyHandler: @unchecked Sendable {
 }
 
 extension WatchLink: WCSessionDelegate {
+  nonisolated func session(_ session: WCSession, didReceive file: WCSessionFile) {
+    guard file.metadata?["persiMemo"] as? Bool == true,
+          let size = try? file.fileURL.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+          size > 0, size <= 10 * 1024 * 1024,
+          let data = try? Data(contentsOf: file.fileURL) else { return }
+    Task { @MainActor in WatchMemo.shared.replace(data) }
+  }
+
   nonisolated func session(_ session: WCSession, activationDidCompleteWith activationState: WCSessionActivationState, error: (any Error)?) {
     Task { @MainActor in self.sendEverything() }
   }

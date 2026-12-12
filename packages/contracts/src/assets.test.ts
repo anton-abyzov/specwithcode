@@ -133,3 +133,18 @@ describe("signed asset and upload URLs from a host", () => {
     }
   });
 });
+
+it("requires explicit consent and bounds each recording format", () => {
+  for (const [type, name, mimeType, mb] of [
+    ["audio", "memo.m4a", "audio/mp4", 10],
+    ["video", "memo.mov", "video/quicktime", 50],
+  ] as const) {
+    const ticket = { type, name, mimeType, sizeBytes: mb * 1024 * 1024 };
+    expect(isUploadInput(ticket)).toBe(false);
+    expect(isUploadInput({ ...ticket, consent: true })).toBe(true);
+    expect(isUploadInput({ ...ticket, consent: true, sizeBytes: ticket.sizeBytes + 1 })).toBe(
+      false,
+    );
+    expect(isUploadInput({ ...ticket, consent: true, mimeType: "text/plain" })).toBe(false);
+  }
+});

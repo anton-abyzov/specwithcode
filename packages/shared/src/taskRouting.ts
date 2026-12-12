@@ -202,7 +202,7 @@ export interface TaskClassification {
   readonly taskClass: TaskClass;
   readonly confidence: TaskRoutingConfidence;
   readonly signals: ReadonlyArray<string>;
-  /** Audio has to become text (speech-to-text) before any text model reads it. */
+  /** Generic file attachments need ASR. Consented memos reach Astra before routing and arrive here as reviewed text. */
   readonly needsTranscription: boolean;
   /** Spoken length named in the task or found in attachments, when known. */
   readonly audioMinutes: number | null;
@@ -476,7 +476,7 @@ function routingPipeline(
   return [
     ...(classification.needsTranscription
       ? [
-          "Transcribe the audio with a speech-to-text (ASR) tool first; the text model never reads audio.",
+          "Transcribe the attached audio with a speech-to-text (ASR) tool first; the text model never reads audio.",
         ]
       : []),
     chunk,
