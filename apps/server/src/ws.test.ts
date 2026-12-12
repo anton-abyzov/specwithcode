@@ -1,11 +1,17 @@
 import { assert, it } from "@effect/vitest";
 import {
   ORCHESTRATION_PROTOCOL_VERSION,
+  ProjectId,
+  ProviderInstanceId,
+  ThreadId,
+  type OrchestrationProjectShell,
+  type OrchestrationV2ThreadShell,
   type ServerConfig,
   type ServerConfigStreamEvent,
 } from "@specweave-studio/contracts";
 import { HostProcessPlatform } from "@specweave-studio/shared/hostProcess";
 import * as ConfigProvider from "effect/ConfigProvider";
+import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -13,16 +19,24 @@ import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as PubSub from "effect/PubSub";
 import * as Queue from "effect/Queue";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import { ChildProcessSpawner } from "effect/process";
 
+import * as ProjectStore from "./orchestration-v2/ProjectStore.ts";
+import * as ThreadManagementService from "./orchestration-v2/ThreadManagementService.ts";
+import * as OrchestrationEventStore from "./persistence/OrchestrationEventStore.ts";
 import * as ExternalLauncher from "./process/externalLauncher.ts";
+import * as ProjectEnrichmentService from "./project/ProjectEnrichmentService.ts";
+import * as ProjectService from "./project/ProjectService.ts";
 import {
   hasCompatibleOrchestrationProtocol,
   resolveAvailableEditorsForConfig,
   shouldUseBoundedThreadSnapshot,
+  subscribeOrchestrationV2Shell,
   withLateEditorConfig,
 } from "./ws.ts";
 
@@ -307,4 +321,140 @@ it.effect("recovers a reveal kind whose real probe outlasts the config timeout",
       assert.equal(late.config.shellRevealInFileManagerKind, "file-explorer");
     }
   }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "preserves an archived bridge parent on compact afterSequence archive-only replay after HTTP bootstrap",
+  () =>
+    Effect.gen(function* () {
+      const now = DateTime.makeUnsafe("2026-10-01T01:00:00.000Z");
+      const archivedAt = DateTime.makeUnsafe("2026-10-01T02:00:00.000Z");
+      const projectId = ProjectId.make("project-1");
+      const coordinatorId = ThreadId.make("project-coordinator:project-1");
+      const project: OrchestrationProjectShell = {
+        id: projectId,
+        title: "Demo",
+        workspaceRoot: null,
+        repositoryIdentity: null,
+        defaultProvider: "codex",
+        defaultModel: null,
+        scripts: [],
+        createdAt: now,
+        updatedAt: now,
+      };
+      const makeShell = (
+        id: string,
+        parentThreadId: ThreadId,
+        overrides: Partial<OrchestrationV2ThreadShell> = {},
+      ): OrchestrationV2ThreadShell => ({
+        id: ThreadId.make(id),
+        projectId,
+        title: id,
+        defaultProvider: "codex",
+        defaultProviderInstanceId: ProviderInstanceId.make("codex"),
+        defaultModel: null,
+        defaultEffort: null,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+        status: "idle",
+        providerSessionId: null,
+        activeRunId: null,
+        latestRunId: null,
+        latestRunRequestedAt: null,
+        latestRunStartedAt: null,
+        latestRunCompletedAt: null,
+        latestRunErrorMessage: null,
+        latestAssistantMessageAt: null,
+        latestAssistantMessageSnippet: null,
+        lastVisitedAt: null,
+        pendingRuntimeRequest: null,
+        hasActionableProposedPlan: false,
+        heldQueuedCount: 0,
+        pinnedAt: null,
+        lineage: {
+          parentThreadId,
+          relationshipToParent: "subagent",
+          origin: "delegation",
+          parentRunId: null,
+          parentTurnId: null,
+        },
+        createdAt: now,
+        updatedAt: now,
+        archivedAt: null,
+        deletedAt: null,
+        ...overrides,
+      });
+
+      const host = makeShell("worker-host", coordinatorId);
+      const archivedMiddle = makeShell("archived-middle", host.id, { archivedAt });
+      const runningGrandchild = makeShell("running-grandchild", archivedMiddle.id, {
+        status: "running",
+      });
+      const unrelatedArchived = makeShell("unrelated-archived", host.id, { archivedAt });
+      const allShells = new Map<ThreadId, OrchestrationV2ThreadShell>([
+        [host.id, host],
+        [archivedMiddle.id, archivedMiddle],
+        [runningGrandchild.id, runningGrandchild],
+        [unrelatedArchived.id, unrelatedArchived],
+      ]);
+
+      const stream = yield* subscribeOrchestrationV2Shell({
+        afterSequence: 10,
+        compact: true,
+        requestCompletionMarker: true,
+      }).pipe(
+        Effect.provideService(SqlClient.SqlClient, (() => Effect.succeed([])) as never),
+        Effect.provideService(ThreadManagementService.ThreadManagementService, {
+          getShellSnapshot: () =>
+            Effect.succeed({
+              schemaVersion: 2,
+              threads: [host, runningGrandchild],
+              archivedThreads: [],
+            }),
+          getThreadShell: (threadId: ThreadId) => Effect.succeed(allShells.get(threadId) ?? null),
+        } as never),
+        Effect.provideService(OrchestrationEventStore.OrchestrationEventStore, {
+          latestApplicationSequence: Effect.succeed(12),
+          getReplayStats: () => Effect.succeed({ eventCount: 2, oldestRetainedSequence: 1 }),
+          historyCompactedAfter: () => Effect.succeed(false),
+          readApplicationEvents: () =>
+            Stream.fromIterable([
+              { sequence: 11, event: { threadId: archivedMiddle.id } },
+              { sequence: 12, event: { threadId: unrelatedArchived.id } },
+            ]),
+          streamProjectedApplicationEvents: () => Stream.never,
+        } as never),
+        Effect.provideService(ProjectStore.ProjectStoreV2, {
+          listShells: () => Effect.succeed([project]),
+        } as never),
+        Effect.provideService(ProjectService.ProjectService, {} as never),
+        Effect.provideService(ProjectEnrichmentService.ProjectEnrichmentService, {
+          subscribeChanges: PubSub.unbounded().pipe(Effect.flatMap(PubSub.subscribe)),
+          getAvailable: () => Effect.succeed({ repositoryIdentity: null }),
+        } as never),
+      );
+
+      const items = yield* stream.pipe(
+        Stream.takeUntil((item) => item.kind === "synchronized"),
+        Stream.runCollect,
+      );
+      const list = Array.from(items);
+      const middleItems = list.filter(
+        (item) =>
+          (item.kind === "thread.updated" && item.thread.id === archivedMiddle.id) ||
+          (item.kind === "thread.removed" && item.threadId === archivedMiddle.id),
+      );
+      assert.equal(middleItems.length, 1);
+      assert.equal(middleItems[0]?.kind, "thread.updated");
+
+      const unrelatedItems = list.filter(
+        (item) =>
+          (item.kind === "thread.updated" && item.thread.id === unrelatedArchived.id) ||
+          (item.kind === "thread.removed" && item.threadId === unrelatedArchived.id),
+      );
+      assert.equal(unrelatedItems.length, 1);
+      assert.equal(unrelatedItems[0]?.kind, "thread.removed");
+    }).pipe(Effect.scoped),
 );

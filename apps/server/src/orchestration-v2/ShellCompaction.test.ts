@@ -16,6 +16,7 @@ import {
   compactActiveThreadShells,
   compactActiveThreadShellsWithAncestors,
   compactArchivedThreadShells,
+  compactArchivedThreadShellsWithAncestors,
   compactThreadShellForWire,
   indexProjectsById,
   resolveCompactArchivedBatchThreadShells,
@@ -506,6 +507,140 @@ describe("cross-archive ancestor chain retention", () => {
         });
         expect(archivedStreamResult[0]?.omit).toBeUndefined();
         expect(archivedStreamResult[0]?.ancestors?.map((a) => a.id)).toEqual([archivedMiddle.id]);
+      }),
+  );
+
+  it.effect(
+    "preserves an archived bridge on a resumed stream via hasRetainedDescendant and same-batch active children",
+    () =>
+      Effect.gen(function* () {
+        const archivedAt = at("2026-10-01T02:00:00.000Z");
+        const archivedMiddle = subagentShell("archived-middle", "worker-host", { archivedAt });
+        const unrelatedArchived = subagentShell("archived-leaf", "worker-host", { archivedAt });
+        const runningGrandchild = subagentShell("running-grandchild", "archived-middle", {
+          status: "running",
+        });
+
+        // Resumed stream (empty knownParents): fallback verifies retained active descendant.
+        const resumeKnownIds = new Set<ThreadId>();
+        const resumeKnownParents = new Map<ThreadId, ThreadId | null>();
+        const fallbackCalls: Array<ThreadId> = [];
+        const resumeResult = yield* resolveCompactBatchThreadShells({
+          entries: [
+            { threadId: archivedMiddle.id, shell: archivedMiddle },
+            { threadId: unrelatedArchived.id, shell: unrelatedArchived },
+          ],
+          knownThreadIds: resumeKnownIds,
+          knownParents: resumeKnownParents,
+          getProjectsById: () => Effect.succeed(projectsById),
+          loadThreadShell: () => Effect.succeed(null),
+          hasRetainedDescendant: (id) =>
+            Effect.sync(() => {
+              fallbackCalls.push(id);
+              return id === archivedMiddle.id;
+            }),
+        });
+        expect(resumeResult[0]?.keepArchivedBridge).toBe(true);
+        expect(resumeResult[1]?.keepArchivedBridge).toBeUndefined();
+        expect(resumeKnownIds.has(archivedMiddle.id)).toBe(true);
+        expect(resumeKnownIds.has(unrelatedArchived.id)).toBe(false);
+        expect(fallbackCalls).toEqual([archivedMiddle.id, unrelatedArchived.id]);
+
+        // Same-batch race: middle archived just before its active child in the same coalesced batch.
+        const batchKnownIds = new Set<ThreadId>();
+        const batchKnownParents = new Map<ThreadId, ThreadId | null>();
+        const batchResult = yield* resolveCompactBatchThreadShells({
+          entries: [
+            { threadId: archivedMiddle.id, shell: archivedMiddle },
+            { threadId: runningGrandchild.id, shell: runningGrandchild },
+          ],
+          knownThreadIds: batchKnownIds,
+          knownParents: batchKnownParents,
+          getProjectsById: () => Effect.succeed(projectsById),
+          loadThreadShell: () => Effect.succeed(null),
+        });
+        expect(batchResult[0]?.keepArchivedBridge).toBe(true);
+        expect(batchResult[1]?.ancestors).toBeUndefined();
+      }),
+  );
+
+  it.effect(
+    "resolves omitted idle active parents for archived pinned leaves across snapshots and live archive streams",
+    () =>
+      Effect.gen(function* () {
+        const archivedAt = at("2026-10-01T02:00:00.000Z");
+        const host = subagentShell("worker-host", COORDINATOR_ID);
+        const idleActiveMiddle = subagentShell("idle-active-middle", "worker-host", {
+          status: "completed",
+        });
+        const archivedPinnedLeaf = subagentShell("archived-pinned-leaf", "idle-active-middle", {
+          archivedAt,
+          pinnedAt: at("2026-10-01T01:30:00.000Z"),
+        });
+
+        const activeCompacted = compactActiveThreadShells({
+          projects,
+          threads: [host, idleActiveMiddle],
+        });
+        expect(activeCompacted.map((t) => t.id)).toEqual(["worker-host"]);
+
+        const archivedCompacted = yield* compactArchivedThreadShellsWithAncestors({
+          projects,
+          threads: [archivedPinnedLeaf],
+          loadThreadShell: (id) => {
+            if (id === idleActiveMiddle.id) return Effect.succeed(idleActiveMiddle);
+            if (id === host.id) return Effect.succeed(host);
+            return Effect.succeed(null);
+          },
+        });
+        // Active host stays out of archived snapshot, while omitted active nested middle rides as bridge.
+        expect(archivedCompacted.map((t) => t.id)).toEqual([
+          "archived-pinned-leaf",
+          "idle-active-middle",
+        ]);
+
+        // Zero extra loads when archived chains stay inside the archive.
+        let loadCount = 0;
+        const selfContained = yield* compactArchivedThreadShellsWithAncestors({
+          projects,
+          threads: [
+            subagentShell("archived-host", COORDINATOR_ID, { archivedAt }),
+            subagentShell("archived-child", "archived-host", {
+              archivedAt,
+              pinnedAt: at("2026-10-01T01:30:00.000Z"),
+            }),
+          ],
+          loadThreadShell: () => {
+            loadCount += 1;
+            return Effect.succeed(null);
+          },
+        });
+        expect(loadCount).toBe(0);
+        expect(selfContained.map((t) => t.id)).toEqual(["archived-host", "archived-child"]);
+
+        // Live archive stream attaches idle active parent before newly pinned archived leaf,
+        // and keeps active bridge if the parent is unarchived while the leaf stays pinned.
+        const knownArchivedParents = new Map<ThreadId, ThreadId | null>();
+        const livePinned = yield* resolveCompactArchivedBatchThreadShells({
+          entries: [{ threadId: archivedPinnedLeaf.id, shell: archivedPinnedLeaf }],
+          projectsById,
+          knownArchivedParents,
+          loadThreadShell: (id) => {
+            if (id === idleActiveMiddle.id) return Effect.succeed(idleActiveMiddle);
+            if (id === host.id) return Effect.succeed(host);
+            return Effect.succeed(null);
+          },
+        });
+        expect(livePinned[0]?.ancestors?.map((a) => a.id)).toEqual([idleActiveMiddle.id]);
+
+        const liveUnarchivedParent = yield* resolveCompactArchivedBatchThreadShells({
+          entries: [{ threadId: idleActiveMiddle.id, shell: idleActiveMiddle }],
+          projectsById,
+          knownArchivedParents,
+          loadThreadShell: () => Effect.succeed(null),
+        });
+        expect(liveUnarchivedParent[0]?.keepActiveBridge).toBe(true);
+        expect(liveUnarchivedParent[0]?.shell?.id).toBe(idleActiveMiddle.id);
       }),
   );
 });

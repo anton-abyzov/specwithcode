@@ -310,8 +310,12 @@ export function shellStreamItemFromThreadShell(input: {
 export function archivedShellStreamItemFromThreadShell(input: {
   readonly stored: OrchestrationV2StoredEvent;
   readonly shell: OrchestrationV2ThreadShell | null;
+  readonly keepActiveBridge?: boolean;
 }): Exclude<OrchestrationV2ArchivedShellStreamItem, { readonly kind: "snapshot" }> | null {
-  if (input.shell !== null && input.shell.archivedAt !== null) {
+  if (
+    input.shell !== null &&
+    (input.shell.archivedAt !== null || input.keepActiveBridge === true)
+  ) {
     return {
       kind: "thread.updated",
       sequence: input.stored.sequence,

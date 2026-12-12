@@ -203,6 +203,17 @@ describe("archivedShellStreamItemFromThreadShell", () => {
     ).toEqual({ kind: "thread.removed", sequence: 4, threadId: "thread-a" });
   });
 
+  it("emits an update when an unarchived thread stays as an active bridge", () => {
+    const shell = shellFixture({ archivedAt: null });
+    expect(
+      archivedShellStreamItemFromThreadShell({
+        stored: storedThreadEvent(4, "thread-a", { type: "thread.unarchived" }),
+        shell,
+        keepActiveBridge: true,
+      }),
+    ).toEqual({ kind: "thread.updated", sequence: 4, thread: shell });
+  });
+
   it("emits a removal when an archived thread is deleted", () => {
     expect(
       archivedShellStreamItemFromThreadShell({

@@ -196,7 +196,8 @@ import {
 } from "./orchestration-v2/ShellStream.ts";
 import {
   compactActiveThreadShellsWithAncestors,
-  compactArchivedThreadShells,
+  compactArchivedThreadShellsWithAncestors,
+  hasKnownChild,
   indexProjectsById,
   loadActiveSubagentChildIds,
   resolveCompactArchivedBatchThreadShells,
@@ -1136,6 +1137,7 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
     const compact = input.compact === true;
     const knownThreadIds = compact ? new Set<ThreadId>() : null;
     const knownParents = compact ? new Map<ThreadId, ThreadId | null>() : null;
+    let knownParentsSeeded = false;
     let projectsByIdCache: Map<string, OrchestrationProjectShell> | null = null;
     const getProjectsById = Effect.fn("ws.orchestrationV2.compactProjectsById")(function* () {
       if (projectsByIdCache !== null) return projectsByIdCache;
@@ -1184,6 +1186,7 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
               knownThreadIds?.add(thread.id);
               knownParents?.set(thread.id, thread.lineage.parentThreadId);
             }
+            knownParentsSeeded = true;
           }
           return buildActiveShellSnapshot({
             projects: projectShells,
@@ -1263,6 +1266,31 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
       // delivery order so concurrent reads cannot attach a shared ancestor
       // only to a later sibling.
       const threadEntries = loaded.filter((entry) => entry.kind === "thread");
+      const hasRetainedDescendant = (threadId: ThreadId) =>
+        Effect.gen(function* () {
+          if (knownParents === null) return false;
+          if (!knownParentsSeeded) {
+            const [threads, projectShells, activeSubagentChildIds] = yield* Effect.all([
+              threadManagement.getShellSnapshot({ location: "active" }),
+              projects.listShells(),
+              loadActiveSubagentChildIds(sql),
+            ]);
+            projectsByIdCache = new Map(indexProjectsById(projectShells));
+            const activeThreads = yield* compactActiveThreadShellsWithAncestors({
+              threads: threads.threads,
+              projects: projectShells,
+              activeSubagentChildIds,
+              loadThreadShell: (id) => threadManagement.getThreadShell(id),
+            });
+            for (const thread of activeThreads) {
+              if (!knownParents.has(thread.id)) {
+                knownParents.set(thread.id, thread.lineage.parentThreadId);
+              }
+            }
+            knownParentsSeeded = true;
+          }
+          return hasKnownChild(knownParents, threadId);
+        });
       const resolved = yield* resolveCompactBatchThreadShells({
         entries: threadEntries.map((entry) => ({
           threadId: entry.stored.event.threadId,
@@ -1272,6 +1300,7 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
         ...(knownParents === null ? {} : { knownParents }),
         getProjectsById,
         loadThreadShell: (threadId) => threadManagement.getThreadShell(threadId),
+        hasRetainedDescendant,
       });
       let threadIndex = 0;
       return loaded.map((entry) => {
@@ -2115,9 +2144,10 @@ const layerWsRpc = (
                 projects,
                 threads:
                   input?.compact === true
-                    ? compactArchivedThreadShells({
+                    ? yield* compactArchivedThreadShellsWithAncestors({
                         threads: threads.archivedThreads,
                         projects,
+                        loadThreadShell: (threadId) => threadManagement.getThreadShell(threadId),
                       })
                     : threads.archivedThreads,
               } as const;
@@ -2193,6 +2223,7 @@ const layerWsRpc = (
                   const item = archivedShellStreamItemFromThreadShell({
                     stored,
                     shell: next.shell,
+                    ...(next.keepActiveBridge === true ? { keepActiveBridge: true } : {}),
                   });
                   if (item !== null) items.push(item);
                 }
