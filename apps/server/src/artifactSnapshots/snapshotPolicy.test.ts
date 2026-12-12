@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@effect/vitest";
 import { appAncestors, pageHeaders, wrapperDocument, wrapperHeaders } from "./snapshotPolicy.ts";
 
 describe("snapshot containment", () => {

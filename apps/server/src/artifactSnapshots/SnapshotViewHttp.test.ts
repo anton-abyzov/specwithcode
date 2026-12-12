@@ -1,9 +1,10 @@
+import * as Clock from "effect/Clock";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { ArtifactSnapshotId } from "@specweave-studio/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import { HttpRouter } from "effect/http";
-import { expect, it } from "vitest";
+import { expect, it } from "@effect/vitest";
 import * as ServerConfig from "../config.ts";
 import { layerBrowserApiCors } from "../http.ts";
 import { SnapshotStore } from "./SnapshotStore.ts";
@@ -57,7 +58,7 @@ it("serves verified bytes only on a signed, framed inner request", async () => {
       }),
     );
   try {
-    const now = Date.now();
+    const now = await Effect.runPromise(Clock.currentTimeMillis);
     const wrapper = mintView(id, false, now).relativeUrl;
     const inner = wrapper.replace("/snapshot.html", "/page/snapshot.html");
     expect((await request(wrapper, "iframe", "HEAD")).status).toBe(405);

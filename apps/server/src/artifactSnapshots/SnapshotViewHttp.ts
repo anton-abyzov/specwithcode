@@ -63,7 +63,7 @@ export const layer = Layer.unwrap(
     );
     return HttpRouter.add(
       "GET",
-      prefix + "/*",
+      `${prefix}/*`,
       Effect.gen(function* () {
         const request = yield* HttpServerRequest.HttpServerRequest;
         if (request.method !== "GET") return refusal(405);

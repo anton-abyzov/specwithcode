@@ -96,10 +96,12 @@ const changes = (client: Effect.Success<ReturnType<typeof clientFor>>) =>
   [
     client[WS_METHODS.artifactSnapshotsCreate]({
       source: { kind: "html-render", threadId: ThreadId.make("thread-1"), attachmentId: "a" },
-    }),
-    client[WS_METHODS.artifactSnapshotsDelete]({ id: ID }),
-    client[WS_METHODS.artifactSnapshotsOpen]({ id: ID, runScripts: true }),
-    client[WS_METHODS.artifactSnapshotsCopyToProject]({ id: ID, projectId: PROJECT }),
+    }).pipe(Effect.asVoid),
+    client[WS_METHODS.artifactSnapshotsDelete]({ id: ID }).pipe(Effect.asVoid),
+    client[WS_METHODS.artifactSnapshotsOpen]({ id: ID, runScripts: true }).pipe(Effect.asVoid),
+    client[WS_METHODS.artifactSnapshotsCopyToProject]({ id: ID, projectId: PROJECT }).pipe(
+      Effect.asVoid,
+    ),
   ] as const;
 
 describe("artifact snapshot RPCs (1747 AC-03)", () => {
