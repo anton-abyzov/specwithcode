@@ -333,6 +333,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   // Artifact snapshots (1747 AC-03): a copy of a page kept outside the project, and one written into it.
   [WS_METHODS.artifactSnapshotsList]: AuthFilesystemReadScope,
   [WS_METHODS.artifactSnapshotsRead]: AuthFilesystemReadScope,
+  [WS_METHODS.artifactSnapshotsOpen]: AuthFilesystemReadScope,
   [WS_METHODS.artifactSnapshotsCreate]: AuthFilesystemWriteScope,
   [WS_METHODS.artifactSnapshotsDelete]: AuthFilesystemWriteScope,
   [WS_METHODS.artifactSnapshotsCopyToProject]: AuthFilesystemWriteScope,

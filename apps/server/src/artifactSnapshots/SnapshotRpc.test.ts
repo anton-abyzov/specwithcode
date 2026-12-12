@@ -44,7 +44,7 @@ const MANIFEST: ArtifactSnapshotManifest = {
 const SCOPES = [AuthAccessWriteScope, AuthFilesystemReadScope, AuthFilesystemWriteScope];
 
 /** A snapshot service that records each call instead of touching any folder. */
-const recordingService = (calls: Array<string>) =>
+const recordingService = (calls: Array<string>, origin: ArtifactSnapshotManifest["origin"]) =>
   Layer.succeed(
     SnapshotService,
     SnapshotService.of({
@@ -52,7 +52,7 @@ const recordingService = (calls: Array<string>) =>
       list: Effect.sync(() => calls.push("list")).pipe(Effect.as({ snapshots: [MANIFEST] })),
       read: () =>
         Effect.sync(() => calls.push("read")).pipe(
-          Effect.as({ manifest: MANIFEST, excerpt: "abc" }),
+          Effect.as({ manifest: { ...MANIFEST, origin }, excerpt: "abc" }),
         ),
       delete: () => Effect.sync(() => calls.push("delete")).pipe(Effect.as({ id: ID })),
       copyToProject: () =>
@@ -71,13 +71,17 @@ const clientFor = (
   answeredBy: Effect.Effect<CardAnswerProvenance>,
   calls: Array<string>,
   principal?: { readonly kind: "coordinator"; readonly environmentId: EnvironmentId },
+  origin: ArtifactSnapshotManifest["origin"] = "own",
 ) =>
   RpcTest.makeClient(WsArtifactSnapshotsRpcGroup).pipe(
     Effect.provide(
       Layer.mergeAll(
         SnapshotRpc.layerRpcHandlers(answeredBy),
         RpcAuthorization.layer(SCOPES, principal),
-      ).pipe(Layer.provide(rpcInstrumentationLayer), Layer.provide(recordingService(calls))),
+      ).pipe(
+        Layer.provide(rpcInstrumentationLayer),
+        Layer.provide(recordingService(calls, origin)),
+      ),
     ),
   );
 
@@ -94,16 +98,31 @@ const changes = (client: Effect.Success<ReturnType<typeof clientFor>>) =>
       source: { kind: "html-render", threadId: ThreadId.make("thread-1"), attachmentId: "a" },
     }),
     client[WS_METHODS.artifactSnapshotsDelete]({ id: ID }),
+    client[WS_METHODS.artifactSnapshotsOpen]({ id: ID, runScripts: true }),
     client[WS_METHODS.artifactSnapshotsCopyToProject]({ id: ID, projectId: PROJECT }),
   ] as const;
 
 describe("artifact snapshot RPCs (1747 AC-03)", () => {
+  it.effect("keeps received scripts off unless the person enables them for that view", () =>
+    Effect.gen(function* () {
+      const client = yield* clientFor(sessionOf({}), [], undefined, "received");
+      const open = (runScripts: boolean) =>
+        client[WS_METHODS.artifactSnapshotsOpen]({ id: ID, runScripts });
+      const locked = yield* open(false);
+      const enabled = yield* open(true);
+      expect(locked.scripts).toBe(false);
+      expect(enabled.scripts).toBe(true);
+      expect(enabled.relativeUrl).not.toEqual(locked.relativeUrl);
+      expect((yield* open(false)).scripts).toBe(false);
+    }).pipe(Effect.scoped),
+  );
+
   it.effect("lets this machine's own app make, delete and copy a snapshot", () =>
     Effect.gen(function* () {
       const calls: Array<string> = [];
       const client = yield* clientFor(sessionOf({}), calls);
       for (const change of changes(client)) yield* change;
-      expect(calls).toEqual(["create", "delete", "copyToProject"]);
+      expect(calls).toEqual(["create", "delete", "read", "copyToProject"]);
     }).pipe(Effect.scoped),
   );
 

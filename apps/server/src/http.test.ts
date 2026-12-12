@@ -71,6 +71,7 @@ describe("untraced requests", () => {
       const layerRoutes = Layer.effectDiscard(
         Effect.gen(function* () {
           const router = yield* HttpRouter.HttpRouter;
+          yield* router.add("GET", "/api/snapshots/*", HttpServerResponse.empty());
           yield* router.add("GET", `${ASSET_ROUTE_PREFIX}/*`, HttpServerResponse.empty());
           yield* router.add(
             "POST",
@@ -89,6 +90,7 @@ describe("untraced requests", () => {
 
       // Each URL is a bearer credential: url.full and url.path would carry it.
       for (const request of [
+        HttpClientRequest.get("/api/snapshots/view/token/snapshot.html"),
         HttpClientRequest.get(`${ASSET_ROUTE_PREFIX}/payload.signature/image.png`),
         HttpClientRequest.get(`${ASSET_ROUTE_PREFIX}/payload.signature/image.png?v=1`),
         HttpClientRequest.post(`${ATTACHMENT_UPLOAD_ROUTE_PREFIX}/payload.signature`),
@@ -132,6 +134,7 @@ describe("request log", () => {
       const layerRoutes = Layer.effectDiscard(
         Effect.gen(function* () {
           const router = yield* HttpRouter.HttpRouter;
+          yield* router.add("GET", "/api/snapshots/*", HttpServerResponse.empty());
           yield* router.add("GET", `${ASSET_ROUTE_PREFIX}/*`, HttpServerResponse.empty());
           yield* router.add(
             "POST",
@@ -161,6 +164,7 @@ describe("request log", () => {
 
       // The path of each is a bearer credential.
       for (const request of [
+        HttpClientRequest.get("/api/snapshots/view/token/snapshot.html"),
         HttpClientRequest.get(`${ASSET_ROUTE_PREFIX}/payload.signature/image.png`),
         HttpClientRequest.post(`${ATTACHMENT_UPLOAD_ROUTE_PREFIX}/payload.signature`),
         HttpClientRequest.post(`${WEBHOOK_ROUTE_PREFIX}/task-1/webhook-token`),

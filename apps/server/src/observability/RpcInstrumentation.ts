@@ -287,6 +287,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.artifactSnapshotsCreate]: "artifactSnapshots",
   [WS_METHODS.artifactSnapshotsList]: "artifactSnapshots",
   [WS_METHODS.artifactSnapshotsRead]: "artifactSnapshots",
+  [WS_METHODS.artifactSnapshotsOpen]: "artifactSnapshots",
   [WS_METHODS.artifactSnapshotsDelete]: "artifactSnapshots",
   [WS_METHODS.artifactSnapshotsCopyToProject]: "artifactSnapshots",
   [WS_METHODS.composerDraftsGet]: "composerDrafts",

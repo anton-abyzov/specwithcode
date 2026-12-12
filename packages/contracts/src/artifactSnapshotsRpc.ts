@@ -8,6 +8,7 @@ import {
   ArtifactSnapshotDeleteResult,
   ArtifactSnapshotError,
   ArtifactSnapshotIdInput,
+  ArtifactSnapshotId,
   ArtifactSnapshotList,
   ArtifactSnapshotListInput,
   ArtifactSnapshotManifest,
@@ -17,6 +18,7 @@ import { EnvironmentAuthorizationError } from "./auth.ts";
 export const ARTIFACT_SNAPSHOTS_RPC_METHODS = {
   artifactSnapshotsCreate: "artifactSnapshots.create",
   artifactSnapshotsList: "artifactSnapshots.list",
+  artifactSnapshotsOpen: "artifactSnapshots.open",
   artifactSnapshotsRead: "artifactSnapshots.read",
   artifactSnapshotsDelete: "artifactSnapshots.delete",
   artifactSnapshotsCopyToProject: "artifactSnapshots.copyToProject",
@@ -30,6 +32,15 @@ export const artifactSnapshotsRpcs = [
   Rpc.make(M.artifactSnapshotsCreate, {
     payload: ArtifactSnapshotCreateInput,
     success: ArtifactSnapshotManifest,
+    error,
+  }),
+  Rpc.make(M.artifactSnapshotsOpen, {
+    payload: Schema.Struct({ id: ArtifactSnapshotId, runScripts: Schema.Boolean }),
+    success: Schema.Struct({
+      relativeUrl: Schema.String,
+      scripts: Schema.Boolean,
+      expiresAt: Schema.Number,
+    }),
     error,
   }),
   Rpc.make(M.artifactSnapshotsList, {

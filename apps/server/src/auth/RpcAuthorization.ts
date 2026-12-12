@@ -495,6 +495,7 @@ const VOICE_OWNER_RPC_METHODS: ReadonlyArray<string> = [
 
 /** The snapshot calls that change something; reads stay open to any reader of this machine. */
 const ARTIFACT_SNAPSHOT_PERSON_RPC_METHODS: ReadonlyArray<string> = [
+  WS_METHODS.artifactSnapshotsOpen,
   WS_METHODS.artifactSnapshotsCreate,
   WS_METHODS.artifactSnapshotsDelete,
   WS_METHODS.artifactSnapshotsCopyToProject,
@@ -544,7 +545,7 @@ const ownerOnlyRpcMessage = (method: string) =>
           : method === WS_METHODS.modsApprove
             ? "Only a person using this machine can approve a mod."
             : ARTIFACT_SNAPSHOT_PERSON_RPC_METHODS.includes(method)
-              ? "Only a person using this machine can make, delete or copy a snapshot."
+              ? "Only a person using this machine can open, make, delete or copy a snapshot."
               : SIGN_IN_VIEW_RPC_METHODS.includes(method)
                 ? "Only this machine's owner can open or drive a sign-in view here."
                 : TEAM_USAGE_OWNER_RPC_METHODS.includes(method)

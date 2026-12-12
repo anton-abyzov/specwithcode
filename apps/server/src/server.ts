@@ -130,6 +130,8 @@ import * as GitManager from "./git/GitManager.ts";
 import * as EnvironmentTheme from "./environmentTheme.ts";
 import * as StudioMods from "./mods/StudioMods.ts";
 import * as ComposerDrafts from "./composerDrafts/ComposerDrafts.ts";
+import * as SnapshotViewHttp from "./artifactSnapshots/SnapshotViewHttp.ts";
+import * as SnapshotStore from "./artifactSnapshots/SnapshotStore.ts";
 import * as SnapshotService from "./artifactSnapshots/SnapshotService.ts";
 import * as HtmlRender from "./htmlRender/HtmlRender.ts";
 import * as TelegramBotApi from "./channels/TelegramBotApi.ts";
@@ -1285,6 +1287,7 @@ const layerMakeRoutes = Layer.mergeAll(
     ),
     ServerHttp.layerOtlpTracesProxyRoute,
     ServerHttp.layerAssetRoute,
+    SnapshotViewHttp.layer.pipe(Layer.provide(SnapshotStore.layer)),
     ServerHttp.layerAttachmentUploadRoute,
     FolderTransferRoute.layer,
     HandoffRoute.layer,
