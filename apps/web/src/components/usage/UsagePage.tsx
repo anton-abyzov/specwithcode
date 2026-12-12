@@ -15,7 +15,7 @@ import {
   MonitorIcon,
   PackageCheckIcon,
 } from "lucide-react";
-import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import {
   cursorKeychainAccessEnvironments,
   refreshUsageLimits,
@@ -118,6 +118,7 @@ import {
 } from "./usageScope";
 import {
   providerFilterCatalog,
+  otherRecordedDrivers,
   providerFilterOptions,
   providerKeyLabel,
   sortProviderKeys,
@@ -130,7 +131,7 @@ import {
   NO_USAGE_FILTERS,
   costText,
   matchesModelQuery,
-  toggleUsageProvider,
+  toggleUsageGroup,
   usageBucketFilter,
   type UsageFilters,
 } from "./usageFilters";
@@ -233,15 +234,24 @@ export function UsagePage({
   );
   const presentations = useAtomValue(environmentPresentations.presentationsAtom);
   /** Selected providers Cost and Tokens can show; empty when no provider is selected. */
-  const selectedKinds = useMemo(() => usageKindsOfDrivers(filters.drivers), [filters.drivers]);
+  const otherDrivers = useMemo(
+    () => otherRecordedDrivers(selectedEnvironments),
+    [selectedEnvironments],
+  );
+  const otherKeys = useMemo(() => [...new Set(otherDrivers.values())], [otherDrivers]);
+  const selectedKinds = useMemo(() => {
+    const kinds = new Set(usageKindsOfDrivers(filters.drivers));
+    if (otherKeys.some((key) => filters.drivers.has(key))) kinds.add("other");
+    return kinds;
+  }, [filters.drivers, otherKeys]);
   const chartMerged = useMemo(() => {
-    const keep = usageBucketFilter(filters, false);
+    const keep = usageBucketFilter(filters, false, otherDrivers);
     return keep ? mergeAnsweredUsage(selectedEnvironments, keep) : fullMerged;
-  }, [filters, selectedEnvironments, fullMerged]);
+  }, [filters, selectedEnvironments, fullMerged, otherDrivers]);
   const merged = useMemo(() => {
-    const keep = usageBucketFilter(filters, true);
+    const keep = usageBucketFilter(filters, true, otherDrivers);
     return keep ? mergeAnsweredUsage(selectedEnvironments, keep) : fullMerged;
-  }, [filters, selectedEnvironments, fullMerged]);
+  }, [filters, selectedEnvironments, fullMerged, otherDrivers]);
   const [billingNow, setBillingNow] = useState(Date.now);
   useEffect(() => {
     const timer = globalThis.setInterval(() => setBillingNow(Date.now()), 60_000);
@@ -249,6 +259,11 @@ export function UsagePage({
   }, []);
   const billing = usageBillingPicture(presentations, selectedEnvironmentIds, billingNow);
   const availableProviders = providersWithUsage(fullMerged.providers);
+  const keysForKind = useCallback(
+    (kind: UsageProviderKind) =>
+      kind === "other" && otherKeys.length ? otherKeys : [driverOfUsageKind(kind)],
+    [otherKeys],
+  );
   const estimate = costText({
     ...merged,
     unpricedRecords: merged.models.reduce((sum, model) => sum + model.unpricedRecords, 0),
@@ -291,10 +306,10 @@ export function UsagePage({
     () =>
       providerFilterOptions({
         catalog: providerCatalog,
-        used: providersWithUsage(fullMerged.providers).map(driverOfUsageKind),
+        used: providersWithUsage(fullMerged.providers).flatMap(keysForKind),
         selected: filters.drivers,
       }),
-    [providerCatalog, fullMerged.providers, filters.drivers],
+    [providerCatalog, fullMerged.providers, filters.drivers, keysForKind],
   );
   const providerLabel = (key: string) => providerCatalog.get(key)?.label ?? providerKeyLabel(key);
   const rangeLabel =
@@ -317,7 +332,11 @@ export function UsagePage({
       machinesNarrowed: selectedEnvironmentIds !== null,
     }),
     ...(metric === "cost" || metric === "tokens"
-      ? driversWithoutCost(filters.drivers, providersWithUsage(fullMerged.providers)).map(
+      ? driversWithoutCost(
+          filters.drivers,
+          providersWithUsage(fullMerged.providers),
+          otherKeys,
+        ).map(
           (driver) =>
             `No measured ${metric === "cost" ? "cost" : "tokens"} for ${providerLabel(driver)} in this range.`,
         )
@@ -891,10 +910,10 @@ export function UsagePage({
                           onClick={() =>
                             setFilters((current) => ({
                               ...current,
-                              drivers: toggleUsageProvider(
+                              drivers: toggleUsageGroup(
                                 current.drivers,
-                                driverOfUsageKind(provider),
-                                availableProviders.map(driverOfUsageKind),
+                                keysForKind(provider),
+                                availableProviders.flatMap(keysForKind),
                               ),
                             }))
                           }
@@ -1026,6 +1045,8 @@ export function UsagePage({
                 <RecordedUsageCoverage
                   environments={selectedEnvironments}
                   selected={selectedKinds}
+                  drivers={filters.drivers}
+                  otherDrivers={otherDrivers}
                   filtered={filters.drivers.size > 0}
                 />
                 {billing.untracked.length > 0 ? (

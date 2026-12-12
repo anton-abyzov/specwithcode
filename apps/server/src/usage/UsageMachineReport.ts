@@ -33,6 +33,7 @@ import {
   type UsageMachineReportInput,
 } from "@specweave-studio/contracts";
 import {
+  isDeepSeekUsageSource,
   unknownUsageAccountKey,
   usageAccountKey,
   usageAccountKeyDriver,
@@ -57,7 +58,7 @@ import * as ServerConfig from "../config.ts";
 import { RpcInstrumentation } from "../observability/RpcInstrumentation.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
-import { deepSeekInstance, readRecordedTurns, uniqueTurns } from "./recordedUsage.ts";
+import { reportingDriver, readRecordedTurns, uniqueTurns } from "./recordedUsage.ts";
 import { totalsForTurn } from "./projectUsageAggregation.ts";
 import {
   CLAUDE_SESSION_OWNERS_FILE,
@@ -353,9 +354,10 @@ export const make = Effect.gen(function* () {
     const instances = new Map(current.map((provider) => [provider.instanceId as string, provider]));
     const instancesByDriver = new Map<string, ServerProvider[]>();
     for (const provider of current) {
-      const list = instancesByDriver.get(provider.driver) ?? [];
+      const driver = isDeepSeekUsageSource(provider) ? "deepseek" : provider.driver;
+      const list = instancesByDriver.get(driver) ?? [];
       list.push(provider);
-      instancesByDriver.set(provider.driver, list);
+      instancesByDriver.set(driver, list);
     }
     const currentSettings = yield* settings.getSettings.pipe(
       Effect.mapError(failed("Server settings could not be read.")),
@@ -363,12 +365,7 @@ export const make = Effect.gen(function* () {
     const configured = currentSettings.providerInstances as Readonly<
       Record<string, { readonly driver: string; readonly displayName?: string | undefined }>
     >;
-    // An attempt records its instance, not its driver: the registry or the
-    // settings name the driver, and a default instance is named after it.
-    const driverOfInstance = (instanceId: string): string =>
-      deepSeekInstance(currentSettings.providerInstances, instanceId)
-        ? "deepseek"
-        : (instances.get(instanceId)?.driver ?? configured[instanceId]?.driver ?? instanceId);
+
     const signedInKey = (provider: ServerProvider | undefined): string | null =>
       provider !== undefined &&
       (provider.auth.status === "authenticated" ||
@@ -512,7 +509,11 @@ export const make = Effect.gen(function* () {
       const instanceId = row.instance;
       const at = Date.parse(row.at);
       if (instanceId === null || Number.isNaN(at)) continue;
-      const driver = driverOfInstance(instanceId);
+      const driver = reportingDriver(
+        currentSettings.providerInstances,
+        instanceId,
+        row.driver ?? instances.get(instanceId)?.driver,
+      );
       // A second instance of a transcript provider is scanned from its folder.
       if ((TRANSCRIPT_DRIVERS as readonly string[]).includes(driver)) continue;
       let resolve = turnResolvers.get(instanceId);

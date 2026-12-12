@@ -26,10 +26,35 @@ export function deepSeekInstance(instances: Instances, id: string): boolean {
     : id === "claudeAgent_deepseek";
 }
 
-export function recordedKind(instances: Instances, id: string): UsageProviderKind | null {
+export function reportingDriver(
+  instances: Instances,
+  id: string,
+  storedDriver?: string | null,
+): string {
   if (deepSeekInstance(instances, id)) return "deepseek";
   const instance = instances[id];
-  const driver = instance?.driver ?? id;
+  const config = instance?.config as { commandPath?: string } | undefined;
+  if (
+    instance?.driver === "acpRegistry" &&
+    typeof config?.commandPath === "string" &&
+    isLocalDeepSeekHarnessCommand(config.commandPath)
+  )
+    return "deepseek";
+  // Attempts usually name an instance. Provider threads retain its driver after removal.
+  if (storedDriver && storedDriver !== id) return storedDriver;
+  if (instance) return instance.driver;
+  if (id.startsWith("acpRegistry_")) return "acpRegistry";
+  return /^(claudeAgent|codex|grok|opencode|antigravity|muse)_\d+$/.exec(id)?.[1] ?? id;
+}
+
+export function recordedKind(
+  instances: Instances,
+  id: string,
+  storedDriver?: string | null,
+): UsageProviderKind | null {
+  const instance = instances[id];
+  const driver = reportingDriver(instances, id, storedDriver);
+  if (driver === "deepseek") return "deepseek";
   if (["claudeAgent", "codex", "grok", "opencode", "antigravity"].includes(driver)) return null;
   const config = instance?.config as { agentId?: string; commandPath?: string } | undefined;
   if (driver === "acpRegistry" || id.startsWith("acpRegistry_")) {
@@ -39,14 +64,9 @@ export function recordedKind(instances: Instances, id: string): UsageProviderKin
     )
       return "copilot";
     if (
-      typeof config?.commandPath === "string" &&
-      isLocalDeepSeekHarnessCommand(config.commandPath)
-    )
-      return "deepseek";
-    if (
       config?.agentId === "gemini" ||
       config?.agentId === "gemini-cli" ||
-      (!instance && id === "acpRegistry_gemini_cli")
+      (!instance && /^acpRegistry_gemini_cli(_\d+)?$/.test(id))
     )
       return "gemini";
     if (config?.agentId === "devin" || /^acpRegistry_devin(_\d+)?$/.test(id)) return "devin";
@@ -64,6 +84,7 @@ export interface RecordedTurn {
   native: string | null;
   nativeTurn: string | null;
   project?: string | null;
+  driver?: string | null;
 }
 
 const decodeUsage = Schema.decodeUnknownOption(Schema.fromJsonString(TurnTokenUsage));
@@ -91,6 +112,7 @@ export function recordedSources(
   aggregator: UsageAggregator,
   hostId: string,
   stateDir: string,
+  volumeId: string,
 ) {
   const day = makeDayFormatter(input.timeZone);
   const groups = new Map<
@@ -98,6 +120,8 @@ export function recordedSources(
     {
       provider: UsageProviderKind;
       name: string;
+      driver: string;
+      iconUrl?: string;
       tokens: number;
       partial: number;
       missing: number;
@@ -108,7 +132,8 @@ export function recordedSources(
   >();
   const deepSeekSessions = new Set<string>();
   for (const row of uniqueTurns(rows)) {
-    const provider = recordedKind(instances, row.instance);
+    if (row.native && deepSeekInstance(instances, row.instance)) deepSeekSessions.add(row.native);
+    const provider = recordedKind(instances, row.instance, row.driver);
     if (!provider) continue;
     const at = Date.parse(row.at);
     if (!Number.isFinite(at)) continue;
@@ -118,9 +143,14 @@ export function recordedSources(
         : day(at) < input.sinceDay || day(at) > input.untilDay
     )
       continue;
-    const source = stateDir + "/recorded/" + row.instance;
+    const source = stateDir + "/recorded/" + volumeId + "/" + row.instance;
+    const driver = reportingDriver(instances, row.instance, row.driver);
+    const iconUrl = (instances[row.instance]?.config as { registryIconUrl?: unknown } | undefined)
+      ?.registryIconUrl;
     const group = groups.get(source) ?? {
       provider,
+      driver,
+      ...(typeof iconUrl === "string" && iconUrl.trim() ? { iconUrl } : {}),
       name: instances[row.instance]?.displayName?.trim() || row.instance,
       tokens: 0,
       partial: 0,
@@ -176,22 +206,30 @@ export function recordedSources(
     if (partial) group.partial++;
     group.tokens += inputTokens + outputTokens;
     group.sessions.add(row.thread);
-    if (row.native && deepSeekInstance(instances, row.instance)) deepSeekSessions.add(row.native);
   }
   const sources: UsageSource[] = Array.from(
     groups,
     ([
       resolvedHomePath,
-      { provider, name, turns, partial, missing, unpriced, tokens, sessions },
+      { provider, driver, iconUrl, name, turns, partial, missing, unpriced, tokens, sessions },
     ]) => ({
-      fingerprint: { hostId, provider, resolvedHomePath, volumeId: "" },
+      fingerprint: { hostId, provider, resolvedHomePath, volumeId },
       status: partial || missing ? "partial" : "ok",
       scannedFiles: 0,
       skippedFiles: 0,
       malformedRecords: 0,
       distinctSessions: sessions.size,
       message: null,
-      recorded: { name, turns, partial, missing, unpriced, tokens },
+      recorded: {
+        name,
+        driver,
+        ...(iconUrl ? { iconUrl } : {}),
+        turns,
+        partial,
+        missing,
+        unpriced,
+        tokens,
+      },
     }),
   );
   return { sources, deepSeekSessions };
@@ -199,7 +237,7 @@ export function recordedSources(
 
 export const readRecordedTurns = (sql: SqlClient.SqlClient, since: string, until: string) =>
   sql<RecordedTurn>`
-    SELECT t.project_id AS project, pt.provider_turn_id AS id, a.provider_instance_id AS instance, pt.thread_id AS thread,
+    SELECT COALESCE(p.driver, a.provider) AS driver, t.project_id AS project, pt.provider_turn_id AS id, a.provider_instance_id AS instance, pt.thread_id AS thread,
       COALESCE(pt.completed_at,pt.started_at) AS at,
       json_extract(pt.payload_json,'$.turnTokenUsage') AS usage,
       json_extract(r.payload_json,'$.modelSelection') AS selection,
@@ -207,6 +245,7 @@ export const readRecordedTurns = (sql: SqlClient.SqlClient, since: string, until
       json_extract(a.payload_json,'$.nativeThreadId') AS native
     FROM orchestration_v2_projection_provider_turns pt
     JOIN orchestration_v2_projection_run_attempts a ON a.attempt_id=pt.run_attempt_id
+    LEFT JOIN orchestration_v2_projection_provider_threads p ON p.provider_thread_id=pt.provider_thread_id
     LEFT JOIN orchestration_v2_projection_threads t ON t.thread_id=pt.thread_id
     LEFT JOIN orchestration_v2_projection_runs r ON r.run_id=a.run_id
     WHERE a.provider_instance_id IS NOT NULL AND a.provider_instance_id NOT IN ('claudeAgent','codex','grok','opencode','antigravity')
@@ -221,3 +260,26 @@ export const readRecordedTurns = (sql: SqlClient.SqlClient, since: string, until
         }),
     ),
   );
+
+/** Ownership outlives a turn and is independent of the report window. */
+export const deepSeekNativeIds = (sql: SqlClient.SqlClient, instances: Instances) => {
+  const ids = [...new Set([...Object.keys(instances), "claudeAgent_deepseek"])].filter((id) =>
+    deepSeekInstance(instances, id),
+  );
+  if (ids.length === 0) return Effect.succeed([]);
+  return sql<{ native: string | null }>`
+    SELECT json_extract(payload_json,'$.nativeThreadId') AS native
+    FROM orchestration_v2_projection_run_attempts WHERE provider_instance_id IN ${sql.in(ids)}
+    UNION
+    SELECT json_extract(payload_json,'$.nativeThreadRef.nativeId') AS native
+    FROM orchestration_v2_projection_provider_threads WHERE provider_instance_id IN ${sql.in(ids)}
+  `.pipe(
+    Effect.mapError(
+      () =>
+        new UsageReadError({
+          reason: "scanFailed",
+          detail: "Could not read DeepSeek session ownership.",
+        }),
+    ),
+  );
+};

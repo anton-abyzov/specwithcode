@@ -1,7 +1,12 @@
 import { describe, expect, it } from "@effect/vitest";
-import { UsageDay, UsageSource } from "@specweave-studio/contracts";
+import { ProviderDriverKind, UsageDay, UsageSource } from "@specweave-studio/contracts";
 import * as Schema from "effect/Schema";
-import { recordedSources, type RecordedTurn, recordedKind } from "./recordedUsage.ts";
+import {
+  recordedSources,
+  type RecordedTurn,
+  recordedKind,
+  reportingDriver,
+} from "./recordedUsage.ts";
 import { UsageAggregator } from "./usageAggregation.ts";
 const input = {
   sinceDay: UsageDay.make("2026-12-01"),
@@ -46,7 +51,7 @@ function read(rows: RecordedTurn[]) {
       ],
     ]),
   });
-  const result = recordedSources(rows, {}, input, aggregator, "host", "state");
+  const result = recordedSources(rows, {}, input, aggregator, "host", "state", "dev:inode");
   return { ...result, buckets: aggregator.finish().buckets };
 }
 describe("Recorded usage", () => {
@@ -83,4 +88,24 @@ describe("Recorded usage", () => {
     });
     expect(recordedKind({}, "acpRegistry_devin")).toBe("devin");
   });
+});
+
+it("reserves DeepSeek ownership even without a count or when completion crosses midnight", () => {
+  const a = turn("claudeAgent_deepseek", "a");
+  const r = read([
+    { ...a, usage: null },
+    { ...a, id: "b", native: "late", at: "2026-12-02T00:01:00Z" },
+  ]);
+  expect([...r.deepSeekSessions]).toEqual(["n", "late"]);
+  expect(r.sources[0]?.fingerprint.volumeId).toBe("dev:inode");
+  expect(r.buckets).toHaveLength(0);
+});
+it("uses persisted drivers for removed sources and recognizes secondary registry agents", () => {
+  expect(recordedKind({}, "custom", "claudeAgent")).toBeNull();
+  expect(recordedKind({}, "codex_2", "codex_2")).toBeNull();
+  expect(recordedKind({}, "acpRegistry_gemini_cli_2", "acpRegistry")).toBe("gemini");
+  const instances = {
+    local: { driver: ProviderDriverKind.make("acpRegistry"), config: { commandPath: "/bin/dsh" } },
+  } as const;
+  expect(reportingDriver(instances, "local", "acpRegistry")).toBe("deepseek");
 });

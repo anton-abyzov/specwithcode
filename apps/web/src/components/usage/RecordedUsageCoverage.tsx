@@ -5,16 +5,26 @@ export function RecordedUsageCoverage({
   environments,
   selected,
   filtered,
+  drivers,
+  otherDrivers,
 }: {
   environments: readonly { label: string; summary?: UsageSummary | null | undefined }[];
   selected: ReadonlySet<UsageProviderKind>;
   filtered: boolean;
+  drivers: ReadonlySet<string>;
+  otherDrivers: ReadonlyMap<string, string>;
 }) {
   const seen = new Set<string>();
   const rows = environments.flatMap(
     ({ label, summary }) =>
       summary?.sources.flatMap(({ fingerprint, recorded }) => {
         if (!recorded || (filtered && !selected.has(fingerprint.provider))) return [];
+        if (
+          filtered &&
+          fingerprint.provider === "other" &&
+          !drivers.has(otherDrivers.get(fingerprint.resolvedHomePath) ?? "other")
+        )
+          return [];
         const key = fingerprintKey(fingerprint);
         if (seen.has(key)) return [];
         seen.add(key);

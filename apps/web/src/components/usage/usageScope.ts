@@ -149,7 +149,9 @@ export function notAppliedNotes(metric: UsageMetric, scope: ActiveScope): string
 export function driversWithoutCost(
   drivers: ReadonlySet<string>,
   kindsWithCost: Iterable<UsageProviderKind>,
+  otherKeys: readonly string[] = [],
 ): string[] {
   const measured = new Set([...kindsWithCost].map(driverOfUsageKind));
+  if (measured.has("other")) for (const key of otherKeys) measured.add(key);
   return sortDrivers([...drivers].filter((driver) => !measured.has(driver)));
 }

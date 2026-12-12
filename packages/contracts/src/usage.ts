@@ -190,6 +190,8 @@ export const UsageSource = Schema.Struct({
   recorded: Schema.optionalKey(
     Schema.Struct({
       name: TrimmedNonEmptyString,
+      driver: TrimmedNonEmptyString,
+      iconUrl: Schema.optionalKey(TrimmedNonEmptyString),
       turns: NonNegativeInt,
       partial: NonNegativeInt,
       missing: NonNegativeInt,

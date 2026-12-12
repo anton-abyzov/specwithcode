@@ -5,7 +5,7 @@
  * `providerGroupOf`, so the filter never shows one "ACP Registry" entry that
  * stands for several agents. Every tab maps its rows onto the same keys.
  */
-import type { ServerProvider } from "@specweave-studio/contracts";
+import type { ServerProvider, UsageSummary } from "@specweave-studio/contracts";
 import { usageAccountKey, usageAccountKeyDriver } from "@specweave-studio/shared/usageAccountKey";
 
 import {
@@ -219,4 +219,24 @@ export function accountProviderKeyResolver(
       driver: usageAccountKeyDriver(accountKey) as ServerProvider["driver"],
       displayName: fallbackName ?? null,
     });
+}
+
+/** A shared chart series is not a filter key. Keep each recorded source addressable. */
+export function otherRecordedDrivers(
+  environments: readonly { summary?: UsageSummary | null | undefined }[],
+) {
+  const drivers = new Map<string, string>();
+  for (const { summary } of environments)
+    for (const { recorded, fingerprint } of summary?.sources ?? []) {
+      if (!recorded || fingerprint.provider !== "other") continue;
+      drivers.set(
+        fingerprint.resolvedHomePath,
+        providerFilterKeyOf({
+          driver: recorded.driver as ServerProvider["driver"],
+          displayName: recorded.name,
+          iconUrl: recorded.iconUrl,
+        }),
+      );
+    }
+  return drivers;
 }

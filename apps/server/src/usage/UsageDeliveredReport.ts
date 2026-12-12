@@ -59,7 +59,7 @@ import * as ThreadIncrementProgressService from "../project/ThreadIncrementProgr
 import { INCREMENTS_DIR } from "../project/ThreadReports.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
-import { deepSeekInstance, readRecordedTurns, uniqueTurns } from "./recordedUsage.ts";
+import { reportingDriver, readRecordedTurns, uniqueTurns } from "./recordedUsage.ts";
 import { totalsForTurn } from "./projectUsageAggregation.ts";
 import { resolveModelAliases } from "./usageAggregation.ts";
 import {
@@ -242,10 +242,6 @@ const make = Effect.gen(function* () {
         ...(live?.iconUrl ? { instanceIconUrl: live.iconUrl } : {}),
       };
     };
-    const driverOfInstance = (instanceId: string): string =>
-      deepSeekInstance(currentSettings.providerInstances, instanceId)
-        ? "deepseek"
-        : (instances.get(instanceId)?.driver ?? configured[instanceId]?.driver ?? instanceId);
 
     // A day starts up to 14 hours before its UTC date, so read a day of slack.
     const turnsSinceIso = DateTime.formatIso(
@@ -394,7 +390,11 @@ const make = Effect.gen(function* () {
       const instanceId = turn.instance;
       const at = turn.at;
       if (instanceId === null || !inRange(at)) continue;
-      const driver = driverOfInstance(instanceId);
+      const driver = reportingDriver(
+        currentSettings.providerInstances,
+        instanceId,
+        turn.driver ?? instances.get(instanceId)?.driver,
+      );
       // A second instance of a transcript provider is scanned from its folder.
       if ((TRANSCRIPT_DRIVERS as readonly string[]).includes(driver)) continue;
       const turnUsage = Option.getOrUndefined(decodeTurnUsage(turn.usage ?? ""));

@@ -13,7 +13,13 @@
  * @module UsageService
  */
 import * as SqlClient from "effect/sql/SqlClient";
-import { readRecordedTurns, recordedSources, type RecordedTurn } from "./recordedUsage.ts";
+import {
+  deepSeekNativeIds,
+  deepSeekInstance,
+  readRecordedTurns,
+  recordedSources,
+  type RecordedTurn,
+} from "./recordedUsage.ts";
 import * as NodeOS from "node:os";
 
 import {
@@ -397,7 +403,10 @@ const makeService = Effect.fn("UsageService.make")(function* (sql?: SqlClient.Sq
           instanceId: ProviderInstanceId;
         }
       > = Object.entries(settings.providerInstances)
-        .filter(([, instance]) => instance.driver === driver)
+        .filter(
+          ([id, instance]) =>
+            instance.driver === driver && !deepSeekInstance(settings.providerInstances, id),
+        )
         .map(([id, instance]) => ({ ...instance, instanceId: ProviderInstanceId.make(id) }));
       if (!Object.hasOwn(settings.providerInstances, driver)) {
         instances.push({
@@ -972,7 +981,12 @@ const makeService = Effect.fn("UsageService.make")(function* (sql?: SqlClient.Sq
       aggregator,
       hostId,
       config.stateDir,
+      yield* Effect.promise(() => readDirectoryVolumeId(config.stateDir)),
     );
+    if (sql)
+      for (const { native } of yield* deepSeekNativeIds(sql, settings.providerInstances)) {
+        if (native) deepSeekSessions.add(native);
+      }
 
     // Cleanup may remove transcripts, but the usage we already saved still
     // contributes to its source through the normal aggregation and dedupe
