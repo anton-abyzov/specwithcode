@@ -430,7 +430,7 @@ describe("crossFamilyReviewOfHeads", () => {
 
 describe("standing", () => {
   const reviewTask = { origin: "app_owned", status: "running", routing: { taskClass: "review" } };
-  const read = (subagents: ReadonlyArray<object>) =>
+  const read = (subagents: ReadonlyArray<object>, peers: ReadonlyArray<object> = []) =>
     Effect.gen(function* () {
       const service = yield* AdversarialReviewService.AdversarialReviewService;
       return yield* service.standing(sourceId);
@@ -441,6 +441,7 @@ describe("standing", () => {
             Layer.mergeAll(
               services([claude, codex], [], {}),
               Layer.succeed(ThreadManagementService.ThreadManagementService, {
+                listProjectThreads: () => Effect.succeed(peers),
                 getThreadRecords: (threadId: ThreadId) =>
                   Effect.succeed({ thread: { ...sourceThread, id: threadId }, subagents }),
               } as never),
@@ -449,6 +450,28 @@ describe("standing", () => {
         ),
       ),
     );
+
+  it.effect("recognizes only live sibling reviews of the same increment", () =>
+    Effect.gen(function* () {
+      const sibling = {
+        reviewOf: { threadId: "other", incrementId: "0042-passkeys" },
+        activeRunId: "active",
+        deletedAt: null,
+        archivedAt: null,
+      };
+      expect(yield* read([], [sibling])).toEqual({ kind: "running" });
+      expect(
+        yield* read(
+          [],
+          [
+            { ...sibling, activeRunId: null },
+            { ...sibling, archivedAt: 1 },
+            { ...sibling, reviewOf: { incrementId: "another" } },
+          ],
+        ),
+      ).toBeNull();
+    }),
+  );
 
   it.effect("says a review the thread handed out is still running", () =>
     Effect.gen(function* () {

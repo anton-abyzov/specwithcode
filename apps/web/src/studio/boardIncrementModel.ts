@@ -245,7 +245,9 @@ export function viewPrimaryAction(input: {
   const busy = input.busyThreads ?? input.liveThreads;
   const planned =
     card.column === "planned" &&
-    card.status === "planned" &&
+    card.tasks.done === 0 &&
+    (card.tasks.active ?? 0) === 0 &&
+    (card.blockedTasks ?? 0) === 0 &&
     card.tasks.total > 0 &&
     !boardCardPaused(card) &&
     card.specPath !== null;

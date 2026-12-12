@@ -2550,6 +2550,7 @@ export function ProjectWorkspaceSurface({
                       ) : null
                     }
                     threads={workers}
+                    reviewCandidates={projectShells}
                     machineLabels={machineLabels}
                     onOpenThread={(thread) => openThread(thread.id, thread.environmentId)}
                     filterRoute={boardIncrement}

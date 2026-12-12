@@ -489,7 +489,7 @@ describe("BoardIncrementView", () => {
       status: "completed",
       tasks: { total: 6, done: 6 },
       reviews: [
-        { ...record, verdict: "ship", at: "2026-11-15T13:00:00.000Z" },
+        { ...record, repo: ".", verdict: "ship", at: "2026-11-15T13:00:00.000Z" },
         { ...record, verdict: "fix first" },
       ],
     });

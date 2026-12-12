@@ -175,6 +175,7 @@ export async function readBranchReviewRounds(input: {
   readonly specPath: string;
   /** The checkout the work is in: the thread's worktree, else the project folder. */
   readonly root: string;
+  readonly projectRoot?: string | null | undefined;
   /**
    * The branch the work is on. A project folder shared by several threads may
    * have another branch checked out, so the thread's branch is read where a
@@ -186,7 +187,15 @@ export async function readBranchReviewRounds(input: {
   readonly git?: ReviewGit | undefined;
 }): Promise<BranchReviewRounds> {
   const git = input.git ?? runGit;
-  const records = await readIncrementReviewRecords(input.specPath);
+  const folder = NodePath.dirname(input.specPath);
+  const id = NodePath.basename(folder);
+  const siblings = new Set<string>();
+  for (const root of [input.root, input.projectRoot]) {
+    if (!root) continue;
+    const other = NodePath.resolve(root, ".specweave", "increments", id);
+    if (other !== NodePath.resolve(folder)) siblings.add(other);
+  }
+  const records = await readIncrementReviewRecords(input.specPath, [...siblings]);
   const repos = input.repos ?? (await readIncrementRepos(input.specPath));
   const named = [...new Set(repos.map(reviewRepoKey))];
   const recorded = [...new Set(records.map((record) => reviewRepoKey(record.repo)))];

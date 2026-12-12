@@ -15,6 +15,8 @@ import type {
   ProjectBoardIncrementResult,
   ProjectId,
 } from "@specweave-studio/contracts";
+import { isReviewThread } from "@specweave-studio/shared/adversarialReview";
+import { reviewRepoKey } from "@specweave-studio/shared/reviewPolicy";
 import type { EnvironmentThreadShell } from "@specweave-studio/client-runtime/state/shell";
 import {
   ChevronDownIcon,
@@ -232,9 +234,15 @@ export function BoardIncrementView(props: BoardIncrementViewProps) {
   const rounds = new Map<string, number>();
   const reviewThreads = [...(props.reviewThreads ?? [])];
   for (const { thread } of threads) {
-    const routing = thread.source?.routing;
     if (
-      (routing?.reviewFamily || routing?.taskClass === "review") &&
+      isReviewThread({
+        title: thread.title,
+        routing: thread.source?.routing,
+        lineage: thread.lineage,
+        reviewOf: thread.source?.reviewOf,
+      }) &&
+      (!thread.source?.reviewOf?.incrementId ||
+        thread.source.reviewOf.incrementId === incrementId) &&
       !reviewThreads.some((t) => t.id === thread.id && t.environmentId === thread.environmentId)
     )
       reviewThreads.push(thread);
@@ -511,7 +519,7 @@ export function BoardIncrementView(props: BoardIncrementViewProps) {
         {reviews.length > 0 || reviewThreads.length > 0 ? (
           <Section title="Reviews" note={String(reviews.length)}>
             {reviews.map((review, index) => {
-              const repo = review.repo ?? "";
+              const repo = reviewRepoKey(review.repo);
               const round = rounds.get(repo) ?? 1;
               rounds.set(repo, review.verdict === "fix first" ? round + 1 : 1);
               return (

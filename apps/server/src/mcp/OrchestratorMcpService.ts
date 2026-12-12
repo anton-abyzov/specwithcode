@@ -24,6 +24,8 @@ import { refreshReviewerUsage } from "../review/reviewerUsageRefresh.ts";
 import {
   effectiveReviewRounds,
   shippedReview,
+  withIncrementReviewLock,
+  hasRunningReview,
   messageFromCoordinator,
   messageFromPerson,
   priorReviewRoundsByTitle,
@@ -3955,6 +3957,7 @@ const make = Effect.gen(function* () {
                 readBranchReviewRounds({
                   specPath: reviewIncrement.increment!.specPath,
                   root: reviewRoot,
+                  projectRoot: project.workspaceRoot,
                   branch: parent.thread.branch,
                 }),
               );
@@ -4219,6 +4222,23 @@ const make = Effect.gen(function* () {
               ),
             );
           if (subagents.some((task) => task.childThreadId === retriedChildThreadId)) return;
+          if (increment.increment) {
+            const peers = yield* threadManagement
+              .listProjectThreads({ projectId: parent.thread.projectId, includeSubagents: true })
+              .pipe(
+                Effect.mapError(() =>
+                  failure(
+                    "orchestration_error",
+                    "Could not check for an active review. Try again.",
+                  ),
+                ),
+              );
+            if (hasRunningReview(peers, increment.increment.incrementId))
+              return yield* failure(
+                "invalid_request",
+                "A review is already running for this increment. Wait for its verdict.",
+              );
+          }
           const startMessage = parent.messages?.find(
             (message) => message.id === parentRun.userMessageId,
           );
@@ -4265,6 +4285,14 @@ const make = Effect.gen(function* () {
             ...(launchFallbackFrom === null ? {} : { launchFallbackFrom }),
             // A review is the second opinion; it does not also consult the advisor.
             ...(reviewTask ? { advisorMode: "off" as const } : {}),
+            ...(reviewTask && increment.increment
+              ? {
+                  reviewOf: {
+                    threadId: parent.thread.id,
+                    incrementId: increment.increment.incrementId,
+                  },
+                }
+              : {}),
             runtimeMode,
             interactionMode,
             // Async delegations wake the parent on every child terminal; wait
@@ -4283,7 +4311,11 @@ const make = Effect.gen(function* () {
         const result = reviewTask
           ? yield* withReviewStartLock(
               parent.thread.id,
-              reviewRoundGate.pipe(Effect.andThen(seedBinding), Effect.andThen(dispatchChild)),
+              withIncrementReviewLock(
+                parent.thread.projectId,
+                increment.increment?.incrementId,
+                reviewRoundGate.pipe(Effect.andThen(seedBinding), Effect.andThen(dispatchChild)),
+              ),
             )
           : yield* seedBinding.pipe(Effect.andThen(dispatchChild));
         const taskEvent = result.storedEvents.find(

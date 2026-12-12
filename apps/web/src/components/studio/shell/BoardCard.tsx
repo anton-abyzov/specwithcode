@@ -224,8 +224,12 @@ export function BoardCard({
             ) : null}
             {card.reviews?.[0] ? (
               <span className="sws-board-card-tag">
-                {card.reviews[0].verdict === "fix first" ? "Fix first" : "Reviewed"} ·{" "}
-                {card.reviews.length}
+                {card.reviews[0].verdict === "fix first"
+                  ? "Fix first"
+                  : card.reviews[0].verdict === "ship"
+                    ? "Reviewed"
+                    : "No verdict"}{" "}
+                · {card.reviews.length}
               </span>
             ) : null}
             {showKindBadge ? <BoardKindChip kind={workKind} /> : null}

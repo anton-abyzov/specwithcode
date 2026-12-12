@@ -395,6 +395,8 @@ it("requires a current independent ship for every repository and respects later 
     reportPath: "review.md",
     verdict: "ship" as const,
   };
+  const deep = { ...ship, depth: "deep" };
+  expect(shippedReview([[ship, deep]], null, { family: "cross-family", depth: "deep" })).toBe(deep);
   const own = { ...ship, author: "google" };
   expect(shippedReview([[own, ship], [ship]], null, null)).toBe(ship);
   expect(shippedReview([[ship], [own]], null, null)).toBeNull();

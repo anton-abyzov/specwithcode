@@ -47,6 +47,7 @@ import * as ProjectService from "../project/ProjectService.ts";
 import * as ThreadIncrementProgressService from "../project/ThreadIncrementProgressService.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { forkParked } from "../serverActivation.ts";
+import { withIncrementReviewLock } from "./reviewRounds.ts";
 import * as AdversarialReviewService from "./AdversarialReviewService.ts";
 
 const MAX_STARTED_INCREMENTS = 2_000;
@@ -239,7 +240,7 @@ export const start = Effect.gen(function* () {
   const ids = yield* IdAllocator.IdAllocatorV2;
   const notified = new Set<string>();
 
-  const startReview = Effect.fn("AdversarialReviewReactor.startReview")(function* (
+  const admitReview = Effect.fn("AdversarialReviewReactor.startReview")(function* (
     threadId: ThreadId,
     projectId: ProjectId,
     progress: ThreadIncrementProgress,
@@ -269,6 +270,11 @@ export const start = Effect.gen(function* () {
       started.delete(commandId);
       // The separate receipt survives restarts without consuming the launch
       // command. A later run may still find an available reviewer.
+      yield* Effect.logInfo("review.adversarial.auto-skipped", {
+        threadId,
+        incrementId: progress.incrementId,
+        skipped: result.skipped.map((skip) => `${skip.selection.instanceId}:${skip.reason}`),
+      });
       if (notified.has(commandId)) return;
       const noticeId = CommandId.make(`skip:${commandId}`);
       const now = yield* DateTime.now;
@@ -317,13 +323,20 @@ export const start = Effect.gen(function* () {
       });
       notified.add(commandId);
       if (notified.size > MAX_STARTED_INCREMENTS) notified.delete(notified.values().next().value!);
-      yield* Effect.logInfo("review.adversarial.auto-skipped", {
-        threadId,
-        incrementId: progress.incrementId,
-        skipped: result.skipped.map((skip) => `${skip.selection.instanceId}:${skip.reason}`),
-      });
     }
   });
+
+  const startReview = (
+    threadId: ThreadId,
+    projectId: ProjectId,
+    progress: ThreadIncrementProgress,
+    run: OrchestrationV2Run,
+  ) =>
+    withIncrementReviewLock(
+      projectId,
+      progress.incrementId,
+      admitReview(threadId, projectId, progress, run),
+    );
 
   /** A sending thread and the message that started the run it sent from; null when unreadable. */
   const readSender = (threadId: ThreadId, runId: RunId) =>

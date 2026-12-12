@@ -80,6 +80,27 @@ it("a board approval stops covering the increment after a new commit", async () 
   expect(await boardReviewHeads(spec, root, [])).toEqual([[]]);
 });
 
+it("reads project reports and uses the implementing ledger for missing authors", async () => {
+  const project = NodePath.join(root, "project");
+  const dest = NodePath.join(project, ".specweave", "increments", NodePath.basename(increment));
+  NodeFS.mkdirSync(dest, { recursive: true });
+  const path = record("review-other.md", commit("List.tsx"), "ship");
+  NodeFS.writeFileSync(path, NodeFS.readFileSync(path, "utf8").replace(" author=claude", ""));
+  NodeFS.renameSync(NodePath.join(increment, "reports"), NodePath.join(dest, "reports"));
+  NodeFS.writeFileSync(
+    NodePath.join(increment, "ledger.jsonl"),
+    JSON.stringify({ e: "done", by: "codex@test" }),
+  );
+  const result = await readBranchReviewRounds({
+    root,
+    projectRoot: project,
+    specPath: NodePath.join(increment, "spec.md"),
+  });
+  expect(result.headRecords).toMatchObject([
+    [{ author: "openai", family: "google", verdict: "ship" }],
+  ]);
+});
+
 describe("readBranchReviewRounds", () => {
   it("counts the rounds of this branch, not those of sibling pull requests", async () => {
     // Three sibling pull requests of the increment, one round each.

@@ -4057,6 +4057,7 @@ export type OrchestrationV2ServerCommand =
         readonly type:
           | "thread.metadata.update"
           | "thread.create"
+          | "delegated_task.request"
           | "thread.auto-settle"
           | "thread.runtime-mode.set"
           | "runtime-request.respond"
@@ -4089,6 +4090,10 @@ export type OrchestrationV2ServerCommand =
   | (Extract<OrchestrationV2Command, { readonly type: "thread.auto-settle" }> & {
       /** Server only: retry a recorded receipt independently of the PR merge setting. */
       readonly fromDeliveryReceipt?: true;
+    })
+  | (Extract<OrchestrationV2Command, { readonly type: "delegated_task.request" }> & {
+      /** Only the host can bind a review to the resolved increment. */
+      readonly reviewOf?: OrchestrationV2ReviewOf;
     })
   | (Extract<OrchestrationV2Command, { readonly type: "thread.create" }> & {
       /**
