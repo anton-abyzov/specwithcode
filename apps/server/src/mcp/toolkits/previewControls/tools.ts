@@ -27,8 +27,17 @@ const PreviewListTool = Tool.make("studio_preview_list", {
   description:
     "List this thread's preview tabs. Pages reflect the current server state and may shift as tabs change.",
   parameters: Schema.Struct({
-    cursor: Schema.optional(NonNegativeInt),
-    limit: Schema.optional(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 50 }))),
+    cursor: Schema.optional(
+      NonNegativeInt.annotate({
+        description:
+          "Index to start from: 0 for the first page, then the previous result's nextCursor.",
+      }),
+    ),
+    limit: Schema.optional(
+      Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 50 })).annotate({
+        description: "Tabs per page, 1-50, default 20.",
+      }),
+    ),
   }),
   success: Schema.Struct({
     ...PreviewListResult.fields,

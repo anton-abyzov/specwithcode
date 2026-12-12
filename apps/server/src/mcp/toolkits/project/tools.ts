@@ -37,9 +37,9 @@ import {
   SourceControlCloneRepositoryResult,
   OrchestratorMcpModelPreferenceInput,
   OrchestratorMcpModelPreferenceResult,
+  ORCHESTRATOR_MCP_INCREMENT_REF_DESCRIPTION,
   RequestSpecweaveSetupInput,
   RequestSpecweaveSetupResult,
-  SPECWEAVE_SETUP_INSTRUCTION,
   SpecweaveNeededLaunchResult,
   SpecweaveState,
 } from "@specweave-studio/contracts";
@@ -348,12 +348,10 @@ const FolderCopyReceiveTool = Tool.make("studio_folder_copy_receive", {
 const ThreadLaunchTool = Tool.make("studio_thread_launch", {
   ...shared,
   description:
-    'Create an ordinary TOP-LEVEL thread with an explicit workspace binding before its agent starts. Use this when the user requests independent work or a new thread; use delegate_task for child subagents. Omit workspaceStrategy so the project\'s Use worktrees setting decides; working or committing on a branch does not need a worktree: tell the agent which branch to use in message. Only when Use worktrees is on, set workspaceStrategy to {type:"worktree",baseRef:"parent-branch",branch:"new-branch",startFromOrigin:false} for a new worktree based on local commits, or {type:"existing_worktree",worktreePath:"/absolute/path",branch:"existing-branch"} to use an existing checkout. For upstream commits, set startFromOrigin:true. When the project holds nested repositories, add repository (an id from the project\'s environment repositories, or that checkout\'s absolute path) so git runs in that repository instead of the project root; a baseRef missing there fails rather than falling back to another branch. Omitted workspaceStrategy means the project root, NOT the caller\'s worktree; when the project\'s Use worktrees setting is on, it means a new worktree off the project\'s checked-out branch instead. Pass {type:"root"} to work in the project root anyway. Pass effort when the user names one ("extra high" is xhigh). Pass provider (and tier frontier for the strongest model) when the user names a provider but no model. Omit projectId/modelSelection/modes to inherit those settings from the calling thread (a project coordinator uses the project worker model, else this host\'s default worker model); a caller outside a Persi thread must pass projectId and gets the project\'s default model. Set scratch:true instead of projectId for a thread without a project: it runs in a fresh folder of its own, outside any repository. A thread in a project starts its threads in that project; scratch from there also needs projectless:true, and only when the user asked for a chat outside any project. Exception: with machine naming one that has no copy of this project (studio_machine_list project.match none), scratch:true alone starts this project\'s helper there in a scratch folder; it stays listed under this project and reports back. Put the task in message. Do not ask the agent to create its own worktree via shell: that does not update the thread binding. Each call creates a new launch with no retry key; retain threadId and use studio_thread_read/studio_thread_wait to follow preparation. Called from a thread, each run of the new thread that completes or fails wakes the caller, on this machine too, so end the turn instead of polling. After errors or lost responses, inspect studio_thread_list before retrying. Attachments must be pending uploads. The new thread may not run with broader runtime or interaction modes than the caller: the calling Persi thread\'s own modes, or the permission mode an outside agent was approved with. ' +
-    " In a Persi conversation, to search a paired machine, start a separate worker with studio_thread_launch, name the machine and describe only its task. The destination checks its grant: a machine that lets this one work only in some projects refuses a worker outside them, so pass machineProjectId when the user names a project that machine allows. Read the worker’s reply and use studio_file_transfer with direction get to fetch a file into the inbox. " +
+    "Create a top-level thread with its workspace bound before its agent starts. For a child task of the calling thread use delegate_task. Where it runs is workspaceStrategy (see that field). Omitted, it is the project root, or a new worktree off the project's checked-out branch when the project's Use worktrees setting is on, never the caller's worktree. Work on a branch needs no worktree: name the branch in message. A worktree the agent creates in its own shell is not bound to the thread. Omit projectId, modelSelection and modes to inherit them from the calling thread (a project coordinator uses the project worker model, else this host's default worker model). A caller outside a Persi thread must pass projectId and gets the project's default model. The new thread may not run with broader runtime or interaction modes than the caller: the calling Persi thread's own modes, or the permission mode an outside agent was approved with. For a thread without a project, see scratch. Attachments must be pending uploads. Each call creates a new launch with no retry key: keep threadId and follow preparation with studio_thread_read or studio_thread_wait. After an error or a lost response, check studio_thread_list before calling again. Called from a thread, each run of the new thread that completes or fails wakes the caller, on this machine too." +
+    " In a Persi conversation, search a paired machine through a worker launched here that names the machine and only its task; read its reply, and fetch a file into the inbox with studio_file_transfer direction get. " +
     INCREMENT_LAUNCH_INSTRUCTION +
-    " " +
-    SPECWEAVE_SETUP_INSTRUCTION +
-    ' With increment "new" there it starts no thread and returns launched false, needs "specweave".',
+    ' With increment "new" in a project without SpecWeave it starts no thread and returns launched false with needs "specweave"; call request_specweave_setup then.',
   parameters: Schema.Struct({
     machine: Schema.optional(
       OrchestratorMcpMachineTarget.annotate({
@@ -364,7 +362,7 @@ const ThreadLaunchTool = Tool.make("studio_thread_launch", {
     machineProjectId: Schema.optional(
       ProjectId.annotate({
         description:
-          "The project on that machine, when studio_machine_list reports no single match. Its id there, not here.",
+          "The project on that machine, when studio_machine_list reports no single match. Its id there, not here. A machine that grants this one only some projects refuses a worker outside them; pass the id of a project it allows.",
       }),
     ),
     needs: Schema.optional(
@@ -385,7 +383,7 @@ const ThreadLaunchTool = Tool.make("studio_thread_launch", {
     scratch: Schema.optional(
       Schema.Boolean.annotate({
         description:
-          "Launch without a project, in its own folder under the environment's Scratch project. Not with projectId or workspaceStrategy. From a thread in a project this also needs projectless:true, except on a machine with no copy of the project, where it starts the project's helper.",
+          "Launch without a project, in its own folder under the environment's Scratch project. Not with projectId or workspaceStrategy. From a thread in a project this also needs projectless:true, except with machine naming one that has no copy of this project (studio_machine_list project.match none): then scratch:true alone starts this project's helper there in a scratch folder; it stays listed under this project and reports back.",
       }),
     ),
     projectless: Schema.optional(
@@ -418,13 +416,12 @@ const ThreadLaunchTool = Tool.make("studio_thread_launch", {
     workspaceStrategy: Schema.optional(
       OrchestrationV2ThreadLaunchWorkspaceStrategy.annotate({
         description:
-          "Choose where this thread runs before starting its agent: worktree creates and binds a new checkout from baseRef; existing_worktree binds worktreePath, which must be one of the project's git worktrees; root uses the project checkout. On worktree and existing_worktree, repository picks one of the project's environment repositories (id or checkout path) to run git in; without it git runs in the project root. Omitted means root, not the caller's worktree, unless the project's Use worktrees setting is on: then a new worktree off the project's checked-out branch. Ask for a worktree only when Use worktrees is on; with the setting off it starts in the project folder on its checked-out branch, even when the user asked for a worktree (they must turn on Use worktrees in the project's settings first). For a PR stack use the parent branch as baseRef and startFromOrigin:false. Uncommitted changes are not copied.",
+          "Where the thread runs. worktree creates and binds a new checkout from baseRef (startFromOrigin:true starts from the remote's commits; for a PR stack use the parent branch as baseRef and startFromOrigin:false). existing_worktree binds worktreePath, which must be one of the project's git worktrees. root uses the project checkout. On worktree and existing_worktree, repository picks one of the project's environment repositories (id or checkout path) to run git in; without it git runs in the project root. A baseRef missing in that repository fails rather than falling back to another branch. Omitted means root, not the caller's worktree, unless the project's Use worktrees setting is on: then a new worktree off the project's checked-out branch. A new worktree is made only when Use worktrees is on. With it off, the thread starts in the project folder on its checked-out branch even if the user asked for a worktree; the user turns the setting on in project settings, and the agent switches branches itself. Uncommitted changes are not copied.",
       }),
     ),
     userAskedForWorktree: Schema.optional(
       Schema.Boolean.annotate({
-        description:
-          "Accepted for compatibility and ignored. A project whose Use worktrees setting is off never gets a new worktree, even when the user asked for one: the user must turn on Use worktrees in the project's settings first. Until then the thread starts in the project folder on its checked-out branch, and the agent switches branches itself.",
+        description: "Ignored; accepted for compatibility.",
       }),
     ),
     message: Schema.optional(
@@ -434,7 +431,9 @@ const ThreadLaunchTool = Tool.make("studio_thread_launch", {
       }),
     ),
     attachments: Schema.optional(Schema.Array(McpAttachmentInput).check(Schema.isMaxLength(8))),
-    increment: Schema.optional(OrchestratorMcpIncrementRef),
+    increment: Schema.optional(OrchestratorMcpIncrementRef).annotate({
+      description: ORCHESTRATOR_MCP_INCREMENT_REF_DESCRIPTION,
+    }),
     delegation: Schema.optional(OrchestratorMcpDelegation),
     originHint: Schema.optional(OrchestratorMcpOriginHint),
   }),

@@ -80,8 +80,9 @@ const OrchestratorMcpTitle = TrimmedNonEmptyString.check(Schema.isMaxLength(512)
  */
 export const THREAD_TITLE_RULE =
   "3-6 words naming the lasting goal the thread owns, not the wording of the first ask: no deadlines, time windows, dates, version, PR or run numbers, review rounds, or status words such as done or finished.";
+const ORCHESTRATOR_MCP_THREAD_TITLE_DESCRIPTION = `The thread's name: ${THREAD_TITLE_RULE} Omit it only when no short name fits; the thread is then named from its task.`;
 const OrchestratorMcpThreadTitle = TrimmedNonEmptyString.check(Schema.isMaxLength(512)).annotate({
-  description: `The thread's name: ${THREAD_TITLE_RULE} Omit it only when no short name fits; the thread is then named from its task.`,
+  description: ORCHESTRATOR_MCP_THREAD_TITLE_DESCRIPTION,
 });
 const OrchestratorMcpClientRequestId = TrimmedNonEmptyString.check(
   Schema.isMaxLength(256),
@@ -326,12 +327,17 @@ export const OrchestratorMcpTaskClassHint = TaskClass.annotate({
     "Optional kind of work, used only when Auto model routing is on and no model is named: translation, transcript (speech or transcript processing; audio is transcribed by a speech-to-text tool first, never by the text model), summary, research, animation-draft, animation-final, code, review, design or general. A named model always wins.",
 });
 
+/**
+ * Shown on the increment parameter of delegate_task and create_threads. A
+ * description on the refined string does not reach the published JSON Schema,
+ * so those fields annotate the optional key with it as well (1757).
+ */
+export const ORCHESTRATOR_MCP_INCREMENT_REF_DESCRIPTION =
+  'SpecWeave increment for this work: an open increment number (NNNN) or full folder name, "new" when it must be planned first (anything past a small fix), or "none" for a question, a review or a small fix. Omitted, a worker inherits the increment its caller is bound to. A ref that does not resolve, or names a closed increment, launches nothing. In a project without SpecWeave, "new" starts nothing and returns launched false with needs "specweave"; call request_specweave_setup instead, and never run `specweave create-increment` there. Post the returned spec as [NNNN](<specPath>).';
+
 export const OrchestratorMcpIncrementRef = TrimmedNonEmptyString.check(
   Schema.isMaxLength(120),
-).annotate({
-  description:
-    'SpecWeave increment for this work: an open increment number (NNNN) or full folder name, "new" when it must be planned first, or "none" for work that needs none. Omitted, a worker inherits the increment its caller is bound to. A ref that does not resolve, or names a closed increment, launches nothing.',
-});
+).annotate({ description: ORCHESTRATOR_MCP_INCREMENT_REF_DESCRIPTION });
 
 export const OrchestratorMcpLaunchIncrement = Schema.Struct({
   incrementId: Schema.String,
@@ -364,7 +370,10 @@ export const OrchestratorMcpDelegateTaskInput = Schema.Struct({
   target: Schema.optional(OrchestratorMcpTarget),
   taskClass: Schema.optional(OrchestratorMcpTaskClassHint),
   taskLane: Schema.optional(OrchestratorMcpTaskLaneHint),
-  title: Schema.optional(OrchestratorMcpThreadTitle),
+  // The refined string's description does not reach the JSON Schema; the key carries it (1757).
+  title: Schema.optional(OrchestratorMcpThreadTitle).annotate({
+    description: ORCHESTRATOR_MCP_THREAD_TITLE_DESCRIPTION,
+  }),
   role: Schema.optional(
     OrchestratorMcpTaskRole.annotate({
       description:
@@ -390,7 +399,9 @@ export const OrchestratorMcpDelegateTaskInput = Schema.Struct({
         "Only 'local' is accepted: delegated children always run on this machine. Start work on another machine with studio_thread_launch and machine.",
     }),
   ),
-  increment: Schema.optional(OrchestratorMcpIncrementRef),
+  increment: Schema.optional(OrchestratorMcpIncrementRef).annotate({
+    description: ORCHESTRATOR_MCP_INCREMENT_REF_DESCRIPTION,
+  }),
 });
 export type OrchestratorMcpDelegateTaskInput = typeof OrchestratorMcpDelegateTaskInput.Type;
 
@@ -523,13 +534,18 @@ export type OrchestratorMcpTaskCancelResult = typeof OrchestratorMcpTaskCancelRe
 
 export const OrchestratorMcpCreateThreadRequest = Schema.Struct({
   prompt: Schema.optional(OrchestratorMcpPrompt),
-  title: Schema.optional(OrchestratorMcpThreadTitle),
+  // The refined string's description does not reach the JSON Schema; the key carries it (1757).
+  title: Schema.optional(OrchestratorMcpThreadTitle).annotate({
+    description: ORCHESTRATOR_MCP_THREAD_TITLE_DESCRIPTION,
+  }),
   target: Schema.optional(OrchestratorMcpTarget),
   taskClass: Schema.optional(OrchestratorMcpTaskClassHint),
   taskLane: Schema.optional(OrchestratorMcpTaskLaneHint),
   runtimeMode: Schema.optional(OrchestratorMcpRuntimeMode),
   interactionMode: Schema.optional(OrchestratorMcpInteractionMode),
-  increment: Schema.optional(OrchestratorMcpIncrementRef),
+  increment: Schema.optional(OrchestratorMcpIncrementRef).annotate({
+    description: ORCHESTRATOR_MCP_INCREMENT_REF_DESCRIPTION,
+  }),
 });
 export type OrchestratorMcpCreateThreadRequest = typeof OrchestratorMcpCreateThreadRequest.Type;
 
@@ -1542,7 +1558,7 @@ const OrchestratorMcpAskUserQuestion = Schema.Struct({
   }),
   options: Schema.Array(OrchestratorMcpAskUserOption).check(Schema.isMaxLength(9)).annotate({
     description:
-      "Two to five distinct choices. Leave empty for a free-text answer; the user can always reply in chat instead.",
+      "Up to nine distinct choices; two to five read best. Leave empty for a free-text answer; the user can always reply in chat instead.",
   }),
   multiSelect: Schema.optional(Schema.Boolean).annotate({
     description: "Let the user pick more than one option.",
