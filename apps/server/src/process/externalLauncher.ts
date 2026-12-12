@@ -698,7 +698,7 @@ const launchProcess = Effect.fn("externalLauncher.launchProcess")(function* (
         ? handle.exitCode.pipe(
             Effect.timeout("15 seconds"),
             Effect.flatMap((code) =>
-              code === 0 ? Effect.void : Effect.fail(new Error(`open exited with code ${code}`)),
+              code === 0 ? Effect.void : Effect.fail({ _tag: "OpenExitError" as const, code }),
             ),
           )
         : Effect.asVoid(handle.unref),

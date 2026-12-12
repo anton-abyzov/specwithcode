@@ -13,6 +13,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as PlatformError from "effect/PlatformError";
+import * as Schema from "effect/Schema";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
@@ -310,7 +311,8 @@ it.effect.skipIf(windowsHost)("reveals a file in Finder with open -R on macOS", 
         reveal: true,
       });
       const error = yield* Effect.flip(launcher.launchEditor({ editor: "file-manager", cwd }));
-      assert.ok(error instanceof ExternalLauncher.ExternalLauncherEditorSpawnError);
+      assert.ok(Schema.is(ExternalLauncher.ExternalLauncherEditorSpawnError)(error));
+      assert.deepEqual(error.cause, { _tag: "OpenExitError", code: 1 });
     }).pipe(
       Effect.provide(
         layerTest({
