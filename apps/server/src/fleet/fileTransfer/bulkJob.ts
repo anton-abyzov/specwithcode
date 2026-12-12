@@ -133,13 +133,18 @@ export function runBulk(
         channel(r).pipe(
           Effect.retry({ times: 60, schedule: Schedule.spaced("10 seconds"), while: connection }),
         );
-      let answer = yield* call({ ...request, id });
+      let answer = yield* call({ ...request, id, operation: Crypto.randomUUID() });
       let delay = 5;
       while (answer.ticket) {
         yield* Effect.sleep(delay);
         delay = Math.min(1000, delay * 2);
         answer = yield* call({ action: "status", id, ticket: answer.ticket });
       }
+      if (answer.expired)
+        return yield* new OrchestratorMcpFailure({
+          code: "machine_unreachable",
+          message: "Transfer expired or grant changed. Resume the job.",
+        });
       return answer;
     });
   const issue = (entry: Entry, reason: string, skip = false) => {
@@ -317,11 +322,13 @@ export function runBulk(
         offset += batch.length - 1;
         continue;
       }
+      const before = p.bytesDone;
       yield* move(entry, offset).pipe(
         Effect.catch((error) => {
           if (error.code !== "invalid_request") return Effect.fail(error);
+          p.bytesDone = before;
           issue(entry, error.message, /secret|credential/iu.test(error.message));
-          return Effect.void;
+          return ask(destination, { action: "discard" }).pipe(Effect.asVoid);
         }),
       );
     }

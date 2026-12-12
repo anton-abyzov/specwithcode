@@ -874,3 +874,30 @@ it.live("auto-detects a folder and moves verified batches both ways through gran
     expect((yield* send("studio_file_bulk", { request: "{}" })).code).toBe("capability_denied");
   }),
 );
+
+it.effect("asks for an update when an older machine cannot serve a folder or large file", () =>
+  Effect.gen(function* () {
+    for (const message of [
+      "M1: source is not a regular file.",
+      "M1: source is 5 GB; the limit is 4 GB.",
+    ]) {
+      const get = caller({
+        runtimeMode: "full-access",
+        proxy: (request) =>
+          Effect.fail(
+            new OrchestratorMcpFailure(
+              request.tool === "studio_file_bulk"
+                ? { code: "machine_unsupported", message: "Unsupported" }
+                : { code: "invalid_request", message },
+            ),
+          ),
+      });
+      const result = yield* get("studio_file_transfer", {
+        machine: "m1",
+        direction: "get",
+        path: remoteProject,
+      });
+      expect(result.message).toMatch(/update it/i);
+    }
+  }),
+);

@@ -30,6 +30,12 @@ it("resumes only the contiguous prefix after an interrupted out-of-order write",
   await first.write(0, data.subarray(0, CHUNK_BYTES));
   await first.close();
   expect(await Fs.readdir(root)).toHaveLength(2);
+  const sidecar = Path.join(
+    root,
+    (await Fs.readdir(root)).find((name) => name.endsWith(".json"))!,
+  );
+  const record = JSON.parse(await Fs.readFile(sidecar, "utf8"));
+  await Fs.writeFile(sidecar, JSON.stringify({ ...record, dev: record.dev + 1 }));
   const second = await open();
   expect(second.next).toBe(1);
   await second.write(1, data.subarray(CHUNK_BYTES, 2 * CHUNK_BYTES));
@@ -50,6 +56,7 @@ it("rejects a changed digest and preserves a competing destination", async () =>
   await Fs.writeFile(final, "keep");
   await expect(second.finish(hashText("xyz"))).rejects.toThrow();
   expect(await Fs.readFile(final, "utf8")).toBe("keep");
+  expect(await Fs.readdir(root)).toEqual(["asset"]);
 });
 it("starts over on source change and abandons only its own partial", async () => {
   const final = Path.join(root, "asset");
@@ -80,5 +87,32 @@ it("binds sessions to their machine and current roots", async () => {
     { ...scope(), owner: "other" },
     { ...scope(), roots: [] },
   ])
-    await expect(offers.call(input, { id, action: "list", offset: 0 })).rejects.toThrow(/expired/);
+    await expect(offers.call(input, { id, action: "list", offset: 0 })).resolves.toEqual({
+      expired: true,
+    });
+});
+it("refuses protected destinations before creating parent directories", async () => {
+  const offers = new BulkOffers();
+  await expect(
+    offers.call(scope(), {
+      action: "destination",
+      id: hashText("job"),
+      name: "file",
+      path: Path.join(root, ".docker", "config.json"),
+    }),
+  ).rejects.toThrow(/Protected/);
+  expect(await Fs.readdir(root)).toEqual([]);
+});
+it("cleans up a rejected staged file", async () => {
+  const data = '{"client_secret":"synthetic"}';
+  const staged = await ResumableIncoming.open(
+    Path.join(root, "file"),
+    "job",
+    data.length,
+    1,
+    hashText(data),
+  );
+  await staged.write(0, Buffer.from(data));
+  await expect(staged.finish(hashText(data))).rejects.toThrow();
+  expect(await Fs.readdir(root)).toEqual([]);
 });

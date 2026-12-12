@@ -108,3 +108,62 @@ it("continues after fresh endpoints reopen a partial and never resends the saved
   expect(finished).toMatchObject({ copied: 1, failed: 0 });
   expect(seen.filter((r) => r.action === "write").map((r) => r.index)).toEqual([4]);
 });
+for (const mode of ["restart", "changed", "retry", "alias"] as const)
+  it("handles " + mode + " during a two-file transfer", async () => {
+    const path = Path.join(root, "source"),
+      dest = Path.join(root, "dest"),
+      state = Path.join(root, "records");
+    await Fs.mkdir(path);
+    await Fs.mkdir(dest);
+    for (const name of ["a", "b"])
+      await Fs.writeFile(Path.join(path, name), Buffer.alloc(CHUNK_BYTES + 1, 3));
+    const args: TransferArgs = {
+      threadId: "a",
+      environment: "b",
+      machine: "peer",
+      direction: "send",
+      path,
+      ...(mode === "alias" ? {} : { destinationPath: dest }),
+    };
+    if (mode === "alias") await Fs.symlink(dest, dest + "-state", "dir");
+    const sender = channel(path),
+      receiver = channel(dest),
+      fresh = channel(dest);
+    let failed = false;
+    const wrap = (call: typeof sender) => (r: BulkRequest) =>
+      Effect.gen(function* () {
+        if (!failed && r.action === "read" && mode === "changed") {
+          failed = true;
+          return yield* new OrchestratorMcpFailure({
+            code: "invalid_request",
+            message: "Source changed.",
+          });
+        }
+        if (!failed && r.action === "write" && mode === "restart") {
+          failed = true;
+          return yield* fresh(r);
+        }
+        const answer = yield* call(r);
+        if (mode === "retry" && ["hash", "receive", "finish"].includes(r.action)) {
+          expect(answer.ticket).toBeTruthy();
+          expect(yield* call(r)).toEqual(answer);
+        }
+        return answer;
+      });
+    const result = await Effect.runPromise(
+      runBulk(args, state, progress(), wrap(sender), wrap(receiver)),
+    );
+    if (mode === "restart") {
+      expect(result).toMatchObject({ status: "interrupted", failed: 0 });
+      const record = await readJob(state, jobId(args), "a");
+      expect(record.complete).toBe(false);
+      expect(
+        await Effect.runPromise(
+          runBulk(record.args, state, progress(), channel(path), channel(dest)),
+        ),
+      ).toMatchObject({ copied: 2, failed: 0 });
+    } else if (mode === "changed") {
+      expect(result).toMatchObject({ copied: 1, failed: 1, bytesDone: CHUNK_BYTES + 1 });
+      expect(await Fs.readdir(dest)).toEqual(["b"]);
+    } else expect(result).toMatchObject({ copied: 2, failed: 0 });
+  });

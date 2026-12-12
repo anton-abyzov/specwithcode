@@ -213,7 +213,8 @@ export class ResumableIncoming {
           fail("An unknown file occupies the staging path.");
         const record = JSON.parse(await Fs.readFile(sidecar, "utf8"));
         if (
-          record.dev !== previous.dev ||
+          // A remount may change st_dev. Check the current handle against the
+          // current directory entry below and verify the full digest before publish.
           record.ino !== previous.ino ||
           record.key !== hashText(key + "\0" + final)
         )
@@ -347,27 +348,28 @@ export class ResumableIncoming {
       await this.checkpoint();
       if (this.next !== Math.ceil(this.size / CHUNK_BYTES)) fail("Transfer incomplete.");
       const pin = await pinResolved(this.partial);
-      if (pin.size !== this.size || (await checkedHash(pin)) !== expected) {
-        await this.check();
-        await Fs.unlink(this.partial);
-        await Fs.unlink(this.sidecar);
+      if (pin.size !== this.size || (await checkedHash(pin)) !== expected)
         fail("The received SHA-256 differs from the source.");
-      }
       await this.check();
       try {
         await Fs.link(this.partial, this.final);
       } catch (error) {
-        if (
-          !["EPERM", "ENOTSUP", "EOPNOTSUPP", "ENOSYS"].includes(
-            (error as NodeJS.ErrnoException).code ?? "",
-          )
-        )
-          throw error;
-        // Volumes without hard links still require exclusive creation.
-        await Fs.copyFile(this.partial, this.final, constants.COPYFILE_EXCL);
+        const code = (error as NodeJS.ErrnoException).code;
+        if (code === "EEXIST") fail("A competing destination exists. Nothing was overwritten.");
+        if (["EPERM", "ENOTSUP", "EOPNOTSUPP", "ENOSYS"].includes(code ?? ""))
+          fail(
+            "This volume does not allow hard links. Choose a destination that supports atomic file publication.",
+          );
+        throw error;
       }
       await Fs.unlink(this.partial);
       await Fs.unlink(this.sidecar);
+    } catch (error) {
+      // Remove only our still-pinned staging file, never a competing destination.
+      await this.check();
+      await Fs.unlink(this.partial);
+      await Fs.unlink(this.sidecar);
+      throw error;
     } finally {
       await this.handle.close();
       active.delete(this.final);
@@ -399,6 +401,7 @@ export type BulkRequest = {
     | "read"
     | "write"
     | "finish"
+    | "discard"
     | "close"
     | "status";
   id: string;
@@ -412,8 +415,10 @@ export type BulkRequest = {
   data?: string;
   abandon?: boolean;
   ticket?: string;
+  operation?: string;
 };
 export type BulkAnswer = {
+  expired?: boolean;
   batch?: SmallItem[];
   bulk?: boolean;
   ticket?: string;
@@ -434,11 +439,17 @@ type Session = {
   source?: Awaited<ReturnType<typeof walkFolder>>;
   base?: string;
   directory?: boolean;
-  explicit?: boolean;
+  inbox?: string;
   pin?: PinnedFile | undefined;
   incoming?: ResumableIncoming | undefined;
   digest?: string;
-  pending?: { ticket: string; answer?: BulkAnswer; error?: string };
+  pending?: {
+    operation: string | undefined;
+    action: BulkRequest["action"];
+    ticket: string;
+    answer?: BulkAnswer;
+    error?: string;
+  };
 };
 function validateEntry(entry: Entry | undefined) {
   if (
@@ -482,16 +493,23 @@ export class BulkOffers {
       }
     }
     let session = this.sessions.get(key);
+    // A retry after a lost response must return the same ticket, even after completion.
+    if (
+      session?.roots === roots &&
+      request.operation &&
+      session.pending?.operation === request.operation &&
+      session.pending.action === action
+    )
+      return { ticket: session.pending.ticket };
     if (action === "scan" || action === "destination") {
       if (session?.pending && !session.pending.answer && !session.pending.error)
-        return { ticket: session.pending.ticket };
+        return { expired: true };
       if (session?.incoming) await session.incoming.close();
       if (!session && this.sessions.size >= 64) fail("Too many transfers.");
       session = { owner: scope.owner, roots, touched: performance.now() };
       this.sessions.set(key, session);
     }
-    if (!session || session.roots !== roots)
-      fail("Transfer expired or grant changed. Resume the job.");
+    if (!session || session.roots !== roots) return { expired: true };
     const job = session;
     job.touched = performance.now();
     if (action === "status") {
@@ -502,7 +520,11 @@ export class BulkOffers {
     }
     if (job.pending && !job.pending.answer && !job.pending.error) fail("Transfer is busy.");
     if (["scan", "hash", "finish", "receive"].includes(action)) {
-      const pending: NonNullable<Session["pending"]> = { ticket: Crypto.randomUUID() };
+      const pending: NonNullable<Session["pending"]> = {
+        action,
+        operation: request.operation,
+        ticket: Crypto.randomUUID(),
+      };
       job.pending = pending;
       void this.execute(scope, job, request).then(
         (answer) => {
@@ -557,9 +579,8 @@ export class BulkOffers {
             } else {
               if (!job.base || !job.directory || !item.digest) fail("Missing batch destination.");
               const path = Path.join(job.base, ...entry.relative.split("/"));
-              const permitted = job.explicit
-                ? scope
-                : { ...scope, roots: [Path.join(inboxFolder(scope.stateDir), r.id)] };
+              const permitted = job.inbox ? { ...scope, roots: [job.inbox] } : scope;
+              if (secretName(path.split(Path.sep).join("/"))) fail("Protected destination name.");
               const prepared = await prepareEntry(permitted, path, false, entry.size, item.digest);
               result.verified = prepared.verified;
               if (!prepared.verified && r.action === "writeSmall") {
@@ -641,15 +662,28 @@ export class BulkOffers {
         if (!r.name) fail("Missing destination name.");
         checkRelative(r.name);
         if (secretName(r.name)) fail("Protected destination name.");
-        const inbox = Path.join(inboxFolder(scope.stateDir), r.id);
-        const path = r.path ?? Path.join(inbox, r.name);
-        const expanded = expandHome(path);
-        if (!Path.isAbsolute(expanded)) fail("Choose an absolute destination.");
-        if (!r.path) await Fs.mkdir(inbox, { recursive: true, mode: 0o700 });
-        const permitted = r.path ? scope : { ...scope, roots: [inbox] };
+        let expanded: string;
+        if (r.path !== undefined) {
+          expanded = expandHome(r.path);
+          if (!Path.isAbsolute(expanded)) fail("Choose an absolute destination.");
+          checkRelative(Path.basename(expanded));
+          if (secretName(Path.resolve(expanded).split(Path.sep).join("/")))
+            fail("Protected destination name.");
+        } else {
+          await Fs.mkdir(scope.stateDir, { recursive: true, mode: 0o700 });
+          const state = await Fs.realpath(scope.stateDir);
+          const inbox = Path.join(inboxFolder(state), r.id);
+          await Fs.mkdir(inboxFolder(state), { recursive: true, mode: 0o700 });
+          if ((await Fs.realpath(inboxFolder(state))) !== inboxFolder(state))
+            fail("Inbox crosses a link.");
+          await Fs.mkdir(inbox, { recursive: true, mode: 0o700 });
+          if ((await Fs.realpath(inbox)) !== inbox) fail("Inbox crosses a link.");
+          job.inbox = inbox;
+          expanded = Path.join(inbox, r.name);
+        }
+        const permitted = job.inbox ? { ...scope, roots: [job.inbox] } : scope;
         const folder = r.folder ? expanded : Path.dirname(expanded);
         const { final } = await prepareEntry(permitted, folder, true, 0, undefined);
-        job.explicit = r.path !== undefined;
         job.directory = !!r.folder;
         job.base = r.folder ? final : Path.join(final, Path.basename(expanded));
         checkRelative(Path.basename(job.base));
@@ -661,9 +695,8 @@ export class BulkOffers {
         const entry = validateEntry(r.entry);
         const path = job.directory ? Path.join(job.base, ...entry.relative.split("/")) : job.base;
         if (!job.directory && entry.kind !== "file") fail("Expected one file.");
-        const permitted = job.explicit
-          ? scope
-          : { ...scope, roots: [Path.join(inboxFolder(scope.stateDir), r.id)] };
+        const permitted = job.inbox ? { ...scope, roots: [job.inbox] } : scope;
+        if (secretName(path.split(Path.sep).join("/"))) fail("Protected destination name.");
         const result = await prepareEntry(
           permitted,
           path,
@@ -701,6 +734,11 @@ export class BulkOffers {
           job.incoming = undefined;
         }
         return { verified: true };
+      }
+      case "discard": {
+        await job.incoming?.close(true);
+        job.incoming = undefined;
+        return {};
       }
       case "close": {
         await job.incoming?.close(r.abandon);

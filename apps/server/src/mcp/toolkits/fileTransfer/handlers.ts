@@ -532,7 +532,7 @@ export const layer = McpToolAccess.toLayer(FileTransferToolkit, {
         if (active?.threadId === thread.id) return yield* answerWithin(given.transferId, active);
         const id = given.transferId;
         const record = yield* io(() => readJob(config.stateDir, id, thread.id));
-        if (record.complete)
+        if (record.complete && !record.progress.failed)
           return {
             ...record.progress,
             status: "done" as const,
@@ -607,6 +607,7 @@ export const layer = McpToolAccess.toLayer(FileTransferToolkit, {
       // Explicit legacy send retains the original strict preflight contract.
       const folder =
         input.folder === true && direction === "send" && input.destinationPath !== undefined;
+      let legacyPeer = false;
       const bulk =
         !!resume ||
         (!folder &&
@@ -616,7 +617,10 @@ export const layer = McpToolAccess.toLayer(FileTransferToolkit, {
             : (yield* peer({ action: "probe", id: jobId(args).slice(5), path }).pipe(
                 Effect.catch((error) =>
                   error.code === "machine_unsupported"
-                    ? Effect.succeed({ bulk: false })
+                    ? Effect.sync(() => {
+                        legacyPeer = true;
+                        return { bulk: false };
+                      })
                     : Effect.fail(error),
                 ),
               )).bulk === true));
@@ -732,6 +736,14 @@ export const layer = McpToolAccess.toLayer(FileTransferToolkit, {
       } else {
         // Only the machine holding the file can say whether it is a secret.
         moving = pull(plan, path, approvedPath).pipe(
+          Effect.mapError((error) =>
+            legacyPeer && /is not a regular file|the limit is 4 GB/u.test(error.message)
+              ? invalid(
+                  machine.label +
+                    " needs a newer Persi for folders and large files. Please update it.",
+                )
+              : error,
+          ),
           Effect.flatMap((pulled): Effect.Effect<Result, OrchestratorMcpFailure> =>
             pulled.kind === "done"
               ? Effect.succeed(pulled.result)
@@ -873,7 +885,7 @@ export const layer = McpToolAccess.toLayer(FileTransferToolkit, {
       }
       if (input.offerId.startsWith("bulk:") && input.data !== undefined) {
         const data = input.data;
-        yield* io(() =>
+        const receipt = yield* io(() =>
           endpoint(
             {
               roots: caller.roots,
@@ -885,7 +897,7 @@ export const layer = McpToolAccess.toLayer(FileTransferToolkit, {
             { action: "write", id: input.offerId.slice(5), index: input.index, data },
           ),
         );
-        return { data: null, last: false, path: null };
+        return { data: stringifyJson(receipt), last: false, path: null };
       }
       if (input.abort === true) {
         yield* io(() => offers.abort(caller, input.offerId));

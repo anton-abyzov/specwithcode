@@ -8,7 +8,9 @@ it("keeps bytes off the control channel and uses the redacted chunk path", async
   const proxy: RemoteWorkersShape["proxy"] = (request) => {
     seen.push(request.tool);
     return Effect.succeed(
-      request.tool === "studio_file_chunk" ? { last: false } : { answer: '{"count":1}' },
+      request.tool === "studio_file_chunk"
+        ? { last: false, data: '{"expired":true}' }
+        : { answer: '{"count":1}' },
     );
   };
   const remote = bulkRemote(
@@ -17,7 +19,9 @@ it("keeps bytes off the control channel and uses the redacted chunk path", async
   );
   const id = "c".repeat(64);
   expect(await Effect.runPromise(remote({ action: "list", id, offset: 0 }))).toEqual({ count: 1 });
-  await Effect.runPromise(remote({ action: "write", id, index: 0, data: "YQ==" }));
+  expect(await Effect.runPromise(remote({ action: "write", id, index: 0, data: "YQ==" }))).toEqual({
+    expired: true,
+  });
   expect(seen).toEqual(["studio_file_bulk", "studio_file_chunk"]);
   expect(() => control(JSON.stringify({ action: "write", id, data: "YQ==" }))).toThrow();
 });

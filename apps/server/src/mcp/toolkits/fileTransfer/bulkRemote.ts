@@ -66,7 +66,7 @@ export function bulkRemote(remote: RemoteWorkersShape, machine: OrchestratorMcpM
               if (write) {
                 if ((value as { last?: boolean })?.last !== false)
                   throw new FileTransferRefusal("No receipt.");
-                return batch ? (parseJson((value as { data: string }).data) as BulkAnswer) : {};
+                return parseJson((value as { data: string }).data) as BulkAnswer;
               }
               const parsed = parseJson((value as { answer: string }).answer);
               if (!parsed || typeof parsed !== "object")
