@@ -4659,7 +4659,6 @@ export const ru: PhraseCatalog = {
     "Эта машина доступна только через Persi Connect, а аккаунт Connect в этом приложении её пока не показывает. Войдите здесь в Persi Connect тем же аккаунтом, подождите немного и снова нажмите «Подключить».",
   "1 chosen project (could not read this machine's projects)":
     "1 выбранный проект (не удалось прочитать проекты этой машины)",
-  "1 more machine": "Ещё 1 машина",
   "1 running thread": "1 запущенный тред",
   "1 running thread stops at {time}": "1 запущенный тред остановится в {time}",
   "Active until {time}": "Активно до {time}",
@@ -4806,12 +4805,10 @@ export const ru: PhraseCatalog = {
   "Who is it for": "Для кого это",
   "Whose machine {machine} is": "Чья машина {machine}",
   "Work from {machine}": "Работа с {machine}",
-  "Work {machine} starts here may itself start work on one more machine, and no further. It can never loop back to {machine}.":
-    "Работа, которую {machine} запускает здесь, может сама запустить работу ещё на одной машине, но не дальше. Вернуться к {machine} она никогда не может.",
-  "Work {machine} starts here may itself start work on {count} more machines, and no further. It can never loop back to {machine}.":
-    "Работа, которую {machine} запускает здесь, может сама запускать работу ещё на {count} машинах, но не дальше. Вернуться к {machine} она никогда не может.",
-  "Work {machine} starts here stays here: it cannot start work on another machine from this one.":
-    "Работа, которую {machine} запускает здесь, остаётся здесь: с этой машины она не может запускать работу на другой.",
+  "Only work started on {machine} can arrive here through it. The limit is one hop.":
+    "Через {machine} сюда можно передать только работу, начатую на этой машине. Разрешён один переход.",
+  "Work from {machine} can arrive here directly or after one earlier hop. A return trip counts toward the two-hop limit.":
+    "Работа с {machine} может поступить сюда напрямую или после одного предыдущего перехода. Возврат тоже входит в лимит из двух переходов.",
   "archived, uncheck to remove": "в архиве, снимите отметку, чтобы убрать",
   "automated, uncheck to remove": "автоматический, снимите отметку, чтобы убрать",
   "checking…": "проверка…",
@@ -4825,7 +4822,6 @@ export const ru: PhraseCatalog = {
   "up to {access}": "не больше чем {access}",
   "{count} chosen projects (could not read this machine's projects)":
     "Выбрано проектов: {count} (не удалось прочитать проекты этой машины)",
-  "{count} more machines": "Ещё машин: {count}",
   "{count} running threads": "Запущено тредов: {count}",
   "{count} running threads stop at {time}": "Запущенные треды ({count}) остановятся в {time}",
   "{machine} sets it the next time it starts work here. It is the most a thread it starts here may do without asking.":

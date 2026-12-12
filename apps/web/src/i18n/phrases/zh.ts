@@ -4485,7 +4485,6 @@ export const zh: PhraseCatalog = {
     "这台机器只能通过 Persi Connect 访问，而此应用的 Connect 账户还未列出它。请在这里用同一账户登录 Persi Connect，稍等片刻，然后再次点击“连接”。",
   "1 chosen project (could not read this machine's projects)":
     "已选 1 个项目（无法读取这台电脑的项目）",
-  "1 more machine": "另外 1 台电脑",
   "1 running thread": "1 个运行中的会话",
   "1 running thread stops at {time}": "1 个运行中的会话将于 {time} 停止",
   "Active until {time}": "有效至 {time}",
@@ -4625,12 +4624,10 @@ export const zh: PhraseCatalog = {
   "Who is it for": "给谁用",
   "Whose machine {machine} is": "{machine} 属于谁",
   "Work from {machine}": "来自 {machine} 的工作",
-  "Work {machine} starts here may itself start work on one more machine, and no further. It can never loop back to {machine}.":
-    "{machine} 在这里启动的工作，自身最多还能在另外 1 台电脑上开始工作，不能更远。它绝不能绕回 {machine}。",
-  "Work {machine} starts here may itself start work on {count} more machines, and no further. It can never loop back to {machine}.":
-    "{machine} 在这里启动的工作，自身最多还能在另外 {count} 台电脑上开始工作，不能更远。它绝不能绕回 {machine}。",
-  "Work {machine} starts here stays here: it cannot start work on another machine from this one.":
-    "{machine} 在这里启动的工作只留在这里：它不能从这台电脑在另一台电脑上开始工作。",
+  "Only work started on {machine} can arrive here through it. The limit is one hop.":
+    "只有在 {machine} 上启动的工作才能通过该设备到达这里。最多允许一跳。",
+  "Work from {machine} can arrive here directly or after one earlier hop. A return trip counts toward the two-hop limit.":
+    "来自 {machine} 的工作可以直接到达这里，也可以在此前经过一跳。返回原设备也计入两跳上限。",
   "archived, uncheck to remove": "已归档，取消勾选即可移除",
   "automated, uncheck to remove": "自动项目，取消勾选即可移除",
   "checking…": "正在检查…",
@@ -4644,7 +4641,6 @@ export const zh: PhraseCatalog = {
   "up to {access}": "最高 {access}",
   "{count} chosen projects (could not read this machine's projects)":
     "已选 {count} 个项目（无法读取这台电脑的项目）",
-  "{count} more machines": "另外 {count} 台电脑",
   "{count} running threads": "{count} 个运行中的会话",
   "{count} running threads stop at {time}": "{count} 个运行中的会话将于 {time} 停止",
   "{machine} sets it the next time it starts work here. It is the most a thread it starts here may do without asking.":
