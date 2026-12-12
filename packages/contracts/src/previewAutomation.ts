@@ -73,6 +73,7 @@ export const PreviewAutomationTabTargetInput = Schema.Struct(PreviewAutomationTa
 export type PreviewAutomationTabTargetInput = typeof PreviewAutomationTabTargetInput.Type;
 
 export const PreviewAutomationStatus = Schema.Struct({
+  linkCheck: Schema.optional(Schema.String),
   available: Schema.Boolean,
   visible: Schema.Boolean,
   tabId: Schema.NullOr(PreviewTabId),
