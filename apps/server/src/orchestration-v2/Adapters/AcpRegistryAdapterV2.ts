@@ -315,11 +315,12 @@ export function trackCopilotSessions<
     "start" | "loadSession" | "resumeSession" | "forkSession"
   >,
 >(runtime: T, ids: Set<string>) {
-  const remember = Effect.tap((result: AcpSessionRuntime.AcpSessionRuntimeStartResult) =>
-    Effect.sync(() => {
-      ids.add(result.sessionId);
-    }),
-  );
+  const remember = (activation: ReturnType<typeof runtime.start>) =>
+    Effect.tap(activation, (result) =>
+      Effect.sync(() => {
+        ids.add(result.sessionId);
+      }),
+    );
   type Activation = Parameters<typeof runtime.loadSession>;
   return {
     ...runtime,
