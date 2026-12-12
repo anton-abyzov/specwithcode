@@ -1,11 +1,13 @@
 import {
   ProviderDriverKind,
+  EnvironmentId,
   ProviderInstanceId,
   type ServerProvider,
   type ServerProviderUsageLimits,
 } from "@specweave-studio/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
+import { collectLimitAccounts } from "./usageLimits.ts";
 import { providerUsedPercent, usageResetAt } from "./providerFallback.ts";
 import { providerUsageReading, readsUsageOnDemand } from "./providerUsageReading.ts";
 
@@ -531,4 +533,44 @@ describe("providerUsageReading", () => {
       readAt: Date.parse(checkedAt),
     });
   });
+});
+
+it("pools Copilot routes by subscription and keeps other plans separate", () => {
+  const route = (id: string, key: string, usedPercent: number, minutes: number) =>
+    provider(
+      id,
+      "acpRegistry",
+      {
+        subscriptionKey: "copilot:sha256:" + key,
+        checkedAt: new Date(now - minutes * 60000).toISOString(),
+        windows: [
+          {
+            id: "premium_interactions",
+            label: "Premium",
+            kind: "monthly",
+            usedPercent,
+            resetsAt: weeklyReset,
+          },
+        ],
+      },
+      { auth: { status: "unknown" } },
+    );
+  const accounts = collectLimitAccounts(
+    new Map([
+      [
+        EnvironmentId.make("env"),
+        {
+          entry: { target: { label: "Laptop" } },
+          serverConfig: {
+            providers: [
+              route("one", "a", 100, 3),
+              route("two", "a", 70, 1),
+              route("three", "b", 30, 2),
+            ],
+          },
+        },
+      ],
+    ]),
+  );
+  expect(accounts.map((a) => a.limits.windows[0]?.usedPercent).sort()).toEqual([30, 70]);
 });
