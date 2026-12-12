@@ -196,9 +196,9 @@ test("references cannot be added to the approval list", (t) => {
   f.approvals[0].path = ".repos/reference.txt";
   assert.throws(f.run, /Ineligible migration path/);
 });
-test("the committed 197-file manifest matches its independent digest", () => {
+test("the committed 198-file manifest matches its independent digest", () => {
   assert.equal(sha(pinnedBytes), FIXTURE_MANIFEST_SHA256);
-  assert.equal(loadReviewedFixtureManifest(sourceRoot).entries.length, 197);
+  assert.equal(loadReviewedFixtureManifest(sourceRoot).entries.length, 198);
 });
 test("only the closed list of helpers may carry the assertion reason", () => {
   const m = structuredClone(pinnedManifest);
@@ -231,7 +231,7 @@ for (const mutation of ["missing", "extra", "hash", "baseline", "review", "reaso
 test("manifest schema independently rejects missing entries and the wrong baseline", () => {
   const missing = structuredClone(pinnedManifest);
   missing.entries.pop();
-  assert.throws(() => validateFixtureManifest(missing), /exactly 197/);
+  assert.throws(() => validateFixtureManifest(missing), /exactly 198/);
   const wrong = structuredClone(pinnedManifest);
   wrong.upstreamCommit = "0".repeat(40);
   assert.throws(() => validateFixtureManifest(wrong), /Wrong fixture baseline/);

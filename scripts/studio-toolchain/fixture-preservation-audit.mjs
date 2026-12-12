@@ -21,6 +21,11 @@ export const FIXTURE_REVIEW_COMMITS = Object.freeze([
   "1c75728fbbe49bd38d250e306633c238a4e673ed",
   "a4631cf4ac2b7a1dc72575346fe1bd87828496d3",
   "722be77e8547f912b1e4de1e9016821603258136",
+  // Agent attribution, interrupt completion, Persi copy and todo completion.
+  "944ad3cc9285c0b9582aa6f10ec8630922e5b7dd",
+  "9711da37d267f69028045000a98eb81d78c46d41",
+  "bd3b86240eb4e7464a06fae703be126150eb243d",
+  "13d45472d7015b3847d84c048d9980950cd600a6",
 ]);
 // Inherited replay helpers whose assertions Studio changed after the product-name
 // rename, each for behavior Studio added: a steer keeps the message that started
@@ -33,6 +38,7 @@ export const STUDIO_ASSERTION_HELPERS = Object.freeze(
     "message_steering/grok_output.ts",
     "shared.ts",
     "subagent/claude_output.ts",
+    "todo_list/codex_output.ts",
     "tool_call_read_only_on_request/output.ts",
   ].map((name) => FIXTURES + name),
 );
@@ -40,7 +46,7 @@ export const STUDIO_ASSERTION_HELPERS = Object.freeze(
 // closed set, including paths, both byte hashes/modes, reasons and review commits.
 // The original review branches need not be fetched after their cherry-picks.
 export const FIXTURE_MANIFEST_SHA256 =
-  "4ec24e1ba5a4e72c68e097ed11713b7bee9f5c0fc735d0bb50e331814468dd55";
+  "823a78f5e84d1e63b79cef08999d7a954114afac55a4b079eff83bad02df3071";
 const MANIFEST_PATH = "scripts/studio-toolchain/reviewed-fixture-migrations.json";
 // A file in a fixture directory that upstream does not have is Studio's own. It
 // is not pinned here: the brand audit reads it for upstream names, keys and
@@ -78,8 +84,8 @@ export function validateFixtureManifest(manifest) {
   assert.deepEqual(manifest.reviewCommits, FIXTURE_REVIEW_COMMITS, "Wrong fixture review commits");
   assert.equal(
     manifest.entries.length,
-    197,
-    "The reviewed fixture set must contain exactly 197 entries",
+    198,
+    "The reviewed fixture set must contain exactly 198 entries",
   );
   const seen = new Set();
   for (const entry of manifest.entries) {
@@ -100,15 +106,17 @@ export function validateFixtureManifest(manifest) {
     );
     const reason = STUDIO_ASSERTION_HELPERS.includes(entry.path)
       ? "studio-test-assertion"
-      : entry.path.endsWith("/fixtures/shared.ts") || entry.path.endsWith("/fixtures/index.ts")
-        ? "type-import"
-        : entry.path.endsWith("/fixtures/opencode2_inbox/output.ts")
-          ? "strict-regex-product-identity"
-          : entry.path.endsWith(".ndjson")
-            ? "product-identity-metadata"
-            : entry.path.endsWith(".ts")
-              ? "product-name-prose"
-              : null;
+      : entry.path === FIXTURES + "claude_background_task_interrupt/input.ts"
+        ? "interrupt-wait"
+        : entry.path === FIXTURES + "delegated_task_status/codex_transcript.ndjson"
+          ? "agent-sender"
+          : entry.path.endsWith("/fixtures/opencode2_inbox/output.ts")
+            ? "strict-regex-product-identity"
+            : entry.path.endsWith(".ndjson")
+              ? "product-identity-metadata"
+              : entry.path.endsWith(".ts")
+                ? "product-name-prose"
+                : null;
     assert.ok(reason, `Unknown migration file: ${entry.path}`);
     assert.equal(entry.reason, reason, `Wrong migration reason: ${entry.path}`);
   }
