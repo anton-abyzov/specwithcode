@@ -173,6 +173,22 @@ describe("RPC authorization scopes", () => {
     );
   });
 
+  it("reads snapshots with file read, and makes, deletes or copies them only with file write", () => {
+    expect(requiredScopeForRpcMethod(WS_METHODS.artifactSnapshotsList)).toBe(
+      AuthFilesystemReadScope,
+    );
+    expect(requiredScopeForRpcMethod(WS_METHODS.artifactSnapshotsRead)).toBe(
+      AuthFilesystemReadScope,
+    );
+    for (const method of [
+      WS_METHODS.artifactSnapshotsCreate,
+      WS_METHODS.artifactSnapshotsDelete,
+      WS_METHODS.artifactSnapshotsCopyToProject,
+    ]) {
+      expect(requiredScopeForRpcMethod(method)).toBe(AuthFilesystemWriteScope);
+    }
+  });
+
   it("requires write access to import agent session history", () => {
     expect(requiredScopeForRpcMethod(WS_METHODS.agentSessionsScan)).toBe(
       AuthOrchestrationReadScope,

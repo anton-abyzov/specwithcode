@@ -174,6 +174,7 @@ import * as ConnectDeviceTrust from "./fleet/ConnectDeviceTrust.ts";
 import { arrivedFromThisMachine } from "./auth/deviceApprover.ts";
 import * as IdAllocator from "./orchestration-v2/IdAllocator.ts";
 import * as ScheduledTaskRpc from "./scheduledTasks/ScheduledTaskRpc.ts";
+import * as SnapshotRpc from "./artifactSnapshots/SnapshotRpc.ts";
 import * as SecretRequests from "./secrets/SecretRequests.ts";
 import * as AccessRequests from "./access/AccessRequests.ts";
 import {
@@ -3618,6 +3619,7 @@ const layerWsRpc = (
     }),
   ).pipe(
     Layer.merge(ScheduledTaskRpc.layerRpcHandlers(currentSession.scopes, answeredBy)),
+    Layer.merge(SnapshotRpc.layerRpcHandlers(answeredBy)),
     Layer.merge(
       ServerWsRpcGroup.toLayerHandler(
         WS_METHODS.pullRequestsCheckFailureLog,

@@ -330,6 +330,13 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.scheduledTasksRunNow]: AuthOrchestrationOperateScope,
   [WS_METHODS.scheduledTasksRotateWebhookToken]: AuthOrchestrationOperateScope,
 
+  // Artifact snapshots (1747 AC-03): a copy of a page kept outside the project, and one written into it.
+  [WS_METHODS.artifactSnapshotsList]: AuthFilesystemReadScope,
+  [WS_METHODS.artifactSnapshotsRead]: AuthFilesystemReadScope,
+  [WS_METHODS.artifactSnapshotsCreate]: AuthFilesystemWriteScope,
+  [WS_METHODS.artifactSnapshotsDelete]: AuthFilesystemWriteScope,
+  [WS_METHODS.artifactSnapshotsCopyToProject]: AuthFilesystemWriteScope,
+
   // Approving a mod lets its code run in every client of this host.
   [WS_METHODS.modsApprove]: AuthSettingsWriteScope,
   [WS_METHODS.modsDisable]: AuthSettingsWriteScope,

@@ -144,6 +144,8 @@ export * from "./handoffTransfer.ts";
 export * from "./away.ts";
 export * from "./awayRpc.ts";
 export * from "./handoffBatchRpc.ts";
+export * from "./artifactSnapshots.ts";
+export * from "./artifactSnapshotsRpc.ts";
 export * from "./handoffPlanView.ts";
 export * from "./threadExecution.ts";
 export * from "./folderCopy.ts";
