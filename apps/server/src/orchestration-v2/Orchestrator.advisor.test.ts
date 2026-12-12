@@ -5,6 +5,8 @@ import { createServer, get, type IncomingMessage } from "node:http";
 import { once } from "node:events";
 import { layerTest as acpLayer, runTurn } from "./Adapters/AcpReply.testkit.ts";
 import { fixtureProjectDatabase } from "../project/ProjectWorkspace.testkit.ts";
+import { vi } from "vite-plus/test";
+import { ProviderSessionManagerV2 } from "./ProviderSessionManager.ts";
 import { assert, it } from "@effect/vitest";
 import {
   CommandId,
@@ -890,6 +892,43 @@ it.effect("continues to the fourth eligible Advisor after two limits and a gatew
       Layer.merge(
         ProjectionStore.layer.pipe(Layer.provide(layerDatabase)),
         fallbackLayer(grokSelection, true, [advisorSelection, gatewaySelection]),
+      ),
+    ),
+    Effect.provideService(AdvisorLimits, new Map()),
+  ),
+);
+
+it.effect("skips a pending subscription after a gateway failure in the same consult", () =>
+  Effect.gen(function* () {
+    const sessions = yield* ProviderSessionManagerV2;
+    const pending = vi
+      .spyOn(sessions, "replacementPending")
+      .mockImplementation((id) => Effect.succeed(id === advisorSelection.instanceId));
+    try {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const parent = yield* threadWithRun("pending");
+      yield* delegate(parent, "pending", "advisor", gatewaySelection);
+      const task = (yield* orchestrator.getThreadProjection(parent.threadId)).subagents[0]!;
+      yield* failAttempt(task.childThreadId!, task.id, "pending", {
+        class: "provider_error",
+        code: "advisor_gateway_502",
+        message: "Gateway failure",
+        retryable: null,
+      });
+      const child = yield* orchestrator.getThreadProjection(task.childThreadId!);
+      assert.deepEqual(
+        child.runs.map((run) => run.providerInstanceId),
+        [gatewaySelection.instanceId, nextSelection.instanceId],
+      );
+      assert.isTrue(pending.mock.calls.some(([id]) => id === advisorSelection.instanceId));
+    } finally {
+      pending.mockRestore();
+    }
+  }).pipe(
+    Effect.provide(
+      Layer.merge(
+        ProjectionStore.layer.pipe(Layer.provide(layerDatabase)),
+        fallbackLayer(gatewaySelection, true, [advisorSelection]),
       ),
     ),
     Effect.provideService(AdvisorLimits, new Map()),

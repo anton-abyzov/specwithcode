@@ -90,6 +90,8 @@ it.live("keeps 502 explanations, quoted diagnostics and ordinary worker messages
       ["quoted", "The server returned:\n" + diagnostic + "\nCheck the upstream.", true],
       ["example", diagnostic + "\nThis is a sample, not an outage.", true],
       ["advice", diagnostic + "\nAdvice: check your proxy.", true],
+      ["fenced", "```http\n" + diagnostic + "\n```", true],
+      ["unwrapped", diagnostic.slice("Agent execution error: ".length), true],
       ["worker", diagnostic, false],
     ] as const) {
       const { terminal, reply } = yield* runTurn(name, text, "antigravity", {}, advisor);
@@ -103,10 +105,30 @@ it.live("recognizes an Advisor gateway error after tools or a rejected prompt", 
   Effect.gen(function* () {
     for (const [name, env] of [
       ["tools", { STUDIO_ACP_EMIT_TOOL_CALLS: "1" }],
+      [
+        "raw-rejection",
+        {
+          STUDIO_ACP_FAIL_PROMPT: "1",
+          STUDIO_ACP_FAIL_PROMPT_MESSAGE: diagnostic.slice("Agent execution error: ".length),
+        },
+      ],
       ["reject", { STUDIO_ACP_FAIL_PROMPT: "1", STUDIO_ACP_FAIL_PROMPT_MESSAGE: diagnostic }],
     ] as const) {
       const { terminal } = yield* runTurn(name, diagnostic, "antigravity", env, true);
       assert.equal(terminal.failure?.code, "advisor_gateway_502", name);
     }
+  }).pipe(Effect.provide(layerTest), Effect.scoped),
+);
+
+it.live("recognizes a gateway reply with proxy headers", () =>
+  Effect.gen(function* () {
+    const { terminal } = yield* runTurn(
+      "proxy",
+      diagnostic + "\r\nVia: 1.1 proxy\r\nCache-Control: no-store\r\nAlt-Svc: clear",
+      "antigravity",
+      {},
+      true,
+    );
+    assert.equal(terminal.failure?.code, "advisor_gateway_502");
   }).pipe(Effect.provide(layerTest), Effect.scoped),
 );

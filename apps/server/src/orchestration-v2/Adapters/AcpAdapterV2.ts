@@ -8004,8 +8004,8 @@ export function makeAcpAdapterV2(
                       context.input.appThread.purpose === "advisor" &&
                       failure.class === "provider_error" &&
                       !typedFailure
-                        ? (advisorGatewayFailure(promptCauseMessage) ??
-                          advisorGatewayFailure(failure.message))
+                        ? (advisorGatewayFailure(promptCauseMessage, "rejection") ??
+                          advisorGatewayFailure(failure.message, "rejection"))
                         : null;
                     const limitError =
                       failure.class === "provider_error" && !typedFailure
