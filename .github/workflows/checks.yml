@@ -47,6 +47,7 @@ jobs:
       web_changed_only: ${{ steps.paths.outputs.web_changed_only }}
       web_matrix: ${{ steps.paths.outputs.web_matrix }}
       server: ${{ steps.paths.outputs.server }}
+      server_full: ${{ steps.paths.outputs.server_full }}
       server_matrix: ${{ steps.paths.outputs.server_matrix }}
       first_run: ${{ steps.paths.outputs.first_run }}
       google: ${{ steps.paths.outputs.google }}
@@ -83,12 +84,14 @@ jobs:
             for k in pr code web server first_run google slack fleet native release deps workflows; do out "$k" true; done
             out web_changed_only false
             out web_matrix "$full_web"
+            out server_full true
             out server_matrix "$full_server"
             exit 0
           fi
           if [ "$EVENT" != pull_request ] || [ "$SKIP_PR" = true ]; then
             for k in pr code web web_changed_only server first_run google slack fleet native release deps workflows; do out "$k" false; done
             out web_matrix '[]'
+            out server_full false
             out server_matrix '[]'
             exit 0
           fi
@@ -99,7 +102,11 @@ jobs:
           is_shared=$(any "$shared_re")
           is_code=$(grep -qvE '(\.md$|^docs/|^\.github/ISSUE_TEMPLATE/)' <<< "$files" && echo true || echo false)
           is_web=$(any "^(apps/web/)|$shared_re")
+          # Changes to the runner or shard assignment have no Vitest import edges.
+          server_full=$(any '^(scripts/release/test-sharded\.mjs|apps/server/src/testUtils/(weightedShardSequencer\.ts|shardWeights\.json)|\.github/workflows/checks\.yml)$')
+          out server_full "$server_full"
           is_server=$(any "^(apps/server/)|$shared_re")
+          if [ "$server_full" = true ]; then is_server=true; fi
           # Use vitest --changed for apps/web ONLY on ordinary source/test edits under apps/web/src/
           # (no shared packages, manifests, lockfiles, configs, setup/test fixtures, or deletions/renames).
           web_changed_only=false
@@ -108,7 +115,7 @@ jobs:
             web_del_ren=$(git diff --diff-filter=DR --name-only HEAD^1 HEAD -- apps/web/ || true)
             if [ -n "$non_doc_files" ] && [ -z "$web_del_ren" ] \
               && ! grep -qvE '^apps/web/src/.*\.tsx?$' <<< "$non_doc_files" \
-              && ! grep -qE '(^apps/web/src/i18n/|vite\.config|vitest\.config|tsconfig|package\.json|setupTests|testSetup|__fixtures__|/fixtures/)' <<< "$non_doc_files"; then
+              && ! grep -qiE '(^apps/web/src/i18n/|vite\.config|vitest\.config|tsconfig|package\.json|setupTests|testSetup|fixture)' <<< "$non_doc_files"; then
               web_changed_only=true
             fi
           fi
@@ -123,9 +130,9 @@ jobs:
           fi
           out server "$is_server"
           if [ "$is_server" = true ]; then
-            # Full shared changes trigger the entire server suite (use 3 runners); server-only diffs
+            # Shared and shard infrastructure changes use 3 runners. Ordinary server edits
             # use vitest --changed and run all 6 shards on 1 runner to avoid 2x120s duplicate setup.
-            if [ "$is_shared" = true ]; then out server_matrix "$full_server"; else out server_matrix "$single_server"; fi
+            if [ "$is_shared" = true ] || [ "$server_full" = true ]; then out server_matrix "$full_server"; else out server_matrix "$single_server"; fi
           else
             out server_matrix '[]'
           fi
@@ -394,10 +401,10 @@ jobs:
           PWDEBUG: "0"
           PLAYWRIGHT_HTML_OPEN: never
           RUN: ${{ matrix.run }}
-          EVENT_NAME: ${{ github.event_name }}
+          SERVER_FULL: ${{ needs.changes.outputs.server_full }}
         # Under the job's 60 minutes, so a hung shard still leaves shards.json and its table.
         run: |
-          if [ "$EVENT_NAME" = workflow_dispatch ]; then
+          if [ "$SERVER_FULL" = true ]; then
             node scripts/release/test-sharded.mjs --shards 6 --run "$RUN" --out "$RUNNER_TEMP/server" --timeout-minutes 45
           else
             base="$(git merge-base origin/main HEAD)"
