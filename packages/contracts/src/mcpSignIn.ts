@@ -125,7 +125,21 @@ export const McpSignInStartInput = Schema.Struct({
 });
 export type McpSignInStartInput = typeof McpSignInStartInput.Type;
 
-export const McpSignInStatusInput = Schema.Struct({});
+const CopilotSignInFailureRow = Schema.Struct({
+  homeId: Schema.String,
+  instanceId: Schema.optionalKey(Schema.String),
+  name: Schema.String,
+  reason: bounded(300),
+  failedAt: Schema.Number,
+});
+export const McpSignInStatusResult = Schema.Struct({
+  ...McpSignInFlowState.fields,
+  canRetryCopilot: Schema.optionalKey(Schema.Boolean),
+  copilotFailures: Schema.optionalKey(Schema.Array(CopilotSignInFailureRow)),
+});
+export const McpSignInStatusInput = Schema.Struct({
+  includeCopilotFailures: Schema.optionalKey(Schema.Boolean),
+});
 export type McpSignInStatusInput = typeof McpSignInStatusInput.Type;
 
 export const McpSignInSubmitInput = Schema.Struct({
@@ -150,6 +164,7 @@ export class McpSignInError extends Schema.TaggedError<McpSignInError>()("McpSig
 }
 
 export const MCP_SIGN_IN_RPC_METHODS = {
+  clearCopilotSignInFailure: "mcpSignIn.clearCopilotSignInFailure",
   mcpSignInCheck: "mcpSignIn.check",
   mcpSignInStart: "mcpSignIn.start",
   mcpSignInStatus: "mcpSignIn.status",
@@ -160,6 +175,11 @@ export const MCP_SIGN_IN_RPC_METHODS = {
 
 const error = Schema.Union([McpSignInError, EnvironmentAuthorizationError]);
 export const mcpSignInRpcs = [
+  Rpc.make(MCP_SIGN_IN_RPC_METHODS.clearCopilotSignInFailure, {
+    payload: Schema.Struct({ name: bounded(4096), homeId: bounded(64) }),
+    success: Schema.Void,
+    error,
+  }),
   Rpc.make(MCP_SIGN_IN_RPC_METHODS.mcpSignInCheck, {
     payload: McpSignInCheckInput,
     success: McpSignInCheckResult,
@@ -172,7 +192,7 @@ export const mcpSignInRpcs = [
   }),
   Rpc.make(MCP_SIGN_IN_RPC_METHODS.mcpSignInStatus, {
     payload: McpSignInStatusInput,
-    success: McpSignInFlowState,
+    success: McpSignInStatusResult,
     error,
   }),
   Rpc.make(MCP_SIGN_IN_RPC_METHODS.mcpSignInSubmit, {

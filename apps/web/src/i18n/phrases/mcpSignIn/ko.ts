@@ -20,8 +20,10 @@ export const mcpSignInKo: PhraseCatalog = {
   "Each AI tool signs in to a web-address server on its own. Check asks Claude Code and Codex on {machine}; each sign-in stays in that tool.":
     "각 AI 도구는 웹 주소 서버에 따로 로그인합니다. 확인은 {machine}의 Claude Code와 Codex에 묻습니다. 각 로그인은 해당 도구에 남습니다.",
   "No sign-in needed": "로그인 필요 없음",
-  "Not checked. Sign in to this server from Copilot CLI itself.":
-    "확인하지 않았습니다. Copilot CLI에서 직접 이 서버에 로그인하세요.",
+  "In a terminal on {machine}: run copilot, then /mcp auth {name}. Keep it open until the browser says you are signed in.":
+    "{machine}의 터미널에서 copilot을 실행한 다음 /mcp auth {name}을 입력하세요. 브라우저에 로그인 완료가 표시될 때까지 터미널을 열어 두세요.",
+  "Sign-in did not finish": "로그인이 완료되지 않았습니다",
+  "Try again": "다시 시도",
   "Not checked. Sign in from the tool: {command}": "확인 안 함. 도구에서 로그인하세요: {command}",
   "Open link": "링크 열기",
   "Open this page and approve. The sign-in is saved in {tool} on {machine} only.":

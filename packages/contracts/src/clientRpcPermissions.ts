@@ -290,6 +290,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   // Listing the account's connectors makes Claude Code contact every server it has there
   // and start the local ones, so it takes the check's scope and not a read scope.
   [WS_METHODS.mcpAccountConnectors]: AuthSettingsWriteScope,
+  [WS_METHODS.clearCopilotSignInFailure]: AuthSettingsWriteScope,
   [WS_METHODS.mcpSignInCheck]: AuthSettingsWriteScope,
   [WS_METHODS.mcpSignInStart]: AuthSettingsWriteScope,
   [WS_METHODS.mcpSignInStatus]: AuthSettingsWriteScope,

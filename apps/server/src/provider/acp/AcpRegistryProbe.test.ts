@@ -1,5 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off
 import * as NodePath from "node:path";
+import * as FileSystem from "effect/FileSystem";
 import * as NodeURL from "node:url";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -494,6 +495,49 @@ describe("ACP Registry probe", () => {
     expect(rewriteAcpUserText("$other it", [skill("unslop")], instance)).toBe("$other it");
     expect(rewriteAcpUserText("$other it", undefined, instance)).toBe("/other it");
   });
+
+  it.effect("passes remote server exclusions only to a Copilot probe", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const cwd = yield* fs.makeTempDirectoryScoped();
+      yield* fs.writeFileString(
+        NodePath.join(cwd, ".mcp.json"),
+        JSON.stringify({ mcpServers: { hf: { type: "http" } } }),
+      );
+      for (const agentId of ["github-copilot-cli", "other"]) {
+        const expected = agentId === "github-copilot-cli" ? ["--disable-mcp-server", "hf"] : [];
+        const preflight =
+          "import assert from 'node:assert/strict';assert.deepEqual(process.argv.slice(2)," +
+          JSON.stringify(expected) +
+          ")";
+        const catalog = AcpRegistrySupport.AcpRegistryCatalog.of({
+          search: () => Effect.die("unused"),
+          prepare: () => Effect.die("unused"),
+          inspect: () => Effect.die("unused"),
+          uninstallManagedBinary: () => Effect.die("unused"),
+          resolve: () =>
+            Effect.succeed({
+              distribution: "local",
+              spawn: {
+                command: process.execPath,
+                args: [
+                  "--import=data:text/javascript," + encodeURIComponent(preflight),
+                  mockAgentPath,
+                ],
+                env: { COPILOT_HOME: cwd, STUDIO_ACP_COMMAND_ADVERTISEMENT_DELAY_MS: "0" },
+              },
+            }),
+        });
+        const result = yield* probeAcpRegistryConfiguration({
+          instanceId,
+          settings: decodeSettings({ agentId }),
+          cwd,
+          environment: { COPILOT_HOME: cwd },
+        }).pipe(Effect.provideService(AcpRegistrySupport.AcpRegistryCatalog, catalog));
+        expect(result.probe.ready).toBe(true);
+      }
+    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+  );
 
   it.effect("captures commands advertised just after session creation", () =>
     Effect.gen(function* () {

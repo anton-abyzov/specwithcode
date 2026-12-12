@@ -1,4 +1,12 @@
 import {
+  copilotHome,
+  isCopilotStart,
+  readCopilotFailures,
+  readCopilotSessionSignInFailures,
+  updateCopilotFailures,
+  withDisabledMcpServers,
+} from "../../provider/acp/CopilotMcpSignInGuard.ts";
+import {
   normalizeDevinSessionUpdate,
   normalizeDevinToolCall,
   extractDevinSubagentUpdate,
@@ -20,8 +28,9 @@ import {
 import { HostProcessEnvironment } from "@specweave-studio/shared/hostProcess";
 import { resolveSelfInvocation, type SelfInvocation } from "@specweave-studio/shared/nodeRuntime";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- A synchronous error mapper checks whether a spawn ENOENT came from a missing cwd.
-import { existsSync } from "node:fs";
+import * as NodeFS from "node:fs";
 
+import * as Clock from "effect/Clock";
 import * as Crypto from "effect/Crypto";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -239,7 +248,7 @@ function acpRegistryMissingCommand(
   cwd: string | undefined,
 ): EffectAcpErrors.AcpError {
   if (!isAcpSpawnError(error) || !isCommandMissingCause(error.cause)) return error;
-  if (cwd !== undefined && !existsSync(cwd)) return error;
+  if (cwd !== undefined && !NodeFS.existsSync(cwd)) return error;
   return new EffectAcpErrors.AcpSpawnError({
     ...(error.command === undefined ? {} : { command: error.command }),
     cause: new ProviderSetupError({
@@ -299,6 +308,28 @@ const pinCopilotAccount = (
         }),
     ),
   );
+
+export function trackCopilotSessions<
+  T extends Pick<
+    AcpSessionRuntime.AcpSessionRuntime["Service"],
+    "start" | "loadSession" | "resumeSession" | "forkSession"
+  >,
+>(runtime: T, ids: Set<string>) {
+  const remember = (activation: ReturnType<typeof runtime.start>) =>
+    Effect.tap(activation, (result) =>
+      Effect.sync(() => {
+        ids.add(result.sessionId);
+      }),
+    );
+  type Activation = Parameters<typeof runtime.loadSession>;
+  return {
+    ...runtime,
+    start: () => runtime.start().pipe(remember),
+    loadSession: (...args: Activation) => runtime.loadSession(...args).pipe(remember),
+    resumeSession: (...args: Activation) => runtime.resumeSession(...args).pipe(remember),
+    forkSession: (...args: Activation) => runtime.forkSession(...args).pipe(remember),
+  };
+}
 
 function makeAcpRegistryRuntime(options: AcpRegistryAdapterV2Options) {
   return (
@@ -382,10 +413,32 @@ function makeAcpRegistryRuntime(options: AcpRegistryAdapterV2Options) {
         fileSystem: options.fileSystem,
       });
       // GitHub access is resolved per spawn, so a copy or removal reaches the next session.
-      const spawn =
+      let spawn =
         pinnedSpawn === resolvedSpawn && !hasGitHubSpawnToken()
           ? resolvedSpawn
           : { ...pinnedSpawn, env: withGitHubSpawnEnvironment({ ...pinnedSpawn.env }) };
+      const sessionIds = new Set<string>();
+      const guarded = isCopilotStart(options.settings, resolved);
+      if (guarded) {
+        const home = copilotHome({ ...options.environment, ...spawn.env }, spawn.cwd ?? input.cwd);
+        const stateDir = options.serverConfig.stateDir;
+        const failures = yield* Effect.tryPromise({
+          try: () => readCopilotFailures(stateDir, home),
+          catch: (cause) => new EffectAcpErrors.AcpSpawnError({ command: spawn.command, cause }),
+        });
+        spawn = withDisabledMcpServers(spawn, Object.keys(failures));
+        const since = yield* Clock.currentTimeMillis;
+        // Registered before the child scope so its process has closed and flushed the log.
+        yield* Effect.addFinalizer(() =>
+          Effect.promise(async () => {
+            if (!sessionIds.size) return;
+            const rows = await readCopilotSessionSignInFailures(home, [...sessionIds], since);
+            for (const [name, row] of Object.entries(rows))
+              rows[name] = { ...row, instanceId: options.instanceId };
+            if (Object.keys(rows).length) await updateCopilotFailures(stateDir, home, rows);
+          }).pipe(Effect.catchCause(Effect.logWarning)),
+        );
+      }
       const context = yield* Layer.build(
         AcpSessionRuntime.layer({
           ...runtimeInput,
@@ -404,7 +457,8 @@ function makeAcpRegistryRuntime(options: AcpRegistryAdapterV2Options) {
       const runtime = yield* Effect.service(AcpSessionRuntime.AcpSessionRuntime).pipe(
         Effect.provide(context),
       );
-      return startupModel?.acknowledge(runtime) ?? runtime;
+      const tracked = guarded ? trackCopilotSessions(runtime, sessionIds) : runtime;
+      return startupModel?.acknowledge(tracked) ?? tracked;
     });
 }
 

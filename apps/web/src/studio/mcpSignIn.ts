@@ -23,6 +23,10 @@ export function useMcpAccountConnectorsSupported(environmentId: EnvironmentId): 
 
 /** An AI tool's MCP sign-in runs on that tool's machine; these check, start, feed and stop it. */
 export const mcpSignIn = {
+  clearCopilotFailure: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: "mcp-sign-in:clear-copilot",
+    tag: MCP_SIGN_IN_RPC_METHODS.clearCopilotSignInFailure,
+  }),
   check: createEnvironmentRpcCommand(connectionAtomRuntime, {
     label: "mcp-sign-in:check",
     tag: MCP_SIGN_IN_RPC_METHODS.mcpSignInCheck,

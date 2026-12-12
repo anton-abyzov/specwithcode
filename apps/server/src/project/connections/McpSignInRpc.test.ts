@@ -23,6 +23,7 @@ import { McpSignInRefused } from "./McpSignInFlow.ts";
 import * as McpSignInRpc from "./McpSignInRpc.ts";
 
 const METHODS = [
+  WS_METHODS.clearCopilotSignInFailure,
   WS_METHODS.mcpSignInCheck,
   WS_METHODS.mcpSignInStart,
   WS_METHODS.mcpSignInStatus,
@@ -47,6 +48,13 @@ const IDLE: McpSignInFlowState = {
 const fakeTools = () => {
   const calls: Array<string> = [];
   const layer = Layer.succeed(McpSignInRpc.McpSignInTools, {
+    copilotFailures: async () => [
+      { homeId: "first", name: "hf", reason: "Cancelled", failedAt: 12 },
+      { homeId: "second", name: "hf", reason: "Expired", failedAt: 13 },
+    ],
+    clearCopilotFailure: async (name, id) => {
+      calls.push("clear " + name + " " + id);
+    },
     accountConnectors: async (fresh) => {
       calls.push(`connectors ${fresh ? "fresh" : "reused"}`);
       return { status: "read" as const, checkedAt: 1, connectors: [] };
@@ -79,14 +87,20 @@ const projects = Layer.succeed(ProjectStore.ProjectStoreV2, {
 const clientFor = (
   scopes: ReadonlyArray<AuthEnvironmentScope>,
   tools: Layer.Layer<McpSignInRpc.McpSignInTools>,
+  owner = true,
 ) =>
   RpcTest.makeClient(WsMcpSignInRpcGroup).pipe(
     Effect.provide(
-      Layer.mergeAll(McpSignInRpc.layerHandlers, Authorization.layer(scopes)).pipe(
-        Layer.provide(rpcInstrumentationLayer),
-        Layer.provide(tools),
-        Layer.provide(projects),
-      ),
+      Layer.mergeAll(
+        McpSignInRpc.layerHandlers,
+        Authorization.layer(
+          scopes,
+          owner ? undefined : { kind: "device", id: "paired" },
+          undefined,
+          undefined,
+          owner,
+        ),
+      ).pipe(Layer.provide(rpcInstrumentationLayer), Layer.provide(tools), Layer.provide(projects)),
     ),
   );
 
@@ -120,6 +134,9 @@ it.effect("refuses every method without the settings scope and never runs a tool
       tools.layer,
     );
     const refused = [
+      yield* client[WS_METHODS.clearCopilotSignInFailure]({ name: "hf", homeId: "second" }).pipe(
+        Effect.flip,
+      ),
       yield* client[WS_METHODS.mcpSignInCheck]({ servers: [{ tool: "codex", name: "hf" }] }).pipe(
         Effect.flip,
       ),
@@ -205,6 +222,43 @@ it.effect("refuses to start a sign-in to a server the team rules do not allow", 
     );
     expect(error).toMatchObject({ _tag: "McpSignInError" });
     expect(String((error as { reason?: string }).reason)).toContain("Acme");
+    expect(tools.calls).toEqual([]);
+  }).pipe(Effect.scoped),
+);
+
+it.effect("reads both Copilot homes and clears the selected one without starting a sign-in", () =>
+  Effect.gen(function* () {
+    const tools = fakeTools();
+    const client = yield* clientFor([AuthSettingsWriteScope], tools.layer);
+    expect(
+      (yield* client[WS_METHODS.mcpSignInStatus]({ includeCopilotFailures: true })).copilotFailures,
+    ).toEqual([
+      { homeId: "first", name: "hf", reason: "Cancelled", failedAt: 12 },
+      { homeId: "second", name: "hf", reason: "Expired", failedAt: 13 },
+    ]);
+    yield* client[WS_METHODS.clearCopilotSignInFailure]({ name: "hf", homeId: "second" });
+    expect(tools.calls).toEqual(["clear hf second"]);
+    expect(
+      Authorization.refusesOwnerOnlyRpc(WS_METHODS.clearCopilotSignInFailure, {
+        kind: "coordinator",
+        environmentId: "peer" as never,
+      }),
+    ).toBe(true);
+  }).pipe(Effect.scoped),
+);
+
+it.effect("refuses a paired device with settings write permission", () =>
+  Effect.gen(function* () {
+    const tools = fakeTools();
+    const client = yield* clientFor([AuthSettingsWriteScope], tools.layer, false);
+    expect(
+      (yield* client[WS_METHODS.mcpSignInStatus]({ includeCopilotFailures: true })).canRetryCopilot,
+    ).toBe(false);
+    const refused = yield* client[WS_METHODS.clearCopilotSignInFailure]({
+      name: "hf",
+      homeId: "second",
+    }).pipe(Effect.flip);
+    expect(refused._tag).toBe("EnvironmentAuthorizationError");
     expect(tools.calls).toEqual([]);
   }).pipe(Effect.scoped),
 );
