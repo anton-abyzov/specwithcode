@@ -398,16 +398,19 @@ describe("createEnvironmentThreadStateAtoms", () => {
     }),
   );
 
-  it.effect("expires the plain snapshot after five idle minutes", () =>
+  it.effect("releases the idle snapshot from the retention map when its atom expires", () =>
     Effect.gen(function* () {
       vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
       const h = yield* makeHarness();
       const unmount = h.registry.mount(h.stateAtom);
       const first = yield* Queue.take(h.subscriptions);
+      expect(h.rawAtoms.retentionCounts(h.registry)).toEqual({ mounted: 1, idle: 0 });
       unmount();
       yield* Deferred.await(first.closed);
       yield* Effect.yieldNow;
+      expect(h.rawAtoms.retentionCounts(h.registry)).toEqual({ mounted: 0, idle: 1 });
       yield* Effect.promise(() => vi.advanceTimersByTimeAsync(THREAD_SNAPSHOT_IDLE_TTL_MS + 1));
+      expect(h.rawAtoms.retentionCounts(h.registry)).toEqual({ mounted: 0, idle: 0 });
       const remount = h.registry.mount(h.stateAtom);
       const next = yield* Queue.take(h.subscriptions);
       expect(h.counts()).toEqual({ httpLoads: 2, diskLoads: 2, opened: 2, active: 1 });
