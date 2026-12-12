@@ -14803,7 +14803,12 @@ export default function ChatView(props: ChatViewProps) {
   // the dismissal so every client releases the composer.
   const onDismissUserInput = useCallback(
     async (requestId: RuntimeRequestId) => {
-      if (!activeThreadId) return;
+      if (!activeThreadId || !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope))
+        return;
+      const responseKey = JSON.stringify([environmentId, activeThreadId, requestId]);
+      // Share the answer lock. Two gestures can arrive before React paints the busy state.
+      if (userInputResponsesInFlight.current.has(responseKey)) return;
+      userInputResponsesInFlight.current.add(responseKey);
       answerSettle.claim(requestId);
 
       setRespondingUserInputRequestIds((existing) =>
@@ -14823,7 +14828,10 @@ export default function ChatView(props: ChatViewProps) {
           waitForHost: () => whenHostReady(environmentId, { cancelled: false }),
           retryable: isUnsentHostFailure,
         },
-      );
+      ).finally(() => {
+        userInputResponsesInFlight.current.delete(responseKey);
+        setRespondingUserInputRequestIds((existing) => existing.filter((id) => id !== requestId));
+      });
       const problem = settleQuestionDismiss({
         result: questionSendResult(
           result,
@@ -14838,7 +14846,6 @@ export default function ChatView(props: ChatViewProps) {
           showSendProblem(threadId, requestId, settled, waitingAtSend),
       });
       if (problem !== null && !problem.settled) showSendProblem(threadId, requestId, problem);
-      setRespondingUserInputRequestIds((existing) => existing.filter((id) => id !== requestId));
       return result;
     },
     [
@@ -14848,6 +14855,7 @@ export default function ChatView(props: ChatViewProps) {
       answerSettle,
       dismissThreadUserInput,
       environmentId,
+      userInputResponsesInFlight,
       pendingUserInputIdsRef,
       serverProjectionRef,
       setRespondingUserInputRequestIds,
@@ -16798,6 +16806,7 @@ export default function ChatView(props: ChatViewProps) {
                                   activePendingApproval={activePendingApproval}
                                   pendingApprovals={pendingApprovals}
                                   pendingUserInputs={pendingUserInputs}
+                                  respondingUserInputRequestIds={respondingUserInputRequestIds}
                                   answerProblem={shownAnswerProblem}
                                   onDismissAnswerProblem={dismissAnswerProblem}
                                   activePendingProgress={activePendingProgress}

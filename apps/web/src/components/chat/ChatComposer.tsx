@@ -327,7 +327,7 @@ import {
   type QuestionTextRenderer,
 } from "./ComposerPendingUserInputPanel";
 import ChatMarkdown from "../ChatMarkdown";
-import { linkifyQuestionPaths } from "./questionCard.logic";
+import { blockedPreviewCard, linkifyQuestionPaths } from "./questionCard.logic";
 import { ComposerPlanFollowUpBanner } from "./ComposerPlanFollowUpBanner";
 import {
   ComposerControl,
@@ -1714,6 +1714,7 @@ export interface ChatComposerProps {
   activePendingDraftAnswers: Record<string, PendingUserInputDraftAnswer>;
   activePendingQuestionIndex: number;
   respondingRequestIds: RuntimeRequestId[];
+  respondingUserInputRequestIds?: RuntimeRequestId[];
 
   // Plan
   showPlanFollowUpPrompt: boolean;
@@ -1896,6 +1897,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     activePendingDraftAnswers,
     activePendingQuestionIndex,
     respondingRequestIds,
+    respondingUserInputRequestIds = [],
     showPlanFollowUpPrompt,
     activeProposedPlan,
     runtimeMode,
@@ -3317,6 +3319,51 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     activeThreadId === null ? undefined : `${environmentId}:${activeThreadId}`;
   const isChoiceOnlyPendingQuestion =
     activePendingProgress?.activeQuestion?.allowCustomAnswer === false;
+  const respondingQuestions =
+    activePendingIsResponding && activePendingUserInput
+      ? [...respondingUserInputRequestIds, activePendingUserInput.requestId]
+      : respondingUserInputRequestIds;
+  // Wait for the host to remove the last card. A switch of thread, another
+  // question or a user who moved focus elsewhere takes precedence.
+  const dismissingPreviewIn = useRef<string | undefined>(undefined);
+  const dismissQuestion = (id: RuntimeRequestId) => {
+    if (activePendingUserInput && blockedPreviewCard(activePendingUserInput)) {
+      dismissingPreviewIn.current = pendingQuestionCollapseKey;
+    }
+    onDismissActivePendingUserInput(id);
+  };
+  useEffect(() => {
+    const target = dismissingPreviewIn.current;
+    if (!target) return;
+    if (
+      target === pendingQuestionCollapseKey &&
+      activePendingUserInput &&
+      blockedPreviewCard(activePendingUserInput)
+    )
+      return;
+    dismissingPreviewIn.current = undefined;
+    if (
+      target !== pendingQuestionCollapseKey ||
+      activePendingUserInput ||
+      isComposerApprovalState ||
+      isPhoneKeyboard ||
+      isConnecting ||
+      projectSelectionRequired
+    )
+      return;
+    const frame = requestAnimationFrame(() => {
+      if (document.hasFocus() && document.activeElement === document.body)
+        composerEditorRef.current?.focusAtEnd();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [
+    pendingQuestionCollapseKey,
+    activePendingUserInput,
+    isComposerApprovalState,
+    isPhoneKeyboard,
+    isConnecting,
+    projectSelectionRequired,
+  ]);
   const showComposerTopDrawer =
     isComposerApprovalState ||
     pendingUserInputs.length > 0 ||
@@ -7401,17 +7448,13 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   <ComposerPendingUserInputPanel
                     pendingUserInputs={pendingUserInputs}
                     disabled={!canOperateThread}
-                    respondingRequestIds={
-                      activePendingIsResponding && activePendingUserInput
-                        ? [...respondingRequestIds, activePendingUserInput.requestId]
-                        : respondingRequestIds
-                    }
+                    respondingRequestIds={respondingQuestions}
                     answers={activePendingDraftAnswers}
                     questionIndex={activePendingQuestionIndex}
                     onToggleOption={onSelectActivePendingUserInputOption}
                     onAdvance={onAdvanceActivePendingUserInput}
                     onPrevious={onPreviousActivePendingUserInputQuestion}
-                    onDismiss={onDismissActivePendingUserInput}
+                    onDismiss={dismissQuestion}
                     onReplyInChat={replyToPendingQuestionInChat}
                     askedBy={pendingQuestionAsker}
                     machine={actionMachine}
@@ -7428,17 +7471,13 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     <ComposerPendingUserInputPanel
                       pendingUserInputs={pendingUserInputs}
                       disabled={!canOperateThread}
-                      respondingRequestIds={
-                        activePendingIsResponding && activePendingUserInput
-                          ? [...respondingRequestIds, activePendingUserInput.requestId]
-                          : respondingRequestIds
-                      }
+                      respondingRequestIds={respondingQuestions}
                       answers={activePendingDraftAnswers}
                       questionIndex={activePendingQuestionIndex}
                       onToggleOption={onSelectActivePendingUserInputOption}
                       onAdvance={onAdvanceActivePendingUserInput}
                       onPrevious={onPreviousActivePendingUserInputQuestion}
-                      onDismiss={onDismissActivePendingUserInput}
+                      onDismiss={dismissQuestion}
                       onReplyInChat={replyToPendingQuestionInChat}
                       askedBy={pendingQuestionAsker}
                       machine={actionMachine}
