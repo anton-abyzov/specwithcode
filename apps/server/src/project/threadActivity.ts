@@ -7,12 +7,14 @@ import {
 import { isReviewThread } from "@specweave-studio/shared/adversarialReview";
 import { canonicalReviewFamily } from "@specweave-studio/shared/reviewPolicy";
 import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 import type * as SqlClient from "effect/sql/SqlClient";
 
 import { fallbackMove } from "../orchestration-v2/providerOpenFailure.ts";
 
 /** Bound the synchronous projection read, including workers in very long-lived threads. */
 const MAX_RUNS = 10_000;
+const encodeIdList = Schema.encodeSync(Schema.fromJsonString(Schema.Array(Schema.String)));
 
 export interface TreeRow {
   readonly rootId: string;
@@ -152,7 +154,7 @@ export const readThreadActivity = (
   maxDepth: number,
 ) =>
   Effect.gen(function* () {
-    const ids = JSON.stringify(threadIds);
+    const ids = encodeIdList(threadIds);
     const rows = yield* sql<SourceRow>`
     SELECT t.thread_id AS "threadId", t.title,
       json_extract(t.payload_json, '$.historyOrigin') IS NOT NULL AS imported,
@@ -210,7 +212,7 @@ export const readThreadActivity = (
           }>`
       WITH recent AS MATERIALIZED (
         SELECT sequence FROM orchestration_events
-        WHERE aggregate_kind = 'thread' AND stream_id IN (SELECT value FROM json_each(${JSON.stringify([...priorThreads])}))
+        WHERE aggregate_kind = 'thread' AND stream_id IN (SELECT value FROM json_each(${encodeIdList([...priorThreads])}))
         ORDER BY stream_id DESC, sequence DESC LIMIT 4096
       )
       SELECT json_extract(e.payload_json, '$.activeAttemptId') AS attempt,
