@@ -753,6 +753,12 @@ function scopedLabel(window: ServerProviderUsageWindow): { label: string; family
   return { label: windowTitle(window), family };
 }
 
+// Share meter and reset columns across windows. On a narrow band the label gets its own line.
+const BAND_LIST =
+  "grid grid-cols-[minmax(0,5.5rem)_minmax(1.5rem,1fr)_minmax(0,max-content)_minmax(0,max-content)] gap-x-2 gap-y-1 @max-[18rem]/usage:grid-cols-[minmax(1.5rem,1fr)_minmax(0,max-content)_minmax(0,max-content)]";
+const BAND_ROW = "col-span-full grid grid-cols-subgrid items-center gap-y-0.5";
+const BAND_LABEL = "text-muted-foreground @max-[18rem]/usage:col-span-full";
+
 /**
  * One window: label, bar of what is left, the value, and when it resets. An
  * untrusted read (old, or the probe failed) draws a faded bar and an
@@ -797,15 +803,12 @@ function BandWindow({
   }`;
   return (
     <li
-      className="grid grid-cols-[minmax(0,5.5rem)_minmax(1.5rem,1fr)_auto_3.25rem] items-center gap-2"
+      className={BAND_ROW}
       aria-label={description}
       data-model-usage-window={window.id}
       data-scope={family ? "model" : "account"}
     >
-      <span
-        title={label}
-        className={cn("break-words text-muted-foreground", blocker && trusted && "opacity-70")}
-      >
+      <span title={label} className={cn(BAND_LABEL, blocker && trusted && "opacity-70")}>
         {label}
       </span>
       <span
@@ -817,7 +820,8 @@ function BandWindow({
       </span>
       <span
         className={cn(
-          "truncate text-right tabular-nums",
+          "text-right tabular-nums",
+          !reset && "col-span-2",
           blocker || !trusted
             ? "text-muted-foreground"
             : tone === "full"
@@ -829,7 +833,9 @@ function BandWindow({
       >
         {value}
       </span>
-      <span className="truncate text-right text-muted-foreground tabular-nums">{reset}</span>
+      {reset ? (
+        <span className="text-right text-muted-foreground tabular-nums">{reset}</span>
+      ) : null}
     </li>
   );
 }
@@ -839,17 +845,17 @@ function ResetWindow({ window }: { readonly window: ServerProviderUsageWindow })
   const tx = useTx();
   return (
     <li
-      className="grid grid-cols-[minmax(0,5.5rem)_minmax(1.5rem,1fr)_auto] items-center gap-2"
+      className={BAND_ROW}
       aria-label={`${windowTitle(window)}: reset since the last read, not read since`}
       data-model-usage-window={window.id}
       data-reset-since-read="true"
     >
-      <span className="truncate text-muted-foreground">{windowTitle(window)}</span>
+      <span className={BAND_LABEL}>{windowTitle(window)}</span>
       <span
         className="h-1.5 rounded-full border border-dashed border-muted-foreground/50"
         aria-hidden
       />
-      <span className="truncate text-right text-muted-foreground">
+      <span className="col-span-2 text-right text-muted-foreground">
         {tx("Reset, not read since")}
       </span>
     </li>
@@ -931,12 +937,12 @@ export function ModelPickerUsageBand({
   const scopedReset = resetSinceRead.filter((window) => !isAccountWide(window));
   return (
     <section
-      className="shrink-0 border-b border-border/70 px-3 pt-2 pb-2.5 text-xs leading-snug"
+      className="@container/usage shrink-0 border-b border-border/70 px-3 pt-2 pb-2.5 text-xs leading-snug wrap-anywhere"
       aria-label={`${heading} usage`}
       data-model-picker-usage-band={state.kind}
     >
       <header className="flex min-w-0 items-baseline gap-2">
-        <span className="min-w-0 truncate font-medium text-foreground">{heading}</span>
+        <span className="min-w-0 font-medium text-foreground">{heading}</span>
         {showBars && ago ? (
           <span
             className={cn(
@@ -979,10 +985,7 @@ export function ModelPickerUsageBand({
       ) : null}
       {tier ? <p className="mt-0.5 text-muted-foreground">{tier}</p> : null}
       {accountLine ? (
-        <p
-          className="mt-0.5 break-words text-muted-foreground select-text"
-          data-model-picker-band-account=""
-        >
+        <p className="mt-0.5 text-muted-foreground select-text" data-model-picker-band-account="">
           {accountLine}
           {switchAccount ? (
             <>
@@ -1008,7 +1011,7 @@ export function ModelPickerUsageBand({
       ) : null}
       {showBars ? (
         <>
-          <ul className="mt-1.5 flex flex-col gap-1" aria-label={tx("Shared by every model")}>
+          <ul className={cn(BAND_LIST, "mt-1.5")} aria-label={tx("Shared by every model")}>
             {accountWide.map((window) => (
               <BandWindow
                 key={window.id}
@@ -1023,7 +1026,7 @@ export function ModelPickerUsageBand({
             ))}
           </ul>
           {scoped.length > 0 || scopedReset.length > 0 ? (
-            <ul className="mt-1 flex flex-col gap-1" aria-label={tx("Limits for one model family")}>
+            <ul className={cn(BAND_LIST, "mt-1")} aria-label={tx("Limits for one model family")}>
               {scoped.map((window) => (
                 <BandWindow
                   key={window.id}
