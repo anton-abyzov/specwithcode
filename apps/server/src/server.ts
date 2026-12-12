@@ -847,7 +847,9 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   // Suggested next prompts: Claude's own (same offers layer as the adapters') or generated.
   Layer.effectDiscard(PromptSuggestionReactor.start).pipe(Layer.provide(PromptSuggestions.layer)),
   // Reviews a finished feature on another model family, when the project turns that on.
-  Layer.effectDiscard(AdversarialReviewReactor.start),
+  Layer.effectDiscard(AdversarialReviewReactor.start).pipe(
+    Layer.provide(Layer.mergeAll(RuntimeLayer.layerEventSink, IdAllocator.layer)),
+  ),
   // Records a routine turn that fails after its message was dispatched.
   Layer.effectDiscard(ScheduledTaskRunReactor.start),
   // Wakes the thread that launched a worker on this machine when the worker's run ends.
