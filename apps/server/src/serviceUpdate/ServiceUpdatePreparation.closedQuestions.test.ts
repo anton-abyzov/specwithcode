@@ -4,6 +4,7 @@ import * as NodeSqliteClient from "@specweave-studio/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as Statement from "effect/sql/Statement";
 
 import * as ProviderSessionManager from "../orchestration-v2/ProviderSessionManager.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
@@ -21,6 +22,9 @@ const schema = [
   `CREATE TABLE projection_projects (project_id TEXT, title TEXT, workspace_settings_json TEXT)`,
   `CREATE TABLE orchestration_v2_projection_provider_threads (provider_thread_id TEXT, provider_session_id TEXT, thread_id TEXT, payload_json TEXT)`,
   `CREATE TABLE orchestration_v2_projection_nodes (node_id TEXT, thread_id TEXT, run_id TEXT, kind TEXT, status TEXT)`,
+  `CREATE INDEX orchestration_v2_projection_nodes_live_subagent_idx
+   ON orchestration_v2_projection_nodes(run_id, thread_id)
+   WHERE kind = 'subagent' AND status IN ('pending', 'running', 'waiting')`,
   `CREATE TABLE orchestration_v2_projection_provider_turns (provider_thread_id TEXT, provider_turn_id TEXT, ordinal INTEGER, run_attempt_id TEXT)`,
 ];
 
@@ -214,6 +218,44 @@ it.live("marks threads that only wait on a person, unless work runs in the backg
       ('pt2', NULL, 't2', '{"pendingBackgroundTasks":[{"kind":"command"}]}')`;
     assert.deepEqual(yield* marked, []);
   }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+);
+
+it.live(
+  "checks background work only for possible person waits and fails closed on unreadable work",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const preparation = yield* harness([], []);
+      // A queued message already rules t1 out. Its provider history is irrelevant to t2.
+      yield* sql`INSERT INTO orchestration_v2_projection_runs (run_id, thread_id, status, payload_json)
+        VALUES ('queued', 't1', 'queued', '{}')`;
+      yield* sql`INSERT INTO orchestration_v2_projection_provider_threads VALUES
+        ('pt1', NULL, 't1', 'invalid')`;
+      const preview = preparation.prepare({ stopWork: false });
+      const marked = Effect.map(preview, (result) =>
+        result.blockers
+          .filter((blocker) => blocker.waitsOnPerson)
+          .map((blocker) => blocker.threadId),
+      );
+      assert.deepEqual(yield* marked, ["t2"]);
+      yield* sql`INSERT INTO orchestration_v2_projection_provider_threads VALUES
+        ('pt2', NULL, 't2', 'invalid')`;
+      let reads = 0;
+      const countBackgroundReads: Statement.Transformer = (statement) => {
+        if (statement.compile()[0].includes("pendingBackgroundTasks")) reads++;
+        return Effect.succeed(statement);
+      };
+      const observed = marked.pipe(
+        Effect.provideService(Statement.CurrentTransformer, countBackgroundReads),
+      );
+      assert.deepEqual(yield* observed, []);
+      assert.equal(reads, 1);
+
+      // With only a sign-in left on t2, neither thread can be marked.
+      yield* sql`UPDATE orchestration_v2_projection_runtime_requests SET kind = 'auth_refresh' WHERE thread_id = 't2'`;
+      assert.deepEqual(yield* observed, []);
+      assert.equal(reads, 1);
+    }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
 );
 
 it.live("records every question and approval before the drain closes any of them", () =>
