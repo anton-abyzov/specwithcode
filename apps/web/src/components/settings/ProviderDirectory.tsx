@@ -41,6 +41,8 @@ export function ProviderDirectory({
     name: value === "cursor" ? "Cursor" : label,
     hint: tx(hints[value] ?? label),
     keywords: [
+      hints[value] ?? "",
+      value === "claudeAgent" ? "claude code anthropic" : "",
       value === "acpRegistry" ? "github copilot local command" : "",
       value === "cursor" ? "cursor account sdk" : "",
       value === "grok" ? "grok build cli xai" : "",
@@ -70,8 +72,9 @@ export function ProviderDirectory({
     ) : null,
     select: () => onPreset(preset.id),
   }));
-  const matches = (word: string) => word.toLowerCase().includes(term);
-  // Prefer a named provider over aggregators that also carry its models.
+  const words = term.split(/\s+/);
+  const matches = (text: string) => words.every((word) => text.toLowerCase().includes(word));
+  // Prefer the vendor over an aggregator carrying the same model.
   const named = [...agents, ...models].some((entry) => matches(entry.name));
   const sections = [
     { title: tx("Coding agents"), entries: agents },
@@ -79,8 +82,10 @@ export function ProviderDirectory({
   ]
     .map((section) => ({
       ...section,
-      entries: section.entries.filter(
-        (entry) => matches(entry.name) || (!named && [entry.hint, ...entry.keywords].some(matches)),
+      entries: section.entries.filter((entry) =>
+        named
+          ? matches(entry.name)
+          : matches([entry.name, entry.hint, ...entry.keywords].join(" ")),
       ),
     }))
     .filter((section) => section.entries.length);

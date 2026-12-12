@@ -1034,16 +1034,34 @@ export const pt: PhraseCatalog = {
   "e.g. Personal or Work": "ex.: Pessoal ou Trabalho",
   "Add an account or configure a provider on {environmentLabel}.":
     "Adicione uma conta ou configure um provedor em {environmentLabel}.",
-  "Built-in providers": "Provedores integrados",
-  "Grok Build CLI runs the grok CLI already on {environmentLabel}. No CLI there? Add the Grok Build registry agent below instead; it installs its own copy.":
-    "O Grok Build CLI executa a CLI grok que já está em {environmentLabel}. Não tem CLI lá? Adicione abaixo o agente do registro Grok Build; ele instala sua própria cópia.",
-  "How to connect": "Como conectar",
-  "Grok Build CLI": "Grok Build CLI",
-  "Cursor account (SDK)": "Conta do Cursor (SDK)",
-  "Runs the grok command on this machine, with its own sign-in or an xAI API key.":
-    "Executa o comando grok nesta máquina, com login próprio ou uma chave de API da xAI.",
-  "For a Cursor plan or a Cursor API key. Uses the Cursor SDK; no CLI needed.":
-    "Para um plano do Cursor ou uma chave de API do Cursor. Usa o SDK do Cursor; não precisa de CLI.",
+  "Choose a provider for {environmentLabel}.": "Escolha um provedor para {environmentLabel}.",
+  "Search providers and models": "Buscar provedores e modelos",
+  "Coding agents": "Agentes de programação",
+  "API keys and local models": "Chaves de API e modelos locais",
+  "No matching providers or models.": "Nenhum provedor ou modelo encontrado.",
+  "Show all providers": "Mostrar todos os provedores",
+  "ChatGPT or Codex CLI": "ChatGPT ou Codex CLI",
+  "Claude account or CLI": "Conta Claude ou CLI",
+  "Sign in or use an API key": "Entrar ou usar chave de API",
+  "Use or install the CLI": "Usar ou instalar a CLI",
+  "Meta \u00b7 Preview": "Meta · Prévia",
+  "Pi coding agent": "Agente de programação Pi",
+  "Local runtime": "Ambiente local",
+  "Add Cursor": "Adicionar Cursor",
+  "Cursor added": "Cursor adicionado",
+  "Go back to Add provider and search by name.": "Volte a Adicionar provedor e busque pelo nome.",
+  "Choose models for Claude Code from your local runtime.":
+    "Escolha modelos locais para o Claude Code.",
+  "Use your own API key with Claude Code. The provider bills you for usage.":
+    "Use sua chave de API com o Claude Code. O provedor cobra pelo uso.",
+  "Connect ChatGPT or configure an existing Codex CLI.":
+    "Conecte o ChatGPT ou configure a CLI do Codex instalada.",
+  "Add a Claude account or configure Claude Code manually.":
+    "Adicione uma conta Claude ou configure o Claude Code manualmente.",
+  "Choose Next to use the installed Grok Build CLI, or install the registry agent below.":
+    "Selecione Avançar para usar a CLI do Grok Build instalada ou instale o agente do registro abaixo.",
+  "After adding Cursor, sign in or enter your Cursor API key in Providers. Choose this account in the chat model picker. Usage reporting is optional.":
+    "Após adicionar o Cursor, entre ou insira sua chave de API do Cursor em Provedores. Escolha essa conta no seletor de modelos do chat. O relatório de uso é opcional.",
   "Enter an official registry ID and any local executable or auth override.":
     "Insira um ID oficial do registro e, se precisar, um executável local ou uma substituição de autenticação.",
   "Search registry": "Pesquisar no registro",
@@ -2913,8 +2931,6 @@ export const pt: PhraseCatalog = {
   idle: "ocioso",
   "{value} is built in": "{value} já vem integrado",
   "{value} are built in": "{value} já vêm integrados",
-  "Choose it under Built-in providers above.": "Escolha-o acima, em Provedores integrados.",
-  "Choose them under Built-in providers above.": "Escolha-os acima, em Provedores integrados.",
   "Sign in above, or with {code} on {environmentLabel}, then rescan to choose accounts here. A saved token above also works.":
     "Entre acima, ou com {code} em {environmentLabel}, e depois varra de novo para escolher contas aqui. Um token salvo acima também funciona.",
   "Sign in with {code} on {environmentLabel}, then rescan to choose accounts here. A saved token above also works.":

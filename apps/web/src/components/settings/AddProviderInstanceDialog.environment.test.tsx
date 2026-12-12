@@ -157,6 +157,12 @@ describe("AddProviderInstanceDialog environment routing", () => {
   it.each([
     ["Cursor", "cursor", "driver"],
     ["Grok", "grok", "driver"],
+    ["Grok CLI", "grok", "driver"],
+    ["Cursor SDK", "cursor", "driver"],
+    ["Claude Code", "claudeAgent", "driver"],
+    ["Claude CLI", "claudeAgent", "driver"],
+    ["Local ACP", "acpRegistry", "driver"],
+    ["GLM 5.4", "zai", "preset"],
     ["GitHub Copilot", "acpRegistry", "driver"],
     ["DeepSeek", "deepseek", "preset"],
     ["Kini", "kimi", "preset"],

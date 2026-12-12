@@ -246,7 +246,7 @@ export function AddProviderInstanceDialog({
       void handleSave();
       return;
     }
-    if (navigation.step === 0 && !isAcpRegistry) setShowDirectory(true);
+    if (navigation.step === 0 && !hasConnectionChoice(driver)) setShowDirectory(true);
     setWizardStep(navigation.step);
   };
 
@@ -405,7 +405,7 @@ export function AddProviderInstanceDialog({
     }
     toastManager.add({
       type: "success",
-      title: "Provider instance added",
+      title: driver === "cursor" ? tx("Cursor added") : "Provider instance added",
       description: `${driverOption.label} instance '${instanceId}' was added.`,
     });
     onOpenChange(false);
@@ -461,12 +461,19 @@ export function AddProviderInstanceDialog({
             onPreset={setAddingOpenModel}
             onDriver={(picked) => {
               setDriver(picked);
+              setSelectedAcp(null);
+              setIsAdditionalCopilotAccount(false);
               setIsManualAcpConfiguration(false);
               setHasAttemptedSubmit(false);
               setShowDirectory(false);
               setWizardStep(hasConnectionChoice(picked) ? 0 : 1);
             }}
           />
+          <WizardFooter>
+            <Button size="sm" variant="outline" onClick={() => onOpenChange(false)}>
+              {tx("Cancel")}
+            </Button>
+          </WizardFooter>
         </WizardPopup>
       </Dialog>
     );
@@ -476,7 +483,7 @@ export function AddProviderInstanceDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <WizardPopup size="wide">
         <WizardHeader
-          title={driverOption.label}
+          title={driver === "cursor" ? tx("Add Cursor") : driverOption.label}
           description={
             <>
               {renderRich(tx("Add an account or configure a provider on {environmentLabel}."), {

@@ -1039,16 +1039,34 @@ export const es: PhraseCatalog = {
   "e.g. Personal or Work": "p. ej., Personal o Trabajo",
   "Add an account or configure a provider on {environmentLabel}.":
     "Añade una cuenta o configura un proveedor en {environmentLabel}.",
-  "Built-in providers": "Proveedores integrados",
-  "Grok Build CLI runs the grok CLI already on {environmentLabel}. No CLI there? Add the Grok Build registry agent below instead; it installs its own copy.":
-    "Grok Build CLI ejecuta la CLI de grok que ya está en {environmentLabel}. ¿No hay CLI allí? Añade abajo el agente del registro Grok Build; instala su propia copia.",
-  "How to connect": "Cómo conectar",
-  "Grok Build CLI": "Grok Build CLI",
-  "Cursor account (SDK)": "Cuenta de Cursor (SDK)",
-  "Runs the grok command on this machine, with its own sign-in or an xAI API key.":
-    "Ejecuta el comando grok en este equipo, con su propio inicio de sesión o una clave de API de xAI.",
-  "For a Cursor plan or a Cursor API key. Uses the Cursor SDK; no CLI needed.":
-    "Para un plan de Cursor o una clave de API de Cursor. Usa el SDK de Cursor; no hace falta CLI.",
+  "Choose a provider for {environmentLabel}.": "Elige un proveedor para {environmentLabel}.",
+  "Search providers and models": "Buscar proveedores y modelos",
+  "Coding agents": "Agentes de programación",
+  "API keys and local models": "Claves de API y modelos locales",
+  "No matching providers or models.": "No se encontraron proveedores ni modelos.",
+  "Show all providers": "Mostrar todos los proveedores",
+  "ChatGPT or Codex CLI": "ChatGPT o Codex CLI",
+  "Claude account or CLI": "Cuenta de Claude o CLI",
+  "Sign in or use an API key": "Inicia sesión o usa una clave de API",
+  "Use or install the CLI": "Usar o instalar la CLI",
+  "Meta \u00b7 Preview": "Meta · Vista previa",
+  "Pi coding agent": "Agente de programación Pi",
+  "Local runtime": "Entorno local",
+  "Add Cursor": "Añadir Cursor",
+  "Cursor added": "Se añadió Cursor",
+  "Go back to Add provider and search by name.": "Vuelve a Añadir proveedor y busca por nombre.",
+  "Choose models for Claude Code from your local runtime.":
+    "Elige modelos locales para Claude Code.",
+  "Use your own API key with Claude Code. The provider bills you for usage.":
+    "Usa tu clave de API con Claude Code. El proveedor cobra por uso.",
+  "Connect ChatGPT or configure an existing Codex CLI.":
+    "Conecta ChatGPT o configura la CLI de Codex instalada.",
+  "Add a Claude account or configure Claude Code manually.":
+    "Añade una cuenta de Claude o configura Claude Code manualmente.",
+  "Choose Next to use the installed Grok Build CLI, or install the registry agent below.":
+    "Pulsa Siguiente para usar la CLI de Grok Build instalada o instala el agente del registro de abajo.",
+  "After adding Cursor, sign in or enter your Cursor API key in Providers. Choose this account in the chat model picker. Usage reporting is optional.":
+    "Tras añadir Cursor, inicia sesión o introduce tu clave de API en Proveedores. Elige esta cuenta en el selector de modelos del chat. Los informes de uso son opcionales.",
   "Enter an official registry ID and any local executable or auth override.":
     "Introduce un ID oficial del registro y, si hace falta, un ejecutable local o una anulación de autenticación.",
   "Search registry": "Buscar en el registro",
@@ -2921,8 +2939,6 @@ export const es: PhraseCatalog = {
   idle: "inactivo",
   "{value} is built in": "{value} ya está integrado",
   "{value} are built in": "{value} ya están integrados",
-  "Choose it under Built-in providers above.": "Elígelo arriba, en Proveedores integrados.",
-  "Choose them under Built-in providers above.": "Elígelos arriba, en Proveedores integrados.",
   "Sign in above, or with {code} on {environmentLabel}, then rescan to choose accounts here. A saved token above also works.":
     "Inicia sesión arriba, o con {code} en {environmentLabel}, y vuelve a escanear para elegir cuentas aquí. Un token guardado arriba también sirve.",
   "Sign in with {code} on {environmentLabel}, then rescan to choose accounts here. A saved token above also works.":

@@ -1023,16 +1023,34 @@ export const ko: PhraseCatalog = {
   "e.g. Personal or Work": "예: 개인 또는 업무",
   "Add an account or configure a provider on {environmentLabel}.":
     "{environmentLabel}에 계정을 추가하거나 제공업체를 구성하세요.",
-  "Built-in providers": "기본 제공 제공업체",
-  "Grok Build CLI runs the grok CLI already on {environmentLabel}. No CLI there? Add the Grok Build registry agent below instead; it installs its own copy.":
-    "Grok Build CLI는 {environmentLabel}에 이미 있는 grok CLI를 실행합니다. CLI가 없나요? 아래에서 레지스트리 에이전트 Grok Build를 추가하세요. 자체 사본을 설치합니다.",
-  "How to connect": "연결 방법",
-  "Grok Build CLI": "Grok Build CLI",
-  "Cursor account (SDK)": "Cursor 계정 (SDK)",
-  "Runs the grok command on this machine, with its own sign-in or an xAI API key.":
-    "이 컴퓨터에서 grok 명령을 실행합니다. 자체 로그인이나 xAI API 키를 사용합니다.",
-  "For a Cursor plan or a Cursor API key. Uses the Cursor SDK; no CLI needed.":
-    "Cursor 요금제나 Cursor API 키용입니다. Cursor SDK를 사용하므로 CLI가 필요 없습니다.",
+  "Choose a provider for {environmentLabel}.": "{environmentLabel}에서 사용할 공급자를 선택하세요.",
+  "Search providers and models": "공급자 및 모델 검색",
+  "Coding agents": "코딩 에이전트",
+  "API keys and local models": "API 키 및 로컬 모델",
+  "No matching providers or models.": "일치하는 공급자나 모델이 없습니다.",
+  "Show all providers": "모든 공급자 표시",
+  "ChatGPT or Codex CLI": "ChatGPT 또는 Codex CLI",
+  "Claude account or CLI": "Claude 계정 또는 CLI",
+  "Sign in or use an API key": "로그인 또는 API 키 사용",
+  "Use or install the CLI": "CLI 사용 또는 설치",
+  "Meta \u00b7 Preview": "Meta · 미리 보기",
+  "Pi coding agent": "Pi 코딩 에이전트",
+  "Local runtime": "로컬 런타임",
+  "Add Cursor": "Cursor 추가",
+  "Cursor added": "Cursor 추가됨",
+  "Go back to Add provider and search by name.": "공급자 추가로 돌아가 이름으로 검색하세요.",
+  "Choose models for Claude Code from your local runtime.":
+    "Claude Code에서 사용할 로컬 모델을 선택하세요.",
+  "Use your own API key with Claude Code. The provider bills you for usage.":
+    "Claude Code에 본인의 API 키를 사용하세요. 공급자가 사용량에 따라 요금을 청구합니다.",
+  "Connect ChatGPT or configure an existing Codex CLI.":
+    "ChatGPT를 연결하거나 기존 Codex CLI를 설정하세요.",
+  "Add a Claude account or configure Claude Code manually.":
+    "Claude 계정을 추가하거나 Claude Code를 직접 설정하세요.",
+  "Choose Next to use the installed Grok Build CLI, or install the registry agent below.":
+    "다음을 눌러 설치된 Grok Build CLI를 사용하거나 아래 레지스트리 에이전트를 설치하세요.",
+  "After adding Cursor, sign in or enter your Cursor API key in Providers. Choose this account in the chat model picker. Usage reporting is optional.":
+    "Cursor를 추가한 후 공급자에서 로그인하거나 Cursor API 키를 입력하세요. 채팅 모델 선택기에서 이 계정을 선택하세요. 사용량 보고는 선택 사항입니다.",
   "Enter an official registry ID and any local executable or auth override.":
     "공식 레지스트리 ID와 필요한 경우 로컬 실행 파일 또는 인증 재정의를 입력하세요.",
   "Search registry": "레지스트리 검색",
@@ -2879,8 +2897,6 @@ export const ko: PhraseCatalog = {
   idle: "유휴",
   "{value} is built in": "{value}은(는) 기본 제공됩니다",
   "{value} are built in": "{value}은(는) 기본 제공됩니다",
-  "Choose it under Built-in providers above.": "위의 기본 제공업체에서 선택하세요.",
-  "Choose them under Built-in providers above.": "위의 기본 제공업체에서 선택하세요.",
   "Sign in above, or with {code} on {environmentLabel}, then rescan to choose accounts here. A saved token above also works.":
     "위에서 로그인하거나 {environmentLabel}에서 {code}로 로그인한 뒤 다시 스캔해 여기에서 계정을 선택하세요. 위에 저장한 토큰도 사용할 수 있습니다.",
   "Sign in with {code} on {environmentLabel}, then rescan to choose accounts here. A saved token above also works.":
