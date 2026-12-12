@@ -14,6 +14,29 @@ const QUOTA_MESSAGE =
   "API error 429 [request_id=fixture]: Subscription quota exhausted. Your usage window resets at 2026-11-30T00:00:00Z. (rate_limit_error)";
 
 describe("museTurnProviderFailure", () => {
+  it.each([
+    "API error 402 [request_id=fixture]: Payment required.",
+    "No credits remaining",
+    "API error 403: This Muse model is not available to the signed-in account.",
+    "You have no active subscription.",
+    "This Muse model is not available to the signed-in account. Refresh Providers or check the Muse Code plan.",
+  ])("routes a model refusal to fallback: %s", (message) => {
+    const failure = (kind: string) =>
+      museTurnProviderFailure(
+        wrapped(
+          new MuseTurnFailure({
+            error: { kind, message, retryable: true },
+          }),
+        ),
+      );
+    expect(failure("modelError")).toMatchObject({
+      class: "usage_limit",
+      retryable: false,
+    });
+    expect(failure("modelError")?.resetAt).toBeUndefined();
+    expect(failure("mcpLinkError")?.class).toBe("provider_error");
+  });
+
   it("reads the typed quota first: usage limit at Muse's reset", () => {
     const failure = museTurnProviderFailure(
       wrapped(

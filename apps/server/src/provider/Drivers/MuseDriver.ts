@@ -38,7 +38,7 @@ import {
   type MuseLaunchSettings,
 } from "../muse/MuseConnection.ts";
 import { museCatalogDownloadArgs, museCliAccount, museReadiness } from "../muse/MuseAccount.ts";
-import { museModels, museUsage, museFullEntitled } from "../muse/MuseDiscovery.ts";
+import { museModels, museUsage } from "../muse/MuseDiscovery.ts";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { makeMuseRuntime } from "../muse/MuseRuntime.ts";
 import {
@@ -340,9 +340,11 @@ export const MuseDriver: ProviderDriver<MuseSettings, MuseDriverEnv> = {
         const apiKey = Boolean(environment.META_API_KEY?.trim());
         // An API key is its own route: the subscription's sign-in says nothing about it.
         const account = apiKey ? undefined : yield* readCliAccount;
-        const limits = museUsage(usage) ?? account?.limits;
+        const limits = account?.noPlan ? undefined : (museUsage(usage) ?? account?.limits);
+        // A cached catalog can outlive a plan. Do not launch or fetch a new
+        // catalog for a signed-in account that reports no subscription.
         const listed = (catalog: unknown) =>
-          museModels(catalog, limits !== undefined || museFullEntitled(usage, apiKey), apiKey);
+          account?.noPlan ? [] : museModels(catalog, Boolean(limits || account?.plan), apiKey);
         let models = listed(probed.success.catalog);
         // Signed in and no list: the host has no catalog on disk yet. A host
         // reads the catalog when it starts, so a new one is asked afterwards.
@@ -351,7 +353,7 @@ export const MuseDriver: ProviderDriver<MuseSettings, MuseDriverEnv> = {
           // the row then says to choose Check again. A list left on disk by an
           // account that is signed out says nothing about the next sign-in.
           if (account?.signedIn !== false) modelListAsked = true;
-        } else if (account?.signedIn === true && !modelListAsked) {
+        } else if (account?.signedIn === true && !account.noPlan && !modelListAsked) {
           modelListAsked = true;
           yield* downloadModelList;
           const again = yield* probe;

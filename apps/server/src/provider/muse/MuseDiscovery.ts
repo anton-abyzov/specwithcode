@@ -8,16 +8,9 @@ const positiveInt = (v: unknown): number | undefined =>
   typeof v === "number" && Number.isInteger(v) && v > 0 ? v : undefined;
 
 /**
- * Whether Wonder Full may be offered for this account. Full is a Muse
- * Code subscription model, never a Meta Model API one, so an API-key route
- * excludes it. Otherwise the signed-in host's own provider catalog is the
- * entitlement surface: a cold host has observed no usage yet (`usage/read`
- * returns {} until one of its turns lands), and that truthful absence must
- * not read as "not subscribed" — it hid Full for every subscription
- * account whose provider check ran before a turn. An observed non-tier
- * usage payload still counts as observed-and-not-subscription only when it
- * carries usage rows without a tier; `museUsage` stays the parser of record
- * for limits.
+ * Runtime hosts start with empty usage even for subscribers. At session
+ * open, validate against their catalog. Discovery has the CLI account read
+ * and requires positive plan evidence before advertising Full.
  */
 export function museFullEntitled(usageResult: unknown, apiKey: boolean): boolean {
   if (apiKey) return false;

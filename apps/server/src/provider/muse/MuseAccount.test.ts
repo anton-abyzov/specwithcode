@@ -60,7 +60,10 @@ describe("museCliAccount", () => {
 
   it("is signed in without a plan when the account has no allowance to show", () => {
     const stdout = JSON.stringify({ schemaVersion: 1, allowance: null, reason: "no_plan" });
-    expect(museCliAccount({ exitCode: 0, stdout, stderr: "" }, 5)).toEqual({ signedIn: true });
+    expect(museCliAccount({ exitCode: 0, stdout, stderr: "" }, 5)).toEqual({
+      signedIn: true,
+      noPlan: true,
+    });
   });
 
   it("says signed out only when the command line says so", () => {

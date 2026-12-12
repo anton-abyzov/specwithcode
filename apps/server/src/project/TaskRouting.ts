@@ -42,7 +42,7 @@ import {
   ROUTING_DECISION_TIMEOUT_MS,
 } from "../decisions/DecisionModel.ts";
 import { simulatedUsageLimitInstances } from "../orchestration-v2/ProviderFailure.ts";
-import { usageLimitHeldInstances } from "../orchestration-v2/UnopenableHolds.ts";
+import { heldInstances } from "../orchestration-v2/UnopenableHolds.ts";
 import { ProviderFallbackEnv } from "../orchestration-v2/ProviderFallbackWorker.ts";
 import * as ServerSettings from "../serverSettings.ts";
 
@@ -146,9 +146,8 @@ export const routeWorkerTask = Effect.fn("project.routeWorkerTask")(function* (i
     return null;
   }
   const limited = new Set<string>(simulatedUsageLimitInstances(yield* ProviderFallbackEnv));
-  // A provider that reports no usage but stopped a thread on its limit
-  // (Copilot's monthly quota) reads as ready: no new worker starts there.
-  for (const instanceId of yield* usageLimitHeldInstances(nowMs)) limited.add(instanceId);
+  // A provider can still read as ready after a failed open or an unreported limit.
+  for (const instanceId of yield* heldInstances(nowMs)) limited.add(instanceId);
   const ruled = classifyTask(input.task);
   // The decision model settles what the rules cannot: a lane nobody named, or
   // a kind of work the keywords left uncertain. Any failure keeps the rules.

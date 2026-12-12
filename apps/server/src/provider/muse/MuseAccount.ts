@@ -24,6 +24,7 @@ export interface MuseCliAccount {
   readonly signedIn: boolean;
   /** The plan's name as Muse Code prints it ("Muse Code Max Usage"). */
   readonly plan?: string;
+  readonly noPlan?: boolean;
   readonly limits?: ServerProviderUsageLimits;
 }
 
@@ -61,6 +62,7 @@ export function museCliAccount(
   const limits = museUsageFromCliJson(run.stdout, nowMs);
   return {
     signedIn: true,
+    ...(answer.reason === "no_plan" ? { noPlan: true } : {}),
     ...(tier === undefined ? {} : { plan: tier.trim() }),
     ...(limits === undefined ? {} : { limits }),
   };
@@ -107,6 +109,14 @@ export function museReadiness(input: {
       status: "error",
       auth,
       message: "Muse Code is not signed in. Run `muse login` in a terminal on this machine.",
+    };
+  }
+  if (!apiKey && account?.noPlan) {
+    return {
+      status: "warning",
+      auth,
+      message:
+        "Signed in to Muse Code without a subscription. Check again after activating a plan.",
     };
   }
   if (models.length === 0) {

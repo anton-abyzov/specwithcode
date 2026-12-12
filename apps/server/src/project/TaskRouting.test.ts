@@ -11,6 +11,8 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as TestClock from "effect/testing/TestClock";
 
+import { UnopenableHolds } from "../orchestration-v2/UnopenableHolds.ts";
+import { UNOPENABLE_HOLD_MS } from "../orchestration-v2/unopenableFallback.ts";
 import { projectFixture } from "./ProjectWorkspace.testkit.ts";
 import type * as ServerSettings from "../serverSettings.ts";
 import { routedTarget, routeWorkerTask } from "./TaskRouting.ts";
@@ -300,6 +302,20 @@ it.effect("starts a Tracks project's worker on the first available Daily entry",
     assert.strictEqual(decision?.selection.instanceId, claudeMax);
     assert.strictEqual(decision?.selection.model, "claude-opus-5-5");
   }),
+);
+
+it.effect("skips a failed Daily provider until its open hold expires", () =>
+  Effect.gen(function* () {
+    yield* TestClock.setTime(UNOPENABLE_HOLD_MS - 1);
+    assert.strictEqual((yield* routeFromSol("tracks"))?.selection.instanceId, codexSub);
+    yield* TestClock.setTime(UNOPENABLE_HOLD_MS);
+    assert.strictEqual((yield* routeFromSol("tracks"))?.selection.instanceId, claudeMax);
+  }).pipe(
+    Effect.provideService(UnopenableHolds, {
+      get: Effect.succeed(new Map([[claudeMax, 0]])),
+      set: () => Effect.void,
+    }),
+  ),
 );
 
 it.effect("starts a Tracks worker at Medium when its Daily entry names no effort", () =>
