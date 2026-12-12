@@ -309,6 +309,27 @@ const pinCopilotAccount = (
     ),
   );
 
+export function trackCopilotSessions<
+  T extends Pick<
+    AcpSessionRuntime.AcpSessionRuntime["Service"],
+    "start" | "loadSession" | "resumeSession" | "forkSession"
+  >,
+>(runtime: T, ids: Set<string>) {
+  const remember = Effect.tap((result: AcpSessionRuntime.AcpSessionRuntimeStartResult) =>
+    Effect.sync(() => {
+      ids.add(result.sessionId);
+    }),
+  );
+  type Activation = Parameters<typeof runtime.loadSession>;
+  return {
+    ...runtime,
+    start: () => runtime.start().pipe(remember),
+    loadSession: (...args: Activation) => runtime.loadSession(...args).pipe(remember),
+    resumeSession: (...args: Activation) => runtime.resumeSession(...args).pipe(remember),
+    forkSession: (...args: Activation) => runtime.forkSession(...args).pipe(remember),
+  };
+}
+
 function makeAcpRegistryRuntime(options: AcpRegistryAdapterV2Options) {
   return (
     input: AcpAdapterV2RuntimeInput,
@@ -395,7 +416,7 @@ function makeAcpRegistryRuntime(options: AcpRegistryAdapterV2Options) {
         pinnedSpawn === resolvedSpawn && !hasGitHubSpawnToken()
           ? resolvedSpawn
           : { ...pinnedSpawn, env: withGitHubSpawnEnvironment({ ...pinnedSpawn.env }) };
-      let sessionId: string | undefined;
+      const sessionIds = new Set<string>();
       const guarded = isCopilotStart(options.settings, resolved);
       if (guarded) {
         const home = copilotHome({ ...options.environment, ...spawn.env }, spawn.cwd ?? input.cwd);
@@ -409,8 +430,10 @@ function makeAcpRegistryRuntime(options: AcpRegistryAdapterV2Options) {
         // Registered before the child scope so its process has closed and flushed the log.
         yield* Effect.addFinalizer(() =>
           Effect.promise(async () => {
-            if (!sessionId) return;
-            const rows = await readCopilotSessionSignInFailures(home, sessionId, since);
+            if (!sessionIds.size) return;
+            const rows = await readCopilotSessionSignInFailures(home, [...sessionIds], since);
+            for (const [name, row] of Object.entries(rows))
+              rows[name] = { ...row, instanceId: options.instanceId };
             if (Object.keys(rows).length) await updateCopilotFailures(stateDir, home, rows);
           }).pipe(Effect.catchCause(Effect.logWarning)),
         );
@@ -433,19 +456,7 @@ function makeAcpRegistryRuntime(options: AcpRegistryAdapterV2Options) {
       const runtime = yield* Effect.service(AcpSessionRuntime.AcpSessionRuntime).pipe(
         Effect.provide(context),
       );
-      const tracked = guarded
-        ? {
-            ...runtime,
-            start: () =>
-              runtime.start().pipe(
-                Effect.tap((result) =>
-                  Effect.sync(() => {
-                    sessionId = result.sessionId;
-                  }),
-                ),
-              ),
-          }
-        : runtime;
+      const tracked = guarded ? trackCopilotSessions(runtime, sessionIds) : runtime;
       return startupModel?.acknowledge(tracked) ?? tracked;
     });
 }

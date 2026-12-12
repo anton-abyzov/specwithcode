@@ -97,6 +97,7 @@ export async function backgroundCopilotSpawn(
 export interface CopilotSignInFailure {
   readonly reason: string;
   readonly failedAt: number;
+  readonly instanceId?: string;
 }
 type Failures = Record<string, CopilotSignInFailure>;
 const failuresPattern =
@@ -104,14 +105,18 @@ const failuresPattern =
 
 export async function readCopilotSessionSignInFailures(
   home: string,
-  sessionId: string,
+  sessionId: string | readonly string[],
   since: number,
 ): Promise<Failures> {
   const logs = NodePath.join(home, "logs");
   const result: Failures = Object.create(null);
-  if (!sessionId) return result;
+  const ids = (typeof sessionId === "string" ? [sessionId] : sessionId).filter(Boolean);
+  if (!ids.length) return result;
   const session = new RegExp(
-    "(?<![\\w-])" + sessionId.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&") + "(?![\\w-])",
+    "(?<![\\w-])" +
+      "(?:" +
+      ids.map((id) => id.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&")).join("|") +
+      ")(?![\\w-])",
     "u",
   );
   for (const file of await NodeFSP.readdir(logs, { withFileTypes: true }).catch(() => [])) {
@@ -165,7 +170,11 @@ async function readState(dir: string): Promise<Record<string, Failures>> {
       const rows: Failures = Object.create(null);
       for (const [name, row] of Object.entries(entries))
         if (object(row) && typeof row.reason === "string" && typeof row.failedAt === "number")
-          rows[name] = { reason: row.reason, failedAt: row.failedAt };
+          rows[name] = {
+            reason: row.reason,
+            failedAt: row.failedAt,
+            ...(typeof row.instanceId === "string" ? { instanceId: row.instanceId } : {}),
+          };
       state[home] = rows;
     }
     return state;
@@ -177,6 +186,21 @@ async function readState(dir: string): Promise<Record<string, Failures>> {
 
 export async function readCopilotFailures(dir: string, home: string): Promise<Failures> {
   return (await readState(dir))[home] ?? Object.create(null);
+}
+
+// Only opaque selectors cross the wire. Never accept a client-provided directory.
+const homeId = (home: string) => NodeCrypto.createHash("sha256").update(home).digest("hex");
+export function copilotFailureTools(dir: string) {
+  return {
+    copilotFailures: async () =>
+      Object.entries(await readState(dir)).flatMap(([home, rows]) =>
+        Object.entries(rows).map(([name, row]) => ({ ...row, name, homeId: homeId(home) })),
+      ),
+    clearCopilotFailure: async (name: string, id: string) => {
+      const home = Object.keys(await readState(dir)).find((key) => homeId(key) === id);
+      if (home) await updateCopilotFailures(dir, home, name);
+    },
+  };
 }
 
 // The server owns its state folder. Serialize concurrent closes and retries across all instances.

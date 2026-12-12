@@ -126,12 +126,15 @@ export const McpSignInStartInput = Schema.Struct({
 export type McpSignInStartInput = typeof McpSignInStartInput.Type;
 
 const CopilotSignInFailureRow = Schema.Struct({
+  homeId: Schema.String,
+  instanceId: Schema.optionalKey(Schema.String),
   name: Schema.String,
   reason: bounded(300),
   failedAt: Schema.Number,
 });
 export const McpSignInStatusResult = Schema.Struct({
   ...McpSignInFlowState.fields,
+  canRetryCopilot: Schema.optionalKey(Schema.Boolean),
   copilotFailures: Schema.optionalKey(Schema.Array(CopilotSignInFailureRow)),
 });
 export const McpSignInStatusInput = Schema.Struct({
@@ -173,7 +176,7 @@ export const MCP_SIGN_IN_RPC_METHODS = {
 const error = Schema.Union([McpSignInError, EnvironmentAuthorizationError]);
 export const mcpSignInRpcs = [
   Rpc.make(MCP_SIGN_IN_RPC_METHODS.clearCopilotSignInFailure, {
-    payload: Schema.Struct({ name: bounded(4096) }),
+    payload: Schema.Struct({ name: bounded(4096), homeId: bounded(64) }),
     success: Schema.Void,
     error,
   }),

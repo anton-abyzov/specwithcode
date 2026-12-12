@@ -50,6 +50,7 @@ import { makeProviderFailure } from "../ProviderFailure.ts";
 import {
   ACP_REGISTRY_PROVIDER,
   AcpRegistryAdapterV2Driver,
+  trackCopilotSessions,
   makeAcpRegistryAdapterV2,
   acpRegistryPromptFailure,
   type AcpRegistryAdapterV2Options,
@@ -1027,3 +1028,29 @@ describe("AcpRegistryAdapterV2", () => {
     );
   });
 });
+
+it.effect("tracks restored sessions even if activation bypasses public start", () =>
+  Effect.gen(function* () {
+    const ids = new Set<string>();
+    const activate = (sessionId: string) =>
+      Effect.succeed({
+        sessionId,
+        initializeResult: { protocolVersion: 1 },
+        sessionSetupResult: { sessionId },
+        modelConfigId: undefined,
+      });
+    const runtime = trackCopilotSessions(
+      {
+        start: () => activate("fresh"),
+        loadSession: activate,
+        resumeSession: activate,
+        forkSession: activate,
+      },
+      ids,
+    );
+    yield* runtime.loadSession("loaded");
+    yield* runtime.resumeSession("resumed");
+    yield* runtime.forkSession("forked");
+    assert.deepEqual([...ids], ["loaded", "resumed", "forked"]);
+  }),
+);

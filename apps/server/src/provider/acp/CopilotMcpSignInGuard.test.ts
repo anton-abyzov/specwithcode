@@ -4,6 +4,7 @@ import * as NodePath from "node:path";
 import * as NodeOS from "node:os";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 import {
+  copilotFailureTools,
   copilotRemoteMcpServerNames,
   readCopilotFailures,
   readCopilotSessionSignInFailures,
@@ -75,7 +76,10 @@ describe("Copilot MCP sign-in guard", () => {
       updateCopilotFailures(dir, "b", { hf: row }),
       updateCopilotFailures(dir, "a", { second: row }),
     ]);
-    await updateCopilotFailures(dir, "a", "hf");
+    const tools = copilotFailureTools(dir);
+    const entries = await tools.copilotFailures();
+    const selected = entries.find((row) => row.name === "second")!;
+    await tools.clearCopilotFailure("hf", selected.homeId);
     expect(await readCopilotFailures(dir, "a")).toEqual({ second: row });
     expect(await readCopilotFailures(dir, "b")).toEqual({ hf: row });
   });

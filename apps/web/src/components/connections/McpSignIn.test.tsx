@@ -383,7 +383,10 @@ it("shows the recorded Copilot reason and clears it only when the owner retries"
   state.server = flow({
     phase: "idle",
     flowId: null,
-    copilotFailures: [{ name: "hf", reason: "Cancelled by owner", failedAt: 1234 }],
+    canRetryCopilot: true,
+    copilotFailures: [
+      { homeId: "first", name: "hf", reason: "Cancelled by owner", failedAt: 1234 },
+    ],
   });
   await mount();
   expect(cell("hf:copilot")).toContain("Sign-in did not finish");
@@ -393,6 +396,30 @@ it("shows the recorded Copilot reason and clears it only when the owner retries"
   expect(cell("hf:copilot")).toContain("/mcp auth hf");
   expect(state.calls.at(-1)).toEqual({
     command: "clearCopilotFailure",
-    request: { environmentId: "m1", input: { name: "hf" } },
+    request: { environmentId: "m1", input: { name: "hf", homeId: "first" } },
   });
+});
+
+it("shows separate homes and withholds retry from a delegated settings session", async () => {
+  state.server = flow({
+    phase: "idle",
+    flowId: null,
+    canRetryCopilot: false,
+    copilotFailures: [
+      { name: "hf", homeId: "first", instanceId: "work", reason: "Denied", failedAt: 1234 },
+      { name: "hf", homeId: "second", instanceId: "personal", reason: "Cancelled", failedAt: 1235 },
+      {
+        name: "extra",
+        homeId: "second",
+        instanceId: "personal",
+        reason: "Expired",
+        failedAt: 1236,
+      },
+    ],
+  });
+  await mount();
+  expect(cell("hf:copilot")).toContain("work");
+  expect(cell("hf:copilot")).toContain("personal");
+  expect(container.textContent).toContain("extra");
+  expect(container.textContent).not.toContain("Try again");
 });

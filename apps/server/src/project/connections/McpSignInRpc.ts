@@ -13,11 +13,8 @@
 import { runtimeRootOf } from "../ProjectRuntimeRoot.ts";
 import * as NodeChildProcess from "node:child_process";
 import { ServerConfig } from "../../config.ts";
-import {
-  copilotHome,
-  readCopilotFailures,
-  updateCopilotFailures,
-} from "../../provider/acp/CopilotMcpSignInGuard.ts";
+import { CanRetryCopilot } from "../../auth/RpcAuthorization.ts";
+import { copilotFailureTools } from "../../provider/acp/CopilotMcpSignInGuard.ts";
 import * as NodeOS from "node:os";
 
 import {
@@ -60,8 +57,8 @@ export class McpSignInTools extends Context.Service<
       servers: ReadonlyArray<{ readonly tool: McpSignInTool; readonly name: string }>,
       cwd: string,
     ) => Promise<McpSignInEntry[]>;
-    readonly copilotFailures: () => ReturnType<typeof readCopilotFailures>;
-    readonly clearCopilotFailure: (name: string) => Promise<void>;
+    readonly copilotFailures: ReturnType<typeof copilotFailureTools>["copilotFailures"];
+    readonly clearCopilotFailure: ReturnType<typeof copilotFailureTools>["clearCopilotFailure"];
     readonly flow: McpSignInFlow;
     /** The claude.ai connectors Claude Code has on this machine. */
     readonly accountConnectors: AccountConnectorsReader["read"];
@@ -193,13 +190,12 @@ export const layerTools = Layer.effect(
         ),
     }));
     const { stateDir } = yield* ServerConfig;
-    const home = copilotHome(env, process.cwd());
+
     return McpSignInTools.of({
       check,
       flow,
       accountConnectors: connectors.read,
-      copilotFailures: () => readCopilotFailures(stateDir, home),
-      clearCopilotFailure: (name) => updateCopilotFailures(stateDir, home, name),
+      ...copilotFailureTools(stateDir),
     });
   }),
 );
@@ -257,12 +253,13 @@ export const layerHandlers = WsMcpSignInRpcGroup.middleware(RpcInstrumentation).
           });
           return {
             ...status,
-            copilotFailures: Object.entries(rows).map(([name, row]) => ({ name, ...row })),
+            copilotFailures: rows,
+            canRetryCopilot: yield* CanRetryCopilot,
           };
         }),
-      [WS_METHODS.clearCopilotSignInFailure]: ({ name }) =>
+      [WS_METHODS.clearCopilotSignInFailure]: ({ name, homeId }) =>
         Effect.tryPromise({
-          try: () => tools.clearCopilotFailure(name),
+          try: () => tools.clearCopilotFailure(name, homeId),
           catch: () => failure("Could not clear the Copilot sign-in record."),
         }),
       [WS_METHODS.mcpSignInSubmit]: (input) =>

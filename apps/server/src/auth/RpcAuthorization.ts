@@ -1,4 +1,5 @@
 import * as ConnectDeviceTrust from "../fleet/ConnectDeviceTrust.ts";
+import * as Context from "effect/Context";
 import { VoiceOnlyCaller } from "./voiceOnlyCaller.ts";
 import {
   DOCUMENT_SESSION_RPC_METHODS,
@@ -559,6 +560,11 @@ const ownerOnlyRpcMessage = (method: string) =>
                         ? "Only this machine's owner can talk to its Persi by voice or change its voice settings."
                         : "Only this machine's owner can start, stop or change Away here.";
 
+export const CanRetryCopilot = Context.Reference<boolean>(
+  "specweave-studio/auth/RpcAuthorization/CanRetryCopilot",
+  { defaultValue: () => false },
+);
+
 export const refusesOwnerOnlyRpc = (method: string, principal: AuthPrincipal | undefined) =>
   principal?.kind === "coordinator" && OWNER_ONLY_RPC_METHODS.has(method);
 
@@ -704,7 +710,11 @@ export const layer = (
       deviceKey === undefined
         ? call
         : call.pipe(Effect.provideService(ConnectDeviceTrust.RequestDevice, deviceKey));
-    if (refusesOwnerOnlyRpc(rpc._tag, principal)) {
+    const canRetry = ownAppHere === true && !principal && deviceKey === undefined;
+    if (
+      refusesOwnerOnlyRpc(rpc._tag, principal) ||
+      (rpc._tag === WS_METHODS.clearCopilotSignInFailure && !canRetry)
+    ) {
       return Effect.fail(
         new EnvironmentAuthorizationError({
           message: ownerOnlyRpcMessage(rpc._tag),
@@ -742,7 +752,10 @@ export const layer = (
     if (voice === "refuse") return Effect.fail(rpcAuthorizationError(AuthOrchestrationReadScope));
     const requiredScopes = requiredScopesForRpcCall(rpc._tag, payload);
     const requiredScope = requiredScopes.find((scope) => !scopes.includes(scope));
-    return requiredScope === undefined ? effect : Effect.fail(rpcAuthorizationError(requiredScope));
+    if (requiredScope !== undefined) return Effect.fail(rpcAuthorizationError(requiredScope));
+    return rpc._tag === WS_METHODS.mcpSignInStatus
+      ? effect.pipe(Effect.provideService(CanRetryCopilot, canRetry))
+      : effect;
   });
 
 /** Retrying can install or restart tools even though ordinary listing is readable. */
