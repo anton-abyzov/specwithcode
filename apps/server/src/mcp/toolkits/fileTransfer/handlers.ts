@@ -33,6 +33,17 @@ import {
   safeFileName,
   sha256Pinned,
 } from "../../../fleet/fileTransfer/files.ts";
+import { bulkRemote, control, endpoint } from "./bulkRemote.ts";
+import {
+  jobId,
+  needsBulk,
+  progress,
+  readJob,
+  runBulk,
+  type Progress,
+  type TransferArgs,
+} from "../../../fleet/fileTransfer/bulkJob.ts";
+import type { BulkScope } from "../../../fleet/fileTransfer/bulkFiles.ts";
 import { inventory, prepareEntry } from "../../../fleet/fileTransfer/folder.ts";
 import { FileOffers, type OfferCaller } from "../../../fleet/fileTransfer/offers.ts";
 import { newReceivingKey, seal, unseal } from "../../../fleet/fileTransfer/seal.ts";
@@ -93,6 +104,7 @@ interface Job {
   readonly threadId: ThreadId;
   readonly done: Deferred.Deferred<Result, OrchestratorMcpFailure>;
   bytes: number;
+  progress?: Progress;
 }
 const jobs = new Map<string, Job>();
 
@@ -422,9 +434,10 @@ const answerWithin = (transferId: string, job: Job) =>
     Effect.timeoutOption(`${ANSWER_WITHIN_MS} millis`),
     Effect.map(
       Option.getOrElse((): Result => ({
+        ...job.progress,
         status: "running",
         transferId,
-        message: `${Math.floor(job.bytes / (1024 * 1024))} MB moved so far. Call again with transferId alone to read it.`,
+        message: `${Math.floor((job.progress?.bytesDone ?? job.bytes) / (1024 * 1024))} MB moved so far. Call again with transferId alone to read it.`,
       })),
     ),
   );
@@ -504,13 +517,33 @@ const pushFolder = Effect.fn("mcp.fileTransfer.folder")(function* (
 });
 
 export const layer = McpToolAccess.toLayer(FileTransferToolkit, {
-  studio_file_transfer: McpToolAccess.actsAsCaller((input) =>
+  studio_file_transfer: McpToolAccess.actsAsCaller((given) =>
     Effect.gen(function* () {
       const context = yield* readCaller();
       yield* fleetPrincipalOf(context, "act");
       const thread = context.caller;
       if (thread === undefined)
         return yield* invalid("Only an agent in a Persi thread can move a file this way.");
+      const config = yield* ServerConfig.ServerConfig;
+      let resume: TransferArgs | undefined;
+      if (given.transferId?.startsWith("bulk-")) {
+        const active = jobs.get(given.transferId);
+        if (active?.threadId === thread.id) return yield* answerWithin(given.transferId, active);
+        const id = given.transferId;
+        const record = yield* io(() => readJob(config.stateDir, id, thread.id));
+        if (record.complete)
+          return {
+            ...record.progress,
+            status: "done" as const,
+            transferId: id,
+            path: record.target ?? "",
+            message: "Transfer finished.",
+          };
+        resume = record.args;
+      }
+      const input = resume
+        ? { ...given, ...resume, transferId: undefined, approvalId: undefined, folder: false }
+        : given;
       if (input.transferId !== undefined) {
         const running = jobs.get(input.transferId);
         if (running === undefined || running.threadId !== thread.id)
@@ -551,7 +584,6 @@ export const layer = McpToolAccess.toLayer(FileTransferToolkit, {
         })
       )
         return yield* coordinatorOnly(work.coordinatorLabel);
-      const config = yield* ServerConfig.ServerConfig;
       const roots = yield* localRoots(thread);
       // Writing into a project can change what agents there run, so the caller's own limits apply.
       if (input.destinationPath !== undefined)
@@ -560,7 +592,63 @@ export const layer = McpToolAccess.toLayer(FileTransferToolkit, {
           "Only a full-access thread can choose where a transferred file lands. Omit destinationPath to receive it in the transfer inbox.",
         );
       // The card and the approval name the file itself: a link could lead anywhere, or change later.
-      const folder = input.folder === true;
+      if (resume && machine.environmentId !== resume.environment)
+        return yield* invalid("The transfer belongs to a different machine.");
+      const args: TransferArgs = {
+        threadId: thread.id,
+        environment: machine.environmentId,
+        machine: machine.id,
+        path,
+        direction,
+        destinationPath: input.destinationPath,
+      };
+      const peer = bulkRemote(remote, machine);
+      // Explicit legacy send retains the original strict preflight contract.
+      const folder =
+        input.folder === true && direction === "send" && input.destinationPath !== undefined;
+      const bulk =
+        !!resume ||
+        (!folder &&
+          input.approvalId === undefined &&
+          (direction === "send"
+            ? yield* io(() => needsBulk(path))
+            : (yield* peer({ action: "probe", id: jobId(args).slice(5), path }).pipe(
+                Effect.catch((error) =>
+                  error.code === "machine_unsupported"
+                    ? Effect.succeed({ bulk: false })
+                    : Effect.fail(error),
+                ),
+              )).bulk === true));
+      if (bulk) {
+        yield* refuseNarrowProjectFileTransfer(thread.projectId, false);
+        const transferId = jobId(args);
+        const existing = jobs.get(transferId);
+        if (existing) return yield* answerWithin(transferId, existing);
+        const done = yield* Deferred.make<Result, OrchestratorMcpFailure>();
+        const stats = progress();
+        const job: Job = { threadId: thread.id, done, bytes: 0, progress: stats };
+        const scope: BulkScope = {
+          owner: thread.id,
+          baseDir: config.baseDir,
+          stateDir: config.stateDir,
+          roots: roots.filter((root) => root !== inboxFolder(config.stateDir)),
+          canChoose: input.destinationPath !== undefined,
+        };
+        jobs.set(transferId, job);
+        yield* runBulk(
+          args,
+          config.stateDir,
+          stats,
+          (request) => io(() => endpoint(scope, request)),
+          peer,
+        ).pipe(
+          Effect.exit,
+          Effect.flatMap((exit) => Deferred.done(done, exit)),
+          Effect.ensuring(Effect.sync(() => jobs.delete(transferId))),
+          Effect.forkDetach,
+        );
+        return yield* answerWithin(transferId, job);
+      }
       if (
         folder &&
         (direction !== "send" || !input.destinationPath || input.approvalId !== undefined)
@@ -650,7 +738,13 @@ export const layer = McpToolAccess.toLayer(FileTransferToolkit, {
           ),
         );
       }
-      if (jobs.size >= MAX_REMEMBERED_JOBS) jobs.delete(jobs.keys().next().value!);
+      if (jobs.size >= MAX_REMEMBERED_JOBS) {
+        for (const [id, previous] of jobs)
+          if (!previous.progress) {
+            jobs.delete(id);
+            break;
+          }
+      }
       jobs.set(transferId, job);
       yield* moving.pipe(
         Effect.exit,
@@ -732,9 +826,43 @@ export const layer = McpToolAccess.toLayer(FileTransferToolkit, {
       };
     }),
   ),
+  studio_file_bulk: McpToolAccess.writes((input) =>
+    Effect.gen(function* () {
+      const { config, caller } = yield* offerCaller;
+      const answer = yield* io(async () =>
+        endpoint(
+          {
+            roots: caller.roots,
+            baseDir: config.baseDir,
+            stateDir: config.stateDir,
+            owner: caller.coordinatorEnvironmentId,
+            canChoose: caller.mayCarrySecrets,
+          },
+          control(input.request),
+        ),
+      );
+      return { answer: JSON.stringify(answer) };
+    }),
+  ),
   studio_file_chunk: McpToolAccess.writes((input) =>
     Effect.gen(function* () {
-      const { offers, caller } = yield* offerCaller;
+      const { offers, caller, config } = yield* offerCaller;
+      if (input.offerId.startsWith("bulk:") && input.data !== undefined) {
+        const data = input.data;
+        yield* io(() =>
+          endpoint(
+            {
+              roots: caller.roots,
+              baseDir: config.baseDir,
+              stateDir: config.stateDir,
+              owner: caller.coordinatorEnvironmentId,
+              canChoose: caller.mayCarrySecrets,
+            },
+            { action: "write", id: input.offerId.slice(5), index: input.index, data },
+          ),
+        );
+        return { data: null, last: false, path: null };
+      }
       if (input.abort === true) {
         yield* io(() => offers.abort(caller, input.offerId));
         return { data: null, last: true, path: null };

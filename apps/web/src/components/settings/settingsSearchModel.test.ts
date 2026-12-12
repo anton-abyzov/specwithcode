@@ -42,7 +42,6 @@ describe("searchSettingsGrouped", () => {
       "c",
     ]);
   });
-
 });
 
 describe("searchSettingsBySection", () => {
@@ -123,4 +122,19 @@ describe("searchSettingsBySection", () => {
     expect(searchSettingsBySection("constructor")).toEqual([]);
     expect(searchSettings("constructor")).toEqual([]);
   });
+});
+
+it("puts Machines first for common file and folder requests", () => {
+  for (const query of [
+    "copy files",
+    "move files to another machine",
+    "external drive",
+    "transfer folder",
+    "big file",
+  ]) {
+    expect(
+      searchSettingsBySection(query, SETTINGS_SEARCH_ITEMS).find((r) => r.kind === "row")?.id,
+      query,
+    ).toBe("machines");
+  }
 });
