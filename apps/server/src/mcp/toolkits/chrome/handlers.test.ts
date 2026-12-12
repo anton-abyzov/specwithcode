@@ -798,3 +798,50 @@ describe("chrome_peer", () => {
     }),
   );
 });
+
+describe("payment actions", () => {
+  it.effect("binds one confirmation to the checkout and one retry", () =>
+    Effect.gen(function* () {
+      const cards = cardThreads();
+      const a = machineA(null, true, cards.layer);
+      yield* a.call("payment", "chrome_open", { url: "https://shop.test/" });
+      const page = {
+        origin: "https://shop.test",
+        payment: true,
+        amount: "$42",
+        payee: "Merchant",
+        documentId: 1,
+      };
+      a.chrome!.paymentProbe = page;
+      const click = () => a.exit("payment", "chrome_click", { ref: "e1" });
+      expect(Exit.isFailure(yield* click())).toBe(true);
+      expect(Exit.isFailure(yield* click())).toBe(true);
+      expect(cards.recorded).toHaveLength(1);
+      expect(cards.recorded[0]!.questions[0]!.question).toContain("$42");
+      cards.answer("Allow once");
+      a.chrome!.paymentProbe = { ...page, amount: "$43" };
+      expect(Exit.isFailure(yield* click())).toBe(true);
+      expect(clicksOf(a.chrome!)).toBe(0);
+      cards.answer("Allow once");
+      expect(Exit.isSuccess(yield* click())).toBe(true);
+      expect(Exit.isFailure(yield* click())).toBe(true);
+      expect(clicksOf(a.chrome!)).toBe(1);
+    }),
+  );
+  it.effect("holds an unreadable remote checkout and never records the typed text", () =>
+    Effect.gen(function* () {
+      const cards = cardThreads();
+      const b = machineB();
+      const a = machineA(b, false, cards.layer);
+      yield* a.call("payment2", "chrome_open", { url: "https://shop.test/" });
+      b.chrome.paymentProbe = null;
+      const result = yield* a.exit("payment2", "chrome_type", {
+        ref: "e1",
+        text: "sensitive-text",
+      });
+      expect(Exit.isFailure(result)).toBe(true);
+      expect(cards.recorded).toHaveLength(1);
+      expect(JSON.stringify(cards.recorded)).not.toMatch(/sensitive-text|Allow once/);
+    }),
+  );
+});

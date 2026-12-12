@@ -1,3 +1,5 @@
+import { checkPayment, PAYMENT_PROBE } from "../paymentApproval.ts";
+import type * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 import { normalizePreviewUrl } from "@specweave-studio/shared/preview";
 import { namedLinkCheck } from "../../../safety/linkForm.ts";
 import * as Effect from "effect/Effect";
@@ -61,12 +63,41 @@ const invoke = Effect.fn("PreviewToolkit.invoke")(function* <A>(
   tabId?: PreviewTabId,
 ): Effect.fn.Return<
   { result: A; toolIcon?: ToolActivityIcon },
-  import("@specweave-studio/contracts").PreviewAutomationError,
-  McpInvocationContext.McpInvocationContext | PreviewAutomationBroker.PreviewAutomationBroker
+  | import("@specweave-studio/contracts").PreviewAutomationError
+  | import("@specweave-studio/contracts").OrchestratorMcpFailure,
+  | McpInvocationContext.McpInvocationContext
+  | PreviewAutomationBroker.PreviewAutomationBroker
+  | ThreadManagement.ThreadManagementService
 > {
   const scope = yield* McpInvocationContext.requireThreadMcpCapability("preview");
   const broker = yield* PreviewAutomationBroker.PreviewAutomationBroker;
   let targetTabId = tabId;
+  if (["click", "press", "type", "evaluate"].includes(operation)) {
+    if (targetTabId === undefined) {
+      const status = yield* broker
+        .invoke<PreviewAutomationStatus>({
+          scope,
+          operation: "status",
+          input: {},
+          updateCurrentTab: false,
+        })
+        .pipe(Effect.orElseSucceed(() => null));
+      targetTabId = status?.tabId ?? undefined;
+    }
+    const page =
+      targetTabId === undefined
+        ? null
+        : yield* broker
+            .invoke<unknown>({
+              scope,
+              operation: "evaluate",
+              input: { expression: PAYMENT_PROBE },
+              tabId: targetTabId,
+              updateCurrentTab: false,
+            })
+            .pipe(Effect.orElseSucceed(() => null));
+    yield* checkPayment(scope, page, "preview_" + operation, String(targetTabId), input);
+  }
   const result = yield* broker.invoke<A>({
     onTargetTab: (resolvedTabId) => {
       targetTabId = resolvedTabId;
@@ -75,7 +106,7 @@ const invoke = Effect.fn("PreviewToolkit.invoke")(function* <A>(
     operation,
     input,
     ...(timeoutMs === undefined ? {} : { timeoutMs }),
-    ...(tabId === undefined ? {} : { tabId }),
+    ...(targetTabId === undefined ? {} : { tabId: targetTabId }),
   });
   if (["status", "open", "navigate", "snapshot"].includes(operation)) return { result };
   const statusTabId =

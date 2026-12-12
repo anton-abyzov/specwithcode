@@ -1,3 +1,4 @@
+import { checkPayment, PAYMENT_PROBE } from "../paymentApproval.ts";
 import { namedLinkCheck } from "../../../safety/linkForm.ts";
 import {
   BrowserExtensionToolError,
@@ -502,14 +503,28 @@ const dispatchChrome = <N extends ChromeToolName>(action: N, input: Record<strin
       // a card in this thread (1679). The approval is read here, from the
       // thread's own cards, and never from the agent's arguments. One card
       // covers the host and kind of resource, whichever tool asked.
+      const probeInput = { expression: PAYMENT_PROBE, tabId: input.tabId, profile: input.profile };
       const act = (approved?: string) =>
         Effect.gen(function* () {
-          if (target.kind === "local") return yield* runLocal(threadId, action, input, approved);
+          const page = yield* (
+            target.kind === "local"
+              ? runLocal(threadId, "chrome_evaluate", probeInput)
+              : forward(target.machine, threadId, "chrome_evaluate", probeInput)
+          ).pipe(Effect.orElseSucceed(() => null));
+          const pinned = { ...input, tabId: page?.tabId, profile: page?.profile };
+          yield* checkPayment(
+            scope,
+            page?.value,
+            action,
+            target.kind === "local" ? "local" : target.machine.id,
+            pinned,
+          );
+          if (target.kind === "local") return yield* runLocal(threadId, action, pinned, approved);
           return yield* forward(
             target.machine,
             threadId,
             action,
-            input,
+            pinned,
             REMOTE_TIMEOUT_MS,
             approved,
           );

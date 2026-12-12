@@ -744,6 +744,8 @@ it.effect("a caller cannot interrupt a thread that runs above its own modes", ()
 );
 
 it.effect.each([
+  { card: "a payment card", requestId: "payment:v1:abc:1" },
+  { card: "a reopened payment card", requestId: "update-reopen:payment:v1:abc:1" },
   { card: "a project approval card", requestId: "project-action:card" },
   { card: "a reply card that sends mail", requestId: "gmail-send:full-access-thread:0123abcd" },
   {
