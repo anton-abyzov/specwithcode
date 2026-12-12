@@ -277,6 +277,7 @@ export const ChromeOpenInput = Schema.Struct({
   machine: MachineParam,
 });
 export const ChromePageResult = Schema.Struct({
+  linkCheck: Schema.optional(Schema.String),
   profile: Schema.String,
   tabId: Schema.Int,
   title: Schema.String,

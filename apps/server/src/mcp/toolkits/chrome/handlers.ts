@@ -1,3 +1,4 @@
+import { namedLinkCheck } from "../../../safety/linkForm.ts";
 import {
   BrowserExtensionToolError,
   ChromeClickInput,
@@ -472,7 +473,13 @@ const heldIn = (error: unknown) =>
       : null;
 
 /** Runs one chrome_* action as the calling thread, here or on the machine with the Chrome. */
-const run = <N extends ChromeToolName>(action: N, input: Record<string, unknown>) =>
+const run = <N extends ChromeToolName>(action: N, input: Record<string, unknown>) => {
+  const check =
+    action === "chrome_open" || action === "chrome_navigate" ? namedLinkCheck(input.url) : {};
+  return dispatchChrome(action, input).pipe(Effect.map((result) => ({ ...result, ...check })));
+};
+
+const dispatchChrome = <N extends ChromeToolName>(action: N, input: Record<string, unknown>) =>
   Effect.gen(function* () {
     const scope = yield* requireChromeAccess;
     const threadId = scope.thread.threadId;

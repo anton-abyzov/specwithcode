@@ -1,3 +1,4 @@
+import { namedLinkCheck } from "../../../safety/linkForm.ts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Schema from "effect/Schema";
@@ -106,10 +107,12 @@ const invokeTargeted = <A extends object>(
   },
   timeoutMs?: number,
 ) => {
+  const check = operation === "open" || operation === "navigate" ? namedLinkCheck(input.url) : {};
   const { tabId, ...operationInput } = input;
   return invoke<A>(operation, operationInput, timeoutMs, tabId).pipe(
     Effect.map(({ result, toolIcon }) => ({
       ...result,
+      ...check,
       ...(toolIcon ? { toolIcon } : {}),
     })),
   );

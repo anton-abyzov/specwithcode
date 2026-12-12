@@ -538,6 +538,7 @@ describe("Chrome on another machine", () => {
 
       const opened = yield* a.call("t1", "chrome_open", { url: "https://example.com/" });
       expect(opened.profile).toBe("Work");
+      expect(opened.linkCheck).toBe("Link form checked. No threat list was consulted.");
       // The call carried the thread and its title, never the machine parameter.
       const sent = b.calls.at(-1)!.arguments as { input: object; caller: object };
       expect(sent.input).toEqual({ url: "https://example.com/" });
