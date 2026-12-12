@@ -1,6 +1,17 @@
+import { McpInvocationContext } from "../../McpInvocationContext.ts";
+import {
+  PreviewAutomationBroker,
+  type PreviewAutomationInvokeInput,
+} from "../../PreviewAutomationBroker.ts";
+import { liveThreadsLayer } from "../../McpToolAccess.testkit.ts";
 import { describe, expect, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { ThreadId } from "@specweave-studio/contracts";
+import {
+  EnvironmentId,
+  PreviewTabId,
+  ProviderInstanceId,
+  ThreadId,
+} from "@specweave-studio/contracts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -11,7 +22,12 @@ import {
   parseThreadSegmentFromAttachmentId,
 } from "../../../attachmentStore.ts";
 import * as ServerConfig from "../../../config.ts";
-import { claimPreviewRecording, normalizePreviewOpenInput, previewLinkCheck } from "./handlers.ts";
+import {
+  invokePreview,
+  claimPreviewRecording,
+  normalizePreviewOpenInput,
+  previewLinkCheck,
+} from "./handlers.ts";
 
 describe("previewLinkCheck", () => {
   it("checks the destination preview resolves for open and both navigate forms", () => {
@@ -163,3 +179,55 @@ describe("claimPreviewRecording", () => {
     ),
   );
 });
+
+it.effect("requires a tab before any multi-tab payment probe and pins unambiguous actions", () =>
+  Effect.gen(function* () {
+    const first = PreviewTabId.make("first");
+    const last = PreviewTabId.make("last");
+    const calls: PreviewAutomationInvokeInput[] = [];
+    let tabs = [{ tabId: first }, { tabId: last }];
+    const services = Layer.mergeAll(
+      liveThreadsLayer,
+      Layer.succeed(McpInvocationContext, {
+        environmentId: EnvironmentId.make("test"),
+        capabilities: new Set(["preview"] as const),
+        issuedAt: 1,
+        requestNamespace: "test",
+        client: undefined,
+        thread: {
+          threadId: ThreadId.make("thread"),
+          providerInstanceId: ProviderInstanceId.make("codex"),
+          providerSessionId: "session",
+        },
+      }),
+      Layer.mock(PreviewAutomationBroker)({
+        invoke: (request) =>
+          Effect.sync(() => {
+            calls.push(request);
+            return (
+              request.operation === "status"
+                ? { tabs, tabId: last }
+                : { origin: "https://example.test", payment: false, documentId: 1 }
+            ) as never;
+          }),
+      }),
+    );
+    for (const op of ["click", "press", "type", "evaluate"] as const) {
+      const error = yield* invokePreview(op, {}).pipe(Effect.provide(services), Effect.flip);
+      expect(error.message).toContain("Pass a tabId");
+      expect(calls.splice(0).map((r) => r.operation)).toEqual(["status"]);
+    }
+    yield* invokePreview("click", {}, undefined, first).pipe(Effect.provide(services));
+    expect(calls.splice(0, 2).map((r) => [r.operation, r.tabId])).toEqual([
+      ["evaluate", first],
+      ["click", first],
+    ]);
+    calls.length = 0;
+    tabs = [{ tabId: last }];
+    yield* invokePreview("press", {}).pipe(Effect.provide(services));
+    expect(calls.slice(1, 3).map((r) => [r.operation, r.tabId])).toEqual([
+      ["evaluate", last],
+      ["press", last],
+    ]);
+  }),
+);

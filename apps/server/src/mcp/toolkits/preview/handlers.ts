@@ -80,6 +80,14 @@ const invoke = Effect.fn("PreviewToolkit.invoke")(function* <A>(
         input: {},
         updateCurrentTab: false,
       });
+      // Pinning the latest tab would turn an implicit choice into an explicit
+      // one and defeat the browser's multi-tab ownership guard.
+      if ((status?.tabs?.length ?? 0) > 1)
+        return yield* new OrchestratorMcpFailure({
+          code: "invalid_request",
+          message:
+            "Multiple tabs belong to this agent session. Pass a tabId from preview_open or preview_status tabs.",
+        });
       targetTabId = status?.tabId ?? undefined;
     }
     if (targetTabId === undefined)
@@ -340,3 +348,5 @@ export const layerStandard = McpToolAccess.toWorkerLayer(PreviewStandardToolkit,
 export const layerSnapshot = McpToolAccess.toWorkerLayer(PreviewSnapshotToolkit, {
   preview_snapshot,
 });
+
+export { invoke as invokePreview };
