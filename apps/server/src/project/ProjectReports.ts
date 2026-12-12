@@ -44,7 +44,6 @@ const parseJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknow
 
 export interface ProjectReportRow {
   readonly threadId: string;
-  readonly threadTitle?: string | null;
   readonly toolName: string | null;
   readonly output: string | null;
   readonly publishedAt: string;
@@ -87,9 +86,6 @@ export function projectReportsFromRows(
       attachmentId: page.attachmentId,
       title: page.title,
       publishedAt: row.publishedAt,
-      ...(typeof row.threadTitle === "string" && row.threadTitle.length > 0
-        ? { threadTitle: row.threadTitle }
-        : {}),
     });
   }
   return reports;
@@ -159,11 +155,10 @@ export const readProjectReportRows = (
       for (let offset = 0; offset < candidateThreadIds.length; offset += THREAD_ID_CHUNK_SIZE) {
         const chunk = candidateThreadIds.slice(offset, offset + THREAD_ID_CHUNK_SIZE);
         const rows = yield* sql<ProjectReportRow & { readonly ordinal: number }>`
-          SELECT "threadId", "threadTitle", "toolName", "output", "publishedAt", "ordinal"
+          SELECT "threadId", "toolName", "output", "publishedAt", "ordinal"
           FROM (
             SELECT
               item.thread_id AS "threadId",
-              thread.title AS "threadTitle",
               json_extract(item.payload_json, '$.toolName') AS "toolName",
               json_extract(item.payload_json, '$.output') AS "output",
               COALESCE(json_extract(item.payload_json, '$.completedAt'), item.updated_at) AS "publishedAt",
@@ -197,20 +192,18 @@ export const readProjectReportRows = (
       }
       return collected
         .slice(0, PROJECT_REPORT_ROW_LIMIT)
-        .map(({ threadId, threadTitle, toolName, output, publishedAt }): ProjectReportRow => ({
+        .map(({ threadId, toolName, output, publishedAt }): ProjectReportRow => ({
           threadId,
-          ...(threadTitle !== undefined ? { threadTitle } : {}),
           toolName,
           output,
           publishedAt,
         }));
     }
     return yield* sql<ProjectReportRow>`
-      SELECT "threadId", "threadTitle", "toolName", "output", "publishedAt"
+      SELECT "threadId", "toolName", "output", "publishedAt"
       FROM (
         SELECT
           item.thread_id AS "threadId",
-          thread.title AS "threadTitle",
           json_extract(item.payload_json, '$.toolName') AS "toolName",
           json_extract(item.payload_json, '$.output') AS "output",
           COALESCE(json_extract(item.payload_json, '$.completedAt'), item.updated_at) AS "publishedAt",

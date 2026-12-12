@@ -189,7 +189,6 @@ describe("readProjectReportRows", () => {
         expect(reports).toEqual([
           {
             threadId: "live",
-            threadTitle: "T",
             attachmentId: pageId("live", 1),
             title: "Report",
             publishedAt: "2026-12-10T01:00:00.000Z",
@@ -227,7 +226,7 @@ describe("readProjectReportRows", () => {
   );
 
   effectIt.effect(
-    "pre-filters by on-disk -html.html attachments and carries owning thread titles",
+    "pre-filters by on-disk -html.html attachments and short-circuits when none exist",
     () =>
       Effect.gen(function* () {
         forgetProjectReports();
@@ -259,7 +258,7 @@ describe("readProjectReportRows", () => {
         });
         expect(missingReports).toEqual([]);
 
-        // Writing the on-disk html attachment returns the report with its thread title.
+        // Writing the on-disk html attachment returns the matching report.
         forgetProjectReports();
         yield* fs.writeFileString(
           path.join(dir, `${pageId("archived-author", 1)}.html`),
@@ -272,7 +271,6 @@ describe("readProjectReportRows", () => {
         expect(found).toEqual([
           {
             threadId: "archived-author",
-            threadTitle: "Quarterly Review",
             attachmentId: pageId("archived-author", 1),
             title: "Q4 Deck",
             publishedAt: "2026-12-10T01:00:00.000Z",

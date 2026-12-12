@@ -21,11 +21,8 @@ vi.mock("../../state/entities", () => ({
   useProjects: () => state.projects,
   useServerConfigs: () => state.configs,
 }));
-const archivedSnapshotSpy = vi.hoisted(() =>
-  vi.fn((_envIds: ReadonlyArray<string>) => ({ snapshots: [] })),
-);
 vi.mock("../../lib/archivedThreadsState", () => ({
-  useArchivedThreadSnapshots: (envIds: ReadonlyArray<string>) => archivedSnapshotSpy(envIds),
+  useArchivedThreadSnapshots: () => ({ snapshots: [] }),
 }));
 vi.mock("../../state/use-atom-command", () => ({ useAtomCommand: () => state.command }));
 vi.mock("../ui/tooltip", () => ({
@@ -47,75 +44,7 @@ afterEach(async () => {
   state.configs.clear();
   state.showTooltips = false;
   state.command.mockClear();
-  archivedSnapshotSpy.mockClear();
   state.projection = null;
-});
-
-it("skips loading archived snapshots when active shells already satisfy all relationships", async () => {
-  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  const parent = {
-    id: "parent",
-    title: "Parent",
-    lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: "parent" },
-    forkedFrom: null,
-    activeProviderThreadId: null,
-  };
-  const child = {
-    id: "child",
-    title: "Worker",
-    lineage: { parentThreadId: "parent", relationshipToParent: "subagent" },
-  };
-  state.shells = [
-    { environmentId: "test", id: "parent", source: parent },
-    { environmentId: "test", id: "child", source: child },
-  ];
-  state.projection = {
-    thread: parent,
-    runs: [],
-    providerThreads: [],
-    providerSessions: [],
-    contextTransfers: [],
-    subagents: [
-      {
-        id: "agent-1",
-        childThreadId: "child",
-        origin: "app_owned",
-        driver: "codex",
-        providerInstanceId: "codex",
-        title: "Worker",
-        prompt: "Check the change",
-        model: "gpt-5.4",
-        status: "completed",
-        progress: null,
-        result: null,
-        startedAt: DateTime.makeUnsafe("2026-09-16T12:00:00Z"),
-        completedAt: DateTime.makeUnsafe("2026-09-16T12:01:00Z"),
-        updatedAt: DateTime.makeUnsafe("2026-09-16T12:01:00Z"),
-      },
-    ],
-  };
-  await act(async () => {
-    renderer = create(
-      <ThreadRelationshipsPanel
-        environmentId={EnvironmentId.make("test")}
-        threadId={ThreadId.make("parent")}
-      />,
-    );
-  });
-  expect(archivedSnapshotSpy).toHaveBeenCalledWith([]);
-
-  // When a subagent's child thread is absent from active shells, request archived snapshots.
-  archivedSnapshotSpy.mockClear();
-  state.shells = [{ environmentId: "test", source: parent }];
-  await act(async () => {
-    renderer.update(
-      <ThreadRelationshipsPanel
-        environmentId={EnvironmentId.make("test")}
-        threadId={ThreadId.make("parent")}
-      />,
-    );
-  });
-  expect(archivedSnapshotSpy).toHaveBeenCalledWith(["test"]);
 });
 
 it.each(["codex", "claudeAgent"])(

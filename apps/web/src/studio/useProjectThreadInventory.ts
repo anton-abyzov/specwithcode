@@ -3,7 +3,7 @@ import type {
   EnvironmentProject,
   EnvironmentThreadShell,
 } from "@specweave-studio/client-runtime/state/shell";
-import type { EnvironmentId, ThreadId } from "@specweave-studio/contracts";
+import type { ThreadId } from "@specweave-studio/contracts";
 import type { ThreadLinkTarget } from "@specweave-studio/client-runtime/state/threads";
 import { presentArchivedSnapshot, useArchivedThreadSnapshots } from "../lib/archivedThreadsState";
 import {
@@ -14,7 +14,6 @@ import {
 import { departedLinkSeats, projectExecutionScopes, logicalProjectThreads } from "./projectDomain";
 
 const NO_PROJECTS: readonly EnvironmentProject[] = [];
-const NO_ARCHIVED_ENVIRONMENTS: readonly EnvironmentId[] = [];
 
 /** Archived rows first, live rows replacing them: a reopened thread shows its live state. */
 function mergeShells(
@@ -102,7 +101,6 @@ export function ownProjectShells(
  * update to another project's thread renders nothing here. Every host's threads
  * are read only while `withEveryThread` is set: the right panel needs them to
  * place an open thread, a subagent or a fork, whatever project it names.
- * Archived snapshots are fetched lazily only when `includeArchived` is true.
  */
 export function useProjectThreadInventory(
   project: EnvironmentProject,
@@ -111,8 +109,6 @@ export function useProjectThreadInventory(
   withEveryThread = true,
   /** Every project the window has loaded: a linked seat's own view of the link. */
   loadedProjects: readonly EnvironmentProject[] = NO_PROJECTS,
-  /** Load archived snapshots on demand (Resolved expanded, searching, or missing deep link). */
-  includeArchived = false,
 ) {
   // A string, so an unrelated project's update keeps the scopes as they are.
   const departedKey = useMemo(
@@ -125,19 +121,12 @@ export function useProjectThreadInventory(
       (scope) => !departed.has(`${scope.environmentId}:${scope.projectId}`),
     );
   }, [project, iconCheckouts, departedKey]);
-  const archivedEnvironmentIds = useMemo(
-    () =>
-      includeArchived
-        ? [...new Set(executionScopes.map((scope) => scope.environmentId))]
-        : NO_ARCHIVED_ENVIRONMENTS,
-    [executionScopes, includeArchived],
-  );
-  const archived = useArchivedThreadSnapshots(archivedEnvironmentIds);
+  const archived = useArchivedThreadSnapshots([
+    ...new Set(executionScopes.map((scope) => scope.environmentId)),
+  ]);
   // Presented once globally per archive answer and shared across kept project views.
   const archivedRows = useMemo(() => {
-    if (!includeArchived || archived.snapshots.length === 0) {
-      return [] as readonly EnvironmentThreadShell[];
-    }
+    if (archived.snapshots.length === 0) return [] as readonly EnvironmentThreadShell[];
     if (archived.snapshots.length === 1) {
       const entry = archived.snapshots[0]!;
       return presentArchivedSnapshot(entry.environmentId, entry.snapshot);
@@ -145,7 +134,7 @@ export function useProjectThreadInventory(
     return archived.snapshots.flatMap((entry) =>
       presentArchivedSnapshot(entry.environmentId, entry.snapshot),
     );
-  }, [archived.snapshots, includeArchived]);
+  }, [archived.snapshots]);
   const projectRefs = useMemo(
     () =>
       executionScopes.map((scope) => ({

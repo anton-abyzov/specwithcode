@@ -1216,25 +1216,13 @@ import { serverEnvironment } from "../../state/server";
 import type { ReviewCommentContext } from "../../reviewCommentContext";
 import { isAppSheetOpen } from "../ui/appSheetState";
 import { composerDraftStartOptions } from "./composerModelPick";
+import {
+  clearWorkspaceProviderRefresh,
+  isWorkspaceProviderRefreshFresh,
+  recordWorkspaceProviderRefresh,
+} from "./workspaceProviderRefreshCache";
 
 const WORKSPACE_SNAPSHOT_RETRY_COOLDOWN_MS = 10_000;
-const WORKSPACE_PROVIDER_REFRESH_TTL_MS = 60_000;
-const MAX_RECENT_WORKSPACE_PROVIDER_REFRESHES = 256;
-const recentWorkspaceProviderRefreshes = new Map<string, number>();
-
-function isWorkspaceProviderRefreshFresh(key: string, now = Date.now()): boolean {
-  const lastAt = recentWorkspaceProviderRefreshes.get(key);
-  return lastAt !== undefined && now - lastAt < WORKSPACE_PROVIDER_REFRESH_TTL_MS;
-}
-
-function recordWorkspaceProviderRefresh(key: string, now = Date.now()): void {
-  recentWorkspaceProviderRefreshes.delete(key);
-  recentWorkspaceProviderRefreshes.set(key, now);
-  if (recentWorkspaceProviderRefreshes.size > MAX_RECENT_WORKSPACE_PROVIDER_REFRESHES) {
-    const oldestKey = recentWorkspaceProviderRefreshes.keys().next().value;
-    if (oldestKey !== undefined) recentWorkspaceProviderRefreshes.delete(oldestKey);
-  }
-}
 
 const extendReplacementRangeForTrailingSpace = (
   text: string,
@@ -2462,7 +2450,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     );
     if (hadWorkspaceSnapshotRef.current && !hasWorkspaceSnapshot) {
       if (workspaceRefreshTtlKey !== null) {
-        recentWorkspaceProviderRefreshes.delete(workspaceRefreshTtlKey);
+        clearWorkspaceProviderRefresh(workspaceRefreshTtlKey);
       }
       workspaceRefreshKeyRef.current = null;
       setWorkspaceRefreshRetry(null);
@@ -2482,11 +2470,21 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       workspaceRefreshKeyRef.current = key;
       setWorkspaceRefreshRetry(null);
       if (!isWorkspaceProviderRefreshFresh(ttlKey)) {
-        recordWorkspaceProviderRefresh(ttlKey);
+        const startedAt = Date.now();
+        recordWorkspaceProviderRefresh(ttlKey, startedAt);
         void refreshProviders({
           environmentId,
           input: { instanceId: selectedProviderEntry.instanceId, cwd: gitCwd },
-        });
+        }).then(
+          (result) => {
+            if (result._tag !== "Success") {
+              clearWorkspaceProviderRefresh(ttlKey, startedAt);
+            }
+          },
+          () => {
+            clearWorkspaceProviderRefresh(ttlKey, startedAt);
+          },
+        );
       }
       return;
     }
