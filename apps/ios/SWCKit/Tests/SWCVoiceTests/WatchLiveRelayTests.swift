@@ -98,6 +98,22 @@ import SWCWire
     return (relay, world)
   }
 
+  @Test func deniedBackgroundTimeNeverOpensOrForwardsAndFreshStartRecovers() async {
+    let (relay, world) = make()
+    world.locked = true
+    let id = UUID()
+    #expect(failed(await relay.handle(.start(id, locale: "en_US"), canRun: false)) == .phoneSuspended)
+    #expect(world.pickCalls == 0 && world.readyCalls == 0 && world.opened.isEmpty)
+    #expect(started(await relay.handle(.start(id, locale: "en_US"))) == "live-voice")
+    #expect(failed(await relay.handle(.exchange(id, [.interrupt]), canRun: false)) == .phoneSuspended)
+    #expect(world.opened.first?.sent == [.close])
+    #expect(!relay.isActive && world.released.count == 1)
+    _ = await relay.handle(.end(id), canRun: false)
+    #expect(world.released.count == 1)
+    #expect(started(await relay.handle(.start(UUID(), locale: "en_US"))) == "live-voice")
+    relay.end()
+  }
+
   func started(_ answer: WatchLiveAnswer) -> String? {
     if case let .started(info) = answer { return info.sessionId }
     return nil

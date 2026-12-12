@@ -19,7 +19,7 @@ import SWCWire
 /// with its own switch and budget; with it off, or on another Mac, the
 /// session ends. It never moves back on unlock. While a session runs, from
 /// its start's reservation to any end, `onActivity` reports it, so the
-/// iPhone keeps itself running for it (`PhoneAudioKeepAlive`).
+/// phone can release its engine hold when the relay stops.
 @MainActor
 public final class WatchLiveRelay {
   public struct Routes {
@@ -127,8 +127,18 @@ public final class WatchLiveRelay {
 
   /// `arrived` is when the packet reached the iPhone, before any wait its
   /// caller made; the start's one deadline counts from there.
-  public func handle(_ packet: WatchLivePacket, arrived: ContinuousClock.Instant = .now) async -> WatchLiveAnswer {
+  public func handle(_ packet: WatchLivePacket, arrived: ContinuousClock.Instant = .now, canRun: Bool = true) async -> WatchLiveAnswer {
     defer { report() }
+    // UIKit can deny execution on a cold wake or between packets. End is
+    // always safe. No audio, machine selection or login starts without time.
+    if !canRun {
+      switch packet {
+      case .end: break
+      case .start, .exchange:
+        suspend()
+        return .failed(.phoneSuspended)
+      }
+    }
     switch packet {
     case let .start(id, locale):
       let deadline = arrived + startLimit
@@ -139,7 +149,7 @@ public final class WatchLiveRelay {
       lapsed = nil
       handoverRefused = nil
       starting = id
-      // Running from here, so a locked cold wake is kept alive while it waits.
+      // Report the reservation before waiting for the route.
       report()
       defer {
         if starting == id { starting = nil }

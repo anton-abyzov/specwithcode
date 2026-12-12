@@ -52,6 +52,16 @@ final class WatchLink: NSObject {
     // Locking: the watch's engine holds go before the full session's
     // logins become unreadable, and are not taken again until unlocked (1795 AC-04).
     lockWatch = [
+      NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
+        MainActor.assumeIsolated {
+          guard let self, self.live?.isActive == true else { return }
+          self.keepEngineUpInBackground()
+          if self.backgroundTask == .invalid { self.live?.suspend() }
+        }
+      },
+      NotificationCenter.default.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { [weak self] _ in
+        MainActor.assumeIsolated { self?.endBackgroundWindow() }
+      },
       NotificationCenter.default.addObserver(forName: UIApplication.protectedDataWillBecomeUnavailableNotification, object: nil, queue: .main) { _ in
         MainActor.assumeIsolated { EngineHolds.shared.protectedData(going: true) }
       },
@@ -94,7 +104,8 @@ final class WatchLink: NSObject {
     }
     if let live, data.starts(with: Data("bplist".utf8)), let packet = try? PropertyListDecoder().decode(WatchLivePacket.self, from: data) {
       keepEngineUpInBackground()
-      return (try? PropertyListEncoder().encode(await live.handle(packet))) ?? Data()
+      let canRun = UIApplication.shared.applicationState != .background || backgroundTask != .invalid
+      return (try? PropertyListEncoder().encode(await live.handle(packet, canRun: canRun))) ?? Data()
     }
     guard let command = WatchCoding.decode(WatchCommand.self, from: data) else {
       return WatchCoding.encode(WatchReply.refused("Update Persi on your iPhone."))
@@ -115,9 +126,8 @@ final class WatchLink: NSObject {
       // watch, which can start again; the time is never extended (1702 T-08).
       backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "watch") { [weak self] in
         MainActor.assumeIsolated {
-          // A Watch live session keeps the app running with its own audio
-          // (1795 AC-04): only the background task ends then.
-          if self?.live?.keptAlive != true { self?.live?.suspend() }
+          // Never extend a grant or use phone audio to keep a Watch call alive.
+          if UIApplication.shared.applicationState == .background { self?.live?.suspend() }
           self?.endBackgroundWindow()
         }
       }

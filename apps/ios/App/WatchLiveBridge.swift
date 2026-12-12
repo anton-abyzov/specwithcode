@@ -8,14 +8,12 @@ import SWCWatchCore
 /// Watch Live on this iPhone: the full session while unlocked, the voice-only
 /// login (Talk while locked) while locked. The rules are in `WatchLiveRelay`.
 ///
-/// While a session runs, the iPhone keeps itself running with
-/// `PhoneAudioKeepAlive` (1795 AC-04), and, while the session uses the full
-/// session's logins with the iPhone unlocked, keeps the engine's machine
-/// connections up past the watch's 25 second window.
+/// The Watch owns audio. The phone holds only the unlocked engine connections
+/// while UIKit permits the relay to finish outstanding work.
 @MainActor
 final class WatchLiveBridge {
   private let relay: WatchLiveRelay
-  private static let keepAlive = "watch-live"
+  private static let engineHold = "watch-live"
 
   init(model: AppModel) {
     let talk = VoiceTalk.shared
@@ -31,14 +29,13 @@ final class WatchLiveBridge {
       pickMachine: { await talk.pickVoiceMachine(model, ifOlderThan: 300) },
       machine: { VoiceTalk.voiceMachine(model, locked: $0) }
     ), selectedVoice: { talk.settings.liveVoiceId })
-    relay.onActivity = { [weak self] running in
-      if running { PhoneAudioKeepAlive.shared.hold(Self.keepAlive) } else { PhoneAudioKeepAlive.shared.release(Self.keepAlive) }
-      self?.holdEngine()
-    }
+    relay.onActivity = { [weak self] _ in self?.holdEngine() }
   }
 
-  func handle(_ packet: WatchLivePacket) async -> WatchLiveAnswer {
-    let answer = await relay.handle(packet)
+  var isActive: Bool { relay.isActive }
+
+  func handle(_ packet: WatchLivePacket, canRun: Bool) async -> WatchLiveAnswer {
+    let answer = await relay.handle(packet, canRun: canRun)
     holdEngine()
     return answer
   }
@@ -48,19 +45,15 @@ final class WatchLiveBridge {
   /// iOS ended background time: end the session and tell the watch.
   func suspend() { relay.suspend() }
 
-  /// The keep-alive (or a voice turn in its place) keeps the app running
-  /// past its background time.
-  var keptAlive: Bool { PhoneAudioKeepAlive.shared.keepsAppRunning }
-
   /// The engine stays up only while a session (or its start) uses the full
   /// session's logins with the iPhone unlocked; `EngineHolds` lets it go
   /// the moment the iPhone starts locking. A running session then moves to
   /// the voice-only login on its next exchange.
   private func holdEngine() {
     if relay.usesFullSession {
-      EngineHolds.shared.holdUnlocked(Self.keepAlive, locked: VoiceTalk.shared.isLocked())
+      EngineHolds.shared.holdUnlocked(Self.engineHold, locked: VoiceTalk.shared.isLocked())
     } else {
-      EngineHolds.shared.release(Self.keepAlive)
+      EngineHolds.shared.release(Self.engineHold)
     }
   }
 }
