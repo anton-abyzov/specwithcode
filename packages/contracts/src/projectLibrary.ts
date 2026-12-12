@@ -65,6 +65,8 @@ export const ProjectLibraryReport = Schema.Struct({
   attachmentId: Schema.String,
   title: Schema.String,
   publishedAt: Schema.String,
+  /** Title of the owning project thread so reports stay listed before archived shells load. */
+  threadTitle: Schema.optional(Schema.String),
 });
 export type ProjectLibraryReport = typeof ProjectLibraryReport.Type;
 

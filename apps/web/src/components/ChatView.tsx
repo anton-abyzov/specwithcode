@@ -2147,9 +2147,13 @@ function useChatViewState(props: ChatViewProps) {
   });
   const serverThreadProjection = useThreadProjection(routeThreadDetailTarget);
   const serverProjection = serverThreadProjection?.projection ?? null;
-  // A subagent's bar reads its parent's record too, so it says what the parent's list says.
+  const isProviderSubagent =
+    serverThread !== null && isProviderNativeSubagentThread(serverThread.source);
+  // A provider-native subagent's bar reads its parent's record too, so it says what the
+  // parent's list says. App-owned delegates (including coordinator workers) never use the
+  // parent's projection here, so skip subscribing to the parent's detail snapshot for them.
   const subagentParentId =
-    serverThread?.lineage.relationshipToParent === "subagent"
+    isProviderSubagent && serverThread.lineage.relationshipToParent === "subagent"
       ? serverThread.lineage.parentThreadId
       : null;
   const subagentParentRef = useMemo(
@@ -2653,8 +2657,6 @@ function useChatViewState(props: ChatViewProps) {
         : latestWorkStep(serverProjection.turnItems),
     [serverProjection, providerSubagentStatus],
   );
-  const isProviderSubagent =
-    serverThread !== null && isProviderNativeSubagentThread(serverThread.source);
   const activeLatestRun = isServerThread ? serverLatestRun : (activeThread?.latestRun ?? null);
   // Opening a thread first draws its cached copy, which can still show a turn
   // that ended while it was closed. Until fresh detail lands, the live shell

@@ -105,6 +105,9 @@ const render = (
       | "onThreadMenu"
       | "onUnpin"
       | "canUnpinThread"
+      | "archivedLoaded"
+      | "onNeedArchived"
+      | "query"
     >
   > = {},
 ) =>
@@ -120,11 +123,11 @@ const render = (
         findRef={createRef<HTMLInputElement>()}
         onOpen={vi.fn()}
         onToggleResolved={onToggleResolved}
-        {...access}
         findOpen
         onFindOpenChange={vi.fn()}
         query=""
         onQueryChange={vi.fn()}
+        {...access}
         starters={starters ? <p>First ideas</p> : undefined}
         bar={{
           tab: "threads",
@@ -766,5 +769,32 @@ describe("a row's own menu and pin", () => {
     expect(row("taxes").querySelector<HTMLButtonElement>(".sws-thread-pin-action")?.disabled).toBe(
       true,
     );
+  });
+});
+
+describe("lazy resolved thread loading", () => {
+  it("shows a folded Resolved header before archived threads load and requests them on unfold", async () => {
+    const onNeedArchived = vi.fn();
+    await render(false, [thread("a", "Open work")], false, {
+      archivedLoaded: false,
+      onNeedArchived,
+    });
+    const resolvedSection = container.querySelector<HTMLElement>('[data-group="Resolved"]');
+    expect(resolvedSection).not.toBeNull();
+    expect(onNeedArchived).not.toHaveBeenCalled();
+
+    const toggle = resolvedSection!.querySelector<HTMLButtonElement>("button")!;
+    await act(async () => toggle.click());
+    expect(onNeedArchived).toHaveBeenCalledTimes(1);
+  });
+
+  it("requests archived threads immediately when searching", async () => {
+    const onNeedArchived = vi.fn();
+    await render(false, [thread("a", "Open work")], false, {
+      archivedLoaded: false,
+      onNeedArchived,
+      query: "old",
+    });
+    expect(onNeedArchived).toHaveBeenCalledTimes(1);
   });
 });

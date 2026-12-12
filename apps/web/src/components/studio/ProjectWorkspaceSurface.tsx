@@ -401,6 +401,10 @@ export function ProjectWorkspaceSurface({
   // be a subagent or fork of another project's thread; otherwise an update to
   // another project's thread renders nothing here.
   const pageHidden = useContext(PageHiddenContext);
+  const [findQuery, setFindQuery] = useState("");
+  const [archivedRequested, setArchivedRequested] = useState(false);
+  const requestArchived = useCallback(() => setArchivedRequested(true), []);
+  const includeArchived = archivedRequested || findQuery.trim() !== "";
   const { executionScopes, archived, shells, projectShells, workers, linkTargets } =
     useProjectThreadInventory(
       project,
@@ -408,6 +412,7 @@ export function ProjectWorkspaceSurface({
       mainCoordinatorId,
       !pageHidden,
       loadedProjects,
+      includeArchived,
     );
   // "Open coordinator on X" only where X kept a conversation of its own.
   const checkouts = useMemo(
@@ -523,10 +528,25 @@ export function ProjectWorkspaceSurface({
   const [paneExpanded, setPaneExpanded] = useState(false);
   // The open thread's header slot that the embedded chat portals its panel toggles into.
   const [threadToolsSlot, setThreadToolsSlot] = useState<HTMLSpanElement | null>(null);
-  const [findQuery, setFindQuery] = useState("");
   // Where to put the keyboard back when an opened thread is left.
   const lastOpened = useRef<ThreadId | null>(null);
-  const threadsLoaded = useAllEnvironmentShellsBootstrapped() && !archived.isLoading;
+  const activeShellsBootstrapped = useAllEnvironmentShellsBootstrapped();
+  const selectedMissingFromLoaded =
+    selected !== null &&
+    activeShellsBootstrapped &&
+    !includeArchived &&
+    !shells.some(
+      (shell) =>
+        shell.id === selected &&
+        (selectedEnvironmentId == null || shell.environmentId === selectedEnvironmentId),
+    );
+  useEffect(() => {
+    if (selectedMissingFromLoaded) setArchivedRequested(true);
+  }, [selectedMissingFromLoaded]);
+  const threadsLoaded =
+    activeShellsBootstrapped &&
+    !selectedMissingFromLoaded &&
+    (!includeArchived || !archived.isLoading);
   // The coordinator is this page's main conversation: a link to it brings that into view.
   const showCoordinator = useCallback(() => {
     if (phone) setOverviewOpen(false);
@@ -1761,7 +1781,7 @@ export function ProjectWorkspaceSurface({
     environmentId: project.environmentId,
     projectId: project.id,
     workspaceRoot: project.workspaceRoot,
-    enabled: connected,
+    enabled: connected && !pageHidden,
     // Only this project's threads: `shells` holds every host's, for placing an open thread.
     threads: projectShells,
     designs: designs.designs,
@@ -2642,6 +2662,8 @@ export function ProjectWorkspaceSurface({
                   projectId={project.id}
                   // Remote workers' threads arrive with their list; a filter on them waits for it.
                   threadsLoaded={threadsLoaded && remoteWorkersLoaded}
+                  archivedLoaded={includeArchived && !archived.isLoading}
+                  onNeedArchived={requestArchived}
                   threads={workers}
                   attention={projectAttention}
                   unattended={unattended}

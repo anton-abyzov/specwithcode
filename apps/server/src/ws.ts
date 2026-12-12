@@ -2033,11 +2033,6 @@ const layerWsRpc = (
           }),
         )
         .pipe(
-          Effect.flatMap((snapshot) =>
-            enrichProjectShells(snapshot.projects).pipe(
-              Effect.map(({ projects }) => ({ ...snapshot, projects })),
-            ),
-          ),
           Effect.mapError(
             (cause) =>
               new OrchestrationV2GetShellSnapshotError({

@@ -170,6 +170,10 @@ export function ThreadsPane({
   projectId: string;
   /** Every host has answered, so a machine missing from the list is really gone. */
   threadsLoaded?: boolean;
+  /** True once archived history for this project has loaded (or is not lazy-gated). */
+  archivedLoaded?: boolean;
+  /** Called when the user unfolds Resolved or searches/filters across archived history. */
+  onNeedArchived?: () => void;
   threads: readonly EnvironmentThreadShell[];
   /** Working subagents per `environmentId:threadId`; they roll up into their thread's row. */
   runningSubagents?: ReadonlyMap<string, number>;
@@ -648,6 +652,12 @@ export function ThreadsPane({
   // A filter is a lasting focus, so Resolved stays folded and paging stays on. A search or
   // the unplanned list looks inside everything, because a hidden match would read as none.
   const openEverything = searching || showUnplannedOnly;
+  const resolvedExpanded = openEverything || !folded.includes("Resolved");
+  useEffect(() => {
+    if (resolvedExpanded && !props.archivedLoaded) {
+      props.onNeedArchived?.();
+    }
+  }, [resolvedExpanded, props.archivedLoaded, props.onNeedArchived]);
   const offerStarters =
     allThreads.length === 0 &&
     props.starters != null &&
@@ -1109,8 +1119,11 @@ export function ThreadsPane({
         ) : null}
         {offerStarters ? props.starters : null}
         {(offerStarters ? [] : shownGroups).map(({ group, threads }) => {
-          // A group with nothing in it takes no room; the summary line says what is quiet.
-          if (threads.length === 0) return null;
+          const lazyResolvedPlaceholder =
+            group === "Resolved" && props.onNeedArchived !== undefined && !props.archivedLoaded;
+          // A group with nothing in it takes no room, except Resolved while archived threads
+          // have not been loaded yet so the user can unfold it on demand.
+          if (threads.length === 0 && !lazyResolvedPlaceholder) return null;
           const limit = openEverything ? threads.length : (limits[group] ?? THREAD_GROUP_PAGE);
           const rows = threads.slice(0, limit);
           const hidden = threads.length - rows.length;
@@ -1139,11 +1152,13 @@ export function ThreadsPane({
                 >
                   {isFolded ? <ChevronRightIcon aria-hidden /> : <ChevronDownIcon aria-hidden />}
                   {threadGroupHeading(group)}
-                  <span className="sws-group-count">
-                    {threads.length}
-                    {openEverything ? " shown" : ""}
-                    <span className="sr-only">{say(" threads")}</span>
-                  </span>
+                  {threads.length > 0 ? (
+                    <span className="sws-group-count">
+                      {threads.length}
+                      {openEverything ? " shown" : ""}
+                      <span className="sr-only">{say(" threads")}</span>
+                    </span>
+                  ) : null}
                 </button>
               </h3>
               {isFolded ? null : (

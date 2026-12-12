@@ -367,7 +367,7 @@ interface AttentionThreadIndex {
   /** Unique thread for `(environmentId, threadId)`, or `null` when ambiguous (>1). */
   readonly uniqueByEnvironmentThread: ReadonlyMap<string, EnvironmentThreadShell | null>;
 }
-const MAX_CACHED_THREAD_INDEXES = 2;
+const MAX_CACHED_THREAD_INDEXES = 1;
 const cachedThreadIndexes: Array<{
   readonly threads: readonly EnvironmentThreadShell[];
   readonly index: AttentionThreadIndex;

@@ -239,10 +239,38 @@ export function ThreadRelationshipsPanel(props: {
   );
   const threadShells = useThreadShells();
   const projects = useProjects().filter((project) => project.environmentId === props.environmentId);
-  const archived = useArchivedThreadSnapshots([props.environmentId]);
-  const archivedShells = archived.snapshots.find(
-    (entry) => entry.environmentId === props.environmentId,
-  )?.snapshot.threads;
+  const needsArchived = useMemo(() => {
+    const activeIds = new Set<string>();
+    for (const thread of threadShells) {
+      if (thread.environmentId === props.environmentId) activeIds.add(thread.source.id);
+    }
+    if (!activeIds.has(props.threadId)) return true;
+    const parentId = projection?.thread.lineage.parentThreadId ?? null;
+    if (parentId !== null && !activeIds.has(parentId)) return true;
+    const forkedFrom = projection?.thread.forkedFrom ?? null;
+    const forkedFromId = forkedFrom?.type === "run" ? forkedFrom.threadId : null;
+    if (forkedFromId !== null && !activeIds.has(forkedFromId)) return true;
+    for (const subagent of projection?.subagents ?? []) {
+      if (subagent.childThreadId !== null && !activeIds.has(subagent.childThreadId)) {
+        return true;
+      }
+    }
+    for (const transfer of projection?.contextTransfers ?? []) {
+      if (!activeIds.has(transfer.sourceThreadId) || !activeIds.has(transfer.targetThreadId)) {
+        return true;
+      }
+    }
+    return false;
+  }, [projection, props.environmentId, props.threadId, threadShells]);
+  const archivedEnvironmentIds = useMemo(
+    () => (needsArchived ? [props.environmentId] : []),
+    [needsArchived, props.environmentId],
+  );
+  const archived = useArchivedThreadSnapshots(archivedEnvironmentIds);
+  const archivedShells = needsArchived
+    ? archived.snapshots.find((entry) => entry.environmentId === props.environmentId)?.snapshot
+        .threads
+    : undefined;
   const graph = useMemo(() => {
     const shells: ReadonlyArray<OrchestrationV2ThreadShell> = [
       ...threadShells

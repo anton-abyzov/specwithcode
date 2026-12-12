@@ -9,6 +9,7 @@ import type {
   EnvironmentId,
   ProjectId,
   ProjectLibrarySnapshot,
+  ThreadId,
 } from "@specweave-studio/contracts";
 import type { EnvironmentThreadShell } from "@specweave-studio/client-runtime/state/shell";
 import * as Schema from "effect/Schema";
@@ -199,16 +200,51 @@ export function useProjectArtifacts(input: {
 
   // A report names a thread on the Library's own machine; a deleted shell or a
   // same-id thread elsewhere must not stand in for it.
-  const rawReportThreadsById = useMemo(() => {
+  const { rawReportThreadsById, deletedReportThreadIds } = useMemo(() => {
     const map = new Map<string, EnvironmentThreadShell>();
+    const deleted = new Set<string>();
     for (const thread of threads) {
-      if (thread.environmentId !== environmentId || thread.deletedAt !== null) continue;
+      if (thread.environmentId !== environmentId) continue;
+      if (thread.deletedAt !== null) {
+        deleted.add(thread.id);
+        continue;
+      }
       map.set(thread.id, thread);
     }
-    return map;
+    return { rawReportThreadsById: map, deletedReportThreadIds: deleted };
   }, [threads, environmentId]);
 
-  const apps = useProjectArtifactApps(threads, { environmentId, projectId });
+  // Server-verified report ownership metadata keeps archived-thread reports visible
+  // before archived shells are loaded on demand.
+  const fallbackReportThreadTitles = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const report of library?.reports ?? []) {
+      if (report.threadTitle !== undefined && !map.has(report.threadId)) {
+        map.set(report.threadId, report.threadTitle);
+      }
+    }
+    return map;
+  }, [library?.reports]);
+
+  const appMatchThreads = useMemo<
+    ReadonlyArray<{ readonly environmentId: string; readonly id: string }>
+  >(() => {
+    if (fallbackReportThreadTitles.size === 0) return threads;
+    let extra: Array<{ readonly environmentId: string; readonly id: string }> | null = null;
+    for (const threadId of fallbackReportThreadTitles.keys()) {
+      if (rawReportThreadsById.has(threadId) || deletedReportThreadIds.has(threadId)) continue;
+      if (extra === null) extra = [...threads];
+      extra.push({ environmentId, id: threadId });
+    }
+    return extra ?? threads;
+  }, [
+    deletedReportThreadIds,
+    environmentId,
+    fallbackReportThreadTitles,
+    rawReportThreadsById,
+    threads,
+  ]);
+  const apps = useProjectArtifactApps(appMatchThreads, { environmentId, projectId });
   const artifactRoot = library?.workspaceRoot ?? workspaceRoot;
   const artifacts = useMemo(
     () =>
@@ -226,7 +262,16 @@ export function useProjectArtifacts(input: {
             },
             reportThreadOf: (threadId) => {
               const thread = rawReportThreadsById.get(threadId);
-              return thread ? toProjectArtifactThread(thread) : null;
+              if (thread) return toProjectArtifactThread(thread);
+              if (deletedReportThreadIds.has(threadId)) return null;
+              const fallbackTitle = fallbackReportThreadTitles.get(threadId);
+              if (fallbackTitle === undefined) return null;
+              return {
+                environmentId,
+                threadId: threadId as ThreadId,
+                title: fallbackTitle || "Untitled thread",
+                root: null,
+              };
             },
             pinned,
             apps,
@@ -238,6 +283,9 @@ export function useProjectArtifacts(input: {
       threadArtifacts,
       rawThreadsById,
       rawReportThreadsById,
+      deletedReportThreadIds,
+      fallbackReportThreadTitles,
+      environmentId,
       pinned,
       apps,
     ],
