@@ -454,6 +454,8 @@ describe("attachmentUploadQueue", () => {
       expect.anything(),
     );
 
+    expect(TestXmlHttpRequest.requests[0]?.headers.get("Content-Type")).toBe(file.mimeType);
+
     const settled = awaitAttachmentUploads([file.id]);
     TestXmlHttpRequest.requests[0]!.complete();
     await settled;
