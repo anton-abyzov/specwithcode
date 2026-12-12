@@ -128,7 +128,7 @@ export function collectExternalUsageLinks(presentations: LimitPresentations) {
   return [...links.values()];
 }
 
-/** Prefer the reported email; use an identical credential when no email is available. */
+/** Use the Copilot login and plan digest when reported. Otherwise prefer email, then credential. */
 export function limitAccountKey(
   driver: ServerProvider["driver"],
   email: string | undefined,

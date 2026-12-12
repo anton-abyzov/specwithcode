@@ -817,7 +817,11 @@ describe("spent limits (1697)", () => {
     expect(quotaAlertAccountKey(copilot.driver, copilot.auth.email, copilot.usageLimits)).toBe(
       `acpRegistry:subscription:${SUB}`,
     );
+    // The same subscription may be seen on a machine with an email and one without.
     expect(quotaAlertAccountKey(copilot.driver, "Me@Example.com", copilot.usageLimits)).toBe(
+      `acpRegistry:subscription:${SUB}`,
+    );
+    expect(quotaAlertAccountKey(copilot.driver, "Me@Example.com", undefined)).toBe(
       "acpRegistry:me@example.com",
     );
     const priorities = trackAccountPriorities({
