@@ -1031,16 +1031,36 @@ export const ja: PhraseCatalog = {
   "e.g. Personal or Work": "例: 個人、仕事",
   "Add an account or configure a provider on {environmentLabel}.":
     "{environmentLabel} にアカウントを追加するか、プロバイダーを設定します。",
-  "Built-in providers": "組み込みプロバイダー",
-  "Grok Build CLI runs the grok CLI already on {environmentLabel}. No CLI there? Add the Grok Build registry agent below instead; it installs its own copy.":
-    "Grok Build CLI は {environmentLabel} にすでにある grok CLI を実行します。CLI がない場合は、下のレジストリ エージェント Grok Build を追加してください。専用のコピーをインストールします。",
-  "How to connect": "接続方法",
-  "Grok Build CLI": "Grok Build CLI",
-  "Cursor account (SDK)": "Cursor アカウント (SDK)",
-  "Runs the grok command on this machine, with its own sign-in or an xAI API key.":
-    "このマシンで grok コマンドを実行します。独自のサインインまたは xAI の API キーを使います。",
-  "For a Cursor plan or a Cursor API key. Uses the Cursor SDK; no CLI needed.":
-    "Cursor のプランまたは Cursor の API キー向け。Cursor SDK を使うため、CLI は不要です。",
+  "Choose a provider for {environmentLabel}.":
+    "{environmentLabel} のプロバイダーを選択してください。",
+  "Search providers and models": "プロバイダーとモデルを検索",
+  "Coding agents": "コーディングエージェント",
+  "API keys and local models": "API キーとローカルモデル",
+  "No matching providers or models.": "一致するプロバイダーやモデルはありません。",
+  "Show all providers": "すべてのプロバイダーを表示",
+  "ChatGPT or Codex CLI": "ChatGPT または Codex CLI",
+  "Claude account or CLI": "Claude アカウントまたは CLI",
+  "Sign in or use an API key": "ログインまたは API キー",
+  "Use or install the CLI": "CLI を使用またはインストール",
+  "Meta \u00b7 Preview": "Meta · プレビュー",
+  "Pi coding agent": "Pi コーディングエージェント",
+  "Local runtime": "ローカルランタイム",
+  "Add Cursor": "Cursor を追加",
+  "Cursor added": "Cursor を追加しました",
+  "Go back to Add provider and search by name.":
+    "「プロバイダーを追加」に戻り、名前で検索してください。",
+  "Choose models for Claude Code from your local runtime.":
+    "Claude Code で使うローカルモデルを選択してください。",
+  "Use your own API key with Claude Code. The provider bills you for usage.":
+    "Claude Code で自分の API キーを使用します。料金は使用量に応じてプロバイダーが請求します。",
+  "Connect ChatGPT or configure an existing Codex CLI.":
+    "ChatGPT を接続するか、既存の Codex CLI を設定してください。",
+  "Add a Claude account or configure Claude Code manually.":
+    "Claude アカウントを追加するか、Claude Code を手動で設定してください。",
+  "Choose Next to use the installed Grok Build CLI, or install the registry agent below.":
+    "「次へ」で既存の Grok Build CLI を使用するか、下のレジストリエージェントをインストールしてください。",
+  "After adding Cursor, sign in or enter your Cursor API key in Providers. Choose this account in the chat model picker. Usage reporting is optional.":
+    "追加後に「プロバイダー」でログインするか、Cursor API キーを入力します。チャットのモデル選択でこのアカウントを選びます。使用状況の表示は任意です。",
   "Enter an official registry ID and any local executable or auth override.":
     "公式のレジストリ ID と、必要ならローカルの実行ファイルや認証の上書きを入力してください。",
   "Search registry": "レジストリを検索",
@@ -2904,8 +2924,6 @@ export const ja: PhraseCatalog = {
   idle: "アイドル",
   "{value} is built in": "{value} は組み込み済みです",
   "{value} are built in": "{value} は組み込み済みです",
-  "Choose it under Built-in providers above.": "上の「組み込みプロバイダー」で選択してください。",
-  "Choose them under Built-in providers above.": "上の「組み込みプロバイダー」で選択してください。",
   "Sign in above, or with {code} on {environmentLabel}, then rescan to choose accounts here. A saved token above also works.":
     "上でサインインするか、{environmentLabel} で {code} を実行してから再スキャンし、ここでアカウントを選んでください。上で保存したトークンも使えます。",
   "Sign in with {code} on {environmentLabel}, then rescan to choose accounts here. A saved token above also works.":

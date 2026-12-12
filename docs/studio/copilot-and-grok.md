@@ -12,7 +12,7 @@ Projects with additional approved folders currently require Codex, Claude or Mus
 
 ## Add GitHub Copilot
 
-Open **Settings → Providers → Add provider** on the environment where you want the agent to run. Choose **GitHub Copilot** in the featured registry agents, confirm its identity and finish the install/sign-in wizard. The entry resolves the official `github-copilot-cli` registry record on that environment. Installation occurs only after you choose it; Persi never substitutes a different registry match. For an existing instance, **Install / update agent** prepares the registry version and refreshes that instance. Startup and catalog refresh do not install or upgrade these agents implicitly.
+Open **Settings → Providers → Add provider** on the environment where you want the agent to run. Choose **ACP Registry > GitHub Copilot**, confirm its identity and finish the install/sign-in wizard. The entry resolves the official `github-copilot-cli` registry record on that environment. Installation occurs only after you choose it; Persi never substitutes a different registry match. For an existing instance, **Install / update agent** prepares the registry version and refreshes that instance. Startup and catalog refresh do not install or upgrade these agents implicitly.
 
 An existing Copilot install can also use **Local ACP command**: executable `copilot`, with separate arguments `--acp`, `--stdio`, and `--no-auto-update`. Authenticate on the same machine with `copilot login --device-code` if the native sign-in requires a terminal. Persi does not extract tokens from your GitHub or editor credentials.
 
@@ -26,7 +26,7 @@ Copilot accepts any non-empty ID, including a mistyped one. On the Copilot Free 
 
 ## Add Grok Build
 
-Cursor was renamed Grok Build on November 30, 2026, so **Add provider** offers one **Grok Build** entry and asks how to connect: **Grok Build CLI** (this section) or **Cursor account (SDK)** (see [Grok Build with a Cursor account](../user/cursor.md)). The two keep separate sign-ins and separate usage rows.
+In **Add provider**, choose **Grok Build** for the CLI or [Cursor](../user/cursor.md) for a Cursor account through the SDK. They keep separate sign-ins and usage rows.
 
 Use **Grok Build CLI** for an existing CLI. This retains Persi's Grok-specific skills, reasoning controls, usage reporting and text-generation support. Authenticate with `grok login --device-auth` on that environment, or configure an `XAI_API_KEY` in its provider environment. Updating an existing CLI remains a separate action.
 
@@ -36,7 +36,7 @@ Grok models and reasoning choices are discovered from the CLI. A CLI that report
 
 ## Add Gemini
 
-Choose **Gemini CLI** in **Add provider**. Persi resolves the exact `gemini` entry from the official ACP registry on the selected machine. Confirm the installation, complete the agent's authentication flow, then refresh its models. Registry lookup, installation and an advertised model name do not prove that a particular Google account can run that model. CLIProxyAPI's Gemini quota records remain separate from this agent connection.
+Choose **ACP Registry > Gemini CLI** in **Add provider**. Persi resolves the exact `gemini` entry from the official ACP registry on the selected machine. Confirm the installation, complete the agent's authentication flow, then refresh its models. Registry lookup, installation and an advertised model name do not prove that a particular Google account can run that model. CLIProxyAPI's Gemini quota records remain separate from this agent connection.
 
 ### Gemini 4 Argon and Google Cloud credits
 

@@ -1000,16 +1000,32 @@ export const zh: PhraseCatalog = {
   "e.g. Personal or Work": "例如：个人或工作",
   "Add an account or configure a provider on {environmentLabel}.":
     "在 {environmentLabel} 上添加账户或配置提供方。",
-  "Built-in providers": "内置提供方",
-  "Grok Build CLI runs the grok CLI already on {environmentLabel}. No CLI there? Add the Grok Build registry agent below instead; it installs its own copy.":
-    "Grok Build CLI 运行 {environmentLabel} 上已安装的 grok CLI。那里没有 CLI？请在下方添加注册表智能体 Grok Build，它会安装自己的副本。",
-  "How to connect": "连接方式",
-  "Grok Build CLI": "Grok Build CLI",
-  "Cursor account (SDK)": "Cursor 账号 (SDK)",
-  "Runs the grok command on this machine, with its own sign-in or an xAI API key.":
-    "在这台电脑上运行 grok 命令，使用它自己的登录或 xAI API 密钥。",
-  "For a Cursor plan or a Cursor API key. Uses the Cursor SDK; no CLI needed.":
-    "适用于 Cursor 套餐或 Cursor API 密钥。使用 Cursor SDK，无需 CLI。",
+  "Choose a provider for {environmentLabel}.": "为 {environmentLabel} 选择提供商。",
+  "Search providers and models": "搜索提供商和模型",
+  "Coding agents": "编程智能体",
+  "API keys and local models": "API 密钥和本地模型",
+  "No matching providers or models.": "未找到匹配的提供商或模型。",
+  "Show all providers": "显示所有提供商",
+  "ChatGPT or Codex CLI": "ChatGPT 或 Codex CLI",
+  "Claude account or CLI": "Claude 账号或 CLI",
+  "Sign in or use an API key": "登录或使用 API 密钥",
+  "Use or install the CLI": "使用或安装 CLI",
+  "Meta \u00b7 Preview": "Meta · 预览",
+  "Pi coding agent": "Pi 编程智能体",
+  "Local runtime": "本地运行环境",
+  "Add Cursor": "添加 Cursor",
+  "Cursor added": "已添加 Cursor",
+  "Go back to Add provider and search by name.": "返回“添加提供商”并按名称搜索。",
+  "Choose models for Claude Code from your local runtime.": "为 Claude Code 选择本地模型。",
+  "Use your own API key with Claude Code. The provider bills you for usage.":
+    "在 Claude Code 中使用自己的 API 密钥。提供商按用量收费。",
+  "Connect ChatGPT or configure an existing Codex CLI.": "连接 ChatGPT 或配置已有的 Codex CLI。",
+  "Add a Claude account or configure Claude Code manually.":
+    "添加 Claude 账号或手动配置 Claude Code。",
+  "Choose Next to use the installed Grok Build CLI, or install the registry agent below.":
+    "选择“下一步”使用已安装的 Grok Build CLI，或安装下方注册表中的智能体。",
+  "After adding Cursor, sign in or enter your Cursor API key in Providers. Choose this account in the chat model picker. Usage reporting is optional.":
+    "添加 Cursor 后，在“提供商”中登录或输入 Cursor API 密钥。在聊天模型选择器中选择此账号。用量报告为可选功能。",
   "Enter an official registry ID and any local executable or auth override.":
     "输入官方注册表 ID，以及任何本地可执行文件或认证覆盖设置。",
   "Search registry": "搜索注册表",
@@ -2804,8 +2820,6 @@ export const zh: PhraseCatalog = {
   idle: "空闲",
   "{value} is built in": "{value} 已内置",
   "{value} are built in": "{value} 已内置",
-  "Choose it under Built-in providers above.": "请在上方“内置提供方”中选择它。",
-  "Choose them under Built-in providers above.": "请在上方“内置提供方”中选择它们。",
   "Sign in above, or with {code} on {environmentLabel}, then rescan to choose accounts here. A saved token above also works.":
     "在上方登录，或在 {environmentLabel} 上运行 {code}，然后重新扫描以在此选择账户。上方保存的令牌也可以使用。",
   "Sign in with {code} on {environmentLabel}, then rescan to choose accounts here. A saved token above also works.":

@@ -1038,16 +1038,34 @@ export const de: PhraseCatalog = {
   "e.g. Personal or Work": "z. B. Privat oder Arbeit",
   "Add an account or configure a provider on {environmentLabel}.":
     "Füge auf {environmentLabel} ein Konto hinzu oder konfiguriere einen Anbieter.",
-  "Built-in providers": "Integrierte Anbieter",
-  "Grok Build CLI runs the grok CLI already on {environmentLabel}. No CLI there? Add the Grok Build registry agent below instead; it installs its own copy.":
-    "Grok Build CLI führt die grok-CLI aus, die bereits auf {environmentLabel} ist. Keine CLI dort? Füge stattdessen unten den Registry-Agent Grok Build hinzu; er installiert seine eigene Kopie.",
-  "How to connect": "Verbindungsart",
-  "Grok Build CLI": "Grok Build CLI",
-  "Cursor account (SDK)": "Cursor-Konto (SDK)",
-  "Runs the grok command on this machine, with its own sign-in or an xAI API key.":
-    "Führt den Befehl grok auf diesem Rechner aus, mit eigener Anmeldung oder einem xAI-API-Schlüssel.",
-  "For a Cursor plan or a Cursor API key. Uses the Cursor SDK; no CLI needed.":
-    "Für einen Cursor-Plan oder einen Cursor-API-Schlüssel. Nutzt das Cursor SDK; keine CLI nötig.",
+  "Choose a provider for {environmentLabel}.": "Wähle einen Anbieter für {environmentLabel}.",
+  "Search providers and models": "Anbieter und Modelle suchen",
+  "Coding agents": "Programmieragenten",
+  "API keys and local models": "API-Schlüssel und lokale Modelle",
+  "No matching providers or models.": "Keine passenden Anbieter oder Modelle.",
+  "Show all providers": "Alle Anbieter anzeigen",
+  "ChatGPT or Codex CLI": "ChatGPT oder Codex CLI",
+  "Claude account or CLI": "Claude-Konto oder CLI",
+  "Sign in or use an API key": "Anmelden oder API-Schlüssel nutzen",
+  "Use or install the CLI": "CLI nutzen oder installieren",
+  "Meta \u00b7 Preview": "Meta · Vorschau",
+  "Pi coding agent": "Programmieragent Pi",
+  "Local runtime": "Lokale Laufzeitumgebung",
+  "Add Cursor": "Cursor hinzufügen",
+  "Cursor added": "Cursor hinzugefügt",
+  "Go back to Add provider and search by name.":
+    "Gehe zurück zu „Anbieter hinzufügen“ und suche nach dem Namen.",
+  "Choose models for Claude Code from your local runtime.": "Wähle lokale Modelle für Claude Code.",
+  "Use your own API key with Claude Code. The provider bills you for usage.":
+    "Nutze deinen API-Schlüssel mit Claude Code. Der Anbieter rechnet nach Verbrauch ab.",
+  "Connect ChatGPT or configure an existing Codex CLI.":
+    "Verbinde ChatGPT oder richte die vorhandene Codex CLI ein.",
+  "Add a Claude account or configure Claude Code manually.":
+    "Füge ein Claude-Konto hinzu oder richte Claude Code manuell ein.",
+  "Choose Next to use the installed Grok Build CLI, or install the registry agent below.":
+    "Mit „Weiter“ nutzt du die installierte Grok Build CLI. Alternativ kannst du unten den Registry-Agenten installieren.",
+  "After adding Cursor, sign in or enter your Cursor API key in Providers. Choose this account in the chat model picker. Usage reporting is optional.":
+    "Melde dich danach unter „Anbieter“ an oder gib deinen Cursor-API-Schlüssel ein. Wähle das Konto in der Modellauswahl im Chat. Die Nutzungsanzeige ist optional.",
   "Enter an official registry ID and any local executable or auth override.":
     "Gib eine offizielle Registry-ID und bei Bedarf eine lokale ausführbare Datei oder eine Auth-Überschreibung ein.",
   "Search registry": "Registry durchsuchen",
@@ -2918,8 +2936,6 @@ export const de: PhraseCatalog = {
   idle: "inaktiv",
   "{value} is built in": "{value} ist bereits integriert",
   "{value} are built in": "{value} sind bereits integriert",
-  "Choose it under Built-in providers above.": "Wähle ihn oben unter Integrierte Anbieter.",
-  "Choose them under Built-in providers above.": "Wähle sie oben unter Integrierte Anbieter.",
   "Sign in above, or with {code} on {environmentLabel}, then rescan to choose accounts here. A saved token above also works.":
     "Melde dich oben an oder mit {code} auf {environmentLabel} und scanne dann erneut, um hier Konten zu wählen. Ein oben gespeichertes Token funktioniert auch.",
   "Sign in with {code} on {environmentLabel}, then rescan to choose accounts here. A saved token above also works.":

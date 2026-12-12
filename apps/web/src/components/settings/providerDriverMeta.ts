@@ -173,42 +173,6 @@ const PROVIDER_CLIENT_DEFINITION_BY_VALUE: Partial<
 
 export const DRIVER_OPTIONS = PROVIDER_CLIENT_DEFINITIONS;
 
-/**
- * Grok Build is one provider with two ways to connect, each its own driver.
- * Provider pickers offer it once, on the first driver here, and ask which
- * connection inside.
- */
-export const GROK_BUILD_CONNECTIONS = [
-  {
-    driver: ProviderDriverKind.make("grok"),
-    label: "Grok Build CLI",
-    description: "Runs the grok command on this machine, with its own sign-in or an xAI API key.",
-  },
-  {
-    driver: ProviderDriverKind.make("cursor"),
-    label: "Cursor account (SDK)",
-    description: "For a Cursor plan or a Cursor API key. Uses the Cursor SDK; no CLI needed.",
-  },
-] as const;
-
-const GROK_BUILD_TILE_DRIVER = GROK_BUILD_CONNECTIONS[0].driver;
-
-/** Whether a driver is one of Grok Build's connections. */
-export function isGrokBuildDriver(driver: ProviderDriverKind): boolean {
-  return GROK_BUILD_CONNECTIONS.some((connection) => connection.driver === driver);
-}
-
-/** The tile a driver is picked through: Grok Build's own for either connection. */
-export function providerTileDriver(driver: ProviderDriverKind): ProviderDriverKind {
-  return isGrokBuildDriver(driver) ? GROK_BUILD_TILE_DRIVER : driver;
-}
-
-/** One tile per provider: every driver option except a second Grok Build connection. */
-export function providerTileOptions(
-  options: readonly ProviderClientDefinition[] = PROVIDER_CLIENT_DEFINITIONS,
-): readonly ProviderClientDefinition[] {
-  return options.filter((option) => providerTileDriver(option.value) === option.value);
-}
 export const DRIVER_OPTION_BY_VALUE = PROVIDER_CLIENT_DEFINITION_BY_VALUE;
 export type DriverOption = ProviderClientDefinition;
 

@@ -312,11 +312,7 @@ export function AcpRegistrySearchStep({
                         )}
                       </p>
                       <p className="mt-1 text-xs text-muted-foreground">
-                        {tx(
-                          builtInMatches.length === 1
-                            ? "Choose it under Built-in providers above."
-                            : "Choose them under Built-in providers above.",
-                        )}
+                        {tx("Go back to Add provider and search by name.")}
                       </p>
                     </>
                   ) : (

@@ -56,6 +56,7 @@ vi.mock("../../state/session", async (importOriginal) => {
 
 vi.mock("../ui/toast", () => ({ toastManager: { add: actions.toast } }));
 
+import { ProviderDirectory } from "./ProviderDirectory";
 import { AddProviderInstanceDialog } from "./AddProviderInstanceDialog";
 
 const remoteEnvironmentId = EnvironmentId.make("remote-device");
@@ -89,7 +90,15 @@ function findByChildren(tree: ReturnType<typeof render>, children: string) {
   return result!;
 }
 
+function pickDriver(driver: string) {
+  const directory = visitElements(render(), (entry) => typeof entry.props.onDriver === "function");
+  (directory!.props.onDriver as (driver: ProviderDriverKind) => void)(
+    ProviderDriverKind.make(driver),
+  );
+}
+
 async function selectPreparedAcp(agent: AcpRegistrySearchAgent = preparedAgent) {
+  pickDriver("acpRegistry");
   const searchStep = render();
   const search = visitElements(
     searchStep,
@@ -120,6 +129,7 @@ function button(dialog: unknown, label: string) {
 }
 
 function prepareInstance() {
+  pickDriver("codex");
   let dialog = renderDialog();
   (button(dialog, "Configure manually").props.onClick as () => void)();
   dialog = renderDialog();
@@ -144,14 +154,38 @@ describe("AddProviderInstanceDialog environment routing", () => {
     settingsHooks.useMutation.mockReset().mockReturnValue(settingsHooks.mutate);
   });
 
-  it("creates a provider with its default identity without typing", async () => {
-    let tree = render();
-    const group = visitElements(
+  it.each([
+    ["Cursor", "cursor", "driver"],
+    ["Grok", "grok", "driver"],
+    ["Grok CLI", "grok", "driver"],
+    ["Cursor SDK", "cursor", "driver"],
+    ["Claude Code", "claudeAgent", "driver"],
+    ["Claude CLI", "claudeAgent", "driver"],
+    ["Local ACP", "acpRegistry", "driver"],
+    ["GLM 5.4", "zai", "preset"],
+    ["GitHub Copilot", "acpRegistry", "driver"],
+    ["DeepSeek", "deepseek", "preset"],
+    ["Kini", "kimi", "preset"],
+    ["GLM", "zai", "preset"],
+    ["OpenRouter", "openrouter", "preset"],
+    ["Ollama", "ollama", "preset"],
+    ["LM Studio", "lmstudio", "preset"],
+  ])("routes the first result for %s to its own setup", (query, expected, route) => {
+    hooks.beginRender();
+    const onDriver = vi.fn();
+    const onPreset = vi.fn();
+    const tree = ProviderDirectory({ query, onQuery: vi.fn(), onDriver, onPreset });
+    const first = visitElements(
       tree,
-      (element) => element.props["aria-labelledby"] === "add-instance-driver-label",
+      (element) => typeof element.props["data-provider"] === "string",
     );
-    (group!.props.onValueChange as (value: string) => void)("grok");
-    tree = render();
+    (first!.props.onClick as () => void)();
+    expect(route === "driver" ? onDriver : onPreset).toHaveBeenCalledWith(expected);
+  });
+
+  it("creates a provider with its default identity without typing", async () => {
+    pickDriver("grok");
+    let tree = render();
     (findByChildren(tree, "Next").props.onClick as () => void)();
     tree = render();
     (findByChildren(tree, "Next").props.onClick as () => void)();
@@ -165,43 +199,9 @@ describe("AddProviderInstanceDialog environment routing", () => {
     });
   });
 
-  it("offers Grok Build once and asks how to connect (1639 AC-01)", async () => {
-    let tree = render();
-    const tiles = visitElements(
-      tree,
-      (element) => element.props["aria-labelledby"] === "add-instance-driver-label",
-    );
-    // One tile: no separate Cursor entry, and no connection question until it is picked.
-    expect(JSON.stringify(tiles)).not.toContain('"value":"cursor"');
-    expect(JSON.stringify(tiles)).toContain('"value":"grok"');
-    expect(
-      visitElements(
-        tree,
-        (element) => element.props["aria-labelledby"] === "add-instance-connection-label",
-      ),
-    ).toBeFalsy();
-    (tiles!.props.onValueChange as (value: string) => void)("grok");
-    tree = render();
-    const connections = visitElements(
-      tree,
-      (element) => element.props["aria-labelledby"] === "add-instance-connection-label",
-    );
-    expect(connections!.props.value).toBe("grok");
-    expect(JSON.stringify(connections)).toContain("Grok Build CLI");
-    expect(JSON.stringify(connections)).toContain("Cursor account (SDK)");
-    // The Cursor account choice still creates an instance of the cursor driver.
-    (connections!.props.onValueChange as (value: string) => void)("cursor");
-    tree = render();
-    const picked = visitElements(
-      tree,
-      (element) => element.props["aria-labelledby"] === "add-instance-driver-label",
-    );
-    expect(picked!.props.value).toBe("grok");
-    (findByChildren(tree, "Next").props.onClick as () => void)();
-    tree = render();
-    (findByChildren(tree, "Next").props.onClick as () => void)();
-    tree = render();
-    (findByChildren(tree, "Add instance").props.onClick as () => void)();
+  it("creates the Cursor SDK connection directly with its existing picker identity", async () => {
+    pickDriver("cursor");
+    (findByChildren(render(), "Add Cursor").props.onClick as () => void)();
     await Promise.resolve();
     expect(settingsHooks.mutate).toHaveBeenCalledWith({
       operation: "create",
@@ -216,6 +216,7 @@ describe("AddProviderInstanceDialog environment routing", () => {
         codex_2: { driver: "codex", enabled: false },
       },
     });
+    pickDriver("codex");
     let tree = render();
     // Codex offers ChatGPT sign-in first; manual setup keeps the existing CLI flow.
     (findByChildren(tree, "Configure manually").props.onClick as () => void)();
@@ -291,6 +292,7 @@ describe("AddProviderInstanceDialog environment routing", () => {
   });
 
   it("configures a manually entered registry agent from the first provider screen", async () => {
+    pickDriver("acpRegistry");
     let tree = render();
     const search = visitElements(
       tree,
@@ -334,6 +336,7 @@ describe("AddProviderInstanceDialog environment routing", () => {
 
   it("creates a local command in the selected environment without a sign-in step", async () => {
     const onOpenChange = vi.fn();
+    pickDriver("acpRegistry");
     let tree = render(onOpenChange);
     const search = visitElements(
       tree,
