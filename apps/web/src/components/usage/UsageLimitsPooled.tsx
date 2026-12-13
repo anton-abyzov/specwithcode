@@ -37,6 +37,7 @@ import {
   accountProviderKeyResolver,
   driverOfProviderKey,
   limitEntryProviderKey,
+  providerFilterCatalog,
   providerKeyLabel,
 } from "./usageProviderFilter";
 import { providerGroupOf } from "./subscriptions/providerGroups";
@@ -587,11 +588,11 @@ export function UsageLimitsPooled({
   const nickname = useMachineNicknames();
   const accounts = collectLimitAccounts(presentations, { machineName: nickname });
   // Registry agents pool apart: Copilot's limits never add up with Gemini's (1571).
-  const resolveAccount = accountProviderKeyResolver(
-    [...presentations.values()].flatMap(
-      (presentation) => presentation.serverConfig?.providers ?? [],
-    ),
+  const providers = [...presentations.values()].flatMap(
+    (presentation) => presentation.serverConfig?.providers ?? [],
   );
+  const resolveAccount = accountProviderKeyResolver(providers);
+  const catalog = providerFilterCatalog(providers);
   const accountsByProvider = new Map<string, LimitAccount[]>();
   for (const account of accounts) {
     const key = limitEntryProviderKey(
@@ -606,7 +607,7 @@ export function UsageLimitsPooled({
       ...pool,
       key,
       label: key.startsWith("acpRegistry:")
-        ? providerKeyLabel(key)
+        ? (catalog.get(key)?.label ?? providerKeyLabel(key))
         : members[0]
           ? providerGroupOf(members[0]).label
           : String(pool.driver),
@@ -643,9 +644,14 @@ export function UsageLimitsPooled({
     readonly displayName?: string | undefined;
     readonly email?: string | undefined;
     readonly accountKey?: string | undefined;
+    readonly iconUrl?: string | undefined;
   }) =>
     limitEntryProviderKey(
-      { driver: entry.driver as LimitAccount["driver"], displayName: entry.displayName ?? null },
+      {
+        driver: entry.driver as LimitAccount["driver"],
+        displayName: entry.displayName ?? null,
+        iconUrl: entry.iconUrl ?? null,
+      },
       entry.accountKey ?? limitAccountKey(entry.driver as LimitAccount["driver"], entry.email),
       resolveAccount,
     );
@@ -665,9 +671,9 @@ export function UsageLimitsPooled({
       label:
         pool?.label ??
         (driver === "acpRegistry"
-          ? providerKeyLabel(key)
+          ? (catalog.get(key)?.label ?? providerKeyLabel(key))
           : (getDriverOption(driver)?.label ?? String(driver))),
-      iconUrl: pool?.iconUrl ?? null,
+      iconUrl: pool?.iconUrl ?? catalog.get(key)?.iconUrl ?? null,
       pool,
       unreported: unreported.filter((entry) => keyOfEntry(entry) === key),
       recent: recent.filter((entry) => keyOfEntry(entry) === key),
