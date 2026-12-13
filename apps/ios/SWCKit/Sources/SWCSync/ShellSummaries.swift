@@ -574,7 +574,7 @@ public enum ShellSummaries {
   // MARK: - Threads
 
   public static func activity(_ thread: ThreadShell) -> ThreadActivity {
-    if thread.pendingRuntimeRequest != nil || thread.hasActionableProposedPlan { return .needsYou }
+    if ThreadAttention.personRequest(thread) != nil || (!thread.isSettled && thread.hasActionableProposedPlan) { return .needsYou }
     if thread.status.isWorking || thread.activityRunStatus?.isWorking == true { return .working }
     if thread.status == .failed { return .failed }
     return .idle
@@ -589,17 +589,19 @@ public enum ShellSummaries {
   static func preview(_ thread: ThreadShell, attention: ThreadAttention.Attention) -> String? {
     switch activity(thread) {
     case .needsYou:
-      if thread.pendingRuntimeRequest == nil { return "Plan ready" }
-      if let request = thread.pendingRuntimeRequest, request.isAccessRequest {
+      guard let request = ThreadAttention.personRequest(thread) else { return "Plan ready" }
+      if request.isAccessRequest {
         return AccessRequestCopy.waitingSubtitle(request.access?.subjects.map(\.copyName) ?? [])
       }
-      if thread.pendingRuntimeRequest?.kind.isUserInput == true { return "Answer needed" }
-      return thread.pendingRuntimeRequest?.kind == .authRefresh ? "Sign-in needed" : "Approval requested"
+      if request.kind.isUserInput { return "Answer needed" }
+      return request.kind == .authRefresh ? "Sign-in needed" : "Approval requested"
     case .working:
       if let wait = attention.dependencyWait { return wait }
       if let work = thread.activeWork { return work.phrase }
     case .failed:
-      if let error = thread.lastError, !error.isEmpty { return oneLine(error) }
+      if attention.needsReply { return "Reply needed" }
+      if let error = thread.lastError.map({ oneLine($0) }), !error.isEmpty { return error }
+      if thread.lastErrorClass == .usageLimit { return "Usage limit reached" }
     case .idle:
       if attention.needsReply { return "Reply needed" }
       if (thread.heldQueuedCount ?? 0) > 0 { return "Queue held" }
@@ -613,6 +615,7 @@ public enum ShellSummaries {
   public static func threadSummary(_ thread: ThreadShell, environmentId: String, projectTitle: String?, machineLabel: String, machineOnline: Bool, machineSettling: Bool = false, providers: [ServerProviderSummary] = []) -> ThreadSummary {
     let activity = activity(thread)
     let attention = ThreadAttention.attention(thread)
+    let limitStop = activity == .failed && ThreadAttention.usageLimitStop(thread, environmentId: environmentId)
     let working = activity == .working || activity == .needsYou
     var summary = ThreadSummary(
       ref: ThreadRef(environmentId: environmentId, threadId: thread.id),
@@ -624,20 +627,20 @@ public enum ShellSummaries {
       updatedAt: thread.updatedAt,
       workStartedAt: working ? (thread.activityRunStartedAt ?? thread.latestRunStartedAt) : nil,
       isPinned: thread.isPinned,
-      isResolved: thread.isSettled,
+      isResolved: thread.isSettled && activity != .needsYou && !limitStop,
       isUnread: thread.isUnread,
       machineLabel: machineLabel,
       machineOnline: machineOnline,
       planProgress: thread.planProgress.flatMap { $0.total > 0 ? PlanProgress(completed: $0.completed, total: $0.total) : nil },
       activityAt: [thread.createdAt, thread.latestRunRequestedAt, thread.latestUserMessageAt].compactMap { $0 }.max(),
       identity: ThreadIdentity(selection: thread.modelIdentity?.current ?? thread.modelSelection, providers: providers),
-      waitsOnUser: (thread.heldQueuedCount ?? 0) > 0 || attention.needsReply
+      waitsOnUser: attention.needsReply || limitStop
     )
     summary.machineSettling = machineSettling
     if activity == .working, attention.dependencyWait == nil { summary.stepStartedAt = thread.activeWork?.startedAt }
     summary.isDone = thread.status == .completed
     summary.waitReason = attention.dependencyWait
-    summary.asksForAccess = thread.pendingRuntimeRequest?.isAccessRequest == true
+    summary.asksForAccess = ThreadAttention.personRequest(thread)?.isAccessRequest == true
     summary.traits = traits(thread.modelSelection, providers: providers)
     summary.modelChoices = ModelChoice.available(providers: providers, current: thread.modelSelection)
     summary.modelSelection = thread.modelSelection

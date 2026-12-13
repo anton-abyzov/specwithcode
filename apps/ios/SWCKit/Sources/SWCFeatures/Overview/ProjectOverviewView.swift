@@ -176,13 +176,13 @@ struct ProjectOverviewView: View {
             .accessibilityHidden(true)
         }
         if thread.isUnread { UnreadDot() }
-        if thread.asksForAccess, thread.activity == .needsYou, !thread.isUnknown {
-          Image(systemName: "hand.raised")
+        if thread.needsAttention {
+          Image(systemName: ThreadStatusMark.needsYouSymbol(thread))
             .font(.system(size: 14, weight: .medium))
             .foregroundStyle(Color.weave.warn)
             .accessibilityHidden(true)
         }
-        if thread.activity == .failed, !thread.isResolved, !thread.isUnknown {
+        if thread.displayActivity == .failed {
           Image(systemName: "exclamationmark.triangle")
             .font(.system(size: 14, weight: .regular))
             .foregroundStyle(Color.weave.fail)
@@ -235,10 +235,10 @@ struct ProjectOverviewView: View {
 
   private static func status(_ thread: ThreadSummary, now: Date) -> String? {
     if thread.isUnknown { return thread.placement.unknownLabel(now: now) }
-    switch thread.activity {
-    case .working where !thread.isResolved:
+    switch thread.displayActivity {
+    case .working:
       return thread.planProgress.map { "\($0.completed)/\($0.total) tasks" }
-    case .failed where !thread.isResolved:
+    case .failed:
       return "Failed" + (thread.preview.map { " · \($0)" } ?? "")
     default:
       return thread.preview
@@ -249,7 +249,7 @@ struct ProjectOverviewView: View {
   /// last changed. Nothing while its machine is unreachable; the note says when it was last seen.
   static func age(_ thread: ThreadSummary, now: Date = .now) -> String? {
     if thread.isUnknown { return nil }
-    let working = thread.activity == .working && !thread.isResolved
+    let working = thread.displayActivity == .working
     return Elapsed.short(since: working ? thread.workStartedAt ?? thread.updatedAt : thread.updatedAt, now: now)
   }
 
@@ -257,7 +257,7 @@ struct ProjectOverviewView: View {
   /// tasks"), which speech reads as units and fractions; status and time are
   /// spoken in full in the value instead.
   static func spokenLabel(_ thread: ThreadSummary) -> String {
-    if thread.isUnknown || (thread.activity == .working && !thread.isResolved) { return thread.title }
+    if thread.isUnknown || thread.displayActivity == .working { return thread.title }
     guard let preview = thread.preview, !preview.isEmpty else { return thread.title }
     return "\(thread.title), \(preview)"
   }
@@ -266,8 +266,8 @@ struct ProjectOverviewView: View {
     if !thread.isResolved, let unknown = thread.placement.unknownLabel(now: now) {
       return [Self.spokenPlacement(thread.placement), unknown.replacingOccurrences(of: " · ", with: ", ")].joined(separator: ", ")
     }
-    var parts = [thread.isResolved ? "Resolved" : thread.activity.label]
-    if thread.activity == .working, !thread.isResolved {
+    var parts = [thread.isResolved ? "Resolved" : thread.displayActivity.label]
+    if thread.displayActivity == .working {
       parts.append("for \(Elapsed.spoken(since: thread.workStartedAt ?? thread.updatedAt, now: now))")
       if let plan = thread.planProgress { parts.append("\(plan.completed) of \(plan.total) tasks done") }
     } else if thread.preview?.isEmpty ?? true {

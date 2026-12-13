@@ -359,8 +359,8 @@ public final class WatchBridge {
     }
 
     let all = currentThreads()
-    let waiting = all.filter { $0.waitsOnUser || $0.activity == .needsYou }
-    let recent = all.filter { !$0.waitsOnUser && $0.activity != .needsYou && !$0.isCoordinatorWorker }
+    let waiting = all.filter(\.needsAttention)
+    let recent = all.filter { !$0.needsAttention && !$0.isCoordinatorWorker }
 
     return WatchSnapshot(
       machinesOnline: model.machines.filter(\.status.isOnline).count,
@@ -407,7 +407,7 @@ public final class WatchBridge {
       target: WatchTarget(kind: .thread, environmentId: thread.ref.environmentId, itemId: thread.ref.threadId),
       title: WatchText.cap(thread.title, WatchLimits.title),
       subtitle: WatchText.cap(place, WatchLimits.title),
-      needsYou: thread.waitsOnUser || thread.activity == .needsYou,
+      needsYou: thread.needsAttention,
       working: thread.activity == .working,
       updatedAt: thread.activityAt
     )

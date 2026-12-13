@@ -22,7 +22,10 @@ type ThreadCase = (typeof cases.threads)[number] & {
 
 const at = "2026-11-10T15:00:00.000Z";
 
-function shell(thread: ThreadCase): EnvironmentThreadShell {
+function shell(
+  thread: ThreadCase,
+  attention?: (typeof cases.attention)[number],
+): EnvironmentThreadShell {
   return {
     id: thread.id,
     environmentId: cases.environmentId,
@@ -36,15 +39,20 @@ function shell(thread: ThreadCase): EnvironmentThreadShell {
     },
     forkedFrom: null,
     modelSelection: { instanceId: thread.provider, model: thread.model },
-    runtime: null,
+    runtime: attention
+      ? { status: attention.status, lastErrorClass: attention.error ?? null }
+      : null,
+    heldQueuedCount: attention?.held,
+    reportedBlocker: attention?.blocker ?? null,
+    executionState: attention?.fenced ? "fenced" : "running",
     latestRun: null,
     latestUserMessageAt: null,
     hasPendingApprovals: false,
     hasPendingUserInput: false,
-    hasActionableProposedPlan: false,
+    hasActionableProposedPlan: attention?.plan ?? false,
     pendingBackgroundTasks: [],
     historyOrigin: thread.imported ? "v1_import" : undefined,
-    settledOverride: thread.settled ? "settled" : null,
+    settledOverride: thread.settled || attention?.resolved ? "settled" : null,
     archivedAt: null,
     deletedAt: thread.deleted ? at : null,
     createdAt: at,
@@ -62,7 +70,7 @@ const providers = new Map<string, ProviderNameSource>(
 describe("thread list, shared cases", () => {
   const threads: ThreadCase[] = cases.threads;
   const listed = logicalProjectThreads(
-    threads.map(shell),
+    threads.map((thread) => shell(thread)),
     [
       {
         environmentId: EnvironmentId.make(cases.environmentId),
@@ -72,6 +80,14 @@ describe("thread list, shared cases", () => {
     ],
     true,
   );
+
+  it.each(cases.attention)("groups $name like the iPhone", (input) => {
+    const row = shell(
+      threads.find((thread) => thread.id === "thr_login")!,
+      input,
+    );
+    expect(projectThreadGroup(row)).toBe(input.group);
+  });
 
   it("lists the threads the iPhone lists", () => {
     expect(listed.map((thread) => thread.id).sort()).toEqual(
