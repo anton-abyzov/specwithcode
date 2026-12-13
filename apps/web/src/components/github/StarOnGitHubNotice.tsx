@@ -5,7 +5,7 @@ import {
 import { isPersonalAssistantProject } from "@specweave-studio/shared/personalAssistant";
 import { isUnattendedProject } from "@specweave-studio/shared/projectOrigin";
 import { StarIcon } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import {
   readStoredClientSetting,
@@ -121,6 +121,17 @@ export function useStarOnGitHubNotice(
   const unseen = fits && !dismissed;
   const show = fits && (isHeld || (unseen && checkedKey === threadKey));
 
+  // Each visible lifetime gets its own identity, even if we return to the same run.
+  const visibleNotice = useRef<HeldNotice | null>(null);
+  const canCount = show && !covered && !sending && !dismissed;
+  useLayoutEffect(() => {
+    if (!canCount || runId === null) return;
+    visibleNotice.current = { threadKey, runId };
+    return () => {
+      visibleNotice.current = null;
+    };
+  }, [canCount, runId, threadKey]);
+
   // A browser tab keeps the settings it loaded with: ask the store before showing.
   useEffect(() => {
     if (!unseen || checkedKey === threadKey) return;
@@ -151,7 +162,9 @@ export function useStarOnGitHubNotice(
   useEffect(() => {
     for (const listener of openedThreadListeners) listener(threadKey);
     const onOpened = (openedKey: string) => {
-      if (openedKey !== threadKey) setHeld(null);
+      if (openedKey === threadKey) return;
+      visibleNotice.current = null;
+      setHeld(null);
     };
     openedThreadListeners.add(onOpened);
     return () => {
@@ -161,11 +174,14 @@ export function useStarOnGitHubNotice(
   }, [threadKey]);
 
   const onSeen = useCallback(() => {
-    if (runId === null) return;
+    const notice = visibleNotice.current;
+    if (!notice || notice.threadKey !== threadKey || notice.runId !== runId) return;
     // It may have waited in a background tab while another one was answered.
     void readStoredClientSetting("starOnGitHubDismissed").then((answered) => {
+      if (visibleNotice.current !== notice) return;
+      visibleNotice.current = null;
       if (answered) void updateClientSettings({ starOnGitHubDismissed: true });
-      else setHeld((current) => current ?? { threadKey, runId });
+      else setHeld(notice);
     });
   }, [runId, threadKey, updateClientSettings]);
 
@@ -173,6 +189,7 @@ export function useStarOnGitHubNotice(
     // Never in the quick pop-up: it has room for the answer and little else.
     if (!show || isQuickAskWindow()) return items;
     const hide = () => {
+      visibleNotice.current = null;
       setHeld(null);
       void updateClientSettings({ starOnGitHubDismissed: true });
     };

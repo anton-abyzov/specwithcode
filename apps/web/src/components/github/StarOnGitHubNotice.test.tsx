@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   // What this window knows, and what every window's saves left in the store.
   dismissed: false,
   stored: false,
+  read: vi.fn<() => Promise<boolean>>(),
   listeners: new Set<() => void>(),
   openExternal: vi.fn(async () => undefined),
   update: vi.fn(),
@@ -27,7 +28,7 @@ vi.mock("../../hooks/useSettings", async () => {
         () => select({ starOnGitHubDismissed: mocks.dismissed }),
       ),
     useUpdateClientSettings: () => mocks.update,
-    readStoredClientSetting: async () => mocks.stored,
+    readStoredClientSetting: mocks.read,
   };
 });
 
@@ -150,6 +151,7 @@ describe("useStarOnGitHubNotice", () => {
     (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
     mocks.dismissed = false;
     mocks.stored = false;
+    mocks.read.mockReset().mockImplementation(async () => mocks.stored);
     mocks.openExternal.mockClear();
     mocks.update.mockReset();
     mocks.update.mockImplementation(async (patch: { starOnGitHubDismissed: boolean }) => {
@@ -199,6 +201,44 @@ describe("useStarOnGitHubNotice", () => {
     expect(mocks.openExternal).not.toHaveBeenCalled();
     expect(mocks.stored).toBe(true);
     expect(isShown()).toBe(false);
+  });
+
+  async function pendingVisibilityRead() {
+    focused = false;
+    await render();
+    expect(isShown()).toBe(true);
+    let resolve!: (answered: boolean) => void;
+    const pending = new Promise<boolean>((finish) => {
+      resolve = finish;
+    });
+    mocks.read.mockReturnValueOnce(pending);
+    focused = true;
+    await act(async () => window.dispatchEvent(new Event("focus")));
+    expect(mocks.read.mock.results.at(-1)?.value).toBe(pending);
+    return { resolve };
+  }
+
+  it("ignores a stale visibility read after Not now", async () => {
+    const pending = await pendingVisibilityRead();
+    await click("Not now");
+    expect(isShown()).toBe(false);
+    await act(async () => pending.resolve(false));
+    expect(isShown()).toBe(false);
+    expect(mocks.stored).toBe(true);
+  });
+
+  it("does not count a stale impression when the run changes", async () => {
+    const pending = await pendingVisibilityRead();
+    await render({ latestRun: { runId: "run-2", status: "running" } });
+    await act(async () => pending.resolve(false));
+    expect(mocks.stored).toBe(false);
+  });
+
+  it("ignores a late store answer after leaving the view", async () => {
+    const pending = await pendingVisibilityRead();
+    await act(async () => root.render(null));
+    await act(async () => pending.resolve(true));
+    expect(mocks.update).not.toHaveBeenCalled();
   });
 
   it("hides for good on dismiss", async () => {
