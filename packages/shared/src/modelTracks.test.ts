@@ -31,6 +31,8 @@ import {
   withTrackEffort,
   withMatchingTrackRowUltracode,
   withTrackEntryUltracode,
+  trackLaunchBaseline,
+  movedTrackUltracode,
   withTrackUltracode,
 } from "./modelTracks.ts";
 import { addTrackEntry } from "./modelTrackRules.ts";
@@ -992,6 +994,15 @@ describe("track Ultracode", () => {
       sources,
     );
     expect(trackEntryUltracode(withMatchingTrackRowUltracode(opus, complex, sources))).toBe(true);
+  });
+
+  it("separates a fallback row's switch from a caller choice before rerouting", () => {
+    const seed = { ...opus, options: [medium, on] };
+    expect(trackLaunchBaseline(seed, true)).toEqual({ ...opus, options: [medium] });
+    expect(trackLaunchBaseline(seed, false)).toBe(seed);
+    const off = { ...opus, options: [{ id: "ultracode", value: false }] };
+    expect(movedTrackUltracode(off, off, [])).toEqual(opus);
+    expect(movedTrackUltracode(off, off, sources)).toEqual(off);
   });
 
   it("is dropped from a launch the rows do not apply to, keeping an explicit off", () => {

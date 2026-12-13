@@ -437,6 +437,11 @@ export function withTrackEntryUltracode<S extends ModelSelection>(
   return { ...selection, options: [...(selection.options ?? []), option] };
 }
 
+/** A fallback model chosen by the app is a routing seed, not a caller preference. */
+export function trackLaunchBaseline(selection: ModelSelection, appPicked: boolean): ModelSelection {
+  return appPicked ? withTrackUltracode(selection, false) : selection;
+}
+
 /** A model move takes the destination row's options except for a launch's own switch. */
 export function movedTrackUltracode(
   destination: ModelSelection,

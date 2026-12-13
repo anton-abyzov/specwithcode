@@ -14,7 +14,7 @@ import {
   type ThreadEnvMode,
 } from "@specweave-studio/contracts";
 import { launchTier, launchTierModel } from "../../launchTier.ts";
-import { withRunnableTrackUltracode } from "@specweave-studio/shared/modelTracks";
+import { movedTrackUltracode, trackLaunchBaseline } from "@specweave-studio/shared/modelTracks";
 import { sameRunModel } from "@specweave-studio/shared/threadModelIdentity";
 import { resolveProjectSettings } from "@specweave-studio/shared/projectSettings";
 import * as DateTime from "effect/DateTime";
@@ -987,7 +987,8 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
         // Only the destination can check its actual option descriptors.
         const namedSelection =
           input.delegation !== undefined && requestedSelection
-            ? withRunnableTrackUltracode(
+            ? movedTrackUltracode(
+                requestedSelection,
                 requestedSelection,
                 yield* (yield* ProviderRegistry.ProviderRegistry).getProviders,
               )
@@ -1011,7 +1012,6 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
         const needsBaseline =
           tracks &&
           caller?.modelSelection === undefined &&
-          project?.defaultModelSelection == null &&
           !projectKeepsConversationsNarrow(project) &&
           (work === undefined || work.grant.accounts.kind === "all");
         const appPicks =
@@ -1037,13 +1037,13 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
             : null;
         const workerSelection =
           workerLaunch === null
-            ? (preferredWorker ?? project?.defaultModelSelection)
+            ? (preferredWorker ?? (tracks ? undefined : project?.defaultModelSelection))
             : workerLaunch.selection;
         const modelSelection =
           namedSelection ??
           (appPicks
             ? workerSelection
-            : (caller?.modelSelection ?? project?.defaultModelSelection)) ??
+            : (caller?.modelSelection ?? (tracks ? undefined : project?.defaultModelSelection))) ??
           undefined;
         // The model the thread stands in for: the worker model the room check
         // moved it off, else, on the caller's own model, what the caller stands in for.
@@ -1093,7 +1093,7 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
           routes && project !== undefined
             ? yield* routeWorkerTask({
                 project,
-                baseline: modelSelection,
+                baseline: trackLaunchBaseline(modelSelection, tracks && appPicks),
                 providers,
                 task: {
                   text: input.message ?? "",
