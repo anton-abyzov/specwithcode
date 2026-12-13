@@ -69,6 +69,29 @@ function host(name: string, phase: string, providers: ServerProvider[] | null) {
 }
 
 describe("host limit blocks", () => {
+  it("keeps an absent registry name separate from the displayed fallback", () => {
+    const blocks = collectHostLimitBlocks(
+      new Map([
+        [
+          m3,
+          host("M3", "connected", [
+            provider({ driver: "acpRegistry" }),
+            provider({
+              driver: "acpRegistry",
+              instanceId: ProviderInstanceId.make("custom"),
+              displayName: "Registry agent",
+            }),
+          ]),
+        ],
+      ]),
+      { projectEnvironmentId: m3, saved: new Map(), driverLabel: () => "Registry agent", now },
+    );
+    const rows = blocks[0]!.providers;
+    expect(rows.map((row) => row.label)).toEqual(["Registry agent", "Registry agent"]);
+    expect(rows.map((row) => row.displayName)).toEqual(
+      expect.arrayContaining([null, "Registry agent"]),
+    );
+  });
   const presentations: HostLimitPresentations = new Map([
     [
       m3,

@@ -13,7 +13,7 @@ import {
   REGISTRY_DRIVER,
   providerGroupOf,
 } from "./subscriptions/providerGroups";
-import { driverLabel, usageKindOfDriver } from "./usageScope";
+import { driverLabel, keepsDriver, usageKindOfDriver } from "./usageScope";
 import { PROVIDER_ORDER } from "./usageProviders";
 
 /** Why a provider is listed but cannot run: switched off, or its program is missing. */
@@ -54,11 +54,7 @@ const optionKey = (key: string) => (key === REGISTRY_DRIVER ? OTHER_REGISTRY : k
 
 /** Empty selection keeps everything. */
 export function keepsProviderKey(selected: ReadonlySet<string>, key: string): boolean {
-  return (
-    selected.size === 0 ||
-    selected.has(optionKey(key)) ||
-    (selected.has(REGISTRY_DRIVER) && driverOfProviderKey(key) === REGISTRY_DRIVER)
-  );
+  return keepsDriver(selected, key);
 }
 
 export function keepsProviderSource(
@@ -220,20 +216,46 @@ export function accountProviderKeyResolver(
   instances: Iterable<ProviderAccountInstance>,
 ): (accountKey: string, fallbackName?: string | null) => string {
   const byAccount = new Map<string, string>();
+  const aliases = new Map<string, string | null>();
   for (const instance of instances) {
     const accountKey = usageAccountKey(instance);
     const key = providerFilterKeyOf(instance);
-    // A named agent beats the catch-all when two machines describe one account.
     if (!byAccount.has(accountKey) || byAccount.get(accountKey) === REGISTRY_DRIVER) {
       byAccount.set(accountKey, key);
     }
+    if (instance.driver !== REGISTRY_DRIVER || key === REGISTRY_DRIVER) continue;
+    // A successful probe changes the primary key. Keep historical identities
+    // without guessing when two different agents share an alias.
+    const email = instance.auth.email?.trim().toLowerCase();
+    const login = instance.auth.login?.trim().toLowerCase();
+    const fingerprint = instance.usageLimits?.credentialFingerprint;
+    for (const alias of [
+      `acpRegistry:instance:${instance.instanceId}`,
+      email && `acpRegistry:${email}`,
+      login && `acpRegistry:login:${login}`,
+      fingerprint && `acpRegistry:credential:${fingerprint}`,
+    ]) {
+      if (!alias) continue;
+      const previous = aliases.get(alias);
+      aliases.set(alias, previous === undefined || previous === key ? key : null);
+    }
   }
-  return (accountKey, fallbackName) =>
-    byAccount.get(accountKey) ??
-    providerFilterKeyOf({
-      driver: usageAccountKeyDriver(accountKey) as ServerProvider["driver"],
-      displayName: fallbackName ?? null,
-    });
+  return (accountKey, fallbackName) => {
+    // The subscription digest still identifies the agent if no machine
+    // currently has a reading. Never use the digest itself as a label.
+    if (accountKey.startsWith("acpRegistry:subscription:copilot:sha256:"))
+      return "acpRegistry:copilot";
+    const exact = byAccount.get(accountKey);
+    if (exact && exact !== REGISTRY_DRIVER) return exact;
+    return (
+      aliases.get(accountKey) ??
+      exact ??
+      providerFilterKeyOf({
+        driver: usageAccountKeyDriver(accountKey) as ServerProvider["driver"],
+        displayName: fallbackName ?? null,
+      })
+    );
+  };
 }
 
 /** A shared chart series is not a filter key. Keep each recorded source addressable. */
