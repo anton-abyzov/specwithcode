@@ -18,8 +18,18 @@ it("does not let a Replace all click approve a plan another window mirrored", ()
   expect(saved.replaceAll).toBe(true);
   expect(replaceAllReady(ready(), saved.replaceAllBasis)).toBe(true);
   expect(replaceAllReady(ready({ mirror: true }), saved.replaceAllBasis)).toBe(false);
-  // A pointer saved before the click recorded its choices approves as before.
-  expect(replaceAllReady(ready({ mirror: true }))).toBe(true);
+});
+
+it("requires review when the saved click cannot identify the destination contents", () => {
+  const legacy = ready({ destinationRevision: undefined });
+  const saved = replaceAllPointer(
+    { operationId: legacy.operationId, environmentId: "m3" } as never,
+    legacy,
+  );
+  expect(replaceAllReady(ready())).toBe(false);
+  expect(replaceAllReady(legacy, saved.replaceAllBasis)).toBe(false);
+  expect(replaceAllReady(ready(), saved.replaceAllBasis)).toBe(false);
+  expect(replaceAllReady(ready(), "null")).toBe(false);
 });
 
 const row = (first: string | null, second: string | null) => ({
@@ -131,5 +141,7 @@ it("does not let a Replace all click approve destination contents it never saw",
     false,
   );
   // So was one whose comparison names no contents at all.
-  expect(replaceAllReady(ready({ rows: answered }), basis)).toBe(false);
+  expect(replaceAllReady(ready({ rows: answered, destinationRevision: undefined }), basis)).toBe(
+    false,
+  );
 });

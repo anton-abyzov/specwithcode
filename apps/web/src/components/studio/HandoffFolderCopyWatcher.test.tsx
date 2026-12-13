@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import { currentCopyActivities, resetCopyActivityForTests } from "../../studio/folderCopyActivity";
 import { resetSealedRoutes } from "../../studio/copySecretsRoute";
+import { replaceAllBasis } from "./handoffCopyAuto";
 import { HandoffFolderCopyWatcher } from "./HandoffFolderCopyWatcher";
 import {
   publishLocalProjectMembership,
@@ -189,9 +190,20 @@ const row = (overrides: Record<string, unknown> = {}) => ({
 });
 const previewed = (rows: unknown[], decisionsNeeded = 0) => ({
   ...copyStatus("previewed"),
+  destinationRevision: "seen",
+  selection: [],
   rows,
   disk: null,
   totals: { filesToMove: 1, bytesToMove: 1, bytesPresent: 0, decisionsNeeded },
+});
+const reviewedReplacement = () => ({
+  replaceAll: true,
+  replaceAllBasis: replaceAllBasis(
+    previewed(
+      [row({ status: "diverged", choices: ["take-theirs"], needsDecision: true })],
+      1,
+    ) as never,
+  ),
 });
 const renderWatcher = () =>
   act(async () =>
@@ -372,7 +384,7 @@ it("approves a Replace all left running once the re-compare has nothing open, an
   vi.useFakeTimers();
   try {
     state.sourceAccess = "granted";
-    pointer({ replaceAll: true });
+    pointer(reviewedReplacement());
     const calls: string[] = [];
     let destination: "comparing" | "previewed" | "applied" = "comparing";
     state.handlers.copyStatus = () =>
@@ -420,6 +432,25 @@ it("approves a Replace all left running once the re-compare has nothing open, an
           "2 worktrees with uncommitted changes stayed on M4. 1 secret-like file (.env and similar) stayed on M4. To send them, copy again with Secrets ticked.",
       },
     ]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("requests review for a settled replacement saved without its original comparison", async () => {
+  vi.useFakeTimers();
+  try {
+    state.sourceAccess = "granted";
+    pointer({ replaceAll: true, auto: true });
+    state.handlers.copyStatus = () =>
+      previewed([row({ status: "diverged", choices: ["take-theirs"], decision: "take-theirs" })]);
+    const approve = vi.fn();
+    state.handlers.copyApprove = approve;
+    await renderWatcher();
+    await act(async () => vi.advanceTimersByTimeAsync(4000));
+    expect(approve).not.toHaveBeenCalled();
+    expect(readPointer()).not.toHaveProperty("replaceAll");
+    expect(state.toasts).toMatchObject([{ title: expect.stringContaining("review") }]);
   } finally {
     vi.useRealTimers();
   }
@@ -528,7 +559,7 @@ const recordSecrets = () => {
 
 it.each([
   { how: "a one-click copy", saved: { auto: true } },
-  { how: "a Replace all left running", saved: { replaceAll: true } },
+  { how: "a Replace all left running", saved: reviewedReplacement() },
 ])(
   "with the dialog closed, sends every detected secret file of $how and approves with all of them",
   async ({ saved }) => {
@@ -872,7 +903,7 @@ it.each([
     state.sourceAccess = access;
     // The review showed the denied window's warning when Replace all was clicked.
     pointer({
-      replaceAll: true,
+      ...reviewedReplacement(),
       secrets: { included: true, out: [] },
       ...(access === "denied" ? { secretsStay: true } : {}),
     });

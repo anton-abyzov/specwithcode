@@ -38,6 +38,7 @@ export const copyStatus = (state: string, overrides: Record<string, unknown> = {
   title: "Project",
   selection: DEFAULT_COPY_SELECTION,
   mirror: false,
+  ...(state === "previewed" ? { destinationRevision: "seen" } : {}),
   state,
   failedStep: null,
   error: null,
