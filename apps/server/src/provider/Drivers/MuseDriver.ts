@@ -346,14 +346,14 @@ export const MuseDriver: ProviderDriver<MuseSettings, MuseDriverEnv> = {
         const listed = (catalog: unknown) =>
           account?.noPlan ? [] : museModels(catalog, Boolean(limits || account?.plan), apiKey);
         let models = listed(probed.success.catalog);
-        // Signed in and no list: the host has no catalog on disk yet. A host
+        // API keys have no CLI login. Either route can warm an empty catalog. A host
         // reads the catalog when it starts, so a new one is asked afterwards.
         if (models.length > 0) {
           // A list that was here and goes later is not fetched by a timed check:
           // the row then says to choose Check again. A list left on disk by an
           // account that is signed out says nothing about the next sign-in.
           if (account?.signedIn !== false) modelListAsked = true;
-        } else if (account?.signedIn === true && !account.noPlan && !modelListAsked) {
+        } else if (!modelListAsked && (apiKey || (account?.signedIn === true && !account.noPlan))) {
           modelListAsked = true;
           yield* downloadModelList;
           const again = yield* probe;

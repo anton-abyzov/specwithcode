@@ -140,7 +140,7 @@ import { makeProviderFailure, makeProviderRetryTurnItem } from "../ProviderFailu
 import { advisorGatewayFailure } from "../AdvisorGateway.ts";
 import { limitReplyTurnFailure, usageLimitErrorFailure } from "./acpLimitReply.ts";
 import { modelUnavailableTurnFailure } from "./acpModelUnavailableReply.ts";
-import { nativeHistoryInvalidFailure } from "./acpHistoryError.ts";
+import { isNativeHistoryInvalidError, nativeHistoryInvalidFailure } from "./acpHistoryError.ts";
 import { acpSelectionTransition } from "../ProviderSelectionTransition.ts";
 import {
   decideToolItemPersist,
@@ -1504,7 +1504,7 @@ function acpReplyFailure(
 interface ActiveAcpTurn {
   readonly input: ProviderAdapter.ProviderAdapterV2TurnInput;
   readonly providerTurnId: OrchestrationV2ProviderTurn["id"];
-  readonly nativeThreadId: string;
+  nativeThreadId: string;
   readonly nativeTurnId: string;
   readonly startedAt: DateTime.Utc;
   readonly completed: Deferred.Deferred<void, never>;
@@ -4246,6 +4246,9 @@ export function makeAcpAdapterV2(
           });
         });
 
+        // Only replay visible conversation from the session being replaced. The
+        // snapshot can also contain thought chunks and updates from other sessions.
+        const replaySession = new WeakMap<OrchestrationV2ConversationMessage, string>();
         const appendLoadedHistory = (
           notification: EffectAcpSchema.SessionNotification,
           role: "user" | "assistant" | "thought",
@@ -4293,6 +4296,7 @@ export function makeAcpAdapterV2(
                 createdAt: previous?.createdAt ?? now,
                 updatedAt: now,
               });
+              if (role !== "thought") replaySession.set(messages.get(key)!, notification.sessionId);
               return {
                 order: current.order.includes(key) ? current.order : [...current.order, key],
                 messages,
@@ -7305,6 +7309,16 @@ export function makeAcpAdapterV2(
           });
           const updatedProviderThread: OrchestrationV2ProviderThread = {
             ...context.input.providerThread,
+            ...(context.nativeThreadId === context.input.providerThread.nativeThreadRef?.nativeId
+              ? {}
+              : {
+                  nativeThreadRef: {
+                    driver,
+                    nativeId: context.nativeThreadId,
+                    strength: "strong" as const,
+                  },
+                  nativeConversationHeadRef: null,
+                }),
             providerSessionId: input.providerSessionId,
             status: "active",
             lastRunOrdinal: context.input.runOrdinal,
@@ -7844,7 +7858,7 @@ export function makeAcpAdapterV2(
               }
               return;
             }
-            const promptGeneration = yield* Ref.get(runtimeCallbackGeneration);
+            let promptGeneration = yield* Ref.get(runtimeCallbackGeneration);
             const { projectAdditionalDirectories } = turnInput;
             const promptOptions =
               projectAdditionalDirectories === undefined
@@ -7870,11 +7884,103 @@ export function makeAcpAdapterV2(
               return entry;
             })();
             yield* runtime.prompt({ prompt: promptParts!.prompt }, promptOptions).pipe(
+              // Only retry a rejected restore before the coordinator has acted.
+              // A second rejection falls through to the normal terminal handler.
+              Effect.catchCause((cause) =>
+                Effect.gen(function* () {
+                  const error = Cause.squash(cause);
+                  const message = unknownRecord(error)?.errorMessage;
+                  if (
+                    !turnInput.runtimePolicy.isCoordinator ||
+                    Cause.hasInterrupts(cause) ||
+                    flavor.promptFailureIsTyped?.(error) ||
+                    sessionTotals !== undefined ||
+                    !isNativeHistoryInvalidError(
+                      typeof message === "string" ? message : String(error),
+                    )
+                  ) {
+                    return yield* Effect.failCause(cause);
+                  }
+                  const retry = yield* runtimeTransitionPermit.withPermit(
+                    Effect.gen(function* () {
+                      if (
+                        context.finalized ||
+                        context.interrupted ||
+                        (yield* Ref.get(activeTurn)) !== context ||
+                        (yield* Ref.get(runtimeCallbackGeneration)) !== promptGeneration ||
+                        (yield* Ref.get(freshNativeSessionIds)).has(requestedSessionId) ||
+                        context.itemOrdinals.size ||
+                        context.tools.size ||
+                        hasDeferredBackgroundWork(context)
+                      ) {
+                        return null;
+                      }
+                      const saved = yield* Ref.get(snapshot);
+                      const history = saved.order
+                        .flatMap((key) => {
+                          const entry = saved.messages.get(key);
+                          return entry && replaySession.get(entry) === requestedSessionId
+                            ? [entry.role + ": " + entry.text]
+                            : [];
+                        })
+                        .join("\n")
+                        .slice(-32000);
+                      if (!history) return null;
+                      const fresh = yield* startReplacementAcpRuntime(
+                        turnInput.threadId,
+                        (candidate) =>
+                          Effect.gen(function* () {
+                            promptGeneration = yield* Ref.get(runtimeCallbackGeneration);
+                            context.nativeThreadId = candidate.sessionId;
+                            context.contextUsage = null;
+                            context.nativeMetadata = null;
+                            yield* Ref.update(poisonedNativeSessionIds, (ids) =>
+                              new Set(ids).add(requestedSessionId),
+                            );
+                            yield* Ref.update(freshNativeSessionIds, (ids) =>
+                              new Set(ids).add(candidate.sessionId),
+                            );
+                            yield* Ref.set(activeSessionId, candidate.sessionId);
+                            yield* Ref.set(activeSessionSetup, candidate);
+                            yield* Ref.set(activeSelection, null);
+                            yield* Ref.set(activeInteractionMode, null);
+                          }),
+                      );
+                      yield* configureSession(
+                        fresh,
+                        turnInput.modelSelection,
+                        turnInput.runtimePolicy,
+                      );
+                      yield* synchronizeAcpPermissions(
+                        runtime,
+                        turnInput.runtimePolicy.runtimeMode,
+                      );
+                      yield* Ref.set(activeSelection, turnInput.modelSelection);
+                      yield* Ref.set(
+                        activeInteractionMode,
+                        turnInput.runtimePolicy.interactionMode,
+                      );
+                      const parts = yield* resolvePromptParts(turnInput, fresh.sessionId);
+                      parts.prompt.unshift({
+                        type: "text",
+                        text:
+                          "Prior conversation for context only:\n" +
+                          history +
+                          "\nEnd of prior conversation.\n",
+                      });
+                      return parts;
+                    }),
+                  );
+                  if (!retry || context.interrupted || context.finalized)
+                    return yield* Effect.failCause(cause);
+                  return yield* runtime.prompt({ prompt: retry.prompt }, promptOptions);
+                }),
+              ),
               Effect.tap(() =>
                 Ref.update(promptInstructionStates, (current) => {
                   if (promptParts?.instructionState === undefined) return current;
                   const updated = new Map(current);
-                  updated.set(requestedSessionId, promptParts.instructionState);
+                  updated.set(context.nativeThreadId, promptParts.instructionState);
                   return updated;
                 }),
               ),
@@ -8019,7 +8125,9 @@ export function makeAcpAdapterV2(
                     // the runtime so the next turn starts fresh with a
                     // context handoff.
                     const historyOrigin = {
-                      restored: !(yield* Ref.get(freshNativeSessionIds)).has(requestedSessionId),
+                      restored: !(yield* Ref.get(freshNativeSessionIds)).has(
+                        context.nativeThreadId,
+                      ),
                     };
                     const historyError =
                       failure.class === "provider_error" && !typedFailure
@@ -8028,7 +8136,7 @@ export function makeAcpAdapterV2(
                         : null;
                     if (historyError !== null) {
                       yield* Ref.update(poisonedNativeSessionIds, (current) =>
-                        new Set(current).add(requestedSessionId),
+                        new Set(current).add(context.nativeThreadId),
                       );
                       yield* Ref.set(runtimeRestartRequired, true);
                     }

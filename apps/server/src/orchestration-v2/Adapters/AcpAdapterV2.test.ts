@@ -2377,9 +2377,8 @@ describe("AcpAdapterV2", () => {
     }).pipe(Effect.provide(layerTest), Effect.scoped),
   );
 
-  it.live(
-    "retires a native session whose restored history the model rejects and recovers on a fresh one",
-    () =>
+  for (const scenario of ["worker", "coordinator", "repeat"] as const) {
+    it.live("recovers a rejected native history: " + scenario, () =>
       Effect.gen(function* () {
         const childProcessSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;
         const fileSystem = yield* FileSystem.FileSystem;
@@ -2391,6 +2390,7 @@ describe("AcpAdapterV2", () => {
           new URL("../../../scripts/acp-mock-agent.ts", import.meta.url),
         );
         const instanceId = ProviderInstanceId.make("acp-test-poisoned-history");
+        const log = yield* fileSystem.makeTempFileScoped({});
         const adapter = makeAcpAdapterV2({
           crypto: yield* Crypto.Crypto,
           instanceId,
@@ -2400,7 +2400,17 @@ describe("AcpAdapterV2", () => {
             makeRuntime: makeMockRuntime({
               childProcessSpawner,
               mockAgentPath,
-              environment: { STUDIO_ACP_FAIL_PROMPT_ON_LOADED_SESSION: "1" },
+              environment: {
+                STUDIO_ACP_REQUEST_LOG_PATH: log,
+                STUDIO_ACP_FAIL_PROMPT_ON_LOADED_SESSION: "1",
+                ...(scenario === "repeat"
+                  ? {
+                      STUDIO_ACP_FAIL_PROMPT: "1",
+                      STUDIO_ACP_FAIL_PROMPT_MESSAGE:
+                        "Function call is missing a thought_signature",
+                    }
+                  : {}),
+              },
             }),
           },
           fileSystem,
@@ -2410,6 +2420,7 @@ describe("AcpAdapterV2", () => {
         });
         const threadId = ThreadId.make("thread-acp-poisoned-history");
         const runtimePolicy = ProviderAdapterV2RuntimePolicy.make({
+          isCoordinator: scenario !== "worker",
           runtimeMode: "full-access",
           interactionMode: "default",
           cwd: process.cwd(),
@@ -2440,12 +2451,37 @@ describe("AcpAdapterV2", () => {
             ordinal: 1,
           }),
         );
-        const firstTerminal = Array.from(
+        const events = Array.from(
           yield* runtime.events.pipe(
             Stream.takeUntil((event) => event.type === "turn.terminal"),
             Stream.runCollect,
           ),
-        ).find((event) => event.type === "turn.terminal");
+        );
+        const firstTerminal = events.find((event) => event.type === "turn.terminal");
+        if (scenario !== "worker") {
+          const prompts = (yield* fileSystem.readFileString(log))
+            .trim()
+            .split("\n")
+            .map((line) => JSON.parse(line))
+            .filter((request) => request.method === "session/prompt");
+          assert.lengthOf(prompts, 2);
+          assert.notEqual(prompts[1].params.sessionId, "poisoned-session");
+          assert.include(JSON.stringify(prompts[1].params.prompt), "user: replay");
+          assert.include(JSON.stringify(prompts[1].params.prompt), "test prompt");
+          assert.equal(
+            events.filter((event) => event.type === "provider_thread.updated").at(-1)
+              ?.providerThread.nativeThreadRef?.nativeId,
+            prompts[1].params.sessionId,
+          );
+          if (scenario === "coordinator") {
+            assert.equal(firstTerminal?.status, "completed");
+          } else {
+            assert.equal(firstTerminal?.status, "failed");
+            assert.equal(firstTerminal?.failure?.code, "native_history_invalid");
+            assert.include(firstTerminal?.failure?.message ?? "", "Send the message again");
+          }
+          return;
+        }
         assert.equal(firstTerminal?.status, "failed");
         if (firstTerminal?.type !== "turn.terminal") return yield* Effect.die("Missing terminal");
         assert.equal(firstTerminal.failure?.code, "native_history_invalid");
@@ -2482,8 +2518,8 @@ describe("AcpAdapterV2", () => {
         ).find((event) => event.type === "turn.terminal");
         assert.equal(secondTerminal?.status, "completed");
       }).pipe(Effect.provide(layerTest), Effect.scoped),
-  );
-
+    );
+  }
   it.live("cleans detached fixtures when an assertion aborts the test scope", () =>
     Effect.gen(function* () {
       if ((yield* HostProcessPlatform) !== "linux") return;
