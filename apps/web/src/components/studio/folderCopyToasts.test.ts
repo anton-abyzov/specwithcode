@@ -113,4 +113,6 @@ it("offers Review once for a copy closed at its review, until used or reopened (
   expect(toasts.closed).toEqual(["toast-1"]);
   offerCopyReview("m4:source", waiting);
   expect(toasts.added).toHaveLength(2);
+  syncCopyToasts(new Map(), new Map());
+  expect(toasts.closed).toEqual(["toast-1", "toast-2"]);
 });

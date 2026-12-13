@@ -10,7 +10,7 @@ import {
   type CopyActivity,
 } from "../../studio/folderCopyActivity";
 import { Button } from "../ui/button";
-import { CopyPhaseTrack, useCopyRate } from "./CopyProgressPanel";
+import { CopyPhaseTrack } from "./CopyProgressPanel";
 import { useCancelWaitingCopy } from "./useCopyReview";
 
 /**
@@ -94,9 +94,10 @@ export function FolderCopyBanner({
  * progressbar carries the value for anyone who asks.
  */
 function LiveTitle({ activity }: { readonly activity: CopyActivity }) {
-  const full = copyActivityText(activity);
+  const full = copyActivityText({ ...activity, rate: null });
   const still = copyActivityText({
     ...activity,
+    rate: null,
     fraction: null,
     ...(activity.progress ? { progress: { ...activity.progress, fraction: null } } : {}),
   });
@@ -112,7 +113,7 @@ function LiveTitle({ activity }: { readonly activity: CopyActivity }) {
 
 function BannerProgress({ activity }: { readonly activity: CopyActivity }) {
   const view = activity.progress ?? null;
-  const rate = useCopyRate(view);
+  const rate = activity.rate ?? null;
   if (!view) {
     const percent = activity.fraction === null ? null : Math.round(activity.fraction * 100);
     return (

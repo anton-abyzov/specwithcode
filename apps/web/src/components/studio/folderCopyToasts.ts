@@ -41,7 +41,7 @@ export function leftText(view: Pick<CopyProgressView, "bytes" | "files">): strin
 /** "Copy to m5: 42% done": the whole copy, the same share the bar fills. */
 export function copyToastTitle(activity: CopyActivity): string {
   const fraction = overallFraction(activity);
-  if (fraction === null || !activity.progress) return copyActivityText(activity);
+  if (fraction === null || !activity.progress) return copyActivityText({ ...activity, rate: null });
   const verb = activity.move ? "Hand off" : "Copy";
   return `${verb} to ${activity.machine}: ${Math.floor(fraction * 100)}% done`;
 }
@@ -94,6 +94,8 @@ export function syncCopyToasts(
   activities: ReadonlyMap<string, CopyActivity>,
   watches: ReadonlyMap<string, CopyWatch>,
 ): void {
+  for (const key of reviewToasts.keys())
+    if (!activities.get(key)?.waiting) closeCopyReviewToast(key);
   for (const [key, id] of open) {
     const activity = activities.get(key);
     if (watches.has(key) && activity && !activity.waiting) continue;

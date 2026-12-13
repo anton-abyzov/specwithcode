@@ -291,6 +291,7 @@ export function HandoffFolderCopy({
     environmentId: project.environmentId,
     projectId: project.id,
     stage,
+    replanning: repositories.replanning,
     working,
     mode,
     machine,

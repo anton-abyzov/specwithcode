@@ -25,6 +25,7 @@ import {
   type CopyActivity,
 } from "../../studio/folderCopyActivity";
 import { toastManager } from "../ui/toast";
+import { repositoryDecisionPending } from "./useRepositoryReplan";
 import { offerCopyReview } from "./folderCopyToasts";
 import { notifyCopyReview } from "../../notificationConnection";
 import { projectAlertsAllowedHere } from "../../notificationProjectScope";
@@ -668,6 +669,7 @@ export function HandoffFolderCopyWatcher({
     const check = async (saved: PendingCopy): Promise<boolean> => {
       // A cancelled copy only waits for the dialog to retell the source; never announce it.
       if (saved.cancelled) return false;
+      if (repositoryDecisionPending(operationId)) return true;
       const { commands, machineLabel, sourceLabel } = latest.current;
       const machine = machineLabel(saved.environmentId);
       const destination = await commands.status({
@@ -692,7 +694,9 @@ export function HandoffFolderCopyWatcher({
             saved.environmentId,
             saved.existingDestination,
             sourceLabel,
-            measuring?._tag === "Success" ? measuring.value.progress : null,
+            measuring?._tag === "Success" && measuring.value.state === "building"
+              ? measuring.value.progress
+              : null,
           ),
         );
         setCopyActivity(activityKey, activity);

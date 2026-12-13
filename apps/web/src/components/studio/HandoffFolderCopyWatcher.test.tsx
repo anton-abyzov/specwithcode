@@ -9,6 +9,7 @@ import {
   publishLocalProjectMembership,
   setNotificationProjectScope,
 } from "../../notificationProjectScope";
+import { sendRepositoryDecision } from "./useRepositoryReplan";
 import { closeCopyReviewToast } from "./folderCopyToasts";
 
 const state = vi.hoisted(() => ({
@@ -1432,14 +1433,43 @@ it.each([false, true])(
   },
 );
 
+it("waits for the final repository choices before announcing a review", async () => {
+  vi.useFakeTimers();
+  let release!: () => void;
+  const pending = sendRepositoryDecision(
+    "00000000-0000-4000-8000-000000000009",
+    () =>
+      new Promise<void>((resolve) => {
+        release = resolve;
+      }),
+  );
+  try {
+    pointer();
+    const read = vi.fn(() => copyStatus("scanning"));
+    state.handlers.copyStatus = read;
+    await renderWatcherFrom("M4");
+    await act(async () => vi.advanceTimersByTimeAsync(2000));
+    expect(read).not.toHaveBeenCalled();
+    release();
+    await pending;
+    await act(async () => vi.advanceTimersByTimeAsync(2000));
+    expect(read).toHaveBeenCalled();
+  } finally {
+    release();
+    await pending;
+    vi.useRealTimers();
+  }
+});
+
 it("follows the source reading files while the destination compares (1332 AC-03)", async () => {
   vi.useFakeTimers();
   try {
     resetCopyActivityForTests();
     pointer();
     state.handlers.copyStatus = () => copyStatus("scanning");
+    let building = true;
     state.handlers.copySourceStatus = () => ({
-      state: "building",
+      state: building ? "building" : "ready",
       summary,
       error: null,
       progress: {
@@ -1457,6 +1487,9 @@ it("follows the source reading files while the destination compares (1332 AC-03)
       step: "Reading files on M4",
       files: { done: 469, total: 121_868 },
     });
+    building = false;
+    await act(async () => vi.advanceTimersByTimeAsync(2000));
+    expect(currentCopyActivities().get("m4:source")?.progress?.step).toBe("Comparing with M3");
   } finally {
     vi.useRealTimers();
   }

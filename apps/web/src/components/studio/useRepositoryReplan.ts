@@ -5,6 +5,22 @@ import { REPOSITORY_SETTLE_MS } from "./handoffFolderCopyRules";
 import type { RepositoryChoices } from "./handoffCopySecrets";
 import { messageOf } from "./useCoordinatorTransfer";
 
+// A dialog can close while its last choice is on the way to the destination.
+// Until that request settles, polling could still return the previous preview.
+const decisions = new Map<string, number>();
+export const repositoryDecisionPending = (operationId: string) => decisions.has(operationId);
+
+export async function sendRepositoryDecision(operationId: string, send: () => Promise<void>) {
+  decisions.set(operationId, (decisions.get(operationId) ?? 0) + 1);
+  try {
+    await send();
+  } finally {
+    const remaining = decisions.get(operationId)! - 1;
+    if (remaining) decisions.set(operationId, remaining);
+    else decisions.delete(operationId);
+  }
+}
+
 /** What a re-compare needs from the dialog, read when it runs: the dialog defines these later. */
 export interface RepositoryReplanSteps {
   readonly latestPending: RefObject<PendingCopy | null>;
@@ -50,7 +66,9 @@ export function useRepositoryReplan(steps: () => RepositoryReplanSteps) {
         if (!sent || !saved) break;
         const environmentId = saved.environmentId as EnvironmentId;
         if (saved.replaceAll) withoutReplaceAll(saved);
-        await sendChoices(environmentId, saved.operationId, sent);
+        await sendRepositoryDecision(saved.operationId, () =>
+          sendChoices(environmentId, saved.operationId, sent),
+        );
         const next = await pollCopy(environmentId, saved.operationId);
         // Clicks made while comparing go out in one more round.
         if (draft.current !== sent) continue;

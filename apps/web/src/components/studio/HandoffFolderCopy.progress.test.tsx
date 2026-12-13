@@ -8,6 +8,8 @@ import {
   copyStatus,
   findButton,
   newRow,
+  onBusyChange,
+  onChoices,
   summary,
   type FixtureOptions,
 } from "./HandoffFolderCopy.testkit";
@@ -84,7 +86,10 @@ let root: Root;
 let container: HTMLDivElement;
 let statuses: Array<Record<string, unknown>>;
 const names = () => state.calls.map(([name]) => name);
-const settle = (ms = 0) => act(async () => new Promise((resolve) => setTimeout(resolve, ms)));
+const settle = (ms = 0) =>
+  act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
 const mount = (overrides: FixtureOptions = {}) =>
   act(async () => root.render(<CopyFixture {...overrides} />));
 const track = () => container.querySelector<HTMLElement>('[data-slot="copy-phase-track"]');
@@ -104,6 +109,7 @@ const pointer = (extra: Record<string, unknown> = {}) =>
 
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  vi.useFakeTimers();
   vi.clearAllMocks();
   localStorage.clear();
   state.calls = [];
@@ -121,6 +127,7 @@ beforeEach(() => {
 });
 afterEach(async () => {
   await act(async () => root.unmount());
+  vi.useRealTimers();
   container.remove();
 });
 
@@ -146,9 +153,13 @@ it("shows the track while a Clone or Skip change compares again on Review (AC-01
     "Comparing again with your choices…",
   );
   expect(track()?.getAttribute("data-phase")).toBe("measure");
+  expect(onBusyChange).toHaveBeenLastCalledWith(true);
+  expect(onChoices).toHaveBeenLastCalledWith(expect.objectContaining({ review: false }));
   expect(panel.textContent).toContain("You can close this window");
   expect(container.querySelector('[data-slot="copy-preview"]')).not.toBeNull();
   await settle(600);
+  expect(onBusyChange).toHaveBeenLastCalledWith(false);
+  expect(onChoices).toHaveBeenLastCalledWith(expect.objectContaining({ review: true }));
   expect(container.querySelector('[data-slot="copy-recompare"]')).toBeNull();
 });
 

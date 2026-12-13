@@ -325,6 +325,7 @@ describe("in-flight batch budget", () => {
 
 describe("full batches in flight (1332 AC-08)", () => {
   it("pulls 8 full 64 MiB batches at once", async () => {
+    expect(BATCH_CONCURRENCY).toBe(8);
     const staging = NodePath.join(base, "staging-full-batches");
     NodeFS.mkdirSync(staging, { recursive: true });
     const chunksPerBatch = MAX_BATCH_BYTES / CHUNK_SIZE;
@@ -349,7 +350,7 @@ describe("full batches in flight (1332 AC-08)", () => {
         inFlight += 1;
         most = Math.max(most, inFlight);
         if (most >= BATCH_CONCURRENCY) release();
-        await Promise.race([gate, new Promise((resolve) => setTimeout(resolve, 2_000))]);
+        await gate;
         inFlight -= 1;
         return hashes.map((sha256) => ({ sha256, status: CHUNK_CHANGED, data: Buffer.alloc(0) }));
       },
