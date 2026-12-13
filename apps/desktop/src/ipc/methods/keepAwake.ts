@@ -6,10 +6,12 @@ import {
   keepAwakeAllowedOnPower,
   type DesktopKeepAwakeState,
 } from "@specweave-studio/contracts";
+import { HostProcessPlatform } from "@specweave-studio/shared/hostProcess";
 import * as Electron from "electron";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Schedule from "effect/Schedule";
+import * as Semaphore from "effect/Semaphore";
 import * as Schema from "effect/Schema";
 
 import * as DesktopIpc from "../DesktopIpc.ts";
@@ -61,9 +63,18 @@ export function linuxPower(supplies: readonly string[]): LinuxPower | null {
     const value = row.POWER_SUPPLY_CAPACITY;
     return value && /^\d{1,3}$/.test(value) ? Number(value) : NaN;
   });
+  // Combine packs by their present full energy when available. On machines
+  // exposing only percentages each present pack contributes equally.
+  const full = batteries.map((row) => Number(row.POWER_SUPPLY_ENERGY_FULL));
+  const weights = full.every((value) => Number.isFinite(value) && value > 0)
+    ? full
+    : full.map(() => 1);
+  const percent =
+    levels.reduce((total, level, index) => total + level * weights[index]!, 0) /
+    weights.reduce((a, b) => a + b, 0);
   return {
     onBattery: !adapter && (discharging || !charging),
-    level: levels.every((level) => level <= 100) ? Math.min(...levels) / 100 : null,
+    level: levels.every((level) => level <= 100) ? percent / 100 : null,
   };
 }
 
@@ -145,7 +156,11 @@ export const installKeepAwake = Effect.fn("desktop.ipc.installKeepAwake")(functi
   const ipc = yield* DesktopIpc.DesktopIpc;
   // "prevent-app-suspension" keeps the system from idle sleep but lets the
   // display sleep; lid close still sleeps, which is the user's call.
-  let power = process.platform === "linux" ? yield* readLinuxPower : null;
+  const linux = (yield* HostProcessPlatform) === "linux";
+  const fileSystem = yield* FileSystem.FileSystem;
+  const readPower = readLinuxPower.pipe(Effect.provideService(FileSystem.FileSystem, fileSystem));
+  const lock = yield* Semaphore.make(1);
+  let power: LinuxPower | null = null;
   const controller = makeKeepAwakeController(
     {
       start: () => Electron.powerSaveBlocker.start("prevent-app-suspension"),
@@ -156,19 +171,22 @@ export const installKeepAwake = Effect.fn("desktop.ipc.installKeepAwake")(functi
     () => Electron.powerMonitor.isOnBatteryPower(),
     () => power,
   );
-  if (process.platform === "linux") {
-    yield* readLinuxPower.pipe(
-      Effect.tap((next) =>
-        Effect.sync(() => {
-          power = next;
-          controller.resync();
-        }),
-      ),
-      Effect.repeat(Schedule.spaced("15 seconds")),
-      Effect.forkScoped,
-    );
+  // Serialize reads with incoming reports so a slow poll cannot overwrite a
+  // newer result. The timer also covers systems that emit no power events.
+  const refresh = linux
+    ? Effect.map(readPower, (next) => {
+        power = next;
+      })
+    : Effect.void;
+  const update = lock.withPermits(1)(Effect.andThen(refresh, Effect.sync(controller.resync)));
+  if (linux) {
+    yield* update.pipe(Effect.repeat(Schedule.spaced("15 seconds")), Effect.forkScoped);
   }
-  const resync = () => controller.resync();
+  const runFork = Effect.runForkWith(yield* Effect.context<never>());
+  const resync = () => {
+    if (linux) runFork(update);
+    else controller.resync();
+  };
   yield* Effect.acquireRelease(
     Effect.sync(() => {
       Electron.powerMonitor.on("on-battery", resync);
@@ -187,24 +205,29 @@ export const installKeepAwake = Effect.fn("desktop.ipc.installKeepAwake")(functi
       payload: KeepAwakeReport,
       result: KeepAwakeState,
       handler: (report, event) =>
-        Effect.sync(() => {
-          if (event === undefined) return controller.state();
-          const senderId = event.sender.id;
-          if (!watched.has(senderId)) {
-            const contents = Electron.webContents.fromId(senderId);
-            if (contents === undefined) return controller.state();
-            watched.add(senderId);
-            const forget = () => {
-              watched.delete(senderId);
-              controller.release(senderId);
-            };
-            contents.once("destroyed", forget);
-            // A crashed window is not destroyed; its report must not keep the machine awake.
-            // A reloaded window reports again and is watched afresh.
-            contents.once("render-process-gone", forget);
-          }
-          return controller.set(senderId, report);
-        }),
+        lock.withPermits(1)(
+          Effect.andThen(
+            refresh,
+            Effect.sync(() => {
+              if (event === undefined) return controller.state();
+              const senderId = event.sender.id;
+              if (!watched.has(senderId)) {
+                const contents = Electron.webContents.fromId(senderId);
+                if (contents === undefined) return controller.state();
+                watched.add(senderId);
+                const forget = () => {
+                  watched.delete(senderId);
+                  controller.release(senderId);
+                };
+                contents.once("destroyed", forget);
+                // A crashed window is not destroyed; its report must not keep the machine awake.
+                // A reloaded window reports again and is watched afresh.
+                contents.once("render-process-gone", forget);
+              }
+              return controller.set(senderId, report);
+            }),
+          ),
+        ),
     }),
   );
   yield* Effect.addFinalizer(() => Effect.sync(controller.releaseAll));

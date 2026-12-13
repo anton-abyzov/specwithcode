@@ -11,6 +11,7 @@ const KEEP_AWAKE_REASK_MS = 30_000;
 import {
   countLocalWorking,
   batteryReading,
+  batteryNoticeReady,
   showsBatteryNotice,
   keepAwakeBatteryNotice,
   makeBatteryNoticeMemory,
@@ -35,19 +36,21 @@ function useBattery(enabled: boolean): {
   const [level, setLevel] = useState<number | null>(null);
   const [charging, setCharging] = useState<boolean | null>(null);
   const [ready, setReady] = useState(false);
+  const supported =
+    typeof (navigator as Navigator & { getBattery?: unknown }).getBattery === "function";
   useEffect(() => {
     if (!enabled) return;
     const getBattery = (navigator as Navigator & { getBattery?: () => Promise<BatteryManagerLike> })
       .getBattery;
-    if (typeof getBattery !== "function") {
-      setReady(true);
-      return;
-    }
+    if (typeof getBattery !== "function") return;
     let battery: BatteryManagerLike | null = null;
     let disposed = false;
+    let hasReading = false;
     const read = () => {
       if (battery === null) return;
-      setLevel(batteryReading(battery.level, battery.charging));
+      const reading = batteryReading(battery.level, battery.charging, hasReading);
+      if (reading !== null) hasReading = true;
+      setLevel(reading);
       setCharging(battery.charging);
       setReady(true);
     };
@@ -60,7 +63,9 @@ function useBattery(enabled: boolean): {
         manager.addEventListener("levelchange", read);
         manager.addEventListener("chargingchange", read);
       })
-      .catch(() => setReady(true));
+      .catch(() => {
+        if (!disposed) setReady(true);
+      });
     return () => {
       disposed = true;
       battery?.removeEventListener("levelchange", read);
@@ -68,7 +73,11 @@ function useBattery(enabled: boolean): {
     };
   }, [enabled]);
   // Whole percent steps, so a tiny drift does not re-send the report.
-  return { level: level === null ? null : Math.round(level * 100) / 100, charging, ready };
+  return {
+    level: level === null ? null : Math.round(level * 100) / 100,
+    charging,
+    ready: ready || !supported,
+  };
 }
 
 /**
@@ -128,6 +137,7 @@ export function KeepAwakeWhileWorking() {
     holding: boolean;
     onBattery: boolean;
     report: typeof report;
+    first: boolean;
   } | null>(null);
   useEffect(() => {
     const bridge = window.desktopBridge;
@@ -140,7 +150,8 @@ export function KeepAwakeWhileWorking() {
       void bridge
         ?.setKeepAwake?.(report)
         .then((state) => {
-          if (current && request === sequence && state) setPower({ ...state, report });
+          if (current && request === sequence && state)
+            setPower({ ...state, report, first: request === 1 });
         })
         .catch(() => undefined);
     };
@@ -153,7 +164,7 @@ export function KeepAwakeWhileWorking() {
       current = false;
       window.clearInterval(timer);
     };
-  }, [report, working]);
+  }, [report]);
 
   // Let go when the window stops caring: the setting goes off or it unmounts.
   useEffect(() => {
@@ -186,7 +197,7 @@ export function KeepAwakeWhileWorking() {
     }
     // Wait for the battery reading, so a first answer made without it never
     // says the wrong thing.
-    if (!speaks || !batteryReady) return;
+    if (!speaks || !batteryReady || !batteryNoticeReady(report, power)) return;
     const notice = keepAwakeBatteryNotice({
       onBattery: power.onBattery,
       holding: power.holding,

@@ -101,6 +101,19 @@ describe("Linux system power", () => {
     });
     expect(linuxPower([battery, mouse])).toEqual({ onBattery: true, level: null });
   });
+  it("combines dual battery packs by energy and falls back to mean capacity", () => {
+    const empty = battery + "\nPOWER_SUPPLY_CAPACITY=0";
+    const full = battery + "\nPOWER_SUPPLY_CAPACITY=100";
+    expect(linuxPower([empty, full])?.level).toBe(0.5);
+    expect(
+      linuxPower([
+        empty + "\nPOWER_SUPPLY_ENERGY_FULL=20000",
+        full + "\nPOWER_SUPPLY_ENERGY_FULL=60000",
+      ])?.level,
+    ).toBe(0.75);
+    expect(linuxPower([battery, full])?.level).toBeNull();
+  });
+
   it("resyncs the blocker on unplug and floor changes even with a stale full renderer reading", () => {
     let reading = linuxPower([adapter, battery]);
     const controller = makeKeepAwakeController(
