@@ -261,16 +261,35 @@ export const make = Effect.gen(function* () {
         })
         .pipe(Effect.mapError(fail("setReviewerRequest"))),
 
-    runAction: (input) =>
-      cli
+    runAction: (input) => {
+      if (
+        input.expectedHeadSha !== undefined &&
+        (input.action === "merge" || input.action === "enable-auto-merge") &&
+        input.mergeMethod === "rebase"
+      ) {
+        return Effect.fail(
+          new PullRequestProviderError({
+            provider: "gitlab",
+            operation: "runAction",
+            reason: "failed",
+            detail:
+              "GitLab cannot rebase and merge at a fixed commit. Rebase first and review the new commit.",
+          }),
+        );
+      }
+      return cli
         .runMergeRequestAction({
           cwd: input.cwd,
           repository: input.repository,
           number: input.number,
           action: input.action,
+          ...(input.expectedHeadSha === undefined
+            ? {}
+            : { expectedHeadSha: input.expectedHeadSha }),
           ...(input.mergeMethod === undefined ? {} : { mergeMethod: input.mergeMethod }),
         })
-        .pipe(Effect.mapError(fail("runAction"))),
+        .pipe(Effect.mapError(fail("runAction")));
+    },
 
     updateChangeRequest: (input) =>
       cli

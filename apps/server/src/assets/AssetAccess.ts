@@ -133,8 +133,9 @@ const fileExtension = (filePath: string) => {
  * Two names with no extension are not the same type: ".png" over ".html" would serve the page.
  */
 const sameFileType = (target: string, requested: string) => {
-  const extension = fileExtension(target);
-  return extension !== "" && extension === fileExtension(requested);
+  const canonical = (ext: string) => (ext === ".jpeg" ? ".jpg" : ext);
+  const extension = canonical(fileExtension(target));
+  return extension !== "" && extension === canonical(fileExtension(requested));
 };
 const htmlFilePreview = (filePath: string) =>
   /\.html?$/i.test(filePath) ? { htmlPreview: "file" as const } : {};

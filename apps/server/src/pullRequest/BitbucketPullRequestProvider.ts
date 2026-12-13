@@ -306,15 +306,30 @@ export const make = Effect.gen(function* () {
         })
         .pipe(Effect.mapError(fail("setReviewerRequest"))),
 
-    runAction: (input) =>
-      api
+    runAction: (input) => {
+      if (
+        input.expectedHeadSha !== undefined &&
+        (input.action === "merge" || input.action === "enable-auto-merge")
+      ) {
+        return Effect.fail(
+          new PullRequestProviderError({
+            provider: "bitbucket",
+            operation: "runAction",
+            reason: "failed",
+            detail:
+              "Bitbucket cannot pin this merge to the reviewed commit. Merge this pull request in Bitbucket.",
+          }),
+        );
+      }
+      return api
         .runAction({
           repository: input.repository,
           number: input.number,
           action: input.action,
           ...(input.mergeMethod === undefined ? {} : { mergeMethod: input.mergeMethod }),
         })
-        .pipe(Effect.mapError(fail("runAction"))),
+        .pipe(Effect.mapError(fail("runAction")));
+    },
 
     updateChangeRequest: (input) =>
       api

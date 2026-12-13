@@ -310,6 +310,35 @@ layer("GitLabPullRequestCli.layer", (it) => {
     }),
   );
 
+  it.effect("pins immediate and deferred merges to the reviewed commit", () =>
+    Effect.gen(function* () {
+      const cli = yield* GitLabPullRequestCli.GitLabPullRequestCli;
+      for (const action of ["merge", "enable-auto-merge"] as const) {
+        mockedExecute.mockReturnValueOnce(Effect.succeed(output("{}")));
+        yield* cli.runMergeRequestAction({
+          cwd: "/w",
+          repository: "acme/web",
+          number: 7,
+          action,
+          mergeMethod: "squash",
+          expectedHeadSha: "abc123",
+        });
+        const index = action === "merge" ? 0 : 1;
+        expect(argsOfCall(index).slice(0, 4)).toEqual([
+          "api",
+          "projects/acme%2Fweb/merge_requests/7/merge",
+          "--method",
+          "PUT",
+        ]);
+        expect(JSON.parse(callAt(index).stdin ?? "")).toEqual({
+          sha: "abc123",
+          auto_merge: index === 1,
+          squash: true,
+        });
+      }
+    }),
+  );
+
   it.effect("merges immediately rather than leaving auto-merge armed", () =>
     Effect.gen(function* () {
       mockedExecute.mockReturnValueOnce(Effect.succeed(output("")));

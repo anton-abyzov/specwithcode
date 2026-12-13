@@ -588,15 +588,30 @@ export const make = Effect.gen(function* () {
         return { revisions };
       }).pipe(Effect.mapError(fail("getFileRevisions"))),
 
-    runAction: (input) =>
-      cli
+    runAction: (input) => {
+      if (
+        input.expectedHeadSha !== undefined &&
+        (input.action === "merge" || input.action === "enable-auto-merge")
+      ) {
+        return Effect.fail(
+          new PullRequestProviderError({
+            provider: "azure-devops",
+            operation: "runAction",
+            reason: "failed",
+            detail:
+              "The Azure DevOps CLI cannot pin completion to the reviewed commit. Complete this pull request in Azure DevOps.",
+          }),
+        );
+      }
+      return cli
         .runPullRequestAction({
           cwd: input.cwd,
           number: input.number,
           action: input.action,
           ...(input.mergeMethod === undefined ? {} : { mergeMethod: input.mergeMethod }),
         })
-        .pipe(Effect.mapError(fail("runAction"))),
+        .pipe(Effect.mapError(fail("runAction")));
+    },
 
     updateChangeRequest: (input) =>
       cli
