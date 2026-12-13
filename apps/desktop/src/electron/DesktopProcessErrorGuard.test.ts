@@ -480,7 +480,28 @@ describe("installDesktopProcessErrorGuards", () => {
       [unreadable, "ambiguous"],
       [cycle, "ambiguous"],
       [new AggregateError([reset, new Error("unknown")]), "ambiguous"],
-      [new AggregateError(Array(1050).fill(reset)), "ambiguous"],
+      [new AggregateError([reset, reset]), "network"],
+      [Object.assign(new AggregateError([reset]), { code: "ENOENT" }), "fatal"],
+      [
+        new Error("socket hang up", {
+          cause: Object.assign(new AggregateError([reset]), { code: "SQLITE_CORRUPT" }),
+        }),
+        "ambiguous",
+      ],
+      [
+        Object.defineProperty(new TypeError("terminated", { cause: reset }), "stack", {
+          get() {
+            throw new Error("unreadable stack");
+          },
+        }),
+        "ambiguous",
+      ],
+      [
+        new AggregateError(
+          Array.from({ length: 1050 }, () => makeErrnoError("reset", "ECONNRESET")),
+        ),
+        "ambiguous",
+      ],
     ] as const) {
       const targetProcess = new NodeEvents.EventEmitter();
       const onFatalError = vi.fn();

@@ -444,24 +444,35 @@ type FailureKind = "network" | "ambiguous" | "fatal";
 // Scan causes and aggregate members together. A transport wrapper cannot clear a
 // confirmed bug, and an unreadable branch cannot erase a readable sibling.
 function classifyFailure(error: unknown): FailureKind {
-  const pending: unknown[] = [error];
+  // Only a reference back to the current path is a cycle. Two aggregate
+  // members can legitimately refer to the same transport failure.
+  const pending: Array<{ value: unknown; parent: number }> = [{ value: error, parent: -1 }];
   const seen = new Set<ErrorLike>();
   let network = false;
   let ambiguous = false;
   let incomplete = false;
   let wrapped = false;
-  const enqueue = (value: unknown) => {
-    if (pending.length < MAX_ERROR_NODES) pending.push(value);
+  const enqueue = (value: unknown, parent: number) => {
+    if (pending.length < MAX_ERROR_NODES) pending.push({ value, parent });
     else incomplete = true;
   };
   for (let index = 0; index < pending.length; index++) {
-    const err = asErrorLike(pending[index]);
+    const err = asErrorLike(pending[index]!.value);
     if (!err) {
       ambiguous = true;
       continue;
     }
     if (seen.has(err)) {
-      ambiguous = true;
+      for (
+        let ancestor = pending[index]!.parent;
+        ancestor >= 0;
+        ancestor = pending[ancestor]!.parent
+      ) {
+        if (pending[ancestor]!.value === err) {
+          ambiguous = true;
+          break;
+        }
+      }
       continue;
     }
     seen.add(err);
@@ -477,11 +488,20 @@ function classifyFailure(error: unknown): FailureKind {
     const code = stringProp(read("code"));
     const message = stringProp(read("message"));
     const transport = isSingleErrorRecoverableNetwork(err);
+    let unreadableStack = false;
+    let terminatedByTransport = false;
+    if (name === "TypeError" && message === "terminated") {
+      try {
+        terminatedByTransport = hasTopUndiciStackFrame(stringProp(Reflect.get(err, "stack")));
+      } catch {
+        unreadableStack = true;
+        incomplete = true;
+      }
+    }
     const transportWrapper =
       name === "TypeError" &&
       code === undefined &&
-      (message === "fetch failed" ||
-        (message === "terminated" && hasTopUndiciStackFrame(safeStringProp(err, "stack"))));
+      (message === "fetch failed" || terminatedByTransport || unreadableStack);
     if (
       code === "ERR_ASSERTION" ||
       code === "ERR_INVALID_ARG_TYPE" ||
@@ -498,7 +518,7 @@ function classifyFailure(error: unknown): FailureKind {
     const hasCause = cause !== undefined && cause !== null;
     if (hasCause) {
       wrapped = true;
-      enqueue(cause);
+      enqueue(cause, index);
     }
     let hasMembers = false;
     try {
@@ -510,7 +530,7 @@ function classifyFailure(error: unknown): FailureKind {
         if (count > limit) incomplete = true;
         for (let i = 0; i < limit; i++) {
           try {
-            enqueue(members[i]);
+            enqueue(members[i], index);
           } catch {
             incomplete = true;
           }
@@ -519,7 +539,7 @@ function classifyFailure(error: unknown): FailureKind {
     } catch {
       incomplete = true;
     }
-    if (!transport && !hasMembers && (code !== undefined || !hasCause)) {
+    if (!transport && (code !== undefined || (!hasMembers && !hasCause))) {
       // A coded outer failure (for example, a filesystem error) does not
       // become a transport failure just because it wraps one.
       if (index === 0 && code !== undefined) return "fatal";
