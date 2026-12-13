@@ -471,6 +471,7 @@ describe("installDesktopProcessErrorGuards", () => {
     const assertion = new AssertionError({ message: "startup invariant" });
     for (const [error, outcome] of [
       [wrap(assertion), "fatal"],
+      [wrap(makeErrnoError("internal invariant", "ERR_INTERNAL_ASSERTION")), "fatal"],
       [wrap(new TypeError("broken")), "fatal"],
       [new AggregateError([reset], "connections", { cause: assertion }), "fatal"],
       [new AggregateError([unreadable, new SyntaxError("bad state")]), "fatal"],
