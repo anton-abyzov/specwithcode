@@ -2568,7 +2568,11 @@ const make = Effect.gen(function* () {
           input.baseline.modelSelection,
           tracks &&
             input.appPicked &&
-            !input.requested?.options?.some((option) => option.id === "ultracode"),
+            !input.requested?.options?.some(
+              (option) =>
+                option.id === "ultracode" ||
+                (option.id === "effort" && option.value === "ultracode"),
+            ),
         ),
         providers: input.providers,
         task: { ...input.task, hint: input.taskClass },

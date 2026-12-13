@@ -1005,7 +1005,11 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
           isCoordinator,
           work?.grant.accounts,
         );
+        // An outside client cannot name a model for a narrow conversation.
+        // Keep the project's enforcing default and the launch service's final check.
+        const narrowDefault = caller === undefined && projectKeepsConversationsNarrow(project);
         const tracks =
+          !narrowDefault &&
           namedSelection === undefined &&
           project !== undefined &&
           (yield* projectUsesTracksOf(project));
@@ -1064,6 +1068,7 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
         // Auto model routing (project/TaskRouting.ts): only when no model was
         // named and the app picks it, or the caller passed a task class.
         const routes =
+          !narrowDefault &&
           project !== undefined &&
           (work === undefined || work.grant.accounts.kind === "all") &&
           autoRoutingApplies({

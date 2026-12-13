@@ -85,6 +85,7 @@ const setup = (
     readonly remoteFails?: OrchestratorMcpFailure["code"];
     /** The caller's project is this machine's personal assistant. */
     readonly personal?: boolean;
+    readonly narrow?: boolean;
     /** The calling thread is a scratch chat here, outside every project. */
     readonly callerInScratch?: boolean;
     /**
@@ -169,6 +170,7 @@ const setup = (
     workspaceSettings: {
       ...DEFAULT_PROJECT_WORKSPACE_SETTINGS,
       ...(options.personal ? { kind: "personal" as const } : {}),
+      ...(options.narrow ? { narrowConversations: true } : {}),
       coordinatorThreadId: options.workerCaller ? ThreadId.make("project-coordinator") : callerId,
       ...(options.workerMachine
         ? {
@@ -1403,6 +1405,17 @@ it.effect("picks an unnamed remote thread's model as a thread started here would
       taskLane: "routine",
     });
     expect(tracks.remoteLaunches[0]?.pickedModelSelection).toMatchObject(routine);
+    const narrow = setup({
+      personal: true,
+      narrow: true,
+      outsideClient: true,
+      projectSettings: {
+        overrides: { threadModelMode: "tracks", modelLanes: { complex: [], routine: [routine] } },
+        providers,
+      },
+    });
+    yield* narrow.launch({ projectId, title: "Check", message: "Check it" });
+    expect(narrow.localLaunches[0]?.modelSelection).toMatchObject(workerModel);
     const unseeded = setup({
       outsideClient: true,
       noDefaultModel: true,

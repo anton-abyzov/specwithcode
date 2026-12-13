@@ -103,8 +103,8 @@ export const remotePickedModel = Effect.fn("mcp.remotePickedModel")(function* (i
     tracks && (input.grantAccounts === undefined || input.grantAccounts.kind === "all");
   const baseline =
     projectModel ??
-    (routesTracks ? (input.isCoordinator ? undefined : input.callerModel) : inherited) ??
-    (input.isCoordinator || routesTracks
+    (tracks ? (input.isCoordinator ? undefined : input.callerModel) : inherited) ??
+    ((!tracks && input.isCoordinator) || routesTracks
       ? (defaultWorkerModelSelection(providers) ?? undefined)
       : undefined);
   if (baseline === undefined) return undefined;
