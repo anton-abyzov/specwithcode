@@ -156,6 +156,9 @@ describe("mergedPullRequest", () => {
     expect(mergedPullRequest("Merged main into the branch")).toBeUndefined();
     expect(mergedPullRequest("Merged main into branch; PR #858 is still open")).toBeUndefined();
     expect(mergedPullRequest("PR #858 still open. Merged develop into feature")).toBeUndefined();
+    expect(mergedPullRequest("Merged upstream; PR #858 is still open")).toBeUndefined();
+    expect(mergedPullRequest("PR #858 is still open; merged into feature")).toBeUndefined();
+    expect(mergedPullRequest("Merged upstream;PR #858 is still open")).toBeUndefined();
     expect(mergedPullRequest("opened PR #44")).toBeUndefined();
   });
 });

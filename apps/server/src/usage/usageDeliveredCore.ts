@@ -259,7 +259,10 @@ export function mergedPullRequest(text: string): number | null | undefined {
         pos < at
           ? text.slice(pos + reference[0].length, at)
           : text.slice(at + match[0].length, pos);
-      if (/[.?!]\s|\n|;\s*\S/u.test(between)) continue;
+      // A separate clause can name a still-open PR. Keep the conventional
+      // "PR #802 checks green; squash-merged" shorthand for that same PR.
+      const checksThenMerge = pos < at && /^\s*checks\s+(?:green|passed);\s*$/iu.test(between);
+      if (!checksThenMerge && /[.?!]\s|\n|;/u.test(between)) continue;
       const distance = Math.abs(pos - at);
       if (best === null || distance < best.distance) best = { distance, number };
     }
