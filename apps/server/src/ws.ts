@@ -199,6 +199,7 @@ import {
   compactArchivedThreadShellsWithAncestors,
   hasKnownChild,
   indexProjectsById,
+  isNestedSubagentShell,
   loadActiveSubagentChildIds,
   resolveCompactArchivedBatchThreadShells,
   resolveCompactBatchThreadShells,
@@ -1179,12 +1180,15 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
               })
             : threads.threads;
           if (compact) {
-            projectsByIdCache = new Map(indexProjectsById(projectShells));
+            const projectMap = indexProjectsById(projectShells);
+            projectsByIdCache = new Map(projectMap);
             knownThreadIds?.clear();
             knownParents?.clear();
             for (const thread of activeThreads) {
               knownThreadIds?.add(thread.id);
-              knownParents?.set(thread.id, thread.lineage.parentThreadId);
+              if (isNestedSubagentShell(thread, projectMap)) {
+                knownParents?.set(thread.id, thread.lineage.parentThreadId);
+              }
             }
             knownParentsSeeded = true;
           }
@@ -1275,7 +1279,8 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
               projects.listShells(),
               loadActiveSubagentChildIds(sql),
             ]);
-            projectsByIdCache = new Map(indexProjectsById(projectShells));
+            const projectMap = indexProjectsById(projectShells);
+            projectsByIdCache = new Map(projectMap);
             const activeThreads = yield* compactActiveThreadShellsWithAncestors({
               threads: threads.threads,
               projects: projectShells,
@@ -1283,7 +1288,7 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
               loadThreadShell: (id) => threadManagement.getThreadShell(id),
             });
             for (const thread of activeThreads) {
-              if (!knownParents.has(thread.id)) {
+              if (isNestedSubagentShell(thread, projectMap) && !knownParents.has(thread.id)) {
                 knownParents.set(thread.id, thread.lineage.parentThreadId);
               }
             }
@@ -2169,11 +2174,14 @@ const layerWsRpc = (
         const compact = input?.compact === true;
         const snapshot = yield* getOrchestrationV2ArchivedShellSnapshot(input);
         const projectsById = compact ? indexProjectsById(snapshot.projects) : null;
-        const knownArchivedParents = compact
-          ? new Map<ThreadId, ThreadId | null>(
-              snapshot.threads.map((thread) => [thread.id, thread.lineage.parentThreadId] as const),
-            )
-          : null;
+        const knownArchivedParents =
+          compact && projectsById !== null
+            ? new Map<ThreadId, ThreadId | null>(
+                snapshot.threads
+                  .filter((thread) => isNestedSubagentShell(thread, projectsById))
+                  .map((thread) => [thread.id, thread.lineage.parentThreadId] as const),
+              )
+            : null;
         const live = threadManagement
           .streamStoredEventsFrom({ afterSequence: snapshot.snapshotSequence })
           .pipe(

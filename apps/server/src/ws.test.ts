@@ -3,6 +3,7 @@ import {
   ORCHESTRATION_PROTOCOL_VERSION,
   ProjectId,
   ProviderInstanceId,
+  RunId,
   ThreadId,
   type OrchestrationProjectShell,
   type OrchestrationV2ThreadShell,
@@ -323,68 +324,75 @@ it.effect("recovers a reveal kind whose real probe outlasts the config timeout",
   }).pipe(Effect.scoped),
 );
 
+function makeWsShellFixtures() {
+  const now = DateTime.makeUnsafe("2026-10-01T01:00:00.000Z");
+  const archivedAt = DateTime.makeUnsafe("2026-10-01T02:00:00.000Z");
+  const projectId = ProjectId.make("project-1");
+  const coordinatorId = ThreadId.make("project-coordinator:project-1");
+  const project: OrchestrationProjectShell = {
+    id: projectId,
+    title: "Demo",
+    workspaceRoot: null,
+    repositoryIdentity: null,
+    defaultModelSelection: null,
+    scripts: [],
+    createdAt: "2026-10-01T01:00:00.000Z",
+    updatedAt: "2026-10-01T01:00:00.000Z",
+  };
+  const makeShell = (
+    id: string,
+    parentThreadId: ThreadId | null,
+    overrides: Partial<OrchestrationV2ThreadShell> = {},
+  ): OrchestrationV2ThreadShell => {
+    const threadId = ThreadId.make(id);
+    return {
+      id: threadId,
+      projectId,
+      title: id,
+      providerInstanceId: ProviderInstanceId.make("codex"),
+      modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      worktreePath: null,
+      activeProviderThreadId: null,
+      lineage: {
+        rootThreadId: parentThreadId === null ? threadId : coordinatorId,
+        parentThreadId,
+        relationshipToParent: parentThreadId === null ? null : "subagent",
+      },
+      forkedFrom: null,
+      createdBy: "user",
+      creationSource: "web",
+      activeRunId: null,
+      latestVisibleMessage: null,
+      hasActionableProposedPlan: false,
+      itemCount: 1,
+      visibleItemCount: 1,
+      branch: null,
+      status: "completed",
+      pendingRuntimeRequest: null,
+      pendingBackgroundTasks: [],
+      providerInstanceHistory: [],
+      latestRunId: RunId.make(`${id}:run:1`),
+      latestRunCompletedAt: now,
+      latestUserMessageAt: null,
+      createdAt: now,
+      updatedAt: now,
+      archivedAt: null,
+      settledOverride: null,
+      settledAt: null,
+      deletedAt: null,
+      ...overrides,
+    };
+  };
+  return { now, archivedAt, projectId, coordinatorId, project, makeShell };
+}
+
 it.effect(
   "preserves an archived bridge parent on compact afterSequence archive-only replay after HTTP bootstrap",
   () =>
     Effect.gen(function* () {
-      const now = DateTime.makeUnsafe("2026-10-01T01:00:00.000Z");
-      const archivedAt = DateTime.makeUnsafe("2026-10-01T02:00:00.000Z");
-      const projectId = ProjectId.make("project-1");
-      const coordinatorId = ThreadId.make("project-coordinator:project-1");
-      const project: OrchestrationProjectShell = {
-        id: projectId,
-        title: "Demo",
-        workspaceRoot: null,
-        repositoryIdentity: null,
-        defaultProvider: "codex",
-        defaultModel: null,
-        scripts: [],
-        createdAt: "2026-10-01T01:00:00.000Z",
-        updatedAt: "2026-10-01T01:00:00.000Z",
-      };
-      const makeShell = (
-        id: string,
-        parentThreadId: ThreadId,
-        overrides: Partial<OrchestrationV2ThreadShell> = {},
-      ): OrchestrationV2ThreadShell => ({
-        id: ThreadId.make(id),
-        projectId,
-        title: id,
-        defaultProvider: "codex",
-        defaultProviderInstanceId: ProviderInstanceId.make("codex"),
-        defaultModel: null,
-        defaultEffort: null,
-        runtimeMode: "full-access",
-        interactionMode: "default",
-        branch: null,
-        worktreePath: null,
-        status: "idle",
-        providerSessionId: null,
-        activeRunId: null,
-        latestRunId: null,
-        latestRunRequestedAt: null,
-        latestRunStartedAt: null,
-        latestRunCompletedAt: null,
-        latestRunErrorMessage: null,
-        latestAssistantMessageAt: null,
-        latestAssistantMessageSnippet: null,
-        lastVisitedAt: null,
-        pendingRuntimeRequest: null,
-        hasActionableProposedPlan: false,
-        heldQueuedCount: 0,
-        pinnedAt: null,
-        lineage: {
-          rootThreadId: coordinatorId,
-          parentThreadId,
-          relationshipToParent: "subagent",
-        },
-        createdAt: now,
-        updatedAt: now,
-        archivedAt: null,
-        deletedAt: null,
-        ...overrides,
-      });
-
+      const { archivedAt, coordinatorId, project, makeShell } = makeWsShellFixtures();
       const host = makeShell("worker-host", coordinatorId);
       const archivedMiddle = makeShell("archived-middle", host.id, { archivedAt });
       const runningGrandchild = makeShell("running-grandchild", archivedMiddle.id, {
@@ -454,5 +462,96 @@ it.effect(
       );
       assert.equal(unrelatedItems.length, 1);
       assert.equal(unrelatedItems[0]?.kind, "thread.removed");
+    }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "preserves an archived host bridging a pinned nested descendant while removing ordinary, fork-only, and coordinator-only archives on resumed compact streams",
+  () =>
+    Effect.gen(function* () {
+      const { now, archivedAt, coordinatorId, project, makeShell } = makeWsShellFixtures();
+      const archivedHost = makeShell("worker-host", coordinatorId, { archivedAt });
+      const activeMiddle = makeShell("active-middle", archivedHost.id);
+      const pinnedLeaf = makeShell("pinned-leaf", activeMiddle.id, { pinnedAt: now });
+
+      const archivedForkParent = makeShell("fork-parent", coordinatorId, { archivedAt });
+      const activeForkChild = makeShell("fork-child", archivedForkParent.id, {
+        lineage: {
+          rootThreadId: archivedForkParent.id,
+          parentThreadId: archivedForkParent.id,
+          relationshipToParent: "fork",
+        },
+      });
+      const archivedOrdinaryHost = makeShell("ordinary-host", coordinatorId, { archivedAt });
+      const archivedCoordinator = makeShell(coordinatorId, null, { archivedAt });
+      const directWorker = makeShell("direct-worker", coordinatorId);
+
+      const allShells = new Map<ThreadId, OrchestrationV2ThreadShell>([
+        [archivedHost.id, archivedHost],
+        [activeMiddle.id, activeMiddle],
+        [pinnedLeaf.id, pinnedLeaf],
+        [archivedForkParent.id, archivedForkParent],
+        [activeForkChild.id, activeForkChild],
+        [archivedOrdinaryHost.id, archivedOrdinaryHost],
+        [archivedCoordinator.id, archivedCoordinator],
+        [directWorker.id, directWorker],
+      ]);
+
+      const stream = yield* subscribeOrchestrationV2Shell({
+        afterSequence: 10,
+        compact: true,
+        requestCompletionMarker: true,
+      }).pipe(
+        Effect.provideService(SqlClient.SqlClient, (() => Effect.succeed([])) as never),
+        Effect.provideService(ThreadManagementService.ThreadManagementService, {
+          getShellSnapshot: () =>
+            Effect.succeed({
+              schemaVersion: 2,
+              threads: [activeMiddle, pinnedLeaf, activeForkChild, directWorker],
+              archivedThreads: [],
+            }),
+          getThreadShell: (threadId: ThreadId) => Effect.succeed(allShells.get(threadId) ?? null),
+        } as never),
+        Effect.provideService(OrchestrationEventStore.OrchestrationEventStore, {
+          latestApplicationSequence: Effect.succeed(14),
+          getReplayStats: () => Effect.succeed({ eventCount: 4, oldestRetainedSequence: 1 }),
+          historyCompactedAfter: () => Effect.succeed(false),
+          readApplicationEvents: () =>
+            Stream.fromIterable([
+              { sequence: 11, event: { threadId: archivedHost.id } },
+              { sequence: 12, event: { threadId: archivedForkParent.id } },
+              { sequence: 13, event: { threadId: archivedOrdinaryHost.id } },
+              { sequence: 14, event: { threadId: archivedCoordinator.id } },
+            ]),
+          streamProjectedApplicationEvents: () => Stream.never,
+        } as never),
+        Effect.provideService(ProjectStore.ProjectStoreV2, {
+          listShells: () => Effect.succeed([project]),
+        } as never),
+        Effect.provideService(ProjectService.ProjectService, {} as never),
+        Effect.provideService(ProjectEnrichmentService.ProjectEnrichmentService, {
+          subscribeChanges: PubSub.unbounded().pipe(Effect.flatMap(PubSub.subscribe)),
+          getAvailable: () => Effect.succeed({ repositoryIdentity: null }),
+        } as never),
+      );
+
+      const items = yield* stream.pipe(
+        Stream.takeUntil((item) => item.kind === "synchronized"),
+        Stream.runCollect,
+      );
+      const list = Array.from(items);
+      const outcomeFor = (id: ThreadId) =>
+        list
+          .filter(
+            (item) =>
+              (item.kind === "thread.updated" && item.thread.id === id) ||
+              (item.kind === "thread.removed" && item.threadId === id),
+          )
+          .map((item) => item.kind);
+
+      assert.deepEqual(outcomeFor(archivedHost.id), ["thread.updated"]);
+      assert.deepEqual(outcomeFor(archivedForkParent.id), ["thread.removed"]);
+      assert.deepEqual(outcomeFor(archivedOrdinaryHost.id), ["thread.removed"]);
+      assert.deepEqual(outcomeFor(archivedCoordinator.id), ["thread.removed"]);
     }).pipe(Effect.scoped),
 );

@@ -215,6 +215,7 @@ export function compactActiveThreadShells(input: {
       if (!byId.has(ancestor.id)) {
         retainedExtra.push(ancestor);
       }
+      if (!isNestedSubagentShell(ancestor, projectsById)) break;
       currentParentId = ancestor.lineage.parentThreadId;
     }
   }
@@ -346,6 +347,7 @@ export function compactArchivedThreadShells(input: {
       } else {
         retainedIds.add(ancestor.id);
       }
+      if (!isNestedSubagentShell(ancestor, projectsById)) break;
       currentParentId = ancestor.lineage.parentThreadId;
     }
   };
@@ -465,12 +467,14 @@ function hasBatchActiveChild(
     readonly shell: OrchestrationV2ThreadShell | null;
   }>,
   parentId: ThreadId,
+  projectsById: ReadonlyMap<string, OrchestrationProjectShell>,
 ): boolean {
   return entries.some(
     (entry) =>
       entry.shell !== null &&
       entry.shell.deletedAt === null &&
       entry.shell.archivedAt === null &&
+      isNestedSubagentShell(entry.shell, projectsById) &&
       entry.shell.lineage.parentThreadId === parentId,
   );
 }
@@ -502,6 +506,17 @@ export function resolveCompactBatchThreadShells<E1, R1, E2, R2, E3 = never, R3 =
 > {
   return Effect.gen(function* () {
     const ancestorCache = new Map<ThreadId, OrchestrationV2ThreadShell | null>();
+    const recordKnownParent = (
+      thread: OrchestrationV2ThreadShell,
+      projectsById: ReadonlyMap<string, OrchestrationProjectShell>,
+    ) => {
+      if (input.knownParents === undefined) return;
+      if (isNestedSubagentShell(thread, projectsById)) {
+        input.knownParents.set(thread.id, thread.lineage.parentThreadId);
+      } else {
+        input.knownParents.delete(thread.id);
+      }
+    };
     const results: Array<{
       readonly shell: OrchestrationV2ThreadShell | null;
       readonly ancestors?: ReadonlyArray<OrchestrationV2ThreadShell>;
@@ -518,16 +533,16 @@ export function resolveCompactBatchThreadShells<E1, R1, E2, R2, E3 = never, R3 =
       const projectsById = yield* input.getProjectsById();
       let keepArchivedBridge = false;
       if (shell.archivedAt !== null) {
-        // When an intermediate nested subagent is archived while a retained
-        // active descendant is still live (either known on this stream, present
-        // in this batch, or verified via fallback after an `afterSequence`
-        // resume), keep it as a bridge shell and restore any omitted ancestors
-        // above it so a later child update never stops at an incomplete chain.
+        // When a host or intermediate nested subagent is archived while a
+        // retained active nested descendant is still live (either known on this
+        // stream, present in this batch, or verified via fallback after an
+        // `afterSequence` resume), keep it as a bridge shell and restore any
+        // omitted ancestors above it so a later child update never stops at an
+        // incomplete chain.
         keepArchivedBridge =
           shell.deletedAt === null &&
-          isNestedSubagentShell(shell, projectsById) &&
           (hasKnownChild(input.knownParents, shell.id) ||
-            hasBatchActiveChild(input.entries, shell.id) ||
+            hasBatchActiveChild(input.entries, shell.id, projectsById) ||
             (input.hasRetainedDescendant !== undefined &&
               (yield* input.hasRetainedDescendant(shell.id))));
         if (!keepArchivedBridge) {
@@ -556,7 +571,7 @@ export function resolveCompactBatchThreadShells<E1, R1, E2, R2, E3 = never, R3 =
             break;
           }
           input.knownThreadIds.add(parentShell.id);
-          input.knownParents?.set(parentShell.id, parentShell.lineage.parentThreadId);
+          recordKnownParent(parentShell, projectsById);
           if (!isNestedSubagentShell(parentShell, projectsById)) {
             // Host threads are only attached when archived; active hosts are never omitted.
             if (parentShell.archivedAt !== null) {
@@ -570,7 +585,7 @@ export function resolveCompactBatchThreadShells<E1, R1, E2, R2, E3 = never, R3 =
         if (missing.length > 0) ancestors = missing;
       }
       input.knownThreadIds.add(shell.id);
-      input.knownParents?.set(shell.id, shell.lineage.parentThreadId);
+      recordKnownParent(shell, projectsById);
       results.push({
         shell: compactThreadShellForWire(shell),
         ...(ancestors === undefined ? {} : { ancestors }),
@@ -672,7 +687,11 @@ export function resolveCompactArchivedBatchThreadShells<E, R>(input: {
         }
         if (missing.length > 0) ancestors = missing;
       }
-      input.knownArchivedParents.set(shell.id, shell.lineage.parentThreadId);
+      if (nested) {
+        input.knownArchivedParents.set(shell.id, shell.lineage.parentThreadId);
+      } else {
+        input.knownArchivedParents.delete(shell.id);
+      }
       results.push({
         threadId: entry.threadId,
         shell: compactThreadShellForWire(shell),

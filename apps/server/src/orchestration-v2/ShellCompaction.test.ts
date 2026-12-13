@@ -775,4 +775,98 @@ describe("cross-archive ancestor chain retention", () => {
         expect(activeBridgeResolved[0]?.ancestors?.map((a) => a.id)).toEqual([upper.id]);
       }),
   );
+
+  it.effect(
+    "preserves an archived host thread bridging a retained nested descendant without keeping ordinary or fork-only archived hosts",
+    () =>
+      Effect.gen(function* () {
+        const archivedAt = at("2026-10-01T02:00:00.000Z");
+        const pinnedAt = at("2026-10-01T01:30:00.000Z");
+        const host = subagentShell("worker-host", COORDINATOR_ID);
+        const archivedHost = subagentShell("worker-host", COORDINATOR_ID, { archivedAt });
+        const mid = subagentShell("mid-sub", "worker-host", { status: "completed" });
+        const pinnedLeaf = subagentShell("pinned-leaf", "mid-sub", { pinnedAt });
+
+        // Seeded compact stream knows [host, mid, pinnedLeaf] (knownParents stores nested children only).
+        const knownThreadIds = new Set<ThreadId>([host.id, mid.id, pinnedLeaf.id]);
+        const knownParents = new Map<ThreadId, ThreadId | null>([
+          [mid.id, host.id],
+          [pinnedLeaf.id, mid.id],
+        ]);
+        const allShells = new Map<ThreadId, OrchestrationV2ThreadShell>([
+          [archivedHost.id, archivedHost],
+          [mid.id, mid],
+          [pinnedLeaf.id, pinnedLeaf],
+        ]);
+
+        const resolved = yield* resolveCompactBatchThreadShells({
+          entries: [{ threadId: archivedHost.id, shell: archivedHost }],
+          knownThreadIds,
+          knownParents,
+          getProjectsById: () => Effect.succeed(projectsById),
+          loadThreadShell: (id) => Effect.succeed(allShells.get(id) ?? null),
+        });
+
+        expect(resolved[0]?.keepArchivedBridge).toBe(true);
+        expect(resolved[0]?.ancestors).toBeUndefined();
+        expect(knownThreadIds.has(archivedHost.id)).toBe(true);
+        expect(knownParents.has(archivedHost.id)).toBe(false);
+
+        const streamItem = shellStreamItemFromThreadShell({
+          stored: { sequence: 20, event: { threadId: archivedHost.id } },
+          shell: resolved[0]!.shell,
+          ...(resolved[0]!.keepArchivedBridge === true ? { keepArchivedBridge: true } : {}),
+        });
+        expect(streamItem.kind).toBe("thread.updated");
+
+        // Compare reduced client state against a fresh compact snapshot after host archival.
+        const clientById = new Map<ThreadId, OrchestrationV2ThreadShell>([
+          [host.id, host],
+          [mid.id, mid],
+          [pinnedLeaf.id, pinnedLeaf],
+        ]);
+        if (streamItem.kind === "thread.updated") {
+          clientById.set(streamItem.thread.id, streamItem.thread);
+        }
+        const freshSnapshot = yield* compactActiveThreadShellsWithAncestors({
+          projects,
+          threads: [mid, pinnedLeaf],
+          loadThreadShell: (id) => Effect.succeed(allShells.get(id) ?? null),
+        });
+        expect([...clientById.keys()].toSorted()).toEqual(
+          freshSnapshot.map((t) => t.id).toSorted(),
+        );
+        expect(clientById.get(archivedHost.id)?.archivedAt).toEqual(archivedAt);
+
+        // Same-batch: host archived alongside active nested child stays as bridge,
+        // while a host archived alongside only a fork child or no children is removed.
+        const sameBatchHost = subagentShell("batch-host", COORDINATOR_ID, { archivedAt });
+        const sameBatchChild = subagentShell("batch-child", "batch-host", { status: "running" });
+        const forkParent = subagentShell("fork-parent", COORDINATOR_ID, { archivedAt });
+        const forkChild = shellFixture("fork-child", {
+          lineage: {
+            rootThreadId: forkParent.id,
+            parentThreadId: forkParent.id,
+            relationshipToParent: "fork",
+          },
+        });
+        const ordinaryHost = subagentShell("ordinary-host", COORDINATOR_ID, { archivedAt });
+        const batchResolved = yield* resolveCompactBatchThreadShells({
+          entries: [
+            { threadId: sameBatchHost.id, shell: sameBatchHost },
+            { threadId: sameBatchChild.id, shell: sameBatchChild },
+            { threadId: forkParent.id, shell: forkParent },
+            { threadId: forkChild.id, shell: forkChild },
+            { threadId: ordinaryHost.id, shell: ordinaryHost },
+          ],
+          knownThreadIds: new Set<ThreadId>([sameBatchHost.id, forkParent.id, ordinaryHost.id]),
+          knownParents: new Map<ThreadId, ThreadId | null>(),
+          getProjectsById: () => Effect.succeed(projectsById),
+          loadThreadShell: () => Effect.succeed(null),
+        });
+        expect(batchResolved[0]?.keepArchivedBridge).toBe(true);
+        expect(batchResolved[2]?.keepArchivedBridge).toBeUndefined();
+        expect(batchResolved[4]?.keepArchivedBridge).toBeUndefined();
+      }),
+  );
 });

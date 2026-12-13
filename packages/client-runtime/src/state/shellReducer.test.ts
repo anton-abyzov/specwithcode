@@ -534,4 +534,39 @@ describe("applyShellStreamEvent", () => {
 
     expect(afterLeaf.threads.map((thread) => thread.id)).toEqual(["host", "upper", "mid", "leaf"]);
   });
+
+  it("keeps an archived host bridge in active threads while its pinned nested descendant stays live", () => {
+    const host = { ...v2ThreadShell, id: ThreadId.make("host") };
+    const archivedHost = { ...host, archivedAt: v2ThreadShell.updatedAt };
+    const mid = {
+      ...v2ThreadShell,
+      id: ThreadId.make("mid"),
+      lineage: {
+        rootThreadId: host.id,
+        parentThreadId: host.id,
+        relationshipToParent: "subagent" as const,
+      },
+    };
+    const pinnedLeaf = {
+      ...v2ThreadShell,
+      id: ThreadId.make("leaf"),
+      pinnedAt: v2ThreadShell.updatedAt,
+      lineage: {
+        rootThreadId: host.id,
+        parentThreadId: mid.id,
+        relationshipToParent: "subagent" as const,
+      },
+    };
+
+    const initial = { ...v2ShellSnapshot, snapshotSequence: 10, threads: [host, mid, pinnedLeaf] };
+    const afterHostArchive = applyShellStreamEvent(initial, {
+      kind: "thread.updated",
+      sequence: 11,
+      location: "active",
+      thread: archivedHost,
+    });
+
+    expect(afterHostArchive.threads.map((thread) => thread.id)).toEqual(["host", "mid", "leaf"]);
+    expect(afterHostArchive.threads[0]?.archivedAt).toEqual(v2ThreadShell.updatedAt);
+  });
 });
