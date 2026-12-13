@@ -210,6 +210,10 @@ describe("UsagePage as an app-wide sheet", () => {
 
   const sheet = () => document.querySelector<HTMLElement>("[data-usage-sheet]");
 
+  it("explains whole reset weeks even on a preset range", () => {
+    expect(sheet()?.textContent).toContain("Limits counts whole reset weeks, not the page range.");
+  });
+
   it("opens on Limits without overwriting the saved tab", () => {
     expect(sheet()!.querySelector('[aria-label="Refresh limits"]')).not.toBeNull();
     expect(JSON.parse(window.localStorage.getItem(PREFERENCES)!).metric).toBe("cost");

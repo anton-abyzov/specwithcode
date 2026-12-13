@@ -351,9 +351,7 @@ export function UsagePage({
           `This range ended ${formatDayShort(window.untilDay)}, so the forecast and current plan chips are hidden.`,
         ]
       : []),
-    ...(showingLimits && range.kind === "custom"
-      ? ["Limits counts whole reset weeks, not the page range."]
-      : []),
+    ...(showingLimits ? ["Limits counts whole reset weeks, not the page range."] : []),
   ];
   const periodLabel =
     filters.period === null
