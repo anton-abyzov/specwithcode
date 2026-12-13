@@ -130,6 +130,8 @@ describe("measuring a folder", () => {
     write(NodePath.join(repo, "ops/deploy.txt"), "plain\n");
     git(repo, "add", ".");
     git(repo, "commit", "-qm", "ops");
+    // The index and history still carry this file after an unstaged deletion.
+    NodeFS.unlinkSync(NodePath.join(repo, "ops/keys.cfg"));
     write(NodePath.join(repo, "ops/local.cfg"), "fixture\n");
     const sources = new SourceTransfers(state);
     // The copy's folder contains the project `api`, whose anchored patterns start at its own top.
