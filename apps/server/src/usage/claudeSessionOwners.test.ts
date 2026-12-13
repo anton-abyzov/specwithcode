@@ -1,11 +1,27 @@
-import { describe, expect, it } from "vite-plus/test";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { describe, expect, it } from "@effect/vitest";
+import * as Deferred from "effect/Deferred";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
+import * as Stream from "effect/Stream";
+import * as SqlClient from "effect/sql/SqlClient";
+
+import { ServerConfig } from "../config.ts";
+import { ProviderRegistry } from "../provider/ProviderRegistry.ts";
+import { ServerSettingsService } from "../serverSettings.ts";
+import { UsageLimitHistory } from "./UsageLimitHistory.ts";
+import { UsageService } from "./UsageService.ts";
+import { make } from "./UsageMachineReport.ts";
 
 import {
+  CLAUDE_SESSION_OWNERS_FILE,
   decodeSessionOwnersFile,
   emptySessionOwnerState,
   encodeSessionOwnersFile,
   learnOwnersFromVotes,
   learnSignedInOwner,
+  observeSignedInOwner,
   ownerAccountOf,
   ownerHash,
   parseSessionOwner,
@@ -113,3 +129,60 @@ describe("owners file", () => {
     ).toBe(0);
   });
 });
+
+it("remembers a matching sign-in across restarts without any session or report", () => {
+  const state = emptySessionOwnerState();
+  const account = signedInOwnerOf(
+    JSON.stringify({ oauthAccount: { accountUuid: UUID, emailAddress: "a@example.com" } }),
+  );
+  expect(observeSignedInOwner(state, account, "b@example.com", B)).toBe(false);
+  expect(state.owners.size).toBe(0);
+  expect(observeSignedInOwner(state, account, "A@example.com", A)).toBe(true);
+  const restored = decodeSessionOwnersFile(encodeSessionOwnersFile(state));
+  expect(restored.owners.get(ownerHash(UUID))).toEqual({ accountKey: A, source: "signedIn" });
+  expect(restored.files.size).toBe(0);
+});
+
+it.effect("a registry sighting saves the configured home's owner without a report request", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const stateDir = yield* fs.makeTempDirectoryScoped();
+    const home = path.join(stateDir, ".claude");
+    yield* fs.makeDirectory(home);
+    const account = (accountUuid: string) =>
+      JSON.stringify({ oauthAccount: { accountUuid, emailAddress: "a@example.com" } });
+    yield* fs.writeFileString(path.join(stateDir, ".claude.json"), account("other-owner"));
+    yield* fs.writeFileString(path.join(home, ".claude.json"), account(UUID));
+    const seen = yield* Deferred.make<void>();
+    const registry = {
+      getProviders: Effect.succeed([
+        {
+          instanceId: "claudeAgent",
+          driver: "claudeAgent",
+          auth: { status: "authenticated", email: "a@example.com" },
+        },
+      ]),
+      // The seed sighting finishes before the registry subscribes for updates.
+      streamChanges: Stream.fromEffect(Deferred.succeed(seen, undefined)).pipe(Stream.drain),
+    } as unknown as ProviderRegistry["Service"];
+    yield* make.pipe(
+      Effect.provideService(ServerConfig, { stateDir } as ServerConfig["Service"]),
+      Effect.provideService(ProviderRegistry, registry),
+      Effect.provideService(ServerSettingsService, {
+        getSettings: Effect.succeed({
+          providerInstances: {},
+          providers: { claudeAgent: { homePath: home } },
+        }),
+      } as unknown as ServerSettingsService["Service"]),
+      Effect.provideService(UsageLimitHistory, {} as UsageLimitHistory["Service"]),
+      Effect.provideService(UsageService, {} as UsageService["Service"]),
+      Effect.provideService(SqlClient.SqlClient, {} as SqlClient.SqlClient),
+    );
+    yield* Deferred.await(seen);
+    const raw = yield* fs.readFileString(path.join(stateDir, CLAUDE_SESSION_OWNERS_FILE));
+    expect([...decodeSessionOwnersFile(raw).owners]).toEqual([
+      [ownerHash(UUID), { accountKey: A, source: "signedIn" }],
+    ]);
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
