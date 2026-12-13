@@ -190,7 +190,7 @@ export function AppearanceSettingsPanel() {
 
         <SettingsRow
           {...searchableSetting("ambient-glow")}
-          description="Light the edges of the default desktop theme. Set glass opacity to 100% or increase contrast to keep panes solid."
+          description="Add soft light around the default desktop theme and roomier chat text. Full glass opacity or increased contrast turns the effect off."
           resetAction={
             settings.ambientGlow !== DEFAULT_UNIFIED_SETTINGS.ambientGlow ? (
               <SettingResetButton
@@ -228,7 +228,7 @@ export function AppearanceSettingsPanel() {
 
         <SettingsRow
           {...searchableSetting("setting-glass-opacity")}
-          description="Higher values make menus, dialogs, and the composer more solid."
+          description="Higher values make menus, dialogs, and the composer more solid. With ambient glow active, these stay opaque."
           resetAction={
             settings.glassOpacity !== DEFAULT_UNIFIED_SETTINGS.glassOpacity ? (
               <SettingResetButton

@@ -2,7 +2,9 @@
    controls, the resize rail and machine identity stripes in their own layers. */
 @media (min-width: 48rem) and (not (forced-colors: active)) and (not (prefers-contrast: more)) and (not (prefers-reduced-transparency: reduce)) {
   @supports (background: color-mix(in srgb, white, transparent)) {
-    html[data-ambient-glow]:is(:not([data-theme-id]), [data-theme-id=""]) {
+    html[data-ambient-glow]:is(:not([data-theme-id]), [data-theme-id=""]):has(
+        [data-slot="sidebar-inset"]
+      ) {
       --ambient-strength: 55%;
       --ambient-paper: color-mix(in srgb, var(--background) 92%, var(--primary-foreground));
       --ambient-rail: color-mix(in srgb, var(--sidebar) 90%, var(--primary-foreground));
@@ -17,6 +19,12 @@
          coordinates. Leave the top row flush in those windows. */
       &:is(.electron, .wco) {
         --ambient-top: 0px;
+
+        & [data-app-sidebar] > [data-slot="sidebar-inner"],
+        & [data-slot="sidebar-inset"] {
+          border-top-left-radius: 0;
+          border-top-right-radius: 0;
+        }
       }
 
       &:not(.electron, .wco) {
@@ -177,7 +185,7 @@
 
 /* Unavailable destinations still describe their prerequisites on focus.
    Keep their labels legible and reserve the faded treatment for the icon. */
-html:is(:not([data-theme-id]), [data-theme-id=""]) [data-surface-launcher-keys] {
+[data-surface-launcher-keys] {
   & [aria-disabled="true"] {
     color: var(--contrast-muted-foreground);
     opacity: 1;
@@ -187,7 +195,8 @@ html:is(:not([data-theme-id]), [data-theme-id=""]) [data-surface-launcher-keys] 
     opacity: 0.65;
   }
 
-  &:focus-visible,
+  &:focus-visible h3,
+  & button:focus-visible,
   & [aria-disabled="true"]:focus-visible {
     outline: 2px solid var(--ring);
     outline-offset: -2px;
