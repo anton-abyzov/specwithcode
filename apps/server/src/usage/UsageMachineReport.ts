@@ -59,6 +59,7 @@ import { writeFileStringAtomically } from "../atomicWrite.ts";
 import * as ServerConfig from "../config.ts";
 import { RpcInstrumentation } from "../observability/RpcInstrumentation.ts";
 import { HostProcessEnvironment } from "@specweave-studio/shared/hostProcess";
+import { claudeAccountConfigPath } from "../provider/loginWatch.ts";
 import { resolveClaudeHomePath } from "../provider/Drivers/ClaudeHome.ts";
 import { mergeProviderInstanceEnvironment } from "../provider/ProviderInstanceEnvironment.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
@@ -168,38 +169,25 @@ export const make = Effect.gen(function* () {
   let version = 0;
   let savedVersion = 0;
 
-  /**
-   * Who the home of a Claude folder says is signed in: `<home>/.claude.json`,
-   * or `~/.claude.json` beside the default `~/.claude`.
-   */
-  const signedInOwnerAt = (home: string) =>
-    Effect.gen(function* () {
-      const candidates = [path.join(home, ".claude.json")];
-      if (path.basename(home) === ".claude") {
-        candidates.push(path.join(path.dirname(home), ".claude.json"));
-      }
-      for (const candidate of candidates) {
-        const raw = yield* fs.readFileString(candidate).pipe(Effect.orElseSucceed(() => ""));
-        const owner = signedInOwnerOf(raw);
-        if (owner !== null) return owner;
-      }
-      return null;
-    });
-
   const ownerLock = yield* Semaphore.make(1);
-  let ownersDirty = false;
+  let ownerVersion = 0;
+  let savedOwnerVersion = 0;
   const saveOwners = ownerLock.withPermit(
     Effect.gen(function* () {
-      if (!ownersDirty) return;
-      ownersDirty = false;
+      if (ownerVersion === savedOwnerVersion) return;
+      const writing = ownerVersion;
       yield* writeFileStringAtomically({
         filePath: ownersPath,
         contents: encodeSessionOwnersFile(sessionOwners),
       }).pipe(
         Effect.provideService(FileSystem.FileSystem, fs),
         Effect.provideService(Path.Path, path),
+        Effect.tap(() =>
+          Effect.sync(() => {
+            savedOwnerVersion = writing;
+          }),
+        ),
         Effect.catchCause((cause) => {
-          ownersDirty = true;
           return Effect.logWarning("could not save Claude session owners", { cause });
         }),
       );
@@ -235,7 +223,14 @@ export const make = Effect.gen(function* () {
         const home = yield* resolveClaudeHomePath(decoded.value, environment).pipe(
           Effect.provideService(Path.Path, path),
         );
-        const account = yield* signedInOwnerAt(home);
+        // Match ClaudeDriver. An old file inside the default .claude directory
+        // must never shadow the active account in the user's home.
+        const accountPath = yield* claudeAccountConfigPath(
+          decoded.value.homePath.trim() || environment.CLAUDE_CONFIG_DIR?.trim() ? home : undefined,
+        ).pipe(Effect.provideService(Path.Path, path));
+        const account = signedInOwnerOf(
+          yield* fs.readFileString(accountPath).pipe(Effect.orElseSucceed(() => "")),
+        );
         if (
           observeSignedInOwner(
             sessionOwners,
@@ -244,9 +239,8 @@ export const make = Effect.gen(function* () {
             usageAccountKey(provider),
           )
         )
-          ownersDirty = true;
+          ownerVersion += 1;
       }
-      yield* saveOwners;
     }).pipe(Effect.ignoreCause({ log: true }));
 
   const sight = (current: ReadonlyArray<ServerProvider>) =>
@@ -265,6 +259,7 @@ export const make = Effect.gen(function* () {
         }
       }
       yield* observeOwners(current);
+      yield* saveOwners;
     });
 
   const flush = Effect.gen(function* () {
@@ -314,11 +309,10 @@ export const make = Effect.gen(function* () {
   });
 
   // The registry stream carries changes only, so seed it with what is there now.
-  yield* Stream.concat(Stream.fromEffect(providers.getProviders), providers.streamChanges).pipe(
-    Stream.runForEach(sight),
-    Effect.ignoreCause({ log: true }),
-    Effect.forkScoped,
-  );
+  const sightings = yield* Stream.concat(
+    Stream.fromEffect(providers.getProviders),
+    providers.streamChanges,
+  ).pipe(Stream.runForEach(sight), Effect.ignoreCause({ log: true }), Effect.forkScoped);
   let ticks = 0;
   const ticker = yield* Effect.forever(
     // A quiet registry still means the same accounts are signed in.
@@ -336,8 +330,14 @@ export const make = Effect.gen(function* () {
       Effect.andThen(flush),
     ),
   ).pipe(Effect.forkScoped);
-  // Stop the periodic save first, so the last save is never cut short by it.
-  yield* Effect.addFinalizer(() => Fiber.interrupt(ticker).pipe(Effect.andThen(flush)));
+  // Stop both writers before retrying outstanding writes, including after sign-out.
+  yield* Effect.addFinalizer(() =>
+    Fiber.interrupt(sightings).pipe(
+      Effect.andThen(Fiber.interrupt(ticker)),
+      Effect.andThen(saveOwners),
+      Effect.andThen(flush),
+    ),
+  );
 
   const failed = (detail: string) => (cause: unknown) =>
     new UsageReadError({ reason: "scanFailed", detail, cause });
@@ -627,7 +627,7 @@ export const make = Effect.gen(function* () {
       votes.set(owner, byAccount);
     }
     if (learnOwnersFromVotes(sessionOwners, votes)) ownersChanged = true;
-    if (ownersChanged) ownersDirty = true;
+    if (ownersChanged) ownerVersion += 1;
     yield* saveOwners;
 
     // What the owner's other machines saw signed in (ClaudeOwnerSync keeps it).
