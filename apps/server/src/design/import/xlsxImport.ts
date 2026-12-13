@@ -127,6 +127,7 @@ function classifyNumFmt(
   numFmtId: number,
   formatCode?: string,
 ): { format?: SheetNumberFormat; isDate: boolean } {
+  if (numFmtId === 49 || formatCode === "@") return { format: { kind: "text" }, isDate: false };
   // Excel built-in date formats: 14-17 and 22 (skip time-only/elapsed formats 18-21, 45-47).
   if ((numFmtId >= 14 && numFmtId <= 17) || numFmtId === 22) {
     return { isDate: true };
@@ -162,6 +163,10 @@ function classifyNumFmt(
       isDate: false,
     };
   }
+  const numericOptions = {
+    ...(!stripped.includes(",") ? { thousands: false } : {}),
+    ...(/\(.*\)/.test(formatCode.split(";")[1] ?? "") ? { negative: "parens" as const } : {}),
+  };
   const currencyMatch = /([$€£¥])/.exec(primary);
   if (currencyMatch) {
     const decMatch = /\.([0#]+)/.exec(stripped);
@@ -169,15 +174,21 @@ function classifyNumFmt(
     const currency =
       symbol === "€" ? "EUR" : symbol === "£" ? "GBP" : symbol === "¥" ? "JPY" : "USD";
     return {
-      format: { kind: "currency", currency, decimals: decMatch ? decMatch[1]!.length : 2 },
+      format: {
+        kind: "currency",
+        currency,
+        ...numericOptions,
+        decimals: decMatch ? decMatch[1]!.length : 0,
+      },
       isDate: false,
     };
   }
   if (/[#0]/.test(stripped)) {
     const decMatch = /\.([0#]+)/.exec(stripped);
-    if (decMatch)
-      return { format: { kind: "number", decimals: decMatch[1]!.length }, isDate: false };
-    if (stripped.includes(",")) return { format: { kind: "number", decimals: 0 }, isDate: false };
+    return {
+      format: { kind: "number", ...numericOptions, decimals: decMatch ? decMatch[1]!.length : 0 },
+      isDate: false,
+    };
   }
   return { isDate: false };
 }
@@ -202,7 +213,9 @@ function isDatedFlowDate(value: string | number | boolean): boolean {
 /** Converts an Excel serial date number (1900 or 1904 date system) into ISO date without `new Date()`. */
 function excelSerialToIsoDate(serial: number, date1904: boolean): string {
   if (!Number.isFinite(serial) || serial < 0) return String(serial);
-  const wholeDays = Math.floor(serial);
+  const frac = serial - Math.floor(serial);
+  const roundedMinutes = Math.round(frac * 1440);
+  const wholeDays = Math.floor(serial) + (roundedMinutes === 1440 ? 1 : 0);
   // 1904 system: serial 0 is 1904-01-01 (Unix day -24107).
   // 1900 system: serial 1 is 1900-01-01; Excel's 1900 leap-year bug treats serial 60 as 1900-02-29,
   // so serials >= 60 offset by -25569 and serials 1..59 offset by -25568.
@@ -225,9 +238,8 @@ function excelSerialToIsoDate(serial: number, date1904: boolean): string {
   const year = y + (m <= 2 ? 1 : 0);
   if (!Number.isFinite(year) || year < 1900 || year > 9999) return String(serial);
   const isoDate = `${String(year).padStart(4, "0")}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
-  const frac = serial - wholeDays;
   if (frac > 1e-6) {
-    const totalMinutes = Math.round(frac * 24 * 60) % (24 * 60);
+    const totalMinutes = roundedMinutes % 1440;
     const hh = Math.floor(totalMinutes / 60);
     const mm = totalMinutes % 60;
     return `${isoDate} ${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}`;
@@ -377,7 +389,7 @@ const MAX_BRIDGED_ROWS = 64;
  */
 function mergeCellMarks(
   marks: ReadonlyArray<CellMark>,
-  mayCover?: (col: number, row: number) => boolean,
+  mayCover?: (col: number, row: number, key: string) => boolean,
 ): Array<{ readonly range: string; readonly key: string }> {
   const byKey = new Map<string, Map<number, number[]>>();
   for (const mark of marks) {
@@ -387,9 +399,9 @@ function mergeCellMarks(
     if (rows) rows.push(mark.row);
     else columns.set(mark.col, [mark.row]);
   }
-  const bridges = (col: number, from: number, to: number): boolean => {
+  const bridges = (col: number, from: number, to: number, key: string): boolean => {
     if (!mayCover || to - from + 1 > MAX_BRIDGED_ROWS) return false;
-    for (let row = from; row <= to; row += 1) if (!mayCover(col, row)) return false;
+    for (let row = from; row <= to; row += 1) if (!mayCover(col, row, key)) return false;
     return true;
   };
   const boxes: Array<{ left: number; right: number; top: number; bottom: number; key: string }> =
@@ -401,7 +413,7 @@ function mergeCellMarks(
       let top = rows[0]!;
       let bottom = top;
       for (const row of rows) {
-        if (row <= bottom + 1 || bridges(col, bottom + 1, row - 1)) {
+        if (row <= bottom + 1 || bridges(col, bottom + 1, row - 1, key)) {
           bottom = Math.max(bottom, row);
           continue;
         }
@@ -493,6 +505,10 @@ export async function readXlsxWorkbook(
   }
 
   const unsupported = new Set<string>();
+  if (date1904) unsupported.add("1904 date system");
+  if (sheetNodes.some(({ attrs }) => attrs.state === "hidden" || attrs.state === "veryHidden")) {
+    unsupported.add("Hidden sheets");
+  }
   for (const entry of findChildren(findChild(workbookXml, "definedNames"), "definedName")) {
     const name = entry.attrs.name ?? "";
     // A filter's own range is named by Excel and reported as Filters below.
@@ -588,11 +604,14 @@ export async function readXlsxWorkbook(
     for (const [element, label] of SHEET_PARTS_NOT_KEPT) {
       if (findChild(sheetXml, element)) unsupported.add(label);
     }
-    const pane = findChild(findChild(findChild(sheetXml, "sheetViews"), "sheetView"), "pane");
+    const view = findChild(findChild(sheetXml, "sheetViews"), "sheetView");
+    const hideGrid = view?.attrs.showGridLines === "0" || view?.attrs.showGridLines === "false";
+    const pane = findChild(view, "pane");
     if (pane?.attrs.state === "frozen" || pane?.attrs.state === "frozenSplit")
       unsupported.add("Frozen panes");
 
     const widths: Record<string, number> = {};
+    const hiddenColumns = new Set<string>();
     const colsEl = findChild(sheetXml, "cols");
     for (const col of findChildren(colsEl, "col")) {
       const min = Number(col.attrs.min);
@@ -603,10 +622,14 @@ export async function readXlsxWorkbook(
         Number.isSafeInteger(max) &&
         min >= 1 &&
         min <= SHEET_LIMITS.columns &&
-        max >= min &&
-        Number.isFinite(widthChars) &&
-        widthChars > 0
+        max >= min
       ) {
+        if (col.attrs.hidden === "1" || col.attrs.hidden === "true") {
+          for (let c = min; c <= Math.min(max, SHEET_LIMITS.columns); c += 1) {
+            hiddenColumns.add(columnIndexToLetters(c));
+          }
+        }
+        if (!Number.isFinite(widthChars) || widthChars <= 0) continue;
         // Excel's own conversion for the default font (7 px digits, 5 px padding), the inverse of xlsxColumnWidth.
         const px = Math.max(48, Math.min(480, Math.round(widthChars * 7 + 5)));
         const cappedMax = Math.min(max, min + 40, SHEET_LIMITS.columns);
@@ -620,6 +643,7 @@ export async function readXlsxWorkbook(
     const formats: Record<string, SheetNumberFormat> = {};
     const cellStyles: Record<string, SheetCellStyle> = {};
     const formatMarks: CellMark[] = [];
+    const visibleOnBlank = new Set<string>();
     const styleMarks: CellMark[] = [];
     const filled = new Set<number>();
     let cellCount = 0;
@@ -735,6 +759,9 @@ export async function readXlsxWorkbook(
         }
 
         if (value === undefined) continue;
+        if (isDate && (cellType === "n" || cellType === "d" || cellType === "")) {
+          unsupported.add("Date cells (saved as text)");
+        }
         void isLiteralString;
 
         // Count exact JSON-serialized byte length (including escaping and delimiters)
@@ -781,7 +808,19 @@ export async function readXlsxWorkbook(
           }
           const st = styles.xfStyle[styleIdx];
           if (st) {
-            styleMarks.push({ col: parsedAddr.col, row: parsedAddr.row, key: JSON.stringify(st) });
+            const key = JSON.stringify(st);
+            if (
+              st.fill ||
+              st.fillTone ||
+              st.topBorder ||
+              st.borderTop ||
+              st.borderBottom ||
+              st.borderLeft ||
+              st.borderRight
+            ) {
+              visibleOnBlank.add(key);
+            }
+            styleMarks.push({ col: parsedAddr.col, row: parsedAddr.row, key });
           }
         }
       }
@@ -796,7 +835,7 @@ export async function readXlsxWorkbook(
     const keep = <Mark>(
       marks: ReadonlyArray<CellMark>,
       into: Record<string, Mark>,
-      mayCover?: (col: number, row: number) => boolean,
+      mayCover?: (col: number, row: number, key: string) => boolean,
     ): boolean => {
       let kept = 0;
       for (const entry of mergeCellMarks(marks, mayCover)) {
@@ -814,7 +853,11 @@ export async function readXlsxWorkbook(
     const isEmpty = (col: number, row: number): boolean =>
       !filled.has(row * SHEET_LIMITS.columns + col);
     const everyFormat = keep(formatMarks, formats, isEmpty);
-    const everyStyle = keep(styleMarks, cellStyles, isEmpty);
+    const everyStyle = keep(
+      styleMarks,
+      cellStyles,
+      (col, row, key) => !visibleOnBlank.has(key) && isEmpty(col, row),
+    );
     if (!everyFormat) unsupported.add(FORMATS_DROPPED_NOTE);
     if (!everyStyle) unsupported.add(STYLES_DROPPED_NOTE);
 
@@ -823,6 +866,8 @@ export async function readXlsxWorkbook(
       cells,
       ...(Object.keys(formats).length > 0 ? { formats } : {}),
       ...(Object.keys(cellStyles).length > 0 ? { styles: cellStyles } : {}),
+      ...(hideGrid ? { gridlines: false as const } : {}),
+      ...(hiddenColumns.size ? { hiddenColumns: [...hiddenColumns] } : {}),
       ...(Object.keys(widths).length > 0 ? { widths } : {}),
     });
   }

@@ -376,6 +376,34 @@ describe("SheetView", () => {
     });
   });
 
+  it("allows a fenced retry after a workbook refresh with unchanged sheet JSON", async () => {
+    const calls: string[] = [];
+    const onSave = async (text: string) => {
+      calls.push(text);
+      return calls.length === 1 ? ("conflict" as const) : true;
+    };
+    const inst = render(STATEMENT, onSave);
+    act(() => cell(inst.root, "A2").props.onMouseDown({ shiftKey: false }));
+    act(() => cell(inst.root, "B3").props.onMouseDown({ shiftKey: true }));
+    act(() => inst.root.findByProps({ "data-sheet-insert-chart": true }).props.onClick());
+    await act(async () => {
+      await inst.root.findByType("form").props.onSubmit({ preventDefault: () => {} });
+    });
+    const keep = () => inst.root.findByProps({ "data-sheet-conflict-keep": true });
+    expect(keep().props.disabled).toBe(true);
+    act(() =>
+      inst.update(<SheetView text={STATEMENT} mode="light" onSave={onSave} workbookRefreshed />),
+    );
+    expect(keep().props.disabled).toBe(false);
+    await act(async () => {
+      keep().props.onClick();
+    });
+    expect(calls).toHaveLength(2);
+    expect(calls[1]).toBe(calls[0]);
+    act(() => inst.update(<SheetView text={calls[1]!} mode="light" onSave={onSave} />));
+    expect(inst.root.findAllByProps({ "data-sheet-conflict": true })).toHaveLength(0);
+  });
+
   it("passes expectedRevision on save and preserves draft on server conflict", async () => {
     const calls: Array<{ contents: string; expectedRevision: string | undefined }> = [];
     const onSave = async (contents: string, expectedRevision?: string) => {
