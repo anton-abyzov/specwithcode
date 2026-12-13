@@ -536,12 +536,18 @@ export function makeProviderFailure(input: {
     fallbackMessage;
   // A provider that refuses the signed-in account (Google's Gemini CLI on a
   // personal account) gets one plain sentence with the ways out.
-  // Only the message chosen above is read, never other cause fields.
+  // For a typed refusal the original cause can still identify a suspended
+  // project. The formatter extracts only its masked ID, never raw error text.
   const refusal = setup?.refusal ?? input.refusal ?? providerAccountRefusalInText(rawMessage);
   const message = boundedText(
     refusal === undefined
       ? unwrapProviderErrorMessage(rawMessage)
-      : providerAccountRefusalMessage(refusal, rawMessage),
+      : providerAccountRefusalMessage(
+          refusal,
+          setup?.refusal || input.refusal
+            ? { message: rawMessage, cause: setup?.cause ?? input.cause }
+            : rawMessage,
+        ),
     MAX_PROVIDER_FAILURE_MESSAGE_LENGTH,
   );
   const rawCode =

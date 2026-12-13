@@ -942,6 +942,29 @@ describe("AcpRegistryAdapterV2", () => {
       }).pipe(Effect.provide(layerTest)),
     );
 
+    it.effect("keeps only the masked project in suspended session and prompt failures", () =>
+      Effect.gen(function* () {
+        const cause = new EffectAcpErrors.AcpRequestError({
+          code: -32000,
+          errorMessage: "Consumer 'projects/123456789012' has been suspended.",
+        });
+        const error = yield* openWith(
+          () => Effect.die("runtime injected"),
+          "gemini",
+          () => Effect.fail(cause),
+        );
+        const opened = makeProviderFailure({
+          cause: error,
+          message: providerSetupFailure(error)?.detail,
+        });
+        for (const failure of [opened, acpRegistryPromptFailure("gemini", cause)]) {
+          assert.include(failure.message, "projects/123…012");
+          assert.notInclude(failure.message, "123456789012");
+          assert.strictEqual(failure.retryable, false);
+        }
+      }).pipe(Effect.provide(layerTest)),
+    );
+
     it.effect("reports an agent that is not prepared as unavailable with its own detail", () =>
       Effect.gen(function* () {
         const detail =

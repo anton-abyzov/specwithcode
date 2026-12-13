@@ -484,7 +484,7 @@ export function acpRegistryProbeFailure(
   const detail = error._tag === "AcpTransportError" && error.detail ? error.detail : error.message;
   // Signed in, then refused by the provider: still not usable, but signing in
   // again cannot fix it, so it carries its own refusal and message.
-  const refusal = providerAccountRefusal(error, agentId) ?? providerAccountRefusal(detail);
+  const refusal = providerAccountRefusal(error, agentId) ?? providerAccountRefusal(detail, agentId);
   if (refusal !== undefined)
     return new AcpRegistryOperationError({
       reason: "authentication_failed",
@@ -764,6 +764,7 @@ function managementFailure(
     | "providers_disable"
     | "logout",
   error: EffectAcpErrors.AcpError | AcpRegistryOperationError,
+  settings: AcpRegistrySettings,
 ): AcpRegistryOperationError {
   if (error._tag === "AcpRegistryOperationError") return error;
   if (error._tag === "AcpRequestError" && error.code === -32601) {
@@ -794,7 +795,12 @@ function managementFailure(
       cause: error,
     });
   }
-  const classified = acpRegistryProbeFailure(error);
+  const classified = acpRegistryProbeFailure(
+    error,
+    [],
+    undefined,
+    settings.source === "local" ? undefined : settings.agentId,
+  );
   if (classified.reason === "authentication_failed") return classified;
   const failure =
     operation === "delete"
@@ -854,7 +860,7 @@ export const listAcpRegistrySessions = Effect.fn("AcpRegistryProbe.listSessions"
       canDelete: initialized.agentCapabilities?.sessionCapabilities?.delete != null,
     });
   },
-  (effect) =>
+  (effect, input) =>
     effect.pipe(
       Effect.scoped,
       Effect.timeoutOrElse({
@@ -867,7 +873,7 @@ export const listAcpRegistrySessions = Effect.fn("AcpRegistryProbe.listSessions"
             }),
           ),
       }),
-      Effect.mapError((error) => managementFailure("list", error)),
+      Effect.mapError((error) => managementFailure("list", error, input.settings)),
     ),
 );
 
@@ -876,7 +882,7 @@ export const deleteAcpRegistrySession = Effect.fn("AcpRegistryProbe.deleteSessio
     const runtime = yield* makeAcpRegistryManagementRuntime(input);
     yield* runtime.deleteSession(input.sessionId);
   },
-  (effect) =>
+  (effect, input) =>
     effect.pipe(
       Effect.scoped,
       Effect.timeoutOrElse({
@@ -889,7 +895,7 @@ export const deleteAcpRegistrySession = Effect.fn("AcpRegistryProbe.deleteSessio
             }),
           ),
       }),
-      Effect.mapError((error) => managementFailure("delete", error)),
+      Effect.mapError((error) => managementFailure("delete", error, input.settings)),
     ),
 );
 
@@ -926,7 +932,7 @@ export const listAcpRegistryProviders = Effect.fn("AcpRegistryProbe.listProvider
       }),
     });
   },
-  (effect) =>
+  (effect, input) =>
     effect.pipe(
       Effect.scoped,
       Effect.timeoutOrElse({
@@ -939,7 +945,7 @@ export const listAcpRegistryProviders = Effect.fn("AcpRegistryProbe.listProvider
             }),
           ),
       }),
-      Effect.mapError((error) => managementFailure("providers_list", error)),
+      Effect.mapError((error) => managementFailure("providers_list", error, input.settings)),
     ),
 );
 
@@ -953,7 +959,7 @@ export const setAcpRegistryProvider = Effect.fn("AcpRegistryProbe.setProvider")(
       ...(input.headers === undefined ? {} : { headers: input.headers }),
     });
   },
-  (effect) =>
+  (effect, input) =>
     effect.pipe(
       Effect.scoped,
       Effect.timeoutOrElse({
@@ -966,7 +972,7 @@ export const setAcpRegistryProvider = Effect.fn("AcpRegistryProbe.setProvider")(
             }),
           ),
       }),
-      Effect.mapError((error) => managementFailure("providers_set", error)),
+      Effect.mapError((error) => managementFailure("providers_set", error, input.settings)),
     ),
 );
 
@@ -975,7 +981,7 @@ export const disableAcpRegistryProvider = Effect.fn("AcpRegistryProbe.disablePro
     const runtime = yield* makeAcpRegistryManagementRuntime(input);
     yield* runtime.disableProvider(input.providerId);
   },
-  (effect) =>
+  (effect, input) =>
     effect.pipe(
       Effect.scoped,
       Effect.timeoutOrElse({
@@ -988,7 +994,7 @@ export const disableAcpRegistryProvider = Effect.fn("AcpRegistryProbe.disablePro
             }),
           ),
       }),
-      Effect.mapError((error) => managementFailure("providers_disable", error)),
+      Effect.mapError((error) => managementFailure("providers_disable", error, input.settings)),
     ),
 );
 
@@ -997,7 +1003,7 @@ export const logoutAcpRegistry = Effect.fn("AcpRegistryProbe.logout")(
     const runtime = yield* makeAcpRegistryManagementRuntime(input);
     yield* runtime.logout;
   },
-  (effect) =>
+  (effect, input) =>
     effect.pipe(
       Effect.scoped,
       Effect.timeoutOrElse({
@@ -1010,6 +1016,6 @@ export const logoutAcpRegistry = Effect.fn("AcpRegistryProbe.logout")(
             }),
           ),
       }),
-      Effect.mapError((error) => managementFailure("logout", error)),
+      Effect.mapError((error) => managementFailure("logout", error, input.settings)),
     ),
 );
