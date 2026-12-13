@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off globalTimers:off globalFetch:off -- Regression tests construct real Node http/https/tls/net/dgram/crypto/child_process/fetch errors directly.
+import { AssertionError } from "node:assert";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeEvents from "node:events";
@@ -201,7 +202,9 @@ describe("isRecoverableNetworkError", () => {
     ).toBe(true);
     expect(
       isRecoverableNetworkError(
-        new Error("socket hang up", { cause: new TypeError("Cannot read properties of undefined") }),
+        new Error("socket hang up", {
+          cause: new TypeError("Cannot read properties of undefined"),
+        }),
       ),
     ).toBe(false);
     expect(
@@ -450,6 +453,81 @@ describe("installDesktopProcessErrorGuards", () => {
     dispose();
     expect(fakeProcess.listenerCount("uncaughtException")).toBe(0);
     expect(fakeProcess.listenerCount("unhandledRejection")).toBe(0);
+  });
+
+  it("distinguishes nested bugs, transport failures and ambiguous causes", () => {
+    const wrap = (leaf: Error) => {
+      for (let i = 0; i < 12; i++) leaf = new Error("wrapper", { cause: leaf });
+      return new Error("socket hang up", { cause: leaf });
+    };
+    const reset = makeErrnoError("reset", "ECONNRESET");
+    const unreadable = Object.defineProperty(new Error("socket hang up"), "cause", {
+      get() {
+        throw new Error("unreadable");
+      },
+    });
+    const cycle = new Error("socket hang up");
+    cycle.cause = cycle;
+    const assertion = new AssertionError({ message: "startup invariant" });
+    for (const [error, outcome] of [
+      [wrap(assertion), "fatal"],
+      [wrap(new TypeError("broken")), "fatal"],
+      [new AggregateError([reset], "connections", { cause: assertion }), "fatal"],
+      [new AggregateError([unreadable, new SyntaxError("bad state")]), "fatal"],
+      [wrap(new TypeError("fetch failed", { cause: reset })), "network"],
+      [wrap(new Error("unknown")), "ambiguous"],
+      [new Error("outer", { cause: new Error("unknown") }), "ambiguous"],
+      [unreadable, "ambiguous"],
+      [cycle, "ambiguous"],
+      [new AggregateError([reset, new Error("unknown")]), "ambiguous"],
+      [new AggregateError(Array(1050).fill(reset)), "ambiguous"],
+    ] as const) {
+      const targetProcess = new NodeEvents.EventEmitter();
+      const onFatalError = vi.fn();
+      const logWarning = vi.fn();
+      const logError = vi.fn();
+      const dispose = installDesktopProcessErrorGuards({
+        targetProcess,
+        onFatalError,
+        logWarning,
+        logError,
+        socketPrototype: {},
+        isOffscreenTest: () => false,
+      });
+      try {
+        targetProcess.emit("uncaughtException", error);
+        expect(onFatalError).toHaveBeenCalledTimes(outcome === "fatal" ? 1 : 0);
+        if (outcome !== "fatal")
+          expect(outcome === "network" ? logWarning : logError).toHaveBeenCalledWith(
+            expect.stringContaining(outcome === "network" ? "Recovered" : "Ambiguous cause"),
+          );
+      } finally {
+        dispose();
+      }
+    }
+  });
+
+  it("shares listeners and the socket patch until the last owner disposes", () => {
+    const targetProcess = new NodeEvents.EventEmitter();
+    const original = () => {};
+    const socketPrototype = { setTypeOfService: original };
+    const options = { targetProcess, socketPrototype, isOffscreenTest: () => false };
+    const first = installDesktopProcessErrorGuards(options);
+    const second = installDesktopProcessErrorGuards(options);
+    try {
+      expect(targetProcess.listenerCount("uncaughtException")).toBe(1);
+      expect(targetProcess.listenerCount("unhandledRejection")).toBe(1);
+      first();
+      first();
+      expect(socketPrototype.setTypeOfService).not.toBe(original);
+      expect(targetProcess.listenerCount("uncaughtException")).toBe(1);
+    } finally {
+      first();
+      second();
+    }
+    expect(socketPrototype.setTypeOfService).toBe(original);
+    expect(targetProcess.listenerCount("uncaughtException")).toBe(0);
+    expect(targetProcess.listenerCount("unhandledRejection")).toBe(0);
   });
 
   it("escalates mixed AggregateError uncaughtException directly and behind network wrappers", () => {

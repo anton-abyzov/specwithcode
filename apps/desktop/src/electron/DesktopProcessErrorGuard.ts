@@ -8,7 +8,7 @@ const SET_TOS_GUARDED = Symbol.for("@specweave-studio/desktop/setTypeOfServiceGu
 const SOCKET_DESTROY_TRACKED = Symbol.for("@specweave-studio/desktop/socketDestroyTracked");
 const TLS_ERROR_TRACKED = Symbol.for("@specweave-studio/desktop/tlsErrorTracked");
 const DEFAULT_MIN_LOG_INTERVAL_MS = 60_000;
-const MAX_CAUSE_DEPTH = 8;
+const MAX_ERROR_NODES = 1024;
 
 const NETWORK_SOCKET_ERRORS = new WeakSet<object>();
 
@@ -59,6 +59,7 @@ const SOCKET_CONTEXT_ERRNOS = new Set([
 ]);
 
 const PROGRAMMING_ERROR_NAMES = new Set([
+  "AssertionError",
   "RangeError",
   "ReferenceError",
   "SyntaxError",
@@ -438,119 +439,100 @@ function isSingleErrorRecoverableNetwork(error: unknown): boolean {
   return false;
 }
 
-function hasDisqualifyingAggregateCause(
-  err: ErrorLike,
-  depth: number,
-  visiting: Set<unknown>,
-): boolean {
-  const cause = safeGetProp(err, "cause");
-  if (cause === undefined || cause === null) return false;
-  if (visiting.has(cause)) return false;
+type FailureKind = "network" | "ambiguous" | "fatal";
 
-  const causeErr = asErrorLike(cause);
-  if (causeErr === null) return false;
-
-  const nestedErrors = safeGetProp(causeErr, "errors");
-  if (Array.isArray(nestedErrors) && nestedErrors.length > 0) {
-    return !isRecoverableNetworkErrorNode(cause, depth + 1, visiting);
-  }
-
-  // A network-looking wrapper must not hide a programming error underneath it
-  // ("socket hang up" caused by a TypeError). undici's TypeError("fetch failed")
-  // over a socket error is itself recoverable and stays allowed.
-  const causeName = safeStringProp(causeErr, "name");
-  if (
-    causeName !== undefined &&
-    (causeName === "TypeError" || PROGRAMMING_ERROR_NAMES.has(causeName)) &&
-    !isRecoverableNetworkErrorNode(cause, depth + 1, visiting)
-  ) {
-    return true;
-  }
-
-  if (depth >= MAX_CAUSE_DEPTH) return false;
-
-  visiting.add(cause);
-  try {
-    return hasDisqualifyingAggregateCause(causeErr, depth + 1, visiting);
-  } finally {
-    visiting.delete(cause);
-  }
-}
-
-function canDelegateToCause(err: ErrorLike): boolean {
-  if (safeStringProp(err, "code") !== undefined) return false;
-  const name = safeStringProp(err, "name");
-  if (name !== undefined && PROGRAMMING_ERROR_NAMES.has(name)) return false;
-  if (name === "TypeError") {
-    const message = safeStringProp(err, "message");
-    if (message === "fetch failed") return true;
-    if (message === "terminated") {
-      return hasTopUndiciStackFrame(safeStringProp(err, "stack"));
+// Scan causes and aggregate members together. A transport wrapper cannot clear a
+// confirmed bug, and an unreadable branch cannot erase a readable sibling.
+function classifyFailure(error: unknown): FailureKind {
+  const pending: unknown[] = [error];
+  const seen = new Set<ErrorLike>();
+  let network = false;
+  let ambiguous = false;
+  let incomplete = false;
+  let wrapped = false;
+  const enqueue = (value: unknown) => {
+    if (pending.length < MAX_ERROR_NODES) pending.push(value);
+    else incomplete = true;
+  };
+  for (let index = 0; index < pending.length; index++) {
+    const err = asErrorLike(pending[index]);
+    if (!err) {
+      ambiguous = true;
+      continue;
     }
-    return false;
-  }
-  return true;
-}
-
-function isRecoverableNetworkErrorNode(
-  value: unknown,
-  depth: number,
-  visiting: Set<unknown>,
-): boolean {
-  if (value === null || value === undefined) return false;
-  if (visiting.has(value)) return false;
-
-  const err = asErrorLike(value);
-  if (err === null) return false;
-
-  visiting.add(value);
-  try {
-    const nestedErrors = safeGetProp(err, "errors");
-    if (Array.isArray(nestedErrors) && nestedErrors.length > 0) {
-      if (depth >= MAX_CAUSE_DEPTH) return false;
-      for (let i = 0; i < nestedErrors.length; i += 1) {
-        let nested: unknown;
-        try {
-          nested = nestedErrors[i];
-        } catch {
-          return false;
-        }
-        if (!isRecoverableNetworkErrorNode(nested, depth + 1, visiting)) {
-          return false;
+    if (seen.has(err)) {
+      ambiguous = true;
+      continue;
+    }
+    seen.add(err);
+    const read = (key: keyof ErrorLike) => {
+      try {
+        return Reflect.get(err, key);
+      } catch {
+        incomplete = true;
+        return undefined;
+      }
+    };
+    const name = stringProp(read("name"));
+    const code = stringProp(read("code"));
+    const message = stringProp(read("message"));
+    const transport = isSingleErrorRecoverableNetwork(err);
+    const transportWrapper =
+      name === "TypeError" &&
+      code === undefined &&
+      (message === "fetch failed" ||
+        (message === "terminated" && hasTopUndiciStackFrame(safeStringProp(err, "stack"))));
+    if (
+      code === "ERR_ASSERTION" ||
+      code === "ERR_INVALID_ARG_TYPE" ||
+      code === "ERR_INVALID_ARG_VALUE" ||
+      code === "ERR_OUT_OF_RANGE" ||
+      code === "UND_ERR_INVALID_ARG" ||
+      (name !== undefined && PROGRAMMING_ERROR_NAMES.has(name)) ||
+      (name === "TypeError" && !transportWrapper && !(transport && code !== undefined))
+    ) {
+      return "fatal";
+    }
+    network ||= transport;
+    const cause = read("cause");
+    const hasCause = cause !== undefined && cause !== null;
+    if (hasCause) {
+      wrapped = true;
+      enqueue(cause);
+    }
+    let hasMembers = false;
+    try {
+      const members = read("errors");
+      if (Array.isArray(members)) {
+        const count = members.length;
+        hasMembers = count > 0;
+        const limit = Math.min(count, MAX_ERROR_NODES - pending.length);
+        if (count > limit) incomplete = true;
+        for (let i = 0; i < limit; i++) {
+          try {
+            enqueue(members[i]);
+          } catch {
+            incomplete = true;
+          }
         }
       }
-      return !hasDisqualifyingAggregateCause(err, depth, visiting);
+    } catch {
+      incomplete = true;
     }
-
-    if (isSingleErrorRecoverableNetwork(value)) {
-      return !hasDisqualifyingAggregateCause(err, depth, visiting);
+    if (!transport && !hasMembers && (code !== undefined || !hasCause)) {
+      // A coded outer failure (for example, a filesystem error) does not
+      // become a transport failure just because it wraps one.
+      if (index === 0 && code !== undefined) return "fatal";
+      ambiguous = true;
     }
-
-    if (depth >= MAX_CAUSE_DEPTH) return false;
-    if (!canDelegateToCause(err)) return false;
-
-    const cause = safeGetProp(err, "cause");
-    if (cause !== undefined && isRecoverableNetworkErrorNode(cause, depth + 1, visiting)) {
-      return true;
-    }
-
-    return false;
-  } finally {
-    visiting.delete(value);
   }
+  if (incomplete) return "ambiguous";
+  if (!network) return wrapped ? "ambiguous" : "fatal";
+  return ambiguous ? "ambiguous" : "network";
 }
 
-/**
- * Classifies transient socket, undici, TLS, DNS, and HTTP transport errors
- * that should be logged and recovered rather than crashing the desktop main
- * process with a blocking error dialog.
- */
 export function isRecoverableNetworkError(error: unknown): boolean {
-  try {
-    return isRecoverableNetworkErrorNode(error, 0, new Set<unknown>());
-  } catch {
-    return false;
-  }
+  return classifyFailure(error) === "network";
 }
 
 function createRateLimitedLogger(
@@ -706,6 +688,8 @@ function installNetworkSocketErrorTracker(): () => void {
   };
 }
 
+const installations = new WeakMap<ProcessEventTarget, { owners: number; dispose: () => void }>();
+
 /**
  * Installs main-process guards for `setTypeOfService`, `uncaughtException`, and
  * `unhandledRejection`. Skipped in offscreen test mode so unattended desktop
@@ -720,6 +704,25 @@ export function installDesktopProcessErrorGuards(
   }
 
   const targetProcess: ProcessEventTarget = options.targetProcess ?? process;
+  let installation = installations.get(targetProcess);
+  if (!installation) {
+    installation = { owners: 0, dispose: installOnce(targetProcess, options) };
+    installations.set(targetProcess, installation);
+  }
+  const current = installation;
+  current.owners++;
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    if (--current.owners === 0) {
+      installations.delete(targetProcess);
+      current.dispose();
+    }
+  };
+}
+
+function installOnce(targetProcess: ProcessEventTarget, options: DesktopProcessErrorGuardOptions) {
   const logWarning = options.logWarning ?? safeStderrWrite;
   const logError = options.logError ?? safeStderrWrite;
   const now = options.now ?? (() => Date.now());
@@ -751,7 +754,14 @@ export function installDesktopProcessErrorGuards(
     error: unknown,
     origin: NodeJS.UncaughtExceptionOrigin = "uncaughtException",
   ) => {
-    if (isRecoverableNetworkError(error)) {
+    const kind = classifyFailure(error);
+    if (kind === "ambiguous") {
+      logError(
+        `[desktop-process-guard] Ambiguous cause for ${origin}, keeping the window open: ${formatProcessErrorSummary(error)}`,
+      );
+      return;
+    }
+    if (kind === "network") {
       logUncaughtWarning(
         (suffix) =>
           `[desktop-process-guard] Recovered from non-fatal network ${origin}: ${formatProcessErrorSummary(error)}${suffix}`,
@@ -769,7 +779,14 @@ export function installDesktopProcessErrorGuards(
   };
 
   const onUnhandledRejection = (reason: unknown) => {
-    if (isRecoverableNetworkError(reason)) {
+    const kind = classifyFailure(reason);
+    if (kind === "ambiguous") {
+      logError(
+        `[desktop-process-guard] Ambiguous cause for unhandledRejection, keeping the window open: ${formatProcessErrorSummary(reason)}`,
+      );
+      return;
+    }
+    if (kind === "network") {
       logRejectionWarning(
         (suffix) =>
           `[desktop-process-guard] Recovered from non-fatal network unhandledRejection: ${formatProcessErrorSummary(reason)}${suffix}`,
