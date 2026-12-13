@@ -105,8 +105,29 @@
         );
       }
 
-      & [data-chat-header] button {
+      /* The interface scale goes down to 12px. Keep controls operable even
+         when their rem-sized icons shrink below the 24 CSS pixel target. */
+      &
+        :is(
+          [data-chat-header],
+          [data-workspace-titlebar-controls],
+          [data-sidebar-control],
+          [data-right-panel-tabbar],
+          [data-thread-header-line],
+          [data-slot="composer-shell"],
+          [data-surface-launcher-keys]
+        )
+        button,
+      &
+        .messages-timeline-scroll
+        button:is([data-scroll-anchor-ignore], [data-slot="tooltip-trigger"]) {
+        min-width: 24px;
         min-height: 24px;
+      }
+
+      & [data-app-sidebar] [data-sidebar="footer"] [data-sidebar="menu-button"] {
+        min-height: 32px;
+        padding-block: 0.25rem;
       }
 
       & .sws-side-section {
@@ -170,5 +191,36 @@ html:is(:not([data-theme-id]), [data-theme-id=""]) [data-surface-launcher-keys] 
   & [aria-disabled="true"]:focus-visible {
     outline: 2px solid var(--ring);
     outline-offset: -2px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-ambient-glow]
+    :is(
+      [data-sidebar-control],
+      [data-app-sidebar],
+      [data-right-panel-tabbar],
+      [data-chat-header],
+      [data-workspace-titlebar-controls],
+      [data-slot="composer-shell"],
+      [data-surface-launcher-keys]
+    )
+    :is(button, [role="button"], [aria-disabled="true"]) {
+    transition: none;
+  }
+}
+
+/* Settings stays operable when lighting is off or overridden by the OS.
+   The options live in a portal outside the settings row. */
+#ambient-glow button,
+.ambient-glow-choices [role="option"] {
+  min-width: 24px;
+  min-height: 24px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #ambient-glow button,
+  [data-slot="select-popup"]:has(.ambient-glow-choices) {
+    transition: none;
   }
 }

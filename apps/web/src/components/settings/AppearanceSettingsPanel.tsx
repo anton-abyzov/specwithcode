@@ -211,7 +211,11 @@ export function AppearanceSettingsPanel() {
               <SelectTrigger className="min-h-8 w-full sm:w-40" aria-label={tx("Ambient glow")}>
                 <SelectValue>{glowLabels[settings.ambientGlow]}</SelectValue>
               </SelectTrigger>
-              <SelectPopup align="end" alignItemWithTrigger={false}>
+              <SelectPopup
+                className="ambient-glow-choices"
+                align="end"
+                alignItemWithTrigger={false}
+              >
                 {Object.entries(glowLabels).map(([value, label]) => (
                   <SelectItem key={value} value={value}>
                     {label}
