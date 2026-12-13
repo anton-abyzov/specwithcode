@@ -513,7 +513,7 @@ export function resolveInlineCodeFileLinks(
   );
 }
 
-/** Chat identifies inline code by source position: identical text may refer to different files. */
+/** Identical text may refer to different files at different points in a message. */
 export function resolveFileReferences<Key>(
   references: ReadonlyArray<{ key: Key; span: string }>,
   cwd?: string,
@@ -540,7 +540,7 @@ export function resolveFileReferences<Key>(
   for (const { key, span } of references) {
     const bareLines = BARE_LINE_REFERENCE_PATTERN.exec(span.trim());
     if (bareLines) {
-      if (lastFile !== null) {
+      if (lastFile !== null && !links.has(key)) {
         const line = Number(bareLines[1]);
         const endLine = bareLines[2] === undefined ? undefined : Number(bareLines[2]);
         links.set(key, {
@@ -564,6 +564,18 @@ export function resolveFileReferences<Key>(
             forNames: nearestFirst(lastFolder, inferredBaseDirs.forNames),
           };
     const resolve = (path: string) => {
+      // A validated pattern such as findings-*.md isn't itself a filename.
+      // Resolve it against the folder the message named so the host lists
+      // that folder and checks the literal name there before expanding it.
+      const folder = relativeFolder ?? lastFolder;
+      if (
+        folder &&
+        isBareFileNameSpan(path) &&
+        (path.includes("*") || path.includes(QUESTION_MARK))
+      ) {
+        const pattern = singleInlineCodeFileLinkMeta(`./${path}`, cwd, folder);
+        return pattern && { ...pattern, requiresHost: true as const };
+      }
       const meta = settleInlineCodeFileLink(path, cwd, baseDir, baseDirs, lastFolder === null);
       if (!relativeFolder || !meta?.requiresHost || !meta.search) return meta;
       // A relative folder is a hint to check on the host, not a new base
@@ -571,13 +583,19 @@ export function resolveFileReferences<Key>(
       const preferredPath = resolvePathLinkTarget(meta.basename, relativeFolder);
       return { ...meta, search: { ...meta.search, preferredPath } };
     };
-    const shorthand = shorthandFileLinkMeta(span.trim(), resolve);
-    const settled: MarkdownFileLinkMeta | null =
-      shorthand === undefined
-        ? resolve(span)
-        : shorthand && withLiteralPath(shorthand, cwd, baseDir);
-    if (!settled) continue;
-    links.set(key, settled);
+    // Text-keyed callers keep the first resolution. Chat supplies a distinct
+    // key for each occurrence, including identical line suffixes.
+    let settled = links.get(key);
+    if (!settled) {
+      const shorthand = shorthandFileLinkMeta(span.trim(), resolve);
+      const meta =
+        shorthand === undefined
+          ? resolve(span)
+          : shorthand && withLiteralPath(shorthand, cwd, baseDir);
+      if (!meta) continue;
+      settled = meta;
+      links.set(key, settled);
+    }
     // A named absolute folder can be written with or without a trailing slash.
     if (inferredBaseDirs.forPaths.includes(settled.filePath)) {
       lastFolder = settled.filePath;
@@ -758,10 +776,19 @@ export function markdownFileReferences(text: string, tree?: Root) {
   function visit(node: Root | RootContent) {
     if (node.type === "link" || node.type === "linkReference") return;
     if (node.type === "inlineCode") {
-      const key = node.position?.start.offset;
+      const start = node.position?.start.offset;
       const span = node.value.replace(/[ \t]*\r?\n[ \t]*/g, " ").trim();
       const end = node.position?.end.offset;
-      if (key !== undefined && end !== undefined) inline.push({ key, end, span });
+      if (start === undefined || end === undefined) return;
+      // Chat passes its recovered tree. A list item may have positions from
+      // a different parse, so carry its occurrence through to the renderer.
+      // Standalone callers need the original offsets to slice raw spans.
+      const key = tree ? inline.length : start;
+      if (tree) {
+        const data = (node.data ??= {});
+        data.hProperties = { ...data.hProperties, dataInlineCode: String(key) };
+      }
+      inline.push({ key, end, span });
     } else if (node.type === "code") {
       const start = node.position?.start.offset;
       if (start === undefined || !/^(?:`{3,}|~{3,})/.test(text.slice(start, start + 3))) return;

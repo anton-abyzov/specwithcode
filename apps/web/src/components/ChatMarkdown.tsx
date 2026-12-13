@@ -871,7 +871,7 @@ function remarkNormalizeLinksAndTagInlineCode() {
           ...node.data,
           hProperties: {
             ...node.data?.hProperties,
-            dataInlineCode: "",
+            dataInlineCode: node.data?.hProperties?.dataInlineCode ?? "",
           },
         };
       }
@@ -3378,6 +3378,7 @@ function useChatMarkdownState({
       headingLevelOffset,
       imageBaseDir,
       inlineFileLinks,
+      inlineReferences: references.inline,
       isStreaming,
       linkTargetPreference,
       markdownFileLinkMetaByHref,
@@ -3414,6 +3415,7 @@ function useChatMarkdownState({
       headingLevelOffset,
       imageBaseDir,
       inlineFileLinks,
+      references.inline,
       isStreaming,
       linkTargetPreference,
       markdownFileLinkMetaByHref,
@@ -3921,15 +3923,19 @@ const CHAT_MARKDOWN_COMPONENTS = {
     );
   },
   code: function MarkdownCode({ node, children, className, ...props }) {
-    const { cwd, imageBaseDir, inlineFileLinks, fileLinkChip } = use(ChatMarkdownRendererContext);
+    const { cwd, imageBaseDir, inlineFileLinks, inlineReferences, fileLinkChip } = use(
+      ChatMarkdownRendererContext,
+    );
     const insideTable = use(InsideMarkdownTable);
     if (node?.properties?.dataInlineCode != null) {
       const codeText = nodeToPlainText(children);
       // A path the message wrote as prose copies as prose, and stays prose if it is no file link.
       const prose = node.properties.dataProsePath != null;
       const copyText = prose ? codeText : `\`${codeText}\``;
-      const offset = node.position?.start.offset;
-      const known = offset === undefined || prose ? undefined : inlineFileLinks.get(offset);
+      const id = node.properties.dataInlineCode;
+      const reference = prose || id === "" ? undefined : inlineReferences[Number(id)];
+      const known =
+        reference?.span === codeText.trim() ? inlineFileLinks.get(reference.key) : undefined;
       // A bare name the host has not confirmed is code, not a link to nothing.
       const fileLinkMeta = known
         ? confirmedFileLink(known)
@@ -3943,7 +3949,12 @@ const CHAT_MARKDOWN_COMPONENTS = {
             {fileLinkMeta.expansions.map((meta, index) => (
               <Fragment key={meta.targetPath}>
                 {index > 0 ? " " : null}
-                {fileLinkChip(meta, `\`${meta.targetPath}\``)}
+                {fileLinkChip(
+                  meta,
+                  `\`${meta.targetPath}\``,
+                  undefined,
+                  isBareFileNameSpan(codeText),
+                )}
               </Fragment>
             ))}
           </span>
@@ -4274,20 +4285,37 @@ function ChatMarkdown({
     if (!text.includes("`") && !text.includes("~~~")) {
       return { references: markdownFileReferences(text), remarkPlugins: pluginsForMessage };
     }
-    let tree: Root | undefined = unified().use(remarkParse).use(pluginsForMessage).parse(text);
-    const references = markdownFileReferences(text, tree);
+    // List recovery parses synthetic text whose offsets can coincide with
+    // the main document or other list items. Index the recovered tree once
+    // per parse, before other transforms can add code for prose paths.
+    const processor = unified().use(remarkParse).use(pluginsForMessage);
+    const prepare = (tree: Root, parser: Pick<Processor, "parse">) => {
+      const normalize = remarkNormalizeListItemIndentation.call(parser);
+      normalize(tree as Parameters<typeof normalize>[0], { value: text });
+      return markdownFileReferences(text, tree);
+    };
+    let tree: Root | undefined = processor.parse(text);
+    const references = prepare(tree, processor);
     function reuseDocument(this: Processor) {
       const parse = this.parser!;
       this.parser = (source, file) => {
-        if (!tree || source !== text) return parse(source, file);
-        const document = tree;
-        tree = undefined;
+        if (source !== text) return parse(source, file);
+        if (tree) {
+          const document = tree;
+          tree = undefined;
+          return document;
+        }
+        const document = parse(source, file) as Root;
+        prepare(document, this);
         return document;
       };
     }
     return {
       references,
-      remarkPlugins: [...pluginsForMessage, reuseDocument],
+      remarkPlugins: [
+        ...pluginsForMessage.filter((plugin) => plugin !== remarkNormalizeListItemIndentation),
+        reuseDocument,
+      ],
     };
   }, [text, pluginsForMessage]);
   const {

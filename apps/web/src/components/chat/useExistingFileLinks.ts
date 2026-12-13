@@ -328,10 +328,13 @@ export function useExistingFileLinks<Key extends string | number>(
       if (!meta) continue;
       if ("expansions" in entry) {
         const members = meta.expansions ?? [];
-        // A pattern's files come from the host, with nothing authored for each.
+        // The host supplies the names. Keep the bare pattern's source line on each match.
         const expansions = entry.expansions.flatMap((member, index) => {
           const authored =
-            members[index] ?? ("path" in member ? fileLinkMetaAtPath({}, member.path, cwd) : null);
+            members[index] ??
+            ("path" in member
+              ? fileLinkMetaAtPath(meta.requiresHost ? meta : {}, member.path, cwd)
+              : null);
           // Unsettled (a folder the host cannot list) keeps the authored path.
           const one = authored && (settledMeta(authored, member, cwd) ?? authored);
           return one ? [one] : [];

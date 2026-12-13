@@ -70,3 +70,8 @@ it("keeps inline names out of tilde fences and CRLF list fences", () => {
     fileReferenceSpans("- ```bash\r\n  npm i `hidden.md`\r\n  ```\r\n\r\nSee `README.md`."),
   ).toEqual(["README.md"]);
 });
+
+it("keeps the first occurrence for callers that key references by text", () => {
+  const links = resolveInlineCodeFileLinks(["README.md", ":12", "notes.md", ":12"], CWD);
+  expect(links.get(":12")?.targetPath).toBe(`${CWD}/README.md:12`);
+});
