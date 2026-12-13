@@ -216,6 +216,41 @@ describe("pi Studio MCP injection", () => {
     assert.isTrue(resolvePiLaunchArgs("--model deepseek/v4").ok);
   });
 
+  it.effect("keeps the command across Pi reloads without giving it to shell tools", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const cache = yield* fs.makeTempDirectoryScoped();
+      const path = yield* materializePiStudioMcpExtension(cache);
+      const source = yield* fs.readFileString(path);
+      const code = process
+        .getBuiltinModule("node:module")
+        .stripTypeScriptTypes(
+          source
+            .replace('import { Type } from "typebox";', "")
+            .replace('import * as NodeCrypto from "node:crypto";', "")
+            .replace("export default async function", "async function"),
+        );
+      const child = { env: { [STUDIO_PI_RESPONSE_STYLE_COMMAND_ENV]: "session-command" } };
+      const registered: string[] = [];
+      const load = () =>
+        Effect.promise(
+          () =>
+            process.getBuiltinModule("node:vm").runInNewContext(code + "\nstudioMcpExtension(pi)", {
+              process: child,
+              pi: {
+                on: () => {},
+                registerCommand: (name: string) => registered.push(name),
+              },
+            }) as Promise<void>,
+        );
+      yield* load();
+      assert.notProperty(child.env, STUDIO_PI_RESPONSE_STYLE_COMMAND_ENV);
+      yield* load();
+      assert.deepEqual(registered, ["session-command", "session-command"]);
+      assert.notInclude(source, "session-command");
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
   it.effect("materializes the MCP bridge with namespaced tool registration", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
