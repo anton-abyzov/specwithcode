@@ -241,8 +241,11 @@ html .sws-starter:disabled:not([data-started]) {
   & .sws-starter-icon {
     opacity: var(--disabled-opacity);
   }
+}
 
-  & .sws-starter-text > span {
-    color: var(--contrast-muted-foreground);
-  }
+html .sws-starters .sws-starter .sws-starter-text > span {
+  color: var(--contrast-muted-foreground);
+  display: block;
+  overflow-wrap: anywhere;
+  -webkit-line-clamp: unset;
 }
