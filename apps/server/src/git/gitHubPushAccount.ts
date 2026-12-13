@@ -3,7 +3,7 @@
  * wording; the credential reads and the retry live in GitManager.
  */
 
-/** The host and owner of an `https://github.com/<owner>/<repo>` (or `*.ghe.com`) remote. */
+/** The host and owner of an `https://github.com/<owner>/<repo>` remote. */
 export function parseGitHubHttpsRemote(
   url: string | null,
 ): { readonly host: string; readonly owner: string } | null {
@@ -16,7 +16,7 @@ export function parseGitHubHttpsRemote(
   }
   if (parsed.protocol !== "https:") return null;
   const host = parsed.hostname.toLowerCase();
-  if (host !== "github.com" && !host.endsWith(".ghe.com")) return null;
+  if (host !== "github.com" || parsed.port !== "") return null;
   const segments = parsed.pathname.split("/").filter((segment) => segment !== "");
   const owner = segments[0];
   if (segments.length < 2 || owner === undefined || owner === "") return null;
@@ -42,15 +42,23 @@ export function pushAuthFixHint(input: {
   readonly owner: string;
   readonly logins: ReadonlyArray<PushLogin>;
   readonly hasCredentialHelper: boolean;
+  readonly retriedLogin?: string;
+  readonly tokenSource?: "settings" | "env";
 }): string {
-  const refused = input.logins.find((entry) => entry.active)?.login;
+  if (input.tokenSource !== undefined) {
+    const source = input.tokenSource === "settings" ? "Settings" : "the environment";
+    return `GitHub refused the push. Check that the token in ${source} has write access to the repository.`;
+  }
+  const refused = input.retriedLogin ?? input.logins.find((entry) => entry.active)?.login;
   const parts = [
     refused === undefined
       ? "GitHub refused the push for the active gh login."
       : `GitHub refused the push for gh login "${refused}".`,
   ];
   const named = ownerLogin(input.logins, input.owner);
-  if (named !== undefined && named.login !== refused)
+  if (input.retriedLogin !== undefined)
+    parts.push("Check that this login can write to the repository.");
+  else if (named !== undefined && named.login !== refused)
     parts.push(
       `gh also holds "${named.login}", which matches the repository owner "${input.owner}"; check that login can write to the repository.`,
     );

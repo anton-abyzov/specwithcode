@@ -8,10 +8,8 @@ describe("parseGitHubHttpsRemote", () => {
       host: "github.com",
       owner: "anton-abyzov",
     });
-    expect(parseGitHubHttpsRemote("https://acme.ghe.com/Acme/repo")).toEqual({
-      host: "acme.ghe.com",
-      owner: "Acme",
-    });
+    expect(parseGitHubHttpsRemote("https://acme.ghe.com/Acme/repo")).toBeNull();
+    expect(parseGitHubHttpsRemote("https://github.com:8443/Acme/repo")).toBeNull();
   });
 
   it("rejects SSH, other hosts and malformed values", () => {
