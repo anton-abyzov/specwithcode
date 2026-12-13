@@ -1,3 +1,4 @@
+import { keepsProviderKey } from "../usageProviderFilter";
 import { accountMaskNumbers } from "@specweave-studio/shared/maskEmail";
 /**
  * Which account each machine is signed in to, per provider: the grid at the
@@ -189,7 +190,7 @@ export function buildAccountGrid(
         : entriesOfReport(machine.report);
     const byColumn = new Map<string, GridEntry[]>();
     for (const entry of entries) {
-      if (input.drivers.size > 0 && !input.drivers.has(entry.column.key)) continue;
+      if (!keepsProviderKey(input.drivers, entry.column.key)) continue;
       if (!columns.has(entry.column.key)) columns.set(entry.column.key, entry.column);
       const list = byColumn.get(entry.column.key) ?? [];
       list.push(entry);

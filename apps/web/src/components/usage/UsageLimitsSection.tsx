@@ -9,11 +9,11 @@ import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
 import { Button } from "../ui/button";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { MachineLimitBlocks } from "../studio/shell/HostLimits";
-import type { ProviderGroupSource } from "./subscriptions/providerGroups";
+import { selectLimitProviders } from "./usageLimitSelection";
 import { SubscriptionsView } from "./subscriptions/SubscriptionsView";
 import { UsageLimitsPooled } from "./UsageLimitsPooled";
 import { environmentsNeedingChatSetup } from "./usageChatSetup";
-import { keepsProviderSource, providerKeyLabel, sortProviderKeys } from "./usageProviderFilter";
+import { keepsProviderKey, providerKeyLabel, sortProviderKeys } from "./usageProviderFilter";
 import { LIMITS_VIEW_KEY } from "./usageSheetStore";
 
 // The usage page's limits section. It lives apart from UsageLimits so the
@@ -41,7 +41,7 @@ const ALL_DRIVERS: ReadonlySet<string> = new Set();
 export function UsageLimitsSection({
   selectedEnvironmentIds,
   now,
-  cursorPrompt,
+  cursorPrompt: prompt,
   drivers = ALL_DRIVERS,
 }: {
   /** Driver kinds the page's provider filter keeps; empty keeps every provider. */
@@ -55,7 +55,8 @@ export function UsageLimitsSection({
     selectedEnvironmentIds === null
       ? presentations
       : new Map([...presentations].filter(([id]) => selectedEnvironmentIds.has(id)));
-  const selected = drivers.size === 0 ? machines : keepDrivers(machines, drivers);
+  const { selected, resolveAccount } = selectLimitProviders(machines, drivers);
+  const cursorPrompt = keepsProviderKey(drivers, "cursor") ? prompt : null;
   const nickname = useMachineNicknames();
   const needingSetup = environmentsNeedingChatSetup(selected).map((environment) => ({
     ...environment,
@@ -98,43 +99,25 @@ export function UsageLimitsSection({
           {cursorPrompt}
         </>
       ) : view === "accounts" ? (
-        <UsageLimitsPooled presentations={selected} now={now} cursorPrompt={cursorPrompt} />
+        <UsageLimitsPooled
+          drivers={drivers}
+          resolveAccount={resolveAccount}
+          presentations={selected}
+          now={now}
+          cursorPrompt={cursorPrompt}
+        />
       ) : (
         <SubscriptionsView
           presentations={selected}
           now={now}
-          providerFilter={sortProviderKeys(drivers).map(providerKeyLabel)}
+          resolveAccount={resolveAccount}
+          providerFilter={sortProviderKeys(drivers).map((key) =>
+            key === "acpRegistry" ? "All registry agents" : providerKeyLabel(key),
+          )}
           drivers={drivers}
         />
       )}
     </div>
-  );
-}
-
-/** The same machines with only the providers the filter keeps (by provider key, 1571). */
-function keepDrivers<
-  P extends {
-    readonly serverConfig: { readonly providers: readonly ProviderGroupSource[] } | null;
-  },
->(
-  presentations: ReadonlyMap<EnvironmentId, P>,
-  drivers: ReadonlySet<string>,
-): ReadonlyMap<EnvironmentId, P> {
-  return new Map(
-    [...presentations].map(([id, presentation]) => [
-      id,
-      presentation.serverConfig === null
-        ? presentation
-        : {
-            ...presentation,
-            serverConfig: {
-              ...presentation.serverConfig,
-              providers: presentation.serverConfig.providers.filter((provider) =>
-                keepsProviderSource(drivers, provider),
-              ),
-            },
-          },
-    ]),
   );
 }
 

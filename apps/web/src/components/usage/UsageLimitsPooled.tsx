@@ -37,6 +37,7 @@ import { formatUpcomingTimestamp } from "../../timestampFormat";
 import {
   accountProviderKeyResolver,
   driverOfProviderKey,
+  keepsProviderKey,
   limitEntryProviderKey,
   providerFilterCatalog,
   providerKeyLabel,
@@ -581,7 +582,11 @@ export function UsageLimitsPooled({
   presentations,
   now,
   cursorPrompt,
+  drivers = new Set<string>(),
+  resolveAccount: resolveSelectedAccount,
 }: {
+  readonly drivers?: ReadonlySet<string>;
+  readonly resolveAccount?: ReturnType<typeof accountProviderKeyResolver>;
   readonly presentations: Parameters<typeof collectLimitAccounts>[0];
   readonly now: number;
   readonly cursorPrompt?: ReactNode;
@@ -592,7 +597,7 @@ export function UsageLimitsPooled({
   const providers = [...presentations.values()].flatMap(
     (presentation) => presentation.serverConfig?.providers ?? [],
   );
-  const resolveAccount = accountProviderKeyResolver(providers);
+  const resolveAccount = resolveSelectedAccount ?? accountProviderKeyResolver(providers);
   const catalog = providerFilterCatalog(providers);
   const accountsByProvider = new Map<string, LimitAccount[]>();
   for (const account of accounts) {
@@ -657,7 +662,7 @@ export function UsageLimitsPooled({
       ...unreported.map(keyOfEntry),
       ...recent.map(keyOfEntry),
     ]),
-  ];
+  ].filter((key) => keepsProviderKey(drivers, key));
   const sections = keys.map((key) => {
     const pool = pools.find((entry) => entry.key === key) ?? null;
     const driver = (pool?.driver ?? driverOfProviderKey(key)) as LimitAccount["driver"];
@@ -691,8 +696,8 @@ export function UsageLimitsPooled({
           No provider on the selected environments reports subscription limits.
         </p>
       ) : null}
-      {sections.map((section, index) => (
-        <Fragment key={section.key}>
+      {sections.map(({ key, ...section }, index) => (
+        <Fragment key={key}>
           {index === cursorPromptAt ? cursorPrompt : null}
           <PoolSection {...section} history={history} now={now} />
         </Fragment>

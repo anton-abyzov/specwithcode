@@ -14,6 +14,7 @@ vi.mock("../../studio/shell/Tip", () => ({
 
 import { SubscriptionsDashboard } from "./SubscriptionsDashboard";
 import { SubscriptionRow } from "./SubscriptionRow";
+import { selectedResetPeriods } from "../usageLimitSelection";
 import { subscriptionRows } from "./subscriptionRows";
 
 const HOUR = 3_600_000;
@@ -155,4 +156,22 @@ describe("SubscriptionsDashboard", () => {
     // One reset is drawn, and said to be one reading, not an average.
     expect(html).toContain("at least 10% at its one reset");
   });
+});
+
+it("keeps only the selected agents' reset history, including legacy registry selections", () => {
+  const driver = ProviderDriverKind.make("acpRegistry");
+  const named = { ...lost(now, 10), driver, accountKey: "acpRegistry:named@example.com" };
+  const unknown = { ...lost(now, 20), driver, accountKey: "acpRegistry:unknown@example.com" };
+  const periods = [named, unknown, lost(now, 30)];
+  const resolve = (key: string) =>
+    key === named.accountKey
+      ? "acpRegistry:gemini"
+      : key === unknown.accountKey
+        ? "acpRegistry"
+        : "codex";
+  const keep = (...keys: string[]) => selectedResetPeriods(periods, new Set(keys), resolve);
+  expect(keep()).toEqual(periods);
+  expect(keep("acpRegistry")).toEqual([named, unknown]);
+  expect(keep("acpRegistry:other")).toEqual([unknown]);
+  expect(keep("acpRegistry:gemini")).toEqual([named]);
 });
