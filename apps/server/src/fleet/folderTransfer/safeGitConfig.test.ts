@@ -251,6 +251,24 @@ describe("copied repositories", () => {
     }
   });
 
+  it("resolves the source folder alias but keeps rewritten config through another spelling", async () => {
+    const root = tempRoot();
+    const main = repository(root);
+    const alias = NodePath.join(root, "alias");
+    NodeFS.symlinkSync(main, alias, "junction");
+    const source = NodePath.join(main, ".git/private.conf");
+    write(source, "[user]\n name = local-only\n");
+    git(main, "config", "include.path", NodePath.join(alias, ".git/private.conf"));
+    git(main, "config", "includeIf.onbranch:other.path", "Config");
+    const overlay = NodePath.join(root, "overlay");
+    await preparePortableGit(await scanFolder(alias), overlay);
+    expect(NodeFS.existsSync(NodePath.join(overlay, ".git/private.conf"))).toBe(false);
+    expect(NodeFS.existsSync(source)).toBe(true);
+    expect(NodeFS.readFileSync(NodePath.join(overlay, ".git/config"), "utf8")).toContain(
+      "https://example.invalid/r.git",
+    );
+  });
+
   it("prepares a main repository without hooks or unsafe settings, and names tracked secrets", async () => {
     const root = tempRoot();
     const main = repository(root);

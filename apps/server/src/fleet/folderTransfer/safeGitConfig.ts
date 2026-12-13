@@ -532,9 +532,19 @@ export function refuseObjectInfoAlias(path: string, name: string): void {
 /** Follow include names only inside the frozen Git metadata. Never ask Git to
  * resolve them on the live machine, even for conditional or nested includes. */
 function includedConfigs(gitDir: string, sourceGit: string) {
+  const missing = (error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT" || error.code === "ENOTDIR") return null;
+    throw error;
+  };
   const pending = new Set<string>();
   const rewritten = new Set<string>();
-  const collect = (file: string, entries: ReadonlyArray<readonly [string, string]>) => {
+  const identity = (stat: { dev: bigint; ino: bigint }) => `${stat.dev}:${stat.ino}`;
+  const inside = (relative: string) =>
+    relative !== "" &&
+    relative !== ".." &&
+    !relative.startsWith(".." + NodePath.sep) &&
+    !NodePath.isAbsolute(relative);
+  const collect = async (file: string, entries: ReadonlyArray<readonly [string, string]>) => {
     for (const [key, value] of entries) {
       if (!/^include(?:if\..*)?\.path$/i.test(key) || !value) continue;
       const expanded = value.startsWith("~/")
@@ -542,37 +552,36 @@ function includedConfigs(gitDir: string, sourceGit: string) {
         : value;
       const from = NodePath.join(sourceGit, NodePath.relative(gitDir, file));
       const target = NodePath.resolve(NodePath.dirname(from), expanded);
-      const relative = NodePath.relative(sourceGit, target);
-      if (
-        !relative ||
-        relative === ".." ||
-        relative.startsWith(".." + NodePath.sep) ||
-        NodePath.isAbsolute(relative)
-      )
-        continue;
+      let relative = NodePath.relative(sourceGit, target);
+      // The scan canonicalizes its root. An absolute include may use another
+      // spelling of that root (for example /tmp on macOS). Resolve names only.
+      if (!inside(relative) && NodePath.isAbsolute(expanded)) {
+        const canonical = await NodeFSP.realpath(target).catch(missing);
+        if (!canonical) continue;
+        relative = NodePath.relative(sourceGit, canonical);
+      }
+      if (!inside(relative)) continue;
       pending.add(NodePath.join(gitDir, relative));
     }
   };
   return {
-    record(file: string, entries: ReadonlyArray<readonly [string, string]>) {
-      rewritten.add(file);
-      collect(file, entries);
+    async record(file: string, entries: ReadonlyArray<readonly [string, string]>) {
+      // The same rewritten file may also be named with a different case.
+      const stat = await NodeFSP.lstat(file, { bigint: true }).catch(missing);
+      if (stat?.isFile()) rewritten.add(identity(stat));
+      await collect(file, entries);
     },
     async remove(signal?: AbortSignal) {
       // Set iteration visits newly discovered paths and terminates on cycles.
       for (const file of pending) {
-        if (rewritten.has(file)) continue;
-        const stat = await NodeFSP.lstat(file).catch((error: NodeJS.ErrnoException) => {
-          if (error.code === "ENOENT" || error.code === "ENOTDIR") return null;
-          throw error;
-        });
+        const stat = await NodeFSP.lstat(file, { bigint: true }).catch(missing);
         if (!stat?.isFile()) continue;
         // copyGitTree refuses links. Check the actual parent too before removing anything.
         const real = await NodeFSP.realpath(file);
         if (!real.startsWith((await NodeFSP.realpath(gitDir)) + NodePath.sep))
           throw new Error("A copied Git include points outside the snapshot.");
-        if (rewritten.has(real)) continue;
-        collect(file, await readConfig(file, signal));
+        if (rewritten.has(identity(stat))) continue;
+        await collect(file, await readConfig(file, signal));
         await NodeFSP.unlink(file);
       }
     },
@@ -616,7 +625,7 @@ export async function sanitizeCopiedGitDir(
           ? {}
           : { worktree: { file, root, sourceRoot: options.sourceRoot ?? root } }),
       });
-      includes.record(file, entries);
+      await includes.record(file, entries);
     }
   }
   await includes.remove(options.signal);
