@@ -19,6 +19,8 @@ vi.mock("~/components/chat/fileMachines", () => ({
   useRemoteFileMachine: () => remote.current,
 }));
 
+vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+
 const { BrowserDocumentFrame } = await import("./BrowserDocumentFrame");
 
 const PAGE = "/Users/someone/Movies/review/Touch review.html";
@@ -93,6 +95,15 @@ describe("the restricted preview notice (1849)", () => {
   it("ignores a report from anywhere but the frame, and one carrying an id", async () => {
     const frame = await mount();
     await post(frame, REPORT, window);
+    await act(async () =>
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          data: REPORT,
+          origin: "https://host.test",
+          source: frame.contentWindow,
+        }),
+      ),
+    );
     await post(frame, { ...REPORT, id: "studio-file-link-1" });
     await post(frame, { jsonrpc: "2.0", method: "ui/notifications/report-escape" });
     expect(notice()).toBeNull();
@@ -115,6 +126,15 @@ describe("the restricted preview notice (1849)", () => {
     root = createRoot(container);
     files.capabilities.canOpenDefault = true;
     frame = await mount({});
+    await post(frame, REPORT);
+    expect(notice()).not.toBeNull();
+    expect(button()).toBeNull();
+  });
+
+  it("offers no button for a file the default app would not open as a page", async () => {
+    const frame = await mount({
+      fileLinks: { ...(fileLinks as object), filePath: "/x/page.php" } as never,
+    });
     await post(frame, REPORT);
     expect(notice()).not.toBeNull();
     expect(button()).toBeNull();

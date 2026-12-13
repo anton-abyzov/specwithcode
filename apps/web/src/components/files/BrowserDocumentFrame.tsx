@@ -92,7 +92,9 @@ export function BrowserDocumentFrame(props: {
   ) : props.htmlRender ? (
     <HtmlRenderPage key={props.src} src={props.src} title={props.title} />
   ) : props.lockedFile ? (
+    // A new page starts with no notice.
     <HtmlFileFrame
+      key={props.src}
       src={props.src}
       title={props.title}
       className={className}
@@ -193,8 +195,9 @@ function HtmlFileFrame(props: {
     fileLinksRef.current = props.fileLinks;
   });
   const src = fileFrameSrc(props.src);
-  const [blockedScriptsSrc, setBlockedScriptsSrc] = useState<string | null>(null);
-  useEffect(() => {
+  const [scriptsBlocked, setScriptsBlocked] = useState(false);
+  // Listen before the page can load: its one report comes on DOMContentLoaded.
+  useLayoutEffect(() => {
     if (typeof window === "undefined") return;
     let lastFileLink = Number.NEGATIVE_INFINITY;
     const openLink = (event: MessageEvent) => {
@@ -202,7 +205,7 @@ function HtmlFileFrame(props: {
       if (!trustedFrameMessage(event, frame)) return;
       // A notice opens nothing, so it needs no reader activity.
       if (isHtmlFilePageScriptsReport(event.data)) {
-        setBlockedScriptsSrc(frame!.getAttribute("src"));
+        setScriptsBlocked(true);
         return;
       }
       if (!readerIsUsing(frame!)) return;
@@ -225,7 +228,7 @@ function HtmlFileFrame(props: {
   const fileLinks = props.fileLinks;
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-html-file-frame="">
-      {blockedScriptsSrc === src ? (
+      {scriptsBlocked ? (
         <HtmlFileScriptsNotice
           file={
             fileLinks === undefined
