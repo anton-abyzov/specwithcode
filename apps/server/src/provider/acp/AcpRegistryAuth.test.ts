@@ -1285,6 +1285,31 @@ it.effect("names Google's refusal of a personal account and offers no retry", ()
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
+it.effect("classifies structured refusals using the configured Gemini agent", () =>
+  Effect.gen(function* () {
+    const h = yield* makeHarness(
+      geminiLogin,
+      false,
+      decodeSettings({ agentId: "gemini" }),
+      undefined,
+      {},
+      false,
+      {
+        authenticateError: new AcpRequestError({
+          method: "authenticate",
+          code: -32000,
+          errorMessage: "Access refused",
+          data: { reason: "UNSUPPORTED_CLIENT" },
+        }),
+      },
+    );
+    yield* h.controller.start("owner", Effect.void, "oauth-personal");
+    const failed = yield* h.phase("failed");
+    assert.strictEqual(failed.refusal, "personal_account_unsupported");
+    assert.strictEqual(failed.retryable, false);
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
 it.effect("never shows process output when the agent stops during sign-in", () =>
   Effect.gen(function* () {
     const h = yield* makeHarness(geminiLogin, false, undefined, undefined, {}, false, {

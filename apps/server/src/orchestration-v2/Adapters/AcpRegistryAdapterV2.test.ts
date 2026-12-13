@@ -885,13 +885,18 @@ describe("AcpRegistryAdapterV2", () => {
 
   describe("session setup failures", () => {
     const instanceId = ProviderInstanceId.make("acpRegistry_copilot");
-    const openWith = (resolve: AcpRegistryAdapterV2Options["resolver"]["resolve"]) =>
+    const openWith = (
+      resolve: AcpRegistryAdapterV2Options["resolver"]["resolve"],
+      agentId = "github-copilot-cli",
+      makeRuntime?: AcpRegistryAdapterV2Options["makeRuntime"],
+    ) =>
       Effect.gen(function* () {
         const adapter = makeAcpRegistryAdapterV2({
           crypto: yield* Crypto.Crypto,
           selfInvocation: yield* resolveSelfInvocation(),
           instanceId,
-          settings: yield* decodeAcpRegistryAdapterSettings({ agentId: "github-copilot-cli" }),
+          settings: yield* decodeAcpRegistryAdapterSettings({ agentId }),
+          ...(makeRuntime ? { makeRuntime } : {}),
           environment: {},
           childProcessSpawner: yield* ChildProcessSpawner.ChildProcessSpawner,
           fileSystem: yield* FileSystem.FileSystem,
@@ -912,6 +917,53 @@ describe("AcpRegistryAdapterV2", () => {
           })
           .pipe(Effect.scoped, Effect.flip);
       });
+
+    it.effect("preserves a structured account refusal only for its registry agent", () =>
+      Effect.gen(function* () {
+        const cause = new EffectAcpErrors.AcpRequestError({
+          code: -32000,
+          method: "session/new",
+          errorMessage: "Access refused",
+          data: { reason: "UNSUPPORTED_CLIENT" },
+        });
+        for (const agent of ["gemini", "other"]) {
+          const error = yield* openWith(
+            () => Effect.die("runtime injected"),
+            agent,
+            () => Effect.fail(cause),
+          );
+          assert.equal(
+            providerSetupFailure(error)?.refusal,
+            agent === "gemini" ? "personal_account_unsupported" : undefined,
+          );
+          const prompt = acpRegistryPromptFailure(agent, cause);
+          assert.equal(prompt.code, agent === "gemini" ? "provider_account_refused" : "-32000");
+        }
+      }).pipe(Effect.provide(layerTest)),
+    );
+
+    it.effect("keeps only the masked project in suspended session and prompt failures", () =>
+      Effect.gen(function* () {
+        const cause = new EffectAcpErrors.AcpRequestError({
+          code: -32000,
+          errorMessage: "Consumer 'projects/123456789012' has been suspended.",
+        });
+        const error = yield* openWith(
+          () => Effect.die("runtime injected"),
+          "gemini",
+          () => Effect.fail(cause),
+        );
+        const opened = makeProviderFailure({
+          cause: error,
+          message: providerSetupFailure(error)?.detail,
+        });
+        for (const failure of [opened, acpRegistryPromptFailure("gemini", cause)]) {
+          assert.include(failure.message, "projects/123…012");
+          assert.notInclude(failure.message, "123456789012");
+          assert.strictEqual(failure.retryable, false);
+        }
+      }).pipe(Effect.provide(layerTest)),
+    );
 
     it.effect("reports an agent that is not prepared as unavailable with its own detail", () =>
       Effect.gen(function* () {

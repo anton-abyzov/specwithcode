@@ -18,6 +18,8 @@ export const providerSignInEs: PhraseCatalog = {
     "Omitir deja este proveedor en {environmentLabel} sin iniciar sesión. No podrá ejecutar hilos allí hasta que inicies sesión en Ajustes > Proveedores.",
   "Installed on {environmentLabel}. Google refused this account for Gemini CLI.":
     "Instalado en {environmentLabel}. Google rechazó esta cuenta para Gemini CLI.",
+  "Google accepted the sign-in, but no longer serves Gemini CLI on personal Google accounts (free, Google AI Pro or Ultra). Sign in with a Gemini API key, Vertex AI, or a Gemini Code Assist Standard or Enterprise licence.":
+    "Google aceptó el inicio de sesión, pero Gemini CLI ya no admite cuentas personales de Google (gratuitas, Google AI Pro o Ultra). Inicia sesión con una clave de API de Gemini, Vertex AI o una licencia de Gemini Code Assist Standard o Enterprise.",
   "Use an API key": "Usar una clave de API",
   "The check did not finish. Try again in a moment.":
     "La comprobación no terminó. Inténtalo de nuevo en un momento.",

@@ -646,10 +646,20 @@ export const checkAcpRegistryProviderStatus = Effect.fn("AcpRegistryDriver.check
  */
 export function withLastProbedSignOut(
   placeholder: ServerProvider,
-  lastProbedAuth: ServerProvider["auth"]["status"] | null,
+  lastProbedAuth: ServerProvider["auth"] | null,
 ): ServerProvider {
-  return placeholder.auth.status === "unknown" && lastProbedAuth === "unauthenticated"
-    ? { ...placeholder, auth: { ...placeholder.auth, status: "unauthenticated" } }
+  return placeholder.auth.status === "unknown" && lastProbedAuth?.status === "unauthenticated"
+    ? {
+        ...placeholder,
+        auth: {
+          ...placeholder.auth,
+          status: "unauthenticated",
+          ...(lastProbedAuth.refusal ? { refusal: lastProbedAuth.refusal } : {}),
+          ...(lastProbedAuth.suspendedProject
+            ? { suspendedProject: lastProbedAuth.suspendedProject }
+            : {}),
+        },
+      }
     : placeholder;
 }
 
@@ -965,7 +975,7 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
                 }),
               );
         }).pipe(Effect.flatMap(withCurrentCopilotAccountWarning));
-      const lastProbedAuth = yield* Ref.make<ServerProvider["auth"]["status"] | null>(null);
+      const lastProbedAuth = yield* Ref.make<ServerProvider["auth"] | null>(null);
       const checkProvider = refreshCopilotLogin.pipe(
         Effect.andThen(checkAcpRegistryProviderReadiness(readinessInput)),
         Effect.provideService(AcpRegistrySupport.AcpRegistryCatalog, catalog),
@@ -1143,7 +1153,7 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
                           Ref.get(enrichmentCache).pipe(
                             Effect.flatMap((current) =>
                               current.generation === answer.generation
-                                ? Ref.set(lastProbedAuth, answer.provider.auth.status).pipe(
+                                ? Ref.set(lastProbedAuth, answer.provider.auth).pipe(
                                     Effect.andThen(withLiveRuntimeState(answer.provider)),
                                     Effect.flatMap(publishSnapshot),
                                   )

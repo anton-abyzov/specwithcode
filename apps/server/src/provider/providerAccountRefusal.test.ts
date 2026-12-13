@@ -20,6 +20,14 @@ describe("provider account refusal", () => {
     );
     // The bare code from any other provider is not Google's refusal.
     expect(providerAccountRefusalInText("status UNSUPPORTED_CLIENT")).toBeUndefined();
+    for (const error of [
+      "UNSUPPORTED_CLIENT",
+      { errorMessage: "UNSUPPORTED_CLIENT" },
+      { cause: { detail: "UNSUPPORTED_CLIENT" } },
+    ]) {
+      expect(providerAccountRefusal(error, "gemini")).toBe("personal_account_unsupported");
+      expect(providerAccountRefusal(error, "other")).toBeUndefined();
+    }
     expect(providerAccountRefusalInText("login required")).toBeUndefined();
     expect(providerAccountRefusalInText(undefined)).toBeUndefined();
   });

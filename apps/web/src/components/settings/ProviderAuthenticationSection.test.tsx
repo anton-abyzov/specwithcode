@@ -712,6 +712,16 @@ describe("an account the provider refuses", () => {
     });
   });
 
+  it("offers only the key action before an explicit method choice on a probed refusal", () => {
+    state.auth = { ...refusedAuth(), phase: "idle" };
+    delete (state.auth as { refusal?: unknown }).refusal;
+    const tree = renderRefused();
+    expect(button(tree, "Sign in")).toBeNull();
+    expect(button(tree, "Sign in with Google")).toBeNull();
+    expect(button(tree, "Use an API key")).not.toBeNull();
+    expect(JSON.stringify(tree)).toContain("Gemini Code Assist Standard or Enterprise licence");
+  });
+
   it("still signs in with another method picked from the list", async () => {
     state.auth = refusedAuth();
     const picker = visitElements(

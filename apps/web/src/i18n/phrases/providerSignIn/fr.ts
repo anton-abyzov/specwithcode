@@ -17,6 +17,8 @@ export const providerSignInFr: PhraseCatalog = {
     "Ignorer laisse ce fournisseur sur {environmentLabel} sans connexion. Il ne pourra pas y exécuter de fils tant que vous ne vous connectez pas dans Réglages > Fournisseurs.",
   "Installed on {environmentLabel}. Google refused this account for Gemini CLI.":
     "Installé sur {environmentLabel}. Google a refusé ce compte pour Gemini CLI.",
+  "Google accepted the sign-in, but no longer serves Gemini CLI on personal Google accounts (free, Google AI Pro or Ultra). Sign in with a Gemini API key, Vertex AI, or a Gemini Code Assist Standard or Enterprise licence.":
+    "Google a accepté la connexion, mais Gemini CLI ne prend plus en charge les comptes Google personnels (gratuits, Google AI Pro ou Ultra). Connectez-vous avec une clé API Gemini, Vertex AI ou une licence Gemini Code Assist Standard ou Enterprise.",
   "Use an API key": "Utiliser une clé API",
   "The check did not finish. Try again in a moment.":
     "La vérification ne s'est pas terminée. Réessayez dans un instant.",
