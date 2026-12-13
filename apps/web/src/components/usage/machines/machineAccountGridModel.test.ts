@@ -282,6 +282,7 @@ describe("buildAccountGrid", () => {
       );
     expect(only("acpRegistry:copilot")).toEqual(["acpRegistry:copilot"]);
     expect(only("claudeAgent")).toEqual(["claudeAgent"]);
-    expect(only("acpRegistry")).toEqual([]);
+    expect(only("acpRegistry")).toEqual(["acpRegistry:copilot"]);
+    expect(only("acpRegistry:other")).toEqual([]);
   });
 });

@@ -28,6 +28,7 @@ import {
   providerDisplayLabel,
   providerGroupOf,
 } from "./providerGroups";
+import { selectedResetPeriods } from "../usageLimitSelection";
 import { accountProviderKeyResolver } from "../usageProviderFilter";
 import { resetReport, resetReportMarkdown, tokensLostAtReset } from "./resetReportModel";
 import { NoReadingRow } from "./NoReadingRow";
@@ -114,7 +115,9 @@ export function SubscriptionsView({
   now,
   providerFilter = [],
   drivers = ALL_DRIVERS,
+  resolveAccount,
 }: {
+  readonly resolveAccount?: ReturnType<typeof accountProviderKeyResolver>;
   readonly presentations: Parameters<typeof collectLimitAccounts>[0];
   readonly now: number;
   /** Provider names the page's filter keeps, for the copied report's header. */
@@ -143,14 +146,14 @@ export function SubscriptionsView({
 
   // The page's provider filter narrows the resets too, not only the rows.
   // Keyed by provider, so a registry agent's resets never count under another agent (1571).
-  const providerKeyOfAccount = accountProviderKeyResolver(
-    [...presentations.values()].flatMap(
-      (presentation) => presentation.serverConfig?.providers ?? [],
-    ),
-  );
-  const periods: readonly UsageResetPeriod[] = (ledger?.periods ?? []).filter(
-    (period) => drivers.size === 0 || drivers.has(providerKeyOfAccount(period.accountKey)),
-  );
+  const providerKeyOfAccount =
+    resolveAccount ??
+    accountProviderKeyResolver(
+      [...presentations.values()].flatMap(
+        (presentation) => presentation.serverConfig?.providers ?? [],
+      ),
+    );
+  const periods = selectedResetPeriods(ledger?.periods ?? [], drivers, providerKeyOfAccount);
   const nameOf = (environmentId: string) => nickname(environmentId);
   const sourcesText =
     ledger === null
