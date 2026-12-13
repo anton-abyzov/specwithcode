@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   accountProviderKeyResolver,
   keepsProviderSource,
+  keepsProviderKey,
   limitEntryProviderKey,
   providerAvailabilityMark,
   providerFilterCatalog,
@@ -32,6 +33,28 @@ describe("provider filter keys (1571)", () => {
     );
   });
 
+  it("distinguishes a saved registry selection from unidentified agents", () => {
+    const selected = new Set(["acpRegistry"]);
+    const unnamed = { driver: "acpRegistry" as never };
+    for (const source of [gemini, copilot, unnamed, registry("Custom")]) {
+      expect(keepsProviderSource(selected, source)).toBe(true);
+      expect(keepsProviderKey(selected, providerFilterKeyOf(source))).toBe(true);
+    }
+    expect(keepsProviderKey(selected, "codex")).toBe(false);
+    expect(keepsProviderKey(selected, "acpRegistryExtra:x")).toBe(false);
+    const options = providerFilterOptions({
+      catalog: providerFilterCatalog([unnamed, copilot]),
+      used: ["acpRegistry"],
+      selected,
+    });
+    expect(options.map(({ key, label }) => [key, label])).toEqual(
+      expect.arrayContaining([
+        ["acpRegistry", "All registry agents"],
+        ["acpRegistry:other", "Other registry agents"],
+      ]),
+    );
+  });
+
   it("keeps only the picked agent's rows", () => {
     const geminiOnly = new Set(["acpRegistry:gemini"]);
     expect(keepsProviderSource(geminiOnly, gemini)).toBe(true);
@@ -39,7 +62,7 @@ describe("provider filter keys (1571)", () => {
     expect(keepsProviderSource(geminiOnly, copilotEnterprise)).toBe(false);
     expect(keepsProviderSource(new Set(), copilot)).toBe(true);
     // The catch-all is only the agents nothing identifies.
-    const other = new Set(["acpRegistry"]);
+    const other = new Set(["acpRegistry:other"]);
     expect(keepsProviderSource(other, copilot)).toBe(false);
     expect(keepsProviderSource(other, { driver: "acpRegistry" as never })).toBe(true);
   });

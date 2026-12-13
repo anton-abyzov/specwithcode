@@ -47,16 +47,28 @@ export function providerSourceLabel(source: ProviderGroupSource): string {
     : driverLabel(String(source.driver));
 }
 
+// Bare acpRegistry is the legacy selection for all agents. Keep the new
+// picker option for unidentified agents separate from that saved selection.
+const OTHER_REGISTRY = "acpRegistry:other";
+const optionKey = (key: string) => (key === REGISTRY_DRIVER ? OTHER_REGISTRY : key);
+
 /** Empty selection keeps everything. */
 export function keepsProviderKey(selected: ReadonlySet<string>, key: string): boolean {
-  return selected.size === 0 || selected.has(key);
+  return (
+    selected.size === 0 ||
+    selected.has(optionKey(key)) ||
+    (selected.has(REGISTRY_DRIVER) && driverOfProviderKey(key) === REGISTRY_DRIVER)
+  );
 }
 
 export function keepsProviderSource(
   selected: ReadonlySet<string>,
   source: ProviderGroupSource,
 ): boolean {
-  return selected.size === 0 || selected.has(providerFilterKeyOf(source));
+  return (
+    (source.driver === REGISTRY_DRIVER && selected.has(REGISTRY_DRIVER)) ||
+    keepsProviderKey(selected, providerFilterKeyOf(source))
+  );
 }
 
 /**
@@ -81,6 +93,7 @@ export function providerKeyLabel(key: string): string {
   if (!key.startsWith(`${REGISTRY_DRIVER}:`)) {
     return key === REGISTRY_DRIVER ? "Other registry agents" : driverLabel(key);
   }
+  if (key === OTHER_REGISTRY) return "Other registry agents";
   const rest = key.slice(REGISTRY_DRIVER.length + 1);
   if (rest === "agent:devin") return "Devin";
   if (rest.startsWith("agent:")) return rest.slice("agent:".length);
@@ -123,9 +136,10 @@ export function providerFilterCatalog(
   >();
   for (const instance of instances) {
     const group = providerGroupOf(instance);
-    const entry = grouped.get(group.key);
+    const key = optionKey(group.key);
+    const entry = grouped.get(key);
     if (entry === undefined) {
-      grouped.set(group.key, {
+      grouped.set(key, {
         label: providerSourceLabel(instance),
         driver: String(group.driver),
         iconUrl: group.iconUrl,
@@ -161,7 +175,7 @@ export function providerFilterOptions(input: {
   readonly used: Iterable<string>;
   readonly selected: ReadonlySet<string>;
 }): readonly ProviderFilterOption[] {
-  const used = new Set(input.used);
+  const used = new Set(Array.from(input.used, optionKey));
   const keys = new Set<string>();
   for (const [key, option] of input.catalog) {
     if (option.mark === null || used.has(key) || input.selected.has(key)) keys.add(key);
@@ -171,7 +185,7 @@ export function providerFilterOptions(input: {
   const optionOf = (key: string): ProviderFilterOption =>
     input.catalog.get(key) ?? {
       key,
-      label: providerKeyLabel(key),
+      label: key === REGISTRY_DRIVER ? "All registry agents" : providerKeyLabel(key),
       driver: driverOfProviderKey(key),
       iconUrl: null,
       mark: null,
