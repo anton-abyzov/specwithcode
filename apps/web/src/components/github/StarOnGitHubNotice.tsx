@@ -118,12 +118,12 @@ export function useStarOnGitHubNotice(
 
   const isHeld = held !== null && held.threadKey === threadKey && held.runId === runId && !sending;
   const fits = items.length === 0 && starNoticeApplies(input);
-  const unseen = fits && !dismissed;
+  const unseen = fits && !dismissed && !sending;
   const show = fits && (isHeld || (unseen && checkedKey === threadKey));
 
   // Each visible lifetime gets its own identity, even if we return to the same run.
   const visibleNotice = useRef<HeldNotice | null>(null);
-  const canCount = show && !covered && !sending && !dismissed;
+  const canCount = show && !covered && !dismissed;
   useLayoutEffect(() => {
     if (!canCount || runId === null) return;
     visibleNotice.current = { threadKey, runId };
@@ -174,8 +174,11 @@ export function useStarOnGitHubNotice(
   }, [threadKey]);
 
   const onSeen = useCallback(() => {
-    const notice = visibleNotice.current;
-    if (!notice || notice.threadKey !== threadKey || notice.runId !== runId) return;
+    const visible = visibleNotice.current;
+    if (!visible || visible.threadKey !== threadKey || visible.runId !== runId) return;
+    // A newer focus check supersedes an earlier read, even for the same run.
+    const notice = { ...visible };
+    visibleNotice.current = notice;
     // It may have waited in a background tab while another one was answered.
     void readStoredClientSetting("starOnGitHubDismissed").then((answered) => {
       if (visibleNotice.current !== notice) return;
@@ -225,8 +228,10 @@ function StarNoticeActions({
   useEffect(() => {
     const star = starRef.current;
     if (covered || star === null) return;
+    let active = true;
     let onScreen = false;
     const check = () => {
+      if (!active) return;
       // Focus too: a desktop window can call itself visible while it is minimized.
       if (onScreen && document.visibilityState === "visible" && document.hasFocus()) onSeen();
     };
@@ -238,6 +243,7 @@ function StarNoticeActions({
     document.addEventListener("visibilitychange", check);
     window.addEventListener("focus", check);
     return () => {
+      active = false;
       observer.disconnect();
       document.removeEventListener("visibilitychange", check);
       window.removeEventListener("focus", check);

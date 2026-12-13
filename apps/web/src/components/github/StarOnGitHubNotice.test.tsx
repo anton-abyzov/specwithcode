@@ -203,10 +203,7 @@ describe("useStarOnGitHubNotice", () => {
     expect(isShown()).toBe(false);
   });
 
-  async function pendingVisibilityRead() {
-    focused = false;
-    await render();
-    expect(isShown()).toBe(true);
+  async function focusWithPendingRead() {
     let resolve!: (answered: boolean) => void;
     const pending = new Promise<boolean>((finish) => {
       resolve = finish;
@@ -216,6 +213,13 @@ describe("useStarOnGitHubNotice", () => {
     await act(async () => window.dispatchEvent(new Event("focus")));
     expect(mocks.read.mock.results.at(-1)?.value).toBe(pending);
     return { resolve };
+  }
+
+  async function pendingVisibilityRead() {
+    focused = false;
+    await render();
+    expect(isShown()).toBe(true);
+    return focusWithPendingRead();
   }
 
   it("ignores a stale visibility read after Not now", async () => {
@@ -232,6 +236,14 @@ describe("useStarOnGitHubNotice", () => {
     await render({ latestRun: { runId: "run-2", status: "running" } });
     await act(async () => pending.resolve(false));
     expect(mocks.stored).toBe(false);
+  });
+
+  it("lets a newer focus check see a dismissal from another window", async () => {
+    const first = await pendingVisibilityRead();
+    const second = await focusWithPendingRead();
+    await act(async () => first.resolve(false));
+    await act(async () => second.resolve(true));
+    expect(isShown()).toBe(false);
   });
 
   it("ignores a late store answer after leaving the view", async () => {
