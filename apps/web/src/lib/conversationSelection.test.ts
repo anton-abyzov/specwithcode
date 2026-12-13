@@ -87,3 +87,24 @@ it.each(["hidden", "sheet"])("does not select a %s-covered pane", (mode) => {
   );
   expect(selection.rangeCount).toBe(0);
 });
+
+it("extends Shift-click from the original pane even before selectionchange", () => {
+  left.dispatchEvent(new MouseEvent("pointerdown"));
+  selection.collapse(left.firstChild!, 2);
+  left.dispatchEvent(new MouseEvent("pointerup"));
+  right.dispatchEvent(new MouseEvent("pointerdown", { shiftKey: true }));
+  selection.extend(right.firstChild!, 3);
+  right.dispatchEvent(new Event("copy", { bubbles: true }));
+  expect(chatMarkdownClipboardPayload(selection)?.text).toBe("pha");
+  expect(selection.anchorNode).toBe(left.firstChild);
+});
+
+it("keeps an outside drag anchored when the pointer passes both panes", () => {
+  const sidebar = document.body.firstChild!.firstChild!;
+  sidebar.dispatchEvent(new MouseEvent("pointerdown"));
+  selection.setBaseAndExtent(sidebar, 1, document.body.lastChild!, 1);
+  document.dispatchEvent(new MouseEvent("pointerup"));
+  expect(selection.toString()).toBe("idebar");
+  selection.extend(sidebar, 4);
+  expect(selection.toString()).toBe("ide");
+});

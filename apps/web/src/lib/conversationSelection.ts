@@ -1,5 +1,4 @@
 import { FIND_SCOPE_ATTRIBUTE } from "../components/find/conversationFind.logic";
-
 import { isAppSheetOpen } from "../components/ui/appSheetState";
 
 const selector = `[${FIND_SCOPE_ATTRIBUTE}]`;
@@ -18,6 +17,15 @@ export function installConversationSelection(doc: Document) {
   let active: HTMLElement | null = null;
   const remember = (event: Event) => {
     active = conversation(event.target as Node);
+  };
+
+  let dragging = false;
+  const pointerDown = (event: PointerEvent) => {
+    dragging = event.button === 0;
+    if (!event.shiftKey) remember(event);
+  };
+  const cancelDrag = () => {
+    dragging = false;
   };
 
   const currentPane = () => {
@@ -58,6 +66,9 @@ export function installConversationSelection(doc: Document) {
     if (!selection || selection.isCollapsed || !selection.rangeCount) return;
     const range = selection.getRangeAt(0);
     const ancestor = range.commonAncestorContainer;
+    // During pointer selection the browser knows the actual anchor, including
+    // Shift-click extensions and drags starting in a pane's outer padding.
+    if (dragging) active = conversation(selection.anchorNode);
     if (conversation(ancestor)) return;
     // Most outside selections are within a single text node or editor. Never
     // scan the entire app on every pointer move in those surfaces.
@@ -74,7 +85,7 @@ export function installConversationSelection(doc: Document) {
         range.intersectsNode(pane),
       );
       if (!boundary) return;
-      if (!conversation(selection.anchorNode) && conversation(selection.focusNode)) {
+      if (!conversation(selection.anchorNode) && (dragging || conversation(selection.focusNode))) {
         // A triple-click on a heading often ends at offset zero in the next
         // paragraph. Keep the heading and the drag anchor outside the pane.
         const edge = doc.createRange();
@@ -106,14 +117,25 @@ export function installConversationSelection(doc: Document) {
     }
   };
 
-  doc.addEventListener("pointerdown", remember, true);
+  const finishDrag = () => {
+    // The last selectionchange may still be queued when the pointer is released.
+    if (dragging) constrain();
+    cancelDrag();
+  };
+  doc.addEventListener("pointerdown", pointerDown, true);
+  doc.addEventListener("pointerup", finishDrag, true);
+  doc.addEventListener("pointercancel", cancelDrag, true);
+  doc.defaultView?.addEventListener("blur", cancelDrag);
   doc.addEventListener("focusin", remember, true);
   doc.addEventListener("keydown", selectAll);
   doc.addEventListener("selectionchange", constrain);
   // Copy can precede the queued selectionchange. Run before markdown serialization.
   doc.addEventListener("copy", constrain, true);
   return () => {
-    doc.removeEventListener("pointerdown", remember, true);
+    doc.removeEventListener("pointerdown", pointerDown, true);
+    doc.removeEventListener("pointerup", finishDrag, true);
+    doc.removeEventListener("pointercancel", cancelDrag, true);
+    doc.defaultView?.removeEventListener("blur", cancelDrag);
     doc.removeEventListener("focusin", remember, true);
     doc.removeEventListener("keydown", selectAll);
     doc.removeEventListener("selectionchange", constrain);
