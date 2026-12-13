@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 vi.mock("electron", () => ({}));
 
-import { makeKeepAwakeController } from "./keepAwake.ts";
+import { linuxPower, makeKeepAwakeController } from "./keepAwake.ts";
 
 const fakeBlocker = () => {
   let next = 1;
@@ -86,5 +86,45 @@ describe("makeKeepAwakeController on battery (1457)", () => {
     expect(blocker.start).toHaveBeenCalledTimes(1);
     expect(blocker.stop).not.toHaveBeenCalled();
     expect(controller.state()).toEqual({ holding: true, onBattery: true });
+  });
+});
+
+describe("Linux system power", () => {
+  const battery = "POWER_SUPPLY_TYPE=Battery\nPOWER_SUPPLY_STATUS=Discharging";
+  const mouse = battery + "\nPOWER_SUPPLY_SCOPE=Device\nPOWER_SUPPLY_CAPACITY=5";
+  const adapter = "POWER_SUPPLY_TYPE=Mains\nPOWER_SUPPLY_ONLINE=1";
+  it("ignores peripherals and absent packs and recognizes AC", () => {
+    expect(linuxPower([mouse, battery + "\nPOWER_SUPPLY_PRESENT=0"])).toBeNull();
+    expect(linuxPower([battery + "\nPOWER_SUPPLY_CAPACITY=70", mouse, adapter])).toEqual({
+      onBattery: false,
+      level: 0.7,
+    });
+    expect(linuxPower([battery, mouse])).toEqual({ onBattery: true, level: null });
+  });
+  it("resyncs the blocker on unplug and floor changes even with a stale full renderer reading", () => {
+    let reading = linuxPower([adapter, battery]);
+    const controller = makeKeepAwakeController(
+      fakeBlocker(),
+      () => false,
+      () => reading,
+    );
+    expect(controller.set(1, true).holding).toBe(true);
+    reading = linuxPower([battery + "\nPOWER_SUPPLY_CAPACITY=65"]);
+    controller.resync();
+    expect(controller.state()).toEqual({ holding: false, onBattery: true });
+    expect(
+      controller.set(1, {
+        active: true,
+        onBattery: "until-low",
+        batteryFloorPercent: 30,
+        batteryLevel: 1,
+      }).holding,
+    ).toBe(true);
+    for (const suffix of ["30", "0", "unknown", "101"]) {
+      reading = linuxPower([battery + "\nPOWER_SUPPLY_CAPACITY=" + suffix]);
+      controller.resync();
+      expect(controller.isBlocking()).toBe(false);
+    }
+    expect(controller.set(1, { active: true, onBattery: "always" }).holding).toBe(true);
   });
 });

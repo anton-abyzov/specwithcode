@@ -10,6 +10,8 @@ import { toastManager } from "../ui/toast";
 const KEEP_AWAKE_REASK_MS = 30_000;
 import {
   countLocalWorking,
+  batteryReading,
+  showsBatteryNotice,
   keepAwakeBatteryNotice,
   makeBatteryNoticeMemory,
 } from "./keepAwake.logic";
@@ -45,7 +47,7 @@ function useBattery(enabled: boolean): {
     let disposed = false;
     const read = () => {
       if (battery === null) return;
-      setLevel(battery.level);
+      setLevel(batteryReading(battery.level, battery.charging));
       setCharging(battery.charging);
       setReady(true);
     };
@@ -106,13 +108,6 @@ export function KeepAwakeWhileWorking() {
         : 0,
     [enabled, ownConnected, ownEnvironmentId, shells],
   );
-  // The answer remembers the count it was asked for, so a notice never pairs a
-  // new count with an answer about the old one.
-  const [power, setPower] = useState<{
-    holding: boolean;
-    onBattery: boolean;
-    working: number;
-  } | null>(null);
   const report = useMemo(
     () => ({
       active: working > 0,
@@ -127,16 +122,25 @@ export function KeepAwakeWhileWorking() {
     [working, policy, floorPercent, batteryLevel, charging],
   );
 
+  // Only the answer to this exact report may consume a notice. An earlier
+  // answer can arrive before the first battery reading or a floor crossing.
+  const [power, setPower] = useState<{
+    holding: boolean;
+    onBattery: boolean;
+    report: typeof report;
+  } | null>(null);
   useEffect(() => {
     const bridge = window.desktopBridge;
     let current = true;
     // A re-send replaces this window's report; the hold is never dropped in
     // between, so a battery reading change does not restart it.
+    let sequence = 0;
     const send = () => {
+      const request = ++sequence;
       void bridge
         ?.setKeepAwake?.(report)
         .then((state) => {
-          if (current && state) setPower({ ...state, working });
+          if (current && request === sequence && state) setPower({ ...state, report });
         })
         .catch(() => undefined);
     };
@@ -161,22 +165,21 @@ export function KeepAwakeWhileWorking() {
 
   const memory = useRef(makeBatteryNoticeMemory());
   const shownToast = useRef<ReturnType<typeof toastManager.add> | null>(null);
-  // One window speaks for the app: project and installed-page windows stay quiet.
+  // Each workspace window tracks its own unplug session.
   const role = window.desktopBridge?.getWindowRole?.();
-  const speaks = role !== "project" && role !== "artifact-app" && role !== "screen-viewer";
+  const speaks = showsBatteryNotice(role);
   useEffect(() => {
     const closeShown = () => {
       if (shownToast.current !== null) toastManager.close(shownToast.current);
       shownToast.current = null;
     };
-    if (power === null) return;
+    if (power === null || power.report !== report) return;
     // Any answer that says plugged in ends the battery session, whatever count it was for.
     if (!power.onBattery) {
       memory.current.pluggedIn();
       closeShown();
       return;
     }
-    if (power.working !== working) return;
     if (working === 0) {
       closeShown();
       return;
@@ -206,7 +209,7 @@ export function KeepAwakeWhileWorking() {
       },
     });
     shownToast.current = id;
-  }, [power, working, machine, speaks, batteryReady]);
+  }, [power, report, working, machine, speaks, batteryReady]);
 
   return null;
 }

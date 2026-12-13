@@ -8,6 +8,8 @@ import {
 } from "@specweave-studio/contracts";
 import * as Electron from "electron";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 
 import * as DesktopIpc from "../DesktopIpc.ts";
@@ -34,6 +36,47 @@ export interface KeepAwakeSenderReport {
   readonly batteryLevel?: number | null | undefined;
 }
 
+interface LinuxPower {
+  readonly onBattery: boolean;
+  readonly level: number | null;
+}
+
+// Linux exposes system supplies and peripheral batteries together. Only
+// system batteries count. A missing capacity must not look like a full pack.
+export function linuxPower(supplies: readonly string[]): LinuxPower | null {
+  const rows = supplies.map((text) =>
+    Object.fromEntries(text.split("\n").map((line) => line.split("=", 2))),
+  );
+  const system = rows.filter(
+    (row) => row.POWER_SUPPLY_SCOPE !== "Device" && row.POWER_SUPPLY_PRESENT !== "0",
+  );
+  const batteries = system.filter((row) => row.POWER_SUPPLY_TYPE === "Battery");
+  if (!batteries.length) return null;
+  const adapter = system.some(
+    (row) => row.POWER_SUPPLY_TYPE !== "Battery" && row.POWER_SUPPLY_ONLINE === "1",
+  );
+  const charging = batteries.some((row) => row.POWER_SUPPLY_STATUS === "Charging");
+  const discharging = batteries.some((row) => row.POWER_SUPPLY_STATUS === "Discharging");
+  const levels = batteries.map((row) => {
+    const value = row.POWER_SUPPLY_CAPACITY;
+    return value && /^\d{1,3}$/.test(value) ? Number(value) : NaN;
+  });
+  return {
+    onBattery: !adapter && (discharging || !charging),
+    level: levels.every((level) => level <= 100) ? Math.min(...levels) / 100 : null,
+  };
+}
+
+const readLinuxPower = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem;
+  const root = "/sys/class/power_supply";
+  const names = yield* fs.readDirectory(root);
+  const supplies = yield* Effect.forEach(names, (name) =>
+    fs.readFileString(`${root}/${name}/uevent`).pipe(Effect.orElseSucceed(() => "")),
+  );
+  return linuxPower(supplies);
+}).pipe(Effect.orElseSucceed(() => null));
+
 /**
  * One idle-sleep blocker for the whole app, held while any window reports
  * working sessions and its battery choice allows it (1457). A window that
@@ -44,17 +87,19 @@ export interface KeepAwakeSenderReport {
 export function makeKeepAwakeController(
   blocker: PowerBlocker,
   isOnBattery: () => boolean = () => false,
+  systemPower: () => LinuxPower | null = () => null,
 ) {
   const reports = new Map<number, KeepAwakeSenderReport>();
   let blockerId: number | null = null;
   const wanted = () => {
-    const onBattery = isOnBattery();
+    const power = systemPower();
+    const onBattery = power?.onBattery ?? isOnBattery();
     for (const report of reports.values()) {
       if (!report.active) continue;
       const allowed = keepAwakeAllowedOnPower(
         report.onBattery ?? DEFAULT_KEEP_AWAKE_ON_BATTERY,
         report.batteryFloorPercent ?? DEFAULT_KEEP_AWAKE_BATTERY_FLOOR_PERCENT,
-        { onBattery, level: report.batteryLevel ?? null },
+        { onBattery, level: power ? power.level : (report.batteryLevel ?? null) },
       );
       if (allowed) return true;
     }
@@ -71,7 +116,7 @@ export function makeKeepAwakeController(
   };
   const state = (): DesktopKeepAwakeState => ({
     holding: blockerId !== null,
-    onBattery: isOnBattery(),
+    onBattery: systemPower()?.onBattery ?? isOnBattery(),
   });
   return {
     set: (sender: number, report: KeepAwakeSenderReport | boolean): DesktopKeepAwakeState => {
@@ -100,6 +145,7 @@ export const installKeepAwake = Effect.fn("desktop.ipc.installKeepAwake")(functi
   const ipc = yield* DesktopIpc.DesktopIpc;
   // "prevent-app-suspension" keeps the system from idle sleep but lets the
   // display sleep; lid close still sleeps, which is the user's call.
+  let power = process.platform === "linux" ? yield* readLinuxPower : null;
   const controller = makeKeepAwakeController(
     {
       start: () => Electron.powerSaveBlocker.start("prevent-app-suspension"),
@@ -108,7 +154,20 @@ export const installKeepAwake = Effect.fn("desktop.ipc.installKeepAwake")(functi
       },
     },
     () => Electron.powerMonitor.isOnBatteryPower(),
+    () => power,
   );
+  if (process.platform === "linux") {
+    yield* readLinuxPower.pipe(
+      Effect.tap((next) =>
+        Effect.sync(() => {
+          power = next;
+          controller.resync();
+        }),
+      ),
+      Effect.repeat(Schedule.spaced("15 seconds")),
+      Effect.forkScoped,
+    );
+  }
   const resync = () => controller.resync();
   yield* Effect.acquireRelease(
     Effect.sync(() => {

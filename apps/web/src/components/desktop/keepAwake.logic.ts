@@ -108,3 +108,15 @@ export function keepAwakeBatteryOption(
     Math.abs(option.floor - floorPercent) < Math.abs(best.floor - floorPercent) ? option : best,
   );
 }
+
+// The Battery Status API reports a full, charging battery when unavailable.
+// That fallback cannot establish a safe threshold on an unplugged machine.
+export function batteryReading(level: number, charging: boolean): number | null {
+  return Number.isFinite(level) && level >= 0 && level <= 1 && !(level === 1 && charging)
+    ? level
+    : null;
+}
+
+export function showsBatteryNotice(role: string | undefined) {
+  return role !== "artifact-app" && role !== "screen-viewer";
+}
