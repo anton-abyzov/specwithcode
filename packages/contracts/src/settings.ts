@@ -157,6 +157,7 @@ export const SidebarAutoSettleAfterDays = Schema.Number.check(
 );
 export type SidebarAutoSettleAfterDays = typeof SidebarAutoSettleAfterDays.Type;
 const DEFAULT_SIDEBAR_AUTO_SETTLE_AFTER_DAYS: SidebarAutoSettleAfterDays = 3;
+export const AmbientGlow = Schema.Literals(["off", "subtle", "rich"]);
 export const MIN_GLASS_OPACITY = 40;
 export const MAX_GLASS_OPACITY = 100;
 export const GlassOpacity = Schema.Int.check(
@@ -649,6 +650,7 @@ export const ClientSettingsSchema = Schema.Struct({
   projectCoordinatorMachines: ProjectCoordinatorMachines.pipe(
     Schema.withDecodingDefault(Effect.succeed({})),
   ),
+  ambientGlow: AmbientGlow.pipe(Schema.withDecodingDefault(Effect.succeed("off" as const))),
   appearanceContrast: AppearanceContrast.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_APPEARANCE_CONTRAST)),
   ),
@@ -3008,6 +3010,7 @@ export const ClientSettingsPatch = Schema.Struct({
   loadBalancingEnabled: Schema.optionalKey(Schema.Boolean),
   loadBalancingWeights: Schema.optionalKey(LoadBalancingWeights),
   projectCoordinatorMachines: Schema.optionalKey(ProjectCoordinatorMachines),
+  ambientGlow: Schema.optionalKey(AmbientGlow),
   appearanceContrast: Schema.optionalKey(AppearanceContrast),
   panelAnimationDurationMs: Schema.optionalKey(PanelAnimationDurationMs),
   browserDefaultViewport: Schema.optionalKey(PreviewViewportSetting),

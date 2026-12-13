@@ -208,6 +208,12 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: ["colors borders interface"],
   },
   {
+    id: "ambient-glow",
+    title: "Ambient glow",
+    to: "/settings/appearance",
+    searchTerms: ["desktop light background subtle rich transparency"],
+  },
+  {
     // Prefixed because the slider control already owns the `glass-opacity` id.
     id: "setting-glass-opacity",
     title: "Glass opacity",

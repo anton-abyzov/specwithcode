@@ -1,0 +1,155 @@
+/* The fixed rail and main pane share one static field. Keep native title bar
+   controls, the resize rail and machine identity stripes in their own layers. */
+@media (min-width: 48rem) and (not (forced-colors: active)) and (not (prefers-contrast: more)) and (not (prefers-reduced-transparency: reduce)) {
+  @supports (background: color-mix(in srgb, white, transparent)) {
+    html[data-ambient-glow]:is(:not([data-theme-id]), [data-theme-id=""]) {
+      --ambient-strength: 55%;
+      --ambient-paper: color-mix(in srgb, var(--background) 92%, var(--primary-foreground));
+      --ambient-rail: color-mix(in srgb, var(--sidebar) 90%, var(--primary-foreground));
+
+      &.dark {
+        --ambient-paper: color-mix(in srgb, var(--background) 48%, var(--primary-foreground));
+        --ambient-rail: color-mix(in srgb, var(--sidebar) 60%, var(--primary-foreground));
+      }
+
+      --ambient-top: 8px;
+      /* Electron and overlay title bars center native buttons at their own
+         coordinates. Leave the top row flush in those windows. */
+      &:is(.electron, .wco) {
+        --ambient-top: 0px;
+      }
+
+      &:not(.electron, .wco) {
+        --workspace-controls-top: var(--ambient-top);
+      }
+
+      --ambient-edge: color-mix(in srgb, var(--contrast-foreground) 18%, transparent);
+      --ambient-wash: color-mix(in srgb, var(--primary) var(--ambient-strength), transparent);
+      --ambient-warm: color-mix(in srgb, var(--gold-fill) var(--ambient-strength), transparent);
+
+      &[data-ambient-glow="rich"] {
+        --ambient-strength: 100%;
+      }
+
+      & [data-slot="sidebar-wrapper"]:has(> [data-slot="sidebar"] > [data-app-sidebar]) {
+        background:
+          radial-gradient(ellipse 44% 54% at 3% -6%, var(--ambient-wash), transparent),
+          radial-gradient(ellipse 30% 32% at 30% -16%, var(--ambient-warm), transparent),
+          radial-gradient(ellipse 47% 52% at 94% 108%, var(--ambient-wash), transparent),
+          radial-gradient(ellipse 36% 26% at 52% 118%, var(--ambient-warm), transparent),
+          var(--background);
+      }
+
+      & [data-app-sidebar] {
+        padding: var(--ambient-top) 4px 8px 8px;
+        border-inline-end: none;
+        --sidebar-muted-foreground: color-mix(
+          in srgb,
+          var(--sidebar-foreground) 82%,
+          var(--sidebar)
+        );
+      }
+
+      & [data-app-sidebar] > [data-slot="sidebar-inner"],
+      & [data-slot="sidebar-inset"] {
+        border-radius: var(--radius-xl);
+        box-shadow: inset 0 0 0 1px var(--ambient-edge);
+      }
+
+      & [data-app-sidebar] > [data-slot="sidebar-inner"] {
+        background-color: color-mix(in srgb, var(--ambient-rail) 67%, transparent);
+      }
+
+      & [data-slot="sidebar-inset"] {
+        margin: var(--ambient-top) 8px 8px 4px;
+        height: auto;
+        align-self: stretch;
+        background-color: color-mix(in srgb, var(--ambient-paper) 81%, transparent);
+      }
+
+      & [data-slot="sidebar"][data-state="collapsed"] ~ [data-slot="sidebar-inset"] {
+        margin-inline-start: 8px;
+      }
+
+      & [data-chat-layout="workspace"],
+      & [data-chat-layout="workspace"] [data-chat-header],
+      &
+        [data-chat-layout="workspace"]
+        [data-chat-canvas]
+        > .bg-background:has(> [data-conversation-find-scope]) {
+        background-color: transparent;
+      }
+
+      & .sws-side-row {
+        min-height: max(32px, 2rem);
+        color: var(--contrast-sidebar-foreground);
+      }
+
+      & .sws-side-row > svg.lucide {
+        stroke-width: 1.75;
+        color: var(--contrast-sidebar-muted-foreground);
+      }
+
+      & .sws-side-row[aria-current="page"] {
+        box-shadow: inset 3px 0 var(--gold);
+        font-weight: 600;
+      }
+
+      /* The breadcrumb sits over the brightest part of the field when the
+         sidebar is collapsed. Use the same contrast source as the title. */
+      & [data-chat-header] {
+        --contrast-muted-foreground: color-mix(
+          in srgb,
+          var(--contrast-foreground) 86%,
+          var(--background)
+        );
+      }
+
+      & [data-chat-header] button {
+        min-height: 24px;
+      }
+
+      & .sws-side-section {
+        margin-top: 16px;
+      }
+
+      & [data-chat-thread] .chat-markdown:not(.report-document-prose *) {
+        color: var(--contrast-foreground);
+        font-size: var(--text-base);
+        line-height: 1.6;
+      }
+
+      & [data-chat-thread] time {
+        font-variant-numeric: tabular-nums;
+      }
+
+      & :is(.dialog-glass, .dropdown-glass, [data-slot="composer-shell"]) {
+        --glass-opacity: 100%;
+        --glass-blur: 0px;
+      }
+
+      & [data-slot="composer-shell"] {
+        --chat-composer-outline: color-mix(in srgb, var(--contrast-foreground) 60%, var(--card));
+      }
+
+      &
+        :is(
+          .sws-side-row,
+          [data-chat-header] button,
+          [data-slot="composer-shell"] button
+        ):focus-visible {
+        outline: 2px solid var(--ring);
+        outline-offset: -2px;
+      }
+    }
+  }
+}
+
+/* OS accessibility choices override the normal inline glass preference. */
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+  :root {
+    --glass-opacity: 100% !important;
+    --glass-blur: 0px !important;
+    --glass-saturation: 1;
+  }
+}

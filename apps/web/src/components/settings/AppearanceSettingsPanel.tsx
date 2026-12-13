@@ -3,6 +3,7 @@ import { useTx } from "../../i18n";
 import type { CSSProperties, ReactNode } from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  AmbientGlow,
   DEFAULT_ENVIRONMENT_IDENTIFICATION_MODE,
   DEFAULT_UNIFIED_SETTINGS,
   type ChatWidth,
@@ -88,6 +89,7 @@ export function AppearanceSettingsPanel() {
     theme,
     themeHalves,
   } = useTheme();
+  const glowLabels = { off: tx("Off"), subtle: tx("Subtle"), rich: tx("Rich") };
   const customThemes = useCustomThemes();
   const [isImportThemeOpen, setIsImportThemeOpen] = useState(false);
   const settings = useScopedSettings();
@@ -183,6 +185,40 @@ export function AppearanceSettingsPanel() {
                 value={settings.appearanceContrast}
               />
             </div>
+          }
+        />
+
+        <SettingsRow
+          {...searchableSetting("ambient-glow")}
+          description="Light the edges of the default desktop theme. Set glass opacity to 100% or increase contrast to keep panes solid."
+          resetAction={
+            settings.ambientGlow !== DEFAULT_UNIFIED_SETTINGS.ambientGlow ? (
+              <SettingResetButton
+                label={tx("ambient glow")}
+                onClick={() =>
+                  updateSettings({ ambientGlow: DEFAULT_UNIFIED_SETTINGS.ambientGlow })
+                }
+              />
+            ) : null
+          }
+          control={
+            <Select
+              value={settings.ambientGlow}
+              onValueChange={(value) => {
+                if (Schema.is(AmbientGlow)(value)) updateSettings({ ambientGlow: value });
+              }}
+            >
+              <SelectTrigger className="min-h-8 w-full sm:w-40" aria-label={tx("Ambient glow")}>
+                <SelectValue>{glowLabels[settings.ambientGlow]}</SelectValue>
+              </SelectTrigger>
+              <SelectPopup align="end" alignItemWithTrigger={false}>
+                {Object.entries(glowLabels).map(([value, label]) => (
+                  <SelectItem key={value} value={value}>
+                    {label}
+                  </SelectItem>
+                ))}
+              </SelectPopup>
+            </Select>
           }
         />
 
