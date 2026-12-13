@@ -2928,13 +2928,13 @@ function useChatMarkdownState({
         ),
         // Shorthand stands for its files, in the order it names them.
         ...[...confirmedInlineCodeFileLinks].flatMap(([key, meta]) => {
-          const at = typeof key === "number" ? key : text.indexOf(key);
+          const at = typeof key === "number" ? references.inline[key]!.offset : text.indexOf(key);
           return (meta.expansions ?? (meta.glob ? [] : [meta])).map((file) => [at, file] as const);
         }),
       ]
         .toSorted((left, right) => left[0] - right[0])
         .map(([, meta]) => meta),
-    [confirmedInlineCodeFileLinks, markdownFileLinkMetaByHref, text],
+    [confirmedInlineCodeFileLinks, markdownFileLinkMetaByHref, references.inline, text],
   );
   const fileLinkParentSuffixByPath = useMemo(() => {
     const filePaths = [

@@ -479,7 +479,7 @@ it("opens each confirmed bare brace expansion at its own Markdown line", async (
   ]);
 });
 
-it("expands a bare pattern in the named folder before checking the workspace", async () => {
+it("expands a bare pattern only in the named folder", async () => {
   state.existing.add(`${CWD}/docs`).add(`${CWD}/docs/findings-1.md`).add(`${CWD}/findings-2.md`);
   await render("In `docs/` see `findings-*.md`.");
   expect(links().map((link) => link.props.href)).toEqual([
@@ -526,4 +526,16 @@ it("keeps the line when a relative folder supplies the matching Markdown file", 
     link!.props.onClick({ preventDefault: vi.fn(), stopPropagation: vi.fn() });
   });
   expect(state.openFile).toHaveBeenCalledWith(threadRef, "docs/findings-1.md", 12);
+});
+
+it("keeps bare names in reading order with authored links in the file viewer", async () => {
+  state.existing.add(`${CWD}/first.txt`).add(`${CWD}/second.txt`).add(`${CWD}/third.txt`);
+  await render("See [first.txt](first.txt) and then `second.txt`.\n\n-       Check `third.txt`.");
+  const link = linkNamed("second.txt");
+  expect(link).toBeDefined();
+  await act(async () => {
+    link!.props.onClick({ preventDefault: vi.fn(), stopPropagation: vi.fn() });
+  });
+  const viewer = renderer!.root.findByProps({ "data-file-viewer": `${CWD}/second.txt` });
+  expect(viewer.props["data-links"]).toBe(`${CWD}/first.txt,${CWD}/second.txt,${CWD}/third.txt`);
 });

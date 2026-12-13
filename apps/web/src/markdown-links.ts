@@ -12,7 +12,7 @@ import {
   workspaceRelativeFilePath,
 } from "@specweave-studio/client-runtime/markdown-links";
 
-import type { Root, RootContent } from "mdast";
+import type { ListItem, Root, RootContent } from "mdast";
 import remarkParse from "remark-parse";
 import { unified } from "unified";
 
@@ -771,9 +771,9 @@ const fileParser = unified().use(remarkParse).use([CHAT_REMARK_GFM]).freeze();
  * one is never a second file reference. Path lists keep their own text keys.
  */
 export function markdownFileReferences(text: string, tree?: Root) {
-  const inline: { key: number; end: number; span: string }[] = [];
+  const inline: { key: number; offset: number; end: number; span: string }[] = [];
   const paths: { key: string; span: string }[] = [];
-  function visit(node: Root | RootContent) {
+  function visit(node: Root | RootContent, item?: ListItem) {
     if (node.type === "link" || node.type === "linkReference") return;
     if (node.type === "inlineCode") {
       const start = node.position?.start.offset;
@@ -788,7 +788,21 @@ export function markdownFileReferences(text: string, tree?: Root) {
         const data = (node.data ??= {});
         data.hProperties = { ...data.hProperties, dataInlineCode: String(key) };
       }
-      inline.push({ key, end, span });
+      // The viewer orders inline names alongside authored links by source
+      // offset. Recovered items have synthetic positions, so look within
+      // the original item if the position doesn't point at its code span.
+      let offset = start;
+      const from = item?.position?.start.offset;
+      const to = item?.position?.end.offset;
+      if (
+        from !== undefined &&
+        to !== undefined &&
+        (start < from || end > to || text[start] !== "`")
+      ) {
+        const match = text.slice(from, to).indexOf(`\`${span}\``);
+        offset = match < 0 ? from : from + match;
+      }
+      inline.push({ key, offset, end, span });
     } else if (node.type === "code") {
       const start = node.position?.start.offset;
       if (start === undefined || !/^(?:`{3,}|~{3,})/.test(text.slice(start, start + 3))) return;
@@ -796,7 +810,7 @@ export function markdownFileReferences(text: string, tree?: Root) {
         paths.push({ key: span, span });
       }
     } else if ("children" in node) {
-      node.children.forEach(visit);
+      node.children.forEach((child) => visit(child, node.type === "listItem" ? node : item));
     }
   }
   if (text.includes("`") || text.includes("~~~")) visit(tree ?? fileParser.parse(text));
