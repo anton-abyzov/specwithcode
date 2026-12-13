@@ -157,6 +157,17 @@ export function signedInOwnerOf(raw: string): { owner: string; email: string } |
   return { owner: ownerHash(accountUuid), email: emailAddress.trim().toLowerCase() };
 }
 
+/** A stale home during a sign-in switch must not bind the new account to the old owner. */
+export function observeSignedInOwner(
+  state: SessionOwnerState,
+  account: ReturnType<typeof signedInOwnerOf>,
+  email: string | undefined,
+  accountKey: string,
+): boolean {
+  if (account === null || account.email !== email?.trim().toLowerCase()) return false;
+  return learnSignedInOwner(state, account.owner, accountKey);
+}
+
 const FILE_VERSION = 1;
 
 export function encodeSessionOwnersFile(state: SessionOwnerState): string {

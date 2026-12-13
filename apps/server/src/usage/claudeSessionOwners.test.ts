@@ -6,6 +6,7 @@ import {
   encodeSessionOwnersFile,
   learnOwnersFromVotes,
   learnSignedInOwner,
+  observeSignedInOwner,
   ownerAccountOf,
   ownerHash,
   parseSessionOwner,
@@ -112,4 +113,17 @@ describe("owners file", () => {
       decodeSessionOwnersFile(JSON.stringify({ version: 2, files: { a: "o" } })).files.size,
     ).toBe(0);
   });
+});
+
+it("remembers a matching sign-in across restarts without any session or report", () => {
+  const state = emptySessionOwnerState();
+  const account = signedInOwnerOf(
+    JSON.stringify({ oauthAccount: { accountUuid: UUID, emailAddress: "a@example.com" } }),
+  );
+  expect(observeSignedInOwner(state, account, "b@example.com", B)).toBe(false);
+  expect(state.owners.size).toBe(0);
+  expect(observeSignedInOwner(state, account, "A@example.com", A)).toBe(true);
+  const restored = decodeSessionOwnersFile(encodeSessionOwnersFile(state));
+  expect(restored.owners.get(ownerHash(UUID))).toEqual({ accountKey: A, source: "signedIn" });
+  expect(restored.files.size).toBe(0);
 });
