@@ -1160,6 +1160,7 @@ describe("OpenCodeAdapterV2", () => {
         command: string;
         arguments: string;
         model: string;
+        parts: { type: string; mime: string; url: string }[];
       }>();
       let promptCalls = 0;
       const sessionId = "native-command";
@@ -1178,6 +1179,7 @@ describe("OpenCodeAdapterV2", () => {
             command: string;
             arguments: string;
             model: string;
+            parts: { type: string; mime: string; url: string }[];
           }) => {
             Queue.offerUnsafe(calls, input);
             await release.promise;
@@ -1192,6 +1194,12 @@ describe("OpenCodeAdapterV2", () => {
       const start = yield* harness.startTurn("/review staged changes").pipe(Effect.forkScoped);
       const call = yield* Queue.take(calls);
       assert.equal(call.command, "review");
+      const style = call.parts.at(-1);
+      assert.equal(style?.mime, "text/plain");
+      assert.include(
+        Buffer.from(style?.url.split(",")[1] ?? "", "base64").toString(),
+        '<response_style mode="concise">',
+      );
       assert.equal(call.arguments, "staged changes");
       assert.equal(call.model, "anthropic/claude-sonnet");
       yield* Effect.promise(() =>

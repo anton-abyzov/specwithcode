@@ -69,6 +69,7 @@ import { studioOrchestrationSystemPrompt } from "../../provider/StudioOrchestrat
 import { isLocalModelSlug } from "../../provider/localModelServer.ts";
 import {
   buildRuntimeInstructions,
+  responseStyleInstructions,
   withSpecweaveAgentEnvironment,
 } from "../../provider/RuntimeInstructions.ts";
 import { withManualWorktreeGuard } from "../../provider/ManualWorktreeGuard.ts";
@@ -3035,7 +3036,21 @@ export function makeOpenCodeAdapterV2(
               : {}),
             ...(payload.agent ? { agent: payload.agent } : {}),
             ...(payload.variant ? { variant: payload.variant } : {}),
-            parts: payload.parts?.filter((part) => part.type === "file") ?? [],
+            // session.command discards system and text parts. A text file carries
+            // the style without modifying positional arguments or shell templates.
+            parts: [
+              ...(payload.parts?.filter((part) => part.type === "file") ?? []),
+              {
+                type: "file" as const,
+                mime: "text/plain",
+                filename: "reply-style.txt",
+                url:
+                  "data:text/plain;base64," +
+                  Buffer.from(responseStyleInstructions(turn.runtimePolicy.responseStyle)).toString(
+                    "base64",
+                  ),
+              },
+            ],
           };
           const request = yield* sdkCall("session.command", commandPayload, (signal) =>
             client.session.command(commandPayload, {
