@@ -91,6 +91,7 @@ jobs:
       version: ${{ steps.plan.outputs.version }}
       resume: ${{ steps.plan.outputs.resume }}
       mode: ${{ steps.plan.outputs.mode }}
+      latest: ${{ steps.plan.outputs.latest }}
     steps:
       - name: Checkout the release scripts
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -180,6 +181,7 @@ jobs:
         id: attempt
         env:
           PLAN_RESUME: ${{ needs.plan.outputs.resume }}
+          PLAN_MINOR_BASE: ${{ needs.plan.outputs.mode == 'minor' && needs.plan.outputs.latest || '' }}
         shell: bash
         run: |
           set -euo pipefail
