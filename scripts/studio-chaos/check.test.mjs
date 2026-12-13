@@ -492,3 +492,41 @@ NodeTest.test("a same-millisecond chain that returns to its held source is still
 });
 
 // Review round 8.
+
+NodeTest.test("a confirmed return outranks timeout while an incomplete handoff only stalls", () => {
+  const runs = [run(1, "a", "failed", "m1"), run(2, "b", "failed", fallbackOf(1))];
+  const read = () =>
+    check(
+      {
+        ...collect([view({ runs, turnItems: [limitItem(1), limitItem(2)] })]),
+        expectations: { ping: { threadId: T, messageId: "m1" } },
+      },
+      { settled: false },
+    );
+  NodeAssert.equal(read().verdict, "stalled");
+  runs.push(run(3, "a", "running", fallbackOf(2)));
+  NodeAssert.equal(read().verdict, "violated");
+  NodeAssert.deepEqual(rules(read()), ["no-return-before-reset"]);
+});
+
+NodeTest.test(
+  "disposal needs an interrupted, cancelled or failed launcher even with a wake",
+  () => {
+    const child = worker({
+      runId: runId(1),
+      completionDelivery: { state: "disposed", reason: "stopped" },
+    });
+    const runs = [run(1, "a", "completed", "m1"), run(2, "a", "completed", "wake")];
+    const read = () =>
+      check(
+        collect([view({ runs, subagents: [child] })], {
+          turns: wake(runs).filter((t) => t.text || t.sessionId !== session("a", 2)),
+        }),
+      );
+    NodeAssert.match(read().violations[0].detail, /without proof of a stopped launcher/);
+    runs[0].status = "interrupted";
+    NodeAssert.deepEqual(read().violations, []);
+    child.completionDelivery.reason = "";
+    NodeAssert.match(read().violations[0].detail, /without proof of a stopped launcher/);
+  },
+);

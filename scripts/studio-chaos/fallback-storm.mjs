@@ -40,7 +40,10 @@ if (!SCENARIOS.includes(args.scenario)) {
 const seed = args.seed === undefined ? NodeCrypto.randomInt(1, 2 ** 31) : Number(args.seed);
 const rand = S.prng(seed);
 const capMs = Number(args["cap-ms"] ?? (args.scenario === "storm" ? 420_000 : 150_000));
-if (!Number.isFinite(capMs) || capMs <= 0) throw new Error("Expected a positive finite cap");
+if (!Number.isFinite(capMs) || capMs <= 0) {
+  console.error("Expected a positive finite cap");
+  process.exit(2);
+}
 const out = NodePath.resolve(
   args.out ?? NodePath.join(NodeOS.tmpdir(), `chaos-${args.scenario}-${seed}-${Date.now()}`),
 );
@@ -253,6 +256,8 @@ try {
   while (elapsed() < capMs) {
     await S.sleep(Math.min(2_000, capMs - elapsed()));
     snapshot = await collect(server, threadId);
+    if (args.scenario === "ping-pong" && check(snapshot, { settled: false }).violations.length)
+      break;
     const busy = snapshot.threads.some((view) =>
       view.runs.some((run) =>
         ["queued", "preparing", "starting", "running", "waiting"].includes(run.status),
@@ -268,14 +273,14 @@ try {
     }
   }
   snapshot ??= await collect(server, threadId);
-  const result = check(snapshot);
+  const result = check(snapshot, { settled });
   receipt.violations = result.violations;
   receipt.notes = result.notes;
   receipt.summary = result.summary;
   receipt.turns = Object.fromEntries(
     instances.map((name) => [name, snapshot.turns.filter((turn) => turn.instance === name).length]),
   );
-  receipt.verdict = !settled ? "stalled" : result.violations.length > 0 ? "violated" : "pass";
+  receipt.verdict = result.verdict;
   NodeFS.writeFileSync(NodePath.join(out, "snapshot.json"), JSON.stringify(snapshot, null, 2));
 } catch (error) {
   receipt.error = String(error?.stack ?? error);

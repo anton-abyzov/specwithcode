@@ -130,10 +130,10 @@ function endedVisibly(view, run) {
   return (view.turnItems ?? []).some((item) => item.runId === run.id && item.type === "error");
 }
 
-function checkRunsOnce(view, collected, violations, notes) {
+function checkRunsOnce(view, collected, violations, notes, settled) {
   const threadId = view.thread.id;
   const list = chains(view);
-  const busy = view.runs.some((run) => ACTIVE.has(run.status));
+  const busy = !settled || view.runs.some((run) => ACTIVE.has(run.status));
   const ping = collected.expectations?.ping;
   if (ping?.threadId === threadId && !busy) {
     const chain = list.find((item) => item.messageId === ping.messageId);
@@ -166,7 +166,7 @@ function checkRunsOnce(view, collected, violations, notes) {
         runId: last.id,
         detail: `message ${chain.messageId} completed ${completed} times`,
       });
-    if (completed > 0 || ACTIVE.has(last.status)) return;
+    if (!settled || completed > 0 || ACTIVE.has(last.status)) return;
     if (!endedVisibly(view, last))
       violations.push({
         rule: "runs-once",
@@ -246,17 +246,17 @@ const sessionsOf = (view) =>
     (view.providerThreads ?? []).map((thread) => thread.nativeThreadRef?.nativeId).filter(Boolean),
   );
 
-function checkResultDelivered(view, collected, violations) {
+function checkResultDelivered(view, collected, violations, settled) {
   const threadId = view.thread.id;
   const sessions = sessionsOf(view);
   const shown = collected.turns
-    .filter((turn) => sessions.has(turn.sessionId))
+    .filter((turn) => sessions.has(turn.sessionId) && turn.outcome === "answered")
     .map((turn) => turn.text);
   for (const child of view.subagents ?? []) {
     if (child.origin !== "app_owned" || !ENDED_CHILD.has(child.status)) continue;
     const worker = child.childThreadId ?? child.id;
     const state = child.completionDelivery?.state ?? "missing";
-    if (!["delivered", "acknowledged", "disposed"].includes(state)) {
+    if (settled && !["delivered", "acknowledged", "disposed"].includes(state)) {
       violations.push({
         rule: "result-delivered",
         threadId,
@@ -269,7 +269,8 @@ function checkResultDelivered(view, collected, violations) {
     const launcher = view.runs.find((run) => run.id === child.runId);
     if (
       state === "disposed" &&
-      (!child.completionDelivery.reason?.trim() || !launcher || ACTIVE.has(launcher.status))
+      (!child.completionDelivery.reason?.trim() ||
+        !["cancelled", "interrupted", "failed"].includes(launcher?.status))
     )
       violations.push({
         rule: "result-delivered",
@@ -292,6 +293,7 @@ function checkResultDelivered(view, collected, violations) {
       });
     // Witness: the launcher's agent was told this task ended (the wake names its task id).
     if (
+      settled &&
       !shown.some((text) => text.includes(child.id) && /reached (?:a )?terminal states?/.test(text))
     )
       violations.push({
@@ -303,7 +305,7 @@ function checkResultDelivered(view, collected, violations) {
   }
   // Every launch the rig asked for made a worker, and no launch call failed.
   const wanted = collected.expectations?.workers?.[threadId];
-  const busy = view.runs.some((run) => ACTIVE.has(run.status));
+  const busy = !settled || view.runs.some((run) => ACTIVE.has(run.status));
   const launched = (view.subagents ?? []).filter(
     (child) => child.origin === "app_owned" && /^CHAOS-RESULT /m.test(child.prompt ?? ""),
   ).length;
@@ -463,16 +465,17 @@ function checkNoReturn(collected, holdMs, violations, notes) {
 }
 
 /** Checks one collection; returns the violations and a short summary. */
-export function check(collected, { holdMs = DEFAULT_HOLD_MS } = {}) {
+export function check(collected, { holdMs = DEFAULT_HOLD_MS, settled = true } = {}) {
   const violations = [];
   const notes = [];
   for (const view of collected.threads) {
-    checkRunsOnce(view, collected, violations, notes);
-    checkResultDelivered(view, collected, violations);
+    checkRunsOnce(view, collected, violations, notes, settled);
+    checkResultDelivered(view, collected, violations, settled);
   }
   checkNoReturn(collected, holdMs, violations, notes);
   const runs = collected.threads.flatMap((view) => view.runs);
   return {
+    verdict: violations.length > 0 ? "violated" : settled ? "pass" : "stalled",
     violations,
     notes,
     summary: {
