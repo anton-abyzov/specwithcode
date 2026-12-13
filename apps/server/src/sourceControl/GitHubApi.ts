@@ -512,7 +512,7 @@ export const make = Effect.gen(function* () {
     readonly acceptNotModified: boolean;
     /** Reads the body for GraphQL `errors`, which GitHub sends with HTTP 200. */
     readonly graphql?: boolean;
-    /** The owner of the repository a REST path names. */
+    /** The repository owner from the REST path or GraphQL variables. */
     readonly owner?: string | undefined;
     /** `owner/name` of the repository a REST path names, for refusal messages. */
     readonly repository?: string | undefined;
@@ -731,7 +731,8 @@ export const make = Effect.gen(function* () {
   const graphql: GitHubApi["Service"]["graphql"] = Effect.fn("GitHubApi.graphql")(
     function* (input) {
       const host = normalizeHost(input.host);
-      const { fingerprint } = yield* credential(host);
+      const owner = typeof input.variables?.owner === "string" ? input.variables.owner : undefined;
+      const { fingerprint } = yield* credential(host, owner === undefined ? undefined : { owner });
       const scope = (yield* SourceControlRateLimit.CredentialScope) || fingerprint;
       const allowReserve = input.allowReserve ?? (yield* AllowGitHubReserve);
       // The document, never its variables: user text (bodies, search terms) travels as variables.
@@ -760,6 +761,7 @@ export const make = Effect.gen(function* () {
           allowReserve,
           acceptNotModified: false,
           graphql: true,
+          owner,
         });
         // A body cut at the byte cap hides any `errors` past the cut and cannot be decoded.
         if (response.truncated) {

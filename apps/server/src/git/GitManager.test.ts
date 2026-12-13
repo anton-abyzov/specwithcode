@@ -3637,70 +3637,101 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
     }),
   );
 
-  it.effect("retries a credential-refused push with the repository owner's gh login", () =>
-    Effect.gen(function* () {
-      const repoDir = yield* makeTempDir("studio-git-manager-");
-      yield* initRepo(repoDir);
-      yield* runGit(repoDir, ["checkout", "-b", "feature/owner-retry"]);
-      const remoteDir = yield* createBareRemote();
-      yield* runGit(repoDir, ["remote", "add", "origin", remoteDir]);
-      NodeFS.writeFileSync(NodePath.join(repoDir, "owner-retry.txt"), "owner retry\n");
-      yield* runGit(repoDir, ["add", "owner-retry.txt"]);
-      yield* runGit(repoDir, ["commit", "-m", "Owner retry branch"]);
+  it.effect.each(["success", "refused", "archived", "settings", "env"] as const)(
+    "handles a credential-refused push with the repository owner's gh login (%s)",
+    (outcome) =>
+      Effect.gen(function* () {
+        const repoDir = yield* makeTempDir("studio-git-manager-");
+        yield* initRepo(repoDir);
+        yield* runGit(repoDir, ["checkout", "-b", "feature/owner-retry"]);
+        const remoteDir = yield* createBareRemote();
+        yield* runGit(repoDir, ["remote", "add", "origin", remoteDir]);
+        NodeFS.writeFileSync(NodePath.join(repoDir, "owner-retry.txt"), "owner retry\n");
+        yield* runGit(repoDir, ["add", "owner-retry.txt"]);
+        yield* runGit(repoDir, ["commit", "-m", "Owner retry branch"]);
 
-      const pushEnvs: Array<NodeJS.ProcessEnv | undefined> = [];
-      const refused = new GitCommandError({
-        operation: "GitVcsDriver.pushCurrentBranch.pushWithUpstream",
-        command: "git push origin HEAD:refs/heads/feature/owner-retry",
-        cwd: repoDir,
-        detail:
-          "Git command exited with a non-zero status: fatal: unable to access 'https://github.com/acme/repo.git/': The requested URL returned error: 403",
-        exitCode: 128,
-        reason: "authentication_failed",
-      });
-      const { manager } = yield* makeManager({
-        wrapVcsDriver: (service) =>
-          GitVcsDriver.GitVcsDriver.of({
-            ...service,
-            readConfigValue: (cwd, key) =>
-              key === "remote.origin.url"
-                ? Effect.succeed("https://github.com/acme/repo.git")
-                : key === "credential.helper"
-                  ? Effect.succeed("!gh auth git-credential")
-                  : service.readConfigValue(cwd, key),
-            pushCurrentBranch: (cwd, branch, options) =>
-              Effect.sync(() => pushEnvs.push(options?.env)).pipe(
-                Effect.andThen(
-                  options?.env === undefined
-                    ? Effect.fail(refused)
-                    : service.pushCurrentBranch(cwd, branch, options),
+        const pushEnvs: Array<NodeJS.ProcessEnv | undefined> = [];
+        const refused = new GitCommandError({
+          operation: "GitVcsDriver.pushCurrentBranch.pushWithUpstream",
+          command: "git push origin HEAD:refs/heads/feature/owner-retry",
+          cwd: repoDir,
+          detail:
+            "Git command exited with a non-zero status: fatal: unable to access 'https://github.com/acme/repo.git/': The requested URL returned error: 403",
+          exitCode: 128,
+          reason: "authentication_failed",
+        });
+        const archived = new GitCommandError({
+          operation: refused.operation,
+          command: refused.command,
+          cwd: repoDir,
+          detail: "The repository is archived.",
+        });
+        const { manager } = yield* makeManager({
+          wrapVcsDriver: (service) =>
+            GitVcsDriver.GitVcsDriver.of({
+              ...service,
+              readConfigValue: (cwd, key) =>
+                key === "remote.origin.url"
+                  ? Effect.succeed("https://github.com/acme/repo.git")
+                  : key === "credential.helper"
+                    ? Effect.succeed("!gh auth git-credential")
+                    : service.readConfigValue(cwd, key),
+              pushCurrentBranch: (cwd, branch, options) =>
+                Effect.sync(() => pushEnvs.push(options?.env)).pipe(
+                  Effect.andThen(
+                    options?.env === undefined
+                      ? Effect.fail(refused)
+                      : outcome === "archived"
+                        ? Effect.fail(archived)
+                        : outcome === "refused"
+                          ? Effect.fail(refused)
+                          : service.pushCurrentBranch(cwd, branch, options),
+                  ),
                 ),
+            }),
+          gitHubCredentials: GitHubCredentials.GitHubCredentials.of({
+            get: (host) =>
+              Effect.succeed({
+                host,
+                token: Redacted.make("owner-token"),
+                source: outcome === "settings" || outcome === "env" ? outcome : ("gh" as const),
+                fingerprint: "test",
+                account: "acme",
+              }),
+            invalidate: () => Effect.void,
+            logins: (_, options) =>
+              Effect.succeed(
+                options?.fresh
+                  ? [
+                      { login: "other", active: true },
+                      { login: "acme", active: false },
+                    ]
+                  : [],
               ),
           }),
-        gitHubCredentials: GitHubCredentials.GitHubCredentials.of({
-          get: (host) =>
-            Effect.succeed({
-              host,
-              token: Redacted.make("owner-token"),
-              source: "gh" as const,
-              fingerprint: "test",
-              account: "acme",
-            }),
-          invalidate: () => Effect.void,
-          logins: () =>
-            Effect.succeed([
-              { login: "other", active: true },
-              { login: "acme", active: false },
-            ]),
-        }),
-      });
-      const result = yield* runStackedAction(manager, { cwd: repoDir, action: "push" });
-
-      expect(result.push.status).toBe("pushed");
-      expect(pushEnvs).toHaveLength(2);
-      expect(pushEnvs[0]).toBeUndefined();
-      expect(pushEnvs[1]?.GH_TOKEN).toBe("owner-token");
-    }),
+        });
+        const action = runStackedAction(manager, { cwd: repoDir, action: "push" });
+        if (outcome === "success") {
+          expect((yield* action).push.status).toBe("pushed");
+        } else {
+          const failure = yield* Effect.flip(action);
+          if (failure._tag !== "GitCommandError") throw failure;
+          expect(failure.detail).not.toContain('gh login "other"');
+          if (outcome === "settings" || outcome === "env") {
+            expect(pushEnvs).toHaveLength(1);
+            expect(failure.detail).toContain(outcome === "settings" ? "Settings" : "environment");
+            return;
+          }
+          if (outcome === "archived") expect(failure.detail).toBe(archived.detail);
+          else expect(failure.detail).toContain('gh login "acme"');
+        }
+        expect(pushEnvs).toHaveLength(2);
+        expect(pushEnvs[0]).toBeUndefined();
+        expect(pushEnvs[1]?.GIT_CONFIG_COUNT).toBe(
+          String(Number(process.env.GIT_CONFIG_COUNT ?? 0) + 2),
+        );
+        expect(pushEnvs[1]?.GH_TOKEN).toBe("owner-token");
+      }),
   );
 
   it.effect("a refused push with no owner login held says how to fix it", () =>

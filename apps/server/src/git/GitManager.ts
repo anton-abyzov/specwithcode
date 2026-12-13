@@ -2113,14 +2113,18 @@ export const make = Effect.gen(function* () {
           (yield* readConfig(`remote.${destination}.url`)));
     const parsed = parseGitHubHttpsRemote(remoteUrl);
     if (parsed === null) return yield* Effect.fail(error);
-    const logins = yield* credentials.logins(parsed.host);
-    const withHint = (failed: GitCommandError) =>
+    const logins = yield* credentials.logins(parsed.host, { fresh: true });
+    const withHint = (
+      failed: GitCommandError,
+      context: { retriedLogin?: string; tokenSource?: "settings" | "env" } = {},
+    ) =>
       Effect.gen(function* () {
         const helpers = yield* Effect.forEach(
           ["credential.helper", "credential.https://github.com.helper"],
           (key) => gitCore.readConfigValue(cwd, key).pipe(Effect.orElseSucceed(() => null)),
         );
         const hint = pushAuthFixHint({
+          ...context,
           owner: parsed.owner,
           logins,
           hasCredentialHelper: hasGitHubCredentialHelper(helpers),
@@ -2141,19 +2145,27 @@ export const make = Effect.gen(function* () {
       });
     const named = ownerLogin(logins, parsed.owner);
     const active = logins.find((entry) => entry.active);
-    if (named === undefined || named.login === active?.login) return yield* withHint(error);
     const credential = yield* credentials
       .get(parsed.host, { owner: parsed.owner })
       .pipe(Effect.option);
+    if (Option.isNone(credential)) return yield* withHint(error);
+    if (credential.value.source !== "gh")
+      return yield* withHint(error, { tokenSource: credential.value.source });
     if (
-      Option.isNone(credential) ||
-      credential.value.source !== "gh" ||
+      named === undefined ||
+      named.login === active?.login ||
       credential.value.account?.toLowerCase() !== parsed.owner.toLowerCase()
     )
       return yield* withHint(error);
-    const env = gitHubSpawnEnvironment({}, Redacted.value(credential.value.token));
+    // The driver inherits the rest of the process environment and sets its own Git defaults.
+    const config = Object.fromEntries(
+      Object.entries(process.env).filter(([key]) => key.startsWith("GIT_CONFIG_")),
+    );
+    const env = gitHubSpawnEnvironment(config, Redacted.value(credential.value.token));
     const retry = yield* gitCore.pushCurrentBranch(cwd, currentBranch, { env }).pipe(Effect.result);
-    return retry._tag === "Success" ? retry.success : yield* withHint(retry.failure);
+    if (retry._tag === "Success") return retry.success;
+    if (retry.failure.reason !== "authentication_failed") return yield* Effect.fail(retry.failure);
+    return yield* withHint(retry.failure, { retriedLogin: named.login });
   });
 
   const runPrStep = Effect.fn("runPrStep")(function* (

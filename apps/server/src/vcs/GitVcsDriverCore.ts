@@ -510,7 +510,7 @@ export function lastGitFatalLine(stderr: string): string | null {
   // URL credentials sit in userinfo or in the query and fragment; both go.
   return line
     ? line
-        .replace(/(\b[a-z][a-z0-9+.-]*:\/\/)[^/@\s]+@/gi, "$1")
+        .replace(/(\b[a-z][a-z0-9+.-]*:\/\/)[^/\s]+@/gi, "$1")
         .replace(/(\b[a-z][a-z0-9+.-]*:\/\/[^\s'"?#]+)[?#][^\s'"]*/gi, "$1")
     : null;
 }
@@ -1303,7 +1303,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     args: readonly string[],
     env: NodeJS.ProcessEnv | undefined,
   ): Effect.Effect<void, GitCommandError> =>
-    executeGit(operation, cwd, args, {
+    executeGitWithStableDiagnostics(operation, cwd, args, {
       timeoutMs: null,
       allowNonZeroExit: true,
       ...(env === undefined ? {} : { env }),
