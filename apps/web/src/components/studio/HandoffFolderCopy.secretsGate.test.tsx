@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { act } from "react";
+import { replaceAllBasis, replaceAllReady } from "./handoffCopyAuto";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import {
@@ -525,7 +526,10 @@ it("does not approve included secrets blind when the secret list cannot be read"
 it("stops a Replace all left running at the review when this window turned out unable to send secrets", async () => {
   // The form said included; the source's session then showed this window may not send them.
   state.sourceAccess = "denied";
-  resumed({ replaceAll: true, replaceAllOutcome: "copy" });
+  const reviewed = copyStatus("previewed");
+  const basis = replaceAllBasis(reviewed as never);
+  expect(replaceAllReady(reviewed as never, basis)).toBe(true);
+  resumed({ replaceAll: true, replaceAllOutcome: "copy", replaceAllBasis: basis });
   statuses = [copyStatus("previewed"), copyStatus("previewed"), copyStatus("applied")];
   await mount();
   await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));

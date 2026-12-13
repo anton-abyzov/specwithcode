@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import {
   changedRows,
+  replaceAllBasis,
   replaceAllDecisions,
   replaceAllLeftText,
   replaceAllOutcome,
@@ -119,18 +120,22 @@ describe("one-click approval", () => {
   });
 
   it("approves a Replace all plan only once nothing is open and the destination has room", () => {
-    expect(replaceAllReady(plan([row({ status: "diverged", decision: "take-theirs" })]))).toBe(
-      true,
-    );
-    expect(replaceAllReady(plan([row()], { disk: { needed: 2, free: 1 } }))).toBe(false);
+    const ready = (overrides: Record<string, unknown> = {}) =>
+      plan([row({ status: "diverged", decision: "take-theirs" })], {
+        destinationRevision: "seen",
+        selection: [],
+        ...overrides,
+      });
+    const basis = replaceAllBasis(ready());
+    expect(replaceAllReady(ready(), basis)).toBe(true);
+    expect(replaceAllReady(ready({ disk: { needed: 2, free: 1 } }), basis)).toBe(false);
     expect(
       replaceAllReady(
-        plan([row()], {
-          totals: { filesToMove: 1, bytesToMove: 1, bytesPresent: 0, decisionsNeeded: 1 },
-        }),
+        ready({ totals: { filesToMove: 1, bytesToMove: 1, bytesPresent: 0, decisionsNeeded: 1 } }),
+        basis,
       ),
     ).toBe(false);
-    expect(replaceAllReady(plan([row()], { state: "scanning" }))).toBe(false);
+    expect(replaceAllReady(ready({ state: "scanning" }), basis)).toBe(false);
   });
 
   it("says which secret-like files stayed on the source", () => {
