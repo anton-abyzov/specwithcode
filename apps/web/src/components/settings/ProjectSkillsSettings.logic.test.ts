@@ -358,6 +358,10 @@ describe("scope chips", () => {
         },
       ],
     });
+    expect(projectSkillFacets([both]).levels.map((option) => option.value)).toContain("plugin");
+    const filter = { query: "", problemsOnly: false, levels: ["plugin"] };
+    expect(filterProjectSkillRows([both], { ...filter, providers: ["copilot"] })).toEqual([both]);
+    expect(filterProjectSkillRows([both], { ...filter, providers: ["claude"] })).toEqual([]);
     expect(projectSkillScopeChips(both)).toEqual([
       { level: "project", label: "Project", alsoFound: false },
       // An agent lists a user copy itself, so that level is not "also found".

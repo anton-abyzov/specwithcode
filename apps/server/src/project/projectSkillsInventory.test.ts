@@ -1087,6 +1087,26 @@ describe("buildProjectSkillRows", () => {
     assert.deepEqual(row.issues, ["2 byte-identical copies, keep the shared one"]);
   });
 
+  it("defers lock-only rows on a partial read even if the disk check found nothing", () => {
+    const input = {
+      cwd: CWD,
+      providers: [provider("codex", "codex", "Codex", [])],
+      locks: [lock("user", { gone: lockEntry() })],
+      files: new Map(),
+      doctor: [],
+      lockOnDisk: new Set<string>(),
+    };
+    assert.deepEqual(buildProjectSkillRows({ ...input, readIncomplete: true }), []);
+    assert.deepEqual(
+      buildProjectSkillRows({
+        ...input,
+        providers: input.providers.map((source) => ({ ...source, scanIncomplete: true })),
+      }),
+      [],
+    );
+    assert.strictEqual(buildProjectSkillRows(input)[0]?.status, "missing");
+  });
+
   it("marks lock entries with nothing on disk as stale, without attention", () => {
     const userLock = lock("user", {
       gone: lockEntry(),
@@ -1268,13 +1288,37 @@ it.layer(NodeServices.layer)("gatherProjectSkills versions and catalogs", (it) =
         JSON.stringify({ skills: { gone: { version: "1.0.0" }, parked: { version: "1.0.0" } } }),
       );
 
+      const state = {
+        instanceId: ProviderInstanceId.make("grok"),
+        driver: ProviderDriverKind.make("grok"),
+        label: "Grok",
+        skills: 0,
+      };
+      for (const providerStates of [
+        [],
+        [{ ...state, state: "unsupported" as const }],
+        [{ ...state, state: "ok" as const, discovery: "folder-scan" as const }],
+      ]) {
+        const partial = yield* gatherProjectSkills({
+          cwd: project,
+          homeDir: home,
+          doctor: false,
+          providers: [],
+          providerStates,
+        });
+        assert.deepEqual(partial.rows, []);
+        assert.strictEqual(partial.locks[0]?.skills, 2);
+      }
       const snapshot = yield* gatherProjectSkills({
         cwd: project,
         homeDir: home,
         doctor: false,
         providers: [
           provider("claude", "claudeAgent", "Claude", [
-            skill("sw:do", pluginSkill, { scope: "plugin" }),
+            skill("sw:do", pluginSkill, {
+              scope: "plugin",
+              otherCopies: [{ path: trashed, scope: "user" }],
+            }),
           ]),
           provider("grok", "grok", "Grok", [
             skill("do", pluginSkill, { scope: "plugin" }),
@@ -1301,6 +1345,7 @@ it.layer(NodeServices.layer)("gatherProjectSkills versions and catalogs", (it) =
       );
       const swDo = snapshot.rows.find((row) => row.name === "sw:do")!;
       assert.deepEqual(swDo.aliases, ["do"]);
+      assert.isTrue(swDo.providers.every((p) => !p.otherCopies?.length));
       assert.deepEqual(
         swDo.providers.map((presence) => [presence.fileVersion, presence.pluginVersion]),
         [

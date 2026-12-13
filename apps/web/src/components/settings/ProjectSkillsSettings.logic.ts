@@ -32,11 +32,15 @@ export function projectSkillLevel(scope: string | null, path?: string | null): s
   return normalized;
 }
 
+export function presenceLevels(presence: ProjectSkillPresence): string[] {
+  return [presence, ...(presence.otherCopies ?? [])].map((copy) =>
+    projectSkillLevel(copy.scope, copy.path),
+  );
+}
+
 /** Every level the row is available at; a lock-only row counts at its lockfile's level. */
 export function projectSkillLevels(row: ProjectSkillRow): ReadonlyArray<string> {
-  const levels = new Set(
-    row.providers.map((presence) => projectSkillLevel(presence.scope, presence.path)),
-  );
+  const levels = new Set(row.providers.flatMap(presenceLevels));
   if (levels.size === 0 && row.lock) levels.add(row.lock.lockScope);
   return [...levels];
 }
@@ -59,7 +63,7 @@ function rowMatchesAgentAndLevel(
   const matched = row.providers.some(
     (presence) =>
       (providers.length === 0 || providers.includes(presence.instanceId)) &&
-      (levels.length === 0 || levels.includes(projectSkillLevel(presence.scope, presence.path))),
+      (levels.length === 0 || presenceLevels(presence).some((level) => levels.includes(level))),
   );
   if (matched || row.providers.length > 0) return matched;
   return providers.length === 0 && row.lock !== null && levels.includes(row.lock.lockScope);
@@ -384,7 +388,10 @@ export interface ProjectSkillScopeChip {
  * lock-only row counts at its lockfile's level.
  */
 export function projectSkillScopeChips(row: ProjectSkillRow): ReadonlyArray<ProjectSkillScopeChip> {
-  const listed = new Set(projectSkillLevels(row));
+  const listed = new Set(
+    row.providers.map((presence) => projectSkillLevel(presence.scope, presence.path)),
+  );
+  if (listed.size === 0 && row.lock) listed.add(row.lock.lockScope);
   const behind = new Set(
     row.providers.flatMap((presence) =>
       (presence.otherCopies ?? []).map((copy) => projectSkillLevel(copy.scope, copy.path)),

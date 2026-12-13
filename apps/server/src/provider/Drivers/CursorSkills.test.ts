@@ -72,6 +72,12 @@ describe("Cursor skills", () => {
           "not a directory",
         );
 
+        yield* writeSkill(path.join(workspace, ".agents", "skills", ".trash"), "review", "deleted");
+        yield* writeSkill(
+          path.join(workspace, ".agents", "skills", ".root-owned-1"),
+          "hidden",
+          "hidden",
+        );
         const skills = yield* discoverCursorSkills(workspace, { HOME: userHome });
         expect(skills).toEqual([
           {

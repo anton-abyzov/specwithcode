@@ -19,6 +19,21 @@ import {
 
 /** Above this many skills the popover offers a search box. */
 export const COMPOSER_SKILLS_SEARCH_THRESHOLD = 12;
+
+/** A transport failure can retain previous data and have no display error. */
+export function composerInventoryRead<T>(
+  query: { data: T | null; isFailure: boolean; dataUpdatedAt: number },
+  awaitingSince: number | null,
+  hasProject: boolean,
+) {
+  const awaitingServer =
+    !query.isFailure && awaitingSince !== null && query.dataUpdatedAt < awaitingSince;
+  return {
+    snapshot: query.isFailure || awaitingServer ? null : query.data,
+    snapshotPending: hasProject && !query.isFailure,
+    awaitingServer,
+  };
+}
 /** Rows per page of the popover; search runs over every skill first. */
 export const COMPOSER_SKILLS_PAGE_SIZE = 20;
 
