@@ -86,6 +86,7 @@ export interface DeliveredThreadFacts {
   /** The project's coordinator or a subagent running inside it. */
   readonly isCoordinator: boolean;
   readonly pullRequests: readonly number[];
+  readonly linkedMerges?: readonly DeliveredMerge[];
 }
 
 export interface DeliveredBindingCandidate {
@@ -174,6 +175,57 @@ export function isoOrNull(value: unknown): string | null {
   return Number.isNaN(ms) ? null : DateTime.formatIso(DateTime.makeUnsafe(ms));
 }
 
+/** A link without a dated host snapshot is a reference, never delivery evidence. */
+export function linkedPullRequests(json: string | null) {
+  const pullRequests: number[] = [];
+  const linkedMerges: DeliveredMerge[] = [];
+  if (json) {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(json);
+    } catch {
+      return { pullRequests, linkedMerges };
+    }
+    if (Array.isArray(parsed))
+      for (const link of parsed) {
+        if (
+          link?.source === "stack-dismissed" ||
+          !Number.isSafeInteger(link?.number) ||
+          link.number <= 0
+        )
+          continue;
+        pullRequests.push(link.number);
+        const at = isoOrNull(link.snapshot?.mergedAt);
+        if (at && link.snapshot.state === "merged")
+          linkedMerges.push({ at, pullRequest: link.number });
+      }
+  }
+  return { pullRequests, linkedMerges };
+}
+
+/** Increment numbers do not indicate when the work was delivered. */
+export function planningCandidates(names: readonly string[]) {
+  return names.filter((name) => /^\d{4,}[A-Z]?-[a-z0-9-]+$/iu.test(name));
+}
+
+/** Use metadata dates and ledger events before parsing the larger task files. */
+export function hasDeliveryActivity(ledger: string, inRange: (at: string) => boolean) {
+  for (const line of ledger.split("\n")) {
+    try {
+      const event = JSON.parse(line);
+      if (
+        typeof event?.at === "string" &&
+        inRange(event.at) &&
+        (event.e === "done" || /merged/iu.test(line))
+      )
+        return true;
+    } catch {
+      /* Incomplete ledger lines are ignored by the fold as well. */
+    }
+  }
+  return false;
+}
+
 const PULL_REFERENCE = /\/pull\/(\d+)|#(\d+)\b|\bPR\s*#?(\d+)\b/giu;
 const MERGED_WORD = /\b(not\s+|un)?(?:squash[- ]?)?merged\b/giu;
 const PULL_LINK = /https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/(\d+)/gu;
@@ -190,13 +242,25 @@ export function mergedPullRequest(text: string): number | null | undefined {
   for (const match of text.matchAll(MERGED_WORD)) {
     if (match[1] !== undefined) continue;
     const at = match.index ?? 0;
+    if (
+      /^\s+(?:the\s+)?(?:main|master|develop|trunk|[\w./-]+\s+into)\b/iu.test(
+        text.slice(at + match[0].length),
+      )
+    )
+      continue;
     const start = Math.max(0, at - MERGE_WINDOW_BEFORE);
     const window = text.slice(start, at + match[0].length + MERGE_WINDOW_AFTER);
     let best: { distance: number; number: number } | null = null;
     for (const reference of window.matchAll(PULL_REFERENCE)) {
       const number = Number(reference[1] ?? reference[2] ?? reference[3]);
       if (!Number.isSafeInteger(number) || number <= 0) continue;
-      const distance = Math.abs(start + (reference.index ?? 0) - at);
+      const pos = start + reference.index;
+      const between =
+        pos < at
+          ? text.slice(pos + reference[0].length, at)
+          : text.slice(at + match[0].length, pos);
+      if (/[.?!]\s|\n|;\s*\S/u.test(between)) continue;
+      const distance = Math.abs(pos - at);
       if (best === null || distance < best.distance) best = { distance, number };
     }
     if (best !== null) return best.number;
@@ -484,7 +548,18 @@ export function buildDeliveredReport(input: DeliveredInput): DeliveredBody {
     }
   }
 
-  const keys = new Set(byIncrement.keys());
+  // A PR may land days after the last turn. Resolve its owner even with no spend.
+  const linked = new Map<string, DeliveredMerge[]>();
+  for (const [id, thread] of input.threads) {
+    const merges = thread.linkedMerges?.filter((merge) => inRange(merge.at));
+    if (!merges?.length) continue;
+    const owner = attributions.get(id) ?? attributeThread(id, input.threads, input.bindings);
+    if (!owner.key) continue;
+    const list = linked.get(owner.key) ?? [];
+    list.push(...merges);
+    linked.set(owner.key, list);
+  }
+  const keys = new Set([...byIncrement.keys(), ...linked.keys()]);
   for (const [key, facts] of input.increments) {
     if (keys.has(key)) continue;
     const delivered =
@@ -514,13 +589,18 @@ export function buildDeliveredReport(input: DeliveredInput): DeliveredBody {
     const total = new CostAccumulator();
     for (const bucket of threads.values()) total.merge(bucket.cost);
     const mergedAt =
-      facts.merges
+      [...facts.merges, ...(linked.get(key) ?? [])]
         .filter((merge) => inRange(merge.at))
         .map((merge) => merge.at)
         .sort()
         .at(-1) ?? null;
     const { state, closedAt } = stateOf(facts, mergedAt);
-    const pulls: number[] = [...facts.pullRequests];
+    const pulls = [
+      ...new Set([
+        ...(linked.get(key) ?? []).flatMap((m) => m.pullRequest ?? []),
+        ...facts.pullRequests,
+      ]),
+    ];
     for (const threadId of threads.keys()) {
       for (const number of input.threads.get(threadId)?.pullRequests ?? []) {
         if (!pulls.includes(number)) pulls.push(number);

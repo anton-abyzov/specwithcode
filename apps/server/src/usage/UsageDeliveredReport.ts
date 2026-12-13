@@ -51,7 +51,6 @@ import {
 import { RpcInstrumentation } from "../observability/RpcInstrumentation.ts";
 import {
   CLOSED_INCREMENT_STATES,
-  compareNumbered,
   incrementRootFor,
   isSpecweaveProject,
 } from "../project/ThreadIncrementProgress.ts";
@@ -67,8 +66,11 @@ import {
   buildDeliveredReport,
   deliveredDaySpan,
   deliveredRowKey,
+  hasDeliveryActivity,
   incrementKey,
   isoOrNull,
+  linkedPullRequests,
+  planningCandidates,
   makeRangeTest,
   readLedgerMerges,
   type DeliveredBindingCandidate,
@@ -84,8 +86,6 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const SPEC_BYTES = 262_144;
 const LEDGER_BYTES = 1_048_576;
 const SMALL_BYTES = 524_288;
-/** Increments per project read for closures, merges and tasks without spend: the newest by number. */
-const DISCOVERY_PER_PROJECT = 120;
 /** Folders read at once. */
 const READ_CONCURRENCY = 16;
 
@@ -117,22 +117,6 @@ interface ThreadRow {
   readonly pull_requests: string | null;
 }
 
-function pullRequestNumbers(json: string | null): number[] {
-  if (json === null) return [];
-  try {
-    const parsed: unknown = JSON.parse(json);
-    if (!Array.isArray(parsed)) return [];
-    return parsed.flatMap((entry: unknown) => {
-      const number = (entry as { number?: unknown } | null)?.number;
-      return typeof number === "number" && Number.isSafeInteger(number) && number > 0
-        ? [number]
-        : [];
-    });
-  } catch {
-    return [];
-  }
-}
-
 const make = Effect.gen(function* () {
   const config = yield* ServerConfig.ServerConfig;
   const fs = yield* FileSystem.FileSystem;
@@ -157,29 +141,39 @@ const make = Effect.gen(function* () {
       Effect.orElseSucceed(() => null),
     );
 
-  const mtimeOf = (file: string) =>
-    fs.stat(file).pipe(
-      Effect.map((info) => Option.getOrUndefined(info.mtime)?.getTime() ?? null),
-      Effect.orElseSucceed(() => null),
-    );
-
-  /** One increment folder's metadata, merges, pull requests and tasks. */
-  const readIncrementFacts = (projectId: string, incrementId: string, folder: string) =>
+  /** Read the ledger first. Unbound folders without range activity need no task parsing. */
+  const readIncrementFacts = (
+    projectId: string,
+    incrementId: string,
+    folder: string,
+    bound: boolean,
+    inRange: ReturnType<typeof makeRangeTest>,
+  ) =>
     Effect.gen(function* () {
-      const [metadataText, ledgerText, specText, tasksText] = yield* Effect.all(
+      const [metadataText, ledgerText] = yield* Effect.all(
         [
           readSmall(path.join(folder, "metadata.json"), SMALL_BYTES),
           readSmall(path.join(folder, "ledger.jsonl"), LEDGER_BYTES),
-          readSmall(path.join(folder, "spec.md"), SPEC_BYTES),
-          readSmall(path.join(folder, "tasks.md"), SPEC_BYTES),
         ],
-        { concurrency: "unbounded" },
+        { concurrency: 2 },
       );
       const metadata = parseIncrementMetadata(metadataText);
       const status =
         typeof metadata.status === "string" && metadata.status.trim()
           ? metadata.status.trim().toLowerCase()
           : "unknown";
+      const closedAt = CLOSED_INCREMENT_STATES.has(status)
+        ? (isoOrNull(metadata.completedAt) ?? isoOrNull(metadata.updated))
+        : null;
+      if (!bound && !inRange(closedAt) && !hasDeliveryActivity(ledgerText ?? "", inRange))
+        return null;
+      const [specText, tasksText] = yield* Effect.all(
+        [
+          readSmall(path.join(folder, "spec.md"), SPEC_BYTES),
+          readSmall(path.join(folder, "tasks.md"), SPEC_BYTES),
+        ],
+        { concurrency: 2 },
+      );
       const spec = specText === null ? null : parseSpecweaveSpec(specText);
       // Like SpecWeave's tasksFileFor: a legacy tasks.md, when present, holds the tasks.
       const planned = tasksText !== null ? parseSpecweaveSpec(tasksText).tasks : spec?.tasks;
@@ -197,9 +191,7 @@ const make = Effect.gen(function* () {
         title: (typeof metadata.title === "string" && metadata.title.trim()) || spec?.title || null,
         status,
         createdAt: isoOrNull(metadata.created),
-        closedAt: CLOSED_INCREMENT_STATES.has(status)
-          ? (isoOrNull(metadata.completedAt) ?? isoOrNull(metadata.updated))
-          : null,
+        closedAt,
         merges: ledger.merges,
         pullRequests: ledger.pullRequests,
         tasks: folded.map((task) => ({
@@ -443,16 +435,24 @@ const make = Effect.gen(function* () {
           },
           lineageOf,
         ),
-        pullRequests: pullRequestNumbers(row.pull_requests),
+        ...linkedPullRequests(row.pull_requests),
       };
       threads.set(threadId, facts);
       return facts;
     };
 
-    // Threads with spend and their ancestors, by their own project.
+    // Include threads with a merge in the window even if every turn predates it.
     const toResolve = new Map<string, Set<string>>();
-    for (const entry of rows.values()) {
-      let threadId: string | null = entry.threadId;
+    const candidates = new Set([...rows.values()].map((row) => row.threadId));
+    for (const row of snapshot.threads) {
+      if (
+        row.pull_requests &&
+        row.pull_requests !== "[]" &&
+        factsOf(row.thread_id)?.linkedMerges?.some((merge) => inRange(merge.at))
+      )
+        candidates.add(row.thread_id);
+    }
+    for (let threadId of candidates) {
       for (let depth = 0; depth <= DELIVERED_PARENT_DEPTH && threadId !== null; depth += 1) {
         const facts = factsOf(threadId);
         if (facts === undefined || facts.isCoordinator || facts.projectId === null) break;
@@ -510,20 +510,10 @@ const make = Effect.gen(function* () {
       { concurrency: 4 },
     );
 
-    // Increments closed, merged or worked in the range without spend: the newest
-    // folders of each SpecWeave project's planning root changed since the range began.
-    const changedSinceMs = Date.parse(`${input.sinceDay}T00:00:00.000Z`) - DAY_MS;
-    const seenRoots = new Set<string>();
-    for (const { projectId, incrementId, folder } of folders.values()) {
-      seenRoots.add(`${path.dirname(path.dirname(path.dirname(folder)))}\u0000${incrementId}`);
-      const project = projectsById.get(projectId);
-      // A project with no folder has no planning root.
-      if (project !== undefined && project.workspace_root !== null) {
-        const workspaceRoot = project.workspace_root;
-        const root = yield* Effect.promise(() => incrementRootFor(workspaceRoot, null));
-        seenRoots.add(`${root}\u0000${incrementId}`);
-      }
-    }
+    // Canonical planning copies win over stale worktrees regardless of checkout time.
+    const boundKeys = new Set(folders.keys());
+    const discovered = new Set<string>();
+    const roots = new Map<string, string>();
     for (const project of snapshot.projects.toSorted((a, b) =>
       a.project_id.localeCompare(b.project_id),
     )) {
@@ -535,42 +525,39 @@ const make = Effect.gen(function* () {
       specweaveProjects.set(project.project_id, specweave);
       if (!specweave) continue;
       const root = yield* Effect.promise(() => incrementRootFor(workspaceRoot, null));
+      roots.set(project.project_id, root);
+    }
+    for (const { projectId, incrementId } of folders.values()) {
+      const root = roots.get(projectId);
+      if (root) discovered.add(incrementKey(root, incrementId));
+    }
+    for (const [projectId, root] of roots) {
       const names = yield* fs
         .readDirectory(path.join(root, INCREMENTS_DIR))
         .pipe(Effect.orElseSucceed(() => [] as string[]));
-      const newest = names
-        .filter((name) => /^\d{4,}[A-Z]?-[a-z0-9-]+$/iu.test(name))
-        .toSorted((left, right) => compareNumbered(right, left))
-        .slice(0, DISCOVERY_PER_PROJECT);
-      const changed = yield* Effect.forEach(
-        newest,
-        (incrementId) =>
-          Effect.gen(function* () {
-            if (seenRoots.has(`${root}\u0000${incrementId}`)) return null;
-            const folder = path.join(root, INCREMENTS_DIR, incrementId);
-            const [ledgerAt, metadataAt] = yield* Effect.all([
-              mtimeOf(path.join(folder, "ledger.jsonl")),
-              mtimeOf(path.join(folder, "metadata.json")),
-            ]);
-            const latest = Math.max(ledgerAt ?? 0, metadataAt ?? 0);
-            return latest >= changedSinceMs ? { incrementId, folder } : null;
-          }),
-        { concurrency: READ_CONCURRENCY },
-      );
-      for (const entry of changed) {
-        if (entry === null) continue;
-        seenRoots.add(`${root}\u0000${entry.incrementId}`);
-        const key = incrementKey(project.project_id, entry.incrementId);
-        if (!folders.has(key)) folders.set(key, { projectId: project.project_id, ...entry });
+      for (const incrementId of planningCandidates(names)) {
+        const key = incrementKey(projectId, incrementId);
+        const identity = incrementKey(root, incrementId);
+        if (!boundKeys.has(key) && discovered.has(identity)) continue;
+        discovered.add(identity);
+        folders.set(key, {
+          projectId,
+          incrementId,
+          folder: path.join(root, INCREMENTS_DIR, incrementId),
+        });
       }
     }
 
     const facts = yield* Effect.forEach(
       [...folders],
       ([key, entry]) =>
-        readIncrementFacts(entry.projectId, entry.incrementId, entry.folder).pipe(
-          Effect.map((read) => [key, read] as const),
-        ),
+        readIncrementFacts(
+          entry.projectId,
+          entry.incrementId,
+          entry.folder,
+          boundKeys.has(key),
+          inRange,
+        ).pipe(Effect.map((read) => [key, read] as const)),
       { concurrency: READ_CONCURRENCY },
     );
 
@@ -581,7 +568,9 @@ const make = Effect.gen(function* () {
       rows: [...rows.values()],
       threads,
       bindings,
-      increments: new Map(facts),
+      increments: new Map(
+        facts.flatMap(([key, value]) => (value === null ? [] : [[key, value] as const])),
+      ),
     });
 
     const usedProjects = new Set<string>(body.increments.map((increment) => increment.projectId));
