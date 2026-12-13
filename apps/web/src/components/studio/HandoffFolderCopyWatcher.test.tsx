@@ -570,7 +570,7 @@ it.each([
       pointer({ ...saved, secrets: { included: true, out: [] } });
       state.handlers.copyStatus = () =>
         previewed([
-          saved.replaceAll
+          "replaceAll" in saved
             ? row({ status: "diverged", choices: ["take-theirs"], decision: "take-theirs" })
             : row(),
         ]);
