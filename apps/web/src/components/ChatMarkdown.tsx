@@ -108,7 +108,9 @@ import { parseAssistantCitationHref } from "@specweave-studio/shared/assistantCi
 import { parseComposerContextHref } from "@specweave-studio/shared/composerContextReferences";
 import { AssistantCitationChip } from "./chat/AssistantCitationChip";
 import { CHAT_REMARK_GFM } from "../markdown-gfm";
-import type { Processor } from "unified";
+import type { Root } from "mdast";
+import remarkParse from "remark-parse";
+import { unified, type Processor } from "unified";
 import { isWindowsAbsolutePath } from "@specweave-studio/shared/path";
 import { remarkGithubAlerts } from "../markdown-github-alerts";
 import {
@@ -210,8 +212,8 @@ import {
   isBareFileNameSpan,
   resolveInlineCodeFileLinkMeta,
   mayBeDirectory,
-  resolveInlineCodeFileLinks,
-  fileReferenceSpans,
+  resolveFileReferences,
+  markdownFileReferences,
   pathListLines,
   resolveMarkdownFileLinkMeta,
   rewriteMarkdownFileUriHref,
@@ -2668,6 +2670,7 @@ function areMarkdownFileLinkPropsEqual(
 
 function useChatMarkdownState({
   text,
+  references,
   cwd,
   threadRef,
   pullRequestPanelRef,
@@ -2684,7 +2687,7 @@ function useChatMarkdownState({
   headingLevelOffset = 0,
   githubMedia = false,
   contextFolders = EMPTY_CONTEXT_FOLDERS,
-}: ChatMarkdownProps) {
+}: ChatMarkdownProps & { references: ReturnType<typeof markdownFileReferences> }) {
   const { resolvedTheme } = useTheme();
   const [localMediaPreview, setLocalMediaPreview] = useState<ExpandedImagePreview | null>(null);
   const [documentTarget, setDocumentTarget] = useState<MarkdownDocumentTarget | null>(null);
@@ -2902,23 +2905,19 @@ function useChatMarkdownState({
   );
   const authoredInlineCodeFileLinks = useMemo(
     () =>
-      resolveInlineCodeFileLinks(
-        fileReferenceSpans(text),
+      resolveFileReferences<string | number>(
+        [...references.inline, ...references.paths],
         cwd,
         imageBaseDir ?? cwd,
         contextFolders,
       ),
-    [contextFolders, cwd, imageBaseDir, text],
+    [contextFolders, cwd, imageBaseDir, references],
   );
-  const inlineCodeFileLinkMetaByText = useExistingFileLinks(
-    authoredInlineCodeFileLinks,
-    environmentId,
-    cwd,
-  );
+  const inlineFileLinks = useExistingFileLinks(authoredInlineCodeFileLinks, environmentId, cwd);
   // A bare name (`llms.txt`) links only once the thread's machine has it.
   const confirmedInlineCodeFileLinks = useMemo(
-    () => confirmedFileLinks(inlineCodeFileLinkMetaByText),
-    [inlineCodeFileLinkMetaByText],
+    () => confirmedFileLinks(inlineFileLinks),
+    [inlineFileLinks],
   );
   // The message's file links in the order it names them, for the viewer.
   const viewerLinks = useMemo(
@@ -2928,13 +2927,10 @@ function useChatMarkdownState({
           (meta) => [text.indexOf(meta.basename), meta] as const,
         ),
         // Shorthand stands for its files, in the order it names them.
-        ...[...confirmedInlineCodeFileLinks].flatMap(([span, meta]) =>
-          meta.expansions
-            ? meta.expansions.map((file, index) => [text.indexOf(span) + index, file] as const)
-            : meta.glob
-              ? []
-              : [[text.indexOf(meta.basename), meta] as const],
-        ),
+        ...[...confirmedInlineCodeFileLinks].flatMap(([key, meta]) => {
+          const at = typeof key === "number" ? key : text.indexOf(key);
+          return (meta.expansions ?? (meta.glob ? [] : [meta])).map((file) => [at, file] as const);
+        }),
       ]
         .toSorted((left, right) => left[0] - right[0])
         .map(([, meta]) => meta),
@@ -3189,7 +3185,12 @@ function useChatMarkdownState({
     [cwd, machineName],
   );
   const fileLinkChip = useCallback(
-    (fileLinkMeta: MarkdownFileLinkMeta, copyMarkdown: string, mediaSource?: string) => {
+    (
+      fileLinkMeta: MarkdownFileLinkMeta,
+      copyMarkdown: string,
+      mediaSource?: string,
+      bareName = false,
+    ) => {
       const parentSuffix = fileLinkParentSuffixByPath.get(
         fileLinkMeta.filePath.replaceAll("\\", "/"),
       );
@@ -3260,11 +3261,28 @@ function useChatMarkdownState({
           onOpenDocument={
             fileLinkMeta.unresolved && fileOpensFrom
               ? () => showUnresolvedFile(fileLinkMeta, fileOpensFrom)
-              : isMarkdownDocument
-                ? () => setDocumentTarget({ path: fileLinkMeta.filePath })
-                : opensInViewer
-                  ? () => setViewerTarget(fileLinkMeta)
-                  : undefined
+              : bareName &&
+                  threadRef &&
+                  fileLinkMeta.line !== undefined &&
+                  MARKDOWN_DOCUMENT_PATTERN.test(fileLinkMeta.basename)
+                ? () => {
+                    // Both rendered Markdown readers lack source lines. The file
+                    // panel reveals a line even when rendered view is preferred.
+                    claimWorkspaceBasenameLookup();
+                    stepOutOfViewerOverlay();
+                    useRightPanelStore
+                      .getState()
+                      .openFile(
+                        threadRef,
+                        fileLinkMeta.workspaceRelativePath ?? fileLinkMeta.filePath,
+                        fileLinkMeta.line,
+                      );
+                  }
+                : isMarkdownDocument
+                  ? () => setDocumentTarget({ path: fileLinkMeta.filePath })
+                  : opensInViewer
+                    ? () => setViewerTarget(fileLinkMeta)
+                    : undefined
           }
           onOpenMedia={
             threadRef && canPreviewMedia
@@ -3359,7 +3377,7 @@ function useChatMarkdownState({
       renderThreadLink,
       headingLevelOffset,
       imageBaseDir,
-      inlineCodeFileLinkMetaByText,
+      inlineFileLinks,
       isStreaming,
       linkTargetPreference,
       markdownFileLinkMetaByHref,
@@ -3395,7 +3413,7 @@ function useChatMarkdownState({
       renderThreadLink,
       headingLevelOffset,
       imageBaseDir,
-      inlineCodeFileLinkMetaByText,
+      inlineFileLinks,
       isStreaming,
       linkTargetPreference,
       markdownFileLinkMetaByHref,
@@ -3903,18 +3921,15 @@ const CHAT_MARKDOWN_COMPONENTS = {
     );
   },
   code: function MarkdownCode({ node, children, className, ...props }) {
-    const { cwd, imageBaseDir, inlineCodeFileLinkMetaByText, fileLinkChip } = use(
-      ChatMarkdownRendererContext,
-    );
+    const { cwd, imageBaseDir, inlineFileLinks, fileLinkChip } = use(ChatMarkdownRendererContext);
     const insideTable = use(InsideMarkdownTable);
     if (node?.properties?.dataInlineCode != null) {
       const codeText = nodeToPlainText(children);
       // A path the message wrote as prose copies as prose, and stays prose if it is no file link.
       const prose = node.properties.dataProsePath != null;
       const copyText = prose ? codeText : `\`${codeText}\``;
-      const known = inlineCodeFileLinkMetaByText.get(
-        codeText.replace(/[ \t]*\n[ \t]*/g, " ").trim(),
-      );
+      const offset = node.position?.start.offset;
+      const known = offset === undefined || prose ? undefined : inlineFileLinks.get(offset);
       // A bare name the host has not confirmed is code, not a link to nothing.
       const fileLinkMeta = known
         ? confirmedFileLink(known)
@@ -3940,6 +3955,7 @@ const CHAT_MARKDOWN_COMPONENTS = {
           fileLinkMeta,
           copyText,
           inlineCodeFilePathCandidate(codeText) ?? codeText.trim(),
+          isBareFileNameSpan(codeText),
         );
       }
       if (prose) return codeText;
@@ -4124,7 +4140,7 @@ const CHAT_MARKDOWN_COMPONENTS = {
       text,
       cwd,
       imageBaseDir,
-      inlineCodeFileLinkMetaByText,
+      inlineFileLinks,
       fileLinkChip,
       startFileDrag,
     } = use(ChatMarkdownRendererContext);
@@ -4141,8 +4157,7 @@ const CHAT_MARKDOWN_COMPONENTS = {
     const pathLines = isStreaming ? null : pathListLines(codeBlock.code, language);
     const pathEntries = pathLines?.map((line) => {
       const meta =
-        inlineCodeFileLinkMetaByText.get(line) ??
-        resolveInlineCodeFileLinkMeta(line, cwd, imageBaseDir ?? cwd);
+        inlineFileLinks.get(line) ?? resolveInlineCodeFileLinkMeta(line, cwd, imageBaseDir ?? cwd);
       if (!meta || (meta.glob && !meta.expansions?.length) || meta.expansions?.length === 0) {
         return [];
       }
@@ -4238,6 +4253,43 @@ function ChatMarkdown({
   ...props
 }: ChatMarkdownProps) {
   const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
+  const incrementalParsing =
+    props.isStreaming === true &&
+    extraRemarkPlugins.length === 0 &&
+    /(?:^|\n) {0,3}(?:`{3}|~{3})/.test(text);
+  const pluginsForMessage = useMemo(() => {
+    const plugins: NonNullable<ReactMarkdownOptions["remarkPlugins"]> = [
+      ...(lineBreaks ? CHAT_MARKDOWN_REMARK_PLUGINS_WITH_BREAKS : CHAT_MARKDOWN_REMARK_PLUGINS),
+      ...extraRemarkPlugins,
+    ];
+    if (formatDates) plugins.push([remarkDisplayDates, { timestampFormat }]);
+    if (incrementalParsing) plugins.push(createIncrementalMarkdownPlugin());
+    return plugins;
+  }, [extraRemarkPlugins, formatDates, incrementalParsing, lineBreaks, timestampFormat]);
+
+  // Give the renderer the parse we used to locate file references, once.
+  // Transforms mutate the tree. Let it go after use and let subsequent
+  // renders and synthetic list-recovery parses use the normal parser.
+  const { references, remarkPlugins } = useMemo(() => {
+    if (!text.includes("`") && !text.includes("~~~")) {
+      return { references: markdownFileReferences(text), remarkPlugins: pluginsForMessage };
+    }
+    let tree: Root | undefined = unified().use(remarkParse).use(pluginsForMessage).parse(text);
+    const references = markdownFileReferences(text, tree);
+    function reuseDocument(this: Processor) {
+      const parse = this.parser!;
+      this.parser = (source, file) => {
+        if (!tree || source !== text) return parse(source, file);
+        const document = tree;
+        tree = undefined;
+        return document;
+      };
+    }
+    return {
+      references,
+      remarkPlugins: [...pluginsForMessage, reuseDocument],
+    };
+  }, [text, pluginsForMessage]);
   const {
     componentState,
     handleCopy,
@@ -4253,7 +4305,7 @@ function ChatMarkdown({
     viewerLinks,
     openFileInPanel,
     openFolder,
-  } = useChatMarkdownState({ text, ...props });
+  } = useChatMarkdownState({ text, references, ...props });
   // A reply still streaming may embed its own media yet, so the fallback waits for the end.
   const fallbackMedia = useMemo(
     () => (mediaFallback && props.isStreaming !== true ? firstUnembeddedMedia(text) : null),
@@ -4264,20 +4316,6 @@ function ChatMarkdown({
     (path: string) => openMarkdownMedia(path, path),
     [openMarkdownMedia],
   );
-  const incrementalParsing =
-    props.isStreaming === true &&
-    extraRemarkPlugins.length === 0 &&
-    /(?:^|\n) {0,3}(?:`{3}|~{3})/.test(text);
-  const remarkPlugins = useMemo(() => {
-    const plugins: NonNullable<ReactMarkdownOptions["remarkPlugins"]> = [
-      ...(lineBreaks ? CHAT_MARKDOWN_REMARK_PLUGINS_WITH_BREAKS : CHAT_MARKDOWN_REMARK_PLUGINS),
-      ...extraRemarkPlugins,
-    ];
-    if (formatDates) plugins.push([remarkDisplayDates, { timestampFormat }]);
-    if (incrementalParsing) plugins.push(createIncrementalMarkdownPlugin());
-    return plugins;
-  }, [extraRemarkPlugins, formatDates, incrementalParsing, lineBreaks, timestampFormat]);
-
   // react-markdown converts unparsed HTML nodes to text when skipHtml is false.
   // Keep that behavior explicit because literal mode depends on escaping the
   // complete source token instead of dropping it from the rendered message.
