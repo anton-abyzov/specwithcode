@@ -79,12 +79,19 @@ describe("parsing ps", () => {
   });
 
   it("does not attribute Linux processes from assignments inside other values", () => {
-    const [row] = parsePs(
-      "42 1 501 17:54:54 Wed Dec  9 15:32:00 2026 node",
-      () => "NOTE=x SPECWEAVE_STUDIO_THREAD_ID=fake PERSI_KEEP_PROCESS=1\\0OTHER=ok\\0",
+    const note = "NOTE=x SPECWEAVE_STUDIO_THREAD_ID=fake PERSI_KEEP_PROCESS=1\0";
+    const rows = parsePs(
+      "42 1 501 17:54:54 Wed Dec  9 15:32:00 2026 node\n" +
+        "43 1 501 17:54:54 Wed Dec  9 15:32:00 2026 node",
+      (pid) => (pid === 42 ? note : note + "SPECWEAVE_STUDIO_THREAD_ID=real\0"),
     );
-    assert.equal(row!.threadId, undefined);
-    assert.equal(row!.keep, false);
+    assert.deepStrictEqual(
+      rows.map((row) => [row.threadId, row.keep]),
+      [
+        [undefined, false],
+        ["real", false],
+      ],
+    );
   });
 
   it.effect("uses C locale and attributes macOS rows only after matching full argv", () =>
