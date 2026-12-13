@@ -633,7 +633,9 @@ export function UsageLimitsPooled({
   const reported = new Set(
     [
       ...accounts.map((account) => limitAccountKey(account.driver, account.email, account.limits)),
-      ...unreported.map((entry) => limitAccountKey(entry.driver, entry.email)),
+      ...unreported
+        .filter((entry) => entry.reason !== "apiBilling")
+        .map((entry) => limitAccountKey(entry.driver, entry.email)),
     ].filter((key): key is string => key !== null),
   );
   const recent = history ? recentLimitAccounts(history, reported) : [];

@@ -322,32 +322,33 @@ export function collectLimitAccounts(
         : source.label;
       for (const account of source.accounts) {
         if (limitsNotice(account.usageLimits) !== null) continue;
-        merge(
-          accountKey(account.driver, account.email, account.usageLimits) ??
-            `${source.id}:${account.id}`,
-          {
-            key: `${source.id}:${account.id}`,
-            driver: account.driver,
-            displayName: account.email ? null : account.id.replace(/\.json$/i, ""),
-            email: account.email,
-            plan: account.plan,
-            accentColor: undefined,
-            environments: [],
-            sourceLabel,
-            offline: !isConnected(presentation),
-            redeem: account.usageLimits.resetCredits?.nextCreditId
-              ? {
-                  environmentId,
-                  input: {
-                    sourceId: source.id,
-                    accountId: account.id,
-                    creditId: account.usageLimits.resetCredits.nextCreditId,
-                  },
-                }
-              : null,
-            limits: account.usageLimits,
-          },
-        );
+        // Loopback URLs name a different hub on each machine. Shared hubs keep their identity.
+        const sourceKey = /^cliproxy-(?:127\.0\.0\.1|localhost)-/.test(source.id)
+          ? `${environmentId}:${source.id}`
+          : source.id;
+        const key = `${sourceKey}:${account.id}`;
+        merge(accountKey(account.driver, account.email, account.usageLimits) ?? key, {
+          key,
+          driver: account.driver,
+          displayName: account.email ? null : account.id.replace(/\.json$/i, ""),
+          email: account.email,
+          plan: account.plan,
+          accentColor: undefined,
+          environments: [],
+          sourceLabel,
+          offline: !isConnected(presentation),
+          redeem: account.usageLimits.resetCredits?.nextCreditId
+            ? {
+                environmentId,
+                input: {
+                  sourceId: source.id,
+                  accountId: account.id,
+                  creditId: account.usageLimits.resetCredits.nextCreditId,
+                },
+              }
+            : null,
+          limits: account.usageLimits,
+        });
       }
     }
   }
@@ -601,7 +602,6 @@ function collectNoReadingAccounts(
       const signedOut = provider.auth.status === "unauthenticated";
       if (signedOut && !subscription) continue;
       const key = accountKey(provider.driver, provider.auth.email, limits);
-      if (key !== null && pooledKeys.has(key)) continue;
       const displayName = provider.displayName?.trim() || undefined;
       const name =
         displayName ?? options.driverLabel?.(provider.driver, provider) ?? String(provider.driver);
@@ -616,6 +616,7 @@ function collectNoReadingAccounts(
               (limits?.unavailable?.reason === "unsupported" && !readerNotice))
           ? "apiBilling"
           : "unread";
+      if (reason !== "apiBilling" && key !== null && pooledKeys.has(key)) continue;
       const message =
         reason === "signedOut"
           ? provider.message?.trim() || "Signed out"
