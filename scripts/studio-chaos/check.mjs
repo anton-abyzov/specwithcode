@@ -27,6 +27,10 @@
 export const DEFAULT_HOLD_MS = 60 * 60 * 1000;
 /** The prefix of the server's automatic fallback continuation (providerOpenFailure.ts). */
 export const LIMIT_FALLBACK_PREFIX = "limit-fallback:";
+export function quietBeforeCap(since, now, cap) {
+  return since !== null && now < cap && now - since >= 15_000;
+}
+
 const ACTIVE = new Set(["queued", "preparing", "starting", "running", "waiting"]);
 const ENDED_CHILD = new Set(["completed", "failed", "cancelled", "interrupted", "rolled_back"]);
 
@@ -130,6 +134,26 @@ function checkRunsOnce(view, collected, violations, notes) {
   const threadId = view.thread.id;
   const list = chains(view);
   const busy = view.runs.some((run) => ACTIVE.has(run.status));
+  const ping = collected.expectations?.ping;
+  if (ping?.threadId === threadId && !busy) {
+    const chain = list.find((item) => item.messageId === ping.messageId);
+    const last = chain?.runs.at(-1);
+    if (
+      chain?.runs.length !== 3 ||
+      !chain.runs.every(
+        (run, i) =>
+          run.providerInstanceId === ["a", "b", "c"][i] &&
+          (i === 2 ? run.status === "completed" : limitFailureOf(view, run)),
+      )
+    ) {
+      violations.push({
+        rule: "ping-pong",
+        threadId,
+        runId: last?.id ?? null,
+        detail: `message ${ping.messageId} did not hit limits on a and b then complete on c`,
+      });
+    }
+  }
   const seen = new Map();
   list.forEach((chain, index) => {
     seen.set(chain.messageId, (seen.get(chain.messageId) ?? 0) + 1);
@@ -241,14 +265,17 @@ function checkResultDelivered(view, collected, violations) {
       });
       continue;
     }
-    // A disposed delivery is fine once the run that launched the worker stopped.
+    // The projection currently omits the reason. A stopped run alone proves no delivery.
     const launcher = view.runs.find((run) => run.id === child.runId);
-    if (state === "disposed" && launcher && ACTIVE.has(launcher.status))
+    if (
+      state === "disposed" &&
+      (!child.completionDelivery.reason?.trim() || !launcher || ACTIVE.has(launcher.status))
+    )
       violations.push({
         rule: "result-delivered",
         threadId,
         runId: null,
-        detail: `worker ${worker}'s delivery was disposed while the run that launched it still runs`,
+        detail: `worker ${worker} was disposed without proof of a stopped launcher and a reason`,
       });
     // The worker's own agent answered, and that answer is the stored result.
     const token = /^CHAOS-RESULT ([\w-]+)$/m.exec(child.prompt ?? "")?.[1];
@@ -265,7 +292,6 @@ function checkResultDelivered(view, collected, violations) {
       });
     // Witness: the launcher's agent was told this task ended (the wake names its task id).
     if (
-      state !== "disposed" &&
       !shown.some((text) => text.includes(child.id) && /reached (?:a )?terminal states?/.test(text))
     )
       violations.push({
