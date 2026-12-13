@@ -152,6 +152,25 @@ export function makeKeepAwakeController(
   };
 }
 
+// Bind an incoming report to the current renderer before waiting for a power
+// read. A reloaded window can reuse its WebContents id after a crash.
+export function makeRendererReports(controller: ReturnType<typeof makeKeepAwakeController>) {
+  const renderers = new Map<number, object>();
+  return (id: number, report: KeepAwakeSenderReport, watch: (forget: () => void) => boolean) => {
+    const generation = renderers.get(id) ?? {};
+    if (!renderers.has(id)) {
+      const forget = () => {
+        if (renderers.get(id) !== generation) return;
+        renderers.delete(id);
+        controller.release(id);
+      };
+      if (watch(forget)) renderers.set(id, generation);
+    }
+    return () =>
+      renderers.get(id) === generation ? controller.set(id, report) : controller.state();
+  };
+}
+
 export const installKeepAwake = Effect.fn("desktop.ipc.installKeepAwake")(function* () {
   const ipc = yield* DesktopIpc.DesktopIpc;
   // "prevent-app-suspension" keeps the system from idle sleep but lets the
@@ -198,36 +217,30 @@ export const installKeepAwake = Effect.fn("desktop.ipc.installKeepAwake")(functi
         Electron.powerMonitor.removeListener("on-ac", resync);
       }),
   );
-  const watched = new Set<number>();
+  const prepareReport = makeRendererReports(controller);
   yield* ipc.handle(
     DesktopIpc.makeIpcMethod({
       channel: SET_KEEP_AWAKE_CHANNEL,
       payload: KeepAwakeReport,
       result: KeepAwakeState,
       handler: (report, event) =>
-        lock.withPermits(1)(
-          Effect.andThen(
-            refresh,
-            Effect.sync(() => {
-              if (event === undefined) return controller.state();
-              const senderId = event.sender.id;
-              if (!watched.has(senderId)) {
-                const contents = Electron.webContents.fromId(senderId);
-                if (contents === undefined) return controller.state();
-                watched.add(senderId);
-                const forget = () => {
-                  watched.delete(senderId);
-                  controller.release(senderId);
-                };
-                contents.once("destroyed", forget);
-                // A crashed window is not destroyed; its report must not keep the machine awake.
-                // A reloaded window reports again and is watched afresh.
-                contents.once("render-process-gone", forget);
-              }
-              return controller.set(senderId, report);
-            }),
-          ),
-        ),
+        Effect.suspend(() => {
+          if (event === undefined) return Effect.sync(controller.state);
+          const id = event.sender.id;
+          const apply = prepareReport(id, report, (forget) => {
+            const contents = Electron.webContents.fromId(id);
+            if (!contents || contents.isDestroyed() || contents.isCrashed()) return false;
+            const release = () => {
+              contents.removeListener("destroyed", release);
+              contents.removeListener("render-process-gone", release);
+              forget();
+            };
+            contents.once("destroyed", release);
+            contents.once("render-process-gone", release);
+            return true;
+          });
+          return lock.withPermits(1)(Effect.andThen(refresh, Effect.sync(apply)));
+        }),
     }),
   );
   yield* Effect.addFinalizer(() => Effect.sync(controller.releaseAll));

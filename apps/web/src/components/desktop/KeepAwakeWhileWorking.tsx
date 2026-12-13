@@ -117,9 +117,12 @@ export function KeepAwakeWhileWorking() {
         : 0,
     [enabled, ownConnected, ownEnvironmentId, shells],
   );
+  // Changes between positive counts only affect notice wording. They must
+  // not restart the timer that resolves an initially unknown battery level.
+  const active = working > 0;
   const report = useMemo(
     () => ({
-      active: working > 0,
+      active,
       onBattery: policy,
       batteryFloorPercent: floorPercent,
       // Always the real level: the desktop app ignores it on a power adapter
@@ -128,7 +131,7 @@ export function KeepAwakeWhileWorking() {
       // A charging change re-sends, so the answer follows an unplug.
       charging,
     }),
-    [working, policy, floorPercent, batteryLevel, charging],
+    [active, policy, floorPercent, batteryLevel, charging],
   );
 
   // Only the answer to this exact report may consume a notice. An earlier

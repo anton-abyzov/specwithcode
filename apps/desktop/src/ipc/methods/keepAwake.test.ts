@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 vi.mock("electron", () => ({}));
 
-import { linuxPower, makeKeepAwakeController } from "./keepAwake.ts";
+import { linuxPower, makeKeepAwakeController, makeRendererReports } from "./keepAwake.ts";
 
 const fakeBlocker = () => {
   let next = 1;
@@ -140,4 +140,23 @@ describe("Linux system power", () => {
     }
     expect(controller.set(1, { active: true, onBattery: "always" }).holding).toBe(true);
   });
+});
+
+it("drops a delayed report after renderer loss even if the window id gets reused", () => {
+  const controller = makeKeepAwakeController(fakeBlocker());
+  const prepare = makeRendererReports(controller);
+  let crash = () => {};
+  const pending = prepare(7, { active: true }, (forget) => {
+    crash = forget;
+    return true;
+  });
+  crash();
+  expect(pending().holding).toBe(false);
+  expect(prepare(7, { active: true }, () => false)().holding).toBe(false);
+  const reloaded = prepare(7, { active: false }, () => true);
+  expect(reloaded().holding).toBe(false);
+  expect(pending().holding).toBe(false);
+  expect(prepare(7, { active: true }, () => true)().holding).toBe(true);
+  crash();
+  expect(controller.isBlocking()).toBe(true);
 });
