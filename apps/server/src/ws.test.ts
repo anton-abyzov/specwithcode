@@ -339,8 +339,8 @@ it.effect(
         defaultProvider: "codex",
         defaultModel: null,
         scripts: [],
-        createdAt: now,
-        updatedAt: now,
+        createdAt: "2026-10-01T01:00:00.000Z",
+        updatedAt: "2026-10-01T01:00:00.000Z",
       };
       const makeShell = (
         id: string,
@@ -374,11 +374,9 @@ it.effect(
         heldQueuedCount: 0,
         pinnedAt: null,
         lineage: {
+          rootThreadId: coordinatorId,
           parentThreadId,
           relationshipToParent: "subagent",
-          origin: "delegation",
-          parentRunId: null,
-          parentTurnId: null,
         },
         createdAt: now,
         updatedAt: now,

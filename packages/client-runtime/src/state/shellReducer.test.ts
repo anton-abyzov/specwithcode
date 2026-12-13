@@ -484,4 +484,54 @@ describe("applyShellStreamEvent", () => {
 
     expect(next).toBe(v2ShellSnapshot);
   });
+
+  it("restores upper ancestors delivered on an archived bridge delta before a running leaf", () => {
+    const host = { ...v2ThreadShell, id: ThreadId.make("host") };
+    const upper = {
+      ...v2ThreadShell,
+      id: ThreadId.make("upper"),
+      lineage: {
+        rootThreadId: host.id,
+        parentThreadId: host.id,
+        relationshipToParent: "subagent" as const,
+      },
+    };
+    const mid = {
+      ...v2ThreadShell,
+      id: ThreadId.make("mid"),
+      archivedAt: v2ThreadShell.updatedAt,
+      lineage: {
+        rootThreadId: host.id,
+        parentThreadId: upper.id,
+        relationshipToParent: "subagent" as const,
+      },
+    };
+    const leaf = {
+      ...v2ThreadShell,
+      id: ThreadId.make("leaf"),
+      status: "running" as const,
+      lineage: {
+        rootThreadId: host.id,
+        parentThreadId: mid.id,
+        relationshipToParent: "subagent" as const,
+      },
+    };
+
+    const initial = { ...v2ShellSnapshot, snapshotSequence: 10, threads: [host] };
+    const afterBridge = applyShellStreamEvent(initial, {
+      kind: "thread.updated",
+      sequence: 11,
+      location: "active",
+      thread: mid,
+      ancestors: [upper],
+    });
+    const afterLeaf = applyShellStreamEvent(afterBridge, {
+      kind: "thread.updated",
+      sequence: 12,
+      location: "active",
+      thread: leaf,
+    });
+
+    expect(afterLeaf.threads.map((thread) => thread.id)).toEqual(["host", "upper", "mid", "leaf"]);
+  });
 });

@@ -12,6 +12,7 @@ import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 
+import { shellStreamItemFromThreadShell } from "./ShellStream.ts";
 import {
   compactActiveThreadShells,
   compactActiveThreadShellsWithAncestors,
@@ -641,6 +642,137 @@ describe("cross-archive ancestor chain retention", () => {
         });
         expect(liveUnarchivedParent[0]?.keepActiveBridge).toBe(true);
         expect(liveUnarchivedParent[0]?.shell?.id).toBe(idleActiveMiddle.id);
+      }),
+  );
+
+  it.effect(
+    "restores omitted upper ancestors when an archived bridge and running leaf arrive in the same batch",
+    () =>
+      Effect.gen(function* () {
+        const archivedAt = at("2026-10-01T02:00:00.000Z");
+        const host = subagentShell("worker-host", COORDINATOR_ID);
+        const upper = subagentShell("upper-sub", "worker-host", { status: "completed" });
+        const midArchived = subagentShell("mid-sub", "upper-sub", {
+          status: "completed",
+          archivedAt,
+        });
+        const runningLeaf = subagentShell("leaf-sub", "mid-sub", { status: "running" });
+
+        // Compact snapshot before the batch contains only host (upper/mid/leaf were idle).
+        const knownThreadIds = new Set<ThreadId>([host.id]);
+        const knownParents = new Map<ThreadId, ThreadId | null>([[host.id, COORDINATOR_ID]]);
+        const allShells = new Map<ThreadId, OrchestrationV2ThreadShell>([
+          [host.id, host],
+          [upper.id, upper],
+          [midArchived.id, midArchived],
+          [runningLeaf.id, runningLeaf],
+        ]);
+
+        const resolved = yield* resolveCompactBatchThreadShells({
+          entries: [
+            { threadId: midArchived.id, shell: midArchived },
+            { threadId: runningLeaf.id, shell: runningLeaf },
+          ],
+          knownThreadIds,
+          knownParents,
+          getProjectsById: () => Effect.succeed(projectsById),
+          loadThreadShell: (id) => Effect.succeed(allShells.get(id) ?? null),
+        });
+
+        expect(resolved[0]?.keepArchivedBridge).toBe(true);
+        expect(resolved[0]?.ancestors?.map((a) => a.id)).toEqual([upper.id]);
+        expect(resolved[1]?.ancestors).toBeUndefined();
+
+        // Convert to stream items and apply in order, then compare against a fresh snapshot.
+        const streamItems = [
+          shellStreamItemFromThreadShell({
+            stored: { sequence: 11, event: { threadId: midArchived.id } },
+            shell: resolved[0]!.shell,
+            ...(resolved[0]!.ancestors === undefined ? {} : { ancestors: resolved[0]!.ancestors }),
+            ...(resolved[0]!.keepArchivedBridge === true ? { keepArchivedBridge: true } : {}),
+          }),
+          shellStreamItemFromThreadShell({
+            stored: { sequence: 12, event: { threadId: runningLeaf.id } },
+            shell: resolved[1]!.shell,
+            ...(resolved[1]!.ancestors === undefined ? {} : { ancestors: resolved[1]!.ancestors }),
+            ...(resolved[1]!.keepArchivedBridge === true ? { keepArchivedBridge: true } : {}),
+          }),
+        ];
+        const clientById = new Map<ThreadId, OrchestrationV2ThreadShell>([[host.id, host]]);
+        for (const item of streamItems) {
+          if (item.kind === "thread.updated") {
+            for (const ancestor of item.ancestors ?? []) {
+              clientById.set(ancestor.id, ancestor);
+            }
+            clientById.set(item.thread.id, item.thread);
+          } else if (item.kind === "thread.removed") {
+            clientById.delete(item.threadId);
+          }
+        }
+
+        const freshSnapshot = yield* compactActiveThreadShellsWithAncestors({
+          projects,
+          threads: [host, upper, runningLeaf],
+          loadThreadShell: (id) => Effect.succeed(allShells.get(id) ?? null),
+        });
+        expect([...clientById.keys()].toSorted()).toEqual(
+          freshSnapshot.map((t) => t.id).toSorted(),
+        );
+        // Verify full parent chain from leaf reaches host with all 3 descendants connected.
+        const chain: Array<ThreadId> = [];
+        let cursor: OrchestrationV2ThreadShell | undefined = clientById.get(runningLeaf.id);
+        while (cursor !== undefined) {
+          chain.push(cursor.id);
+          cursor =
+            cursor.lineage.parentThreadId === null
+              ? undefined
+              : clientById.get(cursor.lineage.parentThreadId);
+        }
+        expect(chain).toEqual([runningLeaf.id, midArchived.id, upper.id, host.id]);
+
+        // Also verify 2-level same-batch archive (upper archived 11, mid archived 12, leaf running 13).
+        const upperArchived = subagentShell("upper-sub", "worker-host", {
+          status: "completed",
+          archivedAt,
+        });
+        const twoLevelShells = new Map<ThreadId, OrchestrationV2ThreadShell>([
+          [host.id, host],
+          [upperArchived.id, upperArchived],
+          [midArchived.id, midArchived],
+          [runningLeaf.id, runningLeaf],
+        ]);
+        const twoLevelResolved = yield* resolveCompactBatchThreadShells({
+          entries: [
+            { threadId: upperArchived.id, shell: upperArchived },
+            { threadId: midArchived.id, shell: midArchived },
+            { threadId: runningLeaf.id, shell: runningLeaf },
+          ],
+          knownThreadIds: new Set<ThreadId>([host.id]),
+          knownParents: new Map<ThreadId, ThreadId | null>([[host.id, COORDINATOR_ID]]),
+          getProjectsById: () => Effect.succeed(projectsById),
+          loadThreadShell: (id) => Effect.succeed(twoLevelShells.get(id) ?? null),
+        });
+        expect(twoLevelResolved[1]?.keepArchivedBridge).toBe(true);
+        expect(twoLevelResolved[1]?.ancestors?.map((a) => a.id)).toEqual([upperArchived.id]);
+
+        // Archived stream: active bridge unarchive also restores omitted upper ancestor.
+        const archivedPinnedLeaf = subagentShell("archived-leaf", "mid-sub", {
+          archivedAt,
+          pinnedAt: at("2026-10-01T01:30:00.000Z"),
+        });
+        const midActive = subagentShell("mid-sub", "upper-sub", { status: "completed" });
+        const archivedKnown = new Map<ThreadId, ThreadId | null>([
+          [archivedPinnedLeaf.id, midActive.id],
+        ]);
+        const activeBridgeResolved = yield* resolveCompactArchivedBatchThreadShells({
+          entries: [{ threadId: midActive.id, shell: midActive }],
+          projectsById,
+          knownArchivedParents: archivedKnown,
+          loadThreadShell: (id) =>
+            Effect.succeed(id === upper.id ? upper : id === host.id ? host : null),
+        });
+        expect(activeBridgeResolved[0]?.keepActiveBridge).toBe(true);
+        expect(activeBridgeResolved[0]?.ancestors?.map((a) => a.id)).toEqual([upper.id]);
       }),
   );
 });

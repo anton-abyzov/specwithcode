@@ -516,31 +516,26 @@ export function resolveCompactBatchThreadShells<E1, R1, E2, R2, E3 = never, R3 =
         continue;
       }
       const projectsById = yield* input.getProjectsById();
+      let keepArchivedBridge = false;
       if (shell.archivedAt !== null) {
         // When an intermediate nested subagent is archived while a retained
         // active descendant is still live (either known on this stream, present
         // in this batch, or verified via fallback after an `afterSequence`
-        // resume), keep it as a bridge shell so the host's subtree rollup stays intact.
-        const keepBridge =
+        // resume), keep it as a bridge shell and restore any omitted ancestors
+        // above it so a later child update never stops at an incomplete chain.
+        keepArchivedBridge =
           shell.deletedAt === null &&
           isNestedSubagentShell(shell, projectsById) &&
           (hasKnownChild(input.knownParents, shell.id) ||
             hasBatchActiveChild(input.entries, shell.id) ||
             (input.hasRetainedDescendant !== undefined &&
               (yield* input.hasRetainedDescendant(shell.id))));
-        if (keepBridge) {
-          input.knownThreadIds.add(shell.id);
-          input.knownParents?.set(shell.id, shell.lineage.parentThreadId);
-          results.push({
-            shell: compactThreadShellForWire(shell),
-            keepArchivedBridge: true,
-          });
+        if (!keepArchivedBridge) {
+          input.knownThreadIds.delete(entry.threadId);
+          input.knownParents?.delete(entry.threadId);
+          results.push({ shell });
           continue;
         }
-        input.knownThreadIds.delete(entry.threadId);
-        input.knownParents?.delete(entry.threadId);
-        results.push({ shell });
-        continue;
       }
       let ancestors: Array<OrchestrationV2ThreadShell> | undefined;
       if (isNestedSubagentShell(shell, projectsById)) {
@@ -579,6 +574,7 @@ export function resolveCompactBatchThreadShells<E1, R1, E2, R2, E3 = never, R3 =
       results.push({
         shell: compactThreadShellForWire(shell),
         ...(ancestors === undefined ? {} : { ancestors }),
+        ...(keepArchivedBridge ? { keepArchivedBridge: true } : {}),
       });
     }
     return results;
@@ -628,27 +624,24 @@ export function resolveCompactArchivedBatchThreadShells<E, R>(input: {
         results.push({ threadId: entry.threadId, shell });
         continue;
       }
+      const nested = isNestedSubagentShell(shell, input.projectsById);
+      let keepActiveBridge = false;
       if (shell.archivedAt === null) {
-        if (
-          shell.deletedAt === null &&
-          isNestedSubagentShell(shell, input.projectsById) &&
-          hasKnownChild(input.knownArchivedParents, shell.id)
-        ) {
-          input.knownArchivedParents.set(shell.id, shell.lineage.parentThreadId);
-          results.push({
-            threadId: entry.threadId,
-            shell: compactThreadShellForWire(shell),
-            keepActiveBridge: true,
-          });
+        keepActiveBridge =
+          shell.deletedAt === null && nested && hasKnownChild(input.knownArchivedParents, shell.id);
+        if (!keepActiveBridge) {
+          input.knownArchivedParents.delete(entry.threadId);
+          results.push({ threadId: entry.threadId, shell });
           continue;
         }
-        input.knownArchivedParents.delete(entry.threadId);
-        results.push({ threadId: entry.threadId, shell });
-        continue;
       }
-      const nested = isNestedSubagentShell(shell, input.projectsById);
       const pinned = shell.pinnedAt !== null && shell.pinnedAt !== undefined;
-      if (nested && !pinned && !hasKnownChild(input.knownArchivedParents, shell.id)) {
+      if (
+        !keepActiveBridge &&
+        nested &&
+        !pinned &&
+        !hasKnownChild(input.knownArchivedParents, shell.id)
+      ) {
         results.push({ threadId: entry.threadId, shell, omit: true });
         continue;
       }
@@ -684,6 +677,7 @@ export function resolveCompactArchivedBatchThreadShells<E, R>(input: {
         threadId: entry.threadId,
         shell: compactThreadShellForWire(shell),
         ...(ancestors === undefined ? {} : { ancestors }),
+        ...(keepActiveBridge ? { keepActiveBridge: true } : {}),
       });
     }
     return results;
