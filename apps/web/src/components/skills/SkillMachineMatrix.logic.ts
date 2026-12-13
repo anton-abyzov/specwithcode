@@ -5,7 +5,7 @@ import {
 } from "@specweave-studio/contracts";
 
 import { normalizeSearchText } from "~/lib/utils";
-import { projectSkillLevel } from "../settings/ProjectSkillsSettings.logic";
+import { presenceLevels } from "../settings/ProjectSkillsSettings.logic";
 import { skillAbsenceUnproven, skillAvailabilityState } from "./SkillAvailability";
 
 /** One machine's read of its own skills, as "Available on" already makes it. */
@@ -125,9 +125,7 @@ const LEVEL_RANK = ["project", "user", "plugin", "bundled", "system"];
 
 /** The levels a row's copies sit at, project first; levels the agent did not name are left out. */
 function scopesOf(row: ProjectSkillRow): ReadonlyArray<string> {
-  const levels = new Set(
-    row.providers.map((presence) => projectSkillLevel(presence.scope, presence.path)),
-  );
+  const levels = new Set(row.providers.flatMap(presenceLevels));
   levels.delete("other");
   levels.delete("agent");
   const rank = (level: string) => {

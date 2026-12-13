@@ -310,6 +310,9 @@ export const gatherProjectSkills = Effect.fn("projectSkills.gather")(function* (
   const lockOnDisk = yield* readLocksOnDisk({ locks, homeDir });
   const lockFolders = yield* readLockFolders(locks);
   const rows = buildProjectSkillRows({
+    readIncomplete: input.providerStates.some(
+      (state) => state.incomplete || ["cached", "timeout", "error"].includes(state.state),
+    ),
     cwd: input.cwd,
     providers,
     locks,

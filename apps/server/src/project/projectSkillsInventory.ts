@@ -135,6 +135,7 @@ export interface VskillDoctorFinding {
 }
 
 export interface ProjectSkillsJoinInput {
+  readonly readIncomplete?: boolean;
   readonly cwd: string;
   readonly providers: ReadonlyArray<ProviderSkillSource>;
   readonly locks: ReadonlyArray<VskillLockSource>;
@@ -667,10 +668,13 @@ export function buildProjectSkillRows(
       ...lockableNames(row.presences),
     ]),
   );
+  // Older clients have no unknown row status. Keep lock summaries and positive
+  // matches, but defer lock-only rows until the read can establish absence.
+  const readIncomplete = input.readIncomplete || input.providers.some((p) => p.scanIncomplete);
   const staleKeys = new Set<string>();
   for (const source of input.locks) {
     for (const [key, entry] of source.entries) {
-      if (claimedKeys.has(key) || entry.pluginDir) continue;
+      if (readIncomplete || claimedKeys.has(key) || entry.pluginDir) continue;
       claimedKeys.add(key);
       pending.set(key, { name: key, description: undefined, presences: [] });
       if (input.lockOnDisk && !input.lockOnDisk.has(lockEntryKey(source.path, key))) {

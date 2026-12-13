@@ -94,7 +94,8 @@ export const ComposerSkillsPopover = memo(function ComposerSkillsPopover(
     snapshot: ProjectSkillsSnapshot;
   } | null>(null);
   const setSnapshot = useCallback(
-    (snapshot: ProjectSkillsSnapshot) => setResolved({ context, snapshot }),
+    (snapshot: ProjectSkillsSnapshot | null) =>
+      setResolved(snapshot ? { context, snapshot } : null),
     [context],
   );
   const catalog = composerSkillCatalog(
@@ -179,7 +180,7 @@ const retainedSkillSearch = new Map<string, string>();
 function ComposerSkillsPanel(
   props: ComposerSkillsPopoverProps & {
     onCreate: () => void;
-    onSnapshot: (snapshot: ProjectSkillsSnapshot) => void;
+    onSnapshot: (snapshot: ProjectSkillsSnapshot | null) => void;
   },
 ) {
   const tx = useTx();
@@ -209,12 +210,10 @@ function ComposerSkillsPanel(
         })
       : null,
   );
-  // The first Rescan switches the query key; keep the last answer while it scans.
-  const lastSnapshot = useRef(query.data);
-  if (query.data) lastSnapshot.current = query.data;
-  const snapshot = query.data ?? lastSnapshot.current;
+  // A failed refresh may still expose the previous successful query data.
+  const snapshot = query.error === null ? query.data : null;
   useEffect(() => {
-    if (snapshot) props.onSnapshot(snapshot);
+    props.onSnapshot(snapshot ?? null);
   }, [snapshot, props.onSnapshot]);
   const catalog = useMemo(
     () => composerSkillCatalog(props.skills, props.provider?.instanceId ?? null, snapshot ?? null),
@@ -316,7 +315,7 @@ function ComposerSkillsPanel(
     machine: props.machineLabel.trim() || null,
     cwd: props.cwd,
   });
-  const showSearch = props.skills.length > COMPOSER_SKILLS_SEARCH_THRESHOLD;
+  const showSearch = search.length > 0 || catalog.length > COMPOSER_SKILLS_SEARCH_THRESHOLD;
   const empty = groups.length === 0;
   const total = catalog.length;
   const enabled = catalog.filter((skill) => skill.enabled).length;

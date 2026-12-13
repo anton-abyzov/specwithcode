@@ -63,6 +63,22 @@ const cellsOf = (matrix: ReturnType<typeof buildSkillMatrix>, name: string) =>
   matrix.rows.find((entry) => entry.name === name)?.cells.map((cell) => cell.kind);
 
 describe("buildSkillMatrix", () => {
+  it("includes lower-priority scopes without counting another installation", () => {
+    const notes = row(
+      "notes",
+      {},
+      {
+        otherCopies: [{ path: "/work/.agents/skills/notes/SKILL.md", scope: "project" }],
+      },
+    );
+    const matrix = buildSkillMatrix([
+      machine("desk", { current: true, snapshot: snapshot([notes]) }),
+    ]);
+    expect(matrix.rows[0]?.cells).toEqual([
+      { kind: "installed", version: null, differs: false, scopes: ["project", "user"] },
+    ]);
+  });
+
   it("lists one row per skill and one cell per machine", () => {
     const matrix = buildSkillMatrix([
       machine("desk", {

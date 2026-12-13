@@ -1087,6 +1087,26 @@ describe("buildProjectSkillRows", () => {
     assert.deepEqual(row.issues, ["2 byte-identical copies, keep the shared one"]);
   });
 
+  it("defers lock-only rows on a partial read even if the disk check found nothing", () => {
+    const input = {
+      cwd: CWD,
+      providers: [provider("codex", "codex", "Codex", [])],
+      locks: [lock("user", { gone: lockEntry() })],
+      files: new Map(),
+      doctor: [],
+      lockOnDisk: new Set<string>(),
+    };
+    assert.deepEqual(buildProjectSkillRows({ ...input, readIncomplete: true }), []);
+    assert.deepEqual(
+      buildProjectSkillRows({
+        ...input,
+        providers: input.providers.map((source) => ({ ...source, scanIncomplete: true })),
+      }),
+      [],
+    );
+    assert.strictEqual(buildProjectSkillRows(input)[0]?.status, "missing");
+  });
+
   it("marks lock entries with nothing on disk as stale, without attention", () => {
     const userLock = lock("user", {
       gone: lockEntry(),
