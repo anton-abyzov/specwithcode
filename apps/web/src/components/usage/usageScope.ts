@@ -1,4 +1,8 @@
-import { PROVIDER_DISPLAY_NAMES, type UsageProviderKind } from "@specweave-studio/contracts";
+import {
+  PROVIDER_DISPLAY_NAMES,
+  type UsageBucket,
+  type UsageProviderKind,
+} from "@specweave-studio/contracts";
 
 import { PROVIDER_ORDER, PROVIDER_PRESENTATION } from "./usageProviders";
 import type { UsageMetric } from "./usageShortcuts";
@@ -166,5 +170,40 @@ export function driversWithoutCost(
       const selected = new Set([driver]);
       return ![...measured].some((key) => keepsDriver(selected, key));
     }),
+  );
+}
+
+/** An unpriced record contributes tokens but no measured cost. Keep Other sources separate. */
+export function unmeasuredDrivers(
+  selected: ReadonlySet<string>,
+  metric: "cost" | "tokens",
+  environments: readonly {
+    summary?:
+      | {
+          buckets: readonly Pick<
+            UsageBucket,
+            "provider" | "records" | "unpricedRecords" | "sourcePath"
+          >[];
+        }
+      | null
+      | undefined;
+  }[],
+  other: ReadonlyMap<string, string>,
+) {
+  if (!selected.size) return [];
+  const measured = new Set<string>();
+  for (const env of environments)
+    for (const bucket of env.summary?.buckets ?? []) {
+      if (bucket.records <= (metric === "cost" ? bucket.unpricedRecords : 0)) continue;
+      measured.add(
+        bucket.provider === "other"
+          ? (other.get(bucket.sourcePath ?? "") ?? "other")
+          : driverOfUsageKind(bucket.provider),
+      );
+    }
+  return sortDrivers(
+    [...selected].filter(
+      (driver) => ![...measured].some((key) => keepsDriver(new Set([driver]), key)),
+    ),
   );
 }

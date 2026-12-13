@@ -112,7 +112,7 @@ import { UsageRangeControl } from "./UsageRangeControl";
 import { UsageDeliveredSection } from "./delivered/UsageDeliveredSection";
 import {
   driverOfUsageKind,
-  driversWithoutCost,
+  unmeasuredDrivers,
   keepsDriver,
   notAppliedNotes,
   usageKindsOfDrivers,
@@ -304,19 +304,36 @@ export function UsagePage({
       ),
     [presentations, selectedEnvironmentIds],
   );
+  const [deliveredOptions, setDeliveredOptions] = useState<
+    ReturnType<typeof providerFilterCatalog>
+  >(() => new Map());
+  const optionsCatalog = useMemo(
+    () => (showingDelivered ? new Map([...deliveredOptions, ...providerCatalog]) : providerCatalog),
+    [deliveredOptions, providerCatalog, showingDelivered],
+  );
   const driverOptions = useMemo(
     () =>
       providerFilterOptions({
-        catalog: providerCatalog,
-        used: providersWithUsage(fullMerged.providers).flatMap(keysForKind),
+        catalog: optionsCatalog,
+        used: [
+          ...providersWithUsage(fullMerged.providers).flatMap(keysForKind),
+          ...(showingDelivered ? deliveredOptions.keys() : []),
+        ],
         selected: filters.drivers,
       }),
-    [providerCatalog, fullMerged.providers, filters.drivers, keysForKind],
+    [
+      optionsCatalog,
+      deliveredOptions,
+      showingDelivered,
+      fullMerged.providers,
+      filters.drivers,
+      keysForKind,
+    ],
   );
   const providerLabel = (key: string) =>
     key === "acpRegistry"
       ? "All registry agents"
-      : (providerCatalog.get(key)?.label ?? providerKeyLabel(key));
+      : (optionsCatalog.get(key)?.label ?? providerKeyLabel(key));
   const rangeLabel =
     range.kind === "custom"
       ? formatUsageRange(range.sinceDay, range.untilDay, today)
@@ -337,11 +354,7 @@ export function UsagePage({
       machinesNarrowed: selectedEnvironmentIds !== null,
     }),
     ...(metric === "cost" || metric === "tokens"
-      ? driversWithoutCost(
-          filters.drivers,
-          providersWithUsage(fullMerged.providers),
-          otherKeys,
-        ).map(
+      ? unmeasuredDrivers(filters.drivers, metric, selectedEnvironments, otherDrivers).map(
           (driver) =>
             `No measured ${metric === "cost" ? "cost" : "tokens"} for ${providerLabel(driver)} in this range.`,
         )
@@ -753,6 +766,11 @@ export function UsagePage({
                 metric={metric}
                 filters={filters}
                 setFilters={setFilters}
+                onClearMachines={
+                  selectedEnvironmentIds === null
+                    ? undefined
+                    : () => setSelectedEnvironmentIds(null)
+                }
                 driverOptions={driverOptions}
                 projectOptions={projectOptions}
                 periodLabel={
@@ -804,6 +822,7 @@ export function UsagePage({
                     : []),
                 ]}
                 refreshKey={machinesRefreshKey}
+                onProvidersChange={setDeliveredOptions}
                 onProjectsChange={setProjectOptions}
               />
             ) : showingLimits ? (

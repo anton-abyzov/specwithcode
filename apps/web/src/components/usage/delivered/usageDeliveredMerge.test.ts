@@ -2,12 +2,27 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { deliveredReportMarkdown } from "./deliveredReport";
 import { cost, group, increment, model, report } from "./deliveredFixtures";
-import { mergeDelivered } from "./usageDeliveredMerge";
+import { deliveredProviders, mergeDelivered } from "./usageDeliveredMerge";
 
 const all = { drivers: new Set<string>(), modelQuery: "", projects: new Set<string>() };
 const day = (iso: string) => iso.slice(5, 10);
 
 describe("mergeDelivered", () => {
+  it("offers historical agents from increments and groups before applying selections", () => {
+    const agent = { ...model("acpRegistry", "shared", 1), instanceName: "Gemini CLI" };
+    const options = deliveredProviders([
+      { kind: "failed" },
+      {
+        kind: "report",
+        report: report({
+          increments: [increment({ incrementId: "0001", byModel: [agent] })],
+          otherThreads: group(30, "codex"),
+        }),
+      },
+    ]);
+    expect(options.get("acpRegistry:gemini")?.label).toBe("Gemini CLI");
+    expect(options.has("codex")).toBe(true);
+  });
   it("adds the parts up to the measured total and computes the strip", () => {
     const view = mergeDelivered(
       [

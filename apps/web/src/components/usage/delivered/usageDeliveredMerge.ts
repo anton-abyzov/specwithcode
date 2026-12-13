@@ -11,7 +11,11 @@ import type {
 
 import type { ProviderGroupSource } from "../subscriptions/providerGroups";
 import { matchesModelQuery } from "../usageFilters";
-import { keepsProviderSource, providerFilterKeyOf } from "../usageProviderFilter";
+import {
+  keepsProviderSource,
+  providerFilterKeyOf,
+  providerFilterCatalog,
+} from "../usageProviderFilter";
 
 /** One machine's answer to `usage.deliveredReport`. */
 export type DeliveredAnswer =
@@ -138,6 +142,24 @@ export function deliveredProviderSource(entry: UsageDeliveredModelCost): Provide
     displayName: entry.instanceName ?? null,
     iconUrl: entry.instanceIconUrl ?? null,
   };
+}
+
+/** Unfiltered options include agents present only in historical Delivered records. */
+export function deliveredProviders(answers: Iterable<DeliveredAnswer>) {
+  const sources: ProviderGroupSource[] = [];
+  for (const answer of answers) {
+    if (answer.kind !== "report") continue;
+    const report = answer.report;
+    for (const group of [
+      ...report.increments,
+      report.coordinators,
+      report.otherThreads,
+      report.outsideApp,
+    ]) {
+      for (const entry of group.byModel) sources.push(deliveredProviderSource(entry));
+    }
+  }
+  return providerFilterCatalog(sources);
 }
 
 /** Whether a provider and model pass the provider and model filters. */
