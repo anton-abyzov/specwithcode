@@ -54,22 +54,37 @@ public final class WatchLiveChannel: LiveRelayChannel {
   private let exchangeLimit: Duration
 
   private let recoveryLimit: Duration
-  private var recovering = false
+  private let pollInterval: Duration
+  private var recoveryDeadline: ContinuousClock.Instant?
+  private var recovering: Bool { recoveryDeadline != nil }
+  private var linkRevision = 0
+  private var sceneActive = true
+  private var reachable: Bool?
+  private var canProbe: Bool { sceneActive && reachable != false }
   private var retry: Task<Void, Never>?
-  private var woke = false
+  public func sceneChanged(active: Bool) {
+    guard !closed, sceneActive != active else { return }
+    linkRevision += 1
+    sceneActive = active
+    if canProbe { retry?.cancel() }
+  }
   public var record: ((WatchLiveTrace.Kind, Int) -> Void)?
 
   public func reachabilityChanged(_ reachable: Bool) {
     guard !closed else { return }
     record?(.reachable, reachable ? 1 : 0)
-    woke = reachable
-    if reachable { retry?.cancel() }
+    guard self.reachable != reachable else { return }
+    linkRevision += 1
+    self.reachable = reachable
+    if !reachable, loop != nil { pause(until: .now + recoveryLimit) }
+    if canProbe { retry?.cancel() }
   }
   public var onRecoveryChange: ((Bool) -> Void)?
 
   /// Recovery includes the original exchange and fits inside the phone's
   /// 12-second silence limit. A start is never retried.
-  public init(startLimit: Duration = .seconds(20), exchangeLimit: Duration = .seconds(6), recoveryLimit: Duration = .seconds(10), exchange: @escaping @Sendable (WatchLivePacket) async throws -> WatchLiveAnswer) {
+  public init(startLimit: Duration = .seconds(20), exchangeLimit: Duration = .seconds(6), recoveryLimit: Duration = .seconds(10), pollInterval: Duration = .milliseconds(60), exchange: @escaping @Sendable (WatchLivePacket) async throws -> WatchLiveAnswer) {
+    self.pollInterval = pollInterval
     self.recoveryLimit = recoveryLimit
     self.exchange = exchange
     self.startLimit = startLimit
@@ -103,13 +118,16 @@ public final class WatchLiveChannel: LiveRelayChannel {
       if closed { sendEnd() } else { hangUp() }
       throw LiveUnavailable.unreachable
     }
+    guard reachable != false else {
+      hangUp()
+      throw LiveUnavailable.phoneUnreachable
+    }
     loop = Task {
       do {
-        var delay = Duration.milliseconds(60)
+        var delay = pollInterval
         while !Task.isCancelled {
           try await Task.sleep(for: delay)
           let began = ContinuousClock.now
-          woke = false
           record?(.queue, queue.count)
           let batch = Array(queue.prefix(VoiceMethod.sendMax))
           queue.removeFirst(batch.count)
@@ -118,7 +136,7 @@ public final class WatchLiveChannel: LiveRelayChannel {
           guard !closed else { return }
           let elapsed = ContinuousClock.now - began
           record?(.exchangeMS, WatchLiveTrace.milliseconds(elapsed))
-          delay = max(.milliseconds(10), .milliseconds(60) - elapsed)
+          delay = max(.milliseconds(10), pollInterval - elapsed)
           if case let .failed(problem) = result { throw problem }
           guard case let .messages(messages) = result else { throw LiveUnavailable.unreachable }
           for event in messages {
@@ -145,50 +163,74 @@ public final class WatchLiveChannel: LiveRelayChannel {
     return domain == "WCErrorDomain" && [7007, 7011, 7012, 7014].contains(code)
   }
 
-  private func exchangeOnce(_ batch: [LiveUplink]) async throws -> WatchLiveAnswer {
-    let deadline = ContinuousClock.now + recoveryLimit
-    do {
-      return try await bounded(.exchange(id, batch), limit: exchangeLimit)
-    } catch {
-      guard !closed, transient(error) else { throw error }
-      // A lost reply says nothing about whether the phone processed the
-      // batch. Never resend it or forward speech queued during the outage.
-      record?(.lost, Self.code(error))
-      // Repeat only the stop-output control, never speech. Numbered peers
-      // deduplicate it. Discard stale audio even on an older companion.
-      let interrupt = batch.contains(.interrupt)
-      if interrupt { generation += 1 }
-      recovering = true
-      // An interrupt still in the queue was never sent. Preserve it so
-      // later audio from that answer cannot restart after the empty poll.
-      queue.removeAll { if case .audio = $0 { true } else { false } }
-      onRecoveryChange?(true)
-      while !closed, ContinuousClock.now < deadline {
-        if !woke {
-          let wait = Task { try? await Task.sleep(for: min(.milliseconds(300), deadline - .now)); return }
-          retry = wait
-          await wait.value
-          retry = nil
-        }
-        woke = false
-        let remaining = deadline - ContinuousClock.now
-        guard !closed, remaining > .zero else { break }
-        do {
-          let answer = try await bounded(.exchange(id, interrupt ? [.interrupt] : []), limit: min(remaining, .milliseconds(1500)))
-          guard !closed, ContinuousClock.now < deadline else { break }
-          if case .messages = answer {
-            record?(.recovered, 1)
-            recovering = false
-            onRecoveryChange?(false)
-          }
-          return answer
-        } catch let probeError {
-          record?(.probe, Self.code(probeError))
-          guard transient(probeError) else { throw probeError }
-        }
-      }
-      throw error
+  private func pause(until deadline: ContinuousClock.Instant) {
+    if let current = recoveryDeadline {
+      recoveryDeadline = min(current, deadline)
+      return
     }
+    recoveryDeadline = deadline
+    queue.removeAll { if case .audio = $0 { true } else { false } }
+    onRecoveryChange?(true)
+  }
+
+  private func waitForProbe(_ duration: Duration) async {
+    let wait = Task { try? await Task.sleep(for: duration); return }
+    retry = wait
+    await wait.value
+    retry = nil
+  }
+
+  private func exchangeOnce(_ batch: [LiveUplink]) async throws -> WatchLiveAnswer {
+    let limit = ContinuousClock.now + recoveryLimit
+    var failure: any Error = LiveUnavailable.phoneUnreachable
+    var interrupt = batch.contains(.interrupt)
+    if !recovering {
+      do {
+        let answer = try await bounded(.exchange(id, batch), limit: exchangeLimit)
+        // Reachability may have dropped while this earlier reply was in flight.
+        guard recovering, answer.canContinue else { return answer }
+        interrupt = false
+      } catch {
+        guard !closed, transient(error) else { throw error }
+        failure = error
+        record?(.lost, Self.code(error))
+        if interrupt { generation += 1 }
+        pause(until: limit)
+      }
+    }
+
+    // No timer polls during an inactive outage. Either callback can arrive
+    // first. A wake is only permission to check the original session.
+    guard let deadline = recoveryDeadline else { throw failure }
+    let backoff = [300, 600, 1200, 2400, 4200]
+    for delay in backoff {
+      guard !closed, deadline > .now else { break }
+      if canProbe { await waitForProbe(min(.milliseconds(delay), deadline - .now)) }
+      while !closed, !canProbe, deadline > .now {
+        await waitForProbe(deadline - .now)
+      }
+      let remaining = deadline - ContinuousClock.now
+      guard !closed, remaining > .zero else { break }
+      do {
+        // Never replay speech. Only a lost stop-output control is idempotent.
+        let revision = linkRevision
+        let packet = WatchLivePacket.exchange(id, interrupt ? [.interrupt] : [])
+        let answer = try await bounded(packet, limit: min(remaining, .milliseconds(1500)))
+        guard !closed, ContinuousClock.now < deadline else { break }
+        guard answer.canContinue else { return answer }
+        interrupt = false
+        guard canProbe, revision == linkRevision else { continue }
+        recoveryDeadline = nil
+        record?(.recovered, 1)
+        onRecoveryChange?(false)
+        return answer
+      } catch {
+        record?(.probe, Self.code(error))
+        guard transient(error) else { throw error }
+        failure = error
+      }
+    }
+    throw failure
   }
 
   private static func code(_ error: any Error) -> Int {
@@ -197,8 +239,13 @@ public final class WatchLiveChannel: LiveRelayChannel {
   }
 
   private func bounded(_ packet: WatchLivePacket, limit: Duration) async throws -> WatchLiveAnswer {
-    try await WatchLiveLimit.run(limit) { [exchange, weak self] in
-      guard self?.closed == false else { throw CancellationError() }
+    let isProbe = recovering
+    return try await WatchLiveLimit.run(limit) { [exchange, weak self] in
+      guard let self, !self.closed, !Task.isCancelled else { throw CancellationError() }
+      if case .exchange = packet, self.recovering {
+        guard isProbe, self.canProbe, let deadline = self.recoveryDeadline, deadline > .now
+        else { throw WatchLiveLimit.TimedOut() }
+      }
       return try await exchange(packet)
     }
   }
@@ -253,4 +300,11 @@ public final class WatchLiveChannel: LiveRelayChannel {
     Task { [exchange] in _ = try? await exchange(.end(id)) }
   }
 
+}
+
+private extension WatchLiveAnswer {
+  var canContinue: Bool {
+    guard case let .messages(events) = self else { return false }
+    return !events.contains { if case .ended = $0 { true } else { false } }
+  }
 }

@@ -25,6 +25,8 @@ public final class LiveTurn {
   private let bargeIn: BargeInFlush
   private var framer = PCMFramer()
   private var running = false
+  private var paused = false
+  private var capture = 0
   public var allowLevelInterrupt = true
   public var onInterrupt: ((_ local: Bool) -> Void)?
 
@@ -51,7 +53,7 @@ public final class LiveTurn {
     transport.onEvent = { [weak self] event in self?.receive(event) }
     let info = try await transport.start(request)
     do {
-      try microphone.start { [weak self] samples in self?.microphoneSamples(samples) }
+      try startCapture()
     } catch {
       microphoneError = error
       transport.stop()
@@ -60,6 +62,36 @@ public final class LiveTurn {
     }
     running = true
     return info
+  }
+
+  private func startCapture() throws {
+    capture += 1
+    try microphone.start { [weak self, capture] samples in
+      guard let self, self.capture == capture, !self.paused else { return }
+      self.microphoneSamples(samples)
+    }
+  }
+
+  public func pauseForLink() {
+    guard running, !paused else { return }
+    paused = true
+    capture += 1
+    playback.flush()
+    microphone.stop()
+    framer.reset()
+    bargeIn.microphone([], duration: .zero)
+  }
+
+  public func resumeAfterLink() throws {
+    guard running, paused else { return }
+    do {
+      try startCapture()
+      paused = false
+    } catch {
+      microphoneError = error
+      finish(.unsupported, closeTransport: true)
+      throw LiveUnavailable.unsupported
+    }
   }
 
   /// The driver ended the turn.
@@ -81,7 +113,7 @@ public final class LiveTurn {
 
   private func receive(_ event: LiveEvent) {
     switch event {
-    case let .outputAudio(pcm): if running { playback.play(pcm) }
+    case let .outputAudio(pcm): if running, !paused { playback.play(pcm) }
     case .inputSpeechStarted:
       if playback.isPlaying { onInterrupt?(false) }
       bargeIn.serviceHeardSpeech()
