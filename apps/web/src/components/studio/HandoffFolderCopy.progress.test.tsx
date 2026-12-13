@@ -220,7 +220,12 @@ it("sends a second choice after closing during the first comparison (AC-04)", as
   expect(names().filter((name) => name === "copyDecide")).toHaveLength(1);
   await skip("ec");
   await act(async () => root.render(<></>));
+  // Reopening before the first comparison finishes must not offer its intermediate preview.
+  await mount();
+  await settle();
+  expect(container.querySelector('[data-slot="copy-preview"]')).toBeNull();
   await settle(2100);
+  expect(container.querySelector('[data-slot="copy-preview"]')).not.toBeNull();
   const decided = state.calls.filter(([name]) => name === "copyDecide");
   expect(decided).toHaveLength(2);
   expect(decided[1]![1]).toMatchObject({ input: { skip: ["repo:repos/app", "repo:repos/ec"] } });

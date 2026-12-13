@@ -105,7 +105,7 @@ import { useCopyLink } from "./useCopyLink";
 import { HandoffCopyFooter } from "./HandoffCopyFooter";
 import { HandoffWorkspaceSummary, type HandoffWorkspaceContext } from "./HandoffWorkspaceSummary";
 import { reviewedSecrets } from "./handoffCopySecrets";
-import { useRepositoryReplan } from "./useRepositoryReplan";
+import { repositoryDecisionPending, useRepositoryReplan } from "./useRepositoryReplan";
 
 export { folderCopyStorageKey, isFolderCopyNotFound, readPendingCopy };
 export type { CopyMachine };
@@ -638,6 +638,12 @@ export function HandoffFolderCopy({
       const summaryRead = readSummary(saved);
       let next: FolderCopyStatus;
       try {
+        // A recently closed dialog may still be submitting a second choice.
+        // Its first preview is not the one this dialog should offer for approval.
+        while (repositoryDecisionPending(saved.operationId)) {
+          setStage("planning");
+          await sleep(POLL_MS, abort.current.signal);
+        }
         next = await pollCopy(environmentId, saved.operationId, (running) => {
           const comparing = running.state === "planned" || running.state === "scanning";
           if (comparing && saved.replaceAll) setRecompare(recompareFor(saved.replaceAllOutcome));
