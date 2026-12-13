@@ -82,8 +82,12 @@ import {
 
 /** A spawn that failed because the program does not exist. */
 const isCommandNotFound = (cause: unknown): boolean => {
-  const reason = (cause as { readonly reason?: { readonly _tag?: unknown } } | undefined)?.reason;
-  return reason?._tag === "NotFound";
+  const reason = (
+    cause as
+      | { readonly reason?: { readonly _tag?: unknown; readonly module?: unknown } }
+      | undefined
+  )?.reason;
+  return reason?._tag === "NotFound" && reason.module === "ChildProcess";
 };
 
 type Runtime = Pick<
@@ -153,7 +157,7 @@ export function sanitizeAcpAgentReason(text: string): string | undefined {
     .replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/gu, "")
     // Any scheme: app callback links (vscode://, cursor://) carry codes too.
     .replace(/([a-z][a-z0-9+.-]*:[^\s?#]*)[?#]\S*/giu, "$1")
-    .replace(/[^\s()<>@,;:"]+@[^\s()<>@,;:"]+/gu, "[email]")
+    .replace(/(?:"(?:[^"\\]|\\.)*"|[^\s()<>@,;:"]+)@[^\s()<>@,;:"]+/gu, "[email]")
     .replace(/\bBearer\s+\S+/giu, "Bearer [hidden]")
     .replace(/\beyJ[\w-]+\.[\w-]+(?:\.[\w-]*)?/gu, "[hidden]")
     .replace(/[A-Za-z0-9_-]{32,}/gu, "[hidden]")
@@ -166,13 +170,13 @@ export function sanitizeAcpAgentReason(text: string): string | undefined {
 }
 
 /** The agent's JSON-RPC error message, cleaned. Process output is never read here. */
-export function acpAgentSignInReason(cause: unknown, agentName = ""): string | undefined {
+export function acpAgentSignInReason(cause: unknown, agentName: string): string | undefined {
   const reason =
     errorTag(cause) === "AcpRequestError" &&
     typeof (cause as { readonly errorMessage?: unknown }).errorMessage === "string"
       ? sanitizeAcpAgentReason((cause as { readonly errorMessage: string }).errorMessage)
       : undefined;
-  if (!agentName || !reason) return reason;
+  if (!reason) return reason;
   const room = MAX_AGENT_REASON_LENGTH - signInRejectionPrefix(agentName).length;
   return reason.length > room ? `${reason.slice(0, room - 1).trimEnd()}…` : reason;
 }

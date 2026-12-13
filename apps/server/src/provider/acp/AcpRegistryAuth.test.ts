@@ -96,7 +96,7 @@ const makeHarness = (
     version?: string;
     hang?: boolean;
     noopExit?: number;
-    spawnError?: "PermissionDenied" | "NotFound";
+    spawnError?: "PermissionDenied" | "NotFound" | "MissingCwd";
   } = {},
   credentials = false,
   extra: {
@@ -140,9 +140,9 @@ const makeHarness = (
         assert.strictEqual(command.options.forceKillAfter, "1 second");
         if (preflight.spawnError)
           return yield* PlatformError.systemError({
-            _tag: preflight.spawnError,
-            module: "ChildProcess",
-            method: "spawn",
+            _tag: preflight.spawnError === "MissingCwd" ? "NotFound" : preflight.spawnError,
+            module: preflight.spawnError === "MissingCwd" ? "FileSystem" : "ChildProcess",
+            method: preflight.spawnError === "MissingCwd" ? "access" : "spawn",
           });
         preflightCommands.push(command.args);
         yield* Deferred.succeed(preflightStarted, undefined);
@@ -1319,6 +1319,11 @@ it("keeps an agent reason to one bounded line", () => {
   const rejected = { _tag: "AcpRequestError", errorMessage: "word ".repeat(100) };
   const message = acpAgentSignInFailureMessage("Test", rejected);
   assert.isAtMost(message.length, 300);
+  assert.isAtMost(acpAgentSignInFailureMessage("", rejected).length, 300);
+  assert.strictEqual(
+    sanitizeAcpAgentReason('Account "alice smith"@example.com is blocked'),
+    "Account [email] is blocked",
+  );
   assert.strictEqual(
     message,
     "Test did not accept the sign-in: " + acpAgentSignInReason(rejected, "Test"),
@@ -1327,7 +1332,7 @@ it("keeps an agent reason to one bounded line", () => {
 
 it.effect("marks a failure only an update can fix as not worth retrying", () =>
   Effect.gen(function* () {
-    for (const spawnError of ["PermissionDenied", "NotFound"] as const) {
+    for (const spawnError of ["PermissionDenied", "NotFound", "MissingCwd"] as const) {
       const h = yield* makeHarness(copilotMethod, false, copilotSettings, instanceId, {
         spawnError,
       });
