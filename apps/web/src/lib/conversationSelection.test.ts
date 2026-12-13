@@ -108,3 +108,20 @@ it("keeps an outside drag anchored when the pointer passes both panes", () => {
   selection.extend(sidebar, 4);
   expect(selection.toString()).toBe("ide");
 });
+
+it("recognizes native Select All when a trailing editor collapses the exposed range", () => {
+  right.dispatchEvent(new Event("pointerdown"));
+  selection.collapse(document.body.firstChild!.firstChild!, 0);
+  const full = document.createRange();
+  full.selectNodeContents(document.documentElement);
+  Object.defineProperty(selection, "getComposedRanges", {
+    configurable: true,
+    value: () => [full],
+  });
+  try {
+    document.dispatchEvent(new Event("selectionchange"));
+    expect(selection.toString()).toBe("Bravo");
+  } finally {
+    Reflect.deleteProperty(selection, "getComposedRanges");
+  }
+});

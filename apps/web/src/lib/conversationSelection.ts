@@ -63,7 +63,23 @@ export function installConversationSelection(doc: Document) {
 
   const constrain = () => {
     const selection = doc.getSelection();
-    if (!selection || selection.isCollapsed || !selection.rangeCount) return;
+    if (!selection || !selection.rangeCount) return;
+    if (selection.isCollapsed) {
+      // With a trailing contenteditable, Chromium can expose Edit > Select All
+      // as a caret in the first label. Only the composed range spans the page.
+      const full = selection.getComposedRanges?.()[0];
+      if (
+        full?.startContainer === doc.documentElement &&
+        full.startOffset === 0 &&
+        full.endContainer === doc.documentElement &&
+        full.endOffset === doc.documentElement.childNodes.length
+      ) {
+        const pane = currentPane();
+        if (pane) selection.selectAllChildren(pane);
+        else if (doc.querySelector(selector)) selection.removeAllRanges();
+      }
+      return;
+    }
     const range = selection.getRangeAt(0);
     const ancestor = range.commonAncestorContainer;
     // During pointer selection the browser knows the actual anchor, including
