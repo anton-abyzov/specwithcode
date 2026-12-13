@@ -20,6 +20,8 @@ export const providerSignInJa: PhraseCatalog = {
     "スキップすると、このプロバイダーはサインインなしで {environmentLabel} に残ります。設定 > プロバイダー でサインインするまで、そこでスレッドを実行できません。",
   "Installed on {environmentLabel}. Google refused this account for Gemini CLI.":
     "{environmentLabel} にインストール済み。Google がこのアカウントでの Gemini CLI の利用を拒否しました。",
+  "Google accepted the sign-in, but no longer serves Gemini CLI on personal Google accounts (free, Google AI Pro or Ultra). Sign in with a Gemini API key, Vertex AI, or a Gemini Code Assist Standard or Enterprise licence.":
+    "Google へのログインは成功しましたが、個人の Google アカウント（無料、Google AI Pro、Ultra）では Gemini CLI を利用できなくなりました。Gemini API キー、Vertex AI、または Gemini Code Assist Standard か Enterprise のライセンスでログインしてください。",
   "Use an API key": "API キーを使う",
   "The check did not finish. Try again in a moment.":
     "確認が完了しませんでした。しばらくしてからもう一度お試しください。",

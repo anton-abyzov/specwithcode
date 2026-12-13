@@ -262,13 +262,17 @@ export function ProviderAuthenticationSection({
   // An earlier failure says nothing once the provider verified a sign-in,
   // unless it is the failure of the account change just tried from here.
   const statusMessage =
-    signIn.failureMessage ??
-    (signedIn &&
-    auth?.phase === "failed" &&
-    accountChangeFlowId !== null &&
-    auth.flowId === accountChangeFlowId
-      ? auth.message
-      : null);
+    signIn.refusal === "personal_account_unsupported"
+      ? tx(
+          "Google accepted the sign-in, but no longer serves Gemini CLI on personal Google accounts (free, Google AI Pro or Ultra). Sign in with a Gemini API key, Vertex AI, or a Gemini Code Assist Standard or Enterprise licence.",
+        )
+      : (signIn.failureMessage ??
+        (signedIn &&
+        auth?.phase === "failed" &&
+        accountChangeFlowId !== null &&
+        auth.flowId === accountChangeFlowId
+          ? auth.message
+          : null));
   const noModels = !active && signIn.kind !== "failed" ? noModelsReason(provider) : null;
   const disabled = readOnly || pending || query.error !== null || isDiscovering;
   const hostTarget = JSON.stringify([environmentId, instanceId, signedIn]);
@@ -662,6 +666,7 @@ export function ProviderAuthenticationSection({
                             : tx("Checked: sign-in could not be verified.")}
                 {checkResult !== "failed" &&
                 checkResult.status !== "ready" &&
+                checkResult.auth.refusal !== "personal_account_unsupported" &&
                 checkResult.message &&
                 checkResult.message !== statusMessage
                   ? ` ${checkResult.message}`

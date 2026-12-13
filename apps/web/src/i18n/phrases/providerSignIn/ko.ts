@@ -17,6 +17,8 @@ export const providerSignInKo: PhraseCatalog = {
     "건너뛰면 이 제공업체는 로그인 없이 {environmentLabel}에 남습니다. 설정 > 제공업체에서 로그인할 때까지 그곳에서 스레드를 실행할 수 없습니다.",
   "Installed on {environmentLabel}. Google refused this account for Gemini CLI.":
     "{environmentLabel}에 설치됨. Google이 이 계정의 Gemini CLI 사용을 거부했습니다.",
+  "Google accepted the sign-in, but no longer serves Gemini CLI on personal Google accounts (free, Google AI Pro or Ultra). Sign in with a Gemini API key, Vertex AI, or a Gemini Code Assist Standard or Enterprise licence.":
+    "Google 로그인에 성공했지만 개인 Google 계정(무료, Google AI Pro 또는 Ultra)에서는 더 이상 Gemini CLI를 사용할 수 없습니다. Gemini API 키, Vertex AI 또는 Gemini Code Assist Standard나 Enterprise 라이선스로 로그인하세요.",
   "Use an API key": "API 키 사용",
   "The check did not finish. Try again in a moment.":
     "확인이 끝나지 않았습니다. 잠시 후 다시 시도하세요.",
