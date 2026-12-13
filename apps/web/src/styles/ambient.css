@@ -233,3 +233,16 @@
     transition: none;
   }
 }
+
+/* Disabled starter cards still explain what each action would do. */
+html .sws-starter:disabled:not([data-started]) {
+  opacity: 1;
+
+  & .sws-starter-icon {
+    opacity: var(--disabled-opacity);
+  }
+
+  & .sws-starter-text > span {
+    color: var(--contrast-muted-foreground);
+  }
+}
