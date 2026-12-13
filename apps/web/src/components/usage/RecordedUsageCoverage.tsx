@@ -1,6 +1,8 @@
 import type { UsageProviderKind, UsageSummary } from "@specweave-studio/contracts";
 import { fingerprintKey } from "@specweave-studio/shared/usageMerge";
 
+import { keepsDriver } from "./usageScope";
+
 export function RecordedUsageCoverage({
   environments,
   selected,
@@ -34,7 +36,7 @@ export function RecordedUsageCoverage({
           if (
             filtered &&
             fingerprint.provider === "other" &&
-            !drivers.has(otherDrivers.get(fingerprint.resolvedHomePath) ?? "other")
+            !keepsDriver(drivers, otherDrivers.get(fingerprint.resolvedHomePath) ?? "other")
           )
             return [];
           const key = fingerprintKey(fingerprint);

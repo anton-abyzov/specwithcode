@@ -1151,67 +1151,107 @@ describe("OpenCodeAdapterV2", () => {
     }).pipe(Effect.provide(IdAllocator.layer), Effect.scoped),
   );
 
-  it.effect("admits a native command on its user receipt before generation completes", () =>
-    Effect.gen(function* () {
-      const nativeEvents = asyncEventStream();
-      const release = promiseGate<void>();
-      const calls = yield* Queue.unbounded<{
-        messageID: string;
-        command: string;
-        arguments: string;
-        model: string;
-      }>();
-      let promptCalls = 0;
-      const sessionId = "native-command";
-      const harness = yield* makeOpenCodeRuntimeHarness("native-command", sessionId, {
-        event: {
-          subscribe: async (_input: unknown, options: { signal?: AbortSignal }) => {
-            options.signal?.addEventListener("abort", () => nativeEvents.close(), { once: true });
-            return { stream: nativeEvents.stream };
-          },
-        },
-        command: { list: async () => ({ data: [{ name: "review" }] }) },
-        session: {
-          create: async () => ({ data: { id: sessionId, time: { created: 1, updated: 1 } } }),
-          command: async (input: {
-            messageID: string;
-            command: string;
-            arguments: string;
-            model: string;
-          }) => {
-            Queue.offerUnsafe(calls, input);
-            await release.promise;
-            return { data: true };
-          },
-          promptAsync: async () => {
-            promptCalls++;
-            return { data: true };
-          },
-        },
-      });
-      const start = yield* harness.startTurn("/review staged changes").pipe(Effect.forkScoped);
-      const call = yield* Queue.take(calls);
-      assert.equal(call.command, "review");
-      assert.equal(call.arguments, "staged changes");
-      assert.equal(call.model, "anthropic/claude-sonnet");
-      yield* Effect.promise(() =>
-        nativeEvents.push({
-          type: "message.updated",
-          properties: {
-            sessionID: sessionId,
-            info: {
-              id: call.messageID,
-              sessionID: sessionId,
-              role: "user",
-              time: { created: DateTime.toEpochMillis(harness.now) },
+  it.effect.each([false, true])(
+    "admits a native command only on its own receipt, subtask=%s",
+    (subtask) =>
+      Effect.gen(function* () {
+        const nativeEvents = asyncEventStream();
+        const release = promiseGate<void>();
+        const calls = yield* Queue.unbounded<{
+          messageID: string;
+          command: string;
+          arguments: string;
+          model: string;
+          parts: { type: string; mime: string; url: string }[];
+        }>();
+        let promptCalls = 0;
+        const instructions: string[] = [];
+        const sessionId = "native-command";
+        const harness = yield* makeOpenCodeRuntimeHarness("native-command", sessionId, {
+          event: {
+            subscribe: async (_input: unknown, options: { signal?: AbortSignal }) => {
+              options.signal?.addEventListener("abort", () => nativeEvents.close(), { once: true });
+              return { stream: nativeEvents.stream };
             },
           },
-        }),
-      );
-      yield* Fiber.join(start);
-      assert.equal(promptCalls, 0);
-      release.resolve();
-    }).pipe(Effect.provide(IdAllocator.layer), Effect.scoped),
+          command: { list: async () => ({ data: [{ name: "review", subtask }] }) },
+          session: {
+            create: async () => ({ data: { id: sessionId, time: { created: 1, updated: 1 } } }),
+            prompt: async (input: {
+              noReply: boolean;
+              parts: { text: string; synthetic: boolean }[];
+            }) => {
+              assert.isTrue(input.noReply);
+              assert.isTrue(input.parts[0]?.synthetic);
+              instructions.push(input.parts[0]!.text);
+              await nativeEvents.push({
+                type: "message.updated",
+                properties: {
+                  sessionID: sessionId,
+                  info: {
+                    id: "style-only",
+                    sessionID: sessionId,
+                    role: "user",
+                    time: { created: 1 },
+                  },
+                },
+              });
+              return { data: true };
+            },
+            command: async (input: {
+              messageID: string;
+              command: string;
+              arguments: string;
+              model: string;
+              parts: { type: string; mime: string; url: string }[];
+            }) => {
+              Queue.offerUnsafe(calls, input);
+              await release.promise;
+              return { data: true };
+            },
+            promptAsync: async () => {
+              promptCalls++;
+              return { data: true };
+            },
+          },
+        });
+        const start = yield* harness.startTurn("/review staged changes").pipe(Effect.forkScoped);
+        const call = yield* Queue.take(calls);
+        assert.equal(call.command, "review");
+        if (subtask) {
+          assert.lengthOf(instructions, 1);
+          assert.include(instructions[0]!, '<response_style mode="concise">');
+          assert.isEmpty(call.parts);
+          assert.isUndefined(start.pollUnsafe());
+        } else {
+          assert.isEmpty(instructions);
+          const style = call.parts.at(-1);
+          assert.equal(style?.mime, "text/plain");
+          assert.include(
+            Buffer.from(style?.url.split(",")[1] ?? "", "base64").toString(),
+            '<response_style mode="concise">',
+          );
+        }
+        assert.equal(call.arguments, "staged changes");
+        assert.equal(call.model, "anthropic/claude-sonnet");
+        yield* Effect.promise(() =>
+          nativeEvents.push({
+            type: "message.updated",
+            properties: {
+              sessionID: sessionId,
+              info: {
+                id: call.messageID,
+                sessionID: sessionId,
+                role: "user",
+                time: { created: DateTime.toEpochMillis(harness.now) },
+              },
+            },
+          }),
+        );
+        yield* Fiber.join(start);
+        assert.equal(promptCalls, 0);
+        release.resolve();
+      }).pipe(Effect.provide(IdAllocator.layer), Effect.scoped),
   );
 
   it.effect("sends unadvertised slash commands as ordinary prompts", () =>

@@ -487,7 +487,7 @@ describe("CodexAdapterV2 runtime policy", () => {
 
   it.effect("sends the chosen response style in the Studio runtime context", () =>
     Effect.gen(function* () {
-      const runtimeContext = (responseStyle?: "concise" | "detailed") =>
+      const runtimeContext = (responseStyle?: "concise" | "detailed", hasStudioMcp = true) =>
         CodexAdapterV2.buildCodexTurnStartParams({
           nativeThreadId: `native-response-style-${responseStyle ?? "default"}`,
           codexInput: [{ type: "text", text: "explain the change" }],
@@ -501,9 +501,10 @@ describe("CodexAdapterV2 runtime policy", () => {
             instanceId: ProviderInstanceId.make("codex"),
             model: "gpt-5.4",
           },
-          hasStudioMcp: true,
+          hasStudioMcp,
         }).pipe(Effect.map((params) => params.additionalContext?.studio_code_runtime?.value ?? ""));
       assert.include(yield* runtimeContext(), '<response_style mode="concise">');
+      assert.include(yield* runtimeContext("detailed", false), '<response_style mode="detailed">');
       const detailed = yield* runtimeContext("detailed");
       assert.include(detailed, '<response_style mode="detailed">');
       assert.notInclude(detailed, '<response_style mode="concise">');
@@ -4005,11 +4006,9 @@ describe("CodexAdapterV2 post-settle continuation", () => {
       ),
   );
 
-  it.effect(
-    "recycles an idle Codex app-server process when its binary changes on disk",
-    () =>
-      Effect.scoped(
-        Effect.gen(function* () {
+  it.effect("recycles an idle Codex app-server process when its binary changes on disk", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
         const tempDir = yield* fs.makeTempDirectoryScoped({ prefix: "codex-binary-replace-" });
@@ -4026,23 +4025,17 @@ describe("CodexAdapterV2 post-settle continuation", () => {
             prompt: "Say hi.",
           }).slice(0, 5),
         });
-        const harness = yield* makeCodexReplayHarness(
-          transcript,
-          undefined,
-          undefined,
-          undefined,
-          {
-            resolveRuntime: Effect.succeed({
-              config: {
-                ...DEFAULT_CODEX_SETTINGS,
-                binaryPath: wrapperPath,
-              },
-              environment: {},
-              revision: "binary-v1",
-              accessExpiresAt: null,
-            }),
-          },
-        );
+        const harness = yield* makeCodexReplayHarness(transcript, undefined, undefined, undefined, {
+          resolveRuntime: Effect.succeed({
+            config: {
+              ...DEFAULT_CODEX_SETTINGS,
+              binaryPath: wrapperPath,
+            },
+            environment: {},
+            revision: "binary-v1",
+            accessExpiresAt: null,
+          }),
+        });
         assert.isDefined(harness.runtime.replaceWhenIdle);
         assert.isNull(yield* harness.runtime.replaceWhenIdle!);
 
@@ -4057,7 +4050,8 @@ describe("CodexAdapterV2 post-settle continuation", () => {
           yield* harness.runtime.replaceWhenIdle!,
           CodexAdapterV2.CODEX_BINARY_UPDATED_REASON,
         );
-      })).pipe(Effect.provide(Layer.merge(IdAllocator.layer, NodeServices.layer))),
+      }),
+    ).pipe(Effect.provide(Layer.merge(IdAllocator.layer, NodeServices.layer))),
   );
 
   it("recognizes the API's expired, revoked and reused sign-in errors only", () => {

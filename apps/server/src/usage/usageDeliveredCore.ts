@@ -65,6 +65,20 @@ export interface DeliveredCostRow {
   readonly unpricedRecords: number;
 }
 
+// Both stages must preserve the same agent identity. The final report
+// cannot separate costs already combined while reading recorded turns.
+function deliveredModelKey(row: DeliveredCostRow): string {
+  return `${row.driver}\u0000${row.provider ?? ""}\u0000${row.model}\u0000${row.instanceIconUrl ?? ""}\u0000${row.instanceName ?? ""}`;
+}
+
+export function deliveredRowKey(row: DeliveredCostRow): string {
+  return [
+    row.threadId ?? "",
+    row.threadId === null ? row.sessionKey : "",
+    deliveredModelKey(row),
+  ].join("\u0000");
+}
+
 export interface DeliveredThreadFacts {
   readonly title: string | null;
   readonly projectId: string | null;
@@ -259,7 +273,7 @@ class CostAccumulator {
     this.records += row.records;
     this.unpricedRecords += row.unpricedRecords;
     // The agent is part of the key: Copilot and Gemini on one model stay two rows.
-    const key = `${row.driver}\u0000${row.provider ?? ""}\u0000${row.model}\u0000${row.instanceIconUrl ?? ""}\u0000${row.instanceName ?? ""}`;
+    const key = deliveredModelKey(row);
     const existing = this.#models.get(key);
     if (existing === undefined) {
       this.#models.set(key, {

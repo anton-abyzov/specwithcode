@@ -337,23 +337,24 @@ export const MuseDriver: ProviderDriver<MuseSettings, MuseDriverEnv> = {
           return failed;
         }
         const { usage, version } = probed.success;
-        const apiKey = Boolean(environment.META_API_KEY?.trim());
+        const apiKey = Boolean(metaApiKey(environment));
         // An API key is its own route: the subscription's sign-in says nothing about it.
         const account = apiKey ? undefined : yield* readCliAccount;
-        const limits = account?.noPlan ? undefined : (museUsage(usage) ?? account?.limits);
+        const limits =
+          apiKey || account?.noPlan ? undefined : (museUsage(usage) ?? account?.limits);
         // A cached catalog can outlive a plan. Do not launch or fetch a new
         // catalog for a signed-in account that reports no subscription.
         const listed = (catalog: unknown) =>
           account?.noPlan ? [] : museModels(catalog, Boolean(limits || account?.plan), apiKey);
         let models = listed(probed.success.catalog);
-        // Signed in and no list: the host has no catalog on disk yet. A host
+        // API keys have no CLI login. Either route can warm an empty catalog. A host
         // reads the catalog when it starts, so a new one is asked afterwards.
         if (models.length > 0) {
           // A list that was here and goes later is not fetched by a timed check:
           // the row then says to choose Check again. A list left on disk by an
           // account that is signed out says nothing about the next sign-in.
           if (account?.signedIn !== false) modelListAsked = true;
-        } else if (account?.signedIn === true && !account.noPlan && !modelListAsked) {
+        } else if (!modelListAsked && (apiKey || (account?.signedIn === true && !account.noPlan))) {
           modelListAsked = true;
           yield* downloadModelList;
           const again = yield* probe;

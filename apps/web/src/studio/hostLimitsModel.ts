@@ -59,6 +59,8 @@ export interface HostProviderRow {
   readonly key: string;
   /** The native instance behind the row; absent on readings saved before it was kept. */
   readonly instanceId?: string;
+  /** Raw instance name. Older saved readings only have the presentation label. */
+  readonly displayName?: string | null;
   readonly driver: ServerProvider["driver"];
   readonly label: string;
   readonly iconUrl: string | undefined;
@@ -290,6 +292,7 @@ function providerRows(
           `instance:${provider.driver}:${provider.instanceId}`,
         instanceId: provider.instanceId,
         driver: provider.driver,
+        displayName: provider.displayName?.trim() || null,
         label,
         iconUrl: provider.iconUrl,
         identity: email?.trim() || null,

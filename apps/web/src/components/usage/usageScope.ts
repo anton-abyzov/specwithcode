@@ -86,16 +86,24 @@ export function driverLabel(driver: string): string {
 /** Selected drivers that Cost and Tokens can show, as transcript kinds. */
 export function usageKindsOfDrivers(drivers: ReadonlySet<string>): ReadonlySet<UsageProviderKind> {
   const kinds = new Set<UsageProviderKind>();
-  for (const driver of drivers) {
-    const kind = usageKindOfDriver(driver);
-    if (kind !== null) kinds.add(kind);
+  if (drivers.size > 0) {
+    for (const kind of PROVIDER_ORDER) {
+      if (keepsDriver(drivers, driverOfUsageKind(kind))) kinds.add(kind);
+    }
   }
   return kinds;
 }
 
 /** Empty selection keeps everything. */
 export function keepsDriver(drivers: ReadonlySet<string>, driver: string): boolean {
-  return drivers.size === 0 || drivers.has(driver);
+  // The bare saved selection includes every agent. As a row key it means
+  // the registry had no agent identity to report.
+  return (
+    drivers.size === 0 ||
+    drivers.has(driver) ||
+    (driver === "acpRegistry" && drivers.has("acpRegistry:other")) ||
+    (driver.startsWith("acpRegistry:") && drivers.has("acpRegistry"))
+  );
 }
 
 export function keepsProject(
@@ -153,5 +161,10 @@ export function driversWithoutCost(
 ): string[] {
   const measured = new Set([...kindsWithCost].map(driverOfUsageKind));
   if (measured.has("other")) for (const key of otherKeys) measured.add(key);
-  return sortDrivers([...drivers].filter((driver) => !measured.has(driver)));
+  return sortDrivers(
+    [...drivers].filter((driver) => {
+      const selected = new Set([driver]);
+      return ![...measured].some((key) => keepsDriver(selected, key));
+    }),
+  );
 }

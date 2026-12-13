@@ -1,3 +1,4 @@
+import { keepsProviderKey } from "../usageProviderFilter";
 import type { UsageLimitHistorySeries } from "@specweave-studio/contracts";
 import {
   formatDateTimeShort,
@@ -455,8 +456,8 @@ export function UsageMachines({
     [inputs, histories, scopedWindowIds, period, measure, now],
   );
   // A signed-in subscription nothing used in the period gets a line, not a card.
-  const kept = views.filter(
-    (view) => drivers.size === 0 || drivers.has(providerKeyOf(view.accountKey, view.provider)),
+  const kept = views.filter((view) =>
+    keepsProviderKey(drivers, providerKeyOf(view.accountKey, view.provider)),
   );
   const used = kept.filter((view) => view.segments.length > 0);
   const idle = kept.filter((view) => view.segments.length === 0);

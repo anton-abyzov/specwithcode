@@ -12,6 +12,7 @@ import {
   attributeThread,
   buildDeliveredReport,
   deliveredDaySpan,
+  deliveredRowKey,
   incrementKey,
   makeRangeTest,
   mergedPullRequest,
@@ -291,6 +292,22 @@ describe("buildDeliveredReport", () => {
     expect(body.outsideApp.threadCount).toBe(2);
     expect(body.outsideApp.cost.costUsd).toBe(5);
     expect(body.outsideApp.threads).toEqual([]);
+  });
+
+  it("keeps agents distinct before thread costs are accumulated (1571)", () => {
+    const turn = row("chat", 2, { driver: "acpRegistry", provider: null, model: "shared" });
+    const agent = { ...turn, instanceName: "A", instanceIconUrl: "a.svg" };
+    expect(deliveredRowKey(agent)).not.toBe(deliveredRowKey({ ...agent, instanceName: "B" }));
+    expect(deliveredRowKey(agent)).not.toBe(
+      deliveredRowKey({ ...agent, instanceIconUrl: "b.svg" }),
+    );
+    expect(deliveredRowKey(agent)).toBe(
+      deliveredRowKey({ ...agent, costUsd: 3, sessionKey: "next" }),
+    );
+    expect(deliveredRowKey(turn)).toBe(deliveredRowKey({ ...turn, instanceName: undefined }));
+    expect(deliveredRowKey(row(null, 1))).not.toBe(
+      deliveredRowKey(row(null, 1, { sessionKey: "other" })),
+    );
   });
 
   it("keeps registry agents apart on one model and names them (1571)", () => {

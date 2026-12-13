@@ -69,6 +69,7 @@ import { studioOrchestrationSystemPrompt } from "../../provider/StudioOrchestrat
 import { isLocalModelSlug } from "../../provider/localModelServer.ts";
 import {
   buildRuntimeInstructions,
+  responseStyleInstructions,
   withSpecweaveAgentEnvironment,
 } from "../../provider/RuntimeInstructions.ts";
 import { withManualWorktreeGuard } from "../../provider/ManualWorktreeGuard.ts";
@@ -3006,10 +3007,13 @@ export function makeOpenCodeAdapterV2(
             .trim();
           const match = text?.match(/^\/([^\s/]+)(?:\s+([\s\S]*))?$/);
           const command = match
-            ? (yield* OpenCodeRuntime.loadOpenCodeCommands(client).pipe(
+            ? yield* OpenCodeRuntime.runOpenCodeSdk("command.list", async (signal) => {
+                const { data } = await client.command.list(undefined, { signal });
+                return data?.find((entry) => entry.name === match[1]);
+              }).pipe(
                 Effect.timeout("10 seconds"),
-                Effect.orElseSucceed(() => []),
-              )).find((entry) => entry.name === match[1])
+                Effect.orElseSucceed(() => undefined),
+              )
             : undefined;
           if (!command) {
             return yield* sdkCall("session.promptAsync", payload, (signal) =>
@@ -3017,6 +3021,31 @@ export function makeOpenCodeAdapterV2(
                 signal: AbortSignal.any([signal, abortController.signal]),
               }),
             ).pipe(Effect.asVoid);
+          }
+          const style = responseStyleInstructions(turn.runtimePolicy.responseStyle);
+          // A subtask replaces the command's file parts. Give the parent that
+          // summarizes it a synthetic instruction first. Let OpenCode assign
+          // its own id so this message cannot admit the actual command.
+          const mayDelegate = command.subtask ?? Boolean(command.agent);
+          if (mayDelegate) {
+            const instruction = {
+              sessionID: payload.sessionID,
+              ...(payload.model ? { model: payload.model } : {}),
+              noReply: true,
+              parts: [{ type: "text" as const, synthetic: true, text: style }],
+            };
+            yield* sdkCall("session.prompt", instruction, (signal) =>
+              client.session.prompt(instruction, {
+                signal: AbortSignal.any([signal, abortController.signal]),
+                throwOnError: true,
+              }),
+            );
+            if (
+              abortController.signal.aborted ||
+              turn.finalized ||
+              turn.admissionMessageId !== payload.messageID
+            )
+              return;
           }
           const receipt = Deferred.makeUnsafe<void>();
           commandReceipts.set(payload.messageID, receipt);
@@ -3035,7 +3064,21 @@ export function makeOpenCodeAdapterV2(
               : {}),
             ...(payload.agent ? { agent: payload.agent } : {}),
             ...(payload.variant ? { variant: payload.variant } : {}),
-            parts: payload.parts?.filter((part) => part.type === "file") ?? [],
+            // session.command discards system and text parts. A text file carries
+            // the style without modifying positional arguments or shell templates.
+            parts: [
+              ...(payload.parts?.filter((part) => part.type === "file") ?? []),
+              ...(mayDelegate
+                ? []
+                : [
+                    {
+                      type: "file" as const,
+                      mime: "text/plain",
+                      filename: "reply-style.txt",
+                      url: "data:text/plain;base64," + Buffer.from(style).toString("base64"),
+                    },
+                  ]),
+            ],
           };
           const request = yield* sdkCall("session.command", commandPayload, (signal) =>
             client.session.command(commandPayload, {

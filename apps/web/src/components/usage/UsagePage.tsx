@@ -113,6 +113,7 @@ import { UsageDeliveredSection } from "./delivered/UsageDeliveredSection";
 import {
   driverOfUsageKind,
   driversWithoutCost,
+  keepsDriver,
   notAppliedNotes,
   usageKindsOfDrivers,
 } from "./usageScope";
@@ -241,7 +242,8 @@ export function UsagePage({
   const otherKeys = useMemo(() => [...new Set(otherDrivers.values())], [otherDrivers]);
   const selectedKinds = useMemo(() => {
     const kinds = new Set(usageKindsOfDrivers(filters.drivers));
-    if (otherKeys.some((key) => filters.drivers.has(key))) kinds.add("other");
+    if (filters.drivers.size && otherKeys.some((key) => keepsDriver(filters.drivers, key)))
+      kinds.add("other");
     return kinds;
   }, [filters.drivers, otherKeys]);
   const chartMerged = useMemo(() => {
@@ -311,7 +313,10 @@ export function UsagePage({
       }),
     [providerCatalog, fullMerged.providers, filters.drivers, keysForKind],
   );
-  const providerLabel = (key: string) => providerCatalog.get(key)?.label ?? providerKeyLabel(key);
+  const providerLabel = (key: string) =>
+    key === "acpRegistry"
+      ? "All registry agents"
+      : (providerCatalog.get(key)?.label ?? providerKeyLabel(key));
   const rangeLabel =
     range.kind === "custom"
       ? formatUsageRange(range.sinceDay, range.untilDay, today)

@@ -66,6 +66,7 @@ import {
   DELIVERED_PARENT_DEPTH,
   buildDeliveredReport,
   deliveredDaySpan,
+  deliveredRowKey,
   incrementKey,
   isoOrNull,
   makeRangeTest,
@@ -298,19 +299,13 @@ const make = Effect.gen(function* () {
       if (!sessionThread.has(row.native_id)) sessionThread.set(row.native_id, row.thread_id);
     }
 
-    // Costs per (thread or native session, driver, provider, model).
+    // Costs per thread or native session, provider, agent and model.
     const rows = new Map<
       string,
       { -readonly [K in keyof DeliveredCostRow]: DeliveredCostRow[K] }
     >();
     const addRow = (entry: DeliveredCostRow) => {
-      const key = [
-        entry.threadId ?? "",
-        entry.threadId === null ? entry.sessionKey : "",
-        entry.driver,
-        entry.provider ?? "",
-        entry.model,
-      ].join("\u0000");
+      const key = deliveredRowKey(entry);
       const existing = rows.get(key);
       if (existing === undefined) {
         rows.set(key, { ...entry });

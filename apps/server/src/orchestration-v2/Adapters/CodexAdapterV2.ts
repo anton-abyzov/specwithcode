@@ -166,6 +166,7 @@ import { codexAppServerArgs, resolveCodexLaunchArgs } from "../../provider/codex
 import {
   withHeadlessBrowserEnvironment,
   codexShellEnvironmentArgs,
+  responseStyleInstructions,
   codexThreadShellEnvironmentConfig,
   withSpecweaveAgentEnvironment,
 } from "../../provider/RuntimeInstructions.ts";
@@ -849,7 +850,14 @@ export function buildCodexTurnStartParams(input: {
               device: input.deviceToolsAvailable ?? false,
             },
           )
-        : undefined;
+        : input.runtimePolicy.responseStyle === undefined
+          ? undefined
+          : {
+              studio_code_runtime: {
+                kind: "application" as const,
+                value: responseStyleInstructions(input.runtimePolicy.responseStyle),
+              },
+            };
     const collaborationMode: CodexSchema.ClientRequest__CollaborationMode | undefined =
       input.runtimePolicy.interactionMode !== "plan" && developerInstructions === undefined
         ? undefined
