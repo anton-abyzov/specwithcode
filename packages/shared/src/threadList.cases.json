@@ -24,6 +24,8 @@
   ],
   "attention": [
     { "name": "provider failure", "status": "failed", "error": "provider_error", "group": "Idle" },
+    { "name": "interrupted with an empty queue", "status": "interrupted", "group": "Idle" },
+    { "name": "follow-up queued after interruption", "status": "queued", "group": "Working" },
     { "name": "held after Stop", "status": "interrupted", "held": 1, "group": "Idle" },
     {
       "name": "decision survives a failure",
