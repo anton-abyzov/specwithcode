@@ -117,6 +117,8 @@ export const UsageDeliveredIncrement = Schema.Struct({
   /** Largest first, at most {@link USAGE_DELIVERED_THREADS_PER_INCREMENT}. */
   threads: Schema.Array(UsageDeliveredThread),
   threadCount: NonNegativeInt,
+  /** One set of byModel indexes per thread beyond the named detail cap. Older servers omit it. */
+  omittedThreadModels: Schema.optionalKey(Schema.Array(Schema.Array(NonNegativeInt))),
 });
 export type UsageDeliveredIncrement = typeof UsageDeliveredIncrement.Type;
 

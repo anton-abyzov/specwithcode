@@ -85,6 +85,16 @@ export function deliveredReportMarkdown(input: {
       row("Coordinators", view.coordinators),
       row("Other threads", view.otherThreads),
       row("Outside the app", view.outsideApp),
+      line([
+        "Measured total",
+        "",
+        "",
+        "",
+        "",
+        "",
+        formatTokens(view.measured.tokens),
+        view.overlaps.length ? "— (shared folders)" : deliveredCostText(view.measured),
+      ]),
     );
   } else {
     lines.push(

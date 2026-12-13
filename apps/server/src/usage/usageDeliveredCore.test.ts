@@ -14,6 +14,9 @@ import {
   deliveredDaySpan,
   deliveredRowKey,
   incrementKey,
+  linkedPullRequests,
+  planningCandidates,
+  hasDeliveryActivity,
   makeRangeTest,
   mergedPullRequest,
   readLedgerMerges,
@@ -151,6 +154,11 @@ describe("mergedPullRequest", () => {
     expect(mergedPullRequest("PR #12 is not merged yet")).toBeUndefined();
     expect(mergedPullRequest("PR #12 unmerged")).toBeUndefined();
     expect(mergedPullRequest("Merged main into the branch")).toBeUndefined();
+    expect(mergedPullRequest("Merged main into branch; PR #858 is still open")).toBeUndefined();
+    expect(mergedPullRequest("PR #858 still open. Merged develop into feature")).toBeUndefined();
+    expect(mergedPullRequest("Merged upstream; PR #858 is still open")).toBeUndefined();
+    expect(mergedPullRequest("PR #858 is still open; merged into feature")).toBeUndefined();
+    expect(mergedPullRequest("Merged upstream;PR #858 is still open")).toBeUndefined();
     expect(mergedPullRequest("opened PR #44")).toBeUndefined();
   });
 });
@@ -356,6 +364,7 @@ describe("buildDeliveredReport", () => {
     const increment = body.increments[0]!;
     expect(increment.threads).toHaveLength(USAGE_DELIVERED_THREADS_PER_INCREMENT);
     expect(increment.threadCount).toBe(USAGE_DELIVERED_THREADS_PER_INCREMENT + 3);
+    expect(increment.omittedThreadModels).toEqual([[0], [0], [0]]);
     expect(increment.threads[0]!.threadId).toBe(`inc-${USAGE_DELIVERED_THREADS_PER_INCREMENT + 2}`);
     expect(body.otherThreads.threads).toHaveLength(USAGE_DELIVERED_OTHER_THREADS_NAMED);
     expect(body.otherThreads.threadCount).toBe(USAGE_DELIVERED_OTHER_THREADS_NAMED + 5);
@@ -502,5 +511,57 @@ describe("buildDeliveredReport", () => {
     };
     expect(() => Schema.encodeUnknownSync(UsageDeliveredReport)(report)).not.toThrow();
     expect(() => Schema.decodeUnknownSync(UsageDeliveredReport)(report)).not.toThrow();
+  });
+});
+
+describe("Delivered discovery", () => {
+  it("keeps old increment numbers and checks actual activity before reading tasks", () => {
+    const names = Array.from({ length: 130 }, (_, i) => String(2000 - i) + "-active");
+    expect(planningCandidates([...names, "_archive", "0001-old"])).toEqual([...names, "0001-old"]);
+    const range = makeRangeTest("UTC", "2026-11-01", "2026-11-30");
+    expect(hasDeliveryActivity('bad line\n{"e":"done","at":"2026-11-12T00:00:00Z"}', range)).toBe(
+      true,
+    );
+    expect(
+      hasDeliveryActivity(
+        '{"e":"note","at":"2026-11-12T00:00:00Z","note":"PR #858 merged"}',
+        range,
+      ),
+    ).toBe(true);
+    expect(hasDeliveryActivity('{"e":"done","at":"2026-10-12T00:00:00Z"}', range)).toBe(false);
+  });
+
+  it("counts a linked merge on a child without spend, ignoring dismissed and stale links", () => {
+    const snapshot = { state: "merged", mergedAt: "2026-12-01T01:00:00Z" };
+    const links = linkedPullRequests(
+      JSON.stringify([
+        { number: 858, snapshot },
+        { number: 859, snapshot, source: "stack-dismissed" },
+        { number: 860, snapshot: { ...snapshot, state: "open" } },
+        { number: 861, snapshot: { ...snapshot, mergedAt: "bad" } },
+        null,
+        { number: 862, snapshot: { ...snapshot, mergedAt: "2026-10-01T01:00:00Z" } },
+      ]),
+    );
+    expect(links.pullRequests).toEqual([858, 860, 861, 862]);
+    expect(linkedPullRequests("{").linkedMerges).toEqual([]);
+    const params = input({
+      threads: new Map([["worker", thread({ ...links, parentThreadId: "parent" })]]),
+      bindings: new Map([["parent", [bind("0001")]]]),
+    });
+    expect(buildDeliveredReport(params).increments).toHaveLength(0);
+    const body = buildDeliveredReport({ ...params, timeZone: "America/Los_Angeles" });
+    expect(body.increments).toMatchObject([
+      {
+        incrementId: "0001",
+        mergedAt: "2026-12-01T01:00:00.000Z",
+        state: "merged",
+        deliveredInRange: true,
+        pullRequests: [858],
+        threadCount: 0,
+        threads: [],
+      },
+    ]);
+    expectReconciled(body);
   });
 });

@@ -12,6 +12,23 @@ vi.mock("../../studio/shell/Tip", () => ({
   Tip: ({ children }: { readonly children: unknown }) => children,
 }));
 
+const readUsage = vi.hoisted(() => vi.fn(() => ({ isPending: true })));
+vi.mock("../../../state/usage", () => ({ useUsage: readUsage }));
+vi.mock("../../../state/environments", () => ({ usePrimaryEnvironmentId: () => null }));
+vi.mock("../../../studio/machineNickname", () => ({
+  useMachineNicknames: () => (id: string) => id,
+}));
+vi.mock("../../../hooks/useSettings", () => ({
+  usePrimarySettings: () => undefined,
+  useUpdatePrimarySettings: () => vi.fn(),
+}));
+vi.mock("./usageResetLedgerState", () => ({ useUsageResetLedger: () => null }));
+vi.mock("./resetAnnouncementsState", () => ({ useResetAnnouncements: () => null }));
+vi.mock("../usageLimitHistoryState", () => ({ useUsageLimitHistory: () => null }));
+vi.mock("./RegistryAgentsSection", () => ({ RegistryAgentsSection: () => null }));
+vi.mock("../UsageLimits", () => ({ barColor: () => "blue" }));
+
+import { SubscriptionsView } from "./SubscriptionsView";
 import { SubscriptionsDashboard } from "./SubscriptionsDashboard";
 import { SubscriptionRow } from "./SubscriptionRow";
 import { selectedResetPeriods } from "../usageLimitSelection";
@@ -174,4 +191,15 @@ it("keeps only the selected agents' reset history, including legacy registry sel
   expect(keep("acpRegistry")).toEqual([named, unknown]);
   expect(keep("acpRegistry:other")).toEqual([unknown]);
   expect(keep("acpRegistry:gemini")).toEqual([named]);
+});
+
+it("scopes subscription token totals to the machines in the Limits view", () => {
+  const id = EnvironmentId.make("chosen");
+  const machines = new Map([
+    [id, { entry: { target: { label: "Selected" } }, serverConfig: null }],
+  ]);
+  renderToStaticMarkup(<SubscriptionsView presentations={machines} now={now} />);
+  expect(readUsage).toHaveBeenLastCalledWith(expect.anything(), new Set([id]));
+  renderToStaticMarkup(<SubscriptionsView presentations={new Map()} now={now} />);
+  expect(readUsage).toHaveBeenLastCalledWith(expect.anything(), new Set());
 });

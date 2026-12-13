@@ -2,12 +2,27 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { deliveredReportMarkdown } from "./deliveredReport";
 import { cost, group, increment, model, report } from "./deliveredFixtures";
-import { mergeDelivered } from "./usageDeliveredMerge";
+import { deliveredProviders, mergeDelivered } from "./usageDeliveredMerge";
 
 const all = { drivers: new Set<string>(), modelQuery: "", projects: new Set<string>() };
 const day = (iso: string) => iso.slice(5, 10);
 
 describe("mergeDelivered", () => {
+  it("offers historical agents from increments and groups before applying selections", () => {
+    const agent = { ...model("acpRegistry", "shared", 1), instanceName: "Gemini CLI" };
+    const options = deliveredProviders([
+      { kind: "failed" },
+      {
+        kind: "report",
+        report: report({
+          increments: [increment({ incrementId: "0001", byModel: [agent] })],
+          otherThreads: group(30, "codex"),
+        }),
+      },
+    ]);
+    expect(options.get("acpRegistry:gemini")?.label).toBe("Gemini CLI");
+    expect(options.has("codex")).toBe(true);
+  });
   it("adds the parts up to the measured total and computes the strip", () => {
     const view = mergeDelivered(
       [
@@ -303,6 +318,36 @@ describe("mergeDelivered", () => {
     expect(view.highest?.incrementId).toBe("0003-priced");
   });
 
+  it("counts matching unnamed threads once when multiple models match", () => {
+    const models = [
+      model("codex", "first", 10),
+      model("codex", "second", 5),
+      model("claudeAgent", "other", 2),
+    ];
+    const entry = increment({
+      incrementId: "0001-x",
+      byModel: models,
+      threadCount: 15,
+      omittedThreadModels: [[0, 1], [1], [2]],
+    });
+    const threads = Array.from({ length: 12 }, (_, i) => ({
+      ...entry.threads[0]!,
+      threadId: String(i),
+    }));
+    const view = mergeDelivered(
+      [
+        {
+          machineId: "m",
+          name: "Mac",
+          answer: { kind: "report", report: report({ increments: [{ ...entry, threads }] }) },
+        },
+      ],
+      { ...all, drivers: new Set(["codex"]) },
+    );
+    expect(view.increments[0]?.threadCount).toBe(14);
+    expect(view.increments[0]?.threads).toHaveLength(12);
+  });
+
   it("flags increments created before the range began", () => {
     const view = mergeDelivered(
       [
@@ -312,8 +357,9 @@ describe("mergeDelivered", () => {
           answer: {
             kind: "report",
             report: report({
+              timeZone: "America/Los_Angeles",
               increments: [
-                increment({ incrementId: "1390-x", createdAt: "2026-10-01T00:00:00.000Z" }),
+                increment({ incrementId: "1390-x", createdAt: "2026-10-26T01:00:00.000Z" }),
               ],
             }),
           },
@@ -358,6 +404,7 @@ describe("deliveredReportMarkdown", () => {
       filters: ["Providers: Claude Code"],
       formatDay: day,
     });
+    expect(markdown).toMatch(/\| Measured total .*\$155/u);
     expect(markdown).toContain("Range: Nov 1 – Nov 15. Filters: Providers: Claude Code.");
     expect(markdown).toContain("API-equivalent estimate, not a bill.");
     expect(markdown).toContain(

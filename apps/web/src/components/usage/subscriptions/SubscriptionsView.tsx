@@ -142,7 +142,9 @@ export function SubscriptionsView({
   const prices = usePrimarySettings((settings) => settings.subscriptionPrices);
   const updateSettings = useUpdatePrimarySettings();
   const [usageWindow] = useState(() => makeWindow(USAGE_DAYS, undefined, "day"));
-  const usage = useUsage(usageWindow, null);
+  // The reset ledger and token estimate must describe the same selected machines.
+  const tokenMachines = useMemo(() => new Set(presentations.keys()), [presentations]);
+  const usage = useUsage(usageWindow, tokenMachines);
 
   // The page's provider filter narrows the resets too, not only the rows.
   // Keyed by provider, so a registry agent's resets never count under another agent (1571).
