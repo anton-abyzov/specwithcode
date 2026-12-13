@@ -322,32 +322,33 @@ export function collectLimitAccounts(
         : source.label;
       for (const account of source.accounts) {
         if (limitsNotice(account.usageLimits) !== null) continue;
-        merge(
-          accountKey(account.driver, account.email, account.usageLimits) ??
-            `${source.id}:${account.id}`,
-          {
-            key: `${source.id}:${account.id}`,
-            driver: account.driver,
-            displayName: account.email ? null : account.id.replace(/\.json$/i, ""),
-            email: account.email,
-            plan: account.plan,
-            accentColor: undefined,
-            environments: [],
-            sourceLabel,
-            offline: !isConnected(presentation),
-            redeem: account.usageLimits.resetCredits?.nextCreditId
-              ? {
-                  environmentId,
-                  input: {
-                    sourceId: source.id,
-                    accountId: account.id,
-                    creditId: account.usageLimits.resetCredits.nextCreditId,
-                  },
-                }
-              : null,
-            limits: account.usageLimits,
-          },
-        );
+        // Loopback URLs name a different hub on each machine. Shared hubs keep their identity.
+        const sourceKey = /^cliproxy-(?:127\.0\.0\.1|localhost|1)(?:-\d+)?$/.test(source.id)
+          ? `${environmentId}:${source.id}`
+          : source.id;
+        const key = `${sourceKey}:${account.id}`;
+        merge(accountKey(account.driver, account.email, account.usageLimits) ?? key, {
+          key,
+          driver: account.driver,
+          displayName: account.email ? null : account.id.replace(/\.json$/i, ""),
+          email: account.email,
+          plan: account.plan,
+          accentColor: undefined,
+          environments: [],
+          sourceLabel,
+          offline: !isConnected(presentation),
+          redeem: account.usageLimits.resetCredits?.nextCreditId
+            ? {
+                environmentId,
+                input: {
+                  sourceId: source.id,
+                  accountId: account.id,
+                  creditId: account.usageLimits.resetCredits.nextCreditId,
+                },
+              }
+            : null,
+          limits: account.usageLimits,
+        });
       }
     }
   }
@@ -495,6 +496,21 @@ export interface UnreportedLimitAccount {
   readonly iconUrl?: string | undefined;
 }
 
+/** An API sign-in cannot stand in for the subscription last seen under the same email. */
+export function reportedSubscriptionKeys(
+  accounts: readonly LimitAccount[],
+  unreported: readonly UnreportedLimitAccount[],
+): Set<string> {
+  return new Set(
+    [
+      ...accounts.map((account) => limitAccountKey(account.driver, account.email, account.limits)),
+      ...unreported
+        .filter((entry) => entry.reason !== "apiBilling")
+        .map((entry) => limitAccountKey(entry.driver, entry.email)),
+    ].filter((key): key is string => key !== null),
+  );
+}
+
 /** What a board row says for an account without a reading, by its reason. */
 export const NO_READING_API_BILLING = "Billed by API key. No plan limits.";
 
@@ -536,8 +552,6 @@ export function collectUnreportedLimitAccounts(
       if (limits && notice === null && isProviderAvailable(provider)) continue;
       // Another machine or a hub already reads this account: it is in the pool.
       const key = accountKey(provider.driver, provider.auth.email, limits);
-      if (key !== null && limits?.unavailable?.reason !== "unsupported" && pooledKeys.has(key))
-        continue;
       const reason =
         provider.auth.status === "unauthenticated"
           ? "signedOut"
@@ -546,6 +560,13 @@ export function collectUnreportedLimitAccounts(
               (limits?.unavailable?.reason === "unsupported" && !limits.unavailable.message)
             ? "apiBilling"
             : "unread";
+      if (
+        reason !== "apiBilling" &&
+        key !== null &&
+        limits?.unavailable?.reason !== "unsupported" &&
+        pooledKeys.has(key)
+      )
+        continue;
       unreported.push({
         key: `${environmentId}:${provider.instanceId}`,
         driver: provider.driver,
@@ -601,7 +622,6 @@ function collectNoReadingAccounts(
       const signedOut = provider.auth.status === "unauthenticated";
       if (signedOut && !subscription) continue;
       const key = accountKey(provider.driver, provider.auth.email, limits);
-      if (key !== null && pooledKeys.has(key)) continue;
       const displayName = provider.displayName?.trim() || undefined;
       const name =
         displayName ?? options.driverLabel?.(provider.driver, provider) ?? String(provider.driver);
@@ -616,6 +636,7 @@ function collectNoReadingAccounts(
               (limits?.unavailable?.reason === "unsupported" && !readerNotice))
           ? "apiBilling"
           : "unread";
+      if (reason !== "apiBilling" && key !== null && pooledKeys.has(key)) continue;
       const message =
         reason === "signedOut"
           ? provider.message?.trim() || "Signed out"

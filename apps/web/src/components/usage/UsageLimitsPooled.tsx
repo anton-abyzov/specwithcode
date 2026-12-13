@@ -17,6 +17,7 @@ import {
   formatDuration,
   formatResetsIn,
   limitAccountKey,
+  reportedSubscriptionKeys,
   type LimitAccount,
   type LimitPool,
   type LimitPoolMember,
@@ -630,12 +631,7 @@ export function UsageLimitsPooled({
     excludeSubscriptionAgents: true,
     machineName: nickname,
   });
-  const reported = new Set(
-    [
-      ...accounts.map((account) => limitAccountKey(account.driver, account.email, account.limits)),
-      ...unreported.map((entry) => limitAccountKey(entry.driver, entry.email)),
-    ].filter((key): key is string => key !== null),
-  );
+  const reported = reportedSubscriptionKeys(accounts, unreported);
   const recent = history ? recentLimitAccounts(history, reported) : [];
   // A provider shows when it has pooled accounts, or only accounts it cannot pool.
   const keyOfEntry = (entry: {

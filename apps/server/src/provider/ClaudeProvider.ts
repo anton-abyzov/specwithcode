@@ -400,6 +400,7 @@ type ClaudeCapabilitiesProbe = {
    * `undefined` when the request itself failed. Absent windows on an
    * otherwise successful response mean the account has none (API key).
    */
+  readonly usageObservedAt?: string;
   readonly usage?: Pick<SDKControlGetUsageResponse, "rate_limits_available" | "rate_limits">;
 };
 
@@ -526,6 +527,8 @@ const probeClaudeCapabilities = (
         // Usage has its own deadline so a slow optional request cannot discard initialization.
         // Only the rate limits are read, so skip the local transcript scan that fills
         // `behaviors`: with a few GB of transcripts it outlasts the deadline.
+        // Keep the start of the native read across cache hits and concurrent rejections.
+        const usageObservedAt = DateTime.formatIso(yield* DateTime.now);
         const usageResult = includeUsage
           ? yield* Effect.tryPromise(() =>
               q.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET({ skipBehaviors: true }),
@@ -557,7 +560,7 @@ const probeClaudeCapabilities = (
           apiProvider: account?.apiProvider,
           ...(Array.isArray(init.models) ? { models: init.models } : {}),
           slashCommands: parseClaudeInitializationCommands(init.commands),
-          ...(usage ? { usage } : {}),
+          ...(usage ? { usage, usageObservedAt } : {}),
         } satisfies ClaudeCapabilitiesProbe;
       }),
     ),
@@ -972,9 +975,12 @@ export const checkClaudeProviderStatus = Effect.fn("checkClaudeProviderStatus")(
       : scopedLimitNames
         ? yield* recordClaudeUsageResponse(scopedLimitNames, {
             response: capabilities.usage,
-            checkedAt,
+            checkedAt: capabilities.usageObservedAt ?? checkedAt,
           })
-        : claudeUsageResponseToLimits({ response: capabilities.usage, checkedAt }).limits;
+        : claudeUsageResponseToLimits({
+            response: capabilities.usage,
+            checkedAt: capabilities.usageObservedAt ?? checkedAt,
+          }).limits;
   // Which subscription this read belongs to, so a sign-in to another one in
   // the same CLI is told apart from the old one (see subscriptionIdentity.ts).
   const subscriptionKey =
