@@ -82,8 +82,12 @@ import {
 
 /** A spawn that failed because the program does not exist. */
 const isCommandNotFound = (cause: unknown): boolean => {
-  const reason = (cause as { readonly reason?: { readonly _tag?: unknown } } | undefined)?.reason;
-  return reason?._tag === "NotFound";
+  const reason = (
+    cause as
+      | { readonly reason?: { readonly _tag?: unknown; readonly module?: unknown } }
+      | undefined
+  )?.reason;
+  return reason?._tag === "NotFound" && reason.module === "ChildProcess";
 };
 
 type Runtime = Pick<
@@ -152,8 +156,8 @@ export function sanitizeAcpAgentReason(text: string): string | undefined {
     // Direction overrides and isolates could reorder what the person reads.
     .replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/gu, "")
     // Any scheme: app callback links (vscode://, cursor://) carry codes too.
-    .replace(/([a-z][a-z0-9+.-]*:\/\/[^\s?#]+)[?#]\S*/giu, "$1")
-    .replace(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/gu, "[email]")
+    .replace(/([a-z][a-z0-9+.-]*:[^\s?#]*)[?#]\S*/giu, "$1")
+    .replace(/(?:"(?:[^"\\]|\\.)*"|[^\s()<>@,;:"]+)@[^\s()<>@,;:"]+/gu, "[email]")
     .replace(/\bBearer\s+\S+/giu, "Bearer [hidden]")
     .replace(/\beyJ[\w-]+\.[\w-]+(?:\.[\w-]*)?/gu, "[hidden]")
     .replace(/[A-Za-z0-9_-]{32,}/gu, "[hidden]")
@@ -166,19 +170,26 @@ export function sanitizeAcpAgentReason(text: string): string | undefined {
 }
 
 /** The agent's JSON-RPC error message, cleaned. Process output is never read here. */
-export function acpAgentSignInReason(cause: unknown): string | undefined {
-  return errorTag(cause) === "AcpRequestError" &&
+export function acpAgentSignInReason(cause: unknown, agentName: string): string | undefined {
+  const reason =
+    errorTag(cause) === "AcpRequestError" &&
     typeof (cause as { readonly errorMessage?: unknown }).errorMessage === "string"
-    ? sanitizeAcpAgentReason((cause as { readonly errorMessage: string }).errorMessage)
-    : undefined;
+      ? sanitizeAcpAgentReason((cause as { readonly errorMessage: string }).errorMessage)
+      : undefined;
+  if (!reason) return reason;
+  const room = MAX_AGENT_REASON_LENGTH - signInRejectionPrefix(agentName).length;
+  return reason.length > room ? `${reason.slice(0, room - 1).trimEnd()}…` : reason;
 }
+
+const signInRejectionPrefix = (agentName: string) =>
+  `${sanitizeAcpAgentReason(agentName)?.slice(0, 100) || "The ACP agent"} did not accept the sign-in: `;
 
 /** What the person sees when an agent's own `authenticate` fails. */
 export function acpAgentSignInFailureMessage(agentName: string, cause: unknown): string {
   const refusal = providerAccountRefusal(cause);
   if (refusal !== undefined) return providerAccountRefusalMessage(refusal, cause);
-  const reason = acpAgentSignInReason(cause);
-  if (reason !== undefined) return `${agentName} did not accept the sign-in: ${reason}`;
+  const reason = acpAgentSignInReason(cause, agentName);
+  if (reason !== undefined) return signInRejectionPrefix(agentName) + reason;
   return errorTag(cause) === "AcpProcessExitedError"
     ? `${agentName} stopped before sign-in finished. Retry sign-in; if it keeps failing, use Install / update agent in Settings > Providers.`
     : "The ACP agent could not complete sign-in.";
@@ -469,14 +480,16 @@ export const makeAcpRegistryAuth = Effect.fn("makeAcpRegistryAuth")(function* (o
             )
             .pipe(
               Effect.mapError((cause) =>
-                setupFailure(
-                  "start",
-                  program === "Node.js" && isCommandNotFound(cause)
-                    ? copilotNodeMissingMessage()
-                    : copilotCliNotInstalledMessage(),
-                  "not_installed",
-                  cause,
-                ),
+                isCommandNotFound(cause)
+                  ? setupFailure(
+                      "start",
+                      program === "Node.js"
+                        ? copilotNodeMissingMessage()
+                        : copilotCliNotInstalledMessage(),
+                      "not_installed",
+                      cause,
+                    )
+                  : failure("start", `Could not start ${program}. Retry sign-in.`, cause),
               ),
             );
           yield* Effect.addFinalizer(() =>
@@ -823,7 +836,10 @@ export const makeAcpRegistryAuth = Effect.fn("makeAcpRegistryAuth")(function* (o
                     );
                   yield* runtime.authenticate(methodId).pipe(
                     Effect.tapError((cause) => {
-                      const reason = acpAgentSignInReason(cause);
+                      const reason = acpAgentSignInReason(
+                        cause,
+                        resolved.agent?.name ?? "The ACP agent",
+                      );
                       // The reason is the agent's own, already cleaned of account
                       // data; without this line it would exist nowhere.
                       return Effect.logWarning("ACP agent did not complete sign-in", {
