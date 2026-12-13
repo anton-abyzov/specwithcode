@@ -32,6 +32,7 @@ export interface RepositoryReplanSteps {
   readonly pollCopy: (
     environmentId: EnvironmentId,
     operationId: string,
+    signal: AbortSignal,
   ) => Promise<FolderCopyStatus>;
   readonly withoutReplaceAll: (saved: PendingCopy) => PendingCopy;
   readonly show: (next: FolderCopyStatus) => void;
@@ -53,6 +54,8 @@ export function useRepositoryReplan(steps: () => RepositoryReplanSteps) {
   const draft = useRef<RepositoryChoices | null>(null);
   const timer = useRef<number | null>(null);
   const sending = useRef(false);
+  const closed = useRef(false);
+  const active = useRef<{ sent: RepositoryChoices; controller: AbortController } | null>(null);
 
   const send = async () => {
     if (sending.current) return;
@@ -60,28 +63,32 @@ export function useRepositoryReplan(steps: () => RepositoryReplanSteps) {
     const { latestPending, sendChoices, pollCopy, withoutReplaceAll, show, setError } =
       latest.current();
     try {
-      for (;;) {
-        const sent = draft.current;
-        const saved = latestPending.current;
-        if (!sent || !saved) break;
-        const environmentId = saved.environmentId as EnvironmentId;
-        if (saved.replaceAll) withoutReplaceAll(saved);
-        await sendRepositoryDecision(saved.operationId, () =>
-          sendChoices(environmentId, saved.operationId, sent),
-        );
-        const next = await pollCopy(environmentId, saved.operationId);
-        // Clicks made while comparing go out in one more round.
-        if (draft.current !== sent) continue;
-        draft.current = null;
-        setChoices(null);
-        if (next.state !== "previewed") show(next);
-        break;
-      }
+      const saved = latestPending.current;
+      if (!saved || !draft.current) return;
+      const environmentId = saved.environmentId as EnvironmentId;
+      if (saved.replaceAll) withoutReplaceAll(saved);
+      // Keep the watcher away from intermediate previews until every click is sent.
+      await sendRepositoryDecision(saved.operationId, async () => {
+        while (draft.current && latestPending.current?.operationId === saved.operationId) {
+          const sent = draft.current;
+          const controller = new AbortController();
+          active.current = { sent, controller };
+          await sendChoices(environmentId, saved.operationId, sent);
+          if (closed.current && draft.current === sent) return;
+          const next = await pollCopy(environmentId, saved.operationId, controller.signal);
+          if (next.state === "previewed" && draft.current !== sent) continue;
+          draft.current = null;
+          setChoices(null);
+          if (next.state !== "previewed") show(next);
+          break;
+        }
+      });
     } catch (cause) {
       draft.current = null;
       setChoices(null);
       if (!isAbortError(cause)) setError(messageOf(cause));
     } finally {
+      active.current = null;
       sending.current = false;
       if (timer.current === null) setReplanning(false);
     }
@@ -100,16 +107,19 @@ export function useRepositoryReplan(steps: () => RepositoryReplanSteps) {
     setReplanning(true);
   };
 
-  useEffect(
-    () => () => {
-      if (timer.current === null) return;
-      window.clearTimeout(timer.current);
+  useEffect(() => {
+    closed.current = false;
+    return () => {
+      closed.current = true;
+      if (timer.current !== null) window.clearTimeout(timer.current);
       timer.current = null;
-      // Closed before the clicks settled: the destination still gets them.
-      void latestSend.current();
-    },
-    [],
-  );
+      // The destination accepts edits only on a preview. If another click is queued,
+      // finish the current comparison before submitting it, even after unmount.
+      if (active.current) {
+        if (active.current.sent === draft.current) active.current.controller.abort();
+      } else if (draft.current) void latestSend.current();
+    };
+  }, []);
 
   return { choices, replanning, draft, change };
 }

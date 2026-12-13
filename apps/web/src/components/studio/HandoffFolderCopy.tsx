@@ -231,7 +231,8 @@ export function HandoffFolderCopy({
         }),
       );
     },
-    pollCopy,
+    pollCopy: (environmentId, operationId, signal) =>
+      pollCopy(environmentId, operationId, undefined, signal),
     withoutReplaceAll,
     show,
     setError,
@@ -396,6 +397,7 @@ export function HandoffFolderCopy({
     environmentId: EnvironmentId,
     operationId: string,
     onRunning?: (next: FolderCopyStatus) => void,
+    signal = abort.current.signal,
   ) => {
     for (;;) {
       const next = unwrap(
@@ -407,7 +409,7 @@ export function HandoffFolderCopy({
       setCopy(next);
       if (copySettled(next)) return next;
       onRunning?.(next);
-      await sleep(POLL_MS, abort.current.signal);
+      await sleep(POLL_MS, signal);
     }
   };
 
@@ -579,7 +581,8 @@ export function HandoffFolderCopy({
       environmentId: project.environmentId,
       input: { operationId },
     });
-    if (read._tag === "Success") setMeasured(read.value.progress ?? null);
+    if (read._tag === "Success")
+      setMeasured(read.value.state === "building" ? (read.value.progress ?? null) : null);
   };
 
   /** Starts the destination comparing with the chosen classes, then settles its preview. */

@@ -190,6 +190,42 @@ it("sends a Clone or Skip change still waiting when the dialog closes (AC-04)", 
   });
 });
 
+it("sends a second choice after closing during the first comparison (AC-04)", async () => {
+  pointer({ method: "copy" });
+  state.handlers.copySourceStatus = () => ({
+    state: "ready",
+    summary,
+    progress: null,
+    error: null,
+  });
+  const rows = [
+    newRow("."),
+    newRow("repos/app", { cloneAvailable: true }),
+    newRow("repos/ec", { cloneAvailable: true }),
+  ];
+  statuses = [
+    copyStatus("previewed", { rows }),
+    copyStatus("scanning", { rows }),
+    copyStatus("previewed", { rows }),
+    copyStatus("previewed", { rows }),
+  ];
+  await mount();
+  await settle();
+  const skip = (name: string) =>
+    act(async () =>
+      container.querySelector<HTMLElement>(`[aria-label="Copy repos/${name}"]`)!.click(),
+    );
+  await skip("app");
+  await settle(500);
+  expect(names().filter((name) => name === "copyDecide")).toHaveLength(1);
+  await skip("ec");
+  await act(async () => root.render(<></>));
+  await settle(2100);
+  const decided = state.calls.filter(([name]) => name === "copyDecide");
+  expect(decided).toHaveLength(2);
+  expect(decided[1]![1]).toMatchObject({ input: { skip: ["repo:repos/app", "repo:repos/ec"] } });
+});
+
 it("shows the track stopped at Measure when the source cannot read the folder (AC-05)", async () => {
   const offer = state.handlers.copyOffer!;
   state.handlers.copyOffer = (input) => ({
