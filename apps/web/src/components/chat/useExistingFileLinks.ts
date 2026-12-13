@@ -1,7 +1,10 @@
+import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId } from "@specweave-studio/contracts";
 import { executeAtomQuery } from "@specweave-studio/client-runtime/state/runtime";
-import { useEffect, useMemo, useState } from "react";
+import { Atom } from "effect/reactivity";
+import { useEffect, useEffectEvent, useMemo, useState } from "react";
 
+import { environmentCatalog } from "../../connection/catalog";
 import {
   basenameGlob,
   fileLinkMetaAtPath,
@@ -81,11 +84,15 @@ function writeCachedHostRead(key: string, value: unknown, now: number): void {
   }
 }
 
-function freshRead<A>(key: string, read: () => Promise<A>): Promise<A> {
-  const cached = readCachedHostRead<A>(key, Date.now());
-  if (cached.hit) return Promise.resolve(cached.value);
+function freshRead<A>(key: string, read: () => Promise<A>, requireFresh: boolean): Promise<A> {
   const pending = inFlightReads.get(key);
   if (pending) return pending as Promise<A>;
+  // A bare name has no fallback location. Never confirm it from a previous
+  // mount, but still share active reads with other messages on this session.
+  if (!requireFresh) {
+    const cached = readCachedHostRead<A>(key, Date.now());
+    if (cached.hit) return Promise.resolve(cached.value);
+  }
   const promise = read()
     .then((value) => {
       writeCachedHostRead(key, value, Date.now());
@@ -98,13 +105,17 @@ function freshRead<A>(key: string, read: () => Promise<A>): Promise<A> {
   return promise;
 }
 
-function hostReads(environmentId: EnvironmentId): HostReads {
+function hostReads(
+  environmentId: EnvironmentId,
+  generation: number,
+  requireFresh: boolean,
+): HostReads {
   // Within one pass each folder and search is read once.
   const thisPass = new Map<string, Promise<unknown>>();
   const once = <A>(key: string, read: () => Promise<A>): Promise<A> => {
     const known = thisPass.get(key);
     if (known) return known as Promise<A>;
-    const promise = freshRead(key, read);
+    const promise = freshRead(`${generation}\u0000${key}`, read, requireFresh);
     thisPass.set(key, promise);
     return promise;
   };
@@ -205,15 +216,7 @@ async function searchOnHost(
   return null;
 }
 
-/**
- * A link as asked of one machine. Answers are kept by it, never by the span,
- * so a span that now resolves elsewhere never shows the old answer. Nothing
- * outlives the message: each mount asks the host again, and a bare name stays
- * code until the host answers, so a deleted file never shows a chip.
- */
-function settledCacheKey(environmentId: EnvironmentId, meta: MarkdownFileLinkMeta): string {
-  return `${environmentId}\u0000${JSON.stringify(meta)}`;
-}
+const NO_SESSION = Atom.make(0);
 
 /** For tests: forget what the hosts said. */
 export function clearSettledFileLinkCache(): void {
@@ -228,40 +231,52 @@ export function clearSettledFileLinkCache(): void {
  * a folder, so the chip opens the file manager rather than a file viewer that
  * cannot show it. Until the host answers, the authored path stays.
  */
-export function useExistingFileLinks<Key>(
+export function useExistingFileLinks<Key extends string | number>(
   metaByKey: ReadonlyMap<Key, MarkdownFileLinkMeta>,
   environmentId: EnvironmentId | null,
   cwd: string | undefined,
 ): ReadonlyMap<Key, MarkdownFileLinkMeta> {
-  // Answers by what was asked (machine and link), never by the span alone, so
-  // a span that now resolves under another folder never shows the old file.
-  const [answered, setAnswered] = useState<ReadonlyMap<string, Settled>>(new Map());
   const unsettled = useMemo(
     () => [...metaByKey].filter(([, meta]) => needsHostCheck(meta)),
     [metaByKey],
   );
-  // This machine's answers for the links the message names now.
-  const found = useMemo(() => {
-    const known = new Map<Key, Settled>();
-    if (environmentId === null) return known;
-    for (const [key, meta] of unsettled) {
-      const cacheKey = settledCacheKey(environmentId, meta);
-      const settled = answered.get(cacheKey);
-      if (settled) known.set(key, settled);
-    }
-    return known;
-  }, [answered, environmentId, unsettled]);
+  const generation = useAtomValue(
+    environmentId === null || unsettled.length === 0
+      ? NO_SESSION
+      : environmentCatalog.sessionGenerationAtom(environmentId),
+  );
+  // Appending prose to a streaming message must not restart identical reads.
+  const signature = useMemo(() => JSON.stringify(unsettled), [unsettled]);
+  const currentRequests = useEffectEvent(() => unsettled);
+  // A new session or set of links invalidates answers during render, before
+  // the effect starts. A late reply from an older session cannot restore them.
+  const pass = useMemo(
+    () => ({ environmentId, generation, signature }),
+    [environmentId, generation, signature],
+  );
+  const [answered, setAnswered] = useState<{
+    pass: typeof pass;
+    results: ReadonlyMap<Key, Settled>;
+  } | null>(null);
+  const found = answered?.pass === pass ? answered.results : null;
 
   useEffect(() => {
+    const { environmentId, generation } = pass;
+    const unsettled = currentRequests();
     if (environmentId === null || unsettled.length === 0) return;
-    // Every link is asked again: a file deleted since still loses its chip.
     let active = true;
-    const reads = hostReads(environmentId);
+    const requireFresh = unsettled.some(
+      ([, meta]) => meta.requiresHost || meta.expansions?.some((file) => file.requiresHost),
+    );
+    const reads = hostReads(environmentId, generation, requireFresh);
     const settleOne = async (meta: MarkdownFileLinkMeta): Promise<SettledPath> => {
-      const candidates = meta.candidates ?? [meta.filePath];
+      const preferred = meta.search?.preferredPath;
+      const paths = meta.candidates ?? [meta.filePath];
+      const candidates = preferred ? [preferred, ...paths] : paths;
       for (const candidate of candidates) {
         const kind = await entryKindOnHost(reads, candidate);
         if (kind === null || (meta.directory && kind !== "directory")) continue;
+        if (meta.requiresHost && kind !== "file") continue;
         return { path: candidate, kind };
       }
       if (meta.search && !meta.directory) {
@@ -274,17 +289,13 @@ export function useExistingFileLinks<Key>(
       return { unresolved: candidates };
     };
     void (async () => {
-      const next = new Map<string, Settled>();
-      const settle = (_key: Key, meta: MarkdownFileLinkMeta, settled: Settled) => {
-        const cacheKey = settledCacheKey(environmentId, meta);
-        next.set(cacheKey, settled);
-      };
+      const results = new Map<Key, Settled>();
       for (const [key, meta] of unsettled) {
         if (meta.expansions || meta.glob) {
           // A file really named `a{1,2}.md` or `shot-*.png` is that file.
           const literal = await entryKindOnHost(reads, meta.filePath);
           if (literal === "file") {
-            settle(key, meta, { path: meta.filePath, kind: literal });
+            results.set(key, { path: meta.filePath, kind: literal });
             continue;
           }
         }
@@ -293,41 +304,37 @@ export function useExistingFileLinks<Key>(
           for (const expansion of meta.expansions) {
             expansions.push(await settleOne(expansion));
           }
-          settle(key, meta, { expansions });
+          results.set(key, { expansions });
           continue;
         }
         if (meta.glob) {
-          settle(key, meta, await settleGlob(reads, meta));
+          results.set(key, await settleGlob(reads, meta));
           continue;
         }
-        settle(key, meta, await settleOne(meta));
+        results.set(key, await settleOne(meta));
       }
-      if (!active) return;
-      // Only the links this message names now: answers for links it no
-      // longer names are dropped, so they never pile up while it stays open.
-      const current = new Set(unsettled.map(([, meta]) => settledCacheKey(environmentId, meta)));
-      setAnswered((previous) => {
-        const kept = [...previous].filter(([cacheKey]) => current.has(cacheKey));
-        return new Map([...kept, ...next]);
-      });
+      if (active) setAnswered({ pass, results });
     })();
     return () => {
       active = false;
     };
-  }, [unsettled, environmentId]);
+  }, [pass]);
 
   return useMemo(() => {
-    if (found.size === 0) return metaByKey;
+    if (!found || found.size === 0) return metaByKey;
     const settled = new Map(metaByKey);
     for (const [key, entry] of found) {
       const meta = metaByKey.get(key);
       if (!meta) continue;
       if ("expansions" in entry) {
         const members = meta.expansions ?? [];
-        // A pattern's files come from the host, with nothing authored for each.
+        // The host supplies the names. Keep the bare pattern's source line on each match.
         const expansions = entry.expansions.flatMap((member, index) => {
           const authored =
-            members[index] ?? ("path" in member ? fileLinkMetaAtPath({}, member.path, cwd) : null);
+            members[index] ??
+            ("path" in member
+              ? fileLinkMetaAtPath(meta.requiresHost ? meta : {}, member.path, cwd)
+              : null);
           // Unsettled (a folder the host cannot list) keeps the authored path.
           const one = authored && (settledMeta(authored, member, cwd) ?? authored);
           return one ? [one] : [];

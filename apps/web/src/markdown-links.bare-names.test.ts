@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   confirmedFileLink,
+  fileReferenceSpans,
   confirmedFileLinks,
   isBareFileNameSpan,
   resolveInlineCodeFileLinks,
@@ -48,7 +49,6 @@ describe("inline code spans", () => {
 
 describe("file reference spans", () => {
   it("reads ``` inside a sentence as inline code, not a fence", async () => {
-    const { fileReferenceSpans } = await import("./markdown-links");
     expect(fileReferenceSpans("See ```README.md``` here.")).toEqual(["README.md"]);
     expect(fileReferenceSpans("```README.md``` is the file.")).toEqual(["README.md"]);
     expect(fileReferenceSpans("```\n`a.md`\n````\nSee `README.md`.")).toEqual(["README.md"]);
@@ -56,4 +56,22 @@ describe("file reference spans", () => {
     expect(fileReferenceSpans("```ts\nconst a = `x.md`;\n```\nSee `y.md`.")).toEqual(["y.md"]);
     expect(fileReferenceSpans("Run:\n```\n`a.md`\n```\nthen `b.md`.")).toEqual(["b.md"]);
   });
+});
+
+it("does not pair a stray backtick in a Setext heading with the next paragraph", () => {
+  expect(fileReferenceSpans("The ` key\n---\nSee `README.md`.")).toEqual(["README.md"]);
+});
+
+it("keeps inline names out of tilde fences and CRLF list fences", () => {
+  expect(fileReferenceSpans("~~~ts `info`\n`hidden.md`\n~~~~\nSee `README.md`.")).toEqual([
+    "README.md",
+  ]);
+  expect(
+    fileReferenceSpans("- ```bash\r\n  npm i `hidden.md`\r\n  ```\r\n\r\nSee `README.md`."),
+  ).toEqual(["README.md"]);
+});
+
+it("keeps the first occurrence for callers that key references by text", () => {
+  const links = resolveInlineCodeFileLinks(["README.md", ":12", "notes.md", ":12"], CWD);
+  expect(links.get(":12")?.targetPath).toBe(`${CWD}/README.md:12`);
 });

@@ -15,6 +15,9 @@ const state = vi.hoisted(() => ({
   refreshes: [] as boolean[],
   reads: [] as string[],
   indexed: new Set<string>(),
+  directories: new Set<string>(),
+  generation: 1,
+  pending: undefined as Promise<void> | undefined,
 }));
 vi.mock("./ui/toast", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./ui/toast")>();
@@ -42,7 +45,16 @@ vi.mock("./chat/ThreadArtifacts", () => ({
     />
   ),
 }));
-vi.mock("@effect/atom-react", () => ({ useAtomValue: () => null }));
+vi.mock("../connection/catalog", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../connection/catalog")>();
+  return {
+    ...actual,
+    environmentCatalog: { ...actual.environmentCatalog, sessionGenerationAtom: () => "generation" },
+  };
+});
+vi.mock("@effect/atom-react", () => ({
+  useAtomValue: (atom: unknown) => (atom === "generation" ? state.generation : null),
+}));
 vi.mock("./chat/fileMachines", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./chat/fileMachines")>()),
   useMachineName: () => "Studio Mac",
@@ -94,6 +106,7 @@ vi.mock("@specweave-studio/client-runtime/state/runtime", async (importOriginal)
     state.refreshes.push(options?.refresh === true);
     state.reads.push(`${request.search ? "search" : "list"} ${request.input.cwd}`);
     if (request.environmentId) state.environments.push(request.environmentId);
+    if (state.pending) await state.pending;
     const prefix = `${request.input.cwd}/`;
     if (request.search) {
       // The file index: every file under the root whose name is the query.
@@ -113,7 +126,11 @@ vi.mock("@specweave-studio/client-runtime/state/runtime", async (importOriginal)
         .filter((path) => path.startsWith(prefix) && !path.slice(prefix.length).includes("/"))
         .map((path) => ({
           path: path.slice(prefix.length),
-          kind: /\.[a-z]+$/.test(path) ? "file" : "directory",
+          kind:
+            state.directories.has(path) ||
+            [...state.existing].some((file) => file.startsWith(path + "/"))
+              ? "directory"
+              : "file",
         })),
     });
   },
@@ -166,6 +183,9 @@ beforeEach(() => {
   state.refreshes = [];
   state.reads = [];
   state.indexed = new Set();
+  state.directories = new Set();
+  state.generation = 1;
+  state.pending = undefined;
   state.existing = new Set([CWD, `${CWD}/README.md`, `${CWD}/apps/web/src/app.ts`]);
 });
 afterEach(async () => {
@@ -239,7 +259,6 @@ it("waits for the machine on every mount, and links a file made since", async ()
   await act(async () => renderer?.unmount());
   state.existing.delete(`${CWD}/README.md`);
   state.existing.add(`${CWD}/llms.txt`);
-  later();
   // The first render, before the machine answers: nothing links yet.
   act(() => {
     renderer = create(
@@ -295,30 +314,27 @@ it("lists a folder once per pass however many of its files a message names", asy
   expect(links()).toHaveLength(3);
 });
 
-it("reuses a recent host listing within the short TTL and drops a deleted file once it expires", async () => {
-  await render("See `README.md`.");
-  expect(linkNamed("README.md")).toBeDefined();
+it("shares in-flight checks across messages, and keeps the short cache for explicit paths", async () => {
+  state.existing.add(`${CWD}/docs`).add(`${CWD}/docs/notes.md`);
+  await act(async () => {
+    renderer = create(
+      <>
+        <ChatMarkdown cwd={CWD} threadRef={threadRef} text="See `README.md`." />
+        <ChatMarkdown cwd={CWD} threadRef={threadRef} text="See `README.md:12`." />
+      </>,
+    );
+  });
+  expect(links()).toHaveLength(2);
   expect(state.listEntries).toHaveBeenCalledTimes(1);
-  state.existing.delete(`${CWD}/README.md`);
-
-  // Within the 5s TTL, a second message mounting alongside reuses the cached listing.
-  const withinTtl = create(
-    <ChatMarkdown cwd={CWD} threadRef={threadRef} text="Line `README.md:12`." />,
-  );
-  await act(async () => {});
-  expect(state.listEntries).toHaveBeenCalledTimes(1);
-  expect(withinTtl.root.findAllByType("a")).toHaveLength(1);
-  await act(async () => withinTtl.unmount());
-
-  // Past the TTL, a fresh host listing runs and drops the deleted file.
-  later();
-  const afterTtl = create(
-    <ChatMarkdown cwd={CWD} threadRef={threadRef} text="Line `README.md:12`." />,
-  );
-  await act(async () => {});
+  await act(async () => renderer?.unmount());
+  await render("Read `docs/notes.md`.");
+  await act(async () => renderer?.unmount());
+  await render("Read `docs/notes.md`.");
   expect(state.listEntries).toHaveBeenCalledTimes(2);
-  expect(afterTtl.root.findAllByType("a")).toHaveLength(0);
-  await act(async () => afterTtl.unmount());
+  later();
+  await act(async () => renderer?.unmount());
+  await render("Read `docs/notes.md`.");
+  expect(state.listEntries).toHaveBeenCalledTimes(3);
 });
 
 it("does not trust a search index that still lists a deleted file", async () => {
@@ -326,4 +342,200 @@ it("does not trust a search index that still lists a deleted file", async () => 
   state.indexed.add(`${CWD}/apps/web/src/app.ts`);
   await render("The bug is at `app.ts:12`.");
   expect(links()).toHaveLength(0);
+});
+
+it("keeps repeated line suffixes attached to their own files", async () => {
+  state.existing.add(`${CWD}/notes.md`);
+  await render("See `README.md` `:12` and `notes.md` `:12`.");
+  expect(links().map((link) => link.props.href)).toEqual([
+    `${CWD}/README.md`,
+    `${CWD}/README.md:12`,
+    `${CWD}/notes.md`,
+    `${CWD}/notes.md:12`,
+  ]);
+});
+
+it("does not confirm a bare name or its line with a directory", async () => {
+  state.directories.add(`${CWD}/README.md`);
+  await render("See `README.md` and `:12`.");
+  expect(links()).toHaveLength(0);
+});
+
+it("opens a Markdown line in the file reader at the confirmed path", async () => {
+  await render("See `README.md:12`.");
+  await act(async () => {
+    links()[0]!.props.onClick({ preventDefault: vi.fn(), stopPropagation: vi.fn() });
+  });
+  expect(state.openFile).toHaveBeenCalledWith(threadRef, "README.md", 12);
+});
+
+it("uses the nearest named folder for each occurrence of the same file", async () => {
+  const first = `${CWD}/docs/old`;
+  const second = `${CWD}/docs/new`;
+  state.existing.add(first).add(second).add(`${first}/README.md`).add(`${second}/README.md`);
+  await render(`Old: \`${first}\` \`README.md\`. New: \`${second}\` \`README.md\`.`);
+  expect(
+    links()
+      .map((link) => link.props.href)
+      .filter((path: string) => path.endsWith("README.md")),
+  ).toEqual([`${first}/README.md`, `${second}/README.md`]);
+});
+
+it("links a confirmed Makefile but leaves arbitrary identifiers alone", async () => {
+  state.existing.add(`${CWD}/Makefile`).add(`${CWD}/build`);
+  await render("Run `build` from `Makefile`.");
+  expect(links().map((link) => link.props.href)).toEqual([`${CWD}/Makefile`]);
+});
+
+it("hides old chips during reconnect and asks the new session for both hits and misses", async () => {
+  const text = "See `README.md` and `llms.txt`.";
+  await render(text);
+  expect(linkNamed("README.md")).toBeDefined();
+  state.existing.delete(`${CWD}/README.md`);
+  state.existing.add(`${CWD}/llms.txt`);
+  let reply!: () => void;
+  state.pending = new Promise<void>((resolve) => {
+    reply = resolve;
+  });
+  state.generation++;
+  await act(async () => {
+    renderer!.update(<ChatMarkdown cwd={CWD} threadRef={{ ...threadRef }} text={text} />);
+  });
+  expect(links()).toHaveLength(0);
+  await act(async () => reply());
+  expect(links().map((link) => link.props.href)).toEqual([`${CWD}/llms.txt`]);
+});
+
+it("tries a named workspace folder before same-named files elsewhere", async () => {
+  state.existing.add(`${CWD}/docs`).add(`${CWD}/docs/README.md`);
+  await render("In `docs/` read `README.md` and `:12`.");
+  expect(links().map((link) => link.props.href)).toEqual([
+    `${CWD}/docs`,
+    `${CWD}/docs/README.md`,
+    `${CWD}/docs/README.md:12`,
+  ]);
+});
+
+it("keeps one host read when a streaming reply appends prose after a file", async () => {
+  const message = (tail: string) => (
+    <ChatMarkdown
+      isStreaming
+      cwd={CWD}
+      threadRef={threadRef}
+      text={"```ts\nconst hidden = `notes.md`;\n```\n\nSee `README.md`" + tail}
+    />
+  );
+  await act(async () => {
+    renderer = create(message(""));
+  });
+  await act(async () => renderer!.update(message(" for details.")));
+  expect(links().map((link) => link.props.href)).toEqual([`${CWD}/README.md`]);
+  expect(state.reads).toEqual([`list ${CWD}`]);
+});
+
+it("keeps recovered list spans separate from one another and from the document", async () => {
+  state.existing.add(`${CWD}/docs/notes.md`).add(`${CWD}/notes.md`);
+  // The document's first code and each recovered 'Check' span have offset 36
+  // in their respective parses. They must never share a host answer.
+  await render(
+    [
+      "First line has paddings before this `README.md`.",
+      "",
+      "-       Check `llms.txt`.",
+      "-       Check `foo`.",
+      "-       Check `docs/notes.md`.",
+      "-       Check `notes.md` `:12`.",
+      "-       See `README.md`.",
+    ].join("\n"),
+  );
+  expect(links().map((link) => link.props.href)).toEqual([
+    `${CWD}/README.md`,
+    `${CWD}/docs/notes.md`,
+    `${CWD}/notes.md`,
+    `${CWD}/notes.md:12`,
+    `${CWD}/README.md`,
+  ]);
+  expect(codeNamed("llms.txt")).toHaveLength(1);
+  expect(codeNamed("foo")).toHaveLength(1);
+});
+
+it("does not suppress a recovered explicit path when an unrelated bare name is missing", async () => {
+  await render("First line has paddings before this `llms.txt`.\n\n-       Check `docs/notes.md`.");
+  expect(links().map((link) => link.props.href)).toEqual([`${CWD}/docs/notes.md`]);
+});
+
+it("opens each confirmed bare brace expansion at its own Markdown line", async () => {
+  state.existing.add(`${CWD}/README-1.md`).add(`${CWD}/README-2.md`);
+  await render("See `README-{1,2}.md:12`.");
+  expect(links()).toHaveLength(2);
+  for (const link of links()) {
+    await act(async () => {
+      link.props.onClick({ preventDefault: vi.fn(), stopPropagation: vi.fn() });
+    });
+  }
+  expect(state.openFile.mock.calls).toEqual([
+    [threadRef, "README-1.md", 12],
+    [threadRef, "README-2.md", 12],
+  ]);
+});
+
+it("expands a bare pattern only in the named folder", async () => {
+  state.existing.add(`${CWD}/docs`).add(`${CWD}/docs/findings-1.md`).add(`${CWD}/findings-2.md`);
+  await render("In `docs/` see `findings-*.md`.");
+  expect(links().map((link) => link.props.href)).toEqual([
+    `${CWD}/docs`,
+    `${CWD}/docs/findings-1.md`,
+  ]);
+});
+
+it("keeps repeated recovered names in their folders as a streaming message grows", async () => {
+  state.existing
+    .add(`${CWD}/one`)
+    .add(`${CWD}/one/README.md`)
+    .add(`${CWD}/two`)
+    .add(`${CWD}/two/README.md`);
+  const message = (tail: string) => (
+    <ChatMarkdown
+      isStreaming
+      cwd={CWD}
+      threadRef={threadRef}
+      text={
+        "~~~ts\nconst hidden = `llms.txt`;\n~~~\n\n-       `one/` see `README.md`\n-       `two/` see `README.md`" +
+        tail
+      }
+    />
+  );
+  await act(async () => {
+    renderer = create(message(""));
+  });
+  const targets = () => links().map((link) => link.props.href);
+  const expected = [`${CWD}/one`, `${CWD}/one/README.md`, `${CWD}/two`, `${CWD}/two/README.md`];
+  expect(targets()).toEqual(expected);
+  const reads = [...state.reads];
+  await act(async () => renderer!.update(message(" for details.")));
+  expect(targets()).toEqual(expected);
+  expect(state.reads).toEqual(reads);
+});
+
+it("keeps the line when a relative folder supplies the matching Markdown file", async () => {
+  state.existing.add(`${CWD}/docs`).add(`${CWD}/docs/findings-1.md`);
+  await render("In `docs/` see `findings-?.md:12`.");
+  const link = links()[1];
+  expect(link?.props.href).toBe(`${CWD}/docs/findings-1.md:12`);
+  await act(async () => {
+    link!.props.onClick({ preventDefault: vi.fn(), stopPropagation: vi.fn() });
+  });
+  expect(state.openFile).toHaveBeenCalledWith(threadRef, "docs/findings-1.md", 12);
+});
+
+it("keeps bare names in reading order with authored links in the file viewer", async () => {
+  state.existing.add(`${CWD}/first.txt`).add(`${CWD}/second.txt`).add(`${CWD}/third.txt`);
+  await render("See [first.txt](first.txt) and then `second.txt`.\n\n-       Check `third.txt`.");
+  const link = linkNamed("second.txt");
+  expect(link).toBeDefined();
+  await act(async () => {
+    link!.props.onClick({ preventDefault: vi.fn(), stopPropagation: vi.fn() });
+  });
+  const viewer = renderer!.root.findByProps({ "data-file-viewer": `${CWD}/second.txt` });
+  expect(viewer.props["data-links"]).toBe(`${CWD}/first.txt,${CWD}/second.txt,${CWD}/third.txt`);
 });
