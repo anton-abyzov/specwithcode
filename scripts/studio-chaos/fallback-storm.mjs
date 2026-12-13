@@ -245,7 +245,7 @@ try {
     }
   }
 
-  // Run until the thread and its workers are quiet, the checker sees a violation, or the cap.
+  // Run until the thread and its workers are quiet or the cap expires. Limit handoffs can arrive between idle samples.
   let snapshot = null;
   let quietSince = null;
   let settled = false;
@@ -253,7 +253,6 @@ try {
   while (elapsed() < capMs) {
     await S.sleep(Math.min(2_000, capMs - elapsed()));
     snapshot = await collect(server, threadId);
-    const result = check(snapshot);
     const busy = snapshot.threads.some((view) =>
       view.runs.some((run) =>
         ["queued", "preparing", "starting", "running", "waiting"].includes(run.status),
@@ -263,7 +262,6 @@ try {
     if (busy || runs !== lastRuns) quietSince = null;
     else quietSince ??= elapsed();
     lastRuns = runs;
-    if (result.violations.length > 0 && args.scenario === "ping-pong") break;
     if (quietBeforeCap(quietSince, elapsed(), capMs)) {
       settled = true;
       break;
@@ -277,7 +275,7 @@ try {
   receipt.turns = Object.fromEntries(
     instances.map((name) => [name, snapshot.turns.filter((turn) => turn.instance === name).length]),
   );
-  receipt.verdict = result.violations.length > 0 ? "violated" : settled ? "pass" : "stalled";
+  receipt.verdict = !settled ? "stalled" : result.violations.length > 0 ? "violated" : "pass";
   NodeFS.writeFileSync(NodePath.join(out, "snapshot.json"), JSON.stringify(snapshot, null, 2));
 } catch (error) {
   receipt.error = String(error?.stack ?? error);
