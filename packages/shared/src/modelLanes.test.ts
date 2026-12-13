@@ -387,6 +387,20 @@ describe("resolveLaneRouting", () => {
     });
     const off = { ...opus, options: [{ id: "ultracode", value: false }] };
     expect(route("Fix the typo", { ...over, baseline: off })?.selection).toEqual(off);
+    // The launch's explicit switch survives a move, but unrelated options do not.
+    const movedOff = { ...sonnet, options: [thinking, ...off.options] };
+    expect(route("Fix the typo", { ...over, baseline: movedOff })?.selection).toEqual(off);
+    const movedOn = { ...sonnet, options: [on] };
+    expect(
+      route("Fix the typo", {
+        ...over,
+        baseline: movedOn,
+        lanes: { complex: [], routine: [opus] },
+      })?.selection,
+    ).toEqual({ ...opus, options: [on] });
+    expect(route("Fix the typo", { lanes: over.lanes, baseline: movedOff })?.selection).toEqual(
+      opus,
+    );
     // Moved onto the entry: its options go along whole.
     expect(route("Fix the typo", over)).toMatchObject({
       moved: true,

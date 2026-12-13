@@ -428,10 +428,27 @@ export function withTrackEntryUltracode<S extends ModelSelection>(
   entry: Pick<ModelSelection, "options">,
   providers: ReadonlyArray<Pick<TrackProvider, "instanceId" | "models">>,
 ): S {
-  if (!trackEntryUltracode(entry)) return selection;
+  // A resolved routing decision can carry an explicit off, even though a
+  // saved row represents off by omitting the option.
+  const option = entry.options?.find((item) => item.id === ULTRACODE_OPTION);
+  if (typeof option?.value !== "boolean") return selection;
   if (selection.options?.some((option) => option.id === ULTRACODE_OPTION)) return selection;
   if (!trackEntryOffersUltracode(selection, providers)) return selection;
-  return withTrackUltracode(selection, true);
+  return { ...selection, options: [...(selection.options ?? []), option] };
+}
+
+/** A model move takes the destination row's options except for a launch's own switch. */
+export function movedTrackUltracode(
+  destination: ModelSelection,
+  baseline: ModelSelection,
+  providers: ReadonlyArray<Pick<TrackProvider, "instanceId" | "models">>,
+): ModelSelection {
+  if (!trackEntryOffersUltracode(destination, providers))
+    return withTrackUltracode(destination, false);
+  const choice = baseline.options?.find((item) => item.id === ULTRACODE_OPTION);
+  if (typeof choice?.value !== "boolean") return destination;
+  const others = (destination.options ?? []).filter((item) => item.id !== ULTRACODE_OPTION);
+  return { ...destination, options: [...others, choice] };
 }
 
 /**

@@ -959,6 +959,7 @@ describe("track Ultracode", () => {
     // The launch said off, or on: its own value stays.
     const off = { ...opus, options: [{ id: "ultracode", value: false }] };
     expect(withTrackEntryUltracode(off, entry, sources)).toBe(off);
+    expect(withTrackEntryUltracode(opus, off, sources)).toEqual(off);
     // A model without the switch never gets it.
     const viaCopilot = sel("copilot", "claude-opus-5.5");
     expect(withTrackEntryUltracode(viaCopilot, entry, sources)).toBe(viaCopilot);
