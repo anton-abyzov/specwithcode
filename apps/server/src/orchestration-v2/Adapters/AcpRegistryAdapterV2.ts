@@ -72,6 +72,14 @@ import {
   copilotAccountSpawnEnvironment,
 } from "../../provider/acp/CopilotAccountPin.ts";
 import * as IdAllocator from "../IdAllocator.ts";
+import {
+  providerAccountRefusal,
+  providerAccountRefusalMessage,
+} from "../../provider/providerAccountRefusal.ts";
+import {
+  ProviderAdapterOpenSessionError,
+  type ProviderAdapterV2Shape,
+} from "../ProviderAdapter.ts";
 import { makeProviderFailure } from "../ProviderFailure.ts";
 import {
   ProviderAdapterDriverCreateError,
@@ -167,6 +175,8 @@ export function acpRegistryPromptFailure(
   cause: unknown,
   environment?: Readonly<Record<string, string | undefined>>,
 ) {
+  const refusal = providerAccountRefusal(cause, agentId);
+  if (refusal) return makeProviderFailure({ cause, refusal, class: "provider_error" });
   return makeProviderFailure({
     cause,
     ...(isAcpRequestError(cause)
@@ -480,7 +490,9 @@ export function specweaveToolForAcpAgent(registryAgentId: string): string {
     : "";
 }
 
-export function makeAcpRegistryAdapterV2(options: AcpRegistryAdapterV2Options) {
+export function makeAcpRegistryAdapterV2(
+  options: AcpRegistryAdapterV2Options,
+): ProviderAdapterV2Shape {
   const runtimeCoordinator = options.runtimeCoordinator;
   const registryAgentId = options.settings.source === "local" ? "" : options.settings.agentId;
   const startupKey =
@@ -568,7 +580,7 @@ export function makeAcpRegistryAdapterV2(options: AcpRegistryAdapterV2Options) {
         }),
     ...(options.assertComplete === undefined ? {} : { assertComplete: options.assertComplete }),
   };
-  return makeAcpAdapterV2({
+  const adapter = makeAcpAdapterV2({
     instanceId: options.instanceId,
     flavor,
     crypto: options.crypto,
@@ -590,6 +602,28 @@ export function makeAcpRegistryAdapterV2(options: AcpRegistryAdapterV2Options) {
       : {}),
     ...(options.nativeLogging === undefined ? {} : { nativeLogging: options.nativeLogging }),
   });
+  return {
+    ...adapter,
+    openSession: (input) =>
+      adapter.openSession(input).pipe(
+        Effect.mapError((error) => {
+          if (error._tag !== "ProviderAdapterOpenSessionError") return error;
+          const refusal = providerAccountRefusal(error.cause, registryAgentId);
+          if (!refusal) return error;
+          return new ProviderAdapterOpenSessionError({
+            driver: error.driver,
+            providerSessionId: error.providerSessionId,
+            cause: new ProviderSetupError({
+              instanceId: options.instanceId,
+              operation: "start",
+              refusal,
+              detail: providerAccountRefusalMessage(refusal, error.cause),
+              cause: error.cause,
+            }),
+          });
+        }),
+      ),
+  };
 }
 
 export type AcpRegistryAdapterV2DriverEnv =

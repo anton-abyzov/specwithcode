@@ -230,7 +230,7 @@ export const makeAcpRegistryAuth = Effect.fn("makeAcpRegistryAuth")(function* (o
   const failure = (operation: string, detail: string, cause?: unknown) => {
     // A provider that signed the person in and then refused the account says
     // so in its own words; signing in again cannot help.
-    const refusal = cause === undefined ? undefined : providerAccountRefusal(cause);
+    const refusal = cause === undefined ? undefined : providerAccountRefusal(cause, agentKey);
     return new ProviderSetupError({
       instanceId: options.instanceId,
       operation,

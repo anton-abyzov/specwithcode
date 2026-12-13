@@ -55,16 +55,19 @@ export function providerAccountRefusalInText(
 const TEXT_FIELDS = ["errorMessage", "message", "detail", "reason"] as const;
 
 /** Looks through an error, its ACP `data` and its causes; never returns the text itself. */
-export function providerAccountRefusal(cause: unknown): ProviderAccountRefusal | undefined {
+export function providerAccountRefusal(
+  cause: unknown,
+  agentId?: string,
+): ProviderAccountRefusal | undefined {
   try {
-    return findRefusal(cause);
+    return findRefusal(cause, agentId);
   } catch {
     // An accessor that throws hides nothing worth failing for.
     return undefined;
   }
 }
 
-function findRefusal(cause: unknown): ProviderAccountRefusal | undefined {
+function findRefusal(cause: unknown, agentId?: string): ProviderAccountRefusal | undefined {
   const seen = new Set<unknown>();
   let current: unknown = cause;
   for (let depth = 0; depth < 8 && current !== undefined && current !== null; depth += 1) {
@@ -81,13 +84,18 @@ function findRefusal(cause: unknown): ProviderAccountRefusal | undefined {
       }
     }
     const data = record.data;
+    // The registry identity supplies context when the agent omits its name.
+    // Other agents also use UNSUPPORTED_CLIENT for unrelated conditions.
+    if (agentId === "gemini" && record.code === "UNSUPPORTED_CLIENT")
+      return "personal_account_unsupported";
     if (data !== undefined && data !== null) {
       // The code may sit in `data` while Gemini's name is in the message.
       const own = TEXT_FIELDS.map((field) => record[field])
         .filter((value): value is string => typeof value === "string")
         .join("\n");
+      const detail = typeof data === "string" ? data : safeJson(data);
       const found = providerAccountRefusalInText(
-        `${own}\n${(typeof data === "string" ? data : safeJson(data)) ?? ""}`,
+        `${agentId === "gemini" ? "Gemini " : ""}${own}\n${detail ?? ""}`,
       );
       if (found !== undefined) return found;
     }
