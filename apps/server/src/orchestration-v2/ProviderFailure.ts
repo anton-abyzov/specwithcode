@@ -5,6 +5,7 @@ import type {
   OrchestrationV2ProviderRetry,
   OrchestrationV2TurnItem,
   ProviderDriverKind,
+  ProviderAccountRefusal,
   ProviderThreadId,
   ProviderTurnId,
   RunId,
@@ -510,6 +511,7 @@ function boundedText(value: string, maxLength: number): string {
 export const PROVIDER_ACCOUNT_REFUSED_FAILURE_CODE = "provider_account_refused";
 
 export function makeProviderFailure(input: {
+  readonly refusal?: ProviderAccountRefusal | undefined;
   readonly cause?: unknown;
   readonly message?: string | undefined;
   readonly code?: string | null | undefined;
@@ -535,7 +537,7 @@ export function makeProviderFailure(input: {
   // A provider that refuses the signed-in account (Google's Gemini CLI on a
   // personal account) gets one plain sentence with the ways out.
   // Only the message chosen above is read, never other cause fields.
-  const refusal = setup?.refusal ?? providerAccountRefusalInText(rawMessage);
+  const refusal = setup?.refusal ?? input.refusal ?? providerAccountRefusalInText(rawMessage);
   const message = boundedText(
     refusal === undefined
       ? unwrapProviderErrorMessage(rawMessage)

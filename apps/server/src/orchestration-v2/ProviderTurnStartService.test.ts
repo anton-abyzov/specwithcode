@@ -1227,6 +1227,33 @@ effectIt.effect("falls back to curated guidance when only id-bearing wrappers sp
   }),
 );
 
+effectIt.effect("settles a refused Gemini session without retrying or exposing the raw error", () =>
+  Effect.gen(function* () {
+    const harness = makeLocalCommandHarness({
+      text: "Continue",
+      openFailure: new ProviderAdapterOpenSessionError({
+        driver: ProviderDriverKind.make("acpRegistry"),
+        providerSessionId: ProviderSessionId.make("provider-session:refused"),
+        cause: new EffectAcpErrors.AcpRequestError({
+          method: "session/new",
+          code: -32000,
+          errorMessage: "Gemini Code Assist refused user@example.com",
+          data: { reason: "UNSUPPORTED_CLIENT" },
+        }),
+      }),
+    });
+    yield* harness.startWithRetry;
+    const [item] = harness.projection().turnItems;
+    const failure = item?.type === "error" ? item.failure : undefined;
+    expect(failure).toMatchObject({
+      code: "provider_account_refused",
+      retryable: false,
+      message:
+        "Google accepted the sign-in, but no longer serves Gemini CLI on personal Google accounts (free, Google AI Pro or Ultra). Sign in with a Gemini API key, Vertex AI, or a Gemini Code Assist Standard or Enterprise licence.",
+    });
+  }),
+);
+
 effectIt.effect("keeps internal session ids out of a generic session-open failure", () =>
   Effect.gen(function* () {
     const openFailure = new ProviderAdapterOpenSessionError({
