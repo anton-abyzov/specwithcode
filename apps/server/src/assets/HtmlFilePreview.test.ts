@@ -113,7 +113,14 @@ function anchor(href: string, base = "http://127.0.0.1:9/file/page.html") {
   return { tagName: "A", href: resolved, parentElement: null, getAttribute: () => href };
 }
 
-function installLinkScript(top = false, nativePopup: unknown = null) {
+/** A parsed page: its script elements and every element's attribute names. */
+interface PageDom {
+  readonly readyState?: string;
+  readonly scripts?: ReadonlyArray<{ readonly type?: string }>;
+  readonly attributes?: ReadonlyArray<ReadonlyArray<string>>;
+}
+
+function installLinkScript(top = false, nativePopup: unknown = null, dom: PageDom = {}) {
   const posted: unknown[] = [];
   const timers: Array<() => void> = [];
   const parent = {
@@ -135,8 +142,25 @@ function installLinkScript(top = false, nativePopup: unknown = null) {
     parent: window.parent,
     location: window.location,
     document: {
+      readyState: dom.readyState ?? "interactive",
       querySelector: (selector: string) =>
         selector === "dialog:modal,:popover-open:not([popover=manual])" ? nativePopup : null,
+      querySelectorAll: (selector: string) => {
+        if (selector === "script:not([data-studio-file-links])") {
+          return (dom.scripts ?? []).map((script) => ({
+            getAttribute: (name: string) => (name === "type" ? (script.type ?? null) : null),
+          }));
+        }
+        if (selector === "*") {
+          // An element has a property for each event handler it knows.
+          return (dom.attributes ?? []).map((names) => ({
+            onclick: null,
+            onload: null,
+            attributes: names.map((name) => ({ name })),
+          }));
+        }
+        throw new Error(`unexpected selector ${selector}`);
+      },
     },
     setTimeout: (fn: () => void) => timers.push(fn),
     addEventListener: (type: string, fn: (event: Record<string, unknown>) => void) => {
@@ -146,6 +170,10 @@ function installLinkScript(top = false, nativePopup: unknown = null) {
   });
   return {
     posted,
+    /** The parser finished the page. */
+    loaded() {
+      listeners.get("DOMContentLoaded")?.({});
+    },
     /** A key press, then the script's deferred check after the page's own handlers. */
     key(key: string, init: Record<string, unknown> = {}) {
       const event = {
@@ -261,6 +289,32 @@ describe("the link script, running", () => {
     expect(page.posted).toHaveLength(5);
   });
 
+  it("reports once that the policy blocked the page's scripts (1849)", () => {
+    const report = { jsonrpc: "2.0", method: "specwithcode/notifications/page-scripts" };
+    for (const scripts of [[{}], [{ type: "module" }], [{ type: " Text/JavaScript " }]]) {
+      expect(installLinkScript(false, null, { scripts }).posted, JSON.stringify(scripts)).toEqual([
+        report,
+      ]);
+    }
+    const handler = installLinkScript(false, null, { attributes: [["class"], ["id", "onClick"]] });
+    expect(handler.posted).toEqual([report]);
+    // Data blocks and templates are not scripts, and a plain page has none.
+    for (const dom of [
+      { scripts: [{ type: "application/ld+json" }, { type: "text/template" }] },
+      { attributes: [["class", "online"], ["data-on"]] },
+      {},
+    ]) {
+      expect(installLinkScript(false, null, dom).posted, JSON.stringify(dom)).toEqual([]);
+    }
+    // Still parsing: it waits for the whole page, then reports once.
+    const parsing = installLinkScript(false, null, { readyState: "loading", scripts: [{}] });
+    expect(parsing.posted).toEqual([]);
+    parsing.loaded();
+    parsing.loaded();
+    expect(parsing.posted).toEqual([report]);
+    expect(installLinkScript(true, null, { scripts: [{}] }).posted).toEqual([]);
+  });
+
   it("does nothing when the page is the top window", () => {
     const page = installLinkScript(true);
     page.click(anchor("https://example.com/docs"));
@@ -337,6 +391,19 @@ describe("the relay, running", () => {
     const top = installRelay(true);
     top.send(top.child, { jsonrpc: "2.0", method: "ui/notifications/report-escape" });
     top.key("Escape");
+    expect(top.parentInbox).toHaveLength(0);
+  });
+
+  it("forwards the page's bare report that its scripts were blocked (1849)", () => {
+    const report = { jsonrpc: "2.0", method: "specwithcode/notifications/page-scripts" };
+    const relay = installRelay();
+    relay.send(relay.child, { ...report, params: { href: "/etc/passwd" } });
+    expect(relay.parentInbox).toEqual([report]);
+    relay.send(relay.child, { ...report, id: "studio-file-link-1" });
+    relay.send({}, report);
+    expect(relay.parentInbox).toHaveLength(1);
+    const top = installRelay(true);
+    top.send(top.child, report);
     expect(top.parentInbox).toHaveLength(0);
   });
 

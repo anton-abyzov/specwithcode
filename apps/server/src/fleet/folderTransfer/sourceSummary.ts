@@ -26,19 +26,21 @@ export function trackedSecretHints(
   scan: FolderScan,
   secretPattern?: (relative: string) => boolean,
 ): ReadonlyArray<SecretHint> {
-  return scan.entries
-    .filter(
-      (entry) =>
-        entry.class === "tracked" &&
-        entry.type === "file" &&
-        isSecretPath(entry.path, secretPattern),
+  const paths = new Set(scan.indexedSecretPaths);
+  for (const entry of scan.entries) {
+    if (paths.size >= MAX_TRACKED_SECRET_HINTS) break;
+    if (
+      entry.class === "tracked" &&
+      entry.type === "file" &&
+      isSecretPath(entry.path, secretPattern)
     )
-    .slice(0, MAX_TRACKED_SECRET_HINTS)
-    .map((entry) => ({
-      path: entry.path,
-      source: TRACKED_SECRET_SOURCE,
-      hint: TRACKED_SECRET_HINT,
-    }));
+      paths.add(entry.path);
+  }
+  return [...paths].slice(0, MAX_TRACKED_SECRET_HINTS).map((path) => ({
+    path,
+    source: TRACKED_SECRET_SOURCE,
+    hint: TRACKED_SECRET_HINT,
+  }));
 }
 
 /** Skipped worktree paths kept per list; the counts stay true. */

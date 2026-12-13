@@ -6,7 +6,6 @@ import {
 } from "@specweave-studio/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import { usageAccountKey } from "@specweave-studio/shared/usageAccountKey";
-import { formatDayShort } from "@specweave-studio/shared/usageFormat";
 import {
   type ShareMachineInput,
   shareMachineInput,
@@ -23,7 +22,12 @@ import { MachineAccountGrid } from "./MachineAccountGrid";
 import { UsageMachines } from "./UsageMachines";
 import { buildAccountGrid } from "./machineAccountGridModel";
 import { readMachineReportCache, saveMachineReports } from "./machineReportCache";
-import { type SharePeriod, VIEWER_TIME_ZONE, reportRange } from "./machineShareView";
+import {
+  type SharePeriod,
+  VIEWER_TIME_ZONE,
+  reportRange,
+  buildSubscriptionViews,
+} from "./machineShareView";
 import { keptCoversStart } from "./keptReport";
 import { accountProviderKeyResolver } from "../usageProviderFilter";
 
@@ -242,6 +246,27 @@ export function UsageMachinesSection({
     [presentations],
   );
 
+  // The report includes extra days for switching periods. Reset boundaries differ by account.
+  const resetUsage = useMemo(() => {
+    if (!followReset) return undefined;
+    const views = buildSubscriptionViews({
+      inputs,
+      histories,
+      scopedWindowIds,
+      period,
+      measure: "tokens",
+      now,
+      timeZone: VIEWER_TIME_ZONE,
+    });
+    return views.flatMap(({ accountKey, subscription }) =>
+      subscription.machines.map((machine) => ({
+        machineId: machine.machineId,
+        accountKey,
+        ...machine.total,
+      })),
+    );
+  }, [followReset, inputs, histories, scopedWindowIds, period, now]);
+
   const grid = useMemo(
     () =>
       buildAccountGrid({
@@ -256,10 +281,11 @@ export function UsageMachinesSection({
           };
         }),
         drivers,
-        sinceDay: range.sinceDay,
-        untilDay: range.untilDay,
+        sinceDay: pageRange.sinceDay,
+        untilDay: pageRange.untilDay,
+        resetUsage,
       }),
-    [inputs, presentations, drivers, range.sinceDay, range.untilDay],
+    [inputs, presentations, drivers, pageRange.sinceDay, pageRange.untilDay, resetUsage],
   );
 
   return (
@@ -267,7 +293,7 @@ export function UsageMachinesSection({
       <MachineAccountGrid
         grid={grid}
         identityOf={identities}
-        rangeLabel={`${formatDayShort(range.sinceDay)} to ${formatDayShort(range.untilDay)}`}
+        rangeLabel={followReset ? "Reset window" : rangeLabel}
       />
       <UsageMachines
         inputs={inputs}

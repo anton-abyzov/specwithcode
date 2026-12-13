@@ -41,6 +41,32 @@ const codex = (email: string) =>
 const range = { drivers: new Set<string>(), sinceDay: "2026-11-01", untilDay: "2026-11-30" };
 
 describe("buildAccountGrid", () => {
+  it("uses only the selected days or this machine's per-account reset totals", () => {
+    const accountKey = "claudeAgent:test@example.com";
+    const machines = [
+      {
+        machineId: "a",
+        name: "A",
+        online: true,
+        providers: [claude("test@example.com")],
+        report: report([
+          { accountKey, day: "2026-11-01", costUsd: 80 },
+          { accountKey, day: "2026-11-30", costUsd: 5 },
+        ]),
+      },
+    ];
+    const input = { ...range, sinceDay: "2026-11-30", machines };
+    expect(buildAccountGrid(input).rows[0]?.cells[0]?.usage?.costUsd).toBe(5);
+    expect(
+      buildAccountGrid({
+        ...input,
+        resetUsage: [
+          { accountKey, machineId: "a", tokens: 20, costUsd: 2 },
+          { accountKey, machineId: "b", tokens: 100, costUsd: 10 },
+        ],
+      }).rows[0]?.cells[0]?.usage?.costUsd,
+    ).toBe(2);
+  });
   it("keeps a DeepSeek preset out of the Claude account and column", () => {
     const deep = provider({
       instanceId: "claudeAgent_deepseek",

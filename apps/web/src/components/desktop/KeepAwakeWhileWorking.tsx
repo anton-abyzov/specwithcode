@@ -10,6 +10,9 @@ import { toastManager } from "../ui/toast";
 const KEEP_AWAKE_REASK_MS = 30_000;
 import {
   countLocalWorking,
+  batteryReading,
+  batteryNoticeReady,
+  showsBatteryNotice,
   keepAwakeBatteryNotice,
   makeBatteryNoticeMemory,
 } from "./keepAwake.logic";
@@ -33,19 +36,21 @@ function useBattery(enabled: boolean): {
   const [level, setLevel] = useState<number | null>(null);
   const [charging, setCharging] = useState<boolean | null>(null);
   const [ready, setReady] = useState(false);
+  const supported =
+    typeof (navigator as Navigator & { getBattery?: unknown }).getBattery === "function";
   useEffect(() => {
     if (!enabled) return;
     const getBattery = (navigator as Navigator & { getBattery?: () => Promise<BatteryManagerLike> })
       .getBattery;
-    if (typeof getBattery !== "function") {
-      setReady(true);
-      return;
-    }
+    if (typeof getBattery !== "function") return;
     let battery: BatteryManagerLike | null = null;
     let disposed = false;
+    let hasReading = false;
     const read = () => {
       if (battery === null) return;
-      setLevel(battery.level);
+      const reading = batteryReading(battery.level, battery.charging, hasReading);
+      if (reading !== null) hasReading = true;
+      setLevel(reading);
       setCharging(battery.charging);
       setReady(true);
     };
@@ -58,7 +63,9 @@ function useBattery(enabled: boolean): {
         manager.addEventListener("levelchange", read);
         manager.addEventListener("chargingchange", read);
       })
-      .catch(() => setReady(true));
+      .catch(() => {
+        if (!disposed) setReady(true);
+      });
     return () => {
       disposed = true;
       battery?.removeEventListener("levelchange", read);
@@ -66,7 +73,11 @@ function useBattery(enabled: boolean): {
     };
   }, [enabled]);
   // Whole percent steps, so a tiny drift does not re-send the report.
-  return { level: level === null ? null : Math.round(level * 100) / 100, charging, ready };
+  return {
+    level: level === null ? null : Math.round(level * 100) / 100,
+    charging,
+    ready: ready || !supported,
+  };
 }
 
 /**
@@ -106,16 +117,12 @@ export function KeepAwakeWhileWorking() {
         : 0,
     [enabled, ownConnected, ownEnvironmentId, shells],
   );
-  // The answer remembers the count it was asked for, so a notice never pairs a
-  // new count with an answer about the old one.
-  const [power, setPower] = useState<{
-    holding: boolean;
-    onBattery: boolean;
-    working: number;
-  } | null>(null);
+  // Changes between positive counts only affect notice wording. They must
+  // not restart the timer that resolves an initially unknown battery level.
+  const active = working > 0;
   const report = useMemo(
     () => ({
-      active: working > 0,
+      active,
       onBattery: policy,
       batteryFloorPercent: floorPercent,
       // Always the real level: the desktop app ignores it on a power adapter
@@ -124,19 +131,30 @@ export function KeepAwakeWhileWorking() {
       // A charging change re-sends, so the answer follows an unplug.
       charging,
     }),
-    [working, policy, floorPercent, batteryLevel, charging],
+    [active, policy, floorPercent, batteryLevel, charging],
   );
 
+  // Only the answer to this exact report may consume a notice. An earlier
+  // answer can arrive before the first battery reading or a floor crossing.
+  const [power, setPower] = useState<{
+    holding: boolean;
+    onBattery: boolean;
+    report: typeof report;
+    first: boolean;
+  } | null>(null);
   useEffect(() => {
     const bridge = window.desktopBridge;
     let current = true;
     // A re-send replaces this window's report; the hold is never dropped in
     // between, so a battery reading change does not restart it.
+    let sequence = 0;
     const send = () => {
+      const request = ++sequence;
       void bridge
         ?.setKeepAwake?.(report)
         .then((state) => {
-          if (current && state) setPower({ ...state, working });
+          if (current && request === sequence && state)
+            setPower({ ...state, report, first: request === 1 });
         })
         .catch(() => undefined);
     };
@@ -149,7 +167,7 @@ export function KeepAwakeWhileWorking() {
       current = false;
       window.clearInterval(timer);
     };
-  }, [report, working]);
+  }, [report]);
 
   // Let go when the window stops caring: the setting goes off or it unmounts.
   useEffect(() => {
@@ -161,29 +179,28 @@ export function KeepAwakeWhileWorking() {
 
   const memory = useRef(makeBatteryNoticeMemory());
   const shownToast = useRef<ReturnType<typeof toastManager.add> | null>(null);
-  // One window speaks for the app: project and installed-page windows stay quiet.
+  // Each workspace window tracks its own unplug session.
   const role = window.desktopBridge?.getWindowRole?.();
-  const speaks = role !== "project" && role !== "artifact-app" && role !== "screen-viewer";
+  const speaks = showsBatteryNotice(role);
   useEffect(() => {
     const closeShown = () => {
       if (shownToast.current !== null) toastManager.close(shownToast.current);
       shownToast.current = null;
     };
-    if (power === null) return;
+    if (power === null || power.report !== report) return;
     // Any answer that says plugged in ends the battery session, whatever count it was for.
     if (!power.onBattery) {
       memory.current.pluggedIn();
       closeShown();
       return;
     }
-    if (power.working !== working) return;
     if (working === 0) {
       closeShown();
       return;
     }
     // Wait for the battery reading, so a first answer made without it never
     // says the wrong thing.
-    if (!speaks || !batteryReady) return;
+    if (!speaks || !batteryReady || !batteryNoticeReady(report, power)) return;
     const notice = keepAwakeBatteryNotice({
       onBattery: power.onBattery,
       holding: power.holding,
@@ -206,7 +223,7 @@ export function KeepAwakeWhileWorking() {
       },
     });
     shownToast.current = id;
-  }, [power, working, machine, speaks, batteryReady]);
+  }, [power, report, working, machine, speaks, batteryReady]);
 
   return null;
 }

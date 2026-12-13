@@ -74,7 +74,11 @@ export function skillAvailabilityState(input: {
       row,
     };
   const versions = [
-    ...new Set(row.providers.map((presence) => presence.fileVersion).filter(Boolean)),
+    ...new Set(
+      row.providers
+        .map((presence) => presence.pluginVersion ?? presence.fileVersion)
+        .filter(Boolean),
+    ),
   ];
   const version = versions.length ? versions.join(" / ") : row.lock?.version;
   return {
@@ -134,7 +138,7 @@ function AvailabilityMachine({
   }, [connected, projectId, controls.environmentId, controls.row.lock?.skillId, query.refresh]);
   const state = skillAvailabilityState({
     connected,
-    error: query.error,
+    error: query.error ?? (query.isFailure ? "Connection interrupted" : null),
     successful: query.isSuccess,
     pending: query.isPending,
     snapshot: query.data,
@@ -176,7 +180,9 @@ function AvailabilityMachine({
                   <span>{agent.label}</span>
                   <span className="text-muted-foreground">
                     {agent.enabled ? "Available to agent" : "Disabled"}
-                    {agent.fileVersion ? ` · v${agent.fileVersion}` : ""}
+                    {(agent.pluginVersion ?? agent.fileVersion)
+                      ? ` · v${agent.pluginVersion ?? agent.fileVersion}`
+                      : ""}
                   </span>
                 </li>
               ))}

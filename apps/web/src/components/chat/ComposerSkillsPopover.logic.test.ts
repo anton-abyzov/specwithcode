@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import type { TimelineEntry } from "../../session-logic";
 import {
+  composerInventoryRead,
   buildComposerSkillGroups,
   COMPOSER_SKILLS_PAGE_SIZE,
   composerSkillCatalog,
@@ -18,6 +19,23 @@ import {
   sessionSkillUsesKey,
   skillTokensInText,
 } from "./ComposerSkillsPopover.logic";
+
+it("drops stale scope and unlocks Rescan on a transport failure even with cached data", () => {
+  const query = { data: "old", isFailure: false, dataUpdatedAt: 1 };
+  expect(composerInventoryRead(query, 2, true)).toEqual({
+    snapshot: null,
+    snapshotPending: true,
+    awaitingServer: true,
+  });
+  expect(composerInventoryRead({ ...query, isFailure: true }, 2, true)).toEqual({
+    snapshot: null,
+    snapshotPending: false,
+    awaitingServer: false,
+  });
+  expect(composerInventoryRead({ ...query, data: "new", dataUpdatedAt: 3 }, 2, true).snapshot).toBe(
+    "new",
+  );
+});
 
 const skill = (fields: Partial<ServerProviderSkill> & { name: string }): ServerProviderSkill =>
   ({

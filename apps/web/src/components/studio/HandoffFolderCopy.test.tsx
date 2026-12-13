@@ -1627,6 +1627,34 @@ it("says a re-compare after a choice shows the plan again instead of promising a
   expect(container.textContent).not.toContain("Copying starts on its own");
 });
 
+it("keeps the replacement choice for explicit review when the click saw no destination revision", async () => {
+  measuredWithoutSecrets();
+  statuses = [
+    copyStatus("previewed", {
+      destinationRevision: undefined,
+      rows: [filesConflict([{ id: "a.txt", decision: null }], 0)],
+      totals: counted(1, 1),
+    }),
+    copyStatus("previewed", {
+      rows: [
+        { ...filesConflict([{ id: "a.txt", decision: "take-theirs" }], 0), needsDecision: false },
+      ],
+      totals: counted(1, 0),
+      previewRevision: "refreshed",
+    }),
+    copyStatus("applied"),
+  ];
+  await mount();
+  await click("Copy to Kiosk D");
+  await click("Replace everything");
+  expect(names()).not.toContain("copyApprove");
+  expect(pointerNow()).not.toHaveProperty("replaceAll");
+  await click("Copy with my choices");
+  expect(state.calls.find(([name]) => name === "copyApprove")?.[1]).toMatchObject({
+    input: { previewRevision: "refreshed" },
+  });
+});
+
 it("says Replace all compares again and then copies with every conflict replaced", async () => {
   measuredWithoutSecrets();
   statuses = [

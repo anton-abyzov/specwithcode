@@ -595,11 +595,7 @@ export function NewTaskDraftScreen(props: {
 
   const { beginEditingPendingTask, cancelEditingPendingTask, editingPendingTask, openDraft } = flow;
   // A Draft row opens its own draft; a fresh New Task never reuses one.
-  // Drafts hydrate from disk and projects arrive with the shell snapshot, so
-  // on a cold launch the draft or its project can be missing for a moment;
-  // wait for hydration and retry while projects load. Attempt each id once
-  // after that so a draft discarded mid-session does not keep bouncing to
-  // the picker.
+  // Wait for disk hydration only. A saved project can be absent indefinitely.
   const attemptedDraftIdRef = useRef<string | null>(null);
   useEffect(() => {
     if (!props.draftId || props.pendingTaskId) {
@@ -618,18 +614,13 @@ export function NewTaskDraftScreen(props: {
         attemptedDraftIdRef.current = draftId;
         return;
       }
-      if (getComposerDraftSnapshot(draftId).project !== undefined && projects.length === 0) {
-        // The draft exists; its project has not arrived yet. Retry on the
-        // next projects change instead of giving up.
-        return;
-      }
       attemptedDraftIdRef.current = draftId;
       navigation.dispatch(StackActions.replace("NewTask"));
     });
     return () => {
       cancelled = true;
     };
-  }, [navigation, openDraft, projects, props.draftId, props.pendingTaskId]);
+  }, [navigation, openDraft, props.draftId, props.pendingTaskId]);
 
   const attemptedPendingTaskIdRef = useRef<string | null>(null);
   useEffect(() => {

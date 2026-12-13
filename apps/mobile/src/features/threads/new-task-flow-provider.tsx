@@ -126,6 +126,7 @@ import {
   newTaskProjectUnavailableReason,
   resolveNewTaskEnvironment,
   resolveEnvironmentProjectMatch,
+  restoreDraftProjectContext,
   retainNewTaskProjectContext,
 } from "./new-task-project-selection";
 import { resolveProjectThreadCreationBranch } from "./projectThreadCreationValidation";
@@ -810,30 +811,18 @@ export function NewTaskFlowProvider(props: React.PropsWithChildren) {
     [carryDraftContentTo],
   );
 
-  const openDraft = useCallback(
-    (draftKey: string): boolean => {
-      const draft = appAtomRegistry.get(composerDraftsAtom)[draftKey];
-      const stamp = draft?.project;
-      if (!isNewTaskDraftKey(draftKey) || !stamp) {
-        return false;
-      }
-      // The stamped project must be loaded: selectedProject falls back to
-      // the environment's first project otherwise, and the draft would be
-      // sent somewhere the user never chose.
-      const projectLoaded = projects.some(
-        (project) =>
-          project.environmentId === stamp.environmentId && project.id === stamp.projectId,
-      );
-      if (!projectLoaded) {
-        return false;
-      }
-      setActiveDraftKey(draftKey);
-      setSelectedEnvironmentId(stamp.environmentId);
-      setSelectedProjectKey(scopedProjectKey(stamp.environmentId, stamp.projectId));
-      return true;
-    },
-    [projects],
-  );
+  const openDraft = useCallback((draftKey: string): boolean => {
+    const stamp = appAtomRegistry.get(composerDraftsAtom)[draftKey]?.project;
+    if (!isNewTaskDraftKey(draftKey) || !stamp) {
+      return false;
+    }
+    // Bind the saved identity immediately. Only a live match can enable Start.
+    setRetainedSelectedProject((previous) => restoreDraftProjectContext(stamp, previous));
+    setActiveDraftKey(draftKey);
+    setSelectedEnvironmentId(stamp.environmentId);
+    setSelectedProjectKey(scopedProjectKey(stamp.environmentId, stamp.projectId));
+    return true;
+  }, []);
 
   const selectEnvironment = useCallback(
     (environmentId: EnvironmentId) => {

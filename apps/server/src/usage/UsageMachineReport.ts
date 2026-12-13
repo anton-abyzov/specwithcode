@@ -17,6 +17,7 @@
  * @module usage/UsageMachineReport
  */
 import {
+  ClaudeSettings,
   ModelSelection,
   ProviderDriverKind,
   TurnTokenUsage,
@@ -50,12 +51,17 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { writeFileStringAtomically } from "../atomicWrite.ts";
 import * as ServerConfig from "../config.ts";
 import { RpcInstrumentation } from "../observability/RpcInstrumentation.ts";
+import { HostProcessEnvironment } from "@specweave-studio/shared/hostProcess";
+import { claudeAccountConfigPath } from "../provider/loginWatch.ts";
+import { resolveClaudeHomePath } from "../provider/Drivers/ClaudeHome.ts";
+import { mergeProviderInstanceEnvironment } from "../provider/ProviderInstanceEnvironment.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { reportingDriver, readRecordedTurns, uniqueTurns } from "./recordedUsage.ts";
@@ -66,7 +72,7 @@ import {
   decodeSessionOwnersFile,
   encodeSessionOwnersFile,
   learnOwnersFromVotes,
-  learnSignedInOwner,
+  observeSignedInOwner,
   parseSessionOwner,
   signedInOwnerOf,
 } from "./claudeSessionOwners.ts";
@@ -163,6 +169,80 @@ export const make = Effect.gen(function* () {
   let version = 0;
   let savedVersion = 0;
 
+  const ownerLock = yield* Semaphore.make(1);
+  let ownerVersion = 0;
+  let savedOwnerVersion = 0;
+  const saveOwners = ownerLock.withPermit(
+    Effect.gen(function* () {
+      if (ownerVersion === savedOwnerVersion) return;
+      const writing = ownerVersion;
+      yield* writeFileStringAtomically({
+        filePath: ownersPath,
+        contents: encodeSessionOwnersFile(sessionOwners),
+      }).pipe(
+        Effect.provideService(FileSystem.FileSystem, fs),
+        Effect.provideService(Path.Path, path),
+        Effect.tap(() =>
+          Effect.sync(() => {
+            savedOwnerVersion = writing;
+          }),
+        ),
+        Effect.catchCause((cause) => {
+          return Effect.logWarning("could not save Claude session owners", { cause });
+        }),
+      );
+    }),
+  );
+
+  const hostEnvironment = yield* HostProcessEnvironment;
+  const decodeClaude = Schema.decodeOption(ClaudeSettings);
+  // Observe sign-ins even when this machine has no transcripts and never opens Usage.
+  const observeOwners = (current: ReadonlyArray<ServerProvider>) =>
+    Effect.gen(function* () {
+      const signedIn = current.filter(
+        (provider) =>
+          provider.driver === "claudeAgent" &&
+          !isDeepSeekUsageSource(provider) &&
+          provider.auth.status === "authenticated" &&
+          provider.auth.email,
+      );
+      if (!signedIn.length) return;
+      const config = yield* settings.getSettings;
+      for (const provider of signedIn) {
+        const explicit = config.providerInstances[provider.instanceId];
+        if (explicit ? explicit.driver !== "claudeAgent" : provider.instanceId !== "claudeAgent")
+          continue;
+        const decoded = decodeClaude(
+          explicit ? (explicit.config ?? {}) : config.providers.claudeAgent,
+        );
+        if (Option.isNone(decoded)) continue;
+        const environment = mergeProviderInstanceEnvironment(
+          explicit?.environment,
+          hostEnvironment,
+        );
+        const home = yield* resolveClaudeHomePath(decoded.value, environment).pipe(
+          Effect.provideService(Path.Path, path),
+        );
+        // Match ClaudeDriver. An old file inside the default .claude directory
+        // must never shadow the active account in the user's home.
+        const accountPath = yield* claudeAccountConfigPath(
+          decoded.value.homePath.trim() || environment.CLAUDE_CONFIG_DIR?.trim() ? home : undefined,
+        ).pipe(Effect.provideService(Path.Path, path));
+        const account = signedInOwnerOf(
+          yield* fs.readFileString(accountPath).pipe(Effect.orElseSucceed(() => "")),
+        );
+        if (
+          observeSignedInOwner(
+            sessionOwners,
+            account,
+            provider.auth.email,
+            usageAccountKey(provider),
+          )
+        )
+          ownerVersion += 1;
+      }
+    }).pipe(Effect.ignoreCause({ log: true }));
+
   const sight = (current: ReadonlyArray<ServerProvider>) =>
     Effect.gen(function* () {
       const now = yield* Clock.currentTimeMillis;
@@ -178,6 +258,8 @@ export const make = Effect.gen(function* () {
           version += 1;
         }
       }
+      yield* observeOwners(current);
+      yield* saveOwners;
     });
 
   const flush = Effect.gen(function* () {
@@ -227,11 +309,10 @@ export const make = Effect.gen(function* () {
   });
 
   // The registry stream carries changes only, so seed it with what is there now.
-  yield* Stream.concat(Stream.fromEffect(providers.getProviders), providers.streamChanges).pipe(
-    Stream.runForEach(sight),
-    Effect.ignoreCause({ log: true }),
-    Effect.forkScoped,
-  );
+  const sightings = yield* Stream.concat(
+    Stream.fromEffect(providers.getProviders),
+    providers.streamChanges,
+  ).pipe(Stream.runForEach(sight), Effect.ignoreCause({ log: true }), Effect.forkScoped);
   let ticks = 0;
   const ticker = yield* Effect.forever(
     // A quiet registry still means the same accounts are signed in.
@@ -249,8 +330,14 @@ export const make = Effect.gen(function* () {
       Effect.andThen(flush),
     ),
   ).pipe(Effect.forkScoped);
-  // Stop the periodic save first, so the last save is never cut short by it.
-  yield* Effect.addFinalizer(() => Fiber.interrupt(ticker).pipe(Effect.andThen(flush)));
+  // Stop both writers before retrying outstanding writes, including after sign-out.
+  yield* Effect.addFinalizer(() =>
+    Fiber.interrupt(sightings).pipe(
+      Effect.andThen(Fiber.interrupt(ticker)),
+      Effect.andThen(saveOwners),
+      Effect.andThen(flush),
+    ),
+  );
 
   const failed = (detail: string) => (cause: unknown) =>
     new UsageReadError({ reason: "scanFailed", detail, cause });
@@ -304,25 +391,6 @@ export const make = Effect.gen(function* () {
         }
       }
       return { found, changed };
-    });
-
-  /**
-   * Who the home of a Claude folder says is signed in: `<home>/.claude.json`,
-   * or `~/.claude.json` beside the default `~/.claude`.
-   */
-  const signedInOwnerAt = (projectsDir: string) =>
-    Effect.gen(function* () {
-      const home = path.dirname(projectsDir);
-      const candidates = [path.join(home, ".claude.json")];
-      if (path.basename(home) === ".claude") {
-        candidates.push(path.join(path.dirname(home), ".claude.json"));
-      }
-      for (const candidate of candidates) {
-        const raw = yield* fs.readFileString(candidate).pipe(Effect.orElseSucceed(() => ""));
-        const owner = signedInOwnerOf(raw);
-        if (owner !== null) return owner;
-      }
-      return null;
     });
 
   const read = Effect.fn("UsageMachineReport.read")(function* (input: UsageMachineReportInput) {
@@ -462,10 +530,7 @@ export const make = Effect.gen(function* () {
       ownedSessions,
     });
 
-    const claudeSources = new Map<
-      number,
-      { readonly dir: string; readonly instanceIds: readonly string[] }
-    >();
+    const claudeSources = new Map<number, string>();
     yield* usage.visitRecords(
       { sinceDay: scanSinceDay, untilDay: input.untilDay, timeZone: input.timeZone },
       {
@@ -475,7 +540,7 @@ export const make = Effect.gen(function* () {
           if (source.provider === "cursor") return;
           const ownedBySession = source.provider === "claude";
           if (ownedBySession) {
-            claudeSources.set(index, { dir: source.dir, instanceIds: source.instanceIds });
+            claudeSources.set(index, source.dir);
           }
           builder.setSource(index, {
             ownedBySession,
@@ -549,20 +614,9 @@ export const make = Effect.gen(function* () {
     for (const [index, sessions] of builder.ownedSessions()) {
       const source = claudeSources.get(index);
       if (source === undefined) continue;
-      const { found, changed } = yield* ownersIn(source.dir, sessions);
+      const { found, changed } = yield* ownersIn(source, sessions);
       ownerBySession.set(index, found);
       if (changed) ownersChanged = true;
-      const signedIn = yield* signedInOwnerAt(source.dir);
-      if (signedIn === null) continue;
-      for (const instanceId of source.instanceIds) {
-        const provider = instances.get(instanceId);
-        // Only when the file and the instance agree on who is signed in.
-        if (provider?.auth.status !== "authenticated") continue;
-        if (provider.auth.email?.trim().toLowerCase() !== signedIn.email) continue;
-        if (learnSignedInOwner(sessionOwners, signedIn.owner, usageAccountKey(provider))) {
-          ownersChanged = true;
-        }
-      }
     }
     const votes = new Map<string, Map<string, number>>();
     for (const vote of builder.sessionVotes()) {
@@ -573,18 +627,8 @@ export const make = Effect.gen(function* () {
       votes.set(owner, byAccount);
     }
     if (learnOwnersFromVotes(sessionOwners, votes)) ownersChanged = true;
-    if (ownersChanged) {
-      yield* writeFileStringAtomically({
-        filePath: ownersPath,
-        contents: encodeSessionOwnersFile(sessionOwners),
-      }).pipe(
-        Effect.provideService(FileSystem.FileSystem, fs),
-        Effect.provideService(Path.Path, path),
-        Effect.catchCause((cause) =>
-          Effect.logWarning("could not save Claude session owners", { cause }),
-        ),
-      );
-    }
+    if (ownersChanged) ownerVersion += 1;
+    yield* saveOwners;
 
     // What the owner's other machines saw signed in (ClaudeOwnerSync keeps it).
     const sharedOwners = decodeSharedOwnersFile(

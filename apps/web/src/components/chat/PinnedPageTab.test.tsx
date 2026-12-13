@@ -41,6 +41,7 @@ vi.mock("~/assets/assetUrls", () => ({
 }));
 vi.mock("~/state/filesystem", () => ({ useFilesystemReadAccess: () => ({ canReadFiles: false }) }));
 vi.mock("../artifactApps/InstallAsAppButton", () => ({ InstallAsAppButton: () => null }));
+vi.mock("../files/HtmlFileScriptsNotice", () => ({ HtmlFileScriptsNotice: () => null }));
 vi.mock("~/viewerOverlayStore", () => ({
   useViewerOverlay: () => null,
   useViewerOverlayStore: { getState: () => ({ setThreadCollapsed: () => undefined }) },

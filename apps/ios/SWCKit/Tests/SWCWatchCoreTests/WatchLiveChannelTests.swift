@@ -350,3 +350,111 @@ extension WatchLiveChannelTests {
     channel.cancel()
   }
 }
+
+extension WatchLiveChannelTests {
+  @Test(arguments: [true, false])
+  func inactiveLossWaitsForBothSignalsAndRejectsOldSamples(sceneFirst: Bool) async throws {
+    let phone = HeldWatchExchange()
+    let channel = WatchLiveChannel(exchange: phone.exchange)
+    let audio = RecoveryAudio()
+    let turn = LiveTurn(transport: RelayLiveTransport(channel: channel), microphone: audio, playback: audio)
+    defer { turn.stop() }
+    channel.onRecoveryChange = { [weak turn] paused in
+      if paused { turn?.pauseForLink() } else { try? turn?.resumeAfterLink() }
+    }
+    _ = try await turn.start(.init(turnId: "watch", surface: .watch))
+    let stale = try #require(audio.samples)
+    let deadline = ContinuousClock.now + .seconds(3)
+    while await phone.waiting == nil, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
+    try #require(await phone.waiting != nil)
+    stale(Array(repeating: 2, count: 4800))
+    channel.sceneChanged(active: false)
+    channel.reachabilityChanged(false)
+    #expect(audio.samples == nil)
+    await phone.releaseAnswer()
+    try await Task.sleep(for: .milliseconds(400))
+    if sceneFirst { channel.sceneChanged(active: true) } else { channel.reachabilityChanged(true) }
+    try await Task.sleep(for: .milliseconds(350))
+    #expect(await phone.batches == [[]])
+    #expect(audio.playing == 0)
+    #expect(audio.starts == 1)
+    for _ in 0..<4 {
+      channel.sceneChanged(active: true)
+      channel.reachabilityChanged(true)
+    }
+    while audio.starts < 2, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
+    #expect(audio.starts == 2)
+    stale(Array(repeating: 3, count: 4800))
+    audio.samples?(Array(repeating: 4, count: 4800))
+    while await phone.batches.flatMap({ $0 }).isEmpty, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
+    let frames = await phone.batches.flatMap { $0 }
+    #expect(!frames.isEmpty)
+    for frame in frames {
+      guard case let .audio(_, pcm) = frame else { Issue.record("Unexpected control"); continue }
+      #expect(pcm.first == 4)
+    }
+  }
+
+  @Test(arguments: [true, false])
+  func inactiveExpiryOrStopCannotWakeTheMicrophone(stop: Bool) async throws {
+    let phone = RecoveryProbe()
+    let channel = WatchLiveChannel(recoveryLimit: .milliseconds(450), exchange: phone.exchange)
+    var changes: [Bool] = []
+    var ended = false
+    channel.onRecoveryChange = { changes.append($0) }
+    _ = try await channel.open(.init(turnId: "watch", surface: .watch)) {
+      if case .ended = $0 { ended = true }
+    }
+    channel.sceneChanged(active: false)
+    try await Task.sleep(for: .milliseconds(200))
+    #expect(changes == [true])
+    if stop { channel.cancel() }
+    try await Task.sleep(for: .milliseconds(450))
+    channel.sceneChanged(active: true)
+    channel.reachabilityChanged(true)
+    try await Task.sleep(for: .milliseconds(100))
+    #expect(ended == !stop)
+    #expect(changes == [true])
+    #expect(await phone.polls == 1)
+    #expect(await phone.ends == 1)
+  }
+
+  @Test func aTerminalProbeNeverResumesAudio() async throws {
+    let phone = RecoveryProbe()
+    let channel = WatchLiveChannel(exchange: phone.exchange)
+    var changes: [Bool] = []
+    var ended = false
+    channel.onRecoveryChange = { changes.append($0) }
+    _ = try await channel.open(.init(turnId: "watch", surface: .watch)) {
+      if case .ended = $0 { ended = true }
+    }
+    let deadline = ContinuousClock.now + .seconds(3)
+    while await phone.pending == nil, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
+    await phone.reply(.messages([.ended(reason: nil)]))
+    while !ended, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
+    #expect(ended)
+    #expect(changes == [true])
+  }
+}
+
+extension WatchLiveChannelTests {
+  @Test func flappingReachabilityCannotExtendTheProbeBudget() async throws {
+    let phone = BreakingPhone()
+    let channel = WatchLiveChannel(exchange: phone.exchange)
+    var probes = 0
+    var ended = false
+    channel.record = { kind, _ in if kind == .probe { probes += 1 } }
+    _ = try await channel.open(.init(turnId: "watch", surface: .watch)) {
+      if case .ended = $0 { ended = true }
+    }
+    let deadline = ContinuousClock.now + .seconds(2)
+    while !ended, ContinuousClock.now < deadline {
+      try await Task.sleep(for: .milliseconds(50))
+      channel.reachabilityChanged(false)
+      channel.reachabilityChanged(true)
+    }
+    #expect(ended)
+    #expect(probes == 5)
+    channel.cancel()
+  }
+}

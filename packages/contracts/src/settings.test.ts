@@ -424,6 +424,17 @@ describe("ClientSettings browser recording frame rate", () => {
   });
 });
 
+describe("ClientSettings ambient glow", () => {
+  it("keeps existing profiles off and validates each preference", () => {
+    expect(decodeClientSettings({}).ambientGlow).toBe("off");
+    for (const ambientGlow of ["off", "subtle", "rich"]) {
+      expect(decodeClientSettings({ ambientGlow }).ambientGlow).toBe(ambientGlow);
+      expect(decodeClientSettingsPatch({ ambientGlow }).ambientGlow).toBe(ambientGlow);
+    }
+    expect(() => decodeClientSettingsPatch({ ambientGlow: "invalid" })).toThrow();
+  });
+});
+
 describe("ClientSettings glass opacity", () => {
   it.each([39, 101, 72.5])("rejects an invalid glass opacity: %s", (value) => {
     expect(() => decodeClientSettings({ glassOpacity: value })).toThrow();
