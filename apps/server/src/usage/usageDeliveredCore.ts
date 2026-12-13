@@ -67,7 +67,7 @@ export interface DeliveredCostRow {
 
 // Both stages must preserve the same agent identity. The final report
 // cannot separate costs already combined while reading recorded turns.
-function deliveredModelKey(row: DeliveredCostRow): string {
+function deliveredModelKey(row: DeliveredCostRow | UsageDeliveredModelCost): string {
   return `${row.driver}\u0000${row.provider ?? ""}\u0000${row.model}\u0000${row.instanceIconUrl ?? ""}\u0000${row.instanceName ?? ""}`;
 }
 
@@ -609,6 +609,20 @@ export function buildDeliveredReport(input: DeliveredInput): DeliveredBody {
     const created = facts.createdAt === null ? Number.NaN : Date.parse(facts.createdAt);
     const createdBefore =
       !Number.isNaN(created) && !Number.isNaN(sinceMs) && toDay(created) < input.sinceDay;
+    const byModel = total.byModel();
+    const named = threadEntries(
+      threads.values(),
+      input.threads,
+      USAGE_DELIVERED_THREADS_PER_INCREMENT,
+    );
+    const namedIds = new Set(named.map((entry) => entry.threadId));
+    const indexes = new Map(byModel.map((model, index) => [deliveredModelKey(model), index]));
+    // Keep unnamed threads anonymous, but count each once even if several models match.
+    const omittedThreadModels = [...threads.values()]
+      .filter((bucket) => !namedIds.has(bucket.threadId))
+      .map((bucket) =>
+        bucket.cost.byModel().map((model) => indexes.get(deliveredModelKey(model))!),
+      );
     increments.push({
       projectId,
       incrementId,
@@ -628,12 +642,9 @@ export function buildDeliveredReport(input: DeliveredInput): DeliveredBody {
           .length,
       },
       cost: total.cost(),
-      byModel: total.byModel(),
-      threads: threadEntries(
-        threads.values(),
-        input.threads,
-        USAGE_DELIVERED_THREADS_PER_INCREMENT,
-      ),
+      byModel,
+      threads: named,
+      ...(omittedThreadModels.length ? { omittedThreadModels } : {}),
       threadCount: threads.size,
     });
   }

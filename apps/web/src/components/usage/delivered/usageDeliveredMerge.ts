@@ -278,7 +278,6 @@ export function mergeDelivered(
     }
   }
 
-  const sinceDay = reports[0]?.report.sinceDay ?? "";
   const increments: MergedIncrement[] = [];
   for (const [key, { entries, project }] of merged) {
     const byModel = mergeModels(
@@ -316,10 +315,8 @@ export function mergeDelivered(
       pullRequests: [
         ...new Set(entries.flatMap(({ increment }) => increment.pullRequests)),
       ].toSorted((left, right) => left - right),
-      startedBeforeRange: entries.some(
-        ({ increment }) =>
-          increment.createdAt !== null && increment.createdAt.slice(0, 10) < sinceDay,
-      ),
+      // The server sets createdAt only for work begun before the requested local day.
+      startedBeforeRange: entries.some(({ increment }) => increment.createdAt !== null),
       tasks: {
         total: Math.max(...entries.map(({ increment }) => increment.tasks.total)),
         done: Math.max(...entries.map(({ increment }) => increment.tasks.done)),
@@ -328,9 +325,24 @@ export function mergeDelivered(
       cost,
       byModel,
       threads,
-      threadCount: narrowsModels(filters)
-        ? threads.length
-        : entries.reduce((sum, { increment }) => sum + increment.threadCount, 0),
+      threadCount: entries.reduce((sum, { increment }) => {
+        if (
+          !narrowsModels(filters) ||
+          increment.byModel.every((model) => keepsModel(model, filters))
+        )
+          return sum + increment.threadCount;
+        const named = increment.threads.filter((thread) =>
+          thread.byModel.some((model) => keepsModel(model, filters)),
+        ).length;
+        const omitted =
+          increment.omittedThreadModels?.filter((indexes) =>
+            indexes.some((index) => {
+              const model = increment.byModel[index];
+              return model !== undefined && keepsModel(model, filters);
+            }),
+          ).length ?? 0;
+        return sum + named + omitted;
+      }, 0),
       machines: [...new Set(entries.map(({ machine }) => machine))],
       deliveredInRange: entries.some(({ increment }) => increment.deliveredInRange),
     });

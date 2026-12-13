@@ -361,6 +361,7 @@ describe("buildDeliveredReport", () => {
     const increment = body.increments[0]!;
     expect(increment.threads).toHaveLength(USAGE_DELIVERED_THREADS_PER_INCREMENT);
     expect(increment.threadCount).toBe(USAGE_DELIVERED_THREADS_PER_INCREMENT + 3);
+    expect(increment.omittedThreadModels).toEqual([[0], [0], [0]]);
     expect(increment.threads[0]!.threadId).toBe(`inc-${USAGE_DELIVERED_THREADS_PER_INCREMENT + 2}`);
     expect(body.otherThreads.threads).toHaveLength(USAGE_DELIVERED_OTHER_THREADS_NAMED);
     expect(body.otherThreads.threadCount).toBe(USAGE_DELIVERED_OTHER_THREADS_NAMED + 5);
