@@ -350,6 +350,46 @@ it.layer(NodeServices.layer)("project overrides applied before they are saved", 
     }).pipe(Effect.provide(layerSettingsHome())),
   );
 
+  it.effect("keeps the saved journal id through an upgrade after journal cleanup", () =>
+    Effect.gen(function* () {
+      const { settingsPath } = yield* ServerConfig.ServerConfig;
+      const fs = yield* FileSystem.FileSystem;
+      // A previous release saved the project seed and removed its journal.
+      const id = "b9dfc925-772c-408c-84e3-c72b255f9490";
+      yield* fs.writeFileString(
+        settingsPath,
+        JSON.stringify({
+          projectSettingsSimplified: true,
+          savedProjectSettingsJournal: id,
+          providers: Object.fromEntries(
+            ServerSettingsModule.DISCOVERABLE_PROVIDER_DRIVERS.map((driver) => [
+              driver,
+              { enabled: false },
+            ]),
+          ),
+        }),
+      );
+      assert.isFalse(yield* journalExists);
+
+      yield* Effect.gen(function* () {
+        const service = yield* ServerSettingsModule.ServerSettingsService;
+        yield* service.start;
+        const read = fs
+          .readFileString(settingsPath)
+          .pipe(Effect.map((raw) => JSON.parse(raw) as Record<string, unknown>));
+        const migrated = yield* read;
+        assert.isTrue(migrated.threadModelModeMigrated);
+        assert.equal(migrated.savedProjectSettingsJournal, id);
+        yield* service.updateSettings({
+          projectSettingsOverrideChanges: { [first]: { set: { threadModelMode: "model" } } },
+        });
+        assert.equal((yield* read).savedProjectSettingsJournal, id);
+        assert.equal((yield* savedOverrides)[first]?.threadModelMode, "model");
+        assert.isFalse(yield* journalExists);
+      }).pipe(Effect.scoped, Effect.provide(layerSettingsService(makeProbe())));
+    }).pipe(Effect.provide(layerSettingsHome())),
+  );
+
   it.effect("replay a journal from an older app, skipping a line cut short by a crash", () =>
     Effect.gen(function* () {
       const serverConfig = yield* ServerConfig.ServerConfig;
