@@ -153,3 +153,22 @@
     --glass-saturation: 1;
   }
 }
+
+/* Unavailable destinations still describe their prerequisites on focus.
+   Keep their labels legible and reserve the faded treatment for the icon. */
+html:is(:not([data-theme-id]), [data-theme-id=""]) [data-surface-launcher-keys] {
+  & [aria-disabled="true"] {
+    color: var(--contrast-muted-foreground);
+    opacity: 1;
+  }
+
+  & [aria-disabled="true"] svg {
+    opacity: 0.65;
+  }
+
+  &:focus-visible,
+  & [aria-disabled="true"]:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: -2px;
+  }
+}
