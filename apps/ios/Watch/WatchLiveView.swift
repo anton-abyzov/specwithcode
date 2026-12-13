@@ -31,13 +31,9 @@ struct WatchLiveView: View {
       run.start()
     }
     .onDisappear { run.end(.leftScreen) }
-    // A lowered wrist no longer ends a running conversation (1742 AC-05):
-    // background audio keeps the app going. Only a start still waiting ends.
-    // `.inactive` is a permission sheet, a notification or a glance away,
-    // and ends nothing.
-    .onChange(of: phase) { _, value in
-      run.trace?.add(.scene, value == .active ? 1 : value == .background ? 0 : 2)
-      if value == .background { run.wentToBackground() } else if value == .active { run.cameBack() }
+    // Audio can keep running after the companion stops accepting messages.
+    .onChange(of: phase, initial: true) { _, value in
+      run.sceneChanged(value)
     }
     // The system posts this on its own thread; the closure runs on the main actor.
     .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification).receive(on: DispatchQueue.main)) { note in
@@ -63,14 +59,18 @@ private final class WatchLiveRun {
   /// The screen is off now, with the conversation still running.
   private var wentDark = false
 
+  private var active = true
+  private var pausedInBackground = false
+
   func start() {
-    guard !busy else { return }
+    guard active, !busy else { return }
     let id = UUID()
     attempt = id
     let trace = WatchTraceRecorder(check: false)
     self.trace = trace
     busy = true
     wentDark = false
+    pausedInBackground = false
     began = .now
     status = "Connecting…"
     Self.log.info("live start")
@@ -91,9 +91,21 @@ private final class WatchLiveRun {
         let channel = WatchLiveChannel { try await connection.exchange($0) }
         WatchLiveConnection.active = channel
         channel.record = trace.add
-        channel.onRecoveryChange = { [weak self] recovering in
+        channel.sceneChanged(active: active)
+        channel.onRecoveryChange = { [weak self, weak audio] recovering in
           guard let self, self.attempt == id, self.busy else { return }
-          self.status = recovering ? "Reconnecting. Please wait to speak." : "Listening again. Repeat anything missed."
+          if recovering {
+            self.listening = false
+            self.turn?.pauseForLink()
+            self.showPause()
+          } else {
+            do { try self.turn?.resumeAfterLink() } catch { return }
+            guard self.attempt == id else { return }
+            self.turn?.allowLevelInterrupt = audio?.echoCancelled == true
+            self.pausedInBackground = false
+            self.listening = true
+            self.status = "Listening again. Repeat anything missed."
+          }
           Self.log.notice("live reconnecting: \(recovering, privacy: .public) after \(self.seconds, privacy: .public) s")
         }
         let playback = WatchBufferedPlayback(audio)
@@ -143,19 +155,35 @@ private final class WatchLiveRun {
     }
   }
 
-  func wentToBackground() {
-    guard busy else { return }
-    // Still connecting with the screen off: nothing is running to keep.
-    if listening { wentDark = true } else { finish(.leftScreen, "The Watch screen turned off before live voice connected. Start again.") }
+  private func showPause() {
+    if !active, !pausedInBackground {
+      pausedInBackground = true
+      Haptics.play(.needsYou)
+    }
+    status = active ? "Reconnecting. Microphone paused." : "Raise your wrist to continue. Microphone paused."
   }
 
-  func cameBack() { wentDark = false }
+  func sceneChanged(_ phase: ScenePhase) {
+    active = phase == .active
+    trace?.add(.scene, active ? 1 : phase == .background ? 0 : 2)
+    channel?.sceneChanged(active: active)
+    guard busy else { return }
+    if phase == .background, turn?.isRunning != true {
+      finish(.leftScreen, "The Watch screen turned off before live voice connected. Start again.")
+      return
+    }
+    if turn?.isRunning == true, !listening { showPause() }
+    if active { wentDark = false } else if phase == .background { wentDark = true }
+  }
 
   private var seconds: Int { began.map { Int((ContinuousClock.now - $0).components.seconds) } ?? 0 }
 
   /// What to say when a running session's last message arrived (`WatchLiveCopy`).
   private func ended(_ problem: LiveUnavailable?) -> String {
-    WatchLiveCopy.ended(problem, stall: channel?.stall, wentDark: wentDark)
+    if pausedInBackground, problem == .phoneUnreachable {
+      return "The iPhone link dropped while the Watch was inactive. Start again with the screen awake."
+    }
+    return WatchLiveCopy.ended(problem, stall: channel?.stall, wentDark: wentDark)
   }
 
   private func finish(_ cause: LiveEndCause, _ message: String) {

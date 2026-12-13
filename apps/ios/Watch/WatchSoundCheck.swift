@@ -34,6 +34,7 @@ struct WatchSoundCheck: View {
   @State private var job: Task<Void, Never>?
   @State private var trace: WatchTraceRecorder?
   @State private var status = "30 seconds of alternating tones through your iPhone. No microphone, Mac or voice charges."
+  @State private var channel: WatchLiveChannel?
   @State private var player: EngineLiveAudio?
 
   private var controls: some View {
@@ -58,6 +59,7 @@ struct WatchSoundCheck: View {
     .onChange(of: phase) { _, value in
       let code: Int = value == .active ? 1 : (value == .background ? 0 : 2)
       trace?.add(.scene, code)
+      channel?.sceneChanged(active: value == .active)
     }
     .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification).receive(on: DispatchQueue.main)) { note in
       guard note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt == AVAudioSession.InterruptionType.began.rawValue else { return }
@@ -69,6 +71,9 @@ struct WatchSoundCheck: View {
     guard job != nil else { return }
     job?.cancel()
     job = nil
+    channel?.cancel()
+    if WatchLiveConnection.active === channel { WatchLiveConnection.active = nil }
+    channel = nil
     player?.onStopped = nil
     player?.stop()
     player = nil
@@ -94,40 +99,61 @@ struct WatchSoundCheck: View {
       try session.setActive(true)
       try audio.startPlaybackOnly()
     } catch { return finish("Couldn’t play the test tones.") }
-    let end = ContinuousClock.now + .seconds(30)
+    let echo = SoundEcho()
+    let link = WatchLiveChannel(exchangeLimit: .seconds(1), pollInterval: .milliseconds(200)) {
+      try await echo.exchange($0)
+    }
+    channel = link
+    WatchLiveConnection.active = link
+    link.sceneChanged(active: phase == .active)
+    link.record = recorder.add
     var received = 0
-    var missed = 0
-    var index: UInt8 = 0
-    var reachable: Bool?
-    while !Task.isCancelled, ContinuousClock.now < end {
-      let begin = ContinuousClock.now
+    var pauses = 0
+    link.onRecoveryChange = { [weak audio] paused in
+      if paused {
+        audio?.flush()
+        pauses += 1
+        status = "Paused. Raise your wrist to reconnect."
+      } else { status = "Reconnected." }
+    }
+    do {
+      _ = try await link.open(.init(turnId: "check", surface: .watch)) { [weak audio, weak link] event in
+        guard let link, channel === link else { return }
+        switch event {
+        case let .audio(pcm):
+          audio?.play(pcm)
+          received += 1
+          status = "\(received) tones, \(pauses) pauses."
+        case let .ended(reason):
+          finish(reason == LiveUnavailable.phoneIncompatible.rawValue
+                 ? "Update Persi on the iPhone and Watch." : "iPhone link lost after \(received) tones.")
+        default: break
+        }
+      }
+      try await Task.sleep(for: .seconds(30))
+      guard channel === link else { return }
+      finish("Finished. \(received) tones, \(pauses) pauses.")
+    } catch {
+      if channel === link { finish("Sound check stopped.") }
+    }
+  }
+}
+
+/// Only synthetic tone packets cross the link. Start and end stay local.
+private actor SoundEcho {
+  private var index: UInt8 = 0
+
+  func exchange(_ request: WatchLivePacket) async throws -> WatchLiveAnswer {
+    switch request {
+    case .start: return .started(.init(sessionId: "check", secondsLeft: 30))
+    case .end: return .messages([])
+    case .exchange:
       let packet = WatchSoundPacket.make(index)
       index &+= 1
-      let current = WCSession.default.isReachable
-      if reachable != current {
-        recorder.add(.reachable, current ? 1 : 0)
-        reachable = current
-      }
-      do {
-        let reply = try await WatchLiveLimit.run(.seconds(1)) {
-          try await WatchLiveConnection.send(packet)
-        }
-        guard !Task.isCancelled else { return }
-        guard reply == packet else { return finish("Update Persi on the iPhone and Watch.") }
-        recorder.add(.exchangeMS, WatchLiveTrace.milliseconds(.now - begin))
-        audio.play(Data(reply.dropFirst(5)))
-        received += 1
-      } catch {
-        guard !Task.isCancelled else { return }
-        if case let WatchLiveStall.link(_, code) = error { recorder.add(.lost, code) }
-        else { recorder.add(.lost, -1) }
-        missed += 1
-      }
-      status = "\(received) received, \(missed) missed."
-      try? await Task.sleep(until: begin + .milliseconds(200), clock: .continuous)
+      try Task.checkCancellation()
+      let reply = try await WatchLiveConnection.send(packet)
+      guard reply == packet else { throw LiveUnavailable.phoneIncompatible }
+      return .messages([.audio(pcm: Data(reply.dropFirst(5)))])
     }
-    guard !Task.isCancelled else { return }
-    try? await Task.sleep(for: .milliseconds(220))
-    if !Task.isCancelled { finish("Finished. \(received) received, \(missed) missed.") }
   }
 }
