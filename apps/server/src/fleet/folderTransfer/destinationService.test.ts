@@ -89,6 +89,15 @@ describe("DestinationCopies", () => {
         return "project-copied";
       },
     });
+    const patches: Array<Partial<DestinationRecord>> = [];
+    const spied = copies as unknown as {
+      update: (operationId: string, patch: Partial<DestinationRecord>) => Promise<unknown>;
+    };
+    const update = spied.update.bind(copies);
+    spied.update = (operationId, patch) => {
+      patches.push(patch);
+      return update(operationId, patch);
+    };
     const { operationId, token } = await offer();
     const target = NodePath.join(base, "targets", "a");
     await copies.start(startInput(operationId, token, target));
@@ -109,6 +118,20 @@ describe("DestinationCopies", () => {
     );
     expect(NodeFS.existsSync(NodePath.join(target, ".env"))).toBe(false);
     expect((await transfers.read(operationId))?.state).toBe("committed");
+    const last = (phase: string) =>
+      patches.filter((patch) => patch.progress?.phase === phase).at(-1)?.progress;
+    const verify = last("verify");
+    const apply = last("apply");
+    expect(verify?.filesTotal).toBeGreaterThan(0);
+    expect(verify?.filesDone).toBe(verify?.filesTotal);
+    expect(apply?.filesTotal).toBeGreaterThan(0);
+    expect(apply?.filesDone).toBe(apply?.filesTotal);
+    expect(apply?.bytesDone).toBe(apply?.bytesTotal);
+    // Apply's counts come after the step clears the send's.
+    const cleared = patches.findIndex((patch) => patch.state === "applying");
+    expect(patches.findIndex((patch) => patch.progress?.phase === "apply")).toBeGreaterThan(
+      cleared,
+    );
     // The staging folder is gone once Apply finished.
     expect(
       NodeFS.existsSync(NodePath.join(base, "dest-state-a/folder-copies", operationId, "staging")),

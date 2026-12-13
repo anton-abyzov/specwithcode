@@ -10,6 +10,8 @@ import {
   publishLocalProjectMembership,
   setNotificationProjectScope,
 } from "../../notificationProjectScope";
+import { sendRepositoryDecision } from "./useRepositoryReplan";
+import { closeCopyReviewToast } from "./folderCopyToasts";
 
 const state = vi.hoisted(() => ({
   handlers: {} as Record<string, (input: unknown) => unknown>,
@@ -1178,10 +1180,11 @@ it("never announces again a copy that finished before a reload", async () => {
   }
 });
 
-it("only shows a copy closed at its review as waiting: no approval, no toast", async () => {
+it("offers a copy closed at its review once, with Review, and never approves it", async () => {
   vi.useFakeTimers();
   try {
     resetCopyActivityForTests();
+    closeCopyReviewToast("m4:source");
     // A one-click copy that replaces nothing would be approved by a running watch.
     pointer({ auto: true });
     const calls: string[] = [];
@@ -1205,10 +1208,32 @@ it("only shows a copy closed at its review as waiting: no approval, no toast", a
     );
     await act(async () => vi.advanceTimersByTimeAsync(6000));
     expect(calls).toEqual([]);
-    expect(state.toasts).toEqual([]);
+    // The toast offers Review as the sidebar, banner and Needs you do (1332 AC-09).
+    expect(state.toasts).toHaveLength(1);
+    expect(state.toasts[0]).toMatchObject({
+      title:
+        "Copy Project to M3 is waiting for your review. Nothing is copied until you approve it.",
+      actionProps: { children: "Review" },
+    });
     expect(done).toBe(1);
-    // The sidebar, banner and Needs you read this and offer Review.
     expect(currentCopyActivities().get("m4:source")).toMatchObject({ waiting: true });
+    // Closing at the review again while that toast is up adds no second one.
+    await act(async () => root.render(<></>));
+    await act(async () =>
+      root.render(
+        <HandoffFolderCopyWatcher
+          environmentId={"m4" as never}
+          projectId="source"
+          projectName="Project"
+          machineLabel={() => "M3"}
+          reviewOnly
+        />,
+      ),
+    );
+    await act(async () => vi.advanceTimersByTimeAsync(6000));
+    expect(state.toasts).toHaveLength(1);
+    // Opening the dialog again closes it; the next close at review offers it again.
+    closeCopyReviewToast("m4:source");
   } finally {
     vi.useRealTimers();
   }
@@ -1403,34 +1428,100 @@ it("keeps a failed copy's toast until closed, with the reason and a Retry", asyn
   }
 });
 
-it("keeps a review quiet for a project this device takes no alerts from, banner kept (1701)", async () => {
+it.each([false, true])(
+  "keeps muted projects quiet with reviewOnly=%s and keeps the banner (1701)",
+  async (reviewOnly) => {
+    vi.useFakeTimers();
+    // The source project lives only on another machine; this device takes local alerts only.
+    setNotificationProjectScope("local");
+    publishLocalProjectMembership(() => false);
+    try {
+      pointer();
+      let copied = reviewOnly;
+      state.handlers.copyStatus = () => (copied ? copyStatus("previewed") : copyStatus("scanning"));
+      await act(async () =>
+        root.render(
+          <HandoffFolderCopyWatcher
+            environmentId={"m4" as never}
+            projectId="source"
+            projectName="Project"
+            reviewOnly={reviewOnly}
+            machineLabel={(id) => (id === "m3" ? "M3" : "Machine")}
+          />,
+        ),
+      );
+      await act(async () => vi.advanceTimersByTimeAsync(2000));
+      copied = true;
+      await act(async () => vi.advanceTimersByTimeAsync(2000));
+      expect(state.toasts).toEqual([]);
+      // The sidebar, banner and Needs you still offer Review.
+      expect(currentCopyActivities().get("m4:source")).toMatchObject({ waiting: true });
+    } finally {
+      publishLocalProjectMembership(null);
+      setNotificationProjectScope("all");
+      vi.useRealTimers();
+    }
+  },
+);
+
+it("waits for the final repository choices before announcing a review", async () => {
   vi.useFakeTimers();
-  // The source project lives only on another machine; this device takes local alerts only.
-  setNotificationProjectScope("local");
-  publishLocalProjectMembership(() => false);
+  let release!: () => void;
+  const pending = sendRepositoryDecision(
+    "00000000-0000-4000-8000-000000000009",
+    () =>
+      new Promise<void>((resolve) => {
+        release = resolve;
+      }),
+  );
   try {
     pointer();
-    let copied = false;
-    state.handlers.copyStatus = () => (copied ? copyStatus("previewed") : copyStatus("scanning"));
-    await act(async () =>
-      root.render(
-        <HandoffFolderCopyWatcher
-          environmentId={"m4" as never}
-          projectId="source"
-          projectName="Project"
-          machineLabel={(id) => (id === "m3" ? "M3" : "Machine")}
-        />,
-      ),
-    );
+    const read = vi.fn(() => copyStatus("scanning"));
+    state.handlers.copyStatus = read;
+    await renderWatcherFrom("M4");
     await act(async () => vi.advanceTimersByTimeAsync(2000));
-    copied = true;
+    expect(read).not.toHaveBeenCalled();
+    release();
+    await pending;
     await act(async () => vi.advanceTimersByTimeAsync(2000));
-    expect(state.toasts).toEqual([]);
-    // The sidebar, banner and Needs you still offer Review.
-    expect(currentCopyActivities().get("m4:source")).toMatchObject({ waiting: true });
+    expect(read).toHaveBeenCalled();
   } finally {
-    publishLocalProjectMembership(null);
-    setNotificationProjectScope("all");
+    release();
+    await pending;
+    vi.useRealTimers();
+  }
+});
+
+it("follows the source reading files while the destination compares (1332 AC-03)", async () => {
+  vi.useFakeTimers();
+  try {
+    resetCopyActivityForTests();
+    pointer();
+    state.handlers.copyStatus = () => copyStatus("scanning");
+    let building = true;
+    state.handlers.copySourceStatus = () => ({
+      state: building ? "building" : "ready",
+      summary,
+      error: null,
+      progress: {
+        step: "hashing",
+        files: 469,
+        bytes: 21_100_000,
+        totalFiles: 121_868,
+        totalBytes: 7_500_000_000,
+      },
+    });
+    await renderWatcherFrom("M4");
+    await act(async () => vi.advanceTimersByTimeAsync(2000));
+    expect(currentCopyActivities().get("m4:source")?.progress).toMatchObject({
+      phase: "measure",
+      step: "Reading files on M4",
+      files: { done: 469, total: 121_868 },
+    });
+    building = false;
+    await act(async () => vi.advanceTimersByTimeAsync(2000));
+    expect(currentCopyActivities().get("m4:source")?.progress?.step).toBe("Comparing with M3");
+  } finally {
     vi.useRealTimers();
   }
 });
