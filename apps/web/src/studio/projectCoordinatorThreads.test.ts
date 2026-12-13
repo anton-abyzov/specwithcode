@@ -2,7 +2,6 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   coordinatorAttention,
-  isOrchestratorThreadId,
   isProjectCoordinatorThread,
   projectCoordinatorRole,
 } from "./projectCoordinatorThreads";
@@ -24,10 +23,6 @@ describe("projectCoordinatorRole", () => {
     expect(isProjectCoordinatorThread("coord-2", scope)).toBe(true);
     expect(isProjectCoordinatorThread("project-coordinator:atlas", scope)).toBe(true);
     expect(isProjectCoordinatorThread("thread:delegated-task:x", scope)).toBe(false);
-  });
-  it("recognizes coordinator ids by the host's prefix", () => {
-    expect(isOrchestratorThreadId("project-coordinator:atlas")).toBe(true);
-    expect(isOrchestratorThreadId("worker")).toBe(false);
   });
 });
 
@@ -61,15 +56,29 @@ describe("coordinatorAttention", () => {
       "failed",
     );
   });
+  it("offers no button to an empty list while the question's card is not here", () => {
+    const asked = (questionCard: Coordinator["questionCard"]) =>
+      coordinatorAttention(
+        coordinator({ hasPendingUserInput: true, ...(questionCard ? { questionCard } : {}) }),
+      );
+    expect(asked("loading")).toEqual({
+      reason: "input",
+      message: "The coordinator asked you a question. Loading it…",
+      action: null,
+    });
+    expect(asked("unreachable")?.action).toBeNull();
+    // Current detail lacks the card: the button fetches it instead.
+    expect(asked("missing")).toMatchObject({ action: "Load the question", opens: "reload" });
+    expect(asked(undefined)?.action).toBe("Answer the coordinator");
+    // Nothing is asked: a missing card alone raises no notice.
+    expect(coordinatorAttention(coordinator({ questionCard: "loading" }))).toBeNull();
+  });
   it("says when messages to the coordinator wait in a held queue", () => {
     expect(coordinatorAttention(coordinator({ heldQueuedCount: 2 }))).toEqual({
       reason: "held",
       message: "2 messages to the coordinator are held and not delivered.",
       action: "Resume or discard them",
     });
-    expect(coordinatorAttention(coordinator({ heldQueuedCount: 1 }))?.message).toBe(
-      "1 message to the coordinator is held and not delivered.",
-    );
     // A running coordinator is busy; a held queue outranks an older failure.
     expect(
       coordinatorAttention(coordinator({ heldQueuedCount: 2, runtime: { status: "running" } })),

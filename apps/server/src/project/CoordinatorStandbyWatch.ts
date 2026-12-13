@@ -47,7 +47,7 @@ export interface ClockSample {
  * move backwards, nor run ahead of the monotonic clock by more than two ticks
  * (this machine slept, or the time was stepped forward).
  */
-export function clockJumped(
+function clockJumped(
   previous: ClockSample,
   current: ClockSample,
   tickMs: number = STANDBY_TICK_MS,

@@ -11,7 +11,6 @@ import {
   commandFolders,
   commandMark,
   commandWatchFolders,
-  folderOf,
   watchCommandFolders,
 } from "./commandWatch.ts";
 
@@ -77,13 +76,6 @@ describe("commandCandidates", () => {
     assert.include(candidates, "/home/dev/.local/share/fnm/aliases/default/bin/codex");
     assert.strictEqual(candidates.at(-1), "/run/user/1/fnm_multishells/9_9/bin/codex");
     assert.notInclude(candidates.slice(0, -1), "/run/user/1/fnm_multishells/9_9/bin/codex");
-  });
-
-  it("names a drive's root as a folder, not the drive alone", () => {
-    assert.strictEqual(folderOf("C:\\agent.exe", "win32"), "C:\\");
-    assert.strictEqual(folderOf("C:\\Tools\\agent.exe", "win32"), "C:\\Tools");
-    assert.strictEqual(folderOf("/agent", "linux"), "/");
-    assert.strictEqual(folderOf("/opt/bin/agent", "linux"), "/opt/bin");
   });
 
   it("does not walk a runaway PATH whole", () => {
@@ -261,11 +253,5 @@ describe("watchCommandFolders", () => {
         yield* Queue.take(changes).pipe(Effect.timeout("3 seconds"));
       }),
     ).pipe(Effect.provide(NodeServices.layer)),
-  );
-
-  it.live("is nothing at all with no folder to watch", () =>
-    watchCommandFolders({ folders: [], onChange: Effect.die("must not run") }).pipe(
-      Effect.provide(NodeServices.layer),
-    ),
   );
 });

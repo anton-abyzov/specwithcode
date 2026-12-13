@@ -11,6 +11,7 @@ import {
   RuntimeMode,
   ProviderInteractionMode,
   Project,
+  ProjectStruct,
   ProjectCreatePayload,
   ProjectCreateToolOptions,
   ProjectCreateToolResultFields,
@@ -36,9 +37,9 @@ import {
   SourceControlCloneRepositoryResult,
   OrchestratorMcpModelPreferenceInput,
   OrchestratorMcpModelPreferenceResult,
+  ORCHESTRATOR_MCP_INCREMENT_REF_DESCRIPTION,
   RequestSpecweaveSetupInput,
   RequestSpecweaveSetupResult,
-  SPECWEAVE_SETUP_INSTRUCTION,
   SpecweaveNeededLaunchResult,
   SpecweaveState,
 } from "@specweave-studio/contracts";
@@ -65,7 +66,6 @@ import * as ThreadManagementService from "../../../orchestration-v2/ThreadManage
 import * as SourceControlRepositoryService from "../../../sourceControl/SourceControlRepositoryService.ts";
 import * as GitVcsDriver from "../../../vcs/GitVcsDriver.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
-import { INCREMENT_LAUNCH_INSTRUCTION } from "../../../project/launchIncrement.ts";
 import { AgentCloneInput } from "./agentClone.ts";
 
 const shared = {
@@ -90,17 +90,21 @@ const ProjectListTool = Tool.make("studio_project_list", {
   success: Schema.Struct({
     projects: Schema.Array(Project),
     nextCursor: Schema.NullOr(NonNegativeInt),
+    /** This machine's "No project" folder when it is on this page; it has no repository. */
+    scratchProjectId: Schema.optional(ProjectId),
   }),
+  dependencies: [...shared.dependencies, ManagedProjectFolders.ManagedProjectFolders],
 })
   .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false);
 const ProjectReadTool = Tool.make("studio_project_read", {
   ...shared,
+  dependencies: [...shared.dependencies, ManagedProjectFolders.ManagedProjectFolders],
   description:
     "Read a registered project in this environment, including its workspace and saved scripts. specweaveState says whether SpecWeave is on, unfinished (plans written before setup) or off; for a plan in a project that is not on, call request_specweave_setup.",
   parameters: Schema.Struct({ projectId: ProjectId }),
   success: Schema.Struct({
-    ...Project.fields,
+    ...ProjectStruct.fields,
     /** 1396: on, unfinished or off; older machines leave it out. */
     specweaveState: Schema.optional(SpecweaveState),
   }),
@@ -132,12 +136,12 @@ const ProjectCreateTool = Tool.make("studio_project_create", {
     "Start a project the way the New project dialog does, or register an existing folder. With just title: a new Git repository with a README, an icon and a first commit, in <parentPath>/<slug> (a -2, -3 suffix when taken; the result has the final workspaceRoot), parentPath defaulting to the machine's projects folder such as ~/Projects. A parentPath that already is a project, or holds a project of that name, is used as it is. github:true (or {account}) then publishes a private GitHub repository with that machine's GitHub sign-in; published, repository, publishFailure and publishError say how it went, and a failed publish keeps the project. commitError says why a commit failed; the project exists either way. machine creates it on another machine in the fleet (id or label from studio_machine_list), under that machine's worker grant covering all its projects (parentPath works there; github does not, because publishing uses that machine's own sign-in and is its user's to do): it lives there only, and the result's next is the studio_thread_launch call that starts work there. With workspaceRoot instead, an existing folder is registered (createWorkspaceRootIfMissing makes it); a folder that is already a project returns that project, and defaultModelSelection there is the model the new project's threads start on (a project started from its title takes none: its threads start from the machine's model tracks). existing:true means nothing was made. A new code project starts with SpecWeave unless specweave:false; an existing folder never gets it here, and the result's specweave says \"SpecWeave set up.\" or why not. Clone separately with studio_project_clone when needed. Create a project only for the user's own work. A check, test, acceptance run or fixture rarely needs one: use studio_thread_launch with scratch:true, or a test server with its own home. When a check must drive a real project, pass origin:\"automated\" with its workspaceRoot; the sidebar then lists it under Automated, never among the user's projects. Delete it with studio_project_request when the check ends.",
   parameters: Schema.Struct({
     ...ProjectCreatePayload.fields,
-    workspaceRoot: Schema.optional(ProjectCreatePayload.fields.workspaceRoot),
+    workspaceRoot: Schema.optional(TrimmedNonEmptyString),
     ...ProjectCreateToolOptions.fields,
     ...ProjectCreateSpecweaveOption,
   }),
   success: Schema.Struct({
-    ...Project.fields,
+    ...ProjectStruct.fields,
     ...ProjectCreateToolResultFields,
     ...ProjectCreateSpecweaveResult,
   }),
@@ -145,6 +149,7 @@ const ProjectCreateTool = Tool.make("studio_project_create", {
 }).annotate(Tool.Destructive, true);
 const ProjectUpdateTool = Tool.make("studio_project_update", {
   ...shared,
+  dependencies: [...shared.dependencies, ManagedProjectFolders.ManagedProjectFolders],
   description:
     "Update a registered project's settings. Omitted fields are preserved. Uses the same project service as the app. Project instructions, pause, auto-resume and the worker machine are the user's to change. So are its saved models: defaultModelSelection (the model new threads start on) and workspaceSettings.coordinatorModelSelection can be set here only while none is saved, in the project or in its Project settings; replacing or clearing a saved one is refused. To replace a saved model (action change_model), move a project to another folder, add an approved folder (action add_folder), or archive, restore or delete it, use studio_project_request: the user approves those.",
   parameters: Schema.Struct({ projectId: ProjectId, ...ProjectUpdatePayload.fields }),
@@ -158,7 +163,7 @@ const requestDependencies = [...shared.dependencies, ProjectActionRequests.Proje
 const ProjectRequestTool = Tool.make("studio_project_request", {
   ...shared,
   description:
-    "Ask the user to archive, restore (unarchive), delete or move a project to another folder, to let the project's agents reach one more folder (add_folder), or to replace a model saved for the project (change_model). SpecWithCode shows an approval card in your thread; only the user can answer it, and SpecWithCode makes the change itself when they approve. End your turn after calling: the decision and its outcome arrive as the user's answer to the card. For change_folder pass workspaceRoot, an existing folder; the card says whether it is a checkout of the same repository, and the change is refused while the project has other running work. For add_folder pass folder, an existing absolute folder, for the calling thread's own project; the card names its real path, and it works while other threads run. Home, the filesystem root and credential folders such as ~/.ssh are refused. For change_model pass role (threads: the model new threads start on; coordinator: the coordinator's own model) and modelSelection with every option to keep: the card names the current and the new model with their effort, Ultracode and context window and what the new choice leaves off, and exactly that selection is saved. The model and every option must be ones this machine lists (orchestrator_capabilities); a project whose threads start from model tracks takes no single thread model, here or through studio_project_update. Ask only when the user asked for the change. Deleting removes the project's threads, memory, plans and routines but never its folders or Git branches.",
+    "Ask the user to archive, restore (unarchive), delete or move a project to another folder, to let the project's agents reach one more folder (add_folder), or to replace a model saved for the project (change_model). Persi shows an approval card in your thread; only the user can answer it, and Persi makes the change itself when they approve. End your turn after calling: the decision and its outcome arrive as the user's answer to the card. For change_folder pass workspaceRoot, an existing folder; the card says whether it is a checkout of the same repository, and the change is refused while the project has other running work. For add_folder pass folder, an existing absolute folder, for the calling thread's own project; the card names its real path, and it works while other threads run. Home, the filesystem root and credential folders such as ~/.ssh are refused. For change_model pass role (threads: the model new threads start on; coordinator: the coordinator's own model) and modelSelection with every option to keep: the card names the current and the new model with their effort, Ultracode and context window and what the new choice leaves off, and exactly that selection is saved. The model and every option must be ones this machine lists (orchestrator_capabilities); a project whose threads start from model tracks takes no single thread model, here or through studio_project_update. Ask only when the user asked for the change. Deleting removes the project's threads, memory, plans and routines but never its folders or Git branches.",
   parameters: Schema.Struct({
     action: ProjectActionRequests.ProjectAction,
     projectId: Schema.optional(
@@ -197,7 +202,7 @@ const ProjectRequestTool = Tool.make("studio_project_request", {
 const ProjectDeleteTool = Tool.make("studio_project_delete", {
   ...shared,
   description:
-    "Ask the user to delete a project. Same as studio_project_request with action delete: SpecWithCode shows an approval card in your thread and deletes the project only if the user approves. End your turn after calling. Deleting removes the project's threads, memory, plans and routines but never its folders or Git branches.",
+    "Ask the user to delete a project. Same as studio_project_request with action delete: Persi shows an approval card in your thread and deletes the project only if the user approves. End your turn after calling. Deleting removes the project's threads, memory, plans and routines but never its folders or Git branches.",
   parameters: Schema.Struct({
     projectId: ProjectId,
     reason: Schema.optional(
@@ -226,7 +231,7 @@ const ProjectCloneTool = Tool.make("studio_project_clone", {
 const ProjectAddToMachineTool = Tool.make("studio_project_add_to_machine", {
   ...shared,
   description:
-    "Put a project on another machine in the owner's fleet and register it there, linked to the project here, so studio_thread_launch can run work on that machine. Pass projectId to put a project from here there, or cloneUrl for any repository. A project with a Git remote is cloned there (its fork's clone URL is used) with that machine's own git credentials; only the repository's tracked files arrive, so ignored files such as .env stay here. A project with no Git remote, or one that is not a Git repository, is copied there as a folder instead, into a folder that must not exist yet (or be empty): everything but secret files and rebuildable folders (dependencies, build output); the answer's leftOut lists them. Either way, send any secret file the work needs with studio_file_transfer, which asks the owner. That machine needs a worker grant that covers all of its projects; otherwise it refuses and the user widens the grant there. Returns the project's id on that machine: launch with machine and machineProjectId set to it. For a branch of a cloned project, launch with workspaceStrategy {type:\"worktree\",baseRef:branch,startFromOrigin:true}.",
+    "Put a project on another machine in the owner's fleet and register it there, linked to the project here, so studio_thread_launch can run work on that machine. Pass projectId to put a project from here there, or cloneUrl for any repository. A project with a Git remote is cloned there (its fork's clone URL is used) with that machine's own git credentials; only the repository's tracked files arrive, so ignored files such as .env stay here. A project with no Git remote, or one that is not a Git repository, is copied there as a folder instead, into a folder that must not exist yet (or be empty): everything but secret files and rebuildable folders (dependencies, build output); the answer's leftOut lists them. A project with no folder gets a copy with no folder there, linked to this one: its goal, instructions and memory follow, nothing is cloned or copied, and that machine must run a Persi that links such projects (omit destinationPath, branch and protocol). Either way, send any secret file the work needs with studio_file_transfer, which asks the owner. That machine needs a worker grant that covers all of its projects; otherwise it refuses and the user widens the grant there. Returns the project's id on that machine: launch with machine and machineProjectId set to it. For a branch of a cloned project, launch with workspaceStrategy {type:\"worktree\",baseRef:branch,startFromOrigin:true}.",
   parameters: Schema.Struct({
     machine: OrchestratorMcpMachineTarget.annotate({
       description:
@@ -269,7 +274,9 @@ const ProjectAddToMachineTool = Tool.make("studio_project_add_to_machine", {
       description: "The project's id on that machine. Pass it as machineProjectId.",
     }),
     title: Schema.String,
-    workspaceRoot: Schema.String,
+    workspaceRoot: Schema.NullOr(Schema.String).annotate({
+      description: "The project's folder on that machine; null when that project has no folder.",
+    }),
     remoteUrl: Schema.optional(
       Schema.String.annotate({ description: "The URL that machine cloned; absent for a copy." }),
     ),
@@ -317,7 +324,7 @@ const ProjectAddToMachineTool = Tool.make("studio_project_add_to_machine", {
 const ProjectLinkAcceptTool = Tool.make("studio_project_link_accept", {
   ...shared,
   description:
-    "Internal, between SpecWithCode machines. After studio_project_add_to_machine adds a project here, the machine it came from links that copy to its own project. Agents never call this.",
+    "Internal, between Persi machines. After studio_project_add_to_machine adds a project here, the machine it came from links that copy to its own project. Agents never call this.",
   parameters: ProjectLinkAcceptInput,
   success: ProjectLinkAcceptResult,
   dependencies: [...shared.dependencies, ProjectLink.ProjectLink],
@@ -325,7 +332,7 @@ const ProjectLinkAcceptTool = Tool.make("studio_project_link_accept", {
 const FolderCopyReceiveTool = Tool.make("studio_folder_copy_receive", {
   ...shared,
   description:
-    "Internal, between SpecWithCode machines. When studio_project_add_to_machine copies a project folder here, the machine it comes from runs this machine's side of the copy, one step per call, and links the copy to its project. Agents never call this.",
+    "Internal, between Persi machines. When studio_project_add_to_machine copies a project folder here, the machine it comes from runs this machine's side of the copy, one step per call, and links the copy to its project. Agents never call this.",
   parameters: AgentCopyReceiveInput,
   success: AgentCopyReceiveResult,
   dependencies: [
@@ -340,24 +347,19 @@ const FolderCopyReceiveTool = Tool.make("studio_folder_copy_receive", {
 const ThreadLaunchTool = Tool.make("studio_thread_launch", {
   ...shared,
   description:
-    'Create an ordinary TOP-LEVEL thread with an explicit workspace binding before its agent starts. Use this when the user requests independent work or a new thread; use delegate_task for child subagents. Omit workspaceStrategy so the project\'s Use worktrees setting decides; working or committing on a branch does not need a worktree: tell the agent which branch to use in message. Only when Use worktrees is on, set workspaceStrategy to {type:"worktree",baseRef:"parent-branch",branch:"new-branch",startFromOrigin:false} for a new worktree based on local commits, or {type:"existing_worktree",worktreePath:"/absolute/path",branch:"existing-branch"} to use an existing checkout. For upstream commits, set startFromOrigin:true. When the project holds nested repositories, add repository (an id from the project\'s environment repositories, or that checkout\'s absolute path) so git runs in that repository instead of the project root; a baseRef missing there fails rather than falling back to another branch. Omitted workspaceStrategy means the project root, NOT the caller\'s worktree; when the project\'s Use worktrees setting is on, it means a new worktree off the project\'s checked-out branch instead. Pass {type:"root"} to work in the project root anyway. Pass effort when the user names one ("extra high" is xhigh). Pass provider (and tier frontier for the strongest model) when the user names a provider but no model. Omit projectId/modelSelection/modes to inherit those settings from the calling thread (a project coordinator uses the project worker model, else this host\'s default worker model); a caller outside a SpecWithCode thread must pass projectId and gets the project\'s default model. Set scratch:true instead of projectId for a thread without a project: it runs in a fresh folder of its own, outside any repository. A thread in a project starts its threads in that project; scratch from there also needs projectless:true, and only when the user asked for a chat outside any project. Put the task in message. Do not ask the agent to create its own worktree via shell: that does not update the thread binding. Each call creates a new launch with no retry key; retain threadId and use studio_thread_read/studio_thread_wait to follow preparation. Called from a thread, each run of the new thread that completes or fails wakes the caller, on this machine too, so end the turn instead of polling. After errors or lost responses, inspect studio_thread_list before retrying. Attachments must be pending uploads. The new thread may not run with broader runtime or interaction modes than the caller: the calling SpecWithCode thread\'s own modes, or the permission mode an outside agent was approved with. ' +
-    INCREMENT_LAUNCH_INSTRUCTION +
-    " " +
-    SPECWEAVE_SETUP_INSTRUCTION +
-    ' With increment "new" there it starts no thread and returns launched false, needs "specweave".',
+    "Create a top-level thread with its workspace bound before its agent starts. For a child task of the calling thread use delegate_task. Where it runs is workspaceStrategy (see that field). Omitted, it is the project root, or a new worktree off the project's checked-out branch when the project's Use worktrees setting is on, never the caller's worktree. Work on a branch needs no worktree: name the branch in message. A worktree the agent creates in its own shell is not bound to the thread. Omit projectId, modelSelection and modes to inherit them from the calling thread (a project coordinator uses the project worker model, else this host's default worker model). A caller outside a Persi thread must pass projectId and gets the project's default model. The new thread may not run with broader runtime or interaction modes than the caller: the calling Persi thread's own modes, or the permission mode an outside agent was approved with. For a thread without a project, see scratch. Attachments must be pending uploads. Each call creates a new launch with no retry key: keep threadId and follow preparation with studio_thread_read or studio_thread_wait. After an error or a lost response, check studio_thread_list before calling again. Called from a thread, each run of the new thread that completes or fails wakes the caller, on this machine too." +
+    " In a Persi conversation, search a paired machine through a worker launched here that names the machine and only its task; read its reply, and fetch a file into the inbox with studio_file_transfer direction get.",
   parameters: Schema.Struct({
     machine: Schema.optional(
       OrchestratorMcpMachineTarget.annotate({
         description:
-          'Run the thread on another machine in the owner\'s fleet: its id or label from studio_machine_list, or "local" for this one; a named machine that cannot take it is refused, never substituted, so call studio_machine_list first and name only a machine whose status is "ready" with a project that matches this one (any other status is refused, and its allow step is the user\'s to take). Omitted means the project\'s worker machine when a project coordinator calls (this machine when that one is unreachable, not granted or lacks the model; placement.skipped says why), otherwise this machine. The thread runs in the matching project there, with no broader modes than the user allowed for that machine; its completion wakes the caller unless reportBack is false.',
+          'Run the thread on another machine in the owner\'s fleet: its id or label from studio_machine_list, or "local" for this one; a named machine that cannot take it is refused, never substituted, and never skipped for load, so call studio_machine_list first and name only a machine whose status is "ready" with a project that matches this one (any other status is refused, and its allow step is the user\'s to take). Omitted means the project\'s worker machines in saved order when a project coordinator calls (skipping unreachable, ungranted, model-lacking, or currently busy machines to the next free machine in order, and reporting why in placement.skipped and placement.note), otherwise this machine. The thread runs in the matching project there, with no broader modes than the user allowed for that machine; its completion wakes the caller unless reportBack is false.',
       }),
     ),
-    machineProjectId: Schema.optional(
-      ProjectId.annotate({
-        description:
-          "The project on that machine, when studio_machine_list reports no single match. Its id there, not here.",
-      }),
-    ),
+    machineProjectId: Schema.optional(ProjectId).annotate({
+      description:
+        "The project on that machine, when studio_machine_list reports no single match. Its id there, not here. A machine that grants this one only some projects refuses a worker outside them; pass the id of a project it allows.",
+    }),
     needs: Schema.optional(
       Schema.Array(OrchestratorMcpLaunchNeed)
         .check(Schema.isMinLength(1), Schema.isMaxLength(2))
@@ -376,7 +378,7 @@ const ThreadLaunchTool = Tool.make("studio_thread_launch", {
     scratch: Schema.optional(
       Schema.Boolean.annotate({
         description:
-          "Launch without a project, in its own folder under the environment's Scratch project. Not with projectId or workspaceStrategy. From a thread in a project this also needs projectless:true.",
+          "Launch without a project, in its own folder under the environment's Scratch project. Not with projectId or workspaceStrategy. From a thread in a project this also needs projectless:true, except with machine naming one that has no copy of this project (studio_machine_list project.match none): then scratch:true alone starts this project's helper there in a scratch folder; it stays listed under this project and reports back.",
       }),
     ),
     projectless: Schema.optional(
@@ -389,33 +391,28 @@ const ThreadLaunchTool = Tool.make("studio_thread_launch", {
       description: `The thread's name: ${THREAD_TITLE_RULE}`,
     }),
     modelSelection: Schema.optional(ModelSelection),
-    provider: Schema.optional(
-      ProviderInstanceId.annotate({
-        description:
-          "A provider instance id from orchestrator_capabilities, when the user names a provider but no model: the thread starts on that provider's tier model (see tier). Ignored when modelSelection is passed. This machine only; for another machine pass modelSelection.",
-      }),
-    ),
+    provider: Schema.optional(ProviderInstanceId).annotate({
+      description:
+        "A provider instance id from orchestrator_capabilities, when the user names a provider but no model: the thread starts on that provider's tier model (see tier). Ignored when modelSelection is passed. This machine only; for another machine pass modelSelection.",
+    }),
     tier: Schema.optional(OrchestratorMcpTierHint),
     taskClass: Schema.optional(OrchestratorMcpTaskClassHint),
     taskLane: Schema.optional(OrchestratorMcpTaskLaneHint),
-    effort: Schema.optional(
-      TrimmedNonEmptyString.annotate({
-        description:
-          "Reasoning effort the user asked for, e.g. 'low', 'medium', 'high', 'xhigh' (extra high) or 'max'. Mapped to the chosen model's own effort option; when the model lacks that level the nearest one it offers is used, and a model without an effort setting is rejected.",
-      }),
-    ),
+    effort: Schema.optional(TrimmedNonEmptyString).annotate({
+      description:
+        "Reasoning effort the user asked for, e.g. 'low', 'medium', 'high', 'xhigh' (extra high) or 'max'. Mapped to the chosen model's own effort option; when the model lacks that level the nearest one it offers is used, and a model without an effort setting is rejected.",
+    }),
     runtimeMode: Schema.optional(RuntimeMode),
     interactionMode: Schema.optional(ProviderInteractionMode),
     workspaceStrategy: Schema.optional(
       OrchestrationV2ThreadLaunchWorkspaceStrategy.annotate({
         description:
-          "Choose where this thread runs before starting its agent: worktree creates and binds a new checkout from baseRef; existing_worktree binds worktreePath, which must be one of the project's git worktrees; root uses the project checkout. On worktree and existing_worktree, repository picks one of the project's environment repositories (id or checkout path) to run git in; without it git runs in the project root. Omitted means root, not the caller's worktree, unless the project's Use worktrees setting is on: then a new worktree off the project's checked-out branch. Ask for a worktree only when Use worktrees is on; with the setting off it starts in the project folder on its checked-out branch, even when the user asked for a worktree (they must turn on Use worktrees in the project's settings first). For a PR stack use the parent branch as baseRef and startFromOrigin:false. Uncommitted changes are not copied.",
+          "Where the thread runs. worktree creates and binds a new checkout from baseRef (startFromOrigin:true starts from the remote's commits; for a PR stack use the parent branch as baseRef and startFromOrigin:false). existing_worktree binds worktreePath, which must be one of the project's git worktrees. root uses the project checkout. On worktree and existing_worktree, repository picks one of the project's environment repositories (id or checkout path) to run git in; without it git runs in the project root. A baseRef missing in that repository fails rather than falling back to another branch. Omitted means root, not the caller's worktree, unless the project's Use worktrees setting is on: then a new worktree off the project's checked-out branch. A new worktree is made only when Use worktrees is on. With it off, the thread starts in the project folder on its checked-out branch even if the user asked for a worktree; the user turns the setting on in project settings, and the agent switches branches itself. Uncommitted changes are not copied.",
       }),
     ),
     userAskedForWorktree: Schema.optional(
       Schema.Boolean.annotate({
-        description:
-          "Accepted for compatibility and ignored. A project whose Use worktrees setting is off never gets a new worktree, even when the user asked for one: the user must turn on Use worktrees in the project's settings first. Until then the thread starts in the project folder on its checked-out branch, and the agent switches branches itself.",
+        description: "Ignored; accepted for compatibility.",
       }),
     ),
     message: Schema.optional(
@@ -425,7 +422,9 @@ const ThreadLaunchTool = Tool.make("studio_thread_launch", {
       }),
     ),
     attachments: Schema.optional(Schema.Array(McpAttachmentInput).check(Schema.isMaxLength(8))),
-    increment: Schema.optional(OrchestratorMcpIncrementRef),
+    increment: Schema.optional(OrchestratorMcpIncrementRef).annotate({
+      description: ORCHESTRATOR_MCP_INCREMENT_REF_DESCRIPTION,
+    }),
     delegation: Schema.optional(OrchestratorMcpDelegation),
     originHint: Schema.optional(OrchestratorMcpOriginHint),
   }),
@@ -487,7 +486,12 @@ const ThreadLaunchTool = Tool.make("studio_thread_launch", {
       ),
       delegationChecked: Schema.optional(
         Schema.Boolean.annotate({
-          description: "Set by SpecWithCode between machines; ignore it.",
+          description: "Set by Persi between machines; ignore it.",
+        }),
+      ),
+      loadObservedAt: Schema.optional(
+        Schema.String.annotate({
+          description: "Set by Persi between machines; ignore it.",
         }),
       ),
       placement: Schema.optional(
@@ -499,7 +503,7 @@ const ThreadLaunchTool = Tool.make("studio_thread_launch", {
           skipped: Schema.Array(Schema.Struct({ machine: Schema.String, reason: Schema.String })),
         }).annotate({
           description:
-            "Where the thread runs and why: the machine you named (explicit), the project's worker machine, this machine, or a machine chosen for the work's needs (note says why). skipped lists machines that could not take it and why; tell the user when it is not empty.",
+            "Where the thread runs and why: the machine you named (explicit), the project's worker machine, this machine, or a machine chosen for the work's needs (note says why). skipped lists machines that could not take it and why; tell the user when it is not empty. When it ran on this machine while this machine was busy, note says so and names the machines that allow workers and are free.",
         }),
       ),
     }),
@@ -522,7 +526,7 @@ const ThreadLaunchTool = Tool.make("studio_thread_launch", {
 const RouteTargetsTool = Tool.make("studio_route_targets", {
   ...shared,
   description:
-    "Personal assistant coordinators only. List the projects in this environment you may hand the user's requests to: those whose folder is your own or inside a folder the user approved for you (grantedBy names it). Each target has its goal, its coordinator link and its latest threads' titles and statuses, to judge which project owns a request; another project's memory is not shared. unavailable lists the other projects with why they cannot take work. Call it before studio_project_route when the owner is not already certain.",
+    "Personal assistant coordinators only. List the projects in this environment you may hand the user's requests to: those whose folder is your own or inside a folder the user approved for you, and, when the user turned on the all-projects reach, every project they have not switched off (grantedBy names the folder or the reach). Each target has its goal, the repositories its folder holds, its coordinator link and its latest threads' titles and statuses, to judge which project owns a request; another project's memory is not shared. unavailable lists the other projects with the repositories they hold and why they cannot take work, so you can still tell the user which one owns a request. Repository names are what was found on disk: a hint, never a grant; a chat's folder, another assistant and an automated check list none. Call it before studio_project_route when the owner is not already certain.",
   // No `parameters`: an explicit Schema.Struct({}) encodes to `anyOf: [object, array]`,
   // which MCP registration refuses (see studio_worktree_status).
   success: Schema.Struct({
@@ -536,9 +540,10 @@ const RouteTargetsTool = Tool.make("studio_route_targets", {
         projectId: ProjectId,
         title: Schema.String,
         kind: Schema.String,
-        workspaceRoot: Schema.String,
+        workspaceRoot: Schema.NullOr(Schema.String),
         grantedBy: Schema.String,
         goal: Schema.String,
+        repositories: Schema.Array(Schema.String),
         coordinatorLink: Schema.NullOr(Schema.String),
         recentThreads: Schema.Array(
           Schema.Struct({ title: Schema.String, status: Schema.String, threadLink: Schema.String }),
@@ -546,17 +551,27 @@ const RouteTargetsTool = Tool.make("studio_route_targets", {
       }),
     ),
     unavailable: Schema.Array(
-      Schema.Struct({ projectId: ProjectId, title: Schema.String, reason: Schema.String }),
+      Schema.Struct({
+        projectId: ProjectId,
+        title: Schema.String,
+        repositories: Schema.Array(Schema.String),
+        reason: Schema.String,
+      }),
     ),
   }),
-  dependencies: [...shared.dependencies, FileSystem.FileSystem],
+  dependencies: [
+    ...shared.dependencies,
+    FileSystem.FileSystem,
+    ManagedProjectFolders.ManagedProjectFolders,
+    ProviderRegistry.ProviderRegistry,
+  ],
 })
   .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false);
 const ProjectRouteTool = Tool.make("studio_project_route", {
   ...shared,
   description:
-    "Personal assistant coordinators only. Only when the user's words ask to start, change, stop or steer work in a project, hand one message the user wrote in this conversation to the coordinator of the project that owns it; that coordinator starts or reuses its own workers. A question, a review or a status request is answered in the assistant's own topic instead, and it is refused here unless userAsked quotes the user asking for that project's work. The user's message that started this turn is routed (or pass forwardMessageId for an earlier one): their words and files arrive unchanged, shown as theirs and routed by you. The project must be one studio_route_targets lists; nothing here grants a folder or account. Routing the same message to the same project again delivers it once. For a request that spans projects, route it once to each, with a note naming that project's part. Answer the user in one line with the returned coordinatorLink copied verbatim.",
+    "Personal assistant coordinators only. When the user's words ask for work a project owns (to investigate, fix, change, ship, merge, stop or steer something in it), hand one message the user wrote in this conversation to the coordinator of that project, even when a topic of yours handled that area before; that coordinator starts or reuses its own workers. A status request, or a question you can answer without the project's code, is answered in the assistant's own conversation instead, and it is refused here unless userAsked quotes the user asking for that project's work. The user's message that started this turn is routed (or pass forwardMessageId for an earlier one): their words and files arrive unchanged, shown as theirs and routed by you. The project must be one studio_route_targets lists; nothing here grants a folder or account. Routing the same message to the same project again delivers it once. For a request that spans projects, route it once to each. It is sent at once only when it is the message the user just typed, that message names the project, you add no note and this turn called no other tool first; otherwise the user is shown a card with the project and the exact text, and this call is refused until they answer: end your turn, and after they answer Send repeat the call as the refusal says. Only the user answers that card. Answer the user in one line with the returned coordinatorLink copied verbatim.",
   parameters: Schema.Struct({
     projectId: ProjectId,
     forwardMessageId: Schema.optional(
@@ -568,7 +583,7 @@ const ProjectRouteTool = Tool.make("studio_project_route", {
     note: Schema.optional(
       Schema.String.check(Schema.isMaxLength(500)).annotate({
         description:
-          "One line from you for the target coordinator, such as which part of a multi-project request is theirs. Never restate the user's words or add work they did not ask for.",
+          "Usually omitted. One line from you for the target coordinator, such as which part of a multi-project request is theirs. A note is shown to the user on a confirm card before anything is sent. Never restate the user's words or add work they did not ask for.",
       }),
     ),
     userAsked: Schema.String.check(Schema.isMaxLength(500)).annotate({
@@ -593,10 +608,25 @@ const ProjectRouteTool = Tool.make("studio_project_route", {
     ProjectCoordinatorService.ProjectCoordinatorService,
     FileSystem.FileSystem,
     ServerConfig.ServerConfig,
+    ProviderRegistry.ProviderRegistry,
   ],
 })
   .annotate(Tool.Destructive, true)
   .annotate(Tool.OpenWorld, false);
+
+const RouteReachProposeTool = Tool.make("studio_route_reach_propose", {
+  ...shared,
+  description:
+    "Personal assistant coordinators only. Offer the user the all-projects reach: Persi shows them one card, in this conversation, listing every project with a tick; only they can answer it. If they approve, every ticked project becomes a route target without a folder approval, your conversations run narrow (no shell commands, writes kept in your own folder), and unticked projects are switched off for you. Call it at most once, when the project that owns the user's request is outside your approved folders, whether studio_route_targets lists it as unavailable for that reason or a route to it was refused for it: say in one line which project owns the work, call this, and end your turn. The decision arrives as the user's answer; after an approval, route the original message with forwardMessageId. If the user declined the card before, this is refused: only they can raise it again, from your Environment settings. Never present the card as a formality; the user may well prefer adding one folder instead.",
+  parameters: Schema.Struct({
+    reason: Schema.String.check(Schema.isMaxLength(500)).annotate({
+      description:
+        "One sentence the user reads on the card: why you ask, naming the request that needs it.",
+    }),
+  }),
+  success: ProjectRequestResult,
+  dependencies: requestDependencies,
+}).annotate(Tool.Destructive, true);
 
 const ModelPreferenceTool = Tool.make("studio_model_preference", {
   description:
@@ -638,5 +668,6 @@ export const ProjectToolkit = Toolkit.make(
   FolderCopyReceiveTool,
   RouteTargetsTool,
   ProjectRouteTool,
+  RouteReachProposeTool,
   ModelPreferenceTool,
 );

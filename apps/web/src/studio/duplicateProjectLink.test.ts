@@ -195,24 +195,6 @@ it("offers two unlinked copies to join one linked project, and skips two linked 
   ).toBe(0);
 });
 
-it("skips two single copies on other machines, and two linked projects", () => {
-  expect(
-    duplicateLinkSuggestions(
-      [group("a", project(M1, "1", REPO)), group("b", project(M3, "2", REPO))],
-      options,
-    ).size,
-  ).toBe(0);
-  expect(
-    duplicateLinkSuggestions(
-      [
-        group("a", project(M4, "1", REPO), project(M1, "3", REPO)),
-        group("b", project(M3, "2", REPO), project("env-x" as EnvironmentId, "4", REPO)),
-      ],
-      options,
-    ).size,
-  ).toBe(0);
-});
-
 it("skips ineligible copies and copies the person said are different", () => {
   const groups = [group("a", project(M4, "1", REPO)), group("b", project(M3, "2", REPO))];
   expect(

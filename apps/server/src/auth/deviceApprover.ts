@@ -12,7 +12,7 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import * as NodeOS from "node:os";
 
-import { AuthAccessWriteScope } from "@specweave-studio/contracts";
+import { AuthAccessWriteScope, AuthVoiceConverseScope } from "@specweave-studio/contracts";
 import { DESKTOP_OWNER_PROOF_HEADER } from "@specweave-studio/shared/httpObservability";
 import * as Effect from "effect/Effect";
 import type * as HttpServerRequest from "effect/http/HttpServerRequest";
@@ -24,7 +24,30 @@ import { requestRemoteAddress } from "./utils.ts";
 /** Who is asking to approve, deny or remove, in the words the list records. */
 export type DeviceApprover =
   | { readonly kind: "owner"; readonly name: string; readonly key: null }
-  | { readonly kind: "device"; readonly name: string; readonly key: string };
+  | { readonly kind: "device"; readonly name: string; readonly key: string }
+  | { readonly kind: "fleet-manager"; readonly name: string; readonly key: null };
+
+/** `EnvironmentAuth.FLEET_INVITATION_SUBJECT`, named here to keep this file free of that import. */
+export const FLEET_MANAGER_SUBJECT = "fleet-invitation";
+
+/**
+ * The machine that manages this one, approving a device code (1724). Only where no
+ * desktop app is set up (a headless server, such as a cloud VM): there nobody can
+ * type a code here, and the startup link still counts as owner, so this gives no
+ * more than a shell already has. Only its own fleet key (a coordinator session from
+ * its invitation, bound to its proof key; `auth session issue` mints neither), and only
+ * to approve: never deny or remove.
+ */
+const isFleetManager = (session: ApproverSession): boolean =>
+  session.principal?.kind === "coordinator" &&
+  session.subject === FLEET_MANAGER_SUBJECT &&
+  session.proofKeyThumbprint !== undefined &&
+  session.scopes.has(AuthAccessWriteScope) &&
+  !session.scopes.has(AuthVoiceConverseScope) &&
+  // Every redeemed fleet key is recorded as a bot (EnvironmentAuth issueSession), so no
+  // device-type check here: the coordinator principal and its proof key carry the rule.
+  session.boundDevice === undefined &&
+  session.deviceKey === undefined;
 
 export interface ApproverSession extends ConnectDeviceTrust.DeviceSessionFacts {
   readonly scopes: ReadonlySet<string>;
@@ -73,9 +96,22 @@ export const deviceApprover = (
   session: ApproverSession,
   isApproved: (key: string) => Effect.Effect<boolean>,
   startupLinkCounts: Effect.Effect<boolean> = Effect.succeed(true),
+  options: { readonly toApprove?: boolean } = {},
 ): Effect.Effect<DeviceApprover | null> =>
   Effect.gen(function* () {
-    if (session.principal?.kind === "coordinator") return null;
+    if (session.principal?.kind === "coordinator") {
+      if (options.toApprove !== true || !isFleetManager(session)) return null;
+      // The startup link counts only while no desktop app is set up here.
+      if (!(yield* startupLinkCounts)) return null;
+      return {
+        kind: "fleet-manager",
+        name: session.clientLabel?.trim().slice(0, 80) || "the machine that manages it",
+        key: null,
+      };
+    }
+    // A locked phone's voice login (1690 AC-02) is that phone's key, but it may
+    // only talk to Persi: never list, approve, deny or remove devices.
+    if (session.scopes.has(AuthVoiceConverseScope)) return null;
     const device = ConnectDeviceTrust.gatedDevice(session);
     if (device !== null) {
       if (device.key === null || !(yield* isApproved(device.key))) return null;
@@ -97,11 +133,22 @@ const ownAddresses = (): ReadonlyArray<string> =>
   );
 
 /**
- * The proof the app sent, when the request came straight from this machine: over
- * loopback, or from its own address for a service bound to that address.
- * Tailscale Serve and the Connect tunnel also arrive from loopback, so any
- * header a proxy adds disqualifies it.
+ * Whether the request came straight from this machine: over loopback, or from
+ * its own address for a service bound to that address. Tailscale Serve and the
+ * Connect tunnel also arrive from loopback, so any header a proxy adds
+ * disqualifies it.
  */
+export const arrivedFromThisMachine = (
+  request: HttpServerRequest.HttpServerRequest,
+  addresses?: ReadonlyArray<string>,
+): boolean => {
+  const peer = requestRemoteAddress(request);
+  if (peer === undefined || arrivedOverConnect(request)) return false;
+  if (!LOOPBACK_PEER.test(peer) && !(addresses ?? ownAddresses()).includes(peer)) return false;
+  return !Object.keys(request.headers).some((name) => PROXY_HEADER.test(name));
+};
+
+/** The proof the app sent, when the request came straight from this machine. */
 export const desktopOwnerProofOf = (
   request: HttpServerRequest.HttpServerRequest,
   addresses?: ReadonlyArray<string>,
@@ -109,10 +156,7 @@ export const desktopOwnerProofOf = (
   const proof = request.headers[DESKTOP_OWNER_PROOF_HEADER];
   if (proof === undefined || proof.length === 0 || proof.length > MAX_PROOF_LENGTH)
     return undefined;
-  const peer = requestRemoteAddress(request);
-  if (peer === undefined || arrivedOverConnect(request)) return undefined;
-  if (!LOOPBACK_PEER.test(peer) && !(addresses ?? ownAddresses()).includes(peer)) return undefined;
-  return Object.keys(request.headers).some((name) => PROXY_HEADER.test(name)) ? undefined : proof;
+  return arrivedFromThisMachine(request, addresses) ? proof : undefined;
 };
 
 export const desktopOwnerProofMatches = (proof: string, verifier: Uint8Array): boolean => {

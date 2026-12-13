@@ -22,7 +22,9 @@ from contextlib import redirect_stdout
 from unittest.mock import patch
 
 import additive_migrations
+import live_database
 import rehearse_update
+import sqlite_fixture
 import studio_paths
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -65,6 +67,22 @@ def previous_release_state(folder):
     return previous_release_state(folder)
 
 
+class ProtectedRead(unittest.TestCase):
+    def test_a_clone_of_a_stopped_source_is_read_on_any_sqlite(self):
+        # A stopped service leaves no -wal, so the rehearsal clones the main file alone; Apple's
+        # SQLite 3.54.0 (/usr/bin/python3 on macOS 27) refused a plain mode=ro read of it.
+        folder = tempfile.TemporaryDirectory(prefix='rehearse-protected-')
+        self.addCleanup(folder.cleanup)
+        database = pathlib.Path(folder.name) / 'statev2.sqlite'
+        db = sqlite3.connect(str(database))
+        db.executescript('PRAGMA journal_mode=WAL; CREATE TABLE kept (id INTEGER PRIMARY KEY, v TEXT);'
+                         "INSERT INTO kept (v) VALUES ('a'), ('b');")
+        sqlite_fixture.close(db)
+        self.assertEqual(sorted(path.name for path in database.parent.iterdir()), ['statev2.sqlite'])
+        found = rehearse_update.protected(database)
+        self.assertEqual(found['kept'][0], 2)
+
+
 class Rehearsal(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory(prefix='rehearse-test-')
@@ -95,21 +113,24 @@ class Rehearsal(unittest.TestCase):
         self.assertEqual(code, 0, report)
         self.assertEqual(report['result'], 'passed')
         self.assertEqual(report['phase'], 'verified')
-        self.assertEqual(report['databaseProofMode'], 'stopped-clone-pages-v1')
-        self.assertEqual(report['fullReadMigrations'], [])
+        # 078 (a FULL_READ migration) makes the rehearsal a declared full read; 072 alone keeps the page proof.
+        pending = additive_migrations.full_read_pending(71)
+        self.assertEqual(report['databaseProofMode'], 'full-stopped-clone' if pending else 'stopped-clone-pages-v1')
+        self.assertEqual(report['fullReadMigrations'], pending)
         # The candidate server ran 072's rebuild, 073's new tables, 074's indexes and the new
-        # tables of 075, 076 and 077 on the clone, and the page proof accepted all six.
-        self.assertEqual(report['migrations'], [72, 73, 74, 75, 76, 77])
+        # tables of 075, 076 and 077 on the clone; the page proof names them. A full read (078's
+        # column rebuild pending) proves the whole database instead and names none.
+        self.assertEqual(report['migrations'], [] if pending else [72, 73, 74, 75, 76, 77])
         self.assertEqual(report['problems'], [])
         self.assertGreater(report['protectedTables'], 5)
-        self.assertLess(report['seconds'], rehearse_update.PAGE_BUDGET_SECONDS)
+        self.assertLess(report['seconds'], rehearse_update.FULL_READ_BUDGET_SECONDS if pending else rehearse_update.PAGE_BUDGET_SECONDS)
         self.assertEqual(report['config'], {'lost': [], 'changed': [],
                                             'added': sorted(set(rehearse_update.load('agent_keys', 'update_agent.py').DEFAULT_CONFIG) - {'schemaVersion', 'checkAutomatically', 'installMode', 'quietMinutes'})})
         self.assertTrue(report['removed'])
         self.assertFalse(pathlib.Path(report['folder']).exists())
         self.assertEqual(list(self.scratch.iterdir()), [])
         # The source is never written: 072 has still not run there.
-        db = sqlite3.connect('file:%s?mode=ro' % before, uri=True)
+        db = live_database.connect(before)
         self.assertIsNone(db.execute('SELECT 1 FROM effect_sql_migrations WHERE migration_id = 72').fetchone())
         db.close()
 

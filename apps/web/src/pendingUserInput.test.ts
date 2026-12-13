@@ -3,7 +3,6 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   buildPendingUserInputAnswers,
   carryDisplacedCustomAnswerIntoPrompt,
-  countAnsweredPendingUserInputQuestions,
   derivePendingUserInputProgress,
   findFirstUnansweredPendingUserInputQuestionIndex,
   resolvePendingUserInputAnswer,
@@ -237,16 +236,6 @@ describe("pending user input question progress", () => {
     },
   ] as const;
 
-  it("counts only answered questions", () => {
-    expect(
-      countAnsweredPendingUserInputQuestions(questions, {
-        scope: {
-          selectedOptionValues: ["Orchestration-first"],
-        },
-      }),
-    ).toBe(1);
-  });
-
   it("finds the first unanswered question", () => {
     expect(
       findFirstUnansweredPendingUserInputQuestionIndex(questions, {
@@ -291,25 +280,6 @@ describe("pending user input question progress", () => {
       isLastQuestion: false,
       isComplete: false,
       canAdvance: true,
-    });
-  });
-
-  it("treats multi-select questions as answered when they have selected options", () => {
-    expect(
-      derivePendingUserInputProgress(
-        [multiSelectQuestion],
-        {
-          areas: {
-            selectedOptionValues: ["Server", "Web"],
-          },
-        },
-        0,
-      ),
-    ).toMatchObject({
-      selectedOptionValues: ["Server", "Web"],
-      resolvedAnswer: ["Server", "Web"],
-      canAdvance: true,
-      isComplete: true,
     });
   });
 
@@ -363,5 +333,49 @@ describe("carryDisplacedCustomAnswerIntoPrompt", () => {
     expect(carryDisplacedCustomAnswerIntoPrompt("first half\n", "second half")).toBe(
       "first half\n\nsecond half",
     );
+  });
+});
+
+describe("recommended multi-select seeding (1687)", () => {
+  const seededQuestion = {
+    id: "projects",
+    header: "Projects",
+    question: "Which projects may Persi reach?",
+    options: [
+      { value: "a", label: "Alpha", description: "Reachable.", recommended: true },
+      { value: "b", label: "Beta", description: "Stays off." },
+    ],
+    allowCustomAnswer: false,
+    required: false,
+    multiSelect: true,
+  } as const;
+
+  it("opens with the recommended options ticked and resolvable", () => {
+    expect(resolvePendingUserInputAnswer(seededQuestion, undefined)).toEqual(["a"]);
+    const progress = derivePendingUserInputProgress([seededQuestion], {}, 0);
+    expect(progress.selectedOptionValues).toEqual(["a"]);
+    expect(progress.canAdvance).toBe(true);
+  });
+
+  it("unticks a seeded option on its first toggle", () => {
+    expect(togglePendingUserInputOptionSelection(seededQuestion, undefined, "a")).toEqual({
+      customAnswer: "",
+    });
+    expect(togglePendingUserInputOptionSelection(seededQuestion, undefined, "b")).toEqual({
+      customAnswer: "",
+      selectedOptionValues: ["a", "b"],
+    });
+  });
+
+  it("lets an optional multi-select be answered with nothing ticked, and does not resurrect the seed", () => {
+    const untickedAll = togglePendingUserInputOptionSelection(seededQuestion, undefined, "a");
+    expect(resolvePendingUserInputAnswer(seededQuestion, untickedAll)).toEqual([]);
+    expect(buildPendingUserInputAnswers([seededQuestion], { projects: untickedAll })).toEqual({
+      projects: [],
+    });
+  });
+
+  it("still requires an answer when the multi-select is not optional", () => {
+    expect(resolvePendingUserInputAnswer(multiSelectQuestion, { customAnswer: "" })).toBeNull();
   });
 });

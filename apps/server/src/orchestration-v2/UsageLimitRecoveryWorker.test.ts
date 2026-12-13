@@ -35,12 +35,7 @@ import * as ProjectionStore from "./ProjectionStore.ts";
 import * as RuntimePolicy from "./RuntimePolicy.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
 import * as Availability from "./UsageLimitAvailability.ts";
-import {
-  autoResumeByDefault,
-  limitRecoveryCommand,
-  makeSweep,
-  waitRuleArmsResume,
-} from "./UsageLimitRecoveryWorker.ts";
+import { limitRecoveryCommand, makeSweep, waitRuleArmsResume } from "./UsageLimitRecoveryWorker.ts";
 import { claudeLimitStop, claudeSweepHarness } from "./UsageLimitRecoveryWorker.testkit.ts";
 import {
   LIMIT_REARM_MAX,
@@ -909,13 +904,6 @@ it.effect("arms a Claude stop by itself when only the global auto-resume setting
     assert.equal(state.commands.at(-1)?.type, "message.dispatch");
   }),
 );
-
-it("lets either the project or the global setting arm new stops", () => {
-  assert.isTrue(autoResumeByDefault(false, { autoResumeLimitedThreads: true }));
-  assert.isTrue(autoResumeByDefault(true, { autoResumeLimitedThreads: false }));
-  assert.isTrue(autoResumeByDefault(undefined, { autoResumeLimitedThreads: true }));
-  assert.isFalse(autoResumeByDefault(false, { autoResumeLimitedThreads: false }));
-});
 
 const policyProjectId = ProjectId.make("recovery-policy-race");
 const policyRaceHarness = (

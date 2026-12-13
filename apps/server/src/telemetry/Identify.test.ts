@@ -33,11 +33,8 @@ const makeCaptureLogger = (logs: CapturedLog[]) =>
     });
   });
 
-const findIdentityLog = (
-  logs: ReadonlyArray<CapturedLog>,
-  source: Identify.TelemetryIdentitySource,
-  errorTag: string,
-) => logs.find((log) => log.annotations.source === source && log.annotations.errorTag === errorTag);
+const findIdentityLog = (logs: ReadonlyArray<CapturedLog>, source: string, errorTag: string) =>
+  logs.find((log) => log.annotations.source === source && log.annotations.errorTag === errorTag);
 
 it.layer(NodeServices.layer)("telemetry identity", (it) => {
   it.effect("uses the persisted anonymous id when provider identities are absent", () =>
@@ -63,28 +60,77 @@ it.layer(NodeServices.layer)("telemetry identity", (it) => {
     ),
   );
 
+  it.effect("never reads or derives the id from Codex or Claude accounts", () =>
+    Effect.gen(function* () {
+      const config = yield* ServerConfig.ServerConfig;
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const homeDirectory = path.join(config.baseDir, "home");
+      const codexAuthPath = path.join(homeDirectory, ".codex", "auth.json");
+      const claudeJsonPath = path.join(homeDirectory, ".claude.json");
+      yield* fileSystem.makeDirectory(path.dirname(codexAuthPath), { recursive: true });
+      yield* fileSystem.writeFileString(codexAuthPath, `{"tokens":{"account_id":"acct-team"}}`);
+      yield* fileSystem.writeFileString(claudeJsonPath, `{"userID":"claude-user"}`);
+      const reads: string[] = [];
+      const recordingReads = FileSystem.FileSystem.of({
+        ...fileSystem,
+        readFileString: (filePath, encoding) => {
+          reads.push(filePath);
+          return fileSystem.readFileString(filePath, encoding);
+        },
+      });
+
+      const identifier = yield* Identify.getTelemetryIdentifierForHome(homeDirectory).pipe(
+        Effect.provideService(FileSystem.FileSystem, recordingReads),
+      );
+
+      const anonymousId = yield* fileSystem.readFileString(config.anonymousIdPath);
+      assert.equal(identifier, yield* sha256(anonymousId));
+      assert.notEqual(identifier, yield* sha256("acct-team"));
+      assert.notEqual(identifier, yield* sha256("claude-user"));
+      assert.notInclude(reads, codexAuthPath);
+      assert.notInclude(reads, claudeJsonPath);
+    }).pipe(
+      Effect.provide(
+        ServerConfig.layerTest(process.cwd(), {
+          prefix: "studio-telemetry-identify-no-accounts-",
+        }),
+      ),
+    ),
+  );
+
   it.effect("leaves no torn anonymous id behind when its write fails midway", () =>
     Effect.gen(function* () {
       const config = yield* ServerConfig.ServerConfig;
       const fileSystem = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
+      const tornWrite = (filePath: string, written: number) =>
+        PlatformError.systemError({
+          _tag: "WriteZero",
+          module: "FileSystem",
+          method: `write (${String(written)} bytes landed)`,
+          pathOrDescriptor: filePath,
+        });
+      // Every write lands half its bytes and fails, through either way of writing.
       const tornWrites = FileSystem.FileSystem.of({
         ...fileSystem,
         writeFileString: (filePath, data, options) =>
           fileSystem
             .writeFileString(filePath, data.slice(0, Math.floor(data.length / 2)), options)
-            .pipe(
-              Effect.andThen(
-                Effect.fail(
-                  PlatformError.systemError({
-                    _tag: "WriteZero",
-                    module: "FileSystem",
-                    method: "writeFileString",
-                    pathOrDescriptor: filePath,
-                  }),
-                ),
-              ),
+            .pipe(Effect.andThen(Effect.fail(tornWrite(filePath, data.length / 2)))),
+        open: (filePath, options) =>
+          fileSystem.open(filePath, options).pipe(
+            Effect.map((file): FileSystem.File =>
+              Object.create(file, {
+                writeAll: {
+                  value: (bytes: Uint8Array) =>
+                    file
+                      .writeAll(bytes.subarray(0, Math.floor(bytes.length / 2)))
+                      .pipe(Effect.andThen(Effect.fail(tornWrite(filePath, bytes.length / 2)))),
+                },
+              }),
             ),
+          ),
       });
 
       const identifier = yield* Identify.getTelemetryIdentifierForHome(
@@ -101,114 +147,6 @@ it.layer(NodeServices.layer)("telemetry identity", (it) => {
       ),
     ),
   );
-
-  it.effect.each([
-    {
-      login: "an API key",
-      secret: "sk-private-openai-api-key",
-      authJson: (secret: string) => `{"auth_mode":"apikey","OPENAI_API_KEY":"${secret}"}`,
-    },
-    {
-      login: "an agent identity",
-      secret: "private-agent-identity-jwt",
-      authJson: (secret: string) =>
-        `{"auth_mode":"agentIdentity","OPENAI_API_KEY":null,"agent_identity":"${secret}"}`,
-    },
-    {
-      login: "a personal access token",
-      secret: "private-personal-access-token",
-      authJson: (secret: string) => `{"OPENAI_API_KEY":null,"personal_access_token":"${secret}"}`,
-    },
-  ])("falls back quietly when Codex authenticates with $login", ({ secret, authJson }) => {
-    const logs: CapturedLog[] = [];
-    const logger = makeCaptureLogger(logs);
-
-    return Effect.gen(function* () {
-      const config = yield* ServerConfig.ServerConfig;
-      const fileSystem = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const homeDirectory = path.join(config.baseDir, "home");
-      const codexAuthPath = path.join(homeDirectory, ".codex", "auth.json");
-      const anonymousId = "tokenless-codex-anonymous-id";
-
-      yield* fileSystem.makeDirectory(path.dirname(codexAuthPath), { recursive: true });
-      yield* fileSystem.writeFileString(codexAuthPath, authJson(secret));
-      yield* fileSystem.writeFileString(config.anonymousIdPath, anonymousId);
-
-      const identifier = yield* Identify.getTelemetryIdentifierForHome(homeDirectory);
-
-      assert.equal(identifier, yield* sha256(anonymousId));
-      assert.isUndefined(findIdentityLog(logs, "codex", "TelemetryIdentityDecodeError"));
-      assert.isUndefined(findIdentityLog(logs, "codex", "TelemetryIdentityReadError"));
-      const allLogs = logs
-        .map((log) =>
-          [String(log.message), ...Object.values(log.annotations).map(String)].join("\n"),
-        )
-        .join("\n");
-      assert.notInclude(allLogs, secret);
-    }).pipe(
-      Effect.provide(
-        Layer.merge(
-          ServerConfig.layerTest(process.cwd(), {
-            prefix: "studio-telemetry-identify-tokenless-",
-          }),
-          Logger.layer([logger], { mergeWithExisting: false }),
-        ),
-      ),
-    );
-  });
-
-  it.effect("logs structured decode context and falls back from malformed Codex auth", () => {
-    const logs: CapturedLog[] = [];
-    const logger = makeCaptureLogger(logs);
-
-    return Effect.gen(function* () {
-      const config = yield* ServerConfig.ServerConfig;
-      const fileSystem = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const homeDirectory = path.join(config.baseDir, "home");
-      const codexAuthPath = path.join(homeDirectory, ".codex", "auth.json");
-      const anonymousId = "decode-fallback-anonymous-id";
-      const privateAccessToken = "private-codex-access-token";
-
-      yield* fileSystem.makeDirectory(path.dirname(codexAuthPath), { recursive: true });
-      yield* fileSystem.writeFileString(
-        codexAuthPath,
-        `{"tokens":{"access_token":"${privateAccessToken}"}}`,
-      );
-      yield* fileSystem.writeFileString(config.anonymousIdPath, anonymousId);
-
-      const identifier = yield* Identify.getTelemetryIdentifierForHome(homeDirectory);
-
-      assert.equal(identifier, yield* sha256(anonymousId));
-      const decodeLog = findIdentityLog(logs, "codex", "TelemetryIdentityDecodeError");
-      assert.isDefined(decodeLog);
-      assert.equal(
-        decodeLog?.message,
-        `Failed to decode codex telemetry identity at '${codexAuthPath}'.`,
-      );
-
-      assert.equal(decodeLog?.annotations.filePath, codexAuthPath);
-      assert.equal(decodeLog?.annotations.causeKind, "schema");
-      assert.notProperty(decodeLog?.annotations ?? {}, "cause");
-      const errorStack = decodeLog?.annotations.errorStack;
-      assert.isString(errorStack);
-      assert.include(errorStack, "Failed to decode codex telemetry identity");
-      const annotations = Object.values(decodeLog?.annotations ?? {})
-        .map(String)
-        .join("\n");
-      assert.notInclude(annotations, privateAccessToken);
-    }).pipe(
-      Effect.provide(
-        Layer.merge(
-          ServerConfig.layerTest(process.cwd(), {
-            prefix: "studio-telemetry-identify-decode-",
-          }),
-          Logger.layer([logger], { mergeWithExisting: false }),
-        ),
-      ),
-    );
-  });
 
   it.effect("does not overwrite the anonymous id path after a non-NotFound read failure", () => {
     const logs: CapturedLog[] = [];

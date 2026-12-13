@@ -19,6 +19,18 @@ export const sameFolder = (left: string, right: string) => trimmedPath(left) ===
 
 const baseName = (path: string) => trimmedPath(path).split(/[\\/]/).pop() ?? path;
 
+/**
+ * Why a folder cannot be a project as it is: a project's folder is stored
+ * trimmed, so a name beginning or ending with a space would point elsewhere
+ * (1642). Null when the name is fine. A folder inside it is fine.
+ */
+export function projectFolderNameProblem(path: string): string | null {
+  const name = baseName(path);
+  return name.length > 0 && name !== name.trim()
+    ? `The folder name '${name}' begins or ends with a space, so it cannot be a project folder. Rename the folder, or choose the folder that holds it to make a new project inside.`
+    : null;
+}
+
 export interface PathCrumb {
   readonly label: string;
   readonly path: string;
@@ -93,7 +105,8 @@ export function typeAheadIndex(names: readonly string[], typed: string, from: nu
 }
 
 export interface KnownProject {
-  readonly workspaceRoot: string;
+  /** Null for a project with no folder; it never matches a folder. */
+  readonly workspaceRoot: string | null;
   readonly title: string;
 }
 
@@ -102,7 +115,9 @@ export function projectAt(
   folder: string,
   projects: readonly KnownProject[],
 ): KnownProject | undefined {
-  return projects.find((project) => sameFolder(project.workspaceRoot, folder));
+  return projects.find(
+    (project) => project.workspaceRoot !== null && sameFolder(project.workspaceRoot, folder),
+  );
 }
 
 export interface FolderOutcome {
@@ -205,13 +220,14 @@ export function outcomeFromServer(outcome: ServerFolderOutcome, slug: string): F
  * Recent places. `skip` drops places listed elsewhere and app-managed storage.
  */
 export function recentParents(
-  projectRoots: readonly string[],
+  projectRoots: readonly (string | null)[],
   skip: readonly string[],
   limit = 3,
 ): string[] {
   const seen = new Set(skip.map(trimmedPath));
   const parents: string[] = [];
   for (const root of projectRoots.toReversed()) {
+    if (root === null) continue;
     const parent = parentFolderOf(root);
     if (parent === null || seen.has(trimmedPath(parent))) continue;
     if (/[\\/]\.[^\\/]+([\\/]|$)/.test(parent)) continue;
@@ -236,7 +252,7 @@ export interface FolderPlace {
  */
 export function projectPlaces(input: {
   readonly projectsFolder: string | null;
-  readonly projectRoots: readonly string[];
+  readonly projectRoots: readonly (string | null)[];
   readonly recent?: readonly string[];
 }): FolderPlace[] {
   const places: FolderPlace[] = [];

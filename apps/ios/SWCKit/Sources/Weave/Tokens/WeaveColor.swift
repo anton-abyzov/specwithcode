@@ -29,6 +29,14 @@ public nonisolated struct WeaveColors: Sendable {
   public var warnTint: Color { WeaveColorCache.color(.warnTint) }
   public var fail: Color { WeaveColorCache.color(.fail) }
   public var failTint: Color { WeaveColorCache.color(.failTint) }
+  /// Selection, check marks, badges and highlights (Weave wv-accent). Never a primary action or a status.
+  public var gold: Color { WeaveColorCache.color(.gold) }
+  /// Ground of a selected or highlighted row (wv-accent-tint).
+  public var goldTint: Color { WeaveColorCache.color(.goldTint) }
+  /// Bright fill of a badge, always with onGold text (wv-accent-fill).
+  public var goldFill: Color { WeaveColorCache.color(.goldFill) }
+  /// Text and icons on goldFill (wv-on-accent).
+  public var onGold: Color { WeaveColorCache.color(.onGold) }
   /// Fill of the user's message bubble.
   public var bubble: Color { WeaveColorCache.color(.bubble) }
 

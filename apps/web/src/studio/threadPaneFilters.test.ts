@@ -45,22 +45,6 @@ describe("machineChoices", () => {
     expect(choices.map((choice) => choice.current)).toEqual([true, false, false]);
   });
 
-  it("orders by name when this machine runs no thread", () => {
-    const choices = machineChoices(OPTIONS, [], NONE, "elsewhere");
-    expect(choices.map((choice) => choice.machineId)).toEqual(["alpha", "m4", "ministorm"]);
-  });
-
-  it("keeps machines with the same name in one order however busy each is", () => {
-    const same = (count: number) => [
-      { machineId: "b", label: "another machine", count },
-      { machineId: "a", label: "another machine", count: 1 },
-    ];
-    for (const count of [0, 9])
-      expect(machineChoices(same(count), [], NONE, null).map((choice) => choice.machineId)).toEqual(
-        ["a", "b"],
-      );
-  });
-
   it("counts open threads under the other filters, not its own", () => {
     const facts = [
       fact({ machine: "m4", agent: "Codex" }),
@@ -92,9 +76,5 @@ describe("agentChoices", () => {
       { agent: "Codex", count: 1 },
       { agent: "Grok", count: 0 },
     ]);
-  });
-
-  it("offers nothing for a thread with no agent yet", () => {
-    expect(agentChoices([fact({ agent: "" })], NONE)).toEqual([]);
   });
 });

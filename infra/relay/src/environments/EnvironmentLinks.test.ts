@@ -8,40 +8,6 @@ import { relayEnvironmentLinks } from "../persistence/schema.ts";
 import * as EnvironmentLinks from "./EnvironmentLinks.ts";
 
 describe("EnvironmentLinks", () => {
-  it.effect("retains link lookup failures with user and environment identity", () => {
-    const cause = new Error("database unavailable");
-    const fakeDb = {
-      select: () => ({
-        from: (table: unknown) => {
-          expect(table).toBe(relayEnvironmentLinks);
-          return {
-            where: () => ({
-              limit: () => Effect.fail(cause),
-            }),
-          };
-        },
-      }),
-    } as unknown as RelayDb.RelayDb["Service"];
-
-    return Effect.gen(function* () {
-      const links = yield* EnvironmentLinks.EnvironmentLinks;
-      const error = yield* Effect.flip(
-        links.getForUser({ userId: "user-1", environmentId: "env-1" }),
-      );
-
-      expect(error).toMatchObject({
-        _tag: "EnvironmentLinkLookupPersistenceError",
-        userId: "user-1",
-        environmentId: "env-1",
-      });
-      expect(error.cause).toBe(cause);
-    }).pipe(
-      Effect.provide(
-        EnvironmentLinks.layer.pipe(Layer.provide(Layer.succeed(RelayDb.RelayDb, fakeDb))),
-      ),
-    );
-  });
-
   it.effect("identifies delivery-user list failures without retaining key material", () => {
     const cause = new Error("database unavailable");
     const fakeDb = {
@@ -124,13 +90,19 @@ describe("EnvironmentLinks", () => {
 
   it.effect("carries the webhook-hold opt-in over only from links with the same key", () => {
     const inserted: Array<Record<string, unknown>> = [];
+    const statement = { toSQL: () => ({ sql: "", params: [] }) };
     const fakeDb = {
       insert: () => ({
         values: (values: Record<string, unknown>) => {
           inserted.push(values);
-          return { onConflictDoUpdate: () => Effect.void };
+          return { onConflictDoUpdate: () => ({ returning: () => statement }) };
         },
       }),
+      update: () => ({ set: () => ({ where: () => statement }) }),
+      $client: {
+        unsafe: () => statement,
+        batch: () => Effect.succeed([[{ user_id: "user-1" }], []]),
+      },
     } as unknown as RelayDb.RelayDb["Service"];
 
     return Effect.gen(function* () {

@@ -108,7 +108,7 @@ function machineDetail(machine: SubscriptionMachine, measure: ShareMeasure): str
   const app = measureOf(machine.app, measure);
   const native = measureOf(machine.native, measure);
   const unsplit = measureOf(machine.unsplit, measure);
-  if (app > 0) parts.push(`in SpecWithCode ${formatMeasure(app, measure)}`);
+  if (app > 0) parts.push(`in Persi ${formatMeasure(app, measure)}`);
   if (native > 0) parts.push(`outside the app ${formatMeasure(native, measure)}`);
   if (unsplit > 0) parts.push(`not split ${formatMeasure(unsplit, measure)}`);
   if (parts.length === 0) return machine.holds ? "Signed in, no use in this period" : "No use";
@@ -241,8 +241,9 @@ function SubscriptionCard({
       <EstimateLine view={view} measure={measure} />
       {view.subscription.unknown ? (
         <p className="text-xs text-muted-foreground">
-          Sessions whose account the machine could not name: nobody was signed in when they were
-          read, or several accounts shared the folder.
+          Sessions no record on their machine names an account for: they ran before Persi kept
+          sign-ins there, in a Claude Code too old to write who ran the session, or in a folder
+          several accounts shared.
         </p>
       ) : view.subscription.identity === "current" ? (
         <p className="text-xs text-muted-foreground">
@@ -322,7 +323,7 @@ function ShareTable({
         <TableRow>
           <TableHead>Subscription</TableHead>
           <TableHead>Machine</TableHead>
-          <TableHead className="text-right">In SpecWithCode</TableHead>
+          <TableHead className="text-right">In Persi</TableHead>
           <TableHead className="text-right">Outside the app</TableHead>
           <TableHead className="text-right">Not split</TableHead>
           <TableHead className="text-right">Total</TableHead>
@@ -412,8 +413,10 @@ export interface UsageMachinesProps {
   /** The page range's label, such as "30 days" or "Nov 1 – Nov 15". */
   readonly pageRangeLabel: string;
   readonly onFollowResetChange: (followReset: boolean) => void;
-  /** Driver kinds to keep; empty keeps every subscription. */
+  /** Provider keys to keep (`usageProviderFilter`); empty keeps every subscription. */
   readonly drivers: ReadonlySet<string>;
+  /** The provider key of an account, so each registry agent filters as itself (1571). */
+  readonly providerKeyOf?: (accountKey: string, providerName: string) => string;
   /** No machine has answered yet. */
   readonly loading: boolean;
 }
@@ -432,6 +435,7 @@ export function UsageMachines({
   pageRangeLabel,
   onFollowResetChange,
   drivers,
+  providerKeyOf = (accountKey) => usageAccountKeyDriver(accountKey),
   loading,
 }: UsageMachinesProps) {
   const [measure, setMeasure] = useState<ShareMeasure>("cost");
@@ -452,7 +456,7 @@ export function UsageMachines({
   );
   // A signed-in subscription nothing used in the period gets a line, not a card.
   const kept = views.filter(
-    (view) => drivers.size === 0 || drivers.has(usageAccountKeyDriver(view.accountKey)),
+    (view) => drivers.size === 0 || drivers.has(providerKeyOf(view.accountKey, view.provider)),
   );
   const used = kept.filter((view) => view.segments.length > 0);
   const idle = kept.filter((view) => view.segments.length === 0);
@@ -533,7 +537,7 @@ export function UsageMachines({
         <ul className="flex flex-wrap gap-x-4 gap-y-1" aria-label="Legend">
           <li className="flex items-center gap-1.5">
             <ShareSwatch kind="app" machineId={null} identityOf={identityOf} />
-            In SpecWithCode, in the machine's colour
+            In Persi, in the machine's colour
           </li>
           <li className="flex items-center gap-1.5">
             <ShareSwatch kind="native" machineId={null} identityOf={identityOf} />

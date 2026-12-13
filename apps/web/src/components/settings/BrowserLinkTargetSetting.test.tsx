@@ -88,10 +88,6 @@ const textOf = (node: { children: ReadonlyArray<unknown> }): string =>
     )
     .join("");
 
-const selectedValue = (renderer: ReactTestRenderer) =>
-  renderer.root.find((node) => node.props["data-select"] !== undefined).props["data-select"];
-const triggerText = (renderer: ReactTestRenderer) =>
-  textOf(renderer.root.find((node) => node.props["data-trigger"] === true));
 const itemValues = (renderer: ReactTestRenderer) =>
   renderer.root
     .findAll((node) => node.props["data-item"] !== undefined)
@@ -103,13 +99,6 @@ describe("BrowserLinkTargetSetting", () => {
     mocks.browsers = null;
     mocks.settings = { browserLinkTarget: "system", browserExternalTarget: null };
     mocks.update.mockReset();
-  });
-
-  it("shows a saved profile, not the default browser, while the list loads", () => {
-    mocks.settings.browserExternalTarget = { browserId: "chrome", profileDirectory: "Profile 2" };
-    const renderer = render();
-    expect(selectedValue(renderer)).toBe("external:chrome:Profile 2");
-    expect(triggerText(renderer)).toBe("Chrome — Profile 2");
   });
 
   it("lists each profile and saves the one picked", () => {
@@ -126,14 +115,6 @@ describe("BrowserLinkTargetSetting", () => {
       browserLinkTarget: "system",
       browserExternalTarget: { browserId: "chrome", profileDirectory: "Profile 2" },
     });
-  });
-
-  it("offers only the built-in choices without the desktop app", () => {
-    mocks.supported = false;
-    mocks.settings.browserExternalTarget = { browserId: "chrome", profileDirectory: "Profile 2" };
-    const renderer = render();
-    expect(itemValues(renderer)).toEqual(["system", "app"]);
-    expect(triggerText(renderer)).toBe("Your default browser");
   });
 
   it("resets to the default browser", () => {

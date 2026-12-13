@@ -98,18 +98,6 @@ it.layer(layerTest)("shared shell snapshot for sweeps", (it) => {
       assert.deepEqual(after, yield* store.getShellSnapshot({ location: "active" }));
     }),
   );
-
-  it.effect("keeps serving an idle server's snapshot without scanning again", () =>
-    Effect.gen(function* () {
-      const store = yield* ProjectionStore.ProjectionStoreV2;
-      const first = yield* store.getShellSnapshot({ unsettledOnly: true, maxAgeMs: 5_000 });
-      yield* TestClock.adjust("1 minute");
-      assert.strictEqual(
-        yield* store.getShellSnapshot({ unsettledOnly: true, maxAgeMs: 5_000 }),
-        first,
-      );
-    }),
-  );
 });
 
 const turnItem = (

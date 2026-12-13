@@ -2,13 +2,20 @@ import { useRememberProjectDestination } from "../../studio/projectReturnNavigat
 import type { EnvironmentProject } from "@specweave-studio/client-runtime/state/shell";
 import { projectExecutionScopes } from "../../studio/projectDomain";
 import { ProjectHandoffRecovery } from "./ProjectHandoffRecovery";
+import { ownSeatOfLinkedAssistant } from "./assistantEntries";
 import { ConnectLinkedMachine } from "./ConnectLinkedMachine";
 import { useEffect, useMemo, useState } from "react";
 import { useTx } from "../../i18n";
-import { Link } from "@tanstack/react-router";
-import { type ThreadId } from "@specweave-studio/contracts";
+import { Link, useNavigate } from "@tanstack/react-router";
+import { isRestoredStart } from "../../lib/lastSessionLocation";
+import { type ThreadId, projectDisplayTitle } from "@specweave-studio/contracts";
 import { useSettingsProjectGroups } from "../settings/useSettingsProjectGroups";
-import { derivePhysicalProjectKey, deriveLogicalProjectKey } from "../../logicalProject";
+import {
+  deriveUnlinkedProjectKey,
+  LOGICAL_PROJECT_KEY_PREFIX,
+  selectProjectGroupingSettings,
+} from "../../logicalProject";
+import { projectWorkspaceSearch } from "../../studio/projectPaneThreads";
 import {
   useAllEnvironmentShellsBootstrapped,
   useEnvironmentShellLive,
@@ -26,13 +33,11 @@ import {
 import {
   checkoutKeyEnvironmentId,
   checkoutUnavailableReason,
-  chooseCoordinatorView,
   coordinatorMachineKey,
-  heldCheckoutKey,
   type CheckoutUnavailableReason,
   type HeldCheckout,
   orchestratorCopies,
-  unloadedMachineRef,
+  resolveProjectPageCheckout,
   unloadedMachineRefs,
   UNCONFIRMED_COORDINATOR_PROBLEM,
   unconfirmedCoordinatorProblem,
@@ -45,32 +50,69 @@ import { Button } from "../ui/button";
 import { isElectron } from "../../env";
 
 import { ProjectWorkspaceSurface } from "./ProjectWorkspaceSurface";
+import type { WhiteboardRequest } from "../office/whiteboard/quickWhiteboard";
 import { KeptProjectPages } from "./KeptProjectPages";
 import { MoveDialogHold } from "../../studio/moveDialogHold";
 import { useRetiredMachineRecords } from "../settings/useReplacedMachineRecords";
+import { findProjectGroup } from "../../studio/findProjectGroup";
 
-export function findProjectGroup<
-  G extends {
-    projectKey: string;
-    memberProjects: ReadonlyArray<Parameters<typeof derivePhysicalProjectKey>[0]>;
-  },
->(groups: ReadonlyArray<G>, projectKey: string): G | undefined {
-  return (
-    groups.find((g) => g.projectKey === projectKey) ??
-    groups.find((g) => g.memberProjects.some((m) => derivePhysicalProjectKey(m) === projectKey)) ??
-    groups
-      .filter((g) =>
-        g.memberProjects.some(
-          (m) =>
-            "repositoryIdentity" in m &&
-            deriveLogicalProjectKey({
-              ...m,
-              workspaceSettings: undefined,
-            } as EnvironmentProject) === projectKey,
-        ),
-      )
-      .filter((_g, _index, matches) => matches.length === 1)[0]
+type LinkedOfferMember = Parameters<typeof deriveUnlinkedProjectKey>[0];
+type GroupingSettings = Parameters<typeof deriveUnlinkedProjectKey>[1];
+
+/**
+ * The linked projects to offer on a page whose checkout is not in its group, best
+ * first: the one holding that exact checkout, then one sharing a logical project with
+ * the group's copies, then one holding a copy of the same repository on the checkout's
+ * machine. Unrelated projects on that machine are never offered.
+ */
+function linkedProjectOffers<
+  G extends { projectKey: string; memberProjects: ReadonlyArray<LinkedOfferMember> },
+>(input: {
+  readonly groups: ReadonlyArray<G>;
+  readonly group: G | undefined;
+  readonly requestedKey: string;
+  readonly checkoutKey: string | null;
+  /** The person's grouping, so a copy's pre-link key is the one the sidebar used. */
+  readonly grouping?: GroupingSettings;
+}): Array<{ group: G; checkout: string | null }> {
+  const { groups, group, requestedKey, checkoutKey, grouping } = input;
+  const unlinkedKeyOf = (member: LinkedOfferMember) =>
+    typeof member.workspaceRoot === "string" ? deriveUnlinkedProjectKey(member, grouping) : null;
+  const keyOf = (member: LinkedOfferMember) => `${member.environmentId}:${member.id}`;
+  const machine = checkoutKey === null ? null : checkoutKeyEnvironmentId(checkoutKey);
+  const ownKeys = new Set([requestedKey, ...(group ? [group.projectKey] : [])]);
+  for (const member of group?.memberProjects ?? []) {
+    const key = unlinkedKeyOf(member);
+    if (key !== null) ownKeys.add(key);
+  }
+  const logicalIds = new Set(
+    (group?.memberProjects ?? []).flatMap((member) => {
+      const id = member.workspaceSettings?.logicalProject?.id;
+      return id ? [id] : [];
+    }),
   );
+  const ranked: Array<{ group: G; checkout: string | null; rank: number }> = [];
+  for (const candidate of groups) {
+    if (candidate === group || !candidate.projectKey.startsWith(LOGICAL_PROJECT_KEY_PREFIX))
+      continue;
+    const members = candidate.memberProjects;
+    const exact = checkoutKey === null ? undefined : members.find((m) => keyOf(m) === checkoutKey);
+    const onMachine = members.find((m) => {
+      const key = m.environmentId === machine ? unlinkedKeyOf(m) : null;
+      return key !== null && ownKeys.has(key);
+    });
+    const sameLogical = members.some((m) => {
+      const id = m.workspaceSettings?.logicalProject?.id;
+      return id !== undefined && logicalIds.has(id);
+    });
+    const rank = exact ? 0 : sameLogical ? 1 : onMachine ? 2 : null;
+    if (rank === null) continue;
+    const checkout = exact ?? onMachine ?? null;
+    ranked.push({ group: candidate, checkout: checkout ? keyOf(checkout) : null, rank });
+  }
+  return ranked
+    .sort((a, b) => a.rank - b.rank)
+    .map(({ group: offered, checkout }) => ({ group: offered, checkout }));
 }
 
 export function ProjectWorkspace({
@@ -82,9 +124,13 @@ export function ProjectWorkspace({
   restoringThread = false,
   onSelectThread,
   onProjectKeyMoved,
+  whiteboardRequest = null,
 }: {
   projectKey: string;
-  /** Exact checkout carried by a project link; never a cross-machine fallback. */
+  /**
+   * Exact checkout carried by a project link; never a cross-machine fallback, except that
+   * one its online machine answers it does not have is dropped for the group's own.
+   */
   checkoutKey?: string | null;
   onSelectCheckout?: (key: string) => void;
   /** The thread open in the right panel; the route keeps it in the URL. */
@@ -94,6 +140,8 @@ export function ProjectWorkspace({
   onSelectThread?: SelectProjectThread;
   /** The project's group key changed since the link was made; the route replaces the URL. */
   onProjectKeyMoved?: (projectKey: string) => void;
+  /** A one-shot whiteboard request in the URL, for the page it names only. */
+  whiteboardRequest?: WhiteboardRequest;
 }) {
   const tx = useTx();
   // Without a route to hold it (tests, embedding), the open thread is plain state.
@@ -136,6 +184,7 @@ export function ProjectWorkspace({
   const { isReady: environmentCatalogReady, environments } = useEnvironments();
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const savedMachines = useClientSettings((settings) => settings.projectCoordinatorMachines);
+  const grouping = useClientSettings(selectProjectGroupingSettings);
   const updateClientSettings = useUpdateClientSettings();
   // Before settings load the saved choices read as empty, and a pick would replace them all.
   const machinesLoaded = useClientSettingsHydrationStatus() === "ready";
@@ -145,18 +194,36 @@ export function ProjectWorkspace({
   // The machine of a linked checkout, read to say why that checkout is not listed.
   const checkoutEnvironmentId = checkoutKey ? checkoutKeyEnvironmentId(checkoutKey) : null;
   const checkoutProjectsLive = useEnvironmentShellLive(checkoutEnvironmentId);
+  const savedChoice: string | undefined = savedMachines[projectKey];
+  const savedEnvironmentId = savedChoice ? checkoutKeyEnvironmentId(savedChoice) : null;
+  const savedProjectsLive = useEnvironmentShellLive(savedEnvironmentId);
   // An open move dialog keeps its checkout on screen until it closes (see heldCheckoutKey).
   const [held, setHeld] = useState<HeldCheckout | null>(null);
-  const view = chooseCoordinatorView({
+  // The linked Persi opens on this window's own seat, so a new chat starts on the
+  // machine the person sits at (1448 AC-20); other machines' chats are in its one list.
+  const ownAssistantSeat = ownSeatOfLinkedAssistant(members, primaryEnvironmentId);
+  // Which checkout is on screen, by the rules thread.nextNeedsYou also reads it with.
+  const { savedChoiceGone, view, unknownRef } = resolveProjectPageCheckout({
+    projectKey,
     members,
-    checkoutKey: checkoutKey ?? heldCheckoutKey(held, projectKey, members),
-    lastViewed: savedMachines[projectKey],
-    primaryEnvironmentId,
+    checkoutKey,
+    savedChoice,
+    projects,
+    environments,
     unreachable,
+    checkoutProjectsLive,
+    savedProjectsLive,
+    primaryEnvironmentId,
+    ownSeat: ownAssistantSeat,
+    held,
   });
+  useEffect(() => {
+    if (!savedChoiceGone || !machinesLoaded) return;
+    const kept = Object.entries(savedMachines).filter(([key]) => key !== projectKey);
+    void updateClientSettings({ projectCoordinatorMachines: Object.fromEntries(kept) });
+  }, [machinesLoaded, projectKey, savedChoiceGone, savedMachines, updateClientSettings]);
   const { member, missing: savedMachineMissing, problem: ownershipProblem } = view;
-  // A linked machine this device never synced has nothing to show: say so, never a stand-in.
-  const unknownRef = unloadedMachineRef(members, checkoutKey ?? savedMachines[projectKey]);
+
   const nickname = useMachineNicknames();
   const checkoutName = (checkout: EnvironmentProject & { environmentLabel?: string | null }) =>
     nickname(checkout.environmentId, checkout.environmentLabel);
@@ -172,7 +239,10 @@ export function ProjectWorkspace({
   const unknownLabel = unknownRef
     ? (machineName(unknownRef.environmentId) ?? "That machine")
     : null;
-  const unknownTitle = members[0]?.title ?? "This project";
+  const firstMember = members[0];
+  const unknownTitle = firstMember
+    ? projectDisplayTitle(firstMember, firstMember.title)
+    : "This project";
   // The thread open when the checkout changed belongs to the old machine. The
   // panel closes, and until the URL catches up the new checkout does not see it,
   // or it would send the person to that machine's full page.
@@ -225,6 +295,25 @@ export function ProjectWorkspace({
     shellsBootstrapped &&
     environmentCatalogReady &&
     (isHostedStaticApp() || primaryEnvironmentId !== null);
+  // Reopened by a restart (lastSessionLocation): a project gone since falls
+  // back to Overview once the hosts have answered, never while they load.
+  const navigate = useNavigate();
+  const restoredProjectGone =
+    isRestoredStart() &&
+    hostsAnswered &&
+    machinesLoaded &&
+    !project &&
+    !unknownRef &&
+    (!checkoutEnvironmentId || checkoutProjectsLive) &&
+    (!savedEnvironmentId || savedProjectsLive) &&
+    !environments.some(
+      (environment) =>
+        environment.environmentId !== primaryEnvironmentId &&
+        unreachable.has(environment.environmentId),
+    );
+  useEffect(() => {
+    if (restoredProjectGone) void navigate({ to: "/", replace: true });
+  }, [navigate, restoredProjectGone]);
   // Until the hosts answer, a missing saved machine or unread choice may only be late.
   if ((!project || savedMachineMissing || unknownRef || !machinesLoaded) && !hostsAnswered)
     return (
@@ -307,6 +396,29 @@ export function ProjectWorkspace({
                   )
                 : "Connect its host or select a registered project."}
             </p>
+            {checkoutKey
+              ? linkedProjectOffers({ groups, group, requestedKey, checkoutKey, grouping }).map(
+                  ({ group: linked, checkout }) => (
+                    <Button
+                      key={linked.projectKey}
+                      size="sm-multiline"
+                      className="max-w-full"
+                      data-linked-project-offer={linked.projectKey}
+                      render={
+                        <Link
+                          to="/projects/$projectKey"
+                          params={{ projectKey: linked.projectKey }}
+                          search={projectWorkspaceSearch(null, checkout)}
+                        />
+                      }
+                    >
+                      <span className="min-w-0 wrap-anywhere">
+                        Open {linked.displayName} (linked)
+                      </span>
+                    </Button>
+                  ),
+                )
+              : null}
             {members[0] ? (
               <ProjectHandoffRecovery
                 scopes={projectExecutionScopes(members[0], members)}
@@ -324,7 +436,7 @@ export function ProjectWorkspace({
                   >
                     {/* A full folder path wraps inside the button instead of widening the page. */}
                     <span className="min-w-0 wrap-anywhere">
-                      Use {checkoutName(checkout)} · {checkout.workspaceRoot}
+                      Use {checkoutName(checkout)} · {checkout.workspaceRoot ?? "No folder"}
                     </span>
                   </Button>
                 ))
@@ -347,6 +459,7 @@ export function ProjectWorkspace({
         project={project}
         projectKey={projectKey}
         iconCheckouts={members}
+        loadedProjects={projects}
         selectedEnvironmentId={
           onSelectThread ? selectedThreadEnvironmentId : localSelectedEnvironment
         }
@@ -364,6 +477,10 @@ export function ProjectWorkspace({
           machine: machineName(ref.environmentId) ?? "Linked machine",
         }))}
         savedMachineMissing={savedMachineMissing}
+        // A link made under an older key waits for the URL to carry the current one.
+        whiteboardRequest={projectKey === requestedKey ? whiteboardRequest : null}
+        // The page may fall back from a checkout that is gone; a request naming it never does.
+        whiteboardCheckoutGone={Boolean(checkoutKey) && checkoutKey !== currentMachine}
         onCheckout={machinesLoaded ? chooseMachine : null}
         restoringThread={restoringThread}
         selected={paneSelected}
@@ -391,6 +508,6 @@ function checkoutUnavailableText(reason: CheckoutUnavailableReason, machine: str
     case "host-loading":
       return `${machine} has not answered yet. Its projects show once it connects.`;
     case "not-registered":
-      return `${machine} is online but has no project for this checkout.`;
+      return `${machine} is online, but this checkout is no longer part of this project.`;
   }
 }

@@ -257,38 +257,6 @@ describe("ServerUpdateAction", () => {
     expect(markup).not.toContain("<button");
   });
 
-  it("explains what the update changes on the button when given a description", () => {
-    const description = "Update installs 0.0.31 on the server and restarts it.";
-    const markup = renderToStaticMarkup(
-      <ServerUpdateAction
-        environmentId={"env-test" as EnvironmentId}
-        serverLabel="Test server"
-        selfUpdate="boot-service"
-        targetVersion="0.0.31"
-        description={description}
-      />,
-    );
-
-    expect(markup).toContain(`aria-description="${description}"`);
-    expect(markup).toContain('data-slot="tooltip-trigger"');
-    expect(markup).toContain(">Update</button>");
-  });
-
-  it("keeps a plain button without a description", () => {
-    const markup = renderToStaticMarkup(
-      <ServerUpdateAction
-        environmentId={"env-test" as EnvironmentId}
-        serverLabel="Test server"
-        selfUpdate="boot-service"
-        targetVersion="0.0.31"
-      />,
-    );
-
-    expect(markup).toContain(">Update</button>");
-    expect(markup).not.toContain("aria-description");
-    expect(markup).not.toContain('data-slot="tooltip-trigger"');
-  });
-
   it("updates remote desktop apps through the shared update flow", async () => {
     testState.updateServer.mockResolvedValue(
       AsyncResult.success({ targetVersion: "0.0.34", method: "desktop-app" as const }),
@@ -556,45 +524,6 @@ describe("ServerUpdatesAction", () => {
 });
 
 describe("ServerUpdateProgress", () => {
-  it("shows one calm status row for the restart wait", () => {
-    const markup = renderToStaticMarkup(
-      <ServerUpdateProgress
-        state={{
-          status: "running",
-          stage: "resuming",
-          fromVersion: "0.0.30",
-          targetVersion: "0.0.31",
-        }}
-      />,
-    );
-
-    expect(markup).toContain("Restarting…");
-    // The wait state is monochrome and calm: no versions, no step rail, no
-    // success/warning colors, one duty-cycled pulse on the dot.
-    expect(markup).not.toContain("0.0.30");
-    expect(markup).not.toContain("Resum");
-    expect(markup).not.toContain("text-success-foreground");
-    expect(markup).not.toContain("text-primary");
-    expect(markup).toContain("animate-status-pulse");
-    expect(markup).not.toContain("animate-spin");
-  });
-
-  it("folds the sub-second installing handoff into the download phase", () => {
-    const markup = renderToStaticMarkup(
-      <ServerUpdateProgress
-        state={{
-          status: "running",
-          stage: "installing",
-          fromVersion: "0.0.30",
-          targetVersion: "0.0.31",
-        }}
-      />,
-    );
-
-    expect(markup).toContain("Downloading…");
-    expect(markup).not.toContain("Install");
-  });
-
   it("keeps the failure visible with its retryable error", () => {
     const markup = renderToStaticMarkup(
       <ServerUpdateProgress

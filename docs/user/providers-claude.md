@@ -1,6 +1,6 @@
 # Claude
 
-SpecWithCode uses Claude Code's login and configuration. Start with the default provider
+Persi uses Claude Code's login and configuration. Start with the default provider
 for one account; [provider setup](./install.md#providers) covers installation and
 shared provider settings.
 
@@ -23,7 +23,7 @@ not replaced.
 The Claude desktop app has its own sign-in, and it does not count for Claude Code. On
 Windows, neither does a sign-in inside WSL or under another Windows user. **Show
 command** gives the same sign-in as a terminal command, for a machine whose
-SpecWithCode is too old to run it.
+Persi is too old to run it.
 
 To set it up by hand instead, keep your existing account in the default directory.
 On the environment's machine, create the second login:
@@ -55,16 +55,21 @@ For presets that differ only in API keys or endpoints, use the instance's
 
 Claude Code's verbose mode can stay enabled when you use Claude for text generation, including
 thread titles, branch names, commit messages, and pull request descriptions. On a remote connection,
-SpecWithCode uses the Claude configuration on the connected server.
+Persi uses the Claude configuration on the connected server.
 
 ## Compact long conversations
 
-SpecWithCode asks Claude to compact at 400,000 tokens unless you change it. Compacting
+Persi asks Claude to compact at 400,000 tokens unless you change it. Compacting
 replaces the conversation with a short summary. Until it runs, every turn resends
 the whole conversation; most of it is read from the prompt cache, which is cheaper,
-but it still counts toward your usage. On a 1M-context model Claude Code's own
-default waits until about 967,000 tokens, so late turns each carry close to a
-million tokens. At 400,000 they stay well under half that.
+but it still counts toward your usage. At 400,000 a turn on a 1M-context model
+stays well under half the window.
+
+Claude Code 2.1.334 made near 400,000 its own default on most current 1M-context
+models, and that change is still rolling out. Before it, Claude Code waited until
+about 967,000 tokens. Persi keeps passing the number, so your sessions
+compact at the same point on every Claude Code version and account, and the
+context meter can show it.
 
 Claude compacts at the smaller of this setting and the model's context window, so
 400,000 changes nothing on 200K-context models. That makes it a per-model default
@@ -72,19 +77,30 @@ in practice: it only applies to the 1M-context models where the cost builds up.
 
 To change it, set **Auto-compact after** in the Claude provider settings:
 
-- leave it empty for SpecWithCode's default, 400,000;
-- enter an integer from `100000` to `1000000`, for example `600000`, to keep more
-  of a long session verbatim before it is summarized;
-- enter `auto` to leave the window to Claude Code's own settings, including
-  anything you saved with `/autocompact` in the terminal.
+- leave it empty for Persi's default, 400,000;
+- enter `1000000` to keep the full 1M window. This is what `/autocompact 1m` does
+  in the terminal. If you rarely reach your usage limits, it is a fine choice;
+- enter another integer from `100000` to `1000000`, for example `600000`, to keep
+  more of a long session verbatim before it is summarized;
+- enter `auto` to pass nothing and leave Claude Code's own settings in charge.
+  Claude Code then uses a window from its settings files (a project's
+  `.claude/settings.json` outranks a value you saved with `/autocompact`), and
+  with none set its own default: near 400,000 on most current 1M-context models
+  from Claude Code 2.1.334, about 967,000 on older versions. If you chose `auto`
+  earlier to get the full window, enter `1000000` now.
 
-SpecWithCode passes a number as a session setting, so inside SpecWithCode it takes precedence
-over `/autocompact`. Each Claude provider instance keeps its own value, so you can
-keep a second instance for long research sessions with a larger window.
+Persi passes a number as a session setting, so inside Persi it takes precedence
+over `/autocompact` and over a project's `.claude/settings.json`. A window saved
+with that command applies in the terminal; it does not change a number set here.
+One thing outranks the number: `CLAUDE_CODE_AUTO_COMPACT_WINDOW`, whether it is in
+the instance's **Environment variables** or under `env` in a Claude settings file.
+The setting applies to sessions started after you change it. Each Claude provider
+instance keeps its own value, so you can keep a second instance for long research
+sessions with a larger window.
 
-SpecWithCode leaves Codex's compaction to Codex. Codex decides when to compact from the
+Persi leaves Codex's compaction to Codex. Codex decides when to compact from the
 model's own window; to cap it, set `model_auto_compact_token_limit` in
-`~/.codex/config.toml`, and SpecWithCode's Codex sessions follow it.
+`~/.codex/config.toml`, and Persi's Codex sessions follow it.
 
 You can also send `/compact` in an existing conversation. Web and desktop offer
 **Compact context** from the context meter and may suggest it when you return to
@@ -112,6 +128,8 @@ tool, which refuses skills reserved for manual invocation.
 
 ## OpenRouter
 
+The app has presets that set this up for you, for OpenRouter and five other vendors and local runtimes: see [Open models](../studio/open-models.md).
+
 Create a Claude instance with its own config directory, such as
 `~/.claude_openrouter`, and keep **Binary path** set to `claude`. In that instance's
 **Environment variables**, use:
@@ -126,11 +144,11 @@ If that Claude config directory has a cached Anthropic login, run `/logout` in a
 Claude Code session using that directory before starting the router setup. Cached
 login credentials can conflict with the router token.
 
-Select the model you want in SpecWithCode. For an OpenRouter model outside the built-in
+Select the model you want in Persi. For an OpenRouter model outside the built-in
 list, open that Claude instance in **Settings > Providers** and add its full model
 ID with **Add custom model**. Then select it in the chat model picker.
 `ANTHROPIC_DEFAULT_*_MODEL` variables map Claude Code aliases such as `sonnet`; they
-do not replace the explicit model ID selected in SpecWithCode. Custom models may have
+do not replace the explicit model ID selected in Persi. Custom models may have
 fewer effort, thinking, or context controls than built-in models.
 
 Verify the model used in OpenRouter's activity dashboard. For current compatibility

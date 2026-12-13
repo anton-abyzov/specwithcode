@@ -14,23 +14,31 @@ import { Route as UsageRouteImport } from './routes/usage'
 import { Route as StatusRouteImport } from './routes/status'
 import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as ReleasesRouteImport } from './routes/releases'
+import { Route as QuickRouteImport } from './routes/quick'
 import { Route as PairRouteImport } from './routes/pair'
 import { Route as DesignRouteImport } from './routes/design'
 import { Route as ConnectAgentRouteImport } from './routes/connect-agent'
 import { Route as ConnectRouteImport } from './routes/connect'
 import { Route as ChatRouteImport } from './routes/_chat'
 import { Route as ChatIndexRouteImport } from './routes/_chat.index'
+import { Route as SettingsUpdatesRouteImport } from './routes/settings.updates'
+import { Route as SettingsThreadsRouteImport } from './routes/settings.threads'
 import { Route as SettingsStorageRouteImport } from './routes/settings.storage'
 import { Route as SettingsSourceControlRouteImport } from './routes/settings.source-control'
 import { Route as SettingsSnapShotRouteImport } from './routes/settings.snap-shot'
 import { Route as SettingsSkillsRouteImport } from './routes/settings.skills'
 import { Route as SettingsScheduledTasksRouteImport } from './routes/settings.scheduled-tasks'
+import { Route as SettingsQuickAskRouteImport } from './routes/settings.quick-ask'
 import { Route as SettingsProvidersRouteImport } from './routes/settings.providers'
 import { Route as SettingsProjectsRouteImport } from './routes/settings.projects'
 import { Route as SettingsPrivacyRouteImport } from './routes/settings.privacy'
+import { Route as SettingsPercyRouteImport } from './routes/settings.percy'
 import { Route as SettingsOpenSourceLicensesRouteImport } from './routes/settings.open-source-licenses'
 import { Route as SettingsModsRouteImport } from './routes/settings.mods'
 import { Route as SettingsModelsRouteImport } from './routes/settings.models'
+import { Route as SettingsModelUsageRouteImport } from './routes/settings.model-usage'
+import { Route as SettingsModelOverviewRouteImport } from './routes/settings.model-overview'
+import { Route as SettingsModelDefaultsRouteImport } from './routes/settings.model-defaults'
 import { Route as SettingsMessagingRouteImport } from './routes/settings.messaging'
 import { Route as SettingsMachinesRouteImport } from './routes/settings.machines'
 import { Route as SettingsKeybindingsRouteImport } from './routes/settings.keybindings'
@@ -45,10 +53,13 @@ import { Route as SettingsChromeRouteImport } from './routes/settings.chrome'
 import { Route as SettingsArchivedRouteImport } from './routes/settings.archived'
 import { Route as SettingsAppearanceRouteImport } from './routes/settings.appearance'
 import { Route as SettingsAgentsRouteImport } from './routes/settings.agents'
+import { Route as ScreenEnvironmentIdRouteImport } from './routes/screen.$environmentId'
 import { Route as ProjectsProjectKeyRouteImport } from './routes/projects.$projectKey'
 import { Route as DesignDesignKeyRouteImport } from './routes/design.$designKey'
+import { Route as ArtifactAppInstallIdRouteImport } from './routes/artifact-app.$installId'
 import { Route as ChatPullRequestsRouteImport } from './routes/_chat.pull-requests'
 import { Route as SettingsIntegrationsIndexRouteImport } from './routes/settings.integrations.index'
+import { Route as SettingsIntegrationsSlackRouteImport } from './routes/settings.integrations.slack'
 import { Route as SettingsIntegrationsPreviewRouteImport } from './routes/settings.integrations.preview'
 import { Route as SettingsIntegrationsMcpRouteImport } from './routes/settings.integrations.mcp'
 import { Route as SettingsIntegrationsDevicesRouteImport } from './routes/settings.integrations.devices'
@@ -82,6 +93,11 @@ const ReleasesRoute = ReleasesRouteImport.update({
   path: '/releases',
   getParentRoute: () => rootRouteImport,
 } as any)
+const QuickRoute = QuickRouteImport.update({
+  id: '/quick',
+  path: '/quick',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const PairRoute = PairRouteImport.update({
   id: '/pair',
   path: '/pair',
@@ -111,6 +127,16 @@ const ChatIndexRoute = ChatIndexRouteImport.update({
   path: '/',
   getParentRoute: () => ChatRoute,
 } as any)
+const SettingsUpdatesRoute = SettingsUpdatesRouteImport.update({
+  id: '/updates',
+  path: '/updates',
+  getParentRoute: () => SettingsRoute,
+} as any)
+const SettingsThreadsRoute = SettingsThreadsRouteImport.update({
+  id: '/threads',
+  path: '/threads',
+  getParentRoute: () => SettingsRoute,
+} as any)
 const SettingsStorageRoute = SettingsStorageRouteImport.update({
   id: '/storage',
   path: '/storage',
@@ -136,6 +162,11 @@ const SettingsScheduledTasksRoute = SettingsScheduledTasksRouteImport.update({
   path: '/scheduled-tasks',
   getParentRoute: () => SettingsRoute,
 } as any)
+const SettingsQuickAskRoute = SettingsQuickAskRouteImport.update({
+  id: '/quick-ask',
+  path: '/quick-ask',
+  getParentRoute: () => SettingsRoute,
+} as any)
 const SettingsProvidersRoute = SettingsProvidersRouteImport.update({
   id: '/providers',
   path: '/providers',
@@ -149,6 +180,11 @@ const SettingsProjectsRoute = SettingsProjectsRouteImport.update({
 const SettingsPrivacyRoute = SettingsPrivacyRouteImport.update({
   id: '/privacy',
   path: '/privacy',
+  getParentRoute: () => SettingsRoute,
+} as any)
+const SettingsPercyRoute = SettingsPercyRouteImport.update({
+  id: '/percy',
+  path: '/percy',
   getParentRoute: () => SettingsRoute,
 } as any)
 const SettingsOpenSourceLicensesRoute =
@@ -165,6 +201,21 @@ const SettingsModsRoute = SettingsModsRouteImport.update({
 const SettingsModelsRoute = SettingsModelsRouteImport.update({
   id: '/models',
   path: '/models',
+  getParentRoute: () => SettingsRoute,
+} as any)
+const SettingsModelUsageRoute = SettingsModelUsageRouteImport.update({
+  id: '/model-usage',
+  path: '/model-usage',
+  getParentRoute: () => SettingsRoute,
+} as any)
+const SettingsModelOverviewRoute = SettingsModelOverviewRouteImport.update({
+  id: '/model-overview',
+  path: '/model-overview',
+  getParentRoute: () => SettingsRoute,
+} as any)
+const SettingsModelDefaultsRoute = SettingsModelDefaultsRouteImport.update({
+  id: '/model-defaults',
+  path: '/model-defaults',
   getParentRoute: () => SettingsRoute,
 } as any)
 const SettingsMessagingRoute = SettingsMessagingRouteImport.update({
@@ -237,6 +288,11 @@ const SettingsAgentsRoute = SettingsAgentsRouteImport.update({
   path: '/agents',
   getParentRoute: () => SettingsRoute,
 } as any)
+const ScreenEnvironmentIdRoute = ScreenEnvironmentIdRouteImport.update({
+  id: '/screen/$environmentId',
+  path: '/screen/$environmentId',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ProjectsProjectKeyRoute = ProjectsProjectKeyRouteImport.update({
   id: '/projects/$projectKey',
   path: '/projects/$projectKey',
@@ -247,6 +303,11 @@ const DesignDesignKeyRoute = DesignDesignKeyRouteImport.update({
   path: '/$designKey',
   getParentRoute: () => DesignRoute,
 } as any)
+const ArtifactAppInstallIdRoute = ArtifactAppInstallIdRouteImport.update({
+  id: '/artifact-app/$installId',
+  path: '/artifact-app/$installId',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ChatPullRequestsRoute = ChatPullRequestsRouteImport.update({
   id: '/pull-requests',
   path: '/pull-requests',
@@ -256,6 +317,12 @@ const SettingsIntegrationsIndexRoute =
   SettingsIntegrationsIndexRouteImport.update({
     id: '/',
     path: '/',
+    getParentRoute: () => SettingsIntegrationsRoute,
+  } as any)
+const SettingsIntegrationsSlackRoute =
+  SettingsIntegrationsSlackRouteImport.update({
+    id: '/slack',
+    path: '/slack',
     getParentRoute: () => SettingsIntegrationsRoute,
   } as any)
 const SettingsIntegrationsPreviewRoute =
@@ -304,14 +371,17 @@ export interface FileRoutesByFullPath {
   '/connect-agent': typeof ConnectAgentRoute
   '/design': typeof DesignRouteWithChildren
   '/pair': typeof PairRoute
+  '/quick': typeof QuickRoute
   '/releases': typeof ReleasesRoute
   '/settings': typeof SettingsRouteWithChildren
   '/status': typeof StatusRoute
   '/usage': typeof UsageRoute
   '/welcome': typeof WelcomeRoute
   '/pull-requests': typeof ChatPullRequestsRoute
+  '/artifact-app/$installId': typeof ArtifactAppInstallIdRoute
   '/design/$designKey': typeof DesignDesignKeyRoute
   '/projects/$projectKey': typeof ProjectsProjectKeyRoute
+  '/screen/$environmentId': typeof ScreenEnvironmentIdRoute
   '/settings/agents': typeof SettingsAgentsRoute
   '/settings/appearance': typeof SettingsAppearanceRoute
   '/settings/archived': typeof SettingsArchivedRoute
@@ -326,17 +396,24 @@ export interface FileRoutesByFullPath {
   '/settings/keybindings': typeof SettingsKeybindingsRoute
   '/settings/machines': typeof SettingsMachinesRoute
   '/settings/messaging': typeof SettingsMessagingRoute
+  '/settings/model-defaults': typeof SettingsModelDefaultsRoute
+  '/settings/model-overview': typeof SettingsModelOverviewRoute
+  '/settings/model-usage': typeof SettingsModelUsageRoute
   '/settings/models': typeof SettingsModelsRoute
   '/settings/mods': typeof SettingsModsRoute
   '/settings/open-source-licenses': typeof SettingsOpenSourceLicensesRoute
+  '/settings/percy': typeof SettingsPercyRoute
   '/settings/privacy': typeof SettingsPrivacyRoute
   '/settings/projects': typeof SettingsProjectsRoute
   '/settings/providers': typeof SettingsProvidersRoute
+  '/settings/quick-ask': typeof SettingsQuickAskRoute
   '/settings/scheduled-tasks': typeof SettingsScheduledTasksRoute
   '/settings/skills': typeof SettingsSkillsRoute
   '/settings/snap-shot': typeof SettingsSnapShotRoute
   '/settings/source-control': typeof SettingsSourceControlRoute
   '/settings/storage': typeof SettingsStorageRoute
+  '/settings/threads': typeof SettingsThreadsRoute
+  '/settings/updates': typeof SettingsUpdatesRoute
   '/$environmentId/$threadId': typeof ChatEnvironmentIdThreadIdRoute
   '/draft/$draftId': typeof ChatDraftDraftIdRoute
   '/design/systems/$systemKey': typeof DesignSystemsSystemKeyRoute
@@ -344,6 +421,7 @@ export interface FileRoutesByFullPath {
   '/settings/integrations/devices': typeof SettingsIntegrationsDevicesRoute
   '/settings/integrations/mcp': typeof SettingsIntegrationsMcpRoute
   '/settings/integrations/preview': typeof SettingsIntegrationsPreviewRoute
+  '/settings/integrations/slack': typeof SettingsIntegrationsSlackRoute
   '/settings/integrations/': typeof SettingsIntegrationsIndexRoute
 }
 export interface FileRoutesByTo {
@@ -351,14 +429,17 @@ export interface FileRoutesByTo {
   '/connect-agent': typeof ConnectAgentRoute
   '/design': typeof DesignRouteWithChildren
   '/pair': typeof PairRoute
+  '/quick': typeof QuickRoute
   '/releases': typeof ReleasesRoute
   '/settings': typeof SettingsRouteWithChildren
   '/status': typeof StatusRoute
   '/usage': typeof UsageRoute
   '/welcome': typeof WelcomeRoute
   '/pull-requests': typeof ChatPullRequestsRoute
+  '/artifact-app/$installId': typeof ArtifactAppInstallIdRoute
   '/design/$designKey': typeof DesignDesignKeyRoute
   '/projects/$projectKey': typeof ProjectsProjectKeyRoute
+  '/screen/$environmentId': typeof ScreenEnvironmentIdRoute
   '/settings/agents': typeof SettingsAgentsRoute
   '/settings/appearance': typeof SettingsAppearanceRoute
   '/settings/archived': typeof SettingsArchivedRoute
@@ -372,17 +453,24 @@ export interface FileRoutesByTo {
   '/settings/keybindings': typeof SettingsKeybindingsRoute
   '/settings/machines': typeof SettingsMachinesRoute
   '/settings/messaging': typeof SettingsMessagingRoute
+  '/settings/model-defaults': typeof SettingsModelDefaultsRoute
+  '/settings/model-overview': typeof SettingsModelOverviewRoute
+  '/settings/model-usage': typeof SettingsModelUsageRoute
   '/settings/models': typeof SettingsModelsRoute
   '/settings/mods': typeof SettingsModsRoute
   '/settings/open-source-licenses': typeof SettingsOpenSourceLicensesRoute
+  '/settings/percy': typeof SettingsPercyRoute
   '/settings/privacy': typeof SettingsPrivacyRoute
   '/settings/projects': typeof SettingsProjectsRoute
   '/settings/providers': typeof SettingsProvidersRoute
+  '/settings/quick-ask': typeof SettingsQuickAskRoute
   '/settings/scheduled-tasks': typeof SettingsScheduledTasksRoute
   '/settings/skills': typeof SettingsSkillsRoute
   '/settings/snap-shot': typeof SettingsSnapShotRoute
   '/settings/source-control': typeof SettingsSourceControlRoute
   '/settings/storage': typeof SettingsStorageRoute
+  '/settings/threads': typeof SettingsThreadsRoute
+  '/settings/updates': typeof SettingsUpdatesRoute
   '/': typeof ChatIndexRoute
   '/$environmentId/$threadId': typeof ChatEnvironmentIdThreadIdRoute
   '/draft/$draftId': typeof ChatDraftDraftIdRoute
@@ -391,6 +479,7 @@ export interface FileRoutesByTo {
   '/settings/integrations/devices': typeof SettingsIntegrationsDevicesRoute
   '/settings/integrations/mcp': typeof SettingsIntegrationsMcpRoute
   '/settings/integrations/preview': typeof SettingsIntegrationsPreviewRoute
+  '/settings/integrations/slack': typeof SettingsIntegrationsSlackRoute
   '/settings/integrations': typeof SettingsIntegrationsIndexRoute
 }
 export interface FileRoutesById {
@@ -400,14 +489,17 @@ export interface FileRoutesById {
   '/connect-agent': typeof ConnectAgentRoute
   '/design': typeof DesignRouteWithChildren
   '/pair': typeof PairRoute
+  '/quick': typeof QuickRoute
   '/releases': typeof ReleasesRoute
   '/settings': typeof SettingsRouteWithChildren
   '/status': typeof StatusRoute
   '/usage': typeof UsageRoute
   '/welcome': typeof WelcomeRoute
   '/_chat/pull-requests': typeof ChatPullRequestsRoute
+  '/artifact-app/$installId': typeof ArtifactAppInstallIdRoute
   '/design/$designKey': typeof DesignDesignKeyRoute
   '/projects/$projectKey': typeof ProjectsProjectKeyRoute
+  '/screen/$environmentId': typeof ScreenEnvironmentIdRoute
   '/settings/agents': typeof SettingsAgentsRoute
   '/settings/appearance': typeof SettingsAppearanceRoute
   '/settings/archived': typeof SettingsArchivedRoute
@@ -422,17 +514,24 @@ export interface FileRoutesById {
   '/settings/keybindings': typeof SettingsKeybindingsRoute
   '/settings/machines': typeof SettingsMachinesRoute
   '/settings/messaging': typeof SettingsMessagingRoute
+  '/settings/model-defaults': typeof SettingsModelDefaultsRoute
+  '/settings/model-overview': typeof SettingsModelOverviewRoute
+  '/settings/model-usage': typeof SettingsModelUsageRoute
   '/settings/models': typeof SettingsModelsRoute
   '/settings/mods': typeof SettingsModsRoute
   '/settings/open-source-licenses': typeof SettingsOpenSourceLicensesRoute
+  '/settings/percy': typeof SettingsPercyRoute
   '/settings/privacy': typeof SettingsPrivacyRoute
   '/settings/projects': typeof SettingsProjectsRoute
   '/settings/providers': typeof SettingsProvidersRoute
+  '/settings/quick-ask': typeof SettingsQuickAskRoute
   '/settings/scheduled-tasks': typeof SettingsScheduledTasksRoute
   '/settings/skills': typeof SettingsSkillsRoute
   '/settings/snap-shot': typeof SettingsSnapShotRoute
   '/settings/source-control': typeof SettingsSourceControlRoute
   '/settings/storage': typeof SettingsStorageRoute
+  '/settings/threads': typeof SettingsThreadsRoute
+  '/settings/updates': typeof SettingsUpdatesRoute
   '/_chat/': typeof ChatIndexRoute
   '/_chat/$environmentId/$threadId': typeof ChatEnvironmentIdThreadIdRoute
   '/_chat/draft/$draftId': typeof ChatDraftDraftIdRoute
@@ -441,6 +540,7 @@ export interface FileRoutesById {
   '/settings/integrations/devices': typeof SettingsIntegrationsDevicesRoute
   '/settings/integrations/mcp': typeof SettingsIntegrationsMcpRoute
   '/settings/integrations/preview': typeof SettingsIntegrationsPreviewRoute
+  '/settings/integrations/slack': typeof SettingsIntegrationsSlackRoute
   '/settings/integrations/': typeof SettingsIntegrationsIndexRoute
 }
 export interface FileRouteTypes {
@@ -451,14 +551,17 @@ export interface FileRouteTypes {
     | '/connect-agent'
     | '/design'
     | '/pair'
+    | '/quick'
     | '/releases'
     | '/settings'
     | '/status'
     | '/usage'
     | '/welcome'
     | '/pull-requests'
+    | '/artifact-app/$installId'
     | '/design/$designKey'
     | '/projects/$projectKey'
+    | '/screen/$environmentId'
     | '/settings/agents'
     | '/settings/appearance'
     | '/settings/archived'
@@ -473,17 +576,24 @@ export interface FileRouteTypes {
     | '/settings/keybindings'
     | '/settings/machines'
     | '/settings/messaging'
+    | '/settings/model-defaults'
+    | '/settings/model-overview'
+    | '/settings/model-usage'
     | '/settings/models'
     | '/settings/mods'
     | '/settings/open-source-licenses'
+    | '/settings/percy'
     | '/settings/privacy'
     | '/settings/projects'
     | '/settings/providers'
+    | '/settings/quick-ask'
     | '/settings/scheduled-tasks'
     | '/settings/skills'
     | '/settings/snap-shot'
     | '/settings/source-control'
     | '/settings/storage'
+    | '/settings/threads'
+    | '/settings/updates'
     | '/$environmentId/$threadId'
     | '/draft/$draftId'
     | '/design/systems/$systemKey'
@@ -491,6 +601,7 @@ export interface FileRouteTypes {
     | '/settings/integrations/devices'
     | '/settings/integrations/mcp'
     | '/settings/integrations/preview'
+    | '/settings/integrations/slack'
     | '/settings/integrations/'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -498,14 +609,17 @@ export interface FileRouteTypes {
     | '/connect-agent'
     | '/design'
     | '/pair'
+    | '/quick'
     | '/releases'
     | '/settings'
     | '/status'
     | '/usage'
     | '/welcome'
     | '/pull-requests'
+    | '/artifact-app/$installId'
     | '/design/$designKey'
     | '/projects/$projectKey'
+    | '/screen/$environmentId'
     | '/settings/agents'
     | '/settings/appearance'
     | '/settings/archived'
@@ -519,17 +633,24 @@ export interface FileRouteTypes {
     | '/settings/keybindings'
     | '/settings/machines'
     | '/settings/messaging'
+    | '/settings/model-defaults'
+    | '/settings/model-overview'
+    | '/settings/model-usage'
     | '/settings/models'
     | '/settings/mods'
     | '/settings/open-source-licenses'
+    | '/settings/percy'
     | '/settings/privacy'
     | '/settings/projects'
     | '/settings/providers'
+    | '/settings/quick-ask'
     | '/settings/scheduled-tasks'
     | '/settings/skills'
     | '/settings/snap-shot'
     | '/settings/source-control'
     | '/settings/storage'
+    | '/settings/threads'
+    | '/settings/updates'
     | '/'
     | '/$environmentId/$threadId'
     | '/draft/$draftId'
@@ -538,6 +659,7 @@ export interface FileRouteTypes {
     | '/settings/integrations/devices'
     | '/settings/integrations/mcp'
     | '/settings/integrations/preview'
+    | '/settings/integrations/slack'
     | '/settings/integrations'
   id:
     | '__root__'
@@ -546,14 +668,17 @@ export interface FileRouteTypes {
     | '/connect-agent'
     | '/design'
     | '/pair'
+    | '/quick'
     | '/releases'
     | '/settings'
     | '/status'
     | '/usage'
     | '/welcome'
     | '/_chat/pull-requests'
+    | '/artifact-app/$installId'
     | '/design/$designKey'
     | '/projects/$projectKey'
+    | '/screen/$environmentId'
     | '/settings/agents'
     | '/settings/appearance'
     | '/settings/archived'
@@ -568,17 +693,24 @@ export interface FileRouteTypes {
     | '/settings/keybindings'
     | '/settings/machines'
     | '/settings/messaging'
+    | '/settings/model-defaults'
+    | '/settings/model-overview'
+    | '/settings/model-usage'
     | '/settings/models'
     | '/settings/mods'
     | '/settings/open-source-licenses'
+    | '/settings/percy'
     | '/settings/privacy'
     | '/settings/projects'
     | '/settings/providers'
+    | '/settings/quick-ask'
     | '/settings/scheduled-tasks'
     | '/settings/skills'
     | '/settings/snap-shot'
     | '/settings/source-control'
     | '/settings/storage'
+    | '/settings/threads'
+    | '/settings/updates'
     | '/_chat/'
     | '/_chat/$environmentId/$threadId'
     | '/_chat/draft/$draftId'
@@ -587,6 +719,7 @@ export interface FileRouteTypes {
     | '/settings/integrations/devices'
     | '/settings/integrations/mcp'
     | '/settings/integrations/preview'
+    | '/settings/integrations/slack'
     | '/settings/integrations/'
   fileRoutesById: FileRoutesById
 }
@@ -596,12 +729,15 @@ export interface RootRouteChildren {
   ConnectAgentRoute: typeof ConnectAgentRoute
   DesignRoute: typeof DesignRouteWithChildren
   PairRoute: typeof PairRoute
+  QuickRoute: typeof QuickRoute
   ReleasesRoute: typeof ReleasesRoute
   SettingsRoute: typeof SettingsRouteWithChildren
   StatusRoute: typeof StatusRoute
   UsageRoute: typeof UsageRoute
   WelcomeRoute: typeof WelcomeRoute
+  ArtifactAppInstallIdRoute: typeof ArtifactAppInstallIdRoute
   ProjectsProjectKeyRoute: typeof ProjectsProjectKeyRoute
+  ScreenEnvironmentIdRoute: typeof ScreenEnvironmentIdRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -639,6 +775,13 @@ declare module '@tanstack/react-router' {
       path: '/releases'
       fullPath: '/releases'
       preLoaderRoute: typeof ReleasesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/quick': {
+      id: '/quick'
+      path: '/quick'
+      fullPath: '/quick'
+      preLoaderRoute: typeof QuickRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/pair': {
@@ -683,6 +826,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ChatIndexRouteImport
       parentRoute: typeof ChatRoute
     }
+    '/settings/updates': {
+      id: '/settings/updates'
+      path: '/updates'
+      fullPath: '/settings/updates'
+      preLoaderRoute: typeof SettingsUpdatesRouteImport
+      parentRoute: typeof SettingsRoute
+    }
+    '/settings/threads': {
+      id: '/settings/threads'
+      path: '/threads'
+      fullPath: '/settings/threads'
+      preLoaderRoute: typeof SettingsThreadsRouteImport
+      parentRoute: typeof SettingsRoute
+    }
     '/settings/storage': {
       id: '/settings/storage'
       path: '/storage'
@@ -718,6 +875,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SettingsScheduledTasksRouteImport
       parentRoute: typeof SettingsRoute
     }
+    '/settings/quick-ask': {
+      id: '/settings/quick-ask'
+      path: '/quick-ask'
+      fullPath: '/settings/quick-ask'
+      preLoaderRoute: typeof SettingsQuickAskRouteImport
+      parentRoute: typeof SettingsRoute
+    }
     '/settings/providers': {
       id: '/settings/providers'
       path: '/providers'
@@ -739,6 +903,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SettingsPrivacyRouteImport
       parentRoute: typeof SettingsRoute
     }
+    '/settings/percy': {
+      id: '/settings/percy'
+      path: '/percy'
+      fullPath: '/settings/percy'
+      preLoaderRoute: typeof SettingsPercyRouteImport
+      parentRoute: typeof SettingsRoute
+    }
     '/settings/open-source-licenses': {
       id: '/settings/open-source-licenses'
       path: '/open-source-licenses'
@@ -758,6 +929,27 @@ declare module '@tanstack/react-router' {
       path: '/models'
       fullPath: '/settings/models'
       preLoaderRoute: typeof SettingsModelsRouteImport
+      parentRoute: typeof SettingsRoute
+    }
+    '/settings/model-usage': {
+      id: '/settings/model-usage'
+      path: '/model-usage'
+      fullPath: '/settings/model-usage'
+      preLoaderRoute: typeof SettingsModelUsageRouteImport
+      parentRoute: typeof SettingsRoute
+    }
+    '/settings/model-overview': {
+      id: '/settings/model-overview'
+      path: '/model-overview'
+      fullPath: '/settings/model-overview'
+      preLoaderRoute: typeof SettingsModelOverviewRouteImport
+      parentRoute: typeof SettingsRoute
+    }
+    '/settings/model-defaults': {
+      id: '/settings/model-defaults'
+      path: '/model-defaults'
+      fullPath: '/settings/model-defaults'
+      preLoaderRoute: typeof SettingsModelDefaultsRouteImport
       parentRoute: typeof SettingsRoute
     }
     '/settings/messaging': {
@@ -858,6 +1050,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SettingsAgentsRouteImport
       parentRoute: typeof SettingsRoute
     }
+    '/screen/$environmentId': {
+      id: '/screen/$environmentId'
+      path: '/screen/$environmentId'
+      fullPath: '/screen/$environmentId'
+      preLoaderRoute: typeof ScreenEnvironmentIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/projects/$projectKey': {
       id: '/projects/$projectKey'
       path: '/projects/$projectKey'
@@ -872,6 +1071,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DesignDesignKeyRouteImport
       parentRoute: typeof DesignRoute
     }
+    '/artifact-app/$installId': {
+      id: '/artifact-app/$installId'
+      path: '/artifact-app/$installId'
+      fullPath: '/artifact-app/$installId'
+      preLoaderRoute: typeof ArtifactAppInstallIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/_chat/pull-requests': {
       id: '/_chat/pull-requests'
       path: '/pull-requests'
@@ -884,6 +1090,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/settings/integrations/'
       preLoaderRoute: typeof SettingsIntegrationsIndexRouteImport
+      parentRoute: typeof SettingsIntegrationsRoute
+    }
+    '/settings/integrations/slack': {
+      id: '/settings/integrations/slack'
+      path: '/slack'
+      fullPath: '/settings/integrations/slack'
+      preLoaderRoute: typeof SettingsIntegrationsSlackRouteImport
       parentRoute: typeof SettingsIntegrationsRoute
     }
     '/settings/integrations/preview': {
@@ -972,6 +1185,7 @@ interface SettingsIntegrationsRouteChildren {
   SettingsIntegrationsDevicesRoute: typeof SettingsIntegrationsDevicesRoute
   SettingsIntegrationsMcpRoute: typeof SettingsIntegrationsMcpRoute
   SettingsIntegrationsPreviewRoute: typeof SettingsIntegrationsPreviewRoute
+  SettingsIntegrationsSlackRoute: typeof SettingsIntegrationsSlackRoute
   SettingsIntegrationsIndexRoute: typeof SettingsIntegrationsIndexRoute
 }
 
@@ -980,6 +1194,7 @@ const SettingsIntegrationsRouteChildren: SettingsIntegrationsRouteChildren = {
   SettingsIntegrationsDevicesRoute: SettingsIntegrationsDevicesRoute,
   SettingsIntegrationsMcpRoute: SettingsIntegrationsMcpRoute,
   SettingsIntegrationsPreviewRoute: SettingsIntegrationsPreviewRoute,
+  SettingsIntegrationsSlackRoute: SettingsIntegrationsSlackRoute,
   SettingsIntegrationsIndexRoute: SettingsIntegrationsIndexRoute,
 }
 
@@ -1001,17 +1216,24 @@ interface SettingsRouteChildren {
   SettingsKeybindingsRoute: typeof SettingsKeybindingsRoute
   SettingsMachinesRoute: typeof SettingsMachinesRoute
   SettingsMessagingRoute: typeof SettingsMessagingRoute
+  SettingsModelDefaultsRoute: typeof SettingsModelDefaultsRoute
+  SettingsModelOverviewRoute: typeof SettingsModelOverviewRoute
+  SettingsModelUsageRoute: typeof SettingsModelUsageRoute
   SettingsModelsRoute: typeof SettingsModelsRoute
   SettingsModsRoute: typeof SettingsModsRoute
   SettingsOpenSourceLicensesRoute: typeof SettingsOpenSourceLicensesRoute
+  SettingsPercyRoute: typeof SettingsPercyRoute
   SettingsPrivacyRoute: typeof SettingsPrivacyRoute
   SettingsProjectsRoute: typeof SettingsProjectsRoute
   SettingsProvidersRoute: typeof SettingsProvidersRoute
+  SettingsQuickAskRoute: typeof SettingsQuickAskRoute
   SettingsScheduledTasksRoute: typeof SettingsScheduledTasksRoute
   SettingsSkillsRoute: typeof SettingsSkillsRoute
   SettingsSnapShotRoute: typeof SettingsSnapShotRoute
   SettingsSourceControlRoute: typeof SettingsSourceControlRoute
   SettingsStorageRoute: typeof SettingsStorageRoute
+  SettingsThreadsRoute: typeof SettingsThreadsRoute
+  SettingsUpdatesRoute: typeof SettingsUpdatesRoute
 }
 
 const SettingsRouteChildren: SettingsRouteChildren = {
@@ -1029,17 +1251,24 @@ const SettingsRouteChildren: SettingsRouteChildren = {
   SettingsKeybindingsRoute: SettingsKeybindingsRoute,
   SettingsMachinesRoute: SettingsMachinesRoute,
   SettingsMessagingRoute: SettingsMessagingRoute,
+  SettingsModelDefaultsRoute: SettingsModelDefaultsRoute,
+  SettingsModelOverviewRoute: SettingsModelOverviewRoute,
+  SettingsModelUsageRoute: SettingsModelUsageRoute,
   SettingsModelsRoute: SettingsModelsRoute,
   SettingsModsRoute: SettingsModsRoute,
   SettingsOpenSourceLicensesRoute: SettingsOpenSourceLicensesRoute,
+  SettingsPercyRoute: SettingsPercyRoute,
   SettingsPrivacyRoute: SettingsPrivacyRoute,
   SettingsProjectsRoute: SettingsProjectsRoute,
   SettingsProvidersRoute: SettingsProvidersRoute,
+  SettingsQuickAskRoute: SettingsQuickAskRoute,
   SettingsScheduledTasksRoute: SettingsScheduledTasksRoute,
   SettingsSkillsRoute: SettingsSkillsRoute,
   SettingsSnapShotRoute: SettingsSnapShotRoute,
   SettingsSourceControlRoute: SettingsSourceControlRoute,
   SettingsStorageRoute: SettingsStorageRoute,
+  SettingsThreadsRoute: SettingsThreadsRoute,
+  SettingsUpdatesRoute: SettingsUpdatesRoute,
 }
 
 const SettingsRouteWithChildren = SettingsRoute._addFileChildren(
@@ -1052,12 +1281,15 @@ const rootRouteChildren: RootRouteChildren = {
   ConnectAgentRoute: ConnectAgentRoute,
   DesignRoute: DesignRouteWithChildren,
   PairRoute: PairRoute,
+  QuickRoute: QuickRoute,
   ReleasesRoute: ReleasesRoute,
   SettingsRoute: SettingsRouteWithChildren,
   StatusRoute: StatusRoute,
   UsageRoute: UsageRoute,
   WelcomeRoute: WelcomeRoute,
+  ArtifactAppInstallIdRoute: ArtifactAppInstallIdRoute,
   ProjectsProjectKeyRoute: ProjectsProjectKeyRoute,
+  ScreenEnvironmentIdRoute: ScreenEnvironmentIdRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

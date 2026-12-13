@@ -50,7 +50,8 @@ export function parseSkillRepoRef(input: string): SkillRepoId | null {
 
 /**
  * Why a repo could not be read.
- * `needs-sign-in`: GitHub does not show it without a sign-in, and this machine has none.
+ * `needs-sign-in`: GitHub does not show it without a sign-in, and this machine has none,
+ * or the repo was saved as private and the account signed in here cannot see it.
  * `not-found`: the signed-in account cannot see it, or it does not exist.
  */
 export const SkillRepoRefusalReason = Schema.Literals([
@@ -72,7 +73,7 @@ export function skillRepoRefusalMessage(
     case "invalid":
       return "Name the repo as owner/repo or paste its GitHub link.";
     case "needs-sign-in":
-      return `Sign in to GitHub on ${machine} to read ${repo}`;
+      return `Sign in to GitHub on ${machine} with an account that can read ${repo}`;
     case "not-found":
       return `GitHub has no ${repo} for the account signed in on ${machine}.`;
     case "rate-limited":
@@ -138,6 +139,13 @@ export type ProjectSkillReposResult = typeof ProjectSkillReposResult.Type;
 // ---------------------------------------------------------------------------
 // Search
 // ---------------------------------------------------------------------------
+
+/**
+ * Where a skill installs on one machine: `user` for every project (vskill
+ * `--global`, from the home folder), `project` in the project's own folder.
+ */
+export const SkillInstallScope = Schema.Literals(["user", "project"]);
+export type SkillInstallScope = typeof SkillInstallScope.Type;
 
 const skillsFolder = {
   projectId: ProjectId,
@@ -272,6 +280,8 @@ export const ProjectSkillUpdateOutcome = Schema.Struct({
   after: Schema.NullOr(ProjectSkillSourceVersion),
   message: Schema.optional(Schema.String),
   readiness: Schema.Array(ProjectSkillAgentReadiness),
+  /** For an install: the lock the copy was read back from, user-wide or the project's. */
+  scope: Schema.optional(SkillInstallScope),
 });
 export type ProjectSkillUpdateOutcome = typeof ProjectSkillUpdateOutcome.Type;
 
@@ -288,6 +298,12 @@ export const ProjectSkillsUpdateInput = Schema.Struct({
     Schema.Struct({
       repo: SkillRepoId,
       skill: Schema.String.check(Schema.isPattern(SKILL_REPO_SKILL_PATTERN)),
+      /**
+       * Where it goes, whatever view is open. Absent, it follows the view
+       * (`userLevel`), as before; only servers reporting the `skillInstallScope`
+       * capability read it.
+       */
+      scope: Schema.optional(SkillInstallScope),
     }),
   ),
   refresh: Schema.optional(Schema.Boolean),

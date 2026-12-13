@@ -19,7 +19,7 @@ import {
 } from "./workerGrantMint.ts";
 
 export const ORIGIN = "https://m1.example.ts.net";
-/** The same machine's SpecWithCode Connect address. */
+/** The same machine's Persi Connect address. */
 export const CONNECT_ORIGIN = "https://prod-0123456789abcdef.spec-weave.com";
 
 /** A token shaped like Studio's (`<claims>.<sig>`), bound to `jkt` when given. */

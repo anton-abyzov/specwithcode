@@ -3,6 +3,7 @@ import type { PhraseCatalog } from "../../phrases";
 /** Which machine the window, the coordinator and its messages are on (1427). */
 export const machineLabelsJa: PhraseCatalog = {
   "Window on {machine}": "ウィンドウ: {machine}",
+  "This window runs on {machine}": "このウィンドウは {machine} で動作しています",
   "{machine}'s coordinator": "{machine} のコーディネーター",
   "Showing {machine}'s coordinator. This window runs on {window}.":
     "{machine} のコーディネーターを表示中です。このウィンドウは {window} で動いています。",
@@ -27,4 +28,30 @@ export const machineLabelsJa: PhraseCatalog = {
     "各マシンは自分のコーディネーターを持ち続け、{machine} のワーカーは動き続けます。{main} から {machine} に作業を送るには、設定 > マシン で {machine} のカードの「許可」を選んでください。",
   "Make these one project. Each machine keeps its own coordinator, and the workers on both keep running. Files are not copied.":
     "1 つのプロジェクトにします。各マシンは自分のコーディネーターを持ち続け、両方のワーカーは動き続けます。ファイルはコピーされません。",
+  // Why the machine menu cannot open a machine (1517).
+  "Could not connect to {machine}. Choose Connect… to try again.":
+    "{machine} に接続できませんでした。「接続…」を選んでもう一度お試しください。",
+  "Waiting for approval: type {code} on {machine} or on a device it allows":
+    "承認待ち: {machine}、または {machine} が許可しているデバイスで {code} を入力してください",
+  "{machine} is offline on Persi Connect": "{machine} は Persi Connect でオフラインです",
+  "Choose Connect… to open {machine}": "「接続…」を選んで {machine} を開きます",
+  "Sign in to Persi Connect on this device to open {machine}":
+    "{machine} を開くには、このデバイスで Persi Connect にサインインしてください",
+  "Away from {machine}? Type the code in Persi on a phone or computer {machine} already allows.":
+    "{machine} の近くにいませんか？{machine} がすでに許可している電話やコンピューターの Persi でコードを入力してください。",
+  "Away from a machine? Type its code in Persi on a phone or computer that machine already allows.":
+    "マシンの近くにいませんか？そのマシンがすでに許可している電話やコンピューターの Persi でコードを入力してください。",
+  // Machine hardware specs and live load summary (1610).
+  "{cores} cores": "{cores} コア",
+  "{memory} GB RAM": "{memory} GB RAM",
+  Busy: "高負荷",
+  "Busy: {reasons}": "高負荷: {reasons}",
+  "{count} running · {memory} GB free": "{count} 件実行中 · 空き {memory} GB",
+  "{count} running": "{count} 件実行中",
+  "Idle · {memory} GB free": "待機中 · 空き {memory} GB",
+  "No active runs": "待機中",
+  "low disk ({memory} GB free)": "ディスク空き不足 (空き {memory} GB)",
+  "low memory ({memory} GB free)": "メモリ不足 (空き {memory} GB)",
+  "high CPU load ({load}/core)": "CPU 負荷高 ({load}/コア)",
+  "{active}/{cap} active runs": "{active}/{cap} 件実行中",
 };

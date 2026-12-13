@@ -1,7 +1,13 @@
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
-import { ProjectId, ThreadId, TrimmedNonEmptyString, TrimmedString } from "./baseSchemas.ts";
+import {
+  ForwardCompatibleOptional,
+  ProjectId,
+  ThreadId,
+  TrimmedNonEmptyString,
+  TrimmedString,
+} from "./baseSchemas.ts";
 import { ProviderOptionDescriptor } from "./model.ts";
 import { ProviderInstanceId } from "./providerInstance.ts";
 
@@ -386,7 +392,12 @@ export type AcpRegistryProbeResult = typeof AcpRegistryProbeResult.Type;
  * (Google closed Gemini CLI to personal accounts on June 18, 2026). Signing
  * in again cannot help; another sign-in method or provider can.
  */
-export const ProviderAccountRefusal = Schema.Literals(["personal_account_unsupported"]);
+export const ProviderAccountRefusal = Schema.Literals([
+  "personal_account_unsupported",
+  // Google refused the Google Cloud project the request was billed to
+  // ("Consumer 'projects/N' has been suspended"); another project or method can work.
+  "project_suspended",
+]);
 export type ProviderAccountRefusal = typeof ProviderAccountRefusal.Type;
 
 export const AcpRegistryOperationErrorReason = Schema.Literals([
@@ -426,7 +437,8 @@ export class AcpRegistryOperationError extends Schema.TaggedError<AcpRegistryOpe
       Schema.Array(AcpRegistryProbeAuthMethod).check(Schema.isMaxLength(32)),
     ),
     authAction: Schema.optionalKey(AcpRegistryUrlAuthAction),
-    refusal: Schema.optionalKey(ProviderAccountRefusal),
+    // An unknown refusal from a newer server decodes as none, not as a failure.
+    refusal: ForwardCompatibleOptional(ProviderAccountRefusal),
     cause: Schema.optionalKey(Schema.Defect()),
   },
 ) {}

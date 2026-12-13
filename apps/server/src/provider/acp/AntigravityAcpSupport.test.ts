@@ -9,6 +9,7 @@ import {
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as EffectAcpErrors from "@specweave-studio/effect-acp/errors";
 import type * as EffectAcpSchema from "@specweave-studio/effect-acp/compat";
 
@@ -17,6 +18,7 @@ import {
   antigravityPermissionMode,
   applyAntigravityAcpModelSelection,
   buildAntigravityPrompt,
+  makeAntigravityAcpRuntime,
 } from "./AntigravityAcpSupport.ts";
 
 const modelConfig = {
@@ -116,7 +118,58 @@ describe("applyAntigravityAcpModelSelection", () => {
     }),
   );
 
-  it.effect.each(["gemini-removed", "Gemini saved", "gemini-saved[reasoning=high]"])(
+  it.effect("never resolves the alias to Claude or an orchestrator the agent has selected", () =>
+    Effect.gen(function* () {
+      const options = [
+        { value: "gemini-pro-orchestrator-neon", name: "Orchestrator (Neon)" },
+        { value: "claude-opus-5-5", name: "Claude Opus 5.5" },
+        { value: "gemini-4-carbon", name: "Gemini 4 Carbon" },
+      ];
+      for (const current of ["claude-opus-5-5", "gemini-pro-orchestrator-neon"]) {
+        for (const requested of [undefined, ANTIGRAVITY_DEFAULT_MODEL]) {
+          const { runtime, selections } = makeModelRuntime([
+            { ...modelConfig, currentValue: current, options },
+          ]);
+          const model = yield* applyAntigravityAcpModelSelection({
+            runtime,
+            model: requested,
+            defaultModel: "gemini-4-neon",
+            mapError: (cause) => cause,
+          });
+          expect(model).toBe("gemini-4-carbon");
+          expect(selections).toEqual(["gemini-4-carbon"]);
+        }
+      }
+
+      // Nothing else offered: the alias fails rather than run on Claude.
+      const { runtime, selections } = makeModelRuntime([
+        { ...modelConfig, currentValue: "claude-opus-5-5", options: options.slice(0, 2) },
+      ]);
+      const error = yield* applyAntigravityAcpModelSelection({
+        runtime,
+        model: ANTIGRAVITY_DEFAULT_MODEL,
+        defaultModel: "gemini-4-neon",
+        mapError: (cause) => cause,
+      }).pipe(Effect.flip);
+      expect(error).toMatchObject({ _tag: "AcpRequestError", code: -32602 });
+      expect(selections).toEqual([]);
+
+      // An explicit Claude request still runs on Claude.
+      const { runtime: explicit, selections: explicitSelections } = makeModelRuntime([
+        { ...modelConfig, currentValue: "claude-opus-5-5", options },
+      ]);
+      expect(
+        yield* applyAntigravityAcpModelSelection({
+          runtime: explicit,
+          model: "claude-opus-5-5",
+          mapError: (cause) => cause,
+        }),
+      ).toBe("claude-opus-5-5");
+      expect(explicitSelections).toEqual(["claude-opus-5-5"]);
+    }),
+  );
+
+  it.effect.each(["gemini-removed", "Gemini saved"])(
     "rejects unavailable or non-native model ID %s without selecting a fallback",
     (model) =>
       Effect.gen(function* () {
@@ -180,7 +233,81 @@ describe("antigravityPermissionMode", () => {
     "maps $runtimeMode to $nativeMode",
     ({ runtimeMode, nativeMode }) => {
       expect(antigravityPermissionMode(runtimeMode)).toBe(nativeMode);
+      expect(antigravityPermissionMode(runtimeMode, "bundle")).toBe(nativeMode);
     },
+  );
+
+  // agy 1.5.29 rejects `auto_edit` and `yolo` with -32602 "Unknown mode".
+  it.each([
+    { runtimeMode: "approval-required", nativeMode: "default" },
+    { runtimeMode: "auto", nativeMode: "default" },
+    { runtimeMode: "auto-accept-edits", nativeMode: "accept-edits" },
+    { runtimeMode: "full-access", nativeMode: "auto" },
+  ] satisfies ReadonlyArray<{ runtimeMode: RuntimeMode; nativeMode: string }>)(
+    "maps $runtimeMode to $nativeMode under the CLI",
+    ({ runtimeMode, nativeMode }) => {
+      expect(antigravityPermissionMode(runtimeMode, "cli")).toBe(nativeMode);
+    },
+  );
+});
+
+it.layer(NodeServices.layer)("makeAntigravityAcpRuntime sign-in", (it) => {
+  const startSignedOut = Effect.fn("AntigravityAcpSupportTest.startSignedOut")(function* (
+    launcher: "bundle" | "cli" | undefined,
+  ) {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const childProcessSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+    const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "studio-antigravity-auth-" });
+    const requestLog = path.join(cwd, "requests.jsonl");
+    const mockAgentPath = yield* path.fromFileUrl(
+      new URL("../../../scripts/acp-mock-agent.ts", import.meta.url),
+    );
+    const runtime = yield* makeAntigravityAcpRuntime({
+      cwd,
+      clientInfo: { name: "antigravity-acp-support-test", version: "0.0.0" },
+      mcpServers: [],
+      childProcessSpawner,
+      ...(launcher ? { launcher } : {}),
+      spawn: {
+        command: process.execPath,
+        args: [mockAgentPath],
+        cwd,
+        env: {
+          STUDIO_ACP_ANTIGRAVITY: "1",
+          STUDIO_ACP_REQUIRE_AUTH: "1",
+          STUDIO_ACP_REQUEST_LOG_PATH: requestLog,
+        },
+      },
+    });
+    const result = yield* runtime.start().pipe(Effect.result);
+    const methods = (yield* fs.readFileString(requestLog))
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => (JSON.parse(line) as { method?: string }).method);
+    return { result, methods };
+  });
+
+  it.effect("authenticates eagerly for the bundle", () =>
+    Effect.gen(function* () {
+      const { result, methods } = yield* startSignedOut(undefined);
+      expect(result._tag).toBe("Success");
+      // ACP v2 names `authenticate` `auth/login` on the wire.
+      expect(methods.slice(0, 2)).toEqual(["initialize", "auth/login"]);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("never authenticates for the CLI and surfaces Authentication required", () =>
+    Effect.gen(function* () {
+      const { result, methods } = yield* startSignedOut("cli");
+      expect(result._tag).toBe("Failure");
+      if (result._tag === "Failure") {
+        expect(result.failure).toMatchObject({ _tag: "AcpRequestError", code: -32000 });
+      }
+      expect(methods).not.toContain("auth/login");
+      expect(methods).not.toContain("authenticate");
+      expect(methods).toContain("session/new");
+    }).pipe(Effect.scoped),
   );
 });
 

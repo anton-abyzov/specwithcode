@@ -1,6 +1,15 @@
 package com.specwithcode.sync
 
+import com.specwithcode.wire.ModelSelection
+
 import com.specwithcode.sync.TranscriptRow.Kind
+import com.specwithcode.wire.CoordinatorBinding
+import com.specwithcode.wire.CoordinatorBindingState
+import com.specwithcode.wire.LogicalProject
+import com.specwithcode.wire.LogicalProjectMember
+import com.specwithcode.wire.ProjectLinkSyncStatus
+import com.specwithcode.wire.ProjectTakeoverResult
+import com.specwithcode.wire.WireDates
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -16,7 +25,7 @@ import java.time.Instant
  * `team-rules` scenarios come with the features they show.
  */
 enum class FixtureScenario(val rawValue: String) {
-    /** Three machines, Percy, four projects and fourteen threads. */
+    /** Three machines, Persi, four projects and fourteen threads. */
     Default("default"),
 
     /** No machines yet, as on first launch. */
@@ -25,8 +34,14 @@ enum class FixtureScenario(val rawValue: String) {
     /** Like [Default], but every opened chat is mid-run with one queued message. */
     Running("running"),
 
-    /** Like [Default], but Percy's chat holds a long history with links. */
+    /** Like [Default], but Persi's chat holds a long history with links. */
     Long("long"),
+
+    /** Like [Default], with Team rules on the build box and a broken rules file on the travel laptop. */
+    TeamRules("team-rules"),
+
+    /** Like [Default], but every chat shows diagrams, a table, pictures and a thread link after a long history ([FixtureArtifacts]). */
+    Artifacts("artifacts"),
     ;
 
     companion object {
@@ -47,11 +62,13 @@ class FixtureFailure(message: String) : Exception(message)
  */
 class FixtureEngine(
     val scenario: FixtureScenario = FixtureScenario.Default,
-    /** Whether the sample machines turn Percy on. On by default, so screenshots show it. */
+    /** Whether the sample machines turn Persi on. On by default, so screenshots show it. */
     val aideEnabled: Boolean = true,
     private val scope: CoroutineScope,
     private val clock: () -> Instant = Instant::now,
-) : AppEngine {
+    /** What the linked sample project's copies show. */
+    val linkedState: FixtureLinkedState = FixtureLinkedState.Live,
+) : AppEngine, LinkedProjectEngine {
     /** Pause between streamed chunks of a fake reply. */
     var streamDelayMs: Long = 45
 
@@ -67,6 +84,7 @@ class FixtureEngine(
     private val projectSettings = mutableMapOf<ProjectRef, ProjectSettingsDraft>()
     private val machineSettings = mutableMapOf<String, MachineSettings>()
     private val threadModes = mutableMapOf<ThreadRef, RuntimeModeChoice>()
+    private val continuedThreads = mutableMapOf<ThreadRef, ThreadRef>()
 
     /** Machines that stay offline when asked to reconnect. */
     private val unreachable = mutableSetOf<String>()
@@ -75,7 +93,7 @@ class FixtureEngine(
     private val lastSeen = mutableMapOf<String, Instant>()
     private var counter = 0
 
-    private fun requireModel(): AppModel = model ?: throw FixtureFailure("SpecWithCode isn't ready yet. Try again in a moment.")
+    private fun requireModel(): AppModel = model ?: throw FixtureFailure("Persi isn't ready yet. Try again in a moment.")
 
     // MARK: AppEngine
 
@@ -88,10 +106,11 @@ class FixtureEngine(
             lastSeen[FixtureSample.TRAVEL] = now.minusSeconds(26 * 3600)
             model.update { state ->
                 state.copy(
-                    machines = FixtureSample.machines,
+                    machines = if (scenario == FixtureScenario.TeamRules) FixtureLinked.teamRules(FixtureSample.machines) else FixtureSample.machines,
                     aide = if (aideEnabled) FixtureSample.aide else null,
                     projects = FixtureSample.projects,
                     threadsByProject = FixtureSample.threads(now).groupBy { it.projectRef ?: FixtureSample.specweave },
+                    devices = FixtureDevices.devices,
                     modelChoices = FixtureSample.machines.associate { it.id to FixtureSample.modelChoices },
                     replyStyles = FixtureSample.machines.associate { machine ->
                         val online = machine.status.isOnline
@@ -110,12 +129,15 @@ class FixtureEngine(
 
     override fun setActive(active: Boolean) = Unit
 
+    override suspend fun hostFileURL(path: String, thumbnail: Boolean, target: ChatTarget): String? =
+        if (scenario == FixtureScenario.Artifacts) FixtureArtifacts.localURL(path) else null
+
     override suspend fun pair(link: String, expectedEnvironmentId: String?): MachineSummary {
         val trimmed = link.trim()
         pause(latencyMs)
         if (trimmed.isEmpty() || trimmed.lowercase().contains("bad")) {
             throw FixtureFailure(
-                "This pairing link didn't work. It may have expired or been used already. Create a new one in SpecWithCode on your computer and try again.",
+                "This pairing link didn't work. It may have expired or been used already. Create a new one in Persi on your computer and try again.",
             )
         }
         val model = requireModel()
@@ -128,7 +150,7 @@ class FixtureEngine(
         val address = host?.let { h -> "${url.scheme ?: "https"}://$h${if (url.port != -1) ":${url.port}" else ""}" }
         if (expectedEnvironmentId != null && (address == null || model.machines.firstOrNull { it.address == address }?.id != expectedEnvironmentId)) {
             val label = model.machine(expectedEnvironmentId)?.label ?: "this machine"
-            throw FixtureFailure("This pairing link is for a different machine. Create one in SpecWithCode on $label and try again.")
+            throw FixtureFailure("This pairing link is for a different machine. Create one in Persi on $label and try again.")
         }
         val existing = address?.let { a -> model.machines.firstOrNull { it.address == a } }
         if (existing != null) {
@@ -207,6 +229,7 @@ class FixtureEngine(
 
     override suspend fun send(text: String, images: List<OutgoingImage>, target: ChatTarget) {
         val model = requireModel()
+        PhotoLimits.check(images)
         val machine = model.machine(target.environmentId)
         if (machine?.status?.isOnline != true) {
             throw FixtureFailure("${machine?.label ?: "This machine"} is offline, so the message wasn't sent. Try again when it reconnects.")
@@ -280,6 +303,9 @@ class FixtureEngine(
         refresh(target)
     }
 
+    override suspend fun deviceHubAccess(machineId: String, hostId: String): DeviceHubAccess =
+        throw SyncError.SendBlocked(FixtureDevices.NO_STREAM)
+
     override suspend fun perform(action: ThreadAction, thread: ThreadRef) {
         val model = requireModel()
         if (model.thread(thread) == null) throw FixtureFailure("That thread no longer exists.")
@@ -294,6 +320,7 @@ class FixtureEngine(
             ThreadAction.MarkUnread -> updateThread(thread) { it.copy(isUnread = true) }
             is ThreadAction.SetRuntimeMode -> {
                 threadModes[thread] = action.mode
+                updateThread(thread) { it.copy(runtimeMode = action.mode) }
                 refresh(ChatTarget.Thread(thread))
             }
             is ThreadAction.Rename -> {
@@ -333,6 +360,10 @@ class FixtureEngine(
             workStartedAt = now,
             machineLabel = model.machine(ref.environmentId)?.label ?: project.machineLabel,
             machineOnline = true,
+            modelSelection = request.model?.let { com.specwithcode.wire.ModelSelection(it.instanceId, it.slug, request.options.ifEmpty { null }) },
+            runtimeMode = request.runtimeMode,
+            latestRunStartedAt = now,
+            identity = request.model?.let { ThreadIdentity(it.provider, it.name, it.brand, ThreadIdentity.modelBrand(it.slug)) } ?: ThreadIdentity.Unknown,
         )
         model.update { state ->
             val list = state.threadsByProject[project.ref] ?: emptyList()
@@ -347,27 +378,126 @@ class FixtureEngine(
         return ref
     }
 
+    override suspend fun send(text: String, images: List<OutgoingImage>, target: ChatTarget, modelSelection: ModelSelection?) {
+        send(text, images, target)
+        val thread = (target as? ChatTarget.Thread)?.thread ?: return
+        if (modelSelection == null) return
+        // The sample machine switches at once; a live machine switches when the message's run starts.
+        val choice = FixtureModels.choices.firstOrNull { it.matches(modelSelection) }
+        updateThread(thread) { summary ->
+            summary.copy(
+                modelSelection = modelSelection,
+                latestRunStartedAt = clock(),
+                identity = choice?.let { ThreadIdentity(it.provider, it.name, it.brand, ThreadIdentity.modelBrand(it.slug)) } ?: summary.identity,
+            )
+        }
+    }
+
+    override suspend fun handoffOptions(thread: ThreadRef): HandoffOptions {
+        val model = requireModel()
+        val summary = model.thread(thread) ?: return HandoffOptions(null, emptyList(), listOf("Sample data has no linked destination for this thread."))
+        if (summary.projectRef?.let { model.project(it) }?.kind == ProjectKind.Personal) {
+            return HandoffOptions(null, emptyList(), listOf(AIDE_STAYS_ON_MACHINE))
+        }
+        if (continuedThreads[thread] != null) return HandoffOptions("continued", emptyList(), listOf(HANDED_OFF_REASON))
+        val candidates = model.machines.filter { it.id != thread.environmentId }
+        val destinations = candidates.filter { it.status.isOnline }.map { HandoffDestination(it.id, it.label, usesReplica = !summary.machineOnline) }
+        return HandoffOptions(
+            "ready",
+            destinations,
+            listOf("Sample preview. No real machine or provider will run.") +
+                candidates.filter { !it.status.isOnline }.map { "${it.label}: offline or unreachable from this phone." },
+        )
+    }
+
+    override suspend fun checkHandoff(thread: ThreadRef, destination: HandoffDestination): HandoffCheck = HandoffCheck(
+        allowed = destination in handoffOptions(thread).destinations,
+        messages = listOf("Sample checks passed. A sample continuation will open on ${destination.name}. No real provider runs in this preview."),
+    )
+
+    override suspend fun continueThread(thread: ThreadRef, destination: HandoffDestination): ThreadRef {
+        continuedThreads[thread]?.let { return it }
+        val model = requireModel()
+        val original = model.thread(thread)
+        val project = original?.projectRef
+        if (original == null || project == null || destination !in handoffOptions(thread).destinations) {
+            throw FixtureFailure("This destination cannot continue the sample thread.")
+        }
+        pause(latencyMs * 3)
+        requireOnline(destination.id, "continue the thread")
+        val next = ThreadRef(destination.id, "continued-${thread.threadId}")
+        val source = ChatTarget.Thread(thread)
+        replies.remove(source)?.cancel()
+        running -= source
+        val rows = transcripts[source] ?: initialTranscript(source)
+        transcripts[ChatTarget.Thread(next)] = rows.map { original ->
+            val row = finished(original)
+            when (val kind = row.kind) {
+                is Kind.Approval -> row.copy(kind = Kind.Notice("Previous machine request (historical): ${kind.prompt}"))
+                is Kind.Question -> row.copy(kind = Kind.Notice("Previous machine request (historical): ${kind.prompt}"))
+                is Kind.Access -> row.copy(kind = Kind.Notice("Previous machine request (historical): ${kind.request.title}"))
+                is Kind.Plan -> row.copy(kind = Kind.Plan(kind.steps.map { if (it.status == TodoStep.Status.Running) it.copy(status = TodoStep.Status.Pending) else it }))
+                else -> row
+            }
+        }.toMutableList().apply {
+            this += row(
+                "handoff",
+                Kind.Assistant(
+                    "**Sample continuation on ${destination.name}.** The conversation and checkpoint are represented here. No real provider has started; send a sample message to try the composer.",
+                    streaming = false,
+                ),
+            )
+        }
+        continuedThreads[thread] = next
+        val moved = original.copy(
+            ref = next,
+            activity = ThreadActivity.Idle,
+            preview = "Sample continuation",
+            updatedAt = clock(),
+            workStartedAt = null,
+            machineLabel = destination.name,
+            machineOnline = true,
+            placement = ThreadPlacement(owner = destination.name),
+        )
+        model.update { state -> state.copy(threadsByProject = state.threadsByProject + (project to (state.threadsByProject[project] ?: emptyList()) + moved)) }
+        updateThread(thread) { it.copy(activity = ThreadActivity.Idle, placement = it.placement.copy(runsOn = destination.name)) }
+        return next
+    }
+
+    override suspend fun incrementProgress(target: ChatTarget): IncrementRead {
+        val thread = (target as? ChatTarget.Thread)?.thread ?: return IncrementRead.Unbound
+        if (thread.threadId != "t-release" || scenario == FixtureScenario.Empty) return IncrementRead.Unbound
+        return IncrementRead.Bound(FixtureModels.increment)
+    }
+
+    override suspend fun withheldOutput(target: ChatTarget, output: WithheldOutput): String {
+        requireOnline(target.environmentId, "load the output")
+        pause(latencyMs / 3)
+        if (output.itemId == "item-npm-test") return FixtureModels.WITHHELD_TEST_OUTPUT
+        throw FixtureFailure("This step is no longer on the machine.")
+    }
+
     override suspend fun setupAide(): ProjectRef {
         val model = requireModel()
         if (!aideEnabled) throw SyncError.AideDisabled
         model.aide?.let { return it.ref }
-        // Every client puts Percy on the machine with the lowest environment id, offline ones
-        // included, and creates nothing while a machine is offline: that machine may hold Percy.
-        val machine = model.machines.minByOrNull { it.id } ?: throw FixtureFailure("Connect a machine before setting up Percy.")
+        // Every client puts Persi on the machine with the lowest environment id, offline ones
+        // included, and creates nothing while a machine is offline: that machine may hold Persi.
+        val machine = model.machines.minByOrNull { it.id } ?: throw FixtureFailure("Connect a machine before setting up Persi.")
         if (!model.machines.all { it.status.isOnline }) {
-            throw FixtureFailure("Percy may already be on a machine that's offline. Reconnect your machines, then try again.")
+            throw FixtureFailure("Persi may already be on a machine that's offline. Reconnect your machines, then try again.")
         }
         pause(latencyMs)
         val ref = ProjectRef(machine.id, "aide")
         model.update {
             it.copy(
                 aide = ProjectSummary(
-                    ref, "Percy", ProjectIcon.Symbol("concierge-bell", "violet"), ProjectKind.Personal, machine.label, machineOnline = true,
+                    ref, "Persi", ProjectIcon.Symbol("concierge-bell", "violet"), ProjectKind.Personal, machine.label, machineOnline = true,
                 ),
             )
         }
         transcripts[ChatTarget.Aide(ref)] = mutableListOf(
-            row("a", Kind.Assistant("Hi, I'm Percy. Ask me anything, or tell me what to start. I can open threads in any project on ${machine.label}.", streaming = false)),
+            row("a", Kind.Assistant("Hi, I'm Persi. Ask me anything, or tell me what to start. I can open threads in any project on ${machine.label}.", streaming = false)),
         )
         recompute()
         return ref
@@ -391,7 +521,11 @@ class FixtureEngine(
         val title = draft.title.trim()
         if (title.isEmpty()) throw FixtureFailure("A project needs a name.")
         val icon = draft.icon
-        val saved = draft.copy(title = title, revision = draft.revision + 1, icon = null)
+        val coordinator = draft.selectedCoordinator
+        val saved = draft.copy(
+            title = title, revision = draft.revision + 1, icon = null,
+            savedCoordinator = coordinator, pickedCoordinator = null, coordinatorModel = coordinator?.label ?: draft.coordinatorModel,
+        )
         projectSettings[project] = saved
         val model = model ?: return
         fun apply(summary: ProjectSummary) = summary.copy(
@@ -430,6 +564,31 @@ class FixtureEngine(
             state.copy(replyStyles = state.replyStyles + (project.environmentId to machine.copy(projectOverrides = machine.projectOverrides + (project.projectId to style))))
         }
     }
+
+    // MARK: LinkedProjectEngine
+
+    override fun linkedCopies(project: ProjectRef, state: AppState): List<LinkedProjectResolver.Copy> {
+        val summary = state.project(project) ?: return emptyList()
+        return FixtureLinked.copies(summary, { id -> state.machine(id) }, linkedState, clock())
+    }
+
+    override suspend fun linkSyncStatus(copy: ProjectRef): ProjectLinkSyncStatus {
+        pause(latencyMs)
+        return FixtureLinked.syncStatus(copy, linkedState, clock())
+    }
+
+    override suspend fun takeOverCoordinator(copy: ProjectRef, knownEpoch: Int, predecessor: LogicalProjectMember): ProjectTakeoverResult {
+        pause(latencyMs * 2)
+        val now = clock()
+        return ProjectTakeoverResult(
+            operationId = nextId("operation"),
+            logicalProject = LogicalProject("fixture", "Sample", copy.projectId),
+            coordinatorBinding = CoordinatorBinding(knownEpoch + 1, CoordinatorBindingState.Active, predecessor = predecessor, takenOverAt = WireDates.format(now), takenOverBy = "person"),
+            replicaFrom = WireDates.format(now.minusSeconds(27 * 60)),
+        )
+    }
+
+    override suspend fun disarmStaleStandby(copy: ProjectRef, logicalProjectId: String, belowEpoch: Int) = Unit
 
     // MARK: State
 
@@ -492,7 +651,13 @@ class FixtureEngine(
                 is ChatTarget.Aide, is ChatTarget.Project -> {
                     val ref = if (target is ChatTarget.Aide) target.project else (target as ChatTarget.Project).project
                     model.project(ref)?.let { next = next.copy(title = it.title) }
-                    next = next.copy(subtitle = "Coordinator · ${short ?: "machine"}")
+                    // The coordinator's model as its settings name it, else the sample's first model.
+                    val coordinator = projectSettings[ref]?.selectedCoordinator?.label ?: FixtureSample.modelChoices.firstOrNull()?.label
+                    next = next.copy(
+                        subtitle = "Coordinator · ${short ?: "machine"}",
+                        coordinatorModel = coordinator,
+                        canEditCoordinatorModel = online,
+                    )
                 }
                 is ChatTarget.Thread -> model.thread(target.thread)?.let { thread ->
                     val personal = thread.projectRef?.let { model.project(it) }?.kind == ProjectKind.Personal
@@ -551,6 +716,7 @@ class FixtureEngine(
             archived = summary.archived,
             coordinatorModel = "Default",
             revision = 1,
+            coordinatorChoices = FixtureSample.modelChoices,
         )
         projectSettings[project] = draft
         return draft
@@ -643,6 +809,7 @@ class FixtureEngine(
     // MARK: Transcripts
 
     private fun initialTranscript(target: ChatTarget): List<TranscriptRow> {
+        if (scenario == FixtureScenario.Artifacts) return FixtureArtifacts.rows.map { row("artifacts", it) }
         val model = model
         return when (target) {
             is ChatTarget.Aide -> {

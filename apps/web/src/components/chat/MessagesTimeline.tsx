@@ -2,6 +2,7 @@ import { renderRich } from "../../i18n/rich";
 import { useTx } from "../../i18n";
 import { ArtifactCards } from "./ThreadArtifacts";
 import { UsageWarningLabel } from "./UsageWarningLabel";
+import { LimitHopsTimelineRow } from "./LimitHopsTimelineRow";
 import { RoutedMessageNoteLine } from "../studio/ProjectRoutedReplies";
 import type { RunHealth } from "@specweave-studio/shared/orchestrationV2PendingBackgroundWork";
 import {
@@ -78,7 +79,7 @@ import {
   type ToolActivityIcon,
 } from "@specweave-studio/contracts";
 import { parseScopedThreadKey, scopeThreadRef } from "@specweave-studio/client-runtime/environment";
-import { useAtomValue } from "@effect/atom-react";
+import { useAtomValueWhileShown } from "../../state/shownPage";
 import { environmentThreadDetails } from "../../state/threads";
 import { UserMessageExecutionOrigin, UserMessageProvenance } from "./UserMessageProvenance";
 import { RelayedMessage, type RelayedMessageSource } from "../studio/RelayedMessage";
@@ -92,6 +93,7 @@ import {
 import { modelLabel } from "../../studio/shellModel";
 import { canForkProjectedAssistantItem } from "@specweave-studio/client-runtime/state/thread-workflows";
 import { notificationChildThreadId } from "@specweave-studio/client-runtime/state/thread-execution";
+import { splitWakeLabel } from "@specweave-studio/client-runtime/state/wake-label";
 import { replaceComposerContextReferences } from "@specweave-studio/shared/composerContextReferences";
 import { routedThreadReplyDisplayText } from "@specweave-studio/shared/routedMessage";
 import { useMachineNicknames } from "../../studio/machineNickname";
@@ -127,6 +129,7 @@ import { toolActivityFaviconUrl } from "@specweave-studio/shared/favicon";
 import { formatDuration, thoughtLabel } from "@specweave-studio/shared/orchestrationTiming";
 import { getProjectFaviconCacheKey } from "@specweave-studio/shared/projectFavicon";
 import { claudeSkillInvocation } from "@specweave-studio/shared/toolActivity";
+import { SkillUseVersionTag } from "./SkillUseVersionTag";
 import { observeVisibleAnimation } from "../../lib/visibleAnimation";
 import {
   createContext,
@@ -179,7 +182,7 @@ import { PREFERRED_HIGHLIGHTER } from "../../lib/syntaxHighlighting";
 import ChatMarkdown, { ChatMarkdownAssetImage } from "../ChatMarkdown";
 import { ThreadRoutineRun } from "./ThreadRoutineRun";
 import { ReasoningPreviewMarkdown } from "./reasoningPreview";
-import { StudioWordmark } from "../StudioWordmark";
+import { PersiGlyph } from "../PersiGlyph";
 import { ThreadContextChip } from "../ThreadContextChip";
 import {
   BotIcon,
@@ -393,6 +396,8 @@ import { ThinkingMark } from "./ThinkingMark";
 import { SecretRequestCard } from "./SecretRequestCard";
 import { AccessRequestCard, accessAgentLabel } from "./AccessRequestCard";
 import { ThreadDecisionCard } from "./ThreadDecisionCard";
+import { CardAnswerLineText } from "./CardAnswerNote";
+import { resolvedCardAnswer } from "./cardAnswerLine";
 import { linkifyQuestionPaths } from "./questionCard.logic";
 
 import { SkillChipIcon, SkillInlineText } from "./SkillInlineText";
@@ -468,7 +473,7 @@ interface TimelineRowSharedState {
   /** Provider snapshots for resolving handoff endpoints to icons + model names. */
   providerStatuses: ReadonlyArray<ServerProvider>;
   /** Projection runs, for recovering handoff models on legacy items. */
-  runs: ReadonlyArray<HandoffTimelineRun>;
+  runs: ReadonlyArray<HandoffRowRun>;
   /** Same-provider model changes, each shown before the message that started it. */
   modelChanges: ReadonlyArray<SameProviderModelChange>;
   activeThreadEnvironmentId: EnvironmentId;
@@ -650,7 +655,11 @@ const TIMELINE_MAINTAIN_SCROLL_AT_END_SMOOTH = {
 
 /** A run as the timeline reads it; its status, when given, disables Open diff while it is live. */
 export type TimelineRun = HandoffTimelineRun &
-  Partial<Pick<OrchestrationV2Run, "status" | "startedAt" | "userMessageId">>;
+  Partial<Pick<OrchestrationV2Run, "status" | "startedAt" | "userMessageId" | "startMessageId">>;
+
+/** A run as the handoff rows read it: the message that started it names a limit move (1579). */
+type HandoffRowRun = HandoffTimelineRun &
+  Partial<Pick<OrchestrationV2Run, "userMessageId" | "startMessageId">>;
 
 export type TimelineProviderSession = Pick<
   OrchestrationV2ProviderSession,
@@ -2324,11 +2333,13 @@ const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: Time
     row.kind === "work-live" ||
     row.kind === "work-toggle" ||
     row.kind === "tool-activity" ||
+    row.kind === "limit-hops" ||
     row.kind === "thinking";
   const isExpandedToolGroupHeader =
     (row.kind === "work-toggle" ||
       row.kind === "work-live" ||
       row.kind === "tool-activity" ||
+      row.kind === "limit-hops" ||
       row.kind === "thinking") &&
     row.expanded === true;
 
@@ -2390,6 +2401,7 @@ const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: Time
           {row.kind === "work-live" ? <LiveWorkEntryTimelineRow row={row} /> : null}
           {row.kind === "work-toggle" ? <WorkGroupToggleTimelineRow row={row} /> : null}
           {row.kind === "tool-activity" ? <ToolActivityTimelineRow row={row} /> : null}
+          {row.kind === "limit-hops" ? <LimitHopsRowSlot row={row} /> : null}
           {row.kind === "thinking" ? <ThinkingTimelineRow row={row} /> : null}
         </WorkLogBlock>
       ) : null}
@@ -3235,6 +3247,8 @@ function HistoryGapTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "his
 
 function TurnFoldTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "turn-fold" }> }) {
   const ctx = use(TimelineRowCtx);
+  const tx = useTx();
+  const wakeParts = row.wake ? splitWakeLabel(row.wake.label) : null;
 
   return (
     <div className="group/timeline-row relative flex items-center gap-1 border-b border-border/60 pb-2 pe-0.5 pt-1">
@@ -3243,9 +3257,18 @@ function TurnFoldTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "turn-
         aria-expanded={row.expanded}
         data-scroll-anchor-ignore
         onClick={() => ctx.onToggleTurnFold(row.runId)}
-        className="flex cursor-pointer select-none items-center gap-1 rounded-md px-1 text-sm leading-relaxed text-muted-foreground tabular-nums transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
+        className="flex min-w-0 cursor-pointer select-none items-center gap-1 rounded-md px-1 text-sm leading-relaxed text-muted-foreground tabular-nums transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
       >
-        <span title={row.activityDetail}>
+        {wakeParts ? (
+          <span className="flex min-w-0 text-start text-foreground/80" title={row.wake?.label}>
+            <span className="min-w-0 truncate">{wakeParts.head}</span>
+            {wakeParts.tail ? (
+              <span className="shrink-0 whitespace-pre">{wakeParts.tail}</span>
+            ) : null}
+          </span>
+        ) : null}
+        {row.wake ? <span aria-hidden>·</span> : null}
+        <span className="shrink-0" title={row.activityDetail}>
           {row.label}
           {row.activitySummary ? (
             <span className="text-muted-foreground"> · {row.activitySummary}</span>
@@ -3253,8 +3276,17 @@ function TurnFoldTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "turn-
           {row.activityDetail ? <span className="sr-only">. {row.activityDetail}</span> : null}
         </span>
         <FailureCountChips counts={row} />
-        <MorphIcon className="size-3.5" icon={row.expanded ? ChevronDown : ChevronRight} />
+        <MorphIcon className="size-3.5 shrink-0" icon={row.expanded ? ChevronDown : ChevronRight} />
       </button>
+      {row.wake?.childThreadId ? (
+        <InlineButton
+          className="ms-auto shrink-0"
+          aria-label={tx("Open subagent thread")}
+          onClick={() => ctx.onOpenThread(row.wake!.childThreadId!)}
+        >
+          {tx("Open subagent")}
+        </InlineButton>
+      ) : null}
       <TimelineRowTimestamp
         createdAt={row.createdAt}
         timestampFormat={ctx.timestampFormat}
@@ -3364,7 +3396,7 @@ function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "mess
   return (
     <>
       <div className="relative min-w-0 px-1 py-0.5">
-        <MessageAuthorHeading>SpecWithCode</MessageAuthorHeading>
+        <MessageAuthorHeading>Persi</MessageAuthorHeading>
         <AssistantCitationSource
           messageId={row.message.id}
           {...(ctx.threadRef ? { threadRef: ctx.threadRef } : {})}
@@ -3583,7 +3615,7 @@ function AssistantCopyButton({
     return null;
   }
 
-  return <MessageCopyButton text={assistantCopyState.text ?? ""} variant="ghost" />;
+  return <MessageCopyButton text={assistantCopyState.text ?? ""} copyQuotedReply variant="ghost" />;
 }
 
 function ProposedPlanTimelineRow({
@@ -3618,6 +3650,7 @@ function HtmlRenderTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "htm
         htmlRender={row.htmlRender}
         threadRef={ctx.threadRef}
         cwd={ctx.markdownCwd}
+        replaced={row.replaced === true}
       />
     </div>
   );
@@ -3744,6 +3777,7 @@ function V2EventTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "event"
       <AccessRequestCard
         item={item}
         visibility={visibility}
+        environmentId={ctx.activeThreadEnvironmentId}
         agentLabel={accessAgentLabel(
           ctx.providerStatuses.find(
             (provider) =>
@@ -3998,10 +4032,11 @@ const V2SubagentGroup = memo(function V2SubagentGroup({
   const members = (row.subagents ?? [row.projectedItem]).flatMap(({ item }) =>
     item.type === "subagent" ? [item] : [],
   );
-  const liveAgents = useAtomValue(
+  const liveAgents = useAtomValueWhileShown(
     environmentThreadDetails.threadAtom(
       scopeThreadRef(ctx.activeThreadEnvironmentId, row.projectedItem.item.threadId),
     ),
+    undefined,
     (thread) => thread?.projection.subagents,
   );
   const agents = members.map((item) => {
@@ -5043,6 +5078,21 @@ function WorkGroupToggleTimelineRow({
         onToggle={() => ctx.onToggleWorkGroup(row.groupId, row.id)}
       />
     </ThinkingMarkScopeCtx>
+  );
+}
+
+function LimitHopsRowSlot({ row }: { row: Extract<TimelineRow, { kind: "limit-hops" }> }) {
+  const ctx = use(TimelineRowCtx);
+  return (
+    <LimitHopsTimelineRow
+      row={row}
+      runs={ctx.runs}
+      environmentId={ctx.activeThreadEnvironmentId}
+      onToggle={() => ctx.onToggleWorkGroup(row.groupId, row.id)}
+      timestamp={
+        <TimelineRowTimestamp createdAt={row.createdAt} timestampFormat={ctx.timestampFormat} />
+      }
+    />
   );
 }
 
@@ -6124,18 +6174,16 @@ function useTimelineRowsProjection(
  *  array is rebuilt on every projection event (status/timestamp churn), but
  *  the returned reference only changes when a run's identity-relevant fields
  *  (id, ordinal, instance, model) do — keeping TimelineRowCtx stable. */
-function useStableHandoffRuns(
-  runs: ReadonlyArray<HandoffTimelineRun>,
-): ReadonlyArray<HandoffTimelineRun> {
+function useStableHandoffRuns(runs: ReadonlyArray<TimelineRun>): ReadonlyArray<HandoffRowRun> {
   const prev = useRef<{
     signature: string;
-    value: ReadonlyArray<HandoffTimelineRun>;
+    value: ReadonlyArray<HandoffRowRun>;
   }>({ signature: "", value: EMPTY_TIMELINE_RUNS });
   return useMemo(() => {
     const signature = runs
       .map(
         (run) =>
-          `${run.id}\0${run.providerInstanceId}\0${run.ordinal}\0${run.modelSelection.instanceId}\0${run.modelSelection.model}`,
+          `${run.id}\0${run.providerInstanceId}\0${run.ordinal}\0${run.modelSelection.instanceId}\0${run.modelSelection.model}\0${run.startMessageId ?? ""}\0${run.userMessageId ?? ""}`,
       )
       .join("\n");
     if (signature === prev.current.signature) {
@@ -6146,6 +6194,9 @@ function useStableHandoffRuns(
       ordinal: run.ordinal,
       providerInstanceId: run.providerInstanceId,
       modelSelection: run.modelSelection,
+      // The switch row's limit note reads the message that started the run.
+      ...(run.userMessageId === undefined ? {} : { userMessageId: run.userMessageId }),
+      ...(run.startMessageId === undefined ? {} : { startMessageId: run.startMessageId }),
     }));
     prev.current = { signature, value };
     return value;
@@ -6426,7 +6477,7 @@ function WorkEntryIcon({ name, className }: { name: WorkEntryIconName; className
     case "device":
       return <SmartphoneIcon className={className} aria-hidden />;
     case "studio-code":
-      return <StudioWordmark className={className} aria-hidden />;
+      return <PersiGlyph tone="mono" className={className} />;
     case "check":
       return <CheckIcon className={className} aria-hidden />;
     case "circle-alert":
@@ -7050,6 +7101,10 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
     workEntry.questionAnswer && hasQuestionAnswer(workEntry.questionAnswer)
       ? getQuestionAnswerPreview(workEntry.questionAnswer)
       : null;
+  // Who answered a resolved approval, form, link or dismissed question card (1550 AC-09).
+  const resolvedAnswer = resolvedCardAnswer(
+    workEntry.projectedItem?.item ?? workEntry.structuredPayload,
+  );
   const viewedImagePath = workEntryViewedImagePath(workEntry);
   const payload = workEntry.structuredPayload;
   const skill =
@@ -7158,6 +7213,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
       data-v2-item-type={workEntry.projectedItem?.item.type}
       data-v2-item-visibility={workEntry.projectedItem?.visibility}
       {...rowToggleProps}
+      wrapLabel={workEntry.itemType === "system_notice"}
       icon={
         <span
           className={iconWrapperClass}
@@ -7185,7 +7241,11 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
             <span
               className={cn(
                 answerPreview ? "min-w-0" : "min-w-0 flex-1",
-                pathLabel ? "flex items-baseline gap-1 overflow-hidden" : "truncate",
+                pathLabel
+                  ? "flex items-baseline gap-1 overflow-hidden"
+                  : workEntry.itemType === "system_notice"
+                    ? "whitespace-pre-line break-words"
+                    : "truncate",
                 headingClass,
               )}
               title={
@@ -7246,6 +7306,14 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
                 {answerPreview}
               </span>
             ) : null}
+            {resolvedAnswer ? (
+              <CardAnswerLineText
+                answeredBy={resolvedAnswer.answeredBy}
+                accepted={resolvedAnswer.accepted}
+                environmentId={ctx.activeThreadEnvironmentId}
+                className="ms-auto min-w-0 truncate"
+              />
+            ) : null}
           </p>
         </div>
       }
@@ -7283,6 +7351,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
             <XIcon aria-hidden className={cn("size-3 shrink-0", failedToolIconClassName)} />
           ) : null}
           {outcomeChip ? <WorkEntryOutcomeChip chip={outcomeChip} /> : null}
+          <SkillUseVersionTag item={payload} />
           {copyText ? (
             <Button
               size="icon-micro"

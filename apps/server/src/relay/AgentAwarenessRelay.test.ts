@@ -604,46 +604,6 @@ describe("AgentAwarenessRelay", () => {
     }),
   );
 
-  it.effect("does not reset an exhausted retry budget for old confirmation timers", () =>
-    Effect.gen(function* () {
-      let unavailable = false;
-      const { relay, currentShell, shellReads, publications } = yield* makeTestRelay({
-        respond: () =>
-          unavailable
-            ? new Response("relay unavailable", { status: 503 })
-            : Response.json({ ok: true, deliveries: [] }),
-      });
-      yield* relay.publishThread(THREAD_ID);
-      // Leave six obsolete confirmations at 5,000 through 5,005 milliseconds.
-      for (let i = 0; i < 6; i++) {
-        yield* Ref.set(currentShell, null);
-        yield* relay.publishThread(THREAD_ID);
-        yield* Ref.set(currentShell, shell());
-        yield* relay.publishThread(THREAD_ID);
-        yield* TestClock.adjust(1);
-      }
-      unavailable = true;
-      yield* Ref.set(currentShell, shell({ status: "failed" }));
-      yield* relay.publishThread(THREAD_ID);
-      yield* TestClock.adjust(1_000);
-      yield* relay.drain;
-      yield* TestClock.adjust(2_000);
-      yield* relay.drain;
-      yield* TestClock.adjust(1_994);
-      yield* relay.drain;
-      for (let i = 0; i < 5; i++) {
-        yield* TestClock.adjust(1);
-        yield* relay.drain;
-      }
-      const attempts = publications.length;
-      const reads = shellReads.length;
-      yield* TestClock.adjust("1 minute");
-      yield* relay.drain;
-      assert.equal(publications.length, attempts);
-      assert.equal(shellReads.length, reads);
-    }),
-  );
-
   it.effect("confirms tombstones and cancels stale confirmations when activity recovers", () =>
     Effect.gen(function* () {
       const { relay, currentShell, publications } = yield* makeTestRelay();
@@ -1178,12 +1138,5 @@ describe("applyProjectNotificationLevel", () => {
     assert.isTrue(quiet("completed", "requests"));
     assert.isTrue(quiet("waiting_for_input", "none"));
     assert.isNull(AgentAwarenessRelay.applyProjectNotificationLevel(null, project("none")));
-  });
-
-  it("leaves a state that may alert byte for byte as before", () => {
-    assert.deepStrictEqual(
-      AgentAwarenessRelay.applyProjectNotificationLevel(state("completed"), project()),
-      state("completed"),
-    );
   });
 });

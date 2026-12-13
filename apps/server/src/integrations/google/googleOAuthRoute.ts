@@ -14,7 +14,35 @@ import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 
 import * as GoogleAccountService from "./GoogleAccountService.ts";
-import { GOOGLE_CALLBACK_PATH } from "./googleAccountLogic.ts";
+import { GOOGLE_CALLBACK_PATH, GOOGLE_DRIVE_PICKER_PATH } from "./googleAccountLogic.ts";
+
+const pageHeaders = {
+  "cache-control": "no-store",
+  "referrer-policy": "no-referrer",
+  "x-content-type-options": "nosniff",
+};
+
+/**
+ * Google Picker for the shared client's `drive.file` scope. The single-use nonce
+ * comes from the authenticated `googleAccount.drivePicker` call; the page holds a
+ * short-lived access token, so the path is kept out of request traces too.
+ */
+export const pickerLayer = HttpRouter.add(
+  "GET",
+  GOOGLE_DRIVE_PICKER_PATH,
+  Effect.gen(function* () {
+    const request = yield* HttpServerRequest.HttpServerRequest;
+    const service = yield* GoogleAccountService.GoogleAccountService;
+    const queryIndex = request.url.indexOf("?");
+    const page = yield* service.drivePickerPage(
+      queryIndex === -1 ? "" : request.url.slice(queryIndex),
+    );
+    return HttpServerResponse.text(page, {
+      contentType: "text/html; charset=utf-8",
+      headers: pageHeaders,
+    });
+  }),
+);
 
 export const layer = HttpRouter.add(
   "GET",

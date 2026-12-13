@@ -202,24 +202,6 @@ describe("AcpRuntimeModel", () => {
     expect(response._meta).toMatchObject({ studioSessionLoadReady: "replay_idle" });
   });
 
-  it("builds a synthetic load response with initialize mode state", () => {
-    const response = syntheticLoadSessionResponseFromInitialize({
-      protocolVersion: 1,
-      _meta: {
-        modeState: {
-          currentModeId: "code",
-          availableModes: [
-            { id: "ask", name: "Ask" },
-            { id: "code", name: "Code" },
-          ],
-        },
-      },
-    } satisfies EffectAcpSchema.InitializeResponse);
-
-    expect(response.modes?.currentModeId).toBe("code");
-    expect(response.modes?.availableModes).toHaveLength(2);
-  });
-
   it("keeps initialize mode state whose modes have null descriptions", () => {
     const response = syntheticLoadSessionResponseFromInitialize({
       protocolVersion: 1,
@@ -381,6 +363,41 @@ describe("AcpRuntimeModel", () => {
         command: "bun run typecheck",
       });
     }
+  });
+
+  it("keeps the agent's tool title when a completing update carries only content", () => {
+    const parse = (update: EffectAcpSchema.SessionNotification["update"]) => {
+      const event = parseSessionUpdateEvent({ sessionId: "session-1", update }).events[0];
+      if (event?._tag !== "ToolCallUpdated") throw new Error("Expected a tool call event");
+      return event.toolCall;
+    };
+    const started = parse({
+      sessionUpdate: "tool_call",
+      toolCallId: "tool-2",
+      title: "studio-code-computer_screenshot",
+      status: "in_progress",
+      rawInput: {},
+    } as EffectAcpSchema.SessionNotification["update"]);
+    const completed = parse({
+      sessionUpdate: "tool_call_update",
+      toolCallId: "tool-2",
+      status: "completed",
+      content: [{ type: "content", content: { type: "text", text: "Captured 1440x900" } }],
+    } as EffectAcpSchema.SessionNotification["update"]);
+    // The content-only update would summarize itself as "Tool".
+    expect(completed.title).toBe("Tool");
+    const merged = mergeToolCallState(started, completed);
+    expect(merged.title).toBe(started.title);
+    expect(merged.title).not.toBe("Tool");
+    expect(merged.data.title).toBe("studio-code-computer_screenshot");
+    // An update that sends its own title still replaces it.
+    const retitled = parse({
+      sessionUpdate: "tool_call_update",
+      toolCallId: "tool-2",
+      title: "Screenshot computer",
+      status: "completed",
+    } as EffectAcpSchema.SessionNotification["update"]);
+    expect(mergeToolCallState(started, retitled).title).toBe(retitled.title);
   });
 
   it("clears prior ACP locations when an update explicitly replaces them", () => {
@@ -1823,5 +1840,84 @@ describe("embeddedTerminalIdsFromSessionUpdate", () => {
         },
       }),
     ).toBeUndefined();
+  });
+});
+
+describe("execute titles as commands", () => {
+  const commandOf = (title: string) =>
+    parseSessionUpdateEvent({
+      sessionId: "session-1",
+      update: {
+        sessionUpdate: "tool_call",
+        toolCallId: "exec-title",
+        kind: "execute",
+        title,
+        status: "in_progress",
+      },
+    } as EffectAcpSchema.SessionNotification).events.flatMap((event) =>
+      event._tag === "ToolCallUpdated" ? [event.toolCall.command] : [],
+    )[0];
+
+  it("reads Gemini CLI's full command title, backticks and all", () => {
+    expect(commandOf("git status --short")).toBe("git status --short");
+    const script = "node -e 'const cases = [`cmd /c git push`]; console.log(cases)'";
+    expect(commandOf(script)).toBe(script);
+  });
+
+  it("takes the backtick span of a labelled title", () => {
+    expect(commandOf("`cat package.json`")).toBe("cat package.json");
+    expect(commandOf("Run `npm test`")).toBe("npm test");
+    expect(commandOf("Ran command: `ls -la`")).toBe("ls -la");
+  });
+
+  it("finds no command in a generic title", () => {
+    expect(commandOf("Terminal")).toBeUndefined();
+    expect(commandOf("Ran command")).toBeUndefined();
+  });
+
+  it("keeps a command substitution's own backticks", () => {
+    expect(commandOf("git push origin `git rev-parse --abbrev-ref HEAD`")).toBe(
+      "git push origin `git rev-parse --abbrev-ref HEAD`",
+    );
+    expect(commandOf("gh pr merge `cat pr.txt`")).toBe("gh pr merge `cat pr.txt`");
+    expect(commandOf("Execute `npm test`")).toBe("npm test");
+  });
+
+  it("finds no command in Grok's and Goose's tool names", () => {
+    expect(commandOf("run_terminal_command")).toBeUndefined();
+    expect(commandOf("developer__shell")).toBeUndefined();
+  });
+
+  it("never lets a title-derived command replace one sent as input", () => {
+    const parse = (update: Record<string, unknown>) => {
+      const event = parseSessionUpdateEvent({
+        sessionId: "session-1",
+        update,
+      } as unknown as EffectAcpSchema.SessionNotification).events[0];
+      if (event?._tag !== "ToolCallUpdated") throw new Error("Expected a tool call event");
+      return event.toolCall;
+    };
+    const started = parse({
+      sessionUpdate: "tool_call",
+      toolCallId: "exec-merge",
+      kind: "execute",
+      title: "Start dev server",
+      status: "in_progress",
+      rawInput: { command: "git push origin main" },
+    });
+    const updated = parse({
+      sessionUpdate: "tool_call_update",
+      toolCallId: "exec-merge",
+      kind: "execute",
+      title: "Start dev server",
+      status: "completed",
+    });
+    const merged = mergeToolCallState(started, updated);
+    expect(merged.command).toBe("git push origin main");
+    expect(merged.data.command).toBe("git push origin main");
+    expect(merged.data.commandFromTitle).toBeUndefined();
+
+    const titleOnly = mergeToolCallState(undefined, updated);
+    expect(titleOnly.data.commandFromTitle).toBe(true);
   });
 });

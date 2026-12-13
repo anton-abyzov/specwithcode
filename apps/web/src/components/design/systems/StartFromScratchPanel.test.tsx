@@ -104,13 +104,4 @@ describe("Start from scratch", () => {
     expect($('[role="alert"]')!.textContent).toBe("There is no room on this disk.");
     expect($<HTMLInputElement>('input[placeholder="e.g. Acme brand"]')!.value).toBe("Acme");
   });
-
-  it("says so when the server cannot create systems", async () => {
-    render(undefined);
-    await flush();
-    expect($('[data-testid="scratch-panel"]')).toBeNull();
-    expect($('[data-testid="new-design-system-dialog"]')!.textContent).toContain(
-      "too old to start a design system from scratch",
-    );
-  });
 });

@@ -13,7 +13,7 @@ import {
   Maximize2Icon,
   MessagesSquareIcon,
   Minimize2Icon,
-  PaletteIcon,
+  ShapesIcon,
   PlusIcon,
   XIcon,
   type LucideIcon,
@@ -35,7 +35,7 @@ import { Tip } from "./Tip";
 const TAB_ICONS: Record<ProjectPaneTab, LucideIcon> = {
   threads: MessagesSquareIcon,
   board: KanbanIcon,
-  designs: PaletteIcon,
+  artifacts: ShapesIcon,
   library: FolderOpenIcon,
   prs: PullRequestGlyph.pullRequest,
   scheduled: CalendarClockIcon,
@@ -90,7 +90,7 @@ export function ProjectPaneBar({ tools, ...props }: ProjectPaneBarProps & { tool
       <div
         className="sws-pane-tabs"
         role="tablist"
-        aria-label={props.personal ? "Percy panel" : "Project panel"}
+        aria-label={props.personal ? "Persi panel" : "Project panel"}
         onKeyDown={onKeyDown}
       >
         {tabs.map((tab) => {

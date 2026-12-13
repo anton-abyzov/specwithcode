@@ -1,11 +1,12 @@
 import type { EnvironmentId } from "@specweave-studio/contracts";
 import * as Schema from "effect/Schema";
+import { isLinkedToAnotherAccount } from "../../cloud/cloudLinkAccount";
 
 /**
  * What the card knows about a machine it lists:
- * - "online": it answers, through SpecWithCode Connect or this app's own connection.
- * - "checking": SpecWithCode Connect has not answered for it yet.
- * - "not-answering": SpecWithCode Connect says it is offline or could not ask it.
+ * - "online": it answers, through Persi Connect or this app's own connection.
+ * - "checking": Persi Connect has not answered for it yet.
+ * - "not-answering": Persi Connect says it is offline or could not ask it.
  * - "not-connected": saved in this app, not connected, and not on the account's list.
  */
 export type JoinCardMachineState = "online" | "checking" | "not-answering" | "not-connected";
@@ -16,11 +17,11 @@ export interface JoinCardMachine {
   readonly state: JoinCardMachineState;
   /** "macOS", "Linux" or "Windows", only when the machine reported it. */
   readonly os: string | null;
-  /** The SpecWithCode version it reported, if it did. */
+  /** The Persi version it reported, if it did. */
   readonly version: string | null;
-  /** Listed by the SpecWithCode Connect account and not yet opened in this app. */
+  /** Listed by the Persi Connect account and not yet opened in this app. */
   readonly accountOnly: boolean;
-  /** On the SpecWithCode Connect account's list, opened in this app or not. */
+  /** On the Persi Connect account's list, opened in this app or not. */
   readonly onAccount: boolean;
 }
 
@@ -46,7 +47,7 @@ export function joinCardMachines(input: {
     readonly connected: boolean;
     readonly facts: MachineFacts | null;
   }>;
-  /** Every machine the SpecWithCode Connect account lists, with what it answered. */
+  /** Every machine the Persi Connect account lists, with what it answered. */
   readonly discovered: ReadonlyArray<{
     readonly environmentId: EnvironmentId;
     readonly label: string;
@@ -149,8 +150,8 @@ export function withJoinCardFolded(
 }
 
 /**
- * What the card knows about SpecWithCode Connect on this machine:
- * - "none": this build has no SpecWithCode Connect.
+ * What the card knows about Persi Connect on this machine:
+ * - "none": this build has no Persi Connect.
  * - "loading": the sign-in is still being read.
  * - "signed-out": nobody is signed in here.
  * - "signed-in": `connectOn` is null until this machine says whether its Connect switch is on.
@@ -170,14 +171,22 @@ export function joinCardConnect(input: {
   readonly signedIn: boolean;
   /** The email the account shows, when the sign-in carries one. */
   readonly account: string | null;
-  /** This machine's link to SpecWithCode Connect; null while unread or unreadable. */
+  /** The signed-in account's id; omitted where it is not known. */
+  readonly userId?: string | null | undefined;
+  /** This machine's link to Persi Connect; null while unread or unreadable. */
   readonly link: {
     readonly linked: boolean;
     readonly managedTunnelActive?: boolean | undefined;
+    readonly cloudUserId?: string | null | undefined;
   } | null;
 }): JoinCardConnect {
   if (!input.loaded) return { kind: "loading" };
   if (!input.signedIn) return { kind: "signed-out" };
+  // Linked to another account: this window's email is not this machine's, and
+  // its Connect switch is not this window's to turn on (1652).
+  if (isLinkedToAnotherAccount(input.link, input.userId)) {
+    return { kind: "signed-in", account: null, connectOn: null };
+  }
   return {
     kind: "signed-in",
     account: input.account,

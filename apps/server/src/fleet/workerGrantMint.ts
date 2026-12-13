@@ -58,7 +58,7 @@ export class WorkerGrantMintError extends Error {
       {
         unreachable: "The machine is unavailable. Check its private connection and retry.",
         identity_mismatch: "This address belongs to a different machine.",
-        unsupported: "That machine's SpecWithCode is too old to run workers for this one.",
+        unsupported: "That machine's Persi is too old to run workers for this one.",
         route_mismatch: "That machine answers for a different address. Check its private route.",
         pairing_unavailable:
           "This server cannot pair with that machine on its own. Enter a pairing code from it.",

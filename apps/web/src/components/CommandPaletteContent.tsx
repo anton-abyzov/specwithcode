@@ -1,5 +1,11 @@
 import { ArrowDownIcon, ArrowUpIcon } from "lucide-react";
-import { type ComponentProps, type ReactNode, useLayoutEffect, useRef } from "react";
+import {
+  type ComponentProps,
+  type ReactNode,
+  type RefObject,
+  useLayoutEffect,
+  useRef,
+} from "react";
 
 import { Command, CommandFooter, CommandInput, CommandPanel } from "./ui/command";
 import { Kbd, KbdGroup } from "./ui/kbd";
@@ -10,6 +16,10 @@ type CommandPaletteContentProps = Omit<ComponentProps<typeof Command>, "children
   readonly footerActionLabel?: ReactNode;
   readonly footerTrailing?: ReactNode;
   readonly inputAccessory?: ReactNode;
+  /** A line under the input, such as dictation status. */
+  readonly inputStatus?: ReactNode;
+  /** Receives the search input, for callers that write into it (dictation). */
+  readonly fieldRef?: RefObject<HTMLInputElement | null>;
   readonly primaryAction?: ReactNode;
   readonly inputProps: ComponentProps<typeof CommandInput>;
   /**
@@ -32,6 +42,8 @@ export function CommandPaletteContent({
   footerActionLabel,
   footerTrailing,
   inputAccessory,
+  inputStatus,
+  fieldRef,
   primaryAction,
   inputProps,
   panelSize = "list",
@@ -47,6 +59,13 @@ export function CommandPaletteContent({
   useLayoutEffect(() => {
     inputRef.current?.focus();
   }, []);
+  useLayoutEffect(() => {
+    if (!fieldRef) return;
+    fieldRef.current = inputRef.current;
+    return () => {
+      fieldRef.current = null;
+    };
+  }, [fieldRef]);
 
   return (
     <div
@@ -59,6 +78,7 @@ export function CommandPaletteContent({
           <CommandInput {...inputProps} ref={inputRef} />
           {inputAccessory}
         </div>
+        {inputStatus}
         <CommandPanel
           className={
             panelSize === "form"

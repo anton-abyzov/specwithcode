@@ -1,9 +1,12 @@
 import { renderRich } from "../../i18n/rich";
 import { useTx } from "../../i18n";
 import { ThreadArtifactsMenu } from "./ThreadArtifacts";
+import { SkillsUsedMenu } from "./SkillsUsedMenu";
 import { ThreadOriginBadge } from "./ThreadOriginBadge";
+import { HelperChatBreadcrumb, useHelperChatOrigin } from "./HelperChatBreadcrumb";
 import {
   AuthOrchestrationOperateScope,
+  projectDisplayTitle,
   type EnvironmentId,
   type ThreadId,
 } from "@specweave-studio/contracts";
@@ -96,13 +99,17 @@ export const ChatHeader = memo(function ChatHeader({
   artifactsCwd,
 }: ChatHeaderProps) {
   const tx = useTx();
-  const activeProjectName = activeProject?.title;
+  const activeProjectName = activeProject
+    ? projectDisplayTitle(activeProject, activeProject.title)
+    : undefined;
   const activeProjectCwd = activeProject?.workspaceRoot ?? null;
   const activeThreadRef = useMemo(
     () => scopeThreadRef(activeThreadEnvironmentId, activeThreadId),
     [activeThreadEnvironmentId, activeThreadId],
   );
   const activeThreadShell = useThreadShell(isServerThread ? activeThreadRef : null);
+  // A helper another machine's project thread asked for names that project.
+  const helperOrigin = useHelperChatOrigin(isChat ? activeThreadShell : null);
   const providerEntries = useProviderEntries(activeThreadEnvironmentId);
   const activeThreadProjectId = activeThreadShell?.projectId;
   const headerProject = useMemo(
@@ -303,7 +310,9 @@ export const ChatHeader = memo(function ChatHeader({
         {/* The project always leads the header: knowing which project a
             thread lives in is priority zero, and the thread title alone
             doesn't answer it. */}
-        {activeProject ? (
+        {helperOrigin ? (
+          <HelperChatBreadcrumb helper={helperOrigin} />
+        ) : activeProject ? (
           <>
             <WorkspaceBreadcrumbItem className="shrink">
               <Tooltip>
@@ -403,6 +412,7 @@ export const ChatHeader = memo(function ChatHeader({
         projectId={activeThreadShell?.projectId}
         environmentId={activeThreadRef.environmentId}
       />
+      <SkillsUsedMenu key={scopedThreadKey(activeThreadRef)} threadRef={activeThreadRef} />
       <ThreadArtifactsMenu
         threadRef={activeThreadRef}
         cwd={artifactsCwd ?? activeProjectCwd ?? undefined}

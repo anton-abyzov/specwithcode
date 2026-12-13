@@ -75,7 +75,7 @@ struct ModelOptionsMenu: View, Equatable {
 
   @ViewBuilder private var pendingDot: some View {
     if hasPendingChanges {
-      Circle().fill(Color.weave.iris).frame(width: 6, height: 6)
+      Circle().fill(Color.weave.gold).frame(width: 6, height: 6)
         .accessibilityHidden(true)
     }
   }

@@ -1,6 +1,6 @@
 /**
  * The project's right pane, laid out as the Claude desktop app's project
- * panel: Threads, Designs, Board, Library, PRs and Routines tabs. Pure rules only; the
+ * panel: Threads, Artifacts, Board, Library, PRs and Routines tabs. Pure rules only; the
  * components live in components/studio/shell.
  */
 import type { PullRequestState } from "@specweave-studio/contracts";
@@ -8,16 +8,23 @@ import type { EnvironmentThreadShell } from "@specweave-studio/client-runtime/st
 
 export const PROJECT_PANE_TABS = [
   "threads",
-  "designs",
+  // Designs sit in Artifacts with every other kind; `designs` in a link or a saved tab means it.
+  "artifacts",
   "board",
   "library",
   "prs",
   "scheduled",
 ] as const;
 export type ProjectPaneTab = (typeof PROJECT_PANE_TABS)[number];
+
+/** A tab by its id, with the retired `designs` reading as Artifacts. */
+export function projectPaneTabOf(value: unknown): ProjectPaneTab | null {
+  if (value === "designs") return "artifacts";
+  return PROJECT_PANE_TABS.find((tab) => tab === value) ?? null;
+}
 export const PROJECT_PANE_TAB_LABELS: Record<ProjectPaneTab, string> = {
   threads: "Threads",
-  designs: "Designs",
+  artifacts: "Artifacts",
   // SpecWeave increments by state; only projects that use SpecWeave show it.
   board: "Board",
   library: "Library",

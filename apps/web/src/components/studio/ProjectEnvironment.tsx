@@ -1,6 +1,6 @@
 import { Tip } from "./shell/Tip";
 import { ProjectLocation } from "./ProjectLocation";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import {
   CommandId,
@@ -54,6 +54,7 @@ export function ProjectEnvironment({
   resetKey = 0,
   onOpenGeneral,
   useWorktrees,
+  whereItRuns,
 }: {
   project: EnvironmentProject;
   projectKey: string;
@@ -74,11 +75,13 @@ export function ProjectEnvironment({
   onFieldErrorsChange?: (count: number, urlEditOpen: boolean) => void;
   /** Changes on Discard, which keeps the same revision, to drop open edits. */
   resetKey?: number;
+  /** Where it runs and Use worktrees, shown under the Environment heading (1721). */
+  whereItRuns?: ReactNode;
   /** Opens the General tab, where the Use worktrees switch is. */
   onOpenGeneral?: () => void;
   /**
    * The project's Use worktrees switch as General shows it and launches use it
-   * (`useProjectWorktreesSwitch`); null for Percy or while checkouts disagree.
+   * (`useProjectWorktreesSwitch`); null for Persi or while checkouts disagree.
    */
   useWorktrees: boolean | null;
 }) {
@@ -247,14 +250,18 @@ export function ProjectEnvironment({
     value.repositories.some((r) => projectRepositoryIdentity(r.url) === urlIdentity);
   const typedFolder = cloneFolder ?? defaultCloneFolder(url, found ?? []);
   const folderError = url.trim() === "" ? null : cloneFolderError(typedFolder);
+  // A repository is cloned into the project's folder; a project with no folder has none.
+  const projectFolder = project.workspaceRoot;
   const cannotAdd =
     blocked ||
+    projectFolder === null ||
     urlIdentity === null ||
     duplicateUrl ||
     folderError !== null ||
     value.repositories.length >= 32;
   const submitAdd = (mode: "clone" | "match") => {
-    addEntry(url.trim(), resolveCloneFolder(project.workspaceRoot, typedFolder), mode);
+    if (projectFolder === null) return;
+    addEntry(url.trim(), resolveCloneFolder(projectFolder, typedFolder), mode);
     setUrl("");
     setCloneFolder(null);
   };
@@ -290,14 +297,18 @@ export function ProjectEnvironment({
           Resume or restore this project before cloning a repository.
         </p>
       )}
-      <dl className="project-environment">
-        <dt>{kind === "personal" ? "Managed project storage" : "Project folder"}</dt>
-        <dd>
-          <ProjectLocation path={project.workspaceRoot} />
-        </dd>
-        <dt>Machine</dt>
-        <dd>{machine}</dd>
-      </dl>
+      {/* A code project's folder and machine are in Where it runs (1721). */}
+      {whereItRuns}
+      {kind === "personal" ? (
+        <dl className="project-environment">
+          <dt>Managed project storage</dt>
+          <dd>
+            <ProjectLocation path={project.workspaceRoot} />
+          </dd>
+          <dt>Machine</dt>
+          <dd>{machine}</dd>
+        </dl>
+      ) : null}
       {error && (
         <p className="project-notice" role="alert">
           {error}
@@ -325,6 +336,35 @@ export function ProjectEnvironment({
       <section className="project-environment-section">
         <h3>Repositories</h3>
         {query.error && <p role="alert">The repository list is unavailable: {query.error}</p>}
+        {(() => {
+          const unboundSynced = value.repositories.filter(
+            (repo) =>
+              repo.localPath === null && !(found ?? []).some((row) => row.repositoryId === repo.id),
+          );
+          if (unboundSynced.length === 0) return null;
+          return (
+            <div className="project-environment-unbound" data-unbound-repositories="">
+              {unboundSynced.map((repo) => (
+                <div
+                  className="project-environment-entry"
+                  key={repo.id}
+                  data-entry-key={`repository:${repo.id}`}
+                >
+                  <code>{repo.url}</code>
+                  <span className="project-muted">Not cloned on {machine}</span>
+                  <button
+                    type="button"
+                    className="project-control"
+                    disabled={blocked || admissionBlocked || dirty}
+                    onClick={() => void run(repo.id, "clone")}
+                  >
+                    Clone here
+                  </button>
+                </div>
+              ))}
+            </div>
+          );
+        })()}
         {read !== null && found !== undefined && (
           <ProjectRepositoryList
             read={read}
@@ -502,7 +542,8 @@ export function ProjectEnvironment({
         {value.additionalFolders.map((path) => {
           const problem = folderProblem(path);
           const saveError = entryMatchesFolder(entryError?.entry, path) ? entryError : null;
-          const inside = insideProjectFolder(project.workspaceRoot, path);
+          const inside =
+            project.workspaceRoot !== null && insideProjectFolder(project.workspaceRoot, path);
           return (
             <div key={path} data-entry-key={`folder:${path}`}>
               <div className="project-environment-entry">

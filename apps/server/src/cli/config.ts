@@ -38,7 +38,7 @@ export class ServerAlreadyRunningError extends Schema.TaggedError<ServerAlreadyR
   { baseDir: Schema.String, pid: Schema.Number, origin: Schema.String },
 ) {
   override get message(): string {
-    return `A SpecWithCode server is already running for ${this.baseDir} (pid ${String(this.pid)}, ${this.origin}). Connect to that server, stop it before starting another, or use a different --base-dir.`;
+    return `A Persi server is already running for ${this.baseDir} (pid ${String(this.pid)}, ${this.origin}). Connect to that server, stop it before starting another, or use a different --base-dir.`;
   }
 }
 
@@ -57,7 +57,7 @@ const hostFlag = Flag.String("host").pipe(
 );
 export const baseDirFlag = Flag.String("base-dir").pipe(
   Flag.withDescription(
-    "Explicit SpecWithCode data directory; runtime state is stored under userdata (equivalent to STUDIO_HOME).",
+    "Explicit Persi data directory; runtime state is stored under userdata (equivalent to STUDIO_HOME).",
   ),
   Flag.optional,
 );
@@ -438,7 +438,7 @@ export const resolveServerConfig = (
 
     const otel = yield* OtelEnvironment.load;
 
-    // SpecWithCode's own OTLP variables name no signal, so the one answer they give
+    // Persi's own OTLP variables name no signal, so the one answer they give
     // is the answer for all three.
     const signalExport: SignalExport = {
       protocol: env.otlpProtocol,

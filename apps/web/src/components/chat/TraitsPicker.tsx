@@ -49,6 +49,7 @@ import {
 } from "./EffortGlyph";
 import { useComposerMenuState } from "./useComposerMenuState";
 import { getTraitsSpeedDisplay, TraitsSpeedIcon } from "./TraitsSpeed";
+import { CodexSpeedAvailability, CodexUnavailableSpeedSection } from "./CodexSpeedAvailability";
 import type { ModelPickerEffort } from "./ModelPickerEffortStrip";
 
 // Loaded on first open: the row reads thread and machine state, and a static
@@ -292,6 +293,11 @@ function getTraitsSectionVisibility(input: {
       showFastMode ||
       showContextWindow ||
       showAgent ||
+      (input.provider === "codex" &&
+        input.models.some(
+          ({ slug, capabilities }) =>
+            slug === input.model && capabilities?.unavailableSpeed !== undefined,
+        )) ||
       (selected.modelIsUnavailable && selected.descriptors.length > 0),
   };
 }
@@ -434,6 +440,7 @@ export function useTraitsEffortControl(
     fast: fastDescriptor
       ? {
           on: fastDescriptor.currentValue === true,
+          ...(fastDescriptor.description ? { description: fastDescriptor.description } : {}),
           toggle: () =>
             updateDescriptors(
               replaceDescriptorCurrentValue(
@@ -506,6 +513,10 @@ export const TraitsMenuContent = memo(function TraitsMenuContentImpl({
     planModeEnabled,
   });
   const effortDescriptorId = findEffortDescriptor(selectDescriptors)?.id ?? null;
+  const unavailableSpeed =
+    provider === "codex"
+      ? models.find(({ slug }) => slug === model)?.capabilities?.unavailableSpeed
+      : undefined;
   const updateDescriptors = (nextDescriptors: ReadonlyArray<ProviderOptionDescriptor>) => {
     updateModelOptions(buildProviderOptionSelectionsFromDescriptors(nextDescriptors));
   };
@@ -581,6 +592,12 @@ export const TraitsMenuContent = memo(function TraitsMenuContentImpl({
               <div className="px-2 pt-1.5 pb-1 font-medium text-muted-foreground text-xs">
                 {descriptor.label}
               </div>
+              {provider === "codex" && descriptor.id === "serviceTier" ? (
+                <CodexSpeedAvailability
+                  descriptors={descriptors}
+                  className="px-2 pb-1.5 text-muted-foreground text-xs"
+                />
+              ) : null}
               {ultrathinkInBodyText && descriptor.id === primarySelectDescriptor?.id ? (
                 <div className="px-2 pb-1.5 text-muted-foreground text-xs">
                   {tx(
@@ -691,7 +708,7 @@ export const TraitsMenuContent = memo(function TraitsMenuContentImpl({
             <MenuGroup>
               <div className="px-2 py-1.5 font-medium text-muted-foreground text-xs">
                 {descriptor.label}
-                {descriptor.id === "ultracode" && descriptor.description ? (
+                {descriptor.description ? (
                   <div className="font-normal">{descriptor.description}</div>
                 ) : null}
                 {selectedValue === "" ? (
@@ -735,6 +752,12 @@ export const TraitsMenuContent = memo(function TraitsMenuContentImpl({
           </div>
         );
       })}
+      {unavailableSpeed && !selectDescriptors.some(({ id }) => id === "serviceTier") ? (
+        <CodexUnavailableSpeedSection
+          speed={unavailableSpeed}
+          separated={selectDescriptors.length > 0}
+        />
+      ) : null}
       {threadRef ? (
         <Suspense fallback={null}>
           <ThreadAdvisorMenu threadRef={threadRef} separated />
@@ -763,29 +786,11 @@ export function buildTraitsTriggerDisplay(input: {
       fastModeFallbackLabel = speedLabel ?? "Normal";
       continue;
     }
-    if (
-      input.provider === "codex" &&
-      descriptor.id === "serviceTier" &&
-      descriptor.type === "select"
-    ) {
-      const currentValue = getProviderOptionCurrentValue(descriptor);
-      const fastTier = descriptor.options.find(({ label }) => label === "Fast");
-      const ultrafastTier = descriptor.options.find(({ label }) => label === "Ultrafast");
-      if (
-        ((fastTier || ultrafastTier) && currentValue === "default") ||
-        (fastTier && currentValue === fastTier.id) ||
-        (ultrafastTier && currentValue === ultrafastTier.id)
-      ) {
-        speedLabel =
-          ultrafastTier && currentValue === ultrafastTier.id
-            ? "Ultrafast"
-            : fastTier && currentValue === fastTier.id
-              ? "Fast"
-              : null;
-        fastModeFallbackLabel =
-          descriptor.options.find(({ id }) => id === currentValue)?.label ?? "Normal";
-        continue;
-      }
+    const speed = getTraitsSpeedDisplay(input.provider, descriptor);
+    if (speed) {
+      speedLabel = speed.speedIcon ? speed.label : null;
+      fastModeFallbackLabel = speed.label;
+      continue;
     }
     const label =
       input.ultrathinkPromptControlled && descriptor.id === input.primarySelectDescriptorId

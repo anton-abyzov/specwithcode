@@ -1,6 +1,8 @@
 package com.specwithcode.sync
 
 import com.specwithcode.wire.AccessRequestCopy
+import com.specwithcode.wire.ModelOption
+import com.specwithcode.wire.ModelSelection
 import java.time.Instant
 
 // The UI contract. Compose screens read `AppModel` and `ChatSession` only; they never see
@@ -13,7 +15,7 @@ data class ProjectRef(val environmentId: String, val projectId: String)
 
 data class ThreadRef(val environmentId: String, val threadId: String)
 
-/** Where a message goes. Percy and projects talk to their coordinator. */
+/** Where a message goes. Persi and projects talk to their coordinator. */
 sealed interface ChatTarget {
     val environmentId: String
 
@@ -58,13 +60,13 @@ data class MachineSummary(
     val tokenDaysLeft: Int? = null,
     /** Online, but the machine's projects and threads are not live right now. */
     val isStale: Boolean = false,
-    /** Reached through SpecWithCode Connect, the signed-in account. */
+    /** Reached through Persi Connect, the signed-in account. */
     val viaConnect: Boolean = false,
-    /** The live connection goes through SpecWithCode Connect, even if the computer also has a direct pairing. */
+    /** The live connection goes through Persi Connect, even if the computer also has a direct pairing. */
     val connectedViaConnect: Boolean = false,
     /** The account signed out; signing in again reconnects it. */
     val needsSignIn: Boolean = false,
-    /** When SpecWithCode Connect last checked an offline computer. */
+    /** When Persi Connect last checked an offline computer. */
     val checkedAt: Instant? = null,
     /** The user's nickname for it, else its short name: what rows and notices show. */
     val displayName: String = MachineNickname.shortName(label),
@@ -80,6 +82,14 @@ data class MachineSummary(
     val reapprovalNotice: String? = null,
     /** Why the last connection attempt failed, while the machine is not connected. */
     val lastErrorMessage: String? = null,
+    /** The machine's Team rules; null without rules. */
+    val teamRules: TeamRulesInfo? = null,
+    /** The pairing may change the machine's settings and projects. */
+    val canOperate: Boolean = true,
+    /** The code the owner types on this machine to let this phone in, while it waits (1327). */
+    val deviceApprovalCode: String? = null,
+    /** False when the machine waiting with [deviceApprovalCode] did not answer the last attempt. */
+    val approvalReachable: Boolean = true,
 )
 
 // MARK: - Projects
@@ -112,6 +122,10 @@ data class ProjectSummary(
     val hasUnread: Boolean = false,
     /** Each machine's copy of a project linked across machines, coordinator first. Empty for one machine. */
     val members: List<ProjectMember> = emptyList(),
+    /** Other machines the linked project names, from this copy's own member list (`linkedMachineIds` on the web). */
+    val linkedMachineIds: List<String> = emptyList(),
+    /** The machine that now runs this copy's coordinator, when it was handed off elsewhere. */
+    val coordinatorElsewhereId: String? = null,
 ) {
     val id: ProjectRef get() = ref
 
@@ -171,6 +185,12 @@ data class ThreadSummary(
     val waitReason: String? = null,
     /** It waits for the person to allow access to apps, devices, machines or folders. */
     val asksForAccess: Boolean = false,
+    /** The model and options the thread runs on; null for a summary not built from a machine's shell. */
+    val modelSelection: ModelSelection? = null,
+    /** How much it may do on its own; null when the machine sent a mode this build does not know. */
+    val runtimeMode: RuntimeModeChoice? = null,
+    /** When its latest run started, so a model sent from the phone knows when the thread has caught up. */
+    val latestRunStartedAt: Instant? = null,
 ) {
     val id: ThreadRef get() = ref
 
@@ -229,8 +249,17 @@ data class TranscriptRow(val id: String, val kind: Kind) {
         /** [seconds] is how long a settled thought took; null when it was not measured. */
         data class Reasoning(val text: String, val streaming: Boolean, val seconds: Int? = null) : Kind
 
-        /** A command, file change, search or other tool call. */
-        data class Tool(val title: String, val detail: String?, val symbol: String, val status: ToolStatus) : Kind
+        /**
+         * A command, file change, search or other tool call. [withheld] is set when the machine
+         * left its output out; `orchestration.getTurnItem` fetches it on demand.
+         */
+        data class Tool(
+            val title: String,
+            val detail: String?,
+            val symbol: String,
+            val status: ToolStatus,
+            val withheld: WithheldOutput? = null,
+        ) : Kind
         data class Plan(val steps: List<TodoStep>) : Kind
         data class ProposedPlan(val markdown: String) : Kind
 
@@ -347,6 +376,22 @@ class OutgoingImage(val id: String, val name: String, val data: ByteArray, val p
         get() = TranscriptAttachment(id = id, name = name, mimeType = mimeType, isImage = true, preview = preview)
 }
 
+/** The machine's limits on pictures in one turn (`PROVIDER_SEND_TURN_MAX_IMAGE_BYTES` and `..._TOTAL_IMAGE_BYTES`). */
+object PhotoLimits {
+    const val MAXIMUM_BYTES = 10 * 1024 * 1024
+    const val MAXIMUM_TOTAL_BYTES = 22 * 1024 * 1024
+
+    /** At most this many photos are picked at once. */
+    const val MAXIMUM_AT_ONCE = 6
+
+    const val TOO_LARGE_TOGETHER = "These photos are too large to send together. Send fewer at once."
+
+    /** Refuses a set of photos the machine would refuse. */
+    fun check(images: List<OutgoingImage>) {
+        if (images.sumOf { it.data.size.toLong() } > MAXIMUM_TOTAL_BYTES) throw SyncError.SendBlocked(TOO_LARGE_TOGETHER)
+    }
+}
+
 // MARK: - Settings
 
 data class ProjectSettingsDraft(
@@ -361,7 +406,16 @@ data class ProjectSettingsDraft(
     val revision: Int,
     /** A newly chosen icon; null leaves the project's icon as it is. */
     val icon: ProjectIcon? = null,
-)
+    /** Models the coordinator may switch to; empty when this phone cannot change it. */
+    val coordinatorChoices: List<ModelChoice> = emptyList(),
+    /** The coordinator model saved on the machine, when one is set. */
+    val savedCoordinator: ModelChoice? = null,
+    /** A newly chosen coordinator model; null leaves it as it is. */
+    val pickedCoordinator: ModelChoice? = null,
+) {
+    /** The coordinator model the screen shows as chosen. */
+    val selectedCoordinator: ModelChoice? get() = pickedCoordinator ?: savedCoordinator
+}
 
 enum class AppearancePreference(val label: String) {
     System("System"),
@@ -417,9 +471,6 @@ data class MachineSettings(val defaultRuntimeMode: RuntimeModeChoice?, val defau
 
 // MARK: - New threads
 
-/** A model a machine offers for new threads. */
-data class ModelChoice(val instanceId: String, val model: String, val label: String)
-
 /** What the new thread screen sends: the project, the first message and how the thread runs. */
 data class NewThreadRequest(
     val project: ProjectRef,
@@ -427,4 +478,6 @@ data class NewThreadRequest(
     /** Null uses the machine's default model. */
     val model: ModelChoice? = null,
     val runtimeMode: RuntimeModeChoice = RuntimeModeChoice.ApprovalRequired,
+    /** Options chosen for [model], such as reasoning effort; empty keeps the model's defaults. */
+    val options: List<ModelOption> = emptyList(),
 )

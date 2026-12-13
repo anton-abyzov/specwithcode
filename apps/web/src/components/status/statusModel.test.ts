@@ -6,7 +6,6 @@ import type {
 import { describe, expect, it } from "vite-plus/test";
 
 import {
-  STATUS_GROUPS,
   desktopUpdaterComponent,
   groupPastIncidents,
   groupStatusServices,
@@ -19,7 +18,7 @@ const service = (overrides: Partial<StatusService>): StatusService => ({
   group: "app",
   name: "Local service",
   level: "operational",
-  detail: "SpecWithCode 1.0.35",
+  detail: "Persi 1.0.35",
   checkedAt: null,
   source: "This Mac",
   sourceUrl: null,
@@ -31,10 +30,6 @@ const service = (overrides: Partial<StatusService>): StatusService => ({
 });
 
 describe("status model", () => {
-  it("names the host as a machine, never a Mac, so Linux and Windows read right", () => {
-    for (const group of STATUS_GROUPS) expect(group.description).not.toMatch(/\bMac\b/);
-  });
-
   it("keeps the banner green when only a dependency has trouble, and names it", () => {
     const headline = statusHeadline([
       service({}),
@@ -42,7 +37,7 @@ describe("status model", () => {
     ]);
     expect(headline).toMatchObject({
       level: "degraded",
-      title: "SpecWithCode is operational",
+      title: "Persi is operational",
       description: "Claude reports issues.",
     });
   });

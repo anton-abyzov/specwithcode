@@ -1,5 +1,5 @@
 /**
- * What Settings > Routines sends when a person turns a routine on or off, or
+ * What Settings > Projects > Routines sends when a person turns a routine on or off, or
  * deletes one or all finished ones: the revision the row showed, so the
  * routine's runner refuses a change made against a copy that went stale.
  */
@@ -169,7 +169,7 @@ const click = async (
   });
 };
 
-describe("Settings > Routines commands", () => {
+describe("Settings > Projects > Routines commands", () => {
   it("turns a routine off against the revision its row showed", async () => {
     act(() => {
       rendered = create(

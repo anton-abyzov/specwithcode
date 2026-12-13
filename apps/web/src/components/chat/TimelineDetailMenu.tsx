@@ -101,14 +101,17 @@ type MenuProps = {
   threadKey?: string | null | undefined;
   /** Whether the conversation is visible to the shortcut while its pane stays mounted. */
   active?: boolean | undefined;
+  /** A project's coordinator: the shortcut moves an opened thread before it. */
+  coordinator?: boolean | undefined;
 };
 
 /**
  * How the agents of the header's project reply, and how much of their work a
- * timeline shows. With a project the trigger names the reply style, which is
- * what agents are told, then the level this conversation shows. The menu lists
- * each setting once; "Applies to" says whether a Show choice is this thread's
- * own or the default for every thread.
+ * timeline shows. The trigger is an icon in every header; its tooltip names
+ * each setting with its current value and what that value does, and its
+ * accessible name states both values. The menu lists each setting once;
+ * "Applies to" says whether a Show choice is this thread's own or the default
+ * for every thread.
  */
 export function TimelineDetailMenu({
   project = null,
@@ -161,13 +164,14 @@ function DetailMenu({
   appearance = "chat",
   threadKey = null,
   active = true,
+  coordinator = false,
   replies,
 }: MenuProps & { replies: ProjectReplies | null }) {
   const tx = useTx();
   const defaultDetail = useClientSettings((settings) => settings.timelineDetail);
   const detail = useClientSettings((settings) => resolveTimelineDetail(settings, threadKey));
   const ownLevel = useClientSettings((settings) => threadHasOwnTimelineDetail(settings, threadKey));
-  useShownTimelineThread(active ? threadKey : null);
+  useShownTimelineThread(active ? threadKey : null, coordinator);
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const shortcutLabel = useMemo(
     () => shortcutLabelForCommand(keybindings, "timeline.cycleDetail"),
@@ -189,7 +193,7 @@ function DetailMenu({
       </span>
       <span className="flex min-w-0 flex-col">
         <span>{name}</span>
-        <span className="text-muted-foreground text-xs">{description}</span>
+        <span className="text-muted-foreground text-xs">{tx(description)}</span>
       </span>
     </span>
   );
@@ -217,11 +221,10 @@ function DetailMenu({
                     data-timeline-detail-own={ownLevel || undefined}
                     data-response-style={responseStyleData}
                     className={cn("sws-icon-button", ownLevel && "sws-icon-button-on", className)}
-                    style={{ width: "auto", paddingInline: 6, gap: 4 }}
                   />
                 ) : (
                   <Button
-                    size="xs"
+                    size="icon-xs"
                     variant={ownLevel ? "secondary" : "ghost-muted"}
                     aria-label={label}
                     data-timeline-detail={detail}
@@ -235,23 +238,44 @@ function DetailMenu({
           }
         >
           <TriggerIcon aria-hidden className={appearance === "chat" ? "size-3.5" : undefined} />
-          {/* The reply style gives way first as the header narrows, then the level. */}
-          <span aria-hidden data-timeline-detail-label className="text-xs">
-            {replyLabel ? (
-              <span
-                data-timeline-detail-replies
-                className={appearance === "chat" ? "max-sm:hidden" : undefined}
-              >
-                {replies?.style === null ? "Replies mixed" : replyLabel}
-                {" · "}
-              </span>
-            ) : null}
-            {TIMELINE_DETAIL_LABELS[detail]}
-          </span>
         </TooltipTrigger>
         <TooltipPopup side="bottom">
-          {label}
-          {shortcutLabel ? ` (${shortcutLabel} moves to the next level)` : ""}
+          <div data-timeline-detail-tooltip className="flex flex-col gap-1.5 py-0.5 text-left">
+            {replies ? (
+              <div>
+                <div>
+                  {tx("Agent replies in this project")}:{" "}
+                  <span className="font-medium">{replyLabel}</span>
+                </div>
+                <div className="text-muted-foreground">
+                  {tx(
+                    replies.style === null
+                      ? "This project's checkouts use different styles"
+                      : RESPONSE_STYLE_DESCRIPTIONS[replies.style],
+                  )}
+                </div>
+              </div>
+            ) : null}
+            <div>
+              <div>
+                {tx("Conversation shows")}:{" "}
+                <span className="font-medium">{TIMELINE_DETAIL_LABELS[detail]}</span>
+              </div>
+              <div className="text-muted-foreground">
+                {tx(TIMELINE_DETAIL_DESCRIPTIONS[detail])}
+              </div>
+              {ownLevel ? (
+                <div className="text-muted-foreground">
+                  {tx("Applies to")}: {tx("This thread")}
+                </div>
+              ) : null}
+            </div>
+            {shortcutLabel ? (
+              <div className="text-muted-foreground">
+                {tx("Next level")}: {shortcutLabel}
+              </div>
+            ) : null}
+          </div>
         </TooltipPopup>
       </Tooltip>
       <MenuPopup align="end" className="w-80">
@@ -319,7 +343,10 @@ function DetailMenu({
               {scopeItem(SCOPE_EVERY, tx("Every thread"))}
             </MenuRadioGroup>
             {ownLevel ? (
-              <p data-timeline-detail-scope-note className="px-2 pt-1 text-muted-foreground text-xs">
+              <p
+                data-timeline-detail-scope-note
+                className="px-2 pt-1 text-muted-foreground text-xs"
+              >
                 {renderRich(tx("Other threads show {value}."), {
                   value: TIMELINE_DETAIL_LABELS[defaultDetail],
                 })}

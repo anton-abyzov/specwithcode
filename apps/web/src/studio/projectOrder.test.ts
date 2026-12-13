@@ -5,7 +5,6 @@ import {
   moveProject,
   rememberPinnedMembers,
   resolveProjectOrder,
-  sameProjectOrder,
   stepProject,
   toggleProjectPin,
   stepProjectInSection,
@@ -117,15 +116,6 @@ describe("stepProject", () => {
     expect(stepProject(listed, "p1", "up")).toBeNull();
     expect(stepProject(listed, "u2", "down")).toBeNull();
   });
-});
-
-it("compares orders by content", () => {
-  expect(sameProjectOrder({ pinned: ["a"], unpinned: [] }, { pinned: ["a"], unpinned: [] })).toBe(
-    true,
-  );
-  expect(sameProjectOrder({ pinned: ["a"], unpinned: [] }, { pinned: [], unpinned: ["a"] })).toBe(
-    false,
-  );
 });
 
 describe("pins across folder changes", () => {

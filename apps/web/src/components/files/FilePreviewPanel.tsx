@@ -248,6 +248,12 @@ function WorkspaceBrowserPreview(props: {
       title={props.title}
       pdf={isPdfPreviewFile(props.absolutePath)}
       lockedFile={!isPdfPreviewFile(props.absolutePath)}
+      fileLinks={{
+        environmentId: props.environmentId,
+        threadRef: props.threadRef,
+        cwd: props.workspaceRoot,
+        filePath: props.absolutePath,
+      }}
     />
   );
 }

@@ -24,6 +24,11 @@ import tempfile
 from io import BytesIO
 from pathlib import Path
 
+# The production icons come from the Persi kit; see generatorLock in brand.json.
+_LOCK = json.loads((Path(__file__).resolve().parent.parent / "assets/brand/brand.json").read_text()).get("generatorLock")
+if _LOCK and __name__ == "__main__":
+    raise SystemExit(f"Refusing to run scripts/export-studio-icons.py: {_LOCK}")
+
 from PIL import Image, ImageDraw, ImageFilter
 
 ROOT = Path(__file__).resolve().parent.parent

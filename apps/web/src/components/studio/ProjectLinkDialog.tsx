@@ -4,7 +4,6 @@ import type { EnvironmentProject } from "@specweave-studio/client-runtime/state/
 import { squashAtomCommandFailure } from "@specweave-studio/client-runtime/state/runtime";
 import {
   logicalProjectTitle,
-  PROJECT_LINK_ROUTINES_MAX,
   repositoryGroupingKeyOf,
   type EnvironmentId,
   type ProjectId,
@@ -19,6 +18,9 @@ import { bestLinkCopy, linkCandidateGroups } from "../../studio/linkCandidateGro
 import {
   defaultKeptSide,
   fingerprintSummary,
+  folderlessAcceptFields,
+  folderlessPrepareFields,
+  previewMatch,
   LINK_REFUSAL_WORDS,
   linkIsResuming,
   looksLikeSameProject,
@@ -26,6 +28,7 @@ import {
   noteMergeRows,
   noteWrites,
   supersededNotes,
+  linkAgreement,
   linkCandidates,
   projectLink,
   projectLinkStorageKey,
@@ -49,6 +52,13 @@ import {
 } from "../ui/dialog";
 import { ProjectLinkCandidates, ProjectLinkChooseDescription } from "./ProjectLinkCandidates";
 import { useLinkMachines } from "./useLinkMachines";
+import {
+  LinkRoutineChoices,
+  LinkRoutineResults,
+  routineRequests,
+  type LinkRoutineChoice,
+  type LinkRoutineResult,
+} from "./ProjectLinkRoutines";
 import { forgetLinkRefusal } from "../../studio/linkRefusals";
 
 export interface ProjectLinkTarget {
@@ -57,11 +67,12 @@ export interface ProjectLinkTarget {
 }
 
 type Phase = "choose" | "checking" | "review" | "linking" | "complete";
-type Step = "prepare" | "accept" | "commit";
+type Step = "prepare" | "accept" | "commit" | "confirm";
 const STEP_TEXT: Record<Step, string> = {
   prepare: "Preparing the machine that keeps its coordinator…",
   accept: "Joining the other machine…",
   commit: "Copying notes and listing both machines…",
+  confirm: "Checking that both machines list each other…",
 };
 
 const keyOf = (project: Pick<EnvironmentProject, "environmentId" | "id">) =>
@@ -116,6 +127,7 @@ export function ProjectLinkDialog({
   const prepare = useAtomCommand(projectLink.prepare, { reportFailure: false });
   const accept = useAtomCommand(projectLink.accept, { reportFailure: false });
   const commit = useAtomCommand(projectLink.commit, { reportFailure: false });
+  const moveRoutine = useAtomCommand(projectLink.moveRoutine, { reportFailure: false });
   const [phase, setPhase] = useState<Phase>("choose");
   const [step, setStep] = useState<Step | null>(null);
   const [selected, setSelected] = useState("");
@@ -130,7 +142,11 @@ export function ProjectLinkDialog({
   const [kept, setKept] = useState<"here" | "there">("here");
   const [choices, setChoices] = useState<Record<string, NoteChoice>>({});
   const [consent, setConsent] = useState(false);
+  const [routineChoices, setRoutineChoices] = useState<Record<string, LinkRoutineChoice>>({});
+  const [routineResults, setRoutineResults] = useState<Record<string, LinkRoutineResult>>({});
   const [error, setError] = useState<string | null>(null);
+  // The commit answered, but reading both sides back did not show the link on both.
+  const [unconfirmed, setUnconfirmed] = useState(false);
   const running = useRef(false);
 
   const candidates = useMemo(
@@ -148,7 +164,11 @@ export function ProjectLinkDialog({
     : null;
   const groups = linkCandidateGroups({ ranked, project, namedKey });
   const target = candidates.find((item) => keyOf(item) === selected);
-  const hereProblem = machines.problem(project.environmentId);
+  // A project with no folder also needs each machine, this one included, to link one (1647).
+  const problemOf = (environmentId: EnvironmentId) =>
+    machines.problem(environmentId) ??
+    (project.workspaceRoot === null ? machines.folderlessProblem(environmentId) : null);
+  const hereProblem = problemOf(project.environmentId);
   const hereLabel = machines.label(project.environmentId);
   const thereLabel = target ? machines.label(target.environmentId) : "the other machine";
 
@@ -161,6 +181,7 @@ export function ProjectLinkDialog({
     setChoices({});
     setConsent(false);
     setError(null);
+    setUnconfirmed(false);
     setOthersOpen(null);
     setSelected(
       initialCandidate ? `${initialCandidate.environmentId}:${initialCandidate.projectId}` : "",
@@ -230,7 +251,7 @@ export function ProjectLinkDialog({
   // Once the folders are read, the best copy is selected, unless a caller named one or the
   // person already picked. It is chosen once, so a row never changes under the pointer.
   const best = scanned
-    ? bestLinkCopy(groups.copies, (environmentId) => machines.problem(environmentId) === null)
+    ? bestLinkCopy(groups.copies, (environmentId) => problemOf(environmentId) === null)
     : null;
   const bestKey = best ? keyOf(best.project) : null;
   useEffect(() => {
@@ -261,9 +282,7 @@ export function ProjectLinkDialog({
     [previews, kept],
   );
   const shownRows = rows.filter((row) => row.kind === "copy" || row.kind === "conflict");
-  const match = sides
-    ? fingerprintSummary(sides.joining.fingerprint, sides.kept.fingerprint)
-    : null;
+  const match = sides ? previewMatch(sides.joining, sides.kept) : null;
   const refusal = sides
     ? sides.kept.keepRefusal
       ? tx(LINK_REFUSAL_WORDS[sides.kept.keepRefusal], { machine: sides.keptLabel })
@@ -271,7 +290,7 @@ export function ProjectLinkDialog({
         ? tx(LINK_REFUSAL_WORDS[sides.joining.joinRefusal], { machine: sides.joiningLabel })
         : null
     : null;
-  const machineProblem = hereProblem ?? (target ? machines.problem(target.environmentId) : null);
+  const machineProblem = hereProblem ?? (target ? problemOf(target.environmentId) : null);
   const ready =
     sides !== null &&
     refusal === null &&
@@ -307,6 +326,8 @@ export function ProjectLinkDialog({
                   : defaultKeptSide(next.here, next.there))),
       );
       setChoices({});
+      setRoutineChoices({});
+      setRoutineResults({});
       setPhase("review");
     } catch (cause) {
       setError(failureMessage(cause));
@@ -343,47 +364,110 @@ export function ProjectLinkDialog({
       const operationId = readPendingOperation(storageKey) ?? randomUUID();
       // Saved before the first call: an ambiguous answer retries this same operation.
       writePendingOperation(storageKey, operationId);
-      setStep("prepare");
-      const prepared = await prepare({
-        environmentId: keptEnvironment,
-        input: {
-          operationId,
-          projectId: sides.kept.member.projectId,
-          joining: sides.joining.member,
-          // `ready` holds both machines to the equal-coordinators capability.
-          equalCoordinators: true,
-        },
-      });
-      if (prepared._tag === "Failure") throw squashAtomCommandFailure(prepared);
-      current = "accept";
-      setStep("accept");
-      const accepted = await accept({
-        environmentId: joiningEnvironment,
-        input: {
-          operationId,
-          projectId: sides.joining.member.projectId,
-          kept: prepared.value.kept,
-          logicalProject: prepared.value.logicalProject,
-          coordinatorBinding: prepared.value.coordinatorBinding,
-          keptFingerprint: prepared.value.fingerprint,
-          ...(prepared.value.sharedIcon ? { sharedIcon: prepared.value.sharedIcon } : {}),
-          equalCoordinators: true,
-        },
-      });
-      if (accepted._tag === "Failure") throw squashAtomCommandFailure(accepted);
-      current = "commit";
-      setStep("commit");
-      const committed = await commit({
-        environmentId: keptEnvironment,
-        input: {
-          operationId,
-          projectId: sides.kept.member.projectId,
-          joining: accepted.value.member,
-          notes: noteWrites(rows, choices, sides.joiningLabel, sides.kept.notes),
-          superseded: supersededNotes(rows, choices),
-        },
-      });
-      if (committed._tag === "Failure") throw squashAtomCommandFailure(committed);
+      const readBack = async () => {
+        const [keptSide, joiningSide] = await Promise.all([
+          preview({
+            environmentId: keptEnvironment,
+            input: { projectId: sides.kept.member.projectId },
+          }),
+          preview({
+            environmentId: joiningEnvironment,
+            input: { projectId: sides.joining.member.projectId },
+          }),
+        ]);
+        if (keptSide._tag === "Failure") throw squashAtomCommandFailure(keptSide);
+        if (joiningSide._tag === "Failure") throw squashAtomCommandFailure(joiningSide);
+        return linkAgreement(keptSide.value, joiningSide.value);
+      };
+      // Trying again after an unconfirmed commit reads both sides first: the steps ran.
+      // A read that fails again runs the steps, so Try again is never a dead end.
+      let agreement: ReturnType<typeof linkAgreement> | null = null;
+      if (unconfirmed) {
+        setStep("confirm");
+        agreement = await readBack().catch(() => null);
+      }
+      if (agreement?.status !== "agreed") {
+        setStep("prepare");
+        const prepared = await prepare({
+          environmentId: keptEnvironment,
+          input: {
+            operationId,
+            projectId: sides.kept.member.projectId,
+            joining: sides.joining.member,
+            // `ready` holds both machines to the equal-coordinators capability.
+            equalCoordinators: true,
+            // And, for a project with no folder, to optionalProjectFolder (1647).
+            ...folderlessPrepareFields(sides.kept),
+          },
+        });
+        if (prepared._tag === "Failure") throw squashAtomCommandFailure(prepared);
+        current = "accept";
+        setStep("accept");
+        const accepted = await accept({
+          environmentId: joiningEnvironment,
+          input: {
+            operationId,
+            projectId: sides.joining.member.projectId,
+            kept: prepared.value.kept,
+            logicalProject: prepared.value.logicalProject,
+            coordinatorBinding: prepared.value.coordinatorBinding,
+            keptFingerprint: prepared.value.fingerprint,
+            ...(prepared.value.sharedIcon ? { sharedIcon: prepared.value.sharedIcon } : {}),
+            equalCoordinators: true,
+            ...folderlessAcceptFields(prepared.value),
+          },
+        });
+        if (accepted._tag === "Failure") throw squashAtomCommandFailure(accepted);
+        current = "commit";
+        setStep("commit");
+        const committed = await commit({
+          environmentId: keptEnvironment,
+          input: {
+            operationId,
+            projectId: sides.kept.member.projectId,
+            joining: accepted.value.member,
+            notes: noteWrites(rows, choices, sides.joiningLabel, sides.kept.notes),
+            superseded: supersededNotes(rows, choices),
+          },
+        });
+        if (committed._tag === "Failure") throw squashAtomCommandFailure(committed);
+        // Linked only when both machines say so; one re-read covers a side still writing.
+        current = "confirm";
+        setStep("confirm");
+        agreement = await readBack();
+        if (agreement.status !== "agreed") agreement = await readBack();
+      }
+      if (agreement.status !== "agreed") {
+        setUnconfirmed(true);
+        const names = (side: "kept" | "joining") =>
+          side === "kept"
+            ? { machine: sides.keptLabel, other: sides.joiningLabel }
+            : { machine: sides.joiningLabel, other: sides.keptLabel };
+        setError(
+          agreement.status === "different-projects"
+            ? tx("{kept} and {joining} name different shared projects, so they are not linked.", {
+                kept: sides.keptLabel,
+                joining: sides.joiningLabel,
+              })
+            : agreement.status === "earlier-link"
+              ? tx(
+                  "{machine} lists {other} under an earlier link, so they are not linked.",
+                  names(agreement.side),
+                )
+              : agreement.side === "both"
+                ? tx("Neither {kept} nor {joining} lists the other yet, so they are not linked.", {
+                    kept: sides.keptLabel,
+                    joining: sides.joiningLabel,
+                  })
+                : tx(
+                    "{machine} does not list {other} yet, so they are not linked.",
+                    names(agreement.side),
+                  ),
+        );
+        setPhase("review");
+        return;
+      }
+      setUnconfirmed(false);
       writePendingOperation(storageKey, null);
       forgetLinkRefusal(
         `${keptEnvironment}:${sides.kept.member.projectId}`,
@@ -391,6 +475,8 @@ export function ProjectLinkDialog({
       );
       setPhase("complete");
       onLinked?.();
+      // The joining machine moves its routines now that the kept copy lists it.
+      void moveRoutines(routineRequests(sides.joining.routines ?? [], routineChoices));
     } catch (cause) {
       const message = failureMessage(cause);
       if (errorCode(cause) === "notes_changed") {
@@ -399,15 +485,48 @@ export function ProjectLinkDialog({
         await review();
         return;
       }
+      if (current === "confirm") setUnconfirmed(true);
       setError(
-        current === "commit"
-          ? `${message} ${tx("{joining} has joined the project; retry to finish listing it on {kept}.", { joining: sides.joiningLabel, kept: sides.keptLabel })}`
-          : message,
+        current === "confirm"
+          ? `${message} ${tx("Could not read both machines back, so the link is not confirmed.")}`
+          : current === "commit"
+            ? `${message} ${tx("{joining} has joined the project; retry to finish listing it on {kept}.", { joining: sides.joiningLabel, kept: sides.keptLabel })}`
+            : message,
       );
       setPhase("review");
     } finally {
       setStep(null);
       running.current = false;
+    }
+  };
+
+  /**
+   * One call per routine, in turn, on the joining machine: each is its own
+   * runner move, and a try again repeats only the one that did not finish.
+   */
+  const moveRoutines = async (
+    requests: ReadonlyArray<{ readonly routineId: string; readonly choice: "move" | "leave-off" }>,
+  ) => {
+    if (!sides) return;
+    const joiningEnvironment = sides.joining.member.environmentId;
+    const input = {
+      projectId: sides.joining.member.projectId,
+      target: sides.kept.member.environmentId,
+    };
+    setRoutineResults((previous) => ({
+      ...previous,
+      ...Object.fromEntries(requests.map(({ routineId }) => [routineId, { kind: "running" }])),
+    }));
+    for (const request of requests) {
+      const answer = await moveRoutine({
+        environmentId: joiningEnvironment,
+        input: { ...input, ...request },
+      });
+      const result: LinkRoutineResult =
+        answer._tag === "Success"
+          ? { kind: "answered", result: answer.value }
+          : { kind: "unreached", detail: failureMessage(squashAtomCommandFailure(answer)) };
+      setRoutineResults((previous) => ({ ...previous, [request.routineId]: result }));
     }
   };
 
@@ -428,11 +547,14 @@ export function ProjectLinkDialog({
           </DialogTitle>
           <DialogDescription className="wrap-anywhere">
             {complete && sides
-              ? tx("{project} is one project on {main} and {machine}. Each machine keeps its own coordinator.", {
-                  project: logicalProjectTitle(project),
-                  main: sides.keptLabel,
-                  machine: sides.joiningLabel,
-                })
+              ? tx(
+                  "{project} is one project on {main} and {machine}. Each machine keeps its own coordinator.",
+                  {
+                    project: logicalProjectTitle(project),
+                    main: sides.keptLabel,
+                    machine: sides.joiningLabel,
+                  },
+                )
               : joins
                 ? tx(
                     "{machine} joins {project}. Each machine keeps its own coordinator: linking moves nothing.",
@@ -473,6 +595,10 @@ export function ProjectLinkDialog({
               }
               consent={consent}
               onConsent={setConsent}
+              routineChoices={routineChoices}
+              onRoutineChoice={(routineId, choice) =>
+                setRoutineChoices((previous) => ({ ...previous, [routineId]: choice }))
+              }
               disabled={busy}
             />
           ) : (
@@ -501,10 +627,22 @@ export function ProjectLinkDialog({
                   }}
                   scanned={scanned}
                   machineLabel={machines.label}
-                  machineProblem={machines.problem}
+                  machineProblem={problemOf}
                 />
               )}
             </fieldset>
+          )}
+          {complete && sides && (
+            <LinkRoutineResults
+              routines={sides.joining.routines ?? []}
+              results={routineResults}
+              keptLabel={sides.keptLabel}
+              joiningLabel={sides.joiningLabel}
+              onRetry={(routineId) => {
+                const choice = routineChoices[routineId] === "leave-off" ? "leave-off" : "move";
+                void moveRoutines([{ routineId, choice }]);
+              }}
+            />
           )}
           {error && (
             <p role="alert" className="wrap-anywhere text-sm text-destructive-foreground">
@@ -541,13 +679,15 @@ export function ProjectLinkDialog({
               <Button disabled={busy || !ready} onClick={() => void link()}>
                 {phase === "linking"
                   ? "Linking…"
-                  : resuming
-                    ? "Finish linking"
-                    : error
-                      ? "Retry link"
-                      : joins
-                        ? tx("Link {machine}", { machine: sides.joiningLabel })
-                        : `Link, keep coordinator on ${sides.keptLabel}`}
+                  : unconfirmed
+                    ? "Try again"
+                    : resuming
+                      ? "Finish linking"
+                      : error
+                        ? "Retry link"
+                        : joins
+                          ? tx("Link {machine}", { machine: sides.joiningLabel })
+                          : `Link, keep coordinator on ${sides.keptLabel}`}
               </Button>
             ) : (
               <Button
@@ -586,6 +726,8 @@ function LinkReview({
   onChoice,
   consent,
   onConsent,
+  routineChoices,
+  onRoutineChoice,
   disabled,
 }: {
   readonly sides: {
@@ -610,6 +752,8 @@ function LinkReview({
   readonly onChoice: (name: string, choice: NoteChoice) => void;
   readonly consent: boolean;
   readonly onConsent: (value: boolean) => void;
+  readonly routineChoices: Readonly<Record<string, LinkRoutineChoice>>;
+  readonly onRoutineChoice: (routineId: string, choice: LinkRoutineChoice) => void;
   readonly disabled: boolean;
 }) {
   const activity = (value: string | null) =>
@@ -651,7 +795,9 @@ function LinkReview({
                   {side === "here" ? hereLabel : thereLabel}
                 </span>
                 <span className="block break-all text-xs text-muted-foreground">
-                  {previews[side].workspaceRoot}
+                  {previews[side].folderless === true
+                    ? tx("No folder")
+                    : previews[side].workspaceRoot}
                 </span>
                 <span className="block text-xs text-muted-foreground">
                   {activity(previews[side].lastCoordinatorActivityAt)}
@@ -741,28 +887,14 @@ function LinkReview({
           </p>
         )}
       </section>
-      {(sides.joining.routines?.length ?? 0) > 0 && (
-        <section aria-label="Routines" className="space-y-2">
-          <h3 className="font-medium">Routines</h3>
-          <p className="text-muted-foreground">
-            {sides.joining.routines!.length === 1
-              ? `1 routine on ${joiningLabel} stops running.`
-              : sides.joining.routines!.length >= PROJECT_LINK_ROUTINES_MAX
-                ? `${PROJECT_LINK_ROUTINES_MAX} or more routines on ${joiningLabel} stop running; the first ${PROJECT_LINK_ROUTINES_MAX} are listed.`
-                : `${sides.joining.routines!.length} routines on ${joiningLabel} stop running.`}{" "}
-            A project&apos;s routines run only on the coordinator&apos;s machine, {keptLabel}. They
-            stay listed on {joiningLabel}, where you can turn them off or delete them; create the
-            ones you still need on {keptLabel}.
-          </p>
-          <ul className="space-y-1">
-            {sides.joining.routines!.map((routine) => (
-              <li key={routine.id} className="break-all rounded-lg border p-2">
-                {routine.title}
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
+      <LinkRoutineChoices
+        routines={sides.joining.routines ?? []}
+        keptLabel={keptLabel}
+        joiningLabel={joiningLabel}
+        choices={routineChoices}
+        onChoice={onRoutineChoice}
+        disabled={disabled}
+      />
       {(["goal", "instructions"] as const).map((field) =>
         sides.joining[field].trim() && sides.joining[field] !== sides.kept[field] ? (
           <details key={field} className="rounded-lg border p-3">
@@ -787,16 +919,14 @@ function LinkReview({
           />
         </span>
         <span className="min-w-0 wrap-anywhere leading-5" data-link-consent="">
-          {joins ? (
-            tx(
-              "Link {machine} to this project. {machine} gives up its own goal and instructions: it follows this project's from now on. Each machine keeps its own coordinator, and {machine}'s workers keep running. Files are not copied.",
-              { machine: joiningLabel },
-            )
-          ) : (
-            tx(
-              "Make these one project. Each machine keeps its own coordinator, and the workers on both keep running. Files are not copied.",
-            )
-          )}
+          {joins
+            ? tx(
+                "Link {machine} to this project. {machine} gives up its own goal and instructions: it follows this project's from now on. Each machine keeps its own coordinator, and {machine}'s workers keep running. Files are not copied.",
+                { machine: joiningLabel },
+              )
+            : tx(
+                "Make these one project. Each machine keeps its own coordinator, and the workers on both keep running. Files are not copied.",
+              )}
         </span>
       </label>
     </div>

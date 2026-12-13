@@ -1,5 +1,5 @@
 /**
- * Font preferences from Settings → Appearance, applied as CSS custom
+ * Font preferences from Settings → App → Appearance, applied as CSS custom
  * properties. The default stacks mirror the `--font-sans` / `--font-mono`
  * definitions in `index.css`; a custom family is always prepended to the
  * matching default stack so glyph coverage never regresses.

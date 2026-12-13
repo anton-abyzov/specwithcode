@@ -59,7 +59,7 @@ public struct MachineRecord: Sendable, Hashable, Codable, Identifiable {
   public var enabled: Bool
   /// Last shell sequence applied, for `subscribeShell{afterSequence}` on resume.
   public var lastShellSequence: Int?
-  /// The machine's SpecWithCode Connect tunnel, when it came from the signed-in
+  /// The machine's Persi Connect tunnel, when it came from the signed-in
   /// account. Its token comes from the relay, never from pairing.
   public var connectRoute: MachineRoute?
 

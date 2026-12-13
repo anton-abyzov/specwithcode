@@ -74,7 +74,7 @@ function windowsFor(
 export interface TeamUsageSummaryInput {
   readonly providers: readonly ServerProvider[];
   readonly config: TeamUsageConfig;
-  /** The machine's name in SpecWithCode, used when the member set no label. */
+  /** The machine's name in Persi, used when the member set no label. */
   readonly defaultMachineLabel: string;
   readonly history: readonly UsageLimitHistorySeries[];
   readonly counts: ReadonlyMap<string, TeamUsageInstanceCounts>;

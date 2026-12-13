@@ -1,5 +1,5 @@
 import { renderRich } from "../../i18n/rich";
-/** One routine in Settings > Routines: state, when it runs next, where it lands, its actions. */
+/** One routine in Settings > Projects > Routines: state, when it runs next, where it lands, its actions. */
 import { useTx } from "../../i18n";
 import { useAtomValue } from "@effect/atom-react";
 import { Link } from "@tanstack/react-router";

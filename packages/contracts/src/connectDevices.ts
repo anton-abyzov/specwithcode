@@ -19,10 +19,34 @@ const exact = <S extends Schema.Struct<Schema.Struct.Fields>>(
 export const ConnectDeviceKind = Schema.Literals(["connect", "phone"]);
 export type ConnectDeviceKind = typeof ConnectDeviceKind.Type;
 
+/**
+ * One of the owner's machines a device was linked to, named from the records
+ * of the machine that lists it (its nickname or fleet label). Display only.
+ */
+export const ConnectDeviceMachine = Schema.Struct({
+  environmentId: Schema.String,
+  name: Schema.String,
+  /** The fleet label, when the name is a nickname that differs from it. */
+  detail: Schema.optionalKey(Schema.String),
+  /** A machine colour id; one a build does not know is shown without colour. */
+  color: Schema.optionalKey(Schema.String),
+});
+export type ConnectDeviceMachine = typeof ConnectDeviceMachine.Type;
+
+/**
+ * Where an app window asks its own machine to vouch for it, and where it
+ * hands that vouch to another machine. Both answer `{ linked }` or `{ vouch }`
+ * and never an authentication error for a refused vouch.
+ */
+export const CONNECT_WINDOW_VOUCH_PATH = "/api/auth/connect-devices/window-vouch";
+export const CONNECT_MACHINE_LINK_PATH = "/api/auth/connect-devices/machine-link";
+
 export const ConnectDevice = Schema.Struct({
   key: Schema.String,
   kind: ConnectDeviceKind,
   label: Schema.String,
+  /** The machine this device is a window of, when this machine's records say so. */
+  machine: Schema.optionalKey(ConnectDeviceMachine),
   /**
    * Four characters from the device's key, made by the machine, so devices with
    * the same name read differently (1406). A hint: never what approves or removes.
@@ -105,6 +129,14 @@ const TypedCode = Schema.String.check(
 );
 
 export const ConnectDevicesApproveInput = exact(Schema.Struct({ code: TypedCode }), ["code"]);
+/**
+ * On the main machine: approve a code shown for this app on one of its fleet machines
+ * that has no desktop app, with the fleet key that machine gave this one (1724).
+ */
+export const ConnectDevicesApproveOnFleetMachineInput = exact(
+  Schema.Struct({ machineId: Schema.String.check(Schema.isMaxLength(200)), code: TypedCode }),
+  ["machineId", "code"],
+);
 export const ConnectDevicesApproveResult = Schema.Struct({
   /** `self`: a device typed its own code. `paused`: too many wrong codes from devices. */
   status: Schema.Literals(["approved", "not-found", "self", "paused"]),

@@ -63,6 +63,7 @@ import {
   htmlRenderFromToolItem,
 } from "@specweave-studio/shared/toolOutput";
 import * as DateTime from "effect/DateTime";
+import { mergeWakeNoticesIntoRunFolds } from "./threadWakeFold";
 
 export type PendingApproval = ThreadPendingApproval;
 export type PendingUserInput = ThreadPendingUserInput;
@@ -204,6 +205,8 @@ type ThreadFeedEntryContent =
       readonly createdAt: string;
       readonly runId: RunId;
       readonly label: string;
+      /** The wake notice that started this run, merged into its fold. */
+      readonly wakeLabel?: string;
       readonly expanded: boolean;
     }
   | {
@@ -237,6 +240,8 @@ function compactWorkEntryText(value: string): string {
   return value.replace(/\s+/gu, " ").trim();
 }
 
+const FOLDERS_BEHIND_NOTICE = /:signal:repositories-behind$/;
+
 /** Expanded work rows keep their detail while compact rows show a stable one-line label. */
 export function workEntryRowLabel(entry: WorkLogPresentationEntry, expanded = false): string {
   if (expanded && entry.itemType === "reasoning")
@@ -267,6 +272,7 @@ export function workEntryRowLabel(entry: WorkLogPresentationEntry, expanded = fa
     }
     if (!expanded) return "Read file";
   }
+  if (!expanded && FOLDERS_BEHIND_NOTICE.test(entry.id)) return entry.label;
   const preview =
     entry.command ??
     (isToolRead || (!expanded && (action === "code-search" || action === "search"))
@@ -576,7 +582,11 @@ function itemSummary(
   toolPresentation: StudioMcpToolPresentation | null = null,
 ): string {
   if (item.type === "notification") return item.summary;
-  if (item.type === "system_notice") return item.message;
+  // The row shows the notice's one line; opening it shows the folders.
+  if (item.type === "system_notice")
+    return FOLDERS_BEHIND_NOTICE.test(item.id)
+      ? (item.message.split("\n", 1)[0] ?? item.message)
+      : item.message;
   if (item.type === "compaction") return contextCompactionLabel(item);
   const title =
     (item.type === "dynamic_tool" ? dynamicToolTitle(item.toolName, item.input) : undefined) ??
@@ -1317,8 +1327,9 @@ export function deriveThreadFeedPresentation(
   ) {
     result.push(thinkingRow(activeWorkStartedAt, activeRunId));
   }
-  return result.map((row, index) => {
-    if (!isWorkLogFeedRow(row) || !isWorkLogFeedRow(result[index + 1])) return row;
+  const merged = mergeWakeNoticesIntoRunFolds(result);
+  return merged.map((row, index) => {
+    if (!isWorkLogFeedRow(row) || !isWorkLogFeedRow(merged[index + 1])) return row;
     let continued = continuedWorkLogRows.get(row);
     if (!continued) {
       continued = { ...row, continuesWorkLog: true };

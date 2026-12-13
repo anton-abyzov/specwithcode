@@ -26,6 +26,7 @@ import {
 } from "../../studio/connectDevices";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import {
+  ConnectDevicesList,
   type ConnectDevicesListActions,
   DeviceApprovalPrompt,
   DeviceWaitingList,
@@ -36,14 +37,16 @@ import {
   inlineCodesVersion,
   subscribeInlineCodes,
 } from "./inlineApprovalCode";
+import { ApproveFromFleetMachine } from "./ApproveFromFleetMachine";
 import { readOwnDeviceForJoinCodes } from "./closedJoinCodes";
+import { shouldPromptHere, useApprovalSlot } from "./approvalPresentation";
 import { makeLaterStore } from "./laterStore";
 import { hideWaitingCodes, useWaitingCodeHidden, useWaitingCodes } from "./waitingCodes";
 import { useOwnDeviceShortId } from "./ownDeviceId";
 
 const POLL_MS = 4_000;
 const HIDDEN_POLL_MS = 20_000;
-/** Other machines are only watched for approval notices, so less often. */
+/** Poll quiet remote hosts less often. Active requests use the short interval. */
 const NOTICE_POLL = { visibleMs: 30_000, hiddenMs: 120_000 } as const;
 const appStorage = () => {
   try {
@@ -56,6 +59,14 @@ const takeFreshNotices = makeSeenNotices(appStorage);
 /** Later, kept across restarts so the pop-up does not come back for a device put off (1416). */
 const laterStore = makeLaterStore(appStorage);
 const NO_LATER: ReadonlySet<string> = new Set();
+function hasPromptCandidate(environmentId: EnvironmentId, snapshot: ConnectDevicesSnapshot) {
+  if (!snapshot.canApprove || snapshot.pending.length === 0) return false;
+  const later = laterKeys(laterStore.keys(environmentId), snapshot.later);
+  return requestsToPrompt(snapshot.pending, later).some(
+    (request) => Date.parse(request.expiresAt) > Date.now(),
+  );
+}
+
 /** "New device approved on m4 by Anton's MacBook", once per notice on this device. */
 function announceNotices(environmentId: EnvironmentId, notices: ConnectDevicesSnapshot["notices"]) {
   for (const notice of takeFreshNotices(environmentId, notices))
@@ -83,6 +94,7 @@ export function useConnectDevices(
     visibleMs: POLL_MS,
     hiddenMs: HIDDEN_POLL_MS,
   },
+  prompt?: "local" | "remote",
 ) {
   const { visibleMs, hiddenMs } = poll;
   // Kept with the machine they came from, so a change of machine never shows the
@@ -102,19 +114,24 @@ export function useConnectDevices(
     try {
       const next = await connectDevices.list(environmentId);
       if (mine !== generation.current) return null;
-      setLoaded({ environmentId, value: next });
+      const waiting = prompt && hasPromptCandidate(environmentId, next);
+      const show =
+        !prompt || (waiting && (await shouldPromptHere(environmentId, prompt === "local")));
+      if (mine !== generation.current) return null;
+      setLoaded(show ? { environmentId, value: next } : null);
       setFailure(null);
       announceNotices(environmentId, next.notices);
       return next;
     } catch (cause) {
       if (mine !== generation.current) return null;
+      if (prompt) setLoaded(null);
       setFailure({
         environmentId,
         value: cause instanceof Error ? cause.message : txNow("Could not reach this machine."),
       });
       return null;
     }
-  }, [environmentId, enabled]);
+  }, [environmentId, enabled, prompt]);
 
   useEffect(() => {
     if (environmentId === null || !enabled) {
@@ -123,27 +140,43 @@ export function useConnectDevices(
     }
     let timer: number | undefined;
     let stopped = false;
+    let sequence = 0;
     const tick = async () => {
-      await refresh();
-      if (stopped) return;
+      const current = ++sequence;
+      const next = await refresh();
+      if (stopped || current !== sequence) return;
+      const pending = prompt && next && hasPromptCandidate(environmentId, next);
       timer = window.setTimeout(
         () => void tick(),
-        document.visibilityState === "visible" ? visibleMs : hiddenMs,
+        document.visibilityState === "visible" ? (pending ? POLL_MS : visibleMs) : hiddenMs,
       );
     };
     void tick();
     const onVisible = () => {
-      if (document.visibilityState !== "visible") return;
+      if (document.visibilityState !== "visible") {
+        if (prompt) setLoaded(null);
+        return;
+      }
       window.clearTimeout(timer);
       void tick();
     };
+    const onBlur = () => {
+      if (!document.hasFocus()) setLoaded(null);
+    };
+    if (prompt) {
+      window.addEventListener("blur", onBlur);
+      window.addEventListener("focus", onVisible);
+    }
     document.addEventListener("visibilitychange", onVisible);
     return () => {
       stopped = true;
+      generation.current++;
+      window.removeEventListener("blur", onBlur);
+      window.removeEventListener("focus", onVisible);
       window.clearTimeout(timer);
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [environmentId, enabled, refresh, visibleMs, hiddenMs]);
+  }, [environmentId, enabled, refresh, prompt, visibleMs, hiddenMs]);
 
   return { snapshot, error, refresh };
 }
@@ -245,7 +278,32 @@ export function useConnectDevicesActions(
 export function DeviceApprovalPromptHost() {
   const environmentId = usePrimaryEnvironmentId();
   const supported = useDeviceApprovalSupported(environmentId);
-  const { snapshot, refresh } = useConnectDevices(environmentId, supported);
+  return (
+    <DeviceApprovalPromptOn key={environmentId} environmentId={environmentId} enabled={supported} />
+  );
+}
+
+/**
+ * The pop-up for one machine's waiting devices, shown where this window may approve
+ * there (`canApprove`): the window's own machine, and every other machine it is allowed
+ * on, so a code shown on a phone away from home can be typed from any device that
+ * machine already allows (1517, D-01). The pop-up names the machine.
+ */
+function DeviceApprovalPromptOn({
+  environmentId,
+  enabled,
+  poll,
+}: {
+  environmentId: EnvironmentId | null;
+  enabled: boolean;
+  poll?: { readonly visibleMs: number; readonly hiddenMs: number };
+}) {
+  const { snapshot, refresh } = useConnectDevices(
+    environmentId,
+    enabled,
+    poll,
+    poll ? "remote" : "local",
+  );
   // What Later put off on this machine. A machine that keeps Later is the only
   // word on it; for one that keeps none, this window's storage is read on each
   // render, so a restart keeps it and an entry past its 30 days lets the pop-up back.
@@ -258,14 +316,27 @@ export function DeviceApprovalPromptHost() {
   const [closed, setClosed] = useState<ReadonlySet<string>>(NO_LATER);
   // Devices allowed while this pop-up is open, so it can say which one a code let in.
   const [allowed, setAllowed] = useState<ReadonlyArray<ConnectDevice>>([]);
+  const [expiryTick, expire] = useState(0);
+  const now = Date.now();
   const requests =
     environmentId === null || snapshot === null || !snapshot.canApprove
       ? []
-      : requestsToPrompt(snapshot.pending, later).filter((request) => !closed.has(request.id));
+      : requestsToPrompt(snapshot.pending, later).filter(
+          (request) => !closed.has(request.id) && Date.parse(request.expiresAt) > now,
+        );
+  const earliest = Math.min(...requests.map((request) => Date.parse(request.expiresAt)));
+  useEffect(() => {
+    if (!Number.isFinite(earliest)) return;
+    const timer = window.setTimeout(() => expire((n) => n + 1), Math.max(0, earliest - Date.now()));
+    return () => window.clearTimeout(timer);
+  }, [earliest, expiryTick]);
   const open = requests.length > 0;
+  const selected = useApprovalSlot(
+    open ? JSON.stringify([environmentId, ...requests.map((r) => r.id).sort()]) : null,
+  );
   // A closed pop-up forgets whom it allowed, so the next one starts clean.
   if (!open && allowed.length > 0) setAllowed([]);
-  if (environmentId === null || snapshot === null || !open) return null;
+  if (environmentId === null || snapshot === null || !selected) return null;
   return (
     <DeviceApprovalPromptForMachine
       environmentId={environmentId}
@@ -289,7 +360,16 @@ export function DeviceApprovalPromptHost() {
         // The machine keeps it, for every window, and ends it when the device is
         // settled. If it cannot be told, the pop-up stays closed in this window
         // for this request only.
-        void connectDevices.later(environmentId, ids).then(refresh, () => undefined);
+        void connectDevices.later(environmentId, ids).then(refresh, () => {
+          toastManager.add(
+            stackedThreadToast({
+              type: "info",
+              title: txNow("Hidden here only. Could not save Later on {machine}.", {
+                machine: snapshot.machine,
+              }),
+            }),
+          );
+        });
       }}
     />
   );
@@ -404,39 +484,80 @@ function FloatingWaitingCard({
   return (
     <div className={FLOATING_CODE_LAYER_CLASS} data-device-waiting-layer>
       <div ref={card} className="pointer-events-auto">
-        <DeviceWaitingList waiting={waiting} deviceId={deviceId} onClose={onClose} />
+        <DeviceWaitingList
+          waiting={waiting}
+          deviceId={deviceId}
+          renderApprove={(entry) => (
+            <ApproveFromFleetMachine
+              environmentId={entry.id as EnvironmentId}
+              machine={entry.machine}
+              code={entry.code}
+            />
+          )}
+          onClose={onClose}
+        />
       </div>
     </div>
   );
 }
 
-function DeviceNoticesWatcher({ environmentId }: { environmentId: EnvironmentId }) {
-  useConnectDevices(environmentId, true, NOTICE_POLL);
-  return null;
-}
-
 /**
  * On this device, for each other machine it is approved on: shows that
- * machine's "New device approved" notices once each. The pop-up host already
- * covers this machine's own list.
+ * machine's "New device approved" notices once each, and its pop-up when a
+ * device waits there and this one may approve it (1517). The pop-up host
+ * already covers this machine's own list.
  */
-export function DeviceApprovalNoticesHost() {
+function useRemoteApprovalHosts() {
   const { environments } = useEnvironments();
   const primary = usePrimaryEnvironmentId();
   const configs = useServerConfigs();
-  const watched = environments.filter(
+  return environments.filter(
     (environment) =>
       environment.environmentId !== primary &&
       environment.connection.phase === "connected" &&
       environment.connection.deviceApprovalCode === undefined &&
       configs.get(environment.environmentId)?.environment.capabilities.deviceApproval === true,
   );
+}
+
+// Settings stays available even when another client wins, the target is
+// unknown, or the host has recorded Later. Never show remote management here.
+export function RemoteWaitingDevices() {
+  const watched = useRemoteApprovalHosts();
+  return (
+    <>
+      {watched.map(({ environmentId }) => (
+        <RemoteWaitingList key={environmentId} environmentId={environmentId} />
+      ))}
+    </>
+  );
+}
+
+function RemoteWaitingList({ environmentId }: { environmentId: EnvironmentId }) {
+  const { snapshot, error, refresh } = useConnectDevices(environmentId, true);
+  const actions = useConnectDevicesActions(environmentId, snapshot?.machine ?? "", refresh);
+  if (error !== null || !snapshot?.canApprove) return null;
+  const pending = snapshot.pending.filter((request) => Date.parse(request.expiresAt) > Date.now());
+  if (pending.length === 0) return null;
+  return (
+    <ConnectDevicesList
+      snapshot={{ ...snapshot, pending }}
+      actions={actions}
+      pendingOnlyFor={environmentId}
+    />
+  );
+}
+
+export function DeviceApprovalNoticesHost() {
+  const watched = useRemoteApprovalHosts();
   return (
     <>
       {watched.map((environment) => (
-        <DeviceNoticesWatcher
+        <DeviceApprovalPromptOn
           key={environment.environmentId}
           environmentId={environment.environmentId}
+          enabled
+          poll={NOTICE_POLL}
         />
       ))}
     </>

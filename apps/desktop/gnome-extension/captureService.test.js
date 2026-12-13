@@ -23,7 +23,7 @@ function fixture(overrides = {}) {
 
 it("rejects other clients before looking at the active window", async () => {
   const { service, snapshots } = fixture();
-  await expect(service.capture(":1.99")).rejects.toThrow("Only SpecWithCode");
+  await expect(service.capture(":1.99")).rejects.toThrow("Only Persi");
   expect(snapshots()).toBe(0);
   expect(await service.capture(":1.23")).toBe("pixels");
 });
@@ -38,7 +38,7 @@ it("rechecks the name owner on each capture", async () => {
   const { service } = fixture({ getNameOwner: async () => owner });
   expect(await service.capture(owner)).toBe("pixels");
   owner = ":1.24";
-  await expect(service.capture(":1.23")).rejects.toThrow("Only SpecWithCode");
+  await expect(service.capture(":1.23")).rejects.toThrow("Only Persi");
 });
 
 it("rejects locked and non-Wayland sessions without taking a screenshot", async () => {
@@ -94,7 +94,7 @@ it("rejects concurrent requests and clears busy after a failed capture", async (
   await expect(service.capture(":1.23")).rejects.toThrow("already in progress");
   finish(new Error("gone"));
   await expect(first).rejects.toThrow("gone");
-  await expect(service.capture(":1.99")).rejects.toThrow("Only SpecWithCode");
+  await expect(service.capture(":1.99")).rejects.toThrow("Only Persi");
 });
 
 it("prepares focus/effects only after pixels and identity have been captured", async () => {

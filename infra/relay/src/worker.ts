@@ -60,6 +60,7 @@ import * as ConnectAdmin from "./admin/ConnectAdmin.ts";
 import * as ConnectAdminActions from "./admin/ConnectAdminActions.ts";
 import * as ConnectAdminQueries from "./admin/ConnectAdminQueries.ts";
 import * as AgentActivityPublisher from "./agentActivity/AgentActivityPublisher.ts";
+import * as RelayNotices from "./agentActivity/RelayNotices.ts";
 import * as ApnsClient from "./agentActivity/ApnsClient.ts";
 import * as ApnsProviderTokens from "./agentActivity/ApnsProviderTokens.ts";
 import * as ApnsDeliveryQueue from "./agentActivity/ApnsDeliveryQueue.ts";
@@ -67,16 +68,22 @@ import * as ApnsDeliveries from "./agentActivity/ApnsDeliveries.ts";
 import * as EnvironmentConnector from "./environments/EnvironmentConnector.ts";
 import * as EnvironmentLinker from "./environments/EnvironmentLinker.ts";
 import * as EnvironmentPublishSignatures from "./environments/EnvironmentPublishSignatures.ts";
-import * as ManagedEndpointProvider from "./environments/ManagedEndpointProvider.ts";
 import * as ManagedEndpointReaper from "./environments/ManagedEndpointReaper.ts";
+import * as ManagedEndpointCloudflareBindings from "./environments/ManagedEndpointCloudflareBindings.ts";
+import * as ManagedTunnelBinding from "./environments/ManagedTunnelBinding.ts";
 import * as ManagedTunnelLimits from "./environments/ManagedTunnelLimits.ts";
 import * as ConnectAccounts from "./environments/ConnectAccounts.ts";
+import * as ConnectGuardrails from "./environments/ConnectGuardrails.ts";
+import { unlinkEnvironmentRecord } from "./environments/EnvironmentUnlink.ts";
+import * as TunnelCensus from "./environments/TunnelCensus.ts";
+import * as LinkEligibility from "./environments/LinkEligibility.ts";
 import * as MobileRegistrations from "./agentActivity/MobileRegistrations.ts";
 import * as HookForwarder from "./hooks/HookForwarder.ts";
 import * as HeldHooks from "./hooks/HeldHooks.ts";
 import * as HookInbox from "./hooks/HookInbox.ts";
 import * as HookInboxObject from "./hooks/HookInboxObject.ts";
 import * as Reports from "./reports/Reports.ts";
+import * as ClerkWebhook from "./webhooks/ClerkWebhook.ts";
 
 const layerWebcrypto = Layer.succeed(
   Crypto.Crypto,
@@ -116,6 +123,9 @@ const CloudMintKeyPair = Alchemy.KeyPair("CloudMintKeyPair");
 const ApnsDeliveryJobSigningSecret = Alchemy.makeRandom("ApnsDeliveryJobSigningSecret", {
   bytes: 32,
 });
+// Peppers the per-install hash the relay stores for the one-free-account-per-
+// install guard, so the stored value means nothing outside the relay.
+const InstallIdentityPepper = Alchemy.makeRandom("InstallIdentityPepper", { bytes: 32 });
 
 export class Api extends Cloudflare.Worker<Api, {}>()("Api") {}
 
@@ -147,6 +157,7 @@ export const layer = Api.make(
     const relayApiZone = yield* RelayApiZone;
     const managedEndpointZone = yield* ManagedEndpointZone;
     const randomApnsDeliveryJobSigningSecret = yield* ApnsDeliveryJobSigningSecret;
+    const randomInstallIdentityPepper = yield* InstallIdentityPepper;
 
     //
     // 2. Create bindings
@@ -168,10 +179,15 @@ export const layer = Api.make(
       ),
     );
     const apnsDeliveryJobSigningSecret = yield* randomApnsDeliveryJobSigningSecret;
+    const installIdentityPepper = yield* randomInstallIdentityPepper;
     const apnsDeliveryQueueSender = yield* Cloudflare.Queues.WriteQueue(apnsDeliveryQueue);
     const fcmDeliveryQueueSender = yield* Cloudflare.Queues.WriteQueue(fcmDeliveryQueue);
 
     const clerkSecretKey = yield* Config.Redacted("CLERK_SECRET_KEY");
+    // Optional, as FCM_SERVICE_ACCOUNT: without it the Clerk webhook answers 503.
+    const clerkWebhookSigningSecret = Option.getOrUndefined(
+      yield* RelayConfiguration.clerkWebhookSigningSecretConfig,
+    );
     const clerkPublishableKey = yield* Config.String("CLERK_PUBLISHABLE_KEY");
     const clerkJwtAudience = yield* Config.String("CLERK_JWT_AUDIENCE");
     const clerkJwtKey = Option.getOrUndefined(
@@ -189,7 +205,7 @@ export const layer = Api.make(
       yield* Cloudflare.D1.QueryDatabase(yield* RelayDb.RelayD1Database),
     );
 
-    const managedEndpointTunnelBinding = yield* Cloudflare.Tunnel.ReadWriteTunnel();
+    const managedEndpointTunnelBinding = yield* ManagedTunnelBinding.ManagedTunnel();
     // Keep Worker custom-domain reconciliation ordered after API zone provisioning.
     yield* yield* relayApiZone.zoneId;
     const managedEndpointDnsBinding = yield* Cloudflare.DNS.ReadWriteDns(managedEndpointZone);
@@ -201,6 +217,19 @@ export const layer = Api.make(
     );
     const connectFreeTunnelLimit = yield* RelayConfiguration.connectFreeTunnelLimitConfig;
     const globalManagedTunnelCap = yield* RelayConfiguration.globalManagedTunnelCapConfig;
+    const freeManagedTunnelCap = yield* RelayConfiguration.freeManagedTunnelCapConfig;
+    const managedLinksDisabled = yield* RelayConfiguration.managedLinksDisabledConfig;
+    const installGuardEnforceAfter = yield* RelayConfiguration.installGuardEnforceAfterConfig;
+    // The prod stage never runs without caps or with cleanup off (1649).
+    const capsProblem = RelayConfiguration.checkProductionTunnelCaps({
+      stage,
+      globalCap: globalManagedTunnelCap,
+      freeCap: freeManagedTunnelCap,
+      cleanupMode: managedEndpointCleanupMode,
+    });
+    if (capsProblem !== undefined) {
+      return yield* Effect.die(capsProblem);
+    }
     const adminUserIds = yield* RelayConfiguration.adminUserIdsConfig;
     // Keys are endpoint keys or hashes over them, which already differ per
     // stage, so stages sharing an account cannot collide in these namespaces.
@@ -261,6 +290,7 @@ export const layer = Api.make(
         clerkPublishableKey,
         clerkJwtAudience,
         ...(clerkJwtKey ? { clerkJwtKey } : {}),
+        ...(clerkWebhookSigningSecret ? { clerkWebhookSigningSecret } : {}),
         cloudMintPrivateKey: yield* cloudMintPrivateKey,
         cloudMintPublicKey: yield* cloudMintPublicKey,
         managedEndpointBaseDomain,
@@ -270,6 +300,10 @@ export const layer = Api.make(
         ...(legacyTunnelGraceMinutes === undefined ? {} : { legacyTunnelGraceMinutes }),
         connectFreeTunnelLimit,
         ...(globalManagedTunnelCap === undefined ? {} : { globalManagedTunnelCap }),
+        ...(freeManagedTunnelCap === undefined ? {} : { freeManagedTunnelCap }),
+        managedLinksDisabled,
+        installGuardEnforceAfter,
+        installIdentityPepper: yield* installIdentityPepper,
         adminUserIds,
       });
     });
@@ -303,11 +337,21 @@ export const layer = Api.make(
       Layer.provideMerge(MobileRegistrations.layer),
       Layer.provideMerge(AgentActivityPublisher.layer),
       Layer.provideMerge(EnvironmentConnector.layer),
-      Layer.provideMerge(EnvironmentLinker.layer),
+      Layer.provideMerge(
+        EnvironmentLinker.layer.pipe(
+          Layer.provide(
+            LinkEligibility.layer.pipe(Layer.provide(LinkEligibility.layerClerkEmails)),
+          ),
+        ),
+      ),
       Layer.provideMerge(
         Layer.mergeAll(
           EnvironmentPublishSignatures.layer,
+          RelayNotices.layer,
           ManagedEndpointReaper.layer,
+          ConnectGuardrails.layer.pipe(
+            Layer.provide(Layer.mergeAll(TunnelCensus.layer, ConnectGuardrails.layerAccountPush)),
+          ),
           HeldHooks.layer,
           AccountDeletion.layerAccountRecords,
           AccountDeletion.layerClerkUsers,
@@ -317,7 +361,7 @@ export const layer = Api.make(
         ),
       ),
       Layer.provideMerge(
-        ManagedEndpointProvider.layerCloudflareBindings(
+        ManagedEndpointCloudflareBindings.layerCloudflareBindings(
           managedEndpointTunnelBinding,
           managedEndpointDnsBinding,
           alchemyRuntimeContext,
@@ -505,8 +549,36 @@ export const layer = Api.make(
                 : Effect.logWarning("Failed to clean up inactive managed tunnels", { cause }),
             ),
           ),
+          // Runs after the sweep's tunnel deletes would only lag one cron
+          // behind, so it runs alongside: count, alert, then end lapsed links.
+          ConnectGuardrails.ConnectGuardrails.pipe(
+            Effect.flatMap((guardrails) =>
+              guardrails.checkTunnelCount.pipe(
+                Effect.tap((result) => Effect.logInfo("Counted Cloudflare tunnels", result)),
+                Effect.catchCause((cause) =>
+                  Cause.hasInterrupts(cause)
+                    ? Effect.interrupt
+                    : Effect.logWarning("Failed to count Cloudflare tunnels", { cause }),
+                ),
+                Effect.andThen(
+                  guardrails.endExpiredEntitlements((key) =>
+                    unlinkEnvironmentRecord({
+                      ...key,
+                      managedEndpointNamespace: stage,
+                    }),
+                  ),
+                ),
+                Effect.timeout("2 minutes"),
+              ),
+            ),
+            Effect.catchCause((cause) =>
+              Cause.hasInterrupts(cause)
+                ? Effect.interrupt
+                : Effect.logWarning("Failed to end lapsed Connect entitlements", { cause }),
+            ),
+          ),
         ],
-        { concurrency: 2, discard: true },
+        { concurrency: 3, discard: true },
       ).pipe(
         Effect.withSpan("relay.cron.prune_expired_state"),
         SpanAttributes.withSchemaErrorSpanAttributes,
@@ -521,6 +593,7 @@ export const layer = Api.make(
         ),
         HttpApiScalar.layer(RelayApi, { path: "/docs" }),
         RelayHttpApi.layerDocsRedirectRoute,
+        ClerkWebhook.layerClerkWebhookRoute.pipe(Layer.provide(layerRuntime)),
       ).pipe(
         Layer.provide([Etag.layerWeak, layerHttpPlatformNotSupported, RelayHttpApi.layerCors]),
       ),
@@ -544,7 +617,7 @@ export const layer = Api.make(
         Layer.provideMerge(Cloudflare.Workers.CronEventSourceLive),
         Layer.provideMerge(Cloudflare.Queues.WriteQueueBinding),
         Layer.provideMerge(Cloudflare.Queues.EventSourceLive),
-        Layer.provideMerge(Cloudflare.Tunnel.ReadWriteTunnelBinding),
+        Layer.provideMerge(ManagedTunnelBinding.ManagedTunnelBinding),
         Layer.provideMerge(Cloudflare.DNS.ReadWriteDnsHttp),
         Layer.provideMerge(Cloudflare.Workers.RateLimitBinding),
         Layer.provideMerge(HookInboxObject.layer),

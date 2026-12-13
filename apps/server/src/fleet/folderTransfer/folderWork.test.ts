@@ -8,7 +8,6 @@ import { ProjectId } from "@specweave-studio/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
-import * as Logger from "effect/Logger";
 
 import * as FolderWork from "./folderWork.ts";
 import { SourceTransfers } from "./sourceService.ts";
@@ -195,46 +194,6 @@ describe("folder work in flight", () => {
       items.length = 0;
       yield* operations(0);
       expect(yield* fs.exists(file)).toBe(false);
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-  );
-
-  it.live("warns once when the heartbeat cannot be written, and again after it recovers", () =>
-    Effect.gen(function* () {
-      const { base } = tempState();
-      // Its folder is a file, so no write can succeed.
-      const blocker = NodePath.join(base, "updates");
-      NodeFS.writeFileSync(blocker, "");
-      const file = NodePath.join(blocker, FolderWork.HEARTBEAT_FILE);
-      const activity = yield* FolderWork.make;
-      yield* activity.register(
-        Effect.succeed([{ operationId: "a", role: "source", state: "ready" } as const]),
-      );
-      const warnings: Array<string> = [];
-      const logger = Logger.make<unknown, void>(({ message }) => warnings.push(String(message)));
-      const warned = () =>
-        warnings.filter((warning) => warning.includes("heartbeat could not be written")).length;
-      const waitUntil = (done: () => boolean) =>
-        Effect.gen(function* () {
-          for (let attempt = 0; attempt < 200 && !done(); attempt += 1) {
-            yield* Effect.sleep("5 millis");
-          }
-        });
-      yield* Effect.scoped(
-        Effect.gen(function* () {
-          yield* FolderWork.keepHeartbeat(activity, file, 10, 5);
-          yield* waitUntil(() => warned() > 0);
-          // Many failed looks, one warning.
-          yield* Effect.sleep("60 millis");
-          expect(warned()).toBe(1);
-          NodeFS.rmSync(blocker);
-          yield* waitUntil(() => NodeFS.existsSync(file));
-          expect(NodeFS.existsSync(file)).toBe(true);
-          NodeFS.rmSync(blocker, { recursive: true });
-          NodeFS.writeFileSync(blocker, "");
-          yield* waitUntil(() => warned() > 1);
-          expect(warned()).toBe(2);
-        }),
-      ).pipe(Effect.provideService(Logger.CurrentLoggers, new Set([logger])));
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 

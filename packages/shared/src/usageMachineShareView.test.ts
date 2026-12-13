@@ -6,7 +6,6 @@ import type { ShareCell, ShareMachineInput, ShareReport } from "./usageMachineSh
 import {
   buildSubscriptionViews,
   dayBefore,
-  niceCeiling,
   reportRange,
   zonedDay,
   zonedDayStart,
@@ -55,16 +54,6 @@ describe("days in the viewer's zone", () => {
     expect(
       reportRange({ kind: "custom", sinceDay: "2025-01-01", untilDay: "2026-09-30" }, now, "UTC"),
     ).toEqual({ sinceDay: "2026-07-01", untilDay: "2026-09-30" });
-  });
-});
-
-describe("niceCeiling", () => {
-  it("rounds up to a round axis top", () => {
-    expect(niceCeiling(0)).toBe(1);
-    expect(niceCeiling(377)).toBe(500);
-    expect(niceCeiling(12)).toBe(20);
-    expect(niceCeiling(2.3)).toBe(2.5);
-    expect(niceCeiling(100)).toBe(100);
   });
 });
 
@@ -140,7 +129,7 @@ describe("buildSubscriptionViews", () => {
     const [view] = buildSubscriptionViews({ ...base, period: { kind: "days", days: 7 } });
     expect(view).toMatchObject({
       provider: "Claude",
-      account: "al••••rs@example.com",
+      account: "al••••rs@ex••••le.com",
       sinceReset: false,
       period: { sinceDay: "2026-11-14", untilDay: "2026-11-20" },
     });
@@ -203,6 +192,34 @@ describe("buildSubscriptionViews", () => {
     });
     expect(view).toMatchObject({ provider: "GitHub Copilot", account: "alexrivers" });
     expect(view!.estimate).toMatchObject({ kind: "unavailable", reason: "noReading" });
+  });
+  it("says use with no account has no limit, not that the provider reports none", () => {
+    const unknown = "claudeAgent:unknown";
+    const [view] = buildSubscriptionViews({
+      ...base,
+      inputs: [
+        {
+          ...machine,
+          heldAccountKeys: [],
+          report: {
+            ...machine.report!,
+            accounts: [
+              { accountKey: unknown, driver: "claudeAgent", identity: "unknown", signedIn: false },
+            ],
+            cells: cells.map((cell) => ({ ...cell, accountKey: unknown })),
+            hourly: [],
+          } as unknown as ShareReport,
+        },
+      ],
+      period: { kind: "days", days: 7 },
+    });
+    expect(view).toMatchObject({ account: null, subscription: { unknown: true } });
+    expect(view!.estimate).toEqual({
+      kind: "unavailable",
+      reason: "noReading",
+      detail: "No account is recorded for these sessions, so no limit applies to them.",
+      lastCheckedAt: null,
+    });
   });
   it("shows a subscription with no price in tokens, after the priced ones", () => {
     const copilot = "acpRegistry:login:alexrivers";

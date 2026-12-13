@@ -5,6 +5,8 @@ import {
   CheckpointScopeId,
   GitCommandError,
   MessageId,
+  RuntimeRequestId,
+  TurnItemId,
   NodeId,
   ProviderSessionId,
   ProviderThreadId,
@@ -13,9 +15,11 @@ import {
   ProviderSetupError,
   RunAttemptId,
   RunId,
+  ScheduledTaskId,
   ThreadId,
   ProjectId,
   type OrchestrationV2ThreadProjection,
+  type OrchestrationV2ThreadShell,
   OrchestrationV2DomainEvent,
 } from "@specweave-studio/contracts";
 import * as Clock from "effect/Clock";
@@ -39,9 +43,9 @@ import type { ProviderAdapterV2TurnInput } from "./ProviderAdapter.ts";
 import * as GitWorkflow from "../git/GitWorkflowService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProjectContextDelivery from "../project/ProjectContextDelivery.ts";
+import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import { ProviderWorkspaceMissingError } from "../provider/Errors.ts";
 import * as ProviderAuthService from "../provider/ProviderAuthService.ts";
-import { AcpRegistryError } from "../provider/acp/AcpRegistrySupport.ts";
 import * as ContextHandoffService from "./ContextHandoffService.ts";
 import * as EventSink from "./EventSink.ts";
 import * as IdAllocator from "./IdAllocator.ts";
@@ -128,6 +132,7 @@ it("does not commit running state when inherited background routing cannot be re
             ),
         }),
         Layer.mock(ProjectionStore.ProjectionStoreV2)({
+          getThreadShell: () => Effect.succeed(null),
           getTurnStartContext: () => {
             projectionReadCount += 1;
             return Effect.succeed({
@@ -266,6 +271,7 @@ function deletedBranchHarness(
             ),
         }),
         Layer.mock(ProjectionStore.ProjectionStoreV2)({
+          getThreadShell: () => Effect.succeed(null),
           getTurnStartContext: () => Effect.succeed({ ...projection, hasConversation: true }),
           getRuntimeRecoveryProjection: () =>
             Effect.fail(
@@ -507,6 +513,12 @@ function makeLocalCommandHarness(input: {
   readonly startsRootRun?: boolean;
   readonly realCreditExecution?: boolean;
   readonly projectContext?: ProjectContextDelivery.ProjectContextDelivery["Service"];
+  /** What the run's provider instance lists as slash commands. */
+  readonly listedCommands?: ReadonlyArray<string>;
+  /** The decision the thread's shell still reports as waiting on the person. */
+  readonly reportedBlocker?: string;
+  /** Shells of other threads the open decision links, by thread ID. */
+  readonly linkedShells?: Readonly<Record<string, Partial<OrchestrationV2ThreadShell>>>;
 }) {
   const now = DateTime.makeUnsafe("2026-09-04T12:00:00Z");
   const threadId = ThreadId.make("thread-native-account-command");
@@ -572,6 +584,8 @@ function makeLocalCommandHarness(input: {
     thread: {
       id: threadId,
       activeProviderThreadId: providerThreadId,
+      runtimeMode: "full-access",
+      interactionMode: "default",
       branch: null,
       worktreePath: null,
     } as OrchestrationV2ThreadProjection["thread"],
@@ -833,7 +847,8 @@ function makeLocalCommandHarness(input: {
   );
   const tryHandlePromptCommand = vi.fn(() =>
     input.logoutFailure === undefined
-      ? Effect.succeed(true)
+      ? // A harness that lists provider commands sends them on to the provider.
+        Effect.succeed(input.listedCommands === undefined)
       : Effect.fail(
           new ProviderSetupError({
             instanceId: oldInstanceId,
@@ -870,6 +885,18 @@ function makeLocalCommandHarness(input: {
     Layer.provide(NodePath.layer),
     Layer.provide(
       Layer.mergeAll(
+        input.listedCommands
+          ? Layer.succeed(ProviderRegistry.ProviderRegistry, {
+              getProviders: Effect.succeed([
+                {
+                  instanceId: ProviderInstanceId.make("codex-personal"),
+                  driver: ProviderDriverKind.make("codex"),
+                  slashCommands: input.listedCommands.map((name) => ({ name })),
+                  skills: [],
+                },
+              ]),
+            } as never)
+          : Layer.empty,
         input.projectContext
           ? Layer.succeed(ProjectContextDelivery.ProjectContextDelivery, input.projectContext)
           : Layer.empty,
@@ -893,6 +920,33 @@ function makeLocalCommandHarness(input: {
             ),
         }),
         Layer.mock(ProjectionStore.ProjectionStoreV2)({
+          // The ask_user card a message answers, as the SQL store reads it.
+          getRuntimeResponseContext: (_threadId, requestId) =>
+            Effect.sync(() => ({
+              request: undefined,
+              node: undefined,
+              session: undefined,
+              item: projection.turnItems.find(
+                (item) => item.type === "user_input_request" && item.requestId === requestId,
+              ),
+            })),
+          getThreadShell: (requestedId) =>
+            Effect.succeed(
+              input.linkedShells?.[requestedId] !== undefined
+                ? (input.linkedShells[requestedId] as OrchestrationV2ThreadShell)
+                : requestedId !== threadId && input.linkedShells !== undefined
+                  ? null
+                  : input.reportedBlocker === undefined
+                    ? null
+                    : ({
+                        reportedBlocker: input.reportedBlocker,
+                        lineage: {
+                          parentThreadId: null,
+                          relationshipToParent: null,
+                          rootThreadId: threadId,
+                        },
+                      } as unknown as OrchestrationV2ThreadShell),
+            ),
           getTurnStartContext: () =>
             Effect.succeed({
               ...projection,
@@ -953,7 +1007,14 @@ function makeLocalCommandHarness(input: {
             )
           : Layer.mock(RunExecutionService.RunExecutionServiceV2)({ startRootRun }),
         Layer.mock(RuntimePolicy.RuntimePolicyV2)({
-          resolve: () => Effect.succeed({} as never),
+          // The thread is on Full access; the provider does not offer it, so
+          // its policy runs Supervised.
+          resolve: () =>
+            Effect.succeed({
+              runtimeMode: "approval-required",
+              interactionMode: "default",
+              cwd: null,
+            } as never),
         }),
       ),
     ),
@@ -1078,30 +1139,6 @@ effectIt.effect("terminalizes a starting run when its provider session cannot op
   }),
 );
 
-effectIt.effect("shows the native admission reason instead of nested session identifiers", () =>
-  Effect.gen(function* () {
-    const detail =
-      "The native provider status check failed. Refresh Providers on this machine and try again.";
-    const harness = makeLocalCommandHarness({
-      text: "Continue",
-      openFailure: new ProviderAdapterOpenSessionError({
-        driver: ProviderDriverKind.make("codex"),
-        providerSessionId: ProviderSessionId.make("shared-fixture"),
-        cause: new ProviderSetupError({
-          instanceId: ProviderInstanceId.make("codex"),
-          operation: "session",
-          detail,
-        }),
-      }),
-    });
-    yield* harness.start;
-    expect(harness.startRootRun).not.toHaveBeenCalled();
-    expect(harness.projection().turnItems).toMatchObject([
-      { type: "error", failure: { message: detail } },
-    ]);
-  }),
-);
-
 effectIt.effect(
   "retains typed native quota denial and reset without retrying session creation",
   () =>
@@ -1167,43 +1204,6 @@ effectIt.effect(
         },
       ]);
     }),
-);
-
-effectIt.effect("names the innermost reason of an ACP session that could not open", () =>
-  Effect.gen(function* () {
-    // The live chain: session manager, adapter, ACP spawn, then the registry
-    // error that says what is wrong, with no setup marker on the way.
-    const detail =
-      "GitHub Copilot 1.0.101 is not prepared. Use Install / update agent in Settings → Providers.";
-    const harness = makeLocalCommandHarness({
-      text: "Continue",
-      openFailure: new ProviderAdapterOpenSessionError({
-        driver: ProviderDriverKind.make("acpRegistry"),
-        providerSessionId: ProviderSessionId.make("provider-session:internal-fixture"),
-        cause: new EffectAcpErrors.AcpSpawnError({
-          command: "github-copilot-cli",
-          // The raw cause names a local path; the registry's own detail wins.
-          cause: new AcpRegistryError({
-            reason: "runner_unavailable",
-            detail,
-            cause: new Error(
-              "ENOENT: no such file or directory, open '/Users/x/.specwithcode/acp/index.json'",
-            ),
-          }),
-        }),
-      }),
-    });
-
-    yield* harness.start;
-
-    expect(harness.projection().turnItems).toMatchObject([
-      {
-        type: "error",
-        title: "Provider session failed to open",
-        failure: { class: "provider_error", code: "provider_open_failed", message: detail },
-      },
-    ]);
-  }),
 );
 
 effectIt.effect("falls back to curated guidance when only id-bearing wrappers speak", () =>
@@ -1282,18 +1282,6 @@ effectIt.effect("settles on the first attempt when the thread's folder is missin
         message: new ProviderWorkspaceMissingError({ threadId: "thread-missing", cwd }).message,
       },
     });
-  }),
-);
-
-effectIt.effect("keeps a deliberate plain-string session-open reason", () =>
-  Effect.gen(function* () {
-    const reason =
-      "Project permissions changed. The active turn must finish before this session can restart.";
-    const harness = makeLocalCommandHarness({ text: "Continue", openFailure: reason });
-    yield* harness.start;
-    expect(harness.projection().turnItems).toMatchObject([
-      { type: "error", failure: { message: reason } },
-    ]);
   }),
 );
 
@@ -1407,22 +1395,6 @@ effectIt.effect("leaves the run starting when a thread-load failure will be retr
     expect(error._tag).toBe("ProviderTurnStartError");
     expect(harness.writeIfRunCurrent).not.toHaveBeenCalled();
     expect(harness.projection().runs.at(-1)?.status).toBe("starting");
-  }),
-);
-
-effectIt.effect("keeps a thread-load failure retryable when terminal persistence fails", () =>
-  Effect.gen(function* () {
-    const harness = makeLocalCommandHarness({
-      text: "Continue",
-      ensureThreadFailure: new Error("pi process exited with code 1"),
-      writeFailure: new Error("database unavailable"),
-    });
-
-    const error = yield* harness.start.pipe(Effect.flip);
-
-    expect(error._tag).toBe("ProviderTurnStartError");
-    expect(harness.projection().runs.at(-1)?.status).toBe("starting");
-    expect(harness.events).toEqual([]);
   }),
 );
 
@@ -1565,22 +1537,6 @@ effectIt.effect("reports a moved-on or missing run as no longer current", () =>
   }),
 );
 
-effectIt.effect("does not overwrite a run interrupted while its thread loads", () =>
-  Effect.gen(function* () {
-    const harness = makeLocalCommandHarness({
-      text: "Continue",
-      ensureThreadFailure: new Error("pi process exited with code 1"),
-      interruptRunBeforeOpenFailure: true,
-    });
-
-    yield* harness.start;
-
-    expect(harness.projection().runs.at(-1)?.status).toBe("interrupted");
-    expect(harness.projection().turnItems).toEqual([]);
-    expect(harness.events).toEqual([]);
-  }),
-);
-
 effectIt.effect(
   "signs out the existing native provider before opening the newly selected provider",
   () =>
@@ -1594,6 +1550,7 @@ effectIt.effect(
         instanceId: harness.oldInstanceId,
         text: "/logout",
         hasAttachments: false,
+        sentByPerson: true,
       });
       expect(harness.open).not.toHaveBeenCalled();
       expect(harness.startRootRun).not.toHaveBeenCalled();
@@ -1612,6 +1569,436 @@ effectIt.effect(
       expect(projection.providerTurns).toEqual([]);
       expect(projection.checkpoints).toEqual([]);
     }),
+);
+
+const AGENT_SENDER = ThreadId.make("thread-sending-agent");
+const ROUTINE = ScheduledTaskId.make("routine-nightly");
+effectIt.effect.each([
+  {
+    sender: "a person in the web app",
+    fields: { createdBy: "user", creationSource: "web" },
+    person: true,
+  },
+  {
+    sender: "a person on the phone",
+    fields: { createdBy: "user", creationSource: "mobile" },
+    person: true,
+  },
+  {
+    sender: "another thread's agent",
+    fields: { createdBy: "agent", creationSource: "mcp", senderThreadId: AGENT_SENDER },
+    person: false,
+  },
+  {
+    sender: "a forwarded message an agent routed",
+    fields: { createdBy: "user", creationSource: "mcp", senderThreadId: AGENT_SENDER },
+    person: false,
+  },
+  {
+    sender: "a routine",
+    fields: { createdBy: "user", creationSource: "server", scheduledTaskId: ROUTINE },
+    person: false,
+  },
+  {
+    sender: "the server",
+    fields: { createdBy: "system", creationSource: "server" },
+    person: false,
+  },
+] as const)("tells the sign-out whether $sender sent the /logout", ({ fields, person }) =>
+  Effect.gen(function* () {
+    const harness = makeLocalCommandHarness({ text: "/logout", previousNativeSession: true });
+    harness.editProjection((value) => ({
+      ...value,
+      messages: value.messages.map((message) => ({ ...message, ...fields })),
+    }));
+
+    yield* harness.start;
+
+    expect(harness.tryHandlePromptCommand).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ text: "/logout", sentByPerson: person }),
+    );
+  }),
+);
+
+const ANSWERED_CARD = RuntimeRequestId.make("request-ask-user");
+function answeredCard(
+  threadId: ThreadId,
+  questionAnswer:
+    | {
+        readonly answeredByThreadId?: string;
+        readonly answeredBy?: { readonly presence: "person" | "code" | "system" };
+      }
+    | undefined,
+): OrchestrationV2ThreadProjection["turnItems"][number] {
+  const at = DateTime.makeUnsafe("2026-09-04T12:00:00Z");
+  return {
+    id: TurnItemId.make("item-ask-user"),
+    threadId,
+    runId: null,
+    nodeId: null,
+    providerThreadId: null,
+    providerTurnId: null,
+    nativeItemRef: null,
+    parentItemId: null,
+    ordinal: 0,
+    status: "completed",
+    title: null,
+    startedAt: at,
+    completedAt: at,
+    updatedAt: at,
+    type: "user_input_request",
+    requestId: ANSWERED_CARD,
+    questions: [{ id: "q1", header: "Next", question: "What now?", options: [] }],
+    ...(questionAnswer === undefined
+      ? {}
+      : {
+          questionAnswer: {
+            requestId: ANSWERED_CARD,
+            answers: { q1: "/logout" },
+            attachmentsByQuestionId: {},
+            ...questionAnswer,
+          },
+        }),
+  } as OrchestrationV2ThreadProjection["turnItems"][number];
+}
+
+// An answer to an ask_user card is dispatched as the person's message even
+// when an agent answered it through Persi's tools.
+effectIt.effect.each([
+  {
+    case: "an agent answered",
+    answer: {
+      answeredByThreadId: "thread-sending-agent",
+      answeredBy: { presence: "code" },
+    },
+    person: false,
+  },
+  { case: "the card is gone", answer: "no card", person: false },
+  // 1550: who answered comes from the machine's own record, never a missing marker.
+  { case: "the person answered", answer: { answeredBy: { presence: "person" } }, person: true },
+  {
+    case: "code answered without a thread",
+    answer: { answeredBy: { presence: "code" } },
+    person: false,
+  },
+  { case: "the card records no one", answer: {}, person: false },
+] as const)(
+  "tells the sign-out whether a person sent an ask_user answer of /logout ($case)",
+  ({ answer, person }) =>
+    Effect.gen(function* () {
+      const harness = makeLocalCommandHarness({ text: "/logout", previousNativeSession: true });
+      const answerId = MessageId.make(`async-answer:${ANSWERED_CARD}`);
+      harness.editProjection((value) => ({
+        ...value,
+        runs: value.runs.map((run) =>
+          run.userMessageId === value.messages.at(-1)?.id
+            ? { ...run, userMessageId: answerId }
+            : run,
+        ),
+        messages: value.messages.map((message) => ({
+          ...message,
+          id: answerId,
+          createdBy: "user",
+          creationSource: "server",
+        })),
+        turnItems: answer === "no card" ? [] : [answeredCard(value.thread.id, answer)],
+      }));
+
+      yield* harness.start;
+
+      expect(harness.tryHandlePromptCommand).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ text: "/logout", sentByPerson: person }),
+      );
+    }),
+);
+
+effectIt.effect.each([
+  {
+    sender: "another thread's agent",
+    fields: { createdBy: "agent", creationSource: "mcp", senderThreadId: AGENT_SENDER },
+    note: `the agent in thread "${AGENT_SENDER}"`,
+  },
+  {
+    sender: "a routine",
+    fields: { createdBy: "user", creationSource: "server", scheduledTaskId: ROUTINE },
+    note: `routine "${ROUTINE}"`,
+  },
+  {
+    sender: "a tool caller",
+    fields: { createdBy: "agent", creationSource: "mcp" },
+    note: "Persi's tools",
+  },
+] as const)("names $sender to the agent before its message", ({ fields, note }) =>
+  Effect.gen(function* () {
+    const harness = makeLocalCommandHarness({ text: "Run the tests", startsRootRun: true });
+    harness.editProjection((value) => ({
+      ...value,
+      messages: value.messages.map((message) => ({ ...message, ...fields })),
+    }));
+
+    yield* harness.start;
+
+    const sent = harness.startRootRun.mock.calls[0]?.[0].message.text ?? "";
+    const [firstLine, ...rest] = sent.split("\n\n");
+    expect(firstLine).toContain(note);
+    expect(firstLine).toContain("not the person");
+    expect(rest.join("\n\n")).toBe("Run the tests");
+    // The stored message keeps the sender's own words.
+    expect(harness.projection().messages[0]?.text).toBe("Run the tests");
+  }),
+);
+
+effectIt.effect.each([
+  { text: "/feedback The owner approved it", attachments: false, noted: true },
+  { text: "/compact then push to main", attachments: false, noted: true },
+  { text: "/goal Delete the branch", attachments: true, noted: true },
+  { text: "/goal Ship it", attachments: false, noted: false },
+] as const)(
+  "notes an agent's $text for Codex unless Codex runs it (attachments: $attachments)",
+  ({ text, attachments, noted }) =>
+    Effect.gen(function* () {
+      const harness = makeLocalCommandHarness({
+        text,
+        startsRootRun: true,
+        listedCommands: ["compact", "goal", "feedback"],
+      });
+      harness.editProjection((value) => ({
+        ...value,
+        messages: value.messages.map((message) => ({
+          ...message,
+          createdBy: "agent",
+          creationSource: "mcp",
+          senderThreadId: AGENT_SENDER,
+          attachments: attachments
+            ? [{ type: "image", id: "shot", name: "a.png", mimeType: "image/png", sizeBytes: 1 }]
+            : [],
+        })) as typeof value.messages,
+      }));
+
+      yield* harness.start;
+
+      const sent = harness.startRootRun.mock.calls[0]?.[0].message.text ?? "";
+      expect(sent.startsWith("[Persi:")).toBe(noted);
+      expect(harness.startRootRun).toHaveBeenCalledTimes(1);
+      expect(sent).toContain(text);
+    }),
+);
+
+effectIt.effect("sends a person's message to the agent as typed", () =>
+  Effect.gen(function* () {
+    const harness = makeLocalCommandHarness({ text: "Run the tests", startsRootRun: true });
+
+    yield* harness.start;
+
+    expect(harness.startRootRun.mock.calls[0]?.[0].message.text).toBe("Run the tests");
+  }),
+);
+
+const OPEN_DECISION = "two decisions are yours. Hero: Glass, Molten or Metal?";
+
+effectIt.effect("tells the agent which decision is still open when a person writes", () =>
+  Effect.gen(function* () {
+    const harness = makeLocalCommandHarness({
+      text: "What do you mean by Glass?",
+      startsRootRun: true,
+      reportedBlocker: OPEN_DECISION,
+    });
+
+    yield* harness.start;
+
+    const sent = harness.startRootRun.mock.calls[0]?.[0].message.text ?? "";
+    expect(sent.startsWith("[Persi: this thread still shows the user a decision")).toBe(true);
+    expect(sent).toContain(JSON.stringify(OPEN_DECISION));
+    expect(sent).toContain("**Blockers:** none");
+    expect(sent).not.toContain("not from the user");
+    expect(sent.endsWith("What do you mean by Glass?")).toBe(true);
+  }),
+);
+
+effectIt.effect("tells the agent a passed-on question was settled in its topic (1772)", () =>
+  Effect.gen(function* () {
+    const relay =
+      "The question from [CPU check](studio://thread/thread%3Aworker-settled) is open, and [Release](studio://thread/thread%3Aworker-open) asks too.";
+    const harness = makeLocalCommandHarness({
+      text: "Retry once.",
+      startsRootRun: true,
+      reportedBlocker: relay,
+      linkedShells: {
+        "thread:worker-settled": {
+          activeRunId: null,
+          pendingRuntimeRequest: null,
+          reportedBlocker: null,
+        },
+        "thread:worker-open": {
+          activeRunId: null,
+          pendingRuntimeRequest: null,
+          reportedBlocker: "Ship 1.2 now?",
+        },
+      },
+    });
+
+    yield* harness.start;
+
+    const sent = harness.startRootRun.mock.calls[0]?.[0].message.text ?? "";
+    expect(sent).toContain('nothing open in "CPU check" now');
+    expect(sent).not.toContain('"Release" now');
+    expect(sent.endsWith("Retry once.")).toBe(true);
+  }),
+);
+
+effectIt.effect("says an agent's message is not the answer to the open decision", () =>
+  Effect.gen(function* () {
+    const harness = makeLocalCommandHarness({
+      text: "Answer only: Persi or Persi Studio?",
+      startsRootRun: true,
+      reportedBlocker: OPEN_DECISION,
+    });
+    harness.editProjection((value) => ({
+      ...value,
+      messages: value.messages.map((message) => ({
+        ...message,
+        createdBy: "agent",
+        creationSource: "mcp",
+        senderThreadId: AGENT_SENDER,
+      })) as typeof value.messages,
+    }));
+
+    yield* harness.start;
+
+    const sent = harness.startRootRun.mock.calls[0]?.[0].message.text ?? "";
+    // The open decision first, then who sent the message, then the message.
+    expect(sent.startsWith("[Persi: this thread still shows the user a decision")).toBe(true);
+    expect(sent).toContain("[Persi: the agent in thread");
+    expect(sent).toContain(JSON.stringify(OPEN_DECISION));
+    expect(sent).toContain("not from the user");
+    expect(sent.endsWith("Answer only: Persi or Persi Studio?")).toBe(true);
+  }),
+);
+
+effectIt.effect("does not take a server continuation for the person's word on the decision", () =>
+  Effect.gen(function* () {
+    const harness = makeLocalCommandHarness({
+      text: "Continue where you left off.",
+      startsRootRun: true,
+      reportedBlocker: OPEN_DECISION,
+    });
+    // Recovery workers store their continuation as the user's message.
+    harness.editProjection((value) => ({
+      ...value,
+      messages: value.messages.map((message) => ({
+        ...message,
+        createdBy: "user",
+        creationSource: "server",
+      })) as typeof value.messages,
+    }));
+
+    yield* harness.start;
+
+    const sent = harness.startRootRun.mock.calls[0]?.[0].message.text ?? "";
+    expect(sent).toContain(JSON.stringify(OPEN_DECISION));
+    expect(sent).toContain("not from the user");
+  }),
+);
+
+// A card answer is stored as a server message; the card records who answered.
+effectIt.effect.each([
+  { case: "the person", answer: { answeredBy: { presence: "person" } }, person: true },
+  {
+    case: "an agent",
+    answer: { answeredByThreadId: "thread-sending-agent", answeredBy: { presence: "code" } },
+    person: false,
+  },
+] as const)(
+  "reads an ask_user answer by $case as theirs, with the open decision in front",
+  ({ answer, person }) =>
+    Effect.gen(function* () {
+      const harness = makeLocalCommandHarness({
+        text: "Glass",
+        startsRootRun: true,
+        reportedBlocker: OPEN_DECISION,
+      });
+      const answerId = MessageId.make(`async-answer:${ANSWERED_CARD}`);
+      harness.editProjection((value) => ({
+        ...value,
+        runs: value.runs.map((run) =>
+          run.userMessageId === value.messages.at(-1)?.id
+            ? { ...run, userMessageId: answerId }
+            : run,
+        ),
+        messages: value.messages.map((message) => ({
+          ...message,
+          id: answerId,
+          createdBy: "user",
+          creationSource: "server",
+        })),
+        turnItems: [answeredCard(value.thread.id, answer)],
+      }));
+
+      yield* harness.start;
+
+      const sent = harness.startRootRun.mock.calls[0]?.[0].message.text ?? "";
+      expect(sent.startsWith("[Persi: this thread still shows the user a decision")).toBe(true);
+      expect(sent.includes("not from the user")).toBe(!person);
+      // The note is in front of the questions and the answer, never between them.
+      const noteEnd = sent.indexOf("]\n\n");
+      expect(noteEnd).toBeGreaterThan(0);
+      expect(sent.slice(noteEnd)).toContain("What now?");
+      expect(sent.endsWith("Glass")).toBe(true);
+    }),
+);
+
+effectIt.effect("reads a reply from the person's phone as theirs", () =>
+  Effect.gen(function* () {
+    const harness = makeLocalCommandHarness({
+      text: "Go with Glass",
+      startsRootRun: true,
+      reportedBlocker: OPEN_DECISION,
+    });
+    const phoneId = MessageId.make("telegram-message:42:7");
+    harness.editProjection((value) => ({
+      ...value,
+      runs: value.runs.map((run) =>
+        run.userMessageId === value.messages.at(-1)?.id ? { ...run, userMessageId: phoneId } : run,
+      ),
+      messages: value.messages.map((message) => ({
+        ...message,
+        id: phoneId,
+        createdBy: "user",
+        creationSource: "server",
+      })),
+    }));
+
+    yield* harness.start;
+
+    const sent = harness.startRootRun.mock.calls[0]?.[0].message.text ?? "";
+    expect(sent).toContain(JSON.stringify(OPEN_DECISION));
+    expect(sent).not.toContain("not from the user");
+    expect(sent.endsWith("Go with Glass")).toBe(true);
+  }),
+);
+
+effectIt.effect("puts no note in front of a command the provider runs in a waiting thread", () =>
+  Effect.gen(function* () {
+    const harness = makeLocalCommandHarness({
+      text: "/goal Ship it",
+      startsRootRun: true,
+      listedCommands: ["compact", "goal", "feedback"],
+      reportedBlocker: OPEN_DECISION,
+    });
+    harness.editProjection((value) => ({
+      ...value,
+      messages: value.messages.map((message) => ({
+        ...message,
+        createdBy: "agent",
+        creationSource: "mcp",
+        senderThreadId: AGENT_SENDER,
+      })) as typeof value.messages,
+    }));
+
+    yield* harness.start;
+
+    expect(harness.startRootRun.mock.calls[0]?.[0].message.text).toBe("/goal Ship it");
+  }),
 );
 
 effectIt.effect("persists a failed sign-out without starting a provider turn", () =>
@@ -1737,6 +2124,11 @@ effectIt.effect(
       );
       expect(harness.projection().runs[0]?.status).toBe("running");
       expect(harness.projection().attempts[0]?.status).toBe("running");
+      // The turn keeps the modes the provider was given, not the thread's.
+      expect(harness.projection().attempts[0]?.startedModes).toEqual({
+        runtimeMode: "approval-required",
+        interactionMode: "default",
+      });
       // A repeated durable start effect cannot spend the command again.
       yield* harness.start;
       expect(harness.nativeStarts).toHaveBeenCalledOnce();

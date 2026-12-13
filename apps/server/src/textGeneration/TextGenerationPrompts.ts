@@ -203,7 +203,7 @@ export function buildBranchNamePrompt(input: BranchNamePromptInput) {
             "Return the complete branch name, following the user's naming instructions. No prefix or suffix will be added.",
           ]
         : [
-            "Keep it short and specific (2-6 words), in lowercase with hyphen-separated words.",
+            "Keep it short and specific: 3 to 5 words and at most 40 characters that name the subject (for example card-answer-provenance), in lowercase with hyphen-separated words. A semantic prefix, when asked for, is outside that count.",
             ...(input.naming?.mode === "semantic"
               ? [
                   "Include a semantic prefix and a slash in the branch name, for example feat/add-search, fix/login-error, refactor/auth, docs/setup, or chore/update-deps. Choose the prefix that best describes the work.",
@@ -213,6 +213,7 @@ export function buildBranchNamePrompt(input: BranchNamePromptInput) {
                 ]),
           ]),
       "If images are attached, use them as primary context for visual/UI issues.",
+      "The user message is a task for another agent. Do not do it or answer it, and do not read files or run commands: only name the branch for it.",
     ],
     message: input.message,
     attachments: input.attachments,
@@ -242,7 +243,7 @@ export interface ThreadTitlePromptInput {
 
 // Keep shared editorial rules in these two prompts in sync. Regeneration
 // intentionally adds guidance for thread history and the previous title.
-const INITIAL_THREAD_TITLE_PROMPT = `Generate a title that will help the user recognize this SpecWithCode thread weeks later.
+const INITIAL_THREAD_TITLE_PROMPT = `Generate a title that will help the user recognize this Persi thread weeks later.
 Return JSON with keys title and needsRefinement.
 Set needsRefinement to true only if the subject is still unknown, such as an unresolved link, "fix this", or an unexplained attachment. Otherwise set it to false.
 
@@ -271,7 +272,7 @@ Editorial rules:
 - If a linked PR or issue cannot be read, fall back to the user's stated action plus its number, such as "Take Over PR 8588". This is the one case where a PR or issue number belongs in the title.`;
 
 function regenerateThreadTitlePrompt(previousTitle: string): string {
-  return `Regenerate the title for an existing SpecWithCode thread so the user can recognize it weeks later.
+  return `Regenerate the title for an existing Persi thread so the user can recognize it weeks later.
 The previous title was ${JSON.stringify(previousTitle)}.
 Return JSON with keys title and needsRefinement. Set needsRefinement to false.
 

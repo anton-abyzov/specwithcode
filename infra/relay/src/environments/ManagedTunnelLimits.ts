@@ -1,15 +1,20 @@
-import { and, eq, isNotNull, lt } from "drizzle-orm";
+import { and, eq, gt, isNotNull, isNull, lt, or, sum } from "drizzle-orm";
 import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
-import type { RelayManagedTunnelPolicy } from "@specweave-studio/contracts/relay";
+import {
+  RelayEnvironmentLinkLimitDetail,
+  type RelayManagedTunnelPolicy,
+} from "@specweave-studio/contracts/relay";
 
 import * as RelayConfiguration from "../Config.ts";
 import * as RelayDb from "../db.ts";
 import * as ConnectAccounts from "./ConnectAccounts.ts";
 import {
   relayConnectAccounts,
+  relayConnectEntitlements,
   relayConnectPromos,
   relayManagedTunnelLimits,
 } from "../persistence/schema.ts";
@@ -27,6 +32,13 @@ export type ManagedTunnelLimitSource = typeof ManagedTunnelLimitSource.Type;
 /** Why a new managed machine was refused. */
 export const ManagedTunnelLimitReason = Schema.Literals(["account_limit", "service_capacity"]);
 export type ManagedTunnelLimitReason = typeof ManagedTunnelLimitReason.Type;
+
+/**
+ * A narrower reason than the wire's two: the kill switch is on, or the shared
+ * free pool is full. Clients that do not know it still read the reason.
+ */
+export const ManagedTunnelLimitDetail = RelayEnvironmentLinkLimitDetail;
+export type ManagedTunnelLimitDetail = typeof ManagedTunnelLimitDetail.Type;
 
 export class ManagedTunnelLimitPersistenceError extends Schema.TaggedError<ManagedTunnelLimitPersistenceError>()(
   "ManagedTunnelLimitPersistenceError",
@@ -50,9 +62,11 @@ export class ManagedTunnelLimitExceeded extends Schema.TaggedError<ManagedTunnel
     /** The account's limit and its tunnels in use, whichever cap was hit. */
     maxTunnels: Schema.Number,
     activeTunnels: Schema.Number,
-    /** Set for `service_capacity`: the global cap and the total in use. */
+    /** Set for `service_capacity`: the cap that was hit and the total in use. */
     globalCap: Schema.optionalKey(Schema.Number),
     globalActiveTunnels: Schema.optionalKey(Schema.Number),
+    /** Which service limit refused it, when it was not the total cap. */
+    detail: Schema.optionalKey(ManagedTunnelLimitDetail),
   },
 ) {
   override get message(): string {
@@ -69,6 +83,43 @@ export interface ResolvedManagedTunnelLimit {
    */
   readonly maxTunnels: number | null;
   readonly source: ManagedTunnelLimitSource;
+  /**
+   * How many of `maxTunnels` are free or founder links, which share the free
+   * pool. Unset reads as all of them (older callers and tests).
+   */
+  readonly freeTunnels?: number;
+  /** Extra links from current entitlements, already included in `maxTunnels`. */
+  readonly paidTunnels?: number;
+}
+
+/** limit = override, else max(founder, free) + paid. */
+export function combineManagedTunnelLimit(input: {
+  readonly override: { readonly maxTunnels: number; readonly unlimited: boolean } | undefined;
+  readonly founderLimit: number | undefined;
+  readonly freeLimit: number;
+  readonly paidLinks: number;
+}): ResolvedManagedTunnelLimit {
+  if (input.override !== undefined) {
+    return input.override.unlimited
+      ? { maxTunnels: null, source: "override", freeTunnels: 0, paidTunnels: 0 }
+      : {
+          maxTunnels: input.override.maxTunnels,
+          source: "override",
+          freeTunnels: 0,
+          paidTunnels: 0,
+        };
+  }
+  const base = Math.max(input.founderLimit ?? 0, input.freeLimit);
+  const paid = Math.max(0, input.paidLinks);
+  return {
+    maxTunnels: base + paid,
+    source:
+      input.founderLimit !== undefined && input.founderLimit >= input.freeLimit
+        ? "founder"
+        : "free",
+    freeTunnels: base,
+    paidTunnels: paid,
+  };
 }
 
 /** The client-facing form of a resolved limit: finite or explicitly unlimited. */
@@ -116,16 +167,23 @@ export const make = Effect.gen(function* () {
         .where(eq(relayManagedTunnelLimits.userId, input.userId))
         .limit(1)
         .pipe(Effect.mapError(fail));
-      const override = overrides[0];
-      if (override !== undefined) {
-        if (override.unlimited === true) {
-          return { maxTunnels: null, source: "override" } as const;
-        }
+      const overrideRow = overrides[0];
+      if (overrideRow !== undefined && overrideRow.unlimited !== true) {
         // A malformed finite override fails closed rather than falling back.
-        if (!Number.isSafeInteger(override.maxTunnels) || override.maxTunnels < 0) {
+        if (!Number.isSafeInteger(overrideRow.maxTunnels) || overrideRow.maxTunnels < 0) {
           return yield* fail("Invalid finite tunnel override");
         }
-        return { maxTunnels: override.maxTunnels, source: "override" } as const;
+      }
+      if (overrideRow !== undefined) {
+        return combineManagedTunnelLimit({
+          override: {
+            maxTunnels: overrideRow.maxTunnels,
+            unlimited: overrideRow.unlimited === true,
+          },
+          founderLimit: undefined,
+          freeLimit,
+          paidLinks: 0,
+        });
       }
       const founders = yield* db
         .select({ maxTunnels: relayConnectPromos.founderTunnelLimit })
@@ -139,30 +197,43 @@ export const make = Effect.gen(function* () {
         )
         .limit(1)
         .pipe(Effect.mapError(fail));
-      const founder = founders[0];
-      if (founder !== undefined) {
-        return { maxTunnels: founder.maxTunnels, source: "founder" } as const;
-      }
       // The seat is granted only after a managed link succeeds, so an account
       // without one gets the founder limit while it would still be granted:
       // grants are open and seats remain.
-      const openPromos = yield* db
-        .select({ maxTunnels: relayConnectPromos.founderTunnelLimit })
-        .from(relayConnectPromos)
+      const founderLimit =
+        founders[0]?.maxTunnels ??
+        (yield* db
+          .select({ maxTunnels: relayConnectPromos.founderTunnelLimit })
+          .from(relayConnectPromos)
+          .where(
+            and(
+              eq(relayConnectPromos.id, ConnectAccounts.FOUNDERS_PROMO_ID),
+              eq(relayConnectPromos.grantsOpen, true),
+              lt(relayConnectPromos.seatsGranted, relayConnectPromos.seatCap),
+            ),
+          )
+          .limit(1)
+          .pipe(Effect.mapError(fail)))[0]?.maxTunnels;
+      const now = DateTime.formatIso(yield* DateTime.now);
+      const paid = yield* db
+        .select({ extraLinks: sum(relayConnectEntitlements.extraLinks) })
+        .from(relayConnectEntitlements)
         .where(
           and(
-            eq(relayConnectPromos.id, ConnectAccounts.FOUNDERS_PROMO_ID),
-            eq(relayConnectPromos.grantsOpen, true),
-            lt(relayConnectPromos.seatsGranted, relayConnectPromos.seatCap),
+            eq(relayConnectEntitlements.userId, input.userId),
+            or(
+              isNull(relayConnectEntitlements.periodEnd),
+              gt(relayConnectEntitlements.periodEnd, now),
+            ),
           ),
         )
-        .limit(1)
         .pipe(Effect.mapError(fail));
-      const openPromo = openPromos[0];
-      if (openPromo !== undefined) {
-        return { maxTunnels: openPromo.maxTunnels, source: "founder" } as const;
-      }
-      return { maxTunnels: freeLimit, source: "free" } as const;
+      return combineManagedTunnelLimit({
+        override: undefined,
+        founderLimit,
+        freeLimit,
+        paidLinks: Number(paid[0]?.extraLinks ?? 0),
+      });
     }),
   });
 });

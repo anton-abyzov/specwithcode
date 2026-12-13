@@ -311,7 +311,7 @@ export const DesignReuse = Schema.Struct({
   tokens: NonNegativeInt,
   components: NonNegativeInt,
   modes: Schema.Array(Schema.String.check(Schema.isMaxLength(120))).check(Schema.isMaxLength(12)),
-  /** The import proposal waiting for review in Settings > Design systems, if one was made. */
+  /** The import proposal waiting for review in Settings > Projects > Design systems, if one was made. */
   proposalId: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(80))),
   foundAt: Schema.String,
 });
@@ -810,7 +810,10 @@ export const DESIGN_WORKBOOK_SHEET_JSON_CHARS = 30 * 1024 * 1024;
  */
 export const DesignSaveWorkbookInput = Schema.Struct({
   path: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(1024)),
-  sheetJson: Schema.String.check(Schema.isMinLength(2), Schema.isMaxLength(DESIGN_WORKBOOK_SHEET_JSON_CHARS)),
+  sheetJson: Schema.String.check(
+    Schema.isMinLength(2),
+    Schema.isMaxLength(DESIGN_WORKBOOK_SHEET_JSON_CHARS),
+  ),
   expectedRevision: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128)),
 });
 export type DesignSaveWorkbookInput = typeof DesignSaveWorkbookInput.Type;

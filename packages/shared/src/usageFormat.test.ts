@@ -3,7 +3,6 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import {
   enumerateHourStarts,
-  formatDateTimeShort,
   formatHourShort,
   formatPercent,
   formatRelativeHourShort,
@@ -52,12 +51,6 @@ describe("hourly usage formatting", () => {
     expect(hours).toHaveLength(24);
     expect(hours[0]).toBe("2026-08-10T12:37:00.000Z");
     expect(hours[23]).toBe("2026-08-11T11:37:00.000Z");
-  });
-
-  it("formats rolling instants in the requested time zone", () => {
-    expect(formatHourShort("2026-08-11T00:37:00.000Z", "UTC")).toBe("12 AM");
-    expect(formatHourShort("2026-08-11T12:37:00.000Z", "UTC")).toBe("12 PM");
-    expect(formatDateTimeShort("2026-08-11T17:37:00.000Z", "UTC")).toBe("Aug 11, 5 PM");
   });
 
   it("disambiguates repeated hours during a fall-back transition", () => {

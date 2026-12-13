@@ -75,3 +75,42 @@ export function isProjectWindow(): boolean {
     return false;
   }
 }
+
+/**
+ * True in a desktop window that shows one installed page. Such a window runs
+ * no workspace: no sidebar, no background work and no main-window duties.
+ */
+export function isArtifactAppWindow(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    return window.desktopBridge?.getWindowRole?.() === "artifact-app";
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * True in a desktop window that shows one machine's screen (1519). Like an
+ * installed page's window it runs no workspace and has no main-window duties.
+ */
+export function isScreenViewerWindow(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    return window.desktopBridge?.getWindowRole?.() === "screen-viewer";
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * True in the quick pop-up's window (1678): one conversation and a slim bar, no
+ * sidebar, no background work and no main-window duties.
+ */
+export function isQuickAskWindow(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    return window.desktopBridge?.getWindowRole?.() === "quick-ask";
+  } catch {
+    return false;
+  }
+}

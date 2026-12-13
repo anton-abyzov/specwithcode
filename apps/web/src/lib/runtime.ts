@@ -35,16 +35,20 @@ type RuntimeLayerSource =
   | ReturnType<typeof ManagedRelayLayer.layer>
   | ReturnType<typeof RelayAdmin.layer>;
 
-const primaryHttpRuntime = ManagedRuntime.make(
-  PrimaryEnvironmentHttpClient.layer.pipe(Layer.provide(PrimaryEnvironmentHttpLayer.layer)),
-);
+// The runtime holds only the transport. Each request gets the API client for
+// the service's address as it is now, so a service that came back on another
+// port is reached without reloading the window.
+const primaryHttpRuntime = ManagedRuntime.make(PrimaryEnvironmentHttpLayer.layer);
+const currentPrimaryClient = PrimaryEnvironmentHttpClient.makeCurrentAddressClient();
+const provideCurrentPrimaryClient =
+  PrimaryEnvironmentHttpClient.provideCurrentAddressClient(currentPrimaryClient);
 
 export type PrimaryHttpEffectRunner = <A, E>(
   effect: Effect.Effect<A, E, PrimaryEnvironmentHttpClient.PrimaryEnvironmentHttpClient>,
 ) => Promise<A>;
 
 const livePrimaryHttpRunner: PrimaryHttpEffectRunner = (effect) =>
-  primaryHttpRuntime.runPromise(effect);
+  primaryHttpRuntime.runPromise(provideCurrentPrimaryClient(effect));
 
 let primaryHttpRunner = livePrimaryHttpRunner;
 

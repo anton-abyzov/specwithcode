@@ -7,6 +7,7 @@ import { installThreadNotifications } from "./methods/threadNotifications.ts";
 import { installKeepAwake } from "./methods/keepAwake.ts";
 import { commandLineTool } from "./methods/commandLineTool.ts";
 import { installComputerUse } from "./methods/computerUse.ts";
+import { installScreenShare } from "./methods/screenShare.ts";
 import { installServiceUpdates } from "./methods/serviceUpdates.ts";
 import { requestManagedUpdateConsent } from "./methods/managedUpdates.ts";
 import { getClientSettings, setClientSettings } from "./methods/clientSettings.ts";
@@ -79,6 +80,15 @@ import {
   setSnapShotAnimationDestination,
   setSnapShotShortcutSuppressed,
 } from "./methods/snapShot.ts";
+import {
+  checkQuickAskShortcut,
+  getQuickAskState,
+  hideQuickAsk,
+  openQuickAskInApp,
+  setQuickAskExpanded,
+  setQuickAskHeld,
+  showQuickAsk,
+} from "./methods/quickEntry.ts";
 import * as PreviewIpc from "./methods/preview.ts";
 import {
   clearClipboardIfText,
@@ -91,8 +101,17 @@ import {
   takeLegacyLocalStorage,
 } from "./methods/legacyLocalStorage.ts";
 import { startFileDrag } from "./methods/fileDrag.ts";
+import { takeOpenRequests } from "./methods/openFile.ts";
 import { printDocumentPdf } from "./methods/documentPdf.ts";
 import { openProjectWindow } from "./methods/projectWindow.ts";
+import {
+  artifactAppPermissions,
+  artifactAppPower,
+  getArtifactApp,
+  installArtifactApp,
+  listArtifactApps,
+  uninstallArtifactApp,
+} from "./methods/artifactApps.ts";
 import { installVoice } from "./methods/voice.ts";
 import { getWslState, setWslBackendEnabled, setWslDistro, setWslOnly } from "./methods/wsl.ts";
 
@@ -103,6 +122,7 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   yield* installKeepAwake();
   yield* ipc.handle(commandLineTool);
   yield* installComputerUse();
+  yield* installScreenShare();
   yield* installVoice();
   yield* installServiceUpdates();
   yield* ipc.handle(requestManagedUpdateConsent);
@@ -137,6 +157,13 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   yield* ipc.handle(setSnapShotAnimationDestination);
   yield* ipc.handle(dismissSnapShotAnimation);
   yield* ipc.handle(acknowledgeSnapShot);
+  yield* ipc.handle(getQuickAskState);
+  yield* ipc.handle(checkQuickAskShortcut);
+  yield* ipc.handle(showQuickAsk);
+  yield* ipc.handle(hideQuickAsk);
+  yield* ipc.handle(setQuickAskExpanded);
+  yield* ipc.handle(setQuickAskHeld);
+  yield* ipc.handle(openQuickAskInApp);
   yield* ipc.handle(setConnectionCatalog);
   yield* ipc.handle(clearConnectionCatalog);
 
@@ -177,7 +204,14 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   yield* ipc.handle(closeSystemSettingsHelper);
   yield* ipc.handle(pasteAsText);
   yield* ipc.handle(openProjectWindow);
+  yield* ipc.handle(installArtifactApp);
+  yield* ipc.handle(uninstallArtifactApp);
+  yield* ipc.handle(listArtifactApps);
+  yield* ipc.handle(getArtifactApp);
+  yield* ipc.handle(artifactAppPermissions);
+  yield* ipc.handle(artifactAppPower);
   yield* ipc.handle(startFileDrag);
+  yield* ipc.handle(takeOpenRequests);
   yield* ipc.handle(printDocumentPdf);
   yield* ipc.handle(probeRemoteEditors);
   yield* ipc.handle(getUpdateState);

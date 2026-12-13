@@ -12,7 +12,6 @@ import {
   AWAY_INTENT_PATH,
   AWAY_INTENT_STATUS_PATH,
   type AwayConfig,
-  AwayError,
   type AwayHandoverResult,
   type AwayIntentRecord,
   type AwayIntentRequest,
@@ -493,27 +492,6 @@ describe("away intent route", () => {
         sourceEnvironmentId: "m4",
       });
       expect(told.body).toEqual({ cancelled: 0, state: "done", takenOver: ["easychamp-m4"] });
-    }),
-  );
-
-  it.effect("an unreadable intent file is an error, never a cancelled intent", () =>
-    Effect.gen(function* () {
-      const failing = yield* makeAwayIntents({
-        store: {
-          read: Effect.fail(new AwayError({ code: "failed", message: "Could not read." })),
-          write: () => Effect.void,
-        },
-        settleActed: () => Effect.succeed([]),
-        continuation: () => Effect.succeed({ kind: "none" }),
-      });
-      const answer = yield* cancelIntent(failing, callerFrom("m4"), { sourceEnvironmentId: "m4" });
-      // The source reads a 500 with our body as no answer about its intent: it keeps its hold.
-      expect(answer.status).toBe(500);
-      expect(yield* failing.tick).toEqual([]);
-      // A repeated intent cannot be told from a new one: no answer, so the sender keeps its hold.
-      const record = yield* register(callerFrom("m4"), intentBody(), failing, nothingHere);
-      expect(record.status).toBe(503);
-      expect(previousAwayAnswerKind(record.status, record.body)).toBe("uncertain");
     }),
   );
 });

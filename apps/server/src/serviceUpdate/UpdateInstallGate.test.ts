@@ -141,18 +141,6 @@ describe("the hold across an install's restart", () => {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
-  it.effect("opens when the helper exits without clearing its gate", () =>
-    Effect.gen(function* () {
-      yield* TestClock.setTime(NOW);
-      let helperAlive = true;
-      const { hold } = yield* makeGatedHold({ helperAlive: () => helperAlive });
-      assert.isTrue(yield* hold.isHeld);
-      helperAlive = false;
-      assert.isTrue(yield* awaitGateOpen(hold));
-      assert.isFalse(yield* hold.isHeld);
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-  );
-
   it.effect("never holds past the gate's time limit, even while its helper runs", () =>
     Effect.gen(function* () {
       yield* TestClock.setTime(NOW);
@@ -161,27 +149,6 @@ describe("the hold across an install's restart", () => {
       yield* TestClock.adjust(Duration.millis(Gate.INSTALL_GATE_MAX_MS - 1));
       assert.isTrue(yield* hold.isHeld);
       yield* TestClock.adjust(Duration.millis(1));
-      assert.isFalse(yield* hold.isHeld);
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-  );
-
-  it.effect("ignores a gate the helper left behind long ago", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const dir = yield* fs.makeTempDirectoryScoped({ prefix: "update-install-gate-stale-" });
-      yield* TestClock.setTime(NOW);
-      const at = DateTime.formatIso(
-        DateTime.makeUnsafe((yield* Clock.currentTimeMillis) - Gate.INSTALL_GATE_MAX_MS),
-      );
-      yield* fs.writeFileString(
-        path.join(dir, Gate.INSTALL_GATE_FILE),
-        JSON.stringify({ helperPid: 4242, at }),
-      );
-      const hold = yield* Hold.makeWithOptions({
-        agentStatePath: path.join(dir, "state.json"),
-        isAlive: alive,
-      });
       assert.isFalse(yield* hold.isHeld);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );

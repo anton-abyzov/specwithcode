@@ -4,7 +4,6 @@ import * as Schema from "effect/Schema";
 import {
   MIN_SCHEDULED_TASK_INTERVAL_MS,
   ScheduledTaskDeleteInput,
-  ScheduledTaskRunnerInfo,
   ScheduledTaskSchedule,
   ScheduledTaskSetEnabledInput,
   ScheduledTaskUpsertSchedule,
@@ -104,16 +103,5 @@ describe("a routine's runner and the revision a change was made against", () => 
     const decode = Schema.decodeUnknownSync(ScheduledTaskSetEnabledInput);
     expect(() => decode({ id: "routine", enabled: true, expectedRevision: -1 })).toThrow();
     expect(() => decode({ id: "routine", enabled: true, expectedRevision: 1.5 })).toThrow();
-  });
-
-  it("names the machine that runs a routine and whether it is this one", () => {
-    const decode = Schema.decodeUnknownSync(ScheduledTaskRunnerInfo);
-    expect(decode({ environmentId: "env-a", label: null, revision: 2, here: false })).toEqual({
-      environmentId: "env-a",
-      label: null,
-      revision: 2,
-      here: false,
-    });
-    expect(() => decode({ environmentId: "env-a", revision: 2 })).toThrow();
   });
 });

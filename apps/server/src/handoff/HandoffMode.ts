@@ -73,6 +73,7 @@ import {
 } from "./handoffNote.ts";
 import { SLEEP_MOVES_NOTHING } from "./HandoffAutoContinue.ts";
 import * as HandoffModeStore from "./HandoffModeStore.ts";
+import { NO_FOLDER_HERE } from "./handoffPreflight.ts";
 import {
   acquireLease,
   applyConfigPatch,
@@ -111,6 +112,11 @@ export interface SideEffectInput {
 /** Who asks to continue a replica here: an agent needs more shown than the user. */
 export interface HandoffContinueHereOptions {
   readonly byAgent?: boolean;
+  /** Mode ceiling when an agent calls studio_thread_continue_here: never exceed the caller. */
+  readonly callerLimits?: {
+    readonly runtimeMode: import("@specweave-studio/contracts").RuntimeMode;
+    readonly interactionMode: import("@specweave-studio/contracts").ProviderInteractionMode;
+  };
 }
 
 /** What a window is shown of the transfer records: this machine's own moves and their batches. */
@@ -538,10 +544,16 @@ export const make = Effect.gen(function* () {
           message: PERSONAL_ASSISTANT_PRIVATE_MESSAGE,
         });
       }
+      // A project with no folder has no checkout to hand off yet (1647).
+      const projectRoot = project.value.workspaceRoot;
+      if (projectRoot === null) {
+        if (reason !== "manual" && reason !== "handoff") return null;
+        return yield* new HandoffModeError({ code: "invalid", message: NO_FOLDER_HERE });
+      }
       // A thread in a worktree set is checkpointed in the set's first member.
       const cwd =
         shell.worktreePath === null
-          ? project.value.workspaceRoot
+          ? projectRoot
           : yield* Effect.promise(() => checkpointFolder(shell.worktreePath!));
       const written = yield* Effect.tryPromise({
         try: () => writeCheckpoint({ cwd, threadId }),

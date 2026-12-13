@@ -102,6 +102,7 @@ function makeCodexMaintenanceResolver(sharedHomePath: string) {
       args: ["update"],
       isCommandPath: isCodexStandaloneCommandPath,
       env: { CODEX_HOME: sharedHomePath },
+      fallback: false,
     },
   });
 }
@@ -158,13 +159,19 @@ export const CodexDriver: ProviderDriver<CodexSettings, CodexDriverEnv> = {
       const processEnv = mergeNativeSubscriptionEnvironment(environment, process.env, "codex");
       const homeLayout = yield* resolveCodexHomeLayout(config);
       const continuationIdentity = codexContinuationIdentity(homeLayout);
-      const stampIdentity = withInstanceIdentity({
+      const withIdentity = withInstanceIdentity({
         instanceId,
         driverKind: DRIVER_KIND,
         displayName,
         accentColor,
         continuationGroupKey: continuationIdentity.continuationKey,
       });
+      // Codex keeps this sign-in in its own home (`codex login` / `codex logout`),
+      // which the app does not run, so the row says where to change it.
+      const stampIdentity: typeof withIdentity = (snapshot) => {
+        const stamped = withIdentity(snapshot);
+        return { ...stamped, auth: { ...stamped.auth, signOut: "external" } };
+      };
       yield* materializeCodexShadowHome(homeLayout).pipe(
         Effect.mapError(
           (cause) =>
@@ -359,23 +366,29 @@ export const CodexDriver: ProviderDriver<CodexSettings, CodexDriverEnv> = {
           Effect.provideService(Path.Path, pathService),
         );
       }
-      const consumeResetCredit: NonNullable<ProviderInstance["consumeResetCredit"]> = () =>
+      const consumeResetCredit: NonNullable<ProviderInstance["consumeResetCredit"]> = (creditId) =>
         resetCreditCoordinator
-          .redeem(accountKey, (idempotencyKey) =>
-            Effect.gen(function* () {
-              const { client } = yield* withCodexAppServerClient({
-                binaryPath: effectiveConfig.binaryPath,
-                homePath: effectiveConfig.homePath,
-                launchArgs: resolveCodexLaunchArgs(effectiveConfig.launchArgs, processEnv),
-                // Account-level request; any directory serves, same as the status probe.
-                cwd: process.cwd(),
-                environment: processEnv,
-              });
-              const response = yield* client.request("account/rateLimitResetCredit/consume", {
-                idempotencyKey,
-              });
-              return response.outcome;
-            }).pipe(Effect.scoped, Effect.timeout("20 seconds")),
+          .redeem(
+            accountKey,
+            (idempotencyKey) =>
+              Effect.gen(function* () {
+                const { client } = yield* withCodexAppServerClient({
+                  binaryPath: effectiveConfig.binaryPath,
+                  homePath: effectiveConfig.homePath,
+                  launchArgs: resolveCodexLaunchArgs(effectiveConfig.launchArgs, processEnv),
+                  // Account-level request; any directory serves, same as the status probe.
+                  cwd: process.cwd(),
+                  environment: processEnv,
+                });
+                const response = yield* client.request("account/rateLimitResetCredit/consume", {
+                  idempotencyKey,
+                  // The reset the person confirmed; without it Codex picks the next one.
+                  ...(creditId ? { creditId } : {}),
+                });
+                return response.outcome;
+              }).pipe(Effect.scoped, Effect.timeout("20 seconds")),
+            undefined,
+            creditId ?? "",
           )
           .pipe(
             Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),

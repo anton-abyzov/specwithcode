@@ -31,6 +31,8 @@ export interface ProviderAuthFlowContext {
   readonly callbackMode?: "server" | "client";
   /** The GitHub host the person picked (GitHub Copilot only). */
   readonly host?: string;
+  /** Change account: start a fresh credential choice instead of reusing the current one. */
+  readonly fresh?: boolean;
   readonly setInteraction: (
     interaction: ProviderAuthInteraction,
     respond?: (response: ProviderAuthResponse) => Effect.Effect<void, ProviderSetupError>,
@@ -79,7 +81,8 @@ export const make = Effect.fn("ProviderAuthFlow.make")(function* (options: {
     ProviderAuthService.ProviderAuthController["credentialBinding"]
   >;
   readonly methods: Effect.Effect<ReadonlyArray<ProviderAuthMethod>, ProviderSetupError>;
-  readonly defaultMethodId?: string;
+  /** Read at each start, so a method changed since (in a terminal, in settings) is the one used. */
+  readonly defaultMethodId?: string | (() => string | undefined);
   /** Stored account profiles can change the advertised methods after auth/logout. */
   readonly refreshMethodsAfterAuth?: boolean;
   /** Fail with ProviderSetupError containing safe text for the user, never native token data. */
@@ -87,7 +90,11 @@ export const make = Effect.fn("ProviderAuthFlow.make")(function* (options: {
     methodId: string,
     context: ProviderAuthFlowContext,
   ) => Effect.Effect<void, ProviderSetupError, Scope.Scope>;
-  readonly logout: Effect.Effect<void | string, ProviderSetupError>;
+  readonly logout:
+    | Effect.Effect<void | string, ProviderSetupError>
+    | ((
+        options: ProviderAuthService.ProviderAuthLogoutOptions,
+      ) => Effect.Effect<void | string, ProviderSetupError>);
   readonly timeoutMs?: number;
   readonly copilotCanInstallAgent?: boolean;
   /** Sign-ins this machine already has (GitHub Copilot only), shown on the sign-in step. */
@@ -159,16 +166,22 @@ export const make = Effect.fn("ProviderAuthFlow.make")(function* (options: {
     ),
     // Keep the last known methods when a refresh fails or is interrupted.
     Effect.catch((error) =>
-      SubscriptionRef.update(snapshot, (current) => ({
-        ...current,
-        state: {
-          ...current.state,
-          methods: current.state.methods ?? [],
-          message: error.detail,
-          // The message no longer describes a refusal, so neither does the state.
-          refusal: error.refusal,
-        },
-      })),
+      SubscriptionRef.update(snapshot, (current) => {
+        // The message no longer describes a refusal, so neither does the state.
+        // The key is left out, never set to undefined: the wire codec cannot
+        // encode an undefined value, and the client then lost the whole state
+        // ("The environment request failed.", Gemini CLI on m1, December 4, 2026).
+        const { refusal: _previousRefusal, ...state } = current.state;
+        return {
+          ...current,
+          state: {
+            ...state,
+            methods: current.state.methods ?? [],
+            message: error.detail,
+            ...(error.refusal === undefined ? {} : { refusal: error.refusal }),
+          },
+        };
+      }),
     ),
   );
   yield* refreshMethods.pipe(Effect.forkIn(scope));
@@ -275,7 +288,15 @@ export const make = Effect.fn("ProviderAuthFlow.make")(function* (options: {
           );
         }),
       ),
-    start: (owner, stopSessions = Effect.void, selectedMethodId, returnUrl, callbackMode, host) =>
+    start: (
+      owner,
+      stopSessions = Effect.void,
+      selectedMethodId,
+      returnUrl,
+      callbackMode,
+      host,
+      fresh,
+    ) =>
       lock.withPermit(
         Effect.gen(function* () {
           if (operation === "auth" && active?.owner === owner) return snapshot.value.state;
@@ -315,7 +336,11 @@ export const make = Effect.fn("ProviderAuthFlow.make")(function* (options: {
           flow.fiber = yield* Effect.gen(function* () {
             const methods = yield* options.methods;
             yield* publish(flow, { methods });
-            const methodId = selectedMethodId ?? options.defaultMethodId ?? methods[0]?.id;
+            const defaultMethodId =
+              typeof options.defaultMethodId === "function"
+                ? options.defaultMethodId()
+                : options.defaultMethodId;
+            const methodId = selectedMethodId ?? defaultMethodId ?? methods[0]?.id;
             if (!methodId || !methods.some((method) => method.id === methodId))
               return yield* new ProviderSetupError({
                 instanceId: options.instanceId,
@@ -329,6 +354,7 @@ export const make = Effect.fn("ProviderAuthFlow.make")(function* (options: {
               ...(returnUrl ? { returnUrl } : {}),
               ...(callbackMode ? { callbackMode } : {}),
               ...(host ? { host } : {}),
+              ...(fresh ? { fresh } : {}),
               setInteraction: (interaction, respond, complete) =>
                 Effect.gen(function* () {
                   if (active !== flow) return;
@@ -503,7 +529,7 @@ export const make = Effect.fn("ProviderAuthFlow.make")(function* (options: {
         operation = "idle";
         return snapshot.value.state;
       }).pipe(Effect.uninterruptible),
-    logout: (stopSessions) =>
+    logout: (stopSessions, logoutOptions = {}) =>
       Effect.gen(function* () {
         const flow = yield* lock.withPermit(
           Effect.gen(function* () {
@@ -523,7 +549,9 @@ export const make = Effect.fn("ProviderAuthFlow.make")(function* (options: {
           if (flow?.responseFiber) yield* Fiber.interrupt(flow.responseFiber);
           if (flow?.fiber) yield* Fiber.interrupt(flow.fiber);
           yield* stopSessions.pipe(Effect.ensuring(stopOwnedSessions));
-          const message = yield* options.logout;
+          const message = yield* typeof options.logout === "function"
+            ? options.logout(logoutOptions)
+            : options.logout;
           if (options.refreshMethodsAfterAuth) yield* refreshMethods;
           return message;
         }).pipe(Effect.exit);

@@ -194,7 +194,7 @@ const watchedPullRequestDetail = (input: {
   },
   projectId: input.projectId,
   projectTitle: "Watch wake",
-  workspaceRoot: "/workspace/watch",
+  workspaceRoot: `/workspace/${input.projectId}`,
   repository: "anton-abyzov/specwithcode",
   number: input.number,
   title: "Watched pull request",
@@ -228,8 +228,27 @@ const seedProject = (input: {
   readonly defaultModelSelection: ModelSelection | null;
   readonly createdAt: string;
 }) =>
-  Effect.flatMap(ProjectStore.ProjectStoreV2, (projects) =>
-    projects.apply({
+  Effect.gen(function* () {
+    // Tests in one layer share a store, and many seed a project in the same real folder
+    // (the checkout). One live project per folder, as the app keeps it: an earlier test's
+    // project in that folder is retired first.
+    const projects = yield* ProjectStore.ProjectStoreV2;
+    const holder = yield* projects.findActiveByWorkspaceRoot(input.workspaceRoot);
+    if (Option.isSome(holder) && holder.value.projectId !== input.projectId)
+      yield* projects.apply({
+        sequence: 0,
+        eventId: EventId.make(`seed-retire:${holder.value.projectId}:${input.projectId}`),
+        aggregateKind: "project",
+        aggregateId: holder.value.projectId,
+        occurredAt: input.createdAt,
+        commandId: null,
+        causationEventId: null,
+        correlationId: null,
+        metadata: {},
+        type: "project.deleted",
+        payload: { projectId: holder.value.projectId, deletedAt: input.createdAt },
+      });
+    return yield* projects.apply({
       sequence: 0,
       eventId: EventId.make(`seed:${input.projectId}`),
       aggregateKind: "project",
@@ -249,8 +268,8 @@ const seedProject = (input: {
         createdAt: input.createdAt,
         updatedAt: input.createdAt,
       },
-    }),
-  );
+    });
+  });
 
 /** Explicit project setup for thread-command fixtures that only need admission. */
 const seedThreadProject = (projectId: ProjectId) =>
@@ -1136,6 +1155,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
           threadId,
           requestId,
           answers: { color: " " },
+          answeredBy: { presence: "person", route: "own-app" },
         })
         .pipe(Effect.result);
       assert.equal(invalid._tag, "Failure");
@@ -1149,6 +1169,8 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
         threadId,
         requestId,
         answers: { color: "  Blue  " },
+        // The person in this machine's own app; kept on the card (1550).
+        answeredBy: { presence: "person" as const, route: "own-app" as const },
       };
       const accepted = yield* orchestrator.dispatch(command);
       const repeated = yield* orchestrator.dispatch(command);
@@ -1166,6 +1188,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
           answers: command.answers,
           attachmentsByQuestionId: {},
           questionTextById: { color: "Which color?" },
+          answeredBy: command.answeredBy,
         });
       }
       assert.equal(answered.messages.length, 1);
@@ -1294,6 +1317,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
         commandId: CommandId.make("runtime-dismiss-question-command"),
         threadId: dismissed.threadId,
         requestId: dismissed.requestId,
+        answeredBy: { presence: "person", route: "own-app" },
       });
       const dismissedProjection = yield* orchestrator.getThreadProjection(dismissed.threadId);
       assert.equal(dismissedProjection.runtimeRequests[0]?.status, "resolved");
@@ -2386,6 +2410,86 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
       assert.isUndefined(yield* watchOf);
       const { messages } = yield* orchestrator.getThreadRecords(threadId, ["messages"]);
       assert.deepEqual(messages, []);
+
+      const keys = [7, 8].map((number) => ({ ...key, number }));
+      for (const pr of keys) {
+        yield* orchestrator.dispatch({
+          type: "thread.pull-request.watch",
+          commandId: CommandId.make(`pr-watch-merge-start-${pr.number}`),
+          threadId,
+          ...pr,
+          watching: true,
+          link: {
+            url: `https://github.com/anton-abyzov/specwithcode/pull/${pr.number}`,
+            source: "agent",
+          },
+        });
+        yield* orchestrator.dispatch({
+          type: "thread.pull-request-link.sync",
+          commandId: CommandId.make(`pr-watch-merge-seen-${pr.number}`),
+          threadId,
+          ...pr,
+          stack: null,
+          snapshot: {
+            state: "merged",
+            title: "Merged work",
+            headBranch: "feature",
+            baseBranch: "main",
+            isDraft: false,
+            mergedAt: "2026-12-01T00:00:00Z",
+            updatedAt: "2026-12-01T00:00:00Z",
+            syncedAt: "2026-12-01T00:00:01Z",
+          },
+        });
+      }
+      const linked = (yield* orchestrator.getThreadShell(threadId))?.pullRequests ?? [];
+      const elected = linked.find((pr) => pr.number === 7)?.watch;
+      if (elected === undefined) throw new Error("expected an elected watch");
+      const outcome = {
+        type: "thread.pull-request-watch.sync" as const,
+        threadId,
+        ...key,
+        watch: null,
+        finishMergedDelivery: true as const,
+        wake: {
+          messageId: MessageId.make("pr-watch-merged-wake"),
+          text: "Check increment closure",
+          notification: {
+            source: { kind: "monitor" as const },
+            outcome: "updated" as const,
+            summary: "Merged",
+          },
+        },
+      };
+      const refused = yield* orchestrator
+        .dispatch({
+          ...outcome,
+          commandId: CommandId.make("pr-watch-merged-stale"),
+          startedAt: "2026-11-01T00:00:00Z",
+        })
+        .pipe(Effect.flip);
+      assert.equal(refused._tag, "OrchestratorDispatchError");
+      assert.equal(
+        (yield* orchestrator.getThreadShell(threadId))?.pullRequests?.filter((pr) => pr.watch)
+          .length,
+        2,
+      );
+      yield* orchestrator.dispatch({
+        ...outcome,
+        commandId: CommandId.make("pr-watch-merged-accepted"),
+        startedAt: elected.startedAt,
+      });
+      assert.equal(
+        (yield* orchestrator.getThreadShell(threadId))?.pullRequests?.filter((pr) => pr.watch)
+          .length,
+        0,
+      );
+      const mergedRecords = yield* orchestrator.getThreadRecords(threadId, ["messages"]);
+      assert.equal(
+        mergedRecords.messages.filter((message) => message.notification?.summary === "Merged")
+          .length,
+        1,
+      );
     }),
   );
 
@@ -3058,7 +3162,8 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
       yield* seedProject({
         projectId,
         title: "Watch wake",
-        workspaceRoot: "/workspace/watch",
+        // Each mode is its own project, and no two live projects share a folder.
+        workspaceRoot: `/workspace/${projectId}`,
         defaultModelSelection: null,
         createdAt: "2026-10-01T00:00:00.000Z",
       });
@@ -3408,7 +3513,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
           commandId: CommandId.make(`restart-${status}-continuation`),
           threadId,
           messageId: MessageId.make(`restart-${status}-continuation`),
-          text: "Note: the SpecWithCode server restarted.",
+          text: "Note: the Persi server restarted.",
           attachments: [],
           modelSelection,
           dispatchMode: { type: "start_immediately" },

@@ -53,6 +53,11 @@ export default defineConfig((ctx) => ({
         path: "apps/web/src/**/*.{tsx,css}",
         instructions: "Hold changed code to the rules in docs/internals/web-ui.md.",
       },
+      {
+        path: "**/*.{test,spec}.{ts,tsx,js,mjs,cjs}",
+        instructions:
+          "Hold added or grown tests to the keep bar in docs/internals/testing.md. Ask to delete, fold or move down a layer the ones that fail it; ask for a new test only when you can name the regression it catches and why existing checks miss it.",
+      },
     ],
   },
   knowledge_base: {
@@ -60,6 +65,7 @@ export default defineConfig((ctx) => ({
       filePatterns: [
         { files: "docs/internals/effect-services.md", applyTo: "{apps,packages,infra}/**/*.ts" },
         { files: "docs/internals/web-ui.md", applyTo: "apps/web/src/**/*.{tsx,css}" },
+        { files: "docs/internals/testing.md", applyTo: "**/*.{test,spec}.{ts,tsx,js,mjs,cjs}" },
       ],
     },
   },

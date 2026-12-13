@@ -7,13 +7,13 @@ import {
   WsStorageCleanupRpcGroup,
   type AuthEnvironmentScope,
   type StorageCleanupPlan,
+  type StorageReclaim,
 } from "@specweave-studio/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as RpcTest from "effect/rpc/RpcTest";
 
 import * as Authorization from "./auth/RpcAuthorization.ts";
-import { requiredScopeForRpcMethod } from "./auth/RpcAuthorization.ts";
 import { rpcInstrumentationLayer } from "./observability/RpcInstrumentation.ts";
 import { StorageCleanupService } from "./storageCleanup.ts";
 import * as StorageCleanupRpc from "./storageCleanupRpc.ts";
@@ -59,6 +59,21 @@ const PLAN: StorageCleanupPlan = {
   complete: false,
 };
 
+const RECLAIM: StorageReclaim = {
+  checkedAt: "2026-11-16T12:00:00.000Z",
+  categories: [
+    {
+      key: "backups",
+      heldBytes: 91_000_000_000,
+      safeBytes: 60_000_000_000,
+      safeCount: 4,
+      offered: [],
+      note: null,
+      available: true,
+    },
+  ],
+};
+
 /** A cleanup service that records each call instead of touching any folder. */
 const fakeCleanup = () => {
   const calls: Array<string> = [];
@@ -78,6 +93,15 @@ const fakeCleanup = () => {
         plan: { ...PLAN, items: [PLAN.items[1]!], removableBytes: 0 },
       };
     }),
+    reclaim: Effect.sync(() => {
+      calls.push("reclaim");
+      return RECLAIM;
+    }),
+    runReclaim: (input) =>
+      Effect.sync(() => {
+        calls.push(`runReclaim:${input.category}:${input.offeredPath ?? ""}`);
+        return { removedCount: 4, removedBytes: 60_000_000_000, reclaim: RECLAIM };
+      }),
   });
   return { calls, layer };
 };
@@ -94,15 +118,6 @@ const clientFor = (
       ),
     ),
   );
-
-it("needs the settings write scope for the plan and for Clean up now", () => {
-  expect(requiredScopeForRpcMethod(WS_METHODS.serverGetStorageCleanupPlan)).toBe(
-    AuthSettingsWriteScope,
-  );
-  expect(requiredScopeForRpcMethod(WS_METHODS.serverRunStorageCleanup)).toBe(
-    AuthSettingsWriteScope,
-  );
-});
 
 it.effect("refuses both methods without the settings scope and never reaches the cleanup", () =>
   Effect.gen(function* () {
@@ -121,26 +136,36 @@ it.effect("refuses both methods without the settings scope and never reaches the
       _tag: "EnvironmentAuthorizationError",
       requiredPermission: AuthSettingsWriteScope,
     });
+    expect(yield* client[WS_METHODS.serverGetStorageReclaim]({}).pipe(Effect.flip)).toMatchObject({
+      _tag: "EnvironmentAuthorizationError",
+      requiredPermission: AuthSettingsWriteScope,
+    });
+    expect(
+      yield* client[WS_METHODS.serverRunStorageReclaim]({ category: "worktrees" }).pipe(
+        Effect.flip,
+      ),
+    ).toMatchObject({
+      _tag: "EnvironmentAuthorizationError",
+      requiredPermission: AuthSettingsWriteScope,
+    });
     expect(cleanup.calls).toEqual([]);
   }).pipe(Effect.scoped),
 );
 
-it.effect("returns the service's plan and the result of one cleanup run", () =>
+it.effect("answers the Reclaim view and passes a run's category and offer to the service", () =>
   Effect.gen(function* () {
     const cleanup = fakeCleanup();
     const client = yield* clientFor([AuthSettingsWriteScope], cleanup.layer);
-
-    const plan = yield* client[WS_METHODS.serverGetStorageCleanupPlan]({});
-    expect(plan).toEqual(PLAN);
-    expect(cleanup.calls).toEqual(["plan"]);
-
-    const run = yield* client[WS_METHODS.serverRunStorageCleanup]({});
-    expect(run.removed).toEqual([
-      "/home/me/.specwithcode/worktrees/app/1370-cleanup",
-      "/home/me/.specwithcode/verify/app/.git",
+    expect(yield* client[WS_METHODS.serverGetStorageReclaim]({})).toEqual(RECLAIM);
+    expect(
+      yield* client[WS_METHODS.serverRunStorageReclaim]({
+        category: "scratch",
+        offeredPath: "/home/me/.specwithcode/scratch/evidence",
+      }),
+    ).toMatchObject({ removedCount: 4, removedBytes: 60_000_000_000 });
+    expect(cleanup.calls).toEqual([
+      "reclaim",
+      "runReclaim:scratch:/home/me/.specwithcode/scratch/evidence",
     ]);
-    expect(run.removedBytes).toBe(1_312_000_000);
-    expect(run.plan.items.map((item) => item.reason)).toEqual(["unpushed"]);
-    expect(cleanup.calls).toEqual(["plan", "cleanNow"]);
   }).pipe(Effect.scoped),
 );

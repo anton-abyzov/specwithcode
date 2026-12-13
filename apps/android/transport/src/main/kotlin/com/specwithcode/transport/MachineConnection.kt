@@ -79,6 +79,8 @@ class MachineConnection(
         val ticketReuseMarginSeconds: Long = 30,
         /** Query parameters after `wsTicket` and `orchestrationProtocol`. */
         val clientParameters: List<Pair<String, String>> = DEFAULT_CLIENT_PARAMETERS,
+        /** A phone waiting for its owner's approval asks again this often, not on the growing ladder. */
+        val approvalRetryMillis: Long = 5_000,
         val sleep: suspend (Long) -> Unit = { delay(it) },
         val random: () -> Double = { Random.nextDouble() },
         val now: () -> Instant = Instant::now,
@@ -134,6 +136,10 @@ class MachineConnection(
 
     private val _socket = MutableStateFlow<RpcSocket?>(null)
 
+    /** The live socket and the route it was opened on, read and written as one value. */
+    @Volatile
+    private var live: Pair<RpcSocket, MachineRoute>? = null
+
     /** The live socket, while connected. Subscribe (or resubscribe) on every new value. */
     val socket: StateFlow<RpcSocket?> = _socket.asStateFlow()
 
@@ -165,7 +171,10 @@ class MachineConnection(
             if (!active) return
             active = false
             stopLocked()
-            setStatus(_status.value.copy(state = State.OFFLINE, lastError = null, retryAt = null))
+            // A machine still waiting for this phone's code keeps saying so in the background:
+            // the owner leaves the app to type it, and the code must be there on return.
+            val waiting = _status.value.lastError as? TransportException.AwaitingApproval
+            setStatus(_status.value.copy(state = State.OFFLINE, lastError = waiting, retryAt = null))
         }
     }
 
@@ -229,7 +238,7 @@ class MachineConnection(
         socket.close()
     }
 
-    fun routeOf(socket: RpcSocket): MachineRoute? = if (_socket.value === socket) _status.value.route else null
+    fun routeOf(socket: RpcSocket): MachineRoute? = live?.takeIf { it.first === socket }?.second
 
     /** How requests on the route in use are authorized. */
     suspend fun currentAuth(): Pair<MachineRoute, MachineAuth> {
@@ -266,7 +275,7 @@ class MachineConnection(
         val rejection = sessionRejection(auth, route)
         synchronized(lock) {
             if (gen != generation) return
-            if (rejection is TransportException.TeamRules) {
+            if (rejection is TransportException.TeamRules || rejection is TransportException.AwaitingApproval) {
                 // Not a dead pairing: the next attempt reports the refusal and keeps trying.
                 _socket.value?.close()
                 return
@@ -284,10 +293,78 @@ class MachineConnection(
         return route.httpBase to http.websocketTicket(auth, route.httpBase).ticket
     }
 
+    /**
+     * Runs a request about the machine's devices ("Allow a device") with this phone's best
+     * credential there: Persi Connect's DPoP session first, since only it can approve,
+     * then the direct pairing's bearer token. A typed code is never replayed on another route
+     * after a failure that may have reached the machine. When Connect failed and the direct
+     * answer does not count ([directAnswerCounts]), the Connect failure is what the caller sees.
+     * A call that changes something ([idempotent] false) also stops after a server error or an
+     * unreadable answer: the machine may have used the code before it failed to answer.
+     */
+    suspend fun <T> withDeviceApprovalCredential(
+        directAnswerCounts: (T) -> Boolean = { true },
+        idempotent: Boolean = true,
+        call: suspend (ConnectDevicesCredential, String) -> T,
+    ): T {
+        val status = _status.value
+        val active = status.route
+        if (status.state != State.CONNECTED || active == null) throw TransportException.Unreachable("Offline")
+        var connectFailure: Exception? = null
+        val authorizer = authorizer
+        val route = record.connectRoute
+        if (authorizer != null && route != null) {
+            var refresh = false
+            while (true) {
+                try {
+                    val (credential, key) = authorizer.credential(environmentId, route, refresh)
+                    return call(ConnectDevicesCredential.Dpop(credential.token, key), route.httpBase)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: TransportException) {
+                    // A typed code is never replayed on another route; this phone's own wait
+                    // can't be spoken for by the direct session.
+                    if (e.mayHaveLanded || e is TransportException.AwaitingApproval) throw e
+                    if (!idempotent && e.mayHaveBeenApplied) throw e
+                    val renewable = e is TransportException.NeedsRepair || (e is TransportException.Http && e.status == 401)
+                    if (renewable && !refresh) {
+                        refresh = true
+                        continue
+                    }
+                    if (active.issuer == ConnectAuthorizer.ISSUER) throw e
+                    connectFailure = e
+                    break
+                } catch (e: Exception) {
+                    if (active.issuer == ConnectAuthorizer.ISSUER || !idempotent) throw e
+                    connectFailure = e
+                    break
+                }
+            }
+        }
+        val credential = if (active.issuer == ConnectAuthorizer.ISSUER) null else credentials.credential(active, environmentId)
+        if (credential == null) throw connectFailure ?: TransportException.NeedsRepair()
+        try {
+            val answer = call(ConnectDevicesCredential.Bearer(credential.token), active.httpBase)
+            connectFailure?.let { if (!directAnswerCounts(answer)) throw it }
+            return answer
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // A direct session usually can't approve, so its refusal says nothing about this
+            // phone when Connect was the route that failed.
+            throw connectFailure ?: e
+        }
+    }
+
     /** Posts bytes to a signed URL this machine issued, on the route in use. */
     suspend fun uploadSigned(body: ByteArray, contentType: String, relativeUrl: String) {
         val route = _status.value.route
         if (_status.value.state != State.CONNECTED || route == null) throw TransportException.Unreachable("Offline")
+        http.uploadSigned(body, contentType, relativeUrl, route.httpBase)
+    }
+
+    /** Posts bytes to a signed URL on the [route] that issued it, never a newer one. */
+    suspend fun uploadSigned(body: ByteArray, contentType: String, relativeUrl: String, route: MachineRoute) {
         http.uploadSigned(body, contentType, relativeUrl, route.httpBase)
     }
 
@@ -306,6 +383,7 @@ class MachineConnection(
         loop = null
         backingOff = false
         _socket.value?.let {
+            live = null
             _socket.value = null
             it.close()
         }
@@ -345,6 +423,7 @@ class MachineConnection(
                         return
                     }
                     everConnected = true
+                    live = established.socket to established.route
                     _socket.value = established.socket
                     setStatus(
                         Status(
@@ -360,6 +439,7 @@ class MachineConnection(
                 var rejected: TransportException? = null
                 val stable = synchronized(lock) {
                     if (gen != generation) return
+                    live = null
                     _socket.value = null
                     rejected = rejectedWith
                     rejectedWith = null
@@ -413,7 +493,12 @@ class MachineConnection(
         val delay = synchronized(lock) {
             check(gen)
             val retryAfter = ((error as? TransportException.Http)?.retryAfterSeconds ?: 0L) * 1_000
-            val delay = configuration.retry.delayMillis(maxOf(0, failures - 1), configuration.random(), retryAfter)
+            // Waiting for approval asks again soon, so the phone gets in right after the code is typed.
+            val delay = if (error is TransportException.AwaitingApproval) {
+                configuration.approvalRetryMillis
+            } else {
+                configuration.retry.delayMillis(maxOf(0, failures - 1), configuration.random(), retryAfter)
+            }
             setStatus(_status.value.copy(state = backoffState(), lastError = error, retryAt = configuration.now().plusMillis(delay)))
             backingOff = true
             delay
@@ -441,7 +526,7 @@ class MachineConnection(
         return MachineAuth.Bearer(credential.token)
     }
 
-    /** SpecWithCode Connect first; independently paired direct routes remain a fallback. */
+    /** Persi Connect first; independently paired direct routes remain a fallback. */
     private suspend fun establish(gen: Int): Established {
         val connectRoute = record.connectRoute
         val authorizer = authorizer
@@ -590,6 +675,8 @@ class MachineConnection(
         TransportException.NeedsRepair()
     } catch (e: TransportException.TeamRules) {
         e
+    } catch (e: TransportException.AwaitingApproval) {
+        e
     } catch (e: TransportException.NeedsRepair) {
         e
     } catch (e: CancellationException) {
@@ -606,6 +693,8 @@ class MachineConnection(
         } catch (_: TransportException.NeedsRepair) {
             return sessionRejection(auth, route)
         } catch (e: TransportException.TeamRules) {
+            return e
+        } catch (e: TransportException.AwaitingApproval) {
             return e
         } catch (e: CancellationException) {
             throw e

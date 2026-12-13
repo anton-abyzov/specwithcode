@@ -73,8 +73,12 @@ describe("workflow capability evidence", () => {
   it("never accepts expired or future observations", () => {
     for (const offset of [-60_000, 1])
       expect(
-        check({ inventory: { ...inventory, observedAt: DateTime.formatIso(DateTime.makeUnsafe(now + offset)) } })
-          .checks[0]?.state,
+        check({
+          inventory: {
+            ...inventory,
+            observedAt: DateTime.formatIso(DateTime.makeUnsafe(now + offset)),
+          },
+        }).checks[0]?.state,
       ).toBe("stale");
   });
   it("blocks native denial without borrowing a similarly named server", () => {

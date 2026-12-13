@@ -3,6 +3,7 @@ import type { PhraseCatalog } from "../../phrases";
 /** Which machine the window, the coordinator and its messages are on (1427). */
 export const machineLabelsFr: PhraseCatalog = {
   "Window on {machine}": "Fenêtre sur {machine}",
+  "This window runs on {machine}": "Cette fenêtre s’exécute sur {machine}",
   "{machine}'s coordinator": "Coordinateur de {machine}",
   "Showing {machine}'s coordinator. This window runs on {window}.":
     "Affiche le coordinateur de {machine}. Cette fenêtre tourne sur {window}.",
@@ -27,4 +28,30 @@ export const machineLabelsFr: PhraseCatalog = {
     "Chaque machine garde son propre coordinateur, et les workers de {machine} continuent de tourner. Pour envoyer du travail à {machine} depuis {main}, choisissez Autoriser sur la carte de {machine} dans Réglages > Machines.",
   "Make these one project. Each machine keeps its own coordinator, and the workers on both keep running. Files are not copied.":
     "En faire un seul projet. Chaque machine garde son propre coordinateur, et les workers des deux continuent de tourner. Les fichiers ne sont pas copiés.",
+  // Why the machine menu cannot open a machine (1517).
+  "Could not connect to {machine}. Choose Connect… to try again.":
+    "Impossible de se connecter à {machine}. Choisissez « Connecter… » pour réessayer.",
+  "Waiting for approval: type {code} on {machine} or on a device it allows":
+    "En attente d’approbation : saisissez {code} sur {machine} ou sur un appareil que {machine} autorise",
+  "{machine} is offline on Persi Connect": "{machine} est hors ligne sur Persi Connect",
+  "Choose Connect… to open {machine}": "Choisissez « Connecter… » pour ouvrir {machine}",
+  "Sign in to Persi Connect on this device to open {machine}":
+    "Connectez-vous à Persi Connect sur cet appareil pour ouvrir {machine}",
+  "Away from {machine}? Type the code in Persi on a phone or computer {machine} already allows.":
+    "Loin de {machine} ? Saisissez le code dans Persi sur un téléphone ou un ordinateur que {machine} autorise déjà.",
+  "Away from a machine? Type its code in Persi on a phone or computer that machine already allows.":
+    "Loin d’une machine ? Saisissez son code dans Persi sur un téléphone ou un ordinateur que cette machine autorise déjà.",
+  // Machine hardware specs and live load summary (1610).
+  "{cores} cores": "{cores} cœurs",
+  "{memory} GB RAM": "{memory} Go de RAM",
+  Busy: "Occupée",
+  "Busy: {reasons}": "Occupée : {reasons}",
+  "{count} running · {memory} GB free": "{count} en cours · {memory} Go libres",
+  "{count} running": "{count} en cours",
+  "Idle · {memory} GB free": "Disponible · {memory} Go libres",
+  "No active runs": "Disponible",
+  "low disk ({memory} GB free)": "espace disque faible ({memory} Go libres)",
+  "low memory ({memory} GB free)": "mémoire faible ({memory} Go libres)",
+  "high CPU load ({load}/core)": "charge CPU élevée ({load}/cœur)",
+  "{active}/{cap} active runs": "{active}/{cap} exécutions actives",
 };

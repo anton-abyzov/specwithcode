@@ -1,4 +1,4 @@
-// studio-voice: on-device speech helper for SpecWithCode voice (macOS).
+// studio-voice: on-device speech helper for Persi voice (macOS).
 //
 // Protocol: one JSON object per line on stdin, one JSON reply per line on stdout.
 //   {"id":1,"op":"status"}                          -> {"id":1,"ok":true,"speech":"authorized|denied|restricted|notDetermined","engine":"analyzer|recognizer"}

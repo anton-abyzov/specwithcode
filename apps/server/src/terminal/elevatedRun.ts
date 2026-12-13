@@ -9,7 +9,7 @@
  * the same terminal. sudo ties its ticket to that terminal, so the block's own
  * `sudo` lines find it and no other shell on the machine does. The password is
  * handled only by that short-lived helper on this Mac and wiped immediately: it
- * never enters SpecWithCode's app, server, terminal output, or logs.
+ * never enters Persi's app, server, terminal output, or logs.
  */
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
@@ -183,8 +183,8 @@ function labelCommandLines(command: string): string[] {
   const more = `… ${hidden} more ${hidden === 1 ? "line" : "lines"}`;
   result.push(
     hiddenAdministrator > 0
-      ? `${more}, ${hiddenAdministrator} of them as administrator. Read the whole command in SpecWithCode first.`
-      : `${more}. Read the whole command in SpecWithCode first.`,
+      ? `${more}, ${hiddenAdministrator} of them as administrator. Read the whole command in Persi first.`
+      : `${more}. Read the whole command in Persi first.`,
   );
   return result;
 }
@@ -196,7 +196,7 @@ export function elevationPromptLabel(input: {
   readonly elevation: TerminalElevationRequest;
 }): string {
   const lines = [
-    `SpecWithCode wants to run a command as administrator on ${plainLine(input.machineName, 80)}.`,
+    `Persi wants to run a command as administrator on ${plainLine(input.machineName, 80)}.`,
     "",
   ];
   const thread = plainLine(input.elevation.threadTitle ?? "", 80);
@@ -206,7 +206,7 @@ export function elevationPromptLabel(input: {
   lines.push("", "Command:", ...labelCommandLines(input.command));
   lines.push(
     "",
-    "Used only by this Mac's isolated sudo authentication helper. SpecWithCode's app, server, and logs never see or store it.",
+    "Used only by this Mac's isolated sudo authentication helper. Persi's app, server, and logs never see or store it.",
   );
   return lines.join("\n");
 }
@@ -254,7 +254,7 @@ exec ${shellQuote(tools.env)} -i \\
 on run argv
   set labelText to read POSIX file (item 1 of argv) as «class utf8»
   try
-    set answer to display dialog labelText default answer "" with hidden answer with title "SpecWithCode" buttons {"Cancel", "OK"} default button "OK" giving up after ${ELEVATION_PROMPT_TIMEOUT_SECONDS} with icon caution
+    set answer to display dialog labelText default answer "" with hidden answer with title "Persi" buttons {"Cancel", "OK"} default button "OK" giving up after ${ELEVATION_PROMPT_TIMEOUT_SECONDS} with icon caution
   on error errorText number errorNumber
     if errorNumber is -128 then
       my recordAnswer(item 2 of argv, "cancelled")
@@ -1490,6 +1490,10 @@ run_clean_env() {
     TERM=xterm-256color \\
     "$@"
 }
+# run_isolated and run_isolated_clean record the child's start time with ps -p "$$".
+# The quotes matter: a bare $$ in open's list is read in the forked child, which
+# would record the ps process's own start time and, across a second boundary,
+# make teardown take the live block for a recycled pid and leave it running.
 run_isolated() {
   pidfile="$1"
   grab_tty="$2"
@@ -1500,7 +1504,7 @@ run_isolated() {
       _p5l_set="\${PERL5LIB+1}"; _p5l="\${PERL5LIB-}"
       _pl_set="\${PERLLIB+1}"; _pl="\${PERLLIB-}"
       unset PERL5OPT PERL5LIB PERLLIB PERL5DB PERL5DB_THREADED
-      exec ${perl} -e 'use Fcntl qw(:DEFAULT :flock); use POSIX qw(setpgid tcsetpgrp isatty EPERM); my ($lock, $td, $cf, $wpid, $pidfile, $grab_tty, $ps, $p5os, $p5o, $p5ls, $p5l, $pls, $pl) = splice(@ARGV, 0, 13); setpgid(0, 0); sysopen(my $lf, $lock, O_RDWR | O_NOFOLLOW) or exit 1; flock($lf, LOCK_EX) or exit 1; if (-e $td || -e $cf || !-e $lock || (!kill(0, $wpid) && $! != EPERM)) { exit 1; } my $start = ""; { local $ENV{TZ} = "UTC"; local $ENV{LC_ALL} = "C"; if (-x $ps && open my $pfh, "-|", $ps, "-o", "lstart=", "-p", $$) { my $line = <$pfh>; close $pfh; if ($? == 0 && defined $line) { $line =~ s/^\\s+|\\s+$//g; $line =~ s/\\s+/_/g; $start = $line if $line =~ /^[A-Za-z0-9:._+-]+$/; } } } exit 1 if $start eq ""; open my $f, ">", $pidfile or exit 1; print $f "$$ 1 $start\\n"; close $f or exit 1; close $lf; if ($grab_tty && isatty(0)) { local $SIG{TTOU} = "IGNORE"; tcsetpgrp(0, $$); } $ENV{PERL5OPT} = $p5o if $p5os eq "1"; $ENV{PERL5LIB} = $p5l if $p5ls eq "1"; $ENV{PERLLIB} = $pl if $pls eq "1"; exec @ARGV or exit 127' "$dir/launch.lock" "$dir/teardown" "$dir/cleanup-failed" "$wrapper_pid" "$pidfile" "$grab_tty" ${ps} "$_p5o_set" "$_p5o" "$_p5l_set" "$_p5l" "$_pl_set" "$_pl" "$@"
+      exec ${perl} -e 'use Fcntl qw(:DEFAULT :flock); use POSIX qw(setpgid tcsetpgrp isatty EPERM); my ($lock, $td, $cf, $wpid, $pidfile, $grab_tty, $ps, $p5os, $p5o, $p5ls, $p5l, $pls, $pl) = splice(@ARGV, 0, 13); setpgid(0, 0); sysopen(my $lf, $lock, O_RDWR | O_NOFOLLOW) or exit 1; flock($lf, LOCK_EX) or exit 1; if (-e $td || -e $cf || !-e $lock || (!kill(0, $wpid) && $! != EPERM)) { exit 1; } my $start = ""; { local $ENV{TZ} = "UTC"; local $ENV{LC_ALL} = "C"; if (-x $ps && open my $pfh, "-|", $ps, "-o", "lstart=", "-p", "$$") { my $line = <$pfh>; close $pfh; if ($? == 0 && defined $line) { $line =~ s/^\\s+|\\s+$//g; $line =~ s/\\s+/_/g; $start = $line if $line =~ /^[A-Za-z0-9:._+-]+$/; } } } exit 1 if $start eq ""; open my $f, ">", $pidfile or exit 1; print $f "$$ 1 $start\\n"; close $f or exit 1; close $lf; if ($grab_tty && isatty(0)) { local $SIG{TTOU} = "IGNORE"; tcsetpgrp(0, $$); } $ENV{PERL5OPT} = $p5o if $p5os eq "1"; $ENV{PERL5LIB} = $p5l if $p5ls eq "1"; $ENV{PERLLIB} = $pl if $pls eq "1"; exec @ARGV or exit 127' "$dir/launch.lock" "$dir/teardown" "$dir/cleanup-failed" "$wrapper_pid" "$pidfile" "$grab_tty" ${ps} "$_p5o_set" "$_p5o" "$_p5l_set" "$_p5l" "$_pl_set" "$_pl" "$@"
     )
   else
     return 1
@@ -1510,7 +1514,7 @@ run_isolated_clean() {
   pidfile="$1"
   grab_tty="$2"
   shift 2
-  run_clean_env ${perl} -e 'use Fcntl qw(:DEFAULT :flock); use POSIX qw(setpgid tcsetpgrp isatty EPERM); my ($lock, $td, $cf, $wpid, $pidfile, $grab_tty, $ps) = splice(@ARGV, 0, 7); setpgid(0, 0); sysopen(my $lf, $lock, O_RDWR | O_NOFOLLOW) or exit 1; flock($lf, LOCK_EX) or exit 1; if (-e $td || -e $cf || !-e $lock || (!kill(0, $wpid) && $! != EPERM)) { exit 1; } my $start = ""; { local $ENV{TZ} = "UTC"; local $ENV{LC_ALL} = "C"; if (-x $ps && open my $pfh, "-|", $ps, "-o", "lstart=", "-p", $$) { my $line = <$pfh>; close $pfh; if ($? == 0 && defined $line) { $line =~ s/^\\s+|\\s+$//g; $line =~ s/\\s+/_/g; $start = $line if $line =~ /^[A-Za-z0-9:._+-]+$/; } } } exit 1 if $start eq ""; open my $f, ">", $pidfile or exit 1; print $f "$$ 1 $start\\n"; close $f or exit 1; close $lf; if ($grab_tty && isatty(0)) { local $SIG{TTOU} = "IGNORE"; tcsetpgrp(0, $$); } exec @ARGV or exit 127' "$dir/launch.lock" "$dir/teardown" "$dir/cleanup-failed" "$wrapper_pid" "$pidfile" "$grab_tty" ${ps} "$@"
+  run_clean_env ${perl} -e 'use Fcntl qw(:DEFAULT :flock); use POSIX qw(setpgid tcsetpgrp isatty EPERM); my ($lock, $td, $cf, $wpid, $pidfile, $grab_tty, $ps) = splice(@ARGV, 0, 7); setpgid(0, 0); sysopen(my $lf, $lock, O_RDWR | O_NOFOLLOW) or exit 1; flock($lf, LOCK_EX) or exit 1; if (-e $td || -e $cf || !-e $lock || (!kill(0, $wpid) && $! != EPERM)) { exit 1; } my $start = ""; { local $ENV{TZ} = "UTC"; local $ENV{LC_ALL} = "C"; if (-x $ps && open my $pfh, "-|", $ps, "-o", "lstart=", "-p", "$$") { my $line = <$pfh>; close $pfh; if ($? == 0 && defined $line) { $line =~ s/^\\s+|\\s+$//g; $line =~ s/\\s+/_/g; $start = $line if $line =~ /^[A-Za-z0-9:._+-]+$/; } } } exit 1 if $start eq ""; open my $f, ">", $pidfile or exit 1; print $f "$$ 1 $start\\n"; close $f or exit 1; close $lf; if ($grab_tty && isatty(0)) { local $SIG{TTOU} = "IGNORE"; tcsetpgrp(0, $$); } exec @ARGV or exit 127' "$dir/launch.lock" "$dir/teardown" "$dir/cleanup-failed" "$wrapper_pid" "$pidfile" "$grab_tty" ${ps} "$@"
 }
 reclaim_tty() {
   if [ -x ${perl} ]; then

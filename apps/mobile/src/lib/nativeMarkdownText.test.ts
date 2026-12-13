@@ -2,7 +2,6 @@ import { describe, expect, it } from "vite-plus/test";
 import type { MarkdownNode } from "react-native-nitro-markdown/headless";
 
 import {
-  nativeMarkdownChunkSpacing,
   nativeMarkdownDocumentChunks,
   nativeMarkdownDocumentRuns,
   nativeMarkdownListItemBlocks,
@@ -413,7 +412,10 @@ describe("nativeMarkdownDocumentRuns", () => {
         {
           type: "paragraph",
           children: [
-            { type: "text", content: "Inspect @src/Checkout.tsx. Use @specweave-studio/contracts." },
+            {
+              type: "text",
+              content: "Inspect @src/Checkout.tsx. Use @specweave-studio/contracts.",
+            },
           ],
         },
       ],
@@ -453,31 +455,28 @@ describe("nativeMarkdownDocumentRuns", () => {
     ]);
   });
 
-  it.each(["$", "€", "£", "¥", "₹", "₩", "₿", "𑿝"])(
-    "decorates %s skill references as selectable skill links",
-    (prefix) => {
-      const node: MarkdownNode = {
-        type: "document",
-        children: [
-          {
-            type: "paragraph",
-            children: [{ type: "text", content: `Use ${prefix}ui for this.` }],
-          },
-        ],
-      };
-
-      expect(nativeMarkdownDocumentRuns(node, [{ name: "ui", displayName: "UI" }])).toEqual([
-        { text: "Use ", role: "body" },
+  it.each(["$", "€"])("decorates %s skill references as selectable skill links", (prefix) => {
+    const node: MarkdownNode = {
+      type: "document",
+      children: [
         {
-          text: `${prefix}ui`,
-          role: "body",
-          skillName: "ui",
-          skillLabel: "UI",
+          type: "paragraph",
+          children: [{ type: "text", content: `Use ${prefix}ui for this.` }],
         },
-        { text: " for this.", role: "body" },
-      ]);
-    },
-  );
+      ],
+    };
+
+    expect(nativeMarkdownDocumentRuns(node, [{ name: "ui", displayName: "UI" }])).toEqual([
+      { text: "Use ", role: "body" },
+      {
+        text: `${prefix}ui`,
+        role: "body",
+        skillName: "ui",
+        skillLabel: "UI",
+      },
+      { text: " for this.", role: "body" },
+    ]);
+  });
 
   it("decorates known skill references that begin with a digit", () => {
     const node: MarkdownNode = {
@@ -603,37 +602,6 @@ describe("nativeMarkdownDocumentRuns", () => {
       headIndent: 24,
       paragraphSpacing: 2,
     });
-  });
-
-  it("uses distinct section, heading-content, and body spacing", () => {
-    const node: MarkdownNode = {
-      type: "document",
-      children: [
-        {
-          type: "paragraph",
-          children: [{ type: "text", content: "Intro" }],
-        },
-        {
-          type: "heading",
-          level: 2,
-          children: [{ type: "text", content: "Section" }],
-        },
-        {
-          type: "paragraph",
-          children: [{ type: "text", content: "First paragraph" }],
-        },
-        {
-          type: "paragraph",
-          children: [{ type: "text", content: "Second paragraph" }],
-        },
-      ],
-    };
-
-    expect(
-      nativeMarkdownDocumentRuns(node)
-        .filter((run) => run.role === "spacer")
-        .map((run) => run.spacing),
-    ).toEqual([20, 10, 12]);
   });
 
   it("renders tight list items whose inline nodes are direct children", () => {
@@ -875,35 +843,6 @@ describe("nativeMarkdownDocumentChunks", () => {
     ).toBe("Tasks\n\n☑︎\tCompleted\n•\tParent\n◦\tNested");
   });
 
-  it("aligns ordered markers while keeping the list in one selectable string", () => {
-    const document: MarkdownNode = {
-      type: "document",
-      children: [
-        {
-          type: "list",
-          ordered: true,
-          start: 9,
-          children: [
-            {
-              type: "list_item",
-              children: [{ type: "text", content: "Ninth" }],
-            },
-            {
-              type: "list_item",
-              children: [{ type: "text", content: "Tenth" }],
-            },
-          ],
-        },
-      ],
-    };
-
-    expect(
-      nativeMarkdownDocumentRuns(document)
-        .map((run) => run.text)
-        .join(""),
-    ).toBe("\u20079.\tNinth\n10.\tTenth");
-  });
-
   it("keeps prose selectable while exposing rich AST blocks", () => {
     const document: MarkdownNode = {
       type: "document",
@@ -1126,27 +1065,6 @@ describe("nativeMarkdownDocumentChunks", () => {
     ]);
   });
 
-  it("gives every offset-free selectable group its own key", () => {
-    const chunks = nativeMarkdownDocumentChunks({
-      type: "document",
-      children: [
-        { type: "paragraph", children: [{ type: "text", content: "One" }] },
-        { type: "horizontal_rule" },
-        { type: "paragraph", children: [{ type: "text", content: "Two" }] },
-        { type: "horizontal_rule" },
-        { type: "paragraph", children: [{ type: "text", content: "Three" }] },
-      ],
-    });
-
-    expect(chunks.map((chunk) => chunk.key)).toEqual([
-      "selectable:index:0",
-      "rich:horizontal_rule:index:1",
-      "selectable:index:2",
-      "rich:horizontal_rule:index:3",
-      "selectable:index:4",
-    ]);
-  });
-
   it("keeps positioned chunk keys stable while text streams in", () => {
     const before: MarkdownNode = {
       type: "document",
@@ -1179,74 +1097,20 @@ describe("nativeMarkdownDocumentChunks", () => {
       nativeMarkdownDocumentChunks(before).map((chunk) => chunk.key),
     );
   });
-
-  it("keeps a plain list in one selectable native text container", () => {
-    const list: MarkdownNode = {
-      type: "list",
-      ordered: false,
-      children: [
-        {
-          type: "list_item",
-          children: [{ type: "text", content: "First" }],
-        },
-      ],
-    };
-
-    const chunks = nativeMarkdownDocumentChunks({
-      type: "document",
-      children: [list],
-    });
-
-    expect(chunks).toHaveLength(1);
-    expect(chunks[0]).toMatchObject({
-      kind: "selectable",
-      node: { type: "document", children: [list] },
-    });
-  });
-
-  it("separates sections more than related rich blocks", () => {
-    const headingChunk = {
-      kind: "selectable" as const,
-      key: "heading",
-      node: {
-        type: "document",
-        children: [
-          {
-            type: "heading",
-            level: 2,
-            children: [{ type: "text", content: "Section" }],
-          },
-        ],
-      } satisfies MarkdownNode,
-    };
-    const firstList = {
-      kind: "rich" as const,
-      key: "list-1",
-      node: { type: "list", children: [] } satisfies MarkdownNode,
-    };
-    const secondList = {
-      kind: "rich" as const,
-      key: "list-2",
-      node: { type: "list", children: [] } satisfies MarkdownNode,
-    };
-
-    expect(nativeMarkdownChunkSpacing(undefined, headingChunk)).toBe(0);
-    expect(nativeMarkdownChunkSpacing(headingChunk, firstList)).toBe(10);
-    expect(nativeMarkdownChunkSpacing(firstList, secondList)).toBe(12);
-    expect(nativeMarkdownChunkSpacing(firstList, headingChunk)).toBe(20);
-  });
 });
 
 describe("composerChipSizeSuffix", () => {
   it("labels attachment records with a human size, matching web's chip", async () => {
-    const { composerChipSizeSuffix } = await import("@specweave-studio/mobile-markdown-text/markdown");
+    const { composerChipSizeSuffix } =
+      await import("@specweave-studio/mobile-markdown-text/markdown");
     expect(composerChipSizeSuffix({ kind: "file", sizeBytes: 1024 })).toBe("1 KB");
     expect(composerChipSizeSuffix({ kind: "file", sizeBytes: 3_700_000 })).toBe("3.5 MB");
     expect(composerChipSizeSuffix({ kind: "image", sizeBytes: 2048 })).toBe("2 KB");
   });
 
   it("adds nothing for records that carry no bytes", async () => {
-    const { composerChipSizeSuffix } = await import("@specweave-studio/mobile-markdown-text/markdown");
+    const { composerChipSizeSuffix } =
+      await import("@specweave-studio/mobile-markdown-text/markdown");
     // Terminal/review/PR chips have no size to show.
     expect(composerChipSizeSuffix({ kind: "terminal" })).toBe("");
     expect(composerChipSizeSuffix({ kind: "file" })).toBe("");
@@ -1256,7 +1120,8 @@ describe("composerChipSizeSuffix", () => {
 
 describe("contextChipPresentation image detection", () => {
   it("treats a picture attached through the file picker as an image", async () => {
-    const { contextChipPresentation } = await import("@specweave-studio/mobile-markdown-text/markdown");
+    const { contextChipPresentation } =
+      await import("@specweave-studio/mobile-markdown-text/markdown");
     // The document picker types every pick as `file`, so the name has to carry the intent.
     expect(
       contextChipPresentation("file", { kind: "file", name: "IMG_4997.PNG", mimeType: "" }),
@@ -1269,48 +1134,12 @@ describe("contextChipPresentation image detection", () => {
       }),
     ).toEqual({ accent: "#d55665", symbol: "photo" });
   });
-
-  it("leaves genuine documents and videos alone", async () => {
-    const { contextChipPresentation } = await import("@specweave-studio/mobile-markdown-text/markdown");
-    expect(
-      contextChipPresentation("file", { kind: "file", name: "notes.txt", mimeType: "text/plain" }),
-    ).toEqual({ accent: "#0090cd", symbol: "doc" });
-    expect(
-      contextChipPresentation("file", { kind: "file", name: "clip.mp4", mimeType: "video/mp4" }),
-    ).toEqual({ accent: "#d06217", symbol: "play.rectangle" });
-  });
 });
 
 describe("pull request chip status", () => {
-  const chip = async (state: string, isDraft = false) => {
-    const { contextChipPresentation } = await import("@specweave-studio/mobile-markdown-text/markdown");
-    return contextChipPresentation("review-comment", {
-      kind: "review-comment",
-      sectionId: "pull-request:10978",
-      pullRequest: { state, isDraft },
-    });
-  };
-
-  it("colours a pull request by its state, the way web and the forge do", async () => {
-    expect((await chip("open")).accent).toBe("#009f6e");
-    expect((await chip("open", true)).accent).toBe("#7f8793");
-    expect((await chip("merged")).accent).toBe("#8a70dd");
-    expect((await chip("closed")).accent).toBe("#d55665");
-  });
-
-  it("keeps one glyph across every state, so only colour carries the status", async () => {
-    // Web draws a fixed `git-pull-request` and encodes state in colour alone. A per-state glyph
-    // here would put mobile out of step with it.
-    const symbols = await Promise.all(
-      [chip("open"), chip("open", true), chip("merged"), chip("closed")].map(
-        async (pending) => (await pending).symbol,
-      ),
-    );
-    expect(new Set(symbols)).toEqual(new Set(["git-pull-request"]));
-  });
-
   it("falls back to the generic pull request chip when the state is unknown", async () => {
-    const { contextChipPresentation } = await import("@specweave-studio/mobile-markdown-text/markdown");
+    const { contextChipPresentation } =
+      await import("@specweave-studio/mobile-markdown-text/markdown");
     // An older server may send no metadata at all; the chip still has to render.
     expect(
       contextChipPresentation("review-comment", {

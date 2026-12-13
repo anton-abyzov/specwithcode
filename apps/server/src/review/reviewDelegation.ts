@@ -1,7 +1,7 @@
 /**
  * Which model takes a review handed out with `delegate_task` (`taskClass:
  * "review"` or `role: "review"`). With no model named, the reviewer comes from
- * the project's reviewer order (Settings > Adversarial review) walked by the
+ * the project's reviewer order (Settings > Models > Tracks > Adversarial review) walked by the
  * same rules as `resolveReviewer`: another family than the author, with room
  * to run. An increment's spec.md `## Review` narrows it to a family or model.
  * Nothing is substituted silently: when no reviewer of the required family can
@@ -43,6 +43,8 @@ export interface ReviewDelegationInput {
   readonly policy: IncrementReviewPolicy | null;
   readonly nowMs: number;
   readonly limitedInstanceIds?: ReadonlySet<string> | undefined;
+  /** A turn refused on this exact account and model overrides an account-wide reading. */
+  readonly heldSelections?: ReadonlySet<string> | undefined;
 }
 
 export interface ReviewDelegationSkip {
@@ -97,6 +99,34 @@ function policyModelSelections(
   });
 }
 
+/**
+ * The reviewers a pick may choose from, in order: the reviewer order, or the
+ * policy's model on every provider that serves it, narrowed to the policy's
+ * family. Also the accounts whose usage matters to the pick.
+ */
+export function reviewDelegationOrder(
+  input: Pick<
+    ReviewDelegationInput,
+    "providers" | "reviewers" | "tier" | "tiers" | "sourceOrder" | "policy"
+  >,
+): ReadonlyArray<ModelSelection> {
+  const policy = input.policy;
+  const policyFamily = policy !== null && policy.family !== "cross-family" ? policy.family : null;
+  let order: ReadonlyArray<ModelSelection> = reviewerChain({
+    providers: input.providers,
+    reviewers: input.reviewers,
+    tier: input.tier,
+    tiers: input.tiers,
+    sourceOrder: input.sourceOrder,
+  });
+  if (policy?.model !== undefined) order = policyModelSelections(input.providers, policy.model);
+  if (policyFamily !== null)
+    order = order.filter(
+      (selection) => selectionFamily(input.providers, selection) === policyFamily,
+    );
+  return order;
+}
+
 export function reviewDelegationTarget(input: ReviewDelegationInput): ReviewDelegationDecision {
   const authorFamily = selectionFamily(input.providers, input.author);
   const policy = input.policy;
@@ -131,21 +161,7 @@ export function reviewDelegationTarget(input: ReviewDelegationInput): ReviewDele
     };
   }
 
-  let order: ReadonlyArray<ModelSelection> = reviewerChain({
-    providers: input.providers,
-    reviewers: input.reviewers,
-    tier: input.tier,
-    tiers: input.tiers,
-    sourceOrder: input.sourceOrder,
-  });
-  if (policy?.model !== undefined) {
-    const pinned = policyModelSelections(input.providers, policy.model);
-    order = pinned.length > 0 ? pinned : [];
-  }
-  if (policyFamily !== null)
-    order = order.filter(
-      (selection) => selectionFamily(input.providers, selection) === policyFamily,
-    );
+  const order = reviewDelegationOrder(input);
 
   const wanted =
     policy?.model !== undefined
@@ -163,7 +179,7 @@ export function reviewDelegationTarget(input: ReviewDelegationInput): ReviewDele
         ? `, and ${skipped.map((skip) => `${skip.label} is ${skip.reason}`).join("; ")}.`
         : policy?.model !== undefined
           ? `, and no provider on this machine offers it.`
-          : `, and none is set up on this machine (Settings > Adversarial review).`) +
+          : `, and none is set up on this machine (Settings > Models > Tracks > Adversarial review).`) +
       " Nothing was started. Pass a model in target to review anyway, or start the review on another machine that has one (machine).",
   });
   if (order.length === 0) return refuse([]);
@@ -181,6 +197,7 @@ export function reviewDelegationTarget(input: ReviewDelegationInput): ReviewDele
     sourceOrder: input.sourceOrder,
     nowMs: input.nowMs,
     limitedInstanceIds: input.limitedInstanceIds,
+    heldSelections: input.heldSelections,
   });
   const skipped = describeSkips(resolution.skipped);
   if (resolution.reviewer === null) return refuse(skipped);
@@ -200,6 +217,8 @@ export function reviewDelegationBrief(input: {
   readonly decision: Extract<ReviewDelegationDecision, { kind: "pick" | "named" }>;
   readonly authorLabel: string;
   readonly policy: IncrementReviewPolicy | null;
+  /** Earlier rounds' lines (`reviewDeltaLines`): a re-review reads only the change since. */
+  readonly earlierRounds?: ReadonlyArray<string> | undefined;
 }): string {
   const { decision, policy } = input;
   const lines = [
@@ -209,6 +228,7 @@ export function reviewDelegationBrief(input: {
     lines.push(
       `The increment's review policy: ${policy.family === "cross-family" ? "another family than the author" : familyLabel(policy.family)}${policy.model ? ` (${policy.model})` : ""}, ${policy.depth ?? "standard"} depth${policy.required ? ", required to close" : ""}.`,
     );
+  lines.push(...(input.earlierRounds ?? []));
   lines.push(
     `Write the report in the sw-review shape (second line \`Verdict: ship\` or \`Verdict: fix first\`), then record it from the reviewed repository: \`specweave review --record <report.md> --model ${decision.selection.model} --head <reviewed commit sha>\`. Report the reviewed commit in your answer.`,
   );

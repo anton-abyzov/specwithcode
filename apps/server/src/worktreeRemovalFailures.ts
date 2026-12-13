@@ -5,7 +5,7 @@
  * halfway ("Directory not empty", commonly Finder writing `.DS_Store`) leaves a
  * folder no later sweep can explain. The sweep deletes nothing more in such a
  * folder: it records what Git did and which processes hold files open in it,
- * and Settings > Storage shows that until the folder is gone.
+ * and Settings > Machines > Storage shows that until the folder is gone.
  *
  * The record lives in `<stateDir>/worktree-removal-failures.json`. A file that
  * cannot be read is an empty record: the sweep then decides from the folder
@@ -67,7 +67,7 @@ export function parseLsofHolders(stdout: string): ReadonlyArray<string> {
  */
 export function openFileHolders(
   folder: string,
-  platform: NodeJS.Platform = process.platform,
+  platform: NodeJS.Platform,
 ): Promise<ReadonlyArray<string> | null> {
   if (platform === "win32") return Promise.resolve(null);
   return new Promise((resolve) => {
@@ -79,8 +79,7 @@ export function openFileHolders(
         if (error === null) return resolve(parseLsofHolders(stdout));
         // Exit 1 is lsof's "nothing found", or "found some, could not read others".
         const failure = error as { readonly killed?: boolean; readonly code?: unknown };
-        if (failure.killed !== true && failure.code === 1)
-          return resolve(parseLsofHolders(stdout));
+        if (failure.killed !== true && failure.code === 1) return resolve(parseLsofHolders(stdout));
         resolve(null);
       },
     );
@@ -114,14 +113,17 @@ export function parseLsofHoldersUnder(stdout: string, folder: string): ReadonlyA
 /**
  * Processes with anything open at or under `folder`, from one listing of
  * every open file on the machine (`lsof` without `+D`, so its time does not
- * grow with the folder); null when that cannot be told. Windows refuses to
- * delete a file that is open, so there it answers none.
+ * grow with the folder); null when that cannot be told. On Windows no holder
+ * listing is available here: diagnosis callers receive `[]` by default, while
+ * deletion guards pass `{ requireVerified: true }` and receive `null` so they
+ * fail closed (Windows supports delete-shared handles).
  */
 export function openFilesUnder(
   folder: string,
-  platform: NodeJS.Platform = process.platform,
+  platform: NodeJS.Platform,
+  options?: { readonly requireVerified?: boolean },
 ): Promise<ReadonlyArray<string> | null> {
-  if (platform === "win32") return Promise.resolve([]);
+  if (platform === "win32") return Promise.resolve(options?.requireVerified ? null : []);
   return new Promise((resolve) => {
     NodeChildProcess.execFile(
       "lsof",
@@ -161,7 +163,7 @@ export function describeRemovalFailure(input: {
   return `Git forgot the worktree but could not delete every file (Directory not empty): ${named}${more}`;
 }
 
-/** The sentence Settings > Storage shows for a failure. Never a file's contents. */
+/** The sentence Settings > Machines > Storage shows for a failure. Never a file's contents. */
 export function removalFailureDetail(failure: WorktreeRemovalFailure): string {
   const holders =
     failure.holders === null

@@ -614,7 +614,7 @@ describe("FleetWorkerGrants", () => {
   });
 });
 
-describe("FleetWorkerGrants over SpecWithCode Connect", () => {
+describe("FleetWorkerGrants over Persi Connect", () => {
   /** A machine on both addresses with DPoP, and this server's key and bound management token. */
   const connectSetup = async () => {
     const offline = new Set<string>();

@@ -1,5 +1,8 @@
 import {
+  AuthOrchestrationReadScope,
   AuthSettingsWriteScope,
+  CLIENT_GUARDED_RPC_SCOPES,
+  clientRpcRequiredScopes,
   EnvironmentId,
   WS_METHODS,
   type AuthPrincipal,
@@ -24,18 +27,17 @@ describe("personal data stays with the machine's owner", () => {
     }
   });
 
-  it("lets the owner's own app and paired devices through to the scope check", () => {
-    for (const method of PERSONAL_DATA_RPC_METHODS) {
-      expect(refusesOwnerOnlyRpc(method, { kind: "device", id: "owner-mac" }), method).toBe(false);
-      expect(refusesOwnerOnlyRpc(method, undefined), method).toBe(false);
-    }
-  });
-
-  it("covers the permission itself, the Google accounts and the Telegram chat", () => {
+  it("covers the permission itself, linking the assistant, the Google accounts, the Telegram chat and Slack", () => {
     expect(new Set(PERSONAL_DATA_RPC_METHODS)).toEqual(
       new Set([
         WS_METHODS.personalDataStatus,
         WS_METHODS.personalDataSetAccess,
+        WS_METHODS.personalLinkPreview,
+        WS_METHODS.personalLinkLeave,
+        WS_METHODS.personalLinkSetRoutineOwner,
+        WS_METHODS.personalLinkSetShared,
+        WS_METHODS.personalLinkShareStatus,
+        WS_METHODS.personalLinkUndo,
         WS_METHODS.googleAccountStatus,
         WS_METHODS.googleAccountConfigureClient,
         WS_METHODS.googleAccountStartSignIn,
@@ -48,6 +50,13 @@ describe("personal data stays with the machine's owner", () => {
         WS_METHODS.telegramChannelConfigure,
         WS_METHODS.telegramChannelUnpair,
         WS_METHODS.telegramChannelRemove,
+        WS_METHODS.slackStatus,
+        WS_METHODS.slackConfigureClient,
+        WS_METHODS.slackStartSignIn,
+        WS_METHODS.slackCompleteSignIn,
+        WS_METHODS.slackSetProjectAccess,
+        WS_METHODS.slackDisconnect,
+        WS_METHODS.slackRemove,
       ]),
     );
   });
@@ -57,6 +66,33 @@ describe("personal data stays with the machine's owner", () => {
     expect(requiredScopeForRpcMethod(WS_METHODS.personalDataSetAccess)).toBe(
       AuthSettingsWriteScope,
     );
+  });
+
+  it("needs settings access for the Persi switch, in the window's own guard too (1448 AC-15)", () => {
+    for (const method of [
+      WS_METHODS.personalLinkSetShared,
+      WS_METHODS.personalLinkShareStatus,
+      WS_METHODS.personalLinkUndo,
+    ]) {
+      expect(requiredScopeForRpcMethod(method), method).toBe(AuthSettingsWriteScope);
+      expect(CLIENT_GUARDED_RPC_SCOPES[method], method).toBe(AuthSettingsWriteScope);
+      expect(clientRpcRequiredScopes(method, undefined), method).toEqual([AuthSettingsWriteScope]);
+    }
+  });
+
+  it("reads Slack status at the read scope and needs settings access for every Slack change (1769 AC-06)", () => {
+    expect(requiredScopeForRpcMethod(WS_METHODS.slackStatus)).toBe(AuthOrchestrationReadScope);
+    for (const method of [
+      WS_METHODS.slackConfigureClient,
+      WS_METHODS.slackStartSignIn,
+      WS_METHODS.slackCompleteSignIn,
+      WS_METHODS.slackSetProjectAccess,
+      WS_METHODS.slackDisconnect,
+      WS_METHODS.slackRemove,
+    ]) {
+      expect(requiredScopeForRpcMethod(method), method).toBe(AuthSettingsWriteScope);
+      expect(clientRpcRequiredScopes(method, undefined), method).toEqual([AuthSettingsWriteScope]);
+    }
   });
 
   it("leaves other machines' ordinary work alone", () => {

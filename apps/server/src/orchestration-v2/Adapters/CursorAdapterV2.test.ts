@@ -25,7 +25,7 @@ import * as Stream from "effect/Stream";
 import * as ServerConfig from "../../config.ts";
 import * as McpProviderSession from "../../mcp/McpProviderSession.ts";
 import { ADVISOR_GUIDANCE } from "@specweave-studio/shared/advisor";
-import { ConfigurationError, RateLimitError } from "../../provider/cursorSdk.ts";
+import { cursorSdk } from "../../provider/cursorSdk.ts";
 import * as IdAllocator from "../IdAllocator.ts";
 import { ProviderAdapterV2RuntimePolicy } from "../ProviderAdapter.ts";
 import { makeProviderFailure } from "../ProviderFailure.ts";
@@ -44,6 +44,8 @@ import {
   isCursorCancellationError,
   loggedCursorAgentOptions,
 } from "./CursorAgentSdk.ts";
+
+const { ConfigurationError, RateLimitError } = cursorSdk();
 
 const decodeCursorSettings = Schema.decodeEffect(CursorSettings);
 

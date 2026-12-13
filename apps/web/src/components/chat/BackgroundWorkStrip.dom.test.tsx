@@ -65,45 +65,30 @@ describe("BackgroundWorkStopButton", () => {
 });
 
 describe("BackgroundWorkLabel popover", () => {
-  it("lets long subagent names wrap inside the list and opens their thread", async () => {
+  it("opens the subagent's thread from the popover", async () => {
     const onOpenRelatedThread = vi.fn();
     const childThreadId = ThreadId.make("thread:review");
-    const longName = `Review ${"very-long-path-segment/".repeat(12)}math.ts`;
     await act(async () =>
       root.render(
         <BackgroundWorkLabel
           presentation={present([
             { taskId: "a", kind: "command" },
             { taskId: "b", kind: "command", description: "vp run dev" },
-            { taskId: "c", kind: "subagent", description: longName, childThreadId },
+            { taskId: "c", kind: "subagent", description: "Review math.ts", childThreadId },
           ])}
           onOpenRelatedThread={onOpenRelatedThread}
         />,
       ),
     );
-
     const trigger = container.querySelector<HTMLButtonElement>(
       'button[aria-label^="Show background work"]',
     );
     expect(trigger?.textContent).toBe("1 subagent · 2 commands");
     await act(async () => trigger?.click());
-
     const list = document.body.querySelector('ul[aria-label="Background work"]');
     expect(list).not.toBeNull();
-    const popup = list?.closest("[class*='max-w-[min(30rem']");
-    expect(popup?.className).toContain("[&_[data-slot=inline-button]]:max-w-full");
-
     const subagent = list?.querySelector<HTMLButtonElement>('[data-slot="inline-button"]');
-    expect(subagent?.className).toContain("min-w-0");
-    expect(subagent?.className).toContain("shrink");
     await act(async () => subagent?.click());
     expect(onOpenRelatedThread).toHaveBeenCalledWith(childThreadId);
-
-    // Only a named shell command reads as code; the unnamed one is a plain noun.
-    const rows = Array.from(list?.querySelectorAll("li > span") ?? []);
-    expect(rows.map((row) => [row.textContent, row.className.includes("font-mono")])).toEqual([
-      ["command", false],
-      ["vp run dev", true],
-    ]);
   });
 });

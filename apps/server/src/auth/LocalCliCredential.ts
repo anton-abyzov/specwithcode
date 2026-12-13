@@ -39,7 +39,7 @@ import * as ServerSecretStore from "./ServerSecretStore.ts";
 
 /** Secret name; the file is `<secretsDir>/local-cli-credential.bin`. */
 export const LOCAL_CLI_CREDENTIAL_SECRET = "local-cli-credential";
-export const LOCAL_CLI_CREDENTIAL_LABEL = "SpecWithCode CLI on this machine";
+export const LOCAL_CLI_CREDENTIAL_LABEL = "Persi CLI on this machine";
 /** Its own subject, never one a pairing or `auth session issue` gives out. */
 export const LOCAL_CLI_CREDENTIAL_SUBJECT = "local-cli-credential";
 /** Longer than a service runs between restarts; the session ends with the process anyway. */

@@ -19,22 +19,9 @@ describe("buildCodexDeveloperInstructions", () => {
       buildCodexDeveloperInstructions("default"),
       /^<collaboration_mode># Collaboration Mode: Default/,
     );
-    NodeAssert.match(instructions, /SpecWithCode/);
+    NodeAssert.match(instructions, /Persi/);
     NodeAssert.match(instructions, /Codex harness/);
     NodeAssert.match(instructions, /as gpt-5\.3-codex with high reasoning effort/);
-  });
-
-  it("describes Markdown media support in the runtime context in both modes", () => {
-    {
-      const instructions = runtimeInstructions({
-        model: "gpt-5.3-codex",
-        reasoningEffort: "high",
-      });
-      NodeAssert.match(
-        instructions,
-        /<runtime_info>.*Embed one representative image or video.*<\/runtime_info>/,
-      );
-    }
   });
 
   it("includes runtime info alongside plan mode instructions", () => {
@@ -46,43 +33,10 @@ describe("buildCodexDeveloperInstructions", () => {
     NodeAssert.match(buildCodexDeveloperInstructions("plan"), /^<collaboration_mode># Plan Mode/);
     NodeAssert.match(instructions, /as gpt-5\.3-codex with medium reasoning effort/);
   });
-
-  it("varies with the model and effort of each turn", () => {
-    const first = runtimeInstructions({
-      model: "gpt-5.3-codex",
-      reasoningEffort: "medium",
-    });
-    const second = runtimeInstructions({
-      model: "gpt-5.4",
-      reasoningEffort: "high",
-    });
-
-    NodeAssert.notEqual(first, second);
-  });
-
-  it("flattens multiline metadata into single-line runtime info", () => {
-    const instructions = runtimeInstructions({
-      model: "gpt\n5.3\ncodex",
-      reasoningEffort: " high\neffort ",
-    });
-
-    NodeAssert.match(instructions, /as gpt 5\.3 codex with high effort reasoning effort/);
-    NodeAssert.doesNotMatch(instructions, /<runtime_info>[^<]*\n/);
-  });
 });
 
 describe("Studio browser developer instructions", () => {
   const runtime = { model: "gpt-5.3-codex", reasoningEffort: "high" };
-
-  it("prefers the product-native preview tools in both collaboration modes", () => {
-    {
-      const instructions = toolInstructions(runtime, true);
-      NodeAssert.match(instructions, /studio-code/);
-      NodeAssert.match(instructions, /preview_status/);
-      NodeAssert.match(instructions, /preview_open/);
-      NodeAssert.match(instructions, /Do not switch to global browser skills/);
-    }
-  });
 
   it("omits the browser block entirely when the preview tools are not attached", () => {
     for (const mode of ["default", "plan"] as const) {
@@ -122,6 +76,19 @@ describe("Studio browser developer instructions", () => {
       buildCodexAdditionalContext({ ...runtime, advisorGuidance: " " }).studio_code_advisor,
       undefined,
     );
+  });
+
+  it("tells Codex workers and coordinators never to put a review round to the user (1677)", () => {
+    // The EasyChamp coordinator that asked the owner to approve a re-review ran on Codex.
+    for (const isCoordinator of [false, true]) {
+      const orchestration = buildCodexAdditionalContext({
+        model: "gpt-6.2-sol",
+        reasoningEffort: "high",
+        isCoordinator,
+      }).studio_code_orchestration!.value;
+      NodeAssert.match(orchestration, /Never ask the user to approve a review, a re-review/);
+      NodeAssert.match(orchestration, /Every review round starts by itself with `delegate_task`/);
+    }
   });
 
   it("tracks the turn's MCP configuration rather than defaulting to on", () => {

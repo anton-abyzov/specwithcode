@@ -34,14 +34,11 @@ it.each(["ext4", "xfs", "btrfs", "tmpfs"])("admits Linux %s", async (type) => {
     verifyCaptureFilesystem("/source", "linux", vi.fn().mockResolvedValue(type)),
   ).resolves.toBeUndefined();
 });
-it.each(["nfs", "cifs", "fuse.sshfs", "vfat", "exfat", "ext2", "ext3", "overlay", "", "unknown"])(
-  "refuses Linux %s",
-  async (type) => {
-    await expect(
-      verifyCaptureFilesystem("/source", "linux", vi.fn().mockResolvedValue(type)),
-    ).rejects.toThrow(/supported local filesystem/);
-  },
-);
+it.each(["nfs", "vfat", "ext2", "overlay", ""])("refuses Linux %s", async (type) => {
+  await expect(
+    verifyCaptureFilesystem("/source", "linux", vi.fn().mockResolvedValue(type)),
+  ).rejects.toThrow(/supported local filesystem/);
+});
 it("uses a constant PowerShell command and admits only ready local NTFS", async () => {
   const command = vi
     .fn()

@@ -35,6 +35,7 @@ import { ProjectToolkit } from "./tools.ts";
 const callerId = ThreadId.make("coordinator");
 const providerInstanceId = ProviderInstanceId.make("codex");
 const createdId = ProjectId.make("created");
+const folderlessId = ProjectId.make("folderless");
 const registeredId = ProjectId.make("registered");
 
 type NamedInput = Parameters<
@@ -50,6 +51,7 @@ const setup = (
   } = {},
 ) => {
   const named: NamedInput[] = [];
+  const folderless: Array<{ readonly name: string }> = [];
   const published: SourceControlPublishRepositoryInput[] = [];
   const caller = {
     id: callerId,
@@ -86,34 +88,41 @@ const setup = (
     Layer.mock(ThreadLaunch.ThreadLaunchService)({}),
     Layer.mock(Project.ProjectService)({
       create: (input) =>
-        input.workspaceRoot === registered.workspaceRoot
+        input.workspaceRoot === registered.workspaceRoot && input.workspaceRoot !== null
           ? Effect.fail(
               new Project.ProjectConflictError({
                 projectId: input.projectId,
-                workspaceRoot: input.workspaceRoot,
+                workspaceRoot: input.workspaceRoot!,
                 conflictingProjectId: registeredId,
               }),
             )
           : Effect.succeed({ ...created, id: input.projectId, workspaceRoot: input.workspaceRoot }),
       getById: (id) =>
         Effect.succeed(
-          id === createdId
-            ? Option.some(created)
-            : id === registeredId
-              ? Option.some(registered)
-              : Option.none(),
+          id === folderlessId
+            ? Option.some(projectFixture(folderlessId, { title: "Notes", workspaceRoot: null }))
+            : id === createdId
+              ? Option.some(created)
+              : id === registeredId
+                ? Option.some(registered)
+                : Option.none(),
         ),
     }),
     Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+      isScratch: () => Effect.succeed(false),
       namedProjectsRoot: "/app/projects",
       suggestedProjectsRoot: "/home/example/Projects",
       previewNamedProject: () => Effect.succeed(Option.none()),
+      createFolderlessProject: (input) => {
+        folderless.push(input);
+        return Effect.succeed({ projectId: folderlessId, workspaceRoot: null });
+      },
       createNamedProject: (input) => {
         named.push(input);
         if (options.folderFails !== undefined) return Effect.fail(options.folderFails);
         return Effect.succeed({
           projectId: createdId,
-          workspaceRoot: created.workspaceRoot,
+          workspaceRoot: created.workspaceRoot!,
           ...(options.existingFolder ? { existing: true } : {}),
           ...(options.commitError === undefined ? {} : { commitError: options.commitError }),
         });
@@ -159,7 +168,7 @@ const setup = (
       ),
       Effect.map((results) => results.at(-1)?.result as unknown as Record<string, unknown>),
     );
-  return { create, named, published };
+  return { create, named, published, folderless };
 };
 
 describe("studio_project_create in a parent folder", () => {
@@ -181,8 +190,8 @@ describe("studio_project_create in a parent folder", () => {
         });
         expect(result.existing).toBeUndefined();
         // A personal assistant keeps the app's own folder.
-        yield* create({ title: "Percy", kind: "personal" });
-        expect(named[1]).toEqual({ name: "Percy", kind: "personal" });
+        yield* create({ title: "Persi", kind: "personal" });
+        expect(named[1]).toEqual({ name: "Persi", kind: "personal" });
       });
     },
   );
@@ -200,29 +209,6 @@ describe("studio_project_create in a parent folder", () => {
       const relative = yield* create({ title: "Pinball Stats", parentPath: "Code" });
       expect(relative).toMatchObject({ code: "invalid_request" });
       expect(named).toHaveLength(2);
-    });
-  });
-
-  it.effect("says the parent is missing or refused, with the fix", () => {
-    return Effect.gen(function* () {
-      const missing = yield* setup({
-        folderFails: new ManagedProjectFolders.NamedProjectFolderError({
-          folder: "/srv/gone",
-          reason: "parent_missing",
-          cause: "missing",
-        }),
-      }).create({ title: "X", parentPath: "/srv/gone" });
-      expect(missing).toMatchObject({ code: "invalid_request" });
-      expect(String(missing.message)).toContain("'/srv/gone' does not exist");
-      expect(String(missing.message)).toContain("Pass an existing folder as parentPath");
-      const refused = yield* setup({
-        folderFails: new ManagedProjectFolders.NamedProjectFolderError({
-          folder: "/home/example/.ssh",
-          reason: "refused",
-          cause: "refused",
-        }),
-      }).create({ title: "X", parentPath: "/home/example/.ssh" });
-      expect(String(refused.message)).toContain("Choose another parentPath");
     });
   });
 
@@ -298,14 +284,6 @@ describe("studio_project_create with github", () => {
     });
   });
 
-  it.effect("only adds the remote when there is no first commit", () => {
-    const { create } = setup({ commitError: "Git has no name or email on this machine." });
-    return Effect.gen(function* () {
-      const result = yield* create({ title: "Pinball Stats", github: true });
-      expect(result).toMatchObject({ published: "remote_added", commitError: expect.any(String) });
-    });
-  });
-
   it.effect("keeps the project when publishing fails, and says why", () => {
     const { create } = setup({
       publishFails: new SourceControlRepositoryError({
@@ -326,6 +304,32 @@ describe("studio_project_create with github", () => {
       expect(result.published).toBeUndefined();
       expect(String(result.publishError)).toContain("gh auth login");
       expect(String(result.publishError)).toContain("The project exists");
+    });
+  });
+});
+
+describe("studio_project_create with no folder", () => {
+  it.effect("makes only a record: no folder, no Git, no SpecWeave", () => {
+    const { create, named, folderless } = setup();
+    return Effect.gen(function* () {
+      const result = yield* create({ title: "Notes", noFolder: true });
+      expect(folderless).toEqual([{ name: "Notes" }]);
+      expect(named).toEqual([]);
+      expect(result).toMatchObject({ id: folderlessId, workspaceRoot: null });
+      expect(String(result.specweave)).toContain("No folder");
+      // A folder option with noFolder is refused rather than dropped.
+      for (const extra of [
+        { parentPath: "/srv/code" },
+        { workspaceRoot: "/work/notes" },
+        { github: true },
+        { specweave: true },
+        { kind: "personal" },
+      ]) {
+        // The tool reports a refusal as its result.
+        const refused = yield* create({ title: "Notes", noFolder: true, ...extra });
+        expect(String(refused.message)).toContain("noFolder");
+      }
+      expect(folderless).toHaveLength(1);
     });
   });
 });

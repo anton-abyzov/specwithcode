@@ -46,7 +46,7 @@ const HELPER_MESSAGES: Record<string, string> = {
     "On-device recognition is unavailable for this language on this Mac. Choose a supported system language or type your message.",
   "unsupported-locale": "Speech recognition does not support this language on this Mac.",
   "speech-not-authorized":
-    "Speech recognition is turned off for SpecWithCode in System Settings › Privacy & Security.",
+    "Speech recognition is turned off for Persi in System Settings › Privacy & Security.",
 };
 
 /**

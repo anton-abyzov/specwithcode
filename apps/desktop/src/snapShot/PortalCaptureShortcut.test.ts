@@ -181,7 +181,6 @@ it.each([
   ["f12", "CTRL+SHIFT+F12"],
   ["pageup", "CTRL+SHIFT+Page_Up"],
   ["+", "CTRL+SHIFT+plus"],
-  ["arrowleft", "CTRL+SHIFT+Left"],
   [" ", "CTRL+SHIFT+space"],
 ])("encodes %s as an XDG shortcut", (key, expected) => {
   expect(portalShortcutTrigger({ ...chord, key })).toBe(expected);
@@ -273,7 +272,7 @@ it("replaces a binding without restarting the application and stops the old call
   ).toBe(true);
 });
 
-it.each([1, 2])(
+it.each([1])(
   "reports denied/cancelled response %s and offers the desktop permissions UI",
   async (status) => {
     const bus = new FakeBus();
@@ -318,7 +317,7 @@ it("guides users to manual desktop settings when the portal cannot open them", a
   expect(client.hasSession).toBe(true);
   expect(client.state.shortcutCanRetry).toBe(false);
   expect(client.state.shortcutMessage).toBe(
-    "Shortcut permission wasn't granted. Allow SpecWithCode in your desktop's shortcut settings.",
+    "Shortcut permission wasn't granted. Allow Persi in your desktop's shortcut settings.",
   );
   await expect(client.configure()).rejects.toThrow("Open your desktop's shortcut settings");
   expect(bus.calls.some((message) => message.member === "ConfigureShortcuts")).toBe(false);

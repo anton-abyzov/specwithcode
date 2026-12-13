@@ -128,7 +128,7 @@ export function isConnectRouteRemoving(environmentId: string): boolean {
 const connectRouteRequestListeners = new Set<(environmentIds: ReadonlyArray<string>) => void>();
 
 /**
- * The user asked to use SpecWithCode Connect for these machines (from the
+ * The user asked to use Persi Connect for these machines (from the
  * Connections banner). Lifts an earlier removal on this device and asks the
  * reconciler to add the routes now, Connect first, with its usual bookkeeping.
  */

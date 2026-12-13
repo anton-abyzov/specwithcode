@@ -58,7 +58,7 @@ describe("waitForPermission", () => {
 });
 
 describe("isResettableBundleId", () => {
-  it("allows only SpecWithCode's own bundles", () => {
+  it("allows only Persi's own bundles", () => {
     expect(isResettableBundleId("com.specweave.studio")).toBe(true);
     expect(isResettableBundleId("com.specweave.studio.dev")).toBe(true);
     expect(isResettableBundleId("com.specweave.studio.dev.specweavestudio")).toBe(true);

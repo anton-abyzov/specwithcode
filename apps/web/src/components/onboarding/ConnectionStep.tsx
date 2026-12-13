@@ -227,7 +227,7 @@ function ConnectAccountOption({
         >
           <CloudIcon className="size-4 text-muted-foreground" />
           <span className="min-w-0 flex-1 text-left">
-            <span className="block">SpecWithCode Connect</span>
+            <span className="block">Persi Connect</span>
             {optional ? (
               <span className="block text-xs font-normal text-muted-foreground">
                 {tx("Optional. Reach this computer from your phone and other machines.")}

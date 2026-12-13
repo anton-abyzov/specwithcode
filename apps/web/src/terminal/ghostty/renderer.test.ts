@@ -1,12 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { GHOSTTY_CELL_WIDE, type GhosttyCell, type GhosttySnapshot } from "./core";
-import {
-  ghosttyTextRunEnd,
-  measureGhosttyCell,
-  renderGhosttySnapshot,
-  terminalGridSize,
-} from "./renderer";
+import { ghosttyTextRunEnd, renderGhosttySnapshot, terminalGridSize } from "./renderer";
 
 const cell = (text: string, wide = 0): GhosttyCell => ({
   text,
@@ -34,25 +29,6 @@ describe("terminalGridSize", () => {
     expect(terminalGridSize(0, 0, { width: 10, height: 20, baseline: 15 }, 4)).toEqual({
       cols: 1,
       rows: 1,
-    });
-  });
-});
-
-describe("measureGhosttyCell", () => {
-  it("uses descender-aware metrics and the mobile terminal line-height", () => {
-    const measureText = (text: string) =>
-      text === "M"
-        ? { width: 7.2, actualBoundingBoxAscent: 9, actualBoundingBoxDescent: 0 }
-        : { width: 14.4, actualBoundingBoxAscent: 9, actualBoundingBoxDescent: 3 };
-    const context = {
-      font: "",
-      measureText,
-    } as unknown as CanvasRenderingContext2D;
-
-    expect(measureGhosttyCell(context, 12, "monospace")).toEqual({
-      width: 7.2,
-      height: 16,
-      baseline: 11,
     });
   });
 });
@@ -127,13 +103,16 @@ describe("renderGhosttySnapshot", () => {
     ]);
   });
 
-  it("constrains text runs and cursor glyphs to their terminal cells", () => {
+  it("keeps concealed text hidden under the block cursor and undecorated", () => {
     const fillTextCalls: unknown[][] = [];
+    const decorationRects: number[][] = [];
     const context = {
       canvas: { width: 200, height: 40 },
       beginPath: () => {},
       clip: () => {},
-      fillRect: () => {},
+      fillRect: (...args: number[]) => {
+        if (args[3] === 1) decorationRects.push(args);
+      },
       fillText: (...args: unknown[]) => fillTextCalls.push(args),
       rect: () => {},
       resetTransform: () => {},
@@ -142,21 +121,36 @@ describe("renderGhosttySnapshot", () => {
       set fillStyle(_value: string) {},
       set font(_value: string) {},
       set textBaseline(_value: string) {},
+      strokeRect: () => {},
+      set strokeStyle(_value: string) {},
     } as unknown as CanvasRenderingContext2D;
-    const cells = [cell("a"), cell("b"), cell("x")];
+    // A program echoing a typed secret with SGR 8 (conceal), cursor on its first cell.
+    const concealed = (text: string): GhosttyCell => ({
+      ...cell(text),
+      invisible: true,
+      underline: true,
+      strikethrough: true,
+    });
     const snapshot: GhosttySnapshot = {
       cols: 3,
       rows: 1,
       foreground: { r: 255, g: 255, b: 255 },
       background: { r: 0, g: 0, b: 0 },
       cursor: { r: 255, g: 255, b: 255 },
-      cursorX: 2,
+      cursorX: 0,
       cursorY: 0,
       cursorVisible: true,
       cursorBlinking: false,
       cursorStyle: 1,
       dirtyRows: new Set([0]),
-      rowData: [{ cells, text: "abx", isWrapContinuation: false, wrapsToNext: false }],
+      rowData: [
+        {
+          cells: [concealed("p"), concealed("w"), cell("")],
+          text: "pw",
+          isWrapContinuation: false,
+          wrapsToNext: false,
+        },
+      ],
     };
 
     renderGhosttySnapshot({
@@ -170,10 +164,8 @@ describe("renderGhosttySnapshot", () => {
       cursorOn: true,
     });
 
-    expect(fillTextCalls).toEqual([
-      ["abx", 4, 15, 21.6],
-      ["x", 18.4, 15, 7.2],
-    ]);
+    expect(fillTextCalls).toEqual([]);
+    expect(decorationRects).toEqual([]);
   });
 
   it("repaints the cell without an overlay during the blink off phase", () => {

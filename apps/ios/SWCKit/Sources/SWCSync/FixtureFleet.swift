@@ -1,4 +1,5 @@
 import Foundation
+import SWCWire
 
 /// Sample data for the fleet scenarios: one project linked across M4 and
 /// Minis, with M4's coordinator active and one thread that lives on M4 and
@@ -10,10 +11,20 @@ enum FixtureFleet {
   static let onM4 = ProjectRef(environmentId: m4, projectId: "specweave")
   static let onMinis = ProjectRef(environmentId: minis, projectId: "specweave")
 
+  static let colors: [String: MachineColor] = [m4: .violet, minis: .teal]
+
   static let machines: [MachineSummary] = [
     MachineSummary(id: m4, label: "M4", status: .connected, platform: "macOS · arm64", serverVersion: "1.0.63", address: "http://192.168.1.20:3773", tokenDaysLeft: 28),
     MachineSummary(id: minis, label: "Minis", status: .connected, platform: "macOS · arm64", serverVersion: "1.0.63", address: "http://192.168.1.30:3773", tokenDaysLeft: 28),
   ]
+
+  private static func placement(owner: String, runsOn: String?) -> ThreadPlacement {
+    func name(_ id: String) -> String { id == m4 ? "M4" : "Minis" }
+    var placement = ThreadPlacement(owner: name(owner), runsOn: runsOn.map(name))
+    placement.ownerColor = colors[owner]
+    placement.runsOnColor = runsOn.flatMap { colors[$0] }
+    return placement
+  }
 
   /// The row as the shell builds it: it opens the copy whose coordinator is
   /// active with the highest epoch, by the same rule as live data. M4 is
@@ -69,7 +80,7 @@ enum FixtureFleet {
         machineLabel: label,
         machineOnline: true,
         planProgress: plan.map { PlanProgress(completed: $0.0, total: $0.1) },
-        placement: ThreadPlacement(owner: label, runsOn: runsOn[ref].map { $0 == m4 ? "M4" : "Minis" })
+        placement: placement(owner: machine, runsOn: runsOn[ref])
       )
     }
     return [

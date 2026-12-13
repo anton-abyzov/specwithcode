@@ -24,7 +24,7 @@ function publishedThemeColors(
   colors: Readonly<Record<string, string>> | undefined,
 ): ThemeColors {
   // Seeds generate the base with the guided theme editor's generator, so a
-  // desktop theme arrives as a coherent SpecWithCode palette rather than a foreign
+  // desktop theme arrives as a coherent Persi palette rather than a foreign
   // one — but only for the appearance they describe. A variant builds on that
   // appearance's stock defaults: the generator follows the seed canvas's
   // luminance, so dark seeds would give a light variant unreadable colors.

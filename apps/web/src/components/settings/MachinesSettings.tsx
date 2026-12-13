@@ -1,14 +1,29 @@
 import { renderRich } from "../../i18n/rich";
-import { useTx } from "../../i18n";
+import { useLocale, useTx } from "../../i18n";
 import { CommandLineCard } from "./CommandLineCard";
 import { ConnectionsSettings } from "./ConnectionsSettings";
 import type { FleetMachineCardExtras } from "./StudioFleetConnections";
 import { MachineRemoteControl } from "./MachineRemoteControl";
+import { MachineScreenReadiness } from "../screenShare/MachineScreenReadiness";
+import { ScreenShareSettings } from "../screenShare/ScreenShareSettings";
+import { ViewScreenButton } from "../screenShare/ViewScreenButton";
 import { AuthAccessWriteScope, type EnvironmentId } from "@specweave-studio/contracts";
-import type { StudioFleetMachine } from "@specweave-studio/contracts/studioFleet";
+import type {
+  StudioFleetMachine,
+  StudioFleetWorkerAccess,
+} from "@specweave-studio/contracts/studioFleet";
 import { Link } from "@tanstack/react-router";
-import { EllipsisIcon, RefreshCwIcon } from "lucide-react";
-import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
+import { ChevronDownIcon, EllipsisIcon, RefreshCwIcon } from "lucide-react";
+import {
+  createContext,
+  type ReactNode,
+  useContext,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 
 import { isThisMachineTarget } from "../../connection/desktopLocal";
 import { isElectron } from "../../env";
@@ -24,6 +39,7 @@ import {
 import { useEnvironmentScope } from "../../state/session";
 import { addVisibleMachineToStudioFleet, useMachineWorkGrants } from "../../studio/fleet";
 import { fleetMachineHasTailnetAddress } from "../../studio/fleetAutoConnect";
+import { accessLabel } from "../../studio/fleetWorkers";
 import {
   useAccountAutoConnectStates,
   requestAccountMachineConnect,
@@ -52,7 +68,6 @@ import {
   type MachineProject,
   type MachineRowModel,
   type MachineSeen,
-  ACCOUNT_NOT_REPORTED,
   withAccountConnectState,
 } from "./machinesSettings.logic";
 import { withReadableGrantLabels } from "./machineWorkGrants.logic";
@@ -62,11 +77,18 @@ import {
   AddProjectToMachineDialog,
   type AddProjectTarget,
 } from "./AddProjectToMachine";
+import { RemoteWaitingDevices } from "../devices/ConnectDeviceHosts";
 import { ConnectDevicesSection } from "./ConnectDevicesSection";
-import { MachineSetupState, MachineSummary, type MachineSetup } from "./MachineSummary";
+import {
+  MachineHardwareLoadLine,
+  MachineSetupState,
+  MachineSummary,
+  type MachineSetup,
+} from "./MachineSummary";
 import { MachineWorkGrants } from "./MachineWorkGrants";
 import { ConnectBothWays } from "./ConnectBothWays";
 import { DetailLine } from "./DetailLine";
+import { AccountsLine } from "./MachineAccountsLine";
 import {
   DirectionRow,
   IncomingButton,
@@ -78,6 +100,7 @@ import { incomingLine, outgoingLine } from "./machineDirections.logic";
 import { AwayAccessRequestsAll } from "../away/AwayAccessRequests";
 import { HandoffModeSettings } from "./HandoffModeSettings";
 import { IncomingWorkerAction } from "./IncomingWorkerSetup";
+import { useGrantExpiryRefresh } from "./useGrantExpiryRefresh";
 import { WaitingJoinCodes } from "./WaitingJoinCodes";
 import { isPhoneConnectShown, PhoneConnectSettings } from "./PhoneConnectSettings";
 import { SettingHelp } from "./SettingHelp";
@@ -92,6 +115,7 @@ import { ThisMachineAdvanced } from "./ThisMachineAdvanced";
 import { usePrimaryFleet } from "./usePrimaryFleet";
 import { useReplacedMachineRecords } from "./useReplacedMachineRecords";
 import { RemoveOldRecord } from "./RemoveOldRecord";
+import { CloudEnvironmentsSection } from "./CloudEnvironmentsSection";
 
 export type { MachineRowModel } from "./machinesSettings.logic";
 export { ConnectBothWaysView, type CreatedLink } from "./ConnectBothWays";
@@ -116,6 +140,7 @@ export function MachinesSettingsPanel() {
     [rawGrants.snapshot, environments, machineName],
   );
   const grants = { ...rawGrants, snapshot: labeledSnapshot };
+  useGrantExpiryRefresh(rawGrants.snapshot, rawGrants.refresh);
   const grantChanges = useWorkGrantChanges(fleet.primaryEnvironmentId, grants);
   const hereLabel = fleet.primaryEnvironmentId
     ? machineName(
@@ -229,7 +254,21 @@ export function MachinesSettingsPanel() {
       onConnect={(machine) => void connect(machine)}
       remoteControl={
         row.seen.state === "this-machine" ? null : (
-          <MachineRemoteControl
+          <>
+            <MachineRemoteControl
+              environmentId={row.environmentId}
+              name={machineName(row.environmentId, row.label)}
+            />
+            <ViewScreenButton
+              environmentId={row.environmentId}
+              name={machineName(row.environmentId, row.label)}
+            />
+          </>
+        )
+      }
+      screenReadiness={
+        row.seen.state === "this-machine" ? null : (
+          <MachineScreenReadiness
             environmentId={row.environmentId}
             name={machineName(row.environmentId, row.label)}
           />
@@ -269,7 +308,7 @@ export function MachinesSettingsPanel() {
   const workGrants = fleet.primaryEnvironmentId ? (
     <MachineWorkGrants grants={grants} changes={grantChanges} />
   ) : null;
-  // One card allows a machine of this SpecWithCode Connect account. It reads the grants itself.
+  // One card allows a machine of this Persi Connect account. It reads the grants itself.
   const joinCard = fleet.primaryEnvironmentId ? (
     <AccountJoinCard
       environmentId={fleet.primaryEnvironmentId}
@@ -287,20 +326,13 @@ export function MachinesSettingsPanel() {
       ) : null}
       <WaitingJoinCodes />
       {setup && fleet.primaryEnvironmentId ? (
-        <MachineSummary environmentId={fleet.primaryEnvironmentId} rows={rows} setup={setup} />
-      ) : null}
-      {fleet.primaryEnvironmentId ? (
-        <ConnectDevicesSection environmentId={fleet.primaryEnvironmentId} />
-      ) : null}
-      {hereRow ? (
-        <details data-machine-here-details className="rounded-xl border border-border/60 text-sm">
-          <summary className="cursor-pointer rounded-xl px-4 py-2.5 text-sm text-muted-foreground focus-visible:outline-2 focus-visible:outline-ring">
-            <span className="ml-2">{tx("Projects and accounts on this machine")}</span>
-          </summary>
-          <ul className="border-t border-border/50">
-            {renderRow(hereRow, undefined, undefined, undefined, true)}
-          </ul>
-        </details>
+        <MachineSummary
+          environmentId={fleet.primaryEnvironmentId}
+          rows={rows}
+          setup={setup}
+          hardware={fleet.snapshot?.localHardware}
+          load={fleet.snapshot?.localLoad}
+        />
       ) : null}
       <ConnectionsSettings
         additionalMachines={rows
@@ -320,11 +352,42 @@ export function MachinesSettingsPanel() {
         }}
         renderLayout={(parts) => (
           <>
+            <MachinesGroupHeading>{tx("This machine")}</MachinesGroupHeading>
+            {fleet.primaryEnvironmentId ? (
+              <>
+                <ConnectDevicesSection environmentId={fleet.primaryEnvironmentId} />
+                <ScreenShareSettings
+                  // A machine this window knows nothing about yet is not "here".
+                  otherMachine={
+                    !isThisMachineTarget(
+                      environments.find(
+                        (environment) => environment.environmentId === fleet.primaryEnvironmentId,
+                      )?.entry,
+                    )
+                  }
+                />
+              </>
+            ) : null}
+            {hereRow ? (
+              <details
+                data-machine-here-details
+                className="rounded-xl border border-border/60 text-sm"
+              >
+                <summary className="cursor-pointer rounded-xl px-4 py-2.5 text-sm text-muted-foreground focus-visible:outline-2 focus-visible:outline-ring">
+                  <span className="ml-2">{tx("Projects and accounts on this machine")}</span>
+                </summary>
+                <ul className="border-t border-border/50">
+                  {renderRow(hereRow, undefined, undefined, undefined, true)}
+                </ul>
+              </details>
+            ) : null}
             {isPhoneConnectShown() ? (
               <PhoneConnectSettings setup={setup ?? undefined} pairRow={parts.pairPhone} />
             ) : (
               parts.pairPhone
             )}
+            <MachinesGroupHeading>{tx("Across machines")}</MachinesGroupHeading>
+            <RemoteWaitingDevices />
             {parts.otherMachines}
             {joinCard}
             <AwayAccessRequestsAll />
@@ -333,6 +396,8 @@ export function MachinesSettingsPanel() {
               <HandoffModeSettings environmentId={fleet.primaryEnvironmentId} />
             ) : null}
             {parts.routing}
+            <CloudEnvironmentsSection />
+            <MachinesGroupHeading>{tx("Advanced")}</MachinesGroupHeading>
             <CommandLineCard />
             <ThisMachineAdvanced>
               {parts.thisMachine}
@@ -353,6 +418,18 @@ export function MachinesSettingsPanel() {
         page(null)
       )}
     </SettingsPageContainer>
+  );
+}
+
+/** Whether other machines' cards start open; folded by default, open where a test reads them. */
+export const MachineCardsStartOpen = createContext(false);
+
+/** A quiet heading over a group of Machines sections: This machine, Across machines, Advanced. */
+function MachinesGroupHeading({ children }: { children: ReactNode }) {
+  return (
+    <h2 className="-mb-1 px-1 pt-2 text-xs font-medium text-muted-foreground uppercase tracking-wide first:pt-0">
+      {children}
+    </h2>
   );
 }
 
@@ -634,66 +711,6 @@ function ProjectWhere({ project, here }: { project: MachineProject; here: Machin
   );
 }
 
-/**
- * The other machines signed in to the same account, as chips like a project's.
- * The rest fold into "+N", a button whose tooltip names them all; a screen
- * reader hears every name either way.
- */
-function AccountAlsoOn({ names }: { names: readonly string[] }) {
-  const tx = useTx();
-  // The names come from the limits list, which names a machine as everywhere else;
-  // a name two machines share gets no color rather than a wrong one.
-  const known = useKnownMachineIdentities();
-  const byName = useMemo(() => {
-    const found = new Map<string, (typeof known)[number] | null>();
-    for (const identity of known) {
-      found.set(identity.name, found.has(identity.name) ? null : identity);
-    }
-    return found;
-  }, [known]);
-  const shown = names.slice(0, MAX_MACHINE_CHIPS);
-  const rest = names.slice(MAX_MACHINE_CHIPS);
-  return (
-    <span className="flex min-w-0 items-center gap-1">
-      <span className="sr-only">
-        {renderRich(tx("also on {value}"), { value: names.join(", ") })}
-      </span>
-      <span aria-hidden className="shrink-0">
-        {tx("also on")}
-      </span>
-      {shown.map((name) => (
-        <span
-          key={name}
-          aria-hidden
-          {...machineColorProps(byName.get(name))}
-          className="machine-chip min-w-0 max-w-32 truncate rounded-full border border-border/70 px-1.5 py-px text-foreground/80"
-        >
-          {name}
-        </span>
-      ))}
-      {rest.length > 0 ? (
-        <Tooltip>
-          <TooltipTrigger
-            delay={200}
-            render={
-              <button
-                type="button"
-                aria-label={`Same account on ${names.join(", ")}`}
-                className="shrink-0 cursor-help rounded-full border border-border/70 px-1.5 py-px text-foreground/80 outline-hidden hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-              />
-            }
-          >
-            +{rest.length}
-          </TooltipTrigger>
-          <TooltipPopup side="top" className="max-w-72">
-            {renderRich(tx("Same account on {value}"), { value: names.join(", ") })}
-          </TooltipPopup>
-        </Tooltip>
-      ) : null}
-    </span>
-  );
-}
-
 /** One grid, so names, labels and folders line up however long a name or path is. */
 function ProjectList({
   projects,
@@ -733,42 +750,12 @@ function ProjectList({
   );
 }
 
-/** The sign-ins a machine reports: on this machine's card, else in Connection details. */
 /** A card lists this many projects, then "Show N more". */
 const MAX_PROJECTS_SHOWN = 5;
 
-function AccountsLine({ accounts }: { accounts: MachineRowModel["accounts"] }) {
-  const tx = useTx();
-  return (
-    <DetailLine label={tx("Accounts")}>
-      {accounts === null ? (
-        <p className="text-xs text-muted-foreground">{tx("Connect to see its accounts.")}</p>
-      ) : accounts.length === 0 ? (
-        <p className="text-xs text-muted-foreground">{tx("No account reported.")}</p>
-      ) : (
-        <ul className="space-y-0.5">
-          {accounts.map((account) => (
-            <li
-              key={account.key}
-              className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-muted-foreground"
-            >
-              <span className="min-w-0 truncate">
-                <span className="text-foreground/80">{account.provider}</span> ·{" "}
-                {account.identity === ACCOUNT_NOT_REPORTED
-                  ? tx(ACCOUNT_NOT_REPORTED)
-                  : account.identity}
-              </span>
-              {account.alsoOn.length > 0 ? <AccountAlsoOn names={account.alsoOn} /> : null}
-            </li>
-          ))}
-        </ul>
-      )}
-    </DetailLine>
-  );
-}
-
 export function MachineRow({
   remoteControl,
+  screenReadiness,
   workersControl,
   actions,
   gone,
@@ -799,6 +786,8 @@ export function MachineRow({
    */
   devices?: ReactNode;
   remoteControl?: ReactNode;
+  /** What this machine still needs before it can be viewed and controlled (1519). */
+  screenReadiness?: ReactNode;
   /** The Allow workers control for agents here; it sits on the first access line. */
   workersControl?: ReactNode;
   /** Stop workers and Remove machine, shown in the header so they need no disclosure. */
@@ -839,27 +828,39 @@ export function MachineRow({
   const detailsPanel = { id: `${panelIds}-details`, open: detailsOpen };
   const panelRef = useRef<HTMLDivElement>(null);
   // A row's Set up…, Change… or first-time Allow…: which step in the panel to bring into view.
-  const [goTo, setGoTo] = useState<{ slot: "incoming" | "outgoing"; press: number } | null>(null);
-  const openAt = (slot: "incoming" | "outgoing") => {
+  // `run` also presses the step's own action, so the row's Allow… asks at once (1606).
+  const [goTo, setGoTo] = useState<{
+    slot: "incoming" | "outgoing";
+    press: number;
+    run: boolean;
+  } | null>(null);
+  const openAt = (slot: "incoming" | "outgoing", run = false) => {
+    setOpen(true);
     setDetailsOpen(true);
-    setGoTo((last) => ({ slot, press: (last?.press ?? 0) + 1 }));
+    setGoTo((last) => ({ slot, press: (last?.press ?? 0) + 1, run }));
   };
   useEffect(() => {
     if (!goTo || !detailsOpen) return;
-    const step =
-      panelRef.current?.querySelector<HTMLElement>(`[data-setup-step="${goTo.slot}"]`) ??
-      panelRef.current;
-    if (!step) return;
+    const panel = panelRef.current;
+    if (!panel) return;
+    // Only the step that was asked for is searched. With that step gone the panel itself
+    // takes the focus, so another step's action there (Add, for the other direction) is
+    // neither pressed nor left under the next key press.
+    const step = panel.querySelector<HTMLElement>(`[data-setup-step="${goTo.slot}"]`);
     // The step's own action when it can be used, else its first control other than a help
     // icon; otherwise the step itself, which says why not.
+    const action = step?.querySelector<HTMLElement>("[data-setup-action]:not([disabled])") ?? null;
     const target =
-      step.querySelector<HTMLElement>("[data-setup-action]:not([disabled])") ??
-      step.querySelector<HTMLElement>(
+      action ??
+      step?.querySelector<HTMLElement>(
         'select:not([disabled]), button:not([disabled]):not([aria-label^="About "])',
       ) ??
-      step;
+      step ??
+      panel;
     target.scrollIntoView?.({ block: "nearest" });
     target.focus({ preventScroll: true });
+    // A step that cannot run keeps the focus and says why; nothing is pressed for it.
+    if (goTo.run && action) action.click();
     // Handled: reopening the panel later from the ⋯ menu must not jump here again.
     setGoTo(null);
   }, [goTo, detailsOpen]);
@@ -896,6 +897,31 @@ export function MachineRow({
   const shownProjects = allProjects
     ? row.projects.own
     : row.projects.own.slice(0, MAX_PROJECTS_SHOWN);
+  // Another machine's card folds to its header and one summary line (owner, December 8, 2026):
+  // a list of machines, each with every project, made the page far too long. It opens itself
+  // for Connection details, a setup step or an error about it.
+  const foldable = !bare && !thisMachine;
+  const [open, setOpen] = useState(useContext(MachineCardsStartOpen));
+  // An error about this machine keeps the card open, with no fold button to press in vain.
+  const forcedOpen = Boolean(message?.alert);
+  const expanded = !foldable || open || detailsOpen || forcedOpen;
+  const bodyId = `${panelIds}-body`;
+  // Allowed directions, or what stopped one; with neither, the first "can't" line, so a
+  // machine still to set up says so while folded. A machine that no longer answers says
+  // that in its own line instead.
+  const directions = gone
+    ? []
+    : [incoming, outgoing].flatMap((line) =>
+        line.allowed ? [line.sentence] : line.note ? [line.note] : [],
+      );
+  const summary = foldable
+    ? [
+        row.projects.own.length > 0
+          ? tx("{count} projects", { count: String(row.projects.own.length) })
+          : null,
+        ...(directions.length > 0 || gone ? directions : [incoming.sentence]),
+      ].filter((part): part is string => part !== null)
+    : [];
   return (
     <li
       {...(bare ? {} : machineColorProps(identity))}
@@ -929,6 +955,18 @@ export function MachineRow({
               {row.seen.detail ? ` (${row.seen.detail})` : null}
             </span>
           </p>
+          <MachineHardwareLoadLine
+            hardware={row.fleetMachine?.hardware}
+            load={row.fleetMachine?.load}
+          />
+          {!expanded && summary.length > 0 ? (
+            <p
+              className="break-words text-xs text-muted-foreground sm:truncate"
+              data-machine-summary=""
+            >
+              {summary.join(" · ")}
+            </p>
+          ) : null}
         </div>
         <RenameMachineDialog
           environmentId={row.environmentId}
@@ -977,12 +1015,41 @@ export function MachineRow({
               data-connection-details=""
               aria-expanded={detailsOpen}
               aria-controls={detailsPanel.id}
-              onClick={() => setDetailsOpen((open) => !open)}
+              onClick={() => {
+                // Connection details opens its card, and closing it leaves the card open.
+                setOpen(true);
+                setDetailsOpen((open) => !open);
+              }}
             >
               {detailsOpen ? tx("Hide connection details") : tx("Connection details")}
             </MenuItem>
           </MenuPopup>
         </Menu>
+        {foldable && !forcedOpen ? (
+          <Button
+            className="shrink-0"
+            size="icon-xs"
+            variant="ghost-muted"
+            aria-expanded={expanded}
+            aria-controls={expanded ? bodyId : undefined}
+            aria-label={
+              expanded
+                ? tx("Hide details for {machine}", { machine: nickname })
+                : tx("Show details for {machine}", { machine: nickname })
+            }
+            data-machine-fold=""
+            onClick={() => {
+              if (expanded) {
+                setOpen(false);
+                setDetailsOpen(false);
+              } else setOpen(true);
+            }}
+          >
+            <ChevronDownIcon
+              className={`size-3.5 transition-transform ${expanded ? "rotate-180" : ""}`}
+            />
+          </Button>
+        ) : null}
         {row.replacedBy ? (
           <RemoveOldRecord
             environmentId={row.environmentId}
@@ -993,169 +1060,176 @@ export function MachineRow({
       </div>
 
       {gone ? <div className="pl-7">{gone}</div> : null}
-      {row.connect && row.connectLock ? (
-        <div className="pl-7">
-          <p className="text-xs text-muted-foreground">{row.connectLock.message}</p>
-        </div>
-      ) : null}
-
-      {devices ? (
-        <div className="pl-7" data-slot="machine-devices">
-          {devices}
-        </div>
-      ) : null}
-
-      {thisMachine ? null : (
-        <div className="flex min-w-0 flex-col gap-1.5 pl-7" data-slot="machine-directions">
-          <DirectionRow
-            direction="incoming"
-            line={incoming}
-            message={message}
-            button={
-              <IncomingButton
-                line={incoming}
-                there={nickname}
-                coordinatorEnvironmentId={row.environmentId}
-                durations={durations}
-                changes={grantChanges}
-                onSetUp={() => openAt("incoming")}
-                details={detailsPanel}
-              />
-            }
-          />
-          <DirectionRow
-            direction="outgoing"
-            line={outgoing}
-            button={
-              <OutgoingButton
-                line={outgoing}
-                here={hereLabel}
-                there={nickname}
-                details={detailsPanel}
-                onOpen={() => openAt("outgoing")}
-              />
-            }
-          />
-        </div>
-      )}
-
-      {detailsOpen ? (
-        <div
-          id={detailsPanel.id}
-          ref={panelRef}
-          tabIndex={-1}
-          className="ml-7 flex min-w-0 flex-col gap-3 rounded-lg border border-border/60 px-3 py-2.5 text-xs outline-none [&>.pl-7]:pl-0"
-          data-slot="connection-details"
-        >
-          <p className="flex items-center gap-1 font-medium text-foreground/80">
-            {tx("Connection details")}
-            <SettingHelp label={tx("Connection details")}>
-              {tx(
-                "{there} can start work on {here}: agents on {there} may start threads in {here}'s projects. Stop refuses new work at once; threads it already runs stop 2 minutes later. {here} can start work on {there}: agents on {here} may start threads there, up to the access {there} allows.",
-                { there: nickname, here: hereLabel },
-              )}
-            </SettingHelp>
-          </p>
-          {row.workers ? (
-            workersControl ? (
-              <div
-                className="min-w-0 space-y-1 outline-none"
-                data-setup-step="outgoing"
-                tabIndex={-1}
-              >
-                <p className="text-foreground/80">
-                  {tx("Most access for agents from {hereLabel}", { hereLabel })}
-                </p>
-                {workersControl}
-              </div>
-            ) : null
-          ) : addForAgents ? (
-            // Also without a way to add it from here: it says on which machine to allow it.
-            <div
-              className="min-w-0 outline-none [&>.pl-7]:pl-0"
-              data-setup-step="outgoing"
-              tabIndex={-1}
-            >
-              {addForAgents}
+      {expanded ? (
+        <div id={bodyId} className="contents">
+          {screenReadiness ? <div className="pl-7">{screenReadiness}</div> : null}
+          {row.connect && row.connectLock ? (
+            <div className="pl-7">
+              <p className="text-xs text-muted-foreground">{row.connectLock.message}</p>
             </div>
           ) : null}
-          {!allowBack ? null : (
-            <div className="min-w-0 outline-none" data-setup-step="incoming" tabIndex={-1}>
-              {allowBack}
+
+          {devices ? (
+            <div className="pl-7" data-slot="machine-devices">
+              {devices}
+            </div>
+          ) : null}
+
+          {thisMachine ? null : (
+            <div className="flex min-w-0 flex-col gap-1.5 pl-7" data-slot="machine-directions">
+              <DirectionRow
+                direction="incoming"
+                line={incoming}
+                message={message}
+                button={
+                  <IncomingButton
+                    line={incoming}
+                    there={nickname}
+                    coordinatorEnvironmentId={row.environmentId}
+                    durations={durations}
+                    changes={grantChanges}
+                    onSetUp={() => openAt("incoming", true)}
+                    details={detailsPanel}
+                  />
+                }
+              />
+              <DirectionRow
+                direction="outgoing"
+                line={outgoing}
+                button={
+                  <OutgoingButton
+                    line={outgoing}
+                    here={hereLabel}
+                    there={nickname}
+                    details={detailsPanel}
+                    onOpen={() => openAt("outgoing")}
+                  />
+                }
+              />
             </div>
           )}
-          {connectBothWays}
-          {details}
-          {actions ? <div className="flex flex-wrap items-center gap-1">{actions}</div> : null}
-          <AccountsLine accounts={row.accounts} />
+
+          {detailsOpen ? (
+            <div
+              id={detailsPanel.id}
+              ref={panelRef}
+              tabIndex={-1}
+              className="ml-7 flex min-w-0 flex-col gap-3 rounded-lg border border-border/60 px-3 py-2.5 text-xs outline-none [&>.pl-7]:pl-0"
+              data-slot="connection-details"
+            >
+              <p className="flex items-center gap-1 font-medium text-foreground/80">
+                {tx("Connection details")}
+                <SettingHelp label={tx("Connection details")}>
+                  {tx(
+                    "{there} can start work on {here}: agents on {there} may start threads in {here}'s projects. Stop refuses new work at once; threads it already runs stop 2 minutes later. {here} can start work on {there}: agents on {here} may start threads there, up to the access {there} allows.",
+                    { there: nickname, here: hereLabel },
+                  )}
+                </SettingHelp>
+              </p>
+              {row.workers ? (
+                workersControl ? (
+                  <div
+                    className="min-w-0 space-y-1 outline-none"
+                    data-setup-step="outgoing"
+                    tabIndex={-1}
+                  >
+                    <p className="text-foreground/80">
+                      {tx("Most access for agents from {hereLabel}", { hereLabel })}
+                    </p>
+                    {workersControl}
+                  </div>
+                ) : null
+              ) : addForAgents ? (
+                // Also without a way to add it from here: it says on which machine to allow it.
+                <div
+                  className="min-w-0 outline-none [&>.pl-7]:pl-0"
+                  data-setup-step="outgoing"
+                  tabIndex={-1}
+                >
+                  {addForAgents}
+                </div>
+              ) : null}
+              {!allowBack ? null : (
+                <div className="min-w-0 outline-none" data-setup-step="incoming" tabIndex={-1}>
+                  {allowBack}
+                </div>
+              )}
+              {connectBothWays}
+              {details}
+              {actions ? <div className="flex flex-wrap items-center gap-1">{actions}</div> : null}
+              <AccountsLine accounts={row.accounts} />
+            </div>
+          ) : null}
+
+          {row.teamRules ? (
+            <DetailLine label={tx("Team rules")}>
+              <p className="flex min-w-0 flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+                <Badge size="sm" variant={row.teamRules.tone}>
+                  {row.teamRules.label}
+                </Badge>
+                {row.teamRules.fingerprint ? (
+                  <span className="font-mono">
+                    {renderRich(tx("rules {fingerprint}"), {
+                      fingerprint: row.teamRules.fingerprint,
+                    })}
+                  </span>
+                ) : null}
+                {row.teamRules.detail ? <span>{row.teamRules.detail}</span> : null}
+              </p>
+            </DetailLine>
+          ) : null}
+
+          <DetailLine
+            label={tx("Projects")}
+            help="This machine's projects. For a machine this app cannot see, only those it shares with one it can. Automated ones were made by checks or agents; archived ones are kept but out of your lists. Both stay collapsed, as in the sidebar."
+          >
+            {row.projects.own.length > 0 ? (
+              <>
+                <div id={projectsId}>
+                  <ProjectList projects={shownProjects} here={here} />
+                </div>
+                {row.projects.own.length > MAX_PROJECTS_SHOWN ? (
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    aria-expanded={allProjects}
+                    aria-controls={projectsId}
+                    data-projects-more=""
+                    onClick={() => setAllProjects((all) => !all)}
+                  >
+                    {allProjects
+                      ? tx("Show fewer")
+                      : tx("Show {count} more", {
+                          count: String(row.projects.own.length - MAX_PROJECTS_SHOWN),
+                        })}
+                  </Button>
+                ) : null}
+              </>
+            ) : (
+              <p className="text-xs text-muted-foreground">
+                {seen ? tx("No projects of your own here.") : tx("Connect to see its projects.")}
+              </p>
+            )}
+            {addProject}
+            <ArchivedDisclosure
+              count={row.projects.automated.length}
+              label={tx("automated")}
+              className="-ml-3 sm:-ml-4"
+            >
+              <div className="pl-3 sm:pl-4">
+                <ProjectList projects={row.projects.automated} here={here} />
+              </div>
+            </ArchivedDisclosure>
+            <ArchivedDisclosure count={row.projects.archived.length} className="-ml-3 sm:-ml-4">
+              <div className="pl-3 sm:pl-4">
+                <ProjectList projects={row.projects.archived} here={here} />
+              </div>
+            </ArchivedDisclosure>
+          </DetailLine>
+
+          {thisMachine ? <AccountsLine accounts={row.accounts} /> : null}
         </div>
       ) : null}
-
-      {row.teamRules ? (
-        <DetailLine label={tx("Team rules")}>
-          <p className="flex min-w-0 flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-            <Badge size="sm" variant={row.teamRules.tone}>
-              {row.teamRules.label}
-            </Badge>
-            {row.teamRules.fingerprint ? (
-              <span className="font-mono">
-                {renderRich(tx("rules {fingerprint}"), { fingerprint: row.teamRules.fingerprint })}
-              </span>
-            ) : null}
-            {row.teamRules.detail ? <span>{row.teamRules.detail}</span> : null}
-          </p>
-        </DetailLine>
-      ) : null}
-
-      <DetailLine
-        label={tx("Projects")}
-        help="This machine's projects. For a machine this app cannot see, only those it shares with one it can. Automated ones were made by checks or agents; archived ones are kept but out of your lists. Both stay collapsed, as in the sidebar."
-      >
-        {row.projects.own.length > 0 ? (
-          <>
-            <div id={projectsId}>
-              <ProjectList projects={shownProjects} here={here} />
-            </div>
-            {row.projects.own.length > MAX_PROJECTS_SHOWN ? (
-              <Button
-                size="xs"
-                variant="outline"
-                aria-expanded={allProjects}
-                aria-controls={projectsId}
-                data-projects-more=""
-                onClick={() => setAllProjects((all) => !all)}
-              >
-                {allProjects
-                  ? tx("Show fewer")
-                  : tx("Show {count} more", {
-                      count: String(row.projects.own.length - MAX_PROJECTS_SHOWN),
-                    })}
-              </Button>
-            ) : null}
-          </>
-        ) : (
-          <p className="text-xs text-muted-foreground">
-            {seen ? tx("No projects of your own here.") : tx("Connect to see its projects.")}
-          </p>
-        )}
-        {addProject}
-        <ArchivedDisclosure
-          count={row.projects.automated.length}
-          label={tx("automated")}
-          className="-ml-3 sm:-ml-4"
-        >
-          <div className="pl-3 sm:pl-4">
-            <ProjectList projects={row.projects.automated} here={here} />
-          </div>
-        </ArchivedDisclosure>
-        <ArchivedDisclosure count={row.projects.archived.length} className="-ml-3 sm:-ml-4">
-          <div className="pl-3 sm:pl-4">
-            <ProjectList projects={row.projects.archived} here={here} />
-          </div>
-        </ArchivedDisclosure>
-      </DetailLine>
-
-      {thisMachine ? <AccountsLine accounts={row.accounts} /> : null}
     </li>
   );
 }
@@ -1185,6 +1259,38 @@ export function AllowBack({
       "this machine",
   );
   const coordinatorLabel = name(row.environmentId, row.label);
+  const locale = useLocale();
+  // The step's own text sits inside Connection details; the toast answers the press wherever it was made.
+  const granted = (grant: {
+    access: StudioFleetWorkerAccess;
+    expiresAt: string | null;
+    renewable: boolean;
+  }) => {
+    const lasts = grant.renewable
+      ? tx("renews by itself")
+      : grant.expiresAt
+        ? tx("until {date}", {
+            date: new Date(grant.expiresAt).toLocaleDateString(locale, {
+              month: "long",
+              day: "numeric",
+              year: "numeric",
+            }),
+          })
+        : null;
+    const access = tx(accessLabel(grant.access));
+    toastManager.add({
+      type: "success",
+      title: tx("{from} can now start work on {to}", { from: coordinatorLabel, to: hereLabel }),
+      description: lasts ? `${access} · ${lasts}` : access,
+    });
+    onGranted();
+  };
+  const failed = (message: string) =>
+    toastManager.add({
+      type: "error",
+      title: tx("Could not allow {machine}", { machine: coordinatorLabel }),
+      description: message,
+    });
   // The card's row already says this direction is not set up; this is its setup.
   return (
     <div className="min-w-0 space-y-1" data-slot="allow-back">
@@ -1203,7 +1309,8 @@ export function AllowBack({
             ?.serverConfig?.environment.capabilities.fleetAccountJoinWorkers === true
         }
         actionLabel={tx("Allow {coordinatorLabel}", { coordinatorLabel })}
-        onGranted={onGranted}
+        onGranted={granted}
+        onFailed={failed}
       />
     </div>
   );

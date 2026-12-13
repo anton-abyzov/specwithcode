@@ -25,7 +25,7 @@ export interface ProvisionOptions {
   readonly manifestVersion: string;
   /** The server version to install or verify; defaults to manifestVersion. */
   readonly serverVersion?: string;
-  /** An explicit SpecWithCode home (--base-dir / STUDIO_HOME). */
+  /** An explicit Persi home (--base-dir / STUDIO_HOME). */
   readonly baseDir?: string;
   /** `remote`: started from Settings > Machines inside the running server; never restarts it. */
   readonly mode: "cli" | "remote";
@@ -38,7 +38,7 @@ export interface ProvisionOptions {
   /** Remote mode: the running server's own PATH. */
   readonly serverPath?: string;
   /**
-   * How this machine is linked to SpecWithCode Connect; read from the home's
+   * How this machine is linked to Persi Connect; read from the home's
    * secret files when not given. A managed link makes Tailscale optional.
    */
   readonly connectLinkMode?: ConnectLinkMode;

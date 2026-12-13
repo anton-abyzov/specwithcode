@@ -180,7 +180,7 @@ describe("applyShellStreamEvent", () => {
 
     // Lower-sequence marked enrichment is identity-only and must not replace structure.
     const afterEnrichment = mergeShellSnapshotProjects(previous, serverSnapshot, {
-      resolvedRepositoryIdentityRoots: [v2Project.workspaceRoot],
+      resolvedRepositoryIdentityRoots: [v2Project.workspaceRoot!],
     });
     expect(afterEnrichment.snapshotSequence).toBe(20);
     expect(afterEnrichment.projects[0]?.title).toBe("Client ahead");
@@ -216,7 +216,7 @@ describe("applyShellStreamEvent", () => {
     expect(afterAuthoritative.threads[0]?.title).toBe("Server thread");
 
     const afterEnrichment = mergeShellSnapshotProjects(afterAuthoritative, serverSnapshot, {
-      resolvedRepositoryIdentityRoots: [v2Project.workspaceRoot],
+      resolvedRepositoryIdentityRoots: [v2Project.workspaceRoot!],
     });
     expect(afterEnrichment.snapshotSequence).toBe(3);
     expect(afterEnrichment.projects[0]?.title).toBe("Server reset");
@@ -239,7 +239,7 @@ describe("applyShellStreamEvent", () => {
         projects: [{ ...v2Project, repositoryIdentity }],
         threads: [{ ...v2ThreadShell, title: "Stale title" }],
       },
-      { resolvedRepositoryIdentityRoots: [v2Project.workspaceRoot] },
+      { resolvedRepositoryIdentityRoots: [v2Project.workspaceRoot!] },
     );
 
     expect(next.snapshotSequence).toBe(5);
@@ -263,7 +263,7 @@ describe("applyShellStreamEvent", () => {
         threads: [],
         archivedThreads: [],
       },
-      { resolvedRepositoryIdentityRoots: [v2Project.workspaceRoot] },
+      { resolvedRepositoryIdentityRoots: [v2Project.workspaceRoot!] },
     );
 
     expect(next.snapshotSequence).toBe(5);
@@ -287,7 +287,7 @@ describe("applyShellStreamEvent", () => {
         projects: [{ ...v2Project, repositoryIdentity }],
         threads: [v2ThreadShell],
       },
-      { resolvedRepositoryIdentityRoots: [v2Project.workspaceRoot] },
+      { resolvedRepositoryIdentityRoots: [v2Project.workspaceRoot!] },
     );
 
     expect(next.snapshotSequence).toBe(7);
@@ -317,7 +317,7 @@ describe("applyShellStreamEvent", () => {
           { ...otherProject, repositoryIdentity: null },
         ],
       },
-      { resolvedRepositoryIdentityRoots: [v2Project.workspaceRoot] },
+      { resolvedRepositoryIdentityRoots: [v2Project.workspaceRoot!] },
     );
 
     expect(next.snapshotSequence).toBe(5);
@@ -350,7 +350,7 @@ describe("applyShellStreamEvent", () => {
         ],
         threads: [{ ...v2ThreadShell, title: "Stale thread" }],
       },
-      { resolvedRepositoryIdentityRoots: [v2Project.workspaceRoot] },
+      { resolvedRepositoryIdentityRoots: [v2Project.workspaceRoot!] },
     );
 
     expect(next.threads[0]?.title).toBe("Current thread");
@@ -381,7 +381,7 @@ describe("applyShellStreamEvent", () => {
         ],
       },
       {
-        resolvedRepositoryIdentityRoots: [v2Project.workspaceRoot, otherProject.workspaceRoot],
+        resolvedRepositoryIdentityRoots: [v2Project.workspaceRoot!, otherProject.workspaceRoot!],
       },
     );
 

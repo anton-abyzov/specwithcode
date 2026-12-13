@@ -27,6 +27,7 @@ import {
 } from "./settingsLayout";
 import { SettingsScopeNotice } from "./SettingsScopeNotice";
 import { StorageCleanupPlanSection } from "./StorageCleanupPlanSection";
+import { StorageReclaimSection } from "./StorageReclaimSection";
 import {
   AppFolderSizeWarningControl,
   AppFolderUsage,
@@ -479,7 +480,7 @@ export function StorageSettingsPanel() {
               title={tx("Delete merged worktrees")}
               status={ruleStatus("worktreeOnMerge")}
               mixed={ruleMixed("worktreeOnMerge")}
-              description="Remove worktrees whose pull request is merged and whose commits are included in the default branch, or closed without merging with every commit pushed. A chat that is still open loses its folder after 6 quiet hours; a chat that is running or waiting always keeps it. The branch stays, so a reopened chat gets its folder back. Also removes clean, pushed worktrees agents made without a chat once their pull request is merged or closed and they have been idle for a day."
+              description="Remove worktrees whose pull request is merged and whose commits are included in the default branch, or closed without merging with every commit pushed, after 2 quiet days. A chat that is running or waiting always keeps its folder. The branch stays, so a reopened chat gets its folder back. Also removes clean, pushed worktrees agents made without a chat once their pull request is merged or closed and they have been idle for a day."
               serverScoped={!isProjectScope}
               control={
                 <Switch
@@ -494,7 +495,7 @@ export function StorageSettingsPanel() {
               title={tx("Delete unchanged worktrees")}
               status={ruleStatus("worktreeUnchanged")}
               mixed={ruleMixed("worktreeUnchanged")}
-              description="Remove worktrees of resolved or archived chats whose branch has no commits beyond the default branch."
+              description="Remove worktrees of resolved or archived chats whose branch has no commits beyond the default branch, after 2 quiet days."
               serverScoped={!isProjectScope}
               control={
                 <Switch
@@ -514,7 +515,7 @@ export function StorageSettingsPanel() {
             title={tx("Delete worktrees of resolved chats")}
             status={ruleStatus("removeResolvedWorktrees")}
             mixed={ruleMixed("removeResolvedWorktrees")}
-            description="Removes the worktree of a resolved or archived chat once everything in it is committed and pushed. The branch stays, so a reopened chat gets its folder back."
+            description="Removes the worktree of a resolved or archived chat after 2 quiet days, once everything in it is committed and pushed. A chat that finished without being resolved loses its worktree after 7 quiet days, once its work is pushed. Generated build output never blocks removal (dist, dist-electron, .astro, .build, .generated, plugins/*/lib, *.tsbuildinfo, DerivedData, .gradle, *.xcodeproj, Generated, and build folders without media). Screenshots, videos and test results still keep the folder. Dependency installs (node_modules) in worktrees idle for 3 days are removed, even when the chat is still open. Reinstall dependencies if you reopen it. The branch stays, so a reopened chat gets its folder back."
             serverScoped
             control={
               <Switch
@@ -529,6 +530,8 @@ export function StorageSettingsPanel() {
           />
         )}
       </SettingsSection>
+
+      {!isProjectScope && <StorageReclaimSection />}
 
       {!isProjectScope && <StorageCleanupPlanSection />}
 
@@ -554,7 +557,7 @@ export function StorageSettingsPanel() {
             title={tx("Delete old scratch folders")}
             status={ruleStatus("scratchAfterDays")}
             mixed={ruleMixed("scratchAfterDays")}
-            description="Delete folders in the scratch folder that nothing changed in for this many days. Folders a thread, project, agent session, terminal or running process uses are always kept. Deleted folders are not copied anywhere. Off unless you turn it on."
+            description="Delete folders in the scratch folder that nothing changed in for this many days, 14 by default. Folders a thread, project, agent session, terminal or running process uses are always kept. A folder that holds media, large files or unsaved Git work is never deleted automatically. It is listed under Reclaim space for you to decide. Deleted folders are not copied anywhere."
             serverScoped
             control={
               <RetentionControl

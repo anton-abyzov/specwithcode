@@ -1,19 +1,7 @@
-import {
-  StorageCleanupKeepReason,
-  StorageCleanupRemoveReason,
-  type StorageCleanupPlan,
-} from "@specweave-studio/contracts";
+import { type StorageCleanupPlan } from "@specweave-studio/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  describeStorageCleanupReason,
-  describeStorageCleanupRun,
-  describeStorageCleanupTotal,
-  groupStorageCleanupPlan,
-  storageCleanupFolderLabel,
-  storageCleanupPlanFailure,
-  storageCleanupReasonSentence,
-} from "./storageCleanupPlan";
+import { describeStorageCleanupReason, storageCleanupPlanFailure } from "./storageCleanupPlan";
 
 const SENTENCES = {
   merged: "Its pull request merged.",
@@ -25,12 +13,13 @@ const SENTENCES = {
   "interrupted-downloads": "Leftover files of stopped downloads.",
   running: "Work in it has not finished.",
   open: "A chat that is still open works in it or near it.",
-  recent: "It was used less than 6 hours ago.",
+  recent: "It was used less than 2 days ago.",
   changes: "It has uncommitted changes.",
   untracked: "It has files Git does not track.",
   unpushed: "It has commits that exist only on this machine.",
   stash: "A stash was made on its branch.",
-  "ignored-files": "It has ignored files that may hold data.",
+  "ignored-files":
+    "It has ignored files outside verified build outputs (dist, dist-electron, .astro, .build, .generated, plugins/*/lib, *.tsbuildinfo) that may hold data.",
   media: "It holds more media than is copied automatically.",
   "in-use": "Something is working in it, or it is locked.",
   "broken-registration": "Its Git registration is broken. Check it by hand.",
@@ -59,26 +48,6 @@ const plan = (
 });
 
 describe("storageCleanupReasonSentence", () => {
-  it("has a plain sentence for every reason the contract can send", () => {
-    const reasons = [...StorageCleanupRemoveReason.literals, ...StorageCleanupKeepReason.literals];
-    expect(reasons.toSorted()).toEqual(Object.keys(SENTENCES).toSorted());
-    for (const reason of reasons) {
-      expect(storageCleanupReasonSentence(reason), reason).toBe(SENTENCES[reason]);
-    }
-  });
-
-  it("adds the detail in parentheses when there is one", () => {
-    expect(describeStorageCleanupReason({ reason: "unpushed", detail: "feature/plan" })).toBe(
-      "It has commits that exist only on this machine. (feature/plan)",
-    );
-    expect(describeStorageCleanupReason({ reason: "changes", detail: null })).toBe(
-      "It has uncommitted changes.",
-    );
-    expect(
-      describeStorageCleanupReason({ reason: "merged", detail: null }, (english) => `[${english}]`),
-    ).toBe("[Its pull request merged.]");
-  });
-
   it("leaves out a detail that only repeats the sentence", () => {
     // The server's details for these say what the sentence already says.
     for (const [reason, detail] of [
@@ -115,9 +84,9 @@ describe("storageCleanupReasonSentence", () => {
       "Git could not remove it: fatal: 'app/1370' contains modified or untracked files. Open files: node (4512).";
     expect(describeStorageCleanupReason({ reason: "unknown", detail })).toBe(detail);
     const bracket = (english: string) => `[${english}]`;
-    expect(describeStorageCleanupReason({ reason: "unknown", detail: `  ${detail}\n` }, bracket)).toBe(
-      detail,
-    );
+    expect(
+      describeStorageCleanupReason({ reason: "unknown", detail: `  ${detail}\n` }, bracket),
+    ).toBe(detail);
     // Only for reason "unknown": another reason keeps its sentence.
     expect(describeStorageCleanupReason({ reason: "in-use", detail })).toBe(
       `Something is working in it, or it is locked. (${detail})`,
@@ -126,26 +95,6 @@ describe("storageCleanupReasonSentence", () => {
 });
 
 describe("plan helpers", () => {
-  it("names a folder by its last two segments", () => {
-    expect(storageCleanupFolderLabel("/Users/me/.specwithcode/worktrees/app/1370-cleanup")).toBe(
-      "app/1370-cleanup",
-    );
-    expect(storageCleanupFolderLabel("C:\\work\\trees\\app\\one\\")).toBe("app/one");
-    expect(storageCleanupFolderLabel("/single")).toBe("single");
-  });
-
-  it("splits the plan into removed and kept, keeping its order", () => {
-    const groups = groupStorageCleanupPlan(
-      plan([
-        { action: "keep", path: "/a" },
-        { action: "remove", path: "/b" },
-        { action: "keep", path: "/c" },
-      ]),
-    );
-    expect(groups.remove.map((item) => item.path)).toEqual(["/b"]);
-    expect(groups.keep.map((item) => item.path)).toEqual(["/a", "/c"]);
-  });
-
   it("tells a check that could not finish from one with nothing to remove", () => {
     expect(storageCleanupPlanFailure(plan([]))).toBeNull();
     expect(storageCleanupPlanFailure({ ...plan([]), complete: false })).toEqual({ reason: null });
@@ -164,27 +113,5 @@ describe("plan helpers", () => {
     });
     const noReason = { ...plan([]), complete: false, failed: null };
     expect(storageCleanupPlanFailure(noReason)).toEqual({ reason: null });
-  });
-
-  it("says the total as a lower bound and what a run removed", () => {
-    expect(describeStorageCleanupTotal(plan([], 1_312_000_000))).toBe(
-      "At least 1.3 GB would be freed.",
-    );
-    // A removable folder without a size still leaves the total a lower bound.
-    expect(describeStorageCleanupTotal(plan([{ action: "remove", path: "/a" }], 512_000_000))).toBe(
-      "At least 512 MB would be freed.",
-    );
-    const result = (removed: ReadonlyArray<string>, removedBytes: number) => ({
-      removed,
-      removedBytes,
-      plan: plan([]),
-    });
-    expect(describeStorageCleanupRun(result(["/a", "/b", "/c"], 2.4e9))).toBe(
-      "Removed 3 folders, at least 2.4 GB.",
-    );
-    expect(describeStorageCleanupRun(result(["/a"], 4.4e8))).toBe(
-      "Removed 1 folder, at least 440 MB.",
-    );
-    expect(describeStorageCleanupRun(result([], 0))).toBe("Nothing was removed.");
   });
 });

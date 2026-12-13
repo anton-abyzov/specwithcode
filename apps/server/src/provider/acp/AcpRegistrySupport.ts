@@ -201,6 +201,38 @@ const encodePackageInstallReceipt = Schema.encodeSync(
 );
 
 /**
+ * Whether a `path.relative` result leaves its base folder. Only `..` itself
+ * or a leading `../` climbs out; a name such as `..agent` stays inside.
+ */
+const leavesFolder = (path: Path.Path, relative: string): boolean =>
+  relative === ".." ||
+  relative.startsWith(`..${path.sep}`) ||
+  relative.startsWith("../") ||
+  path.isAbsolute(relative);
+
+/**
+ * The environment npm installs a managed package with. On Windows names are
+ * case-insensitive, so an inherited `NPM_CONFIG_PREFIX` in any spelling would
+ * win over ours and install outside the managed folder; drop every spelling.
+ */
+export function managedNpmInstallEnvironment(
+  environment: NodeJS.ProcessEnv,
+  packageRoot: string,
+  platform: NodeJS.Platform,
+): NodeJS.ProcessEnv {
+  const next: NodeJS.ProcessEnv =
+    platform === "win32"
+      ? Object.fromEntries(
+          Object.entries(environment).filter(
+            ([name]) => name.toLowerCase() !== "npm_config_prefix",
+          ),
+        )
+      : { ...environment };
+  next.npm_config_prefix = packageRoot;
+  return next;
+}
+
+/**
  * Receipts store absolute paths. When the data folder is renamed, or replaced
  * by a symlink to a new name (~/.specweave-studio to ~/.specwithcode), the
  * stored paths no longer equal the current tools folder although the install
@@ -225,7 +257,7 @@ const rebasePackageReceiptPaths = (input: {
     const suffix = path.relative(path.dirname(input.toolsDir), binDirectory);
     const sameLayout =
       suffix !== "" &&
-      !suffix.startsWith("..") &&
+      !leavesFolder(path, suffix) &&
       receipt.binDirectory.endsWith(`${path.sep}${suffix}`);
     if (!sameLayout) {
       const [stored, current] = yield* Effect.all([
@@ -239,9 +271,7 @@ const rebasePackageReceiptPaths = (input: {
     const oldRoot = path.resolve(receipt.binDirectory, path.relative(binDirectory, installRoot));
     const rebase = (stored: string) => {
       const relative = path.relative(oldRoot, stored);
-      return relative.startsWith("..") || path.isAbsolute(relative)
-        ? stored
-        : path.join(installRoot, relative);
+      return leavesFolder(path, relative) ? stored : path.join(installRoot, relative);
     };
     const executablePath = rebase(receipt.executablePath);
     if (path.dirname(executablePath) !== binDirectory) return receipt;
@@ -577,6 +607,7 @@ export class AcpRegistryCatalog extends Context.Service<
     readonly inspect: (
       settings: AcpRegistrySettings,
       environment?: NodeJS.ProcessEnv,
+      options?: { readonly refreshIfStale?: boolean },
     ) => Effect.Effect<AcpRegistryInspection, AcpRegistryError>;
     readonly resolve: (
       settings: AcpRegistrySettings,
@@ -597,12 +628,16 @@ export interface AcpRegistryCatalogOptions {
   readonly cacheDir: string;
   readonly toolsDir: string;
   readonly registryUrl?: string;
+  readonly registryCacheTtlMs?: number;
 }
 
 const INSTALL_LOCK_RETRY_COUNT = 300;
 const INSTALL_LOCK_RETRY_DELAY = "100 millis";
 const INSTALL_LOCK_STALE_MS = 5 * 60 * 1_000;
 const PREPARED_BINARY_RESERVATION_MS = 30 * 1_000;
+/** How long a cached ACP Registry index is reused before refreshing from the CDN. */
+export const REGISTRY_CACHE_TTL_MS = 6 * 60 * 60 * 1_000;
+const REGISTRY_OFFLINE_RETRY_MS = 5 * 60 * 1_000;
 /** How long a search that found no receipt to adopt is trusted while the receipts folder is unchanged. */
 export const RECEIPT_ADOPTION_MISS_TTL_MS = 5 * 60 * 1_000;
 
@@ -705,6 +740,7 @@ export const makeAcpRegistryCatalog = Effect.fn("AcpRegistryCatalog.make")(funct
   const resolveExecutable = yield* SpawnExecutableResolution;
   const platformTarget = resolveAcpRegistryPlatformTarget(platform, architecture);
   const registryUrl = input.registryUrl ?? ACP_REGISTRY_URL;
+  const registryCacheTtlMs = input.registryCacheTtlMs ?? REGISTRY_CACHE_TTL_MS;
   const registryDirectory = path.join(input.cacheDir, "acp-registry");
   const registryCachePath = path.join(registryDirectory, "registry.json");
   const installsDirectory = input.toolsDir;
@@ -722,7 +758,9 @@ export const makeAcpRegistryCatalog = Effect.fn("AcpRegistryCatalog.make")(funct
   const managedCommandPath = (binDirectory: string, command: string) =>
     (platform === "win32" ? nodePath.win32 : nodePath.posix).join(binDirectory, command);
   const packageReceiptsDirectory = path.join(registryDirectory, "package-installs");
-  const registryRef = yield* Ref.make<AcpRegistryIndex | undefined>(undefined);
+  const registryRef = yield* Ref.make<
+    { readonly registry: AcpRegistryIndex; readonly loadedAt: number } | undefined
+  >(undefined);
   const registryRevision = yield* Ref.make(0);
   const registrySemaphore = yield* Semaphore.make(1);
   const installSemaphore = yield* Semaphore.make(1);
@@ -911,36 +949,54 @@ export const makeAcpRegistryCatalog = Effect.fn("AcpRegistryCatalog.make")(funct
     return registry;
   });
 
+  const readCachedRegistryMtimeMs = fileSystem.stat(registryCachePath).pipe(
+    Effect.option,
+    Effect.map((info) =>
+      Option.getOrUndefined(
+        Option.flatMap(info, (entry) => Option.map(entry.mtime, (date) => date.getTime())),
+      ),
+    ),
+  );
+
+  const isRegistryCacheFresh = (loadedAt: number | undefined, now: number): boolean =>
+    loadedAt !== undefined && now - loadedAt < registryCacheTtlMs;
+
   const refreshRegistry = Effect.fn("AcpRegistryCatalog.refreshRegistry")(function* () {
     const observedRevision = yield* Ref.get(registryRevision);
     return yield* registrySemaphore.withPermits(1)(
       Effect.gen(function* () {
         const currentRevision = yield* Ref.get(registryRevision);
         const current = yield* Ref.get(registryRef);
-        if (current !== undefined && currentRevision !== observedRevision) return current;
+        if (current !== undefined && currentRevision !== observedRevision) return current.registry;
 
-        const registry = yield* fetchRegistry().pipe(
+        const fetched = yield* fetchRegistry().pipe(
+          Effect.map((registry) => ({ registry, fromNetwork: true as const })),
           Effect.catch((networkError) =>
             readCachedRegistry.pipe(
               Effect.flatMap(
                 Option.match({
                   onNone: () => Effect.fail(networkError),
-                  onSome: Effect.succeed,
+                  onSome: (registry) => Effect.succeed({ registry, fromNetwork: false as const }),
                 }),
               ),
             ),
           ),
         );
-        yield* Ref.set(registryRef, registry);
+        const now = yield* Clock.currentTimeMillis;
+        // When offline, retry after a short backoff rather than holding a stale fallback for the full TTL.
+        const loadedAt = fetched.fromNetwork
+          ? now
+          : now - Math.max(0, registryCacheTtlMs - REGISTRY_OFFLINE_RETRY_MS);
+        yield* Ref.set(registryRef, { registry: fetched.registry, loadedAt });
         yield* Ref.update(registryRevision, (revision) => revision + 1);
-        return registry;
+        return fetched.registry;
       }),
     );
   });
 
   const loadCachedRegistry = Effect.fn("AcpRegistryCatalog.loadCachedRegistry")(function* () {
     const current = yield* Ref.get(registryRef);
-    if (current !== undefined) return current;
+    if (current !== undefined) return current.registry;
 
     const cached = yield* readCachedRegistry;
     if (Option.isNone(cached)) {
@@ -949,12 +1005,38 @@ export const makeAcpRegistryCatalog = Effect.fn("AcpRegistryCatalog.make")(funct
         detail: "No valid cached ACP Registry index is available.",
       });
     }
-    yield* Ref.set(registryRef, cached.value);
+    const mtimeMs = yield* readCachedRegistryMtimeMs;
+    const now = yield* Clock.currentTimeMillis;
+    yield* Ref.set(registryRef, { registry: cached.value, loadedAt: mtimeMs ?? now });
     return cached.value;
   });
 
+  const loadFreshCachedRegistry = Effect.fn("AcpRegistryCatalog.loadFreshCachedRegistry")(
+    function* () {
+      const now = yield* Clock.currentTimeMillis;
+      const current = yield* Ref.get(registryRef);
+      if (current !== undefined) {
+        if (isRegistryCacheFresh(current.loadedAt, now)) return current.registry;
+        return yield* new AcpRegistryError({
+          reason: "registry_unavailable",
+          detail: "Cached ACP Registry index is stale.",
+        });
+      }
+
+      const [cached, mtimeMs] = yield* Effect.all([readCachedRegistry, readCachedRegistryMtimeMs]);
+      if (Option.isNone(cached) || !isRegistryCacheFresh(mtimeMs, now)) {
+        return yield* new AcpRegistryError({
+          reason: "registry_unavailable",
+          detail: "No fresh cached ACP Registry index is available.",
+        });
+      }
+      yield* Ref.set(registryRef, { registry: cached.value, loadedAt: mtimeMs ?? now });
+      return cached.value;
+    },
+  );
+
   const loadRegistry = Effect.fn("AcpRegistryCatalog.loadRegistry")(function* () {
-    return yield* loadCachedRegistry().pipe(Effect.catch(() => refreshRegistry()));
+    return yield* loadFreshCachedRegistry().pipe(Effect.catch(() => refreshRegistry()));
   });
 
   const runCommand = Effect.fn("AcpRegistryCatalog.runCommand")(function* (
@@ -1573,7 +1655,7 @@ export const makeAcpRegistryCatalog = Effect.fn("AcpRegistryCatalog.make")(funct
     );
     const packageEnvironment =
       distribution === "npx"
-        ? { ...environment, npm_config_prefix: packageRoot }
+        ? managedNpmInstallEnvironment(environment, packageRoot, platform)
         : {
             ...environment,
             UV_TOOL_DIR: packageRoot,
@@ -1711,7 +1793,7 @@ export const makeAcpRegistryCatalog = Effect.fn("AcpRegistryCatalog.make")(funct
     const rootRealPath = yield* fileSystem.realPath(root);
     const executableRealPath = yield* fileSystem.realPath(executablePath);
     const relative = path.relative(rootRealPath, executableRealPath);
-    if (relative.startsWith("..") || path.isAbsolute(relative)) {
+    if (leavesFolder(path, relative)) {
       return yield* new AcpRegistryError({
         reason: "archive_invalid",
         detail: "ACP Registry archive command resolves outside its installation directory.",
@@ -2077,7 +2159,7 @@ export const makeAcpRegistryCatalog = Effect.fn("AcpRegistryCatalog.make")(funct
     });
 
   // A prepared package command lives in a versioned tools folder that only
-  // SpecWithCode terminals have on PATH. Link it into the user's own command
+  // Persi terminals have on PATH. Link it into the user's own command
   // folder so a system terminal or SSH session on this machine runs it by name
   // too. A command the user put there themselves is never replaced.
   const SHIM_MARKER = "@rem SpecWithCode managed command";
@@ -2203,7 +2285,7 @@ export const makeAcpRegistryCatalog = Effect.fn("AcpRegistryCatalog.make")(funct
         )
       : Effect.void;
 
-  const inspect: AcpRegistryCatalog["Service"]["inspect"] = (settings, environment) =>
+  const inspect: AcpRegistryCatalog["Service"]["inspect"] = (settings, environment, options) =>
     Effect.gen(function* () {
       if (settings.source === "local") {
         const command = settings.commandPath.trim();
@@ -2220,7 +2302,9 @@ export const makeAcpRegistryCatalog = Effect.fn("AcpRegistryCatalog.make")(funct
       }
       const agentId = settings.agentId.trim();
       if (agentId.length === 0) return { status: "unconfigured" } as const;
-      const registry = yield* loadCachedRegistry();
+      const registry = options?.refreshIfStale
+        ? yield* loadRegistry()
+        : yield* loadCachedRegistry();
       const agent = registry.agents.find((candidate) => candidate.id === agentId);
       if (agent === undefined) return { status: "not_found", agentId } as const;
       const documentationUrl = agent.website ?? agent.repository;

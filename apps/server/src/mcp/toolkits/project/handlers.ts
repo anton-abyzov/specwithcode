@@ -42,6 +42,7 @@ import * as Project from "../../../project/ProjectService.ts";
 import * as ProviderAdapterRegistry from "../../../orchestration-v2/ProviderAdapterRegistry.ts";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import { workerLaunchWithRoom } from "../../../project/WorkerLaunchRoom.ts";
+import { namedLaunchOnTrackRow } from "../../../project/TrackRowUltracode.ts";
 import {
   newWorkerModel,
   projectUsesTracks,
@@ -60,7 +61,18 @@ import {
   routedSelection,
   withStartEffort,
 } from "../../../project/TaskRouting.ts";
+import {
+  assertAssistantMayRead,
+  assertAssistantMayReadId,
+  NARROW_CONVERSATION_PROVIDER_MESSAGE,
+  NARROW_CONVERSATION_ROUTING_MESSAGE,
+  refuseAssistantChangingOtherProject,
+  refuseNarrowProjectEnvironmentWrite,
+  refuseNarrowWorkerThreadControl,
+} from "../../../project/assistantAccess.ts";
+import { projectKeepsConversationsNarrow } from "../../../project/assistantNarrowMode.ts";
 import * as ManagedProjectFolders from "../../../project/ManagedProjectFolders.ts";
+import { confirmScratchHelper } from "./scratchHelper.ts";
 import * as GitVcsDriver from "../../../vcs/GitVcsDriver.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
@@ -72,6 +84,7 @@ import {
   assertAccountInGrant,
   assertProjectInGrant,
   assertProjectReadable,
+  callerListedProjects,
   recordLaunchOrigin,
   refuseRevoked,
   workGrantOf,
@@ -93,12 +106,21 @@ import {
   refuseUnusableOptions,
 } from "./projectCreate.ts";
 import {
+  finalizePlacement,
   launchRemote,
   launchTarget,
   noWorkerMachineFailure,
   placementSkippable,
 } from "./remoteLaunch.ts";
-import { routeTargets, routeToProject } from "./route.ts";
+import * as RemoteWorkers from "../../../fleet/RemoteWorkers.ts";
+import {
+  invalidateThisMachineLoadCache,
+  readThisMachineRunLoadMarker,
+  busyMachineNote,
+  projectHolders,
+  projectMayMoveWork,
+} from "../../../fleet/thisMachineLoad.ts";
+import { routeReachPropose, routeTargets, routeToProject } from "./route.ts";
 import {
   holdsSeparateClones,
   launchWorkspaceDefault,
@@ -109,7 +131,7 @@ import {
   worktreeSetNotice,
   WORKTREE_OFF_NOTICE,
 } from "./launchWorkspace.ts";
-import { modelPreference, projectFailure, updateProject } from "./projectSettings.ts";
+import { chatSafe, modelPreference, projectFailure, updateProject } from "./projectSettings.ts";
 import { ProjectToolkit } from "./tools.ts";
 import * as ServerConfig from "../../../config.ts";
 import { specweaveState as readSpecweaveState } from "../../../project/ThreadIncrementProgress.ts";
@@ -145,12 +167,16 @@ const requestProjectAction = Effect.fn("mcp.requestProjectAction")(function* (in
     return yield* new OrchestratorMcpFailure({
       code: "invalid_request",
       message:
-        "Only an agent in a SpecWithCode thread can ask for this. Ask the user to do it in the project's settings.",
+        "Only an agent in a Persi thread can ask for this. Ask the user to do it in the project's settings.",
     });
   const projectId = yield* resolveProjectId(context, input.projectId);
   // Another machine's work asks only about projects its grant covers, as when it
   // reads or updates one; this does nothing for this machine's own threads.
   yield* assertProjectReadable(context, projectId);
+  // A personal assistant neither probes a switched-off project nor raises
+  // approval cards that change another project (1687).
+  yield* assertAssistantMayReadId(context.caller?.projectId, projectId);
+  yield* refuseAssistantChangingOtherProject(context.caller?.projectId, projectId);
   // The card names models the way this machine lists them, and a model it does
   // not list is refused before the user is asked. Another machine's work asks
   // only for a sign-in its grant allows, as when it sets a thread's model.
@@ -364,16 +390,203 @@ const assertProjectWorktree = Effect.fn("mcp.assertProjectWorktree")(function* (
   const git = yield* GitVcsDriver.GitVcsDriver;
   const fileSystem = yield* FileSystem.FileSystem;
   const real = (path: string) => fileSystem.realPath(path).pipe(Effect.orElseSucceed(() => path));
-  const worktrees = yield* git.listWorktreePaths(workspaceRoot).pipe(
-    Effect.flatMap((paths) => Effect.forEach(paths, real)),
-    Effect.orElseSucceed((): ReadonlyArray<string> => []),
-  );
-  if (!worktrees.includes(yield* real(worktreePath)))
-    return yield* new OrchestratorMcpFailure({
-      code: "invalid_request",
-      message: `worktreePath must be one of ${owner} git worktrees. studio_worktree_list shows them.`,
+  const registered = yield* git
+    .listWorktreePaths(workspaceRoot)
+    .pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []));
+  const asked = yield* real(worktreePath);
+  // Git keeps a locked worktree listed after its folder is gone, so whatever
+  // directory now sits at that path must itself be a checkout of this repository.
+  const checkoutOf = (cwd: string) =>
+    git
+      .execute({
+        operation: "mcp.assertProjectWorktree.checkout",
+        cwd,
+        args: ["rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir"],
+        allowNonZeroExit: true,
+        // Only the folder decides which repository it belongs to, never a
+        // repository named by this server's own environment.
+        env: SAME_FOLDER_GIT_ENV,
+      })
+      .pipe(
+        Effect.flatMap((result) => {
+          // Exactly two lines, read as written: a path with a newline or
+          // trailing space in it is never cut down to another one.
+          const lines = result.stdout.endsWith("\n") ? result.stdout.slice(0, -1).split("\n") : [];
+          const [toplevel = "", commonDir = ""] = lines;
+          return result.exitCode === 0 &&
+            lines.length === 2 &&
+            toplevel.length > 0 &&
+            commonDir.length > 0
+            ? Effect.all([real(toplevel), real(commonDir)])
+            : Effect.succeed(undefined);
+        }),
+        Effect.orElseSucceed(() => undefined),
+      );
+  // Git's own test for "the worktree registered at this path", on the bytes it reads: the
+  // folder's own `.git` entry (never a link) is either the repository's git folder itself
+  // (the main checkout), or a file whose `gitdir:` line names a slot directly under
+  // `<common dir>/worktrees/` whose `gitdir` record names this folder's `.git` exactly. That
+  // match is never trimmed, decoded loosely or resolved past what Git resolves; only the
+  // count of other slots naming the folder reads records loosely.
+  const encoder = new TextEncoder();
+  const sameBytes = (left: Uint8Array, right: Uint8Array) =>
+    left.length === right.length && left.every((byte, index) => byte === right[index]);
+  // Windows paths come back from Node with `\`; Git writes them with `/`.
+  const gitSpelling = (path: string) =>
+    /^[A-Za-z]:[\\/]/u.test(path) ? path.replaceAll("\\", "/") : path;
+  // Git resolves a path one component at a time, following a link before
+  // the `..` after it; Node's realPath collapses `..` first. Takes `/` or a
+  // drive root and either separator; undefined when the links do not settle.
+  const resolveLikeGit = (path: string) =>
+    Effect.gen(function* () {
+      const rootOf = (text: string) => /^[A-Za-z]:(?=[\\/])/u.exec(text)?.[0] ?? "";
+      let root = rootOf(path);
+      // `\` separates only on a drive path; elsewhere it is part of a name.
+      const split = (text: string) =>
+        text.split(root === "" ? "/" : /[\\/]/u).filter((part) => part.length > 0);
+      const pending = split(path.slice(root.length));
+      let resolved: Array<string> = [];
+      for (let hops = 0; pending.length > 0;) {
+        const part = pending.shift() as string;
+        if (part === ".") continue;
+        if (part === "..") {
+          resolved.pop();
+          continue;
+        }
+        const target = yield* fileSystem
+          .readLink(`${root}/${[...resolved, part].join("/")}`)
+          .pipe(Effect.option);
+        if (Option.isNone(target)) {
+          resolved.push(part);
+          continue;
+        }
+        if ((hops += 1) > 40) return undefined;
+        // Drives exist only on a drive path; a share or device path is not
+        // followed, so the record counts.
+        const onDrive = root !== "";
+        if (onDrive && /^[\\/]{2}/u.test(target.value)) return undefined;
+        const targetRoot = onDrive ? rootOf(target.value) : "";
+        // An absolute target starts over; one without a drive stays on this one.
+        if (targetRoot !== "") root = targetRoot;
+        const rooted = onDrive ? /^[\\/]/u.test(target.value) : target.value.startsWith("/");
+        if (targetRoot !== "" || rooted) resolved = [];
+        pending.unshift(...split(target.value.slice(targetRoot.length)));
+      }
+      return `${root}/${resolved.join("/")}`;
     });
+  const ownsCheckout = (commonDir: string, isMain: boolean) =>
+    Effect.gen(function* () {
+      if (asked.includes("\n")) return false;
+      const entry = `${asked}/.git`;
+      const isLink = yield* fileSystem.readLink(entry).pipe(
+        Effect.as(true),
+        Effect.orElseSucceed(() => false),
+      );
+      if (isLink) return false;
+      const info = yield* fileSystem.stat(entry).pipe(Effect.option);
+      if (Option.isNone(info)) return false;
+      if (info.value.type === "Directory") return isMain && (yield* real(entry)) === commonDir;
+      if (info.value.type !== "File") return false;
+      const pointer = yield* fileSystem.readFile(entry).pipe(Effect.option);
+      if (Option.isNone(pointer)) return false;
+      const slots = `${gitSpelling(commonDir)}/worktrees/`;
+      // Only text that survives decoding unchanged: a path Git keeps as raw
+      // bytes is never matched against a decoded spelling of it.
+      const text = new TextDecoder().decode(pointer.value);
+      if (!sameBytes(encoder.encode(text), pointer.value)) return false;
+      const line = /^gitdir: ([^\r\n]+)\r?\n?$/u.exec(text)?.[1];
+      if (line === undefined) return false;
+      const slot = gitSpelling(line);
+      const id = slot.startsWith(slots) ? slot.slice(slots.length) : "";
+      if (!/^[^/\\\n]+$/u.test(id) || id === "." || id === "..") return false;
+      // The slot itself must be a plain folder there, not a link elsewhere.
+      if (gitSpelling(yield* real(slot)) !== slot) return false;
+      const record = yield* fileSystem.readFile(`${slot}/gitdir`).pipe(Effect.option);
+      if (Option.isNone(record)) return false;
+      const named = encoder.encode(gitSpelling(entry));
+      const withNewline = encoder.encode(`${gitSpelling(entry)}\n`);
+      const namesThisFolder = (bytes: Uint8Array) =>
+        sameBytes(bytes, named) || sameBytes(bytes, withNewline);
+      if (!namesThisFolder(record.value)) return false;
+      // Git looks a path up in the first slot that names it, so a path two
+      // slots name is not one registration. Git trims a record's trailing
+      // whitespace and resolves it before that lookup, so the count does too:
+      // counting more slots than Git would only refuses more.
+      const ids = yield* fileSystem
+        .readDirectory(slots.slice(0, -1))
+        .pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []));
+      let naming = 0;
+      for (const other of ids) {
+        const otherRecord = yield* fileSystem
+          .readFile(`${slots}${other}/gitdir`)
+          .pipe(Effect.option);
+        if (Option.isNone(otherRecord)) continue;
+        // Git reads the record as a C string: it stops at a NUL byte.
+        const text = new TextDecoder().decode(otherRecord.value);
+        const trimmed = text.split("\0")[0]!.trimEnd();
+        const folder = trimmed.replace(/[\\/]\.git$/u, "");
+        // A share or device spelling (\\host, //?/C:) or a rooted path with no
+        // drive is not one this check can place: count it as naming the folder.
+        if (/^[A-Za-z]:[\\/]/u.test(slots) && /^[\\/]/u.test(folder)) {
+          naming += 1;
+          continue;
+        }
+        const absolute =
+          folder.startsWith("/") || /^[A-Za-z]:[\\/]/u.test(folder)
+            ? folder
+            : `${slots}${other}/${folder}`;
+        const resolved = yield* resolveLikeGit(absolute);
+        // Case is ignored here: on a case-insensitive disk Git matches paths
+        // that way, and elsewhere this only refuses more.
+        const same = (path: string) =>
+          gitSpelling(path).toLowerCase() === gitSpelling(asked).toLowerCase();
+        if (
+          namesThisFolder(otherRecord.value) ||
+          same(folder) ||
+          resolved === undefined ||
+          same(resolved)
+        )
+          naming += 1;
+      }
+      return naming === 1;
+    });
+  const project = yield* checkoutOf(workspaceRoot);
+  let listedButChanged = false;
+  for (const [index, path] of registered.entries()) {
+    // The registered path, not the caller's spelling: a symlink that resolves
+    // here now could point somewhere else by the time the thread starts.
+    if ((yield* real(path)) !== asked) continue;
+    const checkout = yield* checkoutOf(path);
+    if (
+      project !== undefined &&
+      checkout !== undefined &&
+      checkout[0] === asked &&
+      checkout[1] === project[1] &&
+      // git lists the main checkout first.
+      (yield* ownsCheckout(project[1], index === 0))
+    )
+      return path;
+    listedButChanged = true;
+  }
+  return yield* new OrchestratorMcpFailure({
+    code: "invalid_request",
+    message: listedButChanged
+      ? `git still lists ${worktreePath} as one of ${owner} worktrees, but the folder there is no longer that worktree, or more than one of git's worktree records names it. \`git worktree repair\` reconnects a moved worktree; to drop the record, unlock it if locked, move the folder away and run \`git worktree prune\`.`
+      : `worktreePath must be one of ${owner} git worktrees. studio_worktree_list shows them.`,
+  });
 });
+
+/** Git variables that would make a probe read some other repository than the folder's own. */
+const SAME_FOLDER_GIT_ENV: NodeJS.ProcessEnv = {
+  GIT_DIR: undefined,
+  GIT_WORK_TREE: undefined,
+  GIT_COMMON_DIR: undefined,
+  GIT_INDEX_FILE: undefined,
+  GIT_OBJECT_DIRECTORY: undefined,
+  GIT_ALTERNATE_OBJECT_DIRECTORIES: undefined,
+  GIT_CEILING_DIRECTORIES: undefined,
+  GIT_DISCOVERY_ACROSS_FILESYSTEM: undefined,
+};
 
 /**
  * Apply the effort the caller named to a launch's model selection, matched to
@@ -419,7 +632,7 @@ const projectThreadStaysInProject = Effect.fn("mcp.projectThreadStaysInProject")
         );
   return yield* new OrchestratorMcpFailure({
     code: "invalid_request",
-    message: `This thread belongs to project "${callerTitle ?? caller.projectId}", so the threads it starts stay there: omit scratch to launch in the project (its root, or one of its worktrees with workspaceStrategy). For work in a repository the project does not list, launch in the project anyway and use that repository by its absolute path, or ask the user to add it to the project. Pass projectless:true with scratch only when the user asked for a chat outside any project.`,
+    message: `This thread belongs to project "${callerTitle ?? caller.projectId}", so the threads it starts stay there: omit scratch to launch in the project (its root, or one of its worktrees with workspaceStrategy). For work in a repository the project does not list, launch in the project anyway and use that repository by its absolute path, or ask the user to add it to the project. On a machine with no copy of this project, scratch alone starts a helper for this project there. Pass projectless:true with scratch only when the user asked for a chat outside any project.`,
   });
 });
 
@@ -441,10 +654,24 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
           code: "invalid_request",
           message: "The project was not found.",
         });
+      // A personal assistant neither reads a switched-off project's disk state
+      // nor opens a setup card in another project's coordinator thread (1687).
+      yield* assertAssistantMayRead(context.caller?.projectId, project);
+      yield* refuseAssistantChangingOtherProject(context.caller?.projectId, projectId);
       yield* assertProjectInGrant(yield* workGrantOf(context), project);
+      const setupFolder = project.workspaceRoot;
+      if (setupFolder === null)
+        return yield* new OrchestratorMcpFailure({
+          code: "invalid_request",
+          message:
+            "This project has no folder. Attach a folder or repository first; SpecWeave is set up inside it.",
+        });
       const { stateDir } = yield* ServerConfig.ServerConfig;
       return yield* Effect.promise(() =>
-        requestSpecweaveSetup(setupTargetOf(project, context.caller, stateDir), input),
+        requestSpecweaveSetup(
+          setupTargetOf({ ...project, workspaceRoot: setupFolder }, context.caller, stateDir),
+          input,
+        ),
       );
     }),
   ),
@@ -454,6 +681,8 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
       Effect.gen(function* () {
         const context = yield* readCaller();
         const { caller } = context;
+        // A narrow-mode worker starts no conversation-classified threads (1687 AC-05).
+        yield* refuseNarrowWorkerThreadControl(caller);
         const commandId = yield* newCommandId();
         // Read first: the project's worker machine decides where a coordinator's thread runs.
         // A scratch thread has its own project; its coordinator's project still decides.
@@ -473,6 +702,29 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
                 return Option.getOrUndefined(found);
               });
         const placed = yield* launchTarget(context, input, targetProject);
+        // A named provider or model could put the new conversation on a
+        // provider that does not enforce the narrow mode (1687 AC-05).
+        // Omitted, the thread keeps the project's own model.
+        if (
+          (input.modelSelection !== undefined || input.provider !== undefined) &&
+          projectKeepsConversationsNarrow(targetProject)
+        )
+          return yield* new OrchestratorMcpFailure({
+            code: "capability_denied",
+            message: NARROW_CONVERSATION_PROVIDER_MESSAGE,
+          });
+        // tier, taskClass and taskLane steer the same provider resolution
+        // without naming one (tracks, lanes and the review order).
+        if (
+          (input.tier !== undefined ||
+            input.taskClass !== undefined ||
+            input.taskLane !== undefined) &&
+          projectKeepsConversationsNarrow(targetProject)
+        )
+          return yield* new OrchestratorMcpFailure({
+            code: "capability_denied",
+            message: NARROW_CONVERSATION_ROUTING_MESSAGE,
+          });
         const skipped = [...placed.skipped];
         const explicit = placed.candidates.some((candidate) => candidate.reason === "explicit");
         let landedHere = false;
@@ -483,30 +735,40 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
             landed = candidate;
             break;
           }
-          // A personal assistant's work stays on its machine: neither it nor
-          // its threads start work on another machine.
+          // The assistant stays local. A named peer can run a separate worker.
           const callerProject =
             caller === undefined || caller.projectId === targetProject?.id
               ? targetProject
               : yield* Project.ProjectService.pipe(
                   Effect.flatMap((projects) => projects.getById(caller.projectId as never)),
                   Effect.map(Option.getOrUndefined),
-                  Effect.orElseSucceed(() => undefined),
+                  Effect.mapError(unavailable),
                 );
+          const assistantWorker =
+            isPersonalAssistantProject(callerProject) &&
+            input.machine !== undefined &&
+            input.projectId === undefined;
           if (
-            isPersonalAssistantProject(targetProject) ||
-            isPersonalAssistantProject(callerProject)
+            !assistantWorker &&
+            (isPersonalAssistantProject(targetProject) || isPersonalAssistantProject(callerProject))
           )
             return yield* new OrchestratorMcpFailure({
               code: "invalid_request",
               message: `${PERSONAL_ASSISTANT_PRIVATE_MESSAGE} Start this work here, or route it with studio_project_route to a project on this machine.`,
             });
           const machine = candidate.target;
-          // A project thread's scratch work elsewhere follows the same rule as here.
+          // A project thread's scratch work elsewhere follows the same rule as here,
+          // except on a machine with no copy of the project: there a scratch folder
+          // is the project's helper, listed under it here and named for it there.
           if (
+            !assistantWorker &&
             input.scratch === true &&
             caller !== undefined &&
             input.projectless !== true &&
+            !(
+              input.machine !== undefined &&
+              (yield* confirmScratchHelper(callerProject, machine.machine))
+            ) &&
             !(yield* ManagedProjectFolders.ManagedProjectFolders.pipe(
               Effect.flatMap((folders) => folders.isScratch(caller.projectId)),
             ))
@@ -528,7 +790,8 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
             context,
             machine,
             params: input,
-            project: targetProject,
+            project: assistantWorker ? undefined : targetProject,
+            assistantWorker,
             commandId,
             runtimeMode,
             interactionMode,
@@ -542,12 +805,12 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
           if (launched.ok)
             return {
               ...launched.result,
-              placement: {
-                machine: machine.machine.label,
-                reason: candidate.reason,
-                ...(candidate.note === undefined ? {} : { note: candidate.note }),
-                skipped,
-              },
+              placement: finalizePlacement({
+                placed,
+                landed: candidate,
+                attemptSkipped: skipped,
+                explicit,
+              }),
             };
           skipped.push({ machine: machine.machine.label, reason: launched.error.message });
         }
@@ -603,6 +866,8 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
           Effect.mapError(unavailable),
           Effect.map(Option.getOrUndefined),
         );
+        // An existing worktree launches in the path the check matched.
+        let launchStrategy = input.workspaceStrategy;
         if (input.workspaceStrategy?.type === "existing_worktree") {
           const project = yield* readProject;
           if (project === undefined)
@@ -611,9 +876,15 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
               message: "The project was not found.",
             });
           const repository = input.workspaceStrategy.repository;
-          let worktreeOwner = { cwd: project.workspaceRoot, label: "the project's" };
+          if (project.workspaceRoot === null)
+            return yield* new OrchestratorMcpFailure({
+              code: "invalid_request",
+              message: "This project has no folder, so it has no worktrees to use.",
+            });
+          const folderProject = { ...project, workspaceRoot: project.workspaceRoot };
+          let worktreeOwner = { cwd: folderProject.workspaceRoot, label: "the project's" };
           if (repository !== undefined) {
-            const resolved = ThreadLaunch.resolveLaunchRepository(project, repository);
+            const resolved = ThreadLaunch.resolveLaunchRepository(folderProject, repository);
             if (!resolved.ok)
               return yield* new OrchestratorMcpFailure({
                 code: "invalid_request",
@@ -624,11 +895,12 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
               label: `repository "${resolved.checkout.id}"'s`,
             };
           }
-          yield* assertProjectWorktree(
+          const worktreePath = yield* assertProjectWorktree(
             worktreeOwner.cwd,
             input.workspaceStrategy.worktreePath,
             worktreeOwner.label,
           );
+          launchStrategy = { ...input.workspaceStrategy, worktreePath };
         }
         const project = yield* readProject;
         if (work !== undefined) {
@@ -641,27 +913,31 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
         }
         const isCoordinator =
           caller !== undefined && project?.workspaceSettings?.coordinatorThreadId === caller.id;
-        // Resolved where the thread starts as far as it is known now: an existing
-        // worktree, else the project. A new worktree is not made yet, so a ref
-        // the project lacks is looked up in the caller's own worktree, as
-        // delegate_task and create_threads do. A bad ref launches nothing.
-        const strategy = input.workspaceStrategy;
+        // Where the thread starts as far as known now: an existing worktree, else the project.
+        // No new worktree yet, so a ref the project lacks is looked up in the caller's own
+        // worktree, as delegate_task and create_threads do. A bad ref launches nothing.
+        const strategy = launchStrategy;
         const { stateDir } = yield* ServerConfig.ServerConfig;
+        // Plans live in an attached folder: a project with no folder launches without one.
+        const planProject =
+          project === undefined || project.workspaceRoot === null
+            ? undefined
+            : { ...project, workspaceRoot: project.workspaceRoot };
         const incrementResolution =
-          project === undefined
+          planProject === undefined
             ? ({ ok: true, value: {} } as const)
             : yield* Effect.promise(async () =>
                 resolveLaunchIncrement({
-                  workspaceRoot: project.workspaceRoot,
+                  workspaceRoot: planProject.workspaceRoot,
                   worktreePath:
                     strategy?.type === "existing_worktree" ? strategy.worktreePath : null,
                   fallbackWorktreePath:
-                    strategy?.type === "worktree" && caller?.projectId === project.id
+                    strategy?.type === "worktree" && caller?.projectId === planProject.id
                       ? (caller.worktreePath ?? null)
                       : null,
                   ref: input.increment,
                   caller:
-                    caller === undefined || caller.projectId !== project.id
+                    caller === undefined || caller.projectId !== planProject.id
                       ? null
                       : {
                           threadId: caller.id,
@@ -671,7 +947,7 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
                         },
                   isCoordinator,
                   specweaveDeclined: await launchPlansWithoutSpecweave(
-                    setupTargetOf(project, caller, stateDir),
+                    setupTargetOf(planProject, caller, stateDir),
                   ),
                 }),
               );
@@ -682,30 +958,32 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
           });
         const increment = incrementResolution.value;
         // "new" without SpecWeave: a card for the user instead of a thread (1396).
-        if (project !== undefined && increment.needsSpecweave === true)
+        if (planProject !== undefined && increment.needsSpecweave === true)
           return yield* Effect.promise(() =>
-            specweaveNeededLaunch(setupTargetOf(project, caller, stateDir)),
+            specweaveNeededLaunch(setupTargetOf(planProject, caller, stateDir)),
           );
-        if (project !== undefined && increment.raiseSetupCard === true)
+        if (planProject !== undefined && increment.raiseSetupCard === true)
           yield* Effect.promise(() =>
-            raiseSetupCardBeside(setupTargetOf(project, caller, stateDir)),
+            raiseSetupCardBeside(setupTargetOf(planProject, caller, stateDir)),
           );
-        // A provider named without a model starts on its tier model; an
-        // explicit model wins, and naming neither keeps the picks below.
-        const namedSelection =
-          input.modelSelection ??
-          (input.provider === undefined
-            ? undefined
-            : yield* providerTierSelection({
-                project,
-                instanceId: input.provider,
-                tier: input.tier,
-                taskLane: input.taskLane,
-              }));
-        // A thread named no model starts on the project's own model, whoever
-        // launches it; a coordinator falls back to this host's default worker
-        // model (the same pick delegate_task makes). Either is moved off a
-        // provider with no room (see workerLaunchWithRoom).
+        // A provider named without a model gets its tier model; an explicit one wins, with its
+        // Tracks row's Ultracode (a launch sent from elsewhere has the sender's); else picks below.
+        const namedSelection = yield* namedLaunchOnTrackRow({
+          project: input.delegation === undefined ? project : undefined,
+          taskClass: input.taskClass,
+          selection:
+            input.modelSelection ??
+            (input.provider === undefined
+              ? undefined
+              : yield* providerTierSelection({
+                  project,
+                  instanceId: input.provider,
+                  tier: input.tier,
+                  taskLane: input.taskLane,
+                })),
+        });
+        // No model named: the project's own model, whoever launches it, else for a coordinator
+        // this host's default worker model, moved off a source with no room (workerLaunchWithRoom).
         const ownProjectModel =
           namedSelection === undefined && project !== undefined
             ? yield* projectWorkerModelOf(project)
@@ -734,6 +1012,7 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
                 coordinator: caller?.modelSelection ?? null,
                 providers: workerProviders,
                 runtimePolicy: { runtimeMode, interactionMode },
+                review: input.taskClass === "review",
               })
             : null;
         const workerSelection =
@@ -851,24 +1130,23 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
         // The header badge names the outside client or machine that started it.
         const origin = launchOriginOf(context, work, input.originHint, input.delegation?.carried);
         // An explicit root or existing-worktree strategy wins; a new worktree needs the project's
-        // "Use worktrees" switch on, and with no strategy the switch decides.
-        // A project with the switch off never gets a new worktree from an agent,
-        // whatever it claims the user asked: the switch itself is the user's ask,
-        // and agents otherwise fill the disk with checkouts the user turned off.
+        // "Use worktrees" switch on, and with no strategy the switch decides. With it off an
+        // agent never gets one, whatever it claims: the switch itself is the user's ask.
         const declinedWorktree =
           input.workspaceStrategy?.type === "worktree" &&
           project !== undefined &&
           scratchProjectId === undefined &&
-          !(yield* projectWantsWorktrees(project));
+          (project.workspaceRoot === null ||
+            !(yield* projectWantsWorktrees({ ...project, workspaceRoot: project.workspaceRoot })));
         // A root launch only records a branch, so naming one there would claim a
         // checkout that never happens; the agent switches branches itself.
         const workspace = declinedWorktree
           ? { strategy: { type: "root" as const }, notice: WORKTREE_OFF_NOTICE }
-          : input.workspaceStrategy !== undefined
-            ? { strategy: input.workspaceStrategy }
-            : project === undefined || scratchProjectId !== undefined
+          : launchStrategy !== undefined
+            ? { strategy: launchStrategy }
+            : planProject === undefined || scratchProjectId !== undefined
               ? { strategy: { type: "root" as const } }
-              : yield* projectLaunchWorkspace(project, increment.increment);
+              : yield* projectLaunchWorkspace(planProject, increment.increment);
         const workspaceStrategy = workspace.strategy;
         const result = yield* ThreadMessageIntake.launchThread({
           commandId,
@@ -922,9 +1200,38 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
           ),
         );
         const thread = result.projection.thread;
-        yield* recordLaunchOrigin(work, thread.id);
-        const effortValue = modelSelectionEffortValue(thread.modelSelection);
         const run = result.projection.runs.find((run) => run.userMessageId === messageId);
+        yield* recordLaunchOrigin(work, thread.id);
+        const loadObservedAt =
+          (run !== undefined ? readThisMachineRunLoadMarker(run.id) : undefined) ??
+          invalidateThisMachineLoadCache(DateTime.toEpochMillis(yield* DateTime.now));
+        const remoteWorkers = yield* Effect.serviceOption(RemoteWorkers.RemoteWorkers);
+        if (Option.isSome(remoteWorkers) && remoteWorkers.value.recordLaunch !== undefined) {
+          yield* remoteWorkers.value.recordLaunch("local", loadObservedAt);
+        }
+        const effortValue = modelSelectionEffortValue(thread.modelSelection);
+        const placement = finalizePlacement({
+          placed,
+          landed,
+          attemptSkipped: skipped,
+          explicit,
+        });
+        // Work another machine sent here is that machine's to place, not this one's.
+        const busyNote: string | undefined =
+          work === undefined && projectMayMoveWork(targetProject)
+            ? yield* busyMachineNote(
+                yield* RemoteWorkers.RemoteWorkers,
+                projectHolders(targetProject?.workspaceSettings),
+                placement.skipped.map((entry) => entry.machine),
+              )
+            : undefined;
+        const notedPlacement: typeof placement =
+          busyNote === undefined
+            ? placement
+            : {
+                ...placement,
+                note: placement.note === undefined ? busyNote : `${placement.note} ${busyNote}`,
+              };
         return {
           threadId: thread.id,
           threadLink: formatStudioThreadLink(thread.id, thread.title || input.title),
@@ -940,12 +1247,8 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
             : {}),
           // Tells a coordinator on another machine that this one applied its grant's checks.
           delegationChecked: true,
-          placement: {
-            machine: "this machine",
-            reason: explicit ? "explicit" : landed?.reason === "needs" ? "needs" : "this_machine",
-            ...(landed?.note === undefined ? {} : { note: landed.note }),
-            skipped,
-          },
+          loadObservedAt,
+          placement: notedPlacement,
         };
       }),
   ),
@@ -955,6 +1258,8 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
     () => [],
     (input) => routeToProject(input),
   ),
+  // Changes nothing itself: it shows the person the card that decides (1687 AC-07).
+  studio_route_reach_propose: McpToolAccess.actsAsCaller((input) => routeReachPropose(input)),
   studio_project_list: McpToolAccess.reads((input) =>
     Effect.gen(function* () {
       const projects = yield* access;
@@ -963,18 +1268,22 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
       const context = yield* readCaller();
       const work = yield* workGrantOf(context);
       // The assistant is not a project: only its own threads see it, as themselves. A
-      // project's threads and a caller with no project never list it.
-      const ownProjectId = context.caller?.projectId;
-      const rows = snapshot.projects.filter(
-        (project) =>
-          project.deletedAt === null &&
-          (!isPersonalAssistantProject(project) || project.id === ownProjectId) &&
-          (work === undefined ||
-            projectInGrant(work.grant.projects, work.grant.coordinatorEnvironmentId, project)),
-      );
+      // project's threads and a caller with no project never list it. A project switched
+      // off for the assistant is not listed to its threads (1687). studio_thread_search
+      // reads the same list.
+      const rows = callerListedProjects(snapshot.projects, context.caller?.projectId, work);
       const start = input.cursor ?? 0,
         end = start + (input.limit ?? 20);
-      return { projects: rows.slice(start, end), nextCursor: end < rows.length ? end : null };
+      const page = rows.slice(start, end);
+      // Another machine reading this list for a checkout tells this machine's
+      // "No project" folder from a repository still being read.
+      const folders = yield* ManagedProjectFolders.ManagedProjectFolders;
+      const scratch = yield* Effect.findFirst(page, (project) => folders.isScratch(project.id));
+      return {
+        projects: yield* Effect.forEach(page, chatSafe),
+        nextCursor: end < rows.length ? end : null,
+        ...(Option.isSome(scratch) ? { scratchProjectId: scratch.value.id } : {}),
+      };
     }),
   ),
   studio_project_read: McpToolAccess.reads((input) =>
@@ -986,21 +1295,50 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
           code: "invalid_request",
           message: "The project was not found.",
         });
-      yield* assertProjectInGrant(yield* workGrantOf(yield* readCaller()), result.value);
+      const context = yield* readCaller();
+      yield* assertProjectInGrant(yield* workGrantOf(context), result.value);
+      // The assistant's settings, instructions and kept-local memory names stay with its own
+      // threads and local clients outside a thread; another project or machine cannot read them.
+      if (
+        isPersonalAssistantProject(result.value) &&
+        (context.scope.client?.principal?.kind === "coordinator" ||
+          (context.caller !== undefined && context.caller.projectId !== result.value.id))
+      )
+        return yield* new OrchestratorMcpFailure({
+          code:
+            context.scope.client?.principal?.kind === "coordinator"
+              ? "outside_grant_scope"
+              : "capability_denied",
+          message: `${PERSONAL_ASSISTANT_PRIVATE_MESSAGE} Another project or machine cannot read the personal assistant.`,
+        });
+      yield* assertAssistantMayRead(context.caller?.projectId, result.value);
+      const specweaveFolder = result.value.workspaceRoot;
       const specweaveState = yield* Effect.promise(() =>
-        readSpecweaveState(result.value.workspaceRoot, {
-          personal: result.value.workspaceSettings?.kind === "personal",
-        }),
+        specweaveFolder === null
+          ? Promise.resolve("off" as const)
+          : readSpecweaveState(specweaveFolder, {
+              personal: result.value.workspaceSettings?.kind === "personal",
+            }),
       ).pipe(Effect.timeoutOption("3 seconds"));
-      return Option.isSome(specweaveState)
-        ? { ...result.value, specweaveState: specweaveState.value }
-        : result.value;
+      return {
+        ...(yield* chatSafe(result.value)),
+        ...(Option.isSome(specweaveState) ? { specweaveState: specweaveState.value } : {}),
+      };
     }),
   ),
   studio_project_create: McpToolAccess.writesEnvironment(
-    ({ workspaceRoot, machine, parentPath, github, specweave, ...input }) =>
+    ({ workspaceRoot, machine, parentPath, github, specweave, noFolder, ...input }) =>
       Effect.gen(function* () {
-        const unusable = refuseUnusableOptions({ ...input, workspaceRoot, parentPath, github });
+        // Creating a project writes outside the assistant's folder (1687 AC-05).
+        yield* refuseNarrowProjectEnvironmentWrite((yield* readCaller()).caller?.projectId);
+        const unusable = refuseUnusableOptions({
+          ...input,
+          workspaceRoot,
+          parentPath,
+          github,
+          noFolder,
+          specweave,
+        });
         if (unusable !== undefined) return yield* unusable;
         // Another machine creates it there, by its own rules and grant checks.
         if (machine !== undefined) {
@@ -1014,11 +1352,13 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
                 ...(parentPath === undefined ? {} : { parentPath }),
                 ...(github === undefined ? {} : { github }),
                 ...(specweave === undefined ? {} : { specweave }),
+                ...(noFolder === undefined ? {} : { noFolder }),
               },
             });
         }
         const projects = yield* Project.ProjectService;
-        const work = yield* workGrantOf(yield* readCaller());
+        const createContext = yield* readCaller();
+        const work = yield* workGrantOf(createContext);
         // A named personal create can return private existing state. Refuse remote
         // work before either create path reaches a service or changes the machine.
         if (input.kind === "personal" && work !== undefined)
@@ -1055,6 +1395,36 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
           });
         if (work !== undefined && input.defaultModelSelection != null)
           yield* assertAccountInGrant(work, input.defaultModelSelection.instanceId);
+        // A project with no folder: only a record, nothing on disk (1646).
+        if (noFolder === true) {
+          if (
+            input.scripts !== undefined ||
+            input.createWorkspaceRootIfMissing !== undefined ||
+            input.defaultModelSelection !== undefined ||
+            input.origin === "automated"
+          )
+            return yield* new OrchestratorMcpFailure({
+              code: "invalid_request",
+              message:
+                "A project with no folder takes only a title. Set scripts or a model afterwards with studio_project_update; a check's project needs its own folder.",
+            });
+          const folders = yield* ManagedProjectFolders.ManagedProjectFolders;
+          const created = yield* folders
+            .createFolderlessProject({ name: input.title })
+            .pipe(Effect.mapError(createFailure));
+          const project = yield* projects
+            .getById(created.projectId)
+            .pipe(
+              Effect.mapError(unavailable),
+              Effect.flatMap(
+                Option.match({ onNone: () => Effect.fail(unavailable()), onSome: Effect.succeed }),
+              ),
+            );
+          return {
+            ...project,
+            specweave: "No folder, so no SpecWeave. Attach a folder to set it up.",
+          };
+        }
         if (workspaceRoot === undefined) {
           // Project creation records no model default (only an update does), so
           // reject what this mode would otherwise drop silently.
@@ -1119,6 +1489,10 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
                 Option.match({ onNone: () => Effect.fail(unavailable()), onSome: Effect.succeed }),
               ),
             );
+          // The name bound an existing project's folder: a personal assistant
+          // reads it only when its switch is on (1687).
+          if (created.existing === true)
+            yield* assertAssistantMayRead(createContext.caller?.projectId, project);
           // A folder used as it is keeps its own remotes; only a new repository is published.
           const published =
             github === undefined || github === false || created.existing === true
@@ -1138,7 +1512,7 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
             needsNode: created.specweaveNeedsNode,
           });
           return {
-            ...project,
+            ...(yield* chatSafe(project)),
             ...(specweaveNote === undefined ? {} : { specweave: specweaveNote }),
             ...(created.commitError === undefined ? {} : { commitError: created.commitError }),
             ...(created.existing === true ? { existing: true } : {}),
@@ -1154,15 +1528,17 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
           });
         const commandId = yield* newCommandId();
         // A folder that is registered keeps its files as they are.
-        const withNote = <A extends { readonly workspaceRoot: string }>(result: A) =>
+        const withNote = <A extends { readonly workspaceRoot: string | null }>(result: A) =>
           Effect.gen(function* () {
+            // A project with no folder has nowhere to set SpecWeave up.
+            if (result.workspaceRoot === null) return result;
             const wanted = input.kind !== "personal" && specweave !== false;
             const note = specweaveCreateNote({
               kind: input.kind,
               asked: specweave,
               skipped: "registered",
               workspaceRoot: result.workspaceRoot,
-              present: wanted ? yield* specweaveIsOn(result.workspaceRoot) : false,
+              present: wanted ? yield* specweaveIsOn(result.workspaceRoot!) : false,
             });
             return note === undefined ? result : { ...result, specweave: note };
           });
@@ -1194,7 +1570,13 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
                         existing,
                       )))
                     ? Effect.fail(projectFailure(error))
-                    : Effect.succeed({ ...existing, existing: true }),
+                    : // A project switched off for the assistant is not handed to it either.
+                      readCaller().pipe(
+                        Effect.flatMap((context) =>
+                          assertAssistantMayRead(context.caller?.projectId, existing),
+                        ),
+                        Effect.andThen(chatSafe({ ...existing, existing: true as const })),
+                      ),
                 ),
               ),
             ),
@@ -1209,6 +1591,8 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
   ),
   studio_project_clone: McpToolAccess.writesEnvironment((input) =>
     Effect.gen(function* () {
+      // Cloning writes outside the assistant's folder (1687 AC-05).
+      yield* refuseNarrowProjectEnvironmentWrite((yield* readCaller()).caller?.projectId);
       // A clone lands outside every project, so only a grant covering every
       // project here may make one.
       const work = yield* workGrantOf(yield* readCaller());
@@ -1233,7 +1617,7 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
       if (work === undefined || work.origin !== undefined)
         return yield* new OrchestratorMcpFailure({
           code: "capability_denied",
-          message: "Only another SpecWithCode machine copies a project folder here.",
+          message: "Only another Persi machine copies a project folder here.",
         });
       yield* refuseRevoked(work);
       if (work.grant.projects.kind !== "all")
@@ -1260,7 +1644,7 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
       if (work === undefined || work.origin !== undefined)
         return yield* new OrchestratorMcpFailure({
           code: "capability_denied",
-          message: "Only another SpecWithCode machine links a project it added here.",
+          message: "Only another Persi machine links a project it added here.",
         });
       yield* refuseRevoked(work);
       if (work.grant.projects.kind !== "all")

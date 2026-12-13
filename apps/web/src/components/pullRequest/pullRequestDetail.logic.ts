@@ -352,7 +352,10 @@ export function isPullRequestConflicting(
   return detail?.state === "open" && detail.mergeability === "conflicting";
 }
 
-/** The checks as one word. Failing outranks running: a red run is already worth acting on. */
+/**
+ * The checks as one word. Failing outranks running: a red run is already worth acting on. With
+ * no success at all (every check skipped or neutral) nothing has passed, so it reads "none".
+ */
 export type PullRequestChecksState = "none" | "pending" | "failing" | "passing";
 
 export function classifyPullRequestChecks(
@@ -365,7 +368,7 @@ export function classifyPullRequestChecks(
   if (checks.some((check) => check.status === "pending" || check.status === "action-required")) {
     return "pending";
   }
-  return "passing";
+  return checks.some((check) => check.status === "success") ? "passing" : "none";
 }
 
 /**

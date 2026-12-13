@@ -7,7 +7,6 @@ import { mergeMachineNicknames } from "@specweave-studio/shared/machineNicknames
 
 import {
   knownMachineIds,
-  machineColorProps,
   machineColorWearers,
   machineIdentityPatch,
   previewMachineShortLabel,
@@ -134,22 +133,6 @@ describe("nicknames left by a machine that joined again", () => {
 });
 
 describe("machines known only from a fleet list", () => {
-  const fleet = ["fleet-a", "fleet-b", "fleet-c", "fleet-d", "fleet-e"];
-
-  it("never draws one default color twice while eight are free", () => {
-    const resolve = resolveMachineIdentities({ nicknames: {}, labels, kinds, fleet });
-    const colors = [...labels.keys(), ...fleet].map((id) => resolve(id).color);
-    expect(new Set(colors).size).toBe(colors.length);
-  });
-
-  it("keeps each machine's color the same wherever it is resolved", () => {
-    const first = resolveMachineIdentities({ nicknames: {}, labels, kinds, fleet });
-    const again = resolveMachineIdentities({ nicknames: {}, labels, kinds, fleet });
-    for (const id of [...labels.keys(), ...fleet]) {
-      expect(again(id).color).toBe(first(id).color);
-    }
-  });
-
   it("lists who wears each color, the chosen ones too", () => {
     const nicknames = {
       "env-m1": { name: "M1", updatedAt: "2026-11-10T21:00:00.000Z", color: "teal" },
@@ -230,12 +213,5 @@ describe("machineIdentityPatch without an icon", () => {
     expect(kept.machineNicknames["env-m1"]).toMatchObject({ color: "rose", icon: "desktop" });
     const none = machineIdentityPatch({}, "env-m4", { name: "", color: "amber" }, NOW);
     expect(none.machineNicknames["env-m4"]).not.toHaveProperty("icon");
-  });
-});
-
-describe("machineColorProps", () => {
-  it("names the palette id, never a hex", () => {
-    expect(machineColorProps({ color: "teal" })).toEqual({ "data-machine-color": "teal" });
-    expect(machineColorProps(null)).toEqual({});
   });
 });

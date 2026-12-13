@@ -19,12 +19,15 @@ import {
   type ProjectSpecweaveAnswerInput,
   type ProjectSpecweaveSetUpInput,
   type ProjectThreadsDeleteInput,
+  type ThreadSkillUsesInput,
   type ProjectMemoryWriteInput,
   type AssetAccessError,
   type AssetCreateUrlResult,
   type AssetResource,
   type WsDesignRpcGroup,
   type WsDesignSystemImportRpcGroup,
+  type CardAnswerProvenance,
+  type MachineHandoffReceiveInput,
 } from "@specweave-studio/contracts";
 import * as Context from "effect/Context";
 import * as Cause from "effect/Cause";
@@ -32,6 +35,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
+import * as SqlClient from "effect/sql/SqlClient";
 import type * as Layer from "effect/Layer";
 import type * as Rpc from "effect/rpc/Rpc";
 import type * as RpcGroup from "effect/rpc/RpcGroup";
@@ -48,6 +52,8 @@ import * as SpecweaveSetupRequests from "./SpecweaveSetupRequests.ts";
 import * as ServerConfig from "../config.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as ThreadIncrementProgressService from "./ThreadIncrementProgressService.ts";
+import { listedSkillNames, readThreadSkillUses } from "./threadSkillUses.ts";
+import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ProjectService from "./ProjectService.ts";
 import * as FirstFeatureSample from "./firstFeatureSample.ts";
 import * as ThreadRepositories from "./ThreadRepositories.ts";
@@ -65,8 +71,18 @@ const importRemoved = (projectId: ProjectId) =>
     projectId,
     code: "import_blocked",
     detail:
-      "Importing a repository list was removed: threads can use every Git repository in the project folder. Update SpecWithCode on this device.",
+      "Importing a repository list was removed: threads can use every Git repository in the project folder. Update Persi on this device.",
   });
+/**
+ * `machineHandoff.receive` for one connection: `session` is who it is (1550
+ * AC-10), and a handoff it receives carries Full access only for a person.
+ */
+export const handoffReceiveHandler = (session: Effect.Effect<CardAnswerProvenance>) =>
+  Effect.map(
+    Effect.service(MachineHandoff.MachineHandoff),
+    (handoff) => (input: MachineHandoffReceiveInput) => handoff.receive(input, session),
+  );
+
 export const handlers = Effect.gen(function* () {
   const threadRepositories = yield* ThreadRepositories.makeRpc;
   const handoff = yield* MachineHandoff.MachineHandoff;
@@ -114,7 +130,6 @@ export const handlers = Effect.gen(function* () {
   };
   return {
     [WS_METHODS.machineHandoffPrepare]: withoutCoordinatorMove(handoff.prepare),
-    [WS_METHODS.machineHandoffReceive]: handoff.receive,
     ...(yield* ProjectPlanRpc.handlers),
     ...(yield* ProjectConnectionRpc.handlers),
     [WS_METHODS.projectsEnvironmentRead]: (input: ProjectEnvironmentReadInput) =>
@@ -247,6 +262,8 @@ export const layerPlanningRpcHandlers = WsProjectPlanningRpcGroup.middleware(
 ).toLayer(
   Effect.gen(function* () {
     const incrementProgress = yield* ThreadIncrementProgressService.ThreadIncrementProgressService;
+    const sql = yield* SqlClient.SqlClient;
+    const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
     const folders = yield* ProjectFolderService;
     const worktrees = yield* ProjectWorktreeCleanup.make;
     const projects = yield* ProjectService.ProjectService;
@@ -302,9 +319,17 @@ export const layerPlanningRpcHandlers = WsProjectPlanningRpcGroup.middleware(
           ),
         ),
       [WS_METHODS.projectsThreadIncrementProgressRead]: incrementProgress.read,
+      [WS_METHODS.projectsThreadSkillUsesRead]: (input: ThreadSkillUsesInput) =>
+        providerRegistry.getProviders.pipe(
+          Effect.flatMap((providers) =>
+            readThreadSkillUses(input, { knownSkillNames: listedSkillNames(providers) }),
+          ),
+          Effect.provideService(SqlClient.SqlClient, sql),
+        ),
       [WS_METHODS.projectsIncrementsList]: incrementProgress.listIncrements,
       [WS_METHODS.projectsBoard]: incrementProgress.board,
       [WS_METHODS.projectsBoardIncrement]: incrementProgress.boardIncrement,
+      [WS_METHODS.projectsBoardMove]: incrementProgress.boardMove,
       [WS_METHODS.projectsThreadIncrementLink]: incrementProgress.link,
     };
   }),

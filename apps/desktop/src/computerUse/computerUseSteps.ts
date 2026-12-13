@@ -148,7 +148,7 @@ export interface ReplayOptions {
       readonly height: number;
     };
   };
-  /** Abort before posting any HID event if this PID (e.g. SpecWithCode) is frontmost or owns the target point. */
+  /** Abort before posting any HID event if this PID (e.g. Persi) is frontmost or owns the target point. */
   readonly forbidPid?: number;
   /**
    * When set, type this text directly to the verified frontmost PID via public
@@ -736,7 +736,7 @@ export function isWindowCaptureFresh(
 
 /**
  * Verifies whether a foreground HID click at `point` will actually land on the
- * approved `expectedApplication` (and never on `ownPid` / SpecWithCode).
+ * approved `expectedApplication` (and never on `ownPid` / Persi).
  * When `expectedWindowId` is given, the topmost window at `point` must also be
  * that exact CGWindowID so another window of the same app cannot receive input.
  */
@@ -762,7 +762,7 @@ export function canSafelyFallbackHidClick(
     return { ok: false, actualOwner: "no visible window" };
   }
   if (hit.pid !== undefined && hit.pid === ownPid) {
-    return { ok: false, actualOwner: named(hit.owner) ?? "SpecWithCode" };
+    return { ok: false, actualOwner: named(hit.owner) ?? "Persi" };
   }
   const owner = hit.owner === DOCK && hit.layer !== 0 ? DOCK : named(hit.owner);
   if (owner === undefined || owner.toLowerCase() !== expectedApplication.trim().toLowerCase()) {
@@ -776,7 +776,7 @@ export function canSafelyFallbackHidClick(
 
 /**
  * Verifies whether a foreground HID paste/type will actually land on the
- * approved `expectedApplication` (and never on `ownPid` / SpecWithCode).
+ * approved `expectedApplication` (and never on `ownPid` / Persi).
  */
 export function canSafelyFallbackHidType(
   scene: ScreenScene,

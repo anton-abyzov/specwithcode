@@ -44,3 +44,57 @@ describe("project creation readiness", () => {
     expect(html).toContain(' disabled=""');
   });
 });
+
+describe("a failed create and an unusable folder (1642)", () => {
+  it("says why the create failed next to the button, with Install Git when that is the fix", () => {
+    const html = renderToStaticMarkup(
+      <ProjectCreationAction
+        {...props}
+        failure={{ message: "Git is not installed on MacBook Air.", installGit: vi.fn() }}
+      />,
+    );
+    expect(html).toContain('role="alert"');
+    expect(html).toContain("Could not create the project.");
+    expect(html).toContain("Git is not installed on MacBook Air.");
+    expect(html).toContain("Install Git");
+    expect(html).not.toContain("Ready.");
+  });
+  it("keeps Create project off while the machine cannot use the folder", () => {
+    const html = renderToStaticMarkup(
+      <ProjectCreationAction {...props} folderProblem="MacBook Air cannot use this folder." />,
+    );
+    expect(html).toContain("Choose another folder under Project location.");
+    expect(html).toContain(' disabled=""');
+    const ready = renderToStaticMarkup(<ProjectCreationAction {...props} />);
+    expect(ready).toContain("Ready. Press Enter or click Create project.");
+    expect(ready).not.toContain(' disabled=""');
+  });
+});
+
+describe("a project with no folder (1646)", () => {
+  it("enables Create project with only a name, whatever the folder field holds", () => {
+    for (const extra of [
+      { hasFolder: false },
+      { hasFolder: true, folderProblem: "MacBook Air cannot use this folder." },
+    ]) {
+      const html = renderToStaticMarkup(
+        <ProjectCreationAction {...props} {...extra} withoutFolder />,
+      );
+      expect(html).toContain("Ready. Press Enter or click Create project.");
+      expect(html).not.toContain("Project location");
+      expect(html).not.toContain(' disabled=""');
+    }
+    const unnamed = renderToStaticMarkup(
+      <ProjectCreationAction {...props} hasName={false} hasFolder={false} withoutFolder />,
+    );
+    expect(unnamed).toContain("Enter a project name");
+    expect(unnamed).toContain(' disabled=""');
+  });
+  it("still asks for a folder where the server cannot keep a project without one", () => {
+    const html = renderToStaticMarkup(
+      <ProjectCreationAction {...props} hasFolder={false} withoutFolder={false} />,
+    );
+    expect(html).toContain("Open the folder for the project under Project location.");
+    expect(html).toContain(' disabled=""');
+  });
+});

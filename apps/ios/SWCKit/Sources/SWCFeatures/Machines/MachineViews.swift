@@ -15,10 +15,10 @@ struct MachinesView: View {
             systemName: "laptopcomputer",
             title: "No machines yet",
             message: model.connect == nil
-              ? "Open SpecWithCode on your computer and pair this phone."
+              ? "Open Persi on your computer and pair this phone."
               : model.connect?.user == nil
-                ? "Sign in to SpecWithCode Connect in Settings with the same account as on your computer, and it appears here. Or pair it with a link or QR code."
-                : "Turn on SpecWithCode Connect on your computer with this account, and it appears here. Or pair it with a link or QR code.",
+                ? "Sign in to Persi Connect in Settings with the same account as on your computer, and it appears here. Or pair it with a link or QR code."
+                : "Turn on Persi Connect on your computer with this account, and it appears here. Or pair it with a link or QR code.",
             actionTitle: model.connect == nil ? "Pair a machine" : "Pair with a link or QR code"
           ) {
             nav.push(.pair)
@@ -59,6 +59,7 @@ struct MachinesView: View {
 /// One machine: status, address, versions, pairing expiry and actions.
 struct MachineDetailView: View {
   let machineId: String
+  var approvalFirst = false
 
   @Environment(AppModel.self) private var model
   @Environment(StackNavigator.self) private var nav
@@ -99,41 +100,24 @@ struct MachineDetailView: View {
       }
       Button("Cancel", role: .cancel) {}
     } message: {
-      Text("This phone forgets the machine and its pairing. SpecWithCode keeps running on it, and you can pair again later.")
+      Text("This phone forgets the machine and its pairing. Persi keeps running on it, and you can pair again later.")
     }
   }
 
   private func details(_ machine: MachineSummary) -> some View {
     VStack(alignment: .leading, spacing: WeaveSpacing.s6) {
-      hero(machine)
+      if approvalFirst {
+        hero(machine).allowDeviceCard(for: machine)
+      } else {
+        hero(machine)
+      }
       connectionActions(machine)
       notice(machine)
-      GroupedCard(label: "Details", separatorInset: WeaveSpacing.s4) {
-        WeaveRow("Status", stacksTrailing: true) {
-          EmptyView()
-        } trailing: {
-          HStack(spacing: WeaveSpacing.s2) {
-            StatusDot(machine.displayStatus).accessibilityHidden(true)
-            WeaveRowTrailingText(machine.statusLabel)
-          }
-        }
-        if let address = machine.address {
-          WeaveRow("Address", subtitle: address) { EmptyView() } trailing: { EmptyView() }
-        }
-        if let platform = machine.platform {
-          WeaveRow("Platform", trailingText: platform)
-        }
-        if let version = machine.serverVersion {
-          WeaveRow("Server version", trailingText: version)
-        }
-        if machine.viaConnect {
-          WeaveRow("Preferred connection", trailingText: "SpecWithCode Connect")
-        }
-        if machine.hasDirectPairing {
-          WeaveRow("Pairing expires", trailingText: Self.expiry(machine.tokenDaysLeft).capitalizedFirst)
-        }
+      if approvalFirst {
+        machineDetails(machine)
+      } else {
+        machineDetails(machine).allowDeviceCard(for: machine)
       }
-      .allowDeviceCard(for: machine)
       TeamRulesCard(rules: machine.teamRules)
       devices(machine)
       if !machine.viaConnect {
@@ -146,10 +130,38 @@ struct MachineDetailView: View {
     .padding(.bottom, WeaveSpacing.s8)
   }
 
+  private func machineDetails(_ machine: MachineSummary) -> some View {
+    GroupedCard(label: "Details", separatorInset: WeaveSpacing.s4) {
+      WeaveRow("Status", stacksTrailing: true) {
+        EmptyView()
+      } trailing: {
+        HStack(spacing: WeaveSpacing.s2) {
+          StatusDot(machine.displayStatus).accessibilityHidden(true)
+          WeaveRowTrailingText(machine.statusLabel)
+        }
+      }
+      if let address = machine.address {
+        WeaveRow("Address", subtitle: address) { EmptyView() } trailing: { EmptyView() }
+      }
+      if let platform = machine.platform {
+        WeaveRow("Platform", trailingText: platform)
+      }
+      if let version = machine.serverVersion {
+        WeaveRow("Server version", trailingText: version)
+      }
+      if machine.viaConnect {
+        WeaveRow("Preferred connection", trailingText: "Persi Connect")
+      }
+      if machine.hasDirectPairing {
+        WeaveRow("Pairing expires", trailingText: Self.expiry(machine.tokenDaysLeft).capitalizedFirst)
+      }
+    }
+  }
+
   private func connectionActions(_ machine: MachineSummary) -> some View {
     GroupedCard(separatorInset: 56) {
       if model.connect != nil {
-        WeaveRow("SpecWithCode Connect", subtitle: model.connect?.machineRowSubtitle, symbol: "person.crop.circle", showsChevron: true) { router.sheet = .globalSettings }
+        WeaveRow("Persi Connect", subtitle: model.connect?.machineRowSubtitle, symbol: "person.crop.circle", showsChevron: true) { router.sheet = .globalSettings }
           .accessibilityIdentifier("machine.connect")
       }
       if machine.isDisconnected {
@@ -236,15 +248,15 @@ struct MachineDetailView: View {
     } else if machine.needsSignIn {
       Banner("You signed out, so this phone can't reach \(machine.displayName). Sign in again in Settings.", title: "Sign in again", kind: .fail)
     } else if machine.status == .needsRepair, !machine.hasDirectPairing, machine.viaConnect {
-      Banner("SpecWithCode Connect couldn't open a connection to \(machine.displayName). Make sure Connect is on in its Settings > Machines.", title: "Can't reach \(machine.displayName)", kind: .fail)
+      Banner("Persi Connect couldn't open a connection to \(machine.displayName). Make sure Connect is on in its Settings > Machines.", title: "Can't reach \(machine.displayName)", kind: .fail)
     } else if machine.status == .needsRepair {
-      Banner("The pairing for \(machine.label) has expired. Pair again to keep using it from this phone.", title: "Pair again", kind: .fail, actionTitle: "Pair again") { nav.push(.repair(machine.id)) }
+      Banner("The pairing for \(machine.displayName) has expired. Pair again to keep using it from this phone.", title: "Pair again", kind: .fail, actionTitle: "Pair again") { nav.push(.repair(machine.id)) }
     } else if machine.status == .unsupported {
-      Banner("Update SpecWithCode on \(machine.label) to use it from this phone.", title: "Update needed", kind: .warn)
+      Banner("Update Persi on \(machine.displayName) to use it from this phone.", title: "Update needed", kind: .warn)
     } else if let days = machine.tokenDaysLeft, days < Self.expiryWarningDays {
-      Banner("The pairing for \(machine.label) expires \(Self.expiry(days)). Pair again to keep using it from this phone.", title: "Pair again soon", kind: .warn, actionTitle: "Pair again") { nav.push(.repair(machine.id)) }
+      Banner("The pairing for \(machine.displayName) expires \(Self.expiry(days)). Pair again to keep using it from this phone.", title: "Pair again soon", kind: .warn, actionTitle: "Pair again") { nav.push(.repair(machine.id)) }
     } else if machine.isStale {
-      Banner("Catching up with \(machine.label). Its projects and threads may be a little behind for a moment.", kind: .info)
+      Banner("Catching up with \(machine.displayName). Its projects and threads may be a little behind for a moment.", kind: .info)
     }
   }
 

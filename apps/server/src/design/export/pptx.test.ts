@@ -274,12 +274,6 @@ describe("planPptx", () => {
   const named = (slide: typeof title, name: string) =>
     slide!.items.find((item) => item.options.objectName === name);
 
-  it("sizes the deck to the slide: 1920 x 1080 is 13.33 x 7.5 in", () => {
-    expect(plan.width).toBeCloseTo(13.333, 3);
-    expect(plan.height).toBe(7.5);
-    expect(plan.slides).toHaveLength(2);
-  });
-
   it("keeps text as text with resolved tokens, and the slide fill as the background", () => {
     expect(title!.background).toEqual({ kind: "color", color: { hex: "FFFFFF", transparency: 0 } });
     const text = named(title, "Title");

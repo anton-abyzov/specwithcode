@@ -1079,6 +1079,85 @@ describe("AcpRegistrySupport", () => {
     );
   });
 
+  itOnLinuxHost("installs an archive whose command name starts with two dots", () => {
+    const downloadUrl = "https://registry.test/agent.tar.gz";
+    const agent = makeAgent({
+      binary: { "linux-x86_64": { archive: downloadUrl, cmd: "./..agent" } },
+    });
+    return Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const cacheDir = yield* fileSystem.makeTempDirectoryScoped({
+        prefix: "studio-acp-dotted-name-",
+      });
+      const source = `${cacheDir}/source`;
+      yield* fileSystem.makeDirectory(source);
+      yield* fileSystem.writeFileString(`${source}/..agent`, "#!/bin/sh\necho managed\n");
+      const archivePath = `${cacheDir}/agent.tar.gz`;
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+      const tar = yield* spawner.spawn(
+        ChildProcess.make("tar", ["-czf", archivePath, "-C", source, "..agent"]),
+      );
+      expect(yield* tar.exitCode).toBe(0);
+      const archive = yield* fileSystem.readFile(archivePath);
+      const resolver = yield* AcpRegistrySupport.makeAcpRegistryCatalog({
+        cacheDir,
+        toolsDir: `${cacheDir}/tools`,
+        registryUrl,
+      }).pipe(
+        Effect.provideService(
+          HttpClient.HttpClient,
+          HttpClient.make((request) =>
+            Effect.succeed(
+              HttpClientResponse.fromWeb(
+                request,
+                request.url === registryUrl
+                  ? new Response(makeRegistry(agent))
+                  : new Response(archive),
+              ),
+            ),
+          ),
+        ),
+      );
+      yield* resolver.prepare({ agentId: agent.id });
+      const resolved = yield* resolver.resolve(settings(), "/workspace", {});
+      expect(resolved.spawn.command).toBe(
+        yield* fileSystem.realPath(`${cacheDir}/tools/example-agent/1.2.3/linux-x86_64/..agent`),
+      );
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(Layer.mergeAll(NodeServices.layer, ServerSettings.layerTest())),
+      Effect.provideService(HostProcessPlatform, "linux"),
+      Effect.provideService(HostProcessArchitecture, "x64"),
+    );
+  });
+
+  it("gives a Windows npm install exactly one prefix, the managed one", () => {
+    const inherited = {
+      NPM_CONFIG_PREFIX: "C:\\Users\\a\\npm",
+      Npm_Config_Prefix: "C:\\other",
+      PATH: "C:\\bin",
+    };
+    const windows = AcpRegistrySupport.managedNpmInstallEnvironment(
+      inherited,
+      "C:\\managed\\npm",
+      "win32",
+    );
+    expect(
+      Object.entries(windows).filter(([name]) => name.toLowerCase() === "npm_config_prefix"),
+    ).toEqual([["npm_config_prefix", "C:\\managed\\npm"]]);
+    expect(windows.PATH).toBe("C:\\bin");
+    // POSIX names are case-sensitive, and npm reads only the lower-case one there.
+    const linux = AcpRegistrySupport.managedNpmInstallEnvironment(
+      { NPM_CONFIG_PREFIX: "/home/a/.npm-global" },
+      "/managed/npm",
+      "linux",
+    );
+    expect(linux).toEqual({
+      NPM_CONFIG_PREFIX: "/home/a/.npm-global",
+      npm_config_prefix: "/managed/npm",
+    });
+  });
+
   itOnLinuxHost("installs a tar archive containing a root directory entry", () => {
     const downloadUrl = "https://registry.test/agent.tar.gz";
     const agent = makeAgent({
@@ -2257,6 +2336,102 @@ describe("AcpRegistrySupport", () => {
           requests += 1;
           return Effect.succeed(
             HttpClientResponse.fromWeb(request, new Response(makeRegistry(agent))),
+          );
+        }),
+      ),
+    );
+  });
+
+  it.effect("refreshes a stale cached registry index when inspect requests refreshIfStale", () => {
+    const staleAgent = makeAgent({ npx: { package: "@example/acp@1.2.3" } });
+    const freshAgent: AcpRegistrySupport.AcpRegistryAgent = {
+      ...staleAgent,
+      version: "1.4.0",
+      distribution: { npx: { package: "@example/acp@1.4.0" } },
+    };
+    let requests = 0;
+    return Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const cacheDir = yield* fileSystem.makeTempDirectoryScoped({
+        prefix: "studio-acp-registry-stale-inspect-",
+      });
+      const registryDirectory = `${cacheDir}/acp-registry`;
+      const registryPath = `${registryDirectory}/registry.json`;
+      yield* fileSystem.makeDirectory(registryDirectory, { recursive: true });
+      yield* fileSystem.writeFileString(registryPath, makeRegistry(staleAgent));
+      // Age the cached file past the 6-hour TTL against the test clock.
+      yield* TestClock.setTime(AcpRegistrySupport.REGISTRY_CACHE_TTL_MS + 60_000);
+      yield* fileSystem.utimes(registryPath, 0, 0);
+
+      const resolver = yield* AcpRegistrySupport.makeAcpRegistryCatalog({
+        cacheDir,
+        toolsDir: `${cacheDir}/tools`,
+        registryUrl,
+      }).pipe(Effect.provideService(SpawnExecutableResolution, resolveOnlyNpm));
+
+      // Default inspect stays offline-fast; refreshIfStale refreshes once and picks up 1.4.0.
+      const cachedInspection = yield* resolver.inspect(settings());
+      expect(cachedInspection).toMatchObject({ status: "ready", version: "1.2.3" });
+      expect(requests).toBe(0);
+
+      const refreshed = yield* resolver.inspect(settings(), undefined, { refreshIfStale: true });
+      expect(refreshed).toMatchObject({ status: "ready", version: "1.4.0" });
+      expect(requests).toBe(1);
+
+      // Within TTL, subsequent refreshIfStale reuses the fresh in-memory index without another fetch.
+      const withinTtl = yield* resolver.inspect(settings(), undefined, { refreshIfStale: true });
+      expect(withinTtl).toMatchObject({ status: "ready", version: "1.4.0" });
+      expect(requests).toBe(1);
+
+      // Once the in-memory TTL elapses, refreshIfStale fetches again.
+      yield* TestClock.adjust(`${AcpRegistrySupport.REGISTRY_CACHE_TTL_MS + 1_000} millis`);
+      const afterTtl = yield* resolver.inspect(settings(), undefined, { refreshIfStale: true });
+      expect(afterTtl).toMatchObject({ status: "ready", version: "1.4.0" });
+      expect(requests).toBe(2);
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        layerResolver((request) => {
+          requests += 1;
+          return Effect.succeed(
+            HttpClientResponse.fromWeb(request, new Response(makeRegistry(freshAgent))),
+          );
+        }),
+      ),
+    );
+  });
+
+  it.effect("falls back to stale cached registry when refreshIfStale fails offline", () => {
+    const staleAgent = makeAgent({ npx: { package: "@example/acp@1.2.3" } });
+    let requests = 0;
+    return Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const cacheDir = yield* fileSystem.makeTempDirectoryScoped({
+        prefix: "studio-acp-registry-stale-offline-",
+      });
+      const registryDirectory = `${cacheDir}/acp-registry`;
+      const registryPath = `${registryDirectory}/registry.json`;
+      yield* fileSystem.makeDirectory(registryDirectory, { recursive: true });
+      yield* fileSystem.writeFileString(registryPath, makeRegistry(staleAgent));
+      yield* TestClock.setTime(AcpRegistrySupport.REGISTRY_CACHE_TTL_MS + 60_000);
+      yield* fileSystem.utimes(registryPath, 0, 0);
+
+      const resolver = yield* AcpRegistrySupport.makeAcpRegistryCatalog({
+        cacheDir,
+        toolsDir: `${cacheDir}/tools`,
+        registryUrl,
+      }).pipe(Effect.provideService(SpawnExecutableResolution, resolveOnlyNpm));
+
+      const inspection = yield* resolver.inspect(settings(), undefined, { refreshIfStale: true });
+      expect(inspection).toMatchObject({ status: "ready", version: "1.2.3" });
+      expect(requests).toBe(1);
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        layerResolver((request) => {
+          requests += 1;
+          return Effect.succeed(
+            HttpClientResponse.fromWeb(request, new Response("unavailable", { status: 503 })),
           );
         }),
       ),

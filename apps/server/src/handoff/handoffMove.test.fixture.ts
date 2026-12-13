@@ -405,7 +405,7 @@ export const scenario = (
       shipments: 0,
       olderDestination: false,
       newerDestination: false,
-      /** What a probe of this machine's own network (SpecWithCode Connect) answers. */
+      /** What a probe of this machine's own network (Persi Connect) answers. */
       connect: "online" as HandoffConnectivityState,
       connectProbes: 0,
     };
@@ -432,6 +432,7 @@ export const scenario = (
         network.shipments += 1;
         return viaNetwork(wire.destination.negotiate(asSource, request));
       },
+      bundlePart: () => Effect.die("This fixture sends no bundle in parts."),
       replicate: (_, meta, bundle) =>
         viaNetwork(wire.destination.replicate(asSource, meta, bundle)),
       check: () => Effect.die("unused"),
@@ -453,7 +454,7 @@ export const scenario = (
                         {
                           check: "version" as const,
                           message:
-                            "The source machine runs SpecWithCode 1.0.0 and Minis runs 9.0.0; they cannot hand off between these versions. Update the source machine first.",
+                            "The source machine runs Persi 1.0.0 and Minis runs 9.0.0; they cannot hand off between these versions. Update the source machine first.",
                         },
                         ...result.failures,
                       ],
@@ -515,6 +516,7 @@ export const scenario = (
       linkedReplica: () => Effect.die("unused"),
       linkedSupersede: () => Effect.die("unused"),
       linkedMembers: () => Effect.die("unused"),
+      personalShare: () => Effect.die("unused"),
       reachable: () => Effect.die("unused"),
       planExport: () => Effect.die("unused"),
       planMerge: () => Effect.die("unused"),

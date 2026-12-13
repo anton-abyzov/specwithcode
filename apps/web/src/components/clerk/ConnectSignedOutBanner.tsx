@@ -22,7 +22,7 @@ import { useConnectSessionEnd } from "./useConnectSessionEnd";
 import { useStudioConnectAuthPrompt } from "./useStudioConnectAuthPrompt";
 
 /**
- * Says this window is signed out of SpecWithCode Connect, which machines that
+ * Says this window is signed out of Persi Connect, which machines that
  * cuts it off from and what still works, with the sign-in one click away.
  * Shown only once Clerk has loaded and says signed out. While signed in, it
  * warns from 2 hours before Clerk ends the sign-in (AC-11).

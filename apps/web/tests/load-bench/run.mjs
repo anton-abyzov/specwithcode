@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Load-speed benchmark for one build of SpecWithCode: a real server on a seeded,
+// Load-speed benchmark for one build of Persi: a real server on a seeded,
 // throwaway state directory, driven by headless Chromium through a counting proxy.
 //
 //   node apps/web/tests/load-bench/run.mjs [options]

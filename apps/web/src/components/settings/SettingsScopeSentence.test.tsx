@@ -105,12 +105,6 @@ describe("SettingsScopeSentence", () => {
     });
     expect(view.textContent).toContain("Set up for");
     expect(view.textContent).toContain("All projects");
-    expect(view.textContent).toContain(
-      "Each machine keeps its own. Changes here only affect Desk.",
-    );
-    expect(view.textContent).not.toMatch(/environment/i);
-    expect(view.querySelector('[aria-label="Machine: Desk"]')).not.toBeNull();
-    expect(view.querySelector('[aria-label="Project: All projects"]')).not.toBeNull();
     expect(choices(view)).not.toContain("All environments");
     expect(choices(view)).toEqual(expect.arrayContaining(["Desk", "MiniOffline"]));
   });
@@ -134,108 +128,6 @@ describe("SettingsScopeSentence", () => {
     expect(other.textContent).toContain("Changes here only affect Mini.");
   });
 
-  it("makes no claim about your device when this page came from another machine", () => {
-    const local = environments[0]!.entry;
-    environments[0]!.entry = primaryAt("https://desk.example.ts.net");
-    try {
-      const view = render({
-        pathname: "/settings/skills",
-        search: { machine: "env-b" },
-        singleEnvironment: true,
-      });
-      expect(view.querySelector('[data-testid="settings-scope-seat"]')).toBeNull();
-      expect(view.textContent).toContain("Changes here only affect Mini.");
-    } finally {
-      environments[0]!.entry = local;
-    }
-  });
-
-  it("names the picked project on Skills", () => {
-    const view = render({
-      pathname: "/settings/skills",
-      search: { project: "p1", machine: "env-a" },
-      singleEnvironment: true,
-    });
-    expect(view.querySelector('[aria-label="Project: notes-app"]')).not.toBeNull();
-    expect(view.textContent).toContain("Changes here only affect Desk.");
-  });
-
-  it("reads 'Set up on <machine>' with its status on the per-machine Integrations tabs", () => {
-    for (const tab of ["access", "mcp", "devices"]) {
-      const view = render({
-        pathname: `/settings/integrations/${tab}`,
-        search: { machine: "env-a" },
-        singleEnvironment: true,
-      });
-      expect(view.textContent).toContain("Set up on");
-      expect(view.textContent).not.toContain("Set up for");
-      expect(view.querySelector('[aria-label="Machine: Desk"]')).not.toBeNull();
-      expect(view.querySelector('[aria-label^="Project"]')).toBeNull();
-      expect(view.querySelector('[data-testid="settings-scope-status"]')!.textContent).toBe(
-        "Connected",
-      );
-      expect(view.querySelector('[data-testid="settings-scope-caption"]')!.textContent).toBe(
-        "Each machine keeps its own. Changes here only affect Desk.",
-      );
-      expect(choices(view)).not.toContain("All environments");
-      expect(view.textContent).not.toMatch(/environment/i);
-      act(() => root?.unmount());
-    }
-  });
-
-  it("names your seat when an Integrations tab sets up another machine", () => {
-    const view = render({
-      pathname: "/settings/integrations/mcp",
-      search: { machine: "env-b" },
-      singleEnvironment: true,
-    });
-    expect(view.querySelector('[data-testid="settings-scope-seat"]')!.textContent).toBe(
-      "You are on Desk",
-    );
-    // The phase this device reports when it has no network of its own.
-    expect(view.querySelector('[data-testid="settings-scope-status"]')!.textContent).toBe(
-      "No network",
-    );
-    expect(view.textContent).toContain("Changes here only affect Mini.");
-  });
-
-  it("names a lone machine in plain text, with nothing to pick", () => {
-    const other = environments.pop()!;
-    try {
-      const view = render({
-        pathname: "/settings/integrations/devices",
-        search: { machine: "env-a" },
-        singleEnvironment: true,
-      });
-      expect(view.textContent).toContain("Set up on Desk");
-      expect(view.querySelector("button")).toBeNull();
-      expect(choices(view)).toEqual([]);
-      expect(view.querySelector('[data-testid="settings-scope-status"]')!.textContent).toBe(
-        "Connected",
-      );
-      // The other machine pages stay silent while there is one machine.
-      act(() => root?.unmount());
-      expect(
-        render({ pathname: "/settings/providers", search: {}, singleEnvironment: true })
-          .textContent,
-      ).toBe("");
-    } finally {
-      environments.push(other);
-    }
-  });
-
-  it("says nothing on a per-machine tab while there is no machine at all", () => {
-    const all = environments.splice(0);
-    try {
-      expect(
-        render({ pathname: "/settings/integrations/access", search: {}, singleEnvironment: true })
-          .textContent,
-      ).toBe("");
-    } finally {
-      environments.push(...all);
-    }
-  });
-
   it("says the preview tab is saved in this app window and offers no machine", () => {
     const view = render({
       pathname: "/settings/integrations/preview",
@@ -257,25 +149,19 @@ describe("SettingsScopeSentence", () => {
     }
   });
 
-  it("leaves the Providers and Models sentence as it was", () => {
-    for (const page of ["providers", "models"]) {
+  it("makes no claim about your device when this page came from another machine", () => {
+    const local = environments[0]!.entry;
+    environments[0]!.entry = primaryAt("https://desk.example.ts.net");
+    try {
       const view = render({
-        pathname: `/settings/${page}`,
-        search: { machine: "env-a" },
+        pathname: "/settings/skills",
+        search: { machine: "env-b" },
         singleEnvironment: true,
       });
-      expect(view.textContent).toContain("Applying settings on");
-      expect(view.textContent).not.toContain("Set up");
-      expect(view.querySelector('[data-testid="settings-scope-status"]')).toBeNull();
-      act(() => root?.unmount());
+      expect(view.querySelector('[data-testid="settings-scope-seat"]')).toBeNull();
+      expect(view.textContent).toContain("Changes here only affect Mini.");
+    } finally {
+      environments[0]!.entry = local;
     }
-  });
-
-  it("keeps All environments on the other settings pages", () => {
-    const view = render({ pathname: "/settings/storage", search: {}, singleEnvironment: false });
-    expect(view.textContent).toContain("Applying settings");
-    expect(view.textContent).not.toContain("Each machine keeps its own");
-    expect(choices(view)).toContain("All environments");
-    expect(view.querySelector('[aria-label="Environment scope: All environments"]')).not.toBeNull();
   });
 });

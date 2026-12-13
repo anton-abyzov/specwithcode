@@ -207,6 +207,19 @@ import SWCWire
     } throws: { $0.localizedDescription == "Acme's rules allow up to Auto, so Full access is not available." }
   }
 
+  @Test func watchQuestionDispatchesAnswersToTheMatchingThreadAndRequest() async throws {
+    let h = try await harness()
+    #expect(await loaded(h))
+    let thread = ChatTarget.thread(ThreadRef(environmentId: env, threadId: "thr_1"))
+    try await h.engine.answerQuestions(["review": .text("canvas"), "formats": .choices(["pdf", "png"])], requestId: "ask-17", in: thread)
+    let command = try #require(h.machine.payloads("orchestration.dispatchCommand").last)
+    #expect(command["type"] == .string("runtime-request.respond"))
+    #expect(command["requestId"] == .string("ask-17"))
+    #expect(command["threadId"] == .string("thr_1"))
+    #expect(command["answers"] == .object(["review": .string("canvas"), "formats": .array([.string("pdf"), .string("png")])]))
+    #expect(command["decision"] == nil)
+  }
+
   @Test func answerAccessRequestCallsTheAccessRpc() async throws {
     let h = try await harness()
     #expect(await loaded(h))
@@ -297,12 +310,15 @@ import SWCWire
     var draft = try await h.engine.loadProjectSettings(ref)
     #expect(draft == ProjectSettingsDraft(title: "SpecWeave", goal: "Ship it", instructions: "Be brief", paused: false, archived: false, coordinatorModel: nil, revision: 3))
 
+    draft.pickCoordinatorModel(ModelChoice(instanceId: "codex-alt", provider: "Codex", slug: "gpt-model", name: "GPT Model"))
     draft.goal = "Ship it today"
     try await h.engine.saveProjectSettings(draft, for: ref)
     let mutate = try #require(h.machine.payloads("projects.mutate").first)
     #expect(mutate["type"] == .string("project.update"))
     #expect(mutate["title"] == nil)
     #expect(mutate["workspaceSettings"]?["expectedRevision"] == .number(3))
+    #expect(mutate["workspaceSettings"]?["coordinatorModelSelection"]?["instanceId"] == .string("codex-alt"))
+    #expect(mutate["workspaceSettings"]?["coordinatorModelSelection"]?["model"] == .string("gpt-model"))
     #expect(mutate["workspaceSettings"]?["goal"] == .string("Ship it today"))
 
     h.machine.fail("projects.mutate", with: #"{"_tag":"ProjectMutationError","commandId":"c","message":"Project settings changed elsewhere. Reload before saving."}"#)
@@ -319,7 +335,7 @@ import SWCWire
   @Test func machineSettingsAndAide() async throws {
     let h = try await harness()
     #expect(await loaded(h))
-    // Percy is off until a machine's settings turn it on, and is never created while off.
+    // Persi is off until a machine's settings turn it on, and is never created while off.
     #expect(!h.model.aideEnabled)
     await #expect(throws: SyncError.aideDisabled) { try await h.engine.setupAide() }
     #expect(h.machine.payloads("projects.createNew").isEmpty)
@@ -335,7 +351,7 @@ import SWCWire
     let aide = try await h.engine.setupAide()
     #expect(aide == ProjectRef(environmentId: env, projectId: "aide_1"))
     let create = try #require(h.machine.payloads("projects.createNew").first)
-    #expect(create["name"] == .string("Percy"))
+    #expect(create["name"] == .string("Persi"))
     #expect(create["kind"] == .string("personal"))
   }
 
@@ -559,7 +575,7 @@ import SWCWire
     #expect(await loaded(h))
     #expect(await until { h.model.aideEnabled })
     #expect(h.model.allShellsLoaded)
-    // A second machine that never connects may already hold Percy.
+    // A second machine that never connects may already hold Persi.
     let other = MachineRecord(environmentId: "env_other", label: "Travel laptop", routes: [try #require(MachineRoute(httpBase: "http://192.168.1.99:8319"))])
     h.engine.addMachine(other, credential: nil)
     h.engine.publishNow()
@@ -574,7 +590,7 @@ import SWCWire
   }
 
   @Test func setUpAideWaitsForSettingsInsteadOfRefusing() async throws {
-    // A machine that has listed its projects but not yet sent its settings may have Percy on.
+    // A machine that has listed its projects but not yet sent its settings may have Persi on.
     let noSettings = FakeMachine.config.replacingOccurrences(of: #""settings":{"defaultRuntimeMode":"auto","sidebarProjectOrder":{"pinned":["env-1:/Users/x/specweave"],"unpinned":[]},"providerInstances":{}},"#, with: "")
     #expect(noSettings != FakeMachine.config)
     let h = try await harness(config: noSettings)
@@ -595,7 +611,7 @@ import SWCWire
     let h = try await harness(config: FakeMachine.aideConfig)
     #expect(await loaded(h))
     #expect(await until { h.model.aideEnabled })
-    // The desktop turned Percy off on this machine.
+    // The desktop turned Persi off on this machine.
     h.machine.answer("server.updateSettings", with: #"{"defaultRuntimeMode":"approval-required","providerInstances":{},"aideEnabled":false}"#)
     try await h.engine.saveMachineSettings(MachineSettings(defaultRuntimeMode: .approvalRequired, defaultModel: nil), for: env)
     #expect(await until { !h.model.aideEnabled })

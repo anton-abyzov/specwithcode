@@ -4,6 +4,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 import * as NodeModule from "node:module";
+import * as NodeTimers from "node:timers/promises";
 
 import type { Plugin } from "vite-plus";
 
@@ -337,12 +338,56 @@ async function readCachedSpdxLicense(
   }
 }
 
+export interface RetryingFetchOptions {
+  /** Tries in all, the first included. */
+  readonly attempts?: number;
+  /** How long one try may take before it is given up. */
+  readonly timeoutMs?: number;
+  /** The wait before the second try; it doubles after each failure. */
+  readonly firstWaitMs?: number;
+  readonly fetch?: (url: string, init: { readonly signal: AbortSignal }) => Promise<Response>;
+  readonly sleep?: (ms: number) => Promise<void>;
+}
+
+/**
+ * Fetches a URL whose answer the build cannot do without, trying again on a
+ * network failure or a server error. A release machine on a slow or lossy
+ * link otherwise fails the whole build on one dropped connection. A 4xx
+ * answer is final and returned as it is.
+ */
+export async function fetchWithRetry(
+  url: string,
+  options: RetryingFetchOptions = {},
+): Promise<Response> {
+  const attempts = options.attempts ?? 5;
+  const timeoutMs = options.timeoutMs ?? 30_000;
+  const doFetch = options.fetch ?? ((target, init) => fetch(target, init));
+  const sleep = options.sleep ?? ((ms: number) => NodeTimers.setTimeout(ms));
+  let wait = options.firstWaitMs ?? 1_000;
+  let lastError: unknown = null;
+  for (let attempt = 1; attempt <= attempts; attempt += 1) {
+    try {
+      const response = await doFetch(url, { signal: AbortSignal.timeout(timeoutMs) });
+      if (response.status < 500 || attempt === attempts) return response;
+      lastError = new Error(`HTTP ${String(response.status)}`);
+    } catch (error) {
+      lastError = error;
+      if (attempt === attempts) break;
+    }
+    await sleep(wait);
+    wait *= 2;
+  }
+  throw new Error(`Could not fetch ${url} after ${String(attempts)} tries.`, {
+    cause: lastError,
+  });
+}
+
 async function downloadSpdxLicense(
   configDirectory: string,
   licenseId: string,
 ): Promise<SpdxLicenseDetails> {
   const url = `https://raw.githubusercontent.com/spdx/license-list-data/${SPDX_LICENSE_LIST_REVISION}/json/details/${encodeURIComponent(licenseId)}.json`;
-  const response = await fetch(url);
+  const response = await fetchWithRetry(url);
   if (!response.ok) {
     throw new Error(
       `Could not download SPDX license ${licenseId}: HTTP ${String(response.status)}.`,

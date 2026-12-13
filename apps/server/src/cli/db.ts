@@ -136,7 +136,7 @@ const reclaimCommand = Command.make("reclaim", {
   baseDir: baseDirFlag,
   dryRun: Flag.Boolean("dry-run").pipe(
     Flag.withDescription(
-      "Report what reclaim would delete and the expected file size; change nothing. Works while SpecWithCode runs.",
+      "Report what reclaim would delete and the expected file size; change nothing. Works while Persi runs.",
     ),
     Flag.withDefault(false),
   ),
@@ -154,13 +154,13 @@ const reclaimCommand = Command.make("reclaim", {
   ),
   forceStalePid: Flag.Boolean("force-stale-pid").pipe(
     Flag.withDescription(
-      "Ignore the pid in server-runtime.json, updates/hold.json and statev2.sqlite.reclaim-lock when it no longer names SpecWithCode or a reclaim (a crash or reboot left the file and another process took the pid). Reclaim still refuses while any process has the database open.",
+      "Ignore the pid in server-runtime.json, updates/hold.json and statev2.sqlite.reclaim-lock when it no longer names Persi or a reclaim (a crash or reboot left the file and another process took the pid). Reclaim still refuses while any process has the database open.",
     ),
     Flag.withDefault(false),
   ),
 }).pipe(
   Command.withDescription(
-    "Delete superseded event history and rewrite the database to return the space to the disk. Stop SpecWithCode first; refused while it runs or an update is in progress. Before removing anything it saves the database beside it as statev2.sqlite.before-compact-<time> (an APFS clone where it can) and puts it back if anything fails before the swap; purged threads' attachment files go only after the swap. Not available on Windows.",
+    "Delete superseded event history and rewrite the database to return the space to the disk. Stop Persi first; refused while it runs or an update is in progress. Before removing anything it saves the database beside it as statev2.sqlite.before-compact-<time> (an APFS clone where it can) and puts it back if anything fails before the swap; purged threads' attachment files go only after the swap. Not available on Windows.",
   ),
   Command.withHandler(
     Effect.fn("cli.db.reclaim")(function* (flags) {
@@ -194,7 +194,7 @@ const reclaimCommand = Command.make("reclaim", {
           `Done: ${formatBytes(result.before.fileBytes)} -> ${formatBytes(result.afterBytes)} in ${Math.round(result.elapsedMs / 1000)} s.`,
           `Deleted ${result.compaction.deletedEventCount} superseded events (${formatDeleted(result.compaction.deletedByType)}) and ${result.compaction.deletedReceiptCount} legacy receipts.`,
           `Checked ${result.checkedTables} tables; the log still ends at sequence ${result.maxSequence}. auto_vacuum ${result.autoVacuum}.`,
-          `The original is kept at ${result.backupPath}; delete it once SpecWithCode starts normally.`,
+          `The original is kept at ${result.backupPath}; delete it once Persi starts normally.`,
         ].join("\n"),
       );
     }),
@@ -225,7 +225,7 @@ const compactCommand = Command.make("compact", {
   baseDir: baseDirFlag,
   dryRun: Flag.Boolean("dry-run").pipe(
     Flag.withDescription(
-      "Count what compact would remove and estimate the space, from indexes and a few sampled rows; change nothing. Works while SpecWithCode runs.",
+      "Count what compact would remove and estimate the space, from indexes and a few sampled rows; change nothing. Works while Persi runs.",
     ),
     Flag.withDefault(false),
   ),
@@ -253,13 +253,13 @@ const compactCommand = Command.make("compact", {
   ),
   forceStalePid: Flag.Boolean("force-stale-pid").pipe(
     Flag.withDescription(
-      "As for reclaim: ignore recorded pids that no longer name SpecWithCode or a reclaim.",
+      "As for reclaim: ignore recorded pids that no longer name Persi or a reclaim.",
     ),
     Flag.withDefault(false),
   ),
 }).pipe(
   Command.withDescription(
-    "Once, with SpecWithCode stopped: purge threads deleted --deleted-after-days ago (events, messages, turn items, attachments; a tombstone stays), drop the event log of threads archived --archived-after-days ago (their messages and turn items stay), delete superseded history, then VACUUM the database (auto_vacuum NONE) and print the sizes. Refused while it runs or an update is in progress. Before removing anything it saves the database beside it as statev2.sqlite.before-compact-<time> (an APFS clone where it can) and puts it back if anything fails before the swap; purged threads' attachment files go only after the swap. Not available on Windows.",
+    "Once, with Persi stopped: purge threads deleted --deleted-after-days ago (events, messages, turn items, attachments; a tombstone stays), drop the event log of threads archived --archived-after-days ago (their messages and turn items stay), delete superseded history, then VACUUM the database (auto_vacuum NONE) and print the sizes. Refused while it runs or an update is in progress. Before removing anything it saves the database beside it as statev2.sqlite.before-compact-<time> (an APFS clone where it can) and puts it back if anything fails before the swap; purged threads' attachment files go only after the swap. Not available on Windows.",
   ),
   Command.withHandler(
     Effect.fn("cli.db.compact")(function* (flags) {
@@ -326,7 +326,7 @@ const compactCommand = Command.make("compact", {
           ...(result.retention === null ? [] : [formatRetention(result.retention)]),
           `Deleted ${result.compaction.deletedEventCount} superseded events (${formatDeleted(result.compaction.deletedByType)}).`,
           `Checked ${result.checkedTables} tables; the log still ends at sequence ${result.maxSequence}. auto_vacuum ${result.autoVacuum}.`,
-          `The database as it was before compact is kept at ${result.backupPath}; delete it once SpecWithCode starts normally. It holds the purged threads' history, not their attachment files, which compact removed.`,
+          `The database as it was before compact is kept at ${result.backupPath}; delete it once Persi starts normally. It holds the purged threads' history, not their attachment files, which compact removed.`,
         ].join("\n"),
       );
     }),

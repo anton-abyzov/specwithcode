@@ -51,7 +51,7 @@ export const provisionCommand = Command.make("provision", {
   ),
   serverVersion: Flag.String("server-version").pipe(
     Flag.withDescription(
-      `The SpecWithCode server version to install or verify (default ${packageJson.version}, this release). A newer installed version is kept.`,
+      `The Persi server version to install or verify (default ${packageJson.version}, this release). A newer installed version is kept.`,
     ),
     Flag.optional,
   ),
@@ -69,7 +69,7 @@ export const provisionCommand = Command.make("provision", {
   ),
   withTailscale: Flag.Boolean("with-tailscale").pipe(
     Flag.withDescription(
-      "Install Tailscale even when SpecWithCode Connect already reaches this machine, for a direct tailnet route.",
+      "Install Tailscale even when Persi Connect already reaches this machine, for a direct tailnet route.",
     ),
     Flag.withDefault(false),
   ),
@@ -79,7 +79,7 @@ export const provisionCommand = Command.make("provision", {
   ),
 }).pipe(
   Command.withDescription(
-    "Install or verify what a fleet worker needs: git, gh, Node.js 22, Claude Code, Codex and this server with its service, all pinned and checked. Tailscale is optional: it is installed only when SpecWithCode Connect does not already reach this machine (see --with-tailscale and --no-tailscale). Never signs in, grants workers or enables billing.",
+    "Install or verify what a fleet worker needs: git, gh, Node.js 22, Claude Code, Codex and this server with its service, all pinned and checked. Tailscale is optional: it is installed only when Persi Connect does not already reach this machine (see --with-tailscale and --no-tailscale). Never signs in, grants workers or enables billing.",
   ),
   Command.withHandler(
     Effect.fn("cli.provision")(function* (flags) {
@@ -93,7 +93,7 @@ export const provisionCommand = Command.make("provision", {
       const serverVersion = Option.getOrUndefined(flags.serverVersion)?.replace(/^v/u, "");
       if (serverVersion !== undefined && !/^\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?$/u.test(serverVersion))
         return yield* new ProvisionCliError({
-          reason: `${serverVersion} is not a SpecWithCode version.`,
+          reason: `${serverVersion} is not a Persi version.`,
         });
       const result = yield* Effect.tryPromise({
         try: () =>

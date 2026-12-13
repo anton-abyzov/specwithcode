@@ -9,7 +9,6 @@ import {
   cliReleaseDownloadBaseUrl,
   cliReleaseAssetsHaveArchive,
   cliReleaseChannelOf,
-  cliReleaseIndexPageUrl,
   mergeChecksums,
   newestCliReleaseVersion,
   parseChecksums,
@@ -99,13 +98,6 @@ describe("cliRelease", () => {
     expect(newestCliReleaseVersion([{ tag_name: "v1.0.9", prerelease: true }], "stable")).toBe(
       "1.0.9",
     );
-  });
-
-  it("pages through the release index at the largest page GitHub allows", () => {
-    expect(cliReleaseIndexPageUrl(1)).toBe(
-      "https://api.github.com/repos/anton-abyzov/specwithcode/releases?per_page=100&page=1",
-    );
-    expect(cliReleaseIndexPageUrl(3)).toContain("page=3");
   });
 
   it("prefers the single executable and falls back to the one commit-suffixed Node bundle", () => {

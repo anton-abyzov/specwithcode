@@ -36,7 +36,9 @@ import { capTurnItemBody } from "./TurnItemBodyCap.ts";
 
 import * as CommandReceiptStore from "./CommandReceiptStore.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
+import { isClaudeFormRequest } from "./ClaudeFormResponses.ts";
 import * as EventStore from "./EventStore.ts";
+import { recordThisMachineRunVisible } from "../fleet/thisMachineLoadCache.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProjectStore from "./ProjectStore.ts";
 import { fenceReceiptWrite, receiptsInWrite } from "./SubagentSettlement.ts";
@@ -82,6 +84,12 @@ export class EventSinkStreamError extends Schema.TaggedError<EventSinkStreamErro
 export class CommitAuthorityEnded extends Schema.TaggedError<CommitAuthorityEnded>()(
   "CommitAuthorityEnded",
   { authorityEndsAt: Schema.Number },
+) {}
+
+/** A command's `precondition` refused inside its transaction; nothing was written. */
+export class CommitPreconditionRefused extends Schema.TaggedError<CommitPreconditionRefused>()(
+  "CommitPreconditionRefused",
+  { message: Schema.String },
 ) {}
 
 export const EventSinkV2Error = Schema.Union([EventSinkWriteError, EventSinkStreamError]);
@@ -155,6 +163,11 @@ export interface EventSinkV2Shape {
     readonly expectedThreadSequence?: number;
     /** Epoch milliseconds: the transaction rolls back if it is reached at or after this. */
     readonly authorityEndsAt?: number;
+    /**
+     * Read inside the write transaction before anything is written, so no other
+     * thread's commit lands between it and this one: a refusal writes nothing.
+     */
+    readonly precondition?: Effect.Effect<string | null>;
     readonly acceptedAt: DateTime.Utc;
     readonly events: ReadonlyArray<OrchestrationV2DomainEvent>;
     readonly effects: ReadonlyArray<EffectOutbox.PendingOrchestrationEffectV2>;
@@ -299,6 +312,7 @@ const layerBase: Layer.Layer<
 
     // A user can answer after terminal normalization reads the pending request.
     // Recheck inside the write transaction so stale cleanup cannot erase answers.
+    // Claude MCP forms are swept at turn end too, so they are guarded alike (1493).
     const guardUserInputCancellations = (events: ReadonlyArray<OrchestrationV2DomainEvent>) =>
       Effect.gen(function* () {
         const staleRequests = new Set<RuntimeRequestId>();
@@ -306,7 +320,7 @@ const layerBase: Layer.Layer<
         for (const event of events) {
           if (
             event.type !== "runtime-request.updated" ||
-            event.payload.kind !== "user_input" ||
+            (event.payload.kind !== "user_input" && !isClaudeFormRequest(event.payload)) ||
             event.payload.status !== "cancelled"
           )
             continue;
@@ -316,9 +330,9 @@ const layerBase: Layer.Layer<
           );
           if (
             current?.status !== "pending" ||
-            current.kind !== "user_input" ||
+            current.kind !== event.payload.kind ||
             current.providerTurnId !== event.payload.providerTurnId ||
-            current.responseCapability.type === "message"
+            (current.kind === "user_input" && current.responseCapability.type === "message")
           ) {
             staleRequests.add(event.payload.id);
             staleNodes.add(event.payload.nodeId);
@@ -332,7 +346,8 @@ const layerBase: Layer.Layer<
               return event.payload.status !== "cancelled" || !staleNodes.has(event.payload.id);
             case "turn-item.updated":
               return (
-                event.payload.type !== "user_input_request" ||
+                (event.payload.type !== "user_input_request" &&
+                  event.payload.type !== "approval_request") ||
                 event.payload.status !== "cancelled" ||
                 !staleRequests.has(event.payload.requestId)
               );
@@ -656,9 +671,22 @@ const layerBase: Layer.Layer<
         yield* Effect.forEach(storedEvents, (stored) => projectionStore.apply(stored.event), {
           concurrency: 1,
         });
+        const now = yield* DateTime.now;
+        const nowMs = DateTime.toEpochMillis(now);
+        for (const stored of storedEvents) {
+          if (
+            stored.event.type === "run.created" &&
+            (stored.event.payload.status === "queued" ||
+              stored.event.payload.status === "preparing" ||
+              stored.event.payload.status === "starting" ||
+              stored.event.payload.status === "running")
+          ) {
+            recordThisMachineRunVisible(stored.event.payload.id, nowMs);
+          }
+        }
         const sequence = storedEvents.at(-1)?.sequence;
         if (sequence !== undefined) {
-          const now = DateTime.formatIso(yield* DateTime.now);
+          const nowIso = DateTime.formatIso(now);
           yield* sql`
             INSERT INTO orchestration_v2_projection_metadata (
               projection_name,
@@ -670,7 +698,7 @@ const layerBase: Layer.Layer<
               'thread-projections',
               ${ProjectionStore.ORCHESTRATION_V2_PROJECTION_SCHEMA_VERSION},
               ${sequence},
-              ${now}
+              ${nowIso}
             )
             ON CONFLICT(projection_name)
             DO UPDATE SET
@@ -853,6 +881,8 @@ const layerBase: Layer.Layer<
             return { ...existing, committed: false as const, cancelledEffectIds: [] };
           }
 
+          const refusal = input.precondition === undefined ? null : yield* input.precondition;
+          if (refusal !== null) return yield* new CommitPreconditionRefused({ message: refusal });
           let eventsForCommit = input.events;
           let effectsForCommit = input.effects;
           if (

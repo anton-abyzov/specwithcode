@@ -67,6 +67,7 @@ data class TurnItem(
         data class SystemNoticeContent(val value: SystemNotice) : Content { override val type get() = "system_notice" }
         data class NotificationContent(val value: ThreadNotification) : Content { override val type get() = "notification" }
         data class AccessRequestContent(val value: AccessRequest) : Content { override val type get() = "access_request" }
+        data class SecretRequestContent(val value: SecretRequest) : Content { override val type get() = "secret_request" }
         data class Unknown(override val type: String, val raw: JsonObject) : Content
     }
 
@@ -207,7 +208,7 @@ data class TurnItem(
         val knownTypes: Set<String> = setOf(
             "user_message", "assistant_message", "reasoning", "proposed_plan", "todo_list", "command_execution",
             "file_change", "file_search", "web_search", "approval_request", "user_input_request", "dynamic_tool",
-            "subagent", "error", "system_notice", "notification", "access_request",
+            "subagent", "error", "system_notice", "notification", "access_request", "secret_request",
         )
     }
 }
@@ -299,6 +300,7 @@ object TurnItemSerializer : ObjectSerializer<TurnItem>("TurnItem") {
         "error" -> TurnItem.Content.ErrorContent(payload(TurnItem.ErrorReport.serializer()))
         "system_notice" -> TurnItem.Content.SystemNoticeContent(payload(TurnItem.SystemNotice.serializer()))
         "access_request" -> TurnItem.Content.AccessRequestContent(payload(TurnItem.AccessRequest.serializer()))
+        "secret_request" -> TurnItem.Content.SecretRequestContent(payload(SecretRequestSerializer))
         else -> TurnItem.Content.NotificationContent(payload(ThreadNotification.serializer()))
     }
 
@@ -345,6 +347,7 @@ object TurnItemSerializer : ObjectSerializer<TurnItem>("TurnItem") {
             is TurnItem.Content.SystemNoticeContent -> json.encodeToJsonElement(TurnItem.SystemNotice.serializer(), content.value)
             is TurnItem.Content.NotificationContent -> json.encodeToJsonElement(ThreadNotification.serializer(), content.value)
             is TurnItem.Content.AccessRequestContent -> json.encodeToJsonElement(TurnItem.AccessRequest.serializer(), content.value)
+            is TurnItem.Content.SecretRequestContent -> json.encodeToJsonElement(SecretRequestSerializer, content.value)
             is TurnItem.Content.Unknown -> JsonObject(emptyMap())
         }
         merge(payload)

@@ -11,6 +11,7 @@ import { ApnsEnvironment, type ApnsCredentials } from "../Config.ts";
 import type { ApnsLiveActivityAlert, ApnsNotificationPayload } from "./apnsDeliveryJobs.ts";
 import type { ApnsJwtEncodingError, ApnsJwtSigningError } from "./apnsJwt.ts";
 import * as ApnsProviderTokens from "./ApnsProviderTokens.ts";
+import { notificationCollapseId } from "./notificationBadge.ts";
 
 export { ApnsJwtEncodingError, ApnsJwtSigningError } from "./apnsJwt.ts";
 
@@ -42,7 +43,9 @@ interface ApnsLiveActivityRequest {
 
 interface ApnsPushNotificationRequest {
   readonly token: string;
-  readonly priority: "10";
+  readonly priority: "5" | "10";
+  /** At most 64 bytes; a newer alert with the same id replaces the older one. */
+  readonly collapseId?: string | null;
   readonly payload: unknown;
 }
 
@@ -177,10 +180,28 @@ function notificationThreadId(notification: ApnsNotificationPayload): string {
 function makePushNotificationRequest(input: {
   readonly token: string;
   readonly notification: ApnsNotificationPayload;
+  /** The person's waiting count; null leaves the app badge as it is. */
+  readonly badge?: number | null;
 }): ApnsPushNotificationRequest {
+  const badge = input.badge ?? null;
+  if (input.notification.badgeOnly === true) {
+    // Only sets the badge: no alert, no sound, nothing in Notification Center.
+    // Same priority as alerts, so APNs does not hold it behind a later alert
+    // and overwrite a newer count with this one.
+    return {
+      token: input.token,
+      priority: "10",
+      collapseId: null,
+      payload: { aps: { badge: badge ?? 0 } },
+    };
+  }
   return {
     token: input.token,
     priority: "10",
+    collapseId:
+      input.notification.threadId.length > 0
+        ? notificationCollapseId(input.notification.environmentId, input.notification.threadId)
+        : null,
     payload: {
       aps: {
         alert: {
@@ -188,6 +209,7 @@ function makePushNotificationRequest(input: {
           body: input.notification.body,
         },
         sound: "default",
+        ...(badge === null ? {} : { badge }),
         // Notification Center stacks alerts by thread so a chatty thread does
         // not bury the others; a grouped alert for several threads stays alone.
         "thread-id": notificationThreadId(input.notification),
@@ -311,6 +333,9 @@ export const make = Effect.gen(function* () {
           "apns-priority": input.request.priority,
           "apns-push-type": "alert",
           "apns-topic": input.credentials.bundleId,
+          ...(input.request.collapseId == null
+            ? {}
+            : { "apns-collapse-id": input.request.collapseId }),
         }),
         HttpClientRequest.bodyJson(input.request.payload),
         Effect.flatMap(httpClient.execute),

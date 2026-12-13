@@ -95,7 +95,15 @@ const projects = new Map([
   ],
   [
     otherProject as string,
-    projectFixture(otherProject, { title: "Private", defaultModelSelection: selection(codex) }),
+    projectFixture(otherProject, {
+      title: "Private",
+      defaultModelSelection: selection(codex),
+      workspaceSettings: {
+        ...DEFAULT_PROJECT_WORKSPACE_SETTINGS,
+        goal: "A goal saved for every chat",
+        instructions: "Instructions saved for every chat",
+      },
+    }),
   ],
   [
     householdProject as string,
@@ -234,6 +242,8 @@ const setup = (input: {
         interruptThread: (_scope, input) => reach(input.threadId),
       }),
       Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+        // "unlinked" stands in for this machine's "No project" folder.
+        isScratch: (projectId) => Effect.succeed(projectId === otherProject),
         namedProjectsRoot: "/projects",
         suggestedProjectsRoot: "/projects",
         // A parent that already is a project here, and one that is not.
@@ -444,7 +454,7 @@ describe("work started here by another machine", () => {
       });
       expect(world.launched.at(-1)?.origin).toEqual({
         kind: "fleet_machine",
-        label: "SpecWithCode",
+        label: "Persi",
         machineLabel: "M4MAX",
         environmentId: M4,
       });
@@ -774,8 +784,8 @@ describe("a personal assistant here, seen by another machine's work", () => {
       world.addThread(workerThread, linkedProject, codex);
       for (const scope of [world.clientScope(M4), world.threadScope(workerThread)]) {
         for (const params of [
-          { title: "Second Percy", kind: "personal" },
-          { title: "Second Percy", kind: "personal", workspaceRoot: "/fictional/assistant" },
+          { title: "Second Persi", kind: "personal" },
+          { title: "Second Persi", kind: "personal", workspaceRoot: "/fictional/assistant" },
         ]) {
           const refused = yield* world.call("studio_project_create", scope, params);
           expect(refused).toMatchObject({ code: "outside_grant_scope" });
@@ -795,6 +805,8 @@ describe("a personal assistant here, seen by another machine's work", () => {
       const ids = (listed.projects as ReadonlyArray<{ id: string }>).map((project) => project.id);
       expect(ids).toEqual(expect.arrayContaining([linkedProject, otherProject]));
       expect(ids).not.toContain(householdProject);
+      // The list names this machine's "No project" folder for the other machine.
+      expect(listed.scratchProjectId).toBe(otherProject);
       const read = yield* world.call("studio_project_read", world.clientScope(M4), {
         projectId: householdProject,
       });
@@ -920,7 +932,7 @@ describe("a personal assistant here, seen by another machine's work", () => {
       return Effect.gen(function* () {
         const listed = yield* world.call("studio_project_list", localScope, {});
         const ids = (listed.projects as ReadonlyArray<{ id: string }>).map((project) => project.id);
-        // Percy is not a project: a caller with no project of its own never lists it.
+        // Persi is not a project: a caller with no project of its own never lists it.
         expect(ids).toEqual(expect.arrayContaining([linkedProject, otherProject]));
         expect(ids).not.toContain(householdProject);
         expect(
@@ -931,6 +943,21 @@ describe("a personal assistant here, seen by another machine's work", () => {
       }).pipe(Effect.provide(world.layer));
     },
   );
+
+  it.live("shows no chat's goal or instructions when listing or reading No project", () => {
+    const world = setup({ prefix: "studio-work-grant-chat-context-", legacy: [M4] });
+    const chat = ThreadId.make("one-chat");
+    world.addThread(chat, otherProject, codex);
+    return Effect.gen(function* () {
+      for (const scope of [localScope, world.threadScope(chat)]) {
+        const listed = yield* world.call("studio_project_list", scope, {});
+        expect(listed).toMatchObject({ scratchProjectId: otherProject });
+        const read = yield* world.call("studio_project_read", scope, { projectId: otherProject });
+        expect(read).toMatchObject({ id: otherProject, title: "Private" });
+        expect(JSON.stringify([listed, read])).not.toContain("saved for every chat");
+      }
+    }).pipe(Effect.provide(world.layer));
+  });
 
   it.live("leaves it out of a project thread's list and shows it to its own threads", () => {
     const world = setup({ prefix: "studio-work-grant-personal-list-", legacy: [M4] });
@@ -947,9 +974,14 @@ describe("a personal assistant here, seen by another machine's work", () => {
       expect(
         ids(yield* world.call("studio_project_list", world.threadScope(errands), {})),
       ).toContain(householdProject);
-      // Reading it by id is unchanged on this machine.
+      // Another project's thread cannot read it by id either (1448 AC-02); its own threads can.
       expect(
         yield* world.call("studio_project_read", world.threadScope(fix), {
+          projectId: householdProject,
+        }),
+      ).toMatchObject({ code: "capability_denied" });
+      expect(
+        yield* world.call("studio_project_read", world.threadScope(errands), {
           projectId: householdProject,
         }),
       ).toMatchObject({ id: householdProject });

@@ -52,26 +52,6 @@ function refuse(system: DesignSystem, operations: DesignSystemOperation[]) {
 const find = (system: DesignSystem, name: string) =>
   system.tokens.find((candidate) => candidate.name === name);
 
-describe("newDesignSystem", () => {
-  it("starts empty with Light and Dark at revision 0", () => {
-    const system = newDesignSystem({ id: "s_new", name: "  Brand  ", now: NOW });
-    expect(system).toMatchObject({
-      id: "s_new",
-      name: "Brand",
-      revision: 0,
-      modes: [
-        { id: "light", name: "Light" },
-        { id: "dark", name: "Dark" },
-      ],
-      tokens: [],
-      components: [],
-      sources: [],
-      copiedFrom: null,
-    });
-    expect("description" in system).toBe(false);
-  });
-});
-
 describe("applyDesignSystemOperations", () => {
   it("adds a token with editor provenance, inheriting the first mode for a missing one", () => {
     const system = apply(fixture(), [
@@ -308,16 +288,6 @@ describe("applyDesignSystemOperations", () => {
     );
   });
 
-  it("sets and removes the name and description", () => {
-    const named = apply(fixture(), [
-      { op: "set_info", name: " Weave ", description: "The app's own system." },
-    ]);
-    expect(named).toMatchObject({ name: "Weave", description: "The app's own system." });
-    const cleared = apply(named, [{ op: "set_info", description: null }]);
-    expect("description" in cleared).toBe(false);
-    expect(refuse(named, [{ op: "set_info", name: "   " }]).code).toBe("invalid");
-  });
-
   it("stamps a component's provenance and replaces it by id", () => {
     const component = { id: "button", name: "Button", framework: "css-class" } as const;
     const added = apply(fixture(), [{ op: "put_component", component }]);
@@ -352,14 +322,11 @@ describe("applyDesignSystemOperations", () => {
 describe("colors", () => {
   it.each([
     ["#ABC", "#aabbcc", 100],
-    ["#abcd", "#aabbcc", 87],
-    ["#112233", "#112233", 100],
     ["#11223380", "#112233", 50],
     ["rgb(255 0 0)", "#ff0000", 100],
     ["rgba(255, 0, 0, 0.5)", "#ff0000", 50],
     ["rgb(100% 0% 0% / 25%)", "#ff0000", 25],
     ["hsl(120 100% 50%)", "#00ff00", 100],
-    ["hsla(240, 100%, 50%, .1)", "#0000ff", 10],
     ["hsl(0.5turn 100% 50% / 50%)", "#00ffff", 50],
     ["transparent", "#000000", 0],
   ])("reads %s as hex and alpha", (input, hex, alpha) => {

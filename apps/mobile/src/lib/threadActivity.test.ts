@@ -20,10 +20,7 @@ import {
   type OrchestrationV2TurnItem,
 } from "@specweave-studio/contracts";
 import { resolveUserMessagePresentation } from "@specweave-studio/client-runtime/user-message";
-import {
-  summarizeToolGroup,
-  type WorkLogPresentationEntry,
-} from "@specweave-studio/client-runtime/work-log/presentation";
+import { summarizeToolGroup } from "@specweave-studio/client-runtime/work-log/presentation";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -86,21 +83,6 @@ it("shows only the structured path in expanded mobile read details", () => {
   ]).flatMap((entry) => (entry.type === "activity-group" ? entry.activities : []))[0];
   expect(withoutPath?.getFullDetail()).toBeNull();
   expect(withoutPath?.canExpand).toBe(false);
-});
-
-it("labels file searches with the adapter title and its search target", () => {
-  const item: OrchestrationV2TurnItem = {
-    ...base("file-search", "2026-06-20T00:00:03.000Z", 2),
-    type: "file_search",
-    title: "Searched TODO in web",
-    pattern: "TODO",
-  };
-  const activity = buildThreadFeed([projected(item, 0)]).flatMap((entry) =>
-    entry.type === "activity-group" ? entry.activities : [],
-  )[0];
-
-  expect(activity?.summary).toBe("Searched TODO in web");
-  expect(activity ? workEntryRowLabel(activity.workEntry) : null).toBe("Searched TODO in web");
 });
 
 it("keeps approval prompts rather than presenting them as tool work", () => {
@@ -479,6 +461,27 @@ describe("buildThreadFeed", () => {
       workEntry: { tone: "info", itemType: "system_notice" },
     });
     expect(presented.some((entry) => entry.type === "run-fold")).toBe(false);
+  });
+
+  it("shows folders behind origin as one line with the folders in its detail", () => {
+    const line = "2 folders are behind origin. Nothing was changed.";
+    const message = `${line}\n\na (main): 3 commits behind origin/main.`;
+    const item = {
+      ...base("turn-item:run:run-1:signal:repositories-behind", "2026-06-20T00:00:02.000Z", 1),
+      type: "system_notice" as const,
+      message,
+    };
+    const presented = deriveThreadFeedPresentation(
+      buildThreadFeed([projected(item, 0)]),
+      null,
+      new Set(),
+    );
+    const activities = presented.flatMap((entry) =>
+      entry.type === "activity-group" ? entry.activities : [],
+    );
+    expect(activities[0]).toMatchObject({ summary: line, detail: message });
+    expect(workEntryRowLabel(activities[0]!.workEntry)).toBe(line);
+    expect(workEntryRowLabel(activities[0]!.workEntry, true)).toBe(message);
   });
 
   it("presents a usage-limit stop as a warning while preserving its explanation", () => {
@@ -1030,31 +1033,6 @@ describe("buildThreadFeed", () => {
     ).toBe(true);
   });
 
-  it("folds settled V2 run work while keeping the terminal assistant message visible", () => {
-    const feed = buildThreadFeed([
-      projected(userMessage(), 0),
-      projected(command(), 1),
-      projected(assistantMessage(), 2),
-    ]);
-    const latestRun = {
-      runId,
-      status: "completed" as const,
-      startedAt: "2026-06-20T00:00:01.000Z",
-      completedAt: "2026-06-20T00:00:03.000Z",
-    };
-
-    const collapsed = deriveThreadFeedPresentation(feed, latestRun, new Set());
-    expect(collapsed.map((entry) => entry.type)).toEqual(["message", "run-fold", "message"]);
-
-    const expanded = deriveThreadFeedPresentation(feed, latestRun, new Set([runId]));
-    expect(expanded.map((entry) => entry.type)).toEqual([
-      "message",
-      "run-fold",
-      "work-toggle",
-      "message",
-    ]);
-  });
-
   it("keeps an active run expanded and detects failures from completed command output", () => {
     const failedCommand: OrchestrationV2TurnItem = {
       ...command(),
@@ -1389,49 +1367,7 @@ describe("buildThreadFeed", () => {
     });
   });
 
-  it("retains Claude Read image previews without tool output", () => {
-    const item = {
-      ...base("image-read", "2026-06-20T00:00:04.000Z", 3),
-      type: "dynamic_tool" as const,
-      toolName: "Read",
-      input: { file_path: "/workspace/reference.png" },
-      viewedImagePath: "/workspace/reference.png",
-    } satisfies OrchestrationV2TurnItem;
-    const feed = buildThreadFeed([projected(item, 0)]);
-    const activity = feed[0]?.type === "activity-group" ? feed[0].activities[0] : null;
-    expect(activity?.workEntry.viewedImagePath).toBe("/workspace/reference.png");
-  });
-
-  it("pretty prints SpecWithCode MCP dynamic tool activities and attaches the product logo", () => {
-    const toolItem: OrchestrationV2TurnItem = {
-      ...base("item-studio-tool", "2026-06-20T00:00:04.000Z", 3),
-      type: "dynamic_tool",
-      toolName: "mcp__studio-code__studio_thread_read",
-      input: { threadId: "thread-child" },
-      output: { messages: [] },
-    };
-
-    const feed = buildThreadFeed([projected(toolItem, 0)]);
-    const activity = feed[0]?.type === "activity-group" ? feed[0].activities[0] : null;
-
-    expect(activity?.summary).toBe("Read a SpecWithCode thread");
-    expect(activity?.logo).toBe("studio-code");
-    expect(activity?.getCopyText().split("\n")[0]).toBe("Read a SpecWithCode thread");
-  });
-
-  it("uses the CUA action title in the mobile feed", () => {
-    const item: OrchestrationV2TurnItem = {
-      ...base("cua", "2026-09-23T20:20:00.000Z", 1),
-      type: "dynamic_tool",
-      toolName: "cua_repl.js",
-      input: { code: "await game.getAXStateAndScreenshot();", title: "Inspect Saga music screen" },
-    };
-    const feed = buildThreadFeed([projected(item, 0)]);
-    const activity = feed[0]?.type === "activity-group" ? feed[0].activities[0] : null;
-    expect(activity?.summary).toBe("Inspect Saga music screen");
-  });
-
-  it("uses canonical SpecWithCode orchestration summaries in compact work groups", () => {
+  it("uses canonical Persi orchestration summaries in compact work groups", () => {
     const rows = [
       projected(command("2026-06-20T00:00:01.000Z"), 0),
       ...[
@@ -1474,52 +1410,6 @@ describe("buildThreadFeed", () => {
         hasFailure: false,
       },
     ]);
-  });
-
-  it("presents project calls and summarizes successful clones through the mobile feed", () => {
-    const items: OrchestrationV2TurnItem[] = [
-      {
-        ...base("list", "2026-09-19T00:00:01.000Z", 1),
-        type: "dynamic_tool",
-        title: "Custom provider title",
-        toolName: "Studio-code.studio_project_list",
-        input: {},
-        output: { projects: [] },
-      },
-      {
-        ...base("clone", "2026-09-19T00:00:02.000Z", 2),
-        type: "dynamic_tool",
-        title: "Custom provider title",
-        toolName: "mcp__studio_code__studio_project_clone",
-        input: {},
-        output: { cwd: "/tmp/repo" },
-      },
-      {
-        ...base("failed-clone", "2026-09-19T00:00:03.000Z", 3),
-        type: "dynamic_tool",
-        title: "Custom provider title",
-        toolName: "studio_project_clone",
-        input: {},
-        output: { isError: true },
-      },
-    ];
-    const feed = buildThreadFeed(items.map((item, position) => projected(item, position)));
-    const activities = feed.flatMap((entry) =>
-      entry.type === "activity-group" ? entry.activities : [],
-    );
-    expect(workEntryRowLabel(activities[0]!.workEntry)).toBe("Listed projects");
-    expect(workEntryRowLabel(activities[1]!.workEntry)).toBe("Cloned a repository");
-    expect(workEntryRowLabel(activities[2]!.workEntry)).toBe("Failed to clone a repository");
-    expect(activities.every((activity) => activity.logo === "studio-code")).toBe(true);
-    const presented = deriveThreadFeedPresentation(
-      feed,
-      { runId, status: "running", startedAt: null, completedAt: null },
-      new Set(),
-    );
-    expect(presented.find((entry) => entry.type === "work-toggle")).toMatchObject({
-      summary: "Listed projects 1 time and cloned 1 repository",
-      hasFailure: true,
-    });
   });
 });
 
@@ -1689,22 +1579,6 @@ describe("retained v2 feed presentation", () => {
           entry.activities[0]?.projectedItem.item.type === "compaction",
       ),
     ).toMatchObject({ activities: [{ summary: "Context compacted" }] });
-  });
-
-  it("retains assistant image attachments from the wire", () => {
-    const image = {
-      type: "image" as const,
-      id: "assistant-image",
-      name: "result.png",
-      mimeType: "image/png",
-      sizeBytes: 100,
-    };
-    const feed = buildThreadFeed([
-      projected({ ...assistantMessage(), text: "", attachments: [image] }, 0),
-    ]);
-    expect(feed).toMatchObject([
-      { type: "message", message: { role: "assistant", attachments: [image] } },
-    ]);
   });
 
   it("keeps native application icons and source identity in collapsed and expanded work", () => {
@@ -2198,6 +2072,40 @@ it("renders automatic completion as a neutral activity while retaining its detai
   expect(activity.detail).toBeNull();
   expect(activity.status).toBeNull();
   expect(activity.getFullDetail()).toContain(item.detail);
+  const latestRun = {
+    runId,
+    status: "completed" as const,
+    startedAt: "2026-06-20T00:00:01.000Z",
+    completedAt: "2026-06-20T00:00:03.000Z",
+  };
+  const isNotice = (entry: ThreadFeedEntry) =>
+    entry.type === "activity-group" &&
+    entry.activities.some((activity) => activity.summary === "Monitor reported an update");
+  // Folded: the notice leads its run's fold instead of taking a row of its own.
+  const presented = deriveThreadFeedPresentation(feed, latestRun, new Set());
+  expect(presented[0]).toMatchObject({ type: "run-fold", wakeLabel: "Monitor reported an update" });
+  expect(presented.some(isNotice)).toBe(false);
+  // Open: the notice keeps its own row above a plain fold.
+  const opened = deriveThreadFeedPresentation(feed, latestRun, new Set([runId]));
+  expect(isNotice(opened[0]!)).toBe(true);
+  expect(opened[1]?.type).toBe("run-fold");
+  expect(opened[1]).not.toHaveProperty("wakeLabel");
+  expect(buildThreadFeed([projected(userMessage(), 0)])[0]?.type).toBe("message");
+});
+
+it.each(["failed", "cancelled"] as const)("keeps a %s wake notice on its own row", (outcome) => {
+  const item = {
+    ...base("notification", "2026-06-20T00:00:01.000Z", 0),
+    type: "notification" as const,
+    source: { kind: "background_task" as const },
+    outcome,
+    summary: "Delegated task stopped",
+  };
+  const feed = buildThreadFeed([
+    projected(item, 0),
+    projected(command(), 1),
+    projected(assistantMessage(), 2),
+  ]);
   const presented = deriveThreadFeedPresentation(
     feed,
     {
@@ -2208,43 +2116,8 @@ it("renders automatic completion as a neutral activity while retaining its detai
     },
     new Set(),
   );
-  expect(
-    presented.some(
-      (entry) =>
-        entry.type === "activity-group" &&
-        entry.activities.some((activity) => activity.summary === "Monitor reported an update"),
-    ),
-  ).toBe(true);
-  expect(buildThreadFeed([projected(userMessage(), 0)])[0]?.type).toBe("message");
-});
-
-it("uses a compact reasoning preview and a short expanded heading", () => {
-  const entry = {
-    id: "thought",
-    label: "Thinking",
-    createdAt: "2026-09-17T12:00:00Z",
-    itemType: "reasoning" as const,
-    tone: "thinking" as const,
-    detail: "Check **ordering**.\nThen run the test.",
-    toolLifecycleStatus: "inProgress" as const,
-  };
-  expect(workEntryRowLabel(entry)).toBe("Check **ordering**. Then run the test.");
-  expect(workEntryRowLabel(entry, true)).toBe("Thinking");
-  expect(workEntryRowLabel({ ...entry, toolLifecycleStatus: "completed" }, true)).toBe("Thought");
-  expect(
-    workEntryRowLabel(
-      {
-        ...entry,
-        toolLifecycleStatus: "completed",
-        structuredPayload: {
-          type: "reasoning",
-          startedAt: DateTime.makeUnsafe("2026-10-25T12:00:00.000Z"),
-          completedAt: DateTime.makeUnsafe("2026-10-25T12:01:05.000Z"),
-        } as unknown as NonNullable<WorkLogPresentationEntry["structuredPayload"]>,
-      },
-      true,
-    ),
-  ).toBe("Thought for 1m 5s");
+  expect(presented[0]?.type).toBe("activity-group");
+  expect(presented.find((entry) => entry.type === "run-fold")).not.toHaveProperty("wakeLabel");
 });
 
 it("keeps search output in expanded details rather than the compact label", () => {

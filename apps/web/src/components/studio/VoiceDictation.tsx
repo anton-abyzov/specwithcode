@@ -14,7 +14,7 @@ import type { DesktopBridge } from "@specweave-studio/contracts";
 import { useClientSettings, useUpdateClientSettings } from "../../hooks/useSettings";
 import { openCallMicrophone } from "../../studio/voiceCallAudio";
 import { canHostVoiceCall } from "../../studio/voiceCallSupport";
-import { COORDINATOR_PROMPT_ID } from "./CoordinatorQuestionCard";
+import { COORDINATOR_PROMPT_ID } from "./coordinatorPromptId";
 import { isVoiceCallLive, stopOtherDictation } from "./dictationShortcut";
 import { Tip } from "./shell/Tip";
 import { useVoiceSetupPercent, VoiceConsentDialog } from "./VoiceCall";
@@ -36,15 +36,21 @@ function dictationBridge(): DictationBridge | null {
   return bridge as DictationBridge;
 }
 
-/** Puts a phrase at the cursor, with one space between it and what surrounds it. */
+/**
+ * Puts a phrase at the cursor, with one space between it and what surrounds
+ * it. Dictation only ever adds: with words selected, the phrase goes after the
+ * selection and the selected words stay (a lingering selection used to be
+ * overwritten by the next phrase).
+ */
 export function insertDictatedText(
   current: string,
   text: string,
   start: number = current.length,
   end: number = start,
 ): { readonly value: string; readonly caret: number } {
-  const before = current.slice(0, start);
-  const after = current.slice(end);
+  const at = Math.min(Math.max(start, end, 0), current.length);
+  const before = current.slice(0, at);
+  const after = current.slice(at);
   const lead = before.length > 0 && !/\s$/.test(before) ? " " : "";
   const trail = after.length > 0 && !/^[\s.,;:!?)]/.test(after) ? " " : "";
   const inserted = `${lead}${text}${trail}`;
@@ -233,7 +239,7 @@ export function useVoiceDictation(
     if (!status?.supported || status.microphone !== "granted") {
       fail(
         status?.reason ??
-          "Microphone access is off for SpecWithCode. Turn it on in System Settings, then try again.",
+          "Microphone access is off for Persi. Turn it on in System Settings, then try again.",
       );
       return;
     }
@@ -330,22 +336,26 @@ export function useVoiceDictation(
     stopRef.current = stop;
   });
 
+  /** Microphone off now and nothing queued lands afterward (a finder closing, the page leaving). */
+  const cancel = useCallback(() => {
+    attempt.current += 1;
+    const current = session.current;
+    session.current = null;
+    if (current) {
+      current.dropped = true;
+      closeMicrophone(current);
+    }
+    setPhase("idle");
+    setWriting(false);
+    release();
+  }, [release]);
+  const cancelRef = useRef(cancel);
+  useLayoutEffect(() => {
+    cancelRef.current = cancel;
+  });
+
   // Leaving the project or the page: microphone off now, nothing lands afterward.
-  useEffect(
-    () => () => {
-      attempt.current += 1;
-      const current = session.current;
-      session.current = null;
-      if (current) {
-        current.dropped = true;
-        closeMicrophone(current);
-      }
-      setPhase("idle");
-      setWriting(false);
-      release();
-    },
-    [scope],
-  );
+  useEffect(() => () => cancelRef.current(), [scope]);
 
   const start = useCallback(async () => {
     if (!bridge || isVoiceCallLive()) return;
@@ -385,6 +395,7 @@ export function useVoiceDictation(
     setupBytes,
     start,
     stop,
+    cancel,
     allow,
     cancelConsent: useCallback(() => setConsentOpen(false), []),
     dismiss: useCallback(() => {

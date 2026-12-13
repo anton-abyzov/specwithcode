@@ -22,6 +22,47 @@
       "models": [{ "slug": "claude-haiku-5-5", "name": "Claude Haiku 5.5" }]
     }
   ],
+  "attention": [
+    { "name": "provider failure", "status": "failed", "error": "provider_error", "group": "Idle" },
+    { "name": "interrupted with an empty queue", "status": "interrupted", "group": "Idle" },
+    { "name": "follow-up queued after interruption", "status": "queued", "group": "Working" },
+    { "name": "held after Stop", "status": "interrupted", "held": 1, "group": "Idle" },
+    {
+      "name": "decision survives a failure",
+      "status": "failed",
+      "error": "provider_error",
+      "blocker": "Which file should I keep?",
+      "group": "Needs you"
+    },
+    {
+      "name": "plan with held work",
+      "status": "interrupted",
+      "held": 1,
+      "plan": true,
+      "group": "Needs you"
+    },
+    {
+      "name": "plan on a resolved thread",
+      "status": "completed",
+      "plan": true,
+      "resolved": true,
+      "group": "Resolved"
+    },
+    { "name": "usage stop", "status": "failed", "error": "usage_limit", "group": "Needs you" },
+    {
+      "name": "continued after a limit",
+      "status": "running",
+      "error": "usage_limit",
+      "group": "Working"
+    },
+    {
+      "name": "handed off after a limit",
+      "status": "failed",
+      "error": "usage_limit",
+      "fenced": true,
+      "group": "Idle"
+    }
+  ],
   "threads": [
     {
       "name": "an imported Claude Code session",

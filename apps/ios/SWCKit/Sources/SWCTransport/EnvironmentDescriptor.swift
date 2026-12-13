@@ -60,6 +60,6 @@ public enum ProtocolCompatibility: Sendable, Hashable {
   case compatible
   /// The server speaks a newer protocol. Update the app.
   case appTooOld
-  /// The server speaks an older protocol. Update SpecWithCode on the computer.
+  /// The server speaks an older protocol. Update Persi on the computer.
   case serverTooOld
 }

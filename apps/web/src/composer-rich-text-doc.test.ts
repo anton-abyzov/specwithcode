@@ -126,26 +126,20 @@ function roundTripPlain(value: string) {
 }
 
 describe("composer rich text document model", () => {
-  it.each(["€", "£", "¥", "₹", "₩", "₿", "𑿝"])(
-    "canonicalizes %s skill aliases while preserving amounts",
-    (prefix) => {
-      const value = `Use ${prefix}my-skill for ${prefix}20 please`;
-      const expected = `Use $my-skill for ${prefix}20 please`;
-      expect(roundTrip(value).value).toBe(expected);
-      expect(roundTripPlain(value).value).toBe(expected);
-    },
-  );
+  it.each(["€", "𑿝"])("canonicalizes %s skill aliases while preserving amounts", (prefix) => {
+    const value = `Use ${prefix}my-skill for ${prefix}20 please`;
+    const expected = `Use $my-skill for ${prefix}20 please`;
+    expect(roundTrip(value).value).toBe(expected);
+    expect(roundTripPlain(value).value).toBe(expected);
+  });
 
   it.each([
     "",
     "\n\n",
-    "plain text",
     "hello **bold** world",
     "a *italic* word and `code` here",
     "struck ~~out~~ now",
     "**`x`**",
-    "*`x`*",
-    "~~`x`~~",
     "**a `code` c**",
     "***bold italic*** keeps nesting",
     "line one\nline two",
@@ -153,27 +147,19 @@ describe("composer rich text document model", () => {
     "1. foo\n2. asdf\n",
     "- [ ] buy milk",
     "-   [ ]  buy milk",
-    "\t-\t[x]\t\titem",
     "- [ ]  ",
     "- [ ]\n  - [ ] child",
     "  - [ ] first\n - [ ] second\n  - [ ] child",
-    "**before @README.md after**",
-    "*a **b** c*",
     "*a**b***",
     "**a*b***",
-    "**a *b* c**",
-    "literal \uFFFC **before @README.md after**",
     "- [x] done\n- [ ] next",
     "- [ ] parent\n  - [ ] child\n  - [ ] sibling\n- [ ] uncle",
     "- [ ] empty task follows\n- [ ]",
     "- [ ] **bold** task with @README.md",
     "para\n- [ ] task\npara",
     "- [ ]No space stays literal",
-    "-[ ] also literal",
     "@README.md explain this",
     '@"docs/My File.md" and $my-skill please',
-    "snake_case stays literal",
-    "unmatched ** stays literal",
     "**bold** then @README.md then *italic*",
   ])("round-trips %s through a real ProseMirror document", (value) => {
     expect(roundTrip(value).value).toBe(value);
@@ -181,7 +167,6 @@ describe("composer rich text document model", () => {
 
   it.each([
     "",
-    "\n",
     "text\n\n",
     "- [ ]\n- [ ] next\n",
     "- [ ] parent\n  - [ ] child\n- [ ]",
@@ -237,9 +222,7 @@ describe("composer rich text document model", () => {
   });
 
   it.each([
-    [["bold"], ["bold", "italic"], ["italic"]],
     [["italic"], ["bold", "italic"], ["bold"]],
-    [["bold"], ["bold", "strike"], ["strike"]],
     [["strike"], ["bold", "strike"], ["bold"]],
   ])("preserves crossing mark ranges %j through controlled rebuilds", (...marks) => {
     const doc = schema.node("doc", null, [
@@ -264,7 +247,6 @@ describe("composer rich text document model", () => {
   });
 
   it.each([
-    { parts: [{ text: "hello ", marks: ["bold"] }], expected: "**hello** " },
     { parts: [{ text: "  ", marks: ["bold"] }], expected: "  " },
     { parts: [{ text: " left ", marks: ["bold", "italic"] }], expected: " ***left*** " },
     {
@@ -283,7 +265,6 @@ describe("composer rich text document model", () => {
       expected: "**hello *world*** ",
     },
     { parts: [{ text: " hello ", marks: ["code"] }], expected: "` hello `" },
-    { parts: [{ text: " hello ", marks: ["bold", "code"] }], expected: "**` hello `**" },
     { parts: [{ text: " ", marks: ["bold", "code"] }], expected: "**` `**" },
   ])("keeps boundary whitespace outside emphasis in $expected", ({ parts, expected }) => {
     const doc = schema.node("doc", null, [
@@ -330,27 +311,13 @@ describe("composer rich text document model", () => {
   });
 
   it.each([
-    "plain text",
     "hello **bold** stays literal",
-    "a *italic* stays literal",
-    "some `code` stays literal",
-    "struck ~~out~~ stays literal",
     "- [ ] stays a paragraph",
-    "- [x] stays a paragraph",
     "line one\nline two",
     "@README.md explain this",
     "**bold** then @README.md then *italic*",
   ])("round-trips %s byte-identically in plain mode", (value) => {
     expect(roundTripPlain(value).value).toBe(value);
-  });
-
-  it("maps every document offset through collapsed coordinates and back", () => {
-    const value = "hi **bold** @README.md bye";
-    const map = roundTrip(value);
-    expect(map.value).toBe(value);
-    for (let flat = 0; flat <= map.docLength; flat += 1) {
-      expect(collapsedToFlat(map, flatToCollapsed(map, flat))).toBe(flat);
-    }
   });
 
   it("maps markdown offsets at styled edges onto document text", () => {

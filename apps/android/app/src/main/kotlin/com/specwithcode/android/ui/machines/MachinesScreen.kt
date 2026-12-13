@@ -38,7 +38,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.semantics.Role
 import com.specwithcode.android.ui.components.Banner
+import com.specwithcode.android.ui.components.DetailRow
 import com.specwithcode.android.ui.components.EmptyState
 import com.specwithcode.android.ui.components.GroupedCard
 import com.specwithcode.android.ui.components.StatusChip
@@ -58,7 +61,7 @@ import kotlinx.coroutines.launch
 internal fun MachineSummary.detailLine(): String = buildList {
     platform?.let(::add)
     serverVersion?.let { add("v$it") }
-    if (viaConnect || connectedViaConnect) add("SpecWithCode Connect")
+    if (viaConnect || connectedViaConnect) add("Persi Connect")
     when {
         viaConnect -> Unit
         tokenDaysLeft != null && tokenDaysLeft!! <= 0 -> add("Pairing expired")
@@ -70,6 +73,7 @@ internal fun MachineSummary.detailLine(): String = buildList {
 /** The status a person reads for a machine, including a paused connection. */
 internal fun MachineSummary.statusText(): String = when {
     isDisconnected -> "Paused"
+    deviceApprovalCode != null -> "Waiting for approval"
     needsSignIn -> "Sign in again"
     else -> status.label
 }
@@ -81,6 +85,9 @@ fun MachinesScreen(
     engine: AppEngine,
     onBack: () -> Unit,
     onPair: (MachineSummary?) -> Unit,
+    onOpen: (MachineSummary) -> Unit = {},
+    /** Set when Persi Connect is available: opens "Add a device or machine". */
+    onAddDevice: (() -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
     var error by remember { mutableStateOf<String?>(null) }
@@ -102,7 +109,7 @@ fun MachinesScreen(
         ) {
             error?.let { message -> item("error") { Banner(message, Tone.Fail, actionLabel = "Dismiss", onAction = { error = null }) } }
             if (machines.isEmpty()) {
-                item("empty") { EmptyState("No computers yet", "Pair a computer running SpecWithCode to control it from here.") }
+                item("empty") { EmptyState("No computers yet", "Pair a computer running Persi to control it from here.") }
             }
             items(machines, key = { it.id }) { machine ->
                 MachineCard(
@@ -119,7 +126,15 @@ fun MachinesScreen(
                     },
                     onPairAgain = { onPair(machine) },
                     onRemove = { removing = machine },
+                    onOpen = { onOpen(machine) },
                 )
+            }
+            if (onAddDevice != null) {
+                item("addDevice") {
+                    GroupedCard {
+                        DetailRow("Add a device or machine", showsChevron = true, tag = "machines.addDevice", onClick = onAddDevice)
+                    }
+                }
             }
             item("pair") {
                 Button(
@@ -152,13 +167,14 @@ private fun MachineCard(
     onToggleConnection: () -> Unit,
     onPairAgain: () -> Unit,
     onRemove: () -> Unit,
+    onOpen: () -> Unit,
 ) {
     var menu by remember { mutableStateOf(false) }
     val colors = Weave.colors
     GroupedCard(Modifier.testTag("machine.row.${machine.id}")) {
         Row(Modifier.fillMaxWidth().padding(WeaveSpacing.s4), verticalAlignment = Alignment.Top) {
             Column(
-                Modifier.weight(1f).semantics(mergeDescendants = true) {
+                Modifier.weight(1f).clickable(role = Role.Button, onClick = onOpen).testTag("machine.open.${machine.id}").semantics(mergeDescendants = true) {
                     contentDescription = listOfNotNull("${machine.displayName}, ${machine.statusText()}. ${machine.detailLine()}", machine.lastErrorMessage).joinToString(" ")
                 },
                 verticalArrangement = Arrangement.spacedBy(WeaveSpacing.s1),

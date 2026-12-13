@@ -10,12 +10,15 @@ export function DeviceToolVersions({
   kind,
   owner,
   error,
+  notInstalledText = "Not installed",
 }: {
   tools: ToolVersions | undefined;
   action?: ReactNode;
   kind?: keyof ToolVersions;
   owner?: string | undefined;
   error?: string | undefined;
+  /** What the chip says when the tool is missing, where turning a switch on installs it. */
+  notInstalledText?: "Not installed" | "Turning this on installs its tools";
 }) {
   const tx = useTx();
   const selected = kind ? tools?.[kind] : undefined;
@@ -48,7 +51,7 @@ export function DeviceToolVersions({
           ? version
             ? `v${version}`
             : selected
-              ? tx("Not installed")
+              ? tx(notInstalledText)
               : tx("Version unknown")
           : error
             ? tx("Versions unavailable")

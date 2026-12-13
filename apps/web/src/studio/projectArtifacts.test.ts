@@ -12,11 +12,13 @@ import {
   registeredArtifacts,
   sortArtifacts,
   type ArtifactSort,
-  artifactAge,
   artifactKindOfFile,
-  artifactMatchesType,
-  artifactTypesPresent,
+  artifactFilterOf,
+  artifactTypeCounts,
+  isRecentArtifact,
+  RECENT_ARTIFACT_MS,
   collectProjectArtifacts,
+  filterProjectArtifacts,
   isShelfDeliverable,
   projectRelativePath,
   searchArtifacts,
@@ -268,17 +270,6 @@ describe("artifact types", () => {
     expect(artifactKindOfFile("data.json")).toBe("data");
     expect(artifactKindOfFile("notes.md")).toBe("document");
   });
-
-  it("filters and searches", () => {
-    const artifacts = collectProjectArtifacts(
-      input({
-        designs: [design("d3", "2026-10-01T00:00:00.000Z")],
-      }),
-    );
-    expect(artifacts.filter((item) => artifactMatchesType("designs", item))).toHaveLength(1);
-    expect([...artifactTypesPresent(artifacts)].toSorted()).toEqual(["all", "designs"]);
-    expect(searchArtifacts(artifacts, "nothing like it")).toHaveLength(0);
-  });
 });
 
 describe("helpers", () => {
@@ -289,16 +280,6 @@ describe("helpers", () => {
     expect(projectRelativePath("C:\\app\\r\\a.md", "C:\\app")).toBe("r/a.md");
     expect(projectRelativePath("c:\\App\\r\\a.md", "C:\\app")).toBe("r/a.md");
     expect(projectRelativePath("/wt/x/a.md", ROOT, ["/wt/x"])).toBe("a.md");
-  });
-
-  it("words an age as the Threads list does", () => {
-    const now = Date.parse("2026-10-30T12:00:00.000Z");
-    expect(artifactAge(null, now)).toBe("");
-    expect(artifactAge(now - 20_000, now)).toBe("now");
-    expect(artifactAge(now - 5 * 60_000, now)).toBe("5m");
-    expect(artifactAge(now - 3 * 3_600_000, now)).toBe("3h");
-    expect(artifactAge(now - 2 * 86_400_000, now)).toBe("2d");
-    expect(artifactAge(now - 14 * 86_400_000, now)).toBe("2w");
   });
 
   it("never lists a pull request, whichever source names it", () => {
@@ -442,5 +423,364 @@ describe("shelfArtifacts", () => {
         pinned: false,
       }),
     ).toBe(true);
+  });
+});
+
+describe("the Artifacts tab's types", () => {
+  const out = (path: string, modifiedAt = "2026-11-25T00:00:00.000Z") => ({
+    path,
+    byteLength: 10,
+    modifiedAt,
+    increment: null,
+  });
+  const app = {
+    installId: "i-1",
+    name: "Budget planner",
+    environmentId: env,
+    threadId: "t-app",
+    attachmentId: "a-1",
+    title: "budget.html",
+    installedAt: "2026-11-25T00:00:00.000Z",
+  };
+  const all = () =>
+    collectProjectArtifacts(
+      input({
+        library: library({
+          outputs: [
+            out(".specweave/artifacts/flow.excalidraw"),
+            out(".specweave/reports/deck.pptx"),
+            out(".specweave/reports/budget.xlsx"),
+            out(".specweave/reports/rows.csv"),
+            out(".specweave/reports/notes.md", "2026-10-01T00:00:00.000Z"),
+            out(".specweave/forms/intake.form.json"),
+          ],
+        }),
+        designs: [
+          design("d1", "2026-11-01T00:00:00.000Z"),
+          design("s1", "2026-11-02T00:00:00.000Z", "slides"),
+        ],
+        apps: [app],
+        threadOf: (id) => (id === "t-app" ? thread("t-app", "Budget thread") : null),
+      }),
+    );
+
+  it("lists an installed app as an app with its thread", () => {
+    const found = all().find((artifact) => artifact.source === "app")!;
+    expect(found.title).toBe("Budget planner");
+    expect(found.app?.installId).toBe("i-1");
+    expect(found.thread?.title).toBe("Budget thread");
+    expect(artifactFilterOf(found)).toBe("apps");
+  });
+
+  it("puts Excel and CSV under Sheets, decks under Slides and boards under Whiteboards", () => {
+    const byName = new Map(all().map((artifact) => [artifact.title, artifactFilterOf(artifact)]));
+    expect(byName.get("budget.xlsx")).toBe("sheets");
+    expect(byName.get("rows.csv")).toBe("sheets");
+    expect(byName.get("deck.pptx")).toBe("slides");
+    expect(byName.get("Design s1")).toBe("slides");
+    expect(byName.get("Design d1")).toBe("designs");
+    expect(byName.get("flow.excalidraw")).toBe("whiteboards");
+  });
+
+  it("counts each type present, All first, in filter order", () => {
+    const counts = artifactTypeCounts(all());
+    expect(counts[0]).toEqual({ filter: "all", count: all().length });
+    const filters = counts.map((chip) => chip.filter);
+    expect(filters.indexOf("whiteboards")).toBeLessThan(filters.indexOf("slides"));
+    expect(counts.find((chip) => chip.filter === "sheets")?.count).toBe(2);
+    expect(counts.find((chip) => chip.filter === "apps")?.count).toBe(1);
+    expect(counts.every((chip) => chip.count > 0)).toBe(true);
+  });
+
+  it("calls an artifact recent within 7 days, or when pinned", () => {
+    const now = Date.parse("2026-11-28T00:00:00.000Z");
+    const notes = all().find((artifact) => artifact.title === "notes.md")!;
+    const board = all().find((artifact) => artifact.title === "flow.excalidraw")!;
+    expect(isRecentArtifact(board, now)).toBe(true);
+    expect(isRecentArtifact(notes, now)).toBe(false);
+    expect(isRecentArtifact({ ...notes, pinned: true }, now)).toBe(true);
+    expect(isRecentArtifact(board, now + RECENT_ARTIFACT_MS)).toBe(false);
+  });
+
+  it("lists a spreadsheet a thread wrote, and still leaves its other data files out", () => {
+    const made = collectProjectArtifacts(
+      input({
+        threadArtifacts: [
+          {
+            thread: thread("t-sheet", "Budget thread"),
+            entries: [
+              {
+                id: "file:b",
+                kind: "file",
+                name: "budget.xlsx",
+                path: `${ROOT}/out/budget.xlsx`,
+                at: 2,
+              },
+              {
+                id: "file:d",
+                kind: "file",
+                name: "dump.json",
+                path: `${ROOT}/out/dump.json`,
+                at: 1,
+              },
+            ],
+          },
+        ],
+      }),
+    );
+    expect(made.map((artifact) => artifact.title)).toEqual(["budget.xlsx"]);
+    expect(artifactFilterOf(made[0]!)).toBe("sheets");
+  });
+
+  it("finds a type by its label", () => {
+    expect(
+      searchArtifacts(all(), "sheets")
+        .map((artifact) => artifact.title)
+        .toSorted(),
+    ).toEqual(["budget.xlsx", "rows.csv"]);
+    expect(searchArtifacts(all(), "app").some((artifact) => artifact.source === "app")).toBe(true);
+  });
+});
+
+describe("filterProjectArtifacts", () => {
+  const out = (path: string, modifiedAt: string) => ({
+    path,
+    byteLength: 1,
+    modifiedAt,
+    increment: null,
+  });
+  const artifacts = collectProjectArtifacts(
+    input({
+      library: library({
+        outputs: [
+          out(".specweave/artifacts/old.excalidraw", "2026-09-01T00:00:00.000Z"),
+          out(".specweave/artifacts/new.excalidraw", "2026-11-27T00:00:00.000Z"),
+          out(".specweave/reports/budget.xlsx", "2026-11-27T00:00:00.000Z"),
+        ],
+      }),
+    }),
+  );
+  const now = Date.parse("2026-11-28T00:00:00.000Z");
+
+  it("narrows by type, and counts every type under the search", () => {
+    const { visible, chips } = filterProjectArtifacts({
+      artifacts,
+      query: "",
+      type: "whiteboards",
+      recent: false,
+      now,
+    });
+    expect(visible.map((artifact) => artifact.title).toSorted()).toEqual([
+      "new.excalidraw",
+      "old.excalidraw",
+    ]);
+    expect(chips).toEqual([
+      { filter: "all", count: 3 },
+      { filter: "whiteboards", count: 2 },
+      { filter: "sheets", count: 1 },
+    ]);
+  });
+
+  it("combines Recent with a type and a search", () => {
+    const { visible } = filterProjectArtifacts({
+      artifacts,
+      query: "excalidraw",
+      type: "whiteboards",
+      recent: true,
+      now,
+    });
+    expect(visible.map((artifact) => artifact.title)).toEqual(["new.excalidraw"]);
+  });
+
+  it("keeps the chosen type's chip at 0 so it can be turned off", () => {
+    const { visible, chips } = filterProjectArtifacts({
+      artifacts,
+      query: "budget",
+      type: "whiteboards",
+      recent: false,
+      now,
+    });
+    expect(visible).toHaveLength(0);
+    expect(chips).toContainEqual({ filter: "whiteboards", count: 0 });
+  });
+});
+
+describe("reports from the project's threads (1776)", () => {
+  const page = (thread: string, n: number) =>
+    `${thread}-0000000${n}-0000-4000-8000-00000000000${n}-html`;
+  const library = (
+    reports: NonNullable<ProjectLibrarySnapshot["reports"]>,
+  ): ProjectLibrarySnapshot => ({
+    workspaceRoot: ROOT,
+    specweave: true,
+    hub: null,
+    hubProblem: null,
+    artifacts: [],
+    folders: [],
+    outputs: [],
+    reports,
+  });
+  const threadOf = (id: string) =>
+    id === "elsewhere"
+      ? null
+      : { environmentId: env, threadId: id as ThreadId, title: `Thread ${id}` };
+  const at = "2026-12-10T10:00:00.000Z";
+
+  it("lists a report as a page of its thread, ready to install", () => {
+    const [report] = collectProjectArtifacts({
+      workspaceRoot: ROOT,
+      library: library([
+        { threadId: "t1", attachmentId: page("t1", 1), title: "Weekly", publishedAt: at },
+      ]),
+      designs: [],
+      threadArtifacts: [],
+      reportThreadOf: threadOf,
+      pinned: new Set(),
+    });
+    expect(report).toMatchObject({
+      kind: "page",
+      title: "Weekly",
+      updatedAt: Date.parse(at),
+      thread: { threadId: "t1" },
+      report: { environmentId: env, threadId: "t1", attachmentId: page("t1", 1), title: "Weekly" },
+    });
+    expect(artifactFilterOf(report!)).toBe("pages");
+  });
+
+  it("drops a report of another project's thread or with a page id its thread could not mint", () => {
+    const artifacts = collectProjectArtifacts({
+      workspaceRoot: ROOT,
+      library: library([
+        { threadId: "elsewhere", attachmentId: page("elsewhere", 1), title: "A", publishedAt: at },
+        { threadId: "t1", attachmentId: page("t2", 2), title: "B", publishedAt: at },
+        { threadId: "t1", attachmentId: "../../etc/passwd", title: "C", publishedAt: at },
+      ]),
+      designs: [],
+      threadArtifacts: [],
+      reportThreadOf: threadOf,
+      pinned: new Set(),
+    });
+    expect(artifacts).toEqual([]);
+  });
+
+  it("lists no report without a lookup for the Library's own machine", () => {
+    const artifacts = collectProjectArtifacts({
+      workspaceRoot: ROOT,
+      library: library([
+        { threadId: "t1", attachmentId: page("t1", 1), title: "Weekly", publishedAt: at },
+      ]),
+      designs: [],
+      threadArtifacts: [],
+      threadOf,
+      pinned: new Set(),
+    });
+    expect(artifacts).toEqual([]);
+  });
+
+  it("keeps the newer page when one report is named twice", () => {
+    const [report] = collectProjectArtifacts({
+      workspaceRoot: ROOT,
+      library: library([
+        { threadId: "t1", attachmentId: page("t1", 1), title: "Weekly", publishedAt: at },
+        {
+          threadId: "t1",
+          attachmentId: page("t1", 2),
+          title: "Weekly",
+          publishedAt: "2026-12-10T12:00:00.000Z",
+        },
+      ]),
+      designs: [],
+      threadArtifacts: [],
+      reportThreadOf: threadOf,
+      pinned: new Set(),
+    });
+    expect(report!.report!.attachmentId).toBe(page("t1", 2));
+  });
+
+  it("shows an installed report once, as its app", () => {
+    const artifacts = collectProjectArtifacts({
+      workspaceRoot: ROOT,
+      library: library([
+        { threadId: "t1", attachmentId: page("t1", 1), title: "Weekly", publishedAt: at },
+      ]),
+      designs: [],
+      threadArtifacts: [],
+      reportThreadOf: threadOf,
+      pinned: new Set(),
+      apps: [
+        {
+          installId: "0123456789abcdef0123456789abcdef",
+          name: "Weekly",
+          environmentId: env,
+          threadId: "t1",
+          attachmentId: page("t1", 1),
+          title: "Weekly",
+          installedAt: at,
+        },
+      ],
+    });
+    expect(artifacts).toHaveLength(1);
+    expect(artifacts[0]!.app).not.toBeNull();
+    expect(artifacts[0]!.report).toBeNull();
+  });
+});
+
+describe("a project file installed as an app (1776)", () => {
+  const fileApp = {
+    installId: "fedcba9876543210fedcba9876543210",
+    name: "Brand board",
+    environmentId: env,
+    threadId: "project-file",
+    attachmentId: "project-file",
+    title: "brand.html",
+    installedAt: "2026-12-10T00:00:00.000Z",
+    source: { kind: "project-file" as const, projectId: "p", path: "reports/brand.html" },
+  };
+
+  it("joins the file's own row, which opens the app", () => {
+    const artifacts = collectProjectArtifacts(
+      input({
+        library: library({
+          outputs: [
+            {
+              path: "reports/brand.html",
+              byteLength: 10,
+              modifiedAt: "2026-12-01T00:00:00.000Z",
+              increment: null,
+            },
+          ],
+        }),
+        apps: [fileApp],
+      }),
+    );
+    expect(artifacts).toHaveLength(1);
+    expect(artifacts[0]!.id).toBe("file:reports/brand.html");
+    expect(artifacts[0]!.path).toBe("reports/brand.html");
+    expect(artifacts[0]!.app?.installId).toBe(fileApp.installId);
+    expect(artifacts[0]!.thread).toBeNull();
+  });
+
+  it("does not hide a thread's report that shares the file's title", () => {
+    const artifacts = collectProjectArtifacts(
+      input({
+        library: {
+          ...library(),
+          reports: [
+            {
+              threadId: "t1",
+              attachmentId: "t1-00000001-0000-4000-8000-000000000001-html",
+              title: "brand.html",
+              publishedAt: "2026-12-02T00:00:00.000Z",
+            },
+          ],
+        },
+        reportThreadOf: (id) => (id === "t1" ? thread("t1", "Brand") : null),
+        apps: [fileApp],
+      }),
+    );
+    expect(artifacts.map((artifact) => artifact.id).toSorted()).toEqual([
+      "file:reports/brand.html",
+      "report:t1:brand.html",
+    ]);
   });
 });

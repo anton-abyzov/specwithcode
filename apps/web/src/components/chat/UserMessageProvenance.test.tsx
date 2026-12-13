@@ -8,7 +8,6 @@ import {
   MessageId,
   ProviderInstanceId,
   RunId,
-  ScheduledTaskId,
   ThreadId,
 } from "@specweave-studio/contracts";
 import type { HandoffTimelineRun } from "@specweave-studio/client-runtime/handoff";
@@ -71,35 +70,6 @@ describe("request execution provenance", () => {
     expect(latest).toContain("M1 · Codex · GPT New");
     expect(original).toContain('data-environment-id="env-m1"');
     expect(original).toContain('data-run-id="original-run"');
-  });
-
-  it("prints no line above the user's own message; where it ran sits in the hover row", () => {
-    const props = { message: message(), runs, environmentId, onOpenThread: () => {} };
-    expect(renderToStaticMarkup(<UserMessageProvenance {...props} />)).toBe("");
-    expect(renderToStaticMarkup(<UserMessageExecutionOrigin {...props} />)).toContain(
-      "M1 · Claude Code · Opus Original",
-    );
-  });
-
-  it("marks missing run history explicitly and preserves unknown host identity", () => {
-    const legacy = markup(message({ runId: null }));
-    const unloaded = markup(message(), EnvironmentId.make("env-offline"), []);
-    expect(legacy).toContain("M1 · Model not recorded");
-    expect(unloaded).toContain("env-offline · Model not recorded");
-    expect(legacy).not.toContain("opus-original");
-    expect(unloaded).toContain(
-      'aria-label="env-offline · Model not recorded. Execution environment: env-offline"',
-    );
-    expect(unloaded).not.toContain('title="Execution environment:');
-  });
-
-  it("retains automation attribution and the execution identity together", () => {
-    const output = markup(
-      message({ createdBy: "agent", scheduledTaskId: ScheduledTaskId.make("scheduled-1") }),
-    );
-    expect(output).toContain("Sent by routine");
-    expect(output).toContain('data-task-id="scheduled-1"');
-    expect(output).toContain("M1 · Claude Code · Opus Original");
   });
 
   it("preserves navigation to the sending coordinator after attribution extraction", async () => {

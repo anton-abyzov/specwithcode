@@ -2,7 +2,6 @@
 import type { DesignSystem, DesignSystemComponent } from "@specweave-studio/contracts";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { ComponentList, ComponentPicker, matchComponents } from "./ComponentPicker";
@@ -112,32 +111,9 @@ describe("ComponentList", () => {
     act(() => root.render(<ComponentList system={matchday} mode="dark" onInsert={vi.fn()} />));
     expect(container.querySelector("iframe")!.getAttribute("srcdoc")).toContain("--brand:#34c46a");
   });
-
-  it("explains a missing system and an empty one", () => {
-    act(() => root.render(<ComponentList system={null} mode="light" onInsert={vi.fn()} />));
-    expect(container.textContent).toBe(
-      "Choose a design system in the header to insert its components.",
-    );
-    act(() =>
-      root.render(
-        <ComponentList system={{ ...matchday, components: [] }} mode="light" onInsert={vi.fn()} />,
-      ),
-    );
-    expect(container.textContent).toBe(
-      "Matchday has no components yet. Add them on its design system page.",
-    );
-  });
 });
 
 describe("ComponentPicker", () => {
-  it("renders the toolbar button", () => {
-    const html = renderToStaticMarkup(
-      <ComponentPicker system={matchday} mode="light" onInsert={vi.fn()} />,
-    );
-    expect(html).toContain('aria-label="Insert component"');
-    expect(html).toContain('data-testid="insert-component"');
-  });
-
   it("opens the list, inserts, and closes", async () => {
     const onInsert = vi.fn();
     act(() => root.render(<ComponentPicker system={matchday} mode="light" onInsert={onInsert} />));

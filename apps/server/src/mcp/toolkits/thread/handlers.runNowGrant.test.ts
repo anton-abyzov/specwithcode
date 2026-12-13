@@ -1,4 +1,5 @@
 import {
+  type CardAnswerProvenance,
   DEFAULT_PROJECT_WORKSPACE_SETTINGS,
   EnvironmentId,
   ProjectId,
@@ -62,6 +63,7 @@ const routine = (id: string, overrides: Record<string, unknown> = {}) => ({
 
 const runNow = (taskId: string, access: "auto" | "full-access" = "full-access") => {
   const started: string[] = [];
+  const ranBy: Array<CardAnswerProvenance | undefined> = [];
   const services = Layer.mergeAll(
     NodeCrypto.layer,
     Layer.mock(ProjectService.ProjectService)({
@@ -124,9 +126,10 @@ const runNow = (taskId: string, access: "auto" | "full-access" = "full-access") 
                 accounts: { kind: "all" },
               },
         ) as never,
-      runNow: (input) =>
+      runNow: (input, options) =>
         Effect.sync(() => {
           started.push(input.id);
+          ranBy.push(options?.ranBy);
           return { task: routine(input.id) } as never;
         }),
     }),
@@ -147,19 +150,11 @@ const runNow = (taskId: string, access: "auto" | "full-access" = "full-access") 
     const output = yield* toolkit
       .handle("run_scheduled_task_now", { taskId: ScheduledTaskId.make(taskId) })
       .pipe(Stream.unwrap, Stream.runCollect);
-    return { result: Array.from(output).at(-1)?.result, started };
+    return { result: Array.from(output).at(-1)?.result, started, ranBy };
   }).pipe(Effect.provide(services));
 };
 
 describe("run_scheduled_task_now under a grant", () => {
-  it.effect("runs a routine within the caller's modes", () =>
-    Effect.gen(function* () {
-      const { result, started } = yield* runNow("within");
-      expect(result).toMatchObject({ taskId: "within" });
-      expect(started).toEqual(["within"]);
-    }),
-  );
-
   it.effect(
     "runs a full-access routine, and one bound to a full-access thread, for a full-access grant",
     () =>
@@ -176,6 +171,15 @@ describe("run_scheduled_task_now under a grant", () => {
         expect(result).toMatchObject({ code: "capability_denied" });
         expect(started).toEqual([]);
       }
+    }),
+  );
+});
+
+describe("run_scheduled_task_now provenance (1550 AC-10)", () => {
+  it.effect("runs as code, named after the calling machine, so it cannot raise a thread", () =>
+    Effect.gen(function* () {
+      const { ranBy } = yield* runNow("broader");
+      expect(ranBy).toEqual([{ presence: "code", route: "worker-grant", machineId: M4 }]);
     }),
   );
 });

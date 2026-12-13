@@ -9,23 +9,30 @@ import {
   machineHandoffRpcs,
 } from "./machineHandoffRpc.ts";
 import { PROJECT_LINK_RPC_METHODS, projectLinkRpcs } from "./projectLinkRpc.ts";
+import { PERSONAL_LINK_RPC_METHODS, personalLinkRpcs, personalShareRpcs } from "./personalLink.ts";
 import { LINKED_MEMORY_RPC_METHODS, linkedMemoryRpcs } from "./linkedMemoryRpc.ts";
 import { HANDOFF_MODE_RPC_METHODS, handoffModeRpcs } from "./handoffModeRpc.ts";
 import { AWAY_RPC_METHODS, awayRpcs } from "./awayRpc.ts";
 import { HANDOFF_BATCH_RPC_METHODS, handoffBatchRpcs } from "./handoffBatchRpc.ts";
+import { ARTIFACT_SNAPSHOTS_RPC_METHODS, artifactSnapshotsRpcs } from "./artifactSnapshotsRpc.ts";
 import { projectSyncRpcs } from "./projectSync.ts";
+import { documentSessionRpcs } from "./documentSession.ts";
 import { PROJECT_PLAN_LINK_RPC_METHODS, projectPlanLinkRpcs } from "./projectPlanLinkRpc.ts";
 import { LIMIT_HANDOFF_RPC_METHODS, limitHandoffRpcs } from "./limitHandoff.ts";
 import { USAGE_LIMIT_HISTORY_RPC_METHODS, usageLimitHistoryRpcs } from "./usageLimitHistory.ts";
 import { TEAM_USAGE_RPC_METHODS, teamUsageRpcs } from "./teamUsage.ts";
+import { SLACK_RPC_METHODS, slackRpcs } from "./slack.ts";
 import { USAGE_MACHINE_REPORT_RPC_METHODS, usageMachineReportRpcs } from "./usageMachineReport.ts";
 import { USAGE_DELIVERED_RPC_METHODS, usageDeliveredRpcs } from "./usageDelivered.ts";
 import { USAGE_RESET_LEDGER_RPC_METHODS, usageResetLedgerRpcs } from "./usageResetLedger.ts";
 import { RESET_ANNOUNCEMENT_RPC_METHODS, resetAnnouncementRpcs } from "./resetAnnouncements.ts";
 import { provisionRpcs } from "./provision.ts";
 import { machineToolsRpcs } from "./machineTools.ts";
+import { cloudEnvironmentRpcs } from "./cloudEnvironment.ts";
+import { voiceRpcs } from "./voice.ts";
 import { projectCredentialsRpcs } from "./projectCredentials.ts";
 import { GITHUB_SIGN_IN_RPC_METHODS, gitHubSignInRpcs } from "./gitHubSignIn.ts";
+import { MCP_SIGN_IN_RPC_METHODS, mcpSignInRpcs } from "./mcpSignIn.ts";
 import { GITHUB_CREDENTIAL_RPC_METHODS, gitHubCredentialRpcs } from "./gitHubCredentialCopy.ts";
 import { BROWSER_BRIDGE_RPC_METHODS, browserBridgeRpcs } from "./browserBridge.ts";
 import { BROWSER_EXTENSION_RPC_METHODS, browserExtensionRpcs } from "./browserExtension.ts";
@@ -47,6 +54,7 @@ import {
   projectPlanningRpcs,
   projectKnowledgeRpcs,
   projectSkillsActionRpcs,
+  ProjectAssistantReachProposeRpc,
   ProjectCoordinatorMessagesRpc,
   projectWorkspaceRpcs,
 } from "./projectWorkspaceRpc.ts";
@@ -65,6 +73,11 @@ import * as RpcGroup from "effect/rpc/RpcGroup";
 import * as RpcMiddleware from "effect/rpc/RpcMiddleware";
 import { TeamRulesSummary } from "./teamRules.ts";
 import { StorageCleanupPlan, StorageCleanupRunResult } from "./storageCleanupPlan.ts";
+import {
+  StorageReclaim,
+  StorageReclaimRunInput,
+  StorageReclaimRunResult,
+} from "./storageReclaim.ts";
 import { NonNegativeInt, ProjectId, ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
 import {
   CodexAuthCallbackInput,
@@ -78,6 +91,7 @@ import {
   ProviderInstallState,
   ProviderSetupError,
   ProviderSetupInput,
+  ProviderAuthLogoutInput,
 } from "./providerSetup.ts";
 
 import {
@@ -105,6 +119,7 @@ import {
   AcpRegistrySetProviderInput,
   AcpRegistrySetProviderResult,
 } from "./acpRegistry.ts";
+import { OpenModelListInput, OpenModelListResult } from "./openModels.ts";
 import { ExternalLauncherError, LaunchEditorInput } from "./editor.ts";
 import {} from "./serviceUpdatePreparation.ts";
 import {
@@ -200,6 +215,8 @@ import {
   ModsError,
   ModsListResult,
   ModSpecweaveResult,
+  MOD_SUMMARY_RPC_METHODS,
+  modSummaryRpcs,
 } from "./mods.ts";
 import {
   ComposerDraftError,
@@ -213,6 +230,8 @@ import {
   GoogleAccountCompleteSignInInput,
   GoogleAccountConfigureClientInput,
   GoogleAccountDisconnectInput,
+  GoogleAccountDrivePickerInput,
+  GoogleAccountDrivePickerResult,
   GoogleAccountError,
   GoogleAccountSetLabelInput,
   GoogleAccountSetProjectAccessInput,
@@ -299,6 +318,17 @@ import {
   ProjectListEntriesInput,
   ProjectListEntriesResult,
   ProjectReadFileError,
+  ProjectFileChange,
+  ProjectResolvePathError,
+  ProjectWatchFileError,
+  ProjectWatchFileInput,
+  ProjectLooseFileError,
+  ProjectReadLooseFileInput,
+  ProjectReadLooseFileResult,
+  ProjectWriteLooseFileInput,
+  ProjectWriteLooseFileResult,
+  ProjectResolvePathInput,
+  ProjectResolvePathResult,
   ProjectReadFileInput,
   ProjectReadFileResult,
   ProjectSearchContentsError,
@@ -350,6 +380,8 @@ import {
   DeviceActionInput,
   DeviceCloseInput,
   DeviceConfigureInput,
+  DeviceOpenSetupTargetInput,
+  DeviceOpenSetupTargetResult,
   DeviceDetail,
   DeviceDetailInput,
   DeviceError,
@@ -454,16 +486,21 @@ export const WS_METHODS = {
   ...PROJECT_WORKSPACE_RPC_METHODS,
   ...MACHINE_HANDOFF_RPC_METHODS,
   ...GITHUB_SIGN_IN_RPC_METHODS,
+  ...MCP_SIGN_IN_RPC_METHODS,
   ...GITHUB_CREDENTIAL_RPC_METHODS,
   ...PROJECT_LINK_RPC_METHODS,
+  ...PERSONAL_LINK_RPC_METHODS,
   ...LINKED_MEMORY_RPC_METHODS,
   ...HANDOFF_MODE_RPC_METHODS,
   ...AWAY_RPC_METHODS,
   ...HANDOFF_BATCH_RPC_METHODS,
+  ...ARTIFACT_SNAPSHOTS_RPC_METHODS,
   ...PROJECT_PLAN_LINK_RPC_METHODS,
   ...LIMIT_HANDOFF_RPC_METHODS,
   ...USAGE_LIMIT_HISTORY_RPC_METHODS,
+  ...MOD_SUMMARY_RPC_METHODS,
   ...TEAM_USAGE_RPC_METHODS,
+  ...SLACK_RPC_METHODS,
   ...USAGE_MACHINE_REPORT_RPC_METHODS,
   ...USAGE_DELIVERED_RPC_METHODS,
   ...USAGE_RESET_LEDGER_RPC_METHODS,
@@ -485,6 +522,10 @@ export const WS_METHODS = {
   projectsSearchContents: "projects.searchContents",
   projectsSearchEntries: "projects.searchEntries",
   projectsWriteFile: "projects.writeFile",
+  projectsResolvePath: "projects.resolvePath",
+  projectsWatchFile: "projects.watchFile",
+  projectsReadLooseFile: "projects.readLooseFile",
+  projectsWriteLooseFile: "projects.writeLooseFile",
   projectsMutate: "projects.mutate",
   projectsEnsureScratch: "projects.ensureScratch",
   projectsCreateNew: "projects.createNew",
@@ -566,6 +607,7 @@ export const WS_METHODS = {
   deviceConfigure: "device.configure",
   deviceList: "device.list",
   deviceTestHost: "device.testHost",
+  deviceOpenSetupTarget: "device.openSetupTarget",
   deviceOpen: "device.open",
   deviceClose: "device.close",
   deviceShutdown: "device.shutdown",
@@ -590,6 +632,7 @@ export const WS_METHODS = {
   serverDetectLocalUsageHubs: "server.detectLocalUsageHubs",
   serverAdoptLocalUsageHub: "server.adoptLocalUsageHub",
   serverSearchAcpRegistry: "server.searchAcpRegistry",
+  serverListOpenModels: "server.listOpenModels",
   serverPrepareAcpRegistryAgent: "server.prepareAcpRegistryAgent",
   serverUninstallAcpRegistryManagedBinary: "server.uninstallAcpRegistryManagedBinary",
   serverAcceptAcpRegistryUrlAuth: "server.acceptAcpRegistryUrlAuth",
@@ -644,6 +687,7 @@ export const WS_METHODS = {
   googleAccountDisconnect: "googleAccount.disconnect",
   googleAccountRemove: "googleAccount.remove",
   googleAccountSetLabel: "googleAccount.setLabel",
+  googleAccountDrivePicker: "googleAccount.drivePicker",
 
   // Scheduled tasks
   scheduledTasksList: "scheduledTasks.list",
@@ -662,6 +706,8 @@ export const WS_METHODS = {
   serverCleanOldAppVersions: "server.cleanOldAppVersions",
   serverGetStorageCleanupPlan: "server.getStorageCleanupPlan",
   serverRunStorageCleanup: "server.runStorageCleanup",
+  serverGetStorageReclaim: "server.getStorageReclaim",
+  serverRunStorageReclaim: "server.runStorageReclaim",
   scheduledTasksListWebhookDeliveries: "scheduledTasks.listWebhookDeliveries",
   scheduledTasksGetWebhookDelivery: "scheduledTasks.getWebhookDelivery",
 
@@ -843,7 +889,7 @@ const WsProviderAuthCancelRpc = Rpc.make(WS_METHODS.providerAuthCancel, {
 });
 
 const WsProviderAuthLogoutRpc = Rpc.make(WS_METHODS.providerAuthLogout, {
-  payload: ProviderSetupInput,
+  payload: ProviderAuthLogoutInput,
   success: ProviderAuthState,
   error: ProviderSetupRpcError,
 });
@@ -927,6 +973,13 @@ const WsServerSearchAcpRegistryRpc = Rpc.make(WS_METHODS.serverSearchAcpRegistry
   payload: AcpRegistrySearchInput,
   success: AcpRegistrySearchResult,
   error: Schema.Union([AcpRegistryOperationError, EnvironmentAuthorizationError]),
+});
+
+/** Never fails: a refused key or an unreachable vendor comes back as a bundled list. */
+const WsServerListOpenModelsRpc = Rpc.make(WS_METHODS.serverListOpenModels, {
+  payload: OpenModelListInput,
+  success: OpenModelListResult,
+  error: EnvironmentAuthorizationError,
 });
 
 const WsServerPrepareAcpRegistryAgentRpc = Rpc.make(WS_METHODS.serverPrepareAcpRegistryAgent, {
@@ -1124,6 +1177,12 @@ const WsGoogleAccountRemoveRpc = Rpc.make(WS_METHODS.googleAccountRemove, {
 const WsGoogleAccountSetLabelRpc = Rpc.make(WS_METHODS.googleAccountSetLabel, {
   payload: GoogleAccountSetLabelInput,
   success: GoogleAccountStatus,
+  error: Schema.Union([GoogleAccountError, EnvironmentAuthorizationError]),
+});
+
+const WsGoogleAccountDrivePickerRpc = Rpc.make(WS_METHODS.googleAccountDrivePicker, {
+  payload: GoogleAccountDrivePickerInput,
+  success: GoogleAccountDrivePickerResult,
   error: Schema.Union([GoogleAccountError, EnvironmentAuthorizationError]),
 });
 
@@ -1506,6 +1565,31 @@ const WsProjectsWriteFileRpc = Rpc.make(WS_METHODS.projectsWriteFile, {
   error: Schema.Union([ProjectWriteFileError, EnvironmentAuthorizationError]),
 });
 
+const WsProjectsResolvePathRpc = Rpc.make(WS_METHODS.projectsResolvePath, {
+  payload: ProjectResolvePathInput,
+  success: ProjectResolvePathResult,
+  error: Schema.Union([ProjectResolvePathError, EnvironmentAuthorizationError]),
+});
+
+const WsProjectsWatchFileRpc = Rpc.make(WS_METHODS.projectsWatchFile, {
+  payload: ProjectWatchFileInput,
+  success: ProjectFileChange,
+  error: Schema.Union([ProjectWatchFileError, EnvironmentAuthorizationError]),
+  stream: true,
+});
+
+const WsProjectsReadLooseFileRpc = Rpc.make(WS_METHODS.projectsReadLooseFile, {
+  payload: ProjectReadLooseFileInput,
+  success: ProjectReadLooseFileResult,
+  error: Schema.Union([ProjectLooseFileError, EnvironmentAuthorizationError]),
+});
+
+const WsProjectsWriteLooseFileRpc = Rpc.make(WS_METHODS.projectsWriteLooseFile, {
+  payload: ProjectWriteLooseFileInput,
+  success: ProjectWriteLooseFileResult,
+  error: Schema.Union([ProjectLooseFileError, EnvironmentAuthorizationError]),
+});
+
 const WsProjectsMutateRpc = Rpc.make(WS_METHODS.projectsMutate, {
   payload: ProjectMutation,
   success: Project,
@@ -1823,6 +1907,12 @@ const WsDeviceTestHostRpc = Rpc.make(WS_METHODS.deviceTestHost, {
   error: Schema.Union([DeviceError, EnvironmentAuthorizationError]),
 });
 
+const WsDeviceOpenSetupTargetRpc = Rpc.make(WS_METHODS.deviceOpenSetupTarget, {
+  payload: DeviceOpenSetupTargetInput,
+  success: DeviceOpenSetupTargetResult,
+  error: Schema.Union([DeviceError, EnvironmentAuthorizationError]),
+});
+
 const WsDeviceListRpc = Rpc.make(WS_METHODS.deviceList, {
   payload: DeviceListInput,
   success: DeviceServiceState,
@@ -2126,6 +2216,20 @@ const WsServerRunStorageCleanupRpc = Rpc.make(WS_METHODS.serverRunStorageCleanup
   error: EnvironmentAuthorizationError,
 });
 
+/** Settings > Machines > Storage's Reclaim view: held, safe and offered per category. Removes nothing. */
+const WsServerGetStorageReclaimRpc = Rpc.make(WS_METHODS.serverGetStorageReclaim, {
+  payload: Schema.Struct({}),
+  success: StorageReclaim,
+  error: EnvironmentAuthorizationError,
+});
+
+/** Removes what the server itself calls safe in one category, or one offered scratch folder. */
+const WsServerRunStorageReclaimRpc = Rpc.make(WS_METHODS.serverRunStorageReclaim, {
+  payload: StorageReclaimRunInput,
+  success: StorageReclaimRunResult,
+  error: EnvironmentAuthorizationError,
+});
+
 const WsScheduledTasksListWebhookDeliveriesRpc = Rpc.make(
   WS_METHODS.scheduledTasksListWebhookDeliveries,
   {
@@ -2231,6 +2335,7 @@ export const WsCoreRpcGroup = RpcGroup.make(
   WsGoogleAccountDisconnectRpc,
   WsGoogleAccountRemoveRpc,
   WsGoogleAccountSetLabelRpc,
+  WsGoogleAccountDrivePickerRpc,
   WsServerGetProcessDiagnosticsRpc,
   WsServerGetHostResourcesRpc,
   WsServerGetProcessResourceHistoryRpc,
@@ -2359,6 +2464,7 @@ export const WsCoreRpcGroup = RpcGroup.make(
   WsDeviceConfigureRpc,
   WsDeviceListRpc,
   WsDeviceTestHostRpc,
+  WsDeviceOpenSetupTargetRpc,
   WsDeviceOpenRpc,
   WsDeviceCloseRpc,
   WsDeviceShutdownRpc,
@@ -2415,7 +2521,7 @@ export const WsBrowserBridgeRpcGroup = RpcGroup.make(...browserBridgeRpcs).middl
   RpcScopeAuthorization,
 );
 
-/** The SpecWithCode Browser extension; its own group for the same depth reason. */
+/** The Persi Browser extension; its own group for the same depth reason. */
 export const WsBrowserExtensionRpcGroup = RpcGroup.make(...browserExtensionRpcs).middleware(
   RpcScopeAuthorization,
 );
@@ -2430,6 +2536,16 @@ export const WsProjectLinkRpcGroup = RpcGroup.make(
   ...projectLinkRpcs,
   ...linkedMemoryRpcs,
 ).middleware(RpcScopeAuthorization);
+
+/** Linking the owner's personal assistant across their own machines. */
+export const WsPersonalLinkRpcGroup = RpcGroup.make(...personalLinkRpcs).middleware(
+  RpcScopeAuthorization,
+);
+
+/** The owner's "Use my Persi on this machine" switch; its own group for the same depth reason. */
+export const WsPersonalShareRpcGroup = RpcGroup.make(...personalShareRpcs).middleware(
+  RpcScopeAuthorization,
+);
 
 /** Linked projects' plan replication; its own group for the same depth reason. */
 export const WsProjectPlanLinkRpcGroup = RpcGroup.make(...projectPlanLinkRpcs).middleware(
@@ -2446,10 +2562,18 @@ export const WsUsageLimitHistoryRpcGroup = RpcGroup.make(...usageLimitHistoryRpc
   RpcScopeAuthorization,
 );
 
+/** Usage and Git summaries for mods (1626); its own group for the same depth reason. */
+export const WsModSummariesRpcGroup = RpcGroup.make(...modSummaryRpcs).middleware(
+  RpcScopeAuthorization,
+);
+
 /** Team usage opt-in and preview (0898); its own group for the same depth reason. */
 export const WsTeamUsageRpcGroup = RpcGroup.make(...teamUsageRpcs).middleware(
   RpcScopeAuthorization,
 );
+
+/** Slack (1769): sign-in, project access and disconnect; its own group for the same depth reason. */
+export const WsSlackRpcGroup = RpcGroup.make(...slackRpcs).middleware(RpcScopeAuthorization);
 
 /** Recorded usage per account on one machine (1357); its own group for the same depth reason. */
 export const WsUsageMachineReportRpcGroup = RpcGroup.make(...usageMachineReportRpcs).middleware(
@@ -2482,6 +2606,10 @@ export const WsCloneDestinationRpcGroup = RpcGroup.make(
   WsSourceControlInspectDestinationRpc,
 ).middleware(RpcScopeAuthorization);
 
+/** Open-model vendor lists for the Add open model dialog; its own group for the same depth reason. */
+const WsOpenModelsRpcGroup =
+  RpcGroup.make(WsServerListOpenModelsRpc).middleware(RpcScopeAuthorization);
+
 /** Folder checks and SpecWeave increments; their own group for the same depth reason. */
 export const WsProjectPlanningRpcGroup = RpcGroup.make(...projectPlanningRpcs).middleware(
   RpcScopeAuthorization,
@@ -2493,6 +2621,18 @@ export const WsProjectKnowledgeRpcGroup = RpcGroup.make(...projectKnowledgeRpcs)
 );
 
 /** The Skills control center (versions, switches, fleet push), its own group for depth. */
+/**
+ * Files the operating system hands to the app (1728): which project a path
+ * belongs to. Its own group, so the core group's handler type stays within
+ * what the compiler can expand.
+ */
+export const WsProjectFilesRpcGroup = RpcGroup.make(
+  WsProjectsResolvePathRpc,
+  WsProjectsWatchFileRpc,
+  WsProjectsReadLooseFileRpc,
+  WsProjectsWriteLooseFileRpc,
+).middleware(RpcScopeAuthorization);
+
 export const WsProjectSkillsActionsRpcGroup = RpcGroup.make(...projectSkillsActionRpcs).middleware(
   RpcScopeAuthorization,
 );
@@ -2518,8 +2658,18 @@ export const WsAwayRpcGroup = RpcGroup.make(...awayRpcs, ...handoffBatchRpcs).mi
   RpcScopeAuthorization,
 );
 
+/** Artifact snapshots (1747); its own group for the same depth reason. */
+export const WsArtifactSnapshotsRpcGroup = RpcGroup.make(...artifactSnapshotsRpcs).middleware(
+  RpcScopeAuthorization,
+);
+
 /** Project sync between machines (`projectSync.ts`); its own group for the same depth reason. */
 export const WsProjectSyncRpcGroup = RpcGroup.make(...projectSyncRpcs).middleware(
+  RpcScopeAuthorization,
+);
+
+/** Live document sessions (`documentSession.ts`); its own group for the same depth reason. */
+export const WsDocumentSessionRpcGroup = RpcGroup.make(...documentSessionRpcs).middleware(
   RpcScopeAuthorization,
 );
 
@@ -2533,6 +2683,12 @@ export const WsMachineToolsRpcGroup = RpcGroup.make(...machineToolsRpcs).middlew
   RpcScopeAuthorization,
 );
 
+/** Cloud environments (1648): VMs in the user's own Hetzner account; its own group for the same depth reason. */
+export const WsCloudEnvironmentsRpcGroup = RpcGroup.make(...cloudEnvironmentRpcs).middleware(
+  RpcScopeAuthorization,
+);
+
+export const WsVoiceTalkRpcGroup = RpcGroup.make(...voiceRpcs).middleware(RpcScopeAuthorization);
 /** The sign-ins a project uses and whether a machine has them; its own group for the same depth reason. */
 export const WsProjectCredentialsRpcGroup = RpcGroup.make(...projectCredentialsRpcs).middleware(
   RpcScopeAuthorization,
@@ -2543,6 +2699,11 @@ export const WsGitHubSignInRpcGroup = RpcGroup.make(
   ...gitHubSignInRpcs,
   ...gitHubCredentialRpcs,
 ).middleware(RpcScopeAuthorization);
+
+/** Each AI tool's own sign-in to a remote MCP server (1557); its own group for the same depth reason. */
+export const WsMcpSignInRpcGroup = RpcGroup.make(...mcpSignInRpcs).middleware(
+  RpcScopeAuthorization,
+);
 
 /** Which machines may read the owner's personal data; its own group for the same depth reason. */
 export const WsPersonalDataRpcGroup = RpcGroup.make(
@@ -2559,12 +2720,19 @@ export const WsAppVersionsRpcGroup = RpcGroup.make(WsServerCleanOldAppVersionsRp
 export const WsStorageCleanupRpcGroup = RpcGroup.make(
   WsServerGetStorageCleanupPlanRpc,
   WsServerRunStorageCleanupRpc,
+  WsServerGetStorageReclaimRpc,
+  WsServerRunStorageReclaimRpc,
 ).middleware(RpcScopeAuthorization);
 
 /** Messages between linked coordinators (1427); its own group for the same depth reason. */
 export const WsCoordinatorMessagesRpcGroup = RpcGroup.make(
   ProjectCoordinatorMessagesRpc,
 ).middleware(RpcScopeAuthorization);
+
+/** The assistant's "Use all my projects" card (1687); its own group for the same depth reason. */
+export const WsAssistantReachRpcGroup = RpcGroup.make(ProjectAssistantReachProposeRpc).middleware(
+  RpcScopeAuthorization,
+);
 
 export const WsRpcGroup = WsCoreRpcGroup.merge(WsComposerDraftsRpcGroup)
   .merge(WsNativeConnectionsRpcGroup)
@@ -2574,10 +2742,14 @@ export const WsRpcGroup = WsCoreRpcGroup.merge(WsComposerDraftsRpcGroup)
   .merge(WsBrowserExtensionRpcGroup)
   .merge(WsComputerUseRpcGroup)
   .merge(WsProjectLinkRpcGroup)
+  .merge(WsPersonalLinkRpcGroup)
+  .merge(WsPersonalShareRpcGroup)
   .merge(WsProjectPlanLinkRpcGroup)
   .merge(WsLimitHandoffRpcGroup)
   .merge(WsUsageLimitHistoryRpcGroup)
+  .merge(WsModSummariesRpcGroup)
   .merge(WsTeamUsageRpcGroup)
+  .merge(WsSlackRpcGroup)
   .merge(WsUsageMachineReportRpcGroup)
   .merge(WsUsageDeliveredRpcGroup)
   .merge(WsUsageResetLedgerRpcGroup)
@@ -2586,17 +2758,25 @@ export const WsRpcGroup = WsCoreRpcGroup.merge(WsComposerDraftsRpcGroup)
   .merge(WsProjectKnowledgeRpcGroup)
   .merge(WsProjectPlanningRpcGroup)
   .merge(WsProjectSkillsActionsRpcGroup)
+  .merge(WsProjectFilesRpcGroup)
   .merge(WsHandoffModeRpcGroup)
   .merge(WsAwayRpcGroup)
+  .merge(WsArtifactSnapshotsRpcGroup)
   .merge(WsProjectSyncRpcGroup)
   .merge(WsCloneDestinationRpcGroup)
+  .merge(WsOpenModelsRpcGroup)
   .merge(WsProvisionRpcGroup)
   .merge(WsMachineToolsRpcGroup)
+  .merge(WsCloudEnvironmentsRpcGroup)
+  .merge(WsVoiceTalkRpcGroup)
   .merge(WsProjectCredentialsRpcGroup)
   .merge(WsGitHubSignInRpcGroup)
+  .merge(WsMcpSignInRpcGroup)
   .merge(WsDesignRpcGroup)
   .merge(WsDesignSystemImportRpcGroup)
   .merge(WsPersonalDataRpcGroup)
   .merge(WsAppVersionsRpcGroup)
   .merge(WsStorageCleanupRpcGroup)
-  .merge(WsCoordinatorMessagesRpcGroup);
+  .merge(WsCoordinatorMessagesRpcGroup)
+  .merge(WsAssistantReachRpcGroup)
+  .merge(WsDocumentSessionRpcGroup);

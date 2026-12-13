@@ -37,7 +37,7 @@
  * for why that mode is opt-in.
  *
  * After a completed pass the same pass applies the owner's history retention
- * (Settings > Storage, `storageCleanup.deletedThreadHistoryAfterDays`,
+ * (Settings > Machines > Storage, `storageCleanup.deletedThreadHistoryAfterDays`,
  * `archivedThreadHistoryAfterDays` and `threadHistoryDays`; on by default at
  * 7, 2 and 7 days, null turns each off): it purges old deleted threads, drops
  * old archived threads' events and folds every other thread's events older

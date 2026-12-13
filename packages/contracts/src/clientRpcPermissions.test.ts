@@ -2,20 +2,23 @@ import { describe, expect, it } from "@effect/vitest";
 
 import {
   AuthFilesystemReadScope,
+  AuthSettingsWriteScope,
   AuthFilesystemWriteScope,
   AuthOrchestrationOperateScope,
   AuthSourceControlWriteScope,
+  AuthTerminalOperateScope,
 } from "./auth.ts";
 import { CLIENT_GUARDED_RPC_SCOPES, clientRpcRequiredScopes } from "./clientRpcPermissions.ts";
+import { DOCUMENT_SESSION_RPC_METHODS } from "./documentSession.ts";
 import { HANDOFF_BATCH_RPC_METHODS, handoffBatchRpcs } from "./handoffBatchRpc.ts";
 import {
   planProjectSync,
   planProjectSyncRepository,
   PROJECT_SYNC_RPC_METHODS,
-  ProjectSyncAction,
   type ProjectSyncRepositoryFacts,
   projectSyncRpcs,
 } from "./projectSync.ts";
+import { SLACK_RPC_METHODS, slackRpcs } from "./slack.ts";
 
 const facts = (change: Partial<ProjectSyncRepositoryFacts> = {}): ProjectSyncRepositoryFacts => ({
   path: ".",
@@ -97,11 +100,36 @@ describe("hand off batch scopes (1390 AC-33)", () => {
   });
 });
 
-describe("the sync plan (1390 AC-11)", () => {
-  it("has exactly four actions", () => {
-    expect(ProjectSyncAction.literals).toEqual(["none", "fetch", "fast-forward", "clone"]);
+describe("Slack scopes (1769 AC-06)", () => {
+  const expected = {
+    [SLACK_RPC_METHODS.slackConfigureClient]: AuthSettingsWriteScope,
+    [SLACK_RPC_METHODS.slackStartSignIn]: AuthSettingsWriteScope,
+    [SLACK_RPC_METHODS.slackCompleteSignIn]: AuthSettingsWriteScope,
+    [SLACK_RPC_METHODS.slackSetProjectAccess]: AuthSettingsWriteScope,
+    [SLACK_RPC_METHODS.slackDisconnect]: AuthSettingsWriteScope,
+    [SLACK_RPC_METHODS.slackRemove]: AuthSettingsWriteScope,
+  };
+
+  it("needs settings access in the window for every change", () => {
+    for (const [method, scope] of Object.entries(expected)) {
+      expect(clientRpcRequiredScopes(method, undefined), method).toEqual([scope]);
+      expect(CLIENT_GUARDED_RPC_SCOPES[method as keyof typeof expected]).toBe(scope);
+    }
   });
 
+  it("guards every call the contract defines except the status read", () => {
+    expect(
+      slackRpcs
+        .map((rpc) => rpc._tag)
+        .filter((method) => method !== SLACK_RPC_METHODS.slackStatus)
+        .toSorted(),
+    ).toEqual(Object.keys(expected).toSorted());
+    const guarded = Object.keys(CLIENT_GUARDED_RPC_SCOPES);
+    expect(guarded.filter((method) => method.startsWith("slack."))).toHaveLength(6);
+  });
+});
+
+describe("the sync plan (1390 AC-11)", () => {
   it("gives each state its one action", () => {
     const plan = (
       change: Partial<ProjectSyncRepositoryFacts>,
@@ -143,9 +171,55 @@ describe("the sync plan (1390 AC-11)", () => {
   });
 });
 
+describe("native connection edit scopes (1472)", () => {
+  it("needs file read, file write and terminal rights to change another tool's servers", () => {
+    expect(
+      clientRpcRequiredScopes("connections.nativeApply", { action: "add", preview: true }),
+    ).toEqual([AuthFilesystemReadScope, AuthFilesystemWriteScope, AuthTerminalOperateScope]);
+  });
+});
+
 describe("workbook edit scopes (1451)", () => {
   it("guards a workbook save behind file write and an import behind file read", () => {
     expect(CLIENT_GUARDED_RPC_SCOPES["design.saveWorkbook"]).toBe(AuthFilesystemWriteScope);
     expect(CLIENT_GUARDED_RPC_SCOPES["design.importWorkbook"]).toBe(AuthFilesystemReadScope);
+  });
+});
+
+describe("live document session scopes (1480)", () => {
+  const session = { cwd: "/p", relativePath: "a.sheet.json", sessionKey: "k1234567" };
+
+  it("lets a read-only window watch a document, and only a writer join to edit", () => {
+    expect(
+      clientRpcRequiredScopes(DOCUMENT_SESSION_RPC_METHODS.documentSessionOpen, {
+        ...session,
+        access: "view",
+      }),
+    ).toEqual([AuthFilesystemReadScope]);
+    expect(
+      clientRpcRequiredScopes(DOCUMENT_SESSION_RPC_METHODS.documentSessionOpen, {
+        ...session,
+        access: "edit",
+      }),
+    ).toEqual([AuthFilesystemReadScope, AuthFilesystemWriteScope]);
+    // A payload that does not say is held to the stricter rule.
+    expect(
+      clientRpcRequiredScopes(DOCUMENT_SESSION_RPC_METHODS.documentSessionOpen, session),
+    ).toEqual([AuthFilesystemReadScope, AuthFilesystemWriteScope]);
+  });
+
+  it("needs file write for every change, and file read to show where a window is", () => {
+    expect(
+      clientRpcRequiredScopes(DOCUMENT_SESSION_RPC_METHODS.documentSessionUpdate, {
+        ...session,
+        update: "AAA=",
+      }),
+    ).toEqual([AuthFilesystemReadScope, AuthFilesystemWriteScope]);
+    expect(CLIENT_GUARDED_RPC_SCOPES[DOCUMENT_SESSION_RPC_METHODS.documentSessionUpdate]).toBe(
+      AuthFilesystemWriteScope,
+    );
+    expect(CLIENT_GUARDED_RPC_SCOPES[DOCUMENT_SESSION_RPC_METHODS.documentSessionPresence]).toBe(
+      AuthFilesystemReadScope,
+    );
   });
 });

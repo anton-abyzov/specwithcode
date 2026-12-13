@@ -7,6 +7,7 @@ import * as Schema from "effect/Schema";
 
 import type { ResponseStyle } from "@specweave-studio/contracts";
 
+import { openModelSettingsEnvironment } from "./ProviderInstanceEnvironment.ts";
 import { buildRuntimeInstructions } from "./RuntimeInstructions.ts";
 
 export type ClaudeWorkflowMode = "disabled" | "on-request" | "automatic";
@@ -98,12 +99,22 @@ export const readClaudeSubagentPromptFile = Effect.fn("readClaudeSubagentPromptF
     ),
 );
 
+/** The policy's settings over the instance's, with an `env` block merged name by name. */
+function withMergedEnv(
+  settings: ClaudeSdkSettings | undefined,
+  workflowSettings: Pick<ClaudeSdkSettings, "enableWorkflows" | "ultracode" | "env">,
+): ClaudeSdkSettings {
+  const merged = { ...settings, ...workflowSettings };
+  if (workflowSettings.env === undefined) return merged;
+  return { ...merged, env: { ...settings?.env, ...workflowSettings.env } };
+}
+
 /** Keep explicit SDK settings while applying the effective orchestration policy. */
 export function mergeClaudeWorkflowSettings(
   settings: string | ClaudeSdkSettings | undefined,
-  workflowSettings: Pick<ClaudeSdkSettings, "enableWorkflows" | "ultracode">,
+  workflowSettings: Pick<ClaudeSdkSettings, "enableWorkflows" | "ultracode" | "env">,
 ): ClaudeSdkSettings {
-  if (typeof settings !== "string") return { ...settings, ...workflowSettings };
+  if (typeof settings !== "string") return withMergedEnv(settings, workflowSettings);
   let parsed: unknown;
   try {
     parsed = JSON.parse(settings);
@@ -114,26 +125,30 @@ export function mergeClaudeWorkflowSettings(
   if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
     throw new Error("Claude workflow policy requires settings as an object or JSON object.");
   }
-  return { ...parsed, ...workflowSettings };
+  return withMergedEnv(parsed as ClaudeSdkSettings, workflowSettings);
 }
 
 /**
  * What reaches Claude Code for ultracode: Disabled always wins (the CLI needs
  * workflows for it), then the thread's toggle, then the launch alias or mode.
+ * Automatic turns it on only for a model that offers Ultracode; unknown
+ * (`offersUltracode` undefined) keeps the mode's answer.
  */
 export function resolveClaudeUltracode(
   mode: ClaudeWorkflowMode | undefined,
   toggle: boolean | undefined,
   launchUltracode = false,
+  offersUltracode?: boolean,
 ): boolean {
   const effective = mode ?? "on-request";
-  return effective !== "disabled" && (toggle ?? (launchUltracode || effective === "automatic"));
+  const automatic = effective === "automatic" && offersUltracode !== false;
+  return effective !== "disabled" && (toggle ?? (launchUltracode || automatic));
 }
 
 /**
  * Tools that publish a document to a provider's site instead of the project:
  * Claude Code's native Artifact tool and the write tools of the claude.ai Docs
- * connector. A SpecWithCode report is a file in the project that opens in the
+ * connector. A Persi report is a file in the project that opens in the
  * app's viewer for every provider and machine; a claude.ai page opens only for
  * the account that made it. Exact names, so the connector's read tools (read,
  * query, export, guide) stay available to import a document another tool made.
@@ -174,6 +189,8 @@ export function compileClaudeWorkflowPolicy(input: {
   readonly coordinator?: boolean | undefined;
   /** The thread's Ultracode toggle; unset follows the mode. */
   readonly ultracode?: boolean | undefined;
+  /** Whether the model offers Ultracode; false keeps Automatic from turning it on. */
+  readonly offersUltracode?: boolean | undefined;
   readonly agentInstructions?: string | undefined;
   readonly responseStyle?: ResponseStyle | undefined;
   /**
@@ -226,9 +243,18 @@ export function compileClaudeWorkflowPolicy(input: {
   // An initialize-only SDK append is not inherited by workflow workers.
   // The documented CLI flag is: verified against native worker journals.
   extraArgs["append-subagent-system-prompt"] = subagentInstructions;
+  // A preset route pins its address and blanked credentials over a user
+  // settings.json env block (1513).
+  const openModelEnv = openModelSettingsEnvironment(input.environment);
   const settings = {
     enableWorkflows: mode !== "disabled",
-    ultracode: resolveClaudeUltracode(mode, input.ultracode, launchUltracode),
+    ultracode: resolveClaudeUltracode(
+      mode,
+      input.ultracode,
+      launchUltracode,
+      input.offersUltracode,
+    ),
+    ...(openModelEnv === undefined ? {} : { env: openModelEnv }),
   } satisfies ClaudeSdkSettings;
   const environment = { ...input.environment };
   if (mode === "disabled") environment.CLAUDE_CODE_DISABLE_WORKFLOWS = "1";

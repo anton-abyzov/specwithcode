@@ -1,6 +1,6 @@
 import Foundation
 
-/// Public settings for SpecWithCode Connect, read from the app's Info.plist,
+/// Public settings for Persi Connect, read from the app's Info.plist,
 /// which takes them from build settings. A build without them uses the hosted
 /// service, so no build ever lands on pairing with no way to sign in.
 public struct ConnectConfig: Sendable, Hashable {

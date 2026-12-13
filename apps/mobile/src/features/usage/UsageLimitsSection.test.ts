@@ -44,7 +44,7 @@ vi.mock("../../state/presentation", () => ({
 vi.mock("../../state/server", () => ({ serverEnvironment: { refreshProviders: null } }));
 vi.mock("../../state/use-atom-command", () => ({ useAtomCommand: () => state.refreshProviders }));
 
-import { useRefreshLimits } from "./UsageLimitsSection";
+import { AccountInstanceLabel, useRefreshLimits } from "./UsageLimitsSection";
 import { refreshUsageLimits } from "@specweave-studio/client-runtime/state/usage";
 
 beforeEach(() => {
@@ -118,4 +118,16 @@ it("does not let an older multi-environment batch clear a newer failure for the 
   bFirst.resolve({ _tag: "Success" });
   await older;
   expect(read(selected).failedLabels).toEqual(["A"]);
+});
+
+it("masks an email-shaped account label until the user reveals it", () => {
+  const read = () => {
+    state.cursor = 0;
+    return AccountInstanceLabel({ value: "alice@division.example.co.uk" });
+  };
+  const hidden = read();
+  expect(JSON.stringify(hidden)).toContain("a••••e@••••.ex••••le.co.uk");
+  expect(JSON.stringify(hidden)).not.toContain("division.example.co.uk");
+  (hidden.props as { onPress: () => void }).onPress();
+  expect(JSON.stringify(read())).toContain("alice@division.example.co.uk");
 });

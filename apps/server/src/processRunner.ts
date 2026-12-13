@@ -298,7 +298,7 @@ const runProcessCore = Effect.fn("processRunner.runProcessCore")(function* (
   requested: ProcessRunInput,
 ): Effect.fn.Return<ProcessRunOutput, ProcessRunError, Scope.Scope> {
   yield* Effect.annotateCurrentSpan("process.command", commandName(requested.command));
-  // SpecWithCode's own git gets the saved or copied GitHub token; gh is given it per call.
+  // Persi's own git gets the saved or copied GitHub token; gh is given it per call.
   const input: ProcessRunInput =
     hasGitHubSpawnToken() && /^git(?:\.exe)?$/i.test(commandName(requested.command))
       ? {

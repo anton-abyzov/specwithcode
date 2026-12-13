@@ -527,7 +527,7 @@ const routedCapture = {
   source: {
     kind: "snap-shot" as const,
     capturedAt: "2026-10-27T00:42:15.142Z",
-    appName: "SpecWithCode",
+    appName: "Persi",
     windowTitle: "Settings",
     accessibleText: "Snapshot settings",
     accessibility: {

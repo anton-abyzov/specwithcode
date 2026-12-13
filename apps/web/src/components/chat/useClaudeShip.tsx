@@ -10,19 +10,39 @@ import type {
   ThreadId,
 } from "@specweave-studio/contracts";
 import { defaultInstanceIdForDriver, ProviderDriverKind } from "@specweave-studio/contracts";
-import { useCallback, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 
+import {
+  composerDraftHasUserContent,
+  type ComposerThreadDraftState,
+} from "../../composerDraftStore";
 import { terminalEnvironment } from "../../state/terminal";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { watchClaudeShipLaunch, type ClaudeShipLaunch } from "./claudeShipLaunches";
 import { ClaudeShipDialog } from "./ClaudeShipDialog";
 import {
   buildClaudeShipTerminalCommand,
+  claudeShipLaunchFailure,
   claudeShipPermissionMode,
   claudeShipPlan,
   ClaudeShipCommandError,
   parseClaudeShipCommand,
   type ClaudeShipLine,
 } from "./claudeShip.logic";
+
+interface ClaudeShipCard {
+  /** One card's own id: a launch speaks only for the card that asked for it. */
+  readonly id: number;
+  readonly line: ClaudeShipLine;
+  readonly text: string;
+  readonly threadKey: string;
+  readonly opening: boolean;
+  readonly error: string | null;
+}
+
+let lastCardId = 0;
+/** Kept outside the view: a launch can finish after the view that started it is gone. */
+const latestCardByThread = new Map<string, number>();
 
 const CLAUDE_DRIVER = ProviderDriverKind.make("claudeAgent");
 
@@ -46,14 +66,29 @@ export interface ClaudeShipContext {
   readonly allocateTerminalId: () => string;
   /** The project's script environment, as every other thread terminal gets. */
   readonly env: Record<string, string> | undefined;
+  /** New worktree is chosen and not made yet, so the folder is still the project's own checkout. */
+  readonly worktreePending: boolean;
+  /** Adds the tab. Called only for a terminal that opened, so its attach never starts a shell. */
   readonly showTerminal: (threadTarget: ScopedThreadRef, terminalId: string) => void;
-  /** Removes a tab whose terminal did not open. */
-  readonly dropTerminal: (threadTarget: ScopedThreadRef, terminalId: string) => void;
 }
 
 /** Set by the composer each render: clears the draft once the terminal opened. */
 export interface ClaudeShipComposerHandlers {
-  clearDraft?: () => void;
+  /** Clears the draft only while it still reads `sentText`: newer text is the person's. */
+  clearDraft?: (sentText: string) => void;
+}
+
+/** True while the draft is still only the line the card took, with nothing attached since. */
+export function isUntouchedClaudeShipDraft(
+  draft: ComposerThreadDraftState | null | undefined,
+  sentText: string,
+): boolean {
+  return (
+    draft !== null &&
+    draft !== undefined &&
+    draft.prompt.trim() === sentText.trim() &&
+    !composerDraftHasUserContent({ ...draft, prompt: "" })
+  );
 }
 
 /**
@@ -70,21 +105,43 @@ export function useClaudeShip(context: ClaudeShipContext): {
   readonly dialog: ReactNode;
 } {
   const openTerminal = useAtomCommand(terminalEnvironment.open, "terminal open");
-  const [line, setLine] = useState<ClaudeShipLine | null>(null);
-  const [opening, setOpening] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  // The card belongs to the thread whose draft it took. The view is reused
+  // across threads, so a card left open is dropped when the thread changes,
+  // and its actions never run on another thread's folder, session or draft.
+  const threadKey = `${context.environmentId}\u0000${context.threadId ?? ""}`;
+  const [card, setCard] = useState<ClaudeShipCard | null>(null);
+  const shown = card !== null && card.threadKey === threadKey ? card : null;
+  const closeCard = () => setCard(null);
+  const updateCard = (id: number, change: Partial<Pick<ClaudeShipCard, "opening" | "error">>) =>
+    setCard((current) => (current?.id === id ? { ...current, ...change } : current));
   const composer = useRef<ClaudeShipComposerHandlers>({}).current;
   const sendAsWrittenRef = useRef<(() => void) | null>(null);
 
-  const intercept = useCallback((text: string, sendAsWritten: () => void) => {
-    const parsed = parseClaudeShipCommand(text);
-    if (parsed === null) return false;
-    sendAsWrittenRef.current = sendAsWritten;
-    setError(null);
-    setLine(parsed);
-    return true;
-  }, []);
-
+  const intercept = useCallback(
+    (text: string, sendAsWritten: () => void) => {
+      const parsed = parseClaudeShipCommand(text);
+      if (parsed === null) return false;
+      sendAsWrittenRef.current = sendAsWritten;
+      lastCardId += 1;
+      latestCardByThread.set(threadKey, lastCardId);
+      setCard({
+        id: lastCardId,
+        line: parsed,
+        text,
+        threadKey,
+        opening: false,
+        error: null,
+      });
+      return true;
+    },
+    [threadKey],
+  );
+  useEffect(() => {
+    // A card from another thread is gone for good, with its pending send.
+    if (card === null || card.threadKey === threadKey) return;
+    sendAsWrittenRef.current = null;
+    setCard(null);
+  }, [threadKey, card]);
   const plan = claudeShipPlan({
     cliVersion: context.cliVersion,
     interactionMode: context.interactionMode,
@@ -94,9 +151,18 @@ export function useClaudeShip(context: ClaudeShipContext): {
   });
 
   const onOpenTerminal = async () => {
+    if (shown === null) return;
+    const cardId = shown.id;
+    const setError = (error: string) => updateCard(cardId, { opening: false, error });
     const { threadId, threadTarget, cwd } = context;
     if (threadId === null || threadTarget === null || cwd === null) {
       setError("This thread has no folder to open a terminal in.");
+      return;
+    }
+    if (context.worktreePending) {
+      setError(
+        "New worktree is selected, and this thread's worktree does not exist yet. Send a first message to create it, or choose the project folder, then try again.",
+      );
       return;
     }
     if (!context.hasTerminalWriteAccess()) {
@@ -118,16 +184,19 @@ export function useClaudeShip(context: ClaudeShipContext): {
     // another thread while the terminal opens: clear the draft of the thread
     // that asked, never the one shown when the open finishes.
     const clearDraft = composer.clearDraft;
-    setOpening(true);
+    const { text: sentText, threadKey: askedFrom } = shown;
+    const { showTerminal } = context;
+    updateCard(cardId, { opening: true, error: null });
     const terminalId = context.allocateTerminalId();
-    context.showTerminal(threadTarget, terminalId);
     const result = await openTerminal({
       environmentId: context.environmentId,
       input: {
         threadId,
         terminalId,
         cwd,
-        ...(context.fallbackCwd !== null ? { fallbackCwd: context.fallbackCwd } : {}),
+        // No fallback folder: Claude must start in the thread's own checkout. When
+        // its worktree is gone the open fails and says so, rather than running
+        // /ship against the project root's branch.
         ...(context.worktreePath !== null ? { worktreePath: context.worktreePath } : {}),
         ...(context.providerInstanceId !== null
           ? { providerInstanceId: context.providerInstanceId }
@@ -136,36 +205,59 @@ export function useClaudeShip(context: ClaudeShipContext): {
         command,
       },
     });
-    setOpening(false);
+    // Every answer below goes to the card that asked. One opened since, on this
+    // thread or another, is left alone.
     if (result._tag === "Failure") {
-      context.dropTerminal(threadTarget, terminalId);
-      if (isAtomCommandInterrupted(result)) return;
+      if (isAtomCommandInterrupted(result)) {
+        updateCard(cardId, { opening: false });
+        return;
+      }
       const cause = squashAtomCommandFailure(result);
       setError(cause instanceof Error ? cause.message : "The terminal could not open.");
       return;
     }
-    clearDraft?.();
-    setLine(null);
+    // A shell that could not start still answers, with its snapshot saying so.
+    const snapshot = result.value;
+    if (snapshot.status === "error" || snapshot.status === "exited") {
+      setError(claudeShipLaunchFailure({ exitCode: snapshot.exitCode, output: snapshot.history }));
+      return;
+    }
+    // Handed to the drawer at once, so moving to another thread or leaving the
+    // view never strands the session. Only the draft waits for the start.
+    showTerminal(threadTarget, terminalId);
+    const launch: ClaudeShipLaunch = {
+      environmentId: context.environmentId,
+      threadId,
+      terminalId,
+      onStarted: () => {
+        // A newer card on this thread took the draft again: the draft is that card's.
+        if (latestCardByThread.get(askedFrom) === cardId) clearDraft?.(sentText);
+        setCard((open) => (open?.id === cardId ? null : open));
+      },
+      onFailed: setError,
+    };
+    watchClaudeShipLaunch(launch);
   };
 
   const onSendAnyway = () => {
+    if (shown === null) return;
     const sendAsWritten = sendAsWrittenRef.current;
     sendAsWrittenRef.current = null;
-    setLine(null);
+    closeCard();
     sendAsWritten?.();
   };
 
   const dialog =
-    line === null ? null : (
+    shown === null ? null : (
       <ClaudeShipDialog
         open
         onOpenChange={(next) => {
-          if (!next && !opening) setLine(null);
+          if (!next && !shown.opening) closeCard();
         }}
-        line={line}
+        line={shown.line}
         plan={plan}
-        opening={opening}
-        error={error}
+        opening={shown.opening}
+        error={shown.error}
         onOpenTerminal={() => void onOpenTerminal()}
         onSendAnyway={onSendAnyway}
       />

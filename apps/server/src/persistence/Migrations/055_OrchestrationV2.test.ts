@@ -9,11 +9,17 @@ import * as NodeSqliteClient from "@specweave-studio/shared/nodeSqliteClient";
 const layer = it.layer(Layer.mergeAll(NodeSqliteClient.layer({ filename: ":memory:" })));
 
 layer("055_OrchestrationV2", (it) => {
+  // The invariant, not a count: a migration another change adds does not fail this one,
+  // while two changes that take the same number, or leave a gap, do.
   it.effect("keeps released migrations contiguous", () =>
     Effect.sync(() => {
       assert.deepStrictEqual(
         migrationEntries.map(([id]) => id),
-        Array.from({ length: 77 }, (_, index) => index + 1),
+        Array.from({ length: migrationEntries.length }, (_, index) => index + 1),
+      );
+      assert.strictEqual(
+        new Set(migrationEntries.map(([, name]) => name)).size,
+        migrationEntries.length,
       );
     }),
   );
@@ -24,32 +30,12 @@ layer("055_OrchestrationV2", (it) => {
       yield* runMigrations({ toMigrationInclusive: 53 });
 
       const executed = yield* runMigrations();
-      assert.deepStrictEqual(executed, [
-        [54, "ProjectionThreadsAutoSettleDisabledAt"],
-        [55, "OrchestrationV2"],
-        [56, "RemoveRedundantProjectionIndexes"],
-        [57, "ScheduledTaskWebhooks"],
-        [58, "WebhookRelayDeliveries"],
-        [59, "ProjectWorkspace"],
-        [60, "ProjectContextDelivery"],
-        [61, "ProjectPlan"],
-        [62, "ProjectEnvironmentPreparations"],
-        [63, "ProjectConnections"],
-        [64, "ThreadIncrementLinks"],
-        [65, "ProjectActionRequests"],
-        [66, "ScheduledTaskRunPolicy"],
-        [67, "AuthPrincipal"],
-        [68, "ActiveTurnItemIndexes"],
-        [69, "AuthSessionProofKeyThumbprint"],
-        [70, "ThreadHistoryCompactions"],
-        [71, "HotReadPartialIndexes"],
-        [72, "RetentionHorizon"],
-        [73, "TeamRulesRecords"],
-        [74, "ShellReadIndexes"],
-        [75, "DevicePairingCreators"],
-        [76, "ScheduledTaskRunners"],
-        [77, "ScheduledTaskCopyDefinitions"],
-      ]);
+      // Every migration after 53, in order, each once.
+      assert.deepStrictEqual(
+        executed,
+        migrationEntries.filter(([id]) => id > 53).map(([id, name]) => [id, name]),
+      );
+      assert.isAtLeast(executed.length, 27);
       assert.deepStrictEqual(yield* runMigrations(), []);
 
       const migrations = yield* sql<{
@@ -61,38 +47,13 @@ layer("055_OrchestrationV2", (it) => {
         WHERE migration_id >= 48
         ORDER BY migration_id
       `;
-      assert.deepStrictEqual(migrations, [
-        { migration_id: 48, name: "ProjectionThreadBranchPullRequest" },
-        { migration_id: 49, name: "ProjectionThreadsActiveOrderKey" },
-        { migration_id: 50, name: "ProjectionThreadPullRequests" },
-        { migration_id: 51, name: "ProjectionThreadMessageContext" },
-        { migration_id: 52, name: "ProjectionThreadTitleState" },
-        { migration_id: 53, name: "PullRequestFilesViewed" },
-        { migration_id: 54, name: "ProjectionThreadsAutoSettleDisabledAt" },
-        { migration_id: 55, name: "OrchestrationV2" },
-        { migration_id: 56, name: "RemoveRedundantProjectionIndexes" },
-        { migration_id: 57, name: "ScheduledTaskWebhooks" },
-        { migration_id: 58, name: "WebhookRelayDeliveries" },
-        { migration_id: 59, name: "ProjectWorkspace" },
-        { migration_id: 60, name: "ProjectContextDelivery" },
-        { migration_id: 61, name: "ProjectPlan" },
-        { migration_id: 62, name: "ProjectEnvironmentPreparations" },
-        { migration_id: 63, name: "ProjectConnections" },
-        { migration_id: 64, name: "ThreadIncrementLinks" },
-        { migration_id: 65, name: "ProjectActionRequests" },
-        { migration_id: 66, name: "ScheduledTaskRunPolicy" },
-        { migration_id: 67, name: "AuthPrincipal" },
-        { migration_id: 68, name: "ActiveTurnItemIndexes" },
-        { migration_id: 69, name: "AuthSessionProofKeyThumbprint" },
-        { migration_id: 70, name: "ThreadHistoryCompactions" },
-        { migration_id: 71, name: "HotReadPartialIndexes" },
-        { migration_id: 72, name: "RetentionHorizon" },
-        { migration_id: 73, name: "TeamRulesRecords" },
-        { migration_id: 74, name: "ShellReadIndexes" },
-        { migration_id: 75, name: "DevicePairingCreators" },
-        { migration_id: 76, name: "ScheduledTaskRunners" },
-        { migration_id: 77, name: "ScheduledTaskCopyDefinitions" },
-      ]);
+      // The ledger records each one under its own id and name.
+      assert.deepStrictEqual(
+        migrations,
+        migrationEntries
+          .filter(([id]) => id >= 48)
+          .map(([id, name]) => ({ migration_id: id, name })),
+      );
 
       const tables = yield* sql<{ readonly name: string }>`
         SELECT name

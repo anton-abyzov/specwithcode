@@ -126,16 +126,19 @@ afterEach(async () => {
 
 it("shows the track while a Clone or Skip change compares again on Review (AC-01)", async () => {
   pointer({ method: "copy" });
-  state.handlers.copySourceStatus = () => ({ state: "ready", summary, progress: null, error: null });
+  state.handlers.copySourceStatus = () => ({
+    state: "ready",
+    summary,
+    progress: null,
+    error: null,
+  });
   const rows = [newRow("."), newRow("repos/app", { cloneAvailable: true })];
   statuses = [copyStatus("previewed", { rows }), copyStatus("previewed", { rows })];
   await mount();
   await settle();
   expect(container.querySelector('[data-slot="copy-recompare"]')).toBeNull();
   await act(async () =>
-    container
-      .querySelector<HTMLElement>(`[aria-label="Copy repos/app"]`)!
-      .click(),
+    container.querySelector<HTMLElement>(`[aria-label="Copy repos/app"]`)!.click(),
   );
   // The review stays; above it the step, the three phases and that it can run on closed.
   const panel = container.querySelector('[data-slot="copy-recompare"]')!;
@@ -151,7 +154,12 @@ it("shows the track while a Clone or Skip change compares again on Review (AC-01
 
 it("sends a Clone or Skip change still waiting when the dialog closes (AC-04)", async () => {
   pointer({ method: "copy" });
-  state.handlers.copySourceStatus = () => ({ state: "ready", summary, progress: null, error: null });
+  state.handlers.copySourceStatus = () => ({
+    state: "ready",
+    summary,
+    progress: null,
+    error: null,
+  });
   const rows = [newRow("."), newRow("repos/app", { cloneAvailable: true })];
   statuses = [copyStatus("previewed", { rows })];
   await mount();
@@ -187,9 +195,9 @@ it("shows the track stopped at Measure when the source cannot read the folder (A
   expect(track()).toBeNull();
   await act(async () => findButton(container, "Copy to Kiosk D").click());
   await settle(1100);
-  expect(container.querySelector('[data-slot="handoff-folder-copy"]')?.getAttribute("data-stage")).toBe(
-    "setup",
-  );
+  expect(
+    container.querySelector('[data-slot="handoff-folder-copy"]')?.getAttribute("data-stage"),
+  ).toBe("setup");
   expect(track()?.getAttribute("data-outcome")).toBe("failed");
   expect(track()?.getAttribute("data-phase")).toBe("measure");
   expect(container.querySelector('[role="alert"]')?.textContent).toContain(

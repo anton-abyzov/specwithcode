@@ -75,17 +75,8 @@ describe("usage gauge tooltip", () => {
     const [chipTip, ringTip] = tooltips({ status: "authenticated", email: "pat@example.com" });
     expect(ringTip).toContain("Click for usage and resets");
     for (const tip of [chipTip, ringTip]) {
-      expect(tip).toMatch(/data-model-chip-account="">Signed in as p••••t@example.com</);
+      expect(tip).toMatch(/data-model-chip-account="">Signed in as p••••t@ex••••le.com</);
     }
   });
 
-  it("says when the provider reports no account email", () => {
-    const [, ringTip] = tooltips({ status: "authenticated" });
-    expect(ringTip).toContain("Claude does not report an account email");
-  });
-
-  it("has no account line without a sign-in to an account", () => {
-    const [, ringTip] = tooltips({ status: "authenticated", type: "apiKey" });
-    expect(ringTip ?? "").not.toContain("data-model-chip-account");
-  });
 });

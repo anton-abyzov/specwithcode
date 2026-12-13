@@ -24,17 +24,13 @@ async function fixture(env: Record<string, string> = {}) {
   dirs.push(cwd);
   await Effect.runPromise(
     fs.copyFile(
-      fileURLToPath(
-        new URL("../provider/muse/fixtures/serve.cjs", import.meta.url),
-      ),
+      fileURLToPath(new URL("../provider/muse/fixtures/serve.cjs", import.meta.url)),
       join(cwd, "serve"),
     ),
   );
   await Effect.runPromise(
     fs.copyFile(
-      fileURLToPath(
-        new URL("../provider/muse/fixtures/muse-1.4.13-turn.json", import.meta.url),
-      ),
+      fileURLToPath(new URL("../provider/muse/fixtures/muse-1.4.13-turn.json", import.meta.url)),
       join(cwd, "muse-1.4.13-turn.json"),
     ),
   );

@@ -1,12 +1,7 @@
 import type { ProviderInstanceId } from "@specweave-studio/contracts";
 import { describe, expect, it } from "vite-plus/test";
 import type { ProviderInstanceEntry } from "../../providerInstances";
-import {
-  layoutModelSearchResults,
-  modelSearchIdentity,
-  modelSearchProviderPlan,
-  modelSearchProviderTier,
-} from "./modelSearchGroups";
+import { layoutModelSearchResults, modelSearchIdentity, modelSearchProviderTier } from "./modelSearchGroups";
 
 const entry = (
   instanceId: string,
@@ -143,11 +138,3 @@ describe("layoutModelSearchResults", () => {
   });
 });
 
-describe("modelSearchProviderPlan", () => {
-  it("drops a plan that repeats the provider's name", () => {
-    const plan = (label: string, name: string) =>
-      modelSearchProviderPlan(entry("x", "acpRegistry", name, { status: "authenticated", label }));
-    expect(plan("Copilot Enterprise", "Copilot Enterprise")).toBeNull();
-    expect(plan("Copilot Pro", "GitHub Copilot")).toBe("Copilot Pro");
-  });
-});

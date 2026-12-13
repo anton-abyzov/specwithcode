@@ -182,6 +182,7 @@ export function codexResetCreditsToContract(
     ...(next ? { nextExpiresAt: next.expiresAt } : {}),
     ...(nextCreditId ? { nextCreditId } : {}),
     ...(fullResetExpiries.length ? { fullResetExpiries } : {}),
+    redeemsChosenCredit: true,
   };
 }
 

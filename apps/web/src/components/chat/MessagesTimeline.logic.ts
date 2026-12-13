@@ -74,6 +74,8 @@ import {
   formatSearchToolLabel,
 } from "@specweave-studio/shared/toolActivity";
 import { isWindowsAbsolutePath } from "@specweave-studio/shared/path";
+import { foldLimitHops, sameLimitHopsRow, type LimitHopsRow } from "./limitHopGroups";
+import { mergeWakeNoticesIntoTurnFolds, type TurnFoldWake } from "./MessagesTimeline.wakeFold";
 
 function timelineEntryRunId(entry: TimelineEntry): RunId | null {
   if (entry.kind === "message") {
@@ -724,6 +726,7 @@ export interface TurnSubagentReference {
 }
 
 type MessagesTimelineRowContent =
+  | LimitHopsRow
   | {
       /**
        * The thread opened inside one long turn: its earlier steps are still on
@@ -824,6 +827,8 @@ type MessagesTimelineRowContent =
       activitySummary?: string;
       /** Concise only: the whole sentence the short label stands for, for its tooltip. */
       activityDetail?: string;
+      /** The wake notice that started this turn, merged into its fold. */
+      wake?: TurnFoldWake;
       expanded: boolean;
     } & ToolFailureCounts)
   | {
@@ -901,6 +906,8 @@ type MessagesTimelineRowContent =
       id: string;
       createdAt: string;
       htmlRender: HtmlRenderReference;
+      /** A later page in this thread has the same title: this one is an earlier version. */
+      replaced?: true;
     };
 
 export interface StableMessagesTimelineRowsState {
@@ -1721,6 +1728,25 @@ function settleSupersededReasoning(entries: ReadonlyArray<TimelineEntry>) {
   });
 }
 
+/**
+ * Reports republished under the same title: every entry but the newest of each title.
+ * An agent that revises a page calls html_render again, which stores a new page; the
+ * thread then shows the earlier ones as versions instead of as more full cards.
+ * Diagrams (`kind: "visual"`) are left alone, since a thread may hold several alike.
+ */
+export function replacedHtmlRenderEntryIds(entries: ReadonlyArray<TimelineEntry>): Set<string> {
+  const newestByTitle = new Map<string, string>();
+  const replaced = new Set<string>();
+  for (const entry of entries) {
+    if (entry.kind !== "html-render" || entry.htmlRender.kind === "visual") continue;
+    const title = entry.htmlRender.title.trim().toLowerCase();
+    const previous = newestByTitle.get(title);
+    if (previous !== undefined && previous !== entry.id) replaced.add(previous);
+    newestByTitle.set(title, entry.id);
+  }
+  return replaced;
+}
+
 export function deriveMessagesTimelineRows(input: {
   timelineEntries: ReadonlyArray<TimelineEntry>;
   latestRun?: TimelineLatestRun | null;
@@ -1778,6 +1804,7 @@ export function deriveMessagesTimelineRows(input: {
         checkpoints: input.turnDiffSummaries,
       })
     : new Map<MessageId, number>();
+  const replacedHtmlRenderIds = replacedHtmlRenderEntryIds(unfilteredEntries);
   const nextRows: MessagesTimelineRow[] = [];
   // Settled tool rows a "Used N tools" summary may fold, with the calls each stands for.
   const foldableToolEntriesByRowId = new Map<string, ReadonlyArray<WorkLogEntry>>();
@@ -2229,6 +2256,7 @@ export function deriveMessagesTimelineRows(input: {
         id: timelineEntry.id,
         createdAt: timelineEntry.createdAt,
         htmlRender: timelineEntry.htmlRender,
+        ...(replacedHtmlRenderIds.has(timelineEntry.id) ? { replaced: true as const } : {}),
       });
       continue;
     }
@@ -2451,7 +2479,7 @@ export function deriveMessagesTimelineRows(input: {
   const trailingAttached = attachTrailingToolGroupsToAssistant(
     attachCreatedThreadSummaries(nextRows, timelineEntries),
   );
-  const attached =
+  const toolActivityRows =
     detail === "verbose"
       ? trailingAttached
       : foldToolActivity(trailingAttached, {
@@ -2460,7 +2488,8 @@ export function deriveMessagesTimelineRows(input: {
           terminalMessageIds: terminalAssistantMessageIds,
           isExpanded: (groupId) => isDisclosed(input.expandedWorkGroupIds, groupId, detail),
         });
-  const result =
+  const attached = mergeWakeNoticesIntoTurnFolds(toolActivityRows);
+  const result = foldLimitHops(
     detail === "verbose"
       ? attached
       : withTurnFoldEnds(
@@ -2468,7 +2497,9 @@ export function deriveMessagesTimelineRows(input: {
           new Map(
             [...foldsByAnchorEntryId.values()].map((fold) => [fold.runId, fold.terminalEntryId]),
           ),
-        );
+        ),
+    (groupId) => isDisclosed(input.expandedWorkGroupIds, groupId, detail),
+  );
   return result.map((row, index) =>
     timelineRowIsWorkLog(row) && timelineRowIsWorkLog(result[index + 1])
       ? { ...row, continuesWorkLog: true }
@@ -2703,6 +2734,7 @@ function timelineRowIsWorkLog(row: MessagesTimelineRow | undefined): boolean {
     (row.kind === "work" ||
       row.kind === "work-toggle" ||
       row.kind === "tool-activity" ||
+      row.kind === "limit-hops" ||
       row.kind === "work-live" ||
       row.kind === "thinking")
   );
@@ -2959,11 +2991,15 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
         a.label === bf.label &&
         a.activitySummary === bf.activitySummary &&
         a.activityDetail === bf.activityDetail &&
+        a.wake?.label === bf.wake?.label &&
+        a.wake?.childThreadId === bf.wake?.childThreadId &&
         a.expanded === bf.expanded &&
         sameToolFailureCounts(a, bf)
       );
     }
 
+    case "limit-hops":
+      return sameLimitHopsRow(a, b as typeof a);
     case "tool-activity": {
       const bt = b as typeof a;
       return (
@@ -3005,7 +3041,11 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
     case "html-render": {
       // Entries rebuild on any tool update; an equal page must keep its mounted frame.
       const bh = b as typeof a;
-      return a.createdAt === bh.createdAt && htmlRenderReferencesEqual(a.htmlRender, bh.htmlRender);
+      return (
+        a.createdAt === bh.createdAt &&
+        a.replaced === bh.replaced &&
+        htmlRenderReferencesEqual(a.htmlRender, bh.htmlRender)
+      );
     }
 
     case "event":

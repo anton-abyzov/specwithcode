@@ -5,6 +5,7 @@ import {
   type OrchestrationV2DomainEvent,
   type OrchestrationV2Run,
   type OrchestrationV2ThreadProjection,
+  type OrchestrationV2TurnItem,
   type RunId,
   type ThreadId,
 } from "@specweave-studio/contracts";
@@ -67,7 +68,7 @@ export const ORPHANED_RUN_MESSAGES: Record<OrphanedRunKind, string> = {
   session_ended:
     "The provider session ended before this turn finished, so it was closed. Send a message to continue.",
   unobserved:
-    "SpecWithCode stopped receiving updates from the provider for this turn, so it was closed. Send a message to continue.",
+    "Persi stopped receiving updates from the provider for this turn, so it was closed. Send a message to continue.",
   live_silent: LIVE_SILENT_RUN_REASON,
 };
 
@@ -91,7 +92,7 @@ export interface OrphanedRunLiveState {
 
 export type OrphanedRunProjection = Pick<
   OrchestrationV2ThreadProjection,
-  "thread" | "runs" | "runtimeRequests" | "turnItems" | "subagents"
+  "thread" | "runs" | "runtimeRequests" | "turnItems" | "subagents" | "providerTurns"
 >;
 
 const isOpen = (status: string) =>
@@ -120,12 +121,57 @@ export function runActivityAtMs(
   return latest;
 }
 
+/**
+ * Antigravity can leave foreground file items open until the prompt returns.
+ * If the prompt hangs mid-reply, those items and the stream itself would
+ * shield the turn forever. Only consider this for an already silent live
+ * session with work queued behind it. Never interrupt through a Stop hold.
+ */
+function stalledOutput(projection: OrphanedRunProjection, run: OrchestrationV2Run) {
+  const queue = projection.runs.filter((candidate) => candidate.status === "queued");
+  if (queue.length === 0 || queue.some((candidate) => candidate.queueHeld)) return undefined;
+  const turn = latestProviderTurnForAttempt(projection.providerTurns, run.activeAttemptId);
+  if (turn?.status !== "running" || turn.providerThreadId !== run.providerThreadId)
+    return undefined;
+  return projection.turnItems.find(
+    (item) =>
+      item.runId === run.id &&
+      item.type === "assistant_message" &&
+      item.status === "running" &&
+      item.streaming &&
+      item.nativeItemRef?.driver === "antigravity" &&
+      item.providerTurnId === turn.id &&
+      item.providerThreadId === turn.providerThreadId &&
+      item.startedAt != null &&
+      item.text.trim().length > 0,
+  );
+}
+
 /** Whether the run waits on something that legitimately keeps it quiet. */
-function runWaitsOnSomething(projection: OrphanedRunProjection, run: OrchestrationV2Run): boolean {
+function runWaitsOnSomething(
+  projection: OrphanedRunProjection,
+  run: OrchestrationV2Run,
+  output?: OrchestrationV2TurnItem,
+): boolean {
   return (
-    projection.turnItems.some((item) => item.runId === run.id && isOpen(item.status)) ||
     projection.runtimeRequests.some((request) => request.status === "pending") ||
-    projection.subagents.some((subagent) => subagent.runId === run.id && isOpen(subagent.status))
+    projection.subagents.some((subagent) => subagent.runId === run.id && isOpen(subagent.status)) ||
+    projection.turnItems.some((item) => {
+      if (item.runId !== run.id || !isOpen(item.status)) return false;
+      if (output === undefined) return true;
+      if (item === output) return false;
+      // A later reply on this very attempt must have begun after the last
+      // file update. A concurrent tool or a different attempt still blocks.
+      return !(
+        item.status === "running" &&
+        item.providerTurnId === output.providerTurnId &&
+        item.providerThreadId === output.providerThreadId &&
+        item.nativeItemRef?.driver === "antigravity" &&
+        (item.type === "file_change" ||
+          (item.type === "dynamic_tool" && item.toolName === "Read")) &&
+        toMillis(item.updatedAt) < toMillis(output.startedAt)
+      );
+    })
   );
 }
 
@@ -177,10 +223,10 @@ export function orphanedRunKind(
       : null;
   }
   if (live.ingesting) {
-    // Alive and read, yet silent with nothing open: the provider is stuck.
+    // Only discount stalled output on a confirmed live, observed session.
     return live.sessionConfirmed === true &&
-      !runWaitsOnSomething(projection, run) &&
       quietMs >= Duration.toMillis(LIVE_SILENT_RUN_QUIET) &&
+      !runWaitsOnSomething(projection, run, stalledOutput(projection, run)) &&
       !processRunsEarlierWork(projection, run, live)
       ? "live_silent"
       : null;

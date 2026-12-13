@@ -19,6 +19,16 @@ export const ProviderSetupInput = Schema.Struct({
 });
 export type ProviderSetupInput = typeof ProviderSetupInput.Type;
 
+export const ProviderAuthLogoutInput = Schema.Struct({
+  instanceId: ProviderInstanceId,
+  /**
+   * The person confirmed the sign-out may also clear a credential store other
+   * tools on the machine share (`auth.sharedCredentialWarning`). Older servers ignore it.
+   */
+  clearShared: Schema.optionalKey(Schema.Boolean),
+});
+export type ProviderAuthLogoutInput = typeof ProviderAuthLogoutInput.Type;
+
 export const CodexAuthCallbackInput = Schema.Struct({
   authorizationUrl: Schema.String.check(Schema.isMaxLength(16_384)),
   returnUrl: Schema.String.check(Schema.isMaxLength(4_096)),
@@ -158,6 +168,12 @@ export const ProviderAuthStartInput = Schema.Struct({
   host: Schema.optionalKey(
     Schema.String.check(Schema.isMaxLength(253), Schema.isPattern(CopilotSignInHostPattern)),
   ),
+  /**
+   * Change account: start a fresh credential choice instead of reusing the
+   * credential the instance has now. Sent only to a server that advertises
+   * `auth.freshSignIn`; older servers ignore it.
+   */
+  fresh: Schema.optionalKey(Schema.Boolean),
 });
 export type ProviderAuthStartInput = typeof ProviderAuthStartInput.Type;
 

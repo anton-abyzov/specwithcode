@@ -64,7 +64,9 @@ export const handedOff = (
  * ask. `boot` is one life of the source's server over them: what the first
  * life wrote is all the next one has.
  */
-export const stage = (timings: Partial<RemoteWorkerFollower.RemoteWorkerFollowerTimingsShape> = {}) => {
+export const stage = (
+  timings: Partial<RemoteWorkerFollower.RemoteWorkerFollowerTimingsShape> = {},
+) => {
   const baseDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "swc-handoff-follower-"));
   temporary.push(baseDir);
   const target = releasedPeer(ROLES.target.environmentId);
@@ -77,7 +79,8 @@ export const stage = (timings: Partial<RemoteWorkerFollower.RemoteWorkerFollower
     setup(target.tools, timings, {
       roles: {
         ...ROLES,
-        more: options.knowsOnward === false ? [] : [{ target: machine("onward"), tools: onward.tools }],
+        more:
+          options.knowsOnward === false ? [] : [{ target: machine("onward"), tools: onward.tools }],
       },
       baseDir,
       kept,
@@ -99,4 +102,3 @@ export const follow = (row: RemoteWorkerStore.RemoteWorkerRecord) =>
   });
 
 export const keptCount = (kept: ReadonlyArray<KeptMessage>) => Effect.sync(() => kept.length);
-

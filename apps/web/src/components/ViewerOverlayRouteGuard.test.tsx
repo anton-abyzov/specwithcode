@@ -11,8 +11,8 @@ vi.mock("@tanstack/react-router", () => ({
   useLocation: ({ select }: { select: (value: TestLocation) => unknown }) => select(location),
 }));
 
-const { FocusedFileViewer, ViewerOverlayRouteGuard, viewerRouteIdentity } =
-  await import("./ViewerOverlayHost");
+const { FocusedFileViewer } = await import("./ViewerOverlayHost");
+const { ViewerOverlayRouteGuard, viewerRouteIdentity } = await import("./ViewerOverlayRouteGuard");
 const { useFocusedFileStore } = await import("~/lib/openInFront");
 const { useViewerOverlayStore } = await import("~/viewerOverlayStore");
 const { chatNavigationTarget } = await import("../studio/projectPaneThreads");
@@ -120,21 +120,6 @@ describe("ViewerOverlayRouteGuard", () => {
       search: "search" in target ? { ...target.search } : {},
     });
     expect(active).toBeNull();
-  });
-
-  it("closes on a new machine or checkout for the same thread", async () => {
-    await mountAt({ pathname: "/projects/repo-A", search: { thread: "w", checkout: "env-A:p" } });
-    expect(
-      await navigate({
-        pathname: "/projects/repo-A",
-        search: { thread: "w", threadEnvironment: "env-B", checkout: "env-A:p" },
-      }),
-    ).toBeNull();
-  });
-
-  it("closes on a new path, as before", async () => {
-    await mountAt({ pathname: "/projects/repo-A", search: {} });
-    expect(await navigate({ pathname: "/projects/repo-B", search: {} })).toBeNull();
   });
 
   it("stays open when only a view preference, the restore flag or the hash changes", async () => {

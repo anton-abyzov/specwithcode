@@ -6,10 +6,7 @@
  * standby with a delay; no machine keeps that designation or continues the
  * thread on silence.
  */
-import {
-  type HandoffIncomingReplica,
-  ThreadId,
-} from "@specweave-studio/contracts";
+import { type HandoffIncomingReplica, ThreadId } from "@specweave-studio/contracts";
 import { describe, expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 

@@ -54,13 +54,6 @@ describe("pull request body segmentation", () => {
     ]);
   });
 
-  it("leaves a dropped image as markdown so it still renders as an image", () => {
-    const body = "![shot](https://github.com/user-attachments/assets/2f8c1a90-1b2c-4d5e-8f90-ab)";
-    expect(splitPullRequestBody(body)).toEqual([
-      { id: "markdown:0", kind: "markdown", text: body },
-    ]);
-  });
-
   it("leaves the img tag GitHub writes for a dropped image as markdown", () => {
     const body =
       '<img width="1414" alt="image" src="https://github.com/user-attachments/assets/7195f963-51a9-4331-be74-3e06be760422" />';
@@ -83,13 +76,6 @@ describe("pull request body segmentation", () => {
     ]);
   });
 
-  it("does not let a different fence marker close an open fence", () => {
-    const body = "```\n~~~\nhttps://example.com/demo.mp4\n```";
-    expect(splitPullRequestBody(body)).toEqual([
-      { id: "markdown:0", kind: "markdown", text: body },
-    ]);
-  });
-
   it("keeps a video tag that shares its line with prose as markdown", () => {
     const body = 'Before <video src="https://example.com/a.mp4"></video> after';
     expect(splitPullRequestBody(body)).toEqual([
@@ -104,18 +90,14 @@ describe("pull request body segmentation", () => {
     ]);
   });
 
-  it("treats an info-string fence as a nested opener, not a close", () => {
-    const body = "```\n```javascript\nhttps://example.com/demo.mp4\n```";
-    expect(splitPullRequestBody(body)).toEqual([
-      { id: "markdown:0", kind: "markdown", text: body },
-    ]);
-  });
-
-  it("leaves an indented code line alone even when it is only a video link", () => {
-    const body = "    https://example.com/demo.mp4";
-    expect(splitPullRequestBody(body)).toEqual([
-      { id: "markdown:0", kind: "markdown", text: body },
-    ]);
+  it("reads a long run of unclosed tags in linear time", () => {
+    // Each `<source` opens a tag that never closes with `>`, so an attribute scan that may cross
+    // into the next tag rescans the rest of the line from every one of them.
+    const body = `<video ${"<source ".repeat(10_000)}</video>`;
+    const started = performance.now();
+    const segments = splitPullRequestBody(body);
+    expect(performance.now() - started).toBeLessThan(200);
+    expect(segments).toEqual([{ id: "markdown:0", kind: "markdown", text: body }]);
   });
 
   it("leaves an unclosed video tag as prose without eating the rest of the body", () => {

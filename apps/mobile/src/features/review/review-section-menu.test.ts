@@ -28,13 +28,4 @@ describe("buildReviewSectionMenu", () => {
       turns: [turn28, turn27],
     });
   });
-
-  it("keeps unavailable scopes empty while data loads", () => {
-    expect(buildReviewSectionMenu([])).toEqual({
-      workingTree: null,
-      branchChanges: null,
-      latestTurn: null,
-      turns: [],
-    });
-  });
 });

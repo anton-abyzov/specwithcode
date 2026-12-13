@@ -8,7 +8,7 @@ export const LOCK_UPSTREAM = "10f39eb9ac80c9a4b7f5097575dd2addc3b6f631";
 // A record edit is not an approval. This digest pins the reviewed closed set of
 // lock changes, so approving another one also takes a reviewed edit here.
 export const LOCK_REVIEW_SHA256 =
-  "7933abad5adfbb3a973fa561a76214c8f5c1f37044fc6bf13ccc4b13f4ae4bfb";
+  "3eae89e8c94816ceee766f46f0ed1dee9507981155a950d989a573f7340da147";
 const LOCK_REVIEW_PATH = "scripts/studio-toolchain/reviewed-lock-changes.json";
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const LAYOUT = "Pinned lock data must keep pnpm's two-space block layout";
@@ -636,9 +636,9 @@ export function auditPreservedPayloads(root, upstream) {
     const current = readFileSync(join(root, currentPath), "utf8");
     if (ownedVectors.has(currentPath)) {
       assert.doesNotMatch(current, /base64,|M33\.4509/);
-      // The current mark of assets/brand/specwithcode-mark.svg.
+      // The Persi mark of assets/brand/persi-mark-dark.svg (scripts/brand/persi-mark.mjs).
       const mark = /<path[^>]*\sd="([^"]+)"/.exec(
-        readFileSync(join(root, "assets/brand/specwithcode-mark.svg"), "utf8"),
+        readFileSync(join(root, "assets/brand/persi-mark-dark.svg"), "utf8"),
       )?.[1];
       assert.ok(mark && current.includes(mark), `Owned vector lost the brand mark: ${currentPath}`);
       continue;

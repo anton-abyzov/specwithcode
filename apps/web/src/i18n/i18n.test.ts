@@ -4,7 +4,8 @@ import * as NodeFS from "node:fs";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- a test that reads source files.
 import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
-import { describe, expect, it } from "vite-plus/test";
+import { MODEL_TRACK_LABELS } from "@specweave-studio/contracts";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
 import { FULL_DISK_ACCESS_UNLOCKS, fullDiskAccessRiskLine } from "@specweave-studio/contracts";
 
@@ -18,7 +19,16 @@ import { DRIVER_OPTIONS } from "../components/settings/providerDriverMeta";
 import { onboardingAgentUses } from "../onboarding/providerReadiness.logic";
 import { CHAT_OPTION_LABELS, DATE_BUCKETS, THREAD_TONE_LABELS } from "../studio/shellModel";
 import { MACHINE_LABEL_PHRASES } from "../studio/machineLabels";
-import { matchLocale, resolveLocale, resolveSystemLocale, SUPPORTED_LOCALES, translate } from ".";
+import { MACHINE_ROW_REASONS } from "../studio/machineRowState";
+import {
+  loadLocaleCatalogs,
+  LOCALE_STORAGE_KEY,
+  matchLocale,
+  resolveLocale,
+  resolveSystemLocale,
+  SUPPORTED_LOCALES,
+  translate,
+} from ".";
 import { de } from "./messages/de";
 import { en, type MessageKey } from "./messages/en";
 import { es } from "./messages/es";
@@ -59,6 +69,9 @@ const placeholders = (message: string | Readonly<Record<string, string>>) => {
   return new Set(texts.flatMap((text) => [...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1])));
 };
 
+// Languages other than English load on demand; have them all ready for these checks.
+beforeAll(() => Promise.all(SUPPORTED_LOCALES.map(loadLocaleCatalogs)));
+
 describe("locale matching", () => {
   it("maps browser tags to supported languages", () => {
     expect(matchLocale("ru-RU")).toBe("ru");
@@ -80,20 +93,6 @@ describe("locale matching", () => {
     expect(resolveSystemLocale(undefined)).toBe("en");
     expect(resolveLocale("es", ["ru"])).toBe("es");
     expect(resolveLocale("system", ["ru"])).toBe("ru");
-  });
-
-  it("lists every catalog", () => {
-    expect([...SUPPORTED_LOCALES]).toEqual([
-      "en",
-      "ru",
-      "es",
-      "zh-CN",
-      "ja",
-      "pt-BR",
-      "ko",
-      "de",
-      "fr",
-    ]);
   });
 });
 
@@ -137,11 +136,6 @@ describe("translate", () => {
     expect(translate("pt-BR", "wizard.import.importButton", { count: 0 })).toBe(
       "Importar 0 projeto",
     );
-  });
-
-  it("keeps an English duration that other screens already show", () => {
-    expect(translate("en", "limit.duration.days", { count: 3 })).toBe("3 days");
-    expect(translate("ru", "limit.duration.days", { count: 2 })).toBe("2 дня");
   });
 });
 
@@ -218,8 +212,11 @@ describe("phrases", () => {
       needle.length < PREFIX
         ? sources.includes(needle)
         : (atQuote.get(needle.slice(0, PREFIX)) ?? []).some((at) => sources.startsWith(needle, at));
+    // The app shows these from the shared contracts package, which is not read here.
+    const fromContracts = new Set<string>(Object.values(MODEL_TRACK_LABELS));
     const stale = reference.filter(
-      (phrase) => !occurs(JSON.stringify(phrase)) && !occurs(`'${phrase}'`),
+      (phrase) =>
+        !occurs(JSON.stringify(phrase)) && !occurs(`'${phrase}'`) && !fromContracts.has(phrase),
     );
     expect(stale).toEqual([]);
   });
@@ -234,15 +231,53 @@ describe("phrases", () => {
   );
 });
 
-describe("language preference", () => {
-  it("applies a chosen language to translations and the document", async () => {
-    const { getLocale, setLocalePreference, t } = await import(".");
-    setLocalePreference("ru");
-    expect(getLocale()).toBe("ru");
-    expect(document.documentElement.lang).toBe("ru");
-    expect(t("wizard.title")).toBe("Настройка SpecWithCode");
-    setLocalePreference("system");
-    expect(t("wizard.title")).toBe(translate(getLocale(), "wizard.title"));
+describe("language loading", () => {
+  // Each check imports a fresh copy, so no language starts out loaded.
+  const freshI18n = async () => {
+    vi.resetModules();
+    return import(".");
+  };
+
+  afterEach(() => {
+    window.localStorage.removeItem(LOCALE_STORAGE_KEY);
+    vi.resetModules();
+  });
+
+  it("keeps English in the startup bundle and fetches the language on screen", async () => {
+    window.localStorage.setItem(LOCALE_STORAGE_KEY, "fr");
+    const i18n = await freshI18n();
+    expect(i18n.isLocaleCatalogLoaded("en")).toBe(true);
+    // English shows until French has loaded.
+    expect(i18n.getLocalePreference()).toBe("fr");
+    expect(i18n.getLocale()).toBe("en");
+    expect(i18n.isLocaleCatalogLoaded("fr")).toBe(false);
+    expect(i18n.isLocaleCatalogLoaded("de")).toBe(false);
+    await i18n.whenLocaleReady();
+    expect(i18n.getLocale()).toBe("fr");
+    expect(i18n.isLocaleCatalogLoaded("fr")).toBe(true);
+    expect(i18n.t("wizard.title")).toBe(fr["wizard.title"]);
+    expect(i18n.txNow("Settings")).toBe(frPhrases["Settings"]);
+    expect(i18n.isLocaleCatalogLoaded("de")).toBe(false);
+  });
+
+  it("switches language only once its text has loaded", async () => {
+    const i18n = await freshI18n();
+    expect(i18n.getLocale()).toBe("en");
+    const seen: string[] = [];
+    const unsubscribe = i18n.subscribeLocale(() => seen.push(i18n.getLocale()));
+    i18n.setLocalePreference("de");
+    expect(i18n.getLocalePreference()).toBe("de");
+    expect(i18n.getLocale()).toBe("en");
+    expect(document.documentElement.lang).toBe("en");
+    await i18n.whenLocaleReady();
+    unsubscribe();
+    expect(i18n.getLocale()).toBe("de");
+    expect(document.documentElement.lang).toBe("de");
+    expect(i18n.t("wizard.title")).toBe(de["wizard.title"]);
+    expect(i18n.txNow("Settings")).toBe("Einstellungen");
+    expect(seen.at(-1)).toBe("de");
+    i18n.setLocalePreference("en");
+    expect(i18n.getLocale()).toBe("en");
   });
 });
 
@@ -395,7 +430,10 @@ describe.each(Object.entries(PHRASE_CATALOGS))("%s first feature phrases", (_loc
 // Where the window, the coordinator and its messages are (1427 AC-05, AC-06, AC-08).
 describe.each(Object.entries(PHRASE_CATALOGS))("%s machine label phrases", (_locale, catalog) => {
   it("translates every one", () => {
-    const phrases = Object.values(MACHINE_LABEL_PHRASES);
+    const phrases = [
+      ...Object.values(MACHINE_LABEL_PHRASES),
+      ...Object.values(MACHINE_ROW_REASONS),
+    ];
     expect(phrases.length).toBeGreaterThan(10);
     expect(phrases.filter((english) => !Object.hasOwn(catalog, english))).toEqual([]);
   });

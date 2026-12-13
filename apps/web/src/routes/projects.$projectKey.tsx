@@ -1,13 +1,15 @@
 import { createFileRoute, redirect } from "@tanstack/react-router";
-import { useCallback, useEffect } from "react";
+import { useCallback, useEffect, useMemo } from "react";
 import { ProjectWorkspace } from "../components/studio/ProjectWorkspace";
 import {
   parseProjectWorkspaceSearch,
   projectKeyMoveSearch,
   projectWorkspaceSearch,
+  type ProjectWorkspaceSearch,
 } from "../studio/projectPaneThreads";
 import type { SelectProjectThread } from "../studio/useProjectPaneSelection";
 import { useHiddenAideRoute } from "../studio/hiddenAideRoute";
+import { whiteboardRequestOf } from "../components/office/whiteboard/quickWhiteboard";
 import { useChatsProjectRoute } from "../studio/chatsProjectRoute";
 export const Route = createFileRoute("/projects/$projectKey")({
   // `?thread=<id>` is the thread open in the right panel, so links, reload and
@@ -24,10 +26,22 @@ export const Route = createFileRoute("/projects/$projectKey")({
 });
 function ProjectWorkspaceRoute() {
   const { projectKey } = Route.useParams();
-  const search = Route.useSearch();
-  const { thread, checkout, threadEnvironment, restoreThread, increment } = search;
+  // The router keeps fields that validateSearch left out, so the page reads only the parsed ones.
+  const raw = Route.useSearch();
+  const search = useMemo(() => parseProjectWorkspaceSearch({ ...raw }), [raw]);
+  const {
+    thread,
+    checkout,
+    threadEnvironment,
+    restoreThread,
+    kind,
+    status,
+    increment,
+    new: create,
+    open,
+  } = search;
   const navigate = Route.useNavigate();
-  // A hidden personal assistant (Settings → General) has no page: links, history
+  // A hidden personal assistant (Settings → Persi) has no page: links, history
   // and reloads that name it land on Overview instead. Nothing is deleted.
   const aideHidden = useHiddenAideRoute(projectKey);
   // A machine's "No project" folder holds chats; it is not a project and has no page.
@@ -50,7 +64,17 @@ function ProjectWorkspaceRoute() {
       void navigate({
         to: "/projects/$projectKey",
         params: { projectKey },
-        search: projectWorkspaceSearch(next, checkout, options?.environmentId),
+        // The page correcting its own selection leaves a whiteboard request still waiting.
+        search: options?.replace
+          ? (previous: ProjectWorkspaceSearch) => {
+              const request = parseProjectWorkspaceSearch(previous as Record<string, unknown>);
+              return {
+                ...projectWorkspaceSearch(next, checkout, options.environmentId, { kind, status }),
+                ...(request.new ? { new: request.new } : {}),
+                ...(request.open ? { open: request.open } : {}),
+              };
+            }
+          : projectWorkspaceSearch(next, checkout, options?.environmentId, { kind, status }),
         ...(options?.replace ? { replace: true } : {}),
         // A quoted passage to land on in the opened thread.
         ...(options?.hash === undefined
@@ -58,7 +82,7 @@ function ProjectWorkspaceRoute() {
           : { hash: options.hash, state: { ...options.state }, resetScroll: false }),
       });
     },
-    [navigate, projectKey, thread, checkout, threadEnvironment, restoreThread],
+    [navigate, projectKey, thread, checkout, threadEnvironment, restoreThread, kind, status],
   );
   // A link made before the repository was known names the machine and path.
   const moveProjectKey = useCallback(
@@ -71,11 +95,26 @@ function ProjectWorkspaceRoute() {
           checkout,
           threadEnvironment,
           restoreThread,
+          kind,
+          status,
           increment,
+          new: create,
+          open,
         }),
         replace: true,
       }),
-    [navigate, thread, checkout, threadEnvironment, restoreThread, increment],
+    [
+      navigate,
+      thread,
+      checkout,
+      threadEnvironment,
+      restoreThread,
+      increment,
+      create,
+      open,
+      kind,
+      status,
+    ],
   );
   const selectCheckout = useCallback(
     (key: string) => {
@@ -98,6 +137,7 @@ function ProjectWorkspaceRoute() {
       selectedThreadEnvironmentId={threadEnvironment ?? null}
       onSelectThread={selectThread}
       onProjectKeyMoved={moveProjectKey}
+      whiteboardRequest={whiteboardRequestOf(search)}
     />
   );
 }

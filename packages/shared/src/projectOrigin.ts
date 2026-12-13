@@ -11,7 +11,8 @@
 export type ProjectOrigin = "user" | "automated";
 
 export interface ProjectOriginInput {
-  readonly workspaceRoot: string;
+  /** Null for a project with no folder: only its saved origin can make it automated. */
+  readonly workspaceRoot: string | null;
   readonly workspaceSettings?:
     | {
         /** A string on the wire; a value this version does not know reads as unset. */
@@ -127,7 +128,9 @@ export function projectOrigin(project: ProjectOriginInput): ProjectOrigin {
   if (settings?.temporarySessionId !== undefined) return "automated";
   // The personal assistant is the person's own wherever its folder is.
   if (settings?.kind === "personal") return "user";
-  return isAutomatedWorkspaceRoot(project.workspaceRoot) ? "automated" : "user";
+  return project.workspaceRoot !== null && isAutomatedWorkspaceRoot(project.workspaceRoot)
+    ? "automated"
+    : "user";
 }
 
 export function isAutomatedProject(project: ProjectOriginInput): boolean {
@@ -147,6 +150,8 @@ export function isUnattendedProject(project: ProjectOriginInput): boolean {
   const settings = project.workspaceSettings;
   if (settings?.origin === "automated" || settings?.temporarySessionId !== undefined) return true;
   return (
-    !isAppScratchFolder(project.workspaceRoot) && isAppOrTemporaryFolder(project.workspaceRoot)
+    project.workspaceRoot !== null &&
+    !isAppScratchFolder(project.workspaceRoot) &&
+    isAppOrTemporaryFolder(project.workspaceRoot)
   );
 }

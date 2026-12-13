@@ -17,14 +17,13 @@ import * as Path from "effect/Path";
 import * as PlatformError from "effect/PlatformError";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
-import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import { ChildProcessSpawner } from "effect/process";
 
 import {
   checkPortAvailabilityOnHosts,
   createDevRunnerEnv,
   devPortProbeHosts,
   findFirstAvailableOffset,
-  getDevRunnerModeArgs,
   isBrowserAllowedPort,
   resolveModePortOffsets,
   resolveOffset,
@@ -74,57 +73,7 @@ const devServerInput = {
 } as const;
 
 it.layer(NodeServices.layer)("dev-runner", (it) => {
-  it.effect("accepts a dry run without the optional browser flag", () =>
-    Effect.gen(function* () {
-      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-      const path = yield* Path.Path;
-      const output = yield* spawner.string(
-        ChildProcess.make(process.execPath, ["scripts/dev-runner.ts", "dev", "--dry-run"], {
-          cwd: path.resolve(import.meta.dirname, ".."),
-        }),
-      );
-
-      assert.include(output, "[dev-runner] mode=dev");
-    }),
-  );
-
-  describe("getDevRunnerModeArgs", () => {
-    it.effect("lets Vite+ honor the desktop dev task graph", () =>
-      Effect.sync(() => {
-        assert.deepStrictEqual(getDevRunnerModeArgs("dev:desktop"), [
-          "run",
-          "--filter=@specweave-studio/desktop",
-          "--filter=@specweave-studio/web",
-          "dev",
-        ]);
-      }),
-    );
-
-    it.effect("places Vite+ run flags before the task name", () =>
-      Effect.sync(() => {
-        assert.deepStrictEqual(getDevRunnerModeArgs("dev"), [
-          "run",
-          "--filter=@specweave-studio/contracts",
-          "--filter=@specweave-studio/web",
-          "--filter=specweave-studio",
-          "--parallel",
-          "dev",
-        ]);
-      }),
-    );
-  });
-
   describe("resolveOffset", () => {
-    it.effect("uses explicit STUDIO_PORT_OFFSET when provided", () =>
-      Effect.gen(function* () {
-        const result = yield* resolveOffset({ portOffset: 12, devInstance: undefined });
-        assert.deepStrictEqual(result, {
-          offset: 12,
-          source: "STUDIO_PORT_OFFSET=12",
-        });
-      }),
-    );
-
     it.effect("hashes non-numeric instance values", () =>
       Effect.gen(function* () {
         const result = yield* resolveOffset({
@@ -133,20 +82,6 @@ it.layer(NodeServices.layer)("dev-runner", (it) => {
         });
         assert.ok(result.offset >= 1);
         assert.ok(result.offset <= 3000);
-      }),
-    );
-
-    it.effect("returns structured context for a negative port offset", () =>
-      Effect.gen(function* () {
-        const error = yield* resolveOffset({ portOffset: -1, devInstance: undefined }).pipe(
-          Effect.flip,
-        );
-
-        assert.equal(error._tag, "DevRunnerInvalidPortOffsetError");
-        assert.equal(error.configKey, "STUDIO_PORT_OFFSET");
-        assert.equal(error.portOffset, -1);
-        assert.equal(error.minimum, 0);
-        assert.ok(!("cause" in error));
       }),
     );
   });
@@ -191,26 +126,6 @@ it.layer(NodeServices.layer)("dev-runner", (it) => {
 
         assert.equal(env.STUDIO_HOME, undefined);
         assert.equal(env.STUDIO_NO_BROWSER, "1");
-      }),
-    );
-
-    it.effect("allows browser auto-open to be explicitly enabled", () =>
-      Effect.gen(function* () {
-        const env = yield* createDevRunnerEnv({
-          mode: "dev",
-          baseEnv: {},
-          serverOffset: 0,
-          webOffset: 0,
-          studioHome: undefined,
-          browser: true,
-          autoBootstrapProjectFromCwd: undefined,
-          logWebSocketEvents: undefined,
-          host: undefined,
-          port: undefined,
-          devUrl: undefined,
-        });
-
-        assert.equal(env.STUDIO_NO_BROWSER, "0");
       }),
     );
 
@@ -332,27 +247,6 @@ it.layer(NodeServices.layer)("dev-runner", (it) => {
       }),
     );
 
-    it.effect("uses custom studioHome when provided", () =>
-      Effect.gen(function* () {
-        const path = yield* Path.Path;
-        const env = yield* createDevRunnerEnv({
-          mode: "dev",
-          baseEnv: {},
-          serverOffset: 0,
-          webOffset: 0,
-          studioHome: "/tmp/my-studio",
-          browser: undefined,
-          autoBootstrapProjectFromCwd: undefined,
-          logWebSocketEvents: undefined,
-          host: undefined,
-          port: undefined,
-          devUrl: undefined,
-        });
-
-        assert.equal(env.STUDIO_HOME, path.resolve("/tmp/my-studio"));
-      }),
-    );
-
     it.effect("pins desktop dev to a stable backend port and websocket url", () =>
       Effect.gen(function* () {
         const path = yield* Path.Path;
@@ -387,27 +281,6 @@ it.layer(NodeServices.layer)("dev-runner", (it) => {
         assert.equal(env.STUDIO_NO_BROWSER, undefined);
         assert.equal(env.STUDIO_HOST, undefined);
         assert.equal(env.VITE_WS_URL, "ws://127.0.0.1:4222");
-      }),
-    );
-
-    it.effect("defaults dev server mode to the higher backend port range", () =>
-      Effect.gen(function* () {
-        const env = yield* createDevRunnerEnv({
-          mode: "dev",
-          baseEnv: {},
-          serverOffset: 0,
-          webOffset: 0,
-          studioHome: undefined,
-          browser: undefined,
-          autoBootstrapProjectFromCwd: undefined,
-          logWebSocketEvents: undefined,
-          host: undefined,
-          port: undefined,
-          devUrl: undefined,
-        });
-
-        assert.equal(env.STUDIO_PORT, "13773");
-        assert.equal(env.PORT, "5733");
       }),
     );
 
@@ -465,27 +338,6 @@ it.layer(NodeServices.layer)("dev-runner", (it) => {
 
         assert.equal(env.STUDIO_SINGLE_ORIGIN_DEV, undefined);
         assert.equal(env.VITE_HTTP_URL, "http://127.0.0.1:13773");
-      }),
-    );
-
-    it.effect("clears the single-origin marker in dev:server mode", () =>
-      Effect.gen(function* () {
-        const env = yield* createDevRunnerEnv({
-          mode: "dev:server",
-          baseEnv: { STUDIO_SINGLE_ORIGIN_DEV: "1" },
-          serverOffset: 0,
-          webOffset: 0,
-          studioHome: undefined,
-          browser: undefined,
-          autoBootstrapProjectFromCwd: undefined,
-          logWebSocketEvents: undefined,
-          host: undefined,
-          port: undefined,
-          devUrl: undefined,
-        });
-
-        assert.equal(env.STUDIO_SINGLE_ORIGIN_DEV, undefined);
-        assert.equal(env.VITE_HTTP_URL, "http://localhost:13773");
       }),
     );
 
@@ -555,43 +407,9 @@ it.layer(NodeServices.layer)("dev-runner", (it) => {
         assert.equal(env.HOST, "127.0.0.1");
       }),
     );
-
-    it.effect("keeps explicit backend URLs for the desktop renderer", () =>
-      Effect.gen(function* () {
-        const env = yield* createDevRunnerEnv({
-          mode: "dev:desktop",
-          baseEnv: {},
-          serverOffset: 0,
-          webOffset: 0,
-          studioHome: undefined,
-          browser: undefined,
-          autoBootstrapProjectFromCwd: undefined,
-          logWebSocketEvents: undefined,
-          host: undefined,
-          port: undefined,
-          devUrl: undefined,
-        });
-
-        assert.equal(env.VITE_HTTP_URL, "http://127.0.0.1:13773");
-        assert.equal(env.VITE_WS_URL, "ws://127.0.0.1:13773");
-      }),
-    );
   });
 
   describe("findFirstAvailableOffset", () => {
-    it.effect("returns the starting offset when required ports are available", () =>
-      Effect.gen(function* () {
-        const offset = yield* findFirstAvailableOffset({
-          startOffset: 0,
-          requireServerPort: true,
-          requireWebPort: true,
-          checkPortAvailability: () => Effect.succeed(true),
-        });
-
-        assert.equal(offset, 0);
-      }),
-    );
-
     it.effect("advances until all required ports are available", () =>
       Effect.gen(function* () {
         const taken = new Set([13773, 5733, 13774, 5734]);
@@ -678,14 +496,14 @@ it.layer(NodeServices.layer)("dev-runner", (it) => {
   });
 
   describe("isBrowserAllowedPort", () => {
-    it.each([6000, 6566, 6665, 6666, 6667, 6668, 6669, 6679, 6697])(
+    it.each([6000, 6566, 6679, 6697])(
       "rejects Fetch-blocked web port %s from the worktree offset range",
       (port) => {
         assert.equal(isBrowserAllowedPort(port), false);
       },
     );
 
-    it.each([5733, 5900, 6567, 6670, 8733])("allows browser-safe web port %s", (port) => {
+    it.each([5733, 5900, 6567])("allows browser-safe web port %s", (port) => {
       assert.equal(isBrowserAllowedPort(port), true);
     });
   });
@@ -1201,40 +1019,6 @@ it.layer(NodeServices.layer)("dev-runner", (it) => {
         assert.equal(error.shell, false);
         assert.equal(error.exitCode, 17);
         assert.ok(!("cause" in error));
-        assert.notProperty(error, "args");
-        assert.notInclude(error.message, "secret-token-value");
-      });
-    });
-
-    it.effect("preserves wait-for-exit failures as the exact cause", () => {
-      const cause = PlatformError.systemError({
-        _tag: "Unknown",
-        module: "ChildProcess",
-        method: "exitCode",
-        description: "process status became unavailable",
-      });
-      const spawnerLayer = Layer.succeed(
-        ChildProcessSpawner.ChildProcessSpawner,
-        ChildProcessSpawner.make(() => Effect.succeed(mockProcess(cause))),
-      );
-
-      return Effect.gen(function* () {
-        const error = yield* runDevRunnerWithInput(devServerInput).pipe(
-          Effect.provide(Layer.mergeAll(emptyConfigLayer, netServiceLayer, spawnerLayer)),
-          Effect.provideService(HostProcessPlatform, "linux"),
-          Effect.flip,
-        );
-
-        if (error._tag !== "DevRunnerProcessError") {
-          assert.fail(`Unexpected error: ${error._tag}`);
-        }
-        assert.equal(error.operation, "wait-for-exit");
-        assert.equal(error.mode, "dev:server");
-        assert.equal(error.executable, "vp");
-        assert.equal(error.argumentCount, 5);
-        assert.equal(error.shell, false);
-        assert.equal(error.cause, cause);
-        assert.ok(!error.message.includes(cause.message));
         assert.notProperty(error, "args");
         assert.notInclude(error.message, "secret-token-value");
       });

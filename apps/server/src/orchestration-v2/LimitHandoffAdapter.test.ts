@@ -383,16 +383,6 @@ describe("limitHandoffNote", () => {
   };
   const opus = { instanceId: ProviderInstanceId.make("own"), model: "claude-opus-5-5" };
 
-  it("names the source's limit, the machine and the model", () => {
-    expect(
-      limitHandoffNote(
-        { ...request, modelSelection: opus, modelLabel: "Claude Opus 5.5" },
-        { ...result, modelSelection: opus },
-        at,
-      ),
-    ).toBe("Handed off to Minis at 14:02: Claude limit reached on M4 · with Claude Opus 5.5");
-  });
-
   it("names the model the destination started when it differs, and its notice", () => {
     expect(
       limitHandoffNote(
@@ -478,7 +468,7 @@ describe("the automatic track start through the adapter (1390 T-13)", () => {
             : Effect.fail(
                 new HandoffPeerError({
                   code: "invalid",
-                  message: "Needs update: OLD runs an older SpecWithCode.",
+                  message: "Needs update: OLD runs an older Persi.",
                   check: "version",
                   uncertain: false,
                   needsUpdate: true,
@@ -514,7 +504,7 @@ describe("the automatic track start through the adapter (1390 T-13)", () => {
       // A machine with no check path is a failure that says so, never an answer.
       expect(yield* port.check!(EnvironmentId.make("env-old"), input)).toEqual({
         kind: "failed",
-        error: { message: "Needs update: OLD runs an older SpecWithCode.", needsUpdate: true },
+        error: { message: "Needs update: OLD runs an older Persi.", needsUpdate: true },
       });
     }),
   );

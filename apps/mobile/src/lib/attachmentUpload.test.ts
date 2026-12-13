@@ -144,10 +144,6 @@ const documentPickedImage = {
 } as const satisfies DraftComposerAttachment;
 
 describe("validateDraftFileAttachments", () => {
-  it("allows legacy image-only sends without server config", () => {
-    expect(validateDraftFileAttachments({ attachments: [image], serverConfig: null })).toBeNull();
-  });
-
   it("blocks files while config is unknown or file uploads are unsupported", () => {
     expect(validateDraftFileAttachments({ attachments: [file], serverConfig: null })).toBe(
       "Server attachment support is still loading.",

@@ -240,7 +240,7 @@ export const FolderCopyOffer = Schema.Struct({
   sourceEnvironmentId: EnvironmentId,
   sourceProjectId: ProjectId,
   sourceUrl: bounded(2048),
-  /** The source's SpecWithCode Connect address, tried when `sourceUrl` does not answer. */
+  /** The source's Persi Connect address, tried when `sourceUrl` does not answer. */
   sourceConnectUrl: Schema.optional(bounded(2048)),
   sourceMachine: bounded(200),
   token: bounded(4096),
@@ -336,6 +336,12 @@ export const FolderCopyApproveInput = Schema.Struct({
   operationId: MachineHandoffOperationId,
   withoutSecrets: Schema.optional(Schema.Boolean),
   expectedSecrets: Schema.optional(Schema.Array(bounded(4096)).check(Schema.isMaxLength(500))),
+  /**
+   * The `previewRevision` of the status the person approved from. The destination refuses
+   * the approval when its preview changed since. Older windows omit it and older
+   * destinations ignore it: those approvals stay unbound, as before.
+   */
+  previewRevision: Schema.optional(bounded(128)),
 });
 export type FolderCopyApproveInput = typeof FolderCopyApproveInput.Type;
 export const FolderCopyCancelInput = Schema.Struct({
@@ -491,6 +497,14 @@ export const FolderCopyStatus = Schema.Struct({
     }),
   ),
   disk: Schema.NullOr(Schema.Struct({ needed: count, free: count })),
+  /** Identity of the preview shown, only while previewed; approve names it. Older destinations omit it. */
+  previewRevision: Schema.optional(bounded(128)),
+  /**
+   * Identity of the destination contents the preview compared against, only while previewed.
+   * It moves when anything there changes and not when a choice does, so a "Replace all"
+   * click approves only the contents it saw. Older destinations omit it.
+   */
+  destinationRevision: Schema.optional(bounded(128)),
   rows: Schema.Array(FolderCopyRow),
   totals: Schema.NullOr(
     Schema.Struct({
@@ -527,7 +541,7 @@ export const FolderCopyStatus = Schema.Struct({
     ),
   ),
   /**
-   * Which route the file bytes took: the local network, SpecWithCode Connect, or both
+   * Which route the file bytes took: the local network, Persi Connect, or both
    * after a switch. Byte counts only; no address ever reaches a window.
    */
   transport: Schema.optional(
@@ -591,10 +605,10 @@ export class FolderCopyError extends Schema.TaggedError<FolderCopyError>()("Fold
       busy: "Finish active work in this project before moving it.",
       invalid: "The copy request is invalid.",
       no_private_url:
-        "This machine has no private tailnet address or SpecWithCode Connect address yet. Turn on remote access for it in Settings > Machines, then try again.",
+        "This machine has no private tailnet address or Persi Connect address yet. Turn on remote access for it in Settings > Machines, then try again.",
       unreachable: "The source machine stopped answering. Check that both machines are online.",
       outdated_source:
-        "The source machine runs an older SpecWithCode without folder copy. Update it first.",
+        "The source machine runs an older Persi without folder copy. Update it first.",
       unauthorized: "The source no longer accepts this copy. Start it again.",
       wrong_machine: "The source address answered for a different machine.",
       refused: "The copy was refused.",

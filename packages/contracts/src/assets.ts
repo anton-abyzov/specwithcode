@@ -118,8 +118,21 @@ export const AssetImageDimensions = Schema.Struct({
 });
 export type AssetImageDimensions = typeof AssetImageDimensions.Type;
 
+/**
+ * Where a host's signed URLs may point. A remote host answers asset and upload requests, and
+ * the client resolves the answer against that host's origin, so anything but a path on the
+ * host's own route (another origin, `//host`, `data:`, a dot segment) would send the request or
+ * the upload somewhere else. A token is dot-joined `[\w-]` runs; a file name is one segment that
+ * is not made of dots, plain or percent-encoded.
+ */
+const SIGNED_ASSET_PATH = /^\/api\/assets\/[\w-]+(?:\.[\w-]+)*\/(?!(?:\.|%2[eE])+$)[^/\\?#\s]+$/;
+const SIGNED_UPLOAD_PATH = /^\/api\/attachments\/upload\/[\w-]+(?:\.[\w-]+)*$/;
+
 export const AssetCreateUrlResult = Schema.Struct({
-  relativeUrl: TrimmedNonEmptyString.check(Schema.isMaxLength(4096)),
+  relativeUrl: TrimmedNonEmptyString.check(
+    Schema.isMaxLength(4096),
+    Schema.isPattern(SIGNED_ASSET_PATH),
+  ),
   expiresAt: Schema.Number,
   sourcePath: Schema.optional(
     TrimmedNonEmptyString.check(Schema.isMaxLength(ASSET_PATH_MAX_LENGTH)),
@@ -151,15 +164,42 @@ const FileAttachmentCreateUploadUrlInput = Schema.Struct({
   ),
 });
 
-export const AttachmentCreateUploadUrlInput = Schema.Union([
+export const PersistentAttachmentUploadInput = Schema.Union([
   ImageAttachmentCreateUploadUrlInput,
   FileAttachmentCreateUploadUrlInput,
+]);
+export const AttachmentCreateUploadUrlInput = Schema.Union([
+  PersistentAttachmentUploadInput,
+  // Never stage recordings as reusable chat attachments.
+  Schema.Struct({
+    type: Schema.Literal("audio"),
+    consent: Schema.Literal(true),
+    name: Schema.Literal("memo.m4a"),
+    mimeType: Schema.Literal("audio/mp4"),
+    sizeBytes: NonNegativeInt.check(
+      Schema.isGreaterThanOrEqualTo(1),
+      Schema.isLessThanOrEqualTo(10 * 1024 * 1024),
+    ),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("video"),
+    consent: Schema.Literal(true),
+    name: Schema.Literal("memo.mov"),
+    mimeType: Schema.Literals(["video/mp4", "video/quicktime"]),
+    sizeBytes: NonNegativeInt.check(
+      Schema.isGreaterThanOrEqualTo(1),
+      Schema.isLessThanOrEqualTo(50 * 1024 * 1024),
+    ),
+  }),
 ]);
 export type AttachmentCreateUploadUrlInput = typeof AttachmentCreateUploadUrlInput.Type;
 
 export const AttachmentCreateUploadUrlResult = Schema.Struct({
   attachmentId: TrimmedNonEmptyString.check(Schema.isMaxLength(256)),
-  relativeUrl: TrimmedNonEmptyString.check(Schema.isMaxLength(4096)),
+  relativeUrl: TrimmedNonEmptyString.check(
+    Schema.isMaxLength(4096),
+    Schema.isPattern(SIGNED_UPLOAD_PATH),
+  ),
   expiresAt: Schema.Number,
 });
 export type AttachmentCreateUploadUrlResult = typeof AttachmentCreateUploadUrlResult.Type;

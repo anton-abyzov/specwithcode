@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - apps/ios/**
+      - packages/shared/src/threadList.cases.json
       - .github/workflows/ios-device-layout.yml
   workflow_dispatch:
 
@@ -75,9 +76,9 @@ jobs:
             -destination 'generic/platform=iOS Simulator' -derivedDataPath build/DerivedData \
             CODE_SIGNING_ALLOWED=NO build > build.log 2>&1 || { grep -E "error:|BUILD FAILED" build.log | tail -40; exit 1; }
 
-      - name: Width class tests
+      - name: Width class and thread attention tests
         working-directory: apps/ios/SWCKit
-        run: swift test --filter "LayoutClassTests|ChatKindTests|ConnectTests|ConnectEngineTests|PhoneRemoval"
+        run: swift test --filter "LayoutClassTests|ChatKindTests|ConnectTests|ConnectEngineTests|PhoneRemoval|NotificationReconcileTests|DeliveredNotificationsTests|ThreadListCasesTests|SidebarSelectionTests|OverviewSpeechTests|FleetRowTests|WatchBridgeTests|ActivityTests|LogicTests|ModelChoicesTests|ThreadIdentityTests"
 
       - name: Layout tests at every phone width
         id: layout

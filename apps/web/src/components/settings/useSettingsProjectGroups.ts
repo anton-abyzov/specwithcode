@@ -1,7 +1,10 @@
 import { useMemo } from "react";
 
 import { useClientSettings } from "../../hooks/useSettings";
-import { isDesktopLocalConnectionTarget, isWslConnectionTarget } from "../../connection/desktopLocal";
+import {
+  isDesktopLocalConnectionTarget,
+  isWslConnectionTarget,
+} from "../../connection/desktopLocal";
 import { selectProjectGroupingSettings } from "../../logicalProject";
 import { buildSidebarProjectSnapshots } from "../../sidebarProjectGrouping";
 import { useEnvironments, usePrimaryEnvironmentId } from "../../state/environments";

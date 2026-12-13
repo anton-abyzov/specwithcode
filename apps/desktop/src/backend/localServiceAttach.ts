@@ -167,15 +167,15 @@ export function embeddedBackendRefusal(input: {
 }): string | null {
   const samePort = input.services.find((service) => service.port === input.port);
   if (samePort !== undefined) {
-    return `port ${input.port} belongs to the installed SpecWithCode service for ${samePort.stateDir}`;
+    return `port ${input.port} belongs to the installed Persi service for ${samePort.stateDir}`;
   }
   const sameHome = input.services.find((service) => service.stateDir === input.stateDir);
   if (sameHome !== undefined) {
-    return `the installed SpecWithCode service owns ${sameHome.stateDir}; a second server would write the same store`;
+    return `the installed Persi service owns ${sameHome.stateDir}; a second server would write the same store`;
   }
   const elsewhere = input.defaultHome ? input.services[0] : undefined;
   if (elsewhere !== undefined) {
-    return `the installed SpecWithCode service keeps your projects in ${elsewhere.stateDir}; a server on ${input.stateDir} would show none of them`;
+    return `the installed Persi service keeps your projects in ${elsewhere.stateDir}; a server on ${input.stateDir} would show none of them`;
   }
   return null;
 }
@@ -251,10 +251,20 @@ export function resolveServiceCliCommand(input: {
   const executable = input.executable ?? argv[0];
   if (!executable || !input.exists(executable)) return null;
 
+  // A packaged Electron server is named after the app. Its first script
+  // can be a --require preload, which is not a CLI entry point.
+  const entry = argv
+    .slice(1)
+    .find((arg) => /[\\/]apps[\\/]server[\\/]dist[\\/]bin\.mjs$/.test(arg));
+  if (entry) {
+    return input.exists(entry) ? { command: executable, args: [entry], viaRuntime: true } : null;
+  }
   if (NODE_LIKE.test(executable)) {
     const script = argv.slice(1).find((arg) => SCRIPT_ENTRY.test(arg) && input.exists(arg));
     return script ? { command: executable, args: [script], viaRuntime: true } : null;
   }
+  // Never run an unidentified GUI executable with bare "pair" arguments.
+  if (!/(?:^|[\\/])specweave-studio(?:\.exe)?$/i.test(executable)) return null;
   return { command: executable, args: [], viaRuntime: false };
 }
 

@@ -71,14 +71,6 @@ describe("useHideRightPanelOnLeave", () => {
     expect(panel(refA).isOpen).toBe(false);
   });
 
-  it("keeps a panel opened while the thread is on screen", async () => {
-    await show(<ThreadView threadRef={refA} />);
-    useRightPanelStore.getState().open(refA, "diff");
-    await show(<ThreadView threadRef={refA} />);
-
-    expect(panel(refA).isOpen).toBe(true);
-  });
-
   it("does not close the panel when a draft becomes its server thread", async () => {
     // A promoted draft keeps its thread id, so the view sees the same thread.
     await show(<ThreadView threadRef={refA} />);

@@ -1,9 +1,11 @@
 import { renderRich } from "../../i18n/rich";
 import { useTx } from "../../i18n";
 import { formatStorageFreeSpace, type StorageHomeUsage } from "@specweave-studio/contracts";
+import { Link } from "@tanstack/react-router";
 
 import { formatRelativeTimeLabel } from "../../timestampFormat";
 import { useCleanOldAppVersions } from "../../lib/oldAppVersions";
+import { storageReclaimLink, storageReclaimShown } from "../../lib/storageReclaim";
 import { homeUsagePartLabel, oldAppVersionsBytesOf } from "../LowDiskSpaceBanner.logic";
 import { Button } from "../ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
@@ -83,6 +85,8 @@ export function AppFolderUsage() {
             label: environment.label,
             usage,
             oldAppVersionsBytes: canClean ? oldAppVersionsBytesOf(usage) : undefined,
+            // Only a machine that shows the Reclaim view gets a link to it.
+            reclaim: storageReclaimShown(environment),
           },
         ];
   });
@@ -93,7 +97,7 @@ export function AppFolderUsage() {
         description="Measured a few minutes after the app starts, then every six hours."
       />
     );
-  return measured.map(({ environmentId, label, usage, oldAppVersionsBytes }) => (
+  return measured.map(({ environmentId, label, usage, oldAppVersionsBytes, reclaim }) => (
     <SettingsRow
       key={`${label}:${usage.path}`}
       control={
@@ -117,11 +121,21 @@ export function AppFolderUsage() {
           : `App folder size: ${formatStorageFreeSpace(usage.totalBytes)}`
       }
       status={
-        usage.level === "large"
-          ? "Over the warning size"
-          : usage.level === "growing"
-            ? "Growing fast"
-            : undefined
+        usage.level === "large" ? (
+          reclaim ? (
+            <Link
+              {...storageReclaimLink(environmentId)}
+              className="underline underline-offset-2"
+              data-storage-reclaim-link=""
+            >
+              Over the warning size
+            </Link>
+          ) : (
+            "Over the warning size"
+          )
+        ) : usage.level === "growing" ? (
+          "Growing fast"
+        ) : undefined
       }
       description={
         <>

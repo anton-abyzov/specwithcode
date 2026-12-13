@@ -2,9 +2,11 @@ import {
   AcpRegistryOperationError,
   AcpRegistrySettings,
   ProviderInstanceId,
+  ProviderSetupError,
 } from "@specweave-studio/contracts";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
@@ -18,6 +20,8 @@ import {
   applyAcpRegistryAvailableCommands,
   applyAcpRegistryLiveConfiguration,
   buildCheckedAcpRegistrySnapshot,
+  COPILOT_NO_MODELS_MESSAGE,
+  probeWhenFree,
   withLastProbedSignOut,
   withCopilotLogin,
   resolveCopilotLogin,
@@ -32,6 +36,7 @@ import {
 } from "./AcpRegistryDriver.ts";
 import { makeCachedCopilotUsageLimits } from "../copilotUsageLimits.ts";
 import * as ServerSettings from "../../serverSettings.ts";
+import { clearAcpRegistryInstanceCredential } from "../acp/AcpRegistryCredentialSettings.ts";
 
 const decodeSettings = Schema.decodeSync(AcpRegistrySettings);
 const identity = {
@@ -137,6 +142,17 @@ describe("acpRegistrySnapshotReadiness", () => {
     expect(provider.iconUrl).toBe(
       "https://cdn.agentclientprotocol.com/registry/v1/latest/github-copilot-cli.svg",
     );
+    // Copilot opened a session but listed nothing: the picker must be able to say why.
+    expect(provider.models.map((model) => model.slug)).toEqual(["default"]);
+    expect(provider.noModelsReason).toBe(COPILOT_NO_MODELS_MESSAGE);
+    expect(provider.message).toBeUndefined();
+    const live = (models: ReadonlyArray<{ value: string; name: string }>) =>
+      applyAcpRegistryLiveConfiguration(
+        provider,
+        { currentModelId: undefined, models, configOptions: [] } as never,
+        { customModels: [], agentId: "github-copilot-cli" },
+      ).noModelsReason;
+    expect(live([])).toBe(COPILOT_NO_MODELS_MESSAGE);
   });
 
   it("refuses Copilot identity advertised by another agent", () => {
@@ -278,6 +294,7 @@ describe("acpRegistrySnapshotReadiness", () => {
         skills: [],
       },
     });
+    expect(snapshot.noModelsReason).toBeUndefined();
     expect(snapshot.auth.status).toBe("unknown");
     expect(snapshot.setup?.canAuthenticate).toBe(true);
     expect(
@@ -336,7 +353,8 @@ describe("acpRegistrySnapshotReadiness", () => {
     ).toMatchObject({
       auth: { status: "unknown", canLogout: true },
       nativeSessions: { canList: true, canLoad: true, canResume: true },
-      models: [{ slug: "live-model", isDefault: true }],
+      // The probed catalog stays the list; a session cannot replace it.
+      models: [{ slug: "probe-model", isDefault: true }],
     });
   });
 
@@ -386,7 +404,12 @@ describe("acpRegistrySnapshotReadiness", () => {
         },
         { customModels: [], agentId: "gemini" },
       ),
-    ).toEqual([["gemini-4-argon", false], ["gemini-4-carbon", false], ["gemini-4-neon", false], ["gemini-4-hydrogen", false]]);
+    ).toEqual([
+      ["gemini-4-argon", false],
+      ["gemini-4-carbon", false],
+      ["gemini-4-neon", false],
+      ["gemini-4-hydrogen", false],
+    ]);
     expect(
       slugs(geminiCatalog, {
         customModels: ["gemini-4-argon"],
@@ -478,7 +501,14 @@ describe("acpRegistrySnapshotReadiness", () => {
         customModels: [],
         agentId: "gemini",
       }).models.map((model) => model.slug),
-    ).toEqual(["auto", "gemini-3.8-flash", "gemini-4-argon", "gemini-4-carbon", "gemini-4-neon", "gemini-4-hydrogen"]);
+    ).toEqual([
+      "auto",
+      "gemini-3.8-flash",
+      "gemini-4-argon",
+      "gemini-4-carbon",
+      "gemini-4-neon",
+      "gemini-4-hydrogen",
+    ]);
   });
 
   it("maps registry inspection status to provider readiness", () => {
@@ -1049,14 +1079,82 @@ describe("acpRegistryInstalledCommand", () => {
   });
 });
 
-describe("acpRegistrySnapshotReadiness for a missing command", () => {
-  it("answers a local command that is not found as not installed and failed", () => {
-    expect(
-      acpRegistrySnapshotReadiness({
-        status: "missing_runner",
-        version: null,
-        distribution: "local",
-      }),
-    ).toMatchObject({ installed: false, status: "error" });
-  });
+it.effect("runs a probe the agent was too busy for once it is free", () =>
+  Effect.gen(function* () {
+    let calls = 0;
+    const probe = Effect.sync(() => (++calls < 3 ? Option.none<string>() : Option.some("read")));
+    const fiber = yield* probeWhenFree(probe).pipe(Effect.forkChild);
+    yield* TestClock.adjust("2 seconds");
+    expect(yield* Fiber.join(fiber)).toEqual(Option.some("read"));
+    expect(calls).toBe(3);
+  }),
+);
+
+describe("clearAcpRegistryInstanceCredential", () => {
+  const geminiId = ProviderInstanceId.make("acpRegistry_gemini");
+  const layer = ServerSettings.layerTest({
+    providerInstances: {
+      [geminiId]: {
+        driver: "acpRegistry",
+        displayName: "Gemini CLI",
+        enabled: true,
+        config: { agentId: "gemini", authMethodId: "gemini-api-key" },
+        environment: [
+          { name: "HTTPS_PROXY", value: "http://proxy", sensitive: false },
+          { name: "GEMINI_API_KEY", value: "AIza-test-not-a-real-key", sensitive: true },
+          { name: "GOOGLE_CLOUD_PROJECT", value: "placeholder-project", sensitive: false },
+        ],
+      },
+    },
+  } as never);
+  const names = ["GEMINI_API_KEY", "GOOGLE_CLOUD_PROJECT"];
+
+  it.effect("backs up the real values before it removes them", () =>
+    Effect.gen(function* () {
+      const settings = yield* ServerSettings.ServerSettingsService;
+      const backups: unknown[] = [];
+      yield* clearAcpRegistryInstanceCredential(settings, geminiId, names, (cleared) =>
+        Effect.gen(function* () {
+          // Nothing is removed yet while the backup is written.
+          const before = (yield* settings.getSettings.pipe(Effect.orDie)).providerInstances[
+            geminiId
+          ];
+          expect(before?.environment?.map((variable) => variable.name)).toContain("GEMINI_API_KEY");
+          backups.push(cleared);
+        }),
+      );
+      expect(backups).toEqual([
+        {
+          authMethodId: "gemini-api-key",
+          environment: [
+            { name: "GEMINI_API_KEY", value: "AIza-test-not-a-real-key", sensitive: true },
+            { name: "GOOGLE_CLOUD_PROJECT", value: "placeholder-project", sensitive: false },
+          ],
+        },
+      ]);
+      const instance = (yield* settings.getSettings).providerInstances[geminiId];
+      expect(instance?.environment).toEqual([
+        { name: "HTTPS_PROXY", value: "http://proxy", sensitive: false },
+      ]);
+      expect(instance?.config).toEqual({ agentId: "gemini" });
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("removes nothing when the backup fails", () =>
+    Effect.gen(function* () {
+      const settings = yield* ServerSettings.ServerSettingsService;
+      const failed = new ProviderSetupError({
+        instanceId: geminiId,
+        operation: "logout",
+        detail: "backup failed",
+      });
+      const exit = yield* clearAcpRegistryInstanceCredential(settings, geminiId, names, () =>
+        Effect.fail(failed),
+      ).pipe(Effect.exit);
+      expect(Exit.isFailure(exit)).toBe(true);
+      const instance = (yield* settings.getSettings).providerInstances[geminiId];
+      expect(instance?.environment).toHaveLength(3);
+      expect(instance?.config).toEqual({ agentId: "gemini", authMethodId: "gemini-api-key" });
+    }).pipe(Effect.provide(layer)),
+  );
 });

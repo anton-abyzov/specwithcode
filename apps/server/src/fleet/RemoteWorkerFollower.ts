@@ -1011,7 +1011,10 @@ const make = Effect.gen(function* () {
                 }),
               )
               .pipe(Effect.result);
-            if (look._tag === "Success" && handedOn(look.success, row.environmentId) !== undefined) {
+            if (
+              look._tag === "Success" &&
+              handedOn(look.success, row.environmentId) !== undefined
+            ) {
               yield* update(rowId, (current) => afterHandoffRunEnded(current, status) ?? {});
               continue;
             }
@@ -1026,7 +1029,10 @@ const make = Effect.gen(function* () {
           if (owed !== undefined) {
             // Its run ended: what that means is read from the thread's runs, the same
             // way whoever saw it end. A run that was only stopped reports nothing.
-            const kept = yield* update(rowId, (current) => afterHandoffRunEnded(current, status) ?? {});
+            const kept = yield* update(
+              rowId,
+              (current) => afterHandoffRunEnded(current, status) ?? {},
+            );
             if (kept === undefined) yield* Effect.sleep(Duration.millis(timings.backoffMaxMs));
             continue;
           }
@@ -1165,15 +1171,15 @@ const make = Effect.gen(function* () {
       const failedRunId = handoff.resultRunId;
       if (failedRunId === undefined || row.remoteThreadId === null) return;
       const read = yield* ask(row, {
-          tool: "studio_thread_read",
-          arguments: {
-            threadId: row.remoteThreadId,
-            view: "messages",
-            limit: HANDOFF_ITEM_PAGE,
-            runLimit: HANDOFF_RUN_PAGE,
-            maxCharsPerItem: 1,
-          },
-        }).pipe(Effect.result);
+        tool: "studio_thread_read",
+        arguments: {
+          threadId: row.remoteThreadId,
+          view: "messages",
+          limit: HANDOFF_ITEM_PAGE,
+          runLimit: HANDOFF_RUN_PAGE,
+          maxCharsPerItem: 1,
+        },
+      }).pipe(Effect.result);
       if (read._tag === "Failure") return;
       const runs = listedRuns(read.success);
       const failed = runs.find((run) => run.runId === failedRunId);

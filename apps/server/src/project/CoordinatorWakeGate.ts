@@ -66,7 +66,7 @@ export const COORDINATOR_FENCE_REFUSAL =
   "Checking with the standby machine before running. It has not answered, so this machine paused its coordinator. Choose Run here anyway to run it here. This turns off automatic takeover.";
 
 export const COORDINATOR_FENCE_UNREADABLE_REFUSAL =
-  "This machine could not read its standby records, so it paused its coordinator rather than risk running beside the standby. Restart SpecWithCode; if this stays, turn the standby off in the project's settings.";
+  "This machine could not read its standby records, so it paused its coordinator rather than risk running beside the standby. Restart Persi; if this stays, turn the standby off in the project's settings.";
 
 export const COORDINATOR_SUPERSEDED_REFUSAL =
   "Another machine took over this project's coordinator while this one was away, so this machine gives way and starts no coordinator turns here. Continue on the machine that took over.";

@@ -303,7 +303,7 @@ const interruptRun = (
       commandId: CommandId.make(`${name}:interrupt`),
       threadId,
       runId: run.id,
-      reason: cause === "service_update" ? "SpecWithCode is updating" : "Stopped by the user",
+      reason: cause === "service_update" ? "Persi is updating" : "Stopped by the user",
       cause,
       ...(holdQueue === undefined ? {} : { holdQueue }),
     });
@@ -486,14 +486,14 @@ it.layer(layerTest)("update continuation through real projections", (it) => {
           commandId: CommandId.make(`release-round:${runId}`),
           threadId,
           runId,
-          reason: "SpecWithCode is updating",
+          reason: "Persi is updating",
           cause: "service_update",
         });
       }
 
       yield* cleanup.finalizeStuckRuns({
         nonce: "release-cut",
-        reason: "SpecWithCode is updating",
+        reason: "Persi is updating",
       });
       const causes = (projection: {
         readonly turnItems: ReadonlyArray<{ readonly type: string; readonly cause?: unknown }>;
@@ -772,6 +772,8 @@ it.layer(layerTest)("update continuation through real projections", (it) => {
           commandId: CommandId.make(`reopen-repeat:update-${update}:dismiss`),
           threadId,
           requestId: RuntimeRequestId.make(card),
+          // The update drain is the app's own responder (1550).
+          answeredBy: { presence: "system", route: "server" },
         });
         assert.deepEqual(
           (yield* reopenRequests).map((request) => [request.id, request.status]),
@@ -809,6 +811,7 @@ it.layer(layerTest)("update continuation through real projections", (it) => {
       yield* orchestrator.dispatch({
         type: "runtime-request.respond",
         commandId: CommandId.make("reopen-repeat:answer"),
+        answeredBy: { presence: "person", route: "own-app" },
         threadId,
         requestId: RuntimeRequestId.make(card),
         answers: { q1: "Postgres" },
@@ -1171,7 +1174,7 @@ it.layer(layerTest)("update continuation through real projections", (it) => {
         type: "thread.stop",
         commandId: CommandId.make(`${name}:stop`),
         threadId,
-        reason: "SpecWithCode is updating",
+        reason: "Persi is updating",
         cause: "service_update",
       });
       const after = yield* orchestrator.getThreadProjection(threadId);

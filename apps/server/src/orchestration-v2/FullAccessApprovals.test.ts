@@ -1,8 +1,10 @@
 import { assert, describe, it } from "@effect/vitest";
 import {
+  type CardAnswerProvenance,
   CommandId,
   ThreadId,
   type OrchestrationV2AppThread,
+  type OrchestrationV2FullAccessRaise,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2RuntimeRequest,
   type OrchestrationV2ServerCommand,
@@ -10,6 +12,7 @@ import {
   type OrchestrationV2TurnItem,
   type RuntimeMode,
 } from "@specweave-studio/contracts";
+import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -18,6 +21,8 @@ import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as FullAccessApprovals from "./FullAccessApprovals.ts";
+import { withRuntimeModeSet } from "./FullAccessRaise.ts";
+import { ELICITATION_CARD_OPTIONS } from "../provider/ClaudeMcpElicitation.ts";
 import { TeamRules, teamRulesOf } from "../teamRules/TeamRules.ts";
 import { parseTeamRulesText, type TeamRulesState } from "@specweave-studio/shared/teamRules";
 import { OrchestratorDispatchError } from "./Orchestrator.ts";
@@ -47,11 +52,31 @@ const forkOf = (parentThreadId: ThreadId): Lineage => ({
   relationshipToParent: "fork",
 });
 
+// Fixture times (1550 AC-10): threads were created at CREATED_AT, a thread
+// entered Full access at RAISED_AT, the default card arrived at CARD_AT, and a
+// later raise happened at LATE_RAISE.
+const CREATED_AT = DateTime.makeUnsafe("2026-10-31T00:00:00Z");
+const RAISED_AT = DateTime.makeUnsafe("2026-11-01T00:00:00Z");
+const CARD_AT = DateTime.makeUnsafe("2026-11-01T00:01:00Z");
+const LATE_RAISE = DateTime.makeUnsafe("2026-11-01T00:02:00Z");
+const AFTER_LATE_RAISE = DateTime.makeUnsafe("2026-11-01T00:03:00Z");
+
+const person: CardAnswerProvenance = { presence: "person", route: "own-app" };
+const code: CardAnswerProvenance = { presence: "code", route: "fleet-window" };
+
+/** A Full access thread that is raised at `at` by `by`; a person when not given. */
+const raisedAt = (at: DateTime.Utc, by?: CardAnswerProvenance): OrchestrationV2FullAccessRaise =>
+  by === undefined ? { at } : { at, by };
+
 const thread = (
   runtimeMode: RuntimeMode,
   lineage: Lineage = root,
   creationSource: "provider" | "mcp" = "mcp",
   providerInstanceId = "codex",
+  // By default a Full access thread was already on it when its cards arrived.
+  fullAccessRaise: OrchestrationV2FullAccessRaise | null = runtimeMode === "full-access"
+    ? raisedAt(RAISED_AT)
+    : null,
 ) =>
   ({
     runtimeMode,
@@ -60,18 +85,22 @@ const thread = (
     providerInstanceId,
     archivedAt: null,
     deletedAt: null,
+    createdAt: CREATED_AT,
+    ...(fullAccessRaise === null ? {} : { fullAccessRaise }),
   }) as unknown as OrchestrationV2AppThread;
 
 const request = (
   id: string,
   kind: OrchestrationV2RuntimeRequest["kind"] = "command",
   status: OrchestrationV2RuntimeRequest["status"] = "pending",
+  createdAt: DateTime.Utc = CARD_AT,
 ) =>
   ({
     id,
     kind,
     status,
     responseCapability: { type: "live", providerSessionId: "provider-session:codex:shared" },
+    createdAt,
   }) as unknown as OrchestrationV2RuntimeRequest;
 
 const elicitationItem = (requestId: string, decisions: ReadonlyArray<string>) =>
@@ -158,8 +187,18 @@ function harness(threads: Record<string, FakeThread>, options: HarnessOptions = 
         dispatched.push(command);
         if (command.type === "thread.runtime-mode.set") {
           const fake = threads[command.threadId]!;
-          fake.thread = { ...fake.thread, runtimeMode: command.runtimeMode };
-          return Effect.succeed({});
+          // The orchestrator's own update, raise record included.
+          return DateTime.now.pipe(
+            Effect.map((now) => {
+              fake.thread = withRuntimeModeSet(
+                fake.thread,
+                command.runtimeMode,
+                now,
+                command.raisedBy,
+              );
+              return {};
+            }),
+          );
         }
         if (command.type !== "runtime-request.respond") return Effect.succeed({});
         const fake = threads[command.threadId]!;
@@ -272,6 +311,8 @@ describe("FullAccessApprovals", () => {
         threadId: workerId,
         requestId: "runtime-request:exec-1",
         decision: "accept",
+        // In process only: Full access answers as the app itself (1550 AC-04).
+        answeredBy: { presence: "system", route: "server" },
       } as never);
       assert.match(command!.commandId, /^server:full-access-accept:runtime-request:exec-1:/);
     }),
@@ -344,6 +385,80 @@ describe("FullAccessApprovals", () => {
     }),
   );
 
+  it.effect("never answers a Claude form, even one without fields", () =>
+    Effect.gen(function* () {
+      const fields = request("runtime-request:claude-form", "mcp-elicitation");
+      const confirm = request("runtime-request:claude-confirm", "mcp-elicitation");
+      const forged = request("runtime-request:claude-forged", "mcp-elicitation");
+      // The shapes the Claude adapter gives its form cards (1481).
+      const claudeCard = (requestId: string, options = ELICITATION_CARD_OPTIONS) =>
+        ({
+          type: "approval_request",
+          requestId,
+          requestKind: "mcp-elicitation",
+          appName: "github",
+          options,
+          elicitation: { serverName: "github", mode: "form", message: "Delete octo/repo?" },
+        }) as unknown as OrchestrationV2TurnItem;
+      const { accepted, use } = harness({
+        [workerId]: {
+          thread: thread("full-access"),
+          runtimeRequests: [fields, confirm, forged],
+          turnItems: [
+            claudeCard(fields.id),
+            claudeCard(confirm.id),
+            // Even a Claude card that somehow offers Approve stays with the person.
+            claudeCard(forged.id, [{ decision: "accept", label: "Submit" }]),
+          ],
+        },
+      });
+      yield* use((reactor) => reactor.sweep());
+      assert.deepEqual(accepted(), []);
+    }),
+  );
+
+  it.effect("accepts a Codex yes/no approval but never a Codex form or link card (1520)", () =>
+    Effect.gen(function* () {
+      const yesNo = request("runtime-request:codex-yes-no", "mcp-elicitation");
+      const form = request("runtime-request:codex-form", "mcp-elicitation");
+      const link = request("runtime-request:codex-link", "mcp-elicitation");
+      // The shapes the Codex adapter gives its form and link cards.
+      const codexCard = (
+        requestId: string,
+        elicitation: Record<string, unknown>,
+      ): OrchestrationV2TurnItem =>
+        ({
+          type: "approval_request",
+          requestId,
+          requestKind: "mcp-elicitation",
+          appName: "linear",
+          options: ELICITATION_CARD_OPTIONS,
+          elicitation: { serverName: "linear", message: "Pick a team", ...elicitation },
+        }) as unknown as OrchestrationV2TurnItem;
+      const { accepted, use } = harness({
+        [workerId]: {
+          thread: thread("full-access"),
+          runtimeRequests: [yesNo, form, link],
+          turnItems: [
+            // 0936 AC-03, kept by the owner: a Codex yes/no still needs nobody.
+            elicitationItem(yesNo.id, ["cancel", "decline", "accept"]),
+            codexCard(form.id, {
+              mode: "form",
+              requestedSchema: {
+                type: "object",
+                properties: { team: { type: "string" } },
+                required: ["team"],
+              },
+            }),
+            codexCard(link.id, { mode: "url", url: "https://linear.app/oauth" }),
+          ],
+        },
+      });
+      yield* use((reactor) => reactor.sweep());
+      assert.deepEqual(accepted(), [[workerId, "runtime-request:codex-yes-no"]]);
+    }),
+  );
+
   it.effect("accepts an MCP elicitation once its approval item lands after the request", () =>
     Effect.gen(function* () {
       const confirm = request("runtime-request:mcp-late-item", "mcp-elicitation");
@@ -365,9 +480,11 @@ describe("FullAccessApprovals", () => {
 
   it.effect("raises the coordinator's app-owned workers and answers their prompts", () =>
     Effect.gen(function* () {
+      yield* TestClock.setTime(DateTime.toEpochMillis(LATE_RAISE));
       const { dispatched, accepted, process } = harness({
         [coordinatorId]: {
-          thread: thread("full-access"),
+          // A person raised it, after its prompts were already waiting.
+          thread: thread("full-access", root, "mcp", "codex", raisedAt(LATE_RAISE, person)),
           runtimeRequests: [
             request("runtime-request:exec-3"),
             request("runtime-request:question", "user_input"),
@@ -395,12 +512,13 @@ describe("FullAccessApprovals", () => {
       assert.deepEqual(
         dispatched.flatMap((command) =>
           command.type === "thread.runtime-mode.set"
-            ? [[command.threadId, command.runtimeMode, command.applyOnNextTurn]]
+            ? [[command.threadId, command.runtimeMode, command.applyOnNextTurn, command.raisedBy]]
             : [],
         ),
         [
-          [workerId, "full-access", true],
-          [claudeWorkerId, "full-access", true],
+          // Raised on the coordinator's behalf, as the person who raised it.
+          [workerId, "full-access", true, person],
+          [claudeWorkerId, "full-access", true, person],
         ],
       );
       assert.sameDeepMembers(accepted(), [
@@ -414,8 +532,12 @@ describe("FullAccessApprovals", () => {
 
   it.effect("leaves a person's fork on its own mode when its parent is raised", () =>
     Effect.gen(function* () {
+      yield* TestClock.setTime(DateTime.toEpochMillis(LATE_RAISE));
       const { dispatched, accepted, process, snapshots } = harness({
-        [coordinatorId]: { thread: thread("full-access"), runtimeRequests: [] },
+        [coordinatorId]: {
+          thread: thread("full-access", root, "mcp", "codex", raisedAt(LATE_RAISE, person)),
+          runtimeRequests: [],
+        },
         [forkId]: {
           thread: thread("approval-required", forkOf(coordinatorId), "mcp"),
           runtimeRequests: [request("runtime-request:fork-exec")],
@@ -448,6 +570,156 @@ describe("FullAccessApprovals", () => {
       assert.strictEqual(snapshots(), 1, "one shell snapshot covers every level");
     }),
   );
+
+  describe("a raise decides what was already waiting (1550 AC-10)", () => {
+    const raiseEvent = (threadId: ThreadId) =>
+      ({
+        type: "thread.runtime-mode-updated",
+        threadId,
+        payload: thread("full-access"),
+      }) as Partial<OrchestrationV2DomainEvent>;
+
+    it.effect("accepts a card that waited from before a person's raise", () =>
+      Effect.gen(function* () {
+        const waiting = request("runtime-request:waiting-person");
+        const { accepted, process } = harness({
+          [workerId]: {
+            thread: thread("full-access", root, "mcp", "codex", raisedAt(LATE_RAISE, person)),
+            runtimeRequests: [waiting],
+          },
+        });
+        yield* process(raiseEvent(workerId));
+        assert.deepEqual(accepted(), [[workerId, waiting.id]]);
+      }),
+    );
+
+    it.effect("leaves a card that waited from before a code raise to the person", () =>
+      Effect.gen(function* () {
+        const waiting = request("runtime-request:waiting-code");
+        const { accepted, process, use } = harness({
+          [workerId]: {
+            thread: thread("full-access", root, "mcp", "codex", raisedAt(LATE_RAISE, code)),
+            runtimeRequests: [waiting],
+          },
+        });
+        yield* process(raiseEvent(workerId));
+        // Nor does a later event, the periodic sweep or a start sweep answer it.
+        yield* process(pendingEvent(workerId, waiting));
+        yield* use((reactor) => reactor.sweep());
+        assert.deepEqual(accepted(), []);
+      }),
+    );
+
+    it.effect("still accepts a card that arrives after a code raise", () =>
+      Effect.gen(function* () {
+        const arriving = request(
+          "runtime-request:after-code",
+          "command",
+          "pending",
+          AFTER_LATE_RAISE,
+        );
+        const waiting = request("runtime-request:before-code");
+        const { accepted, process, use } = harness({
+          [workerId]: {
+            thread: thread("full-access", root, "mcp", "codex", raisedAt(LATE_RAISE, code)),
+            runtimeRequests: [waiting, arriving],
+          },
+        });
+        yield* process(pendingEvent(workerId, arriving));
+        yield* use((reactor) => reactor.sweep());
+        assert.deepEqual(accepted(), [[workerId, arriving.id]]);
+      }),
+    );
+
+    it.effect("leaves a waiting card to the person when the raise names no one", () =>
+      Effect.gen(function* () {
+        const waiting = request("runtime-request:waiting-unknown");
+        const { accepted, process, use } = harness({
+          [workerId]: {
+            // A raise recorded before provenance, or by a caller that passed none.
+            thread: thread("full-access", root, "mcp", "codex", raisedAt(LATE_RAISE)),
+            runtimeRequests: [waiting],
+          },
+        });
+        yield* process(raiseEvent(workerId));
+        yield* use((reactor) => reactor.sweep());
+        assert.deepEqual(accepted(), []);
+      }),
+    );
+
+    it.effect("a thread on Full access with no raise record counts from its creation", () =>
+      Effect.gen(function* () {
+        // From before records, or imported: every card since its creation is accepted,
+        // after a restart too; nothing older than the thread is.
+        const older = request(
+          "runtime-request:before-creation",
+          "command",
+          "pending",
+          DateTime.makeUnsafe("2026-10-30T00:00:00Z"),
+        );
+        const since = request("runtime-request:since-creation");
+        const { accepted, use } = harness({
+          [workerId]: {
+            thread: thread("full-access", root, "mcp", "codex", null),
+            runtimeRequests: [older, since],
+          },
+        });
+        yield* use((reactor) => reactor.sweep());
+        assert.deepEqual(accepted(), [[workerId, since.id]]);
+      }),
+    );
+
+    it.effect("accepts a Codex confirm-only elicitation that arrives after a code raise", () =>
+      Effect.gen(function* () {
+        // A coordinator-launched Full access worker answers its own new forms (0936 AC-03).
+        const confirm = request(
+          "runtime-request:codex-confirm",
+          "mcp-elicitation",
+          "pending",
+          AFTER_LATE_RAISE,
+        );
+        const { accepted, process } = harness({
+          [workerId]: {
+            thread: thread("full-access", root, "mcp", "codex", raisedAt(LATE_RAISE, code)),
+            runtimeRequests: [confirm],
+            turnItems: [elicitationItem(confirm.id, ["cancel", "decline", "accept"])],
+          },
+        });
+        yield* process(pendingEvent(workerId, confirm));
+        assert.deepEqual(accepted(), [[workerId, confirm.id]]);
+      }),
+    );
+
+    it.effect("raises workers as code after a code raise and leaves what they had waiting", () =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(DateTime.toEpochMillis(LATE_RAISE));
+        const { dispatched, accepted, process } = harness({
+          [coordinatorId]: {
+            thread: thread("full-access", root, "mcp", "codex", raisedAt(LATE_RAISE, code)),
+            runtimeRequests: [request("runtime-request:coordinator-waiting")],
+          },
+          [nativeChildId]: {
+            thread: thread("approval-required", childOf(coordinatorId), "provider"),
+            runtimeRequests: [request("runtime-request:native-waiting")],
+          },
+          [workerId]: {
+            thread: thread("approval-required", childOf(coordinatorId), "mcp", "codex"),
+            runtimeRequests: [request("runtime-request:worker-waiting")],
+          },
+        });
+        yield* process(raiseEvent(coordinatorId));
+        assert.deepEqual(
+          dispatched.flatMap((command) =>
+            command.type === "thread.runtime-mode.set"
+              ? [[command.threadId, command.raisedBy]]
+              : [],
+          ),
+          [[workerId, code]],
+        );
+        assert.deepEqual(accepted(), []);
+      }),
+    );
+  });
 
   it.effect("accepts what is pending on a thread created on Full access", () =>
     Effect.gen(function* () {
@@ -675,7 +947,8 @@ describe("FullAccessApprovals", () => {
     Effect.gen(function* () {
       const { accepted, use } = harness({
         [workerId]: {
-          thread: thread("full-access"),
+          // No raise record (from before records, or imported): it keeps answering after a restart.
+          thread: thread("full-access", root, "mcp", "codex", null),
           runtimeRequests: [request("runtime-request:before-restart")],
         },
         [claudeWorkerId]: {

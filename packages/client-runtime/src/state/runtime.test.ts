@@ -41,7 +41,6 @@ import {
   mapAtomCommandResult,
   runAtomCommand,
   settleAsyncResult,
-  settlePromise,
   squashAtomCommandFailure,
 } from "./runtime.ts";
 
@@ -200,15 +199,6 @@ describe("settleAsyncResult", () => {
 });
 
 describe("atom command result helpers", () => {
-  it("maps successful command values", () => {
-    const result = mapAtomCommandResult(AsyncResult.success(2), (value) => value * 3);
-
-    expect(result._tag).toBe("Success");
-    if (result._tag === "Success") {
-      expect(result.value).toBe(6);
-    }
-  });
-
   it("preserves failures while mapping", () => {
     const result = mapAtomCommandResult(
       AsyncResult.failure<number, string>(Cause.fail("nope")),
@@ -228,19 +218,6 @@ describe("atom command result helpers", () => {
     expect(isAtomCommandInterrupted(interrupted)).toBe(true);
     expect(isAtomCommandInterrupted(failed)).toBe(false);
     expect(squashAtomCommandFailure(failed)).toBe("nope");
-  });
-
-  it("settles raw promise boundaries as successes or defects", async () => {
-    const success = await settlePromise(() => Promise.resolve("done"));
-    expect(success._tag).toBe("Success");
-
-    const defect = new Error("raw promise rejected");
-    const failure = await settlePromise(() => Promise.reject(defect));
-    expect(failure._tag).toBe("Failure");
-    if (failure._tag === "Failure") {
-      expect(Cause.hasDies(failure.cause)).toBe(true);
-      expect(Cause.squash(failure.cause)).toBe(defect);
-    }
   });
 
   it("reports expected failures and defects through separate policies", async () => {
@@ -1078,6 +1055,58 @@ describe("runtime command runner", () => {
       expect(Cause.hasDies(result.cause)).toBe(true);
       expect(Cause.squash(result.cause)).toBe(defect);
     }
+    registry.dispose();
+  });
+
+  it("interrupts the command's own effect when its caller aborts (1469)", async () => {
+    const started = Latch.makeUnsafe();
+    const stopped = Latch.makeUnsafe();
+    const runtime = Atom.runtime(Layer.empty);
+    const command = createRuntimeCommand(runtime, {
+      label: "test.abortable",
+      execute: () =>
+        started.open.pipe(
+          Effect.andThen(Effect.never),
+          Effect.onInterrupt(() => stopped.open),
+        ),
+    });
+    const registry = AtomRegistry.make();
+    const controller = new AbortController();
+
+    const result = runAtomCommand(
+      registry,
+      command,
+      undefined,
+      { reportFailure: false, signal: controller.signal },
+      { warn: vi.fn(), error: vi.fn() },
+    );
+    await Effect.runPromise(started.await);
+    controller.abort();
+
+    const settled = await result;
+    expect(settled._tag).toBe("Failure");
+    if (settled._tag === "Failure") expect(Cause.hasInterruptsOnly(settled.cause)).toBe(true);
+    // The effect itself was stopped, not only the wait for it: an RPC sends its interrupt.
+    await Effect.runPromise(stopped.await);
+    registry.dispose();
+  });
+
+  it("leaves a shared lane's call running when one caller aborts", async () => {
+    const release = Latch.makeUnsafe();
+    const runtime = Atom.runtime(Layer.empty);
+    const command = createRuntimeCommand(runtime, {
+      label: "test.shared",
+      concurrency: { mode: "singleFlight", key: () => "one" },
+      execute: () => release.await.pipe(Effect.as("done")),
+    });
+    const registry = AtomRegistry.make();
+    const controller = new AbortController();
+    const first = command.run(registry, undefined, { signal: controller.signal });
+    const second = command.run(registry, undefined);
+    controller.abort();
+    release.openUnsafe();
+    expect(await first).toMatchObject({ _tag: "Success", value: "done" });
+    expect(await second).toMatchObject({ _tag: "Success", value: "done" });
     registry.dispose();
   });
 

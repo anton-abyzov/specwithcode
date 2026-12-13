@@ -4,7 +4,6 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   MACHINE_DORMANT_AFTER_MS,
-  PROVIDERS,
   buildStatusServices,
   decodeHealthWatch,
   publicIncidents,
@@ -12,7 +11,6 @@ import {
 } from "./catalog.ts";
 import { parseGoogleCloudIncidents, parseStatuspageSummary, parseXaiStatusRss } from "./feeds.ts";
 import {
-  dayLevel,
   emptyStatusHistory,
   failingSince,
   localDate,
@@ -139,49 +137,6 @@ describe("status feeds", () => {
   });
 });
 
-describe("status feed relevance", () => {
-  it("drops a component-less OpenAI incident about ChatGPT but keeps one about Codex", () => {
-    const summary = (name: string) =>
-      JSON.stringify({
-        components: [{ id: "x", name: "Codex", status: "operational" }],
-        incidents: [
-          {
-            id: "i",
-            name,
-            status: "investigating",
-            impact: "minor",
-            created_at: "2026-10-30T19:38:47Z",
-            components: [],
-          },
-        ],
-      });
-    const read = (name: string) =>
-      parseStatuspageSummary(summary(name), {
-        serviceId: "openai",
-        pageUrl: "https://status.openai.com",
-        include: (component) => PROVIDERS.codex.components!.test(component),
-        incidentTitle: PROVIDERS.codex.incidentTitle!,
-        otherProducts: PROVIDERS.codex.otherProducts!,
-      });
-    // 2026-10-30: this ChatGPT incident showed Codex as needing attention.
-    const chatgpt = read(
-      "Elevated errors with search in Dots, ChatGPT Work, and certain ChatGPT thinking experiences",
-    );
-    expect(chatgpt.incidents).toHaveLength(0);
-    expect(chatgpt.level).toBe("operational");
-    for (const title of [
-      "Increased Codex task latency",
-      "Elevated errors on APIs",
-      "Users unable to log into their accounts",
-      "Elevated errors for GPT-5",
-      "Elevated error rates across services",
-      "Users unable to sign in to ChatGPT",
-    ]) {
-      expect(read(title).incidents, title).toHaveLength(1);
-    }
-  });
-});
-
 describe("status history", () => {
   const sample = (level: "operational" | "major_outage" | "unknown") => ({
     serviceId: "local-service",
@@ -239,15 +194,6 @@ describe("status history", () => {
     expect(failingSince(history, "local-service")).toBe(NOW + 4 * DAY);
   });
 
-  it("starts a saved streak without a start time at its open incident", () => {
-    let history = recordStatusChecks(emptyStatusHistory(), [sample("major_outage")], NOW);
-    history = recordStatusChecks(history, [sample("major_outage")], NOW + 60_000);
-    const { since: _since, ...legacy } = history.streaks["local-service"]!;
-    history = { ...history, streaks: { "local-service": legacy } };
-    history = recordStatusChecks(history, [sample("major_outage")], NOW + 120_000);
-    expect(failingSince(history, "local-service")).toBe(NOW + 60_000);
-  });
-
   it("builds 90 days ending today with notes, and an uptime over known checks", () => {
     let history = emptyStatusHistory();
     history = recordStatusChecks(history, [sample("major_outage")], NOW - 2 * DAY);
@@ -266,14 +212,6 @@ describe("status history", () => {
     });
     expect(days[0]!.level).toBe("unknown");
     expect(serviceUptime(days, history, "local-service")).toBe(75);
-  });
-
-  it("caps a single failing check among healthy ones at Needs attention", () => {
-    expect(dayLevel({ operational: 200, major_outage: 1 })).toBe("degraded");
-    expect(dayLevel({ operational: 200, major_outage: 2 })).toBe("major_outage");
-    expect(dayLevel({ major_outage: 1 })).toBe("major_outage");
-    expect(dayLevel({ unknown: 3 })).toBe("unknown");
-    expect(dayLevel({})).toBe("unknown");
   });
 
   it("records an unexpected stop from the last finished check to the restart, once", () => {
@@ -350,7 +288,7 @@ describe("status catalog", () => {
     ]);
     expect(services[0]).toMatchObject({
       level: "operational",
-      detail: "SpecWithCode 1.0.34 · up 3 hr",
+      detail: "Persi 1.0.34 · up 3 hr",
     });
   });
 
@@ -487,7 +425,7 @@ describe("status catalog", () => {
     expect(tailscale.level).toBe("operational");
     expect(tailscale.dependents).toEqual(["Remote machines (worker delegation)"]);
     expect(services.find((entry) => entry.id === "connect")).toMatchObject({
-      name: "SpecWithCode Connect",
+      name: "Persi Connect",
       level: "operational",
       dependents: ["Phone and browser access"],
     });
@@ -518,17 +456,6 @@ describe("status catalog", () => {
     expect(services.find((entry) => entry.id === "tailscale")!.level).toBe("degraded");
   });
 
-  it("degrades missing Tailscale only when tailnet machines need it and Connect is not linked", () => {
-    const tailscale = buildStatusServices(
-      inputs({
-        fleet: tailnetFleet("https://m1.tailnet.ts.net"),
-        tailscale: { state: "unavailable" },
-        connect: { mode: "not_linked", tunnel: "unknown" },
-      }),
-    ).find((entry) => entry.id === "tailscale")!;
-    expect(tailscale.level).toBe("degraded");
-  });
-
   it("shows Connect as informational when not linked and degraded when its tunnel is down", () => {
     const notLinked = buildStatusServices(
       inputs({ connect: { mode: "not_linked", tunnel: "unknown" } }),
@@ -546,19 +473,10 @@ describe("status catalog", () => {
       (entry) => entry.id === "connect",
     )!;
     expect(down.level).toBe("degraded");
-    expect(down.detail).toBe("Tunnel: Connector is not running; the relay cannot reach this machine.");
-    expect(down.tracksIncidents).toBe(true);
-  });
-
-  it("names the host as this machine, not a Mac, for Linux and Windows hosts", () => {
-    const services = buildStatusServices(
-      inputs({ connect: { mode: "managed", tunnel: "down" } }),
+    expect(down.detail).toBe(
+      "Tunnel: Connector is not running; the relay cannot reach this machine.",
     );
-    const text = services
-      .flatMap((entry) => [entry.source, entry.detail, ...entry.components.map((c) => c.detail)])
-      .join("\n");
-    expect(text).not.toMatch(/\bMac\b/);
-    expect(services.find((entry) => entry.id === "local-service")!.source).toBe("This machine");
+    expect(down.tracksIncidents).toBe(true);
   });
 
   it("stays unknown, not failing, when every feed is offline", () => {

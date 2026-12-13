@@ -53,10 +53,6 @@ describe("ExecutionEnvironmentDescriptor", () => {
     ).toBe(true);
   });
 
-  it("treats a missing pull-request capability as unsupported under version skew", () => {
-    expect(decodeDescriptor(descriptor).capabilities.pullRequests).toBeUndefined();
-  });
-
   it("preserves an advertised pull-request capability", () => {
     expect(
       decodeDescriptor({
@@ -64,10 +60,6 @@ describe("ExecutionEnvironmentDescriptor", () => {
         capabilities: { ...descriptor.capabilities, pullRequests: true },
       }).capabilities.pullRequests,
     ).toBe(true);
-  });
-
-  it("treats a missing attachment upload capability as unsupported", () => {
-    expect(decodeDescriptor(descriptor).capabilities.attachmentUploads).toBeUndefined();
   });
 
   it("preserves an advertised attachment upload capability", () => {
@@ -89,10 +81,6 @@ describe("ExecutionEnvironmentDescriptor", () => {
         },
       }).capabilities.fileAttachments,
     ).toEqual({ maxUploadBytes: 50 * 1024 * 1024 });
-  });
-
-  it("treats missing server-resolved command context as unsupported", () => {
-    expect(decodeDescriptor(descriptor).capabilities.serverResolvedCommandContext).toBeUndefined();
   });
 
   it("preserves advertised server-resolved command context", () => {

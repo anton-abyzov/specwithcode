@@ -45,14 +45,14 @@ export function describeUpdateNotice(
     return {
       kind,
       version,
-      title: `SpecWithCode ${version} is ready to install`,
+      title: `Persi ${version} is ready to install`,
       body: "Restart the app to update. Click to open Settings.",
     };
   }
   return {
     kind,
     version,
-    title: `SpecWithCode ${version} is available`,
+    title: `Persi ${version} is available`,
     body: downloadsAutomatically
       ? "It is downloading in the background. Click to open Settings."
       : "Click to open Settings and download it.",

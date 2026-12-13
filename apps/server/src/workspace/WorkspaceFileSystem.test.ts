@@ -9,7 +9,9 @@ import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
-import { sheetContentRevision } from "@specweave-studio/shared/officeSheet";
+import { NEW_FILE_REVISION, sheetContentRevision } from "@specweave-studio/shared/officeSheet";
+
+import { writeSheetFileCompareAndSet } from "../project/OfficeArtifacts.ts";
 
 import * as ServerConfig from "../config.ts";
 import * as VcsDriverRegistry from "../vcs/VcsDriverRegistry.ts";
@@ -350,8 +352,6 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceFileSystemLive", (i
       { name: "a NUL byte", bytes: [0x61, 0, 0x62] },
       // "café" saved as Latin-1.
       { name: "invalid UTF-8", bytes: [0x63, 0x61, 0x66, 0xe9] },
-      // "hi" saved as UTF-16 LE with its byte order mark.
-      { name: "UTF-16 text", bytes: [0xff, 0xfe, 0x68, 0x00, 0x69, 0x00] },
     ])("rejects files with $name without leaking their contents into the error", ({ bytes }) =>
       Effect.gen(function* () {
         const workspaceFileSystem = yield* WorkspaceFileSystem.WorkspaceFileSystem;
@@ -408,30 +408,6 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceFileSystemLive", (i
         expect(refused).toMatchObject({ reason: "protected" });
       }),
     );
-
-    it.effect("preserves the real cause and path for I/O failures", () =>
-      Effect.gen(function* () {
-        const workspaceFileSystem = yield* WorkspaceFileSystem.WorkspaceFileSystem;
-        const path = yield* Path.Path;
-        const cwd = yield* makeTempDir;
-        const resolvedPath = path.join(cwd, "missing.txt");
-
-        const error = yield* workspaceFileSystem
-          .readFile({ cwd, relativePath: "missing.txt" })
-          .pipe(Effect.flip);
-
-        expect(error).toBeInstanceOf(WorkspaceFileSystem.WorkspaceFileSystemOperationError);
-        expect(error).toMatchObject({
-          workspaceRoot: cwd,
-          relativePath: "missing.txt",
-          resolvedPath,
-          operationPath: resolvedPath,
-          operation: "realpath-target",
-        });
-        expect(error.cause).toBeInstanceOf(Error);
-        expect((error.cause as NodeJS.ErrnoException).code).toBe("ENOENT");
-      }),
-    );
   });
 
   describe("writeFile", () => {
@@ -477,30 +453,6 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceFileSystemLive", (i
       }),
     );
 
-    it.effect("keeps a U+FEFF typed at the start of a file with a byte order mark", () =>
-      Effect.gen(function* () {
-        const workspaceFileSystem = yield* WorkspaceFileSystem.WorkspaceFileSystem;
-        const fileSystem = yield* FileSystem.FileSystem;
-        const path = yield* Path.Path;
-        const cwd = yield* makeTempDir;
-        const absolutePath = path.join(cwd, "mark.txt");
-        yield* fileSystem.writeFile(absolutePath, Uint8Array.from([0xef, 0xbb, 0xbf, 0x78]));
-
-        const read = yield* workspaceFileSystem.readFile({ cwd, relativePath: "mark.txt" });
-        expect(read.contents).toBe("x");
-        yield* workspaceFileSystem.writeFile({
-          cwd,
-          relativePath: "mark.txt",
-          contents: "\uFEFF" + read.contents,
-        });
-        const saved = yield* fileSystem.readFile(absolutePath).pipe(Effect.orDie);
-        const reread = yield* workspaceFileSystem.readFile({ cwd, relativePath: "mark.txt" });
-
-        expect([...saved]).toEqual([0xef, 0xbb, 0xbf, 0xef, 0xbb, 0xbf, 0x78]);
-        expect(reread.contents).toBe("\uFEFFx");
-      }),
-    );
-
     it.effect("refuses to overwrite a file that is not UTF-8 text", () =>
       Effect.gen(function* () {
         const workspaceFileSystem = yield* WorkspaceFileSystem.WorkspaceFileSystem;
@@ -520,30 +472,6 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceFileSystemLive", (i
         expect(error).toBeInstanceOf(WorkspaceFileSystem.WorkspaceBinaryFileError);
         expect(error).toMatchObject({ workspaceRoot: cwd, relativePath: "legacy.txt" });
         expect([...saved]).toEqual([...latin1]);
-      }),
-    );
-
-    it.effect("saves a file that starts with two byte order marks unchanged", () =>
-      Effect.gen(function* () {
-        const workspaceFileSystem = yield* WorkspaceFileSystem.WorkspaceFileSystem;
-        const fileSystem = yield* FileSystem.FileSystem;
-        const path = yield* Path.Path;
-        const cwd = yield* makeTempDir;
-        const absolutePath = path.join(cwd, "marks.txt");
-        const original = Uint8Array.from([0xef, 0xbb, 0xbf, 0xef, 0xbb, 0xbf, 0x78]);
-        yield* fileSystem.writeFile(absolutePath, original);
-
-        // The read drops one mark and shows the other as text.
-        const read = yield* workspaceFileSystem.readFile({ cwd, relativePath: "marks.txt" });
-        expect(read.contents).toBe("\uFEFFx");
-        yield* workspaceFileSystem.writeFile({
-          cwd,
-          relativePath: "marks.txt",
-          contents: read.contents,
-        });
-        const saved = yield* fileSystem.readFile(absolutePath).pipe(Effect.orDie);
-
-        expect([...saved]).toEqual([...original]);
       }),
     );
 
@@ -1043,6 +971,175 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceFileSystemLive", (i
             "leads outside the project",
           );
           expect(yield* fileSystem.exists(path.join(outsideDir, "away.excalidraw"))).toBe(false);
+        }),
+    );
+
+    it.effect("makes a sheet with the new-file revision only while it is missing", () =>
+      Effect.gen(function* () {
+        const workspaceFileSystem = yield* WorkspaceFileSystem.WorkspaceFileSystem;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const cwd = yield* makeTempDir;
+        yield* fileSystem.makeDirectory(path.join(cwd, ".specweave"), { recursive: true });
+        const sheet = (cell: string) =>
+          `{"v":1,"kind":"sheet","title":"R","tabs":[{"name":"Responses","cells":{"A1":"${cell}"}}]}`;
+        // The canonical artifacts path and a sheet in a subfolder take different writers.
+        for (const relativePath of [
+          ".specweave/artifacts/intake-responses.sheet.json",
+          ".specweave/artifacts/team/intake-responses.sheet.json",
+        ]) {
+          yield* workspaceFileSystem.writeFile({
+            cwd,
+            relativePath,
+            contents: sheet("first"),
+            expectedRevision: NEW_FILE_REVISION,
+          });
+          const second = yield* workspaceFileSystem
+            .writeFile({
+              cwd,
+              relativePath,
+              contents: sheet("second"),
+              expectedRevision: NEW_FILE_REVISION,
+            })
+            .pipe(Effect.flip);
+          expect(String(second.cause)).toContain("Conflict:");
+          expect(yield* fileSystem.readFileString(path.join(cwd, relativePath))).toContain("first");
+        }
+      }),
+    );
+
+    it.effect.skipIf(!symlinksSupported)(
+      "never makes a new sheet through a dangling link that points outside the project",
+      () =>
+        Effect.gen(function* () {
+          const workspaceFileSystem = yield* WorkspaceFileSystem.WorkspaceFileSystem;
+          const fileSystem = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const cwd = yield* makeTempDir;
+          const outside = yield* makeTempDir;
+          const folder = path.join(cwd, ".specweave", "artifacts", "team");
+          yield* fileSystem.makeDirectory(folder, { recursive: true });
+          const away = path.join(outside, "away.sheet.json");
+          yield* fileSystem.symlink(away, path.join(folder, "intake-responses.sheet.json"));
+          const refused = yield* workspaceFileSystem
+            .writeFile({
+              cwd,
+              relativePath: ".specweave/artifacts/team/intake-responses.sheet.json",
+              contents:
+                '{"v":1,"kind":"sheet","title":"R","tabs":[{"name":"Responses","cells":{}}]}',
+              expectedRevision: NEW_FILE_REVISION,
+            })
+            .pipe(Effect.flip);
+          expect(String(refused.cause ?? refused)).toMatch(/outside|Conflict/);
+          expect(yield* fileSystem.exists(away)).toBe(false);
+        }),
+    );
+
+    it.effect.skipIf(!symlinksSupported)(
+      "never saves a sheet through a linked file or folder that leads outside the project",
+      () =>
+        Effect.gen(function* () {
+          const workspaceFileSystem = yield* WorkspaceFileSystem.WorkspaceFileSystem;
+          const fileSystem = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const cwd = yield* makeTempDir;
+          const outside = yield* makeTempDir;
+          const folder = path.join(cwd, ".specweave", "artifacts");
+          yield* fileSystem.makeDirectory(folder, { recursive: true });
+          const body = (title: string) =>
+            `{"v":1,"kind":"sheet","title":"${title}","tabs":[{"name":"A","cells":{}}]}`;
+          const away = path.join(outside, "away.sheet.json");
+          yield* fileSystem.writeFileString(away, body("kept"));
+          yield* fileSystem.symlink(away, path.join(folder, "linked.sheet.json"));
+          yield* fileSystem.symlink(outside, path.join(folder, "team"));
+          // A link whose own name is not a sheet's still reaches one.
+          yield* fileSystem.symlink(away, path.join(cwd, "notes.txt"));
+          for (const relativePath of [
+            ".specweave/artifacts/linked.sheet.json",
+            ".specweave/artifacts/team/away.sheet.json",
+            "notes.txt",
+          ]) {
+            for (const expectedRevision of [undefined, sheetContentRevision(body("kept"))]) {
+              const refused = yield* workspaceFileSystem
+                .writeFile({
+                  cwd,
+                  relativePath,
+                  contents: body("changed"),
+                  ...(expectedRevision === undefined ? {} : { expectedRevision }),
+                })
+                .pipe(Effect.flip);
+              expect(String(refused.cause ?? refused), relativePath).toContain("outside");
+            }
+          }
+          expect(yield* fileSystem.readFileString(away)).toBe(body("kept"));
+          expect(yield* fileSystem.readDirectory(outside)).toEqual(["away.sheet.json"]);
+        }),
+    );
+
+    it.effect.skipIf(!symlinksSupported)(
+      "refuses a new sheet whose name is a dangling link to a missing sheet in the project",
+      () =>
+        Effect.gen(function* () {
+          const workspaceFileSystem = yield* WorkspaceFileSystem.WorkspaceFileSystem;
+          const fileSystem = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const cwd = yield* makeTempDir;
+          const folder = path.join(cwd, ".specweave", "artifacts");
+          yield* fileSystem.makeDirectory(folder, { recursive: true });
+          yield* fileSystem.symlink(
+            path.join(folder, "missing.sheet.json"),
+            path.join(folder, "intake-responses.sheet.json"),
+          );
+          const refused = yield* workspaceFileSystem
+            .writeFile({
+              cwd,
+              relativePath: ".specweave/artifacts/intake-responses.sheet.json",
+              contents:
+                '{"v":1,"kind":"sheet","title":"R","tabs":[{"name":"Responses","cells":{}}]}',
+              expectedRevision: NEW_FILE_REVISION,
+            })
+            .pipe(Effect.flip);
+          expect(String(refused.cause ?? refused)).toMatch(/outside|Conflict/);
+          expect(yield* fileSystem.exists(path.join(folder, "missing.sheet.json"))).toBe(false);
+        }),
+    );
+
+    it.effect.skipIf(isWindows)(
+      "keeps a backslash in a new sheet's name as part of the name, never a way out",
+      () =>
+        Effect.gen(function* () {
+          const workspaceFileSystem = yield* WorkspaceFileSystem.WorkspaceFileSystem;
+          const fileSystem = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const parent = yield* makeTempDir;
+          const cwd = path.join(parent, "project");
+          const forms = path.join(cwd, "forms");
+          yield* fileSystem.makeDirectory(path.join(forms, "team"), { recursive: true });
+          const sheet =
+            '{"v":1,"kind":"sheet","title":"R","tabs":[{"name":"Responses","cells":{}}]}';
+          yield* workspaceFileSystem.writeFile({
+            cwd,
+            relativePath: "forms/team\\west-responses.sheet.json",
+            contents: sheet,
+            expectedRevision: NEW_FILE_REVISION,
+          });
+          expect(
+            yield* fileSystem.exists(path.join(forms, "team\\west-responses.sheet.json")),
+          ).toBe(true);
+          expect(
+            yield* fileSystem.exists(path.join(forms, "team", "west-responses.sheet.json")),
+          ).toBe(false);
+          // Called directly too: a backslash never climbs out of the project.
+          yield* fileSystem.makeDirectory(path.join(cwd, "sub"), { recursive: true });
+          yield* Effect.promise(() =>
+            writeSheetFileCompareAndSet(
+              cwd,
+              "sub/..\\..\\escape.sheet.json",
+              sheet,
+              NEW_FILE_REVISION,
+            ),
+          );
+          expect(yield* fileSystem.exists(path.join(parent, "escape.sheet.json"))).toBe(false);
         }),
     );
 

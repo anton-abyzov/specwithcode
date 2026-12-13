@@ -9,11 +9,8 @@ import {
   buildConfirmInput,
   duplicateSystemName,
   EMPTY_SELECTION,
-  failureText,
-  filterSystems,
   isRescannable,
   readTokensFiles,
-  sourcesLabel,
   swatchColor,
   toggleItems,
   writeCount,
@@ -89,30 +86,11 @@ describe("systems list", () => {
       sources: kinds.map((kind) => ({ kind, location: "x", readAt: "" })),
     }) as unknown as DesignSystemSummary;
 
-  it("labels sources by kind", () => {
-    expect(sourcesLabel(summary("a", ["file", "file"]).sources)).toBe("Code · 2 files");
-    expect(sourcesLabel(summary("a", ["figma-export"]).sources)).toBe("Tokens file");
-    expect(sourcesLabel(summary("a", ["figma-desktop", "file"]).sources)).toBe(
-      "Code · 1 file + Figma desktop",
-    );
-    expect(sourcesLabel([])).toBe("None");
-  });
-
   it("offers rescan only for project systems read entirely from files", () => {
     expect(isRescannable(summary("a", ["file"]))).toBe(true);
     expect(isRescannable(summary("a", ["file", "figma-export"]))).toBe(false);
     expect(isRescannable(summary("a", ["file"], "playground"))).toBe(false);
     expect(isRescannable(summary("a", []))).toBe(false);
-  });
-
-  it("filters by name, case-insensitively, sorted", () => {
-    const systems = [summary("Weave", []), summary("Acme UI", []), summary("weave app", [])];
-    expect(filterSystems(systems, "WEAVE").map((s) => s.name)).toEqual(["Weave", "weave app"]);
-    expect(filterSystems(systems, "").map((s) => s.name)).toEqual([
-      "Acme UI",
-      "Weave",
-      "weave app",
-    ]);
   });
 });
 
@@ -142,16 +120,6 @@ describe("values and errors", () => {
       "color-mix(in srgb, #003366 20%, transparent)",
     );
     expect(swatchColor(value("#2f62f080"))).toBe("#2f62f080");
-  });
-
-  it("explains a revision conflict plainly", () => {
-    const text = failureText(
-      { _tag: "DesignError", code: "conflict", detail: "x", currentRevision: 4 },
-      "fallback",
-    );
-    expect(text).toMatch(/changed after the proposal was made \(it is now at revision 4\)/);
-    expect(failureText(new Error("Boom"), "fallback")).toBe("Boom");
-    expect(failureText(null, "fallback")).toBe("fallback");
   });
 });
 

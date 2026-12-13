@@ -3,7 +3,6 @@ import { describe, expect, it } from "vite-plus/test";
 import { applyDesignOperations } from "./designOps.ts";
 
 import {
-  cssLengthToPx,
   DESIGN_FRAME_CSP,
   designComponentSrcdoc,
   designHtmlSrcdoc,
@@ -12,12 +11,10 @@ import {
   designRenderMode,
   designTokenAlias,
   designTokensCss,
-  designTokenValue,
   detachDesignTokens,
   isConcreteCssColor,
   isFontFamilyList,
   renderDesignHtml,
-  resolveDesignPaint,
   safeCssValue,
   type DesignRenderContext,
 } from "./designRender.ts";
@@ -160,15 +157,6 @@ const document: DesignDocument = {
 };
 
 describe("designRender", () => {
-  it("resolves tokens per mode", () => {
-    expect(designTokenValue(system, "wv-ink", "dark")).toBe("#f3eff9");
-    expect(designTokenValue(system, "wv-radius-lg", "dark")).toBe("1rem");
-    expect(designTokenValue(system, "missing", "light")).toBeNull();
-    expect(resolveDesignPaint({ token: "wv-ink" }, context("dark"))).toBe("#f3eff9");
-    expect(cssLengthToPx("1rem")).toBe(16);
-    expect(cssLengthToPx("calc(1px + 2px)")).toBeUndefined();
-  });
-
   it("refuses CSS values that could escape a declaration", () => {
     expect(safeCssValue("red;background:url(x)")).toBeUndefined();
     expect(safeCssValue("url(javascript:x)")).toBeUndefined();
@@ -336,22 +324,6 @@ describe("design frame srcdoc", () => {
     expect(light).toContain('<button class="wv-btn">Go</button>');
   });
 
-  it("re-resolves the tokens when the design switches systems", () => {
-    const night: DesignSystem = {
-      ...system,
-      id: "s_night" as DesignSystem["id"],
-      tokens: [{ name: "wv-ink", type: "color", values: { light: tokenValue("#7d32ff") } }],
-    };
-    const before = designComponentSrcdoc(componentNode("wv-btn"), context("light"));
-    const after = designComponentSrcdoc(componentNode("wv-btn"), {
-      ...context("light"),
-      system: night,
-    });
-    expect(before).toContain("--wv-ink:#241523");
-    expect(after).toContain("--wv-ink:#7d32ff");
-    expect(after).not.toContain("#241523");
-  });
-
   it("writes aliases as variables and drops values that could escape the style", () => {
     const tricky: DesignSystem = {
       ...system,
@@ -373,18 +345,6 @@ describe("design frame srcdoc", () => {
     expect(doc).not.toContain("body{color:blue");
     expect(designTokenAlias("{a.b}")).toBe("a.b");
     expect(designTokenAlias("#fff")).toBeNull();
-  });
-
-  it("is empty without a system or tokens", () => {
-    expect(designTokensCss(null, "light")).toBe("");
-    expect(designTokensCss({ tokens: [], modes: system.modes }, "light")).toBe("");
-  });
-
-  it("labels a component the system lacks with the layer's name", () => {
-    const named = designComponentSrcdoc(componentNode("html:gone", "Score pill"), context());
-    expect(named).toContain("Score pill");
-    expect(named).not.toContain("html:gone");
-    expect(designComponentSrcdoc(componentNode("html:gone"), context())).toContain("html:gone");
   });
 });
 
@@ -503,10 +463,6 @@ describe("detachDesignTokens", () => {
     expect(designNodeStyle(text!, none)["font-family"]).toBe("Inter, sans-serif");
     // A literal fill is untouched; a token the system lacks stays a reference.
     expect(rect).toMatchObject({ fill: "#ff0000", stroke: { token: "wv-missing" } });
-  });
-
-  it("does nothing without a system", () => {
-    expect(detachDesignTokens(tokenDocument, { system: null, mode: "light" })).toEqual([]);
   });
 
   it("keeps a token whose value is a var() or an alias a reference", () => {

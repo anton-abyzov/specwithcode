@@ -4,6 +4,7 @@ import {
   RelayEnvironmentStatusScope,
   RelayMobileClientId,
   RelayMobileRegistrationScope,
+  RelayVoiceConverseScope,
   RelayWebClientId,
   type RelayPublicClientId,
   type RelayEnvironmentLinkChallengeRequest,
@@ -71,6 +72,8 @@ const allowedScopesByClientId: Record<
     RelayEnvironmentConnectScope,
     RelayEnvironmentStatusScope,
     RelayMobileRegistrationScope,
+    // The phone's voice-only token (1690); the web app never holds one.
+    RelayVoiceConverseScope,
   ]),
   [RelayWebClientId]: new Set([RelayEnvironmentConnectScope, RelayEnvironmentStatusScope]),
 };

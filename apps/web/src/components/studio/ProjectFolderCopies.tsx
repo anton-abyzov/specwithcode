@@ -36,8 +36,9 @@ export function otherProjectCopies(
 }
 
 /**
- * Under "Project folder on {machine}": where each other machine keeps this project, with
- * Change… to point that copy at another folder. A copy whose connected machine finds no
+ * Under "Where it runs": where each other machine keeps this project, with Change… to
+ * point that copy at another folder, or Attach folder… for a copy with none (folders are
+ * optional per machine, 1700). A copy whose connected machine finds no
  * folder says so and offers Relink…; an offline machine or an unread check says nothing.
  */
 export function ProjectFolderCopies({
@@ -98,15 +99,19 @@ function ProjectFolderCopyRow({
           className="project-control"
           disabled={disabled || !connected}
           aria-expanded={open}
-          aria-label={`${missing ? "Relink" : "Change"} the folder on ${machine}`}
+          aria-label={
+            copy.workspaceRoot === null
+              ? `Attach a folder on ${machine}`
+              : `${missing ? "Relink" : "Change"} the folder on ${machine}`
+          }
           onClick={() => setOpen((value) => !value)}
         >
-          {missing ? "Relink…" : "Change…"}
+          {copy.workspaceRoot === null ? "Attach folder…" : missing ? "Relink…" : "Change…"}
         </button>
       </div>
       {!connected ? (
         <p className="project-muted" data-folder-copy-offline>
-          {machine} is offline. Change its folder once it connects.
+          {machine} is offline. Its folder can change once it connects.
         </p>
       ) : null}
       {/* Stays open after a change, so its summary shows; Change… closes it. */}

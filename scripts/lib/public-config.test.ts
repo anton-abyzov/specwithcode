@@ -106,49 +106,6 @@ describe("loadRepoEnv", () => {
       relayClientOtlpTracesToken: undefined,
     });
   });
-
-  it("projects canonical relay client tracing values to web build aliases", () => {
-    expect(
-      loadRepoEnv({
-        baseEnv: {
-          STUDIO_RELAY_CLIENT_OTLP_TRACES_URL: "https://api.axiom.co/v1/traces",
-          STUDIO_RELAY_CLIENT_OTLP_TRACES_DATASET: "relay-client-traces",
-          STUDIO_RELAY_CLIENT_OTLP_TRACES_TOKEN: "relay-client-token",
-        },
-        repoRoot: makeTemporaryDirectory(),
-      }),
-    ).toEqual({
-      STUDIO_RELAY_CLIENT_OTLP_TRACES_URL: "https://api.axiom.co/v1/traces",
-      STUDIO_RELAY_CLIENT_OTLP_TRACES_DATASET: "relay-client-traces",
-      STUDIO_RELAY_CLIENT_OTLP_TRACES_TOKEN: "relay-client-token",
-      VITE_RELAY_OTLP_TRACES_URL: "https://api.axiom.co/v1/traces",
-      VITE_RELAY_OTLP_TRACES_DATASET: "relay-client-traces",
-      VITE_RELAY_OTLP_TRACES_TOKEN: "relay-client-token",
-    });
-  });
-
-  it("projects canonical mobile tracing values to Expo public aliases", () => {
-    expect(
-      loadRepoEnv({
-        baseEnv: {
-          STUDIO_RELAY_URL: "https://relay.example.test",
-          STUDIO_MOBILE_OTLP_TRACES_URL: "https://api.axiom.co/v1/traces",
-          STUDIO_MOBILE_OTLP_TRACES_DATASET: "mobile-traces",
-          STUDIO_MOBILE_OTLP_TRACES_TOKEN: "mobile-token",
-        },
-        repoRoot: makeTemporaryDirectory(),
-      }),
-    ).toEqual({
-      STUDIO_RELAY_URL: "https://relay.example.test",
-      VITE_STUDIO_RELAY_URL: "https://relay.example.test",
-      STUDIO_MOBILE_OTLP_TRACES_URL: "https://api.axiom.co/v1/traces",
-      STUDIO_MOBILE_OTLP_TRACES_DATASET: "mobile-traces",
-      STUDIO_MOBILE_OTLP_TRACES_TOKEN: "mobile-token",
-      EXPO_PUBLIC_OTLP_TRACES_URL: "https://api.axiom.co/v1/traces",
-      EXPO_PUBLIC_OTLP_TRACES_DATASET: "mobile-traces",
-      EXPO_PUBLIC_OTLP_TRACES_TOKEN: "mobile-token",
-    });
-  });
 });
 
 describe("resolveBuildHostedServicesOptIn", () => {

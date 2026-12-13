@@ -6,6 +6,7 @@ import {
   AuthSettingsWriteScope,
   PERSONAL_ASSISTANT_LABEL,
   TELEGRAM_BOT_TOKEN_PATTERN,
+  projectDisplayTitle,
 } from "@specweave-studio/contracts";
 import {
   isAtomCommandInterrupted,
@@ -74,7 +75,7 @@ export function MessagingSettingsPanel() {
   const [projectDraft, setProjectId] = useState<ProjectId | null>(null);
 
   const allProjects = useProjects();
-  // A hidden personal assistant (Settings → General) is not offered, but the one
+  // A hidden personal assistant (Settings → Persi) is not offered, but the one
   // the channel already uses stays listed so nothing changes on its own.
   const aideEnabled = useAideEnabled();
   const savedProjectId = status?.projectId ?? null;
@@ -85,7 +86,7 @@ export function MessagingSettingsPanel() {
         aideEnabled,
         [savedProjectId, projectDraft],
       )
-        // Percy first: it is the natural home for a phone agent.
+        // Persi first: it is the natural home for a phone agent.
         .toSorted(
           (left, right) =>
             Number(right.workspaceSettings?.kind === "personal") -
@@ -193,7 +194,7 @@ export function MessagingSettingsPanel() {
           </p>
           <p className="text-xs">
             {tx(
-              "This machine calls Telegram; nothing on it is opened to the internet. Only the one chat that sends the pairing code can reach the coordinator, and approvals still happen in SpecWithCode. Answers arrive while this machine is awake.",
+              "This machine calls Telegram; nothing on it is opened to the internet. Only the one chat that sends the pairing code can reach the coordinator, and approvals still happen in Persi. Answers arrive while this machine is awake.",
             )}
           </p>
           {teamRulesLock ? <TeamRulesLockNote lock={teamRulesLock} /> : null}
@@ -203,7 +204,7 @@ export function MessagingSettingsPanel() {
           <p className="px-3 py-3 text-muted-foreground text-sm sm:px-4">
             {renderRich(
               tx(
-                "The SpecWithCode service this app is connected to (version {serverVersion}) is older than the Telegram channel. Update that service to use it.",
+                "The Persi service this app is connected to (version {serverVersion}) is older than the Telegram channel. Update that service to use it.",
               ),
               { serverVersion: config.environment.serverVersion },
             )}
@@ -256,13 +257,20 @@ export function MessagingSettingsPanel() {
                     className="max-w-sm"
                   >
                     <SelectValue>
-                      {() => (selectedProject ? selectedProject.title : "Choose a project")}
+                      {() =>
+                        selectedProject
+                          ? projectDisplayTitle(selectedProject, selectedProject.title)
+                          : "Choose a project"
+                      }
                     </SelectValue>
                   </SelectTrigger>
                   <SelectPopup alignItemWithTrigger={false}>
                     {unavailableProject ? (
                       <SelectItem value={unavailableProject.project.id} disabled>
-                        {unavailableProject.project.title}
+                        {projectDisplayTitle(
+                          unavailableProject.project,
+                          unavailableProject.project.title,
+                        )}
                         <span className="ms-2 text-muted-foreground text-xs">
                           {ineligibleProjectLabel(unavailableProject.reason)}
                         </span>
@@ -270,7 +278,7 @@ export function MessagingSettingsPanel() {
                     ) : null}
                     {projectChoices.map((project) => (
                       <SelectItem key={project.id} value={project.id}>
-                        {project.title}
+                        {projectDisplayTitle(project, project.title)}
                         {project.workspaceSettings?.kind === "personal" ? (
                           <span className="ms-2 text-muted-foreground text-xs">
                             {tx(PERSONAL_ASSISTANT_LABEL)}
@@ -283,7 +291,7 @@ export function MessagingSettingsPanel() {
                 <span className="text-muted-foreground text-xs">
                   {renderRich(
                     selectedProject?.workspaceSettings?.kind === "personal"
-                      ? tx("{value}Messages go to Percy. {value2}")
+                      ? tx("{value}Messages go to Persi. {value2}")
                       : tx("{value}Messages go to this project's coordinator. {value2}"),
                     {
                       value: unavailableProject

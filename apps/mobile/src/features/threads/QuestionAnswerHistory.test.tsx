@@ -55,4 +55,28 @@ describe("QuestionAnswerHistory", () => {
       for (const answer of Object.values(answers)) expect(markup).toContain(answer);
     },
   );
+
+  it("names the recommendation an answer went against, and only then", () => {
+    const render = (answer: string) =>
+      renderToStaticMarkup(
+        <QuestionAnswerHistory
+          environmentId={EnvironmentId.make("environment-local")}
+          answer={{
+            requestId: ApprovalRequestId.make("question-request"),
+            answers: { q1: answer },
+            questionTextById: { q1: "Clear caches?" },
+            attachmentsByQuestionId: {},
+          }}
+          questions={[
+            {
+              id: "q1",
+              options: [{ label: "Clear caches", recommended: true }, { label: "Leave as is" }],
+            },
+          ]}
+        />,
+      );
+    expect(render("Leave as is")).toContain("Recommended: A, Clear caches");
+    expect(render("Clear caches")).not.toContain("Recommended:");
+    expect(render("Clear only Xcode")).toContain("Recommended: A, Clear caches");
+  });
 });

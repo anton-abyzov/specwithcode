@@ -1,4 +1,5 @@
 import type { ProjectionRecordField } from "../orchestration-v2/ProjectionStore.ts";
+import { PERSONAL_CHAT_PUSH_REFUSAL } from "./personalChatBoundary.ts";
 import {
   CommandId,
   OrchestratorMcpFailure,
@@ -11,11 +12,17 @@ import {
 import * as Crypto from "effect/Crypto";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import {
+  isPersonalAssistantProject,
+  PERSONAL_ASSISTANT_PRIVATE_MESSAGE,
+} from "@specweave-studio/shared/personalAssistant";
 
 import type { OrchestratorV2Error } from "../orchestration-v2/Orchestrator.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as OrchestrationMcp from "./OrchestratorMcpService.ts";
 import * as HandoffMode from "../handoff/HandoffMode.ts";
+import { assertAssistantMayRead } from "../project/assistantAccess.ts";
+import * as ProjectService from "../project/ProjectService.ts";
 import {
   afterStop,
   type CallerLiveness,
@@ -191,7 +198,7 @@ export const resolveProjectId = (context: Caller, projectId: ProjectId | undefin
       : Effect.fail(
           new OrchestratorMcpFailure({
             code: "target_required",
-            message: "Pass projectId: this MCP client is not running inside a SpecWithCode thread.",
+            message: "Pass projectId: this MCP client is not running inside a Persi thread.",
           }),
         );
 
@@ -204,7 +211,7 @@ const resolveThreadId = (context: Caller, threadId: ThreadId | undefined) =>
       : Effect.fail(
           new OrchestratorMcpFailure({
             code: "target_required",
-            message: "Pass threadId: this MCP client is not running inside a SpecWithCode thread.",
+            message: "Pass threadId: this MCP client is not running inside a Persi thread.",
           }),
         );
 
@@ -223,6 +230,12 @@ export const readThread = Effect.fn("mcp.readThread")(function* <
   }
   // Another machine's work reads only threads in the projects its grant covers.
   yield* assertThreadReadable(context, shell);
+  // Only the personal assistant's own threads, or a local client outside a thread, read its threads.
+  yield* assertPersonalThreadReadable(
+    context.caller?.projectId,
+    shell.projectId,
+    context.scope.client?.principal?.kind === "coordinator",
+  );
   const projection = yield* context.threads
     .getProjectThreadRecords({ projectId: shell.projectId, threadId: targetId }, fields, {
       turnItemTypes: ["user_input_request"],
@@ -244,3 +257,37 @@ export const newCommandId = Effect.fn("mcp.newCommandId")(function* () {
   const crypto = yield* Crypto.Crypto;
   return CommandId.make(`mcp:${yield* crypto.randomUUIDv4.pipe(Effect.orDie)}`);
 });
+
+/** Another project's thread or a remote coordinator client cannot read a personal assistant's threads. */
+export const assertPersonalThreadReadable = Effect.fn("mcp.assertPersonalThreadReadable")(
+  function* (
+    callerProjectId: ProjectId | undefined,
+    targetProjectId: ProjectId,
+    isRemoteCoordinator: boolean,
+  ) {
+    if (
+      !isRemoteCoordinator &&
+      (callerProjectId === undefined || callerProjectId === targetProjectId)
+    )
+      return;
+    // Fail closed: when the target cannot be read, a cross-project read is refused.
+    const projects = yield* Effect.serviceOption(ProjectService.ProjectService);
+    const target = Option.isNone(projects)
+      ? undefined
+      : yield* projects.value.getById(targetProjectId).pipe(
+          Effect.map(Option.getOrUndefined),
+          Effect.orElseSucceed(() => null),
+        );
+    // A project switched off for the personal assistant is closed to its threads (1687).
+    if (target !== null && !isRemoteCoordinator)
+      yield* assertAssistantMayRead(callerProjectId, target);
+    if (target === null || (target !== undefined && isPersonalAssistantProject(target))) {
+      return yield* new OrchestratorMcpFailure({
+        code: isRemoteCoordinator ? "outside_grant_scope" : "capability_denied",
+        message: `${PERSONAL_ASSISTANT_PRIVATE_MESSAGE} Another project or machine cannot read the personal assistant's threads.${
+          isRemoteCoordinator ? "" : ` ${PERSONAL_CHAT_PUSH_REFUSAL}`
+        }`,
+      });
+    }
+  },
+);

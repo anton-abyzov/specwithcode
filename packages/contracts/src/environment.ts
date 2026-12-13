@@ -87,7 +87,7 @@ export type ServerInstallation = typeof ServerInstallation.Type;
 
 /** What update path a client should offer for a server: one of the RPC
     self-update methods above, or "desktop-managed" when the backend's
-    version belongs to the SpecWithCode desktop app supervising it — updating the
+    version belongs to the Persi desktop app supervising it — updating the
     app on that machine is the only way to update the server. */
 export const ServerSelfUpdateCapability = Schema.Literals([
   "boot-service",
@@ -130,6 +130,10 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   cleanOldAppVersions: Schema.optionalKey(Schema.Boolean),
   /** Server answers `server.getStorageCleanupPlan` and `server.runStorageCleanup`. */
   storageCleanupPlan: Schema.optionalKey(Schema.Boolean),
+  /** Server answers `server.getStorageReclaim` and `server.runStorageReclaim` (Settings > Machines > Storage > Reclaim). */
+  storageReclaim: Schema.optionalKey(Schema.Boolean),
+  /** Server answers `cloudEnvironments.*` (Settings > Machines > Cloud environments). */
+  cloudEnvironments: Schema.optionalKey(Schema.Boolean),
   projectWorktreeCleanup: Schema.optionalKey(Schema.Boolean),
   /** Purge of deleted threads and archived threads' event log (storageCleanup). */
   threadHistoryRetention: Schema.optionalKey(Schema.Boolean),
@@ -145,6 +149,12 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   /** Server applies `projectSettingsOverrideChanges` key by key; older servers
       drop that key, so clients replace the whole entry there instead. */
   projectSettingsOverrideChanges: Schema.optionalKey(Schema.Boolean),
+  /** Server installs a skill where `install.scope` says and stores the
+      `skillInstallScope` default; older servers install by the open view. */
+  skillInstallScope: Schema.optionalKey(Schema.Boolean),
+  /** Server holds live document sessions (`documents.session.*`): a sheet open
+      in several windows merges their edits. Older servers save by revision. */
+  documentSessions: Schema.optionalKey(Schema.Boolean),
   /** Server honours `elevation` on `terminal.open`: a code-block run asks for
       the administrator password with the machine's own prompt. */
   terminalElevationPrompt: Schema.optionalKey(Schema.Boolean),
@@ -208,12 +218,14 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   designCommentReplies: Schema.optionalKey(Schema.Boolean),
   /** Enforces a ceiling carried with work from another machine; older servers omit it. */
   teamRulesCarried: Schema.optionalKey(Schema.Boolean),
+  /** Keeps a single-hop worker from starting work on a further machine; older servers omit it. */
+  singleHopWorkers: Schema.optionalKey(Schema.Boolean),
   /** Keeps a review thread's reviewer lock when one is handed to it (the
       `reviewLock` of a handoff checkpoint). Older servers omit it and are
       never sent a review thread. */
   handoffReviewLock: Schema.optionalKey(Schema.Boolean),
   /** Knows the local-network path of a folder copy (1390 T-17): the code, never the
-      setting. Older servers omit it and their copies run on SpecWithCode Connect. */
+      setting. Older servers omit it and their copies run on Persi Connect. */
   folderCopyLan: Schema.optionalKey(Schema.Boolean),
   /** Answers `usage.machineReport`: recorded usage per subscription account (1357).
       Older servers omit it and are read through their usage summary instead. */
@@ -223,6 +235,11 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   /** A new Connect device or linked phone needs one approval on this machine
       (1327). Absent on older servers, which let any signed-in device in. */
   deviceApproval: Schema.optionalKey(Schema.Boolean),
+  /** Passes screen sharing sessions between an approved device and this
+      machine's app (1490). True only where the machine's system can show its
+      screen (macOS so far). Says nothing about whether it is turned on there,
+      or whether the app is running. Absent on older servers. */
+  screenShare: Schema.optionalKey(Schema.Boolean),
   /** Accepts format `svg` on `design.export`; older servers omit it. */
   designSvgExport: Schema.optionalKey(Schema.Boolean),
   /** Server removes a private machine from its list (`removeFleetMachine`).
@@ -249,7 +266,7 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
       coordinator asks the owner to add it there by hand. */
   fleetSelfAllowWorkers: Schema.optionalKey(Schema.Boolean),
   /** Server adds a machine and allows its workers for a sign-in through this
-      account's SpecWithCode Connect at `/api/studio/fleet/workers/account-join`.
+      account's Persi Connect at `/api/studio/fleet/workers/account-join`.
       Absent on older servers: the other machine's owner uses a join line. */
   fleetAccountJoinWorkers: Schema.optionalKey(Schema.Boolean),
   /** Server reports its disk room for a release at `/api/studio/fleet/disk-room`.
@@ -270,6 +287,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   /** Server understands thread.pull-request.watch and wakes agents on pull request changes. */
   threadPullRequestWatch: Schema.optionalKey(Schema.Boolean),
   pullRequestStackActions: Schema.optionalKey(Schema.Boolean),
+  /** Server refuses a merge or review whose head moved past the `expectedHeadSha` sent with it. */
+  pullRequestHeadPin: Schema.optionalKey(Schema.Boolean),
   /** The update path clients should offer for this server. Absent on
       servers that must be relaunched manually (dev checkouts, Windows
       foreground runs, pre-update servers). */
@@ -284,6 +303,11 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   /** Server answers gitHubSignIn.* (sign its gh in from another device). Absent on older
       servers, where clients keep the `gh auth login` hint instead. */
   gitHubSignIn: Schema.optionalKey(Schema.Boolean),
+  /** Server answers mcpSignIn.* (1557): checks and starts Claude Code's and Codex's own sign-in
+      to a remote MCP server. Older servers keep the matrix's "Sign-in is not checked". */
+  mcpSignIn: Schema.optionalKey(Schema.Boolean),
+  /** Answers mcpSignIn.accountConnectors: the claude.ai connectors Claude Code has there. */
+  mcpAccountConnectors: Schema.optionalKey(Schema.Boolean),
   /** Server answers gitHubCredential.* (shows its GitHub access, copies its sign-in to a fleet
       machine, stores and removes one copied in). Older servers hide the copy option. */
   gitHubCredentialCopy: Schema.optionalKey(Schema.Boolean),
@@ -346,12 +370,18 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   /** Server answers `mods.specweave`, the summary behind the `specweave:read`
       mod permission. Absent on older servers. */
   studioModsSpecweave: Schema.optionalKey(Schema.Boolean),
+  /** Server answers `mods.usage` and `mods.git`, the summaries behind the
+      `usage:read` and `git:read` mod permissions. Absent on older servers. */
+  studioModsSummaries: Schema.optionalKey(Schema.Boolean),
   /** Server runs the Telegram channel (`telegramChannel.*`). Absent on older
       servers, where clients say the service predates it. */
   telegramChannel: Schema.optionalKey(Schema.Boolean),
   /** Server connects a Google account for read-only Gmail, Calendar and Drive
       (`googleAccount.*`). Absent on older servers. */
   googleAccount: Schema.optionalKey(Schema.Boolean),
+  /** Server connects a Slack workspace for agents to search, read and, after a
+      person approves each message, send (`slack.*`). Absent on older servers. */
+  slack: Schema.optionalKey(Schema.Boolean),
   /** Server links a project with its copy on another machine (`projectLink.*`,
       `projects.fingerprint`). Absent on older servers, which reject those calls,
       so clients ask to update that machine first. */
@@ -394,6 +424,10 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   /** A linked copy adopts its coordinator's member list (`projectLink.syncMembers`),
       so machines linked after it joined are members there too. Absent on older servers. */
   linkedMembersSync: Schema.optionalKey(Schema.Boolean),
+  /** Links a project with no folder to its copy on another machine: metadata and
+      memory only, no clone or folder copy (1647). Absent on older servers, which
+      refuse such a link, so callers ask to update that machine first. */
+  optionalProjectFolder: Schema.optionalKey(Schema.Boolean),
   /** Has the per-machine "Pause running work for updates" setting
       (`pauseWorkForUpdates`). Absent on older servers, which drop the key and
       still pause work after their wait, so clients show no value for them. */

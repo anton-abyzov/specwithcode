@@ -122,7 +122,7 @@ export function pickHandoffMachine(
 export function handoffMachineStatus(machine: HandoffMachine): string {
   const parts = [
     machine.online ? "Online" : "Offline",
-    machine.hasProjectFolder ? "Project folder saved" : "No project folder yet",
+    machine.hasProjectFolder ? "Folder attached" : "No folder (optional)",
   ];
   if (machine.online && machine.unavailable) parts.push("Permission required");
   return parts.join(" · ");

@@ -35,6 +35,7 @@ import {
   runsHere,
 } from "./ScheduledTaskRunnerRecords.ts";
 import { definitionHashOf } from "./ScheduledTaskDefinitionHash.ts";
+import { forwardedEditProvenance } from "./ScheduledTaskForwardedEdit.ts";
 import {
   refuseTransfer,
   RUNNER_CAPABILITIES,
@@ -477,7 +478,10 @@ export const makeRunnerReceive = (parts: RunnerReceiveParts) => {
           });
           if (Option.isNone(input))
             return yield* refuseTransfer(400, "That routine does not match this version.");
-          change = deps.upsert(input.value);
+          // A direct edit, made under the sending machine's credential: code (1550 AC-10).
+          change = deps.upsert(input.value, {
+            savedBy: forwardedEditProvenance(request.edit.savedBy, caller.sourceEnvironmentId),
+          });
           break;
         }
       }

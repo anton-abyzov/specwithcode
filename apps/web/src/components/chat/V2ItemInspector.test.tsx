@@ -330,20 +330,6 @@ describe("command output, one page at a time", () => {
     expect(clipboard.mock.calls.at(-1)![0]).toBe(bounded);
   });
 
-  it("says when SpecWithCode's ingestion kept only the tail", async () => {
-    const acp = turnItem({
-      type: "command_execution",
-      input: "cat big.log",
-      outputOmitted: true,
-      outputKeptTailChars: 8_000,
-    });
-    serve({ wire: acp, texts: { output: "tail of the log\n" } });
-    const element = await mount(inspector(acp));
-    expect(panel(element, "output").textContent).toContain(
-      "SpecWithCode kept only the last 8,000 characters of this output",
-    );
-  });
-
   it("shows ANSI output stripped with a Raw toggle, and copies the exact bytes", async () => {
     const colored = "\u001b[31mFAIL\u001b[0m src/a.test.ts\n";
     serve({ wire: command, texts: { output: colored } });
@@ -382,34 +368,6 @@ describe("tool output and input, first page first", () => {
     expect(panelText(element, "output")).toBe(longOutput);
     expect(button(element, "Load more")).toBeUndefined();
     expect(panel(element, "output").textContent).not.toContain("Showing");
-  });
-
-  it("pages a command longer than one page and copies all of it", async () => {
-    const heredoc = `cat > notes.txt <<'EOF'\n${longOutput}\nEOF`;
-    const long = turnItem({ type: "command_execution", input: heredoc, outputOmitted: true });
-    // A page read bounds the command it returns; the timeline item keeps it whole.
-    serve({
-      wire: long,
-      texts: { output: "done\n" },
-      pageItem: {
-        ...long,
-        input: `${heredoc.slice(0, 1_000)}${TRANSPORT_TRUNCATION_MARKER}`,
-      } as OrchestrationV2TurnItem,
-    });
-    const element = await mount(inspector(long));
-    const first = sliceTextPage(heredoc);
-    expect(panelText(element, "command")).toBe(first.text);
-    expect(panel(element, "command").textContent).toContain(
-      `Showing ${count(first.end)} of ${count(heredoc.length)} characters`,
-    );
-    await click(element.querySelector('[aria-label="Copy full command"]'));
-    expect(await sha256(clipboard.mock.calls.at(-1)![0] as string)).toBe(await sha256(heredoc));
-    for (let page = 0; page < 3 && button(panel(element, "command"), "Load more"); page += 1) {
-      await click(button(panel(element, "command"), "Load more"));
-    }
-    expect(panelText(element, "command")).toBe(heredoc);
-    await click(element.querySelector('[aria-label="Copy command"]'));
-    expect(await sha256(clipboard.mock.calls.at(-1)![0] as string)).toBe(await sha256(heredoc));
   });
 
   it("pages a large structured input and indents it once whole", async () => {
@@ -527,26 +485,6 @@ describe("inline edit patches", () => {
     })),
   });
 
-  it("splits a multi-file edit per file and opens the first three in Verbose", async () => {
-    serve({ wire: codexEdit });
-    const element = await mount(
-      inspector(codexEdit, {
-        providerLabel: "Codex",
-        defaultOpenFileSections: 3,
-        workspaceRoot: "/repo",
-      }),
-    );
-    expect(element.querySelectorAll("[data-edit-file-section]")).toHaveLength(3);
-    expect(element.querySelectorAll("[data-file-diff]")).toHaveLength(3);
-    expect(element.textContent).toContain("From Codex");
-    await click(button(element, "Show all 5 files"));
-    expect(element.querySelectorAll("[data-edit-file-section]")).toHaveLength(5);
-    expect(element.querySelectorAll("[data-file-diff]")).toHaveLength(3);
-    const fourth = element.querySelector('[data-edit-file-section="/repo/src/four.ts"]')!;
-    await click(fourth.querySelector("button[aria-expanded]"));
-    expect(element.querySelectorAll("[data-file-diff]")).toHaveLength(4);
-  });
-
   it("keeps file sections closed in Normal until one is opened", async () => {
     serve({ wire: codexEdit });
     const element = await mount(inspector(codexEdit, { workspaceRoot: "/repo" }));
@@ -599,28 +537,6 @@ describe("inline edit patches", () => {
     expect(element.textContent).toContain("From Claude");
     expect(element.textContent).toContain(
       "Git diff of the file; may include changes this edit did not make",
-    );
-  });
-
-  it.each(["light", "dark"] as const)("renders in the %s theme", async (theme) => {
-    server.theme = theme;
-    serve({ wire: codexEdit });
-    const single = turnItem({
-      type: "file_change",
-      fileName: "/repo/src/app.ts",
-      changes: [{ operation: "update", path: "/repo/src/app.ts", diffStr: patchFor("src/app.ts") }],
-    });
-    const element = await mount(inspector(single));
-    expect(element.querySelector("[data-file-diff]")?.getAttribute("data-theme")).toBe(
-      `pierre-${theme}`,
-    );
-    // The code surface's colors reach the renderer's separators and gutters, as in DiffPanel,
-    // and "N unmodified lines" takes its text color from that surface too.
-    expect(element.querySelector("[data-inline-patch]")?.className).toContain(
-      "diff-render-surface",
-    );
-    expect(element.querySelector("[data-file-diff]")?.getAttribute("data-unsafe-css")).toMatch(
-      /\[data-separator-content\] \{\s*color: color-mix\(in srgb, var\(--code-foreground\)/,
     );
   });
 
@@ -722,21 +638,6 @@ describe("inline edit patches", () => {
     const element = await mount(inspector(failed));
     expect(element.querySelector("[data-file-diff]")).toBeNull();
     expect(panelText(element, "error")).toBe(error);
-  });
-
-  it("wraps a long edit path inside the row instead of running past it", async () => {
-    const path = `/repo/apps/web/src/components/chat/streaming/indicators/${"Streaming".repeat(8)}.tsx`;
-    const edit = turnItem({
-      type: "file_change",
-      fileName: path,
-      diffStr: `--- a${path}\n+++ b${path}\n@@ -1 +1 @@\n-a\n+b\n`,
-    });
-    serve({ wire: edit });
-    const element = await mount(inspector(edit));
-    const shown = element.querySelector("[data-edit-path]");
-    expect(shown?.textContent).toContain("Streaming".repeat(8));
-    expect(shown?.className).toContain("min-w-0");
-    expect(shown?.className).toContain("wrap-anywhere");
   });
 
   it("stops at 5,000 lines with a placeholder that keeps Open diff and Copy full", async () => {

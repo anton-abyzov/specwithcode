@@ -570,7 +570,7 @@ function ConnectedAgentsStep({
         environmentId={environmentId}
         os={os}
         readOnly={!canMaintain}
-        // A machine on an older SpecWithCode answers only whether it has Git.
+        // A machine on an older Persi answers only whether it has Git.
         fallback={
           gitMissing || (gitWasMissing && git === "present") ? (
             <div className="mt-3">
@@ -609,7 +609,7 @@ function ConnectedAgentsStep({
           />
           <span>
             {tx(
-              "Use claude, codex and specweave in Terminal too. Adds one marked block to your shell startup file; turn it off any time in Settings > General.",
+              "Use claude, codex and specweave in Terminal too. Adds one marked block to your shell startup file; turn it off any time in Settings > Machines > Updates.",
             )}
           </span>
         </label>

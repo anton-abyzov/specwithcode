@@ -44,7 +44,18 @@ export const ProviderInstanceIcon = memo(function ProviderInstanceIcon(props: {
   accentColor?: string | undefined;
   acpRegistryAgentId?: string | undefined;
   acpRegistryIconUrl?: string | undefined;
+  /**
+   * The open-model preset a Claude Code instance was made from: the
+   * snapshot's `openModelPreset`, or `openModelPresetOfEnvironment(environment)?.id`.
+   * Draws the vendor's mark instead of Claude's.
+   */
+  openModelPreset?: string | undefined;
   showBadge?: boolean;
+  /**
+   * What the badge means, as a native hover title. Only for hosts without a
+   * tooltip of their own; inside a tooltip trigger it would show a second one (1798).
+   */
+  label?: string | undefined;
   badgeContent?: "initials" | "none";
   className?: string;
   iconClassName?: string;
@@ -58,6 +69,7 @@ export const ProviderInstanceIcon = memo(function ProviderInstanceIcon(props: {
       driverKind: props.driverKind,
       acpRegistryAgentId: props.acpRegistryAgentId,
       acpRegistryIconUrl: props.acpRegistryIconUrl,
+      openModelPreset: props.openModelPreset,
     }) ??
     (isAcpRegistry ? providerBrandForName(props.acpRegistryAgentId, props.displayName) : null);
   const indicatorBackground = props.indicatorBackground ?? "var(--card)";
@@ -78,6 +90,7 @@ export const ProviderInstanceIcon = memo(function ProviderInstanceIcon(props: {
         props.className,
       )}
       style={accentStyle}
+      title={props.label}
       data-provider-accent-color={props.accentColor}
     >
       {brand ? (

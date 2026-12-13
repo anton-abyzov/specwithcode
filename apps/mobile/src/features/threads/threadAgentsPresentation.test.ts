@@ -52,27 +52,10 @@ describe("resolveSubagentRowPresentation", () => {
     expect(titled.title).toBe("My Worker");
   });
 
-  it("only offers a thread to open when the agent has one", () => {
-    expect(resolveSubagentRowPresentation(base).canOpenThread).toBe(true);
-    expect(resolveSubagentRowPresentation({ ...base, childThreadId: null }).canOpenThread).toBe(
-      false,
-    );
-  });
-
   it("uses the status label when there is nothing to report yet", () => {
     const row = resolveSubagentRowPresentation({ ...base, status: "pending" });
 
     expect(row.detail).toBeNull();
     expect(row.statusLabel).toBe("Working");
-  });
-
-  it("bounds long result previews without dropping the agent's status", () => {
-    const row = resolveSubagentRowPresentation({
-      ...base,
-      status: "failed",
-      result: "x".repeat(400),
-    });
-    expect(row.detail).toBe(`${"x".repeat(280)}…`);
-    expect(row.statusLabel).toBe("Failed");
   });
 });

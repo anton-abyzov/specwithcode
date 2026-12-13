@@ -1,7 +1,7 @@
 import type { FoldedItem } from "@muse-code/sdk";
 import type * as Acp from "@specweave-studio/effect-acp/compat";
 
-/** What one turn already sent to SpecWithCode; folded snapshots repeat, so only new text goes out. */
+/** What one turn already sent to Persi; folded snapshots repeat, so only new text goes out. */
 interface MuseTurnProjection {
   readonly texts: Map<string, string>;
   /** The last update sent per tool call, so a repeated snapshot sends nothing. */
@@ -103,7 +103,7 @@ function museToolCall(item: FoldedItem): Acp.ToolCallUpdate & { readonly title: 
   };
 }
 
-/** Map one folded Muse item to the ACP session updates SpecWithCode projects into turn items. */
+/** Map one folded Muse item to the ACP session updates Persi projects into turn items. */
 export function museItemUpdates(item: FoldedItem, state: MuseTurnProjection): Acp.SessionUpdate[] {
   if (HIDDEN_KINDS.has(String(item.kind))) return [];
   if (item.kind === "agentMessage" || item.kind === "reasoning") {

@@ -8,6 +8,7 @@ import {
   isProjectOwnedChat,
   paneSelectionCorrection,
   parseProjectWorkspaceSearch,
+  projectWorkspaceSearch,
   projectKeyMoveSearch,
   projectPaneTargetForChat,
   projectPaneThread,
@@ -188,7 +189,9 @@ describe("parseProjectWorkspaceSearch", () => {
     expect(parseProjectWorkspaceSearch({ thread: "x".repeat(513) })).toEqual({});
   });
   it("keeps a known pane tab and drops an unknown one", () => {
-    expect(parseProjectWorkspaceSearch({ pane: "designs" })).toEqual({ pane: "designs" });
+    expect(parseProjectWorkspaceSearch({ pane: "artifacts" })).toEqual({ pane: "artifacts" });
+    // A link made for the retired Designs tab opens Artifacts.
+    expect(parseProjectWorkspaceSearch({ pane: "designs" })).toEqual({ pane: "artifacts" });
     expect(parseProjectWorkspaceSearch({ pane: "library", thread: "t1" })).toEqual({
       pane: "library",
       thread: "t1",
@@ -235,6 +238,23 @@ describe("parseProjectWorkspaceSearch", () => {
       { id: "0040-search" },
     ])
       expect(parseProjectWorkspaceSearch({ increment })).toEqual({});
+  });
+  it("lets nothing else in a whiteboard link clear its thread", () => {
+    for (const request of [{ new: "whiteboard" as const }, { open: "a.excalidraw" }]) {
+      expect(parseProjectWorkspaceSearch({ thread: "t1", pane: "artifacts", ...request })).toEqual({
+        thread: "t1",
+        ...request,
+      });
+      expect(
+        parseProjectWorkspaceSearch({
+          thread: "t1",
+          threadEnvironment: "m4",
+          restoreThread: true,
+          increment: "0040-search",
+          ...request,
+        }),
+      ).toEqual({ increment: "0040-search", ...request });
+    }
   });
   it("leaves the other parameters alone whatever the increment", () => {
     expect(
@@ -795,10 +815,24 @@ describe("projectKeyMoveSearch", () => {
       increment: "0040-search",
     });
     expect(projectKeyMoveSearch({})).toEqual({});
+    expect(projectKeyMoveSearch({ new: "whiteboard", open: "a.excalidraw" })).toEqual({
+      new: "whiteboard",
+      open: "a.excalidraw",
+    });
   });
   it("drops the one-shot pane parameter", () => {
-    expect(projectKeyMoveSearch({ pane: "designs", increment: "0040-search" })).toEqual({
+    expect(projectKeyMoveSearch({ pane: "artifacts", increment: "0040-search" })).toEqual({
       increment: "0040-search",
     });
   });
+});
+
+it("preserves validated board filters through a thread or project key change", () => {
+  const filters = parseProjectWorkspaceSearch({ kind: "social-post", status: "needs-you" });
+  expect(projectKeyMoveSearch(filters)).toEqual(filters);
+  expect(projectWorkspaceSearch(null, null, null, filters)).toEqual({
+    kind: "social-post",
+    status: "needs-you",
+  });
+  expect(parseProjectWorkspaceSearch({ kind: "invalid", status: 42 })).toEqual({});
 });

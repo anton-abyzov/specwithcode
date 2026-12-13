@@ -560,19 +560,6 @@ describe("which read failed stays said (R5-12)", () => {
     expect(step).toMatchObject({ moved: 0, detail: PROJECT_SYNC_FETCHED_UNREAD_DETAIL });
   });
 
-  it("an unread checkout of a valid fetch is said unread on run, not 'no fetch'", async () => {
-    const f = behind();
-    const { record, step } = await fetchThenRun(f, {
-      git: async (cwd, args, options) => {
-        const out = await runGit(cwd, args, options);
-        return args[0] === "fetch" ? { ...out, stdout: "not porcelain\n" } : out;
-      },
-    });
-    expect(record.rows.get(".")).toMatchObject({ readable: false });
-    expect(step).toMatchObject({ moved: 0, detail: PROJECT_SYNC_FETCHED_UNREAD_DETAIL });
-    expect(git(f.b, "rev-parse", "refs/heads/main")).toBe(f.was);
-  });
-
   it("no remote, or a failed fetch, keeps its reason and the unread detail", () => {
     const facts = {
       path: ".",

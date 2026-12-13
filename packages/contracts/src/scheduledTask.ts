@@ -85,6 +85,39 @@ const WebhookMaxDeliveryAgeMinutes = Schema.Int.check(
     "Skip requests the relay held longer than this many minutes while the environment was offline. Null runs every request.",
 });
 
+/** At most this many repositories or authors on one GitHub guard. */
+export const WEBHOOK_GITHUB_GUARD_MAX_ENTRIES = 50;
+/** How long a reviewed pull request rests before another delivery for it runs, by default. */
+export const WEBHOOK_GITHUB_GUARD_DEFAULT_COOLDOWN_MINUTES = 10;
+
+const GithubGuardEntries = (description: string) =>
+  Schema.Array(TrimmedNonEmptyString.check(Schema.isMaxLength(140)))
+    .check(Schema.isMinLength(1), Schema.isMaxLength(WEBHOOK_GITHUB_GUARD_MAX_ENTRIES))
+    .annotate({ description });
+
+/**
+ * Runs a webhook routine only for GitHub pull request deliveries the person
+ * allows. Checked in the server after the signature and before any model
+ * wakes, so a stranger's pull request never reaches a prompt.
+ */
+export const ScheduledTaskWebhookGithubGuard = Schema.Struct({
+  repositories: GithubGuardEntries(
+    "Repositories allowed to trigger the routine, as owner/name, such as anton-abyzov/specwithcode.",
+  ),
+  authors: GithubGuardEntries(
+    "GitHub logins allowed to trigger the routine; both the pull request's author and the sender must be listed.",
+  ),
+  cooldownMinutes: Schema.optional(
+    Schema.NullOr(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 24 * 60 }))),
+  ).annotate({
+    description: `Minutes before another delivery for the same pull request runs. Default ${WEBHOOK_GITHUB_GUARD_DEFAULT_COOLDOWN_MINUTES}.`,
+  }),
+}).annotate({
+  description:
+    "GitHub pull request guard: run only for opened, reopened, synchronize or ready_for_review on an allowed repository by an allowed author, never for drafts or forks. Needs a signature check.",
+});
+export type ScheduledTaskWebhookGithubGuard = typeof ScheduledTaskWebhookGithubGuard.Type;
+
 const ScheduledTaskWebhookSchedule = Schema.Struct({
   type: Schema.Literal("webhook").annotate({
     description: "Run when the task's webhook URL receives a request.",
@@ -92,6 +125,8 @@ const ScheduledTaskWebhookSchedule = Schema.Struct({
   signature: Schema.NullOr(ScheduledTaskWebhookSignature),
   // Optional so rows saved before this setting existed still decode.
   maxDeliveryAgeMinutes: Schema.optional(Schema.NullOr(WebhookMaxDeliveryAgeMinutes)),
+  // Optional so rows saved before the guard existed still decode.
+  github: Schema.optional(Schema.NullOr(ScheduledTaskWebhookGithubGuard)),
 }).annotate({
   description:
     "Run on each request to the task's webhook URL. The prompt may use {{body.path}}, {{headers.name}}, {{query.name}}, {{body}} and {{request}} placeholders.",
@@ -118,6 +153,8 @@ const ScheduledTaskUpsertWebhookSchedule = Schema.Struct({
     description: "Signature check; omit or null to accept requests by URL token only.",
   }),
   maxDeliveryAgeMinutes: Schema.optional(Schema.NullOr(WebhookMaxDeliveryAgeMinutes)),
+  // Optional so rows saved before the guard existed still decode.
+  github: Schema.optional(Schema.NullOr(ScheduledTaskWebhookGithubGuard)),
 }).annotate({
   description:
     "Run on each request to the task's webhook URL. The prompt may use {{body.path}}, {{headers.name}}, {{query.name}}, {{body}} and {{request}} placeholders.",
@@ -515,6 +552,7 @@ export const ScheduledTaskWebhookDeliveryOutcome = Schema.Literals([
   "disabled",
   "rate_limited",
   "expired",
+  "filtered",
 ]);
 export type ScheduledTaskWebhookDeliveryOutcome = typeof ScheduledTaskWebhookDeliveryOutcome.Type;
 
@@ -552,7 +590,8 @@ export type ScheduledTaskListWebhookDeliveriesInput =
   typeof ScheduledTaskListWebhookDeliveriesInput.Type;
 
 export const ScheduledTaskListWebhookDeliveriesResult = Schema.Struct({
-  deliveries: Schema.Array(ScheduledTaskWebhookDeliverySummary),
+  // An outcome a newer server adds must not hide the whole log from an older client.
+  deliveries: ForwardCompatibleArray(ScheduledTaskWebhookDeliverySummary),
 });
 export type ScheduledTaskListWebhookDeliveriesResult =
   typeof ScheduledTaskListWebhookDeliveriesResult.Type;

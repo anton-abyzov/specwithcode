@@ -63,16 +63,6 @@ it("shows one viewer at a time: opening another closes the first", async () => {
   expect(closeVideo).not.toHaveBeenCalled();
 });
 
-it("closes its viewer when the overlay closes, by Escape, the backdrop or X", async () => {
-  const onClose = vi.fn();
-  await act(async () => {
-    renderer = create(<Viewer name="report" open onClose={onClose} />);
-  });
-  const { active, close } = useViewerOverlayStore.getState();
-  await act(async () => close(active!.key));
-  expect(onClose).toHaveBeenCalledOnce();
-});
-
 it("tells the header what is open and where: kind, badge, detail, trail and Back", async () => {
   const onClose = vi.fn();
   const onBack = vi.fn();

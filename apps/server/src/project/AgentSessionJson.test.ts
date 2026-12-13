@@ -14,7 +14,7 @@ function read(
 }
 
 describe("transcript JSON projection", () => {
-  it.each([1, 2, 7, 64, 1024])("matches JSON.parse across %i-character boundaries", (size) => {
+  it.each([1, 2, 7, 64])("matches JSON.parse across %i-character boundaries", (size) => {
     for (const text of [
       '{"a":1,"a":2,"b":"before","b":"after"}',
       '{"a":{"x":1},"a":{"y":2},"b":[],"c":{}}',

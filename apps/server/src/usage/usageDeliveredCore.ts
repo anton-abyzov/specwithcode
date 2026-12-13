@@ -56,6 +56,9 @@ export interface DeliveredCostRow {
   readonly driver: string;
   readonly provider: UsageProviderKind | null;
   readonly model: string;
+  /** An ACP Registry turn's instance name and registry icon, naming the agent (1571). */
+  readonly instanceName?: string | undefined;
+  readonly instanceIconUrl?: string | undefined;
   readonly costUsd: number;
   readonly tokens: number;
   readonly records: number;
@@ -255,13 +258,16 @@ class CostAccumulator {
     this.tokens += tokens;
     this.records += row.records;
     this.unpricedRecords += row.unpricedRecords;
-    const key = `${row.driver}\u0000${row.provider ?? ""}\u0000${row.model}`;
+    // The agent is part of the key: Copilot and Gemini on one model stay two rows.
+    const key = `${row.driver}\u0000${row.provider ?? ""}\u0000${row.model}\u0000${row.instanceIconUrl ?? ""}\u0000${row.instanceName ?? ""}`;
     const existing = this.#models.get(key);
     if (existing === undefined) {
       this.#models.set(key, {
         driver: row.driver,
         provider: row.provider,
         model: row.model,
+        ...(row.instanceName ? { instanceName: row.instanceName } : {}),
+        ...(row.instanceIconUrl ? { instanceIconUrl: row.instanceIconUrl } : {}),
         costUsd: row.costUsd,
         tokens,
         records: row.records,

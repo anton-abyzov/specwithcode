@@ -12,14 +12,15 @@ import plistlib
 import pwd
 import shlex
 import socket
+import sys
 import subprocess
 import tarfile
 import time
 import urllib.error
 import urllib.request
 import studio_paths
-from installation_descriptor import InstallationDescriptor, WEB_SESSION_POLICIES, installation_lock
-from launcher import render_cli, runtime_path
+from installation_descriptor import InstallationDescriptor, WEB_SESSION_POLICIES, cli_persi_path, installation_lock
+from launcher import cli_alias_state, render_cli, runtime_path, swap_cli_alias
 from release_policy import validate_manifest, validate_package
 from service_launch_agent import with_service_priority
 
@@ -245,6 +246,19 @@ with installation_lock(home, create=True):
             for launcher_path in created:
                 launcher_path.unlink()
             raise
+        # `persi`, the same wrapper under the new name, only where nothing holds that name yet:
+        # another program's persi (or a link) stays, and nothing about it fails the install.
+        # A held name is never touched, not even moved aside and back.
+        persi = cli_persi_path(home, args.identity)
+        try:
+            persi_outcome = 'foreign-left-untouched'
+            if cli_alias_state(persi, set())[0] == 'absent':
+                persi_outcome, _ = swap_cli_alias(persi, render_cli(prefix).encode(), set(), create=True)
+        except OSError:
+            persi_outcome = 'write-failed-left-as-is'
+        if persi_outcome != 'created':
+            print('Left %s as it is (%s); the specwithcode command is installed.' % (persi, persi_outcome),
+                  file=sys.stderr)
     for log in [stdout, stderr]:
         log.touch(mode=0o600)
     service = {'installed': False, 'domain': None}

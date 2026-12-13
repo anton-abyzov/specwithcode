@@ -1,18 +1,32 @@
-import type { ScopedThreadRef } from "@specweave-studio/contracts";
+import type { EnvironmentId, ScopedThreadRef } from "@specweave-studio/contracts";
+import {
+  readHtmlFileLinkRequest,
+  resolveHtmlFileLink,
+} from "@specweave-studio/shared/htmlFileLinks";
 import {
   HTML_RENDER_COPY_PATH_METHOD,
   HTML_RENDER_OPEN_FILE_METHOD,
   htmlRenderError,
+  HTML_RENDER_CONTAIN_SCROLL_FRAGMENT,
+  HTML_RENDER_STAGE_ALLOW,
+  htmlRenderPageFragment,
   htmlRenderThemeFragment,
   htmlRenderThemeMessage,
   htmlRenderResult,
   legacyLocalPathFromOpenLink,
+  isHtmlRenderSizeReport,
   readHtmlRenderContentHeight,
   readHtmlRenderFileRequest,
   readHtmlRenderLinkRequest,
 } from "@specweave-studio/shared/htmlRender";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
+import {
+  FRAME_ESCAPE_OWN_ATTRIBUTE,
+  FRAME_ESCAPE_SHELL_ATTRIBUTE,
+  isFrameEscapeReport,
+} from "~/components/frameEscape";
+import { toastManager } from "~/components/ui/toast";
 import { useHtmlRenderTheme } from "~/hooks/useHtmlRenderTheme";
 import { writeTextToClipboard } from "~/hooks/useCopyToClipboard";
 import { openFileInFront } from "~/lib/openInFront";
@@ -60,6 +74,8 @@ export function BrowserDocumentFrame(props: {
   readonly htmlRender?: boolean;
   /** Workspace file page. The server wraps it. Attachments leave this off. */
   readonly lockedFile?: boolean;
+  /** Where a file page lives, so its local links open in the viewer. Without it they are refused. */
+  readonly fileLinks?: HtmlFileLinkContext | undefined;
 }) {
   const className = "min-h-0 flex-1 border-0 bg-white";
   return props.pdf ? (
@@ -68,12 +84,19 @@ export function BrowserDocumentFrame(props: {
       key={props.src}
       src={`${props.src}${PDF_VIEWER_FRAGMENT}`}
       title={props.title}
+      // The PDF viewer keeps Escape from the page; the desktop window reports it.
+      {...{ [FRAME_ESCAPE_SHELL_ATTRIBUTE]: "" }}
       className={className}
     />
   ) : props.htmlRender ? (
     <HtmlRenderPage key={props.src} src={props.src} title={props.title} />
   ) : props.lockedFile ? (
-    <HtmlFileFrame src={props.src} title={props.title} className={className} />
+    <HtmlFileFrame
+      src={props.src}
+      title={props.title}
+      className={className}
+      fileLinks={props.fileLinks}
+    />
   ) : (
     <iframe
       key={props.src}
@@ -86,30 +109,93 @@ export function BrowserDocumentFrame(props: {
 }
 
 /**
+ * The file a framed page is, as the app opened it: its absolute path on the
+ * machine that serves it, and where a file it links should open. It comes
+ * from the app, never from the page.
+ */
+export interface HtmlFileLinkContext {
+  readonly environmentId: EnvironmentId;
+  readonly threadRef: ScopedThreadRef | null;
+  readonly cwd: string;
+  /** The page's own absolute path; its links resolve against it. */
+  readonly filePath: string;
+}
+
+/**
+ * Opens a local link a file page's reader clicked: in the viewer when it is
+ * inside the page's scope (its folder, or the increment reports tree it sits
+ * in), otherwise a notice that names the path. Returns what it did, for tests.
+ */
+export function openHtmlFileLink(
+  href: string,
+  context: HtmlFileLinkContext | undefined,
+): "opened" | "outside" | "invalid" | "no-context" {
+  if (context === undefined) {
+    toastManager.add({
+      type: "warning",
+      title: "This page's file links open only from a project file",
+      description: href,
+    });
+    return "no-context";
+  }
+  const target = resolveHtmlFileLink(href, context.filePath);
+  if (target.kind === "invalid") {
+    toastManager.add({ type: "warning", title: "This link is not a file path", description: href });
+    return "invalid";
+  }
+  if (target.kind === "outside") {
+    toastManager.add({
+      type: "warning",
+      title: "Not opened: the link leads outside this page's folder",
+      description: target.path,
+    });
+    return "outside";
+  }
+  openFileInFront({
+    environmentId: context.environmentId,
+    threadRef: context.threadRef,
+    cwd: context.cwd,
+    path: target.path,
+    line: undefined,
+  });
+  return "opened";
+}
+
+/**
  * A file's HTML page. No popups. The server wraps it. A link to another site
- * opens through the app only while the reader is using this frame.
+ * opens in the browser, and a link to a local file in the viewer, only while
+ * the reader is using this frame.
  */
 function HtmlFileFrame(props: {
   readonly src: string;
   readonly title: string;
   readonly className: string;
+  readonly fileLinks?: HtmlFileLinkContext | undefined;
 }) {
   const frameRef = useRef<HTMLIFrameElement>(null);
+  const fileLinksRef = useRef(props.fileLinks);
+  useLayoutEffect(() => {
+    fileLinksRef.current = props.fileLinks;
+  });
   const src = fileFrameSrc(props.src);
   useEffect(() => {
     if (typeof window === "undefined") return;
+    let lastFileLink = Number.NEGATIVE_INFINITY;
     const openLink = (event: MessageEvent) => {
       const frame = frameRef.current;
+      if (!trustedFrameMessage(event, frame) || !readerIsUsing(frame!)) return;
       const request = readHtmlRenderLinkRequest(event.data);
-      if (
-        request === undefined ||
-        !isStudioFileLinkId(request.id) ||
-        !trustedFrameMessage(event, frame) ||
-        !readerIsUsing(frame!)
-      ) {
+      if (request !== undefined && isStudioFileLinkId(request.id)) {
+        window.open(request.url, "_blank", "noopener,noreferrer");
         return;
       }
-      window.open(request.url, "_blank", "noopener,noreferrer");
+      const fileLink = readHtmlFileLinkRequest(event.data);
+      if (fileLink === undefined || !isStudioFileLinkId(fileLink.id)) return;
+      // One file per this long: a page cannot flood the viewer from a held key.
+      const now = performance.now();
+      if (now - lastFileLink < FILE_REQUEST_INTERVAL_MS) return;
+      lastFileLink = now;
+      openHtmlFileLink(fileLink.href, fileLinksRef.current);
     };
     window.addEventListener("message", openLink);
     return () => window.removeEventListener("message", openLink);
@@ -208,10 +294,25 @@ export function HtmlRenderDocument(props: {
   readonly title: string;
   readonly className?: string;
   /** Receives the page's content height whenever it changes, so an inline frame can fit it. */
-  readonly onContentHeight?: (height: number) => void;
+  readonly onContentHeight?: ((height: number) => void) | undefined;
   readonly onEscape?: (() => void) | undefined;
+  /**
+   * Called when the page reports its size from inside the frame. The served page's own
+   * bootstrap script sends that, so it means the page itself is on screen: an error
+   * response or a failed load fires the frame's `load` too, but never reports.
+   */
+  readonly onPageReady?: (() => void) | undefined;
   /** Lets the page's evidence links open and copy files; without it they are refused. */
   readonly fileTarget?: HtmlRenderFileTarget | undefined;
+  /** For a frame inline in the chat: the page's `scrollIntoView` moves only the page, never the thread. */
+  readonly containScroll?: boolean | undefined;
+  /**
+   * A stage page (a presentation or animation that fills its frame): the frame may
+   * play sound and go fullscreen, and loads at once. Never set it on an inline frame.
+   */
+  readonly stage?: boolean | undefined;
+  /** Focuses the frame once the page loads, so its keys work without a click first. */
+  readonly autoFocus?: boolean | undefined;
 }) {
   const theme = useHtmlRenderTheme();
   const frameRef = useRef<HTMLIFrameElement>(null);
@@ -219,7 +320,10 @@ export function HtmlRenderDocument(props: {
   useLayoutEffect(() => {
     fileTargetRef.current = props.fileTarget;
   });
-  const [src] = useState(() => `${props.src.split("#", 1)[0]}${htmlRenderThemeFragment(theme)}`);
+  const [src] = useState(
+    () =>
+      `${props.src.split("#", 1)[0]}${htmlRenderPageFragment(props.src)}${htmlRenderThemeFragment(theme)}${props.containScroll ? HTML_RENDER_CONTAIN_SCROLL_FRAGMENT : ""}`,
+  );
   const [loaded, setLoaded] = useState(false);
   const postTheme = () => {
     frameRef.current?.contentWindow?.postMessage(htmlRenderThemeMessage(theme), "*");
@@ -327,7 +431,7 @@ export function HtmlRenderDocument(props: {
       window.removeEventListener("message", fileRequest);
     };
   }, []);
-  const { onContentHeight, onEscape } = props;
+  const { onContentHeight, onEscape, onPageReady } = props;
   useEffect(() => {
     if (!onEscape) return;
     const escape = (event: MessageEvent) => {
@@ -336,8 +440,7 @@ export function HtmlRenderDocument(props: {
         document.activeElement !== frameRef.current
       )
         return;
-      if (event.data?.jsonrpc === "2.0" && event.data?.method === "ui/notifications/report-escape")
-        onEscape();
+      if (isFrameEscapeReport(event.data)) onEscape();
     };
     window.addEventListener("message", escape);
     return () => window.removeEventListener("message", escape);
@@ -345,28 +448,35 @@ export function HtmlRenderDocument(props: {
   // A page posts its height once per change, so listen from the commit that
   // inserts the frame; a passive effect could run after a fast page's first post.
   useLayoutEffect(() => {
-    if (onContentHeight === undefined) return;
+    if (onContentHeight === undefined && onPageReady === undefined) return;
     const resize = (event: MessageEvent) => {
+      if (event.source !== frameRef.current?.contentWindow) return;
+      // Any report is the page on screen; only a positive height is one to fit.
+      if (isHtmlRenderSizeReport(event.data)) onPageReady?.();
       const height = readHtmlRenderContentHeight(event.data);
-      if (height !== undefined && event.source === frameRef.current?.contentWindow) {
-        onContentHeight(height);
-      }
+      if (height !== undefined) onContentHeight?.(height);
     };
     window.addEventListener("message", resize);
     return () => window.removeEventListener("message", resize);
-  }, [onContentHeight]);
+  }, [onContentHeight, onPageReady]);
   return (
     <iframe
       ref={frameRef}
       src={src}
       title={props.title}
+      // This frame's own Escape closes it; the viewer around it leaves the report alone.
+      {...(onEscape ? { [FRAME_ESCAPE_OWN_ATTRIBUTE]: "" } : {})}
       // Never allow-same-origin: the opaque origin keeps the page out of the app's session.
       sandbox="allow-scripts allow-forms"
-      loading="lazy"
+      // Only a stage frame, shown full size after the reader asked for it, may play
+      // sound or go fullscreen; inline and report frames stay without either.
+      allow={props.stage ? HTML_RENDER_STAGE_ALLOW : undefined}
+      loading={props.stage ? "eager" : "lazy"}
       onLoad={() => {
         setLoaded(true);
         // Covers a theme change that landed while the page was loading.
         postTheme();
+        if (props.autoFocus) frameRef.current?.focus({ preventScroll: true });
       }}
       // A frame whose color scheme differs from its document's paints an opaque
       // canvas, so the blank document a frame starts with would flash white in

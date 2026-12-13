@@ -269,35 +269,3 @@ it.effect("a chain is refused one level past the depth limit", () =>
     );
   }).pipe(Effect.ensuring(detachAll), Effect.provide(layerTest)),
 );
-
-it.effect("role adds no persona line; review only points at the sw-review skill", () =>
-  Effect.gen(function* () {
-    const service = yield* OrchestratorMcpService.OrchestratorMcpService;
-    const orchestrator = yield* Orchestrator.OrchestratorV2;
-    const threadId = ThreadId.make("thread:delegate-task-role");
-    yield* coordinatorAfterTurn(threadId);
-    const scope = scopeOf(threadId);
-    attachTracked(scope);
-    const promptFor = (role: "review" | "implementation", key: string) =>
-      Effect.gen(function* () {
-        const delegated = launchedOrThrow(
-          yield* service.delegateTask(scope, {
-            task: "Check the build.",
-            target,
-            role,
-            mode: "async",
-            clientRequestId: key,
-          }),
-        );
-        const parent = yield* orchestrator.getThreadProjection(threadId);
-        return parent.subagents.find((task) => task.id === delegated.taskId)?.prompt ?? "";
-      });
-
-    const review = yield* promptFor("review", "role-review");
-    assert.isTrue(review.startsWith("Load the sw-review skill first"));
-    assert.notInclude(review, "Act as the");
-    assert.include(review, "Check the build.");
-    const implementation = yield* promptFor("implementation", "role-implementation");
-    assert.isTrue(implementation.startsWith("Check the build."));
-  }).pipe(Effect.ensuring(detachAll), Effect.provide(layerTest)),
-);

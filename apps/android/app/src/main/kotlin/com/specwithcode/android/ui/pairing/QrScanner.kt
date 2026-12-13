@@ -63,7 +63,7 @@ fun QrScannerDialog(onCode: (String) -> Unit, onDismiss: () -> Unit) {
                 Icon(Icons.Filled.Close, contentDescription = "Close scanner", tint = Color.White)
             }
             Text(
-                "Point the camera at the QR code shown in SpecWithCode on your computer.",
+                "Point the camera at the QR code shown in Persi on your computer.",
                 color = Color.White,
                 textAlign = TextAlign.Center,
                 style = MaterialTheme.typography.bodyMedium,
@@ -98,7 +98,7 @@ private fun QrScanner(onCode: (String) -> Unit) {
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Text(
-                "SpecWithCode needs the camera to scan the pairing code. You can also paste the link or type the code instead.",
+                "Persi needs the camera to scan the pairing code. You can also paste the link or type the code instead.",
                 color = Color.White,
                 textAlign = TextAlign.Center,
             )

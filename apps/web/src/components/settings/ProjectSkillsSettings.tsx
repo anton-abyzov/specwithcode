@@ -154,14 +154,20 @@ export function ProjectSkillsSettings() {
     <div className="flex min-h-0 flex-1 flex-col">
       <SettingsPageContainer width="wide">
         {member ? (
-          <ProjectSkillsView
-            key={`${member.environmentId}:${member.id}`}
-            environmentId={member.environmentId}
-            projectId={member.id}
-            folder={member.workspaceRoot}
-            memberProjects={group?.memberProjects ?? []}
-            projectIdFor={projectIdFor}
-          />
+          member.workspaceRoot === null ? (
+            <p className="text-sm text-muted-foreground">
+              {tx("This project has no folder, so it has no project skills.")}
+            </p>
+          ) : (
+            <ProjectSkillsView
+              key={`${member.environmentId}:${member.id}`}
+              environmentId={member.environmentId}
+              projectId={member.id}
+              folder={member.workspaceRoot}
+              memberProjects={group?.memberProjects ?? []}
+              projectIdFor={projectIdFor}
+            />
+          )
         ) : (
           <p className="text-sm text-muted-foreground">
             {/* One machine per page: never read another machine's copy in its place. */}
@@ -945,7 +951,7 @@ function ScopedProjectSkillsView({
         </p>
       ) : snapshot.rows.length === 0 ? (
         <>
-          <p className="px-3 py-4 text-sm text-muted-foreground sm:px-4">
+          <p className="px-3 py-4 text-sm text-muted-foreground sm:px-4" data-testid="skills-empty">
             {tx("No skills or lock entries were found in this read.")}
           </p>
           <div className="px-3 pb-2 sm:px-4">
@@ -963,7 +969,10 @@ function ScopedProjectSkillsView({
             </p>
           ) : null}
           {!anyInstalled ? (
-            <p className="px-3 py-2 text-sm text-muted-foreground sm:px-4">
+            <p
+              className="px-3 py-2 text-sm text-muted-foreground sm:px-4"
+              data-testid="skills-empty"
+            >
               {tx("Nothing is installed on {machine} yet.", { machine: machineName })}
             </p>
           ) : (

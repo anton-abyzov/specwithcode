@@ -100,6 +100,12 @@ export interface ProviderInstance {
     cwd: string,
   ) => Effect.Effect<ProviderWorkspaceSnapshot, ProviderDriverError>;
   readonly refreshModels?: () => Effect.Effect<void, ProviderDriverError>;
+  /**
+   * Read the account's usage again when a person or the picker asks for a
+   * fresh reading and the provider only reports usage from a live agent.
+   * Implementations throttle themselves and never fail.
+   */
+  readonly refreshUsage?: Effect.Effect<void>;
   /** Invalidate Studio-owned discovery caches before an explicit provider refresh. */
   readonly invalidateCaches?: Effect.Effect<void>;
   /**
@@ -115,10 +121,9 @@ export interface ProviderInstance {
    * re-probe so the snapshot reflects the cleared windows. Account-level,
    * not thread-level, which is why it lives here rather than on the adapter.
    */
-  readonly consumeResetCredit?: () => Effect.Effect<
-    ProviderConsumeResetCreditOutcome,
-    ProviderDriverError
-  >;
+  readonly consumeResetCredit?: (
+    creditId?: string,
+  ) => Effect.Effect<ProviderConsumeResetCreditOutcome, ProviderDriverError>;
   /** What the Skills switches run or edit: Claude, Codex, Grok, OpenCode, Pi and ACP agents. */
   readonly skillsControl?: ProviderSkillsControl;
   readonly orchestrationAdapter: ProviderAdapterV2Shape;

@@ -672,7 +672,7 @@ it.live("1050 delegated managers cannot change their coordinator when minting ap
   ),
 );
 
-/** A request that came through this machine's SpecWithCode Connect tunnel. */
+/** A request that came through this machine's Persi Connect tunnel. */
 const MANAGED_HOST = "prod-0123456789abcdef.spec-weave.com";
 const viaConnect = (path: string, init?: RequestInit) =>
   new Request(`http://127.0.0.1${path}`, {
@@ -843,7 +843,7 @@ it.live("binds an MCP grant to the key whose proof came with the token request",
   ),
 );
 
-it.live("refuses another machine's unbound MCP grant over SpecWithCode Connect only", () =>
+it.live("refuses another machine's unbound MCP grant over Persi Connect only", () =>
   withRoutes((handler, auth) =>
     Effect.gen(function* () {
       const coordinator = yield* approvedCode(handler, auth, "coordinator");
@@ -1023,6 +1023,23 @@ it.live("mints a static MCP client token through the auth API for an owner sessi
       expect((yield* mint(reader.token, { label: "bot", access: "read-only" })).status).toBe(403);
       // An MCP client token cannot mint another one.
       expect((yield* mint(issued.token, { label: "bot", access: "read-only" })).status).toBe(401);
+    }),
+  ),
+);
+
+it.live("refuses an authorization code approved before every other client was signed out", () =>
+  withRoutes((handler, auth) =>
+    Effect.gen(function* () {
+      const owner = yield* auth.issueSession();
+      const before = yield* approvedCode(handler, auth, undefined);
+
+      yield* auth.revokeOtherClientSessions(owner.sessionId);
+
+      const refused = yield* before.exchange();
+      expect(refused.status).toBe(400);
+      expect(yield* json<{ error: string }>(refused)).toMatchObject({ error: "invalid_grant" });
+      const after = yield* approvedCode(handler, auth, undefined);
+      expect((yield* after.exchange()).status).toBe(200);
     }),
   ),
 );

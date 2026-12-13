@@ -34,15 +34,17 @@ public struct TeamRulesSummary: Codable, Hashable, Sendable {
     public var computerUse: Bool?
     public var google: Bool?
     public var telegram: Bool?
+    public var slack: Bool?
 
-    public init(chrome: Bool? = nil, computerUse: Bool? = nil, google: Bool? = nil, telegram: Bool? = nil) {
+    public init(chrome: Bool? = nil, computerUse: Bool? = nil, google: Bool? = nil, telegram: Bool? = nil, slack: Bool? = nil) {
       self.chrome = chrome
       self.computerUse = computerUse
       self.google = google
       self.telegram = telegram
+      self.slack = slack
     }
 
-    enum CodingKeys: String, CodingKey { case chrome, computerUse, google, telegram }
+    enum CodingKeys: String, CodingKey { case chrome, computerUse, google, telegram, slack }
 
     public init(from decoder: Decoder) throws {
       let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -50,6 +52,7 @@ public struct TeamRulesSummary: Codable, Hashable, Sendable {
       computerUse = c.lenient(Bool.self, .computerUse)
       google = c.lenient(Bool.self, .google)
       telegram = c.lenient(Bool.self, .telegram)
+      slack = c.lenient(Bool.self, .slack)
     }
   }
 

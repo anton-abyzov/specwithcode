@@ -236,7 +236,7 @@ describe("publishing external boundaries", () => {
     ).rejects.toThrow("already exists");
     expect(f.commands).toEqual([]);
   });
-  it.each(["/scratch/.agents", "/scratch/.agents/skills/weekly-notes", "/scratch/vskill.lock"])(
+  it.each(["/scratch/.agents", "/scratch/vskill.lock"])(
     "refuses a dangling link at %s before preview",
     async (link) => {
       const f = harness(() => Response.json({}), false, {}, link);

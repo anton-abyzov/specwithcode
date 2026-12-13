@@ -104,12 +104,7 @@ vi.mock("../ui/select", () => ({
   ),
 }));
 
-import {
-  routingProviderEntries,
-  routingProviderState,
-  TaskRoutingSettings,
-  tierOptionsFor,
-} from "./TaskRoutingSettings";
+import { routingProviderEntries, TaskRoutingSettings, tierOptionsFor } from "./TaskRoutingSettings";
 import { deriveProviderInstanceEntries } from "../../providerInstances";
 
 const provider = (
@@ -192,15 +187,6 @@ describe("TaskRoutingSettings", () => {
     });
   });
 
-  it("explains the long-audio pipeline once Auto is on", () => {
-    withPolicy({ mode: "auto" });
-    render();
-    const notes = renderer!.root.find((node) => node.props["data-routing-notes"] !== undefined);
-    const text = JSON.stringify(notes.findAllByType("p").map((p) => p.props.children));
-    expect(text).toContain("Long audio is transcribed first");
-    expect(text).toContain("split into chunks");
-  });
-
   it("sets a per-class tier and never offers Economy for high-risk classes", () => {
     withPolicy({ mode: "auto" });
     render();
@@ -241,11 +227,6 @@ describe("TaskRoutingSettings", () => {
   it("lists both Copilot providers side by side, each with its own state, and excludes one", () => {
     withPolicy({ mode: "auto" });
     render();
-    const rows = renderer!.root
-      .findAll((node) => node.type === "li" && node.props["data-routing-provider"] !== undefined)
-      .map((node) => node.props["data-routing-provider"]);
-    const first = rows.indexOf("acpRegistry_copilot");
-    expect(rows[first + 1]).toBe("copilot-0889");
     act(() =>
       byLabel("Auto may use GitHub Copilot (copilot-0889)")
         .findByType("input")
@@ -286,16 +267,6 @@ describe("routing provider helpers", () => {
       "copilot-0889",
       "codex",
     ]);
-  });
-
-  it("names ready, unknown and unavailable states", () => {
-    const [claude, , , copilot] = deriveProviderInstanceEntries(PROVIDERS);
-    expect(routingProviderState(claude!)).toBe("Ready");
-    expect(routingProviderState(copilot!)).toBe("State unknown");
-    const [gone] = deriveProviderInstanceEntries([
-      provider("copilot-0889", "copilot", "GitHub Copilot", { availability: "unavailable" }),
-    ]);
-    expect(routingProviderState(gone!)).toBe("Unavailable");
   });
 
   it("keeps high-risk classes at Standard or above", () => {

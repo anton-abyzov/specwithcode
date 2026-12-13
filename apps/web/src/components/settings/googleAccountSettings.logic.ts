@@ -1,4 +1,4 @@
-import type { GoogleService, ProjectId } from "@specweave-studio/contracts";
+import type { GoogleScopeSet, GoogleService, ProjectId } from "@specweave-studio/contracts";
 
 import {
   isArchivedMember,
@@ -10,13 +10,15 @@ import {
 import { isPersonalAssistantProject } from "@specweave-studio/shared/personalAssistant";
 import { visibleWithAideKeeping } from "../../studio/personalAssistant";
 
+import { toggleServiceWithDependencies } from "./googleAccountCapabilities";
+
 interface GoogleProjectAccess {
   readonly projectId: ProjectId;
   readonly services: ReadonlyArray<GoogleService>;
 }
 
 /**
- * The spaces Google access is offered to. Percy, the personal assistant, has its own group and
+ * The spaces Google access is offered to. Persi, the personal assistant, has its own group and
  * is never a project; a hidden one shows only while it holds access, so it can be turned off.
  * Projects are the person's own active ones, those a check or agent made for itself
  * (acceptance runs, fixtures, tests) and archived ones apart. Scratch is not a project.
@@ -47,8 +49,8 @@ export function partitionGoogleProjects<
   };
 }
 
-/** The services that set up Percy's own briefing routine once the assistant may read one. */
-const BRIEFING_SERVICES: ReadonlyArray<GoogleService> = ["gmail", "calendar"];
+/** The services that set up Persi's own briefing routine once the assistant may read one. */
+const BRIEFING_SERVICES: ReadonlySet<GoogleService> = new Set(["gmail", "calendar"]);
 
 /**
  * The briefing a row offers. The machine's assistant gets the Proactive briefing routine on
@@ -65,7 +67,7 @@ export function googleBriefingAction(
 ): "proactive" | "morning" | null {
   if (services.length === 0) return null;
   if (row.assistant && !row.aideEnabled) return null;
-  if (row.machineAssistant && services.some((service) => BRIEFING_SERVICES.includes(service)))
+  if (row.machineAssistant && services.some((service) => BRIEFING_SERVICES.has(service)))
     return "proactive";
   return "morning";
 }
@@ -76,15 +78,16 @@ export function bulkServiceChanges(
   projectIds: ReadonlyArray<ProjectId>,
   service: GoogleService,
   on: boolean,
+  scopeSet: GoogleScopeSet = "full",
 ): GoogleProjectAccess[] {
   const changes: GoogleProjectAccess[] = [];
   for (const projectId of projectIds) {
     const current = access.find((entry) => entry.projectId === projectId)?.services ?? [];
-    if (current.includes(service) === on) continue;
-    changes.push({
-      projectId,
-      services: on ? [...current, service] : current.filter((entry) => entry !== service),
-    });
+    const next = toggleServiceWithDependencies(current, service, on, scopeSet);
+    if (next.length === current.length && next.every((entry) => current.includes(entry))) {
+      continue;
+    }
+    changes.push({ projectId, services: next });
   }
   return changes;
 }
@@ -102,4 +105,38 @@ export function enableAllChanges(
     if (missing.length > 0) changes.push({ projectId, services: [...current, ...missing] });
   }
   return changes;
+}
+
+/**
+ * The client ID and secret from the JSON file Google Cloud Console downloads for a
+ * "Desktop app" OAuth client (`{"installed": {"client_id", "client_secret"}}`).
+ * Read in the browser only, so the secret goes straight to the save call.
+ */
+export function readGoogleClientJson(
+  text: string,
+): { readonly clientId: string; readonly clientSecret: string } | { readonly error: string } {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return { error: "That file is not the JSON file Google Cloud Console downloads." };
+  }
+  if (typeof parsed !== "object" || parsed === null) {
+    return { error: "That file is not the JSON file Google Cloud Console downloads." };
+  }
+  const record = parsed as Record<string, unknown>;
+  if (record.web !== undefined && record.installed === undefined) {
+    return {
+      error:
+        "That file is for a Web application client. Create an OAuth client of type Desktop app instead.",
+    };
+  }
+  const installed = record.installed as Record<string, unknown> | undefined;
+  const clientId = typeof installed?.client_id === "string" ? installed.client_id.trim() : "";
+  const clientSecret =
+    typeof installed?.client_secret === "string" ? installed.client_secret.trim() : "";
+  if (clientId === "" || clientSecret === "") {
+    return { error: "That file has no Desktop app client ID and secret." };
+  }
+  return { clientId, clientSecret };
 }

@@ -178,7 +178,7 @@ const withPeers = <A, E>(
     );
   });
 
-describe("handoff peers over SpecWithCode Connect", () => {
+describe("handoff peers over Persi Connect", () => {
   it.effect("posts to the Connect address with a fresh proof when the tailnet is down", () =>
     withPeers(
       {
@@ -241,7 +241,7 @@ describe("handoff peers over SpecWithCode Connect", () => {
           ];
           for (const failure of failures) {
             expect(failure).toMatchObject({ needsUpdate: true, uncertain: false });
-            expect(failure?.message).toContain("Update SpecWithCode");
+            expect(failure?.message).toContain("Update Persi");
           }
           expect(
             sent.filter((call) => call.url.includes("/extras-")).map((call) => call.url),
@@ -277,6 +277,42 @@ describe("handoff peers over SpecWithCode Connect", () => {
           expect(read).toMatchObject({ needsUpdate: true, uncertain: false });
           expect(receipt.needsUpdate).not.toBe(true);
           expect(receipt.message).toContain("not kept here");
+        }),
+    ),
+  );
+
+  it.effect("reads a machine without the personal-share path as needing an update (1448)", () =>
+    withPeers(
+      {
+        grant: (jkt) => studioToken({ sid: "grant", jkt }),
+        offline: new Set([ORIGIN]),
+        previousRelease: () => true,
+      },
+      (peers, { sent }) =>
+        Effect.gen(function* () {
+          const refused = yield* Effect.flip(
+            peers.personalShare(machine.environmentId, {
+              protocolVersion: 2,
+              phase: 1,
+              linkId: null,
+              state: {
+                accepted: false,
+                protocolVersion: 2,
+                environmentId: "env-m4",
+                reason: "switch_off",
+              },
+            }),
+          );
+          expect(refused).toMatchObject({
+            code: "invalid",
+            check: "version",
+            needsUpdate: true,
+            uncertain: false,
+          });
+          expect(refused.message).toContain("Needs update");
+          expect(
+            sent.filter((call) => call.url.endsWith(`${HANDOFF_PEER_PREFIX}/personal-share`)),
+          ).toHaveLength(1);
         }),
     ),
   );
@@ -549,7 +585,7 @@ describe("a reviewer lock and the machine it is sent to (1390 AC-40)", () => {
               peers.replicate(machine.environmentId, checkpointMessage(openaiLock), null),
             );
             expect(refused).toMatchObject({ code: "invalid", uncertain: false, local: true });
-            expect(refused.message).toBe("Review stays here: update SpecWithCode on M1.");
+            expect(refused.message).toBe("Review stays here: update Persi on M1.");
             expect(replicatePosts(sent)).toHaveLength(0);
             // A thread that is no review still goes to that machine.
             yield* peers.replicate(machine.environmentId, checkpointMessage(null), null);
@@ -609,9 +645,7 @@ describe("a reviewer lock and the machine it is sent to (1390 AC-40)", () => {
             expect(ordinary(sent.slice(before), "replicate")).toHaveLength(0);
             expect(replicated._tag).toBe("Failure");
             if (replicated._tag === "Failure") {
-              expect(replicated.failure.message).toBe(
-                "Review stays here: update SpecWithCode on M1.",
-              );
+              expect(replicated.failure.message).toBe("Review stays here: update Persi on M1.");
               // The machine answered, so the source takes the thread back.
               expect(replicated.failure.uncertain).toBe(false);
             }
@@ -629,7 +663,7 @@ describe("a reviewer lock and the machine it is sent to (1390 AC-40)", () => {
             expect(ordinary(sent.slice(before), "takeover")).toHaveLength(0);
             expect(taken._tag).toBe("Failure");
             if (taken._tag === "Failure") {
-              expect(taken.failure.message).toBe("Review stays here: update SpecWithCode on M1.");
+              expect(taken.failure.message).toBe("Review stays here: update Persi on M1.");
               expect(taken.failure).toMatchObject({ uncertain: false });
               expect(taken.failure.local).not.toBe(true);
             }

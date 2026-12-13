@@ -20,11 +20,13 @@ import {
 } from "@specweave-studio/contracts";
 import {
   ADVERSARIAL_REVIEW_TITLE_PREFIX,
-  isAdversarialReviewThreadTitle,
+  isReviewThread,
   resolveReviewer,
+  reviewerChain,
   selectionFamily,
 } from "@specweave-studio/shared/adversarialReview";
 import { resolveProjectSettings } from "@specweave-studio/shared/projectSettings";
+import { reviewPolicyAccepts } from "@specweave-studio/shared/reviewPolicy";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -36,13 +38,16 @@ import { simulatedUsageLimitInstances } from "../orchestration-v2/ProviderFailur
 import { ProviderFallbackEnv } from "../orchestration-v2/ProviderFallbackWorker.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
-import { usageLimitHeldInstances } from "../orchestration-v2/UnopenableHolds.ts";
+import { heldInstances, heldLimitSources } from "../orchestration-v2/UnopenableHolds.ts";
 import { projectCompatibleProviders } from "../project/ProjectProviderCompatibility.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ThreadIncrementProgressService from "../project/ThreadIncrementProgressService.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { adversarialReviewPrompt } from "./adversarialReviewPrompt.ts";
+import { readBranchReviewRounds, type ReviewedHead } from "./reviewBranch.ts";
+import { refreshReviewerUsage } from "./reviewerUsageRefresh.ts";
+import { isReviewDelegation, reviewDeltaLines, hasRunningReview } from "./reviewRounds.ts";
 
 /**
  * Every review thread's title starts with this (shared, so the composer can
@@ -52,9 +57,40 @@ import { adversarialReviewPrompt } from "./adversarialReviewPrompt.ts";
 export { ADVERSARIAL_REVIEW_TITLE_PREFIX };
 const MAX_SOURCE_TITLE_CHARS = 80;
 
-/** Whether a thread is an adversarial review thread, by its title. */
-export function isAdversarialReviewThread(thread: Pick<OrchestrationV2AppThread, "title">) {
-  return isAdversarialReviewThreadTitle(thread.title);
+/** Whether a thread is a review of other work, by its stored marks (`isReviewThread`). */
+export function isAdversarialReviewThread(
+  thread: Pick<OrchestrationV2AppThread, "title"> &
+    Partial<Pick<OrchestrationV2AppThread, "reviewOf" | "routing" | "lineage">>,
+) {
+  return isReviewThread(thread);
+}
+
+/**
+ * Why a finished thread needs no automatic review now: a review it handed out
+ * is still running, or the commit under review already has a recorded review
+ * by another model family.
+ */
+export type StandingReview =
+  | { readonly kind: "running" }
+  | { readonly kind: "recorded"; readonly head: string; readonly reportPath: string };
+
+/**
+ * The newest recorded review of the commits under review by another model
+ * family than the author, when every repository under review has one. A
+ * review by the author's own family recorded later does not hide it, and one
+ * repository reviewed does not stand for another.
+ */
+export function crossFamilyReviewOfHeads(
+  headRecords: ReadonlyArray<ReadonlyArray<ReviewedHead>> | null,
+  authorFamily: string | null,
+): ReviewedHead | null {
+  if (headRecords === null || headRecords.length === 0) return null;
+  const accepted = headRecords.map((records) =>
+    records.find((record) =>
+      reviewPolicyAccepts({ family: "cross-family" }, record, record.author ?? authorFamily),
+    ),
+  );
+  return accepted.every((record) => record !== undefined) ? accepted[0]! : null;
 }
 
 export function adversarialReviewTitle(sourceTitle: string): string {
@@ -113,6 +149,12 @@ export class AdversarialReviewService extends Context.Service<
     readonly start: (
       input: AdversarialReviewStartInput,
     ) => Effect.Effect<StartAdversarialReviewResult, AdversarialReviewStartError>;
+    /**
+     * What already covers the thread's finished work, read before an
+     * automatic review starts: null when nothing does. A failed read answers
+     * null, so a review is never lost to it.
+     */
+    readonly standing: (threadId: ThreadId) => Effect.Effect<StandingReview | null>;
   }
 >()("specweave-studio/review/AdversarialReviewService") {}
 
@@ -129,7 +171,7 @@ const make = Effect.gen(function* () {
     nowMs: number,
   ) {
     const limited = new Set<string>(simulatedUsageLimitInstances(yield* ProviderFallbackEnv));
-    for (const instanceId of yield* usageLimitHeldInstances(nowMs)) limited.add(instanceId);
+    for (const instanceId of yield* heldInstances(nowMs)) limited.add(instanceId);
     return limited;
   });
 
@@ -141,6 +183,48 @@ const make = Effect.gen(function* () {
       ),
       Effect.orElseSucceed(() => null),
     );
+
+  const standing = Effect.fn("AdversarialReviewService.standing")(function* (threadId: ThreadId) {
+    const records = yield* threads.getThreadRecords(threadId, ["subagents"]);
+    const source = records.thread;
+    if (records.subagents.some((task) => task.status === "running" && isReviewDelegation(task)))
+      return { kind: "running" } satisfies StandingReview;
+    const increment = yield* sourceIncrement(source);
+    if (
+      increment &&
+      hasRunningReview(
+        yield* threads.listProjectThreads({ projectId: source.projectId, includeSubagents: true }),
+        increment.incrementId,
+      )
+    )
+      return { kind: "running" } satisfies StandingReview;
+    const project = Option.getOrUndefined(yield* projects.getById(source.projectId));
+    const root = source.worktreePath ?? project?.workspaceRoot ?? null;
+    if (increment?.specPath == null || root === null) return null;
+    const rounds = yield* Effect.promise(() =>
+      readBranchReviewRounds({
+        specPath: increment.specPath!,
+        root,
+        projectRoot: project?.workspaceRoot,
+        branch: source.branch,
+      }),
+    );
+    const authorFamily = selectionFamily(
+      yield* providerRegistry.getProviders,
+      source.modelSelection,
+    );
+    const reviewed = crossFamilyReviewOfHeads(
+      rounds.headRecords,
+      authorFamily === "other" ? null : authorFamily,
+    );
+    return reviewed === null
+      ? null
+      : ({
+          kind: "recorded",
+          head: reviewed.head,
+          reportPath: reviewed.reportPath,
+        } satisfies StandingReview);
+  });
 
   const start = Effect.fn("AdversarialReviewService.start")(function* (
     input: AdversarialReviewStartInput,
@@ -168,15 +252,45 @@ const make = Effect.gen(function* () {
       Effect.orElseSucceed(() => DEFAULT_SERVER_SETTINGS),
     );
     const settings = resolveProjectSettings(preferences, project.id, project).settings;
-    const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
-    const allProviders = yield* providerRegistry.getProviders;
-    const providers = projectCompatibleProviders({
+    const reviewers =
+      input.reviewer === undefined ? settings.adversarialReview.reviewers : [input.reviewer];
+    const tier = input.tier ?? settings.adversarialReview.tier;
+    const author = source.modelSelection;
+    const cachedProviders = yield* providerRegistry.getProviders;
+    // A reviewer whose usage nobody read lately is read again first, within a
+    // bound, so the order's first entry is not passed over as "usage unknown".
+    const runs = {
       project,
-      providers: allProviders,
       cwd: source.worktreePath ?? project.workspaceRoot,
       runtimePolicy: { runtimeMode: source.runtimeMode, interactionMode: source.interactionMode },
+    };
+    // Only accounts this project can run on are candidates, as in the pick below.
+    // A reviewer is a delegate worker: the narrow mode does not thin its chain.
+    const usable = new Set<string>(
+      projectCompatibleProviders({ ...runs, worker: true, providers: cachedProviders }).map(
+        (provider) => provider.instanceId,
+      ),
+    );
+    const allProviders = yield* refreshReviewerUsage({
+      registry: providerRegistry,
+      providers: cachedProviders,
+      candidates: reviewerChain({
+        providers: cachedProviders,
+        reviewers,
+        tier,
+        tiers: settings.modelTiers,
+        sourceOrder: settings.defaultModelProviders,
+      }).filter((entry) => usable.has(entry.instanceId)),
+      author,
+      nowMs: DateTime.toEpochMillis(yield* DateTime.now),
     });
-    const author = source.modelSelection;
+    // Read after the refresh: a reading newer than the clock counts as unknown.
+    const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
+    const providers = projectCompatibleProviders({
+      ...runs,
+      worker: true,
+      providers: allProviders,
+    });
     const authorFamily = selectionFamily(allProviders, author);
     // A picked reviewer of the author's family is refused outright, so the
     // chain never quietly moves the review to some other model.
@@ -193,14 +307,14 @@ const make = Effect.gen(function* () {
     const resolution = resolveReviewer({
       providers,
       author,
-      reviewers:
-        input.reviewer === undefined ? settings.adversarialReview.reviewers : [input.reviewer],
-      tier: input.tier ?? settings.adversarialReview.tier,
+      reviewers,
+      tier,
       tiers: settings.modelTiers,
       excludedModels: settings.providerLimitExcludedModels,
       sourceOrder: settings.defaultModelProviders,
       nowMs,
       limitedInstanceIds: yield* limitedInstances(nowMs),
+      heldSelections: yield* heldLimitSources(nowMs),
     });
     const skipped: ReadonlyArray<AdversarialReviewSkip> = resolution.skipped;
     if (resolution.reviewer === null) {
@@ -213,6 +327,22 @@ const make = Effect.gen(function* () {
     }
     const reviewer = resolution.reviewer;
     const increment = yield* sourceIncrement(source);
+    // A project with no folder and a source with no worktree have nowhere to read rounds from.
+    const roundsRoot = source.worktreePath ?? project.workspaceRoot;
+    const recordedRounds =
+      increment?.specPath == null || roundsRoot === null
+        ? null
+        : yield* Effect.promise(() =>
+            // The rounds of this branch only: a sibling pull request's are its own.
+            readBranchReviewRounds({
+              specPath: increment.specPath!,
+              root: roundsRoot,
+              projectRoot: project?.workspaceRoot,
+              branch: source.branch,
+            }),
+          );
+    const earlierRounds =
+      recordedRounds === null ? [] : reviewDeltaLines(recordedRounds, recordedRounds.tier);
     const pullRequestUrl = source.linkedPullRequest?.url ?? source.branchPullRequest?.url ?? null;
     const launched = yield* launches
       .launch({
@@ -259,9 +389,13 @@ const make = Effect.gen(function* () {
             specPath: increment?.specPath ?? null,
             pullRequestUrl,
             trigger: input.trigger,
+            earlierRounds,
+            lastReviewedCommit: recordedRounds?.latest?.head ?? null,
           }),
           attachments: [],
         },
+        // What tells a review thread apart, whatever it is renamed to.
+        reviewOf: { threadId: source.id, incrementId: increment?.incrementId ?? null },
         // No increment link: a review thread must never count as the feature's work.
         createdBy: input.trigger === "manual" ? "user" : "system",
         creationSource: input.trigger === "manual" ? "web" : "server",
@@ -282,7 +416,17 @@ const make = Effect.gen(function* () {
     } satisfies StartAdversarialReviewResult;
   });
 
-  return AdversarialReviewService.of({ start });
+  return AdversarialReviewService.of({
+    start,
+    standing: (threadId) =>
+      standing(threadId).pipe(
+        Effect.catchCause((cause) =>
+          Effect.logDebug("Could not read the standing review", { threadId, cause }).pipe(
+            Effect.as(null),
+          ),
+        ),
+      ),
+  });
 });
 
 export const layer = Layer.effect(AdversarialReviewService, make);

@@ -44,7 +44,7 @@ export function describeServiceUpdate(
   if (runsPendingVersion(state)) return `${installed}. Up to date.`;
   switch (state.status) {
     case "not-managed":
-      return "No SpecWithCode service installed by the fleet installer was found on this computer.";
+      return "No Persi service installed by the fleet installer was found on this computer.";
     case "starting":
       return `${installed}. Checking for updates soon.`;
     case "disabled":

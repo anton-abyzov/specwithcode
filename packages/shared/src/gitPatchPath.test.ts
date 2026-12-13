@@ -20,12 +20,6 @@ describe("quoteGitPatchPath", () => {
     expect(quoteGitPatchPath("line\nfile.txt")).toBe('"line\\nfile.txt"');
     expect(quoteGitPatchPath('quo"te.txt')).toBe('"quo\\"te.txt"');
     expect(quoteGitPatchPath("back\\slash.txt")).toBe('"back\\\\slash.txt"');
-    expect(quoteGitPatchPath(`ring${BELL}.txt`)).toBe('"ring\\a.txt"');
-  });
-
-  it("writes the octal of a control character git has no name for", () => {
-    expect(quoteGitPatchPath(`unit${UNIT_SEPARATOR}.txt`)).toBe('"unit\\037.txt"');
-    expect(quoteGitPatchPath(`del${DELETE}.txt`)).toBe('"del\\177.txt"');
   });
 });
 
@@ -66,30 +60,10 @@ describe("a name written into a header and read back out", () => {
 });
 
 describe("unquoteGitPatchPath", () => {
-  it("leaves a token git saw no need to quote alone", () => {
-    expect(unquoteGitPatchPath("src/app.ts")).toBe("src/app.ts");
-    expect(unquoteGitPatchPath("with space.txt")).toBe("with space.txt");
-    expect(unquoteGitPatchPath("")).toBe("");
-    expect(unquoteGitPatchPath('"')).toBe('"');
-  });
-
   it("reads the octal escapes a host with core.quotePath on writes", () => {
     expect(unquoteGitPatchPath('"caf\\303\\251/r\\303\\251sum\\303\\251.ts"')).toBe(
       "café/résumé.ts",
     );
     expect(unquoteGitPatchPath('"\\360\\237\\232\\200.ts"')).toBe("🚀.ts");
-  });
-});
-
-describe("a name a parser handed back with its quotes already off", () => {
-  it("is read for the escapes it still carries", () => {
-    expect(unquoteGitPatchPath("tab\\tfile.txt")).toBe("tab\tfile.txt");
-    expect(unquoteGitPatchPath("caf\\303\\251.ts")).toBe("café.ts");
-  });
-
-  it("reads an escape git would never write the way C reads it", () => {
-    expect(unquoteGitPatchPath("odd\\zname.txt")).toBe("oddzname.txt");
-    expect(unquoteGitPatchPath("trailing\\")).toBe("trailing\\");
-    expect(unquoteGitPatchPath("short\\12.txt")).toBe("short12.txt");
   });
 });

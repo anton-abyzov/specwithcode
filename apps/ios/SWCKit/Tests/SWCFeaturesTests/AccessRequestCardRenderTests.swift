@@ -47,7 +47,7 @@ struct AccessRequestCardRenderTests {
 
   static var waitingThread: ThreadSummary {
     var thread = ThreadSummary(
-      ref: ThreadRef(environmentId: "env", threadId: "thr_1"), title: "Launch SpecWithCode iPhone Duo showcase",
+      ref: ThreadRef(environmentId: "env", threadId: "thr_1"), title: "Launch Persi iPhone Duo showcase",
       activity: .needsYou, preview: "Asking to use apps on your computer", updatedAt: Date(), machineLabel: "M4", machineOnline: true
     )
     thread.asksForAccess = true

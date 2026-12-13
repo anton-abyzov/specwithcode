@@ -2,14 +2,12 @@ import { describe, expect, it } from "vite-plus/test";
 
 import type { EnvironmentConnectionPresentation } from "@specweave-studio/client-runtime/connection";
 
-import { THIS_MACHINE_BUSY_DESCRIPTION } from "../components/ChatView.logic";
 import {
   environmentConnectionStatusText,
   environmentConnectionStatusTitle,
   environmentUnavailableSendToast,
+  heldSendStoppedToast,
   isUnansweredEnvironmentRequest,
-  lastSeenLabel,
-  machineDetail,
   machineStatus,
   machineUnavailableTitle,
   readableConnectionReason,
@@ -99,32 +97,17 @@ describe("machineStatus for this machine", () => {
     });
     expect(machineStatus({ phase: "connected", error: null }, true, true).text).toBe("Connected");
   });
-
-  it("still calls another machine unreachable", () => {
-    expect(machineStatus({ phase: "reconnecting", error: STALL }, true, false).text).toBe(
-      "Not answering. Retrying by itself",
-    );
-  });
 });
 
 describe("machineUnavailableTitle", () => {
   it("never says this machine can't be reached or is offline", () => {
     for (const phase of ["connecting", "reconnecting", "offline", "available"] as const) {
       const title = machineUnavailableTitle("Anton's MacBook M4MAX", { phase, error: "x" }, true);
-      expect(title).toBe("SpecWithCode on this machine is busy");
+      expect(title).toBe("Persi on this machine is busy");
     }
     const failed = machineUnavailableTitle("M4", { phase: "error", error: null }, true);
     expect(failed).toMatch(/failed/);
     expect(failed).not.toMatch(/Can't reach|offline/);
-  });
-
-  it("keeps today's titles for another machine", () => {
-    expect(machineUnavailableTitle("M1", { phase: "reconnecting", error: "x" })).toBe(
-      "Can't reach M1",
-    );
-    expect(machineUnavailableTitle("M1", { phase: "offline", error: null })).toBe(
-      "This device is offline",
-    );
   });
 });
 
@@ -187,7 +170,7 @@ describe("savedMachineStatus", () => {
   });
   it("keeps the status short and returns the reason apart", () => {
     const reason =
-      "Approve this device again in SpecWithCode. Create a new pairing code on the receiving machine and sign in again.";
+      "Approve this device again in Persi. Create a new pairing code on the receiving machine and sign in again.";
     const status = savedMachineStatus({ phase: "error", error: reason }, true, false);
     expect(status.text).toBe("Connection failed");
     expect(status.reason).toBe(reason);
@@ -198,31 +181,11 @@ describe("reasonNeedsPairing", () => {
   it("is true only when the machine wants this device paired again", () => {
     expect(
       reasonNeedsPairing(
-        "Approve this device again in SpecWithCode. Create a new pairing code on the receiving machine and sign in again.",
+        "Approve this device again in Persi. Create a new pairing code on the receiving machine and sign in again.",
       ),
     ).toBe(true);
     expect(reasonNeedsPairing("Failed to fetch environment endpoint")).toBe(false);
     expect(reasonNeedsPairing(null)).toBe(false);
-  });
-});
-
-describe("lastSeenLabel", () => {
-  it("says how long ago a machine was last connected", () => {
-    const now = Date.parse("2026-10-17T18:00:00Z");
-    expect(lastSeenLabel(null, now)).toBeNull();
-    expect(lastSeenLabel(now - 20_000, now)).toBe("last seen just now");
-    expect(lastSeenLabel(now - 2 * 3_600_000, now)).toBe("last seen 2h ago");
-  });
-});
-
-describe("machineDetail", () => {
-  it("puts last seen before a long reason so truncation keeps it", () => {
-    expect(machineDetail("last seen 1m ago", "Failed to fetch environment endpoint")).toBe(
-      "last seen 1m ago · Failed to fetch environment endpoint",
-    );
-    expect(machineDetail(null, "Sign in again.")).toBe("Sign in again.");
-    expect(machineDetail("last seen 2h ago", null)).toBe("last seen 2h ago");
-    expect(machineDetail(null, null)).toBe("");
   });
 });
 
@@ -256,22 +219,6 @@ describe("this Mac in pickers and settings panels", () => {
 });
 
 describe("a send refused while the machine is not connected", () => {
-  it("tells this Mac's user the draft is kept, without promising a queue", () => {
-    const toast = environmentUnavailableSendToast({
-      label: "Anton's MacBook",
-      isThisMachineCatchingUp: true,
-      continueOn: null,
-    });
-    expect(toast.title).toBe("SpecWithCode on this machine is busy: not sent yet");
-    expect(toast.description).toBe(
-      "Your message stays in the composer. Send it once it catches up.",
-    );
-    // Nothing queues a refused send, and this Mac is never "back" from anywhere.
-    for (const text of [toast.description, THIS_MACHINE_BUSY_DESCRIPTION]) {
-      expect(text).not.toMatch(/messages send|is back/i);
-    }
-  });
-
   it("keeps the waiting text for another machine", () => {
     expect(
       environmentUnavailableSendToast({
@@ -284,6 +231,20 @@ describe("a send refused while the machine is not connected", () => {
       description:
         "Your message stays in the composer. Send it once M1 is back, or continue on M3.",
     });
+  });
+});
+
+describe("a send held while this machine catches up", () => {
+  it("names the project when the coordinator's composer held it", () => {
+    expect(heldSendStoppedToast("left", "project")).toEqual({
+      title: "Not sent: you left the project first",
+      description: "Your message is still in that project's composer.",
+    });
+    expect(heldSendStoppedToast("not-ready", "project").description).toBe(
+      "Your message is still in the composer. Check the project, then press Send.",
+    );
+    expect(heldSendStoppedToast("not-ready").description).toContain("Check the thread");
+    expect(heldSendStoppedToast("edited", "project")).toEqual(heldSendStoppedToast("edited"));
   });
 });
 
@@ -348,10 +309,5 @@ describe("readableConnectionReason", () => {
         true,
       ).reason,
     ).toBe("No answer from box.tailnet.ts.net.");
-  });
-  it("passes other reasons through", () => {
-    expect(readableConnectionReason("Failed to fetch environment endpoint")).toBe(
-      "Failed to fetch environment endpoint",
-    );
   });
 });

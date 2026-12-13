@@ -19,16 +19,24 @@ import {
   MIN_SCHEDULED_TASK_INTERVAL_MS,
   PERSONAL_ASSISTANT_LABEL,
   ProviderInstanceId,
+  WS_METHODS,
   resolveEnvironmentMachineKind,
+  projectDisplayTitle,
 } from "@specweave-studio/contracts";
 import {
+  createEnvironmentRpcCommand,
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@specweave-studio/client-runtime/state/runtime";
+import { connectionAtomRuntime } from "../../connection/runtime";
 
 import { useAideEnabled, useEnvironmentSettings } from "../../hooks/useSettings";
 import { isPersonalAssistantProject } from "@specweave-studio/shared/personalAssistant";
-import { visibleWithAideKeeping } from "../../studio/personalAssistant";
+import {
+  personalRoutineRunnerChangeNeeded,
+  personalRoutineRunnerOf,
+  visibleWithAideKeeping,
+} from "../../studio/personalAssistant";
 import { teamRulesClampRoutineMode } from "@specweave-studio/shared/teamRules";
 import { teamRulesReachLock, type TeamRulesLock } from "../../teamRules/teamRulesView";
 import { useTeamRules } from "../../teamRules/useTeamRules";
@@ -65,8 +73,11 @@ import {
   draftBase,
   matchesScheduledTaskScope,
   onceAtIso,
-  MORNING_BRIEFING_TEMPLATE,
+  GITHUB_PR_REVIEW_TEMPLATE,
   NEW_ROUTINE_TEMPLATE,
+  crossFamilyReviewModel,
+  githubGuardProblem,
+  githubPrReviewDraft,
   relativeLabel,
   morningBriefingDraft,
   scheduledTaskEditorCloseHref,
@@ -75,9 +86,11 @@ import {
   taskToDraft,
   type DraftState,
   type ScheduleMode,
+  type ScheduledTaskTemplate,
   type WorkspaceMode,
 } from "./scheduledTasksSettings.logic";
 import { Label } from "../ui/label";
+import { ScheduledTaskGithubGuardFields } from "./ScheduledTaskGithubGuardFields";
 import { ToggleGroup, Toggle } from "../ui/toggle-group";
 import { Empty, EmptyHeader, EmptyTitle, EmptyDescription, EmptyMedia } from "../ui/empty";
 import { ProviderModelPicker } from "../chat/ProviderModelPicker";
@@ -116,6 +129,11 @@ const WORKSPACE_MODE_LABELS: Record<WorkspaceMode, string> = {
   root: "Use the project checkout",
   existing_worktree: "Use a specific checkout",
 };
+
+const personalLinkSetRoutineOwnerCommand = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "personal-link:set-routine-owner",
+  tag: WS_METHODS.personalLinkSetRoutineOwner,
+});
 
 const EMPTY_DRAFT: DraftState = {
   editingId: null,
@@ -185,7 +203,7 @@ export const scheduleLabel = (schedule: ScheduledTaskSchedule): string =>
 export function ScheduledTasksSettings(target: {
   readonly environmentId?: EnvironmentId;
   readonly taskId?: ScheduledTaskId | undefined;
-  readonly template?: typeof MORNING_BRIEFING_TEMPLATE | typeof NEW_ROUTINE_TEMPLATE | undefined;
+  readonly template?: ScheduledTaskTemplate | undefined;
   readonly projectId?: ProjectId | undefined;
   readonly returnTo?: string | undefined;
 }) {
@@ -217,37 +235,187 @@ export function ScheduledTasksSettings(target: {
             task: null,
             preset: { ...EMPTY_DRAFT, projectId: templateProject.id },
           }
-        : {
-            environmentId: templateProject.environmentId,
-            task: null,
-            preset: morningBriefingDraft(EMPTY_DRAFT, {
-              id: templateProject.id,
-              coordinatorModelSelection:
-                templateProject.workspaceSettings?.coordinatorModelSelection ?? null,
-            }),
-          };
+        : target.template === GITHUB_PR_REVIEW_TEMPLATE
+          ? {
+              environmentId: templateProject.environmentId,
+              task: null,
+              preset: githubPrReviewDraft(EMPTY_DRAFT, templateProject),
+            }
+          : {
+              environmentId: templateProject.environmentId,
+              task: null,
+              preset: morningBriefingDraft(EMPTY_DRAFT, {
+                id: templateProject.id,
+                coordinatorModelSelection:
+                  templateProject.workspaceSettings?.coordinatorModelSelection ?? null,
+              }),
+            };
   const activeEditor = editor ?? templateEditor;
   const canCreate = useAtomValue(
     serverEnvironment.upsertScheduledTask.permissionAtom(defaultEnvironment?.environmentId ?? null),
   );
+  const setPersonalRoutineOwner = useAtomCommand(personalLinkSetRoutineOwnerCommand, {
+    reportFailure: false,
+  });
+  const [reassigningRunner, setReassigningRunner] = useState(false);
+  const linkedPersonalAssistants = useMemo(
+    () =>
+      allProjects.filter(
+        (project) =>
+          isPersonalAssistantProject(project) &&
+          (project.workspaceSettings?.logicalProject?.members.length ?? 0) > 1,
+      ),
+    [allProjects],
+  );
+  const linkedPersonalGroups = useMemo(() => {
+    const groups = new Map<string, typeof linkedPersonalAssistants>();
+    for (const project of linkedPersonalAssistants) {
+      const logicalId = project.workspaceSettings?.logicalProject?.id;
+      if (!logicalId) continue;
+      const list = groups.get(logicalId) ?? [];
+      list.push(project);
+      groups.set(logicalId, list);
+    }
+    return [...groups.entries()].map(([logicalId, copies]) => {
+      // Null after a runner change that failed partway: no copy runs the routines.
+      const activeCopy = personalRoutineRunnerOf(copies);
+      return { logicalId, copies, activeCopy };
+    });
+  }, [linkedPersonalAssistants]);
+  const handleReassignPersonalRunner = useCallback(
+    async (copies: typeof linkedPersonalAssistants, targetEnvironmentId: string) => {
+      setReassigningRunner(true);
+      try {
+        const toDisarm = copies.filter((copy) => copy.environmentId !== targetEnvironmentId);
+        const targetCopy = copies.find((copy) => copy.environmentId === targetEnvironmentId);
+        // Always disarm all non-target seats first so two machines can never simultaneously run routines.
+        for (const copy of toDisarm) {
+          const result = await setPersonalRoutineOwner({
+            environmentId: copy.environmentId,
+            input: { projectId: copy.id, routineOwner: false },
+          });
+          if (result._tag === "Failure") {
+            const err = squashAtomCommandFailure(result);
+            toastManager.add({
+              type: "error",
+              title: tx("Could not disarm previous routine runner; no new runner was armed"),
+              description: err instanceof Error ? err.message : String(err),
+            });
+            return;
+          }
+        }
+        if (targetCopy) {
+          const result = await setPersonalRoutineOwner({
+            environmentId: targetCopy.environmentId,
+            input: { projectId: targetCopy.id, routineOwner: true },
+          });
+          if (result._tag === "Failure") {
+            const err = squashAtomCommandFailure(result);
+            toastManager.add({
+              type: "error",
+              title: tx("Could not arm new personal assistant routine runner"),
+              description: err instanceof Error ? err.message : String(err),
+            });
+            return;
+          }
+        }
+        toastManager.add({
+          type: "success",
+          title: tx("Personal assistant routine runner updated"),
+        });
+      } finally {
+        setReassigningRunner(false);
+      }
+    },
+    [setPersonalRoutineOwner, tx],
+  );
   return (
     <SettingsPageContainer>
+      {linkedPersonalGroups.length > 0 ? (
+        <SettingsSection title={tx("Personal assistant routine runner")}>
+          {linkedPersonalGroups.map(({ logicalId, copies, activeCopy }) => (
+            <SettingsRow
+              key={logicalId}
+              title={(activeCopy ?? copies[0]!).title}
+              description={
+                activeCopy === null
+                  ? tx(
+                      "Each routine runs on the machine it was made on. No machine is chosen for routines that more than one machine holds, so those wait. Choose one.",
+                    )
+                  : tx(
+                      "Each routine runs on the machine it was made on. A routine that more than one machine holds, such as after copying the app's data to another machine, runs only on the machine chosen here.",
+                    )
+              }
+              control={
+                <Select
+                  value={activeCopy?.environmentId ?? ""}
+                  disabled={reassigningRunner}
+                  onValueChange={(nextEnvId) => {
+                    if (personalRoutineRunnerChangeNeeded(activeCopy, nextEnvId)) {
+                      void handleReassignPersonalRunner(copies, nextEnvId as string);
+                    }
+                  }}
+                >
+                  <SelectTrigger className={SETTINGS_PICKER_TRIGGER_CLASSNAME}>
+                    <SelectValue>
+                      {activeCopy === null
+                        ? tx("No machine chosen")
+                        : (environments.find((e) => e.environmentId === activeCopy.environmentId)
+                            ?.label ?? activeCopy.environmentId)}
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectPopup>
+                    {copies.map((copy) => {
+                      const env = environments.find((e) => e.environmentId === copy.environmentId);
+                      return (
+                        <SelectItem key={copy.environmentId} value={copy.environmentId}>
+                          {env?.label ?? copy.environmentId}
+                        </SelectItem>
+                      );
+                    })}
+                  </SelectPopup>
+                </Select>
+              }
+            />
+          ))}
+        </SettingsSection>
+      ) : null}
       <SettingsSection
         title="Routines"
         variant="plain"
         headerAction={
-          <Button
-            size="xs"
-            variant="outline"
-            disabled={!defaultEnvironment || !canCreate}
-            onClick={() =>
-              defaultEnvironment &&
-              setEditor({ environmentId: defaultEnvironment.environmentId, task: null })
-            }
-          >
-            <PlusIcon className="size-3" />
-            {tx("New routine")}
-          </Button>
+          <div className="flex items-center gap-2">
+            <Button
+              size="xs"
+              variant="outline"
+              disabled={!defaultEnvironment || !canCreate}
+              title={tx(
+                "Review your own pull requests with a model from another family and post the findings as a PR comment.",
+              )}
+              onClick={() =>
+                defaultEnvironment &&
+                setEditor({
+                  environmentId: defaultEnvironment.environmentId,
+                  task: null,
+                  preset: githubPrReviewDraft(EMPTY_DRAFT, null),
+                })
+              }
+            >
+              {tx("GitHub PR review")}
+            </Button>
+            <Button
+              size="xs"
+              variant="outline"
+              disabled={!defaultEnvironment || !canCreate}
+              onClick={() =>
+                defaultEnvironment &&
+                setEditor({ environmentId: defaultEnvironment.environmentId, task: null })
+              }
+            >
+              <PlusIcon className="size-3" />
+              {tx("New routine")}
+            </Button>
+          </div>
         }
       >
         {scope.kind === "unavailable" ? (
@@ -444,7 +612,7 @@ function ScheduledTaskEditorDialog({
   );
   // Only the person's own projects are choices. A task whose project was since archived or
   // made by a check shows it apart (unavailableProject below), and saving needs another.
-  // Routines are Percy's too, so it is offered, first; a hidden Percy stays only while saved.
+  // Routines are Persi's too, so it is offered, first; a hidden Persi stays only while saved.
   const aideEnabled = useAideEnabled();
   const projects = useMemo(
     () =>
@@ -500,9 +668,12 @@ function ScheduledTaskEditorDialog({
   // The real model picker is keyed by a `${instanceId}:${model}` string, which
   // is exactly how the draft stores its selection.
   const firstInstance = instanceEntries[0];
+  // A review template opens on a reviewer from another family than the project's model.
   const activeSelection = draft.modelKey
     ? splitModelKey(draft.modelKey)
-    : scheduledTaskDefaultModel(settings, selectedProject ?? null, instanceEntries);
+    : ((draft.pickReviewer === true
+        ? crossFamilyReviewModel(settings, selectedProject ?? null, instanceEntries)
+        : null) ?? scheduledTaskDefaultModel(settings, selectedProject ?? null, instanceEntries));
   const activeInstanceId =
     activeSelection?.instanceId ?? firstInstance?.instanceId ?? ("" as ProviderInstanceId);
   const activeModel = activeSelection?.model ?? "";
@@ -542,7 +713,7 @@ function ScheduledTaskEditorDialog({
     if (unavailableProject) {
       reportFailure(
         "Choose another project",
-        `${unavailableProject.project.title}: ${ineligibleProjectLabel(unavailableProject.reason)}.`,
+        `${projectDisplayTitle(unavailableProject.project, unavailableProject.project.title)}: ${ineligibleProjectLabel(unavailableProject.reason)}.`,
       );
       return;
     }
@@ -580,6 +751,11 @@ function ScheduledTaskEditorDialog({
           !(liveTask?.schedule.type === "webhook" && liveTask.webhook?.hasSecret)))
     ) {
       reportFailure("Signing secret is required", "Enter the signature header and secret.");
+      return;
+    }
+    const guardProblem = githubGuardProblem(draft);
+    if (guardProblem !== null) {
+      reportFailure("GitHub guard is incomplete", guardProblem);
       return;
     }
     if (
@@ -748,13 +924,22 @@ function ScheduledTaskEditorDialog({
                 >
                   <SelectTrigger size="sm" id="scheduled-task-project">
                     <SelectValue placeholder={tx("Select a project")}>
-                      {selectedProject?.title ?? unavailableProject?.project.title}
+                      {selectedProject
+                        ? projectDisplayTitle(selectedProject, selectedProject.title)
+                        : unavailableProject &&
+                          projectDisplayTitle(
+                            unavailableProject.project,
+                            unavailableProject.project.title,
+                          )}
                     </SelectValue>
                   </SelectTrigger>
                   <SelectPopup>
                     {unavailableProject ? (
                       <SelectItem value={unavailableProject.project.id} disabled>
-                        {unavailableProject.project.title}
+                        {projectDisplayTitle(
+                          unavailableProject.project,
+                          unavailableProject.project.title,
+                        )}
                         <span className="ms-2 text-muted-foreground text-xs">
                           {ineligibleProjectLabel(unavailableProject.reason)}
                         </span>
@@ -762,7 +947,7 @@ function ScheduledTaskEditorDialog({
                     ) : null}
                     {projects.map((project) => (
                       <SelectItem key={project.id} value={project.id}>
-                        {project.title}
+                        {projectDisplayTitle(project, project.title)}
                         {isPersonalAssistantProject(project) ? (
                           <span className="ms-2 text-muted-foreground text-xs">
                             {tx(PERSONAL_ASSISTANT_LABEL)}
@@ -1053,6 +1238,7 @@ function ScheduledTaskEditorDialog({
                         </Field>
                       </div>
                     ) : null}
+                    <ScheduledTaskGithubGuardFields draft={draft} setDraft={setDraft} />
                   </TeamRulesInert>
                 </div>
               ) : draft.scheduleMode === "manual" ? (

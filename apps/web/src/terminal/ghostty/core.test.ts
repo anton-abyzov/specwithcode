@@ -20,12 +20,6 @@ vi.mock("./vendor/ghostty-write-pty.wasm?url&no-inline", async () => ({
   default: (await import("./vendor/ghostty-write-pty.wasm?inline")).default,
 }));
 
-function codepointView(codepoints: ReadonlyArray<number>): DataView {
-  const view = new DataView(new ArrayBuffer(codepoints.length * 4));
-  codepoints.forEach((codepoint, index) => view.setUint32(index * 4, codepoint, true));
-  return view;
-}
-
 describe("ghosttyCellText", () => {
   it("converts oversized grapheme clusters without hitting engine spread limits", () => {
     // A program printing one base character followed by a huge run of
@@ -41,19 +35,6 @@ describe("ghosttyCellText", () => {
     expect(text.codePointAt(0)).toBe("a".codePointAt(0));
     expect(text.codePointAt(1)).toBe(0x301);
     expect(text.codePointAt(graphemeLength - 1)).toBe(0x301);
-  });
-
-  it("converts small clusters including astral codepoints", () => {
-    const text = ghosttyCellText(codepointView([0x1f642, 0x20e3]), 2);
-    expect([...text]).toEqual(["\u{1F642}", "\u{20E3}"]);
-  });
-
-  it("converts a single astral codepoint", () => {
-    expect(ghosttyCellText(codepointView([0x1f642]), 1)).toBe("🙂");
-  });
-
-  it("returns an empty string for empty cells", () => {
-    expect(ghosttyCellText(codepointView([]), 0)).toBe("");
   });
 });
 

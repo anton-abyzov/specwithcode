@@ -18,6 +18,7 @@
  *
  * @module modelLanes
  */
+import { fitCodexSpeed, withTrackEntryCodexSpeed } from "./codexSpeed.ts";
 import {
   type LearnedModelPreference,
   type ModelLane,
@@ -45,6 +46,7 @@ import {
 } from "./taskRouting.ts";
 import { followNewestReleases, MODEL_TIER_LABELS } from "./modelTiers.ts";
 import { withRunnableTrackUltracode, withTrackEntryUltracode } from "./modelTracks.ts";
+import { isOpenModelRoute } from "./openModelPresets.ts";
 
 /** The lanes as the person ranks them: model tiers (see `modelTiers`). */
 export const LANE_LABELS: Record<ModelLane, string> = MODEL_TIER_LABELS;
@@ -286,6 +288,7 @@ export interface ResolveLaneRoutingInput {
   readonly policy: Pick<TaskRoutingSettings, "excludedProviders" | "escalate"> &
     Partial<Pick<TaskRoutingSettings, "minimumTier" | "paidApi" | "mode" | "spendExpiringQuota">>;
   readonly switchAtPercent?: number | null | undefined;
+  readonly heldSelections?: ReadonlySet<string> | undefined;
   readonly limitedInstanceIds?: ReadonlySet<string> | undefined;
   readonly runnableInstanceIds?: ReadonlySet<string> | undefined;
 }
@@ -306,6 +309,26 @@ export function laneEntryLabel(
   return `${providerLabel(provider, selection.instanceId)} · ${findModel(provider, selection.model)?.name ?? selection.model}`;
 }
 
+/**
+ * Why a configured lane model is absent from `provider.models`: when the local
+ * CLI is behind latest, say so instead of blaming account entitlements.
+ */
+export function unlistedModelReason(
+  provider: Pick<ServerProvider, "version" | "versionAdvisory">,
+): string {
+  if (provider.versionAdvisory?.status === "behind_latest") {
+    const current = (provider.version ?? provider.versionAdvisory.currentVersion)
+      ?.replace(/^v/i, "")
+      .trim();
+    const latest = provider.versionAdvisory.latestVersion?.replace(/^v/i, "").trim();
+    if (current && latest) {
+      return `not listed by installed CLI v${current} (update to v${latest})`;
+    }
+    return "not listed by installed CLI (update available)";
+  }
+  return "not offered by this account";
+}
+
 /** Why a lane entry cannot take a new worker now, or null when it can. */
 export function laneEntryUnavailable(
   selection: ModelSelection,
@@ -315,6 +338,7 @@ export function laneEntryUnavailable(
     | "nowMs"
     | "policy"
     | "switchAtPercent"
+    | "heldSelections"
     | "limitedInstanceIds"
     | "runnableInstanceIds"
   >,
@@ -322,7 +346,7 @@ export function laneEntryUnavailable(
   const provider = input.providers.find((entry) => entry.instanceId === selection.instanceId);
   if (provider === undefined) return "not on this machine";
   const model = findModel(provider, selection.model);
-  if (model === undefined) return "not offered by this account";
+  if (model === undefined) return unlistedModelReason(provider);
   const floor = input.policy.minimumTier;
   const tier = modelTier(model);
   if (floor != null && (tier === null || tierRank(tier) < tierRank(floor)))
@@ -331,6 +355,11 @@ export function laneEntryUnavailable(
   if (input.runnableInstanceIds && !input.runnableInstanceIds.has(provider.instanceId))
     return "cannot run workers here";
   if (isGeminiSpendProvider(provider)) return "Gemini and Vertex are never picked automatically";
+  if (
+    input.heldSelections?.has(selectionKey(selection)) ||
+    input.heldSelections?.has(selectionKey({ instanceId: provider.instanceId, model: model.slug }))
+  )
+    return "model at its usage limit";
   if (input.limitedInstanceIds?.has(provider.instanceId)) return "at its usage limit";
   if (!canTakeTurn(provider))
     return provider.auth.status === "unauthenticated" ? "signed out" : "not ready";
@@ -352,8 +381,10 @@ const PAID_API_TIER: Record<TaskRoutingSettings["paidApi"], ModelTier | null> = 
  * choice, so a model billed per token, by a paid router or with unknown
  * billing needs their consent: the model is in one of their lanes, or Auto is
  * on and its paid-API setting covers its tier, as Auto checks. With Auto off
- * that setting is hidden and has no effect, so it grants nothing. A rule the person made
- * from the routing chip (`recordedBy: "person"`) is never checked here.
+ * that setting is hidden and has no effect, so it grants nothing. An
+ * open-model route (1513) needs a lane whatever it bills, local included.
+ * A rule the person made from the routing chip (`recordedBy: "person"`) is
+ * never checked here.
  */
 export function learnedPreferenceBillingBlock(
   selection: ModelSelection,
@@ -363,6 +394,8 @@ export function learnedPreferenceBillingBlock(
   if ([...input.lanes.complex, ...input.lanes.routine].some((entry) => selectionKey(entry) === key))
     return null;
   const provider = input.providers.find((entry) => entry.instanceId === selection.instanceId);
+  if (isOpenModelRoute(provider))
+    return "runs only on a track you put it on; a learned preference never picks it";
   const model = findModel(provider, selection.model);
   const billing = billingOf(provider, model);
   if (billing === "subscription" || billing === "local") return null;
@@ -570,19 +603,29 @@ export function resolveLaneRouting(input: ResolveLaneRoutingInput): LaneRoutingR
     ...common,
     moved,
     tier: model ? modelTier(model) : modelTier({ slug: chosen.model }),
-    // The entry's options (its effort, its Ultracode) go with it: the Models page
-    // shows them. A baseline the lane picked keeps its own options and takes
-    // only the row's Ultracode, where it set none itself.
+    // A moved launch uses the row's options. An unchanged model keeps its own
+    // settings and takes saved speed and Ultracode where neither was selected.
     selection: moved
       ? withRunnableTrackUltracode(
-          {
-            instanceId: chosen.instanceId,
-            model: model?.slug ?? chosen.model,
-            ...(chosen.options === undefined ? {} : { options: chosen.options }),
-          },
+          fitCodexSpeed(
+            {
+              instanceId: chosen.instanceId,
+              model: model?.slug ?? chosen.model,
+              ...(chosen.options === undefined ? {} : { options: chosen.options }),
+            },
+            input.providers,
+          ),
           input.providers,
         )
-      : withTrackEntryUltracode(input.baseline, chosen, input.providers),
+      : withTrackEntryCodexSpeed(
+          withTrackEntryUltracode(
+            fitCodexSpeed(input.baseline, input.providers),
+            chosen,
+            input.providers,
+          ),
+          chosen,
+          input.providers,
+        ),
     escalation: moved && input.policy.escalate ? (eligible[1] ?? null) : null,
     billing: taskRoutingBilling(detail),
     modelBilling: detail,
@@ -592,20 +635,6 @@ export function resolveLaneRouting(input: ResolveLaneRoutingInput): LaneRoutingR
 }
 
 // ── Recording preferences ────────────────────────────────────────────
-
-/** Short topic words from a task title, for a preference's keywords. */
-export function suggestPreferenceKeywords(title: string, max = 3): ReadonlyArray<string> {
-  const STOP = new Set(
-    "a an the and or of for to in on with from into at by is are be this that these those it its my our your new add make fix update run use".split(
-      " ",
-    ),
-  );
-  const words = title
-    .toLowerCase()
-    .split(/[^\p{L}\p{N}-]+/u)
-    .filter((word) => word.length >= 4 && !STOP.has(word));
-  return [...new Set(words)].slice(0, max);
-}
 
 /**
  * The project's preference list with `next` added: a rule for the same

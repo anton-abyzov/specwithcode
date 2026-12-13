@@ -165,12 +165,16 @@ export interface Network {
   during?: ((from: string, to: string, op: string) => Effect.Effect<void>) | undefined;
   /** What `from`'s routines may do on `to`; absent, anything. */
   ceiling?: ((from: string, to: string) => RuntimeMode) | undefined;
+  /** The work grant `to` gives `from`; absent, an own grant with routines on. */
+  grant?: ((from: string, to: string) => EffectiveWorkGrant | null) | undefined;
   /**
    * Machines that read a change and answer as 1.0.387 did: that tag's edit
    * schema has `kind` and `routine` only, so what else a save carries is dropped
    * on decode, and its answers name `routine-runner.v1` alone.
    */
   previous?: ReadonlySet<string> | undefined;
+  /** The mode of a thread on a machine, as its own thread service reads it; absent, no thread. */
+  threadMode?: ((machine: string, threadId: string) => RuntimeMode | null) | undefined;
   /** Every request sent, as `from>to:op`. */
   readonly log: Array<string>;
 }
@@ -210,6 +214,10 @@ export const fleet = (
     readonly release?: Record<string, "1.0.377">;
     /** How often a due pass looks for routines to settle; absent, the test settles by hand. */
     readonly pace?: number;
+    /** Each machine's copy is a personal assistant (1448): the seat with `routineOwner` runs its routines. */
+    readonly personal?: boolean;
+    /** Every machine holds the same project id, as after copying `userdata` from one to another. */
+    readonly copiedUserdata?: boolean;
     /**
      * Builds each machine's scheduler over the testkit's services, in place of
      * `Service.layer` with the stub handoff gate that reads `state.movedThreads`:
@@ -227,8 +235,12 @@ export const fleet = (
     const routes = new Map<string, Route>();
     const members = names.map((name) => ({
       environmentId: EnvironmentId.make(`env-${name}`),
-      projectId: ProjectId.make(`project-${name}`),
-      coordinatorThreadId: ThreadId.make(`project-coordinator:project-${name}`),
+      projectId: ProjectId.make(
+        options.copiedUserdata === true ? "project-copied" : `project-${name}`,
+      ),
+      coordinatorThreadId: ThreadId.make(
+        `project-coordinator:${options.copiedUserdata === true ? "project-copied" : `project-${name}`}`,
+      ),
     }));
     const nameOf = (environmentId: string) => environmentId.replace(/^env-/, "");
 
@@ -254,7 +266,7 @@ export const fleet = (
           const answered = yield* route(
             {
               sourceEnvironmentId: self,
-              grant: grantFor(self),
+              grant: network.grant === undefined ? grantFor(self) : network.grant(from, to),
               runtimeCeiling: network.ceiling?.(from, to) ?? "full-access",
             },
             wire,
@@ -320,6 +332,7 @@ export const fleet = (
           ...routineProject(projectId),
           workspaceSettings: {
             ...DEFAULT_PROJECT_WORKSPACE_SETTINGS,
+            ...(options.personal === true ? { kind: "personal" as const } : {}),
             ...(binding() === undefined ? {} : { coordinatorBinding: binding() }),
             logicalProject: {
               id: "logical-a",
@@ -350,7 +363,11 @@ export const fleet = (
               }),
           }),
           Layer.mock(ThreadManagement.ThreadManagementService)({
-            getThreadShell: () => Effect.succeed(null),
+            getThreadShell: (threadId) =>
+              Effect.sync(() => {
+                const runtimeMode = network.threadMode?.(name, threadId) ?? null;
+                return runtimeMode === null ? null : ({ runtimeMode } as never);
+              }),
             sendToThread: () =>
               Effect.sync(() => {
                 state.sends++;

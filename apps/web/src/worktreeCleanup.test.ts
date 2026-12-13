@@ -112,14 +112,4 @@ describe("formatWorktreePathForDisplay", () => {
     );
     expect(result).toBe("studio-4e609bb8");
   });
-
-  it("uses the final segment even when outside ~/.specweave-studio/worktrees", () => {
-    const result = formatWorktreePathForDisplay("/tmp/custom-worktrees/my-worktree");
-    expect(result).toBe("my-worktree");
-  });
-
-  it("ignores trailing slashes", () => {
-    const result = formatWorktreePathForDisplay("/tmp/custom-worktrees/my-worktree/");
-    expect(result).toBe("my-worktree");
-  });
 });

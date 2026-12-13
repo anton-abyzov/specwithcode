@@ -42,9 +42,9 @@ describe("DesktopEnvironment", () => {
   it("names the Electron app after the product on macOS and keeps the old name elsewhere", () => {
     const name = (platform: NodeJS.Platform, appVersion: string, isDevelopment = false) =>
       DesktopEnvironment.resolveDesktopElectronAppName({ platform, appVersion, isDevelopment });
-    assert.equal(name("darwin", "1.0.0"), "SpecWithCode");
-    assert.equal(name("darwin", "1.0.0", true), "SpecWithCode (Dev)");
-    assert.equal(name("darwin", "1.0.1-nightly.20261012.1"), "SpecWithCode (Nightly)");
+    assert.equal(name("darwin", "1.0.0"), "Persi");
+    assert.equal(name("darwin", "1.0.0", true), "Persi (Dev)");
+    assert.equal(name("darwin", "1.0.1-nightly.20261012.1"), "Persi (Nightly)");
     assert.equal(name("linux", "1.0.0"), "SpecWeave Studio (Alpha)");
     assert.equal(name("win32", "1.0.0"), "SpecWeave Studio (Alpha)");
   });
@@ -180,20 +180,6 @@ describe("DesktopEnvironment", () => {
 
       assert.equal(development.stateDir, "/Users/alice/.specwithcode/dev");
       assert.equal(production.stateDir, "/Users/alice/.specwithcode/userdata");
-    }),
-  );
-
-  it.effect("uses a configured app user model id override", () =>
-    Effect.gen(function* () {
-      const environment = yield* makeEnvironment(
-        {},
-        {
-          STUDIO_DESKTOP_APP_USER_MODEL_ID: " com.specweave.studio.dev.local ",
-          VITE_DEV_SERVER_URL: "http://localhost:5173",
-        },
-      );
-
-      assert.equal(environment.appUserModelId, "com.specweave.studio.dev.local");
     }),
   );
 

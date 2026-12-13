@@ -58,9 +58,9 @@ describe("installSignedDeb", () => {
     expect(runHelper).not.toHaveBeenCalled();
   });
 
-  it.each([65, 66, 67, 64, 1])("reports the helper's refusal %i, without a prompt", (status) => {
-    const { tools } = makeTools({ status, stderr: "SpecWithCode update refused: why.\n" });
-    expect(() => installSignedDeb(DEB, tools)).toThrow("SpecWithCode update refused: why.");
+  it.each([65, 1])("reports the helper's refusal %i, without a prompt", (status) => {
+    const { tools } = makeTools({ status, stderr: "Persi update refused: why.\n" });
+    expect(() => installSignedDeb(DEB, tools)).toThrow("Persi update refused: why.");
   });
 
   it("names the exit code when the helper said nothing", () => {

@@ -3,6 +3,7 @@ package com.specwithcode.sync
 import com.specwithcode.wire.ShellSnapshot
 import com.specwithcode.wire.ShellStreamItem
 import com.specwithcode.wire.ShellStreamItemSerializer
+import com.specwithcode.wire.ThreadHistoryPage
 import com.specwithcode.wire.ThreadProjection
 import com.specwithcode.wire.ThreadSnapshot
 import com.specwithcode.wire.ThreadStreamItem
@@ -117,6 +118,21 @@ class ThreadSync {
         state.seed(snapshot)
         return Update(state.projection, state.isSynchronized)
     }
+
+    /** Older history paged from the machine for the current thread. */
+    val history: ThreadHistoryMeta @Synchronized get() = state.history
+
+    /** Marks a page request for [cursor] on [threadId]; false when none is due. */
+    @Synchronized
+    fun beginHistoryPage(threadId: String, cursor: String): HistoryRequest? = if (this.threadId == threadId) state.beginHistoryPage(cursor) else null
+
+    @Synchronized
+    fun applyHistoryPage(threadId: String, request: HistoryRequest, page: ThreadHistoryPage): Boolean =
+        this.threadId == threadId && state.applyHistoryPage(request, page)
+
+    @Synchronized
+    fun failHistoryPage(threadId: String, request: HistoryRequest, message: String): Boolean =
+        this.threadId == threadId && state.failHistoryPage(request, message)
 
     /** Throws [StreamDivergedException] when a known item could not be read. */
     @Synchronized

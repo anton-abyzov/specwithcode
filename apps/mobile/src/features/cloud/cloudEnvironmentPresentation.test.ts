@@ -68,22 +68,6 @@ describe("available cloud environment presentation", () => {
     });
   });
 
-  it("keeps relay status checks distinct from connection attempts", () => {
-    expect(
-      availableCloudEnvironmentPresentation({
-        isStatusPending: true,
-        status: null,
-        statusError: null,
-        statusErrorTraceId: null,
-      }),
-    ).toEqual({
-      connectionError: null,
-      connectionErrorTraceId: null,
-      connectionState: "available",
-      statusText: "Available · Checking relay status...",
-    });
-  });
-
   it("surfaces an offline relay as an error", () => {
     expect(
       availableCloudEnvironmentPresentation({

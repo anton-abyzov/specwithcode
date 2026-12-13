@@ -7,6 +7,8 @@ const state = vi.hoisted(() => ({
   reads: [] as Array<{ path: string; enabled: boolean }>,
   assets: [] as Array<{ _tag: string; cwd: string; path: string }>,
   readError: null as null | { message: string; reason?: string; failure?: string },
+  /** Bumped to stand for a re-minted signed URL. */
+  mint: 1,
 }));
 
 vi.mock("~/viewerOverlayStore", async (importOriginal) => ({
@@ -41,7 +43,11 @@ vi.mock("~/assets/assetUrls", () => ({
     resource: { _tag: string; cwd: string; path: string },
   ) => {
     state.assets.push(resource);
-    return { _tag: "Success", url: `https://asset.test/${resource.path.split("/").at(-1)}` };
+    const name = resource.path.split("/").at(-1);
+    return {
+      _tag: "Success",
+      url: `https://asset.test/${name}${state.mint > 1 ? `?mint=${state.mint}` : ""}`,
+    };
   },
 }));
 vi.mock("../../chat/ViewerImageStage", () => ({
@@ -80,6 +86,7 @@ beforeEach(() => {
   state.reads = [];
   state.assets = [];
   state.readError = null;
+  state.mint = 1;
 });
 afterEach(async () => {
   await act(async () => renderer?.unmount());
@@ -180,32 +187,36 @@ it("shows a PDF report in the PDF frame", async () => {
   expect(find("data-document-frame")[0]!.props["data-pdf"]).toBe("true");
 });
 
-it("says a missing spec is no longer there and where the Board found it", async () => {
-  state.readError = {
-    message: `File not found: '${COPY}/../spec.md'.`,
-    failure: "operation_failed",
-  };
-  await open("/gone/worktree/.specweave/increments/1342-office/spec.md", "From worktree gone");
-  expect(alertText()).toEqual([
-    "This file is no longer at /gone/worktree/.specweave/increments/1342-office/spec.md. From worktree gone. Close and reopen the increment to read its newest copy.",
-  ]);
+it("plays a browser video, shows any other as a preview card, and says when one will not load", async () => {
+  await open(`${COPY}/demo.mp4`);
+  const video = find("data-library-video")[0]!;
+  expect(video.props.src).toBe("https://asset.test/demo.mp4");
+  await act(async () => video.props.onError());
+  expect(alertText()).toEqual(["demo.mp4 could not be opened on this machine."]);
+  await open(`${COPY}/capture.avi`);
+  expect(find("data-library-video")).toHaveLength(0);
+  expect(find("data-file-card")).toHaveLength(1);
 });
 
-it("says an older server refused the Board's copy, and where the spec lives", async () => {
-  state.readError = {
-    message:
-      "Workspace file 'x' is a protected credential or app state file and cannot be read here.",
-    failure: "operation_failed",
-    reason: "protected",
-  };
-  await open(
-    "/Users/me/.specwithcode/userdata/board-copies/b96/897/.specweave/increments/1342-office/spec.md",
-    "From origin/main, fetched 2h ago",
+it("tries a video again when its signed URL is re-minted after an error", async () => {
+  const viewer = () => (
+    <LibraryFileViewer
+      environmentId={EnvironmentId.make("library-host")}
+      workspaceRoot={ROOT}
+      files={[{ path: `${COPY}/demo.mp4`, name: "demo.mp4" }]}
+      path={`${COPY}/demo.mp4`}
+      onPath={() => {}}
+      onClose={() => {}}
+    />
   );
-  expect(alertText()).toEqual([
-    "This machine's SpecWithCode cannot open the Board's copy of .specweave/increments/1342-office/spec.md. From origin/main, fetched 2h ago. Update SpecWithCode on the machine that serves this project, or open the file in its project folder.",
-  ]);
-  expect(alertText()[0]).not.toContain("credential");
+  await act(async () => {
+    renderer = create(viewer());
+  });
+  await act(async () => find("data-library-video")[0]!.props.onError());
+  expect(find("data-library-video")).toHaveLength(0);
+  state.mint = 2;
+  await act(async () => renderer!.update(viewer()));
+  expect(find("data-library-video")[0]!.props.src).toBe("https://asset.test/demo.mp4?mint=2");
 });
 
 it("roots a workspace page at the workspace, so its siblings load", async () => {

@@ -14,7 +14,7 @@ import {
 } from "@specweave-studio/contracts";
 import { useRouter } from "@tanstack/react-router";
 import { ShapesIcon } from "lucide-react";
-import { useCallback, useState, type MouseEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type MouseEvent, type ReactNode } from "react";
 
 import { isElectron } from "~/env";
 import { cn } from "~/lib/utils";
@@ -79,6 +79,7 @@ export interface SystemPageProps {
   readonly systemId: DesignSystemId;
   readonly hash: string;
   readonly onHashChange: (hash: string) => void;
+  readonly onNotFound?: () => void;
 }
 
 export function SystemPage(props: SystemPageProps) {
@@ -89,6 +90,14 @@ export function SystemPage(props: SystemPageProps) {
   );
   const [saved, setSaved] = useState<DesignSystem | null>(null);
   const system = newest(get.data?.system ?? null, saved);
+  useEffect(() => {
+    if (system === null) {
+      const failure = get.failure as { _tag?: string; code?: string } | null;
+      if (failure?._tag === "DesignError" && failure.code === "not_found") {
+        props.onNotFound?.();
+      }
+    }
+  }, [get.failure, props.onNotFound, system]);
 
   if (!canRead)
     return (

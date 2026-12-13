@@ -7,7 +7,9 @@ export const threadTitleEvaluationCases = [
     source: "https://github.com/anton-abyzov/specwithcode/pull/10462",
     request: "Review the reset credit routing change.",
     previousTitle: "Review PR 10462",
-    messages: [{ role: "user", text: "Review https://github.com/anton-abyzov/specwithcode/pull/10462" }],
+    messages: [
+      { role: "user", text: "Review https://github.com/anton-abyzov/specwithcode/pull/10462" },
+    ],
     rubric: "Name reset credit routing. Distinguish it from displaying credit balances.",
   },
   {
@@ -92,10 +94,10 @@ export const threadTitleEvaluationCases = [
   {
     id: "research",
     source: "Maintainer title generation request",
-    request: "How can we improve title generation in SpecWithCode?",
+    request: "How can we improve title generation in Persi?",
     previousTitle: "Research title gen improvements",
     messages: [
-      { role: "user", text: "How can we improve title gen further in SpecWithCode?" },
+      { role: "user", text: "How can we improve title gen further in Persi?" },
       {
         role: "assistant",
         text: "Prioritize user messages, refine vague titles once, and resolve PR subjects.",

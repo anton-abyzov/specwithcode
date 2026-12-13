@@ -30,7 +30,6 @@ import {
   serviceInstallRequestRecord,
   withAgentStartFailure,
   selectAgentScriptPath,
-  serviceAgentLabel,
   toServiceUpdateState,
   effectiveUpdatePreferences,
 } from "./studioServiceUpdates.ts";
@@ -151,6 +150,7 @@ describe("studioServiceUpdates", () => {
   it("writes preferences and keeps requests and the quiet period from before", () => {
     const config = buildServiceAgentConfig({
       previous: {
+        channel: "preview",
         quietMinutes: 25,
         installRequestedAt: "2026-10-10T01:00:00.000Z",
         repository: "acme/studio",
@@ -164,7 +164,8 @@ describe("studioServiceUpdates", () => {
       checkAutomatically: true,
       downloadInBackground: true,
       installAutomatically: false,
-      channel: "preview",
+      // A desktop that saved Insiders still tells the agent Stable.
+      channel: "stable",
       quietMinutes: 25,
       installRequestedAt: "2026-10-10T01:00:00.000Z",
       checkRequestedAt: "2026-10-10T02:00:00.000Z",
@@ -846,19 +847,6 @@ describe("studioServiceUpdates", () => {
     });
   });
 
-  it("reports the agent's write time", () => {
-    const installation = { identity: "m4", studioHome: Path.join(ROOT, "m4"), version: "0.1.4" };
-    expect(
-      toServiceUpdateState({
-        installation,
-        stateText: JSON.stringify({
-          status: "waiting-for-quiet",
-          updatedAt: "2026-10-12T20:08:31.123456+00:00",
-        }),
-      }).updatedAt,
-    ).toBe("2026-10-12T20:08:31.123456+00:00");
-  });
-
   describe("the pending install request every window follows", () => {
     const installation = { identity: "m4", studioHome: Path.join(ROOT, "m4"), version: "0.1.4" };
     const at = "2026-10-20T04:07:30.000Z";
@@ -1073,9 +1061,6 @@ describe("studioServiceUpdates", () => {
     });
   });
 
-  it("names the agent's launchd job after the service", () => {
-    expect(serviceAgentLabel("m4")).toBe("com.specweave.studio.m4.updater");
-  });
   describe("refreshThenRunAgent", () => {
     const recorder = (ensureAgent: () => Promise<void>) => {
       const calls: string[] = [];

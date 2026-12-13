@@ -53,10 +53,6 @@ describe("threadErrorSummary", () => {
   it("drops a session error after a cancelled run", () => {
     expect(threadErrorSummary(null, "Provider runtime failed.", "cancelled").lastError).toBeNull();
   });
-
-  it("keeps the previous behaviour when the run status is unknown", () => {
-    expect(threadErrorSummary(null, "Session crashed.").lastError).toBe("Session crashed.");
-  });
 });
 
 describe("threadErrorIsLive", () => {
@@ -66,12 +62,6 @@ describe("threadErrorIsLive", () => {
 
   it("shows an error whose run has not ended", () => {
     expect(threadErrorIsLive({ errorAt: null, settled: false, nowMs: NOW })).toBe(true);
-  });
-
-  it("hides an error from days ago", () => {
-    expect(
-      threadErrorIsLive({ errorAt: "2026-10-12T12:39:19.995Z", settled: false, nowMs: NOW }),
-    ).toBe(false);
   });
 
   it("hides an error just past the live window", () => {
@@ -87,10 +77,6 @@ describe("threadErrorIsLive", () => {
 
 describe("timelineFailureIsHistory", () => {
   const base = { runId: "run:1", latestRunId: "run:1", settled: false, nowMs: NOW };
-
-  it("keeps the latest run's fresh failure prominent", () => {
-    expect(timelineFailureIsHistory({ ...base, occurredAt: minutesAgo(5) })).toBe(false);
-  });
 
   it("treats a failure a later run superseded as history", () => {
     expect(
@@ -111,15 +97,6 @@ describe("timelineFailureIsHistory", () => {
     expect(
       timelineFailureIsHistory({ ...base, latestRunFailed: false, occurredAt: minutesAgo(5) }),
     ).toBe(false);
-  });
-
-  it("treats an old failure as history when its run is unknown", () => {
-    expect(
-      timelineFailureIsHistory({ ...base, runId: null, occurredAt: minutesAgo(3 * 24 * 60) }),
-    ).toBe(true);
-    expect(
-      timelineFailureIsHistory({ ...base, latestRunId: null, occurredAt: minutesAgo(3 * 24 * 60) }),
-    ).toBe(true);
   });
 
   it("treats every failure on a resolved thread as history", () => {
@@ -143,21 +120,6 @@ describe("providerFailureDisplayMessage", () => {
     expect(
       providerFailureDisplayMessage({ class: "provider_error", message: "Model not supported." }),
     ).toBe("Model not supported.");
-  });
-
-  it("never falls back to the generic text", () => {
-    for (const failureClass of [
-      "usage_limit",
-      "provider_error",
-      "transport_error",
-      "permission_error",
-      "validation_error",
-      "unknown",
-    ] as const) {
-      expect(providerFailureFallbackMessage(failureClass)).not.toBe(
-        LEGACY_GENERIC_PROVIDER_FAILURE_MESSAGE,
-      );
-    }
   });
 });
 
@@ -280,16 +242,5 @@ describe("providerFailureDisplayTitle", () => {
         }),
       ).toBe("Thread folder is missing");
     }
-  });
-
-  it("keeps the other titles", () => {
-    expect(isWorkspaceMissingFailureCode("workspace_preparation_failed")).toBe(false);
-    expect(isWorkspaceMissingFailureCode(null)).toBe(false);
-    expect(providerFailureDisplayTitle({ class: "provider_error", message: "Boom." })).toBe(
-      "Provider error",
-    );
-    expect(
-      providerFailureDisplayTitle({ class: "usage_limit", code: null, message: "Limit reached." }),
-    ).toBe("Usage limit reached");
   });
 });

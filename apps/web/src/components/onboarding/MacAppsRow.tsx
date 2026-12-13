@@ -73,7 +73,7 @@ export function MacAppsRowView({
             missing: state.missing === null ? "" : tx(state.missing),
           })
         : state.kind === "needs-reopening"
-          ? tx("Needs reopening: macOS applies Screen Recording after SpecWithCode reopens.")
+          ? tx("Needs reopening: macOS applies Screen Recording after Persi reopens.")
           : state.kind === "could-not-check"
             ? tx("Could not check the Mac's permissions.")
             : tx("Agents see the screen and click and type in any app.");

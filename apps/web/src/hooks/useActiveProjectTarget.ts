@@ -1,3 +1,4 @@
+import { projectDisplayTitle } from "@specweave-studio/contracts";
 import { scopeThreadRef } from "@specweave-studio/client-runtime/environment";
 import type { EnvironmentId, ScopedThreadRef } from "@specweave-studio/contracts";
 
@@ -35,7 +36,7 @@ export function useActiveProjectTarget(): ActiveProjectTarget | null {
   return {
     environmentId: project.environmentId,
     cwd,
-    projectName: project.title,
+    projectName: projectDisplayTitle(project, project.title),
     threadRef: scopeThreadRef(thread.environmentId, threadId),
   };
 }

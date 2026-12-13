@@ -2,7 +2,7 @@
  * Which machine used which subscription: the reports of every machine a client
  * reaches, merged per account.
  *
- * Grouping is subscription first, then machine, then origin (a SpecWithCode
+ * Grouping is subscription first, then machine, then origin (a Persi
  * thread, or a session on the machine that no thread owns). A transcript
  * folder two environments both read is counted for one of them. A machine that
  * is out of reach keeps its last report; one too old to send a report falls
@@ -721,7 +721,7 @@ export interface ShareBreakdown {
 }
 
 const ORIGIN_LABELS: Record<ShareOrigin, string> = {
-  app: "In SpecWithCode",
+  app: "In Persi",
   native: "Outside the app on this machine",
   unsplit: "Not split (older version)",
 };

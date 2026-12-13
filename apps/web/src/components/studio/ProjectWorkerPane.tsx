@@ -1,5 +1,5 @@
 import { SelectedThreadShell } from "../../state/selectedThreadShell";
-import type { ComponentProps } from "react";
+import { lazy, Suspense, type ComponentProps } from "react";
 import type {
   EnvironmentProject,
   EnvironmentThreadShell,
@@ -9,7 +9,7 @@ import {
   ProjectMessageRoutingContext,
   type ProjectMessageRouting,
 } from "../../studio/projectMessageRouting";
-import ChatView from "../ChatView";
+const ChatView = lazy(() => import("../ChatView"));
 import type { SubagentEntry } from "../../studio/threadSubagents";
 import { ProjectThreadHeader } from "./shell/ProjectThreadHeader";
 import { SubagentPeek } from "./shell/SubagentPeek";
@@ -68,16 +68,18 @@ export function ProjectWorkerPane({
         }}
       >
         <div className="project-native-thread">
-          <ChatView
-            key={`${thread.environmentId}:${thread.id}`}
-            environmentId={thread.environmentId}
-            threadId={thread.id}
-            routeKind="server"
-            layoutMode="embedded"
-            suspendShortcuts={suspendShortcuts || peek !== null}
-            embeddedHeaderToolsTarget={toolsSlot}
-            reserveTitleBarControlInset={false}
-          />
+          <Suspense fallback={null}>
+            <ChatView
+              key={`${thread.environmentId}:${thread.id}`}
+              environmentId={thread.environmentId}
+              threadId={thread.id}
+              routeKind="server"
+              layoutMode="embedded"
+              suspendShortcuts={suspendShortcuts || peek !== null}
+              embeddedHeaderToolsTarget={toolsSlot}
+              reserveTitleBarControlInset={false}
+            />
+          </Suspense>
           {peek ? (
             <SubagentPeek
               thread={peek.thread}

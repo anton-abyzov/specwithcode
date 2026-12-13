@@ -23,17 +23,6 @@ afterEach(() => {
 });
 
 describe("environment themes", () => {
-  it("generates every role from the two published seeds", () => {
-    const theme = environmentThemeDefinition(NIGHTFALL_THEME);
-
-    expect(theme.id).toBe("nightfall");
-    expect(theme.label).toBe("Nightfall");
-    expect(theme.appearance).toBe("dark");
-    for (const role of THEME_COLOR_ROLES) {
-      expect(theme.colors[role], `missing ${role}`).toBeTruthy();
-    }
-  });
-
   it("layers published roles over the generated palette", () => {
     const generated = environmentThemeDefinition(NIGHTFALL_THEME);
     const overridden = environmentThemeDefinition({

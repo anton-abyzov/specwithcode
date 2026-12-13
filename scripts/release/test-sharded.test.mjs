@@ -3,7 +3,28 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { describe, expect, it } from "vite-plus/test";
 
-import { mergeSummaries, parseArgs, readShardReport, verdict } from "./test-sharded.mjs";
+import { inWaves, mergeSummaries, parseArgs, readShardReport, verdict } from "./test-sharded.mjs";
+
+describe("test-sharded waves", () => {
+  it("runs at most `width` shards at once and keeps result order", async () => {
+    let running = 0;
+    let most = 0;
+    const results = await inWaves([1, 2, 3, 4, 5, 6], 2, async (index) => {
+      running += 1;
+      most = Math.max(most, running);
+      await new Promise((done) => setTimeout(done, 5 * ((index * 3) % 4)));
+      running -= 1;
+      return index * 10;
+    });
+    expect(most).toBe(2);
+    expect(results).toEqual([10, 20, 30, 40, 50, 60]);
+  });
+
+  it("handles fewer items than lanes", async () => {
+    expect(await inWaves([7], 2, async (n) => n + 1)).toEqual([8]);
+    expect(await inWaves([], 2, async () => 1)).toEqual([]);
+  });
+});
 
 describe("test-sharded options", () => {
   it("reads shards, output, changed base and trailing vitest filters", () => {

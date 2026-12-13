@@ -1,5 +1,7 @@
 package com.specwithcode.sync
 
+import com.specwithcode.wire.ModelSelection
+
 /**
  * Everything that talks to machines. Suspending methods throw [SyncError] or other
  * exceptions whose `message` the UI can show as is.
@@ -51,6 +53,12 @@ interface AppEngine {
 
     suspend fun send(text: String, images: List<OutgoingImage> = emptyList(), target: ChatTarget)
 
+    /**
+     * An absolute URL for a message's attachment on [environmentId]'s machine, signed by it and on
+     * the route in use; null when the machine is not reachable or the engine has no machines.
+     */
+    suspend fun attachmentURL(attachment: TranscriptAttachment, environmentId: String): String? = null
+
     /** Stops the active run and holds the queue. */
     suspend fun stop(target: ChatTarget)
 
@@ -80,10 +88,96 @@ interface AppEngine {
      * change. Fails with a readable reason when the machine cannot take it; never a silent no-op.
      */
     suspend fun setReplyStyle(style: ReplyStyle, project: ProjectRef): Unit =
-        throw SyncError.SendBlocked("Change how agents reply in SpecWithCode on your computer.")
+        throw SyncError.SendBlocked("Change how agents reply in Persi on your computer.")
+
+    /**
+     * Sends a message that also switches the thread to [modelSelection] (another model, or the
+     * same model with other options) from this message on. Null sends as [send] does.
+     */
+    suspend fun send(text: String, images: List<OutgoingImage>, target: ChatTarget, modelSelection: ModelSelection?) {
+        if (modelSelection != null) throw SyncError.SendBlocked("Switching models from this phone isn't available here.")
+        send(text, images, target)
+    }
+
+    /** Machines the thread can move to and why others cannot. Reading moves nothing. */
+    suspend fun handoffOptions(thread: ThreadRef): HandoffOptions =
+        throw SyncError.SendBlocked("Handoff is unavailable on this machine.")
+
+    /** Checks one destination before continuing. It may prepare a checkpoint; it never moves the thread. */
+    suspend fun checkHandoff(thread: ThreadRef, destination: HandoffDestination): HandoffCheck =
+        throw SyncError.SendBlocked("Handoff is unavailable on this machine.")
+
+    /** Hands the thread off and returns the continued thread. Throws [HandoffUncertain] when completion is unconfirmed. */
+    suspend fun continueThread(thread: ThreadRef, destination: HandoffDestination): ThreadRef =
+        throw SyncError.SendBlocked("Handoff is unavailable on this machine.")
+
+    /** Forgets a handoff this phone holds in doubt. Sends nothing; the source's hold still guards the thread. */
+    suspend fun forgetHandoff(thread: ThreadRef) {}
+
+    /** The SpecWeave increment bound to a chat's thread, from its machine's ledger. */
+    suspend fun incrementProgress(target: ChatTarget): IncrementRead =
+        IncrementRead.Unavailable("SpecWeave increment progress is unavailable in this connection.")
+
+    /** The full output the machine withheld from a tool row, with `orchestration.getTurnItem`. */
+    suspend fun withheldOutput(target: ChatTarget, output: WithheldOutput): String =
+        throw SyncError.SendBlocked("This output can't be loaded from this phone.")
+
+    /**
+     * An absolute URL the conversation's machine signs for a file a reply names by absolute
+     * [path] (`assets.createUrl` with a `media-file` resource). [thumbnail] asks for a downscaled
+     * copy of a picture. Null when the machine cannot serve it; the path never reaches the system.
+     */
+    suspend fun hostFileURL(path: String, thumbnail: Boolean, target: ChatTarget): String? = null
+
+    /**
+     * Each machine's whole thread list (subagents included) for `studio://thread/` links, or null
+     * when the engine cannot say and the drawer's lists stand in.
+     */
+    suspend fun threadLinkMachines(): List<ThreadLinkResolver.Machine>? = null
+
+    /**
+     * Each online machine's archived threads, read only when a link names a thread the live lists
+     * do not hold. A machine that cannot answer is left out.
+     */
+    suspend fun archivedThreadLinkMachines(): List<ThreadLinkResolver.Machine> = emptyList()
+
+    /**
+     * Asks the machine for the open chat's next older page of history, when [ChatState.hasMoreHistory]
+     * says it has one. Engines that hold the whole thread do nothing.
+     */
+    fun loadEarlier(session: ChatSession) {}
+
+    // Persi Connect account, phone approval and push. Engines without Connect keep the defaults.
+
+    /** The phones on the signed-in Connect account, this phone first. */
+    suspend fun connectPhones(): List<ConnectPhone> = emptyList()
+
+    /** Removes a phone from the account; removing this phone signs it out. */
+    suspend fun connectRemovePhone(phoneId: String) {}
+
+    /** Deletes the Connect account, then signs out and forgets the machines reached through it. */
+    suspend fun connectDeleteAccount(): Unit = throw SyncError.SendBlocked("Persi Connect is not set up in this build.")
+
+    /** Devices waiting for [machineId] to approve them, when this phone may approve there. */
+    suspend fun allowDeviceListing(machineId: String): AllowDeviceListing = AllowDeviceListing.Unavailable
+
+    /** Approves the device showing [code] on [machineId]. The code is never logged or kept. */
+    suspend fun allowDevice(code: String, machineId: String): AllowDeviceOutcome = AllowDeviceOutcome.NoLongerAllowed
+
+    /**
+     * A fresh ticket and hub address for the device viewer, for a device on [hostId] of
+     * [machineId]. Throws with a readable message when the machine cannot show devices.
+     */
+    suspend fun deviceHubAccess(machineId: String, hostId: String): DeviceHubAccess =
+        throw SyncError.SendBlocked("Devices can't be shown from this connection.")
+
+    /**
+     * The push token, once the system handed one over and notifications are allowed; null when
+     * they are off. The engine registers this phone with the relay again.
+     */
+    fun setPushToken(token: String?) {}
 
     // Not ported yet from iOS (each keeps its iOS name so the port is a fill-in):
-    // handoffOptions / checkHandoff / continueThread, incrementProgress, attachmentURL,
-    // threadLinkMachines, connectSignIn / connectSignOut / connectPhones and the rest of
-    // SpecWithCode Connect, deviceHubAccess.
+    // archivedThreadLinkMachines, connectSignIn / connectSignOut / connectPhones and the rest of
+    // Persi Connect.
 }

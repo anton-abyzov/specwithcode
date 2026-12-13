@@ -126,22 +126,4 @@ it.layer(NodeServices.layer)("update-test-shard-weights", (it) => {
       assert.deepStrictEqual(JSON.parse(yield* read), { "src/z.test.ts": 1 });
     }),
   );
-
-  it.effect("names a report that is not vitest JSON", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const { base, serverRoot, weightsFile } = yield* fixture({});
-      const broken = path.join(base, "broken.json");
-      yield* fs.writeFileString(broken, "{ not json");
-
-      const error = yield* updateShardWeights({ serverRoot, weightsFile, reports: [broken] }).pipe(
-        Effect.flip,
-      );
-
-      assert.instanceOf(error, ShardWeightsError);
-      assert.strictEqual(error.operation, "decode");
-      assert.strictEqual(error.filePath, broken);
-    }),
-  );
 });

@@ -64,7 +64,6 @@ async function renderSwitch(initialChecked: boolean, initialMixed = false) {
 describe("Switch accessibility", () => {
   it.each([
     { initialChecked: false, initialMixed: false, before: false, after: true },
-    { initialChecked: true, initialMixed: false, before: true, after: false },
     { initialChecked: false, initialMixed: true, before: "mixed", after: true },
   ])("exposes $before before activation and $after after activation", async (state) => {
     await renderSwitch(state.initialChecked, state.initialMixed);

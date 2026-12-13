@@ -28,7 +28,7 @@ const makeEnvironment = (path: Path.Path, overrides: Record<string, unknown> = {
     platform: "linux",
     isPackaged: true,
     isDevelopment: false,
-    displayName: "SpecWithCode (Alpha)",
+    displayName: "Persi (Alpha)",
     linuxDesktopEntryName: "com.specweave.SpecWeaveStudio.desktop",
     linuxWmClass: "studio",
     linuxApplicationsDir: "/home/alice/.local/share/applications",
@@ -167,14 +167,14 @@ const emptyRecording = (): RecordedRegistration => ({
 describe("DesktopLinuxUrlHandler", () => {
   it("renders a scheme-handler desktop entry with freedesktop Exec quoting", () => {
     const entry = DesktopLinuxUrlHandler.renderUrlHandlerDesktopEntry({
-      displayName: "SpecWithCode (Nightly)",
+      displayName: "Persi (Nightly)",
       execTarget: '/home/al ice/Apps/Studio "100%" $HOME\\x.AppImage',
       scheme: "studio",
       iconPath: "/home/al ice/icons/Studio\\x.png",
     });
 
     assert.include(entry, "[Desktop Entry]");
-    assert.include(entry, "Name=SpecWithCode (Nightly)");
+    assert.include(entry, "Name=Persi (Nightly)");
     // Exec composes both escaping layers: a literal backslash becomes four
     // backslashes in the file, a quote three characters, a dollar sign two
     // backslashes plus the sign.
@@ -186,34 +186,6 @@ describe("DesktopLinuxUrlHandler", () => {
     assert.notInclude(entry, "StartupWMClass=");
     assert.include(entry, "MimeType=x-scheme-handler/studio;");
     assert.include(entry, "Icon=/home/al ice/icons/Studio\\\\x.png");
-  });
-
-  it("carries structured context on registration errors", () => {
-    const writeError = new DesktopLinuxUrlHandler.DesktopLinuxUrlHandlerRegistrationError({
-      step: "write-desktop-entry",
-      scheme: "studio",
-      desktopEntryPath:
-        "/home/alice/.local/share/applications/com.specweave.SpecWeaveStudio.desktop",
-      cause: new Error("boom"),
-    });
-    assert.equal(
-      writeError.message,
-      "Failed to register the studio:// URL handler (step: write-desktop-entry).",
-    );
-    assert.equal(
-      writeError.desktopEntryPath,
-      "/home/alice/.local/share/applications/com.specweave.SpecWeaveStudio.desktop",
-    );
-
-    const exitError = new DesktopLinuxUrlHandler.DesktopLinuxUrlHandlerRegistrationError({
-      step: "set-default-handler",
-      scheme: "studio",
-      exitCode: 4,
-    });
-    assert.equal(
-      exitError.message,
-      "Failed to register the studio:// URL handler (step: set-default-handler, xdg-mime exit code 4).",
-    );
   });
 
   it.effect(
@@ -268,7 +240,7 @@ describe("DesktopLinuxUrlHandler", () => {
     return Effect.gen(function* () {
       yield* runRegister(recorded, {
         existingEntry: DesktopLinuxUrlHandler.renderUrlHandlerDesktopEntry({
-          displayName: "SpecWithCode (Alpha)",
+          displayName: "Persi (Alpha)",
           execTarget: "/home/alice/Applications/SpecWeave-Studio.AppImage",
           scheme: "studio",
           iconPath: "/home/alice/.local/share/icons/com.specweave.SpecWeaveStudio.desktop.png",
@@ -297,7 +269,7 @@ describe("DesktopLinuxUrlHandler", () => {
       yield* runRegister(recorded, {
         iconSource: "/tmp/.mount_Studio/resources/icon.png",
         existingEntry: DesktopLinuxUrlHandler.renderUrlHandlerDesktopEntry({
-          displayName: "SpecWithCode (Alpha)",
+          displayName: "Persi (Alpha)",
           execTarget: "/home/alice/Applications/SpecWeave-Studio.AppImage",
           scheme: "studio",
           iconPath,

@@ -18,6 +18,7 @@ import {
   type ProviderRepositoryRef,
 } from "./PullRequestProvider.ts";
 import type { GitHubViewerAccess, GitHubWorkflowRunApproval } from "./gitHubPullRequestJson.ts";
+import { withPendingWorkflows } from "./gitHubWorkflowSuites.ts";
 
 const CAPABILITIES: PullRequestCapabilities = {
   diff: true,
@@ -246,8 +247,9 @@ export const make = Effect.gen(function* () {
           Effect.map((workflowApprovals) => ({
             ...pullRequest,
             author: withAvatar(pullRequest.author, new Map(), input.host),
+            // After the paged check read, which would otherwise replace the added rows.
             checks: withWorkflowApprovals(
-              pullRequest.checks,
+              withPendingWorkflows(pullRequest.checks, pullRequest.workflowSuites ?? []),
               workflowApprovals.runs,
               workflowApprovals.unavailable,
             ),
@@ -603,6 +605,9 @@ export const make = Effect.gen(function* () {
             : { expectedStackHeads: input.expectedStackHeads }),
           ...(input.mergeMethod === undefined ? {} : { mergeMethod: input.mergeMethod }),
           ...(input.updateMethod === undefined ? {} : { updateMethod: input.updateMethod }),
+          ...(input.expectedHeadSha === undefined
+            ? {}
+            : { expectedHeadSha: input.expectedHeadSha }),
         })
         .pipe(Effect.mapError(fail("runAction"))),
 
@@ -641,6 +646,7 @@ export const make = Effect.gen(function* () {
           cwd: input.cwd,
           repository: input.repository,
           host: input.host,
+          number: input.number,
           threadId: input.threadId,
           body: input.body,
         })
@@ -665,6 +671,7 @@ export const make = Effect.gen(function* () {
           cwd: input.cwd,
           repository: input.repository,
           host: input.host,
+          number: input.number,
           threadId: input.threadId,
           resolved: input.resolved,
         })

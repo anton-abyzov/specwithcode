@@ -17,7 +17,6 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
 import * as Option from "effect/Option";
-import * as PlatformError from "effect/PlatformError";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import * as Tracer from "effect/Tracer";
@@ -32,6 +31,7 @@ import * as HttpRouter from "effect/http/HttpRouter";
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as DpopReplayStore from "./DpopReplayStore.ts";
 import * as EnvironmentAuth from "./EnvironmentAuth.ts";
 import * as ServerSecretStore from "./ServerSecretStore.ts";
 import { makeTestDpopKey } from "./dpopProof.testkit.ts";
@@ -110,16 +110,7 @@ it.effect.each(cookieTransportCases)(
   ({ origin, secure, headers }) =>
     Effect.gen(function* () {
       const crypto = yield* Crypto.Crypto;
-      const unusedSecretStore = ServerSecretStore.ServerSecretStore.of({
-        get: () => Effect.succeedNone,
-        set: () => Effect.void,
-        create: () => Effect.void,
-        getOrCreateRandom: () => Effect.die("Not used by these routes."),
-        remove: () => Effect.void,
-      });
-      const requestContext = Context.make(Crypto.Crypto, crypto).pipe(
-        Context.add(ServerSecretStore.ServerSecretStore, unusedSecretStore),
-      );
+      const requestContext = Context.make(Crypto.Crypto, crypto);
       return yield* Effect.acquireUseRelease(
         Effect.sync(
           () =>
@@ -227,16 +218,7 @@ it.effect("refuses to mint a pairing token while the service is held for an upda
     // The hold's expiry is read on the request's clock, which is the real one.
     yield* TestClock.setTime(DateTime.toEpochMillis(DateTime.nowUnsafe()));
     const crypto = yield* Crypto.Crypto;
-    const unusedSecretStore = ServerSecretStore.ServerSecretStore.of({
-      get: () => Effect.succeedNone,
-      set: () => Effect.void,
-      create: () => Effect.void,
-      getOrCreateRandom: () => Effect.die("Not used by these routes."),
-      remove: () => Effect.void,
-    });
-    const requestContext = Context.make(Crypto.Crypto, crypto).pipe(
-      Context.add(ServerSecretStore.ServerSecretStore, unusedSecretStore),
-    );
+    const requestContext = Context.make(Crypto.Crypto, crypto);
     const hold = yield* ServiceUpdateHold.makeWithOptions({
       agentStatePath: "/nonexistent/specweave-studio-test/updates/state.json",
     });
@@ -364,8 +346,8 @@ it.effect(
           Effect.tryPromise(async () => {
             const requestContext = Context.make(Crypto.Crypto, crypto).pipe(
               Context.add(
-                ServerSecretStore.ServerSecretStore,
-                Context.get(authContext, ServerSecretStore.ServerSecretStore),
+                DpopReplayStore.DpopReplayStore,
+                Context.get(authContext, DpopReplayStore.DpopReplayStore),
               ),
             );
             const issued = await handler.handler(
@@ -569,8 +551,8 @@ it.effect("keeps a loopback browser signed in after its state directory moves", 
         Effect.tryPromise(async () => {
           const requestContext = Context.make(Crypto.Crypto, crypto).pipe(
             Context.add(
-              ServerSecretStore.ServerSecretStore,
-              Context.get(authContext, ServerSecretStore.ServerSecretStore),
+              DpopReplayStore.DpopReplayStore,
+              Context.get(authContext, DpopReplayStore.DpopReplayStore),
             ),
           );
           const issued = await handler.handler(
@@ -784,8 +766,8 @@ it.effect("lets a bearer credential revoke itself, never a browser cookie", () =
         Effect.tryPromise(async () => {
           const requestContext = Context.make(Crypto.Crypto, crypto).pipe(
             Context.add(
-              ServerSecretStore.ServerSecretStore,
-              Context.get(authContext, ServerSecretStore.ServerSecretStore),
+              DpopReplayStore.DpopReplayStore,
+              Context.get(authContext, DpopReplayStore.DpopReplayStore),
             ),
           );
           const bearer = { authorization: `Bearer ${management.token}` };
@@ -845,6 +827,7 @@ it.effect("revoking a Connect phone ends its other sessions and removes it from 
     const phoneSession = yield* auth.issueSession(phone);
     const samePhone = yield* auth.issueSession(phone);
     const connectBrowser = yield* auth.issueSession({ ...phone, proofKeyThumbprint: "web-key" });
+    const unrecordedPhone = yield* auth.issueSession({ ...phone, proofKeyThumbprint: "lost-key" });
     const browser = yield* auth.issueSession({ subject: "one-time-token", label: "Browser" });
     const removedAtRelay: Array<string> = [];
     const routes = HttpApiBuilder.layer(AuthTestApi).pipe(
@@ -855,9 +838,13 @@ it.effect("revoking a Connect phone ends its other sessions and removes it from 
       Layer.provide(
         Layer.mock(ConnectPhoneRevocation.ConnectPhoneRevocation)({
           // The relay being down, or answering that a key is not a phone's,
-          // never fails the local revoke; the service logs it.
+          // never fails the local revoke; the owner hears how far it reached.
           removeAtRelay: (proofKeyThumbprint) =>
-            Effect.sync(() => removedAtRelay.push(proofKeyThumbprint)).pipe(Effect.as(false)),
+            proofKeyThumbprint === "lost-key"
+              ? Effect.fail(new ConnectPhoneRevocation.PhoneRemovalNotRecordedError({}))
+              : Effect.sync(() => removedAtRelay.push(proofKeyThumbprint)).pipe(
+                  Effect.as(proofKeyThumbprint === "phone-key" ? "pending" : "none"),
+                ),
         }),
       ),
       Layer.provide(layerConfig),
@@ -875,8 +862,8 @@ it.effect("revoking a Connect phone ends its other sessions and removes it from 
         Effect.tryPromise(async () => {
           const requestContext = Context.make(Crypto.Crypto, crypto).pipe(
             Context.add(
-              ServerSecretStore.ServerSecretStore,
-              Context.get(authContext, ServerSecretStore.ServerSecretStore),
+              DpopReplayStore.DpopReplayStore,
+              Context.get(authContext, DpopReplayStore.DpopReplayStore),
             ),
           );
           const revoke = (sessionId: string) =>
@@ -890,14 +877,26 @@ it.effect("revoking a Connect phone ends its other sessions and removes it from 
             );
           const revokedPhone = await revoke(phoneSession.sessionId);
           expect(revokedPhone.status).toBe(200);
-          expect(await revokedPhone.json()).toEqual({ revoked: true });
+          // The relay was down: revoked here, the account-wide removal still pending.
+          expect(await revokedPhone.json()).toEqual({ revoked: true, accountWide: "pending" });
           expect(removedAtRelay).toEqual(["phone-key"]);
 
           // A browser over Connect is revoked here too; the relay decides it is
           // not a phone and removes nothing.
           const revokedConnectBrowser = await revoke(connectBrowser.sessionId);
-          expect(await revokedConnectBrowser.json()).toEqual({ revoked: true });
+          expect(await revokedConnectBrowser.json()).toEqual({
+            revoked: true,
+            accountWide: "none",
+          });
           expect(removedAtRelay).toEqual(["phone-key", "web-key"]);
+
+          // Neither sent nor kept to retry: an error, never a quiet success.
+          const unrecorded = await revoke(unrecordedPhone.sessionId);
+          expect(unrecorded.status).toBe(500);
+          expect(await unrecorded.json()).toMatchObject({
+            code: "internal_error",
+            reason: "phone_removal_not_recorded",
+          });
 
           const revokedBrowser = await revoke(browser.sessionId);
           expect(await revokedBrowser.json()).toEqual({ revoked: true });
@@ -908,7 +907,7 @@ it.effect("revoking a Connect phone ends its other sessions and removes it from 
     );
     const remaining = (yield* auth.listSessions()).map((session) => session.sessionId);
     expect(remaining).toContain(management.sessionId);
-    for (const ended of [phoneSession, samePhone, connectBrowser, browser]) {
+    for (const ended of [phoneSession, samePhone, connectBrowser, unrecordedPhone, browser]) {
       expect(remaining).not.toContain(ended.sessionId);
     }
   }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
@@ -956,8 +955,8 @@ it.effect("mints client tokens only for this machine's own sessions, never a wor
         Effect.tryPromise(async () => {
           const requestContext = Context.make(Crypto.Crypto, crypto).pipe(
             Context.add(
-              ServerSecretStore.ServerSecretStore,
-              Context.get(authContext, ServerSecretStore.ServerSecretStore),
+              DpopReplayStore.DpopReplayStore,
+              Context.get(authContext, DpopReplayStore.DpopReplayStore),
             ),
           );
           const mint = (token: string, label: string) =>
@@ -989,31 +988,30 @@ it.effect("records a token request's DPoP proof only once its subject token is a
   Effect.gen(function* () {
     const crypto = yield* Crypto.Crypto;
     const written: Array<string> = [];
-    const recordingSecretStore = ServerSecretStore.ServerSecretStore.of({
+    const recordingReplayStore = DpopReplayStore.DpopReplayStore.of({
       // Answers from what was recorded, so a replay check that reads first is exercised too.
-      get: (name) =>
-        Effect.succeed(written.includes(name) ? Option.some(new Uint8Array()) : Option.none()),
-      set: () => Effect.void,
-      create: (name) =>
-        written.includes(name)
-          ? Effect.fail(
-              new ServerSecretStore.SecretStorePersistError({
-                resource: name,
-                cause: PlatformError.systemError({
-                  _tag: "AlreadyExists",
-                  module: "FileSystem",
-                  method: "open",
-                  pathOrDescriptor: name,
-                }),
-              }),
-            )
-          : Effect.sync(() => void written.push(name)),
-      getOrCreateRandom: () => Effect.die("Not used by these routes."),
-      remove: () => Effect.void,
+      has: (replayKey) => Effect.succeed(written.includes(replayKey)),
+      record: (replayKey) =>
+        written.includes(replayKey)
+          ? Effect.fail(new DpopReplayStore.DpopReplayAlreadyExistsError({ replayKey }))
+          : Effect.sync(() => void written.push(replayKey)),
+      pruneExpired: () => Effect.succeed(0),
     });
-    const requestContext = Context.make(Crypto.Crypto, crypto).pipe(
-      Context.add(ServerSecretStore.ServerSecretStore, recordingSecretStore),
+    const routes = HttpApiBuilder.layer(AuthTestApi).pipe(
+      Layer.provide(AuthHttp.layer),
+      Layer.provide(Layer.succeed(DpopReplayStore.DpopReplayStore, recordingReplayStore)),
+      Layer.provide(AuthHttp.layerAuthenticatedAuth),
+      Layer.provideMerge(layerEnvironmentAuth),
+      Layer.provide(layerConfig),
+      Layer.provideMerge(
+        HttpPlatform.layer.pipe(
+          Layer.provideMerge(NodeServices.layer),
+          Layer.provideMerge(Etag.layerWeak),
+        ),
+      ),
+      Layer.provide(NodeServices.layer),
     );
+    const requestContext = Context.make(Crypto.Crypto, crypto);
     const url = "http://127.0.0.1/oauth/token";
     const key = makeTestDpopKey();
     const tokenRequest = (proof: string, subjectToken?: string) =>
@@ -1028,7 +1026,7 @@ it.effect("records a token request's DPoP proof only once its subject token is a
         }),
       });
     return yield* Effect.acquireUseRelease(
-      Effect.sync(() => HttpRouter.toWebHandler(layerRoutes, { disableLogger: true })),
+      Effect.sync(() => HttpRouter.toWebHandler(routes, { disableLogger: true })),
       (environment) =>
         Effect.tryPromise(async () => {
           const proof = key.proof({ method: "POST", url });
@@ -1101,8 +1099,8 @@ it.effect("refuses a replayed token request proof before it spends a one-time su
     );
     const requestContext = Context.make(Crypto.Crypto, crypto).pipe(
       Context.add(
-        ServerSecretStore.ServerSecretStore,
-        Context.get(authContext, ServerSecretStore.ServerSecretStore),
+        DpopReplayStore.DpopReplayStore,
+        Context.get(authContext, DpopReplayStore.DpopReplayStore),
       ),
     );
     const url = "http://127.0.0.1/oauth/token";

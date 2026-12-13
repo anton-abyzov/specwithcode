@@ -22,6 +22,11 @@
  * A copy with a `spec.md` is taken before any copy without one. One whole
  * copy is shown; files are never mixed across copies.
  *
+ * A folder that only worktrees hold is left off when the project folder or
+ * the remote branch holds the same increment under another folder name
+ * (`renumberedTo`): the increment was renumbered there and the worktree was
+ * cut before that.
+ *
  * Nothing here fetches, switches, writes or locks a checkout. Git runs only
  * when the remote branch's commit changes: one `ls-tree` and one `cat-file
  * --batch` per commit, and one `cat-file --batch` for a remote copy that is
@@ -35,6 +40,7 @@
  * worktrees.
  */
 import * as NodeChildProcess from "node:child_process";
+import { isParkedIncrementStatus } from "@specweave-studio/shared/specweaveIncrement";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 
@@ -49,6 +55,8 @@ const PAUSED_REASON_CHARS = 300;
 const CACHE_ENTRIES = 20_000;
 const READ_BATCH = 64;
 const INCREMENT_FOLDER = /^\d{4,}[A-Z]?-[a-z0-9]+(?:-[a-z0-9]+)*$/i;
+/** A `metadata.json` `uuid`: long enough that two increments do not share one by chance. */
+const UUID = /^[0-9a-f][0-9a-f-]{15,63}$/iu;
 const COMMIT = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/u;
 /** A ref name Git accepts (`git check-ref-format`), within what this reader opens. */
 const REF_NAME =
@@ -120,6 +128,15 @@ export interface CopyMeta {
   readonly pausedReason: string | null;
   /** How many times `specweave reopen` reopened it. */
   readonly reopened: number;
+  /** `pauseKind`, such as `fix-first`; null when it gives none. */
+  readonly pauseKind: string | null;
+  /** The increment's own id, which a renumbered folder keeps; null when it has none. */
+  readonly uuid: string | null;
+  /** Optional explicit kind/category/type/tags for Board workstream classification. */
+  readonly kind: string | null;
+  readonly category: string | null;
+  readonly type: string | null;
+  readonly tags: ReadonlyArray<string>;
 }
 
 const isoOrNull = (value: unknown): string | null => {
@@ -145,6 +162,32 @@ export function copyMetaOf(metadata: Record<string, unknown>): CopyMeta {
         ? metadata.pausedReason.trim().slice(0, PAUSED_REASON_CHARS)
         : null,
     reopened: Array.isArray(metadata.reopened) ? metadata.reopened.length : 0,
+    pauseKind:
+      typeof metadata.pauseKind === "string" && metadata.pauseKind.trim()
+        ? metadata.pauseKind.trim().slice(0, 40)
+        : null,
+    uuid:
+      typeof metadata.uuid === "string" && UUID.test(metadata.uuid.trim())
+        ? metadata.uuid.trim().toLowerCase()
+        : null,
+    kind:
+      typeof metadata.kind === "string" && metadata.kind.trim()
+        ? metadata.kind.trim().slice(0, 40)
+        : null,
+    category:
+      typeof metadata.category === "string" && metadata.category.trim()
+        ? metadata.category.trim().slice(0, 40)
+        : null,
+    type:
+      typeof metadata.type === "string" && metadata.type.trim()
+        ? metadata.type.trim().slice(0, 40)
+        : null,
+    tags: Array.isArray(metadata.tags)
+      ? metadata.tags
+          .filter((entry): entry is string => typeof entry === "string" && entry.trim() !== "")
+          .slice(0, 20)
+          .map((entry) => entry.trim().slice(0, 40))
+      : [],
   };
 }
 
@@ -1022,6 +1065,35 @@ export function rankCopies(left: CopyRank, right: CopyRank): number {
   );
 }
 
+/** Pick a real copy with a newer explicit parking or restart status. */
+async function latestParkingCopy(
+  copies: BoardCopies,
+  id: string,
+  order: ReadonlyArray<IncrementCopy>,
+  first: IncrementCopy,
+): Promise<IncrementCopy> {
+  if (isClosed(first.meta) || !order.some((copy) => isParkedIncrementStatus(copy.meta.status))) {
+    return first;
+  }
+  const peers = order.filter((copy) => {
+    if (
+      copy.meta.reopened !== first.meta.reopened ||
+      (copy.meta.updatedAt ?? "") <= (first.meta.updatedAt ?? "")
+    )
+      return false;
+    const status = boardStatus(copy.meta.status);
+    return isParkedIncrementStatus(copy.meta.status) || status === "active" || status === "review";
+  });
+  peers.sort((left, right) =>
+    (right.meta.updatedAt ?? "").localeCompare(left.meta.updatedAt ?? ""),
+  );
+  const latest = await firstWithSpec(copies, id, peers);
+  return latest !== null &&
+    (isParkedIncrementStatus(first.meta.status) || isParkedIncrementStatus(latest.meta.status))
+    ? latest
+    : first;
+}
+
 const isDropped = (copy: IncrementCopy) => boardStatus(copy.meta.status) === "dropped";
 
 /** The first copy with a `spec.md`, in the order given; null when none has one. */
@@ -1046,8 +1118,85 @@ async function worktreeCopiesOf(copies: BoardCopies, id: string): Promise<Increm
   );
 }
 
+// ── Renumbered folders ──────────────────────────────────────────────────────
+
+/** What the project folder and the remote branch hold, to tell a renumbered folder by. */
+interface SettledIndex {
+  /** Folder names by the increment's `uuid`. */
+  readonly byUuid: ReadonlyMap<string, ReadonlyArray<string>>;
+  /** Folder names by the name after the number. */
+  readonly byName: ReadonlyMap<string, ReadonlyArray<string>>;
+}
+
+const folderNumber = (id: string) => Number(/^\d+/u.exec(id)?.[0] ?? Number.NaN);
+const folderName = (id: string) => id.replace(/^\d+[A-Za-z]?-/u, "").toLowerCase();
+
 /**
- * The newest copy of one increment, or null when no copy exists. `projectMeta`
+ * The folder a worktree-only copy was renumbered to, or null. Proof is the
+ * same `uuid` under another folder name whose number is not lower: the id
+ * survives a renumber, and a renumber only moves up. A copy with no `uuid`
+ * is matched by its name under a higher number. Sharing a number proves
+ * nothing: two increments that do both stay.
+ */
+export function renumberedTo(id: string, uuid: string | null, index: SettledIndex): string | null {
+  const number = folderNumber(id);
+  if (Number.isNaN(number)) return null;
+  if (uuid !== null) {
+    return (
+      index.byUuid.get(uuid)?.find((other) => other !== id && folderNumber(other) >= number) ?? null
+    );
+  }
+  const name = folderName(id);
+  if (name === "") return null;
+  return index.byName.get(name)?.find((other) => folderNumber(other) > number) ?? null;
+}
+
+export function settledIndexOf(
+  entries: ReadonlyArray<{ readonly id: string; readonly uuid: string | null }>,
+): SettledIndex {
+  const byUuid = new Map<string, string[]>();
+  const byName = new Map<string, string[]>();
+  const add = (map: Map<string, string[]>, key: string, id: string) => {
+    const held = map.get(key);
+    if (held === undefined) map.set(key, [id]);
+    else if (!held.includes(id)) held.push(id);
+  };
+  for (const entry of entries) {
+    if (entry.uuid !== null) add(byUuid, entry.uuid, entry.id);
+    const name = folderName(entry.id);
+    if (name !== "") add(byName, name, entry.id);
+  }
+  return { byUuid, byName };
+}
+
+/** Built once per set of copies, and only when a worktree-only folder asks. */
+const settledIndexes = new WeakMap<BoardCopies, Promise<SettledIndex>>();
+
+function settledIndex(copies: BoardCopies): Promise<SettledIndex> {
+  let index = settledIndexes.get(copies);
+  if (index === undefined) {
+    index = (async () => {
+      const ids = [...copies.projectIds];
+      // The board read these already: each is one stat while its file holds.
+      const metas = await inBatches(ids, (id) =>
+        readCopyMeta(copies.root, folderOf(copies.root, id)),
+      );
+      return settledIndexOf([
+        ...ids.map((id, at) => ({ id, uuid: metas[at]!.uuid })),
+        ...[...(copies.remote?.increments ?? [])].map(([id, held]) => ({
+          id,
+          uuid: held.meta.uuid,
+        })),
+      ]);
+    })();
+    settledIndexes.set(copies, index);
+  }
+  return index;
+}
+
+/**
+ * The newest copy of one increment, or null when no copy exists, or when only
+ * worktrees hold it and it was renumbered since (`renumberedTo`). `projectMeta`
  * is the project folder's metadata when the caller already read it. The copy
  * returned is final: the board counts, searches and builds its card from it.
  * A dropped copy among those read is returned as it is, so the increment
@@ -1091,7 +1240,12 @@ export async function chooseCopy(
   }
   // Remote before worktrees: a worktree that merely holds what the remote
   // branch holds does not stand in for it (the rule's last step).
-  const candidates = [...settled, ...(await worktreeCopiesOf(copies, id))];
+  let inWorktrees = await worktreeCopiesOf(copies, id);
+  if (settled.length === 0 && inWorktrees.length > 0) {
+    const index = await settledIndex(copies);
+    inWorktrees = inWorktrees.filter((copy) => renumberedTo(id, copy.meta.uuid, index) === null);
+  }
+  const candidates = [...settled, ...inWorktrees];
   const dropped = candidates.find(isDropped);
   if (dropped !== undefined) return dropped;
   if (candidates.length <= 1) return candidates[0] ?? null;
@@ -1109,8 +1263,9 @@ export async function chooseCopy(
   );
   ranked.sort((left, right) => rankCopies(left.rank, right.rank) || left.index - right.index);
   const order = ranked.map((entry) => entry.copy);
-  // A stub never hides a copy that has a spec.
-  return (await firstWithSpec(copies, id, order)) ?? order[0]!;
+  // A stub never hides a copy that has a spec or supplies its parking status.
+  const first = await firstWithSpec(copies, id, order);
+  return first === null ? order[0]! : latestParkingCopy(copies, id, order, first);
 }
 
 /** The root holding a copy's folder; a remote copy is written to the cache first. Null when it cannot be. */

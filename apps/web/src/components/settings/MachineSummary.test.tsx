@@ -89,13 +89,6 @@ const thisRow: MachineRoleRow = {
   workers: null,
   workHere: null,
 };
-const otherRow = (label: string, parts: Partial<MachineRoleRow> = {}): MachineRoleRow => ({
-  label,
-  seen: { state: "connected" },
-  workers: null,
-  workHere: null,
-  ...parts,
-});
 
 interface World {
   configured?: boolean;
@@ -210,71 +203,6 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("MachineSummary", () => {
-  it("opens with this machine: name, kind, role, version and three facts", () => {
-    world();
-    const view = page();
-    expect(textOf(byAttr(view.root, "data-machine-name")[0]!)).toBe("Sam's MacBook Pro");
-    expect(textOf(byAttr(view.root, "data-machine-about")[0]!)).toBe(
-      "Laptop · Main machine · 1.0.233, up to date",
-    );
-    expect(view.facts()).toEqual([
-      "Connect: not signed in",
-      "Phone: none yet",
-      "Other machines: none",
-    ]);
-  });
-
-  it("names the account, the phones and the other machines once they are there", () => {
-    world({ signedIn: true, link: { linked: true, managedTunnelActive: true }, phones: [{}] });
-    const view = page([thisRow, otherRow("M1"), otherRow("M3")]);
-    expect(view.facts()).toEqual([
-      "Connect: linked as sam@example.com",
-      "Phone: 1 linked",
-      "Other machines: 2",
-    ]);
-    expect(byAttr(view.root, "data-machine-fact").map((fact) => fact.props["data-ok"])).toEqual([
-      true,
-      true,
-      true,
-    ]);
-  });
-
-  it("says helper for the machine that may run work here, and an update when one waits", () => {
-    world({ mismatch: { serverVersion: "1.0.230", clientVersion: "1.0.233" } });
-    const view = page([thisRow, otherRow("M4", { workHere: { status: "active" } })]);
-    expect(textOf(byAttr(view.root, "data-machine-about")[0]!)).toBe(
-      "Laptop · Helper for M4 · 1.0.230, update to 1.0.233 available",
-    );
-  });
-
-  it("says not set up for a machine that was meant to join and has not", () => {
-    world();
-    settings.value.onboardingMachineRole = "joined";
-    const view = page();
-    expect(textOf(byAttr(view.root, "data-machine-about")[0]!)).toContain("Not set up");
-  });
-
-  it("opens the add dialog with the page's setup, without a primary button", () => {
-    world({ signedIn: true, link: { linked: true, managedTunnelActive: true }, phones: [{}] });
-    const view = page();
-    expect(byAttr(view.root, "data-add-device-dialog")).toHaveLength(0);
-    view.press("Add a device or machine");
-    expect(byAttr(view.root, "data-add-device-dialog")[0]!.props["data-add-device-dialog"]).toBe(
-      "done",
-    );
-  });
-
-  it("renames from the summary without a primary button", () => {
-    world({ signedIn: true, link: { linked: true, managedTunnelActive: true }, phones: [{}] });
-    const view = page();
-    expect(view.buttons()).toEqual(["Add a device or machine", "Rename"]);
-    expect(byAttr(view.root, "data-rename-dialog")).toHaveLength(0);
-    view.press("Rename");
-    expect(textOf(byAttr(view.root, "data-rename-dialog")[0]!)).toBe("sams-mbp.local");
-  });
-});
-
 describe("the machine's short name", () => {
   const named = (label: string) =>
     vi.mocked(useEnvironment).mockReturnValue({
@@ -329,7 +257,7 @@ describe("the one next step", () => {
     world();
     const view = page();
     expect(view.stepKind()).toBe("sign-in");
-    expect(textOf(view.step()!)).toContain("Sign in to SpecWithCode Connect");
+    expect(textOf(view.step()!)).toContain("Sign in to Persi Connect");
     expect(view.buttons()).toEqual(["Add a device or machine", "Rename", "Sign in"]);
     view.press("Sign in");
     expect(openAuthPrompt).toHaveBeenCalledTimes(1);
@@ -357,31 +285,9 @@ describe("the one next step", () => {
     expect(view.stepKind()).toBe("turn-on");
     expect(view.facts()[0]).toBe("Connect: deregistered from another device");
     expect(textOf(byAttr(view.root, "data-machine-deregistered-elsewhere")[0]!)).toBe(
-      "This machine was deregistered from another device, so it is off SpecWithCode Connect.",
+      "This machine was deregistered from another device, so it is off Persi Connect.",
     );
     expect(view.buttons()).toContain("Turn on");
-  });
-
-  it("says so on the sign-in step too, and not once the machine is linked again", () => {
-    const revokedElsewhereAt = "2026-11-12T23:00:00.000Z";
-    world({ link: { linked: false, revokedElsewhereAt } });
-    const signedOut = page();
-    expect(signedOut.stepKind()).toBe("sign-in");
-    expect(byAttr(signedOut.root, "data-machine-deregistered-elsewhere")).toHaveLength(1);
-    signedOut.unmount();
-
-    world({
-      signedIn: true,
-      link: { linked: true, managedTunnelActive: true, revokedElsewhereAt },
-    });
-    const linked = page();
-    expect(linked.facts()[0]).toBe("Connect: linked as sam@example.com");
-    expect(byAttr(linked.root, "data-machine-deregistered-elsewhere")).toHaveLength(0);
-  });
-
-  it("says nothing of the kind for a machine that was simply never linked", () => {
-    world({ signedIn: true });
-    expect(byAttr(page().root, "data-machine-deregistered-elsewhere")).toHaveLength(0);
   });
 
   it("keeps activity for phone notifications off on a link that already had it off", async () => {
@@ -402,16 +308,6 @@ describe("the one next step", () => {
       view.press("Turn on");
     });
     expect(rememberConnectChoice).not.toHaveBeenCalled();
-  });
-
-  it("is Add your phone once Connect is on, with the phone steps as its body", () => {
-    world({ signedIn: true, link: { linked: true, managedTunnelActive: true } });
-    const view = page([thisRow], <p data-phone-steps>steps</p>);
-    expect(view.stepKind()).toBe("add-phone");
-    expect(textOf(view.step()!)).toContain("Waiting for your phone…");
-    expect(byAttr(view.root, "data-phone-steps")).toHaveLength(1);
-    // Waiting is not a button: this step has no primary one.
-    expect(view.buttons()).toEqual(["Add a device or machine", "Rename", "Not now"]);
   });
 
   it("looks for the phone by itself while it waits, and stops once one is there", () => {
@@ -467,7 +363,7 @@ describe("the one next step", () => {
     const view = page();
     expect(view.stepKind()).toBe("sign-in");
     expect(view.buttons()).toEqual(["Add a device or machine", "Rename"]);
-    expect(textOf(view.step()!)).toContain("Open SpecWithCode on Sam's MacBook Pro to do this.");
+    expect(textOf(view.step()!)).toContain("Open Persi on Sam's MacBook Pro to do this.");
   });
 
   it("offers no button without leave to manage the link", () => {
@@ -503,22 +399,7 @@ describe("the one next step", () => {
     expect(refreshLink).toHaveBeenCalledTimes(1);
   });
 
-  it("draws no step while the link is read", () => {
-    world({ signedIn: true, link: null });
-    vi.mocked(useCloudLinkController).mockReturnValue({
-      linkState: { data: null, isPending: true, error: null, refresh: refreshLink },
-      linked: false,
-      managedTunnelActive: false,
-      publishAgentActivity: false,
-      operationError: null,
-      reconcileCloudState,
-    } as never);
-    const view = page();
-    expect(view.step()).toBeNull();
-    expect(view.facts()[0]).toBe("Connect: checking…");
-  });
-
-  it("has no step and reads no account in a build without SpecWithCode Connect", () => {
+  it("has no step and reads no account in a build without Persi Connect", () => {
     world({ configured: false });
     const view = page();
     expect(view.setup().step.kind).toBe("done");

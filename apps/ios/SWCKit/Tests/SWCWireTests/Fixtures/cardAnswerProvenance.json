@@ -1,0 +1,412 @@
+{
+  "events": [
+    {
+      "kind": "event",
+      "sequence": 300,
+      "event": {
+        "id": "ev_prov_person",
+        "threadId": "thr_1",
+        "occurredAt": "2026-11-20T06:15:00.250Z",
+        "type": "runtime-request.updated",
+        "payload": {
+          "id": "req_cmd",
+          "nodeId": "node_a",
+          "providerTurnId": null,
+          "nativeRequestRef": null,
+          "kind": "command",
+          "status": "resolved",
+          "responseCapability": {
+            "type": "live",
+            "providerSessionId": "ps_1"
+          },
+          "createdAt": "2026-11-20T06:13:00.000Z",
+          "resolvedAt": "2026-11-20T06:14:00.000Z",
+          "decision": "accept",
+          "answeredBy": {
+            "presence": "person",
+            "route": "connect-device",
+            "deviceLabel": "Work laptop",
+            "deviceShortId": "K7QD"
+          }
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "sequence": 301,
+      "event": {
+        "id": "ev_prov_code",
+        "threadId": "thr_1",
+        "occurredAt": "2026-11-20T06:15:01.000Z",
+        "type": "runtime-request.updated",
+        "payload": {
+          "id": "req_ask",
+          "nodeId": "node_a",
+          "providerTurnId": null,
+          "nativeRequestRef": null,
+          "kind": "user_input",
+          "status": "resolved",
+          "responseCapability": {
+            "type": "live",
+            "providerSessionId": "ps_1"
+          },
+          "createdAt": "2026-11-20T06:13:30.000Z",
+          "resolvedAt": "2026-11-20T06:14:30.000Z",
+          "answers": {
+            "q1": "Postgres"
+          },
+          "answeredBy": {
+            "presence": "code",
+            "route": "worker-grant",
+            "machineId": "env_machine_a",
+            "machineLabel": "Machine A",
+            "threadId": "thr_coord"
+          }
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "sequence": 302,
+      "event": {
+        "id": "ev_prov_system",
+        "threadId": "thr_1",
+        "occurredAt": "2026-11-20T06:15:02.000Z",
+        "type": "runtime-request.updated",
+        "payload": {
+          "id": "req_auto",
+          "nodeId": "node_a",
+          "providerTurnId": null,
+          "nativeRequestRef": null,
+          "kind": "file_change",
+          "status": "resolved",
+          "responseCapability": {
+            "type": "live",
+            "providerSessionId": "ps_1"
+          },
+          "createdAt": "2026-11-20T06:14:40.000Z",
+          "resolvedAt": "2026-11-20T06:14:41.000Z",
+          "decision": "accept",
+          "answeredBy": {
+            "presence": "system",
+            "route": "server"
+          }
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "sequence": 303,
+      "event": {
+        "id": "ev_prov_future",
+        "threadId": "thr_1",
+        "occurredAt": "2026-11-20T06:15:03.000Z",
+        "type": "runtime-request.updated",
+        "payload": {
+          "id": "req_future",
+          "nodeId": "node_a",
+          "providerTurnId": null,
+          "nativeRequestRef": null,
+          "kind": "command",
+          "status": "cancelled",
+          "responseCapability": {
+            "type": "not_resumable",
+            "reason": "Session ended"
+          },
+          "createdAt": "2026-11-20T06:14:50.000Z",
+          "resolvedAt": "2026-11-20T06:14:55.000Z",
+          "decision": "decline",
+          "answeredBy": {
+            "presence": "delegate",
+            "route": "a-route-from-a-later-version",
+            "addedLater": {
+              "nested": true
+            }
+          }
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "sequence": 304,
+      "event": {
+        "id": "ev_prov_approval_item",
+        "threadId": "thr_1",
+        "occurredAt": "2026-11-20T06:15:04.000Z",
+        "type": "turn-item.updated",
+        "payload": {
+          "id": "ti_prov_approval",
+          "threadId": "thr_1",
+          "runId": "run_1",
+          "nodeId": null,
+          "providerThreadId": null,
+          "providerTurnId": null,
+          "nativeItemRef": null,
+          "parentItemId": null,
+          "ordinal": 20,
+          "status": "completed",
+          "title": null,
+          "startedAt": "2026-11-20T06:14:40.000Z",
+          "completedAt": "2026-11-20T06:14:41.000Z",
+          "updatedAt": "2026-11-20T06:14:41.000Z",
+          "type": "approval_request",
+          "requestId": "req_auto",
+          "requestKind": "file_change",
+          "prompt": "Write src/auth.ts?",
+          "answeredBy": {
+            "presence": "system",
+            "route": "server"
+          }
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "sequence": 305,
+      "event": {
+        "id": "ev_prov_question_item",
+        "threadId": "thr_1",
+        "occurredAt": "2026-11-20T06:15:05.000Z",
+        "type": "turn-item.updated",
+        "payload": {
+          "id": "ti_prov_question",
+          "threadId": "thr_1",
+          "runId": "run_1",
+          "nodeId": null,
+          "providerThreadId": null,
+          "providerTurnId": null,
+          "nativeItemRef": null,
+          "parentItemId": null,
+          "ordinal": 21,
+          "status": "completed",
+          "title": null,
+          "startedAt": "2026-11-20T06:13:30.000Z",
+          "completedAt": "2026-11-20T06:14:30.000Z",
+          "updatedAt": "2026-11-20T06:14:30.000Z",
+          "type": "user_input_request",
+          "requestId": "req_ask",
+          "questions": [
+            {
+              "id": "q1",
+              "header": "Database",
+              "question": "Which database?",
+              "options": [
+                {
+                  "label": "Postgres",
+                  "description": "Use Postgres",
+                  "recommended": true
+                },
+                {
+                  "label": "SQLite",
+                  "description": "Use SQLite"
+                }
+              ],
+              "multiSelect": false
+            }
+          ],
+          "questionAnswer": {
+            "requestId": "req_ask",
+            "answers": {
+              "q1": "Postgres"
+            },
+            "attachmentsByQuestionId": {},
+            "answeredBy": {
+              "presence": "code",
+              "route": "worker-grant",
+              "machineId": "env_machine_a",
+              "machineLabel": "Machine A",
+              "threadId": "thr_coord"
+            }
+          }
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "sequence": 306,
+      "event": {
+        "id": "ev_prov_secret_item",
+        "threadId": "thr_1",
+        "occurredAt": "2026-11-20T06:15:06.000Z",
+        "type": "turn-item.updated",
+        "payload": {
+          "id": "ti_prov_secret",
+          "threadId": "thr_1",
+          "runId": "run_1",
+          "nodeId": null,
+          "providerThreadId": null,
+          "providerTurnId": null,
+          "nativeItemRef": null,
+          "parentItemId": null,
+          "status": "completed",
+          "title": null,
+          "startedAt": "2026-11-20T06:13:40.000Z",
+          "completedAt": "2026-11-20T06:14:50.000Z",
+          "updatedAt": "2026-11-20T06:14:50.000Z",
+          "ordinal": 22,
+          "type": "secret_request",
+          "label": "GitHub token",
+          "reason": "To open the pull request.",
+          "secretStatus": "saved",
+          "answeredBy": {
+            "presence": "person",
+            "route": "own-app",
+            "machineId": "env_machine_b",
+            "machineLabel": "Build box"
+          }
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "sequence": 307,
+      "event": {
+        "id": "ev_prov_access_item",
+        "threadId": "thr_1",
+        "occurredAt": "2026-11-20T06:15:07.000Z",
+        "type": "turn-item.updated",
+        "payload": {
+          "id": "ti_prov_access",
+          "threadId": "thr_1",
+          "runId": "run_1",
+          "nodeId": null,
+          "providerThreadId": null,
+          "providerTurnId": null,
+          "nativeItemRef": null,
+          "parentItemId": null,
+          "status": "completed",
+          "title": null,
+          "startedAt": "2026-11-20T06:13:40.000Z",
+          "completedAt": "2026-11-20T06:14:50.000Z",
+          "updatedAt": "2026-11-20T06:14:50.000Z",
+          "ordinal": 23,
+          "type": "access_request",
+          "accessTitle": "Use Notes",
+          "reason": "To read the shopping list.",
+          "subjects": [
+            {
+              "kind": "app",
+              "key": "app:notes",
+              "label": "Notes",
+              "detail": "See and control its windows"
+            }
+          ],
+          "accessStatus": "allowed",
+          "accessScope": "thread",
+          "answeredBy": {
+            "presence": "person",
+            "route": "phone",
+            "deviceLabel": "iPhone",
+            "deviceShortId": "P3QX"
+          }
+        }
+      }
+    },
+    {
+      "kind": "synchronized"
+    }
+  ],
+  "turnItems": [
+    {
+      "id": "ti_prov_own_app",
+      "threadId": "thr_1",
+      "runId": "run_1",
+      "nodeId": null,
+      "providerThreadId": null,
+      "providerTurnId": null,
+      "nativeItemRef": null,
+      "parentItemId": null,
+      "ordinal": 30,
+      "status": "completed",
+      "title": null,
+      "startedAt": "2026-11-20T06:20:00.000Z",
+      "completedAt": "2026-11-20T06:20:05.000Z",
+      "updatedAt": "2026-11-20T06:20:05.000Z",
+      "type": "approval_request",
+      "requestId": "req_own",
+      "requestKind": "command",
+      "prompt": "Run npm install?",
+      "options": [
+        {
+          "decision": "accept",
+          "label": "Allow"
+        },
+        {
+          "decision": "decline",
+          "label": "Deny"
+        }
+      ],
+      "answeredBy": {
+        "presence": "person",
+        "route": "own-app",
+        "machineId": "env_machine_b",
+        "machineLabel": "Machine B"
+      }
+    },
+    {
+      "id": "ti_prov_phone",
+      "threadId": "thr_1",
+      "runId": "run_1",
+      "nodeId": null,
+      "providerThreadId": null,
+      "providerTurnId": null,
+      "nativeItemRef": null,
+      "parentItemId": null,
+      "ordinal": 31,
+      "status": "completed",
+      "title": null,
+      "startedAt": "2026-11-20T06:21:00.000Z",
+      "completedAt": "2026-11-20T06:21:05.000Z",
+      "updatedAt": "2026-11-20T06:21:05.000Z",
+      "type": "user_input_request",
+      "requestId": "req_phone",
+      "questions": [
+        {
+          "id": "q1",
+          "header": "Database",
+          "question": "Which database?",
+          "options": [
+            {
+              "label": "Postgres",
+              "description": "Use Postgres"
+            }
+          ],
+          "multiSelect": false
+        }
+      ],
+      "questionAnswer": {
+        "requestId": "req_phone",
+        "answers": {
+          "q1": "Postgres"
+        },
+        "attachmentsByQuestionId": {},
+        "answeredBy": {
+          "presence": "person",
+          "route": "phone",
+          "deviceLabel": "iPhone",
+          "deviceShortId": "P2XM"
+        }
+      }
+    },
+    {
+      "id": "ti_prov_before",
+      "threadId": "thr_1",
+      "runId": "run_1",
+      "nodeId": null,
+      "providerThreadId": null,
+      "providerTurnId": null,
+      "nativeItemRef": null,
+      "parentItemId": null,
+      "ordinal": 32,
+      "status": "completed",
+      "title": null,
+      "startedAt": "2026-11-20T06:22:00.000Z",
+      "completedAt": "2026-11-20T06:22:05.000Z",
+      "updatedAt": "2026-11-20T06:22:05.000Z",
+      "type": "approval_request",
+      "requestId": "req_before",
+      "requestKind": "command",
+      "prompt": "Run npm test?"
+    }
+  ]
+}

@@ -6,9 +6,9 @@
  * opener) are shared with that view.
  */
 import type { AssetResource, EnvironmentId, ThreadId } from "@specweave-studio/contracts";
-import { useRouter } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
 import {
+  AppWindowIcon,
   ArrowRightIcon,
   ChevronDownIcon,
   ChevronLeftIcon,
@@ -25,6 +25,7 @@ import {
   PinIcon,
   PresentationIcon,
   ShapesIcon,
+  ClipboardListIcon,
   TableIcon,
 } from "lucide-react";
 import {
@@ -43,7 +44,6 @@ import {
 
 import { useAssetUrlRefresh, useAssetUrlState } from "../../../assets/assetUrls";
 import { isWebUrl } from "../../../browser/browserLinkTarget";
-import { useOpenLink } from "../../../browser/useOpenLink";
 import { useCopyToClipboard } from "../../../hooks/useCopyToClipboard";
 import { useLocalStorage } from "../../../hooks/useLocalStorage";
 import {
@@ -53,13 +53,14 @@ import {
   artifactPreviewFormat,
   artifactPreviewKey,
   artifactPreviewSlots,
-  artifactTintIndex,
   type ArtifactPreview,
   type ArtifactPreviewFormat,
 } from "../../../studio/artifactPreview";
 import { documentPreview, imagePreview } from "../../../studio/artifactPreviewRaster";
 import {
   artifactAge,
+  artifactFilterOf,
+  artifactTypeLabel,
   ARTIFACT_KIND_LABELS,
   ARTIFACT_SHELF_LIMIT,
   shelfArtifacts,
@@ -67,14 +68,19 @@ import {
   type ProjectArtifactKind,
 } from "../../../studio/projectArtifacts";
 import { useProjectFileReader } from "../../files/projectFilesQueryState";
-import { designRoute } from "../../design/gallery/designLinks";
+import { useTx } from "../../../i18n";
+import { canInstallPageAsApp, installPageAsApp } from "../../artifactApps/InstallAsAppButton";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../../ui/menu";
 import { useNewSheetEntry } from "../../office/newSheetEntry";
+import { useNewFormEntry } from "../../office/form/newFormEntry";
 import { useNewWhiteboardEntry } from "../../office/whiteboard/newWhiteboardEntry";
 import { type ArtifactNewEntry, ArtifactNewMenu } from "./ArtifactNewMenu";
-import { LibraryFileViewer, type LibraryViewerFile } from "./LibraryFileViewer";
+import { type DesignEntryProject, useNewDesignEntries } from "./newDesignEntries";
 import { useNewDocumentEntry } from "./newDocumentEntry";
 import { Tip } from "./Tip";
+import { useArtifactOpener } from "./useArtifactOpener";
+
+export { useArtifactOpener };
 
 const KIND_ICON: Record<ProjectArtifactKind, typeof FileTextIcon> = {
   design: PaletteIcon,
@@ -88,6 +94,7 @@ const KIND_ICON: Record<ProjectArtifactKind, typeof FileTextIcon> = {
   link: LinkIcon,
   sheet: TableIcon,
   whiteboard: ShapesIcon,
+  form: ClipboardListIcon,
 };
 
 function extensionOf(artifact: ProjectArtifact): string | null {
@@ -97,8 +104,30 @@ function extensionOf(artifact: ProjectArtifact): string | null {
   return dot > 0 ? name.slice(dot + 1, dot + 5).toUpperCase() : null;
 }
 
+/** An artifact's icon on a tile in its type's colour, so kinds read apart at a glance. */
+export function ArtifactTypeTile({
+  artifact,
+  size = "md",
+}: {
+  artifact: ProjectArtifact;
+  size?: "sm" | "md" | "lg";
+}) {
+  return (
+    <span
+      className="sws-artifact-tile"
+      data-artifact-tone={artifactFilterOf(artifact)}
+      data-size={size}
+    >
+      <ArtifactKindIcon artifact={artifact} />
+    </span>
+  );
+}
+
 export function ArtifactKindIcon({ artifact }: { artifact: ProjectArtifact }) {
-  const Icon = KIND_ICON[artifact.kind];
+  // An installed app and an Excel or CSV file wear their chip's icon.
+  const filter = artifactFilterOf(artifact);
+  const Icon =
+    filter === "apps" ? AppWindowIcon : filter === "sheets" ? TableIcon : KIND_ICON[artifact.kind];
   return <Icon aria-hidden />;
 }
 
@@ -403,23 +432,27 @@ function factSheetContent(artifact: ProjectArtifact): {
     };
   }
   return {
-    label: ARTIFACT_KIND_LABELS[artifact.kind],
+    label: artifactTypeLabel(artifact),
     detail: extensionOf(artifact),
     footer: hostOf(artifact.url),
   };
 }
 
+/** No page to draw (a board, a deck, a sheet, a link): a cover in the type's colour. */
 function FactSheet({ artifact }: { artifact: ProjectArtifact }) {
   const { label, detail, footer } = factSheetContent(artifact);
   return (
-    <span className="sws-artifact-sheet sws-artifact-facts" data-kind={artifact.kind}>
-      <span className="sws-artifact-facts-head">
-        <ArtifactKindIcon artifact={artifact} />
-        <span className="sws-artifact-facts-label">{label}</span>
-        {detail ? <span className="sws-artifact-facts-detail">{detail}</span> : null}
+    <span
+      className="sws-artifact-cover"
+      data-kind={artifact.kind}
+      data-artifact-tone={artifactFilterOf(artifact)}
+    >
+      <ArtifactTypeTile artifact={artifact} size="lg" />
+      <span className="sws-artifact-cover-label">
+        {label}
+        {detail ? <span className="sws-artifact-cover-detail">{detail}</span> : null}
       </span>
-      <span className="sws-artifact-facts-title">{artifact.title}</span>
-      {footer ? <span className="sws-artifact-facts-foot">{footer}</span> : null}
+      {footer ? <span className="sws-artifact-cover-foot">{footer}</span> : null}
     </span>
   );
 }
@@ -453,90 +486,13 @@ export function ArtifactThumbnail(props: {
   );
 }
 
-/**
- * Opens an artifact where it belongs: a design in its editor, a file in the
- * app's viewer, a link in the browser. Returns the viewer to
- * render beside the caller.
- */
-export function useArtifactOpener(environmentId: EnvironmentId, workspaceRoot: string) {
-  const router = useRouter();
-  const openLink = useOpenLink(null);
-  const [opened, setOpened] = useState<{
-    file: LibraryViewerFile;
-    files: LibraryViewerFile[];
-    /** The machine that has the file. */
-    environmentId: EnvironmentId;
-    /** A thread's worktree for a file not yet in the project. */
-    root: string | null;
-  } | null>(null);
-  const open = (artifact: ProjectArtifact, siblings: ReadonlyArray<ProjectArtifact> = []) => {
-    if (artifact.design) {
-      const ref = artifact.design.ref;
-      if (ref.owner.kind !== "project") return;
-      void router.navigate(
-        designRoute({ kind: "project", projectId: ref.owner.projectId }, ref.designId),
-      );
-      return;
-    }
-    if (artifact.path !== null && !artifact.missing) {
-      const asFile = (item: ProjectArtifact): LibraryViewerFile => ({
-        path: item.path!,
-        name: item.title,
-        modifiedAt: item.updatedAt === null ? undefined : new Date(item.updatedAt).toISOString(),
-      });
-      const fileEnvironment = artifactFileEnvironment(artifact, environmentId);
-      // The viewer steps through files of one folder: the project's, or this worktree's.
-      const files = siblings
-        .filter(
-          (item) =>
-            item.path !== null &&
-            !item.missing &&
-            item.design === null &&
-            item.root === artifact.root &&
-            artifactFileEnvironment(item, environmentId) === fileEnvironment,
-        )
-        .map(asFile);
-      const file = asFile(artifact);
-      setOpened({
-        file,
-        files: files.some((item) => item.path === file.path) ? files : [file],
-        environmentId: fileEnvironment,
-        root: artifact.root,
-      });
-      return;
-    }
-    if (artifact.url !== null && !artifact.missing && isWebUrl(artifact.url)) {
-      void openLink(artifact.url).catch(() => undefined);
-    }
-  };
-  /** A file of the project by its path, such as a whiteboard just created. */
-  const openPath = (path: string, name: string) =>
-    setOpened({ file: { path, name }, files: [{ path, name }], environmentId, root: null });
-  const viewer = opened ? (
-    <LibraryFileViewer
-      environmentId={opened.environmentId}
-      workspaceRoot={opened.root ?? workspaceRoot}
-      files={opened.files}
-      path={opened.file.path}
-      onPath={(path) =>
-        setOpened((current) =>
-          current
-            ? {
-                ...current,
-                file: current.files.find((item) => item.path === path) ?? { path, name: path },
-              }
-            : current,
-        )
-      }
-      onClose={() => setOpened(null)}
-    />
-  ) : null;
-  return { open, openPath, viewer };
-}
-
 export function canOpenArtifact(artifact: ProjectArtifact): boolean {
   if (artifact.missing) return false;
+  if (artifact.app)
+    return typeof window !== "undefined" && Boolean(window.desktopBridge?.installArtifactApp);
   if (artifact.design) return artifact.design.ref.owner.kind === "project";
+  // A report opens beside its thread.
+  if (artifact.report) return true;
   return artifact.path !== null || (artifact.url !== null && isWebUrl(artifact.url));
 }
 
@@ -547,9 +503,12 @@ export function ArtifactMenu(props: {
   readonly onPin: (on: boolean) => void;
   readonly onOpenThread?: ((threadId: ThreadId, environmentId: EnvironmentId) => void) | undefined;
   readonly onShowInLibrary?: (() => void) | undefined;
+  /** Items only this kind has, such as a design's Copy to Playground. */
+  readonly extraItems?: ReactNode;
   readonly className?: string | undefined;
 }) {
   const { artifact } = props;
+  const tx = useTx();
   const { copyToClipboard } = useCopyToClipboard();
   const copyValue =
     artifact.url ??
@@ -581,8 +540,15 @@ export function ArtifactMenu(props: {
           </MenuItem>
         ) : null}
         {props.onShowInLibrary ? (
-          <MenuItem onClick={props.onShowInLibrary}>Show in Library</MenuItem>
+          <MenuItem onClick={props.onShowInLibrary}>Show in Artifacts</MenuItem>
         ) : null}
+        {/* Reports only: whiteboards, sheets and designs open in the app's own editors. */}
+        {artifact.report && canInstallPageAsApp() ? (
+          <MenuItem onClick={() => void installPageAsApp(artifact.report!, tx)}>
+            <AppWindowIcon aria-hidden className="size-4" /> {tx("Install as app")}
+          </MenuItem>
+        ) : null}
+        {props.extraItems}
         {copyValue ? (
           <>
             <MenuSeparator />
@@ -620,6 +586,24 @@ export function ArtifactPinButton(props: {
 
 const SHELF_OPEN_STORAGE_KEY = "studio:project-artifacts-shelf-open:v1";
 
+/** Each kind that can be made here, as the New menu offers it. */
+export function useArtifactNewEntries(input: {
+  readonly environmentId: EnvironmentId;
+  readonly workspaceRoot: string;
+  readonly artifacts: ReadonlyArray<ProjectArtifact>;
+  readonly designProject?: DesignEntryProject | undefined;
+}): ArtifactNewEntry[] {
+  const { environmentId, workspaceRoot } = input;
+  const taken = new Set(input.artifacts.flatMap((item) => (item.path === null ? [] : [item.path])));
+  return [
+    useNewSheetEntry({ environmentId, workspaceRoot, taken }),
+    useNewWhiteboardEntry({ environmentId, workspaceRoot }),
+    useNewDocumentEntry({ environmentId, workspaceRoot }),
+    useNewFormEntry({ environmentId, workspaceRoot }),
+    ...useNewDesignEntries(input.designProject),
+  ].filter((entry): entry is ArtifactNewEntry => entry !== null);
+}
+
 export function ProjectArtifactShelf(props: {
   readonly environmentId: EnvironmentId;
   readonly workspaceRoot: string;
@@ -628,26 +612,43 @@ export function ProjectArtifactShelf(props: {
   readonly onPin: (id: string, on: boolean) => void;
   readonly onViewAll: () => void;
   readonly onOpenThread?: ((threadId: ThreadId, environmentId: EnvironmentId) => void) | undefined;
+  /** Rereads the project's artifacts after New makes one, so it is listed at once. */
+  readonly onCreated?: (() => void) | undefined;
+  /** The project, when its Design studio works on this machine: New then offers Design, Slides and Design system. */
+  readonly designProject?: DesignEntryProject | undefined;
+  /** The project, so a file opened from the shelf can be linked to (1728). */
+  readonly projectId?: string | undefined;
 }) {
   // The shelf holds what a person would open; logs, code and data stay in View all.
   const artifacts = shelfArtifacts(props.artifacts);
   const shown = artifacts.slice(0, ARTIFACT_SHELF_LIMIT);
-  const opener = useArtifactOpener(props.environmentId, props.workspaceRoot);
+  const opener = useArtifactOpener(
+    props.environmentId,
+    props.workspaceRoot,
+    undefined,
+    props.projectId,
+    props.onOpenThread,
+  );
   const rowRef = useRef<HTMLUListElement>(null);
   const [open, setOpen] = useLocalStorage<boolean, boolean>(
     SHELF_OPEN_STORAGE_KEY,
     true,
     Schema.Boolean,
   );
-  const taken = new Set(props.artifacts.flatMap((item) => (item.path === null ? [] : [item.path])));
-  // Each kind that can be made here adds its entry to the New menu.
-  const newEntries = [
-    useNewSheetEntry({ environmentId: props.environmentId, workspaceRoot: props.workspaceRoot, taken }),
-    useNewWhiteboardEntry({ environmentId: props.environmentId, workspaceRoot: props.workspaceRoot }),
-    useNewDocumentEntry({ environmentId: props.environmentId, workspaceRoot: props.workspaceRoot }),
-  ].filter((entry): entry is ArtifactNewEntry => entry !== null);
+  const newEntries = useArtifactNewEntries({
+    environmentId: props.environmentId,
+    workspaceRoot: props.workspaceRoot,
+    artifacts: props.artifacts,
+    designProject: props.designProject,
+  });
   const newMenu = (
-    <ArtifactNewMenu entries={newEntries} onCreated={(created) => opener.openPath(created.path, created.title)} />
+    <ArtifactNewMenu
+      entries={newEntries}
+      onCreated={(created) => {
+        opener.openPath(created.path, created.title);
+        props.onCreated?.();
+      }}
+    />
   );
   if (props.artifacts.length === 0) {
     // Nothing yet: the header still offers New and Import, so the editors are findable.
@@ -765,6 +766,8 @@ export function ArtifactCard(props: {
   readonly onPin: (on: boolean) => void;
   readonly onOpenThread?: ((threadId: ThreadId, environmentId: EnvironmentId) => void) | undefined;
   readonly onShowInLibrary?: (() => void) | undefined;
+  /** Menu items only some artifacts have, such as a design's Copy to Playground. */
+  readonly extraItems?: ReactNode;
   /** Hundreds of cards: one far from the view keeps its size and name, and nothing else. */
   readonly windowed?: boolean | undefined;
 }) {
@@ -806,11 +809,8 @@ export function ArtifactCard(props: {
         <span
           className="sws-artifact-thumb"
           data-kind={artifact.kind}
-          data-tint={
-            artifact.kind === "document" || artifact.kind === "page"
-              ? artifactTintIndex(artifact.id)
-              : undefined
-          }
+          data-artifact-tone={artifactFilterOf(artifact)}
+          data-cover={artifactPreviewFormat(artifact) === null || undefined}
         >
           {near ? (
             <ArtifactThumbnail
@@ -822,6 +822,7 @@ export function ArtifactCard(props: {
         </span>
         {near ? (
           <span className="sws-artifact-foot">
+            <ArtifactTypeTile artifact={artifact} size="sm" />
             <span className="sws-artifact-title" title={title}>
               {title}
             </span>
@@ -843,6 +844,7 @@ export function ArtifactCard(props: {
             onPin={props.onPin}
             onOpenThread={props.onOpenThread}
             onShowInLibrary={props.onShowInLibrary}
+            extraItems={props.extraItems}
           />
         </span>
       ) : null}

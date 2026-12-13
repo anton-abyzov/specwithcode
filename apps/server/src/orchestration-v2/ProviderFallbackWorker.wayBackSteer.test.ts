@@ -6,7 +6,6 @@ import {
   ProviderInstanceId,
   RunId,
   ThreadId,
-  type ModelSelection,
   type OrchestrationV2ServerCommand,
   type ServerProvider,
   type ServerSettings,
@@ -215,16 +214,6 @@ function harness(runs: ReadonlyArray<Run>) {
 const home = { instanceId: claudeId, model: opus, options: [{ id: "effort", value: "high" }] };
 
 describe("the way back after a steer or replay", () => {
-  it("reads the move from the message that started the steered run", () => {
-    const onCodex = { id: ThreadId.make("t1"), providerInstanceId: codexId };
-    expect(apiCreditOrigin(onCodex, [stopped, steered], LIMIT_FALLBACK_MESSAGE_PREFIX)).toEqual({
-      stoppedRunId: stopped.id,
-      continuedByRunId: steered.id,
-      modelSelection: home,
-      resetAt: null,
-    });
-  });
-
   itEffect.effect("goes home once Claude has room, though a steer restarted the move", () =>
     Effect.gen(function* () {
       expect(yield* harness([stopped, steered])).toEqual([
@@ -340,46 +329,6 @@ describe("a same-driver fallback keeps the selected options", () => {
       ).toEqual({ instanceId: secondClaudeId, model: opus, options: high });
     },
   );
-
-  // 1039 recheck: same-model discovery refuses a stale usage read, and the
-  // working coordinator's model is taken instead.
-  describe("on the coordinator's model after a stale usage read", () => {
-    const stale = withWindow(
-      provider(secondClaudeId, "claudeAgent", stoppedAt - 6 * 60_000),
-      opus,
-      10,
-    );
-    const copilot = withWindow(provider(copilotId, "copilot", stoppedAt - 6 * 60_000), opus, 10);
-    const move = (providers: ReadonlyArray<ServerProvider>, proven: ModelSelection) =>
-      selectionOf(
-        providerFallbackCommand(
-          onClaude("failed") as never,
-          [spent, ...providers],
-          rule,
-          stoppedAt,
-          proven,
-        ),
-      );
-
-    it("keeps effort on the same driver and model", () => {
-      expect(move([stale], { instanceId: secondClaudeId, model: opus })).toEqual({
-        instanceId: secondClaudeId,
-        model: opus,
-        options: high,
-      });
-    });
-
-    it("gives another model or driver its own defaults", () => {
-      expect(move([stale], { instanceId: secondClaudeId, model: "claude-sonnet-5-5" })).toEqual({
-        instanceId: secondClaudeId,
-        model: "claude-sonnet-5-5",
-      });
-      expect(move([copilot], { instanceId: copilotId, model: opus })).toEqual({
-        instanceId: copilotId,
-        model: opus,
-      });
-    });
-  });
 
   it("gives another driver its own defaults", () => {
     const copilot = withWindow(provider(copilotId, "copilot", stoppedAt), opus, 10);

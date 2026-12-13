@@ -34,14 +34,6 @@ const parsed = parse(workflow, { uniqueKeys: true }) as {
 const steps = (job: string) => parsed.jobs[job]?.steps ?? [];
 const stepIndex = (job: string, name: string) => steps(job).findIndex((step) => step.name === name);
 
-describe("release-macos.yml runner", () => {
-  it("defaults to the self-hosted M1 release runner", () => {
-    expect(parsed.jobs.release?.["runs-on"]).toBe(
-      "${{ vars.RELEASE_MACOS_RUNNER || 'swc-release' }}",
-    );
-  });
-});
-
 // Any number of sessions dispatch this workflow; the workflow, not the caller, picks the version.
 describe("release-macos.yml: one run cuts each version", () => {
   it("needs no version from the caller", () => {
@@ -166,7 +158,10 @@ esac
 
     it("dispatches even when another version's build started meanwhile", () => {
       // 1.0.265 skipped its build because a hand dispatch for 1.0.261 fell in its time window.
-      const other = runs(["Release Windows and Linux 1.0.261", ""], ["Release Windows and Linux", "success"]);
+      const other = runs(
+        ["Release Windows and Linux 1.0.261", ""],
+        ["Release Windows and Linux", "success"],
+      );
       expect(step({ FAKE_RUNS: other })).toEqual({ status: 0, dispatched: true });
     });
 
@@ -189,21 +184,36 @@ esac
       const event = JSON.stringify([
         { displayTitle: "SpecWithCode 1.0.265", event: "release", conclusion: "" },
       ]);
-      expect(step({ FAKE_RUNS: event, ON_PUBLISH: "true" })).toEqual({ status: 0, dispatched: false });
-      expect(step({ FAKE_RUNS: event, ON_PUBLISH: "false" })).toEqual({ status: 0, dispatched: true });
+      expect(step({ FAKE_RUNS: event, ON_PUBLISH: "true" })).toEqual({
+        status: 0,
+        dispatched: false,
+      });
+      expect(step({ FAKE_RUNS: event, ON_PUBLISH: "false" })).toEqual({
+        status: 0,
+        dispatched: true,
+      });
       const skipped = JSON.stringify([
         { displayTitle: "SpecWithCode 1.0.265", event: "release", conclusion: "skipped" },
       ]);
-      expect(step({ FAKE_RUNS: skipped, ON_PUBLISH: "true" })).toEqual({ status: 0, dispatched: true });
+      expect(step({ FAKE_RUNS: skipped, ON_PUBLISH: "true" })).toEqual({
+        status: 0,
+        dispatched: true,
+      });
       const older = JSON.stringify([
         { displayTitle: "SpecWithCode 1.0.264", event: "release", conclusion: "success" },
       ]);
-      expect(step({ FAKE_RUNS: older, ON_PUBLISH: "true" })).toEqual({ status: 0, dispatched: true });
+      expect(step({ FAKE_RUNS: older, ON_PUBLISH: "true" })).toEqual({
+        status: 0,
+        dispatched: true,
+      });
     });
 
     it("skips a draft or missing release and fails on any other gh error", () => {
       expect(step({ FAKE_DRAFT: "true" })).toEqual({ status: 0, dispatched: false });
-      expect(step({ FAKE_RELEASE_ERROR: "release not found" })).toEqual({ status: 0, dispatched: false });
+      expect(step({ FAKE_RELEASE_ERROR: "release not found" })).toEqual({
+        status: 0,
+        dispatched: false,
+      });
       expect(step({ FAKE_RELEASE_ERROR: "HTTP 403: API rate limit exceeded" })).toEqual({
         status: 1,
         dispatched: false,

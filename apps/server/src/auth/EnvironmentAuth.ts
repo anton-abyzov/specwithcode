@@ -60,8 +60,10 @@ import {
   type PrincipalApproval,
 } from "./principalApproval.ts";
 import * as PairingGrantStore from "./PairingGrantStore.ts";
+import { makeRevocationEpoch, RequestRevocationEpoch } from "./revocationEpoch.ts";
 import * as ServerSecretStore from "./ServerSecretStore.ts";
 import * as SessionStore from "./SessionStore.ts";
+import * as DpopReplayStore from "./DpopReplayStore.ts";
 import { REUSABLE_DEV_SESSION_EXPIRES_AT, resolveReusableDevAuth } from "./ReusableDevAuth.ts";
 import { verifyRequestDpopProof } from "./dpop.ts";
 import { arrivedOverConnect } from "./CredentialFailureLimiter.ts";
@@ -81,11 +83,14 @@ import {
 } from "./mcpClientDevice.ts";
 import { clientDescriptionFacts, sessionClient } from "./sessionClientMetadata.ts";
 import {
+  arrivedFromThisMachine,
   DESKTOP_OWNER_SUBJECT,
   DESKTOP_OWNER_VERIFIER_SECRET,
   desktopOwnerProofMatches,
   machineOwnerNow,
 } from "./deviceApprover.ts";
+import { sessionCardAnswerPresence } from "./answerProvenance.ts";
+import { approvedNameFrom } from "./personDevice.ts";
 
 const DEFAULT_SESSION_SUBJECT = "local-cli-owner";
 export const INTERNAL_ADMINISTRATIVE_BOOTSTRAP_SUBJECT = "administrative-bootstrap";
@@ -116,7 +121,7 @@ export interface IssuedBearerSession {
 }
 
 /**
- * Sessions an MCP client (an agent SpecWithCode did not launch) obtains through
+ * Sessions an MCP client (an agent Persi did not launch) obtains through
  * OAuth. They are accepted only by `/mcp`, where every action is capped by the
  * access the user approved; the HTTP API and WebSocket reject them so an agent
  * token cannot reach the full RPC surface around that cap.
@@ -186,6 +191,8 @@ export interface AuthenticatedSession extends PrincipalApproval {
   readonly deviceKey?: string;
   /** The device and approval this session was minted for, from its signed claims. */
   readonly boundDevice?: SessionStore.SessionDeviceBinding;
+  /** `revocationEpoch` read before this request's credential was checked (RequestRevocationEpoch). */
+  readonly revocationEpoch?: number;
 }
 
 export * from "./EnvironmentAuthErrors.ts";
@@ -235,7 +242,7 @@ export class EnvironmentAuth extends Context.Service<
       requestMetadata: AuthClientMetadata,
       previousSessionToken?: string,
       options?: {
-        /** The request came through SpecWithCode Connect (see `refuseUnboundCoordinatorGrant`). */
+        /** The request came through Persi Connect (see `refuseUnboundCoordinatorGrant`). */
         readonly overConnect?: boolean;
       },
     ) => Effect.Effect<
@@ -253,7 +260,7 @@ export class EnvironmentAuth extends Context.Service<
       requestMetadata: AuthClientMetadata,
       input?: {
         readonly proofKeyThumbprint?: string;
-        /** The request came through SpecWithCode Connect (see `refuseUnboundCoordinatorGrant`). */
+        /** The request came through Persi Connect (see `refuseUnboundCoordinatorGrant`). */
         readonly overConnect?: boolean;
         /** The attached app's proof, read only from a direct loopback request (`deviceApprover.ts`). */
         readonly desktopOwnerProof?: string;
@@ -276,11 +283,19 @@ export class EnvironmentAuth extends Context.Service<
        * stops working when that device is removed.
        */
       readonly creatorDeviceKey?: string | undefined;
+      /**
+       * A revoke-all since this counter reading refuses the code. Defaults to the
+       * asking request's `RequestRevocationEpoch`, so every code an
+       * authenticated request mints is ordered against revoke-all.
+       */
+      readonly revocationEpoch?: number | undefined;
     }) => Effect.Effect<IssuedPairingLink, ServerAuthInternalError>;
     readonly issuePairingCredential: (
       input?: AuthCreatePairingCredentialInput & {
         readonly principalGeneration?: number | undefined;
         readonly creatorDeviceKey?: string | undefined;
+        /** The asking request's `RequestRevocationEpoch`: a revoke-all since refuses the code. */
+        readonly revocationEpoch?: number | undefined;
       },
     ) => Effect.Effect<AuthPairingCredentialResult, ServerAuthInternalError>;
     /** Revokes the unredeemed pairing credentials one device created; answers how many. */
@@ -308,6 +323,12 @@ export class EnvironmentAuth extends Context.Service<
       readonly ipAddress?: string;
       /** No row: lives in this process only (SessionStore `issue` `inMemory`). */
       readonly inMemory?: boolean;
+      /**
+       * For a session that a spent credential pays for: `revocationEpoch` from
+       * before it was spent. A revoke-all since then refuses the session.
+       * Defaults to the asking request's `RequestRevocationEpoch`.
+       */
+      readonly revocationEpoch?: number | undefined;
     }) => Effect.Effect<IssuedBearerSession, ServerAuthInternalError>;
     /**
      * Spends a v2 fleet invitation's one-time credential. Only a grant this
@@ -322,6 +343,8 @@ export class EnvironmentAuth extends Context.Service<
         readonly scopes: ReadonlyArray<AuthEnvironmentScope>;
         readonly label?: string;
         readonly days: number;
+        /** Read before the credential was spent; pass it to `issueSession`. */
+        readonly revocationEpoch: number;
       },
       ServerAuthInvalidCredentialError | ServerAuthInternalError
     >;
@@ -351,7 +374,7 @@ export class EnvironmentAuth extends Context.Service<
       currentSessionId: AuthSessionId,
     ) => Effect.Effect<ReadonlyArray<AuthClientSession>, ServerAuthInternalError>;
     /**
-     * Revoking a SpecWithCode Connect phone's session ends every session bound
+     * Revoking a Persi Connect phone's session ends every session bound
      * to its DPoP key and reports that key, so the caller can remove the phone
      * from the account too.
      */
@@ -369,6 +392,8 @@ export class EnvironmentAuth extends Context.Service<
     readonly revokeOtherClientSessions: (
       currentSessionId: AuthSessionId,
     ) => Effect.Effect<number, ServerAuthInternalError>;
+    /** Counts "revoke other clients" runs; a sign-in reads it when it begins. */
+    readonly revocationEpoch: Effect.Effect<number>;
     /**
      * A cookie, bearer or DPoP credential. A cookie authorizes a request other
      * than GET or HEAD only from this server's own origin or a trusted
@@ -408,7 +433,9 @@ export class EnvironmentAuth extends Context.Service<
         | "proofKeyThumbprint"
         | "deviceKey"
         | "boundDevice"
-      >,
+      > &
+        // Absent for a watcher that never holds a voice login, such as an MCP client's.
+        Partial<Pick<AuthenticatedSession, "scopes">>,
     ) => Effect.Effect<Effect.Effect<void>, never, Scope.Scope>;
     readonly issueWebSocketTicket: (
       session: Pick<AuthenticatedSession, "sessionId" | "boundDevice">,
@@ -421,7 +448,7 @@ export class EnvironmentAuth extends Context.Service<
     /**
      * Only `mcp-client` sessions: a bearer one with `Bearer`, or a proof-bound
      * one with `DPoP` and a valid proof. Never cookies. A bearer grant held by
-     * another machine is refused over SpecWithCode Connect.
+     * another machine is refused over Persi Connect.
      */
     readonly authenticateMcpClient: (
       request: HttpServerRequest.HttpServerRequest,
@@ -438,6 +465,8 @@ export class EnvironmentAuth extends Context.Service<
       readonly ttl?: Duration.Duration;
       /** The approved device asking: the session stays gated by that device (1327). */
       readonly deviceKey?: string | undefined;
+      /** `revocationEpoch` when the sign-in began; a revoke-all since then refuses it. */
+      readonly revocationEpoch?: number;
     }) => Effect.Effect<
       {
         readonly sessionId: AuthSessionId;
@@ -598,12 +627,16 @@ export const make = Effect.gen(function* () {
   const bootstrapCredentials = yield* PairingGrantStore.PairingGrantStore;
   const sessions = yield* SessionStore.SessionStore;
   const secretStore = yield* ServerSecretStore.ServerSecretStore;
+  const dpopReplayStore = yield* DpopReplayStore.DpopReplayStore;
   const crypto = yield* Crypto.Crypto;
   const descriptor = yield* policy.getDescriptor();
   const config = yield* ServerConfig.ServerConfig;
   const devAuth = resolveReusableDevAuth(config);
   // Unwired, it refuses every gated device: the gate fails closed.
   const deviceTrust = yield* ConnectDeviceTrust.ConnectDeviceTrust;
+  const revocation = yield* makeRevocationEpoch;
+  const refusedAfterRevoke = () =>
+    new ServerAuthInvalidCredentialError({ diagnostic: "revoked_while_signing_in" });
 
   const authenticateToken = (
     token: string,
@@ -842,7 +875,7 @@ export const make = Effect.gen(function* () {
             expectedThumbprint: session.proofKeyThumbprint,
             expectedAccessToken: dpopToken,
           }).pipe(
-            Effect.provideService(ServerSecretStore.ServerSecretStore, secretStore),
+            Effect.provideService(DpopReplayStore.DpopReplayStore, dpopReplayStore),
             Effect.provideService(Crypto.Crypto, crypto),
             Effect.as(session),
           );
@@ -861,14 +894,14 @@ export const make = Effect.gen(function* () {
         // Connect address, only from the tailnet.
         if (session.principal?.kind === "coordinator" && arrivedOverConnect(request)) {
           return Effect.logWarning(
-            "Rejected an unbound fleet machine credential over SpecWithCode Connect.",
+            "Rejected an unbound fleet machine credential over Persi Connect.",
           ).pipe(
             Effect.andThen(
               Effect.fail(
                 new ServerAuthInvalidCredentialError({
                   diagnostic:
                     session.subject === FLEET_INVITATION_SUBJECT
-                      ? "This management token works only over Tailscale. On that machine, choose Join one of your machines again and add the new line here to use SpecWithCode Connect."
+                      ? "This management token works only over Tailscale. On that machine, choose Join one of your machines again and add the new line here to use Persi Connect."
                       : "This credential works only over Tailscale.",
                 }),
               ),
@@ -946,9 +979,16 @@ export const make = Effect.gen(function* () {
   const getSessionState: EnvironmentAuth["Service"]["getSessionState"] = (request) =>
     authenticateRequest(request).pipe(
       Effect.flatMap((session) =>
-        machineOwnerNow({ ...session, scopes: new Set(session.scopes) }, startupLinkCounts).pipe(
+        Effect.all([
+          machineOwnerNow({ ...session, scopes: new Set(session.scopes) }, startupLinkCounts),
+          // Who this session is on a card, so a window can say where to answer (1550 AC-06).
+          sessionCardAnswerPresence(session, arrivedFromThisMachine(request), {
+            approvedDevice: approvedNameFrom(deviceTrust),
+            devMode: devAuth !== undefined,
+          }),
+        ]).pipe(
           Effect.map(
-            (machineOwner) =>
+            ([machineOwner, cardAnswerPresence]) =>
               ({
                 authenticated: true,
                 auth: descriptor,
@@ -956,6 +996,7 @@ export const make = Effect.gen(function* () {
                 sessionMethod: session.method,
                 ...(session.expiresAt ? { expiresAt: DateTime.toUtc(session.expiresAt) } : {}),
                 machineOwner,
+                cardAnswerPresence,
               }) satisfies AuthSessionState,
           ),
         ),
@@ -1010,13 +1051,13 @@ export const make = Effect.gen(function* () {
     options?.overConnect === true &&
     options.proofKeyThumbprint === undefined
       ? Effect.logWarning(
-          "Refused an unbound exchange of a fleet machine's pairing code over SpecWithCode Connect.",
+          "Refused an unbound exchange of a fleet machine's pairing code over Persi Connect.",
         ).pipe(
           Effect.andThen(
             Effect.fail(
               new ServerAuthInvalidCredentialError({
                 diagnostic:
-                  "Over SpecWithCode Connect this code works only with a DPoP proof. Use Tailscale, or pair again.",
+                  "Over Persi Connect this code works only with a DPoP proof. Use Tailscale, or pair again.",
               }),
             ),
           ),
@@ -1055,6 +1096,7 @@ export const make = Effect.gen(function* () {
         Effect.withSpan("EnvironmentAuth.createBrowserSession"),
       );
     }
+    const startedAt = yield* revocation.current;
     const previousSession =
       previousSessionToken === undefined
         ? undefined
@@ -1083,20 +1125,24 @@ export const make = Effect.gen(function* () {
         diagnostic: "device_reapproval_required",
       });
     }
-    const session = yield* sessions
-      .issue({
-        method: "browser-session-cookie",
-        ...principalApproval(grant),
-        subject: grant.subject,
-        scopes: grant.scopes,
-        // A code an approved device made lasts only while that device stays approved (1327).
-        ...(grant.creatorDevice === undefined ? {} : { boundDevice: grant.creatorDevice }),
-        ...(previousSession?.method === "browser-session-cookie"
-          ? { replaceSessionId: previousSession.sessionId }
-          : {}),
-        client: sessionClient(requestMetadata, grant),
-      })
-      .pipe(Effect.mapError((cause) => new ServerAuthAuthenticatedSessionIssueError({ cause })));
+    const session = yield* revocation.issueIfUnrevoked(
+      startedAt,
+      sessions
+        .issue({
+          method: "browser-session-cookie",
+          ...principalApproval(grant),
+          subject: grant.subject,
+          scopes: grant.scopes,
+          // A code an approved device made lasts only while that device stays approved (1327).
+          ...(grant.creatorDevice === undefined ? {} : { boundDevice: grant.creatorDevice }),
+          ...(previousSession?.method === "browser-session-cookie"
+            ? { replaceSessionId: previousSession.sessionId }
+            : {}),
+          client: sessionClient(requestMetadata, grant),
+        })
+        .pipe(Effect.mapError((cause) => new ServerAuthAuthenticatedSessionIssueError({ cause }))),
+      refusedAfterRevoke,
+    );
     return {
       response: {
         authenticated: true,
@@ -1165,113 +1211,154 @@ export const make = Effect.gen(function* () {
 
   const exchangeBootstrapCredentialForAccessToken: EnvironmentAuth["Service"]["exchangeBootstrapCredentialForAccessToken"] =
     (credential, requestedScopes, requestMetadata, input) => {
-      return refuseCredentialByTeamRules(
-        credential,
-        requestMetadata.deviceType,
-        input?.overConnect,
-      ).pipe(
-        Effect.andThen(
-          resolveBootstrapGrant(credential, {
-            ...input,
-            ...(requestedScopes !== undefined ? { requestedScopes } : {}),
-          }),
-        ),
-        Effect.flatMap((grant) =>
-          Effect.gen(function* () {
-            yield* refuseFleetRedeemGrant(grant);
-            yield* refuseUnboundCoordinatorGrant(grant, input);
-            // A removed or denied key gets no session under a subject the gate
-            // exempts. A gated one (its own Connect sign-in) may ask again.
-            if (
-              ConnectDeviceTrust.gatedDevice({ subject: grant.subject }) === null &&
-              (yield* refuseTurnedAwayKey(input?.proofKeyThumbprint))
-            )
-              return yield* new ServerAuthInvalidCredentialError({
-                diagnostic: "device_not_approved",
-                deviceRefusal: "device_not_approved",
-              });
-            yield* refuseNewSessionByTeamRules({
-              subject: grant.subject,
-              deviceType: requestMetadata.deviceType,
-              coordinator: grant.principal?.kind === "coordinator",
-              overConnect: input?.overConnect,
-            });
-            if (
-              grant.method === "one-time-token" &&
-              !grant.principal &&
-              grant.subject !== INTERNAL_ADMINISTRATIVE_BOOTSTRAP_SUBJECT
-            ) {
-              return yield* new ServerAuthInvalidCredentialError({
-                diagnostic: "device_reapproval_required",
-              });
-            }
-            const grantedScopes =
-              requestedScopes === undefined
-                ? grant.scopes
-                : [...new Set(requestedScopes)].filter((scope) => grant.scopes.includes(scope));
-            if (grantedScopes.length === 0) {
-              return yield* new ServerAuthScopeNotGrantedError({});
-            }
-            // A bad or absent proof is no error: the session is the plain pairing it was.
-            const desktopOwner =
-              input?.desktopOwnerProof !== undefined &&
-              input.proofKeyThumbprint === undefined &&
-              input.overConnect !== true &&
-              grant.method === "one-time-token" &&
-              grant.subject === "one-time-token" &&
-              grant.principal?.kind !== "coordinator" &&
-              grant.creatorDevice === undefined &&
-              grantedScopes.includes(AuthAccessWriteScope) &&
-              (yield* desktopOwnerProofAccepted(input.desktopOwnerProof));
-            return yield* sessions
-              .issue({
-                method: input?.proofKeyThumbprint ? "dpop-access-token" : "bearer-access-token",
-                ...principalApproval(grant),
-                subject: desktopOwner ? DESKTOP_OWNER_SUBJECT : grant.subject,
-                scopes: grantedScopes,
-                // Bound to the device that made the code: Remove ends it too (1327).
-                ...(grant.creatorDevice === undefined ? {} : { boundDevice: grant.creatorDevice }),
-                ...(input?.proofKeyThumbprint
-                  ? {
-                      proofKeyThumbprint: input.proofKeyThumbprint,
-                      ttl: Duration.hours(1),
-                    }
-                  : {}),
-                // Desktop restarts forget the previous bearer token. Replace
-                // its session, including stale entries left by older versions.
-                replaceActiveForSubjectAndMethod:
-                  grant.method === "desktop-bootstrap" || desktopOwner,
-                client: sessionClient(requestMetadata, grant),
-              })
-              .pipe(
-                Effect.mapError(
-                  (cause) => new ServerAuthAuthenticatedAccessTokenIssueError({ cause }),
-                ),
-              );
-          }),
-        ),
-        Effect.flatMap((session) =>
-          DateTime.now.pipe(
-            Effect.map(
-              (now) =>
-                ({
-                  access_token: session.token,
-                  issued_token_type: AuthAccessTokenType,
-                  token_type: input?.proofKeyThumbprint ? "DPoP" : "Bearer",
-                  expires_in: Math.max(
-                    0,
-                    Math.floor(
-                      (session.expiresAt.epochMilliseconds - now.epochMilliseconds) / 1000,
+      return revocation.current.pipe(
+        Effect.flatMap((startedAt) =>
+          refuseCredentialByTeamRules(
+            credential,
+            requestMetadata.deviceType,
+            input?.overConnect,
+          ).pipe(
+            Effect.andThen(
+              resolveBootstrapGrant(credential, {
+                ...input,
+                ...(requestedScopes !== undefined ? { requestedScopes } : {}),
+              }),
+            ),
+            Effect.flatMap((grant) =>
+              Effect.gen(function* () {
+                yield* refuseFleetRedeemGrant(grant);
+                yield* refuseUnboundCoordinatorGrant(grant, input);
+                // A removed or denied key gets no session under a subject the gate
+                // exempts. A gated one (its own Connect sign-in) may ask again.
+                if (
+                  ConnectDeviceTrust.gatedDevice({ subject: grant.subject }) === null &&
+                  (yield* refuseTurnedAwayKey(input?.proofKeyThumbprint))
+                )
+                  return yield* new ServerAuthInvalidCredentialError({
+                    diagnostic: "device_not_approved",
+                    deviceRefusal: "device_not_approved",
+                  });
+                yield* refuseNewSessionByTeamRules({
+                  subject: grant.subject,
+                  deviceType: requestMetadata.deviceType,
+                  coordinator: grant.principal?.kind === "coordinator",
+                  overConnect: input?.overConnect,
+                });
+                if (
+                  grant.method === "one-time-token" &&
+                  !grant.principal &&
+                  grant.subject !== INTERNAL_ADMINISTRATIVE_BOOTSTRAP_SUBJECT
+                ) {
+                  return yield* new ServerAuthInvalidCredentialError({
+                    diagnostic: "device_reapproval_required",
+                  });
+                }
+                const grantedScopes =
+                  requestedScopes === undefined
+                    ? grant.scopes
+                    : [...new Set(requestedScopes)].filter((scope) => grant.scopes.includes(scope));
+                if (grantedScopes.length === 0) {
+                  return yield* new ServerAuthScopeNotGrantedError({});
+                }
+                // A voice-only login (1690) is only for a phone this machine approves now:
+                // a pairing credential minted before the phone was removed gets nothing.
+                if (
+                  EnvironmentAuthPolicy.isVoiceOnlyScopes(grantedScopes) &&
+                  !(yield* approvedProofKey(input?.proofKeyThumbprint))
+                ) {
+                  return yield* new ServerAuthInvalidCredentialError({
+                    diagnostic: "device_not_approved",
+                    deviceRefusal: "device_not_approved",
+                  });
+                }
+                // A bad or absent proof is no error: the session is the plain pairing it was.
+                const desktopOwner =
+                  input?.desktopOwnerProof !== undefined &&
+                  input.proofKeyThumbprint === undefined &&
+                  input.overConnect !== true &&
+                  grant.method === "one-time-token" &&
+                  grant.subject === "one-time-token" &&
+                  grant.principal?.kind !== "coordinator" &&
+                  grant.creatorDevice === undefined &&
+                  grantedScopes.includes(AuthAccessWriteScope) &&
+                  (yield* desktopOwnerProofAccepted(input.desktopOwnerProof));
+                return yield* revocation.issueIfUnrevoked(
+                  startedAt,
+                  sessions
+                    .issue({
+                      method: input?.proofKeyThumbprint
+                        ? "dpop-access-token"
+                        : "bearer-access-token",
+                      ...principalApproval(grant),
+                      subject: desktopOwner ? DESKTOP_OWNER_SUBJECT : grant.subject,
+                      scopes: grantedScopes,
+                      // Bound to the device that made the code: Remove ends it too (1327).
+                      ...(grant.creatorDevice === undefined
+                        ? {}
+                        : { boundDevice: grant.creatorDevice }),
+                      ...(input?.proofKeyThumbprint
+                        ? {
+                            proofKeyThumbprint: input.proofKeyThumbprint,
+                            ttl: EnvironmentAuthPolicy.dpopSessionTtl(grantedScopes),
+                          }
+                        : {}),
+                      // Desktop restarts forget the previous bearer token. Replace
+                      // its session, including stale entries left by older versions.
+                      replaceActiveForSubjectAndMethod:
+                        grant.method === "desktop-bootstrap" || desktopOwner,
+                      client: sessionClient(requestMetadata, grant),
+                    })
+                    .pipe(
+                      Effect.mapError(
+                        (cause) => new ServerAuthAuthenticatedAccessTokenIssueError({ cause }),
+                      ),
                     ),
-                  ),
-                  scope: encodeOAuthScope(session.scopes),
-                }) satisfies AuthAccessTokenResult,
+                  refusedAfterRevoke,
+                );
+              }),
+            ),
+            Effect.flatMap((session) =>
+              DateTime.now.pipe(
+                Effect.map(
+                  (now) =>
+                    ({
+                      access_token: session.token,
+                      issued_token_type: AuthAccessTokenType,
+                      token_type: input?.proofKeyThumbprint ? "DPoP" : "Bearer",
+                      expires_in: Math.max(
+                        0,
+                        Math.floor(
+                          (session.expiresAt.epochMilliseconds - now.epochMilliseconds) / 1000,
+                        ),
+                      ),
+                      scope: encodeOAuthScope(session.scopes),
+                    }) satisfies AuthAccessTokenResult,
+                ),
+              ),
             ),
           ),
         ),
         Effect.withSpan("EnvironmentAuth.exchangeBootstrapCredentialForAccessToken"),
       );
     };
+
+  /**
+   * Issues against `explicit`, else against the counter the asking request
+   * read before its credential was checked; outside a request it just issues.
+   */
+  const issueOrderedAgainstRevoke = <A, E, R, E2>(
+    explicit: number | undefined,
+    issue: Effect.Effect<A, E, R>,
+    refused: () => E2,
+  ): Effect.Effect<A, E | E2, R> =>
+    Effect.gen(function* () {
+      const startedAt = explicit ?? (yield* RequestRevocationEpoch);
+      return yield* startedAt === undefined
+        ? issue
+        : revocation.issueIfUnrevoked(startedAt, issue, refused);
+    });
+  const signedOutMidRequest = (what: string) =>
+    new Error(`Every other client was signed out while this ${what} was under way.`);
 
   const issuePairingCredentialForSubject = (input: {
     readonly scopes: ReadonlyArray<AuthEnvironmentScope>;
@@ -1282,8 +1369,10 @@ export const make = Effect.gen(function* () {
     readonly ttl?: Duration.Duration;
     readonly purpose?: "startup";
     readonly creatorDeviceKey?: string | undefined;
+    readonly revocationEpoch?: number | undefined;
   }) =>
     createPairingLink({
+      ...(input.revocationEpoch === undefined ? {} : { revocationEpoch: input.revocationEpoch }),
       scopes: input.scopes,
       subject: input.subject,
       ...principalApproval(input),
@@ -1317,16 +1406,20 @@ export const make = Effect.gen(function* () {
         return yield* new ServerAuthPairingLinkCreationError({
           cause: "The device asking is not approved here.",
         });
-      const issued = yield* bootstrapCredentials.issueOneTimeToken({
-        ...(creatorDevice === undefined ? {} : { creatorDevice }),
-        scopes: input?.scopes ?? AuthStandardClientScopes,
-        subject: input?.subject ?? "one-time-token",
-        ...principalApproval(input ?? {}),
-        ...(input?.ttl ? { ttl: input.ttl } : {}),
-        ...(input?.label ? { label: input.label } : {}),
-        ...(input?.proofKeyThumbprint ? { proofKeyThumbprint: input.proofKeyThumbprint } : {}),
-        ...(input?.purpose ? { purpose: input.purpose } : {}),
-      });
+      const issued = yield* issueOrderedAgainstRevoke(
+        input?.revocationEpoch,
+        bootstrapCredentials.issueOneTimeToken({
+          ...(creatorDevice === undefined ? {} : { creatorDevice }),
+          scopes: input?.scopes ?? AuthStandardClientScopes,
+          subject: input?.subject ?? "one-time-token",
+          ...principalApproval(input ?? {}),
+          ...(input?.ttl ? { ttl: input.ttl } : {}),
+          ...(input?.label ? { label: input.label } : {}),
+          ...(input?.proofKeyThumbprint ? { proofKeyThumbprint: input.proofKeyThumbprint } : {}),
+          ...(input?.purpose ? { purpose: input.purpose } : {}),
+        }),
+        () => signedOutMidRequest("request"),
+      );
       return {
         id: issued.id,
         credential: issued.credential,
@@ -1363,8 +1456,8 @@ export const make = Effect.gen(function* () {
       Effect.withSpan("EnvironmentAuth.revokePairingLink"),
     );
 
-  const issueSession: EnvironmentAuth["Service"]["issueSession"] = (input) =>
-    sessions
+  const issueSession: EnvironmentAuth["Service"]["issueSession"] = (input) => {
+    const issue = sessions
       .issue({
         subject: input?.subject ?? DEFAULT_SESSION_SUBJECT,
         ...(input?.principal
@@ -1395,12 +1488,28 @@ export const make = Effect.gen(function* () {
             }) satisfies IssuedBearerSession,
         ),
         Effect.mapError((cause) => new ServerAuthSessionTokenIssueError({ cause })),
-        Effect.withSpan("EnvironmentAuth.issueSession"),
       );
+    return issueOrderedAgainstRevoke(
+      input?.revocationEpoch,
+      issue,
+      () => new ServerAuthSessionTokenIssueError({ cause: signedOutMidRequest("sign-in") }),
+    ).pipe(Effect.withSpan("EnvironmentAuth.issueSession"));
+  };
 
   const consumeFleetRedemption: EnvironmentAuth["Service"]["consumeFleetRedemption"] = (
     credential,
   ) =>
+    // Read before the spend, as every exchange does: the session is issued in a second call.
+    revocation.current.pipe(
+      Effect.flatMap((revocationEpoch) =>
+        consumeFleetRedeemGrant(credential).pipe(
+          Effect.map((redeemed) => ({ ...redeemed, revocationEpoch })),
+        ),
+      ),
+      Effect.withSpan("EnvironmentAuth.consumeFleetRedemption"),
+    );
+
+  const consumeFleetRedeemGrant = (credential: string) =>
     bootstrapCredentials.consume(credential).pipe(
       Effect.mapError(toBootstrapExchangeError),
       Effect.flatMap(refuseRemovedCreator),
@@ -1427,7 +1536,6 @@ export const make = Effect.gen(function* () {
               }),
             );
       }),
-      Effect.withSpan("EnvironmentAuth.consumeFleetRedemption"),
     );
 
   const listSessions: EnvironmentAuth["Service"]["listSessions"] = () =>
@@ -1451,8 +1559,8 @@ export const make = Effect.gen(function* () {
       Effect.withSpan("EnvironmentAuth.revokeOtherSessionsExcept"),
     );
 
-  const issuePairingCredential: EnvironmentAuth["Service"]["issuePairingCredential"] = (input) =>
-    issuePairingCredentialForSubject({
+  const issuePairingCredential: EnvironmentAuth["Service"]["issuePairingCredential"] = (input) => {
+    const issue = issuePairingCredentialForSubject({
       scopes: input?.scopes ?? AuthStandardClientScopes,
       subject: "one-time-token",
       principalGeneration: input?.principalGeneration,
@@ -1469,7 +1577,11 @@ export const make = Effect.gen(function* () {
       ...(input?.creatorDeviceKey === undefined
         ? {}
         : { creatorDeviceKey: input.creatorDeviceKey }),
-    }).pipe(Effect.withSpan("EnvironmentAuth.issuePairingCredential"));
+      // createPairingLink orders the code against revoke-all.
+      ...(input?.revocationEpoch === undefined ? {} : { revocationEpoch: input.revocationEpoch }),
+    });
+    return issue.pipe(Effect.withSpan("EnvironmentAuth.issuePairingCredential"));
+  };
 
   const revokeDeviceCredentials: EnvironmentAuth["Service"]["revokeDeviceCredentials"] = (key) =>
     bootstrapCredentials.revokeByCreatorDevice(key).pipe(
@@ -1531,10 +1643,21 @@ export const make = Effect.gen(function* () {
       Option.isSome(binding) && binding.value.subject === "cloud-connect"
         ? binding.value.proofKeyThumbprint
         : null;
-    const revoked = yield* revokeSession(targetSessionId);
     if (connectProofKeyThumbprint === null) {
-      return { revoked, connectProofKeyThumbprint };
+      return { revoked: yield* revokeSession(targetSessionId), connectProofKeyThumbprint };
     }
+    // Before the owner hears "removed": the relay never tells this machine about
+    // its own removal, so this Mac forgets the phone here (1690). Approval goes
+    // first: if that write fails nothing has changed and a retry is safe, and no
+    // step after it can leave an approved phone with its sessions gone.
+    yield* deviceTrust
+      .remove(ConnectDeviceTrust.deviceKeyOfThumbprint(connectProofKeyThumbprint))
+      .pipe(Effect.mapError((cause) => new ServerAuthSessionRevocationError({ cause })));
+    // A code minted for its key before now can no longer be spent.
+    yield* bootstrapCredentials
+      .revokeByProofKey(connectProofKeyThumbprint)
+      .pipe(Effect.mapError((cause) => new ServerAuthPairingLinkRevocationError({ cause })));
+    const revoked = yield* revokeSession(targetSessionId);
     const revokedWithKey = yield* revokeSessionsByProofKeyThumbprints([connectProofKeyThumbprint]);
     return { revoked: revoked || revokedWithKey > 0, connectProofKeyThumbprint };
   });
@@ -1547,12 +1670,24 @@ export const make = Effect.gen(function* () {
         Effect.withSpan("EnvironmentAuth.revokeSessionsByProofKeyThumbprints"),
       );
 
+  // Every other way in ends with the sessions: codes not yet spent, and sign-ins under way.
   const revokeOtherClientSessions: EnvironmentAuth["Service"]["revokeOtherClientSessions"] = (
     currentSessionId,
   ) =>
-    revokeOtherSessionsExcept(currentSessionId).pipe(
-      Effect.withSpan("EnvironmentAuth.revokeOtherClientSessions"),
-    );
+    revocation
+      .revokeAll(
+        revokeOtherSessionsExcept(currentSessionId).pipe(
+          Effect.tap(() => revokeUnspentPairingLinks),
+        ),
+      )
+      .pipe(Effect.withSpan("EnvironmentAuth.revokeOtherClientSessions"));
+
+  const revokeUnspentPairingLinks = bootstrapCredentials.listActive().pipe(
+    Effect.flatMap((links) =>
+      Effect.forEach(links, (link) => bootstrapCredentials.revoke(link.id), { discard: true }),
+    ),
+    Effect.mapError((cause) => new ServerAuthPairingLinkRevocationError({ cause })),
+  );
 
   const issueStartupPairingUrl: EnvironmentAuth["Service"]["issueStartupPairingUrl"] = (baseUrl) =>
     issueStartupPairingCredential().pipe(
@@ -1587,7 +1722,13 @@ export const make = Effect.gen(function* () {
   const authenticateHttpRequest: EnvironmentAuth["Service"]["authenticateHttpRequest"] = (
     request,
   ) =>
-    authenticateSameOriginRequest(request).pipe(
+    // Read first: what the request mints is refused if a revoke-all comes after.
+    revocation.current.pipe(
+      Effect.flatMap((revocationEpoch) =>
+        authenticateSameOriginRequest(request).pipe(
+          Effect.map((session) => ({ ...session, revocationEpoch })),
+        ),
+      ),
       Effect.withSpan("EnvironmentAuth.authenticateHttpRequest"),
     );
 
@@ -1636,11 +1777,17 @@ export const make = Effect.gen(function* () {
   // Browser-cookie sockets end at expiry because re-pairing replaces the session.
   // Relay/mobile/hosted clients renew hourly DPoP tokens, and desktop clients cache
   // bearers. Their sockets end on revoke or replacement; reconnect needs a valid token.
+  // A locked phone's voice login (1690 D-09) cannot renew, so its socket ends at
+  // its 7-day expiry too, not only on revoke.
   const watchSessionEnd: EnvironmentAuth["Service"]["watchSessionEnd"] = (session) =>
     sessions
       .watchEnd({
         sessionId: session.sessionId,
-        expiresAt: session.method === "browser-session-cookie" ? session.expiresAt : undefined,
+        expiresAt:
+          session.method === "browser-session-cookie" ||
+          (session.scopes !== undefined && EnvironmentAuthPolicy.isVoiceOnlyScopes(session.scopes))
+            ? session.expiresAt
+            : undefined,
       })
       .pipe(
         Effect.map((ended) => {
@@ -1689,7 +1836,7 @@ export const make = Effect.gen(function* () {
           expectedThumbprint: session.proofKeyThumbprint,
           expectedAccessToken: token,
         }).pipe(
-          Effect.provideService(ServerSecretStore.ServerSecretStore, secretStore),
+          Effect.provideService(DpopReplayStore.DpopReplayStore, dpopReplayStore),
           Effect.provideService(Crypto.Crypto, crypto),
           Effect.as(session),
         );
@@ -1730,6 +1877,12 @@ export const make = Effect.gen(function* () {
   const issueRefused = (message: string) =>
     Effect.fail(new ServerAuthSessionTokenIssueError({ cause: new Error(message) }));
 
+  /** Whether this machine approves the device holding this proof key now. */
+  const approvedProofKey = (proofKeyThumbprint: string | undefined) =>
+    proofKeyThumbprint === undefined || proofKeyThumbprint.trim() === ""
+      ? Effect.succeed(false)
+      : deviceTrust.isApproved(ConnectDeviceTrust.deviceKeyOfThumbprint(proofKeyThumbprint));
+
   /** A key this machine removed or denied gets no new session, whatever its subject (1327). */
   const refuseTurnedAwayKey = (proofKeyThumbprint: string | undefined) =>
     proofKeyThumbprint === undefined || proofKeyThumbprint.trim() === ""
@@ -1745,7 +1898,7 @@ export const make = Effect.gen(function* () {
         input.deviceKey === undefined ? undefined : yield* deviceTrust.bindingFor(input.deviceKey);
       if (binding === null)
         return yield* issueRefused("The approving device is not approved here.");
-      const issued = yield* sessions
+      const issue = sessions
         .issue({
           ...principalApproval(input),
           subject: MCP_CLIENT_SUBJECT,
@@ -1758,6 +1911,11 @@ export const make = Effect.gen(function* () {
           ...(binding === undefined ? {} : { boundDevice: binding }),
         })
         .pipe(Effect.mapError((cause) => new ServerAuthSessionTokenIssueError({ cause })));
+      const issued = yield* issueOrderedAgainstRevoke(
+        input.revocationEpoch,
+        issue,
+        () => new ServerAuthSessionTokenIssueError({ cause: signedOutMidRequest("sign-in") }),
+      );
       // Noted so Remove ends it at once; its claims refuse it either way.
       if (binding !== undefined)
         yield* deviceTrust.trackCredential({
@@ -1870,6 +2028,7 @@ export const make = Effect.gen(function* () {
     revokeClientSession,
     revokeSessionsByProofKeyThumbprints,
     revokeOtherClientSessions,
+    revocationEpoch: revocation.current,
     authenticateHttpRequest,
     authenticateWebSocketUpgrade,
     watchSessionEnd,
@@ -1881,7 +2040,7 @@ export const make = Effect.gen(function* () {
     consumeMcpApprovalCode,
     verifyRequestProof: (request) =>
       verifyRequestDpopProof({ request }).pipe(
-        Effect.provideService(ServerSecretStore.ServerSecretStore, secretStore),
+        Effect.provideService(DpopReplayStore.DpopReplayStore, dpopReplayStore),
         Effect.provideService(Crypto.Crypto, crypto),
         Effect.withSpan("EnvironmentAuth.verifyRequestProof"),
       ),
@@ -1908,7 +2067,7 @@ export class StaticMcpTokenInputError extends Schema.TaggedError<StaticMcpTokenI
  * `mcp` tool, n8n, a bot). It carries its own device principal, so work
  * grants bind it like any signed-in agent, and it is listed and revoked with
  * the other MCP clients. Never key-bound, and not a machine's grant, so it is
- * accepted over SpecWithCode Connect within its access ceiling. The token is
+ * accepted over Persi Connect within its access ceiling. The token is
  * returned once and never logged.
  */
 export const mintStaticMcpClientToken = Effect.fn("EnvironmentAuth.mintStaticMcpClientToken")(
@@ -1920,6 +2079,8 @@ export const mintStaticMcpClientToken = Effect.fn("EnvironmentAuth.mintStaticMcp
       readonly ttl?: Duration.Duration | undefined;
       /** The approved device asking: the token stays gated by that device. */
       readonly deviceKey?: string | undefined;
+      /** The asking request's `RequestRevocationEpoch`: a revoke-all since refuses the token. */
+      readonly revocationEpoch?: number | undefined;
     },
   ) {
     const label = input.label.trim();
@@ -1951,6 +2112,7 @@ export const mintStaticMcpClientToken = Effect.fn("EnvironmentAuth.mintStaticMcp
       client: { label, deviceType: "bot" },
       ttl,
       ...(input.deviceKey === undefined ? {} : { deviceKey: input.deviceKey }),
+      ...(input.revocationEpoch === undefined ? {} : { revocationEpoch: input.revocationEpoch }),
     });
     yield* Effect.logInfo("Issued a static MCP client token.", {
       sessionId: issued.sessionId,
@@ -1971,6 +2133,7 @@ export const mintStaticMcpClientToken = Effect.fn("EnvironmentAuth.mintStaticMcp
 export const layer = Layer.effect(EnvironmentAuth, make).pipe(
   // The device gate's store; merged so CloudLink and the settings routes share it.
   Layer.provideMerge(ConnectDeviceTrust.layer),
+  Layer.provideMerge(DpopReplayStore.layer),
   Layer.provideMerge(PairingGrantStore.layer),
   Layer.provideMerge(SessionStore.layer),
   Layer.provideMerge(EnvironmentAuthPolicy.layer),

@@ -116,7 +116,7 @@ export const stallMs = ({ delayMaxNs, activeMs }: EventLoopReadings) => {
 /**
  * Samples event loop health every 10 s and records a `server.eventLoop.stall` span
  * with a warning when the longest stall since the previous sample exceeded 2 s, so stalls land in
- * the local trace file and Settings > Diagnostics without OTLP. Takes the sampler
+ * the local trace file and Settings > Machines > Updates > Diagnostics without OTLP. Takes the sampler
  * so tests can inject readings.
  */
 export const layerWith = (

@@ -31,18 +31,6 @@ const palette: MaterialYouPalette = {
 };
 
 describe("Material You system colors", () => {
-  it.each(["light", "dark"] as const)(
-    "uses the system surface for the Android frame in %s",
-    (appearance) => {
-      const variables = materialYouPaletteToMobileThemeVariables(
-        palette,
-        appearance,
-        getMobileThemeRuntimeVariables("material-you", appearance, "android"),
-      );
-      expect(variables["--color-header"]).toBe(palette.surfaceContainerHigh);
-    },
-  );
-
   it("overrides the selected theme without mutating its base variables", () => {
     const base = getMobileThemeRuntimeVariables("studio-code", "dark", "android");
     const snapshot = { ...base };

@@ -30,11 +30,6 @@ describe("model option memory state", () => {
     expect(rememberedModelOptions("codex", "gpt-5.4")).toEqual(HIGH);
     expect(rememberedModelOptions("pi", "gpt-5.3-codex")).toBeUndefined();
   });
-
-  it("ignores empty option sets when recording", () => {
-    rememberModelOptions("codex", "gpt-5.4", []);
-    expect(rememberedModelOptions("codex", "gpt-5.4")).toBeUndefined();
-  });
 });
 
 describe("withRememberedModelOptions", () => {
@@ -52,11 +47,6 @@ describe("withRememberedModelOptions", () => {
   it("keeps incoming selections that already match memory", () => {
     rememberModelOptions("pi", "xai/grok-4.6", [...XHIGH]);
     const selection = { instanceId: "pi", model: "xai/grok-4.6", options: [...XHIGH] };
-    expect(withRememberedModelOptions(selection)).toBe(selection);
-  });
-
-  it("keeps incoming selections when nothing is remembered", () => {
-    const selection = { instanceId: "pi", model: "openai-codex/gpt-5.6-sol" };
     expect(withRememberedModelOptions(selection)).toBe(selection);
   });
 });

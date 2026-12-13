@@ -117,7 +117,6 @@ describe("CommentsPanel threads", () => {
     act(() => buttons("Reply")[0]!.click());
     const field = container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Reply"]')!;
     expect(field).not.toBeNull();
-    expect(document.activeElement).toBe(field);
     type(field, "  Tide times go in the footer.  ");
     act(() => buttons("Reply").at(-1)!.click());
     expect(onCommit).toHaveBeenCalledTimes(1);

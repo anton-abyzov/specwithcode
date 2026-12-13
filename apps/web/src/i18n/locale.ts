@@ -122,6 +122,94 @@ function notify() {
   for (const listener of listeners) listener();
 }
 
+/** Starts fetching a language's text, or returns null when it is already loaded. */
+export type LocaleCatalogLoader = (locale: Locale) => Promise<void> | null;
+
+let loadCatalog: LocaleCatalogLoader = () => null;
+// The newest switch; an older one that finishes later changes nothing.
+let localeRequest = 0;
+let switching = false;
+let readyWaiters: Array<() => void> = [];
+
+function releaseReadyWaiters() {
+  const waiters = readyWaiters;
+  readyWaiters = [];
+  for (const resolve of waiters) resolve();
+}
+
+function commitLocale(next: Locale) {
+  current = next;
+  applyDocumentLanguage(current);
+  notify();
+}
+
+/**
+ * Show `next` once all its text is loaded. Until then the screen keeps the
+ * language it shows, so a switch never paints a half-translated page. A
+ * language that fails to load leaves that language in place.
+ */
+function switchLocale(next: Locale, pending: Promise<void> | null = loadCatalog(next)) {
+  const request = ++localeRequest;
+  if (pending === null) {
+    switching = false;
+    commitLocale(next);
+    releaseReadyWaiters();
+    return;
+  }
+  switching = true;
+  // The preference itself changed now; listeners of the language see it on commit.
+  notify();
+  pending.then(
+    () => {
+      if (request !== localeRequest) return;
+      switching = false;
+      commitLocale(next);
+      releaseReadyWaiters();
+    },
+    (error: unknown) => {
+      console.warn(`Could not load the ${next} interface text.`, error);
+      if (request !== localeRequest) return;
+      switching = false;
+      releaseReadyWaiters();
+    },
+  );
+}
+
+/**
+ * Called once by the i18n module with the function that loads a language's
+ * catalogs. The language on screen starts as English until its own text has
+ * loaded, so a slow or failed download can only ever show English.
+ */
+export function registerLocaleCatalogLoader(loader: LocaleCatalogLoader) {
+  loadCatalog = loader;
+  const target = current;
+  const pending = loader(target);
+  if (pending !== null) {
+    current = DEFAULT_LOCALE;
+    applyDocumentLanguage(current);
+  }
+  switchLocale(target, pending);
+}
+
+/**
+ * Resolves when no language switch is in flight: the newest one has loaded or
+ * failed. A newer choice made meanwhile settles it too. With `limitMs`, it
+ * resolves after that long at the latest; the switch still applies when its
+ * text arrives.
+ */
+export function whenLocaleReady(limitMs?: number): Promise<void> {
+  if (!switching) return Promise.resolve();
+  return new Promise((resolve) => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const done = () => {
+      if (timer !== undefined) clearTimeout(timer);
+      resolve();
+    };
+    readyWaiters.push(done);
+    if (limitMs !== undefined) timer = setTimeout(done, limitMs);
+  });
+}
+
 export function getLocalePreference(): LocalePreference {
   return preference;
 }
@@ -138,9 +226,7 @@ export function setLocalePreference(next: LocalePreference) {
   } catch {
     // Private windows can refuse storage; the choice still applies until reload.
   }
-  current = resolveLocale(next, browserLanguages());
-  applyDocumentLanguage(current);
-  notify();
+  switchLocale(resolveLocale(next, browserLanguages()));
 }
 
 export function subscribeLocale(listener: () => void): () => void {
@@ -153,14 +239,10 @@ if (typeof window !== "undefined") {
   window.addEventListener("storage", (event) => {
     if (event.key !== LOCALE_STORAGE_KEY) return;
     preference = readStoredPreference();
-    current = resolveLocale(preference, browserLanguages());
-    applyDocumentLanguage(current);
-    notify();
+    switchLocale(resolveLocale(preference, browserLanguages()));
   });
   window.addEventListener("languagechange", () => {
     if (preference !== "system") return;
-    current = resolveLocale(preference, browserLanguages());
-    applyDocumentLanguage(current);
-    notify();
+    switchLocale(resolveLocale(preference, browserLanguages()));
   });
 }

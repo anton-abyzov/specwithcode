@@ -42,12 +42,13 @@ export const StorageCleanupSettings = Schema.Struct({
   /**
    * Folders in `<identity>/scratch` that nothing uses and nothing changed in
    * for this many days are deleted. Agents leave probes and run logs there and
-   * nothing else ever removed them (10 GB on one Mac). Off (null) until the
-   * user turns it on: the folder also holds Scratch chats' own folders, which
-   * nothing can recreate, and removal copies nothing, so an upgrade never
-   * starts deleting them on its own.
+   * nothing else ever removed them (10 GB on one Mac). On (14 days) by
+   * default: the folder also holds Scratch chats' own folders, which nothing
+   * can recreate, so an old folder holding media, more than 500 MB, or Git
+   * work that exists nowhere else is only offered for removal, never deleted
+   * (see `homeUsage/scratchOffers.ts` in the server). Null turns it off.
    */
-  scratchAfterDays: ScratchRetentionDays.pipe(Schema.withDecodingDefault(Effect.succeed(null))),
+  scratchAfterDays: ScratchRetentionDays.pipe(Schema.withDecodingDefault(Effect.succeed(14))),
   /**
    * Remove review and scratch clones of registered projects' repositories once
    * their work is merged, hourly, and only when the clone is clean, has

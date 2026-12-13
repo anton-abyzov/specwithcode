@@ -9,6 +9,7 @@ public enum ShellSummaries {
     public var environmentId: String
     public var label: String
     public var online: Bool
+    public var canOperate: Bool
     /// Not online yet, but still on its first attempt inside the connecting
     /// grace: rows read "connecting", not offline or unknown.
     public var settling: Bool
@@ -24,9 +25,10 @@ public enum ShellSummaries {
     public var lastSeenAt: Date?
     public var providers: [ServerProviderSummary]
 
-    public init(environmentId: String, label: String, online: Bool, settling: Bool = false, snapshot: ShellSnapshot?, projectOrder: SidebarProjectOrder? = nil, scratchWorkspaceRoot: String? = nil, nickname: String? = nil, lastSeenAt: Date? = nil, providers: [ServerProviderSummary] = []) {
+    public init(environmentId: String, label: String, online: Bool, canOperate: Bool = true, settling: Bool = false, snapshot: ShellSnapshot?, projectOrder: SidebarProjectOrder? = nil, scratchWorkspaceRoot: String? = nil, nickname: String? = nil, lastSeenAt: Date? = nil, providers: [ServerProviderSummary] = []) {
       self.environmentId = environmentId
       self.label = label
+      self.canOperate = canOperate
       self.online = online
       self.settling = !online && settling
       self.snapshot = snapshot
@@ -44,8 +46,8 @@ public enum ShellSummaries {
 
   public struct Output: Sendable, Hashable {
     public var aide: ProjectSummary?
-    /// Every machine's live Percy (one seat per machine), `aide` first, then
-    /// by machine name. The phone lists each so any machine's can be opened.
+    /// Persi's rows, `aide` first: one for the seats machines linked, then one
+    /// per assistant that is not linked, by machine name (see `AideLink`).
     public var aideSeats: [ProjectSummary] = []
     public var projects: [ProjectSummary]
     public var threadsByProject: [ProjectRef: [ThreadSummary]]
@@ -58,13 +60,14 @@ public enum ShellSummaries {
   ///   - names: Labels of machines the phone knows only from the main
   ///     machine's roster, so a thread running there still shows its name.
   ///   - nicknames: The user's nicknames by environment id, for every machine.
+  ///   - colors: Each known machine's color by environment id.
   ///   - home: Machines whose projects are listed, as the desktop app lists
   ///     its own machine's (see `listedMachines`). Empty lists every machine.
-  ///   - includeAide: False hides Percy: no `aide`, and its chats are left out
+  ///   - includeAide: False hides Persi: no `aide`, and its chats are left out
   ///     of recents and `threadsByProject`. Nothing on the machines changes.
   ///   - cache: Each machine's rows from the previous build, reused for a
   ///     machine whose rows would come out the same.
-  public static func build(_ machines: [Machine], names: [String: String] = [:], nicknames: [String: String] = [:], home: Set<String> = [], includeAide: Bool = true, cache: Cache? = nil) -> Output {
+  public static func build(_ machines: [Machine], names: [String: String] = [:], nicknames: [String: String] = [:], colors: [String: MachineColor] = [:], home: Set<String> = [], includeAide: Bool = true, cache: Cache? = nil) -> Output {
     let known = machines.map { machine in
       var machine = machine
       if machine.nickname == nil { machine.nickname = nicknames[machine.environmentId] }
@@ -81,9 +84,9 @@ public enum ShellSummaries {
       .compactMap(\.projectOrder)
       .first { !$0.pinned.isEmpty || !$0.unpinned.isEmpty }
     // Every known machine still names threads that run on it.
-    let directory = Directory(machines: known, names: names, nicknames: nicknames)
+    let directory = Directory(machines: known, names: names, nicknames: nicknames, colors: colors)
     let listed = Set(ordered.flatMap { machine in (machine.snapshot?.threads ?? []).map { "\(machine.environmentId)/\($0.id)" } })
-    var aides: [ProjectSummary] = []
+    var seats: [AideLink.Seat] = []
     var projects: [ProjectSummary] = []
     var copies: [LinkedCopy] = []
     var threadsByProject: [ProjectRef: [ThreadSummary]] = [:]
@@ -102,7 +105,7 @@ public enum ShellSummaries {
         threadsByProject[ref] = threads
         var summary = projectSummary(project, environmentId: machine.environmentId, machineLabel: machine.displayName, machineOnline: machine.online, machineSettling: machine.settling, threads: threads)
         if project.isPersonal {
-          aides.append(summary)
+          seats.append(AideLink.Seat(project: project, summary: summary, threads: threads, lastSeenAt: machine.lastSeenAt, canOperate: machine.canOperate, listed: true))
         } else if isScratch(project, scratchWorkspaceRoot: machine.scratchWorkspaceRoot) {
           // Its chats are listed under recents; the project is never a row, as on the web.
           continue
@@ -114,12 +117,10 @@ public enum ShellSummaries {
       }
     }
 
-    // Percy is private to its machine, so it may live on one the desktop does
-    // not list (another person's home Mac, a worker no project links to).
-    // Those machines are searched too, after the listed ones, so the phone
-    // never offers to set up a second Percy.
-    var others: [ProjectSummary] = []
-    var otherThreads: [ProjectRef: [ThreadSummary]] = [:]
+    // A machine the desktop does not list (another person's home Mac, a worker
+    // no project links to) may still hold Persi. Those machines are searched
+    // too, after the listed ones, so the phone never offers to set up a second
+    // Persi and a linked seat there joins its row.
     if includeAide {
       for machine in known where !listedIds.contains(machine.environmentId) {
         guard let snapshot = machine.snapshot else { continue }
@@ -127,31 +128,20 @@ public enum ShellSummaries {
         guard !personalIds.isEmpty else { continue }
         let byProject = topLevelThreads(on: machine, directory: directory, listed: listed, filter: .only(personalIds), cache: cache)
         for project in snapshot.projects where personalIds.contains(project.id) {
-          let ref = ProjectRef(environmentId: machine.environmentId, projectId: project.id)
           let threads = sortThreads(byProject[project.id] ?? [])
-          otherThreads[ref] = threads
-          others.append(projectSummary(project, environmentId: machine.environmentId, machineLabel: machine.displayName, machineOnline: machine.online, machineSettling: machine.settling, threads: threads))
+          let summary = projectSummary(project, environmentId: machine.environmentId, machineLabel: machine.displayName, machineOnline: machine.online, machineSettling: machine.settling, threads: threads)
+          seats.append(AideLink.Seat(project: project, summary: summary, threads: threads, lastSeenAt: machine.lastSeenAt, canOperate: machine.canOperate, listed: false))
         }
       }
     }
-    // An active Percy beats an archived one, then a listed machine's beats
-    // another's, then the lowest environment id wins (machines are visited in
-    // that order), as the web's findPersonalAssistant.
-    let aide = aides.first { !$0.archived } ?? others.first { !$0.archived } ?? aides.first ?? others.first
-    // Each listed machine's live seat is offered, so its chats come along too.
-    // A machine the desktop does not list (another person's, a bare worker)
-    // only shows its Percy when that is the chosen one, as before.
-    let seats = aides.filter { !$0.archived }
-    let aideSeats = (aide.map { [$0] } ?? []) + seats.filter { $0.ref != aide?.ref }.sorted {
-      $0.machineLabel.localizedStandardCompare($1.machineLabel) == .orderedAscending
-    }
-    for seat in aideSeats {
-      guard let threads = otherThreads[seat.ref] else { continue }
-      threadsByProject[seat.ref] = threads
-      all += threads
-    }
+    // Linked seats are one Persi; the rest keep a row each (see `AideLink`).
+    let percy = AideLink.rows(seats, machines: known)
+    for (ref, threads) in percy.threads { threadsByProject[ref] = threads }
+    // A shown seat on a machine the desktop does not list brings its chats along.
+    for seat in seats where !seat.listed && percy.threads[seat.ref] != nil { all += seat.threads }
 
     var ranks: [ProjectRef: ProjectOrdering.Rank] = [:]
+    let unreached = Dictionary(known.filter { $0.snapshot == nil }.map { ($0.environmentId, $0) }, uniquingKeysWith: { first, _ in first })
     for group in sameProjectGroups(copies) {
       // A linked project is one row under its logical key alone, apart from
       // unlinked checkouts of its repository.
@@ -162,7 +152,7 @@ public enum ShellSummaries {
         ranks[group[0].summary.ref] = rank
         continue
       }
-      let merged = merge(group)
+      let merged = merge(group, unreached: unreached)
       projects.append(merged.summary)
       ranks[merged.summary.ref] = rank
       for member in group { threadsByProject[member.summary.ref] = merged.threads }
@@ -180,7 +170,7 @@ public enum ShellSummaries {
       return ($0.ref.environmentId, $0.ref.threadId) < ($1.ref.environmentId, $1.ref.threadId)
     }.prefix(recentLimit))
     cache?.finish()
-    return Output(aide: aide, aideSeats: aideSeats.filter { !$0.archived }, projects: projects, threadsByProject: threadsByProject, recentThreads: recent)
+    return Output(aide: percy.aide, aideSeats: percy.rows, projects: projects, threadsByProject: threadsByProject, recentThreads: recent)
   }
 
   // MARK: - Machines
@@ -319,11 +309,13 @@ public enum ShellSummaries {
     var machines: [String: Peer]
     var names: [String: String]
     var nicknames: [String: String]
+    var colors: [String: MachineColor]
 
-    init(machines: [Machine], names: [String: String], nicknames: [String: String] = [:]) {
+    init(machines: [Machine], names: [String: String], nicknames: [String: String] = [:], colors: [String: MachineColor] = [:]) {
       self.machines = Dictionary(machines.map { ($0.environmentId, Peer(displayName: $0.displayName, online: $0.online || $0.settling, lastSeenAt: $0.online ? nil : $0.lastSeenAt)) }, uniquingKeysWith: { first, _ in first })
       self.names = names
       self.nicknames = nicknames
+      self.colors = colors
     }
 
     func name(_ environmentId: String, reported: String? = nil) -> String {
@@ -346,6 +338,8 @@ public enum ShellSummaries {
     let execution = thread.executionMachineId ?? handoff?.environmentId ?? owner
     let executionName = directory.name(execution, reported: thread.executionMachineLabel ?? handoff?.machineLabel)
     var placement = ThreadPlacement(owner: directory.name(owner), runsOn: execution == owner ? nil : executionName)
+    placement.ownerColor = directory.colors[owner]
+    placement.runsOnColor = execution == owner ? nil : directory.colors[execution]
     if !machine.online && !machine.settling {
       placement.unknown = .init(machine: machine.displayName, lastSeenAt: machine.lastSeenAt)
     } else if thread.executionState == .unknown || (execution != machine.environmentId && directory.isOnline(execution) == false) {
@@ -445,7 +439,7 @@ public enum ShellSummaries {
   /// opens the member whose coordinator is active, chosen as the web's
   /// `logicalCoordinator` does; without one, the online linked copy with the
   /// most recent thread.
-  static func merge(_ copies: [LinkedCopy]) -> (summary: ProjectSummary, threads: [ThreadSummary]) {
+  static func merge(_ copies: [LinkedCopy], unreached: [String: Machine]) -> (summary: ProjectSummary, threads: [ThreadSummary]) {
     // The row's linked project: the one most of its copies share. Copies of the same
     // folder that were never linked sit in the row without being linked to it.
     let logicalIds = copies.compactMap { $0.project.workspaceSettings?.logicalProject?.id }
@@ -472,6 +466,17 @@ public enum ShellSummaries {
     var summary = primary.summary
     summary.title = groupLabel(copies, primary: primary, logicalId: logicalId)
     summary.members = members
+    var represented = Set(members.map { $0.ref.environmentId })
+    for copy in linkedCopies {
+      for entry in copy.project.workspaceSettings?.logicalProject?.members ?? [] {
+        guard let machine = unreached[entry.environmentId], represented.insert(entry.environmentId).inserted else { continue }
+        var member = ProjectMember(ref: ProjectRef(environmentId: entry.environmentId, projectId: entry.projectId),
+                                   machineLabel: machine.displayName, machineOnline: false)
+        member.isUnreached = true
+        member.machineSettling = machine.settling
+        summary.members.append(member)
+      }
+    }
     summary.logicalProjectId = logicalId
     let here = primary.summary.ref.environmentId
     var named = Set([here])
@@ -569,7 +574,7 @@ public enum ShellSummaries {
   // MARK: - Threads
 
   public static func activity(_ thread: ThreadShell) -> ThreadActivity {
-    if thread.pendingRuntimeRequest != nil || thread.hasActionableProposedPlan { return .needsYou }
+    if ThreadAttention.personRequest(thread) != nil || (!thread.isSettled && thread.hasActionableProposedPlan) { return .needsYou }
     if thread.status.isWorking || thread.activityRunStatus?.isWorking == true { return .working }
     if thread.status == .failed { return .failed }
     return .idle
@@ -584,17 +589,19 @@ public enum ShellSummaries {
   static func preview(_ thread: ThreadShell, attention: ThreadAttention.Attention) -> String? {
     switch activity(thread) {
     case .needsYou:
-      if thread.pendingRuntimeRequest == nil { return "Plan ready" }
-      if let request = thread.pendingRuntimeRequest, request.isAccessRequest {
+      guard let request = ThreadAttention.personRequest(thread) else { return "Plan ready" }
+      if request.isAccessRequest {
         return AccessRequestCopy.waitingSubtitle(request.access?.subjects.map(\.copyName) ?? [])
       }
-      if thread.pendingRuntimeRequest?.kind.isUserInput == true { return "Answer needed" }
-      return thread.pendingRuntimeRequest?.kind == .authRefresh ? "Sign-in needed" : "Approval requested"
+      if request.kind.isUserInput { return "Answer needed" }
+      return request.kind == .authRefresh ? "Sign-in needed" : "Approval requested"
     case .working:
       if let wait = attention.dependencyWait { return wait }
-      if let label = thread.activeWork?.label, !label.isEmpty { return oneLine(label) }
+      if let work = thread.activeWork { return work.phrase }
     case .failed:
-      if let error = thread.lastError, !error.isEmpty { return oneLine(error) }
+      if attention.needsReply { return "Reply needed" }
+      if let error = thread.lastError.map({ oneLine($0) }), !error.isEmpty { return error }
+      if thread.lastErrorClass == .usageLimit { return "Usage limit reached" }
     case .idle:
       if attention.needsReply { return "Reply needed" }
       if (thread.heldQueuedCount ?? 0) > 0 { return "Queue held" }
@@ -608,6 +615,7 @@ public enum ShellSummaries {
   public static func threadSummary(_ thread: ThreadShell, environmentId: String, projectTitle: String?, machineLabel: String, machineOnline: Bool, machineSettling: Bool = false, providers: [ServerProviderSummary] = []) -> ThreadSummary {
     let activity = activity(thread)
     let attention = ThreadAttention.attention(thread)
+    let limitStop = activity == .failed && ThreadAttention.usageLimitStop(thread, environmentId: environmentId)
     let working = activity == .working || activity == .needsYou
     var summary = ThreadSummary(
       ref: ThreadRef(environmentId: environmentId, threadId: thread.id),
@@ -619,19 +627,20 @@ public enum ShellSummaries {
       updatedAt: thread.updatedAt,
       workStartedAt: working ? (thread.activityRunStartedAt ?? thread.latestRunStartedAt) : nil,
       isPinned: thread.isPinned,
-      isResolved: thread.isSettled,
+      isResolved: thread.isSettled && activity != .needsYou && !limitStop,
       isUnread: thread.isUnread,
       machineLabel: machineLabel,
       machineOnline: machineOnline,
       planProgress: thread.planProgress.flatMap { $0.total > 0 ? PlanProgress(completed: $0.completed, total: $0.total) : nil },
       activityAt: [thread.createdAt, thread.latestRunRequestedAt, thread.latestUserMessageAt].compactMap { $0 }.max(),
       identity: ThreadIdentity(selection: thread.modelIdentity?.current ?? thread.modelSelection, providers: providers),
-      waitsOnUser: (thread.heldQueuedCount ?? 0) > 0 || attention.needsReply
+      waitsOnUser: attention.needsReply || limitStop
     )
     summary.machineSettling = machineSettling
+    if activity == .working, attention.dependencyWait == nil { summary.stepStartedAt = thread.activeWork?.startedAt }
     summary.isDone = thread.status == .completed
     summary.waitReason = attention.dependencyWait
-    summary.asksForAccess = thread.pendingRuntimeRequest?.isAccessRequest == true
+    summary.asksForAccess = ThreadAttention.personRequest(thread)?.isAccessRequest == true
     summary.traits = traits(thread.modelSelection, providers: providers)
     summary.modelChoices = ModelChoice.available(providers: providers, current: thread.modelSelection)
     summary.modelSelection = thread.modelSelection
@@ -657,7 +666,7 @@ public enum ShellSummaries {
     let title = project.displayTitle.trimmingCharacters(in: .whitespacesAndNewlines)
     var summary = ProjectSummary(
       ref: ProjectRef(environmentId: environmentId, projectId: project.id),
-      title: title.isEmpty ? (personal ? "Percy" : "Project") : title,
+      title: title.isEmpty ? (personal ? "Persi" : "Project") : title,
       icon: icon(project.projectIcon ?? (personal ? .personalAssistant : nil)),
       kind: personal ? .personal : .code,
       machineLabel: machineLabel,
@@ -796,7 +805,7 @@ public enum ProjectPinning {
   }
 }
 
-/// Which thread a project's or Percy's chat shows.
+/// Which thread a project's or Persi's chat shows.
 public enum CoordinatorRouting {
   public enum Resolution: Hashable, Sendable {
     /// The project names its coordinator thread.

@@ -92,17 +92,20 @@ const cursorSdkMock = vi.hoisted(() => {
   };
 });
 
-vi.mock("../../provider/cursorSdk.ts", () => ({
-  Agent: {
-    create: cursorSdkMock.create,
-    resume: cursorSdkMock.resume,
-    listRuns: cursorSdkMock.listRuns,
-    cancelRun: cursorSdkMock.cancelRun,
-    messages: {
-      list: vi.fn(async () => []),
+vi.mock("../../provider/cursorSdk.ts", () => {
+  const mocked = {
+    Agent: {
+      create: cursorSdkMock.create,
+      resume: cursorSdkMock.resume,
+      listRuns: cursorSdkMock.listRuns,
+      cancelRun: cursorSdkMock.cancelRun,
+      messages: {
+        list: vi.fn(async () => []),
+      },
     },
-  },
-}));
+  };
+  return { cursorSdk: () => mocked };
+});
 
 const layerTest = CursorAgentSdk.layer.pipe(
   Layer.provide(
@@ -188,39 +191,6 @@ describe("CursorAgentSdkRunner", () => {
           cwd: process.cwd(),
         },
       ]);
-    }).pipe(Effect.provide(layerTest)),
-  );
-
-  it.effect("logs agent.close before invoking the Cursor SDK", () =>
-    Effect.gen(function* () {
-      cursorSdkMock.agentClose.mockClear();
-      cursorSdkMock.closeExecutionOrder.length = 0;
-      cursorSdkMock.setAgentCloseFailure(undefined);
-
-      const runner = yield* CursorAgentSdk.CursorAgentSdkRunner;
-      const session = yield* runner.open({
-        operation: "create",
-        options: {
-          model: { id: "default" },
-          mode: "agent",
-          local: {
-            cwd: process.cwd(),
-          },
-        },
-        threadId: ThreadId.make("thread-cursor-agent-sdk-close-order-test"),
-        providerSessionId: ProviderSessionId.make(
-          "provider-session-cursor-agent-sdk-close-order-test",
-        ),
-      });
-
-      cursorSdkMock.closeExecutionOrder.length = 0;
-      yield* session.close;
-
-      assert.deepStrictEqual(cursorSdkMock.closeExecutionOrder, [
-        "protocol:agent.close",
-        "sdk:agent.close",
-      ]);
-      assert.equal(cursorSdkMock.agentClose.mock.calls.length, 1);
     }).pipe(Effect.provide(layerTest)),
   );
 

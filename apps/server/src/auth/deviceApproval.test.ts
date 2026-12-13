@@ -35,6 +35,7 @@ import * as TestClock from "effect/testing/TestClock";
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ConnectDeviceTrust from "../fleet/ConnectDeviceTrust.ts";
+import { layerNamingRecords } from "../fleet/linkedMachineNames.testkit.ts";
 import * as DeviceBoundTransfers from "../fleet/deviceBoundTransfers.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ConnectDevicesHttp from "./connectDevicesHttp.ts";
@@ -137,7 +138,7 @@ it.effect(
         const code = asInvalidCredential(refused).deviceApprovalCode!;
         expect(code).toMatch(/^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{6}$/);
         expect(asInvalidCredential(refused).teamRulesMessage).toBe(
-          `Open SpecWithCode on this machine and type this code: ${code}`,
+          `Open Persi on this machine and type this code: ${code}`,
         );
         // A waiting device is no credential guess, but it counts on its own budget.
         expect(countsAsCredentialGuess(refused)).toBe(false);
@@ -147,7 +148,7 @@ it.effect(
           authenticated: false,
           refusal: "device_not_approved",
           approvalCode: code,
-          message: `Open SpecWithCode on this machine and type this code: ${code}`,
+          message: `Open Persi on this machine and type this code: ${code}`,
         });
 
         // The ticket session keeps the device key, so the gate still sees the device.
@@ -735,7 +736,7 @@ const layerDeviceControl = () =>
   HttpRouter.serve(
     HttpApiBuilder.layer(DeviceControlApi).pipe(
       Layer.provide(AuthHttp.layer),
-      Layer.provide(ConnectDevicesHttp.layer),
+      Layer.provide(ConnectDevicesHttp.layer.pipe(Layer.provide(layerNamingRecords()))),
       Layer.provide(DeviceSignInHttp.layer),
       Layer.provide(AuthHttp.layerAuthenticatedAuth),
     ),

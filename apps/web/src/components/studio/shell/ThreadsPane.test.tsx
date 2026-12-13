@@ -33,10 +33,14 @@ vi.mock("../../handoff/HandoffBadge", () => ({
   HandoffRowBadge: () => null,
 }));
 vi.mock("./ModelBadge", () => ({
+  ModelBadgeMark: (props: { instanceId: string; provider: string }) => (
+    <span data-agent-mark={props.provider} data-instance={props.instanceId} />
+  ),
   ThreadModelBadge: () => null,
   useProviderEntriesByEnvironment: () => new Map(),
 }));
 
+import { aggregateProjectAttention } from "@specweave-studio/client-runtime/state/projectAttention";
 import { toastManager } from "../../ui/toast";
 import { ThreadsPane } from "./ThreadsPane";
 
@@ -93,8 +97,14 @@ const render = (
       | "resolveBlockedReason"
       | "machineLabels"
       | "remoteWorkers"
+      | "waitingRemoteWorkers"
       | "remoteWorkerCount"
       | "renderNotice"
+      | "attention"
+      | "canChange"
+      | "onThreadMenu"
+      | "onUnpin"
+      | "canUnpinThread"
     >
   > = {},
 ) =>
@@ -136,58 +146,6 @@ const render = (
       />,
     ),
   );
-
-// What the pane shows and announces, without the rows' titles, which are the person's words.
-const words = (titles: readonly string[]) => {
-  const parts = [container.textContent ?? ""];
-  for (const node of container.querySelectorAll("[aria-label], [title], [placeholder]"))
-    for (const name of ["aria-label", "title", "placeholder"])
-      parts.push(node.getAttribute(name) ?? "");
-  let text = parts.join("\n");
-  for (const title of titles) text = text.split(title).join("");
-  return text;
-};
-
-describe("the personal assistant's topics pane", () => {
-  const threads = [
-    thread("taxes", "Taxes 2026", "2026-11-01"),
-    thread("errand", "Book a thread lift"),
-  ];
-
-  it("says topic everywhere a project's pane says thread", async () => {
-    await render(true, threads);
-    const aide = words(threads.map(({ title }) => title));
-    expect(aide).not.toMatch(/\bthreads?\b|coordinator/i);
-    expect(aide).toMatch(/\btopics?\b/i);
-    expect(container.querySelector('[aria-label="Topic actions"]')).not.toBeNull();
-    expect(container.querySelector('[placeholder="Find a topic"]')).not.toBeNull();
-
-    await render(false, threads);
-    const project = words(threads.map(({ title }) => title));
-    expect(project).toMatch(/\bthreads?\b/i);
-    expect(container.querySelector('[aria-label="Thread actions"]')).not.toBeNull();
-  });
-
-  it("leads with pinned topics", async () => {
-    await render(true, threads);
-    const groups = [...container.querySelectorAll("[data-group]")].map((group) =>
-      group.getAttribute("data-group"),
-    );
-    expect(groups[0]).toBe("Pinned");
-  });
-
-  it("invites a first topic while there is none", async () => {
-    await render(true, [], true);
-    expect(container.textContent).toContain(
-      "No topics yet. Ask Percy for a new topic, or pick one below.",
-    );
-    expect(words([])).not.toMatch(/\bthreads?\b|coordinator/i);
-    await render(false, [], true);
-    expect(container.textContent).toContain(
-      "No threads yet. Pick a first task, or ask the coordinator for one.",
-    );
-  });
-});
 
 describe("a row's Resolve for a thread that runs on another machine", () => {
   const remote = {
@@ -291,7 +249,9 @@ describe("ThreadsPane machine filter with remote workers", () => {
     expect(chips).toEqual(["All", "m11", "m42"]);
 
     // Clicking the remote-worker-only machine filters out m1 threads and does not show the empty state.
-    const m4Button = machineBar!.querySelector<HTMLButtonElement>('[data-machine-choice="env-m4"]')!;
+    const m4Button = machineBar!.querySelector<HTMLButtonElement>(
+      '[data-machine-choice="env-m4"]',
+    )!;
     await act(async () => m4Button.click());
 
     expect(seenFilters.at(-1)).toBe("env-m4");
@@ -348,6 +308,33 @@ describe("ThreadsPane machine filter with remote workers", () => {
     expect(m4Button.querySelector('.sws-dot[data-tone="waiting"]')).not.toBeNull();
   });
 
+  it("shows the waiting dot for a worker that needs you while its thread's cached row here does not say so", async () => {
+    const m1Thread = {
+      ...thread("t1", "M1 thread"),
+      environmentId: "env-m1",
+    } as EnvironmentThreadShell;
+    // A stale cached row for the worker's thread on m4: it says nothing about waiting.
+    const staleM4Row = {
+      ...thread("remote-thread-w1", "Cached row on m4"),
+      environmentId: "env-m4",
+    } as EnvironmentThreadShell;
+    const worker = remoteWorker("w1", { lastStatus: "waiting_on_you" });
+    // The surface leaves a represented worker out of the cards, but hands it to the dots.
+    await render(false, [m1Thread, staleM4Row], false, {
+      machineLabels,
+      remoteWorkers: [],
+      remoteWorkerCount: 0,
+      waitingRemoteWorkers: [worker],
+    });
+
+    const machineBar = container.querySelector('[role="group"][aria-label="Show threads on"]')!;
+    const m1Button = machineBar.querySelector<HTMLButtonElement>('[data-machine-choice="env-m1"]')!;
+    await act(async () => m1Button.click());
+
+    const m4Button = machineBar.querySelector<HTMLButtonElement>('[data-machine-choice="env-m4"]')!;
+    expect(m4Button.querySelector('.sws-dot[data-tone="waiting"]')).not.toBeNull();
+  });
+
   it("reports hasMenuFilter to renderNotice when a menu filter like Open PR is active", async () => {
     const m1PrThread = {
       ...thread("t1", "M1 PR thread"),
@@ -387,7 +374,9 @@ describe("ThreadsPane machine filter with remote workers", () => {
       expect(container.querySelector('[data-testid="worker-card"]')).toBeNull();
 
       const machineBar = container.querySelector('[role="group"][aria-label="Show threads on"]')!;
-      const m4Button = machineBar.querySelector<HTMLButtonElement>('[data-machine-choice="env-m4"]')!;
+      const m4Button = machineBar.querySelector<HTMLButtonElement>(
+        '[data-machine-choice="env-m4"]',
+      )!;
       expect(m4Button.textContent?.replace(/\s+/g, " ").trim()).toBe("m40");
       await act(async () => m4Button.click());
       expect(container.querySelector("[data-thread-filter-empty]")).not.toBeNull();
@@ -438,7 +427,9 @@ describe("ThreadsPane machine filter with remote workers", () => {
       });
 
       const machineBar = container.querySelector('[role="group"][aria-label="Show threads on"]')!;
-      const m4Button = machineBar.querySelector<HTMLButtonElement>('[data-machine-choice="env-m4"]')!;
+      const m4Button = machineBar.querySelector<HTMLButtonElement>(
+        '[data-machine-choice="env-m4"]',
+      )!;
       expect(m4Button.querySelector('.sws-dot[data-tone="waiting"]')).not.toBeNull();
     } finally {
       localStorage.removeItem("studio:project-threads-filters:v1");
@@ -475,15 +466,305 @@ describe("ThreadsPane machine filter with remote workers", () => {
       });
 
       const machineBar = container.querySelector('[role="group"][aria-label="Show threads on"]')!;
-      const m4Button = machineBar.querySelector<HTMLButtonElement>('[data-machine-choice="env-m4"]');
+      const m4Button = machineBar.querySelector<HTMLButtonElement>(
+        '[data-machine-choice="env-m4"]',
+      );
       expect(m4Button).not.toBeNull();
 
-      const m1Button = machineBar.querySelector<HTMLButtonElement>('[data-machine-choice="env-m1"]')!;
+      const m1Button = machineBar.querySelector<HTMLButtonElement>(
+        '[data-machine-choice="env-m1"]',
+      )!;
       await act(async () => m1Button.click());
 
       expect(m4Button!.querySelector('.sws-dot[data-tone="waiting"]')).not.toBeNull();
     } finally {
       localStorage.removeItem("studio:project-threads-machine:v1");
     }
+  });
+});
+
+// November 30, 2026: the badge said 11 while Needs you, narrowed to this machine, listed 1.
+describe("waiting threads a machine filter hides", () => {
+  const labels = new Map<string, string>([
+    ["host", "M5"],
+    ["env-m4", "m4"],
+  ]);
+  const limitStop = {
+    ...thread("limited", "Stopped on a limit"),
+    runtime: {
+      status: "failed",
+      lastErrorClass: "usage_limit",
+      lastErrorAt: "2026-11-30T19:00:00.000Z",
+    },
+  } as unknown as EnvironmentThreadShell;
+  const asking = (id: string) =>
+    ({
+      ...thread(id, `Question ${id}`),
+      environmentId: "env-m4",
+      hasPendingUserInput: true,
+    }) as unknown as EnvironmentThreadShell;
+  const threads = [limitStop, asking("q1"), asking("q2")];
+  const attention = aggregateProjectAttention({
+    members: ["host", "env-m4"].map((environmentId) => ({
+      environmentId,
+      projectId: "aide",
+      coordinatorThreadId: "coordinator",
+      freshness: "live" as const,
+      includeUserRoots: true,
+    })),
+    roots: threads,
+    threads,
+  });
+
+  it("names where the rest wait, counts them on the chip and lists them on one press", async () => {
+    expect(attention.count).toBe(3);
+    localStorage.setItem(
+      "studio:project-threads-machine:v1",
+      JSON.stringify({ "host:aide": "host" }),
+    );
+    await render(false, threads, false, { machineLabels: labels, attention });
+
+    const needsYou = () =>
+      [...container.querySelectorAll<HTMLElement>("[data-attention]")].map(
+        (row) => row.dataset.threadId,
+      );
+    expect(needsYou()).toEqual(["limited"]);
+    const limitedRow = container.querySelector<HTMLElement>('[data-thread-id="limited"]')!;
+    expect(limitedRow.dataset.tone).toBe("limited");
+    expect(limitedRow.textContent).toContain("Usage limit reached");
+
+    const elsewhere = container.querySelector<HTMLButtonElement>("[data-waiting-elsewhere]")!;
+    expect(elsewhere.textContent?.replace(/\s+/g, " ").trim()).toBe("2 more on m4 · Show all");
+    const m4 = container.querySelector<HTMLButtonElement>('[data-machine-choice="env-m4"]')!;
+    expect(m4.querySelector(".sws-filter-waiting")?.textContent).toBe("2");
+    expect(m4.getAttribute("aria-label")).toContain("2 need you");
+
+    await act(async () => elsewhere.click());
+    expect(needsYou().sort()).toEqual(["limited", "q1", "q2"]);
+    expect(container.querySelector("[data-waiting-elsewhere]")).toBeNull();
+  });
+
+  it("accounts for items another machine's app alerts for, so the list never outnumbers the header", async () => {
+    // q2 alerts on m4's own app: it is listed here, not counted.
+    const raised = aggregateProjectAttention({
+      members: ["host", "env-m4"].map((environmentId) => ({
+        environmentId,
+        projectId: "aide",
+        coordinatorThreadId: "coordinator",
+        freshness: "live" as const,
+        includeUserRoots: true,
+      })),
+      roots: threads,
+      threads,
+      raises: (row) => row.id !== "q2",
+    });
+    expect([raised.count, raised.elsewhere]).toEqual([2, 1]);
+    localStorage.setItem(
+      "studio:project-threads-machine:v1",
+      JSON.stringify({ "host:aide": "host" }),
+    );
+    await render(false, threads, false, { machineLabels: labels, attention: raised });
+
+    const summary = container.querySelector(".sws-threads-head [role=status]")!.textContent;
+    expect(summary).toContain("2 need you, 1 on M5, 1 more alerting on another machine");
+    const elsewhere = container.querySelector<HTMLButtonElement>("[data-waiting-elsewhere]")!;
+    expect(elsewhere.textContent?.replace(/\s+/g, " ").trim()).toBe("2 more on m4 · Show all");
+    const m4 = container.querySelector<HTMLButtonElement>('[data-machine-choice="env-m4"]')!;
+    expect(m4.querySelector(".sws-filter-waiting")?.textContent).toBe("2");
+
+    await act(async () => elsewhere.click());
+    // 1 shown + 2 more = the 2 counted + the 1 alerting elsewhere.
+    expect(container.querySelectorAll("[data-attention]")).toHaveLength(3);
+  });
+});
+
+// December 1, 2026: "Remote desktop to m1" sat under Needs you because a failed first
+// attempt it had delegated still held one queued message, while the worker moved on.
+describe("a held queue alone", () => {
+  it("is not counted, listed under Needs you or offered as a subagent request", async () => {
+    const worker = { ...thread("worker", "Remote work") } as unknown as EnvironmentThreadShell;
+    const staleAttempt = {
+      ...thread("attempt-1", "First attempt"),
+      heldQueuedCount: 1,
+      runtime: { status: "failed" },
+      lineage: {
+        parentThreadId: "worker",
+        relationshipToParent: "subagent",
+        rootThreadId: "worker",
+      },
+    } as unknown as EnvironmentThreadShell;
+    const heldRoot = {
+      ...thread("held-root", "Stopped with messages queued"),
+      heldQueuedCount: 2,
+    } as unknown as EnvironmentThreadShell;
+    const rows = [worker, staleAttempt, heldRoot];
+    const attention = aggregateProjectAttention({
+      members: [
+        {
+          environmentId: "host",
+          projectId: "aide",
+          coordinatorThreadId: "coordinator",
+          freshness: "live",
+          includeUserRoots: true,
+        },
+      ],
+      roots: [worker, heldRoot],
+      threads: rows,
+    });
+    expect(attention.count).toBe(0);
+    await render(false, [worker, heldRoot], false, { attention });
+
+    expect(container.querySelectorAll("[data-attention]")).toHaveLength(0);
+    expect(container.querySelector("[data-attention-requests]")).toBeNull();
+    const held = container.querySelector<HTMLElement>('[data-thread-id="held-root"]')!;
+    expect(held.dataset.tone).toBe("held");
+    expect(held.textContent).toContain("Queue held");
+    expect(container.querySelector(".sws-threads-head [role=status]")!.textContent).toContain(
+      "Nothing needs you",
+    );
+  });
+});
+
+describe("a row's own menu and pin", () => {
+  const row = (id: string) => container.querySelector<HTMLElement>(`[data-thread-id="${id}"]`)!;
+  const rightClick = (target: Element, button = 2) => {
+    const event = new MouseEvent("contextmenu", {
+      bubbles: true,
+      cancelable: true,
+      button,
+      clientX: 40,
+      clientY: 60,
+    });
+    act(() => void target.dispatchEvent(event));
+    return event;
+  };
+  const press = (target: Element, init: KeyboardEventInit) => {
+    const event = new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init });
+    act(() => void target.dispatchEvent(event));
+    return event;
+  };
+  const taxes = thread("taxes", "Taxes", "2026-11-03T00:00:00Z");
+
+  it("opens the thread menu at the pointer instead of the system menu", () => {
+    const onThreadMenu = vi.fn(() => true);
+    render(false, [thread("a", "Fix sign-in")], false, { onThreadMenu });
+    const event = rightClick(row("a").querySelector(".sws-thread-open strong")!);
+    expect(onThreadMenu).toHaveBeenCalledWith(expect.objectContaining({ id: "a" }), {
+      x: 40,
+      y: 60,
+    });
+    expect(event.defaultPrevented).toBe(true);
+  });
+
+  it("keeps the default menu when no thread menu opened", () => {
+    render(false, [thread("a", "Fix sign-in")], false, { onThreadMenu: () => false });
+    expect(rightClick(row("a")).defaultPrevented).toBe(false);
+    expect(
+      press(row("a").querySelector(".sws-thread-open")!, { key: "ContextMenu" }),
+    ).toHaveProperty("defaultPrevented", false);
+  });
+
+  it.each([
+    ["the Menu key", { key: "ContextMenu" }],
+    ["Shift+F10", { key: "F10", shiftKey: true }],
+  ])("opens the thread menu from %s on a focused row", (_name, init) => {
+    const onThreadMenu = vi.fn(() => true);
+    render(false, [thread("a", "Fix sign-in")], false, { onThreadMenu });
+    const event = press(row("a").querySelector(".sws-thread-open")!, init);
+    expect(onThreadMenu).toHaveBeenCalledTimes(1);
+    expect(event.defaultPrevented).toBe(true);
+  });
+
+  it("leaves other keys and plain F10 alone", () => {
+    const onThreadMenu = vi.fn(() => true);
+    render(false, [thread("a", "Fix sign-in")], false, { onThreadMenu });
+    const open = row("a").querySelector(".sws-thread-open")!;
+    expect(press(open, { key: "F10" }).defaultPrevented).toBe(false);
+    expect(press(open, { key: "Enter" }).defaultPrevented).toBe(false);
+    expect(onThreadMenu).not.toHaveBeenCalled();
+  });
+
+  it("opens one menu when the key sends its own contextmenu event too", () => {
+    const onThreadMenu = vi.fn(() => true);
+    render(false, [thread("a", "Fix sign-in")], false, { onThreadMenu });
+    const open = row("a").querySelector(".sws-thread-open")!;
+    press(open, { key: "ContextMenu" });
+    // The key's own event carries no mouse button.
+    const echo = rightClick(open, 0);
+    expect(onThreadMenu).toHaveBeenCalledTimes(1);
+    expect(echo.defaultPrevented).toBe(true);
+    // A right-click straight after is the person's, and opens.
+    rightClick(open);
+    expect(onThreadMenu).toHaveBeenCalledTimes(2);
+  });
+
+  it("ignores a held key and other modifiers", () => {
+    const onThreadMenu = vi.fn(() => true);
+    render(false, [thread("a", "Fix sign-in")], false, { onThreadMenu });
+    const open = row("a").querySelector(".sws-thread-open")!;
+    press(open, { key: "ContextMenu", repeat: true });
+    press(open, { key: "F10", shiftKey: true, metaKey: true });
+    press(open, { key: "F10", shiftKey: true, ctrlKey: true });
+    expect(onThreadMenu).not.toHaveBeenCalled();
+  });
+
+  it("follows the topic's own machine for its pin", () => {
+    const away = { ...taxes, id: "away", environmentId: "m1" } as typeof taxes;
+    render(true, [taxes, away], false, {
+      onUnpin: vi.fn(),
+      canChange: false,
+      canUnpinThread: (thread) => thread.environmentId === "m1",
+    });
+    const pinOf = (id: string) =>
+      row(id).querySelector<HTMLButtonElement>(".sws-thread-pin-action")!;
+    expect(pinOf("taxes").disabled).toBe(true);
+    expect(pinOf("away").disabled).toBe(false);
+  });
+
+  it("leaves a dialog its row opened to its own menu", () => {
+    const onThreadMenu = vi.fn(() => true);
+    render(false, [thread("a", "Fix sign-in")], false, { onThreadMenu });
+    // A portal's events reach the row through React though its nodes live elsewhere.
+    const article = row("a");
+    const outside = document.createElement("button");
+    document.body.append(outside);
+    const handlers = Object.entries(article).find(([key]) =>
+      key.startsWith("__reactProps$"),
+    )![1] as {
+      onContextMenu: (event: unknown) => void;
+      onKeyDown: (event: unknown) => void;
+    };
+    const preventDefault = vi.fn();
+    handlers.onContextMenu({ currentTarget: article, target: outside, preventDefault });
+    handlers.onKeyDown({
+      currentTarget: article,
+      target: outside,
+      key: "ContextMenu",
+      preventDefault,
+    });
+    expect(onThreadMenu).not.toHaveBeenCalled();
+    expect(preventDefault).not.toHaveBeenCalled();
+    outside.remove();
+  });
+
+  it("unpins a pinned topic from its row in one click", () => {
+    const onUnpin = vi.fn();
+    render(true, [taxes, thread("trip", "Trip")], false, { onUnpin });
+    expect(container.querySelector('[data-group="Pinned"]')?.contains(row("taxes"))).toBe(true);
+    const unpin = row("taxes").querySelector<HTMLButtonElement>(".sws-thread-pin-action")!;
+    expect(unpin.getAttribute("aria-label")).toBe("Unpin topic");
+    act(() => unpin.click());
+    expect(onUnpin).toHaveBeenCalledWith(expect.objectContaining({ id: "taxes" }));
+    expect(onToggleResolved).not.toHaveBeenCalled();
+    expect(row("trip").querySelector(".sws-thread-pin-action")).toBeNull();
+  });
+
+  it("shows no pin in a project's threads, and disables it where topics cannot change", () => {
+    render(false, [taxes], false, { onUnpin: vi.fn() });
+    expect(row("taxes").querySelector(".sws-thread-pin-action")).toBeNull();
+    render(true, [taxes], false, { onUnpin: vi.fn(), canChange: false });
+    expect(row("taxes").querySelector<HTMLButtonElement>(".sws-thread-pin-action")?.disabled).toBe(
+      true,
+    );
   });
 });

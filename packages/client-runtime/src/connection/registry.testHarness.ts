@@ -149,6 +149,11 @@ export const makeHarness = Effect.fn("TestEnvironmentRegistry.makeHarness")(func
     readonly beforeOwnersWrite?: (
       owners: AccountOwners,
     ) => Effect.Effect<void, Persistence.ConnectionPersistenceError>;
+    /** Runs before each credential put; may fail it to test transient retries. */
+    readonly beforeCredentialPut?: (
+      connectionId: string,
+      credential: ConnectionCredential,
+    ) => Effect.Effect<void, ConnectionTransientError>;
   },
 ) {
   const storedTargets = yield* Ref.make<ReadonlyArray<ConnectionTarget>>(initialTargets);
@@ -332,17 +337,23 @@ export const makeHarness = Effect.fn("TestEnvironmentRegistry.makeHarness")(func
         return next;
       }),
   });
+  const credentialPutCount = yield* Ref.make(0);
   const credentialStore = ConnectionCredentialStore.ConnectionCredentialStore.of({
     get: (connectionId) =>
       Ref.get(storedCredentials).pipe(
         Effect.map((current) => Option.fromUndefinedOr(current.get(connectionId))),
       ),
     put: (connectionId, credential) =>
-      Ref.update(storedCredentials, (current) => {
-        const next = new Map(current);
-        next.set(connectionId, credential);
-        return next;
-      }),
+      Ref.update(credentialPutCount, (count) => count + 1).pipe(
+        Effect.andThen(options?.beforeCredentialPut?.(connectionId, credential) ?? Effect.void),
+        Effect.andThen(
+          Ref.update(storedCredentials, (current) => {
+            const next = new Map(current);
+            next.set(connectionId, credential);
+            return next;
+          }),
+        ),
+      ),
     remove: (connectionId) =>
       Ref.update(storedCredentials, (current) => {
         const next = new Map(current);
@@ -478,6 +489,7 @@ export const makeHarness = Effect.fn("TestEnvironmentRegistry.makeHarness")(func
     storedProfiles,
     profileReadCount,
     storedCredentials,
+    credentialPutCount,
     storedRemoteTokens,
     storedDisabled,
     disconnectedSshTargets,

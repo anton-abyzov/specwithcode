@@ -141,7 +141,9 @@ const serviceAncestors = () => {
   return found;
 };
 
-export async function checkPrivacyAccess(options: PrivacyAccessOptions = {}): Promise<PrivacyAccess> {
+export async function checkPrivacyAccess(
+  options: PrivacyAccessOptions = {},
+): Promise<PrivacyAccess> {
   const platform = options.platform ?? process.platform;
   const checkedAt = (options.now?.() ?? new Date()).toISOString();
   if (platform !== "darwin") {

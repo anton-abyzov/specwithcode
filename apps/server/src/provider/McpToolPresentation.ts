@@ -50,7 +50,7 @@ export function mcpToolPresentation(input: {
     server;
   // This app's own MCP server registers as "SpecWeave Studio" (docs/studio/naming.md);
   // the activity it appears in names the product.
-  const name = /^specweave[\s_-]*studio$/i.test(reported) ? "SpecWithCode" : reported;
+  const name = /^specweave[\s_-]*studio$/i.test(reported) ? "Persi" : reported;
   const logoUrl =
     normalizeMcpHttpUrl(input.iconUrl) ??
     normalizeMcpHttpUrl(source && Reflect.get(source, "logoUrl"));

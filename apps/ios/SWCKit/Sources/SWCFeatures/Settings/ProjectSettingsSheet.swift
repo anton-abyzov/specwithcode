@@ -2,7 +2,7 @@ import SwiftUI
 import SWCSync
 import Weave
 
-/// Name, goal, instructions and pause for a project or Percy.
+/// Name, goal, instructions and pause for a project or Persi.
 struct ProjectSettingsSheet: View {
   let project: ProjectRef
 
@@ -23,6 +23,7 @@ struct ProjectSettingsSheet: View {
   @State private var saveError: String?
   @State private var confirmArchive = false
   @State private var confirmDiscard = false
+  @State private var pickingModel = false
   @State private var pickingIcon = false
 
   private var summary: ProjectSummary? { model.project(project) }
@@ -55,6 +56,9 @@ struct ProjectSettingsSheet: View {
       .interactiveDismissDisabled(isDirty)
       .onSheetDismissAttempt { if isDirty, !saving { confirmDiscard = true } }
       .task { await load() }
+      .sheet(isPresented: $pickingModel) {
+        ModelPickerSheet(models: draft.coordinatorChoices, selectedId: draft.selectedChoice?.id, machine: model.machine(project.environmentId)?.displayName) { draft.pickCoordinatorModel($0) }
+      }
       .sheet(isPresented: $pickingIcon) {
         ProjectIconPicker(title: draft.title, current: shownIcon) { draft.icon = $0 }
           .presentationDetents([.medium, .large])
@@ -65,7 +69,7 @@ struct ProjectSettingsSheet: View {
         Button("Archive project", role: .destructive) { archive() }
         Button("Cancel", role: .cancel) {}
       } message: {
-        Text("It leaves the drawer and its coordinator stops. You can restore it in SpecWithCode on \(summary?.machineLabel ?? "your computer").")
+        Text("It leaves the drawer and its coordinator stops. You can restore it in Persi on \(summary?.machineLabel ?? "your computer").")
       }
       .alert("Discard changes?", isPresented: $confirmDiscard) {
         Button("Discard changes", role: .destructive) { dismiss() }
@@ -91,8 +95,11 @@ struct ProjectSettingsSheet: View {
           .padding(.top, WeaveSpacing.s8)
           // A linked copy whose machine is away still lists the other
           // machines, so "Continue the coordinator here" stays in reach.
-          LinkedProjectMachinesCard(project: project)
-            .padding(.horizontal, WeaveSpacing.gutter)
+          // Persi's seats answer for themselves: nothing to continue.
+          if summary?.kind != .personal {
+            LinkedProjectMachinesCard(project: project)
+              .padding(.horizontal, WeaveSpacing.gutter)
+          }
         }
       }
     case .loaded:
@@ -125,11 +132,22 @@ struct ProjectSettingsSheet: View {
         }
         WeaveTextEditor("What should this project achieve?", text: $draft.goal, label: "Goal", minLines: 3, maxLines: 10)
         WeaveTextEditor("Anything the coordinator should always keep in mind", text: $draft.instructions, label: "Instructions (optional)", minLines: 2, maxLines: 10)
-        GroupedCard(footer: "Change the model in SpecWithCode on your computer.") {
-          WeaveRow("Coordinator model", symbol: "cpu", trailingText: draft.coordinatorModel ?? "Default")
+        GroupedCard {
+          WeaveRow("Coordinator model", symbol: "cpu", trailingText: draft.selectedChoice?.name ?? draft.coordinatorModel ?? "Default", showsChevron: !draft.coordinatorChoices.isEmpty) { pickingModel = true }
+            .disabled(draft.coordinatorChoices.isEmpty)
           WeaveToggleRow("Paused", subtitle: "The coordinator starts no new work", symbol: "pause.circle", isOn: $draft.paused)
         }
-        LinkedProjectMachinesCard(project: project)
+        if let summary, summary.isLinkedAide {
+          // Each seat answers for itself, so there is no coordinator to move.
+          GroupedCard(label: "Machines", footer: AideLink.sameOnEachMachine) {
+            ForEach(model.machines(of: summary)) { machine in
+              WeaveRow(machine.name, symbol: "laptopcomputer", trailingText: machine.statusLabel)
+            }
+          }
+          .accessibilityIdentifier("percy.machines")
+        } else if summary?.kind != .personal {
+          LinkedProjectMachinesCard(project: project)
+        }
         if summary?.kind != .personal {
           GroupedCard {
             WeaveRow("Archive", symbol: "archivebox", isDestructive: true) { confirmArchive = true }

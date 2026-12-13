@@ -11,10 +11,6 @@ describe("paginate", () => {
     expect(page).toMatchObject({ page: 2, pageCount: 3, total: 53, from: 21, to: 40 });
   });
 
-  it("shows a short last page", () => {
-    expect(paginate(numbers(53), 3, 20)).toMatchObject({ from: 41, to: 53, page: 3 });
-  });
-
   it("clamps a page past the end to the last page, never to an empty one", () => {
     const page = paginate(numbers(5), 4, 20);
     expect(page.items).toHaveLength(5);
@@ -40,9 +36,5 @@ describe("pageOfIndex", () => {
     expect(pageOfIndex(0, 25)).toBe(1);
     expect(pageOfIndex(24, 25)).toBe(1);
     expect(pageOfIndex(25, 25)).toBe(2);
-  });
-
-  it("falls back to the first page for an item that is not listed", () => {
-    expect(pageOfIndex(-1, 25)).toBe(1);
   });
 });

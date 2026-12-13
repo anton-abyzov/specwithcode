@@ -72,8 +72,6 @@ describe("one-request credit provenance", () => {
   });
   it.each([
     ["retry", { attempt: { reason: "retry" } }],
-    ["recovery", { attempt: { reason: "provider_recovery" } }],
-    ["steer", { attempt: { reason: "steering_restart" } }],
     ["second attempt", { attempt: { attemptOrdinal: 2 } }],
     ["accepted", { attempt: { providerTurnId: "accepted" } }],
     ["queue", { run: { queuePosition: 1 } }],

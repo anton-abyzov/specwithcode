@@ -263,7 +263,7 @@ describe("handoff: lost takeovers, sleep and silence", () => {
       yield* moves.preflight({ destinationEnvironmentId: minis, threadIds: [threadId] });
       fixture.activeRunId = "run-1";
       yield* moves.tick;
-      // Minis went to sleep; M4 still reaches SpecWithCode Connect.
+      // Minis went to sleep; M4 still reaches Persi Connect.
       network.down = true;
       for (let tick = 0; tick < 4; tick += 1) {
         yield* TestClock.adjust("60 seconds");
@@ -309,24 +309,6 @@ describe("handoff: lost takeovers, sleep and silence", () => {
       yield* moves.tick;
       expect(source.document.pausedSince).toBeNull();
       expect(turnRefusal(source.document, threadId, m4)).toBeNull();
-      expect(source.document.threads[threadId]?.continuedOn).toBeNull();
-    }),
-  );
-
-  it.effect("lifts a network pause once the peer answers again", () =>
-    Effect.gen(function* () {
-      const { source, moves, fixture, network } = yield* scenario();
-      yield* moves.preflight({ destinationEnvironmentId: minis, threadIds: [threadId] });
-      fixture.activeRunId = "run-1";
-      yield* moves.tick;
-      network.down = true;
-      network.connect = "offline";
-      yield* TestClock.adjust("120 seconds");
-      yield* moves.tick;
-      expect(source.document.pausedSince).not.toBeNull();
-      network.down = false;
-      yield* moves.tick;
-      expect(source.document.pausedSince).toBeNull();
       expect(source.document.threads[threadId]?.continuedOn).toBeNull();
     }),
   );

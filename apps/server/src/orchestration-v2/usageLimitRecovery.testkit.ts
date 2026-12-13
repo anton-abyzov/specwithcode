@@ -10,6 +10,7 @@ import {
 } from "@specweave-studio/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as TestClock from "effect/testing/TestClock";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as EventSink from "./EventSink.ts";
@@ -38,6 +39,22 @@ export const verifyNativeRecovery = (
     const modelSelection = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" };
     const now = yield* DateTime.now,
       createdAt = DateTime.formatIso(now);
+    // One live project per folder: an earlier scenario's project in the checkout is retired.
+    const holder = yield* projects.findActiveByWorkspaceRoot(process.cwd());
+    if (Option.isSome(holder) && holder.value.projectId !== projectId)
+      yield* projects.apply({
+        sequence: 0,
+        eventId: EventId.make(`seed-retire:${holder.value.projectId}:${projectId}`),
+        aggregateKind: "project",
+        aggregateId: holder.value.projectId,
+        occurredAt: createdAt,
+        commandId: null,
+        causationEventId: null,
+        correlationId: null,
+        metadata: {},
+        type: "project.deleted",
+        payload: { projectId: holder.value.projectId, deletedAt: createdAt },
+      });
     yield* projects.apply({
       sequence: 0,
       eventId: EventId.make(`seed:${projectId}`),

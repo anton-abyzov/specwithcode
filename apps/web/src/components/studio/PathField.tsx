@@ -1,6 +1,11 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { cn } from "../../lib/utils";
-import { cleanPastedPath, completeTypedPath, type PathMachine } from "./pathField.logic";
+import {
+  cleanPastedPath,
+  cleanTypedPath,
+  completeTypedPath,
+  type PathMachine,
+} from "./pathField.logic";
 
 const NO_NAMES: readonly string[] = [];
 const STARTS_A_PATH = /^(~|\/|\\\\|[A-Za-z]:[\\/]|\.{1,2}[\\/])/;
@@ -136,7 +141,7 @@ export function PathField({
         if (event.defaultPrevented) return;
         if (event.key === "Enter" && !event.nativeEvent.isComposing && event.keyCode !== 229) {
           event.preventDefault();
-          if (value.trim()) onSubmit(value.trim());
+          if (value.trim()) onSubmit(cleanTypedPath(value));
         } else if (event.key === "Escape" && onCancel) {
           event.preventDefault();
           event.stopPropagation();

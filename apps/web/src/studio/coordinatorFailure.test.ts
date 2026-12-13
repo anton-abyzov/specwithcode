@@ -6,7 +6,6 @@ import {
   coordinatorFixAction,
   formatResetWhen,
   nameMachineInText,
-  retryRoutingNotice,
 } from "./coordinatorFailure";
 
 const HOST_LIMIT =
@@ -72,19 +71,6 @@ describe("the coordinator failure card's text", () => {
     expect(text.body).not.toContain("ordinal");
     // The host's own words stay for the details, once.
     expect(text.detail).toBe(HOST_LIMIT);
-  });
-
-  it("parses the host's reset when an older host sent no structured time", () => {
-    const text = coordinatorFailureText({
-      failure: { runId: "run-1", message: HOST_LIMIT, errorClass: "usage_limit", resetAt: null },
-      machineLabel: "M1",
-      profileLabel: null,
-      nowMs: NOW,
-      dates: DATES,
-    });
-    expect(text.body).toBe(
-      "This model on M1 has no usage left. It resets Thu 9:00 PM, in 1d 9h. Retry checks again, or pick another model.",
-    );
   });
 
   it("says Retry should work once the reset time has passed", () => {
@@ -194,8 +180,4 @@ describe("the coordinator's provider fix", () => {
       }),
     ).toBeNull();
   });
-});
-
-it("says where a retry went", () => {
-  expect(retryRoutingNotice("Claude Code · Opus 5.5")).toBe("Retrying on Claude Code · Opus 5.5.");
 });

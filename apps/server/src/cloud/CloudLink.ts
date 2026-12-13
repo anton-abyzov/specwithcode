@@ -9,7 +9,6 @@ import { currentTeamRules } from "../teamRules/TeamRules.ts";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Effect's Crypto has no createPublicKey.
 import * as NodeCrypto from "node:crypto";
 import {
-  AuthStandardClientScopes,
   type EnvironmentCloudLinkStateResult,
   type EnvironmentCloudPreferencesRequest,
   type EnvironmentCloudRelayConfigResult,
@@ -49,7 +48,7 @@ import {
   signRelayJwt,
   verifyRelayJwt,
 } from "@specweave-studio/shared/relayJwt";
-import { isSecureRelayUrl } from "@specweave-studio/shared/relayUrl";
+import { isSecureRelayUrl, normalizeSecureRelayUrl } from "@specweave-studio/shared/relayUrl";
 import * as Context from "effect/Context";
 import * as Crypto from "effect/Crypto";
 import * as DateTime from "effect/DateTime";
@@ -64,6 +63,7 @@ import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import {
+  FetchHttpClient,
   HttpClient,
   HttpClientRequest,
   HttpClientResponse,
@@ -109,6 +109,13 @@ import {
   RELAY_URL_SECRET,
 } from "./config.ts";
 import { getOrCreateEnvironmentKeyPairFromSecretStore } from "./environmentKeys.ts";
+import {
+  brokerRequest,
+  clearLinkBroker,
+  readLinkBroker,
+  type BrokerStep,
+  type LinkBroker,
+} from "./linkBroker.ts";
 import * as MachineHardwareIdentity from "./MachineHardwareIdentity.ts";
 import * as ManagedEndpointRuntime from "./ManagedEndpointRuntime.ts";
 import { relayUrlConfig } from "./publicConfig.ts";
@@ -130,6 +137,8 @@ import {
   requestAbsoluteUrl,
 } from "./linkChecks.ts";
 import { desktopUpdateRestartPending, pendingUpdateHandoffExists } from "./updateHandoff.ts";
+import { legacyReplayMarkerName, replayMarkerName } from "./cloudReplayMarkers.ts";
+import { lockedPhoneVoiceAt, mintAllowed, mintPairingOf } from "./voiceMint.ts";
 
 const CLOUD_MINT_NONCE_PREFIX = "cloud-mint-nonce-";
 const CLOUD_MINT_JTI_PREFIX = "cloud-mint-jti-";
@@ -174,7 +183,7 @@ export class CloudLinkRelayConfigInvalidError extends Schema.TaggedError<CloudLi
  * that did not reach this server directly on loopback (`endpoint`), or a local
  * origin that is not a bare http(s) origin (`local`).
  */
-/** Team rules turn off SpecWithCode Connect on this machine. */
+/** Team rules turn off Persi Connect on this machine. */
 export class CloudLinkTeamRulesRefusedError extends Schema.TaggedError<CloudLinkTeamRulesRefusedError>()(
   "CloudLinkTeamRulesRefusedError",
   { refusal: Schema.String },
@@ -218,7 +227,7 @@ export class CloudLinkNotLinkedError extends Schema.TaggedError<CloudLinkNotLink
   {},
 ) {
   override get message(): string {
-    return "Link this environment to SpecWithCode Connect first.";
+    return "Link this environment to Persi Connect first.";
   }
 }
 
@@ -316,14 +325,14 @@ const INTERNAL_OPERATION_MESSAGES = {
   "persist-relay-config": "Could not persist environment relay configuration.",
   "register-endpoint-origin": "Could not register the managed endpoint origin.",
   "resolve-server-origin": "Could not resolve the local server origin.",
-  "persist-desired-link": "Could not persist desired SpecWithCode Connect link state.",
+  "persist-desired-link": "Could not persist desired Persi Connect link state.",
   "sign-recovery-proof": "Could not sign the managed tunnel recovery request.",
   "unsupported-recovered-tunnel":
-    "SpecWithCode Connect returned an unsupported managed tunnel configuration.",
+    "Persi Connect returned an unsupported managed tunnel configuration.",
   "persist-recovered-tunnel": "Could not persist the recovered managed tunnel configuration.",
   "read-relay-config": "Could not read environment relay configuration.",
   "remove-relay-config": "Could not remove environment relay configuration.",
-  "update-webhook-settings": "Could not update SpecWithCode Connect webhook settings.",
+  "update-webhook-settings": "Could not update Persi Connect webhook settings.",
   "read-preferences": "Could not read environment cloud preferences.",
   "persist-preferences": "Could not persist environment cloud preferences.",
   "answer-health": "Could not answer cloud health request.",
@@ -391,6 +400,23 @@ function stringToBytes(value: string): Uint8Array {
 
 /** Records each one-shot marker; false when any already existed, so the request is a replay. */
 export function consumeCloudReplayGuards(input: {
+  readonly secrets: ServerSecretStore.ServerSecretStore["Service"];
+  readonly names: ReadonlyArray<string>;
+  /** Markers an earlier build wrote for the same proof: any one present is a replay. */
+  readonly legacyNames?: ReadonlyArray<string | undefined>;
+  readonly value: Uint8Array;
+}) {
+  const legacy = (input.legacyNames ?? []).filter((name) => name !== undefined);
+  return Effect.forEach(legacy, (name) => input.secrets.get(name), {
+    concurrency: legacy.length || 1,
+  }).pipe(
+    Effect.flatMap((found) =>
+      found.some(Option.isSome) ? Effect.succeed(false) : createCloudReplayGuards(input),
+    ),
+  );
+}
+
+function createCloudReplayGuards(input: {
   readonly secrets: ServerSecretStore.ServerSecretStore["Service"];
   readonly names: ReadonlyArray<string>;
   readonly value: Uint8Array;
@@ -509,6 +535,7 @@ export class CloudLink extends Context.Service<
       httpRequest: HttpServerRequest.HttpServerRequest,
     ) => Effect.Effect<
       RelayEnvironmentLinkProof,
+      | CloudLinkAccountMismatchError
       | CloudLinkOriginInvalidError
       | CloudLinkInternalError
       | CloudLinkTeamRulesRefusedError
@@ -696,6 +723,23 @@ const make = Effect.gen(function* () {
       }),
     );
 
+  /** As validateLinkedCloudUser, but an unreadable challenge user never passes on a linked machine. */
+  const validateProofCloudUser = (
+    cloudUserId: string | null,
+  ): Effect.Effect<void, EnvironmentAuth.ServerAuthInternalError | CloudLinkAccountMismatchError> =>
+    cloudUserId !== null
+      ? validateLinkedCloudUser(cloudUserId)
+      : secrets.get(CLOUD_LINKED_USER_ID).pipe(
+          Effect.mapError(
+            (cause) => new EnvironmentAuth.ServerAuthLinkedCloudAccountVerificationError({ cause }),
+          ),
+          Effect.flatMap((existing) =>
+            Option.isNone(existing)
+              ? Effect.void
+              : Effect.fail(new CloudLinkAccountMismatchError({})),
+          ),
+        );
+
   const readInstalledCloudUserId: Effect.Effect<string, EnvironmentAuth.ServerAuthInternalError> =
     secrets.get(CLOUD_LINKED_USER_ID).pipe(
       Effect.mapError(
@@ -735,11 +779,22 @@ const make = Effect.gen(function* () {
     ) {
       return yield* new CloudLinkOriginInvalidError({ origin: "endpoint" });
     }
+    // A linked machine signs a proof only for its own account: the relay moves
+    // the machine to whoever presents a proof, and the local check in
+    // applyCloudRelayConfig runs only after that move (1652).
+    yield* validateProofCloudUser(challengeUserId(request.challenge));
     const now = yield* DateTime.now;
     const expiresAt = DateTime.add(now, { minutes: 5 });
     const nowSeconds = Math.floor(now.epochMilliseconds / 1_000);
     const descriptor = yield* environment.getDescriptor;
     const hardwareIdentity = yield* linkHardwareIdentity(request.challenge);
+    const scopes = linkProofScopes(request);
+    // Not salted per account: the relay stores only its own peppered hash of
+    // it, to allow one free account's managed links per install. Sent only
+    // with a managed link, the one thing it gates.
+    const installIdentity = scopes.includes("managed_tunnels")
+      ? yield* machineHardwareIdentity.get
+      : null;
     const payload = {
       iss: `studio-env:${descriptor.environmentId}`,
       aud: normalizeRelayIssuer(request.relayIssuer),
@@ -753,9 +808,10 @@ const make = Effect.gen(function* () {
       environmentPublicKey: normalizePemForSignedPayload(keyPair.publicKey),
       endpoint: request.endpoint,
       origin: request.origin,
-      scopes: linkProofScopes(request),
+      scopes,
       // Lets the relay replace this account's older record for this machine.
       ...(hardwareIdentity === null ? {} : { hardwareIdentity }),
+      ...(installIdentity === null ? {} : { installIdentity }),
     } satisfies RelayEnvironmentLinkProofPayload;
     return yield* signRelayJwt({
       privateKey: keyPair.privateKey,
@@ -987,10 +1043,16 @@ const make = Effect.gen(function* () {
     readonly payload: unknown;
     readonly schema: Schema.Decoder<A>;
     readonly timeout?: Duration.Input;
+    /** A cloud VM sends the step to the machine that created it instead (1648). */
+    readonly broker?: { readonly value: LinkBroker; readonly step: BrokerStep } | null;
   }) =>
-    HttpClientRequest.post(input.url).pipe(
-      HttpClientRequest.bearerToken(input.token),
-      HttpClientRequest.bodyJson(input.payload),
+    (input.broker
+      ? Effect.succeed(brokerRequest(input.broker.value, input.broker.step, input.payload))
+      : HttpClientRequest.post(input.url).pipe(
+          HttpClientRequest.bearerToken(input.token),
+          HttpClientRequest.bodyJson(input.payload),
+        )
+    ).pipe(
       Effect.flatMap(httpClient.execute),
       Effect.flatMap(filterRelayResponse),
       Effect.flatMap(HttpClientResponse.schemaBodyJson(input.schema)),
@@ -1005,14 +1067,23 @@ const make = Effect.gen(function* () {
         try: () => parseManagedEndpointLocalOrigin(localOrigin),
         catch: () => new CloudLinkOriginInvalidError({ origin: "local" }),
       });
-      const token = yield* cliTokenManager.getExisting.pipe(
-        Effect.flatMap(
-          Option.match({
-            onNone: () => Effect.fail(new CloudLinkAuthorizationMissingError({})),
-            onSome: Effect.succeed,
-          }),
-        ),
+      const broker = yield* readLinkBroker.pipe(
+        withSecrets,
+        Effect.orElseSucceed(() => null),
       );
+      const token =
+        broker !== null
+          ? { accessToken: "" }
+          : yield* cliTokenManager.getExisting.pipe(
+              Effect.flatMap(
+                Option.match({
+                  onNone: () => Effect.fail(new CloudLinkAuthorizationMissingError({})),
+                  onSome: Effect.succeed,
+                }),
+              ),
+            );
+      // The broker waits up to 20 s for the owner's sign-in before it answers.
+      const brokerTimeout = broker === null ? {} : { timeout: "40 seconds" as const };
       const mode = yield* readCliDesiredLinkMode.pipe(withSecrets);
       const managedTunnelsEnabled = mode !== "publish_only";
       const relayUrl = yield* requireRelayUrl;
@@ -1025,6 +1096,8 @@ const make = Effect.gen(function* () {
           managedTunnelsEnabled,
         },
         schema: RelayEnvironmentLinkChallengeResponse,
+        broker: broker === null ? null : { value: broker, step: "challenge" },
+        ...brokerTimeout,
       });
       const proof = yield* makeCloudLinkProof(
         {
@@ -1050,8 +1123,11 @@ const make = Effect.gen(function* () {
         },
         schema: RelayEnvironmentLinkResponse,
         timeout: MANAGED_ENDPOINT_PROVISION_REQUEST_TIMEOUT,
+        broker: broker === null ? null : { value: broker, step: "link" },
       });
       yield* setCliDesiredCloudLink(true, mode).pipe(withSecrets);
+      // The enrolment code is single use; the link now stands on its own.
+      if (broker !== null) yield* clearLinkBroker.pipe(withSecrets);
       yield* applyCloudRelayConfig(
         {
           relayUrl,
@@ -1395,20 +1471,35 @@ const make = Effect.gen(function* () {
     if (Option.isNone(token)) {
       return false;
     }
-    // The link belongs to the relay it was installed against, so target the
-    // persisted URL: STUDIO_RELAY_URL may have changed since the link was made.
+    // The account token is wider than this environment, so it goes only to
+    // the relay this server is configured for, never to a stored URL a client
+    // wrote. A link made against another relay keeps its tunnel until that
+    // relay's reaper removes it.
     const relayUrl = yield* secrets.get(RELAY_URL_SECRET);
-    if (Option.isNone(relayUrl)) {
+    const configuredRelayUrl = yield* relayUrlConfig.pipe(Effect.option);
+    if (
+      Option.isNone(relayUrl) ||
+      Option.isNone(configuredRelayUrl) ||
+      normalizeSecureRelayUrl(bytesToString(relayUrl.value)) !== configuredRelayUrl.value
+    ) {
+      if (Option.isSome(relayUrl))
+        yield* Effect.logWarning(
+          "Kept the managed tunnel: the stored relay is not the configured one",
+        );
       return false;
     }
     const environmentId = yield* environment.getEnvironmentId;
     // Stop the local connector before the relay deletes the tunnel it serves.
     yield* endpointRuntime.applyConfig(null);
     const response = yield* HttpClientRequest.delete(
-      `${bytesToString(relayUrl.value)}/v1/client/environment-links/${encodeURIComponent(environmentId)}/tunnel`,
+      `${configuredRelayUrl.value}/v1/client/environment-links/${encodeURIComponent(environmentId)}/tunnel`,
     ).pipe(
       HttpClientRequest.bearerToken(token.value.accessToken),
-      httpClient.execute,
+      // A redirect would carry the token somewhere else.
+      (request) =>
+        httpClient
+          .execute(request)
+          .pipe(Effect.provideService(FetchHttpClient.RequestInit, { redirect: "error" })),
       Effect.flatMap(filterRelayResponse),
       Effect.flatMap(HttpClientResponse.schemaBodyJson(RelayOkResponse)),
       withRelayClientTracing,
@@ -1532,7 +1623,7 @@ const make = Effect.gen(function* () {
       );
       if (forgotten)
         yield* Effect.logInfo(
-          "This machine was deregistered from another device; SpecWithCode Connect is off here",
+          "This machine was deregistered from another device; Persi Connect is off here",
         );
       return forgotten;
     },
@@ -1697,11 +1788,15 @@ const make = Effect.gen(function* () {
       }
       const proof = proofOption.value;
 
-      const jtiSecretName = `${CLOUD_HEALTH_JTI_PREFIX}${proof.jti}`;
-      const nonceSecretName = `${CLOUD_HEALTH_NONCE_PREFIX}${proof.nonce}`;
+      const jtiSecretName = replayMarkerName(CLOUD_HEALTH_JTI_PREFIX, proof.jti);
+      const nonceSecretName = replayMarkerName(CLOUD_HEALTH_NONCE_PREFIX, proof.nonce);
       const consumedReplayGuards = yield* consumeCloudReplayGuards({
         secrets,
         names: [jtiSecretName, nonceSecretName],
+        legacyNames: [
+          legacyReplayMarkerName(CLOUD_HEALTH_JTI_PREFIX, proof.jti),
+          legacyReplayMarkerName(CLOUD_HEALTH_NONCE_PREFIX, proof.nonce),
+        ],
         value: stringToBytes(DateTime.formatIso(now)),
       });
       if (!consumedReplayGuards) {
@@ -1797,17 +1892,21 @@ const make = Effect.gen(function* () {
         proofOption.value.sub !== linkedCloudUserId ||
         proofOption.value.cnf.jkt !== proofOption.value.clientProofKeyThumbprint ||
         !hasBoundedCloudProofLifetime({ ...proofOption.value, nowSeconds }) ||
-        !hasExactScope({ scopes: proofOption.value.scope, expected: "environment:connect" })
+        !(yield* mintAllowed(proofOption.value.scope, lockedPhoneVoiceAt(config.stateDir)))
       ) {
         return yield* new CloudLinkProofRejectedError({ request: "mint" });
       }
       const proof = proofOption.value;
 
-      const jtiSecretName = `${CLOUD_MINT_JTI_PREFIX}${proof.jti}`;
-      const nonceSecretName = `${CLOUD_MINT_NONCE_PREFIX}${proof.nonce}`;
+      const jtiSecretName = replayMarkerName(CLOUD_MINT_JTI_PREFIX, proof.jti);
+      const nonceSecretName = replayMarkerName(CLOUD_MINT_NONCE_PREFIX, proof.nonce);
       const consumedReplayGuards = yield* consumeCloudReplayGuards({
         secrets,
         names: [jtiSecretName, nonceSecretName],
+        legacyNames: [
+          legacyReplayMarkerName(CLOUD_MINT_JTI_PREFIX, proof.jti),
+          legacyReplayMarkerName(CLOUD_MINT_NONCE_PREFIX, proof.nonce),
+        ],
         value: stringToBytes(DateTime.formatIso(now)),
       });
       if (!consumedReplayGuards) {
@@ -1826,10 +1925,9 @@ const make = Effect.gen(function* () {
 
       const keyPair = yield* getOrCreateEnvironmentKeyPairFromSecretStore(secrets);
       const issued = yield* environmentAuth.createPairingLink({
-        scopes: AuthStandardClientScopes,
+        ...mintPairingOf(proof.scope),
         subject: "cloud-connect",
         ttl: Duration.minutes(2),
-        label: "SpecWithCode Connect connect",
         proofKeyThumbprint: proof.clientProofKeyThumbprint,
       });
       const responsePayload = {

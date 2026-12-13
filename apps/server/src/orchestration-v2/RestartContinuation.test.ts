@@ -11,7 +11,6 @@ import {
   RunAttemptId,
   RunId,
   ThreadId,
-  type OrchestrationV2Run,
   type OrchestrationV2ThreadProjection,
 } from "@specweave-studio/contracts";
 import * as DateTime from "effect/DateTime";
@@ -97,17 +96,6 @@ function makeProjection() {
   } as unknown as OrchestrationV2ThreadProjection;
 }
 
-// A run cut before any provider turn ran is not continued (the live-turn check), start-only included.
-it("does not continue a start-only run the provider never took (1427)", () => {
-  const projection = makeProjection();
-  const run = { ...projection.runs[0]!, startOnly: true } as OrchestrationV2Run;
-  // The provider recorded no turn for it: the prompt was never taken.
-  const unoffered = { ...projection, runs: [run], providerTurns: [] };
-  assert.isUndefined(restartContinuationRun(unoffered as OrchestrationV2ThreadProjection));
-  // Once the provider took it, a cut turn continues like any other.
-  assert.equal(restartContinuationRun({ ...projection, runs: [run] })?.id, runId);
-});
-
 it("requires matching saved native state for an unfinished root run", () => {
   const projection = makeProjection();
   assert.equal(restartContinuationRun(projection)?.id, runId);
@@ -176,32 +164,6 @@ it("recovers an admitted continuation after another crash before provider start"
     providerTurns: [],
   };
   assert.equal(restartContinuationRun(starting)?.id, runId);
-});
-
-it("does not continue settled root runs with restart-cancelled background work", () => {
-  const projection = makeProjection();
-  const settled = {
-    ...projection,
-    runs: [
-      {
-        ...projection.runs[0]!,
-        status: "completed" as const,
-        restartCancelledBackgroundWork: [{ kind: "shell" as const, label: "sleep 25" }],
-      },
-    ],
-    providerThreads: [{ ...projection.providerThreads[0]!, status: "idle" as const }],
-    providerSessions: [{ ...projection.providerSessions[0]!, status: "stopped" as const }],
-    providerTurns: [],
-  };
-  for (const projectId of [scratchProjectId, projection.thread.projectId])
-    for (const status of ["completed", "waiting"] as const)
-      assert.isUndefined(
-        restartContinuationRun({
-          ...settled,
-          thread: { ...settled.thread, projectId },
-          runs: [{ ...settled.runs[0]!, status }],
-        }),
-      );
 });
 
 it.effect.each(["completed", "waiting", "cancelled"] as const)(
@@ -596,7 +558,7 @@ it.effect.each([
         const settledSubagent = events.find((event) => event.type === "subagent.updated");
         assert.equal(
           settledSubagent?.payload.progress,
-          `Stopped when SpecWithCode ${trigger === "startup" ? "restarted" : "shut down"}`,
+          `Stopped when Persi ${trigger === "startup" ? "restarted" : "shut down"}`,
         );
         const note = events.find((event) => event.type === "run.background-work-cancelled");
         assert.equal(note?.runId, runId);
@@ -1133,41 +1095,6 @@ it.effect("continues a run and then releases the queue the restart held", () =>
   }),
 );
 
-it.effect("names an update continuation so the thread can say so", () =>
-  Effect.gen(function* () {
-    const base = makeProjection();
-    const projection = {
-      ...base,
-      runs: [{ ...base.runs[0]!, status: "interrupted" }],
-      turnItems: [{ runId, type: "run_interrupt_request", cause: "service_update" }],
-    } as unknown as OrchestrationV2ThreadProjection;
-    const commands: Parameters<
-      ThreadManagementService.ThreadManagementService["Service"]["dispatch"]
-    >[0][] = [];
-    yield* continueRestartedRun({ threadId, sourceRunId: runId }).pipe(
-      Effect.provide(
-        Layer.merge(
-          Layer.mock(ThreadManagementService.ThreadManagementService)({
-            getThreadRecords: () => Effect.succeed(projection),
-            recoverDelegatedTask: () => Effect.void,
-            dispatch: (command) => {
-              commands.push(command);
-              return Effect.succeed({} as never);
-            },
-          }),
-          ServerSettings.layerTest({ continueThreadsAfterServerUpdate: true }),
-        ),
-      ),
-    );
-    assert.lengthOf(commands, 1);
-    const continuation = commands[0]!;
-    assert.equal(
-      continuation.type === "message.dispatch" ? continuation.messageId : null,
-      MessageId.make(`message:update-continuation:${runId}`),
-    );
-  }),
-);
-
 it.effect("tells the agent to ask again a question the update closed", () =>
   Effect.gen(function* () {
     const base = makeProjection();
@@ -1244,7 +1171,7 @@ it.effect("tells the agent to ask again a question the update closed", () =>
     assert.deepEqual(asked, [[threadId, runId]]);
     const continuation = commands[0]!;
     const text = continuation.type === "message.dispatch" ? continuation.text : "";
-    assert.include(text, "the SpecWithCode update closed your question");
+    assert.include(text, "the Persi update closed your question");
     assert.include(text, "> Which database should I use?");
     assert.include(text, "Ask it again");
     assert.notInclude(text, "Which region?");

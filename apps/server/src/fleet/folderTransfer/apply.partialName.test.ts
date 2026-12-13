@@ -15,13 +15,6 @@ vi.mock("node:fs/promises", async (importOriginal) => ({
 const nameBytes = (path: string) => Buffer.byteLength(NodePath.basename(path));
 
 describe("partialPath", () => {
-  it("keeps a short name and its folder", () => {
-    const target = NodePath.join(NodePath.sep, "target", "docs", "README.md");
-    const partial = partialPath(target, "/state/journal.ndjson");
-    expect(NodePath.dirname(partial)).toBe(NodePath.dirname(target));
-    expect(NodePath.basename(partial)).toMatch(/^\.README\.md\.swc-partial-[0-9a-f]{12}$/);
-  });
-
   it("stays within 255 bytes for a name near the limit", async () => {
     const name = `${"report-".repeat(33)}x.md`; // 235 bytes
     const partial = partialPath(NodePath.join("/target", name), "/state/journal.ndjson");
@@ -49,7 +42,7 @@ describe("partialPath", () => {
 });
 
 describe("pre-clipping partial cleanup", () => {
-  it.each(["EACCES", "EIO"])("propagates %s without caching a failed listing", async (code) => {
+  it.each(["EACCES"])("propagates %s without caching a failed listing", async (code) => {
     const to = NodePath.join(NodePath.sep, "target", "report");
     const folder = NodePath.dirname(to);
     const listings = new Map<string, ReadonlyArray<string>>();

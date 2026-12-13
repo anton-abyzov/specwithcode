@@ -21,6 +21,11 @@ import { currentTeamRules } from "../teamRules/TeamRules.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProviderInstanceRegistry from "./ProviderInstanceRegistry.ts";
 
+export interface ProviderAuthLogoutOptions {
+  /** The person confirmed clearing a credential store other tools on the machine share. */
+  readonly clearShared?: boolean;
+}
+
 export interface ProviderAuthController {
   /** Equal keys mean these instances share credentials on this environment. */
   readonly credentialBinding?: {
@@ -51,6 +56,8 @@ export interface ProviderAuthController {
     returnUrl?: string,
     callbackMode?: "server" | "client",
     host?: string,
+    /** Change account: a fresh credential choice, never the credential the instance has now. */
+    fresh?: boolean,
   ) => Effect.Effect<ProviderAuthState, ProviderSetupError>;
   readonly complete: (
     ownerSessionId: string,
@@ -67,6 +74,7 @@ export interface ProviderAuthController {
   /** The controller closes process admission before it stops routed sessions. */
   readonly logout: (
     stopSessions: Effect.Effect<void, ProviderSetupError>,
+    options?: ProviderAuthLogoutOptions,
   ) => Effect.Effect<ProviderAuthState, ProviderSetupError>;
   readonly subscribe: (ownerSessionId: string) => Stream.Stream<ProviderAuthState>;
   readonly isLogoutPrompt?: (text: string, hasAttachments: boolean) => boolean;
@@ -102,14 +110,23 @@ export class ProviderAuthService extends Context.Service<
       ownerSessionId: string,
     ) => Effect.Effect<ProviderAuthState, ProviderSetupError>;
     readonly logout: (
-      input: ProviderAuthTarget,
+      input: ProviderAuthTarget & ProviderAuthLogoutOptions,
     ) => Effect.Effect<ProviderAuthState, ProviderSetupError>;
     readonly subscribe: (
       input: ProviderAuthTarget,
       ownerSessionId: string,
     ) => Stream.Stream<ProviderAuthState, ProviderSetupError>;
     readonly tryHandlePromptCommand: (
-      input: ProviderAuthTarget & { readonly text: string; readonly hasAttachments: boolean },
+      input: ProviderAuthTarget & {
+        readonly text: string;
+        readonly hasAttachments: boolean;
+        /**
+         * True only for a message a person typed (on any of their devices).
+         * An agent's, a routine's or a tool caller's `/logout` never signs
+         * the provider out: Settings holds that action behind its own scope.
+         */
+        readonly sentByPerson: boolean;
+      },
     ) => Effect.Effect<boolean, ProviderSetupError>;
   }
 >()("specweave-studio/provider/ProviderAuthService") {}
@@ -130,7 +147,7 @@ export const makeProviderAuthService = Effect.gen(function* () {
         instanceId,
         operation,
         detail: instance
-          ? "This provider does not support sign-in in SpecWithCode."
+          ? "This provider does not support sign-in in Persi."
           : "This provider instance is no longer available.",
       });
     }
@@ -298,6 +315,7 @@ export const makeProviderAuthService = Effect.gen(function* () {
             input.returnUrl,
             input.callbackMode,
             input.host,
+            input.fresh,
           );
         }),
       );
@@ -326,7 +344,10 @@ export const makeProviderAuthService = Effect.gen(function* () {
         Effect.gen(function* () {
           const auth = yield* getController(input.instanceId, "logout");
           yield* checkSharedBinding(input.instanceId, "logout", auth);
-          return yield* auth.logout(stopSessions(input.instanceId, auth.credentialBinding));
+          return yield* auth.logout(
+            stopSessions(input.instanceId, auth.credentialBinding),
+            input.clearShared === undefined ? {} : { clearShared: input.clearShared },
+          );
         }),
       );
     }),
@@ -349,6 +370,14 @@ export const makeProviderAuthService = Effect.gen(function* () {
         const instance = yield* registry.getInstance(input.instanceId);
         if (!instance?.auth?.isLogoutPrompt?.(input.text, input.hasAttachments)) {
           return false;
+        }
+        if (input.sentByPerson !== true) {
+          return yield* new ProviderSetupError({
+            instanceId: input.instanceId,
+            operation: "logout",
+            detail:
+              "Only you can sign this provider out from a chat. An agent, a routine or a tool sent this /logout, so the sign-in was kept. Sign out in Settings > Providers.",
+          });
         }
         return yield* credentialChanges.withPermit(
           Effect.gen(function* () {

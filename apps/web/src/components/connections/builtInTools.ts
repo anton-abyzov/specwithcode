@@ -1,5 +1,5 @@
 /**
- * The tools SpecWithCode ships for agents. They are part of the app and are
+ * The tools Persi ships for agents. They are part of the app and are
  * never added as MCP servers; the MCP tab lists them so nobody goes looking
  * for a server that does the same thing.
  */

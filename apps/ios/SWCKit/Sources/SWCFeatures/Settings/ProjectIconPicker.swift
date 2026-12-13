@@ -134,11 +134,11 @@ struct ProjectIconPicker: View {
         .frame(maxWidth: .infinity, minHeight: 52)
         .background(
           RoundedRectangle(cornerRadius: WeaveRadius.md, style: .continuous)
-            .fill(selected ? Color.weave.iris.opacity(0.12) : Color.clear)
+            .fill(selected ? Color.weave.goldTint : Color.clear)
         )
         .overlay(
           RoundedRectangle(cornerRadius: WeaveRadius.md, style: .continuous)
-            .strokeBorder(selected ? Color.weave.iris : Color.clear, lineWidth: 1.5)
+            .strokeBorder(selected ? Color.weave.gold : Color.clear, lineWidth: 1.5)
         )
         .contentShape(Rectangle())
     }

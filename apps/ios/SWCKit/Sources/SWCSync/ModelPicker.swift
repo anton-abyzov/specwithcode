@@ -161,6 +161,12 @@ public enum ModelPicker {
     Array(([id] + recentIds.filter { $0 != id }).prefix(recentLimit * 2))
   }
 
+  /// A choice put at the front of a chat's remembered picks. All are kept: a
+  /// queued model may be any of them when the machine stops listing it.
+  public static func remembering(_ choice: ModelChoice, in picks: [ModelChoice]) -> [ModelChoice] {
+    [choice] + picks.filter { $0.id != choice.id }
+  }
+
   // MARK: Unlisted models
 
   /// A model the machine no longer lists that the picker still has to show.
@@ -184,7 +190,9 @@ public enum ModelPicker {
   ) -> [Unlisted] {
     func listed(_ selection: ModelSelection) -> Bool { choices.contains { $0.matches(selection) } }
     func row(_ role: Unlisted.Role, _ selection: ModelSelection, isPicked: Bool) -> Unlisted {
-      if let remembered = remembered.first(where: { $0.matches(selection) }) {
+      // The very model first: a variant of it ("[1m]") matches too.
+      let exact = remembered.first { $0.instanceId == selection.instanceId && $0.slug == selection.model }
+      if let remembered = exact ?? remembered.first(where: { $0.matches(selection) }) {
         return Unlisted(id: role, name: remembered.name, provider: remembered.provider, brand: remembered.brand, isPicked: isPicked)
       }
       let read = ThreadIdentity(selection: selection, providers: [])
@@ -294,6 +302,13 @@ public enum ModelPicker {
   private static func matches(_ word: String, _ entry: Entry) -> Bool {
     if entry.haystacks.contains(where: { $0.contains(word) }) { return true }
     if entry.providerWords.contains(where: { $0.hasPrefix(word) }) { return true }
+    // A label as written ("(Work)", "R&D") is split into the words the label was.
+    let parts = nameWords(word)
+    if parts != [word] {
+      // A closing bracket ends the word: "(Work)" is not the start of "Workshop".
+      let isOpen = word.last.map { $0.isLetter || $0.isNumber } ?? false
+      if hasRun(parts, in: entry.providerWords, lastIsPrefix: isOpen) { return true }
+    }
     guard word.count >= 3 else { return false }
     for (vendor, families) in vendorFamilies where vendor.hasPrefix(word) {
       if families.contains(where: entry.words.contains) { return true }
@@ -304,10 +319,20 @@ public enum ModelPicker {
     return false
   }
 
+  /// Whether `parts` are neighbours in `words`, the last one perhaps half typed.
+  private static func hasRun(_ parts: [String], in words: [String], lastIsPrefix: Bool) -> Bool {
+    guard let last = parts.last, words.count >= parts.count else { return false }
+    return (0...(words.count - parts.count)).contains { start in
+      words[start..<(start + parts.count - 1)].elementsEqual(parts.dropLast())
+        && (lastIsPrefix ? words[start + parts.count - 1].hasPrefix(last) : words[start + parts.count - 1] == last)
+    }
+  }
+
   /// What a query finds, the picked model's provider first among equals. An
   /// empty query finds nothing: the picker shows its sections instead.
   public static func search(_ query: String, in choices: [ModelChoice], selectedId: String? = nil) -> SearchResult {
-    let tokens = query.lowercased().split(whereSeparator: \.isWhitespace).map(String.init)
+    // A bracket or dash on its own says nothing.
+    let tokens = query.lowercased().split(whereSeparator: \.isWhitespace).map(String.init).filter { !nameWords($0).isEmpty }
     guard !tokens.isEmpty else { return SearchResult(matches: [], isClosest: false, words: [], filters: []) }
     let all = entries(choices)
     var words: [String] = []
@@ -345,7 +370,8 @@ public enum ModelPicker {
       var total = 0
       var near = true
       for word in words where !matches(word, entry) {
-        guard let distance = closestWordDistance(word, entry.words + entry.providerWords) else { near = false; break }
+        let parts = nameWords(word)
+        guard let distance = closestWordDistance(parts.count == 1 ? parts[0] : word, entry.words + entry.providerWords) else { near = false; break }
         total += distance
       }
       if near { close.append((entry, total)) }

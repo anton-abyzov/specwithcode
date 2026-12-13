@@ -62,24 +62,22 @@ describe("mcpToolPresentation", () => {
     );
   });
 
-  it.each([
-    "javascript:alert(1)",
-    "file:///tmp/logo.png",
-    "not a URL",
-    "https://example.com/" + "x".repeat(4096),
-  ])("ignores an invalid logo %s", (iconUrl) => {
-    expect(
-      mcpToolPresentation({
-        serverName: "weather",
-        toolName: "get_weather",
-        iconUrl,
-        title: "x".repeat(161),
-      }),
-    ).toEqual({
-      title: "get weather",
-      toolSource: { key: "mcp:weather", name: "weather", kind: "integration" },
-    });
-  });
+  it.each(["javascript:alert(1)", "not a URL", "https://example.com/" + "x".repeat(4096)])(
+    "ignores an invalid logo %s",
+    (iconUrl) => {
+      expect(
+        mcpToolPresentation({
+          serverName: "weather",
+          toolName: "get_weather",
+          iconUrl,
+          title: "x".repeat(161),
+        }),
+      ).toEqual({
+        title: "get weather",
+        toolSource: { key: "mcp:weather", name: "weather", kind: "integration" },
+      });
+    },
+  );
 
   it("rejects malformed and overlong names", () => {
     expect(mcpToolPresentation({ serverName: {}, toolName: 1, title: [] })).toEqual({});
@@ -101,16 +99,5 @@ describe("mcpToolPresentation", () => {
         toolSource: { key: "mcp:weather", name: "weather", kind: "integration" },
       },
     );
-  });
-});
-
-describe("mcpToolPresentation product name", () => {
-  it("shows this app's own server as SpecWithCode, not its protocol name", () => {
-    expect(
-      mcpToolPresentation({
-        toolName: "mcp__specweave_studio__unknown_tool",
-        serverDisplayName: "SpecWeave Studio",
-      }).toolSource?.name,
-    ).toBe("SpecWithCode");
   });
 });

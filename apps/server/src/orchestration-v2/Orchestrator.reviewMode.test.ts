@@ -124,6 +124,33 @@ it.effect("keeps a review thread without a review choice of its own", () =>
   }).pipe(Effect.provide(layerTest)),
 );
 
+it.effect("keeps a renamed review thread without a review choice of its own", () =>
+  Effect.gen(function* () {
+    yield* Effect.flatMap(Orchestrator.OrchestratorV2, (orchestrator) =>
+      orchestrator.dispatch({
+        type: "thread.create",
+        commandId: CommandId.make("create-marked"),
+        threadId: ThreadId.make("thread:marked"),
+        projectId,
+        title: "Renamed by its reader",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+        createdBy: "system",
+        creationSource: "server",
+        reviewOf: { threadId: ThreadId.make("thread:mode"), incrementId: null },
+      }),
+    );
+    yield* setReviewMode(ThreadId.make("thread:marked"), "marked-on", "on");
+    assert.deepEqual(yield* readChoice(ThreadId.make("thread:marked")), {
+      thread: null,
+      shell: null,
+    });
+  }).pipe(Effect.provide(layerTest)),
+);
+
 it.effect("gives a delegated child its project's review, not the parent's choice", () =>
   Effect.gen(function* () {
     const projections = yield* ProjectionStore.ProjectionStoreV2;
@@ -147,5 +174,34 @@ it.effect("gives a delegated child its project's review, not the parent's choice
     );
     const task = (yield* projections.getThreadProjection(parent.threadId)).subagents[0]!;
     assert.deepEqual(yield* readChoice(task.childThreadId!), { thread: null, shell: null });
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("projects a delegated review's increment and live run into the shell", () =>
+  Effect.gen(function* () {
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const parent = yield* threadWithRun("parent");
+    const reviewOf = { threadId: parent.threadId, incrementId: "0042-passkeys" };
+    yield* Effect.flatMap(Orchestrator.OrchestratorV2, (orchestrator) =>
+      orchestrator.dispatch({
+        type: "delegated_task.request",
+        commandId: CommandId.make("delegate-child"),
+        parentThreadId: parent.threadId,
+        parentRunId: parent.run.id as RunId,
+        parentNodeId: parent.run.rootNodeId as never,
+        task: "Review the work",
+        reviewOf,
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        completionWake: "settled_only",
+        createdBy: "agent",
+        creationSource: "mcp",
+      }),
+    );
+    const task = (yield* projections.getThreadProjection(parent.threadId)).subagents[0]!;
+    const shell = yield* projections.getThreadShell(task.childThreadId!);
+    assert.deepEqual(shell?.reviewOf, reviewOf);
+    assert.isNotNull(shell?.activeRunId);
   }).pipe(Effect.provide(layerTest)),
 );

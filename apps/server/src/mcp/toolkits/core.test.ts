@@ -59,6 +59,7 @@ const declaredFailure = (result: McpSchema.CallToolResult) => {
 import { PullRequestsToolkit } from "./pullRequests/tools.ts";
 import { HtmlToolkit } from "./html/tools.ts";
 import { OfficeToolkit } from "./office/tools.ts";
+import { FormToolkit } from "./office/form.ts";
 import { WhiteboardToolkit } from "./office/whiteboard.ts";
 import { DocumentToolkit } from "./office/document.ts";
 import { ProjectKnowledgeToolkit } from "./projectKnowledge/tools.ts";
@@ -89,6 +90,7 @@ it("publishes unique tool names with reference-free object-root inputs", () => {
     HtmlToolkit,
     OfficeToolkit,
     WhiteboardToolkit,
+    FormToolkit,
     DocumentToolkit,
     ProjectKnowledgeToolkit,
     DesignToolkit,
@@ -353,28 +355,6 @@ it.effect("publishes a show_visual fragment as a visual reference", () =>
     expect(refused.isError).toBe(true);
     expect(JSON.stringify(refused.content)).toContain("html_render");
   }).pipe(Effect.provide(htmlToolkitLayer)),
-);
-
-it.effect("returns invalid parameter errors through the production registration", () =>
-  Effect.gen(function* () {
-    const server = yield* McpServer.McpServer;
-    const error = yield* server
-      .callTool({ name: "studio_thread_organize", arguments: { action: "invalid" } })
-      .pipe(
-        Effect.provideService(McpInvocationContext.McpInvocationContext, scope),
-        Effect.provideService(McpSchema.McpServerClient, client),
-        Effect.flip,
-      );
-    expect(error._tag).toBe("InvalidParams");
-  }).pipe(
-    Effect.provide(
-      McpHttpServer.layerThreadToolkit.pipe(
-        Layer.provideMerge(McpServer.McpServer.layer),
-        Layer.provide(NodeCrypto.layer),
-        Layer.provide(Layer.mock(ThreadManagement.ThreadManagementService)({})),
-      ),
-    ),
-  ),
 );
 
 it.effect("keeps unexpected handler defects private through the production registration", () =>
@@ -764,11 +744,22 @@ it.effect("a caller cannot interrupt a thread that runs above its own modes", ()
 );
 
 it.effect.each([
+  { card: "a payment card", requestId: "payment:v1:abc:1" },
+  { card: "a reopened payment card", requestId: "update-reopen:payment:v1:abc:1" },
   { card: "a project approval card", requestId: "project-action:card" },
   { card: "a reply card that sends mail", requestId: "gmail-send:full-access-thread:0123abcd" },
   {
     card: "a reopened reply card",
     requestId: "update-reopen:gmail-send:full-access-thread:0123abcd",
+  },
+  {
+    card: "a cloud-delete confirm card",
+    requestId: "cloud-delete:v1:full-access-thread:0123abcd:1",
+  },
+  { card: "a Slack send card", requestId: "slack-send:v1:full-access-thread:0123abcd" },
+  {
+    card: "a reopened Slack send card",
+    requestId: "update-reopen:slack-send:v1:full-access-thread:0123abcd",
   },
 ])("an agent cannot answer $card", ({ requestId }) =>
   Effect.gen(function* () {

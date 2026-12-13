@@ -1,12 +1,13 @@
 import { useState } from "react";
 import { SearchIcon } from "lucide-react";
-import type { ProviderInstanceId } from "@specweave-studio/contracts";
+import { ProviderDriverKind, type ProviderInstanceId } from "@specweave-studio/contracts";
 import type {
   StudioWorkGrantAccounts,
   StudioWorkGrantsSnapshot,
 } from "@specweave-studio/contracts/studioFleet";
 import { useTx } from "../../i18n";
 import { ProviderLogo, providerBrandFor, providerBrandForName } from "../ProviderLogo";
+import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { SelectButton } from "../ui/select";
 import { signInChoices } from "./machineWorkGrants.logic";
@@ -51,7 +52,16 @@ function AccountLogo({ account }: { account: Account }) {
   const brand =
     providerBrandFor({ driverKind: account.driver }) ??
     providerBrandForName(account.label, account.driver);
-  return brand ? <ProviderLogo brand={brand} className="size-3.5" /> : null;
+  if (brand) return <ProviderLogo brand={brand} className="size-3.5" />;
+  // No bundled mark: the neutral initials, never an empty gap beside the name.
+  return (
+    <ProviderInstanceIcon
+      driverKind={ProviderDriverKind.make(account.driver || "unknown")}
+      displayName={account.label}
+      className="size-3.5"
+      iconClassName="size-3.5"
+    />
+  );
 }
 
 /**

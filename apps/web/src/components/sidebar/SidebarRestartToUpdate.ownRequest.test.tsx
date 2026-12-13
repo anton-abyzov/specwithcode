@@ -650,7 +650,7 @@ describe("Update now for a request this window wrote", () => {
       agent = {
         ...serviceWaiting,
         status: "error",
-        message: "SpecWithCode 0.2.5 failed verification",
+        message: "Persi 0.2.5 failed verification",
         updatedAt: iso(Date.now() + 500),
         pendingInstall: null,
       };

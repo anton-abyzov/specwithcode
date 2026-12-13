@@ -1,6 +1,7 @@
 import { useTx } from "../../../i18n";
 import { needsYouLabel } from "@specweave-studio/client-runtime/state/projectAttention";
 import { useProjectReturnSearch } from "../../../studio/projectReturnNavigation";
+import { assistantReturnSearch } from "../assistantEntries";
 /**
  * The sidebar's Projects list: pinned projects, a divider, then the rest. A
  * project is dragged to a new place the way a Finder sidebar item is: it lifts
@@ -28,8 +29,9 @@ import {
   type EnvironmentId,
   type ProjectId,
   type ProjectOrigin,
+  projectDisplayTitle,
 } from "@specweave-studio/contracts";
-import { Link, useNavigate, useRouter } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import {
   ArchiveIcon,
   ArrowDownIcon,
@@ -244,21 +246,6 @@ export function SidebarProjectList(props: {
     useSensor(MouseSensor, { activationConstraint: { distance: 4 } }),
     useSensor(TouchSensor, { activationConstraint: { delay: 300, tolerance: 8 } }),
   );
-
-  // Fetch the project page's code once the window is idle, so the first project
-  // opened does not wait for it after the click.
-  const router = useRouter();
-  useEffect(() => {
-    const route = router.routesById["/projects/$projectKey"];
-    if (!route) return;
-    const load = () => void Promise.resolve(router.loadRouteChunk(route)).catch(() => undefined);
-    if (typeof requestIdleCallback !== "function") {
-      const timer = setTimeout(load, 1_000);
-      return () => clearTimeout(timer);
-    }
-    const idle = requestIdleCallback(load, { timeout: 3_000 });
-    return () => cancelIdleCallback(idle);
-  }, [router]);
 
   const setListNode = useCallback((node: HTMLUListElement | null) => {
     listRef.current = node;
@@ -487,9 +474,13 @@ export function displayNameOf(
   displayedProject: SidebarProjectGroupMember | undefined,
 ): string {
   // A logical project keeps the group's name; otherwise the checkout's own title shows.
-  return group.memberProjects.some((member) => member.workspaceSettings?.logicalProject)
-    ? group.displayName
-    : (displayedProject?.title ?? group.displayName);
+  if (
+    !displayedProject ||
+    group.memberProjects.some((member) => member.workspaceSettings?.logicalProject)
+  ) {
+    return group.displayName;
+  }
+  return projectDisplayTitle(displayedProject, displayedProject.title ?? group.displayName);
 }
 
 /**
@@ -553,6 +544,8 @@ export function ProjectRow(props: {
   attentionComplete?: boolean | undefined;
   current: boolean;
   hint?: string | undefined;
+  /** Shown in place of the name, such as "Persi on Laptop"; renaming still edits the real name. */
+  label?: string | undefined;
   linkSuggestion?: ProjectLinkSuggestion | undefined;
   onOpen: () => void;
   onPin?: () => void;
@@ -609,20 +602,30 @@ export function ProjectRow(props: {
   // The group keeps repository identity; its visible name and icon belong to
   // the checkout the workspace opens, including an explicit remote checkout.
   const project = props.displayedProject ?? group;
-  const returnSearch = useProjectReturnSearch(
+  const rememberedSearch = useProjectReturnSearch(
     group.projectKey,
     props.displayedProject && !props.displayedProject.workspaceSettings?.logicalProject
       ? coordinatorMachineKey(props.displayedProject)
       : undefined,
   );
+  // A linked Persi never returns to a machine this window has not loaded.
+  const returnSearch = assistantReturnSearch(
+    rememberedSearch,
+    group.memberProjects,
+    usePrimaryEnvironmentId(),
+    coordinatorMachineKey,
+  );
   const displayName = displayNameOf(group, props.displayedProject);
   const personal = isPersonalGroup(group);
   const nickname = useMachineNicknames();
-  const copiesText = copyRolesSummary(
-    group.memberProjects,
-    (member) => nickname(member.environmentId, member.environmentLabel),
-    props.retired,
-  );
+  // The linked Persi is one assistant: its row names no machine (1448 AC-11).
+  const copiesText = personal
+    ? null
+    : copyRolesSummary(
+        group.memberProjects,
+        (member) => nickname(member.environmentId, member.environmentLabel),
+        props.retired,
+      );
   const copies = copiesText ? tx(copiesText.text, copiesText.values) : null;
   // A project shared with or handed off from another machine wears a badge.
   const badge = personal
@@ -710,7 +713,7 @@ export function ProjectRow(props: {
             side="right"
             label={
               personal
-                ? `${displayName} · ${PERSONAL_ASSISTANT_LABEL}: ${PERSONAL_ASSISTANT_DESCRIPTION}`
+                ? `${props.label ?? displayName} · ${PERSONAL_ASSISTANT_LABEL}: ${PERSONAL_ASSISTANT_DESCRIPTION}`
                 : `${displayName} · ${project.workspaceRoot}${elsewhereText ? ` · ${elsewhereText}` : ""}${shared ? ` · ${shared.label}` : ""}${props.linkSuggestion ? ` · ${props.linkSuggestion.label}. Link them?` : ""}${copies ? ` · ${copies}` : ""}${archived ? " · Archived" : ""}${copyingText ? ` · ${copyingText}` : ""}${coverageText ? ` · ${coverageText}` : ""}`
             }
           >
@@ -735,7 +738,7 @@ export function ProjectRow(props: {
               }}
             >
               <ProjectFavicon project={project} className="size-[18px] shrink-0" />
-              <span className="sws-side-row-label">{displayName}</span>
+              <span className="sws-side-row-label">{props.label ?? displayName}</span>
               {copies ? <span className="sr-only">, {copies}</span> : null}
               {elsewhereText ? <span className="sr-only">, {elsewhereText}</span> : null}
               {copyingText ? <span className="sr-only">, {copyingText}</span> : null}

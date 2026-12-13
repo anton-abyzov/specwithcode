@@ -1,6 +1,6 @@
 # Snapshot and preview-context quality
 
-SpecWithCode preserves native macOS window pixels before attachment delivery. Preview annotation crops translate selected DOM rectangles from CSS pixels to Electron display coordinates using the guest's current zoom factor. The user comment, selected-element HTML and selector remain unchanged.
+Persi preserves native macOS window pixels before attachment delivery. Preview annotation crops translate selected DOM rectangles from CSS pixels to Electron display coordinates using the guest's current zoom factor. The user comment, selected-element HTML and selector remain unchanged.
 
 ## Confirmed defects
 

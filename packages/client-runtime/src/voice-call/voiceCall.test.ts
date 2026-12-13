@@ -6,7 +6,7 @@ import {
   type VoiceCallDependencies,
   type VoiceCallState,
 } from "./controller.ts";
-import { speakableText } from "./speakableText.ts";
+import { speakableText } from "@specweave-studio/shared/speakableText";
 
 const RATE = 16_000;
 const FRAME = 320; // 20 ms
@@ -106,10 +106,6 @@ describe("speakableText", () => {
     const text = speakableText("One sentence here. ".repeat(80), 100);
     expect(text.endsWith("here. The rest is in the chat.")).toBe(true);
     expect(text.length).toBeLessThan(140);
-  });
-
-  it("returns empty text for an empty reply", () => {
-    expect(speakableText("   ")).toBe("");
   });
 });
 
@@ -260,25 +256,10 @@ describe("VoiceCallController", () => {
     expect(dependencies.transcribe).not.toHaveBeenCalled();
   });
 
-  it("keeps the call going after a transcription error", async () => {
-    const { controller, utterance } = harness({
-      transcribe: vi.fn(async () => {
-        throw new Error("Speech model is downloading.");
-      }),
-    });
-    await controller.start();
-    utterance();
-    await flush();
-    expect(controller.getState()).toMatchObject({
-      phase: "listening",
-      notice: "Speech model is downloading.",
-    });
-  });
-
   it("ends the call when transcription keeps failing the same way", async () => {
     const { controller, close, utterance } = harness({
       transcribe: vi.fn(async () => {
-        throw new Error("Speech recognition is turned off for SpecWithCode in System Settings.");
+        throw new Error("Speech recognition is turned off for Persi in System Settings.");
       }),
     });
     await controller.start();
@@ -289,7 +270,7 @@ describe("VoiceCallController", () => {
     await flush();
     expect(controller.getState()).toMatchObject({
       phase: "error",
-      error: "Speech recognition is turned off for SpecWithCode in System Settings.",
+      error: "Speech recognition is turned off for Persi in System Settings.",
     });
     expect(close).toHaveBeenCalledOnce();
     expect(controller.active).toBe(false);

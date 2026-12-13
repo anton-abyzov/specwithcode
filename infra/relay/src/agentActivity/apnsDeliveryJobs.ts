@@ -48,6 +48,9 @@ export const ApnsNotificationPayload = Schema.Struct({
   // notification after the thread has moved to another phase.
   phase: Schema.optional(RelayAgentAwarenessPhase),
   updatedAt: Schema.optional(Schema.String),
+  // A badge-only push: no alert or sound, it only sets the app badge to the
+  // person's current waiting count. Absent on alert jobs and older jobs.
+  badgeOnly: Schema.optional(Schema.Literal(true)),
 });
 export type ApnsNotificationPayload = typeof ApnsNotificationPayload.Type;
 

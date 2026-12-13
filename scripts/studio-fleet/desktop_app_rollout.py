@@ -2,7 +2,8 @@
 the version (DesktopApps), over pinned fleet SSH.
 
 The worker runs desktop_app_update_remote.sh, streamed to `/bin/bash -s` with the version, the zip's
-expected sha256 and the public mirror in a preamble. It downloads SpecWithCode-<v>-arm64.zip from the
+expected sha256 and name and the public mirror in a preamble. It downloads that zip (Persi-<v>-arm64.zip from
+the rename on, SpecWithCode-<v>-arm64.zip before it: whichever the release's SHA256SUMS lists) from the
 mirror's release (publish-public runs before fleet-workers) and installs it in release.sh's desktop-stage
 order: ShipIt first, else unpacked and checked beside the app, then renamed in, the previous app to the
 Trash; it reopens the app only when it was running.
@@ -60,8 +61,25 @@ class DesktopSshUnavailable(DesktopAppError):
     """SSH could not connect, so no desktop command reached the worker."""
 
 
+# The prefixes of the release's asset names, newest first: Persi from the rename on, SpecWithCode before it.
+ASSET_PREFIXES = ('Persi', 'SpecWithCode')
+
+
+def zip_names(version):
+    return ['%s-%s-arm64.zip' % (prefix, version) for prefix in ASSET_PREFIXES]
+
+
 def zip_name(version):
-    return 'SpecWithCode-%s-arm64.zip' % version
+    """The name a release before the rename gives its zip; the default when no SHA256SUMS says otherwise."""
+    return zip_names(version)[-1]
+
+
+def listed(sums, names):
+    """(name, sha256) of the first of `names` that `sums` lists, or (None, None)."""
+    for name in names:
+        if name in sums:
+            return name, sums[name]
+    return None, None
 
 
 def checked_version(version):
@@ -140,8 +158,15 @@ def fetch_url(url):
 
 
 def expected_sha256(version, repo, root=None, fetch=fetch_url):
-    """(sha256 of SpecWithCode-<v>-arm64.zip, where it was read): this Mac's staging folder for the
-    version first, else the public release's SHA256SUMS."""
+    """(sha256 of the release's zip, where it was read); see expected_zip."""
+    sha, source, _name = expected_zip(version, repo, root, fetch)
+    return sha, source
+
+
+def expected_zip(version, repo, root=None, fetch=fetch_url):
+    """(sha256 of the release's zip, where it was read, the zip's name): this Mac's staging folder for the
+    version first, else the public release's SHA256SUMS. The zip is Persi-<v>-arm64.zip or, for a release
+    before the rename, SpecWithCode-<v>-arm64.zip."""
     version, repo = checked_version(version), checked_repo(repo)
     path = staged_sums_path(version, root)
     if path is not None:
@@ -164,10 +189,10 @@ def expected_sha256(version, repo, root=None, fetch=fetch_url):
             raise DesktopAppError('could not download %s (%s)' % (source, type(error).__name__)) from None
         if len(data) > SUMS_LIMIT:
             raise DesktopAppError('%s is larger than %d KiB' % (source, SUMS_LIMIT >> 10))
-    sha = parse_sums(data, source).get(zip_name(version))
+    name, sha = listed(parse_sums(data, source), zip_names(version))
     if not sha:
-        raise DesktopAppError('%s does not list %s' % (source, zip_name(version)))
-    return sha, source
+        raise DesktopAppError('%s does not list %s' % (source, ' or '.join(zip_names(version))))
+    return sha, source, name
 
 
 def parse_result(line):
@@ -191,13 +216,14 @@ class DesktopApps(object):
         self.version = checked_version(version)
         self.repo = checked_repo(repo) if repo is not None else public_repo()
         self.commands = {identity: list(command) for identity, command in commands.items()}
-        self.resolve = sums or (lambda: expected_sha256(self.version, self.repo))
+        # A resolver gives (sha256, source) or (sha256, source, zip name); the name defaults to zip_name.
+        self.resolve = sums or (lambda: expected_zip(self.version, self.repo))
         self.dry_run = bool(dry_run)
         self.timeout = timeout
         self.env = env
         self.script = pathlib.Path(script)
         self.lock = threading.Lock()
-        self.found = None  # (sha256, source) once resolved; both workers use the one answer.
+        self.found = None  # (sha256, source, zip name) once resolved; both workers use the one answer.
         self.failure = None
 
     def plan(self):
@@ -210,31 +236,39 @@ class DesktopApps(object):
         with self.lock:
             if self.found is None and self.failure is None:
                 try:
-                    sha, source = self.resolve()
+                    answer = tuple(self.resolve())
+                    sha, source = answer[0], answer[1]
+                    name = answer[2] if len(answer) > 2 else zip_name(self.version)
+                    if name not in zip_names(self.version):
+                        raise DesktopAppError('%s names the zip %r, not one of %s' % (
+                            source, name, ', '.join(zip_names(self.version))))
                     if not isinstance(sha, str) or not HEX64.fullmatch(sha):
-                        raise DesktopAppError('%s gives no sha256 for %s' % (source, zip_name(self.version)))
-                    self.found = (sha, source)
-                    say('desktop apps: %s %s from %s' % (zip_name(self.version), sha[:12], source))
+                        raise DesktopAppError('%s gives no sha256 for %s' % (source, name))
+                    self.found = (sha, source, name)
+                    say('desktop apps: %s %s from %s' % (name, sha[:12], source))
                 except DesktopAppError as error:
                     self.failure = str(error)
             if self.failure is not None:
                 raise DesktopAppError(self.failure)
-            return self.found[0]
+            return self.found[0], self.found[2]
 
-    def program(self, sha):
+    def program(self, sha, zip_file=None):
         """The preamble (each value checked above, quoted all the same) and the remote script."""
         if not HEX64.fullmatch(sha):
             raise DesktopAppError('the expected sha256 must be 64 hex digits')
+        zip_file = zip_file or zip_name(self.version)
+        if zip_file not in zip_names(self.version):
+            raise DesktopAppError('the zip must be one of %s' % ', '.join(zip_names(self.version)))
         preamble = ''.join('%s=%s\n' % (name, shlex.quote(value)) for name, value in (
             ('V', checked_version(self.version)), ('SHA', sha), ('REPO', checked_repo(self.repo)),
-            ('DRY_RUN', '1' if self.dry_run else '0')))
+            ('DRY_RUN', '1' if self.dry_run else '0'), ('ZIP_NAME', zip_file)))
         return preamble + self.script.read_text()
 
     def __call__(self, identity, say):
         command = self.commands.get(identity)
         if not command:
             raise DesktopAppError('no ssh command for %s in the fleet inventory' % identity)
-        program = self.program(self.expected(say))
+        program = self.program(*self.expected(say))
         code, lines, timed_out = self.run(command, program, lambda line: say('%s: app: %s' % (identity, line)))
         if timed_out:
             limit = '%d min' % (self.timeout // 60) if self.timeout >= 60 else '%d s' % self.timeout
@@ -318,13 +352,25 @@ LINUX_SAID = {'no-desktop-app': 'none installed (no studio package); nothing to 
               'dry-run': 'dry run on %(before)s; nothing changed'}
 
 
+def deb_names(version, arch):
+    return ['%s-%s-%s.deb' % (prefix, version, arch) for prefix in ASSET_PREFIXES]
+
+
 def deb_name(version, arch):
-    return 'SpecWithCode-%s-%s.deb' % (version, arch)
+    """The name a release before the rename gives its .deb; the default when no SHA256SUMS says otherwise."""
+    return deb_names(version, arch)[-1]
 
 
 def linux_sha256s(version, repo, fetch=fetch_url):
-    """({arch: sha256 of SpecWithCode-<v>-<arch>.deb}, source) from the public release's
-    SHA256SUMS-windows-linux, which release-windows-linux.yml attaches with the .debs."""
+    """({arch: sha256 of the .deb}, source) from the public release's SHA256SUMS-windows-linux, which
+    release-windows-linux.yml attaches with the .debs; see linux_debs."""
+    debs, source = linux_debs(version, repo, fetch)
+    return {arch: sha for arch, (_name, sha) in debs.items()}, source
+
+
+def linux_debs(version, repo, fetch=fetch_url):
+    """({arch: (.deb name, sha256)}, source): Persi-<v>-<arch>.deb or, for a release before the rename,
+    SpecWithCode-<v>-<arch>.deb, from the public release's SHA256SUMS-windows-linux."""
     version, repo = checked_version(version), checked_repo(repo)
     source = 'https://github.com/%s/releases/download/v%s/%s' % (repo, version, LINUX_SUMS)
     try:
@@ -341,9 +387,13 @@ def linux_sha256s(version, repo, fetch=fetch_url):
     if len(data) > SUMS_LIMIT:
         raise DesktopAppError('%s is larger than %d KiB' % (source, SUMS_LIMIT >> 10))
     sums = parse_sums(data, source)
-    found = {arch: sums[deb_name(version, arch)] for arch in LINUX_ARCHES if deb_name(version, arch) in sums}
+    found = {}
+    for arch in LINUX_ARCHES:
+        name, sha = listed(sums, deb_names(version, arch))
+        if sha:
+            found[arch] = (name, sha)
     if not found:
-        raise DesktopAppError('%s lists no SpecWithCode .deb for %s' % (source, version))
+        raise DesktopAppError('%s lists no Persi or SpecWithCode .deb for %s' % (source, version))
     return found, source
 
 
@@ -356,7 +406,8 @@ class LinuxDesktopApp(object):
     def __init__(self, version, repo=None, sums=None, dry_run=False, timeout=TIMEOUT, env=None, script=LINUX_SCRIPT):
         self.version = checked_version(version)
         self.repo = checked_repo(repo) if repo is not None else public_repo()
-        self.resolve = sums or (lambda: linux_sha256s(self.version, self.repo))
+        # A resolver gives ({arch: sha256}, source) or ({arch: (.deb name, sha256)}, source).
+        self.resolve = sums or (lambda: linux_debs(self.version, self.repo))
         self.dry_run = bool(dry_run)
         self.timeout = timeout
         self.env = env
@@ -364,20 +415,29 @@ class LinuxDesktopApp(object):
         self.found = None
 
     def expected(self, say):
+        """{arch: (.deb name, sha256)}, resolved once."""
         if self.found is None:
-            shas, source = self.resolve()
-            for arch, sha in shas.items():
-                if arch not in LINUX_ARCHES or not isinstance(sha, str) or not HEX64.fullmatch(sha):
-                    raise DesktopAppError('%s gives no usable sha256 for %s' % (source, deb_name(self.version, arch)))
-            self.found = shas
-            say('linux desktop apps: %s from %s' % (', '.join('%s %s' % (deb_name(self.version, arch), sha[:12])
-                                                              for arch, sha in sorted(shas.items())), source))
+            answer, source = self.resolve()
+            debs = {}
+            for arch, value in answer.items():
+                name, sha = value if isinstance(value, tuple) else (deb_name(self.version, arch), value)
+                if arch not in LINUX_ARCHES or name not in deb_names(self.version, arch) or \
+                        not isinstance(sha, str) or not HEX64.fullmatch(sha):
+                    raise DesktopAppError('%s gives no usable sha256 for %s' % (source, name))
+                debs[arch] = (name, sha)
+            self.found = debs
+            say('linux desktop apps: %s from %s' % (', '.join('%s %s' % (name, sha[:12])
+                                                              for _arch, (name, sha) in sorted(debs.items())), source))
         return self.found
 
-    def program(self, shas):
+    def program(self, debs):
+        """The preamble: each arch's sha256 and .deb name (empty for an arch the release has none for)."""
+        def field(arch, index):
+            return debs[arch][index] if arch in debs else ''
         preamble = ''.join('%s=%s\n' % (name, shlex.quote(value)) for name, value in (
-            ('V', self.version), ('SHA_AMD64', shas.get('amd64', '')), ('SHA_ARM64', shas.get('arm64', '')),
-            ('REPO', self.repo), ('DRY_RUN', '1' if self.dry_run else '0')))
+            ('V', self.version), ('SHA_AMD64', field('amd64', 1)), ('SHA_ARM64', field('arm64', 1)),
+            ('REPO', self.repo), ('DRY_RUN', '1' if self.dry_run else '0'),
+            ('DEB_AMD64', field('amd64', 0)), ('DEB_ARM64', field('arm64', 0))))
         return preamble + self.script.read_text()
 
     def __call__(self, identity, ssh, say):

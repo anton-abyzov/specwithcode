@@ -6,6 +6,7 @@
  *
  * @module sendToMachine
  */
+import type { EnvironmentProject } from "@specweave-studio/client-runtime/state/shell";
 import { existingCopyOn, type CopyCandidate } from "@specweave-studio/shared/existingCopy";
 import { displayFolder } from "../lib/displayFolder";
 import { copyRoles, type CoordinatedCopy } from "./projectDomain";
@@ -13,6 +14,14 @@ import { copyRoles, type CoordinatedCopy } from "./projectDomain";
 export type SendChoice = "copy" | "move";
 
 type SendCopy = CopyCandidate & CoordinatedCopy;
+
+/** A project with a folder attached. Copies and handoffs need one; a folderless project has none. */
+export const hasProjectFolder = <T extends { readonly workspaceRoot: string | null }>(
+  project: T,
+): project is T & { readonly workspaceRoot: string } => project.workspaceRoot !== null;
+
+/** A project with a folder attached; what folder copies and handoffs take. */
+export type FolderProject = EnvironmentProject & { readonly workspaceRoot: string };
 
 /**
  * What one machine holds: Main, one copy, several (the person picks; `mainId` names the

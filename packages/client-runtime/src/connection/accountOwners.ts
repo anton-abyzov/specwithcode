@@ -1,5 +1,5 @@
 /**
- * Which SpecWithCode Connect account was signed in when this client saved each
+ * Which Persi Connect account was signed in when this client saved each
  * machine (1434, D-01). When the client's account changes, the machines saved
  * under the previous account leave with it: their routes, saved credentials and
  * cached projects and chats on this client. Nothing on the machines themselves

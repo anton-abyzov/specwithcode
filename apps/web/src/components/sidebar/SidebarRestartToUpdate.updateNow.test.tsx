@@ -98,7 +98,7 @@ const FOLLOW_UP_KEY = "specwithcode.serviceUpdate.thenInstallApp";
 const STOP_AND_INSTALL = ["prepare:false", "prepare:true+hold", "installServiceUpdate:force"];
 // What the app's own restart sends: a look, a drain of the service it started, the install.
 const APP_ONLY = ["prepare:false", "prepare:true+hold:app-restart", "installUpdate:0.2.5"];
-const NOT_AVAILABLE = "SpecWithCode 0.2.5 is not available to the service on this machine yet.";
+const NOT_AVAILABLE = "Persi 0.2.5 is not available to the service on this machine yet.";
 
 const RUNNING: ServerPrepareServiceUpdateResult = {
   idle: false,
@@ -565,7 +565,7 @@ describe("Update now for the service and the app", () => {
       vi.setSystemTime(Date.now() + 45 * 60_000);
       await advance(2_000);
       expect(lastToast().description).toBe(
-        "The install has not finished after 45 minutes. See Settings > About for the receipt.",
+        "The install has not finished after 45 minutes. See Settings > Machines > Updates for the receipt.",
       );
       // The same install, published again: not one the agent started on its own.
       state.service = { ...agent, updatedAt: new Date().toISOString() };
@@ -685,7 +685,7 @@ describe("Update now for the service and the app", () => {
         availableVersion: "0.2.6",
         downloadedVersion: null,
         message:
-          "SpecWithCode 0.2.5 was asked for, but 0.2.6 is the update now available; choose Update now again to install it.",
+          "Persi 0.2.5 was asked for, but 0.2.6 is the update now available; choose Update now again to install it.",
       };
       await advance(2_000);
       await advance(60_000);

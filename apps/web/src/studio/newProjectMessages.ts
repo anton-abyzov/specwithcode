@@ -59,7 +59,7 @@ export function createFailureDescription(error: unknown, machine: ProjectMachine
     case "name_exhausted":
       return `Every folder name for "${failure.detail ?? "the project"}" in ${folder} ${where} is taken, up to 100. Choose another name or folder.`;
     case "refused":
-      return `SpecWithCode does not make folders in ${folder}.`;
+      return `Persi does not make folders in ${folder}.`;
     default:
       return namedInMessage(messageOf(error), machine);
   }
@@ -110,11 +110,20 @@ export function projectWhere(workspaceRoot: string, machine: ProjectMachineName)
   return machine ? `${workspaceRoot} on ${machine}` : workspaceRoot;
 }
 
+/** What a project made with no folder is told: it has none yet, and how to add one. */
+export function noFolderYetDescription(machine: ProjectMachineName): string {
+  return `No folder${machine ? ` on ${machine}` : ""}, and none is needed. Attach a folder or repository anytime from Project settings > Environment.`;
+}
+
 /** The app made the project but could not open it: say it exists, where, and how to open it. */
 export function notOpenedDescription(input: {
   readonly title: string;
-  readonly workspaceRoot: string;
+  readonly workspaceRoot: string | null;
   readonly machine: ProjectMachineName;
 }): string {
-  return `${input.title} was created in ${projectWhere(input.workspaceRoot, input.machine)}. Open it from the sidebar, or choose it in Add project.`;
+  const where =
+    input.workspaceRoot === null
+      ? `was created with no folder${input.machine ? ` on ${input.machine}` : ""}`
+      : `was created in ${projectWhere(input.workspaceRoot, input.machine)}`;
+  return `${input.title} ${where}. Open it from the sidebar, or choose it in Add project.`;
 }

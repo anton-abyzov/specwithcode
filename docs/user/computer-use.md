@@ -1,6 +1,6 @@
 # Computer use
 
-Agents can see and control the desktop of the Mac the SpecWithCode app runs
+Agents can see and control the desktop of the Mac the Persi app runs
 on. Ask in any thread for something like "make my mouse a little faster" or
 "turn on Night Shift", and the agent opens System Settings, looks at the
 screen and clicks through it, the way you would. It works in any native app,
@@ -25,18 +25,18 @@ it. Turn it off for a machine with **Settings → Integrations → Agent compute
 access** while that machine is selected. A change applies when an agent
 session next starts. A thread acts on the desktop of the machine it runs on.
 
-The actions run inside the SpecWithCode desktop app, so the app must be open
-on that Mac, and macOS must allow two permissions for SpecWithCode:
+The actions run inside the Persi desktop app, so the app must be open
+on that Mac, and macOS must allow two permissions for Persi:
 
 - **Screen Recording**, so agents can see the screen.
 - **Accessibility**, so agents can click and type.
 
-The grant belongs to the SpecWithCode app, not to the background service or
+The grant belongs to the Persi app, not to the background service or
 to `node`: the service only passes each request to the app, which takes the
 screenshot and posts the clicks. Check both under **Settings → Integrations →
 Agent computer access**: each shows its live status and an **Allow** button,
 which brings up the macOS prompt or opens the right Privacy & Security page
-with a SpecWithCode icon you can drag into the list.
+with a Persi icon you can drag into the list.
 
 Reading other apps' data (Chrome profiles, Mail, Messages) is a different
 permission, Full Disk Access, and it is judged on the background service, not
@@ -53,7 +53,7 @@ same button.
 
 Settings → Integrations may list a `computer-use` row with Codex showing
 **Disabled** and Claude Code **Not found**. Those are the providers' own
-computer-use helpers, not what agents in SpecWithCode use, so nothing there
+computer-use helpers, not what agents in Persi use, so nothing there
 needs turning on.
 
 ## Allow an app
@@ -76,7 +76,7 @@ and devices it will need, so you answer one card instead of several.
 
 The same card shows in the iPhone app, so you can answer it from your phone.
 Apps you allowed with **Always on this machine** are listed under **Settings →
-Integrations → Agent computer access**; **Remove** takes one back, and the next
+Integrations → Agent access → Agent computer access**; **Remove** takes one back, and the next
 agent that needs it asks again.
 
 ## Your iPhone
@@ -88,7 +88,7 @@ window is the phone's screen, and a click there is a tap on the phone.
 To set it up:
 
 1. Open iPhone Mirroring and enter your iPhone's passcode once.
-2. Allow **Screen Recording** and **Accessibility** for SpecWithCode, as
+2. Allow **Screen Recording** and **Accessibility** for Persi, as
    above.
 3. Ask an agent, and approve the access card for iPhone Mirroring the first
    time.

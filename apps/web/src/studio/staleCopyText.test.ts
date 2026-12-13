@@ -28,16 +28,6 @@ describe("staleCopyText", () => {
     );
   });
 
-  it("says a failed LFS download after the update as it is, never as older commits", () => {
-    const lfs = words("lfs-failed", "assets");
-    expect(lfs.headline).toBe("M5's copy was updated, but its Git LFS files did not download");
-    expect(lfs.detail).not.toContain("older commits");
-    expect(words("missing-repository", "x").detail).toContain(
-      "moving anyway starts there without it",
-    );
-    expect(words("identity-mismatch", "x").detail).toContain("leaves that repository as it is");
-  });
-
   it("falls back to the machine's own words for a reason it does not know", () => {
     expect(words("something-new").detail).toBe(
       "The copy there was not updated. Check the repository on M5, then check again. Nothing on M5 is overwritten: moving anyway leaves that repository as it is.",

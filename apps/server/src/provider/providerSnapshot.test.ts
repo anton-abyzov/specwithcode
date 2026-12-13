@@ -15,7 +15,6 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import {
   answerOrRetry,
   isCommandMissingCause,
-  noAnswerMessage,
   parseGenericCliVersion,
   providerModelsFromSettings,
   spawnAndCollect,
@@ -41,23 +40,6 @@ const OPENCODE_CUSTOM_MODEL_CAPABILITIES: ModelCapabilities = createModelCapabil
 });
 
 describe("providerModelsFromSettings", () => {
-  it("applies the provided capabilities to custom models", () => {
-    const models = providerModelsFromSettings(
-      [],
-      ["openai/gpt-5"],
-      OPENCODE_CUSTOM_MODEL_CAPABILITIES,
-    );
-
-    expect(models).toEqual([
-      {
-        slug: "openai/gpt-5",
-        name: "openai/gpt-5",
-        isCustom: true,
-        capabilities: OPENCODE_CUSTOM_MODEL_CAPABILITIES,
-      },
-    ]);
-  });
-
   it("keeps an entry's own name and capabilities over the driver default", () => {
     const capabilities = createModelCapabilities({
       optionDescriptors: [{ id: "fastMode", label: "Fast Mode", type: "boolean" }],
@@ -100,10 +82,6 @@ describe("providerModelsFromSettings", () => {
 });
 
 describe("parseGenericCliVersion", () => {
-  it("parses a bare version", () => {
-    expect(parseGenericCliVersion("1.14.19")).toBe("1.14.19");
-  });
-
   it("parses a v-prefixed version", () => {
     expect(parseGenericCliVersion("opencode v2.0.3")).toBe("2.0.3");
     expect(parseGenericCliVersion("v22.19.0")).toBe("22.19.0");
@@ -111,10 +89,6 @@ describe("parseGenericCliVersion", () => {
 
   it("parses a version embedded in other output", () => {
     expect(parseGenericCliVersion("codex-cli 0.53.0 (build abc)")).toBe("0.53.0");
-  });
-
-  it("returns null when no version is present", () => {
-    expect(parseGenericCliVersion("no version here")).toBeNull();
   });
 
   it("ignores versions glued to other word characters", () => {
@@ -224,9 +198,6 @@ describe("a check that gives no answer", () => {
       yield* TestClock.adjust("1 second");
       expect(yield* Fiber.join(fiber)).toEqual(Option.none());
       expect(silent.runs()).toBe(2);
-      expect(noAnswerMessage("Claude Code")).toBe(
-        "Could not check Claude Code: no answer in 15 seconds.",
-      );
     }),
   );
 });

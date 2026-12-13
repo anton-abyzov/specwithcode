@@ -50,7 +50,7 @@ export const LABELS: Record<ProvisionItemId, string> = {
   claude: "Claude Code",
   codex: "Codex",
   tailscale: "Tailscale (optional)",
-  server: "SpecWithCode server",
+  server: "Persi server",
   service: "Background service",
   "service-path": "Agent commands on the service PATH",
   linger: "Service keeps running after logout",
@@ -110,12 +110,12 @@ export function versioned(
 }
 
 export const TAILSCALE_NOT_NEEDED =
-  "Not needed: this machine is reached through SpecWithCode Connect. Install Tailscale only if you also want a direct tailnet route.";
+  "Not needed: this machine is reached through Persi Connect. Install Tailscale only if you also want a direct tailnet route.";
 
 /**
  * Tailscale is optional: an installed one is only checked, and a missing one
  * is installed only when nothing else reaches this machine (no managed
- * SpecWithCode Connect link) or --with-tailscale asks for it.
+ * Persi Connect link) or --with-tailscale asks for it.
  */
 export function tailscaleItem(ctx: Ctx, p: Probes): ProvisionItem {
   const linux = isLinux(ctx.target);
@@ -253,7 +253,7 @@ export function planItems(ctx: Ctx, p: Probes): ProvisionItem[] {
           NODE_VERSION,
           p.node.found,
           "planned",
-          `Installs a private Node.js ${NODE_VERSION} under the SpecWithCode home; your shell's node is left alone.`,
+          `Installs a private Node.js ${NODE_VERSION} under the Persi home; your shell's node is left alone.`,
         ),
   );
   items.push(versioned("gh", GH_VERSION, p.gh.found, p.gh.ours, null, p.gh.path));
@@ -290,7 +290,7 @@ export function planItems(ctx: Ctx, p: Probes): ProvisionItem[] {
             manager.version,
             "user-action",
             `${runs} Provisioning never replaces it.`,
-            "Update from SpecWithCode > Settings > About.",
+            "Update from Persi > Settings > Machines > Updates.",
           ),
     );
     items.push(item("service", ctx.wantedServer, manager.version, "ok", runs));
@@ -327,7 +327,7 @@ export function planItems(ctx: Ctx, p: Probes): ProvisionItem[] {
         ctx.wantedServer,
         p.server.found,
         "planned",
-        `Installs SpecWithCode ${ctx.wantedServer} with this release's install.sh.`,
+        `Installs Persi ${ctx.wantedServer} with this release's install.sh.`,
       ),
     );
 

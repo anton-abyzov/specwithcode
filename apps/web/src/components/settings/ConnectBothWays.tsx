@@ -179,7 +179,7 @@ export function ConnectBothWaysView({
   return (
     <DetailLine
       label={tx("Its app sees this machine")}
-      help="Whether the SpecWithCode app on that machine can open this machine's projects. It is about you, the person, not agents, so it does not change who may start work where."
+      help="Whether the Persi app on that machine can open this machine's projects. It is about you, the person, not agents, so it does not change who may start work where."
     >
       {teamRulesLock !== null ? (
         <TeamRulesLockNote lock={teamRulesLock} />
@@ -237,7 +237,7 @@ export function ConnectBothWaysView({
           <p className="text-xs text-muted-foreground">
             {renderRich(
               tx(
-                "Works once, until {expiresAt}. Paste it only into SpecWithCode on {machineLabel}, not into a chat.",
+                "Works once, until {expiresAt}. Paste it only into Persi on {machineLabel}, not into a chat.",
               ),
               { expiresAt: created.expiresAt, machineLabel: machineLabel },
             )}

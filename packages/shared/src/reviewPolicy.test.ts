@@ -299,6 +299,13 @@ describe("review policy evidence (Sol review, November 13, 2026)", () => {
     const rule = { providerLimitExcludedModels: [{ model: "gpt-6-luna" }] };
     expect(reviewConstrainedRule(rule, null, providers)).toBe(rule);
     expect(
+      reviewConstrainedRule(rule, { reviewAuthorFamily: "claude" }, providers)
+        .providerLimitExcludedModels,
+    ).toEqual([
+      { model: "gpt-6-luna" },
+      { instanceId: ProviderInstanceId.make("copilot"), model: "claude-opus-5.5" },
+    ]);
+    expect(
       reviewConstrainedRule(rule, { reviewFamily: "openai" }, providers)
         .providerLimitExcludedModels,
     ).toEqual([

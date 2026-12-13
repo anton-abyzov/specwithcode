@@ -88,7 +88,7 @@ export function checkTarget(facts: TargetFacts): CheckedTarget {
     if (arch !== "arm64")
       return refuse(
         fields,
-        "SpecWithCode has no build for Intel Macs.",
+        "Persi has no build for Intel Macs.",
         "a Mac with Apple silicon on macOS 14 or later",
       );
     const major = Number.parseInt(version.split(".")[0] ?? "", 10);
@@ -113,7 +113,7 @@ export function checkTarget(facts: TargetFacts): CheckedTarget {
       { osId: facts.platform, osVersion: "unknown", prettyName: facts.platform, init: "none" },
       facts.platform === "win32"
         ? "Windows provisioning is not part of this command; it belongs to the Windows app."
-        : `SpecWithCode publishes no build for ${facts.platform}.`,
+        : `Persi publishes no build for ${facts.platform}.`,
       NEAREST_LINUX,
     );
   }
@@ -128,15 +128,11 @@ export function checkTarget(facts: TargetFacts): CheckedTarget {
     init: facts.systemd ? "systemd" : "none",
   } as const;
   if (arch !== "x64" && arch !== "arm64")
-    return refuse(
-      fields,
-      `The ${facts.arch} architecture has no SpecWithCode build.`,
-      NEAREST_LINUX,
-    );
+    return refuse(fields, `The ${facts.arch} architecture has no Persi build.`, NEAREST_LINUX);
   if (facts.libc === "musl")
     return refuse(
       fields,
-      "This system uses musl (for example Alpine); SpecWithCode needs glibc.",
+      "This system uses musl (for example Alpine); Persi needs glibc.",
       NEAREST_LINUX,
     );
   if (!facts.systemd)

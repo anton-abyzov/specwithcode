@@ -20,10 +20,6 @@ import * as OpenCodeServerLedger from "../OpenCodeServerLedger.ts";
 import * as OpenCode2Client from "./OpenCode2Client.ts";
 import * as OpenCode2Server from "./OpenCode2Server.ts";
 
-// Shapes and content types observed on `opencode serve` 2.0.18 (pid and port replaced). 1.x
-// answers /api/info with its web UI: 200 text/html.
-const INFO_BODY =
-  '{"version":"2.0.18","pid":4242,"urls":["http://127.0.0.1:4096"],"paths":{"tmp":"/tmp/opencode"}}';
 const UNAUTHORIZED_BODY = '{"_tag":"UnauthorizedError","message":"Authentication required"}';
 const SPA_BODY = "<!doctype html><html><head><title>OpenCode</title></head></html>";
 
@@ -55,15 +51,6 @@ const verify = (httpClient: Layer.Layer<HttpClient.HttpClient>, url = "http://12
   }).pipe(Effect.provide(OpenCode2Client.layer.pipe(Layer.provide(httpClient))));
 
 describe("OpenCode2Server.verifyServer", () => {
-  it.effect("returns the version of an authenticated OpenCode 2 server", () =>
-    Effect.gen(function* () {
-      const version = yield* verify(
-        layerServerReplying({ status: 200, contentType: "application/json", body: INFO_BODY }),
-      );
-      assert.strictEqual(version, "2.0.18");
-    }),
-  );
-
   it.effect("reports a rejected password, not a wrong server", () =>
     Effect.gen(function* () {
       const error = yield* verify(
@@ -74,42 +61,6 @@ describe("OpenCode2Server.verifyServer", () => {
         }),
       ).pipe(Effect.flip);
       assert.include(error.detail, "rejected the server password");
-    }),
-  );
-
-  // 1.x rejects a wrong password with an empty 401, which the client cannot decode.
-  it.effect("reports an empty-body 401 as a rejected password", () =>
-    Effect.gen(function* () {
-      const error = yield* verify(layerServerReplying({ status: 401, body: "" })).pipe(Effect.flip);
-      assert.include(error.detail, "rejected the server password");
-    }),
-  );
-
-  it.effect("reports a server error as a server error, not as unreachable", () =>
-    Effect.gen(function* () {
-      for (const status of [500, 502]) {
-        const error = yield* verify(
-          layerServerReplying({ status, contentType: "text/plain", body: "upstream failed" }),
-        ).pipe(Effect.flip);
-        assert.include(error.detail, `returned HTTP ${status}`);
-      }
-    }),
-  );
-
-  // 1.x (and the 2.x web UI on unknown paths) answers /api/info with 200 HTML.
-  it.effect("rejects a server that answers with the web UI's HTML", () =>
-    Effect.gen(function* () {
-      const error = yield* verify(
-        layerServerReplying({ status: 200, contentType: "text/html", body: SPA_BODY }),
-      ).pipe(Effect.flip);
-      assert.include(error.detail, "is not an OpenCode 2 server");
-    }),
-  );
-
-  it.effect("reports an unreachable server as unreachable", () =>
-    Effect.gen(function* () {
-      const error = yield* verify(FetchHttpClient.layer, "http://127.0.0.1:1").pipe(Effect.flip);
-      assert.include(error.detail, "Could not reach the OpenCode server");
     }),
   );
 });

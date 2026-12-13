@@ -1,0 +1,7 @@
+{
+  "name": "stale-sessions",
+  "version": "1.0.0",
+  "description": "Sessions nobody has touched for three days or more, oldest first, each one press away",
+  "main": "./register.js",
+  "permissions": ["threads:read", "threads:open"]
+}

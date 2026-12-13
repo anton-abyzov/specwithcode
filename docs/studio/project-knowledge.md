@@ -1,6 +1,6 @@
 # Project knowledge and automatic search mode
 
-Status: built in increment 0927. This reimplements the automatic retrieval mode of [Claude Projects](https://support.claude.com/en/articles/9517075-what-are-projects) for SpecWithCode project workspaces.
+Status: built in increment 0927. This reimplements the automatic retrieval mode of [Claude Projects](https://support.claude.com/en/articles/9517075-what-are-projects) for Persi project workspaces.
 
 While a project's memory files and hub artifacts are small, every worker thread receives them in full with its project context. Once they grow past the inline allowance, the app switches the project to search mode on its own. Threads then receive a short catalog and search the knowledge with two read-only tools. Once the knowledge shrinks well below the allowance, the project switches back.
 
@@ -28,7 +28,7 @@ Two lessons carry over:
 
 ## What is different here
 
-Claude's chat model has the window almost to itself, so Claude inlines up to roughly 90 percent of it. A SpecWithCode thread is a coding agent. Its window also holds the provider's system prompt, tools, MCP schemas, the conversation and the code it reads. Measured first-request overhead is about 52,000 tokens for the app's Claude driver and 31,000 to 36,000 for Codex. Inlined knowledge is also re-sent after every compaction.
+Claude's chat model has the window almost to itself, so Claude inlines up to roughly 90 percent of it. A Persi thread is a coding agent. Its window also holds the provider's system prompt, tools, MCP schemas, the conversation and the code it reads. Measured first-request overhead is about 52,000 tokens for the app's Claude driver and 31,000 to 36,000 for Codex. Inlined knowledge is also re-sent after every compaction.
 
 A fixed allowance far below the window is therefore right for agents. Agents already hold their own file tools, so search mode costs them little.
 
@@ -40,7 +40,7 @@ A project's knowledge is the text the app can index without new permissions:
 
 | Source          | What is indexed                                                                                                                            | Sent in full while it fits | Change signal                            |
 | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------- | ---------------------------------------- |
-| Project memory  | Every memory file except `MEMORY.md`, which already travels as its own section                                                             | Yes                        | Name and revision from `project_memory`  |
+| Project memory  | Every memory file except `CORE.md` and `MEMORY.md`, which travel as their own section                                                      | Yes                        | Name and revision from `project_memory`  |
 | Hub artifacts   | File artifacts listed in `.specweave/project/hub.json` with a `.md`, `.mdx`, `.markdown` or `.txt` extension                               | Yes                        | Modification time and size, then SHA-256 |
 | Library folders | `.md`, `.mdx`, `.markdown` and `.txt` files under `.specweave/docs`, `.specweave/memory`, `.specweave/reports` and `.specweave/increments` | No, always searched        | Modification time and size, then SHA-256 |
 
@@ -142,7 +142,7 @@ A first index build that takes longer simply reaches the thread one prompt later
 
 ## Index storage
 
-Each project has its own SQLite file at `<stateDir>/knowledge/v1/<sha256(projectId)>.sqlite`. It uses the built-in `node:sqlite` driver with FTS5, which every server runtime ships (Node 22.20 has SQLite 3.50.4). The index never goes in `statev2.sqlite`:
+Each project has its own SQLite file at `<stateDir>/knowledge/v2/<sha256(projectId)>.sqlite` (version 2 added what a memory file says about itself; the previous version's folder is left for a downgrade and rebuilt from scratch on use). It uses the built-in `node:sqlite` driver with FTS5, which every server runtime ships (Node 22.20 has SQLite 3.50.4). The index never goes in `statev2.sqlite`:
 
 - an update snapshot, backup and restore of `statev2` would carry a derived index (2.17 GB backups are already kept several times over);
 - an index write during an update window would abort the update;
@@ -224,11 +224,46 @@ The query builder never passes user text to `MATCH`:
 
 Ranking uses `bm25(chunks_fts, 4.0, 2.0, 1.0)` for title, heading and body. Exact identifiers such as increment numbers and acceptance criteria match lexically, which is where embeddings are weakest. Passages from archived increments (`/_archive/`) count half, so current work ranks first.
 
+Three smaller factors then decide between passages that match about as well (`knowledgeRanking.ts`):
+
+`score = bm25 × kind × (0.65 + 0.35 · e^(−days / 30)) × (1 + 0.15 · ln(1 + reads))`
+
+- **kind**, for memory files: feedback and user notes 1.25, decisions 1.15, project notes 1.10, references 1.00.
+- **days** since the document last changed. Age moves a score by about a third at most, so an evergreen note stays findable.
+- **reads** of a memory file by agents on this machine (`project_memory_stats`, counted by `studio_project_memory_read` and by a knowledge read of a memory document). The counts stay on the machine and never sync.
+
+Memory files marked `superseded`, `expired` or `archived`, and those past their `expires_at`, are left out. `status: "all"` returns them too. Each memory hit reports its `status`, and `supersedes` or `supersededBy` when its frontmatter names them.
+
 A search can be limited to one folder with `within`, such as `.specweave/increments/0864`. The path is matched as a prefix of the project-relative location, with `%` and `_` escaped.
 
 A search returns at most 8 results by default and 20 at most, with no more than two passages per document, so one long document that matches everywhere cannot crowd out the rest. Without `within`, FTS5 ranks the best 1,000 candidate passages first, and the archive weighting and the per-document cap apply to those, so a search on a full index stays fast. With `within`, every match in the folder is ranked. The result says when more passages matched than it returns. It stops adding full chunk text at 16,000 characters, and the remaining hits come back as title and location only. That keeps a result under Claude Code's 10,000-token MCP warning and well inside Codex's 60-second tool timeout. Each hit carries the document's last modification time, so an old passage reads as old. A search during the first build or a rebuild waits up to ten seconds, then answers from what is indexed and says so.
 
 `studio_project_knowledge_read` returns one document by the id a search gave, 16,000 characters per page with `nextOffset`. A page never ends inside a surrogate pair and always moves forward, even through a page of one.
+
+## Two-tier memory
+
+Memory has two tiers (increment 1683).
+
+**`CORE.md`** is the one memory file every thread receives. It holds standing rules only, one short line each, within 4,500 characters. An agent's write past that is refused with a message saying to move detail into a topic file. A longer file that arrives by sync or from the person's own edit is stored as it is, and the context sends its first whole lines within the limit and says it was cut.
+
+**Topic files** are everything else, one file per subject, which keeps edits on two machines from colliding. They are found by search, so no index is kept and writing one re-sends nothing to running threads. A topic file may open with frontmatter; every field is optional:
+
+```yaml
+---
+kind: decision # decision, reference, feedback, project or user; else taken from the name prefix
+status: superseded # active (default), superseded or expired
+superseded_by: decision_one_release_channel.md
+supersedes: decision_two_channels.md
+expires_at: 2026-12-12 # the last day the note holds
+tags: [releases, desktop]
+---
+```
+
+An agent's write with an unknown `status` or an `expires_at` that is not a date is refused. Nothing in this design deletes a file: a replaced or expired note is marked, drops out of default search and inline context, and stays stored, readable by name and restorable by removing the mark.
+
+**A project without `CORE.md`** keeps working as before, with one change: `MEMORY.md` is sent as its first whole lines within 4,500 characters, followed by a line saying how to read the rest. A `MEMORY.md` that fits is sent unchanged. The list of memory file names is no longer sent in either case.
+
+**Memory Dream** is the weekly routine that keeps this in order (`/memory-dream`, Sunday 03:00). It marks expired and replaced notes with a pointer to the replacement, folds overlapping notes into one, and builds or trims `CORE.md`. It reads at most 30 files a run, never deletes, empties or renames a file, and records its last run in `project_memory_dream.md` so a linked machine's copy of the routine stays quiet that week. The app sets it up once for a project with more than 30 memory files; one the person removed or changed stays as they left it. Any other project, or the personal assistant, adds it as a routine whose prompt is `/memory-dream`.
 
 ## Agent tools
 
@@ -264,7 +299,7 @@ Scopes:
 - `projects.knowledgeRead` and `projects.knowledgeSearch` need both orchestration read and filesystem read, since they quote Library files.
 - `projects.knowledgeReindex` needs orchestration operate and is client-guarded.
 
-A host that predates this change does not report the `projectKnowledge` capability, so the card says to update SpecWithCode on that machine instead of querying it. A connection without file read permission is told so, without a query.
+A host that predates this change does not report the `projectKnowledge` capability, so the card says to update Persi on that machine instead of querying it. A connection without file read permission is told so, without a query.
 
 ## Lifecycle
 

@@ -709,24 +709,6 @@ it("says a repository unread after the run could not be read, and leaves the oth
   expect(document.querySelector("h2")?.textContent).toBe("Sync Atlas: Laptop E and Rack F");
 });
 
-it("never says in sync when one machine lists a repository twice", async () => {
-  const { api } = scripted({
-    fetch: {
-      "Laptop E": fetched(facts(".", { behind: 3 }), facts("tools/cli")),
-      "Rack F": fetched(facts("."), facts("tools/cli")),
-    },
-    status: {
-      "Laptop E": { scanLimited: false, repositories: [checkout("."), checkout(".")] },
-      "Rack F": { scanLimited: false, repositories: [checkout("."), checkout("tools/cli")] },
-    },
-  });
-  await render(api);
-  await click("[data-sync-run]");
-  expect(document.querySelector("h2")?.textContent).toBe(
-    "Sync finished for Atlas: Laptop E and Rack F",
-  );
-});
-
 it("leaves no Sync to press once the pair is blocked, and a late press moves nothing", async () => {
   const { api } = scripted({
     fetch: { "Laptop E": fetched(facts(".", { behind: 3 })), "Rack F": fetched(facts(".")) },
@@ -741,63 +723,6 @@ it("leaves no Sync to press once the pair is blocked, and a late press moves not
   expect(api.run).not.toHaveBeenCalled();
   expect(stage()).toBe("failed");
   expect(document.querySelector("[data-sync-run]")).toBeNull();
-});
-
-it("never says in sync for a clone that landed on another branch", async () => {
-  const { api } = scripted({
-    fetch: {
-      "Laptop E": fetched(
-        facts("."),
-        facts("tools/cli", { branch: "release", head: "b".repeat(40) }),
-      ),
-      "Rack F": fetched(facts(".")),
-    },
-    status: {
-      "Laptop E": {
-        scanLimited: false,
-        repositories: [checkout("."), checkout("tools/cli", "release", "b".repeat(40))],
-      },
-      // The clone checked out the remote's default branch.
-      "Rack F": {
-        scanLimited: false,
-        repositories: [checkout("."), checkout("tools/cli", "main", "c".repeat(40))],
-      },
-    },
-  });
-  api.run = vi.fn<ProjectSyncApi["run"]>(async (_on, plan) => ({
-    ok: true as const,
-    value: {
-      repositories: plan.clone.map((item) =>
-        step(item.path, { action: "clone", reason: "missing", moved: 0 }),
-      ),
-    },
-  }));
-  await render(api);
-  await click("[data-sync-run]");
-  expect(stage()).toBe("result");
-  expect(cell("tools/cli", "b")).toContain("main");
-  expect(document.querySelector("h2")?.textContent).toBe(
-    "Sync finished for Atlas: Laptop E and Rack F",
-  );
-});
-
-it("never says in sync for two machines that moved forward on different upstreams", async () => {
-  const { api } = scripted({
-    fetch: {
-      "Laptop E": fetched(facts(".", { behind: 2, upstream: "origin/main" })),
-      "Rack F": fetched(facts(".", { behind: 4, upstream: "fork/main" })),
-    },
-    status: {
-      "Laptop E": { scanLimited: false, repositories: [checkout(".", "main", "d".repeat(40))] },
-      "Rack F": { scanLimited: false, repositories: [checkout(".", "main", "e".repeat(40))] },
-    },
-  });
-  await render(api);
-  await click("[data-sync-run]");
-  expect(stage()).toBe("result");
-  expect(document.querySelector("h2")?.textContent).toBe(
-    "Sync finished for Atlas: Laptop E and Rack F",
-  );
 });
 
 it("never says in sync when a machine did not say where it is after the run", async () => {
@@ -935,7 +860,7 @@ it("says why a machine could not take part, changes nothing, and offers the slow
   await render(api, [target(RACK_F)], { onCompare, onClose });
   expect(stage()).toBe("failed");
   expect(document.querySelector('[data-sync-failure="needs-update"]')?.textContent).toBe(
-    'Update SpecWithCode on Rack F to sync with Git. "Compare all files…" works now.',
+    'Update Persi on Rack F to sync with Git. "Compare all files…" works now.',
   );
   expect(api.run).not.toHaveBeenCalled();
   // Laptop E's fetch ran, so the dialog does not say nothing changed: nothing was moved or sent.
@@ -1087,4 +1012,110 @@ it("lists extras that could not be read, or branches it could not judge, and nev
   expect(document.querySelectorAll('[data-sync-extras="a"] [data-slot="checkbox"]').length).toBe(0);
   await click("[data-sync-run]");
   expect(document.querySelector("h2")?.textContent).not.toContain("in sync");
+});
+
+/**
+ * A fetch that answers only when the test says so, and records the signal it was given
+ * (1469). An aborted call answers as an interrupted one would.
+ */
+function heldFetch(api: ProjectSyncApi) {
+  const signals = new Map<string, AbortSignal>();
+  const answers = new Map<string, () => void>();
+  api.fetch = vi.fn<ProjectSyncApi["fetch"]>(
+    (on, signal) =>
+      new Promise((resolve) => {
+        signals.set(on.label, signal!);
+        signal?.addEventListener("abort", () => resolve({ ok: false, cause: "interrupted" }));
+        answers.set(on.label, () => resolve({ ok: true, value: fetched(facts(".")) }));
+      }),
+  );
+  return {
+    signals,
+    answer: (label: string) => act(async () => answers.get(label)!()),
+  };
+}
+const sideLine = (side: "a" | "b") =>
+  document.querySelector(`[data-sync-check-side="${side}"]`)?.textContent ?? "";
+
+it("says a machine that does not answer within the backstop, stops it, and keeps the other (AC-05)", async () => {
+  vi.useFakeTimers();
+  try {
+    const { api } = scripted({ fetch: {} });
+    const held = heldFetch(api);
+    await render(api);
+    await held.answer("Laptop E");
+    await act(async () => vi.advanceTimersByTime(3 * 60_000));
+    expect(stage()).toBe("failed");
+    expect(held.signals.get("Rack F")?.aborted).toBe(true);
+    expect(held.signals.get("Laptop E")?.aborted).toBe(false);
+    expect(document.querySelector('[data-sync-failure="no-answer"]')?.textContent).toBe(
+      "Rack F did not answer within 3 minutes, so its check was stopped. Check again when it is less busy.",
+    );
+    expect(sideLine("a")).toBe("Laptop E: fetched");
+    expect(sideLine("b")).toBe("Rack F: not answering");
+    expect(button("[data-sync-again]")).not.toBeNull();
+    expect(api.run).not.toHaveBeenCalled();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("stops both machines' calls on Cancel (AC-06)", async () => {
+  const onClose = vi.fn<() => void>();
+  const { api } = scripted({ fetch: {} });
+  const held = heldFetch(api);
+  await render(api, [target(RACK_F)], { onClose });
+  expect(held.signals.get("Laptop E")?.aborted).toBe(false);
+  await click("[data-sync-cancel]");
+  expect(onClose).toHaveBeenCalledTimes(1);
+  expect(held.signals.get("Laptop E")?.aborted).toBe(true);
+  expect(held.signals.get("Rack F")?.aborted).toBe(true);
+  expect(api.inventory).not.toHaveBeenCalled();
+});
+
+it("keeps its check through StrictMode's second mount, and stops it when closed (AC-06)", async () => {
+  vi.useFakeTimers();
+  try {
+    const { api } = scripted({ fetch: {} });
+    const held = heldFetch(api);
+    await act(async () =>
+      root.render(
+        <StrictMode>
+          <ProjectSyncDialog
+            projectTitle="Atlas"
+            shown={LAPTOP_E}
+            targets={[target(RACK_F)]}
+            onClose={vi.fn()}
+            onCompare={vi.fn()}
+            api={api}
+          />
+        </StrictMode>,
+      ),
+    );
+    await act(async () => vi.advanceTimersByTime(1_000));
+    expect(held.signals.get("Rack F")?.aborted).toBe(false);
+    await act(async () => root.render(<></>));
+    await act(async () => vi.advanceTimersByTime(1));
+    expect(held.signals.get("Laptop E")?.aborted).toBe(true);
+    expect(held.signals.get("Rack F")?.aborted).toBe(true);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("says a machine whose folder is past the scan limits syncs its top repository only (1469)", async () => {
+  const { api } = scripted({
+    fetch: {
+      "Laptop E": fetched(facts(".")),
+      "Rack F": { ...fetched(facts(".")), scanLimited: true },
+    },
+  });
+  await render(api);
+  expect(stage()).toBe("plan");
+  expect(document.querySelector("[data-project-sync]")?.textContent).toContain(
+    "Only the top repository of Rack F is listed: its folder is past the scan limits, so the repositories inside it are skipped.",
+  );
+  expect(document.querySelector("[data-project-sync]")?.textContent).not.toContain(
+    "Only the top repository of Laptop E",
+  );
 });

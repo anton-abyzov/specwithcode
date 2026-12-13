@@ -10,6 +10,12 @@ import * as CoordinatorRearmStore from "../project/CoordinatorRearmStore.ts";
 import * as CoordinatorStandbyStore from "../project/CoordinatorStandbyStore.ts";
 import * as LinkedPeerSyncState from "../project/LinkedPeerSyncState.ts";
 import * as ProjectLink from "../project/ProjectLink.ts";
+import * as PersonalLinkSnapshot from "../project/personalLinkSnapshot.ts";
+import * as PersonalLinkService from "../project/PersonalLinkService.ts";
+import * as PersonalRestorePoint from "../project/personalRestorePoint.ts";
+import * as PersonalShareEngine from "../project/PersonalShareEngine.ts";
+import * as PersonalShareReconciler from "../project/PersonalShareReconciler.ts";
+import * as PersonalShareState from "../project/PersonalShareState.ts";
 import * as LinkedMemoryHistory from "../project/LinkedMemoryHistory.ts";
 import * as LinkedMemorySync from "../project/LinkedMemorySync.ts";
 import * as ProjectLinkStateCleanup from "../project/ProjectLinkStateCleanup.ts";
@@ -23,6 +29,7 @@ import * as ProjectPlanService from "../project/ProjectPlanService.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as ProjectUsageService from "../usage/ProjectUsageService.ts";
 import * as ProjectSkillsService from "../project/ProjectSkillsService.ts";
+import * as DeclaredRepositories from "../project/DeclaredRepositories.ts";
 import * as ProjectWorkspaceService from "../project/ProjectWorkspaceService.ts";
 import * as ProjectKnowledge from "../project/knowledge/ProjectKnowledge.ts";
 import * as ProjectStarterSuggestions from "../project/ProjectStarterSuggestions.ts";
@@ -240,7 +247,9 @@ const layerOfficeArtifactsProvided = OfficeArtifactService.layer.pipe(
   Layer.provide(Layer.merge(ProjectStore.layer, ProjectionStore.layer)),
 );
 const layerThreadIncrementProgressProvided = ThreadIncrementProgressService.layer.pipe(
-  Layer.provide(Layer.merge(ProjectStore.layer, ProjectionStore.layer)),
+  Layer.provide(
+    Layer.mergeAll(ProjectStore.layer, ProjectionStore.layer, layerSpecweaveSetupProvided),
+  ),
 );
 const layerProjectStarterSuggestionsProvided = ProjectStarterSuggestions.layer.pipe(
   Layer.provide(Layer.mergeAll(ProjectStore.layer, ProcessRunner.layer)),
@@ -253,7 +262,14 @@ const layerProviderTurnStartServiceProvided = ProviderTurnStartService.layer.pip
   Layer.provide(
     Layer.mergeAll(
       ProjectContextDelivery.layer.pipe(
-        Layer.provide(Layer.merge(layerProjectWorkspaceProvided, layerProjectKnowledgeProvided)),
+        Layer.provide(
+          Layer.mergeAll(
+            layerProjectWorkspaceProvided,
+            layerProjectKnowledgeProvided,
+            // The owner check reads the stored message (1771).
+            ProjectionStore.layer,
+          ),
+        ),
       ),
       layerContextHandoffServiceProvided,
       layerEventSinkProvided,
@@ -329,6 +345,8 @@ const layerOrchestratorProvided = Orchestrator.layer.pipe(
       CoordinatorWakeGate.layer,
       // One reference where steers run (the effect executor) and the queue starts.
       SteersInFlight.layer,
+      // Wakes non-PR threads once their linked increment's tasks are all done/skipped.
+      layerThreadIncrementProgressProvided,
     ),
   ),
 );
@@ -355,9 +373,14 @@ export const layerProjectSetupScriptRunner = ProjectSetupScriptRunner.layer.pipe
 const layerManagedProjectFoldersProvided = ManagedProjectFolders.layer.pipe(
   Layer.provide(Layer.merge(layerProjectService, layerSpecweaveSetupProvided)),
 );
+/** Needs the server's identity resolver, source control and config, which the server provides. */
+export const layerDeclaredRepositories = DeclaredRepositories.layer.pipe(
+  Layer.provide(layerProjectWorkspaceProvided),
+);
 const layerThreadLaunchProvided = ThreadLaunchService.layer.pipe(
   Layer.provide(
     Layer.mergeAll(
+      layerDeclaredRepositories,
       layerProjectService,
       layerProjectSetupScriptRunner,
       layerManagedProjectFoldersProvided,
@@ -521,6 +544,40 @@ const layerMachineLimitHandoffProvided = MachineLimitHandoff.layer.pipe(
   Layer.provide(Layer.mergeAll(ProjectionStore.layer, layerProjectService, HandoffTurnGate.layer)),
 );
 
+const layerPersonalLinkProvided = PersonalLinkService.layer.pipe(
+  Layer.provide(
+    Layer.mergeAll(
+      layerProjectService,
+      layerProjectWorkspaceProvided,
+      PersonalLinkSnapshot.layerLive,
+    ),
+  ),
+);
+
+/**
+ * The one Persi per Connect account (1448 T-14): its restore points, the
+ * share engine, the peer states and the reconciler. The server uses this one
+ * constant wherever it needs them, so the peer route, the linked-sync loop
+ * and `PersonalShare` share one engine and one set of states. The server
+ * provides the grants, the peers, the settings and the environment.
+ */
+export const layerPersonalShare = Layer.mergeAll(
+  PersonalShareReconciler.layer,
+  PersonalShareState.layerPeers,
+).pipe(
+  Layer.provideMerge(PersonalShareEngine.layer),
+  Layer.provideMerge(PersonalShareState.layer),
+  Layer.provideMerge(PersonalRestorePoint.layer),
+  Layer.provide(
+    Layer.mergeAll(
+      layerProjectService,
+      layerProjectWorkspaceProvided,
+      LinkedMemoryHistory.layer,
+      PersonalLinkSnapshot.layerLive,
+    ),
+  ),
+);
+
 const layerProjectLinkProvided = ProjectLink.layer.pipe(
   Layer.provide(
     Layer.mergeAll(
@@ -567,6 +624,7 @@ export const layerProduction = Layer.mergeAll(
     ),
   ),
   layerProjectLinkProvided,
+  layerPersonalLinkProvided,
   // Which linked pairs this server keeps in step; the driver, the peer route and the app read it.
   LinkedPeerSyncState.layer,
   layerCoordinatorRoleProvided,

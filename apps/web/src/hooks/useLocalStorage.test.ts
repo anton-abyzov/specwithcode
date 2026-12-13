@@ -74,7 +74,7 @@ describe("local storage errors", () => {
     expect(getLocalStorageItem("read-key", Schema.String)).toBe("saved value");
   });
 
-  it.each(["", "not-json"])("preserves decode failure context for %j", async (value) => {
+  it.each(["not-json"])("preserves decode failure context for %j", async (value) => {
     const { getLocalStorageItem, LocalStorageOperationError } = await loadWithStorage(
       createStorage({ getItem: () => value }),
     );

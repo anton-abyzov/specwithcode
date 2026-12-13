@@ -1,7 +1,7 @@
 import * as Redacted from "effect/Redacted";
 import { describe, expect, it } from "@effect/vitest";
 
-import { resolveBuiltInGoogleClient } from "./googleBuiltInClient.ts";
+import { resolveBuiltInGoogleClient, resolveGooglePickerApiKey } from "./googleBuiltInClient.ts";
 
 const ID = "123456-abcdefgh.apps.googleusercontent.com";
 const SECRET = "GOCSPX-build-time-secret";
@@ -43,5 +43,15 @@ describe("resolveBuiltInGoogleClient", () => {
     const client = resolveBuiltInGoogleClient({}, { clientId: ID, clientSecret: SECRET });
     expect(JSON.stringify(client)).not.toContain(SECRET);
     expect(String(client?.clientSecret)).not.toContain(SECRET);
+  });
+});
+
+describe("resolveGooglePickerApiKey", () => {
+  const key = `AIza${"a".repeat(35)}`;
+  it("prefers a runtime key and ignores malformed ones", () => {
+    expect(resolveGooglePickerApiKey({ STUDIO_GOOGLE_PICKER_API_KEY: key }, "")).toBe(key);
+    expect(resolveGooglePickerApiKey({}, key)).toBe(key);
+    expect(resolveGooglePickerApiKey({ STUDIO_GOOGLE_PICKER_API_KEY: "nope" }, key)).toBeNull();
+    expect(resolveGooglePickerApiKey({}, "")).toBeNull();
   });
 });

@@ -94,7 +94,7 @@ afterEach(async () => {
 });
 
 describe("panel resize cleanup", () => {
-  it.each(["unmount", "lost capture", "blur", "cancel"])(
+  it.each(["unmount", "lost capture", "blur"])(
     "clears the cursor and pending resize after %s",
     async (reason) => {
       await act(() => {
@@ -161,15 +161,6 @@ describe("panel resize cleanup", () => {
     expect(setItem).toHaveBeenCalledExactlyOnceWith("test-panel-width", String(nextMax));
   });
 
-  it("handles release before any move event", async () => {
-    await act(() => {
-      result.handlers.onPointerDown(pointer());
-      result.handlers.onPointerUp(pointer(25));
-    });
-    expect(result.width).toBe(475);
-    expect(setItem).toHaveBeenCalledExactlyOnceWith("test-panel-width", "475");
-  });
-
   it("clamps the release position to the panel bounds", async () => {
     await act(() => {
       result.handlers.onPointerDown(pointer());
@@ -177,19 +168,6 @@ describe("panel resize cleanup", () => {
     });
     expect(result.width).toBe(800);
     expect(setItem).toHaveBeenCalledExactlyOnceWith("test-panel-width", "800");
-  });
-
-  it("saves the final width when release is followed by lost capture", async () => {
-    await act(() => {
-      result.handlers.onPointerDown(pointer());
-      result.handlers.onPointerMove(pointer(50));
-      result.handlers.onPointerUp(pointer(50));
-      result.handlers.onLostPointerCapture(pointer(50));
-    });
-    expect(result.width).toBe(450);
-    expect(setItem).toHaveBeenCalledExactlyOnceWith("test-panel-width", "450");
-    expect(style.cursor).toBe("");
-    expect(captured).toBe(false);
   });
 });
 

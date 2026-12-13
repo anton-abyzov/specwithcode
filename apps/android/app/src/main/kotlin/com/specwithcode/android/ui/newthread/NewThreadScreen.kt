@@ -1,6 +1,15 @@
 package com.specwithcode.android.ui.newthread
 
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.draw.clip
+import com.specwithcode.android.ui.chat.ModelOptionsSheet
+import com.specwithcode.android.ui.chat.ModelPickerSheet
+import com.specwithcode.android.ui.components.ProviderMark
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -65,6 +74,28 @@ internal fun RuntimeModeChoice.explanation(): String = when (this) {
 fun NewThreadScreen(viewModel: NewThreadViewModel, onBack: () -> Unit, onCreated: (ThreadRef) -> Unit) {
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     LaunchedEffect(ui.created) { ui.created?.let(onCreated) }
+    var picking by rememberSaveable { mutableStateOf(false) }
+    var choosingOptions by rememberSaveable { mutableStateOf(false) }
+    if (picking) {
+        ModelPickerSheet(
+            models = ui.models,
+            selectedId = ui.model?.id,
+            recentIds = ui.recentModelIds,
+            onPick = viewModel::selectModel,
+            onDismiss = { picking = false },
+            machine = ui.project?.machineLabel,
+        )
+    }
+    if (choosingOptions && ui.model != null) {
+        ModelOptionsSheet(
+            model = ui.model!!.name,
+            traits = ui.traits,
+            runtimeMode = null,
+            onSet = viewModel::setOption,
+            onAccess = {},
+            onDismiss = { choosingOptions = false },
+        )
+    }
     Scaffold(
         containerColor = Weave.colors.canvas,
         topBar = {
@@ -92,13 +123,7 @@ fun NewThreadScreen(viewModel: NewThreadViewModel, onBack: () -> Unit, onCreated
                 options = ui.projects.map { "${it.title} · ${it.machineLabel}${if (it.machineOnline) "" else " (offline)"}" to it.ref },
                 onSelect = viewModel::selectProject,
             )
-            Picker(
-                label = "Model",
-                value = ui.model?.label ?: "Computer's default",
-                tag = "newThread.model",
-                options = listOf("Computer's default" to null) + ui.models.map { it.label to it },
-                onSelect = viewModel::selectModel,
-            )
+            ModelField(ui, onPick = { picking = true }, onOptions = { choosingOptions = true }, onDefault = { viewModel.selectModel(null) })
             Column(Modifier.selectableGroup().testTag("newThread.mode")) {
                 SectionLabel("Runtime mode", Modifier.padding(bottom = WeaveSpacing.s2))
                 for (mode in RuntimeModeChoice.entries) {
@@ -163,6 +188,48 @@ private fun <T> Picker(label: String, value: String, tag: String, options: List<
                     },
                     modifier = Modifier.heightIn(min = 48.dp),
                 )
+            }
+        }
+    }
+}
+
+/** The model the thread starts on, with its logo; its options open beside it. */
+@Composable
+private fun ModelField(ui: NewThreadUi, onPick: () -> Unit, onOptions: () -> Unit, onDefault: () -> Unit) {
+    val colors = Weave.colors
+    Column(verticalArrangement = Arrangement.spacedBy(WeaveSpacing.s2)) {
+        SectionLabel("Model")
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = WeaveSize.minTap)
+                .clip(RoundedCornerShape(WeaveRadius.md))
+                .border(1.dp, colors.line, RoundedCornerShape(WeaveRadius.md))
+                .clickable(enabled = ui.models.isNotEmpty(), role = Role.Button, onClick = onPick)
+                .padding(horizontal = WeaveSpacing.s3, vertical = WeaveSpacing.s2)
+                .testTag("newThread.model"),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(WeaveSpacing.s3),
+        ) {
+            val choice = ui.model
+            if (choice != null) ProviderMark(choice.brand, size = 20.dp)
+            Column(Modifier.weight(1f)) {
+                Text(choice?.name ?: "Computer's default", style = MaterialTheme.typography.bodyLarge, color = colors.ink)
+                if (choice != null) Text(choice.provider, style = MaterialTheme.typography.bodySmall, color = colors.muted)
+            }
+            Icon(Icons.Filled.KeyboardArrowDown, contentDescription = null, tint = colors.muted)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(WeaveSpacing.s2), verticalAlignment = Alignment.CenterVertically) {
+            val traits = ui.traits
+            if (traits != null) {
+                TextButton(onClick = onOptions, modifier = Modifier.heightIn(min = WeaveSize.minTap).testTag("newThread.model-options")) {
+                    Text(traits.summary.ifEmpty { "Model options" })
+                }
+            }
+            if (ui.model != null) {
+                TextButton(onClick = onDefault, modifier = Modifier.heightIn(min = WeaveSize.minTap).testTag("newThread.model-default")) {
+                    Text("Use computer's default")
+                }
             }
         }
     }

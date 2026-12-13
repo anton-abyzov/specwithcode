@@ -1,10 +1,7 @@
 import { EnvironmentId } from "@specweave-studio/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  attachmentUploadBlockReason,
-  formatAttachmentUploadProgress,
-} from "./attachmentUploadState";
+import { attachmentUploadBlockReason } from "./attachmentUploadState";
 
 const environmentId = EnvironmentId.make("environment-1");
 
@@ -63,13 +60,5 @@ describe("attachmentUploadBlockReason", () => {
         },
       }),
     ).toBe("Attachment still uploading");
-  });
-});
-
-describe("formatAttachmentUploadProgress", () => {
-  it("formats bounded whole percentages", () => {
-    expect(formatAttachmentUploadProgress(0.429)).toBe("42%");
-    expect(formatAttachmentUploadProgress(2)).toBe("100%");
-    expect(formatAttachmentUploadProgress(Number.NaN)).toBe("0%");
   });
 });

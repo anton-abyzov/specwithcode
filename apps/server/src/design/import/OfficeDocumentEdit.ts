@@ -134,7 +134,7 @@ class SaveRefused extends Error {
 }
 
 async function writeAll(handle: NodeFSP.FileHandle, bytes: Uint8Array): Promise<void> {
-  for (let offset = 0; offset < bytes.length; ) {
+  for (let offset = 0; offset < bytes.length;) {
     const { bytesWritten } = await handle.write(bytes, offset, bytes.length - offset, offset);
     offset += bytesWritten;
   }
@@ -150,9 +150,10 @@ const unchangedSince = (before: NodeFS.BigIntStats, after: NodeFS.BigIntStats) =
 
 async function readAll(handle: NodeFSP.FileHandle, size: number): Promise<Uint8Array> {
   const bytes = new Uint8Array(size);
-  for (let offset = 0; offset < size; ) {
+  for (let offset = 0; offset < size;) {
     const { bytesRead } = await handle.read(bytes, offset, size - offset, offset);
-    if (bytesRead === 0) throw new SaveRefused("conflict", "The document changed on disk while it was read.");
+    if (bytesRead === 0)
+      throw new SaveRefused("conflict", "The document changed on disk while it was read.");
     offset += bytesRead;
   }
   return bytes;
@@ -193,9 +194,12 @@ async function replaceThrough(
     );
   // A copy of the original in a private folder of its own, so a write that fails and
   // cannot be undone still loses nothing. No copy, no write.
-  const backupFolder = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "specwithcode-docx-backup-"));
+  const backupFolder = await NodeFSP.mkdtemp(
+    NodePath.join(NodeOS.tmpdir(), "specwithcode-docx-backup-"),
+  );
   const backup = NodePath.join(backupFolder, NodePath.basename(destination));
-  const dropBackup = () => NodeFSP.rm(backupFolder, { recursive: true, force: true }).catch(() => undefined);
+  const dropBackup = () =>
+    NodeFSP.rm(backupFolder, { recursive: true, force: true }).catch(() => undefined);
   try {
     await NodeFSP.writeFile(backup, current, { mode: 0o600, flag: "wx" });
   } catch (error) {
@@ -210,7 +214,12 @@ async function replaceThrough(
     await dropBackup();
     throw error;
   });
-  if (!unchangedSince(opened, now) || before === null || before.ino !== opened.ino || before.dev !== opened.dev) {
+  if (
+    !unchangedSince(opened, now) ||
+    before === null ||
+    before.ino !== opened.ino ||
+    before.dev !== opened.dev
+  ) {
     await dropBackup();
     throw changedWhileSaving();
   }
@@ -240,7 +249,8 @@ async function replaceThrough(
   // A new file renamed over the name meanwhile holds the other program's save; this
   // one went to the file it replaced.
   const there = await NodeFSP.lstat(destination, { bigint: true }).catch(() => null);
-  if (there === null || there.ino !== opened.ino || there.dev !== opened.dev) throw changedWhileSaving();
+  if (there === null || there.ino !== opened.ino || there.dev !== opened.dev)
+    throw changedWhileSaving();
   return { path: target, revision: documentRevision(bytes) };
 }
 
@@ -302,14 +312,19 @@ export const saveDocument = (input: DesignDocumentSaveInput) =>
      * was swapped for a link between the check and the open. Node has no openat,
      * so the open handle's identity is compared with the checked path instead.
      */
-    const stillInCheckedFolder = async (handle: NodeFSP.FileHandle, path: string): Promise<boolean> => {
+    const stillInCheckedFolder = async (
+      handle: NodeFSP.FileHandle,
+      path: string,
+    ): Promise<boolean> => {
       const real = await realpath(folder).catch(() => null);
       if (real !== folder) return false;
       const [opened, there] = await Promise.all([
         handle.stat({ bigint: true }),
         NodeFSP.lstat(path, { bigint: true }).catch(() => null),
       ]);
-      return there !== null && there.isFile() && there.ino === opened.ino && there.dev === opened.dev;
+      return (
+        there !== null && there.isFile() && there.ino === opened.ino && there.dev === opened.dev
+      );
     };
     const moved = () =>
       new SaveRefused("forbidden", "A folder on the way to the document changed while saving.");
@@ -319,7 +334,10 @@ export const saveDocument = (input: DesignDocumentSaveInput) =>
         oneWriteAtATime(destination.toLowerCase(), async () => {
           const existing = await NodeFSP.lstat(destination).catch(() => null);
           if (existing?.isSymbolicLink()) {
-            throw new SaveRefused("forbidden", "The document is a link; open the file it points to.");
+            throw new SaveRefused(
+              "forbidden",
+              "The document is a link; open the file it points to.",
+            );
           }
           if (input.mode === "create") {
             if (existing !== null) {
@@ -350,7 +368,8 @@ export const saveDocument = (input: DesignDocumentSaveInput) =>
             }
             return { path: target, revision: documentRevision(bytes) };
           }
-          if (existing === null) throw new SaveRefused("not_found", "The file is not there any more.");
+          if (existing === null)
+            throw new SaveRefused("not_found", "The file is not there any more.");
           if (!existing.isFile()) throw new SaveRefused("invalid", "The document is not a file.");
           // The save writes through this one handle, so its bytes land only in the file
           // judged here: no path is looked up again between the check and the write.
@@ -370,7 +389,10 @@ export const saveDocument = (input: DesignDocumentSaveInput) =>
               [WorkspaceSensitivePaths.identityStatCacheKey(destination), Promise.resolve(opened)],
             ]);
             if (await guard.matchesProtectedIdentity(destination, identities, "write")) {
-              throw new SaveRefused("forbidden", "This file is protected and cannot be written from the editor.");
+              throw new SaveRefused(
+                "forbidden",
+                "This file is protected and cannot be written from the editor.",
+              );
             }
             if (!(await stillInCheckedFolder(handle, destination))) throw moved();
             // Another name for the same file (a hard link) is the same document: one write at a time.

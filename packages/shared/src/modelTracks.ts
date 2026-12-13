@@ -8,6 +8,7 @@
  *
  * @module modelTracks
  */
+import { fitCodexSpeed, withTrackEntryCodexSpeed } from "./codexSpeed.ts";
 import {
   findEffortDescriptor,
   isEffortSelection,
@@ -28,6 +29,7 @@ import {
 } from "@specweave-studio/contracts";
 import { isSameModel, sameModelOn } from "./modelIdentity.ts";
 import { newestOfFamily } from "./modelTiers.ts";
+import { isOpenModelRoute } from "./openModelPresets.ts";
 import {
   isGeminiSpendProvider,
   isPerTokenProvider,
@@ -162,8 +164,13 @@ export function providersForModel<P extends TrackProvider>(input: {
     .map((entry) => entry.choice);
 }
 
-/** A source the app never starts work on by itself: billed per token, or billing unknown. */
+/**
+ * A source the app never starts work on by itself: billed per token, billing
+ * unknown, or an open-model route (1513), which runs only where the person
+ * put it, whatever it bills. Callers keep a source the person named first.
+ */
 export function isHeldSource(provider: ServerProvider, slug?: string | undefined): boolean {
+  if (isOpenModelRoute(provider)) return true;
   // The model's own billing counts too: a plan source can list one model it bills per use.
   const billing = providerModelBilling(provider, slug);
   if (billing === "unknown" || isPaidModelBilling(billing)) return true;
@@ -428,6 +435,44 @@ export function withTrackEntryUltracode<S extends ModelSelection>(
 }
 
 /**
+ * A selection that matches a Daily or Complex row, with that row's Ultracode:
+ * a launch that named its model, or a thread moving onto a row, runs as the
+ * row says unless it names `ultracode` itself. `lanes` are the tracks as a
+ * launch reads them (`launchTrackLanes`), so the same model on another
+ * account of its source counts too. Returns the same object otherwise.
+ */
+export function withMatchingTrackRowUltracode<S extends ModelSelection>(
+  selection: S,
+  lanes: Pick<ModelLanes, "routine" | "complex">,
+  providers: ReadonlyArray<Pick<TrackProvider, "instanceId" | "models">>,
+): S {
+  const row = [...lanes.routine, ...lanes.complex].find(
+    (entry) =>
+      entry.instanceId === selection.instanceId &&
+      entry.model === selection.model &&
+      trackEntryUltracode(entry),
+  );
+  return row === undefined ? selection : withTrackEntryUltracode(selection, row, providers);
+}
+
+/** Options from the matching saved row, fitted as a launch reads them. */
+export function withTrackRowOptions<S extends ModelSelection>(
+  selection: S,
+  lanes: ModelLanes | null | undefined,
+  providers: ReadonlyArray<ServerProvider>,
+  order?: ReadonlyArray<ProviderInstanceId> | null,
+): S {
+  const fitted = launchTrackLanes(lanes, providers, order);
+  const withUltracode = withMatchingTrackRowUltracode(selection, fitted, providers);
+  const row = [...fitted.routine, ...fitted.complex].find(
+    (entry) => entry.instanceId === selection.instanceId && entry.model === selection.model,
+  );
+  return row === undefined
+    ? withUltracode
+    : withTrackEntryCodexSpeed(withUltracode, row, providers);
+}
+
+/**
  * A track entry as it launches: its Ultracode stays only where the model it
  * runs on offers the switch. An entry fitted to another release or source
  * (`fitSavedTrackEntry`, `trackAlternate`, a newer release) may not.
@@ -439,6 +484,20 @@ export function withRunnableTrackUltracode<S extends ModelSelection>(
   return trackEntryOffersUltracode(selection, providers)
     ? selection
     : withoutTrackUltracode(selection);
+}
+
+/**
+ * A selection as it runs on its own model and account: Ultracode and Codex
+ * speed stay only where that model offers them. A reviewer picked from the
+ * Review order, a review continued after a limit, and a fallback onto another
+ * account of the same harness all carry options chosen for another account
+ * (1807); the other options are left as they are.
+ */
+export function withRunnableTrackOptions<S extends ModelSelection>(
+  selection: S,
+  providers: ReadonlyArray<ServerProvider>,
+): S {
+  return withRunnableTrackUltracode(fitCodexSpeed(selection, providers), providers);
 }
 
 /**
@@ -545,7 +604,7 @@ export function launchTrackLanes(
       out.push(selection);
     };
     for (const [at, entry] of entries.entries()) {
-      push(entry);
+      push(fitCodexSpeed(entry, providers));
       for (const { provider, slug } of providersForModel({
         providers,
         model: { slug: entry.model },
@@ -561,7 +620,12 @@ export function launchTrackLanes(
       })) {
         if (provider.instanceId === entry.instanceId) continue;
         if (isHeldSource(provider as ServerProvider, slug)) continue;
-        push(trackAlternate(entry, { instanceId: provider.instanceId, model: slug }, providers));
+        push(
+          fitCodexSpeed(
+            trackAlternate(entry, { instanceId: provider.instanceId, model: slug }, providers),
+            providers,
+          ),
+        );
       }
     }
     return out;
@@ -591,13 +655,12 @@ export function firstDailyTrackEntry(
         provider.instanceId === entry.instanceId &&
         provider.models.some((model) => model.slug === entry.model),
     );
-  return (
-    effectiveModelLanes(
-      settings.modelLanes,
-      providers,
-      settings.defaultModelProviders,
-    ).lanes.routine.find(listed) ?? null
-  );
+  const entry = effectiveModelLanes(
+    settings.modelLanes,
+    providers,
+    settings.defaultModelProviders,
+  ).lanes.routine.find(listed);
+  return entry === undefined ? null : fitCodexSpeed(entry, providers);
 }
 
 /**

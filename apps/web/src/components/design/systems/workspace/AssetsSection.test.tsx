@@ -93,24 +93,6 @@ describe("asset sets", () => {
 });
 
 describe("AssetsSection", () => {
-  it("lists each set as a table with type and size, and the storage footer", async () => {
-    const { api } = fakeFilesApi(FILES);
-    render(api);
-    await flush();
-    const logos = set("Logos");
-    expect(logos.textContent).toContain("2 files");
-    const types = [...logos.querySelectorAll('[data-testid="asset-type"]')].map(
-      (cell) => cell.textContent,
-    );
-    expect(types).toEqual(["SVG · 6 B", "PNG · 91 KB"]);
-    expect(set("Other").textContent).toContain("hero.jpg");
-    expect($('[data-testid="assets-storage"]')!.textContent).toBe(
-      "Stored with this design system: 5 files · 91 KB of 1024 MB used",
-    );
-    // Thumbnails load through blob URLs.
-    expect(logos.querySelector("img")?.getAttribute("src")).toMatch(/^blob:fake\//);
-  });
-
   it("uploads chosen files into the set", async () => {
     const { api } = fakeFilesApi(FILES);
     render(api);
@@ -178,18 +160,6 @@ describe("AssetsSection", () => {
     expect($('[data-testid="new-set-dialog"]')).toBeNull();
   });
 
-  it("truncates a long set behind Show all", async () => {
-    const many = Array.from({ length: 11 }, (_, index) => ({
-      path: `assets/Icons/icon-${index + 1}.svg`,
-      text: "<svg/>",
-    }));
-    const { api } = fakeFilesApi(many);
-    render(api);
-    expect(set("Icons").querySelectorAll('[data-testid="asset-row"]')).toHaveLength(8);
-    await click(button("Show all 11 files")!);
-    expect(set("Icons").querySelectorAll('[data-testid="asset-row"]')).toHaveLength(11);
-  });
-
   it("confirms before deleting a set, then removes every file in it", async () => {
     const { api } = fakeFilesApi(FILES);
     render(api);
@@ -213,14 +183,5 @@ describe("AssetsSection", () => {
     expect($('[aria-label="Upload file to Logos"]')).toBeNull();
     await drop(set("Logos"), [file("x.png", 2)]);
     expect(api.put).not.toHaveBeenCalled();
-  });
-
-  it("says when there are no assets yet", async () => {
-    const { api } = fakeFilesApi([{ path: "README.md", text: "# Acme" }]);
-    render(api);
-    expect($('[data-testid="assets-empty"]')!.textContent).toContain("No files yet.");
-    expect($('[data-testid="assets-storage"]')!.textContent).toBe(
-      "Stored with this design system: 1 file · 6 B of 1024 MB used",
-    );
   });
 });

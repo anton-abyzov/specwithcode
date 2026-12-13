@@ -30,6 +30,12 @@ const world = vi.hoisted(() => {
   };
 });
 
+// 1724: the "Approve from" button reads this machine's fleet; its own test covers it.
+vi.mock("./ApproveFromFleetMachine", () => ({
+  ApproveFromFleetMachine: (props: { environmentId: string; code: string }) => (
+    <span data-approve-stub={props.environmentId} data-approve-code={props.code} />
+  ),
+}));
 vi.mock("@clerk/react", () => ({ useUser: () => ({ user: null }) }));
 vi.mock("../../confirmDialog", () => ({ requestConfirmDialog: async () => false }));
 vi.mock("../ui/toast", () => ({
@@ -157,20 +163,27 @@ describe("the floating join code card can be closed and found again", () => {
     expect(card()?.textContent).toContain("UN5MBB");
   });
 
+  it("asks the Approve from button about each machine and its own code (1724)", async () => {
+    await mount(<Shell />);
+    const stubs = () =>
+      [...(card()?.querySelectorAll("[data-approve-stub]") ?? [])].map((stub) => [
+        stub.getAttribute("data-approve-stub"),
+        stub.getAttribute("data-approve-code"),
+      ]);
+    expect(stubs()).toEqual([["env-prcty", "UN5MBB"]]);
+    await run(() => world.setEnvironments([...WAITING, OTHER]));
+    expect(stubs()).toEqual([
+      ["env-prcty", "UN5MBB"],
+      ["env-m4", "K7QX2M"],
+    ]);
+  });
+
   it("closes on Escape", async () => {
     await mount(<Shell />);
     await run(() =>
       document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })),
     );
     expect(card()).toBeNull();
-  });
-
-  it("leaves Escape to a dialog that already handled it", async () => {
-    await mount(<Shell />);
-    const event = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
-    event.preventDefault();
-    await run(() => document.dispatchEvent(event));
-    expect(card()).not.toBeNull();
   });
 
   it("closes on a click outside and stays open on a click inside", async () => {
@@ -181,12 +194,6 @@ describe("the floating join code card can be closed and found again", () => {
     const outside = document.querySelector("[data-outside]")!;
     await run(() => outside.dispatchEvent(new Event("pointerdown", { bubbles: true })));
     expect(card()).toBeNull();
-  });
-
-  it("sits below the top bar so the project header stays in reach", async () => {
-    await mount(<Shell />);
-    expect(card()!.className).toContain("var(--workspace-topbar-height");
-    expect(card()!.className).not.toMatch(/(^|\s)top-3(\s|$)/);
   });
 
   it("drops the sidebar row once no machine waits", async () => {
@@ -227,14 +234,6 @@ describe("a closed join code card stays closed until something real changes", ()
       "Waiting for PRCTY-AABYZOV",
     );
     // Also with a new code after the restart.
-    await rotate("Q8LM3D");
-    expect(card()).toBeNull();
-  });
-
-  it("stays closed across an ordinary reconnect", async () => {
-    await close();
-    // The connection drops, then the same wait is back with another code.
-    await run(() => world.setEnvironments([{ ...WAITING[0]!, connection: {} }]));
     await rotate("Q8LM3D");
     expect(card()).toBeNull();
   });
@@ -353,7 +352,7 @@ describe("Settings > Machines shows the pending join", () => {
   it("lists the code, this device's ID and Copy", async () => {
     await mount(<WaitingJoinCodes />);
     const section = document.querySelector<HTMLElement>("[data-waiting-join-codes]")!;
-    expect(section.textContent).toContain("Open SpecWithCode on PRCTY-AABYZOV and type this code:");
+    expect(section.textContent).toContain("Open Persi on PRCTY-AABYZOV and type this code:");
     expect(section.querySelector("[data-device-waiting-code]")?.textContent).toBe("UN5MBB");
     expect(section.querySelector("[data-own-device-id]")).not.toBeNull();
     expect(

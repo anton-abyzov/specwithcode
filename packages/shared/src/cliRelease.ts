@@ -224,7 +224,7 @@ export function cliReleaseAssetsHaveArchive(
  * workflow, and some releases never got them. A release listed without its
  * assets is not judged.
  */
-/** Plain versions from 1.1.0 on, where GitHub's prerelease flag marks an Insiders build. */
+/** Plain versions from 1.1.0 on, where GitHub's prerelease flag marks a build that is not out yet. */
 function isOnReleaseTrain(version: string): boolean {
   const [major = 0, minor = 0] = version.split(".").map(Number);
   return major > 1 || (major === 1 && minor >= 1);
@@ -245,8 +245,8 @@ export function newestCliReleaseVersion(
     const version = /^v(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$/.exec(release.tag_name)?.[1];
     if (version === undefined) continue;
     if (cliReleaseChannelOf(version) !== channel) continue;
-    // From 1.1.0 every build is an Insiders prerelease until the daily train promotes it
-    // (docs/studio/release-train.md); stable follows only promoted ones.
+    // From 1.1.0 every build is a prerelease until its Windows and Linux files are attached and
+    // it is promoted to Latest (docs/studio/release-train.md); stable takes only promoted ones.
     if (channel === "stable" && release.prerelease === true && isOnReleaseTrain(version)) continue;
     if (
       platformKey !== undefined &&

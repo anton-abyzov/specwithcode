@@ -18,8 +18,10 @@ import type {
 
 import { canonicalLinkKey, isPlainTextLog } from "../artifactShelf";
 import { SHEET_ARTIFACT_SUFFIX } from "@specweave-studio/shared/officeSheet";
+import { isFormPath } from "@specweave-studio/shared/officeForm";
 import { isWhiteboardPath } from "@specweave-studio/shared/officeWhiteboard";
 
+import { isThreadPageId } from "../pinnedPages";
 import { libraryFileExtension, libraryFileType } from "./projectPaneModel";
 
 export type ProjectArtifactKind =
@@ -29,6 +31,7 @@ export type ProjectArtifactKind =
   | "document"
   | "sheet"
   | "whiteboard"
+  | "form"
   | "image"
   | "video"
   | "data"
@@ -36,7 +39,30 @@ export type ProjectArtifactKind =
   | "link";
 
 /** Where the shelf learned of it; the richest source wins a merge. */
-export type ProjectArtifactSource = "design" | "registered" | "output" | "thread";
+export type ProjectArtifactSource = "design" | "app" | "registered" | "output" | "thread";
+
+/** A page installed as an app on this computer (Install as app); the shell keeps the launcher. */
+export interface ProjectArtifactApp {
+  readonly installId: string;
+  readonly name: string;
+  readonly environmentId: string;
+  readonly threadId: string;
+  readonly attachmentId: string;
+  readonly title: string;
+  readonly installedAt: string;
+  /** A project .html file installed as an app (1776); absent for a thread's page. */
+  readonly source?:
+    | { readonly kind: "project-file"; readonly projectId: string; readonly path: string }
+    | undefined;
+}
+
+/** A page a thread published with `html_render`, as the project's machine lists it (1776). */
+export interface ProjectArtifactReport {
+  readonly environmentId: EnvironmentId;
+  readonly threadId: ThreadId;
+  readonly attachmentId: string;
+  readonly title: string;
+}
 
 export interface ProjectArtifactThread {
   readonly environmentId: EnvironmentId;
@@ -65,6 +91,10 @@ export interface ProjectArtifact {
   /** The SpecWeave increment folder an output belongs to. */
   readonly increment: string | null;
   readonly design: DesignSummary | null;
+  /** An installed page app; opening it opens the app. */
+  readonly app: ProjectArtifactApp | null;
+  /** A thread's `html_render` report; it can be installed as an app. */
+  readonly report: ProjectArtifactReport | null;
   /** A registered file that is gone, or a link the hub must not open. */
   readonly missing: boolean;
   readonly pinned: boolean;
@@ -91,10 +121,18 @@ export interface ProjectArtifactsInput {
   /** Looks up a thread for a design bound to one. */
   readonly threadOf?: ((threadId: string) => ProjectArtifactThread | null) | undefined;
   readonly pinned: ReadonlySet<string>;
+  /** Pages from this project's threads installed as apps on this computer. */
+  readonly apps?: ReadonlyArray<ProjectArtifactApp> | undefined;
+  /**
+   * Looks up a live thread on the machine whose Library listed the reports; a
+   * report of any other thread is dropped. Without it no report is listed.
+   */
+  readonly reportThreadOf?: ((threadId: string) => ProjectArtifactThread | null) | undefined;
 }
 
 const SOURCE_RANK: Record<ProjectArtifactSource, number> = {
   design: 0,
+  app: 0,
   registered: 1,
   output: 2,
   thread: 3,
@@ -158,6 +196,7 @@ const THREAD_MADE_KINDS = new Set<ProjectArtifactKind>([
   "document",
   "sheet",
   "whiteboard",
+  "form",
   "image",
   "video",
   "slides",
@@ -167,6 +206,7 @@ const THREAD_MADE_KINDS = new Set<ProjectArtifactKind>([
 export function artifactKindOfFile(path: string): ProjectArtifactKind {
   if (path.toLowerCase().endsWith(SHEET_ARTIFACT_SUFFIX)) return "sheet";
   if (isWhiteboardPath(path)) return "whiteboard";
+  if (isFormPath(path)) return "form";
   const extension = libraryFileExtension(path);
   if (extension === "html" || extension === "htm") return "page";
   if (extension === "pptx" || extension === "key") return "slides";
@@ -203,6 +243,8 @@ const BLANK = {
   thread: null,
   increment: null,
   design: null,
+  app: null,
+  report: null,
   missing: false,
   root: null,
 } as const;
@@ -230,6 +272,13 @@ function merge(current: Draft, next: Draft): Draft {
     byteLength: lead.byteLength ?? other.byteLength,
     thread: lead.thread ?? other.thread,
     increment: lead.increment ?? other.increment,
+    // The newer version of a page, whichever source named it first.
+    report:
+      lead.report && other.report
+        ? (other.updatedAt ?? -Infinity) > (lead.updatedAt ?? -Infinity)
+          ? other.report
+          : lead.report
+        : (lead.report ?? other.report),
     // The hub's flag is a live check of the disk; only another live listing
     // (an output the server just found) overrides it. A thread's mention is
     // not evidence the file is still there.
@@ -273,6 +322,52 @@ export function collectProjectArtifacts(input: ProjectArtifactsInput): ProjectAr
       updatedAt: time(design.updatedAt),
       design,
       thread: design.thread ? (input.threadOf?.(design.thread.threadId) ?? null) : null,
+    });
+  }
+
+  for (const app of input.apps ?? []) {
+    // A file app is the project's file: it joins that file's row, which then opens the app.
+    const file = app.source?.path ?? null;
+    add({
+      ...BLANK,
+      id: file === null ? `app:${app.installId}` : fileId(file),
+      kind: "page",
+      source: "app",
+      title: app.name || app.title,
+      updatedAt: time(app.installedAt),
+      path: file,
+      app,
+      thread: file === null ? (input.threadOf?.(app.threadId) ?? null) : null,
+    });
+  }
+
+  // A report already installed shows once, as its app.
+  const installed = new Set(
+    (input.apps ?? [])
+      .filter((app) => app.source === undefined)
+      .map((app) => `${app.environmentId}\u0000${app.threadId}\u0000${app.title}`),
+  );
+  for (const report of input.library?.reports ?? []) {
+    const thread = input.reportThreadOf?.(report.threadId) ?? null;
+    // Only this project's threads, and only a page id that thread could have minted.
+    if (thread === null || !isThreadPageId(report.threadId, report.attachmentId)) continue;
+    if (installed.has(`${thread.environmentId}\u0000${thread.threadId}\u0000${report.title}`)) {
+      continue;
+    }
+    add({
+      ...BLANK,
+      id: `report:${thread.threadId}:${report.title}`,
+      kind: "page",
+      source: "thread",
+      title: report.title,
+      updatedAt: time(report.publishedAt),
+      thread,
+      report: {
+        environmentId: thread.environmentId,
+        threadId: thread.threadId,
+        attachmentId: report.attachmentId,
+        title: report.title,
+      },
     });
   }
 
@@ -338,7 +433,8 @@ export function collectProjectArtifacts(input: ProjectArtifactsInput): ProjectAr
           inWorktree && !byId.has(fileId(path)) ? `file:${thread.threadId}:${path}` : fileId(path);
         const kind = entry.kind === "native" ? "page" : artifactKindOfFile(path);
         // A source file a thread read or edited is work in progress, not something it made.
-        if (!THREAD_MADE_KINDS.has(kind)) continue;
+        // A spreadsheet a thread wrote counts, though other data files do not.
+        if (!THREAD_MADE_KINDS.has(kind) && !isSpreadsheetPath(path)) continue;
         add({
           ...BLANK,
           id,
@@ -449,31 +545,42 @@ export function sortArtifacts(
 
 export const ARTIFACT_TYPE_FILTERS = [
   "all",
+  "whiteboards",
+  "slides",
+  "sheets",
   "documents",
+  "forms",
+  "apps",
+  "designs",
   "pages",
   "images",
-  "designs",
   "links",
   "files",
 ] as const;
 export type ArtifactTypeFilter = (typeof ARTIFACT_TYPE_FILTERS)[number];
 export const ARTIFACT_TYPE_FILTER_LABELS: Record<ArtifactTypeFilter, string> = {
-  all: "All types",
-  documents: "Documents",
+  all: "All",
+  whiteboards: "Whiteboards",
+  slides: "Slides",
+  sheets: "Sheets",
+  documents: "Docs",
+  forms: "Forms",
+  apps: "Apps",
+  designs: "Designs",
   pages: "Pages",
   images: "Images and video",
-  designs: "Designs and decks",
   links: "Links",
   files: "Data and code",
 };
 
 const FILTER_OF: Record<ProjectArtifactKind, Exclude<ArtifactTypeFilter, "all">> = {
   design: "designs",
-  slides: "designs",
+  slides: "slides",
   page: "pages",
   document: "documents",
-  sheet: "documents",
-  whiteboard: "documents",
+  sheet: "sheets",
+  whiteboard: "whiteboards",
+  form: "forms",
   image: "images",
   video: "images",
   data: "files",
@@ -481,15 +588,79 @@ const FILTER_OF: Record<ProjectArtifactKind, Exclude<ArtifactTypeFilter, "all">>
   link: "links",
 };
 
+/** Spreadsheets made elsewhere (Excel, Numbers, CSV) sit with the app's own sheets. */
+const SPREADSHEET_EXTENSIONS = new Set(["xlsx", "xlsm", "xls", "ods", "numbers", "csv", "tsv"]);
+
+/** Whether a file is a spreadsheet made elsewhere, whichever Library type its extension has. */
+export function isSpreadsheetPath(path: string): boolean {
+  return SPREADSHEET_EXTENSIONS.has(libraryFileExtension(path));
+}
+
+/** The one type filter an artifact belongs to. */
+export function artifactFilterOf(artifact: ProjectArtifact): Exclude<ArtifactTypeFilter, "all"> {
+  if (artifact.app) return "apps";
+  if (
+    (artifact.kind === "data" || artifact.kind === "document") &&
+    artifact.path &&
+    isSpreadsheetPath(artifact.path)
+  ) {
+    return "sheets";
+  }
+  return FILTER_OF[artifact.kind];
+}
+
 export function artifactMatchesType(filter: ArtifactTypeFilter, artifact: ProjectArtifact) {
-  return filter === "all" || FILTER_OF[artifact.kind] === filter;
+  return filter === "all" || artifactFilterOf(artifact) === filter;
 }
 
 /** The filters that would show something, so the menu never offers an empty one. */
 export function artifactTypesPresent(
   artifacts: ReadonlyArray<ProjectArtifact>,
 ): ReadonlySet<ArtifactTypeFilter> {
-  return new Set<ArtifactTypeFilter>(["all", ...artifacts.map((item) => FILTER_OF[item.kind])]);
+  return new Set<ArtifactTypeFilter>(["all", ...artifacts.map(artifactFilterOf)]);
+}
+
+/** How many artifacts each filter holds, in the filters' order; empty filters are left out. */
+export function artifactTypeCounts(
+  artifacts: ReadonlyArray<ProjectArtifact>,
+): ReadonlyArray<{ readonly filter: ArtifactTypeFilter; readonly count: number }> {
+  const counts = new Map<ArtifactTypeFilter, number>();
+  for (const artifact of artifacts) {
+    const filter = artifactFilterOf(artifact);
+    counts.set(filter, (counts.get(filter) ?? 0) + 1);
+  }
+  return [
+    { filter: "all" as const, count: artifacts.length },
+    ...ARTIFACT_TYPE_FILTERS.flatMap((filter) =>
+      filter !== "all" && (counts.get(filter) ?? 0) > 0
+        ? [{ filter, count: counts.get(filter)! }]
+        : [],
+    ),
+  ];
+}
+
+/** "Recent": changed in the last week, or pinned. */
+export const RECENT_ARTIFACT_MS = 7 * 24 * 60 * 60 * 1000;
+export function isRecentArtifact(artifact: ProjectArtifact, now: number): boolean {
+  return (
+    artifact.pinned ||
+    (artifact.updatedAt !== null && now - artifact.updatedAt <= RECENT_ARTIFACT_MS)
+  );
+}
+
+const ARTIFACTS_FOLDER = ".specweave/artifacts/";
+
+/**
+ * The folder an artifact sits in below the project's artifacts folder
+ * (`team/q4` for `.specweave/artifacts/team/q4/flow.excalidraw`), or null at
+ * its top level and elsewhere.
+ */
+export function artifactSubfolder(artifact: Pick<ProjectArtifact, "path">): string | null {
+  const path = artifact.path;
+  if (path === null || !path.startsWith(ARTIFACTS_FOLDER)) return null;
+  const rest = path.slice(ARTIFACTS_FOLDER.length);
+  const slash = rest.lastIndexOf("/");
+  return slash > 0 ? rest.slice(0, slash) : null;
 }
 
 export function searchArtifacts(
@@ -506,6 +677,8 @@ export function searchArtifacts(
       artifact.thread?.title ?? "",
       artifact.increment ?? "",
       ARTIFACT_KIND_LABELS[artifact.kind],
+      ARTIFACT_TYPE_FILTER_LABELS[artifactFilterOf(artifact)],
+      artifact.app === null ? "" : "app installed",
     ]
       .join("\n")
       .toLowerCase();
@@ -520,12 +693,29 @@ export const ARTIFACT_KIND_LABELS: Record<ProjectArtifactKind, string> = {
   document: "Document",
   sheet: "Sheet",
   whiteboard: "Whiteboard",
+  form: "Form",
   image: "Image",
   video: "Video",
   data: "Data",
   code: "Code",
   link: "Link",
 };
+
+/** One artifact's type in a word, as its row and its card say it. */
+export function artifactTypeLabel(artifact: ProjectArtifact): string {
+  const filter = artifactFilterOf(artifact);
+  if (filter === "apps") return "App";
+  if (filter === "sheets") return "Sheet";
+  return ARTIFACT_KIND_LABELS[artifact.kind];
+}
+
+/** The colour family a file wears, from its name alone, for a viewer that has no artifact. */
+export function artifactToneOfPath(path: string): Exclude<ArtifactTypeFilter, "all"> {
+  const kind = artifactKindOfFile(path);
+  return isSpreadsheetPath(path) && (kind === "data" || kind === "document")
+    ? "sheets"
+    : FILTER_OF[kind];
+}
 
 /** The number of cards the shelf shows before View all. */
 export const ARTIFACT_SHELF_LIMIT = 12;
@@ -561,6 +751,36 @@ export function formatArtifactDate(at: number | null): string {
   });
 }
 
-/** The Library's two views: the project's artifacts and its SpecWeave folders. */
-export const LIBRARY_SECTIONS = ["artifacts", "files"] as const;
-export type LibrarySection = (typeof LIBRARY_SECTIONS)[number];
+/** What the search, Recent and the type chips leave, and each type's count under the first two. */
+export function filterProjectArtifacts(input: {
+  readonly artifacts: ReadonlyArray<ProjectArtifact>;
+  readonly query: string;
+  readonly type: ArtifactTypeFilter;
+  readonly recent: boolean;
+  readonly now: number;
+}) {
+  const narrowed = searchArtifacts(
+    input.recent
+      ? input.artifacts.filter((artifact) => isRecentArtifact(artifact, input.now))
+      : input.artifacts,
+    input.query,
+  );
+  const counts = artifactTypeCounts(narrowed);
+  // A chosen type keeps its chip at 0, so it can be turned off.
+  const chips =
+    input.type === "all" || counts.some((chip) => chip.filter === input.type)
+      ? counts
+      : [...counts, { filter: input.type, count: 0 }];
+  return {
+    visible: narrowed.filter((artifact) => artifactMatchesType(input.type, artifact)),
+    chips,
+  };
+}
+
+/**
+ * How many artifacts the project's Artifacts tab can show: none while the project has
+ * no folder, since the tab then offers to attach one instead of listing anything.
+ */
+export function visibleProjectArtifactCount(workspaceRoot: string | null, listed: number): number {
+  return workspaceRoot === null ? 0 : listed;
+}

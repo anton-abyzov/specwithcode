@@ -1,9 +1,9 @@
 import {
   Excalidraw,
-  exportToBlob,
-  exportToSvg,
+  exportScene,
   getSceneVersion,
-  restore,
+  restoreAppState,
+  restoreElements,
   serializeAsJSON,
 } from "@excalidraw/excalidraw";
 import type {
@@ -15,7 +15,14 @@ import type {
 import { parseWhiteboard } from "@specweave-studio/shared/officeWhiteboard";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 
+import { FRAME_ESCAPE_METHOD } from "../../../frameEscape";
 import type { WhiteboardFrameHost, WhiteboardTheme } from "../bridge";
+import {
+  isEditableElement,
+  isPlainEscape,
+  openEditorElements,
+  whiteboardEscapeState,
+} from "./escapeState";
 
 /** What a save would change: elements, images and the view settings Excalidraw keeps in a file. */
 function changeKey(
@@ -38,22 +45,32 @@ function changeKey(
 function sceneFrom(text: string): ExcalidrawInitialDataState {
   const parsed = parseWhiteboard(text);
   if (!parsed.ok) throw new Error(parsed.error);
-  const restored = restore(
-    {
-      elements: parsed.file.elements as never,
-      appState: parsed.file.appState as never,
-      // Only images the file carries as data URLs; the rest stay in the file untouched.
-      files: parsed.file.files as never,
-    },
-    null,
-    null,
-  );
+  const elements = restoreElements(parsed.file.elements as never, null, { repairBindings: true });
+  const appState = restoreAppState(parsed.file.appState as never, null);
   return {
-    elements: restored.elements,
-    appState: { ...restored.appState, isLoading: false },
-    files: restored.files,
+    elements,
+    appState: { ...appState, isLoading: false },
+    // Only images the file carries as data URLs; the rest stay in the file untouched.
+    files: parsed.file.files as unknown as BinaryFiles,
     scrollToContent: true,
   };
+}
+
+/** The scene and settings an export draws: the background on, 16 px around, the editor's theme. */
+function exportInput(api: ExcalidrawImperativeAPI) {
+  const appState = api.getAppState();
+  return {
+    data: {
+      elements: api.getSceneElements(),
+      appState: { viewBackgroundColor: appState.viewBackgroundColor },
+      files: api.getFiles(),
+    },
+    config: {
+      padding: 16,
+      canvasBackgroundColor: appState.viewBackgroundColor,
+      theme: appState.theme,
+    },
+  } as const;
 }
 
 export function WhiteboardCanvas(props: { readonly host: WhiteboardFrameHost }): ReactNode {
@@ -97,34 +114,59 @@ export function WhiteboardCanvas(props: { readonly host: WhiteboardFrameHost }):
           api.getFiles(),
           "local",
         ),
-      exportPng: () =>
-        exportToBlob({
-          elements: api.getSceneElements(),
-          appState: { ...api.getAppState(), exportBackground: true },
-          files: api.getFiles(),
-          mimeType: "image/png",
-          exportPadding: 16,
-        }),
+      exportPng: () => exportScene({ ...exportInput(api), type: "png" }),
       exportSvg: async () => {
-        const svg = await exportToSvg({
-          elements: api.getSceneElements(),
-          appState: { ...api.getAppState(), exportBackground: true },
-          files: api.getFiles(),
-          exportPadding: 16,
-        });
+        const svg = await exportScene({ ...exportInput(api), type: "svg" });
         return new XMLSerializer().serializeToString(svg);
       },
       focus: () => {
         window.focus();
         document.querySelector<HTMLElement>(".excalidraw")?.focus();
       },
+      key: (key) => {
+        window.focus();
+        const editor = document.querySelector<HTMLElement>(".excalidraw");
+        editor?.focus();
+        // Excalidraw reads keys from the document (handleKeyboardGlobally).
+        (document.activeElement ?? editor ?? document.body).dispatchEvent(
+          new KeyboardEvent("keydown", { ...key, bubbles: true, cancelable: true }),
+        );
+      },
     });
   }, [api, host]);
+
+  // The frame keeps every key, so the viewer around it never sees Escape. Excalidraw
+  // answers it first (a selection, a dialog, text being typed); an Escape that
+  // changed nothing there is reported to the viewer, which closes (1777).
+  useEffect(() => {
+    if (api === null || window.parent === window) return;
+    const editorState = () =>
+      whiteboardEscapeState(api.getAppState(), openEditorElements(document));
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!isPlainEscape(event)) return;
+      // Escape in one of the editor's fields leaves the field; the next one closes.
+      const focused = document.activeElement;
+      if (isEditableElement(focused)) return;
+      const before = editorState();
+      // After Excalidraw's own handlers and the state they set: an Escape something
+      // in the editor took (prevented, moved focus, changed its state) stays its own.
+      window.setTimeout(() => {
+        if (event.defaultPrevented || document.activeElement !== focused) return;
+        if (editorState() !== before) return;
+        window.parent.postMessage(
+          { jsonrpc: "2.0", method: FRAME_ESCAPE_METHOD },
+          window.location.origin,
+        );
+      }, 0);
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [api]);
 
   if (initialData === null) return null;
   return (
     <Excalidraw
-      excalidrawAPI={setApi}
+      onExcalidrawAPI={setApi}
       initialData={initialData}
       theme={theme}
       viewModeEnabled={viewOnly}

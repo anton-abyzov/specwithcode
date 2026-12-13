@@ -1,4 +1,5 @@
 import { useTx } from "../../i18n";
+import { useMixedSwitch } from "./useMixedSwitch";
 import type {
   EnvironmentId,
   ModelSelection,
@@ -104,6 +105,9 @@ export function addMachineTarget(
  */
 export function MachineFallbackSettings() {
   const tx = useTx();
+  const unknownUsageWords = useMixedSwitch(
+    (candidate) => candidate.providerLimitUnknownUsageEligible,
+  );
   const { target } = useSettingsScope();
   const settings = useScopedSettings();
   const updateSettings = useUpdateScopedSettings();
@@ -357,7 +361,11 @@ export function MachineFallbackSettings() {
         control={
           <TeamRulesInert lock={teamRulesLock}>
             <Switch
-              checked={settings.providerLimitUnknownUsageEligible}
+              mixed={unknownUsageWords !== null}
+              mixedWords={unknownUsageWords}
+              checked={
+                unknownUsageWords !== null ? false : settings.providerLimitUnknownUsageEligible
+              }
               onCheckedChange={(checked) =>
                 updateSettings({ providerLimitUnknownUsageEligible: Boolean(checked) })
               }

@@ -99,4 +99,36 @@ describe("project provider folder compatibility", () => {
       projectCompatibleProviders({ project: configured, cwd: "/worktree", providers }),
     ).toEqual([providers[1], providers[2], providers[3]]);
   });
+
+  // In a narrow personal project, automatic picks for conversations stay on
+  // providers that enforce the no-shell mode (1687 AC-05, round 7).
+  it("keeps a narrow project's automatic picks on enforcing providers only", () => {
+    const narrow = {
+      workspaceRoot: "/percy",
+      workspaceSettings: {
+        ...DEFAULT_PROJECT_WORKSPACE_SETTINGS,
+        kind: "personal" as const,
+        narrowConversations: true,
+      },
+    };
+    expect(projectCompatibleProviders({ project: narrow, providers })).toEqual([providers[2]]);
+    // A delegate worker, advisor or reviewer keeps every provider.
+    expect(projectCompatibleProviders({ project: narrow, providers, worker: true })).toBe(
+      providers,
+    );
+    // An explicitly saved selection is the person's choice and stays valid.
+    expect(
+      isProjectModelSelectionCompatible({
+        project: narrow,
+        providers,
+        selection: { instanceId: providers[1]!.instanceId, model: "model" },
+      }),
+    ).toBe(true);
+    // Narrow mode off, or a non-personal project, filters nothing.
+    const wide = {
+      ...narrow,
+      workspaceSettings: { ...narrow.workspaceSettings, narrowConversations: false },
+    };
+    expect(projectCompatibleProviders({ project: wide, providers })).toBe(providers);
+  });
 });

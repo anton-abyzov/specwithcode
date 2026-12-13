@@ -146,7 +146,9 @@ describe("DestinationCopies", () => {
     expect(apply?.bytesDone).toBe(apply?.bytesTotal);
     // Apply's counts come after the step clears the send's.
     const cleared = patches.findIndex((patch) => patch.state === "applying");
-    expect(patches.findIndex((patch) => patch.progress?.phase === "apply")).toBeGreaterThan(cleared);
+    expect(patches.findIndex((patch) => patch.progress?.phase === "apply")).toBeGreaterThan(
+      cleared,
+    );
   }, 120_000);
 
   it("refuses early when the destination lacks the space the copy needs", async () => {

@@ -7,6 +7,7 @@ import com.specwithcode.transport.call
 import com.specwithcode.wire.AccessAnswerRequestInput
 import com.specwithcode.wire.AccessRequestAnswer
 import com.specwithcode.wire.AccessRequestScope
+import com.specwithcode.wire.ChatAttachment
 import com.specwithcode.wire.CoordinatorResult
 import com.specwithcode.wire.CoordinatorSendInput
 import com.specwithcode.wire.CoordinatorStartInput
@@ -32,6 +33,9 @@ import com.specwithcode.wire.ThreadShell
 import com.specwithcode.wire.ThreadMetadataUpdateCommand
 import com.specwithcode.wire.WireJson
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
@@ -63,6 +67,8 @@ internal class SessionHub(private val engine: LiveEngine) {
         val text: String,
         /** For a coordinator send, which has no message id: the user messages already held at send time. */
         val knownAtSend: Set<String>?,
+        /** The photos' local previews, shown until the machine's copy arrives. */
+        val attachments: List<TranscriptAttachment> = emptyList(),
     )
 
     private inner class Controller(val session: ChatSession) {
@@ -87,6 +93,9 @@ internal class SessionHub(private val engine: LiveEngine) {
         /** The shell row last rendered, so a shell change elsewhere on the machine skips this chat. */
         var renderedShellThread: ThreadShell? = null
         var renderedShellKnown = false
+
+        /** The coordinator model a coordinator or Persi chat last showed, from its project's settings. */
+        var renderedCoordinatorSelection: ModelSelection? = null
 
         /** What [render] derived from the projection last time, reused while it is the same object. */
         var derived: Derived? = null
@@ -149,7 +158,7 @@ internal class SessionHub(private val engine: LiveEngine) {
         }
     }
 
-    /** The coordinator thread of a project or Percy chat; null until it is known or a send creates it. */
+    /** The coordinator thread of a project or Persi chat; null until it is known or a send creates it. */
     private suspend fun resolveCoordinator(controller: Controller, entry: LiveEngine.MachineEntry, socket: RpcSocket): String? {
         val ref = when (val target = controller.target) {
             is ChatTarget.Aide -> target.project
@@ -198,11 +207,14 @@ internal class SessionHub(private val engine: LiveEngine) {
         var failures = 0
         while (true) {
             try {
-                // No acceptBoundedSnapshot: the app has no history paging, so it asks for the full snapshot.
+                // A bounded snapshot is fine: older history is paged with loadEarlier.
                 val input = SubscribeThreadInput(
                     threadId,
                     afterSequence = controller.sync.resumeSequence,
                     requestCompletionMarker = marker.takeIf { it },
+                    acceptBoundedSnapshot = true,
+                    // One long turn is windowed too, as on the web; older rows page in below its start.
+                    boundLongTurns = true,
                 )
                 socket.stream(RpcMethod.SubscribeThread.tag, WireJson.encodeToJsonElement(SubscribeThreadInputSerializer, input)).collect { values ->
                     if (controller.sync.apply(values) != null) {
@@ -234,7 +246,13 @@ internal class SessionHub(private val engine: LiveEngine) {
         try {
             withTimeoutOrNull(5_000) { entry.connection.status.first { it.state == MachineConnection.State.CONNECTED } } ?: return
             val (route, auth) = entry.connection.currentAuth()
-            val snapshot = engine.http.threadSnapshot(auth, route.httpBase, threadId)
+            // The recent window first, with a cursor for older pages; an older machine without
+            // the route sends the whole thread.
+            val snapshot = when (val bounded = engine.http.threadBoundedSnapshot(auth, route.httpBase, threadId)) {
+                is com.specwithcode.transport.MachineHttp.BoundedThread.Present -> bounded.snapshot
+                com.specwithcode.transport.MachineHttp.BoundedThread.Missing -> null
+                com.specwithcode.transport.MachineHttp.BoundedThread.Unsupported -> engine.http.threadSnapshot(auth, route.httpBase, threadId)
+            }
             if (snapshot != null) {
                 controller.sync.seed(snapshot)
                 controller.loadError = null
@@ -250,6 +268,67 @@ internal class SessionHub(private val engine: LiveEngine) {
         }
     }
 
+    /** Fetches the open chat's next older page, once at a time, and merges it into what is held. */
+    fun loadEarlier(session: ChatSession) {
+        engine.scope.launch {
+            val controller = controllers[session.id]?.takeIf { it.session === session } ?: return@launch
+            val threadId = controller.threadId ?: return@launch
+            val entry = engine.machines[controller.environmentId] ?: return@launch
+            val cursor = controller.sync.history.historyCursor ?: return@launch
+            val request = controller.sync.beginHistoryPage(threadId, cursor) ?: return@launch
+            render(controller)
+            try {
+                val (route, auth) = entry.connection.currentAuth()
+                val page = engine.http.threadHistoryPage(auth, route.httpBase, threadId, cursor)
+                controller.sync.applyHistoryPage(threadId, request, page)
+            } catch (e: CancellationException) {
+                controller.sync.failHistoryPage(threadId, request, "Earlier messages did not load.")
+                throw e
+            } catch (e: Exception) {
+                syncLog.log(Level.INFO, "History page failed for $threadId: ${e.message}")
+                controller.sync.failHistoryPage(threadId, request, "Earlier messages did not load. ${SyncError.wrap(e).message}".trim())
+            }
+            render(controller)
+        }
+    }
+
+    /** Each online machine's archived threads, for links the live lists do not hold. */
+    suspend fun archivedThreadLinkMachines(): List<ThreadLinkResolver.Machine> {
+        // Only machines whose live shell has loaded, so their live list has already said missing.
+        val online = withContext(engine.engineDispatcher) { engine.machines.values.filter { it.online && it.snapshot != null }.map { it.environmentId } }
+        // Asked side by side with a time limit each, so one stalled machine cannot hold the link.
+        return coroutineScope {
+            online.map { environmentId ->
+                async {
+                    val archived = try {
+                        withTimeoutOrNull(ARCHIVED_LOOKUP_MILLIS) {
+                            withRetry(environmentId) { socket ->
+                                socket.call(
+                                    RpcMethod.OrchestrationGetArchivedShellSnapshot,
+                                    com.specwithcode.wire.EmptyInput(),
+                                    com.specwithcode.wire.EmptyInput.serializer(),
+                                    com.specwithcode.wire.ArchivedShellSnapshot.serializer(),
+                                )
+                            }
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        syncLog.log(Level.INFO, "Archived threads unavailable on $environmentId: ${e.message}")
+                        null
+                    }
+                    if (archived == null) syncLog.log(Level.INFO, "Archived threads on $environmentId: no answer in time")
+                    archived?.let { snapshot ->
+                        ThreadLinkResolver.Machine(
+                            environmentId,
+                            snapshot.threads.map { ThreadLinkResolver.Thread(it.id, it.title, isDeleted = it.deletedAt != null) },
+                        )
+                    }
+                }
+            }.awaitAll().filterNotNull()
+        }
+    }
+
     fun shellChanged(environmentId: String) {
         val entry = engine.machines[environmentId]
         for (controller in controllers.values) {
@@ -257,7 +336,11 @@ internal class SessionHub(private val engine: LiveEngine) {
             if (controller.threadId == null && !controller.waitingForFirstSend) controller.restart.value += 1
             // A chat reads only its own thread's shell row; other threads' changes leave it as is.
             val threadId = controller.threadId
-            if (threadId != null && controller.renderedShellKnown && entry?.thread(threadId) === controller.renderedShellThread) continue
+            if (threadId != null && controller.renderedShellKnown && entry?.thread(threadId) === controller.renderedShellThread &&
+                coordinatorSelection(controller, entry) == controller.renderedCoordinatorSelection
+            ) {
+                continue
+            }
             render(controller)
         }
     }
@@ -276,6 +359,15 @@ internal class SessionHub(private val engine: LiveEngine) {
 
     // Rendering
 
+    /** A coordinator or Persi chat's saved coordinator model, from its project's settings. */
+    private fun coordinatorSelection(controller: Controller, entry: LiveEngine.MachineEntry?): ModelSelection? {
+        if (entry == null) return null
+        val projectId = (controller.target as? ChatTarget.Aide)?.project?.projectId
+            ?: (controller.target as? ChatTarget.Project)?.project?.projectId
+            ?: return null
+        return entry.project(projectId)?.workspaceSettings?.coordinatorModelSelection
+    }
+
     private fun render(controller: Controller) {
         val entry = engine.machines[controller.environmentId]
         val projection = controller.sync.projection
@@ -284,11 +376,20 @@ internal class SessionHub(private val engine: LiveEngine) {
         val mode = entry?.settings?.promptSuggestions ?: "all"
         val derived = projection?.let { derive(controller, it, mode) }
         val rows = (derived?.rows ?: emptyList()) +
-            controller.pending.map { TranscriptRow("pending:${it.messageId}", TranscriptRow.Kind.User(it.text, UserMessageState.Sending)) }
+            controller.pending.map { TranscriptRow("pending:${it.messageId}", TranscriptRow.Kind.User(it.text, UserMessageState.Sending, it.attachments)) }
         val shellThread = controller.threadId?.let { entry?.thread(it) }
         controller.renderedShellThread = shellThread
         controller.renderedShellKnown = controller.threadId != null
         val loaded = projection != null || controller.waitingForFirstSend || controller.loadError != null
+        val history = controller.sync.history
+        // A coordinator's model: the project's saved choice, else the model its thread runs.
+        val projectSelection = coordinatorSelection(controller, entry)
+        controller.renderedCoordinatorSelection = projectSelection
+        val coordinatorModel = if (controller.target is ChatTarget.Thread || entry == null) {
+            null
+        } else {
+            (projectSelection ?: shellThread?.modelSelection)?.let { engine.modelName(it, entry) }
+        }
         controller.session.update { state ->
             state.copy(
                 title = if (controller.target is ChatTarget.Thread) {
@@ -307,6 +408,11 @@ internal class SessionHub(private val engine: LiveEngine) {
                 machineOnline = online,
                 sendBlockedReason = blockedReason(controller.target),
                 loadError = if (projection != null) null else controller.loadError,
+                hasMoreHistory = projection != null && history.canLoadEarlier,
+                loadingEarlier = history.loading,
+                earlierError = history.error,
+                coordinatorModel = coordinatorModel,
+                canEditCoordinatorModel = controller.target !is ChatTarget.Thread && entry != null && online && engine.canOperate(entry),
             )
         }
         markVisited(controller, entry)
@@ -349,7 +455,13 @@ internal class SessionHub(private val engine: LiveEngine) {
             if (known == null) {
                 pending.messageId in ids
             } else {
-                received.any { it.messageId !in known && it.text.trim() == pending.text }
+                // No message id comes back from a coordinator send, so the text and the photos'
+                // names (unique per send) must both match: another device's photo-only message
+                // has the same empty text but not these names.
+                received.any {
+                    it.messageId !in known && it.text.trim() == pending.text &&
+                        it.attachmentNames == pending.attachments.map { a -> a.name }
+                }
             }
         }
     }
@@ -360,17 +472,17 @@ internal class SessionHub(private val engine: LiveEngine) {
         if (!entry.record.enabled) return "Turn on the connection to ${MachineNickname.shortName(entry.label)} to send messages."
         return when (entry.status.state) {
             MachineConnection.State.NEEDS_REPAIR -> "Pair ${MachineNickname.shortName(entry.label)} again to send messages."
-            MachineConnection.State.UNSUPPORTED -> "Update SpecWithCode to send messages to ${MachineNickname.shortName(entry.label)}."
+            MachineConnection.State.UNSUPPORTED -> "Update Persi to send messages to ${MachineNickname.shortName(entry.label)}."
             else -> null
         }
     }
 
     // Commands
 
-    suspend fun send(text: String, images: List<OutgoingImage>, target: ChatTarget) {
+    suspend fun send(text: String, images: List<OutgoingImage>, target: ChatTarget, modelSelection: ModelSelection? = null) {
         val clean = text.trim()
         if (clean.isEmpty() && images.isEmpty()) throw SyncError.EmptyMessage
-        if (images.isNotEmpty()) throw SyncError.SendBlocked("Pictures can't be sent from this phone yet.")
+        PhotoLimits.check(images)
         val messageId = engine.newId()
         val commandId = engine.newId()
         val prepared = withContext(engine.engineDispatcher) {
@@ -381,7 +493,7 @@ internal class SessionHub(private val engine: LiveEngine) {
                 projection?.let { TranscriptMapper.receivedUserMessages(it).map { m -> m.messageId }.toSet() } ?: emptySet()
             }
             controller?.let {
-                it.pending += PendingMessage(messageId, clean, known)
+                it.pending += PendingMessage(messageId, clean, known, images.map { image -> image.transcriptAttachment })
                 it.session.update { state -> state.copy(lastError = null) }
                 render(it)
             }
@@ -396,6 +508,8 @@ internal class SessionHub(private val engine: LiveEngine) {
         }
         val (controller, running, threadId, serverResolves) = prepared
         try {
+            // Staged once, before the send's own retries, so a retried send reuses the same ids.
+            val attachments = upload(images, target.environmentId)
             if (threadId != null) {
                 val command = MessageDispatchCommand(
                     commandId = commandId,
@@ -406,6 +520,8 @@ internal class SessionHub(private val engine: LiveEngine) {
                     // (client-runtime commands.ts); older servers get the local guess.
                     dispatchMode = if (running && !serverResolves) DispatchMode.QueueAfterActive else DispatchMode.StartImmediately,
                     deliveryIntent = if (serverResolves) DeliveryIntent.Auto else null,
+                    modelSelection = modelSelection,
+                    attachments = attachments,
                 )
                 dispatch(OrchestrationCommand.MessageDispatch(command), target.environmentId)
             } else {
@@ -413,7 +529,7 @@ internal class SessionHub(private val engine: LiveEngine) {
                 val result = withRetry(target.environmentId) { socket ->
                     socket.call(
                         RpcMethod.CoordinatorSend,
-                        CoordinatorSendInput(projectId, commandId, clean),
+                        CoordinatorSendInput(projectId, commandId, clean, attachments = attachments.ifEmpty { null }),
                         CoordinatorSendInput.serializer(),
                         CoordinatorResult.serializer(),
                     )
@@ -435,6 +551,66 @@ internal class SessionHub(private val engine: LiveEngine) {
                 }
             }
             throw error
+        }
+    }
+
+    /**
+     * Stages each photo on the machine: `attachments.createUploadUrl` names it, then its bytes go
+     * to the signed URL on the route in use. A send claims the pending ids into its thread;
+     * abandoned uploads expire on the machine.
+     */
+    private suspend fun upload(images: List<OutgoingImage>, environmentId: String): List<ChatAttachment> {
+        if (images.isEmpty()) return emptyList()
+        val entry = withContext(engine.engineDispatcher) { engine.machines[environmentId] } ?: throw SyncError.UnknownMachine
+        return images.map { image ->
+            val payload = JsonObject(
+                mapOf(
+                    "type" to JsonPrimitive("image"),
+                    "name" to JsonPrimitive(image.name),
+                    "mimeType" to JsonPrimitive(image.mimeType),
+                    "sizeBytes" to JsonPrimitive(image.data.size),
+                ),
+            )
+            // The ticket and its upload go together on the route that issued it: if the phone moves
+            // from the local network to the relay in between, the retry asks for a fresh ticket.
+            val attachmentId = withRetry(environmentId) { socket ->
+                val fields = socket.call(RpcMethod.AttachmentsCreateUploadUrl.tag, payload) as? JsonObject
+                val attachmentId = fields?.string("attachmentId")
+                val relativeUrl = fields?.string("relativeUrl")
+                if (attachmentId == null || relativeUrl == null) throw TransportException.InvalidResponse("upload ticket")
+                val route = entry.connection.routeOf(socket) ?: throw TransportException.Closed()
+                entry.connection.uploadSigned(image.data, image.mimeType, relativeUrl, route)
+                attachmentId
+            }
+            ChatAttachment(type = "image", id = attachmentId, name = image.name, mimeType = image.mimeType, sizeBytes = image.data.size)
+        }
+    }
+
+    /**
+     * A signed, absolute URL for a message's attachment. The route comes from the socket that
+     * answered, not the published status, which can lag behind during a reconnect.
+     */
+    suspend fun attachmentURL(attachment: TranscriptAttachment, environmentId: String): String? {
+        val entry = withContext(engine.engineDispatcher) { engine.machines[environmentId] } ?: return null
+        if (entry.connection.socket.value == null) return null
+        val payload = JsonObject(
+            mapOf(
+                "resource" to JsonObject(
+                    mapOf(
+                        "_tag" to JsonPrimitive("attachment"),
+                        "attachmentId" to JsonPrimitive(attachment.id),
+                        "fileName" to JsonPrimitive(attachment.name),
+                        "mimeType" to JsonPrimitive(attachment.mimeType),
+                        "disposition" to JsonPrimitive("inline"),
+                    ),
+                ),
+            ),
+        )
+        return withRetry(environmentId) { socket ->
+            val relative = (socket.call(RpcMethod.AssetsCreateUrl.tag, payload) as? JsonObject)?.string("relativeUrl")
+                ?: throw TransportException.InvalidResponse("asset url")
+            val route = entry.connection.routeOf(socket) ?: throw TransportException.Closed()
+            resolveRelative(route.httpBase, relative) ?: throw TransportException.InvalidAddress(relative)
         }
     }
 
@@ -521,7 +697,7 @@ internal class SessionHub(private val engine: LiveEngine) {
             val entry = engine.machines[env] ?: throw SyncError.UnknownMachine
             blockedReason(ChatTarget.Project(request.project))?.let { throw SyncError.SendBlocked(it) }
             val project = entry.project(request.project.projectId) ?: throw SyncError.ProjectNotFound
-            request.model?.let { ModelSelection(it.instanceId, it.model) }
+            request.model?.let { ModelSelection(it.instanceId, it.model, request.options.ifEmpty { null }) }
                 ?: project.defaultModelSelection
                 ?: entry.settings?.defaultModelSelection
                 ?: throw SyncError.SendBlocked("Choose a model for the new thread.")
@@ -540,6 +716,30 @@ internal class SessionHub(private val engine: LiveEngine) {
             socket.call(RpcMethod.LaunchThread, input, ThreadLaunchInput.serializer(), ThreadLaunchResult.serializer())
         }
         return ThreadRef(env, result.threadId)
+    }
+
+    /**
+     * An absolute `media-file` URL for a file a reply names. The machine checks the path
+     * (protected files, allowed types) and signs the URL; the thread only labels the request.
+     */
+    suspend fun hostFileURL(path: String, thumbnail: Boolean, target: ChatTarget): String? {
+        val (entry, threadId) = withContext(engine.engineDispatcher) {
+            val entry = engine.machines[target.environmentId]?.takeIf { it.online } ?: return@withContext null
+            entry to (threadIdFor(target) ?: "artifact")
+        } ?: return null
+        val input = buildMap {
+            put("resource", JsonObject(mapOf("_tag" to JsonPrimitive("media-file"), "threadId" to JsonPrimitive(threadId), "path" to JsonPrimitive(path))))
+            if (thumbnail) put("variant", JsonPrimitive("thumb"))
+        }
+        return withRetry(target.environmentId) { socket ->
+            val result = socket.call(RpcMethod.AssetsCreateUrl.tag, JsonObject(input))
+            val relative = ((result as? JsonObject)?.get("relativeUrl") as? JsonPrimitive)?.takeIf { it.isString }?.content
+                ?: throw SyncError.SendBlocked("The machine could not share that file.")
+            val base = entry.connection.routeOf(socket)?.httpBase ?: throw TransportException.Closed()
+            if (!relative.startsWith("/") || relative.startsWith("//")) throw SyncError.SendBlocked("The machine could not share that file.")
+            // Root-relative, as the iPhone resolves it against the route's base.
+            java.net.URI(base).resolve(relative).toString()
+        }
     }
 
     // Calls
@@ -585,7 +785,7 @@ internal class SessionHub(private val engine: LiveEngine) {
         }
     }
 
-    private suspend fun awaitSocket(environmentId: String): RpcSocket {
+    internal suspend fun awaitSocket(environmentId: String): RpcSocket {
         val entry = withContext(engine.engineDispatcher) { engine.machines[environmentId] } ?: throw SyncError.UnknownMachine
         entry.connection.socket.value?.let { return it }
         if (!entry.record.enabled) throw SyncError.MachineOffline(MachineNickname.shortName(entry.label))
@@ -594,3 +794,20 @@ internal class SessionHub(private val engine: LiveEngine) {
             ?: throw SyncError.MachineOffline(MachineNickname.shortName(entry.label))
     }
 }
+
+private fun JsonObject.string(key: String): String? = (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.content
+
+/** [relative] (a path such as `/api/assets/tok`) on [httpBase]'s origin; null for anything that leaves it. */
+internal fun resolveRelative(httpBase: String, relative: String): String? {
+    if (!relative.startsWith("/") || relative.startsWith("//")) return null
+    return runCatching {
+        val base = java.net.URI(httpBase)
+        val resolved = base.resolve(relative)
+        val sameOrigin = resolved.scheme.equals(base.scheme, ignoreCase = true) &&
+            resolved.host.equals(base.host, ignoreCase = true) && resolved.port == base.port
+        if (sameOrigin) resolved.toString() else null
+    }.getOrNull()
+}
+
+/** How long a thread link waits for one machine's archived threads. */
+private const val ARCHIVED_LOOKUP_MILLIS = 8_000L

@@ -67,6 +67,8 @@ export function readProjectFolderCheck(
   project: CheckedProject,
 ): Promise<ProjectFolderCheck | null> {
   const { environmentId, id: projectId, workspaceRoot } = project;
+  // A project with no folder has no folder to check.
+  if (workspaceRoot === null) return Promise.resolve(null);
   const key = `${environmentId}\n${projectId}\n${workspaceRoot}`;
   const now = Date.now();
   const recent = checks.get(key);

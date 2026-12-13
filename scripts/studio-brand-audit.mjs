@@ -39,6 +39,13 @@ const { createHash } = NodeCrypto;
 const { existsSync, lstatSync, readFileSync, readdirSync } = NodeFS;
 const { dirname, join, resolve } = NodePath;
 const { fileURLToPath } = NodeURL;
+import {
+  scan as scanBrandMentions,
+  scanSiSpellings,
+  scanSpellings,
+} from "./brand/persi-rename.mjs";
+import { staleOutputs as staleWordmarkOutputs } from "./brand/persi-wordmark.mjs";
+
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const expectedVersion = sourceVersion(root);
 const upstream = "10f39eb9ac80c9a4b7f5097575dd2addc3b6f631";
@@ -92,9 +99,9 @@ function check(name, fn) {
   }
 }
 check("independent runtime values", () => {
-  // Display name is SpecWithCode; the runtime identities below keep their
+  // Display name is Persi; the runtime identities below keep their
   // pre-rename values so installed services, homes and update feeds keep working.
-  assert.equal(STUDIO_NAME, "SpecWithCode");
+  assert.equal(STUDIO_NAME, "Persi");
   assert.equal(STUDIO_CLI, "specweave-studio");
   assert.equal(STUDIO_DEFAULT_PORT, 8319);
   assert.equal(studioDefaultHome("/tmp/studio-user"), "/tmp/studio-user/.specwithcode");
@@ -111,8 +118,12 @@ check("CLI package and alpha version", () => {
   const p = JSON.parse(read("apps/server/package.json"));
   assert.equal(p.name, STUDIO_CLI);
   assert.equal(p.version, expectedVersion);
-  // `specwithcode` is a display-name alias for the same entry; the CLI keeps its name.
-  assert.deepEqual(p.bin, { [STUDIO_CLI]: "./dist/bin.mjs", specwithcode: "./dist/bin.mjs" });
+  // `specwithcode` and `persi` are display-name aliases for the same entry; the CLI keeps its name.
+  assert.deepEqual(p.bin, {
+    [STUDIO_CLI]: "./dist/bin.mjs",
+    specwithcode: "./dist/bin.mjs",
+    persi: "./dist/bin.mjs",
+  });
   assert.match(read("apps/server/src/config.ts"), /DEFAULT_PORT = STUDIO_DEFAULT_PORT/);
   assert.match(read("apps/server/src/os-jank.ts"), /studioDefaultHome\(NodeOS.homedir\(\)\)/);
 });
@@ -126,8 +137,6 @@ const SEPARATELY_LICENSED_PACKAGES = new Map([
 check("upstream MIT provenance retained exactly", () => {
   // Exactly once and byte for byte; later notices follow under their own headings.
   assertInheritedNoticeRetained(read("THIRD_PARTY_NOTICES.md"), upstreamLicense());
-  assert.match(read("UPSTREAM.md"), /T3 Tools Inc/);
-  assert.match(read("UPSTREAM.md"), new RegExp(upstream));
   assert.match(read("scripts/lib/third-party-licenses.ts"), /\["@specweave-studio\/"\]/);
 });
 check("project terms remain separate from inherited notices", () => {
@@ -337,20 +346,38 @@ check("owned runtime has no original brand, env or origin", () => {
   assert.deepEqual(findings, []);
 });
 check("real first-party mark replaced", () => {
-  // The current SpecWithCode mark is the path data of assets/brand/specwithcode-mark.svg;
-  // scripts/export-studio-icons.py copies it into each of these files.
-  const mark = /<path[^>]*\sd="([^"]+)"/.exec(read("assets/brand/specwithcode-mark.svg"))?.[1];
-  assert.ok(mark, "assets/brand/specwithcode-mark.svg has no path data");
-  assert.ok(read("assets/prod/logo.svg").includes(mark));
-  assert.ok(read("apps/web/src/components/StudioWordmark.tsx").includes(mark));
-  assert.doesNotMatch(read("apps/web/src/components/StudioWordmark.tsx"), /M33.4509/);
-  assert.match(read("apps/web/index.html"), /SpecWithCode/);
+  // The Persi mark is the path data of assets/brand/persi-mark-dark.svg (persi.dev's mark);
+  // scripts/brand/persi-mark.mjs writes it into the components, the DMG backgrounds and the
+  // Android and widget silhouettes. assets/prod/logo.svg is persi.dev's mark-light.svg.
+  const masters = ["persi-mark-dark.svg", "persi-mark-light.svg"].map((n) =>
+    read(`assets/brand/${n}`),
+  );
+  const outlines = [...masters[0].matchAll(/<path[^>]*\sd="([^"]+)"/g)].map((m) => m[1]);
+  assert.ok(outlines.length >= 4, "assets/brand/persi-mark-dark.svg has no mark paths");
+  for (const d of outlines) assert.ok(masters[1].includes(d), "the light mark master differs");
+  // The earlier ">=" tile, and the upstream marks before it.
+  const old = /M318\.38 331\.459|#6E7DFF|#4A58E8|M33\.4509/i;
+  for (const p of [
+    "assets/prod/logo.svg",
+    "apps/web/src/components/StudioWordmark.tsx",
+    "apps/mobile/src/components/StudioWordmark.tsx",
+    "apps/mobile/assets/widget/StudioMark.svg",
+    "apps/mobile/modules/studio-agent-notifications/android/src/main/res/drawable/agent_activity_mark.xml",
+    "apps/desktop/resources/dmg/dmg-background-latest.svg",
+    "apps/desktop/resources/dmg/dmg-background-nightly.svg",
+  ]) {
+    const s = read(p);
+    for (const d of outlines)
+      assert.ok(s.includes(d), `${p} does not carry the current Persi mark`);
+    assert.doesNotMatch(s, old, `${p} still carries the old mark`);
+  }
+  assert.doesNotMatch(read("assets/prod/logo-small.svg"), old);
+  assert.match(read("apps/web/index.html"), /<title>Persi<\/title>/);
   for (const p of [
     "apps/desktop/resources/dmg/dmg-background-latest.svg",
     "apps/desktop/resources/dmg/dmg-background-nightly.svg",
   ]) {
-    assert.ok(read(p).includes(mark), `${p} does not carry the current mark`);
-    assert.doesNotMatch(read(p), /M33\.4509|base64,|M16 22H40/);
+    assert.doesNotMatch(read(p), /base64,|M16 22H40/);
   }
 });
 // Upstream leftovers anywhere in the tree. The checks above pin known files;
@@ -406,9 +433,8 @@ const UPSTREAM_NAMING_TOOLCHAIN_FILES = new Set([
 // `inUpstreamTree` tells whether a path exists in the pinned upstream tree.
 function isUpstreamReferenceFile(p, inUpstreamTree) {
   return (
-    // MIT provenance: the retained upstream notice and the record of the fork point.
+    // The retained MIT notice, which names its copyright holder.
     p === "THIRD_PARTY_NOTICES.md" ||
-    p === "UPSTREAM.md" ||
     // This audit and the preservation audits name upstream to detect and map it.
     p === "scripts/studio-brand-audit.mjs" ||
     UPSTREAM_NAMING_TOOLCHAIN_FILES.has(p) ||
@@ -429,8 +455,27 @@ function isUpstreamReferenceFile(p, inUpstreamTree) {
 // The one upstream package name that a retained evidence log quotes verbatim.
 const QUOTED_CONTRACTS_IMPORT = /@t3tools\/contracts/g;
 
-// Single deliberate references inside files Studio otherwise owns. Only the
-// quoted fragment is tolerated, so a second reference in the same file fails.
+// Published comparison evidence. A changed file or a new path gets the full name scan.
+const BENCHMARK = "docs/benchmarks/2026-12-04-t3-code/";
+const BENCHMARK_BLOBS = new Map([
+  [BENCHMARK + "README.md", "c64960963ad9c5794d453d6e0e8dd7f0f9222847"],
+  [BENCHMARK + "harness/bench-provider-overhead.mjs", "d2f2867c0d27e1fade6dd33bf0fb52c1764166ab"],
+  [BENCHMARK + "harness/bench-server-rpc.mjs", "225599b1bc9cee90ce8f6bfa81ce402b3b2b2ad1"],
+  [BENCHMARK + "harness/bench-ui-chromium.mjs", "f8960d313b58ad9c28b35fc8d677e95dab082a2a"],
+  [BENCHMARK + "harness/run-benchmarks.mjs", "ad91327fed1d87c2489c5d4c1cd30e52199e2a14"],
+  [
+    BENCHMARK + "raw-rerun/results-provider-overhead.json",
+    "993fd725e2982fdbf46d25710e4c02e412609324",
+  ],
+  [BENCHMARK + "raw-rerun/results-server-rpc.json", "63495bd732084606616fdc6ab691d26b3151fbe1"],
+  [BENCHMARK + "raw-rerun/results-ui-chromium.json", "3b0b5842c9ba5532b2bbcc3fae0a5d7a7346283c"],
+  [BENCHMARK + "raw-results.json", "26f394df6b9ddd54694de99d0fd982d566c60c48"],
+  [BENCHMARK + "raw/results-provider-overhead.json", "9f0f963c3f351daca855a797aac64bee24319a7d"],
+  [BENCHMARK + "raw/results-server-rpc.json", "9abd734c6ba160e0cac54cb05fbe5f30ca271180"],
+  [BENCHMARK + "raw/results-ui-chromium.json", "a316c658153ffc7ed0691c1903289600b713f8a7"],
+]);
+
+// Strip only quoted references, leaving the rest of each line under audit.
 const UPSTREAM_REFERENCE_FRAGMENTS = [
   // Retained verification evidence: a past module-resolution error, verbatim.
   ["reports/t26-resolution-lifecycle/README.md", QUOTED_CONTRACTS_IMPORT],
@@ -537,17 +582,20 @@ const DERIVED_UPSTREAM_ARTWORK = new Map([
   [
     "apps/mobile/assets/android-splash-icon-nightly.png",
     {
-      blob: "5aeba9b5ef8d88eedb0d996cd49c6475fdaf9d79",
-      depicts: "the prompt-and-lines brand mark over that night sky and the two clouds",
-      differs: "Studio's mark composed over a render of the three nightly layers",
+      blob: "7cf60549170354609be8f722dcd316027fad1824",
+      depicts:
+        "the Persi E-rise emblem with its gold planet over that night sky and the two clouds",
+      differs:
+        "Persi's foreground composed over android-icon-background-nightly.png by scripts/brand/persi-channel-icons.py",
     },
   ],
   [
     "apps/mobile/assets/android-splash-icon-dev.png",
     {
-      blob: "9d62f26dd37fe646a638545b05fe9799eedd7d44",
-      depicts: "the prompt-and-lines brand mark over the blueprint paper",
-      differs: "Studio's mark composed over a render of the development background layer",
+      blob: "23da7ced6d88bf4941b9732e17150df41fd7f2f2",
+      depicts: "the Persi E-rise emblem with its gold planet over the blueprint paper",
+      differs:
+        "Persi's foreground composed over android-icon-background-dev.png by scripts/brand/persi-channel-icons.py",
     },
   ],
 ]);
@@ -631,8 +679,9 @@ function findUpstreamLeftovers() {
     }
     if (!stat.isFile()) continue;
     const reference = isUpstreamReferenceFile(p, (path) => upstreamBlobAt.has(path));
-    if (!reference && UPSTREAM_NAME.test(p)) found.names.push(`${p}: path name`);
     const bytes = readFileSync(join(root, p));
+    const benchmark = BENCHMARK_BLOBS.has(p) && BENCHMARK_BLOBS.get(p) === gitBlobId(bytes);
+    if (!reference && !benchmark && UPSTREAM_NAME.test(p)) found.names.push(`${p}: path name`);
 
     if (IMAGE_FILE.test(p) || ANDROID_DRAWABLE.test(p)) {
       const object = gitBlobId(bytes);
@@ -681,10 +730,20 @@ function findUpstreamLeftovers() {
         if (label) found.accounts.push(`${p}:${lineOf(text, match.index)}: ${label}`);
       }
     }
-    if (!UPSTREAM_NAME.test(text)) continue;
+    if (benchmark || !UPSTREAM_NAME.test(text)) continue;
     const allowed = allowances.filter((allowance) => allowance.path === p);
+    // Only the comparison table and its source note cite the other product.
+    let comparing = false;
     text.split("\n").forEach((line, index) => {
-      let rest = line;
+      if (p === "README.md" && /^#{1,2} /.test(line)) comparing = line === "## How it compares";
+      let rest = comparing
+        ? line
+            .replace(/https:\/\/github\.com\/pingdotgg\/t3code(?=\)|\/blob\/v0\.1\.13\/)/g, " ")
+            .replace(
+              /(?<=\[)T3 Code(?=\]\()|(?<=\| )T3 Code(?= +\|)|(?<=running in )T3 Code(?=\])/g,
+              " ",
+            )
+        : line;
       for (const allowance of allowed) {
         const stripped = rest.replace(allowance.fragment, " ");
         if (stripped !== rest) allowance.used = true;
@@ -727,6 +786,14 @@ function expectNoLeftovers(kind, summary) {
 }
 check("no upstream product, vendor or domain name outside the documented references", () => {
   expectNoLeftovers("names", "upstream name(s) left in the tree:");
+});
+check("notices name no other product outside the retained notice", () => {
+  // The notice names its copyright holder; the text around it, and the rest
+  // of the file, name no other product. No separate provenance file is kept:
+  // the pin is this script's own constant.
+  const notices = read("THIRD_PARTY_NOTICES.md");
+  assert.doesNotMatch(notices.split(upstreamLicense()).join(""), UPSTREAM_NAME);
+  assert.ok(!existsSync(join(root, "UPSTREAM.md")), "UPSTREAM.md must not return to the root");
 });
 check("no upstream store, invite or signing identifier", () => {
   expectNoLeftovers("accounts", "upstream account identifier(s) left in the tree:");
@@ -868,6 +935,40 @@ check("approval default and propagated headless policy", () => {
       /buildRuntimeInstructions|STUDIO_HEADLESS_INSTRUCTIONS/.test(source) || viaClaudePolicy,
       p + " sends orchestration instructions without the runtime instructions",
     );
+  }
+});
+check("the earlier product name stays out of visible text", () => {
+  // scripts/brand/persi-rename.mjs holds the rules: identifiers, paths, notices and the surfaces
+  // with their own release keep the earlier name; anything else a person reads says Persi.
+  const visible = scanBrandMentions(root).rows.filter((row) => row[2] === "a");
+  assert.deepEqual(
+    visible.slice(0, 20).map(([file, line]) => `${file}:${line}`),
+    [],
+    `${visible.length} visible mention(s) of the earlier name; rename them or add a keep rule`,
+  );
+  assert.deepEqual(scanSpellings(root).slice(0, 20), [], "another spelling of the earlier name");
+  assert.deepEqual(
+    scanSiSpellings(root).slice(0, 20),
+    [],
+    'SI is spelled out only as the two words "super intelligence"',
+  );
+});
+check("the paired Chrome extension is named Persi", () => {
+  // Chrome shows this name in its "started debugging this browser" bar. The extension ID comes
+  // from the store item or the key, never from the name, so pairings survive a rename.
+  const manifest = JSON.parse(read("apps/chrome-extension/manifest.json"));
+  assert.equal(manifest.name, "Persi Browser");
+  assert.equal(manifest.short_name, "Persi");
+  assert.doesNotMatch(JSON.stringify(manifest), /SpecWithCode|Spec With Code/);
+});
+check("the Persi wordmark is drawn from its masters", () => {
+  assert.deepEqual(staleWordmarkOutputs(root), []);
+  for (const master of [
+    "persi-wordmark-dark.svg",
+    "persi-wordmark-light.svg",
+    "persi-wordmark-mono.svg",
+  ]) {
+    assert.doesNotMatch(read(`assets/brand/${master}`), /<text|<image|stroke=|font-family/, master);
   }
 });
 console.log(

@@ -3,7 +3,6 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 
-import { ProjectId } from "./baseSchemas.ts";
 import { OrchestrationProjectShell } from "./orchestrationProject.ts";
 import { ProjectWorkspacePatch, ProjectWorkspaceSettings } from "./projectWorkspace.ts";
 
@@ -14,7 +13,6 @@ import {
   ProjectReadFileError,
   ProjectCreatePayload,
   ProjectCreateToolOptions,
-  ProjectCreateToolResultFields,
   ProjectUpdatePayload,
   ProjectMutation,
   ProjectSearchContentsError,
@@ -369,7 +367,6 @@ describe("project worker machine setting", () => {
 
 describe("studio_project_create options and result", () => {
   const decodeOptions = Schema.decodeUnknownSync(ProjectCreateToolOptions);
-  const decodeResult = Schema.decodeUnknownSync(Schema.Struct(ProjectCreateToolResultFields));
   it("takes a machine, a parent folder and GitHub, all optional", () => {
     expect(decodeOptions({})).toEqual({});
     expect(
@@ -385,20 +382,5 @@ describe("studio_project_create options and result", () => {
     });
     for (const account of ["octo/app", "octo org", "-octo", "x".repeat(40)])
       expect(() => decodeOptions({ github: { account } }), account).toThrow();
-  });
-  it("reports existing, published or the publish failure, and the machine", () => {
-    expect(decodeResult({})).toEqual({});
-    expect(
-      decodeResult({
-        existing: true,
-        published: "remote_added",
-        repository: "octo/app",
-        publishFailure: "name_taken",
-        publishError: "A repository named octo/app already exists.",
-        machine: { id: "m1", label: "M1", environmentId: "env-m1" },
-        next: "Launch there.",
-      }),
-    ).toMatchObject({ existing: true, published: "remote_added", publishFailure: "name_taken" });
-    expect(() => decodeResult({ published: "pushed" })).toThrow();
   });
 });

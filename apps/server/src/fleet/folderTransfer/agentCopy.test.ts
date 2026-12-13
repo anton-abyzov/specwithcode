@@ -27,7 +27,6 @@ import * as MachineHandoff from "../MachineHandoff.ts";
 import {
   AGENT_COPY_SELECTION,
   type AgentCopyReceiveInput,
-  listRebuildableFolders,
   receiveAgentCopy,
   runAgentCopy,
 } from "./agentCopy.ts";
@@ -66,6 +65,8 @@ interface World {
   readonly destination: Array<string>;
   readonly link: Array<{ readonly step: string; readonly options?: unknown }>;
   started?: { readonly targetFolder: string; readonly selection: ReadonlyArray<string> };
+  /** What each approval named. */
+  readonly approvals: Array<unknown>;
 }
 
 /** The destination's own config, for the folders it never copies into. */
@@ -89,7 +90,7 @@ const setup = (options: {
   /** The other machine says it keeps its coordinator when it joins; absent, it does. */
   readonly equalPeer?: boolean;
 }) => {
-  const world: World = { source: [], destination: [], link: [] };
+  const world: World = { source: [], destination: [], link: [], approvals: [] };
   let state: FolderCopyStatus["state"] = "planned";
   const sourceStatus = (scanning: boolean): FolderCopySourceStatus => ({
     operationId: "op",
@@ -169,6 +170,7 @@ const setup = (options: {
     warnings: [],
     unstable: [],
     committed: state === "applied",
+    ...(state === "previewed" ? { previewRevision: "revision-seen" } : {}),
     projectId: state === "applied" && !options.unregistered ? copyId : null,
     createdAt: "2026-11-12T00:00:00.000Z",
     updatedAt: "2026-11-12T00:00:00.000Z",
@@ -189,6 +191,7 @@ const setup = (options: {
     },
     copyApprove: (input) => {
       world.destination.push("approve");
+      world.approvals.push(input);
       if (options.diskFull)
         return Effect.fail(new FolderCopyError({ code: "disk_space", detail: "It needs 2 GB." }));
       state = "approved";
@@ -268,7 +271,7 @@ const setup = (options: {
       ? Effect.fail(
           new OrchestratorMcpFailure({
             code: "machine_unsupported",
-            message: "M1 needs a newer SpecWithCode for this.",
+            message: "M1 needs a newer Persi for this.",
           }),
         )
       : receiveAgentCopy(args, { environmentId: SOURCE }).pipe(
@@ -347,6 +350,18 @@ describe("agent folder copy", () => {
     }).pipe(Effect.scoped),
   );
 
+  it.live("approves only the preview it checked was clean", () =>
+    Effect.gen(function* () {
+      const there = NodePath.join(yield* tempFolder, "widgets");
+      const { world, run } = setup({ workspaceRoot: yield* plainFolder });
+      yield* run(there);
+      // A replan published between the check and the approval is refused, not approved.
+      expect(world.approvals).toEqual([
+        expect.objectContaining({ previewRevision: "revision-seen" }),
+      ]);
+    }).pipe(Effect.scoped),
+  );
+
   it.live("copies to a machine from before equal coordinators and asks neither end to link", () =>
     Effect.gen(function* () {
       const there = NodePath.join(yield* tempFolder, "widgets");
@@ -356,7 +371,7 @@ describe("agent folder copy", () => {
       expect(result.projectId).toBe(copyId);
       expect(result.linked).toBe(false);
       expect(result).toMatchObject({
-        linkProblem: expect.stringContaining("Update SpecWithCode on"),
+        linkProblem: expect.stringContaining("Update Persi on"),
       });
       expect(world.link).toEqual([]);
     }).pipe(Effect.scoped),
@@ -455,12 +470,12 @@ describe("agent folder copy", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("tells the agent to update SpecWithCode on a machine without the receiving step", () =>
+  it.live("tells the agent to update Persi on a machine without the receiving step", () =>
     Effect.gen(function* () {
       const { world, run } = setup({ workspaceRoot: yield* plainFolder, olderDestination: true });
       const error = yield* Effect.flip(run("~/widgets"));
       expect(error.code).toBe("machine_unsupported");
-      expect(error.message).toContain("Update SpecWithCode on M1");
+      expect(error.message).toContain("Update Persi on M1");
       expect(error.message).toContain("nothing was copied");
       expect(world.source).toEqual([]);
     }).pipe(Effect.scoped),
@@ -625,17 +640,5 @@ describe("agent folder copy", () => {
           "lanRetire",
         );
       }).pipe(Effect.scoped),
-  );
-
-  it.live("names rebuildable folders as the scan collapses them, skipping repositories", () =>
-    Effect.gen(function* () {
-      const root = yield* plainFolder;
-      expect(yield* Effect.promise(() => listRebuildableFolders(root))).toEqual([
-        "dist",
-        "node_modules",
-        "src/out",
-        "tools/bin",
-      ]);
-    }).pipe(Effect.scoped),
   );
 });

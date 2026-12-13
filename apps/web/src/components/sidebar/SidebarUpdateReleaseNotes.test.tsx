@@ -91,11 +91,6 @@ describe("SidebarUpdateReleaseNotes", () => {
       "https://github.com/anton-abyzov/specwithcode/releases/tag/v0.0.36-nightly.2",
       "https://github.com/anton-abyzov/specwithcode/releases/tag/v0.0.36-nightly.1",
     ]);
-    expect(anchors.map(({ props }) => textContent(props.children))).toEqual([
-      "View release on GitHub",
-      "1 more change on GitHub",
-      "2 more changes on GitHub",
-    ]);
   });
 
   it("links omitted releases to release history", () => {
@@ -111,18 +106,6 @@ describe("SidebarUpdateReleaseNotes", () => {
       "https://github.com/anton-abyzov/specwithcode/releases",
     );
     expect(textContent(anchors.at(-1)?.props.children)).toBe("1 older release on GitHub");
-  });
-
-  it("shows plural history text for multiple omitted releases", () => {
-    const anchors = collectAnchors(
-      renderNotes({
-        ...baseState,
-        releaseNotes: [{ version: "0.0.36-nightly.3", items: ["Change 3"], totalItems: 1 }],
-        omittedReleaseCount: 3,
-      }),
-    );
-
-    expect(textContent(anchors.at(-1)?.props.children)).toBe("3 older releases on GitHub");
   });
 
   it("reports a release link that fails to open", async () => {

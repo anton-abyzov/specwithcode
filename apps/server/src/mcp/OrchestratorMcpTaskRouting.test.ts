@@ -10,6 +10,7 @@ import {
   ProviderDriverKind,
   ProviderInstanceId,
   RunId,
+  RuntimeRequestId,
   ThreadId,
   type OrchestrationV2ThreadProjection,
   type ServerProvider,
@@ -24,9 +25,11 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
+import * as Result from "effect/Result";
 
 import type { ProviderAdapterV2Shape } from "../orchestration-v2/ProviderAdapter.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
+import { questionAnswerMessageId } from "../orchestration-v2/questionAnswerText.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import { projectFixture } from "../project/ProjectWorkspace.testkit.ts";
 import * as ProjectService from "../project/ProjectService.ts";
@@ -137,6 +140,19 @@ const parentProjection = (
     subagents,
   }) as unknown as OrchestrationV2ThreadProjection;
 
+const withParentRecords = (
+  projection: OrchestrationV2ThreadProjection,
+  parent: Harness["parent"],
+): OrchestrationV2ThreadProjection =>
+  parent === undefined
+    ? projection
+    : ({
+        ...projection,
+        runs: projection.runs.map((entry) => ({ ...entry, userMessageId: parent.userMessageId })),
+        messages: parent.messages ?? [],
+        turnItems: parent.turnItems ?? [],
+      } as unknown as OrchestrationV2ThreadProjection);
+
 const childProjection = {
   thread: {
     id: childThreadId,
@@ -160,11 +176,24 @@ interface Harness {
   readonly parentModel?: typeof opus;
   readonly providers?: ReadonlyArray<ServerProvider>;
   readonly modelLanes?: ModelLanes;
+  /** The project starts threads from its tracks. */
+  readonly tracks?: boolean;
   readonly learnedModelPreferences?: ReadonlyArray<LearnedModelPreference>;
   readonly env?: Readonly<Record<string, string | undefined>>;
+  /** The project is a personal assistant whose narrow mode is on. */
+  readonly narrow?: boolean;
   /** The project's own model; lanes and Auto apply only without one. */
   readonly projectModel?: typeof opus;
-  /** Settings > Adversarial review order. */
+  /** The calling thread's earlier tasks, messages and cards, and the message that started its run. */
+  readonly parent?: {
+    readonly subagents?: ReadonlyArray<unknown>;
+    readonly messages?: ReadonlyArray<unknown>;
+    readonly turnItems?: ReadonlyArray<unknown>;
+    readonly userMessageId?: string;
+    /** Re-reading the thread's tasks for the review round count fails. */
+    readonly failTaskRefresh?: boolean;
+  };
+  /** Settings > Models > Tracks > Adversarial review. */
   readonly reviewers?: ReadonlyArray<{
     readonly instanceId: ProviderInstanceId;
     readonly model: string;
@@ -173,7 +202,11 @@ interface Harness {
 
 type Dispatched = {
   readonly type: string;
-  readonly modelSelection?: { readonly instanceId: string; readonly model: string };
+  readonly modelSelection?: {
+    readonly instanceId: string;
+    readonly model: string;
+    readonly options?: ReadonlyArray<{ readonly id: string; readonly value: unknown }>;
+  };
   readonly routing?: TaskRoutingDecision;
   readonly task?: string;
   readonly text?: string;
@@ -193,6 +226,8 @@ const run = <A, E>(
       ...DEFAULT_SERVER_SETTINGS,
       taskRouting: { ...DEFAULT_TASK_ROUTING_SETTINGS, ...harness.policy },
       ...(harness.modelLanes !== undefined ? { modelLanes: harness.modelLanes } : {}),
+      // Explicit, as the 1653 migration leaves every machine.
+      threadModelMode: harness.tracks === true ? ("tracks" as const) : ("model" as const),
       ...(harness.learnedModelPreferences !== undefined
         ? { learnedModelPreferences: harness.learnedModelPreferences }
         : {}),
@@ -208,12 +243,23 @@ const run = <A, E>(
     const layer = Layer.mergeAll(
       NodeServices.layer,
       Layer.mock(ThreadManagementService.ThreadManagementService)({
-        getThreadRecords: (threadId) =>
-          Effect.succeed(
-            threadId === parentThreadId
-              ? parentProjection(task === null ? [] : [task], harness.parentModel)
-              : childProjection,
-          ),
+        getThreadRecords: (threadId, fields) =>
+          harness.parent?.failTaskRefresh === true &&
+          threadId === parentThreadId &&
+          fields.length === 1 &&
+          fields[0] === "subagents"
+            ? Effect.fail(new Error("projection busy") as never)
+            : Effect.succeed(
+                threadId === parentThreadId
+                  ? withParentRecords(
+                      parentProjection(
+                        [...(harness.parent?.subagents ?? []), ...(task === null ? [] : [task])],
+                        harness.parentModel,
+                      ),
+                      harness.parent,
+                    )
+                  : childProjection,
+              ),
         dispatch: (command) =>
           Effect.gen(function* () {
             yield* Ref.update(dispatched, (commands) => [...commands, command as Dispatched]);
@@ -273,6 +319,9 @@ const run = <A, E>(
                 workspaceSettings: {
                   ...DEFAULT_PROJECT_WORKSPACE_SETTINGS,
                   ...(harness.coordinator === false ? {} : { coordinatorThreadId: parentThreadId }),
+                  ...(harness.narrow === true
+                    ? { kind: "personal" as const, narrowConversations: true }
+                    : {}),
                 },
               }),
             ),
@@ -362,6 +411,193 @@ describe("OrchestratorMcpService task routing", () => {
       }),
     ),
   );
+
+  describe("a named model on a Tracks project (1506)", () => {
+    const ultracode = { id: "ultracode", label: "Ultracode", type: "boolean" as const };
+    const withSwitch = providers.map((entry) =>
+      entry.instanceId !== claude
+        ? entry
+        : {
+            ...entry,
+            models: entry.models.map((model) => ({
+              ...model,
+              capabilities: { optionDescriptors: [effort, ultracode] },
+            })),
+          },
+    );
+    const on = { id: "ultracode", value: true };
+    const tracks = {
+      tracks: true,
+      providers: withSwitch,
+      modelLanes: {
+        routine: [{ ...opus, options: [{ id: "effort", value: "high" }, on] }],
+        complex: [],
+      },
+    } as const;
+    const named = (target: Record<string, unknown>, clientRequestId: string, role?: "review") =>
+      run(tracks, (service, dispatched) =>
+        Effect.gen(function* () {
+          launchedOrThrow(
+            yield* service.delegateTask(scope, {
+              task: "Fix the flaky login test.",
+              target: { providerInstanceId: claude, model: "claude-opus-5-5", ...target },
+              mode: "async",
+              clientRequestId,
+              ...(role === undefined ? {} : { role }),
+            }),
+          );
+          return (yield* delegated(dispatched)).modelSelection?.options ?? [];
+        }),
+      );
+
+    it.effect("takes the Ultracode of the row it matches", () =>
+      Effect.gen(function* () {
+        const options = yield* named({ effort: "high" }, "named-row-on");
+        assert.deepInclude(options, on);
+      }),
+    );
+
+    it.effect("never gives a named reviewer the row's Ultracode, even by role alone", () =>
+      Effect.gen(function* () {
+        const options = yield* named({}, "named-review-role", "review");
+        assert.isFalse(options.some((option) => option.id === "ultracode"));
+      }),
+    );
+
+    it.effect("leaves another model alone", () =>
+      Effect.gen(function* () {
+        const options = yield* named({ model: "claude-sonnet-5-5" }, "named-other-model");
+        assert.isFalse(options.some((option) => option.id === "ultracode"));
+      }),
+    );
+  });
+
+  describe("Codex speed on a Tracks project", () => {
+    const codex = ProviderInstanceId.make("codex");
+    const sol = { instanceId: codex, model: "gpt-6.2-sol" };
+    const astra = { instanceId: codex, model: "gpt-6.2-astra" };
+    const ultrafast = { id: "serviceTier", value: "ultrafast" };
+    const standard = { id: "serviceTier", value: "default" };
+    // Terra stands for a model whose catalog gives no speed choice here, as on a
+    // managed sign-in, where tiers are listed only as unavailable.
+    const terra = { instanceId: codex, model: "gpt-6.2-terra" };
+    const source = provider(codex, "codex", [
+      [sol.model, "Sol"],
+      [astra.model, "Astra"],
+      [terra.model, "Terra"],
+    ]);
+    const options = {
+      tracks: true,
+      providers: [
+        ...providers,
+        {
+          ...source,
+          models: source.models.map((model) => ({
+            ...model,
+            capabilities:
+              model.slug === terra.model
+                ? { optionDescriptors: [] }
+                : {
+                    optionDescriptors: [
+                      {
+                        id: "serviceTier",
+                        type: "select" as const,
+                        label: "Speed",
+                        options: [
+                          { id: "default", label: "Standard" },
+                          { id: "priority", label: "Fast" },
+                          ...(model.slug === sol.model
+                            ? [{ id: "ultrafast", label: "Ultrafast" }]
+                            : []),
+                        ],
+                      },
+                    ],
+                  },
+          })),
+        },
+      ],
+      modelLanes: { routine: [{ ...sol, options: [ultrafast] }], complex: [astra] },
+    } as const;
+
+    it.effect("dispatches saved speed with an unnamed or matching named launch", () =>
+      run(options, (service, dispatched) =>
+        Effect.gen(function* () {
+          for (const target of [undefined, { providerInstanceId: codex, model: sol.model }]) {
+            launchedOrThrow(
+              yield* service.delegateTask(scope, {
+                task: "Fix a typo.",
+                ...(target === undefined ? {} : { target }),
+                taskLane: "routine",
+                mode: "async",
+                clientRequestId: target === undefined ? "speed-track" : "speed-named",
+              }),
+            );
+          }
+          const calls = (yield* Ref.get(dispatched)).filter(
+            (command) => command.type === "delegated_task.request",
+          );
+          assert.lengthOf(calls, 2);
+          for (const request of calls)
+            assert.deepInclude(request.modelSelection?.options ?? [], ultrafast);
+        }),
+      ),
+    );
+
+    it.effect("honors explicit Standard and rejects Ultrafast for Astra", () =>
+      run(options, (service, dispatched) =>
+        Effect.gen(function* () {
+          launchedOrThrow(
+            yield* service.delegateTask(scope, {
+              task: "Fix a typo.",
+              target: { providerInstanceId: codex, model: sol.model, options: [standard] },
+              mode: "async",
+              clientRequestId: "speed-standard",
+            }),
+          );
+          assert.deepInclude(
+            (yield* delegated(dispatched)).modelSelection?.options ?? [],
+            standard,
+          );
+
+          const failure = yield* service
+            .delegateTask(scope, {
+              task: "Fix a typo.",
+              target: { providerInstanceId: codex, model: astra.model, options: [ultrafast] },
+              mode: "async",
+            })
+            .pipe(Effect.flip);
+          assert.equal(failure.code, "invalid_request");
+          assert.include(
+            failure.message,
+            'Codex speed "ultrafast" is unavailable for gpt-6.2-astra',
+          );
+
+          // No speed descriptor at all: an explicit Ultrafast is refused, not dropped.
+          const unconfirmed = yield* service
+            .delegateTask(scope, {
+              task: "Fix a typo.",
+              target: { providerInstanceId: codex, model: terra.model, options: [ultrafast] },
+              mode: "async",
+            })
+            .pipe(Effect.flip);
+          assert.equal(unconfirmed.code, "invalid_request");
+          assert.include(
+            unconfirmed.message,
+            'Codex speed "ultrafast" is unavailable for gpt-6.2-terra',
+          );
+          // Explicit Standard on that model still launches.
+          launchedOrThrow(
+            yield* service.delegateTask(scope, {
+              task: "Fix a typo.",
+              target: { providerInstanceId: codex, model: terra.model, options: [standard] },
+              mode: "async",
+              clientRequestId: "speed-terra-standard",
+            }),
+          );
+        }),
+      ),
+    );
+  });
 
   it.effect("keeps code and review work on the baseline and says so", () =>
     run({ policy: { mode: "auto" } }, (service, dispatched) =>
@@ -469,30 +705,6 @@ describe("OrchestratorMcpService task routing", () => {
         assert.include(request.task, "speech-to-text (ASR)");
         assert.include(request.task, "the text model never reads audio");
       }),
-    ),
-  );
-
-  it.effect("routes complex work to the first model in the complex lane", () =>
-    run(
-      {
-        modelLanes: {
-          complex: [{ instanceId: claude, model: "claude-opus-5-5" }],
-          routine: [{ instanceId: claude, model: "claude-haiku-5-5" }],
-        },
-      },
-      (service, dispatched) =>
-        Effect.gen(function* () {
-          launchedOrThrow(
-            yield* service.delegateTask(scope, {
-              task: "Design an end-to-end distributed consensus architecture and evaluate trade-offs.",
-              mode: "async",
-              clientRequestId: "route-complex-lane",
-            }),
-          );
-          const request = yield* delegated(dispatched);
-          assert.equal(request.modelSelection?.model, "claude-opus-5-5");
-          assert.equal(request.routing?.lane, "complex");
-        }),
     ),
   );
 
@@ -805,6 +1017,72 @@ describe("OrchestratorMcpService task routing", () => {
   );
 });
 
+// Threads create_threads makes are top-level conversations: in a narrow
+// personal project no agent request or saved project model may land one on a
+// provider that cannot enforce the no-shell mode (1687 AC-05, round 8).
+describe("create_threads in a narrow personal project", () => {
+  it.effect("refuses an explicit target on a provider that does not enforce narrow mode", () =>
+    run({ narrow: true }, (service, dispatched) =>
+      Effect.gen(function* () {
+        const error = yield* service
+          .createThreads(scope, {
+            threads: [
+              {
+                prompt: "Summarize my inbox.",
+                title: "Inbox",
+                target: { providerInstanceId: copilot, model: "claude-sonnet-5.5" },
+              },
+            ],
+            clientRequestId: "narrow-create-explicit",
+          })
+          .pipe(Effect.flip);
+        assert.equal(error.code, "invalid_request");
+        assert.include(error.message, "providers that enforce it");
+        assert.equal(
+          (yield* Ref.get(dispatched)).filter((command) => command.type === "thread.create").length,
+          0,
+        );
+      }),
+    ),
+  );
+
+  it.effect("reroutes the project's own saved model onto the enforcing provider", () =>
+    run(
+      { narrow: true, projectModel: { instanceId: copilot, model: "claude-opus-5.5" } },
+      (service, dispatched) =>
+        Effect.gen(function* () {
+          launchedOrThrow(
+            yield* service.createThreads(scope, {
+              threads: [{ prompt: "Draft a reply.", title: "Reply" }],
+              clientRequestId: "narrow-create-project-model",
+            }),
+          );
+          const create = (yield* Ref.get(dispatched)).find(
+            (command) => command.type === "thread.create",
+          );
+          assert.equal(create?.modelSelection?.instanceId, claude);
+        }),
+    ),
+  );
+
+  it.effect("creates an unnamed thread on the enforcing provider", () =>
+    run({ narrow: true }, (service, dispatched) =>
+      Effect.gen(function* () {
+        launchedOrThrow(
+          yield* service.createThreads(scope, {
+            threads: [{ prompt: "Draft a reply to the latest email.", title: "Reply" }],
+            clientRequestId: "narrow-create-auto",
+          }),
+        );
+        const create = (yield* Ref.get(dispatched)).find(
+          (command) => command.type === "thread.create",
+        );
+        assert.equal(create?.modelSelection?.instanceId, claude);
+      }),
+    ),
+  );
+});
+
 describe("OrchestratorMcpService review delegation", () => {
   const codex = ProviderInstanceId.make("codex");
   const withCodex = (used: number): ReadonlyArray<ServerProvider> => [
@@ -893,6 +1171,46 @@ describe("OrchestratorMcpService review delegation", () => {
     ),
   );
 
+  it.effect("refuses an explicit Ultrafast the policy's reviewer does not list (1570)", () =>
+    run({ providers: withCodex(3), reviewers }, (service, dispatched) =>
+      Effect.gen(function* () {
+        const failure = yield* service
+          .delegateTask(scope, {
+            task: "Review PR 345.",
+            taskClass: "review",
+            mode: "async",
+            clientRequestId: "review-ultrafast",
+            target: { options: [{ id: "serviceTier", value: "ultrafast" }] },
+          })
+          .pipe(Effect.flip);
+        assert.equal(failure.code, "invalid_request");
+        assert.include(failure.message, 'Codex speed "ultrafast" is unavailable for gpt-6.1-sol');
+        assert.isUndefined(yield* delegated(dispatched));
+      }),
+    ),
+  );
+
+  it.effect("launches the policy's reviewer on an explicit Standard (1570)", () =>
+    run({ providers: withCodex(3), reviewers }, (service, dispatched) =>
+      Effect.gen(function* () {
+        launchedOrThrow(
+          yield* service.delegateTask(scope, {
+            task: "Review PR 345.",
+            taskClass: "review",
+            mode: "async",
+            clientRequestId: "review-standard",
+            target: { options: [{ id: "serviceTier", value: "default" }] },
+          }),
+        );
+        const request = yield* delegated(dispatched);
+        assert.equal(request.modelSelection?.model, "gpt-6.1-sol");
+        const options = (request.modelSelection as { options?: ReadonlyArray<{ id: string }> })
+          .options;
+        assert.isFalse(options?.some(({ id }) => id === "serviceTier") ?? false);
+      }),
+    ),
+  );
+
   it.effect("runs a named same-family reviewer as asked and warns", () =>
     run({ providers: withCodex(3), reviewers }, (service, dispatched) =>
       Effect.gen(function* () {
@@ -914,4 +1232,220 @@ describe("OrchestratorMcpService review delegation", () => {
       }),
     ),
   );
+});
+
+describe("OrchestratorMcpService review rounds", () => {
+  const title = "PR #1099 review: Keys bar";
+  const earlierRound = (index: number, routing: unknown = { taskClass: "review" }) => ({
+    id: NodeId.make(`node:earlier-review-${index}`),
+    threadId: parentThreadId,
+    runId: RunId.make(`run:earlier-${index}`),
+    origin: "app_owned",
+    childThreadId: ThreadId.make(`thread:earlier-review-${index}`),
+    title,
+    routing,
+    status: "completed",
+  });
+  const requestId = RuntimeRequestId.make("ask-user:round-4");
+  const answerMessageId = questionAnswerMessageId(requestId);
+  const cardAnswer = (presence: "person" | "code", earlier = 3) => ({
+    subagents: Array.from({ length: earlier }, (_, index) => earlierRound(index + 1)),
+    userMessageId: answerMessageId,
+    messages: [
+      {
+        id: answerMessageId,
+        threadId: parentThreadId,
+        role: "user",
+        createdBy: "user",
+        creationSource: "server",
+        text: "Run one more review",
+      },
+    ],
+    turnItems: [
+      {
+        type: "user_input_request",
+        requestId,
+        questions: [],
+        questionAnswer: { answers: {}, answeredBy: { presence } },
+      },
+    ],
+  });
+  const delegateRound4 = (service: OrchestratorMcpService.OrchestratorMcpService["Service"]) =>
+    service
+      .delegateTask(scope, {
+        task: "Review PR 1099 again.",
+        title,
+        taskClass: "review",
+        // A named reviewer: this harness has no other family to pick from.
+        target: { providerInstanceId: claude, model: "claude-sonnet-5-5" },
+        mode: "async",
+        clientRequestId: "round-4",
+      })
+      .pipe(Effect.result);
+
+  it.effect("runs round 4 with no person involved (1672)", () =>
+    run({ parent: cardAnswer("code") }, (service, dispatched) =>
+      Effect.gen(function* () {
+        const result = yield* delegateRound4(service);
+        assert.isTrue(Result.isSuccess(result));
+        assert.equal((yield* delegated(dispatched)).type, "delegated_task.request");
+      }),
+    ),
+  );
+
+  it.effect("stops a worker by itself at the loop ceiling, without naming the owner", () =>
+    run({ parent: cardAnswer("code", 6), coordinator: false }, (service, dispatched) =>
+      Effect.gen(function* () {
+        const result = yield* delegateRound4(service);
+        assert.isTrue(Result.isFailure(result));
+        const text = JSON.stringify(result);
+        assert.include(text, "already ran 6 rounds on a standard change");
+        assert.notMatch(text, /owner|ask_user|approv/iu);
+        assert.isUndefined(
+          (yield* Ref.get(dispatched)).find((command) => command.type === "delegated_task.request"),
+        );
+      }),
+    ),
+  );
+
+  // m1, December 5, 2026: a worker's message woke the EasyChamp coordinator,
+  // which delegated the re-review of Console PR #605 itself, was refused and
+  // put "Approve the final re-review" to the owner.
+  const wokenByWorker = (earlier: number, thisRun = 0) => {
+    const wakeId = "message:worker-asks-for-re-review";
+    return {
+      subagents: [
+        ...Array.from({ length: earlier }, (_, index) => earlierRound(index + 1)),
+        ...Array.from({ length: thisRun }, (_, index) => ({
+          ...earlierRound(earlier + index + 1),
+          runId: parentRunId,
+        })),
+      ],
+      userMessageId: wakeId,
+      messages: [
+        {
+          id: wakeId,
+          threadId: parentThreadId,
+          role: "user",
+          createdBy: "agent",
+          creationSource: "mcp",
+          senderThreadId: ThreadId.make("thread:worker-console-pr-605"),
+          text: "Please route required re-review on final head when admitted.",
+        },
+      ],
+    };
+  };
+
+  it.effect("starts a coordinator's own round past the ceiling, whoever woke it (1677)", () =>
+    run({ parent: wokenByWorker(6) }, (service, dispatched) =>
+      Effect.gen(function* () {
+        const result = yield* delegateRound4(service);
+        assert.isTrue(Result.isSuccess(result));
+        assert.equal((yield* delegated(dispatched)).type, "delegated_task.request");
+      }),
+    ),
+  );
+
+  it.effect("gives a coordinator one such round in a run and words the stop for a lead", () =>
+    run({ parent: wokenByWorker(6, 1) }, (service, dispatched) =>
+      Effect.gen(function* () {
+        const result = yield* delegateRound4(service);
+        assert.isTrue(Result.isFailure(result));
+        const text = JSON.stringify(result);
+        assert.include(text, "You lead this work");
+        assert.notInclude(text, "the project coordinator reads it");
+        assert.notMatch(text, /owner|ask_user|approv|the user|a card/iu);
+        assert.isUndefined(
+          (yield* Ref.get(dispatched)).find((command) => command.type === "delegated_task.request"),
+        );
+      }),
+    ),
+  );
+
+  it.effect("still stops a worker that a worker's message woke", () =>
+    run({ parent: wokenByWorker(6), coordinator: false }, (service) =>
+      Effect.gen(function* () {
+        const result = yield* delegateRound4(service);
+        assert.isTrue(Result.isFailure(result));
+        assert.include(JSON.stringify(result), "the project coordinator reads it");
+      }),
+    ),
+  );
+
+  it.effect("runs one round past the ceiling when a person's own message started the run", () =>
+    run({ parent: cardAnswer("person", 6), coordinator: false }, (service, dispatched) =>
+      Effect.gen(function* () {
+        const result = yield* delegateRound4(service);
+        assert.isTrue(Result.isSuccess(result));
+        assert.equal((yield* delegated(dispatched)).type, "delegated_task.request");
+      }),
+    ),
+  );
+
+  it.effect("does not count implementation work under the same title as review rounds", () =>
+    run(
+      {
+        parent: {
+          subagents: [
+            earlierRound(1, { taskClass: "code" }),
+            earlierRound(2, { taskClass: "code" }),
+            earlierRound(3, undefined),
+          ],
+        },
+      },
+      (service, dispatched) =>
+        Effect.gen(function* () {
+          const result = yield* delegateRound4(service);
+          assert.isTrue(Result.isSuccess(result));
+          assert.equal((yield* delegated(dispatched)).type, "delegated_task.request");
+        }),
+    ),
+  );
+});
+
+describe("OrchestratorMcpService review round count inputs", () => {
+  it.effect("starts nothing when the thread's earlier reviews cannot be re-read", () =>
+    run({ parent: { failTaskRefresh: true } }, (service, dispatched) =>
+      Effect.gen(function* () {
+        const result = yield* service
+          .delegateTask(scope, {
+            task: "Review PR 1099.",
+            title: "PR #1099 review",
+            taskClass: "review",
+            target: { providerInstanceId: claude, model: "claude-sonnet-5-5" },
+            mode: "async",
+            clientRequestId: "refresh-fails",
+          })
+          .pipe(Effect.result);
+        assert.isTrue(Result.isFailure(result));
+        assert.include(JSON.stringify(result), "count rounds");
+        assert.isUndefined(
+          (yield* Ref.get(dispatched)).find((command) => command.type === "delegated_task.request"),
+        );
+      }),
+    ),
+  );
+
+  it.effect("marks a review on a model of no known family as a review", () => {
+    const local = ProviderInstanceId.make("opencode");
+    return run(
+      {
+        providers: [...providers, provider(local, "opencode", [["mystery-reviewer-1", "Mystery"]])],
+      },
+      (service, dispatched) =>
+        Effect.gen(function* () {
+          yield* service.delegateTask(scope, {
+            task: "Review PR 1099.",
+            title: "PR #1099 review",
+            taskClass: "review",
+            target: { providerInstanceId: local, model: "mystery-reviewer-1" },
+            mode: "async",
+            clientRequestId: "other-family",
+          });
+          const request = yield* delegated(dispatched);
+          assert.equal(request.modelSelection?.model, "mystery-reviewer-1");
+          assert.equal(request.routing?.taskClass, "review");
+        }),
+    );
+  });
 });

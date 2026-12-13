@@ -10,7 +10,7 @@ import { repositoryKeyOf } from "@specweave-studio/shared/existingCopy";
 import { linkedMachineIds } from "./linkedMachines";
 import { isArchivedMember } from "./projectListVisibility";
 import { isProjectFolder } from "./projectMachineFolders";
-import { machineHoldings } from "./sendToMachine";
+import { hasProjectFolder, machineHoldings } from "./sendToMachine";
 
 /**
  * The folders of this project on other machines: linked to it, or of the same repository.
@@ -19,13 +19,16 @@ import { machineHoldings } from "./sendToMachine";
 export function projectFoldersElsewhere(
   project: EnvironmentProject,
   projects: ReadonlyArray<EnvironmentProject>,
-): EnvironmentProject[] {
+): Array<EnvironmentProject & { readonly workspaceRoot: string }> {
+  // A project with no folder has nothing to copy, so no folders elsewhere count as its copies.
+  if (!hasProjectFolder(project)) return [];
   const repositoryKey = repositoryKeyOf(project);
   const logicalId = project.workspaceSettings?.logicalProject?.id ?? null;
   return projects.filter(
-    (item) =>
+    (item): item is EnvironmentProject & { readonly workspaceRoot: string } =>
       item.environmentId !== project.environmentId &&
       !isArchivedMember(item) &&
+      hasProjectFolder(item) &&
       isProjectFolder(item.workspaceRoot, item.id) &&
       ((logicalId !== null && item.workspaceSettings?.logicalProject?.id === logicalId) ||
         (repositoryKey !== null && repositoryKeyOf(item) === repositoryKey)),
@@ -44,6 +47,8 @@ export function addableMachineIds(input: {
   readonly retired?: { has(environmentId: string): boolean } | undefined;
 }): string[] {
   const { project } = input;
+  // Adding to another machine copies the project's folder; a folderless project has none.
+  if (!hasProjectFolder(project)) return [];
   const folders = projectFoldersElsewhere(project, input.projects);
   const holdings = machineHoldings({
     source: project,

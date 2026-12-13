@@ -40,8 +40,12 @@ data class ProjectShell(
     val coordinatorThreadId: String
         get() = workspaceSettings?.coordinatorThreadId ?: defaultCoordinatorThreadId(id)
 
-    /** The logical project title when the project belongs to one. */
-    val displayTitle: String get() = workspaceSettings?.logicalProject?.title ?: title
+    /** The visible project name, with an alias for former personal-assistant defaults. */
+    val displayTitle: String
+        get() {
+            val name = workspaceSettings?.logicalProject?.title ?: title
+            return if (isPersonal && (name == "Percy" || name == "Persy")) "Persi" else name
+        }
 
     val createdDate: Instant? get() = WireDates.parse(createdAt)
     val updatedDate: Instant? get() = WireDates.parse(updatedAt)

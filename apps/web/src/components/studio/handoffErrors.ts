@@ -32,9 +32,8 @@ const HAS_NEXT_STEP =
 const ABOUT_SOURCE = /\bsource\b|\b(?:could not|cannot|can't) be read\b/i;
 
 const NODE_FILE_TEXT: Record<string, (path: string, action: HandoffAction) => string> = {
-  EACCES: (path) => `SpecWithCode can't write to ${path}. Check its permissions, then try again.`,
-  EPERM: (path) =>
-    `SpecWithCode isn't allowed to change ${path}. Check its permissions, then try again.`,
+  EACCES: (path) => `Persi can't write to ${path}. Check its permissions, then try again.`,
+  EPERM: (path) => `Persi isn't allowed to change ${path}. Check its permissions, then try again.`,
   ENOENT: (path, action) => `${path} doesn't exist. Choose another folder, then ${action} again.`,
   ENOSPC: (_path, action) =>
     `The disk is full, so the ${action} stopped. Free some space, then try again.`,
@@ -60,7 +59,7 @@ function linkText(
   const on = machine ? ` on ${machine}` : "";
   const where = path ? ` (${path})` : "";
   const leads = real ? ` leads to ${real} through a shortcut` : " is behind a shortcut";
-  return `SpecWithCode's working folder${on}${where}${leads}, so the ${action} can't start. Use a normal folder that isn't a shortcut or inside one, then try again.`;
+  return `Persi's working folder${on}${where}${leads}, so the ${action} can't start. Use a normal folder that isn't a shortcut or inside one, then try again.`;
 }
 
 /** The next step for an error with no mapping of its own. */
@@ -96,8 +95,8 @@ function view(
     return {
       text:
         scope[1] === "access:write"
-          ? `Only SpecWithCode on ${source} can send secrets. Untick Secrets to copy without them, or start this copy in the SpecWithCode window on ${source}.`
-          : `This window's sign-in on ${source} doesn't allow this step (${scope[1]}). Start this ${action} in the SpecWithCode window on ${source}.`,
+          ? `Only Persi on ${source} can send secrets. Untick Secrets to copy without them, or start this copy in the Persi window on ${source}.`
+          : `This window's sign-in on ${source} doesn't allow this step (${scope[1]}). Start this ${action} in the Persi window on ${source}.`,
       recognised: true,
     };
   }

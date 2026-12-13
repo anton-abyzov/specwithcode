@@ -3,6 +3,8 @@
 import { FILL_PREVIEW_VIEWPORT, type ScopedThreadRef } from "@specweave-studio/contracts";
 import { GripVerticalIcon, PanelRightIcon, PictureInPicture2, XIcon } from "lucide-react";
 import {
+  type KeyboardEvent as ReactKeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
   useCallback,
@@ -35,6 +37,8 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { cn } from "~/lib/utils";
 import { useThreadPreviewState } from "~/previewStateStore";
 import {
+  DEFAULT_PREVIEW_MINI_PLAYER_PLACEMENT,
+  type PreviewMiniPlayerPlacement,
   type PreviewMiniPlayerSize,
   type PreviewMiniPlayerSource,
   type PreviewMiniPlayerState,
@@ -51,7 +55,10 @@ import { previewBridge } from "./previewBridge";
 import {
   clampPreviewMiniPlayerPosition,
   NO_PREVIEW_MINI_PLAYER_OBSTACLES,
+  PREVIEW_MINI_PLAYER_BAR_HEIGHT,
   PREVIEW_MINI_PLAYER_CORNER_RADIUS,
+  PREVIEW_MINI_PLAYER_EDGE_GAP,
+  PREVIEW_MINI_PLAYER_KEY_STEP,
   PREVIEW_MINI_PLAYER_WEBVIEW_Z_INDEX,
   type PreviewMiniPlayerFrame,
   resizePreviewMiniPlayer,
@@ -62,15 +69,19 @@ import {
 
 interface PointerGesture {
   readonly pointerId: number;
-  readonly pointerType: string;
   readonly pointerX: number;
   readonly pointerY: number;
   readonly frame: PreviewMiniPlayerFrame;
   readonly direction: BrowserViewportResizeDirection | null;
+  /** What Escape puts back. */
+  readonly origin: PreviewMiniPlayerPlacement;
+  /** Holds the pointer capture, so a press on a button still clicks it. */
+  readonly target: Element;
+  readonly onKeyDown: (event: KeyboardEvent) => void;
   moved: boolean;
 }
 
-// A pointer that travels less than this is a tap on the toolbar, not a drag.
+// A pointer that travels less than this is a click on the bar, not a drag.
 const HANDLE_TAP_SLOP_PX = 6;
 
 interface Props {
@@ -81,19 +92,37 @@ interface Props {
 const frameCornerRadius = () => PREVIEW_MINI_PLAYER_CORNER_RADIUS;
 
 // Invisible grab zones straddling each edge; the cursor is the only affordance.
+// The top corners stay 16px so they end before the bar's first and last button.
 const RESIZE_HANDLES: ReadonlyArray<{
   readonly direction: BrowserViewportResizeDirection;
   readonly className: string;
 }> = [
-  { direction: "north", className: "inset-x-0 -top-1 h-2 cursor-ns-resize" },
-  { direction: "south", className: "inset-x-0 -bottom-1 h-2 cursor-ns-resize" },
-  { direction: "west", className: "inset-y-0 -left-1 w-2 cursor-ew-resize" },
-  { direction: "east", className: "inset-y-0 -right-1 w-2 cursor-ew-resize" },
+  { direction: "north", className: "inset-x-0 -top-1.5 h-2.5 cursor-ns-resize" },
+  { direction: "south", className: "inset-x-0 -bottom-1.5 h-2.5 cursor-ns-resize" },
+  { direction: "west", className: "inset-y-0 -left-1.5 w-2.5 cursor-ew-resize" },
+  { direction: "east", className: "inset-y-0 -right-1.5 w-2.5 cursor-ew-resize" },
   { direction: "northwest", className: "-left-2 -top-2 size-4 cursor-nwse-resize" },
   { direction: "northeast", className: "-right-2 -top-2 size-4 cursor-nesw-resize" },
-  { direction: "southwest", className: "-bottom-2 -left-2 size-4 cursor-nesw-resize" },
-  { direction: "southeast", className: "-bottom-2 -right-2 size-4 cursor-nwse-resize" },
+  { direction: "southwest", className: "-bottom-2 -left-2 size-5 cursor-nesw-resize" },
+  { direction: "southeast", className: "-bottom-2 -right-2 size-5 cursor-nwse-resize" },
 ];
+
+const ARROW_KEYS: Readonly<Record<string, { readonly x: number; readonly y: number }>> = {
+  ArrowLeft: { x: -1, y: 0 },
+  ArrowRight: { x: 1, y: 0 },
+  ArrowUp: { x: 0, y: -1 },
+  ArrowDown: { x: 0, y: 1 },
+};
+
+function pageLabel(title: string, url: string): string {
+  if (title.trim()) return title;
+  try {
+    const parsed = new URL(url);
+    return parsed.host || parsed.pathname.split("/").pop() || url;
+  } catch {
+    return url;
+  }
+}
 
 /** Floats the thread's browser tab or device stream over chat. */
 export function ThreadPreviewMiniPlayer({ threadRef, miniPlayer }: Props) {
@@ -173,6 +202,10 @@ function BrowserMiniPlayer({ threadRef, tabId, miniPlayer }: Props & { readonly 
   };
 
   if (!snapshot) return null;
+  const title =
+    snapshot.navStatus._tag === "Idle"
+      ? "Preview"
+      : pageLabel(snapshot.navStatus.title, snapshot.navStatus.url);
   const poppedOut = serverTab ? serverPictureInPicture : Boolean(desktopOverlay?.pictureInPicture);
   const canPopOut = serverTab ? supportsServerPictureInPicture() : true;
 
@@ -182,6 +215,7 @@ function BrowserMiniPlayer({ threadRef, tabId, miniPlayer }: Props & { readonly 
       miniPlayer={miniPlayer}
       sourceSize={sourceSize}
       label="Floating browser preview"
+      title={title}
       recording={recording}
       onOpenInPanel={openInPanel}
       toolbarActions={
@@ -196,7 +230,6 @@ function BrowserMiniPlayer({ threadRef, tabId, miniPlayer }: Props & { readonly 
                     poppedOut ? "Close popped-out preview" : "Pop preview into separate window"
                   }
                   disabled={!serverTab && !desktopOverlay?.hasWebContents}
-                  onPointerDown={(event) => event.stopPropagation()}
                   onClick={toggleNativePictureInPicture}
                 />
               }
@@ -285,6 +318,7 @@ function DeviceMiniPlayer({
       miniPlayer={miniPlayer}
       sourceSize={sourceSize}
       label="Floating device preview"
+      title={device?.name ?? source.name}
       onOpenInPanel={openInPanel}
       cornerRadius={cornerRadius}
     >
@@ -312,16 +346,19 @@ function DeviceMiniPlayer({
 }
 
 /**
- * The frame, drag/resize gestures, and toolbar shared by every floating
- * source (exported for the floating-preview fixture). The toolbar is always shown: hiding Dock behind a hover target left
- * people with no visible way back to the panel. Native clipping and the DOM frame use the same radius so their
- * separately composited edges stay aligned.
+ * The frame, title bar and drag/resize gestures shared by every floating
+ * source (exported for the floating-preview fixture). The bar sits above the
+ * content, so the player's controls never cover the page's own, and it is
+ * always shown: hiding Dock behind a hover target left people with no visible
+ * way back to the panel. The whole bar drags, its buttons included; a press
+ * that stays inside the tap slop is still a click.
  */
 export function MiniPlayerShell({
   threadRef,
   miniPlayer,
   sourceSize,
   label,
+  title,
   onOpenInPanel,
   toolbarActions,
   recording = false,
@@ -332,17 +369,22 @@ export function MiniPlayerShell({
   readonly miniPlayer: PreviewMiniPlayerState;
   readonly sourceSize: PreviewMiniPlayerSize;
   readonly label: string;
+  /** What the bar names: the page or the device. */
+  readonly title?: string;
   readonly onOpenInPanel: () => void;
   readonly toolbarActions?: ReactNode;
   readonly recording?: boolean;
-  /** The clip radius for a given frame; the toolbar stays inside the curve. */
-  readonly cornerRadius?: (frame: PreviewMiniPlayerSize) => number;
+  /** The clip radius of the content for a given content size. */
+  readonly cornerRadius?: (content: PreviewMiniPlayerSize) => number;
   readonly children: (frame: PreviewMiniPlayerFrame) => ReactNode;
 }) {
   const canvas = useChatCanvas();
   const gestureRef = useRef<PointerGesture | null>(null);
+  const suppressClickRef = useRef(false);
+  const [gesturing, setGesturing] = useState<"drag" | "resize" | null>(null);
   const container = canvas?.container ?? null;
   const obstacles = NO_PREVIEW_MINI_PLAYER_OBSTACLES;
+  const chrome = PREVIEW_MINI_PLAYER_BAR_HEIGHT;
   const sourceKey = previewMiniPlayerSourceKey(miniPlayer.source);
   const frame = canvas?.previewKey === sourceKey ? canvas.layout.frame : null;
   const { width: sourceWidth, height: sourceHeight } = sourceSize;
@@ -355,6 +397,7 @@ export function MiniPlayerShell({
       position: miniPlayer.position,
       lastInteraction: miniPlayer.lastInteraction,
       source: { width: sourceWidth, height: sourceHeight },
+      chrome,
     });
   }, [
     reportPreview,
@@ -364,42 +407,99 @@ export function MiniPlayerShell({
     miniPlayer.lastInteraction,
     sourceWidth,
     sourceHeight,
+    chrome,
   ]);
   useLayoutEffect(() => () => clearPreview?.(sourceKey), [clearPreview, sourceKey]);
+  // A gesture cut short by an unmount must not leave its Escape listener behind.
+  useLayoutEffect(
+    () => () => {
+      const gesture = gestureRef.current;
+      if (gesture) window.removeEventListener("keydown", gesture.onKeyDown, true);
+      gestureRef.current = null;
+    },
+    [],
+  );
 
-  const radius = frame ? cornerRadius(frame) : PREVIEW_MINI_PLAYER_CORNER_RADIUS;
-  // Inside a wide curve the default 8px inset would land on the clipped-away corner.
-  const toolbarInset = Math.max(8, Math.round(radius * 0.55));
+  const contentRadius = frame
+    ? cornerRadius({ width: frame.width, height: Math.max(1, frame.height - chrome) })
+    : PREVIEW_MINI_PLAYER_CORNER_RADIUS;
 
   const close = () => {
     usePreviewMiniPlayerStore.getState().close(threadRef);
+  };
+
+  /** Ends the gesture however it stopped; `cancel` puts back what it started from. */
+  const finishGesture = (cancel: boolean) => {
+    const gesture = gestureRef.current;
+    if (!gesture) return;
+    gestureRef.current = null;
+    window.removeEventListener("keydown", gesture.onKeyDown, true);
+    if (gesture.target.hasPointerCapture(gesture.pointerId)) {
+      gesture.target.releasePointerCapture(gesture.pointerId);
+    }
+    if (gesture.moved) {
+      if (cancel) {
+        usePreviewMiniPlayerStore.getState().place(threadRef, sourceKey, gesture.origin);
+      }
+      // The click that follows a drag belongs to the drag, not to the button under it.
+      suppressClickRef.current = true;
+      window.setTimeout(() => {
+        suppressClickRef.current = false;
+      }, 0);
+    }
+    setGesturing(null);
   };
 
   const beginGesture = (
     event: ReactPointerEvent<HTMLElement>,
     direction: BrowserViewportResizeDirection | null,
   ) => {
-    if (event.button !== 0 || !frame) return;
+    if (event.button !== 0 || !frame || !(event.target instanceof Element)) return;
+    finishGesture(false);
+    const onKeyDown = (keyEvent: KeyboardEvent) => {
+      if (keyEvent.key !== "Escape") return;
+      keyEvent.preventDefault();
+      keyEvent.stopPropagation();
+      finishGesture(true);
+    };
+    // Capturing on the pressed element keeps a button's own click intact,
+    // while its pointer events still bubble to the handlers on the bar.
+    const target = direction === null ? event.target : event.currentTarget;
     gestureRef.current = {
       pointerId: event.pointerId,
-      pointerType: event.pointerType,
       pointerX: event.clientX,
       pointerY: event.clientY,
       frame,
       direction,
+      origin: {
+        position: miniPlayer.position,
+        width: miniPlayer.width,
+        lastInteraction: miniPlayer.lastInteraction,
+      },
+      target,
+      onKeyDown,
       moved: false,
     };
-    event.currentTarget.setPointerCapture(event.pointerId);
-    event.preventDefault();
+    target.setPointerCapture(event.pointerId);
+    window.addEventListener("keydown", onKeyDown, true);
     event.stopPropagation();
+    if (direction !== null) event.preventDefault();
   };
 
   const handlePointerMove = (event: ReactPointerEvent<HTMLElement>) => {
     const gesture = gestureRef.current;
     if (!gesture || gesture.pointerId !== event.pointerId || !container) return;
+    // The release happened where no event reached us; do not follow a bare hover.
+    if (event.buttons === 0) {
+      finishGesture(false);
+      return;
+    }
     const delta = { x: event.clientX - gesture.pointerX, y: event.clientY - gesture.pointerY };
     if (!gesture.moved && Math.hypot(delta.x, delta.y) < HANDLE_TAP_SLOP_PX) return;
-    gesture.moved = true;
+    if (!gesture.moved) {
+      gesture.moved = true;
+      setGesturing(gesture.direction === null ? "drag" : "resize");
+    }
     const store = usePreviewMiniPlayerStore.getState();
     if (gesture.direction === null) {
       store.move(
@@ -421,17 +521,84 @@ export function MiniPlayerShell({
       source: sourceSize,
       container,
       obstacles,
+      chrome,
     });
     store.resize(threadRef, sourceKey, next.width, { x: next.x, y: next.y });
   };
 
   const endGesture = (event: ReactPointerEvent<HTMLElement>) => {
-    const gesture = gestureRef.current;
-    if (gesture?.pointerId !== event.pointerId) return;
-    gestureRef.current = null;
-    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-      event.currentTarget.releasePointerCapture(event.pointerId);
+    if (gestureRef.current?.pointerId === event.pointerId) finishGesture(false);
+  };
+
+  const gestureHandlers = {
+    onPointerMove: handlePointerMove,
+    onPointerUp: endGesture,
+    onPointerCancel: endGesture,
+    onLostPointerCapture: endGesture,
+  };
+
+  const handleBarClickCapture = (event: ReactMouseEvent<HTMLElement>) => {
+    if (!suppressClickRef.current) return;
+    suppressClickRef.current = false;
+    event.preventDefault();
+    event.stopPropagation();
+  };
+
+  const handleBarDoubleClick = (event: ReactMouseEvent<HTMLElement>) => {
+    if (
+      event.target instanceof Element &&
+      event.target.closest("button:not([data-preview-mini-player-handle])")
+    ) {
+      return;
     }
+    usePreviewMiniPlayerStore
+      .getState()
+      .place(threadRef, sourceKey, DEFAULT_PREVIEW_MINI_PLAYER_PLACEMENT);
+  };
+
+  /** Arrows move; Shift plus arrows resize, growing toward whichever side has room. */
+  const handleHandleKeyDown = (event: ReactKeyboardEvent<HTMLElement>) => {
+    const arrow = ARROW_KEYS[event.key];
+    if (!arrow || !frame || !container || event.altKey || event.ctrlKey || event.metaKey) return;
+    event.preventDefault();
+    const store = usePreviewMiniPlayerStore.getState();
+    const step = PREVIEW_MINI_PLAYER_KEY_STEP;
+    if (!event.shiftKey) {
+      store.move(
+        threadRef,
+        sourceKey,
+        clampPreviewMiniPlayerPosition(
+          { x: frame.x + arrow.x * step, y: frame.y + arrow.y * step },
+          container,
+          frame,
+          obstacles,
+        ),
+      );
+      return;
+    }
+    const grow = (arrow.x || arrow.y) * step;
+    const limit = PREVIEW_MINI_PLAYER_EDGE_GAP;
+    const direction: BrowserViewportResizeDirection = arrow.x
+      ? frame.x + frame.width + Math.max(0, grow) <= container.width - limit
+        ? "east"
+        : "west"
+      : frame.y + frame.height + Math.max(0, grow) <= container.height - limit
+        ? "south"
+        : "north";
+    const towardStart = direction === "west" || direction === "north";
+    const next = resizePreviewMiniPlayer({
+      start: frame,
+      direction,
+      delta: {
+        x: arrow.x ? (towardStart ? -grow : grow) : 0,
+        y: arrow.y ? (towardStart ? -grow : grow) : 0,
+      },
+      source: sourceSize,
+      container,
+      obstacles,
+      chrome,
+    });
+    store.resize(threadRef, sourceKey, next.width, { x: next.x, y: next.y });
   };
 
   return (
@@ -440,39 +607,57 @@ export function MiniPlayerShell({
         <section
           aria-label={label}
           data-preview-mini-player={sourceKey}
+          data-preview-mini-player-gesture={gesturing ?? undefined}
           className="pointer-events-none absolute select-none"
           style={{
             left: frame.x,
             top: frame.y,
             width: frame.width,
             height: frame.height,
-            borderRadius: radius,
+            // The bottom corners follow the content, so a phone-shaped stream has no backing showing.
+            borderRadius: `${PREVIEW_MINI_PLAYER_CORNER_RADIUS}px ${PREVIEW_MINI_PLAYER_CORNER_RADIUS}px ${contentRadius}px ${contentRadius}px`,
           }}
         >
+          <div className="absolute inset-0 z-[47] rounded-[inherit] bg-muted shadow-2xl/35" />
           <div
             role="toolbar"
             aria-label="Floating preview controls"
             data-preview-mini-player-toolbar=""
-            className="pointer-events-auto absolute z-[49] flex h-8 touch-none cursor-grab items-center gap-0.5 rounded-lg border border-border/80 bg-popover/92 p-0.5 text-popover-foreground shadow-lg/20 backdrop-blur-xl active:cursor-grabbing"
-            style={{ right: toolbarInset, top: toolbarInset }}
+            className={cn(
+              "pointer-events-auto absolute inset-x-0 top-0 z-[49] flex touch-none items-center gap-0.5 rounded-t-[inherit] px-2 text-foreground",
+              gesturing === "drag" ? "cursor-grabbing" : "cursor-grab",
+            )}
+            style={{ height: chrome }}
             onPointerDown={(event) => beginGesture(event, null)}
-            onPointerMove={handlePointerMove}
-            onPointerUp={endGesture}
-            onPointerCancel={endGesture}
+            onClickCapture={handleBarClickCapture}
+            onDoubleClick={handleBarDoubleClick}
+            {...gestureHandlers}
           >
             <Tooltip>
               <TooltipTrigger
                 render={
-                  <span
-                    aria-hidden
-                    className="flex h-6 w-4 shrink-0 items-center justify-center text-muted-foreground"
+                  <button
+                    type="button"
+                    data-preview-mini-player-handle=""
+                    aria-label="Move floating preview"
+                    aria-description="Arrow keys move it. Shift and arrow keys resize it."
+                    className="flex h-6 w-5 shrink-0 cursor-[inherit] items-center justify-center rounded-sm text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    onKeyDown={handleHandleKeyDown}
                   />
                 }
               >
                 <GripVerticalIcon className="size-3.5" />
               </TooltipTrigger>
-              <TooltipPopup side="top">Drag to move · drag an edge to resize</TooltipPopup>
+              <TooltipPopup side="top">
+                Drag the bar to move · drag an edge to resize · double-click to reset
+              </TooltipPopup>
             </Tooltip>
+            <span
+              data-preview-mini-player-title=""
+              className="min-w-0 flex-1 truncate text-xs font-medium text-muted-foreground"
+            >
+              {title}
+            </span>
             {recording ? (
               <span
                 role="status"
@@ -490,7 +675,6 @@ export function MiniPlayerShell({
                     size="xs"
                     aria-label="Dock preview in right panel"
                     className="gap-1 px-1.5"
-                    onPointerDown={(event) => event.stopPropagation()}
                     onClick={onOpenInPanel}
                   />
                 }
@@ -508,7 +692,6 @@ export function MiniPlayerShell({
                     variant="ghost"
                     size="icon-xs"
                     aria-label="Close floating preview"
-                    onPointerDown={(event) => event.stopPropagation()}
                     onClick={close}
                   />
                 }
@@ -519,9 +702,26 @@ export function MiniPlayerShell({
             </Tooltip>
           </div>
 
-          <div className="absolute inset-0 z-[47] rounded-[inherit] bg-muted shadow-2xl/35" />
-          {children(frame)}
-          <div className="pointer-events-none absolute inset-0 z-[49] rounded-[inherit] ring-1 ring-inset ring-border/80" />
+          <div
+            data-preview-mini-player-content=""
+            className="pointer-events-none absolute inset-x-0 bottom-0"
+            style={{ top: chrome, borderRadius: contentRadius }}
+          >
+            {children(frame)}
+            {gesturing ? (
+              // Keeps the page from taking the pointer while the frame moves under it.
+              <div
+                data-preview-mini-player-shield=""
+                className="pointer-events-auto absolute inset-0 z-[49] rounded-[inherit]"
+              />
+            ) : null}
+          </div>
+          <div
+            className={cn(
+              "pointer-events-none absolute inset-0 z-[49] rounded-[inherit] ring-1 ring-inset",
+              gesturing ? "ring-ring" : "ring-border/80",
+            )}
+          />
           {RESIZE_HANDLES.map(({ direction, className }) => (
             <div
               key={direction}
@@ -529,9 +729,7 @@ export function MiniPlayerShell({
               data-preview-mini-player-resize={direction}
               className={cn("pointer-events-auto absolute z-[49] touch-none", className)}
               onPointerDown={(event) => beginGesture(event, direction)}
-              onPointerMove={handlePointerMove}
-              onPointerUp={endGesture}
-              onPointerCancel={endGesture}
+              {...gestureHandlers}
             />
           ))}
         </section>

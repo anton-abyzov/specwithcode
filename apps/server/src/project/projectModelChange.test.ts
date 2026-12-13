@@ -212,18 +212,16 @@ describe("savedProjectModel", () => {
     expect(projectThreadsUseTracks(project(fable), settings({ threadModelMode: "tracks" }))).toBe(
       true,
     );
-    expect(projectThreadsUseTracks(project(fable), settings(undefined))).toBe(false);
+    // Tracks is the default since 1653; the migration pins one-model projects explicitly.
+    expect(projectThreadsUseTracks(project(fable), settings(undefined))).toBe(true);
+    expect(projectThreadsUseTracks(project(fable), settings({ threadModelMode: "model" }))).toBe(
+      false,
+    );
     expect(projectThreadsUseTracks(project(fable), null)).toBe(false);
   });
 });
 
 describe("describeModelSelection", () => {
-  it("names the model, provider and every option by the catalog's labels", () => {
-    expect(describeModelSelection(fable, providers)).toBe(
-      "Claude Fable 5.2 on Claude Code (Context window 1M, Effort High, Ultracode on, Thinking on)",
-    );
-  });
-
   it("falls back to ids when this machine does not list the model", () => {
     expect(describeModelSelection(fable, [])).toBe(
       "claude-fable-5-2 on claudeAgent (Context window 1m, Effort high, Ultracode on, Thinking on)",

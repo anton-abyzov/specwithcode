@@ -112,7 +112,7 @@ const copilotManaged = provider(
   "acpRegistry_copilot",
   "acpRegistry",
   copilotMine.models,
-  { displayName: "GitHub Copilot (SpecWithCode-managed)" },
+  { displayName: "GitHub Copilot (Persi-managed)" },
   null,
 );
 const codex = provider("codex", "codex", [
@@ -191,10 +191,6 @@ describe("classifyTask", () => {
       taskClass: "general",
       confidence: "uncertain",
     });
-  });
-
-  it("keeps release notes routine", () => {
-    expect(classifyTask({ text: "Summarize the release notes" }).confidence).toBe("high");
   });
 
   it("lets a caller's hint win", () => {

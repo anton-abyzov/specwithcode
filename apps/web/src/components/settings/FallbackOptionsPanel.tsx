@@ -51,7 +51,7 @@ export function fallbackOptionStatusLabel(option: FallbackOption, tr: Translate 
   }
 }
 
-/** What backs the access, as far as SpecWithCode can see. */
+/** What backs the access, as far as Persi can see. */
 export function fallbackOptionAccessLabel(option: FallbackOption, tr: Translate = t): string {
   switch (option.access) {
     case "usage-read":

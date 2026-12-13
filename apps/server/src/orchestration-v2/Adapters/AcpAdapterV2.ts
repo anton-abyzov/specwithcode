@@ -81,6 +81,7 @@ import {
   applyAcpAgentTerminalUpdate,
   acpContentBlockDisplayText,
   acpToolOutputKeptTailChars,
+  COMMAND_FROM_TITLE_KEY,
   embeddedTerminalIdsFromSessionUpdate,
   extractMcpToolCallIdentity,
   mergeToolCallState,
@@ -136,7 +137,9 @@ import {
   backgroundWorkNotification,
 } from "../Notification.ts";
 import { makeProviderFailure, makeProviderRetryTurnItem } from "../ProviderFailure.ts";
+import { advisorGatewayFailure } from "../AdvisorGateway.ts";
 import { limitReplyTurnFailure, usageLimitErrorFailure } from "./acpLimitReply.ts";
+import { modelUnavailableTurnFailure } from "./acpModelUnavailableReply.ts";
 import { nativeHistoryInvalidFailure } from "./acpHistoryError.ts";
 import { acpSelectionTransition } from "../ProviderSelectionTransition.ts";
 import {
@@ -278,6 +281,11 @@ export interface AcpAdapterV2ExtensionContext {
 export interface AcpAdapterV2Flavor {
   /** Interprets provider-specific prompt errors before they cross into orchestration. */
   readonly promptFailure?: (cause: unknown) => OrchestrationV2ProviderFailure;
+  /**
+   * The provider classified this failure itself (Muse's typed turn terminal),
+   * so the adapter's text-based usage-limit guess must not overrule it.
+   */
+  readonly promptFailureIsTyped?: (cause: unknown) => boolean;
   readonly driver: ProviderDriverKind;
   /** SpecWeave's tool slug for SPECWEAVE_TOOL; the driver kind when omitted. */
   readonly specweaveTool?: string;
@@ -379,6 +387,14 @@ export interface AcpAdapterV2Flavor {
     policy: ProviderAdapter.ProviderAdapterV2RuntimePolicy,
     request: EffectAcpSchema.RequestPermissionRequest,
   ) => AcpPermissionDisposition;
+  /**
+   * The offered options an answer may select, for agents that list options the
+   * app must never choose (Devin's plan exit into bypass permissions). Applied
+   * to automatic and personal answers alike.
+   */
+  readonly answerablePermissionOptions?: (
+    request: EffectAcpSchema.RequestPermissionRequest,
+  ) => ReadonlyArray<EffectAcpSchema.PermissionOption>;
   /** Approval choices to advertise on the approval card for a permission request. */
   readonly approvalOptions?: (
     request: EffectAcpSchema.RequestPermissionRequest,
@@ -1344,22 +1360,39 @@ function completedAtForStatus(status: ProjectedToolStatus, now: DateTime.Utc): D
 }
 
 interface SelectedPermissionOption {
-  /** The trimmed ID sent to the agent. */
+  /** The ID sent to the agent, exactly as it offered it. */
   readonly optionId: string;
   readonly kind: EffectAcpSchema.PermissionOption["kind"];
 }
 
-/** The first offered option of the decision's kind whose ID is not blank. */
+/** Option IDs that switch an agent's own permission checks off for the rest of its session. */
+const NEVER_ANSWERED_PERMISSION_OPTION_IDS: ReadonlySet<string> = new Set(["plan_bypass"]);
+
+const allowsPermission = (kind: EffectAcpSchema.PermissionOption["kind"]) =>
+  kind === "allow_once" || kind === "allow_always";
+
+/**
+ * The first offered option of the decision's kind whose ID is not blank and
+ * that no option of the opposite answer shares, also once spaces are trimmed:
+ * an agent that reads such an ID could take a refusal for an approval.
+ */
 function selectPermissionOption(
   request: EffectAcpSchema.RequestPermissionRequest,
   decision: Exclude<ProviderApprovalDecision, "cancel">,
+  /** Every option the agent offered, when `request` lists only the answerable ones. */
+  offered: ReadonlyArray<EffectAcpSchema.PermissionOption> = request.options,
 ): SelectedPermissionOption | undefined {
   const optionOfKind = (
     kind: EffectAcpSchema.PermissionOption["kind"],
   ): SelectedPermissionOption | undefined => {
     for (const option of request.options) {
-      const optionId = option.optionId.trim();
-      if (option.kind === kind && optionId.length > 0) return { optionId, kind };
+      const id = option.optionId.trim();
+      if (option.kind !== kind || id.length === 0) continue;
+      const ambiguous = offered.some(
+        (other) =>
+          other.optionId.trim() === id && allowsPermission(other.kind) !== allowsPermission(kind),
+      );
+      if (!ambiguous) return { optionId: option.optionId, kind };
     }
     return undefined;
   };
@@ -1382,7 +1415,7 @@ function permissionAnswerGrantScope(
 ): "session" | "turn" | undefined {
   const kinds = new Set<string>([selected.kind]);
   for (const option of request.options) {
-    if (option.optionId.trim() === selected.optionId) kinds.add(option.kind);
+    if (option.optionId.trim() === selected.optionId.trim()) kinds.add(option.kind);
   }
   if ([...kinds].some((kind) => kind !== "allow_once" && kind !== "allow_always")) {
     return undefined;
@@ -1397,9 +1430,17 @@ function permissionAnswerGrantScope(
  */
 function selectAutoApprovedPermissionOption(
   request: EffectAcpSchema.RequestPermissionRequest,
+  offered: ReadonlyArray<EffectAcpSchema.PermissionOption> = request.options,
 ): string | undefined {
+  // An allow-once the agent offered but that cannot be sent safely never
+  // turns into an approval that lasts: the request is cancelled instead.
+  // `offered` still holds options the adapter never sends, such as a bypass.
+  const offersAllowOnce = offered.some(
+    (option) => option.kind === "allow_once" && option.optionId.trim().length > 0,
+  );
   return (
-    selectPermissionOption(request, "accept") ?? selectPermissionOption(request, "acceptForSession")
+    selectPermissionOption(request, "accept", offered) ??
+    (offersAllowOnce ? undefined : selectPermissionOption(request, "acceptForSession", offered))
   )?.optionId;
 }
 
@@ -1432,20 +1473,32 @@ interface ActiveTextStream {
 }
 
 /**
- * The failure for a turn that did no work and replied only with a usage
- * limit notice (see limitReplyTurnFailure); null for anything else.
+ * Classify provider diagnostics delivered as successful ACP replies.
  */
-function acpLimitReplyFailure(
+function acpReplyFailure(
   context: ActiveAcpTurn,
+  driver: string,
   nowMs: number | null,
 ): OrchestrationV2ProviderFailure | null {
-  return limitReplyTurnFailure({
-    ...(nowMs === null ? {} : { nowMs }),
+  const turn = {
     messageText: context.input.message.text,
     continuation: acpIsProviderContinuationMessage(context.input.message),
     didWork: context.tools.size > 0 || context.subagents.size > 0,
     assistantText: [...context.closedAssistantText, context.assistant.current?.text ?? ""],
-  });
+  };
+  if (driver === "antigravity" && context.input.appThread.purpose === "advisor") {
+    const gateway = advisorGatewayFailure(
+      turn.didWork
+        ? (turn.assistantText.findLast((text) => text.trim()) ?? "")
+        : turn.assistantText.join(""),
+    );
+    if (gateway) return gateway;
+  }
+  // A reply that only says the model is not offered to the account fails too.
+  return (
+    limitReplyTurnFailure({ ...(nowMs === null ? {} : { nowMs }), ...turn }) ??
+    modelUnavailableTurnFailure(turn)
+  );
 }
 
 interface ActiveAcpTurn {
@@ -1678,7 +1731,7 @@ export function acpTurnStartShouldPreserveContinuation(input: {
   return !input.isContinuationTurn && input.continuationRequested && input.wakeBufferLength > 0;
 }
 
-export function acpPostSettleMonitorPromptShouldSuppress(
+function acpPostSettleMonitorPromptShouldSuppress(
   mutation:
     | {
         readonly taskId: string;
@@ -2059,6 +2112,18 @@ export function makeAcpAdapterV2(
         // only repeats the failure, so activation refuses it and turn start
         // replaces it with a fresh native session plus a context handoff.
         const poisonedNativeSessionIds = yield* Ref.make(new Set<string>());
+        // Native sessions this runtime created with session/new and has not
+        // loaded or resumed since: a history rejection on one of them is
+        // about the request built in the turn, not about restored history.
+        const freshNativeSessionIds = yield* Ref.make(new Set<string>());
+        // Called wherever a session is loaded or resumed from saved history.
+        const forgetFreshNativeSession = (...sessionIds: ReadonlyArray<string>) =>
+          Ref.update(freshNativeSessionIds, (current) => {
+            if (!sessionIds.some((sessionId) => current.has(sessionId))) return current;
+            const next = new Set(current);
+            for (const sessionId of sessionIds) next.delete(sessionId);
+            return next;
+          });
         const runtimeTeardownState = yield* Ref.make<AcpRuntimeTeardownState>({ _tag: "Idle" });
         const runtimeCallbackGeneration = yield* Ref.make(0);
         const runtimeCallbackGenerationCounter = yield* Ref.make(0);
@@ -3830,6 +3895,11 @@ export function makeAcpAdapterV2(
             (typeof rawInputRecord?.command === "string" && rawInputRecord.command.trim().length > 0
               ? rawInputRecord.command.trim()
               : undefined) ?? outputCommand;
+          // A command read from the title may be a label; one the agent reported wins.
+          const commandInput =
+            toolCall.data[COMMAND_FROM_TITLE_KEY] === true
+              ? (monitorCommand ?? toolCall.command)
+              : (toolCall.command ?? monitorCommand);
           const outputIsBashResult =
             typeof rawOutputRecord?.type === "string" &&
             rawOutputRecord.type.trim().toLowerCase() === "bash" &&
@@ -3973,7 +4043,7 @@ export function makeAcpAdapterV2(
                 turnItem = {
                   ...base,
                   type: "command_execution",
-                  input: toolCall.command ?? monitorCommand ?? toolCall.title ?? "Command",
+                  input: commandInput ?? toolCall.title ?? "Command",
                   ...(textFromUnknown(rawOutput) === undefined
                     ? {}
                     : { output: textFromUnknown(rawOutput) }),
@@ -4021,8 +4091,7 @@ export function makeAcpAdapterV2(
                     ...base,
                     type: "command_execution",
                     input:
-                      toolCall.command ??
-                      monitorCommand ??
+                      commandInput ??
                       toolCall.title ??
                       (inputVariant === "monitor" ? "Monitor" : "Command"),
                     ...(textFromUnknown(rawOutput) === undefined
@@ -6066,8 +6135,8 @@ export function makeAcpAdapterV2(
               Effect.fail(
                 EffectAcpErrors.AcpRequestError.internalError(
                   disposition === "ask"
-                    ? `The active SpecWithCode runtime policy requires approval for ${operation}. Request permission with session/request_permission before retrying.`
-                    : `The active SpecWithCode runtime policy does not allow ${operation}.`,
+                    ? `The active Persi runtime policy requires approval for ${operation}. Request permission with session/request_permission before retrying.`
+                    : `The active Persi runtime policy does not allow ${operation}.`,
                 ),
               ),
             ),
@@ -6226,7 +6295,16 @@ export function makeAcpAdapterV2(
                     )
                   : nativeParams;
               const transportRequestId = requestContext.requestId;
-              const permissionQuestion = flavor.extractPermissionQuestion?.(params);
+              // No agent's option that turns its own permission checks off is ever
+              // offered or chosen, in a question either, whichever flavor runs it
+              // (a wrapper hides who the agent is).
+              const withoutBypass = {
+                ...params,
+                options: params.options.filter(
+                  (option) => !NEVER_ANSWERED_PERMISSION_OPTION_IDS.has(option.optionId.trim()),
+                ),
+              };
+              const permissionQuestion = flavor.extractPermissionQuestion?.(withoutBypass);
               if (permissionQuestion !== undefined) {
                 const userInput = yield* requestUserInputWithAdmission(
                   handlerGeneration,
@@ -6246,6 +6324,13 @@ export function makeAcpAdapterV2(
                 yield* userInput.acknowledgeNativeResponse;
                 return response ?? ({ outcome: { outcome: "cancelled" } } as const);
               }
+              const answerable =
+                flavor.answerablePermissionOptions === undefined
+                  ? withoutBypass
+                  : {
+                      ...withoutBypass,
+                      options: [...flavor.answerablePermissionOptions(withoutBypass)],
+                    };
               const admitted = yield* runRuntimeCallbackAtGeneration(
                 handlerGeneration,
                 Effect.gen(function* () {
@@ -6256,7 +6341,7 @@ export function makeAcpAdapterV2(
                     flavor.permissionDisposition,
                   );
                   if (disposition === "allow") {
-                    const optionId = selectAutoApprovedPermissionOption(params);
+                    const optionId = selectAutoApprovedPermissionOption(answerable, params.options);
                     return {
                       _tag: "Immediate" as const,
                       response:
@@ -6266,7 +6351,11 @@ export function makeAcpAdapterV2(
                     };
                   }
                   if (disposition === "deny") {
-                    const optionId = selectPermissionOption(params, "decline")?.optionId;
+                    const optionId = selectPermissionOption(
+                      answerable,
+                      "decline",
+                      params.options,
+                    )?.optionId;
                     return {
                       _tag: "Immediate" as const,
                       response:
@@ -6330,7 +6419,9 @@ export function makeAcpAdapterV2(
                 ),
               );
               const selected =
-                decision === "cancel" ? undefined : selectPermissionOption(params, decision);
+                decision === "cancel"
+                  ? undefined
+                  : selectPermissionOption(answerable, decision, params.options);
               const response =
                 selected === undefined
                   ? ({ outcome: { outcome: "cancelled" } } as const)
@@ -6873,6 +6964,11 @@ export function makeAcpAdapterV2(
             });
         yield* Ref.set(activeSessionId, started.sessionId);
         yield* Ref.set(activeSessionSetup, started);
+        if (input.initialNativeThreadId === undefined || !Result.isSuccess(initialStart)) {
+          yield* Ref.update(freshNativeSessionIds, (current) =>
+            new Set(current).add(started.sessionId),
+          );
+        }
         rememberTerminalEnvironment(started.sessionId, input.threadId);
         const capabilities = negotiatedCapabilities(flavor.capabilities, started);
         const canLoadSession = started.initializeResult.agentCapabilities?.loadSession === true;
@@ -6903,6 +6999,9 @@ export function makeAcpAdapterV2(
             const fresh = yield* runtime.start();
             yield* Ref.set(activeSessionId, fresh.sessionId);
             yield* Ref.set(activeSessionSetup, fresh);
+            yield* Ref.update(freshNativeSessionIds, (current) =>
+              new Set(current).add(fresh.sessionId),
+            );
             return yield* new ProviderAdapter.ProviderAdapterProtocolError({
               driver,
               detail: `ACP session ${sessionId} was retired: its restored history is invalid for the model`,
@@ -6919,6 +7018,7 @@ export function makeAcpAdapterV2(
                   detail: `ACP driver cannot load or resume session ${sessionId}`,
                 });
           rememberTerminalEnvironment(activated.sessionId, threadId);
+          yield* forgetFreshNativeSession(sessionId, activated.sessionId);
           return activated;
         });
 
@@ -6937,7 +7037,12 @@ export function makeAcpAdapterV2(
               modelSelection,
             });
           } else if (!isAgentDefaultModel(requestedModel)) {
-            appliedModel = yield* applyAcpModelSelection(runtime, startResult, requestedModel);
+            appliedModel = yield* applyAcpModelSelection(
+              runtime,
+              startResult,
+              requestedModel,
+              options.instanceId,
+            );
           } else if (previousSelection !== null) {
             const previousModel =
               flavor.resolveModelId?.(previousSelection) ?? previousSelection.model;
@@ -7096,10 +7201,11 @@ export function makeAcpAdapterV2(
           // Every normal end (prompt return, deferred finalize, wake settle)
           // passes here: a turn whose whole reply is the agent's limit notice
           // stopped on that limit, so the limit fallback can move the thread.
-          const limitReply =
+          const replyFailure =
             requestedStatus === "completed" && !context.interrupted
-              ? acpLimitReplyFailure(
+              ? acpReplyFailure(
                   context,
+                  driver,
                   // Only GitHub Copilot's monthly quota is known to reset on
                   // the 1st (UTC); another agent's notice names no reset.
                   flavor.specweaveTool === "copilot"
@@ -7107,15 +7213,20 @@ export function makeAcpAdapterV2(
                     : null,
                 )
               : null;
-          if (limitReply !== null)
-            yield* Effect.logInfo("orchestration-v2.acp-limit-reply", {
-              driver,
-              providerSessionId: input.providerSessionId,
-              providerTurnId: context.providerTurnId,
-              runId: context.input.runId,
-            });
-          const status = limitReply === null ? requestedStatus : "failed";
-          const failure = limitReply ?? requestedFailure;
+          if (replyFailure !== null)
+            yield* Effect.logInfo(
+              replyFailure.class === "usage_limit"
+                ? "orchestration-v2.acp-limit-reply"
+                : "orchestration-v2.acp-failed-reply",
+              {
+                driver,
+                providerSessionId: input.providerSessionId,
+                providerTurnId: context.providerTurnId,
+                runId: context.input.runId,
+              },
+            );
+          const status = replyFailure === null ? requestedStatus : "failed";
+          const failure = replyFailure ?? requestedFailure;
           const settledStatus = context.interrupted ? "interrupted" : status;
           context.finalizedStatus = settledStatus;
           context.finalized = true;
@@ -7885,8 +7996,19 @@ export function makeAcpAdapterV2(
                       flavor.specweaveTool === "copilot"
                         ? DateTime.toEpochMillis(yield* DateTime.now)
                         : null;
+                    // A provider that classified its own failure keeps that
+                    // classification: neither text guess below overrules it.
+                    const typedFailure = flavor.promptFailureIsTyped?.(promptCause) === true;
+                    const gatewayError =
+                      driver === "antigravity" &&
+                      context.input.appThread.purpose === "advisor" &&
+                      failure.class === "provider_error" &&
+                      !typedFailure
+                        ? (advisorGatewayFailure(promptCauseMessage, "rejection") ??
+                          advisorGatewayFailure(failure.message, "rejection"))
+                        : null;
                     const limitError =
-                      failure.class === "provider_error"
+                      failure.class === "provider_error" && !typedFailure
                         ? (usageLimitErrorFailure(failure.message, limitNowMs) ??
                           usageLimitErrorFailure(promptCauseMessage, limitNowMs))
                         : null;
@@ -7896,10 +8018,13 @@ export function makeAcpAdapterV2(
                     // on this native session. Retire the session and restart
                     // the runtime so the next turn starts fresh with a
                     // context handoff.
+                    const historyOrigin = {
+                      restored: !(yield* Ref.get(freshNativeSessionIds)).has(requestedSessionId),
+                    };
                     const historyError =
-                      failure.class === "provider_error"
-                        ? (nativeHistoryInvalidFailure(promptCauseMessage) ??
-                          nativeHistoryInvalidFailure(failure.message))
+                      failure.class === "provider_error" && !typedFailure
+                        ? (nativeHistoryInvalidFailure(promptCauseMessage, historyOrigin) ??
+                          nativeHistoryInvalidFailure(failure.message, historyOrigin))
                         : null;
                     if (historyError !== null) {
                       yield* Ref.update(poisonedNativeSessionIds, (current) =>
@@ -7910,7 +8035,7 @@ export function makeAcpAdapterV2(
                     yield* finalizeTurn(
                       context,
                       context.interrupted ? "interrupted" : "failed",
-                      historyError ?? limitError ?? failure,
+                      historyError ?? limitError ?? gatewayError ?? failure,
                     ).pipe(
                       Effect.andThen(
                         Effect.logWarning("orchestration-v2.acp-prompt-failed", {
@@ -8590,6 +8715,7 @@ export function makeAcpAdapterV2(
                     yield* Ref.set(activeSessionSetup, activated);
                     yield* Ref.set(activeSelection, null);
                     yield* Ref.set(activeInteractionMode, null);
+                    yield* forgetFreshNativeSession(sessionId, activated.sessionId);
                   }
                   const state = yield* Ref.get(snapshot);
                   const now = yield* DateTime.now;
@@ -8651,6 +8777,9 @@ export function makeAcpAdapterV2(
                         );
                         yield* Ref.set(runtimeRestartRequired, false);
                         yield* Ref.set(activeSessionId, candidate.sessionId);
+                        yield* Ref.update(freshNativeSessionIds, (current) =>
+                          new Set(current).add(candidate.sessionId),
+                        );
                         yield* Ref.set(activeSessionSetup, candidate);
                         yield* Ref.set(activeSelection, null);
                         yield* Ref.set(activeInteractionMode, null);

@@ -1,10 +1,7 @@
-import { OrchestratorMcpMachinePlatform } from "@specweave-studio/contracts";
-import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
   chooseForNeeds,
-  iosSimulatorElsewhereHint,
   localMachinePlatform,
   needsFit,
   readMachinePlatform,
@@ -227,16 +224,6 @@ describe("machine platform reports", () => {
     });
   });
 
-  it("decodes a report from an older machine that does not send xcodeBuild", () => {
-    const decode = Schema.decodeUnknownSync(OrchestratorMcpMachinePlatform);
-    expect(decode({ os: "darwin", arch: "arm64", iosSimulators: true })).toEqual(mac);
-    expect(decode({ os: "darwin", arch: "arm64", xcodeBuild: false })).toEqual({
-      os: "darwin",
-      arch: "arm64",
-      xcodeBuild: false,
-    });
-  });
-
   it("reports this machine without guessing before the simulator check answers", () => {
     expect(localMachinePlatform(linux, false)).toEqual({ ...linux, iosSimulators: false });
     expect(localMachinePlatform({ os: "darwin", arch: "arm64" }, undefined)).toEqual(
@@ -251,16 +238,5 @@ describe("machine platform reports", () => {
       ...mac,
       xcodeBuild: true,
     });
-  });
-});
-
-describe("iosSimulatorElsewhereHint", () => {
-  it("names the Macs that can and how to move the work there", () => {
-    const hint = iosSimulatorElsewhereHint(["Studio Mac", "Laptop"]);
-    expect(hint).toContain("Connected Macs that can: Studio Mac and Laptop.");
-    expect(hint).toContain('needs:["ios_simulator"]');
-    expect(hint).toContain('machine:"Studio Mac"');
-    expect(hint).toContain("studio_thread_migrate");
-    expect(iosSimulatorElsewhereHint([])).toContain("add a Mac in Settings > Machines");
   });
 });

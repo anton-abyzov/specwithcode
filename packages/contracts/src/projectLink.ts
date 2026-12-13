@@ -133,14 +133,54 @@ export const ProjectLinkNote = Schema.Struct({
 });
 export type ProjectLinkNote = typeof ProjectLinkNote.Type;
 
-/** A routine this copy's coordinator owns, as the link review names it. */
 /** Most routines a link preview names; a copy with more lists the first ones. */
 export const PROJECT_LINK_ROUTINES_MAX = 200;
+/** A routine this copy's coordinator owns, as the link review names it. */
 export const ProjectLinkRoutine = Schema.Struct({
   id: bounded(256),
   title: bounded(1000),
+  /**
+   * A webhook routine: its URL is this machine's, so a link never moves it.
+   * Absent from servers before 1472, which list no webhook routines.
+   */
+  webhook: Schema.optional(Schema.Boolean),
 });
 export type ProjectLinkRoutine = typeof ProjectLinkRoutine.Type;
+
+/**
+ * What the person chose for one of the joining copy's routines (1472). `move`
+ * hands it to the kept machine through the runner move; `leave-off` turns it
+ * off here. Keeping it where it is sends nothing.
+ */
+export const ProjectLinkRoutineChoice = Schema.Literals(["move", "leave-off"]);
+export type ProjectLinkRoutineChoice = typeof ProjectLinkRoutineChoice.Type;
+
+/** Sent to the joining copy once the kept copy committed the link. */
+export const ProjectLinkMoveRoutineInput = Schema.Struct({
+  projectId: ProjectId,
+  /** The kept copy's machine: a member of this copy's linked project. */
+  target: EnvironmentId,
+  routineId: bounded(256),
+  choice: ProjectLinkRoutineChoice,
+});
+export type ProjectLinkMoveRoutineInput = typeof ProjectLinkMoveRoutineInput.Type;
+
+/** Most setup notes one moved routine lists. */
+export const PROJECT_LINK_ROUTINE_SETUP_MAX = 12;
+
+export const ProjectLinkMoveRoutineResult = Schema.Struct({
+  routineId: bounded(256),
+  /**
+   * `moved`: it runs on the kept machine now and is off here. `left-off`: off
+   * here, as chosen. `stays`: it was not moved and keeps running here (a
+   * webhook routine). `failed`: it did not move and is paused here.
+   */
+  outcome: Schema.Literals(["moved", "left-off", "stays", "failed"]),
+  detail: bounded(500),
+  /** What may need setting up on the kept machine, read from the routine's own brief. */
+  setup: Schema.Array(bounded(500)).check(Schema.isMaxLength(PROJECT_LINK_ROUTINE_SETUP_MAX)),
+});
+export type ProjectLinkMoveRoutineResult = typeof ProjectLinkMoveRoutineResult.Type;
 
 /**
  * A joining copy's version of a note the person chose not to keep. The kept copy
@@ -240,13 +280,18 @@ export const ProjectLinkPreview = Schema.Struct({
   joinRefusal: Schema.NullOr(ProjectLinkRefusal),
   /** This machine keeps its coordinator when it joins. Absent before equal coordinators. */
   equalCoordinators: Schema.optional(Schema.Literal(true)),
+  /**
+   * This copy has no folder (1647): `workspaceRoot` is a placeholder and `fingerprint`
+   * is empty. It links only with another copy with no folder.
+   */
+  folderless: Schema.optional(Schema.Literal(true)),
   /** A member's read-only copy of its coordinator's notes, goal and instructions. */
   replica: Schema.optional(Schema.NullOr(ProjectCoordinatorReplica)),
   /** After a takeover: coordinator turns this copy ran while it was unreachable. */
   ranWhileDisconnected: Schema.optional(Schema.Array(ProjectDisconnectedTurn)),
   /**
-   * The routines this copy's coordinator owns. They stop running when this copy
-   * joins another as a member. Absent from servers that do not report them.
+   * The routines this copy's coordinator owns, for the link review's choice of
+   * where each runs (1472). Absent from servers that do not report them.
    */
   routines: Schema.optional(
     Schema.Array(ProjectLinkRoutine).check(Schema.isMaxLength(PROJECT_LINK_ROUTINES_MAX)),
@@ -264,6 +309,13 @@ export const ProjectLinkSharedIcon = Schema.Struct({
 });
 export type ProjectLinkSharedIcon = typeof ProjectLinkSharedIcon.Type;
 
+/** The kept copy's goal and instructions, which a joining copy with none takes (1647). */
+export const ProjectLinkKeptContent = Schema.Struct({
+  goal: bounded(PROJECT_GOAL_MAX_LENGTH),
+  instructions: bounded(PROJECT_INSTRUCTIONS_MAX_LENGTH),
+});
+export type ProjectLinkKeptContent = typeof ProjectLinkKeptContent.Type;
+
 /** Kept machine: make sure the kept copy has a shared identity (adopting one if needed). */
 export const ProjectLinkPrepareInput = Schema.Struct({
   operationId: ProjectLinkOperationId,
@@ -275,6 +327,12 @@ export const ProjectLinkPrepareInput = Schema.Struct({
    * nothing: a caller from before equal coordinators never sends it.
    */
   equalCoordinators: Schema.optional(Schema.Literal(true)),
+  /**
+   * The caller checked that the joining machine links copies with no folder
+   * (`optionalProjectFolder`, 1647). A kept copy with no folder refuses without it
+   * (`needs_update`) and writes nothing.
+   */
+  optionalProjectFolder: Schema.optional(Schema.Literal(true)),
 });
 export type ProjectLinkPrepareInput = typeof ProjectLinkPrepareInput.Type;
 export const ProjectLinkPrepareResult = Schema.Struct({
@@ -286,6 +344,10 @@ export const ProjectLinkPrepareResult = Schema.Struct({
   /** This step gave the kept copy its first shared identity. */
   adopted: Schema.Boolean,
   sharedIcon: Schema.optionalKey(ProjectLinkSharedIcon),
+  /** The kept copy has no folder; its fingerprint is empty (1647). */
+  folderless: Schema.optional(Schema.Literal(true)),
+  /** The kept copy's goal and instructions, for a joining copy with no folder (1647). */
+  keptContent: Schema.optional(ProjectLinkKeptContent),
 });
 export type ProjectLinkPrepareResult = typeof ProjectLinkPrepareResult.Type;
 
@@ -303,6 +365,13 @@ export const ProjectLinkAcceptInput = Schema.Struct({
    * joining copy refuses with `needs_update` and writes nothing.
    */
   equalCoordinators: Schema.optional(Schema.Literal(true)),
+  /**
+   * The kept copy has no folder (1647). A joining copy with no folder needs it; a
+   * folder-backed one refuses it (`repository_mismatch`).
+   */
+  keptFolderless: Schema.optional(Schema.Literal(true)),
+  /** The kept copy's goal and instructions, taken when the joining copy has none. */
+  keptContent: Schema.optional(ProjectLinkKeptContent),
 });
 export type ProjectLinkAcceptInput = typeof ProjectLinkAcceptInput.Type;
 export const ProjectLinkAcceptResult = Schema.Struct({
@@ -586,8 +655,10 @@ export class ProjectLinkError extends Schema.TaggedError<ProjectLinkError>()("Pr
       standby_unreachable:
         "The Mac that takes over automatically did not answer. Choose Change anyway to go ahead without it.",
       needs_update:
-        "One of the two machines is on a version from before every machine ran its own coordinator. Update SpecWithCode on both, then link again.",
+        "One of the two machines is on a version from before every machine ran its own coordinator. Update Persi on both, then link again.",
     };
+    // A needs_update detail names its own update; the default speaks of equal coordinators.
+    if (this.code === "needs_update" && this.detail) return this.detail;
     return this.detail ? `${messages[this.code]} ${this.detail}` : messages[this.code];
   }
 }

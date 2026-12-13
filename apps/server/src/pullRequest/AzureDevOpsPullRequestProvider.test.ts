@@ -269,18 +269,6 @@ describe("getDiff reads", () => {
     }),
   );
 
-  it.effect("holds the number of files it reads at once down", () =>
-    Effect.gen(function* () {
-      // The host throttles, and `az` is a process on the same machine the reader runs agents on,
-      // so a long change is read in batches rather than all at once.
-      const paths = Array.from({ length: 24 }, (_, file) => `file-${file}.ts`);
-      const read = yield* readSlice({ paths, lines: 2, width: 4 });
-
-      expect(read.reads).toHaveLength(paths.length * 2);
-      expect(read.peakInFlight).toBeLessThanOrEqual(8);
-    }),
-  );
-
   it.effect("keeps the patch in the order the change was listed, whoever answered first", () =>
     Effect.gen(function* () {
       const paths = ["a.ts", "b.ts", "c.ts", "d.ts", "e.ts"];

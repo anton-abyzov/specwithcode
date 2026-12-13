@@ -215,7 +215,7 @@ export function LinkIncrementDialog({
           <DialogTitle>{tx("Link increment")}</DialogTitle>
           <DialogDescription>
             {tx(
-              "Choose the SpecWeave increment this thread's plan card follows. SpecWithCode reads its spec and ledger and never writes to them.",
+              "Choose the SpecWeave increment this thread's plan card follows. Persi reads its spec and ledger and never writes to them.",
             )}
           </DialogDescription>
         </DialogHeader>

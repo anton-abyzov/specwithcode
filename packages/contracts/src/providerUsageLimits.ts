@@ -29,6 +29,8 @@ export const ServerProviderUsageWindow = Schema.Struct({
    * the account-wide windows. Absent for windows that cap every model.
    */
   modelScope: Schema.optional(TrimmedNonEmptyString),
+  /** Models explicitly listed in this quota group by the provider. */
+  modelIds: Schema.optional(Schema.Array(TrimmedNonEmptyString)),
   /**
    * What was used of the window's allowance, its size and their unit, when the
    * provider reports amounts (Copilot's 615 of 1,500 premium requests). The
@@ -58,6 +60,12 @@ export const ServerProviderResetCredits = Schema.Struct({
   fullResetExpiries: Schema.optional(
     Schema.Array(Schema.Struct({ id: TrimmedNonEmptyString, expiresAt: IsoDateTime })),
   ),
+  /**
+   * The host redeems the exact credit a client names. Older hosts drop the id
+   * and let the provider pick the next one, so clients must not promise a
+   * specific credit without this.
+   */
+  redeemsChosenCredit: Schema.optional(Schema.Literal(true)),
 });
 export type ServerProviderResetCredits = typeof ServerProviderResetCredits.Type;
 
@@ -80,11 +88,23 @@ export const ServerProviderCredits = Schema.Struct({
 });
 export type ServerProviderCredits = typeof ServerProviderCredits.Type;
 
+/** Decimal amounts in the provider's currency, including any outstanding debt. */
+export const DeepSeekBalanceAmount = Schema.String.check(
+  Schema.isPattern(/^-?\d{1,24}(?:\.\d{1,24})?$/),
+);
+export const DeepSeekCurrency = Schema.Literals(["CNY", "USD"]);
+
 export const ServerProviderUsageLimits = Schema.Struct({
   checkedAt: IsoDateTime,
   windows: ForwardCompatibleArray(ServerProviderUsageWindow),
   /** Full native read only; sparse window updates never renew this proof. */
   nativeAllowanceObservedAt: Schema.optional(IsoDateTime),
+  /**
+   * When `resetCredits` was read, when that is earlier than `checkedAt`: a
+   * window-only update moves `checkedAt` but carries the balance unread.
+   * Absent means the balance was read at `checkedAt`.
+   */
+  resetCreditsObservedAt: Schema.optional(IsoDateTime),
   /** Main-bucket negative notification only; never grants or renews permission. */
   nativeDenialObservedAt: Schema.optional(IsoDateTime),
   /** Claude rejection persists through unsupported probes until a complete valid read. */
@@ -97,6 +117,20 @@ export const ServerProviderUsageLimits = Schema.Struct({
   spendControlReached: Schema.optional(Schema.NullOr(Schema.Boolean)),
   rateLimitReachedType: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
   credits: Schema.optional(Schema.NullOr(ServerProviderCredits)),
+  /** Display-only monetary balances from the routed DeepSeek account. */
+  deepSeekBalance: Schema.optional(
+    Schema.Struct({
+      isAvailable: Schema.Boolean,
+      balances: Schema.Array(
+        Schema.Struct({
+          currency: DeepSeekCurrency,
+          total: DeepSeekBalanceAmount,
+          granted: DeepSeekBalanceAmount,
+          toppedUp: DeepSeekBalanceAmount,
+        }),
+      ),
+    }),
+  ),
   /** SHA-256 of the supported native quota accountId, never a token/email. */
   quotaPoolId: Schema.optional(
     Schema.String.check(Schema.isPattern(/^codex:sha256:[a-f0-9]{64}$/)),
@@ -216,7 +250,11 @@ export type UsageLimitSourceConsumeResetCreditInput =
   typeof UsageLimitSourceConsumeResetCreditInput.Type;
 
 export const ProviderConsumeResetCreditInput = Schema.Union([
-  Schema.Struct({ instanceId: ProviderInstanceId }),
+  Schema.Struct({
+    instanceId: ProviderInstanceId,
+    /** The reset to spend; without it the provider picks the next one. Older servers ignore it. */
+    creditId: Schema.optional(TrimmedNonEmptyString),
+  }),
   UsageLimitSourceConsumeResetCreditInput,
 ]);
 export type ProviderConsumeResetCreditInput = typeof ProviderConsumeResetCreditInput.Type;

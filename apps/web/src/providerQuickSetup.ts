@@ -21,7 +21,7 @@ import {
 import type { ProviderInstanceEntry } from "./providerInstances";
 import { isVolatileCommandPath } from "./components/settings/providerRepair";
 
-/** Registry agents SpecWithCode can install and update itself. */
+/** Registry agents Persi can install and update itself. */
 export const FEATURED_ACP_AGENT_IDS = ["github-copilot-cli", "grok-build", "gemini"] as const;
 
 const ACP_REGISTRY = ProviderDriverKind.make("acpRegistry");
@@ -32,12 +32,12 @@ const ACP_REGISTRY = ProviderDriverKind.make("acpRegistry");
  */
 const FEATURED_AGENT_NAMES: Readonly<Record<(typeof FEATURED_ACP_AGENT_IDS)[number], string>> = {
   "github-copilot-cli": "GitHub Copilot",
-  "grok-build": "Grok",
+  "grok-build": "Grok Build",
   gemini: "Gemini CLI",
 };
 
 /**
- * Built-in drivers whose CLI SpecWithCode can install from a registry package
+ * Built-in drivers whose CLI Persi can install from a registry package
  * when the machine does not have it. The package installs the same `grok`
  * command the built-in driver runs.
  */
@@ -284,7 +284,7 @@ function remoteSignInStep(
     case "driver:grok":
     case "acp:grok-build":
       return {
-        step: `Grok's browser sign-in opens on ${machineLabel}. From here: create an xAI API key (console.x.ai) and add it as the secret variable XAI_API_KEY in Grok setup; it stays on ${machineLabel}.`,
+        step: `Grok Build's browser sign-in opens on ${machineLabel}. From here: create an xAI API key (console.x.ai) and add it as the secret variable XAI_API_KEY in Grok Build setup; it stays on ${machineLabel}.`,
         action: "Add API key",
       };
     default:

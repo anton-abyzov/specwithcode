@@ -3,7 +3,7 @@ import { LanguageSelect } from "./LanguageSelect";
 import { searchableSetting } from "./settingsSearch";
 import { SettingResetButton, SettingsRow } from "./settingsLayout";
 
-/** Settings > Appearance: the language row. Device-local, like the color scheme. */
+/** Settings > App > Appearance: the language row. Device-local, like the color scheme. */
 export function LanguageSettingRow() {
   const t = useT();
   const [preference, setPreference] = useLocalePreference();

@@ -1,6 +1,6 @@
 # Plans and the Board
 
-A plan is a short spec with tasks, kept in your repository. SpecWithCode
+A plan is a short spec with tasks, kept in your repository. Persi
 writes plans with SpecWeave, and every plan in a project shows as a card on
 that project's **Board** tab, with its tasks, the thread working on it and its
 pull request.
@@ -18,7 +18,7 @@ Setting SpecWeave up in a project adds these to its folder:
 - Sections in `AGENTS.md` and `CLAUDE.md`
 - Rules in `.gitignore` and `.gitattributes`
 
-The new files are left for you to review and commit. SpecWithCode commits
+The new files are left for you to review and commit. Persi commits
 none of them.
 
 ## Asking for a plan in a project without SpecWeave
@@ -38,7 +38,7 @@ project's work on a board.
   starts the work, and the plan it writes shows on the Board. **Open the
   Board** on the card opens the Board tab.
 - **Plan without it** keeps the project as it is. The coordinator plans the
-  work in its reply instead, before it changes any code. SpecWithCode
+  work in its reply instead, before it changes any code. Persi
   remembers the answer for the project on every device, so work the
   coordinator starts there plans in its reply and no longer brings the card
   back. Ask for a plan or for SpecWeave itself and the coordinator can show
@@ -51,12 +51,12 @@ thread, and you can answer it later.
 
 The card says what happened and what to do next:
 
-| The card reads | What it means |
-|---|---|
-| **Setting up SpecWeave…** | Setup is running. The card updates by itself. |
-| A reason with **Retry** | Setup failed, for example because the folder is inside another Git repository. Fix what the reason names, then press **Retry**. SpecWithCode remembers the failure, so the Board shows it too until a setup succeeds. |
-| A reason with **Install Node.js** | SpecWeave runs on Node.js, which this machine does not have. Press **Install Node.js**, then **Retry**. |
-| A reason, no button | This window's access cannot change files on that machine, or team rules do not allow it. Set SpecWeave up from a window with file access. You can still press **Plan without it**. |
+| The card reads                    | What it means                                                                                                                                                                                                  |
+| --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Setting up SpecWeave…**         | Setup is running. The card updates by itself.                                                                                                                                                                  |
+| A reason with **Retry**           | Setup failed, for example because the folder is inside another Git repository. Fix what the reason names, then press **Retry**. Persi remembers the failure, so the Board shows it too until a setup succeeds. |
+| A reason with **Install Node.js** | SpecWeave runs on Node.js, which this machine does not have. Press **Install Node.js**, then **Retry**.                                                                                                        |
+| A reason, no button               | This window's access cannot change files on that machine, or team rules do not allow it. Set SpecWeave up from a window with file access. You can still press **Plan without it**.                             |
 
 ## A folder without Git
 
@@ -93,7 +93,7 @@ message box for you to send.
 ## Plans written before setup
 
 A project can hold plans that were written before SpecWeave was set up in it,
-for example by an agent that ran SpecWeave's command line directly. SpecWithCode
+for example by an agent that ran SpecWeave's command line directly. Persi
 does not count those as set up. The Board says how many there are, for
 example **2 plans here are not on the board yet**, names the first three, and
 offers **Finish setup** (or **Set up Git and finish** in a folder without Git).

@@ -13,7 +13,6 @@ import {
   grantChangesFor,
   grantUpdateFor,
   localProjectFor,
-  resultOf,
   validateAccessRequest,
 } from "./AwayAccessRequest.ts";
 import { awayCaller } from "./awayAccessRoute.ts";
@@ -173,12 +172,6 @@ describe("addRequest", () => {
     expect(next.requests).toHaveLength(50);
     expect(next.requests[0]?.requestId).toBe("old-1");
     expect(next.requests.at(-1)?.requestId).toBe("new");
-  });
-
-  it("reports each state to the sender", () => {
-    expect(resultOf(record()).status).toBe("sent");
-    expect(resultOf(record({ status: "approved" })).status).toBe("approved");
-    expect(resultOf(record({ status: "declined" })).status).toBe("declined");
   });
 });
 

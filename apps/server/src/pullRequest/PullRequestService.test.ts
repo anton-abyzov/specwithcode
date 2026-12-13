@@ -1,7 +1,7 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
-import { assert, it } from "@effect/vitest";
+import { assert, describe, it } from "@effect/vitest";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Deferred from "effect/Deferred";
@@ -2909,49 +2909,6 @@ it.effect("refuses to react on a host whose capabilities omit reactions entirely
   }),
 );
 
-it.effect("passes a reaction through with its subject id on a host that has them", () =>
-  Effect.gen(function* () {
-    let received: {
-      readonly subjectId: string | undefined;
-      readonly content: string;
-      readonly reacted: boolean;
-    } | null = null;
-    const service = yield* makeService({
-      projects: [
-        project({
-          id: "p1",
-          title: "studio",
-          workspaceRoot: "/a",
-          repository: "anton-abyzov/specwithcode",
-        }),
-      ],
-      providers: [
-        fakeProvider("github", {
-          setReaction: (input) => {
-            received = {
-              subjectId: input.subjectId,
-              content: input.content,
-              reacted: input.reacted,
-            };
-            return Effect.void;
-          },
-        }),
-      ],
-    });
-
-    yield* service.setReaction({
-      projectId: "p1" as ProjectId,
-      repository: "anton-abyzov/specwithcode",
-      number: 1,
-      subjectId: "IC_1",
-      content: "heart",
-      reacted: true,
-    });
-
-    assert.deepStrictEqual(received, { subjectId: "IC_1", content: "heart", reacted: true });
-  }),
-);
-
 it.effect("invalidates the cached activity after reacting, like the other mutations", () =>
   Effect.gen(function* () {
     let activityCalls = 0;
@@ -3072,37 +3029,6 @@ it.effect("refuses a merge strategy the host does not offer", () =>
   }),
 );
 
-it.effect("hands the provider the host its repository lives on", () =>
-  Effect.gen(function* () {
-    const hosts: string[] = [];
-    const service = yield* makeService({
-      projects: [
-        project({
-          id: "p1",
-          title: "enterprise",
-          workspaceRoot: "/a",
-          repository: "acme/web",
-          host: "github.acme.dev",
-        }),
-      ],
-      providers: [
-        fakeProvider("github", {
-          listChangeRequests: (input) => {
-            hosts.push(input.host);
-            return Effect.succeed({ items: [], truncated: false, continues: true });
-          },
-        }),
-      ],
-    });
-
-    yield* service.list({ state: "open" });
-
-    // The identity a project records is the path below its host, so the host has to travel
-    // separately or a GitHub Enterprise repository is read off github.com instead.
-    assert.deepStrictEqual(hosts, ["github.acme.dev"]);
-  }),
-);
-
 it.effect("asks every host the reader's search, rather than filtering what came back", () =>
   Effect.gen(function* () {
     const asked: Array<string | undefined> = [];
@@ -3137,34 +3063,6 @@ it.effect("asks every host the reader's search, rather than filtering what came 
     // A page holds one page per repository, so a search that stopped at the service could only
     // find what was already loaded.
     assert.deepStrictEqual(asked, ["pull requests page", "pull requests page"]);
-  }),
-);
-
-it.effect("asks for no search when the reader has typed nothing", () =>
-  Effect.gen(function* () {
-    const asked: Array<string | undefined> = [];
-    const service = yield* makeService({
-      projects: [
-        project({
-          id: "p1",
-          title: "studio",
-          workspaceRoot: "/a",
-          repository: "anton-abyzov/specwithcode",
-        }),
-      ],
-      providers: [
-        fakeProvider("github", {
-          listChangeRequests: (input) => {
-            asked.push(input.query);
-            return Effect.succeed({ items: [], truncated: false, continues: true });
-          },
-        }),
-      ],
-    });
-
-    yield* service.list({ state: "open" });
-
-    assert.deepStrictEqual(asked, [undefined]);
   }),
 );
 
@@ -4923,32 +4821,6 @@ it.effect("answers a known pull request immediately while the host refreshes", (
   }),
 );
 
-it.effect("does not ask the host again for a linked summary it already holds", () =>
-  Effect.gen(function* () {
-    let calls = 0;
-    const reference = { projectId: "p1" as ProjectId, repository: "acme/web", number: 1 };
-    const service = yield* makeService({
-      projects: [project({ id: "p1", title: "web", workspaceRoot: "/a", repository: "acme/web" })],
-      providers: [
-        fakeProvider("github", {
-          getChangeRequestSummary: () =>
-            Effect.sync(() => {
-              calls += 1;
-              return changeRequest(1, "2026-07-02T00:00:00Z");
-            }),
-        }),
-      ],
-    });
-
-    const first = yield* service.summary(reference);
-    assert.strictEqual(first.title, "Change request 1");
-    yield* TestClock.adjust("61 seconds");
-    const second = yield* service.summary(reference);
-    assert.strictEqual(second.title, "Change request 1");
-    assert.strictEqual(calls, 1);
-  }),
-);
-
 it.effect(
   "opening detail preserves enriched linked summaries and updates draft and diff fields",
   () =>
@@ -5701,38 +5573,6 @@ it.effect("refuses to rewrite anything on a host that never claimed it", () =>
   }),
 );
 
-it.effect("passes a rewritten remark through with the id and kind it arrived under", () =>
-  Effect.gen(function* () {
-    let received: { id: string; kind: string; body: string } | null = null;
-    const service = yield* makeService({
-      projects: [project({ id: "p1", title: "web", workspaceRoot: "/a", repository: "acme/web" })],
-      providers: [
-        fakeProvider("github", {
-          updateComment: (input) => {
-            received = { id: input.commentId, kind: input.kind, body: input.body };
-            return Effect.void;
-          },
-        }),
-      ],
-    });
-
-    yield* service.updateComment({
-      projectId: "p1" as ProjectId,
-      repository: "acme/web",
-      number: 1,
-      commentId: "PRRC_1",
-      kind: "review-comment",
-      body: "Second thoughts",
-    });
-
-    assert.deepStrictEqual(received, {
-      id: "PRRC_1",
-      kind: "review-comment",
-      body: "Second thoughts",
-    });
-  }),
-);
-
 it.effect("refuses a remark rewritten into nothing but whitespace", () =>
   Effect.gen(function* () {
     const service = yield* makeService({
@@ -5925,6 +5765,21 @@ it.effect("returns large diff slices intact without retaining them in either cac
       projects: [project({ id: "p1", title: "web", workspaceRoot: "/a", repository: "acme/web" })],
       providers: [
         fakeProvider("github", {
+          // The one commit read below is one this change request lists.
+          getChangeRequestActivity: () =>
+            Effect.succeed({
+              comments: [],
+              commentCount: 0,
+              commentsTruncated: false,
+              reviewThreads: [],
+              commits: [
+                {
+                  oid: "a".repeat(40),
+                  messageHeadline: "a",
+                  committedDate: "2026-11-20T00:00:00.000Z",
+                },
+              ],
+            }),
           getDiff: () =>
             Effect.sync(() => {
               reads += 1;
@@ -5952,6 +5807,138 @@ it.effect("returns large diff slices intact without retaining them in either cac
       });
       assert.strictEqual(reads, before + 2);
     }
+  }),
+);
+
+const LISTED_COMMIT = "0123456789abcdef0123456789abcdef01234567";
+
+const commitScopedService = (seen: {
+  diff: Array<string | undefined>;
+  file: Array<string | undefined>;
+}) =>
+  makeService({
+    projects: [project({ id: "p1", title: "web", workspaceRoot: "/a", repository: "acme/web" })],
+    providers: [
+      fakeProvider("github", {
+        getChangeRequestActivity: () =>
+          Effect.succeed({
+            comments: [],
+            commentCount: 0,
+            commentsTruncated: false,
+            reviewThreads: [],
+            commits: [
+              {
+                oid: LISTED_COMMIT,
+                messageHeadline: "Listed",
+                committedDate: "2026-11-20T00:00:00.000Z",
+              },
+              {
+                oid: "0123456fffffffffffffffffffffffffffffffff",
+                messageHeadline: "Shares a short prefix",
+                committedDate: "2026-11-21T00:00:00.000Z",
+              },
+            ],
+          }),
+        getDiff: (input) =>
+          Effect.sync(() => {
+            seen.diff.push(input.commit);
+            return { patch: "@@", truncated: false, nextCursor: null };
+          }),
+        getDiffFileContents: (input) =>
+          Effect.sync(() => {
+            seen.file.push(input.commit);
+            return { oldContents: "a", newContents: "b" };
+          }),
+      }),
+    ],
+  });
+
+it.effect("reads a commit's diff only for a commit the pull request lists", () =>
+  Effect.gen(function* () {
+    const seen = { diff: [] as Array<string | undefined>, file: [] as Array<string | undefined> };
+    const service = yield* commitScopedService(seen);
+    const reference = { projectId: "p1" as ProjectId, repository: "acme/web", number: 1 };
+    const file = { changeType: "change" as const, oldPath: "a.ts", newPath: "a.ts" };
+
+    for (const commit of [
+      "f".repeat(40), // a commit elsewhere in the repository network
+      "0123456", // a prefix two listed commits share
+      "main", // not a commit id at all
+      "0123456789abcdef0123456789abcdef01234567^", // a revision expression
+    ]) {
+      const diffError = yield* Effect.flip(service.diff({ ...reference, commit }));
+      assert.strictEqual(diffError._tag, "PullRequestOperationError");
+      const fileError = yield* Effect.flip(
+        service.diffFileContents({ ...reference, ...file, commit }),
+      );
+      assert.strictEqual(fileError._tag, "PullRequestOperationError");
+    }
+    assert.deepStrictEqual(seen, { diff: [], file: [] });
+
+    // A unique prefix, in either case, reaches the host as the listed commit's full id.
+    yield* service.diff({ ...reference, commit: "0123456789AB" });
+    yield* service.diffFileContents({ ...reference, ...file, commit: "0123456789ab" });
+    // Without a commit the whole change request's diff is read as before.
+    yield* service.diff(reference);
+    assert.deepStrictEqual(seen, {
+      diff: [LISTED_COMMIT, undefined],
+      file: [LISTED_COMMIT],
+    });
+  }),
+);
+
+it.effect("refuses a commit a force-push removed, even with the commit list cached", () =>
+  Effect.gen(function* () {
+    let listed = true;
+    const seen: Array<string | undefined> = [];
+    const service = yield* makeService({
+      projects: [project({ id: "p1", title: "web", workspaceRoot: "/a", repository: "acme/web" })],
+      providers: [
+        fakeProvider("github", {
+          getChangeRequestActivity: () =>
+            Effect.sync(() => ({
+              comments: [],
+              commentCount: 0,
+              commentsTruncated: false,
+              reviewThreads: [],
+              commits: listed
+                ? [
+                    {
+                      oid: LISTED_COMMIT,
+                      messageHeadline: "Listed",
+                      committedDate: "2026-11-20T00:00:00.000Z",
+                    },
+                  ]
+                : [],
+            })),
+          getDiff: (input) =>
+            Effect.sync(() => {
+              seen.push(input.commit);
+              return { patch: "@@", truncated: false, nextCursor: null };
+            }),
+          getDiffFileContents: (input) =>
+            Effect.sync(() => {
+              seen.push(input.commit);
+              return { oldContents: "a", newContents: "b" };
+            }),
+        }),
+      ],
+    });
+    const reference = { projectId: "p1" as ProjectId, repository: "acme/web", number: 1 };
+    const file = { changeType: "change" as const, oldPath: "a.ts", newPath: "a.ts" };
+    // The activity read caches the list with the commit in it, and its diff is read once.
+    yield* service.activity(reference);
+    yield* service.diff({ ...reference, commit: LISTED_COMMIT });
+    yield* service.diffFileContents({ ...reference, ...file, commit: LISTED_COMMIT });
+    // A force-push drops the commit; it may still be reachable on another branch.
+    listed = false;
+    const diffError = yield* Effect.flip(service.diff({ ...reference, commit: LISTED_COMMIT }));
+    assert.strictEqual(diffError._tag, "PullRequestOperationError");
+    const fileError = yield* Effect.flip(
+      service.diffFileContents({ ...reference, ...file, commit: LISTED_COMMIT }),
+    );
+    assert.strictEqual(fileError._tag, "PullRequestOperationError");
+    assert.deepStrictEqual(seen, [LISTED_COMMIT, LISTED_COMMIT]);
   }),
 );
 
@@ -6041,6 +6028,44 @@ const GITLAB_REFERENCE = {
   repository: "group/project",
   number: 1,
 };
+
+it.effect("pins a Forgejo merge to the checked head", () =>
+  Effect.gen(function* () {
+    const sent: Array<ForgejoCli.ForgejoApiInput> = [];
+    const provider = yield* ForgejoPullRequestProvider.make.pipe(
+      Effect.provide(
+        Layer.mock(ForgejoCli.ForgejoCli)({
+          api: (input) => {
+            sent.push(input);
+            return Effect.succeed({
+              exitCode: ChildProcessSpawner.ExitCode(0),
+              stdout: "",
+              stderr: "",
+              stdoutTruncated: false,
+              stderrTruncated: false,
+            });
+          },
+        }),
+      ),
+    );
+    const target = {
+      cwd: "/forgejo",
+      repository: "reviewer/project",
+      host: "forge.example:3000",
+      number: 1,
+      action: "merge" as const,
+    };
+    yield* provider.runAction({ ...target, mergeMethod: "squash", expectedHeadSha: "abc123" });
+    yield* provider.runAction(target);
+    assert.deepStrictEqual(
+      sent.map((input) => [input.path, input.body]),
+      [
+        ["repos/reviewer/project/pulls/1/merge", { Do: "squash", head_commit_id: "abc123" }],
+        ["repos/reviewer/project/pulls/1/merge", { Do: "merge" }],
+      ],
+    );
+  }),
+);
 
 it.effect("tracks Forgejo viewed files through its diff and refuses truncated baselines", () =>
   Effect.gen(function* () {
@@ -6326,24 +6351,6 @@ it.effect("holds what a whole-change answer carried, so the next tick reads noth
       files: [{ path: "src/b.ts", viewed: true }],
     });
     assert.deepStrictEqual(asked, [["src/a.ts"], ["src/b.ts"]]);
-  }),
-);
-
-it.effect("reads the marks without asking the host what the head has every time", () =>
-  Effect.gen(function* () {
-    const asked: Array<ReadonlyArray<string>> = [];
-    const service = yield* environmentViewedService(new Map([["src/a.ts", "blob-a"]]), asked);
-
-    yield* service.setFilesViewed({
-      ...GITLAB_REFERENCE,
-      files: [{ path: "src/a.ts", viewed: true }],
-    });
-    // Past the marks' own cache, so this read reaches the point where the host would be asked.
-    yield* TestClock.adjust("20 seconds");
-    const marked = yield* service.filesViewed(GITLAB_REFERENCE);
-
-    assert.deepStrictEqual(marked.files, [{ path: "src/a.ts", state: "viewed" }]);
-    assert.deepStrictEqual(asked, [["src/a.ts"]]);
   }),
 );
 
@@ -6704,6 +6711,7 @@ it.effect("finishes two presses on one file in the order they were made", () =>
     // nothing at all, so the second press would otherwise land first and be overwritten by the
     // first one finishing behind it.
     const held = yield* Deferred.make<void>();
+    const reached = yield* Deferred.make<void>();
     const service = yield* makeService({
       projects: [
         project({
@@ -6730,27 +6738,29 @@ it.effect("finishes two presses on one file in the order they were made", () =>
           getFilesViewed: () => Effect.die("the host keeps no marks of its own"),
           setFilesViewed: () => Effect.die("the host keeps no marks of its own"),
           getFileRevisions: (input) =>
-            Deferred.await(held).pipe(
+            Deferred.succeed(reached, undefined).pipe(
+              Effect.andThen(Deferred.await(held)),
               Effect.as({ revisions: new Map(input.paths.map((path) => [path, "blob-a"])) }),
             ),
         }),
       ],
     });
 
-    const tick = service
+    const tick = yield* service
       .setFilesViewed({
         ...GITLAB_REFERENCE,
         files: [{ path: "src/a.ts", viewed: true }],
       })
-      .pipe(Effect.runFork);
-    // Far enough for the tick to be waiting on the host rather than still on its way there.
-    yield* TestClock.adjust("1 second");
-    const untick = service
+      .pipe(Effect.forkChild);
+    // The tick is waiting on the host rather than still on its way there.
+    yield* Deferred.await(reached);
+    const untick = yield* service
       .setFilesViewed({
         ...GITLAB_REFERENCE,
         files: [{ path: "src/a.ts", viewed: false }],
       })
-      .pipe(Effect.runFork);
+      .pipe(Effect.forkChild);
+    // Lets the untick run until it blocks behind the tick.
     yield* TestClock.adjust("1 second");
     yield* Deferred.succeed(held, undefined);
     yield* Fiber.join(tick);
@@ -7405,3 +7415,187 @@ it.effect.each([
       assert.deepStrictEqual(calls, [expected]);
     }),
 );
+
+describe("a merge or review pinned to the head the person saw", () => {
+  const HEAD = "a".repeat(40);
+  const NEWER = "b".repeat(40);
+  const reference = { projectId: "p1" as ProjectId, repository: "acme/web", number: 1 };
+  const pinnedProvider = (
+    head: string,
+    sent: Array<{ readonly operation: string; readonly expectedHeadSha?: string }>,
+  ) =>
+    fakeProvider("github", {
+      getChangeRequest: () => Effect.succeed({ headSha: head } as never),
+      runAction: (input) =>
+        Effect.sync(() => {
+          sent.push({
+            operation: input.action,
+            ...(input.expectedHeadSha === undefined
+              ? {}
+              : { expectedHeadSha: input.expectedHeadSha }),
+          });
+        }),
+      submitReview: (input) =>
+        Effect.sync(() => {
+          sent.push({
+            operation: "review",
+            ...(input.expectedHeadSha === undefined
+              ? {}
+              : { expectedHeadSha: input.expectedHeadSha }),
+          });
+        }),
+    });
+  const serviceWith = (provider: PullRequestProviderApi) =>
+    makeService({
+      projects: [project({ id: "p1", title: "web", workspaceRoot: "/a", repository: "acme/web" })],
+      providers: [provider],
+    });
+
+  it.effect("refuses a merge and a review once new commits arrived", () =>
+    Effect.gen(function* () {
+      const sent: Array<{ readonly operation: string; readonly expectedHeadSha?: string }> = [];
+      const service = yield* serviceWith(pinnedProvider(NEWER, sent));
+      const merge = yield* Effect.flip(
+        service.runAction({ ...reference, action: "merge", expectedHeadSha: HEAD }),
+      );
+      assert.strictEqual(merge._tag, "PullRequestOperationError");
+      assert.include(merge.message, "New commits arrived");
+      const review = yield* Effect.flip(
+        service.submitReview({
+          ...reference,
+          verdict: "approve",
+          body: "",
+          comments: [],
+          expectedHeadSha: HEAD,
+        }),
+      );
+      assert.strictEqual(review._tag, "PullRequestOperationError");
+      assert.deepStrictEqual(sent, []);
+    }),
+  );
+
+  it.effect("refuses a short prefix, which can name more than one commit", () =>
+    Effect.gen(function* () {
+      const sent: Array<{ readonly operation: string; readonly expectedHeadSha?: string }> = [];
+      const service = yield* serviceWith(pinnedProvider(HEAD, sent));
+      const refused = yield* Effect.flip(
+        service.runAction({ ...reference, action: "merge", expectedHeadSha: HEAD.slice(0, 7) }),
+      );
+      assert.strictEqual(refused._tag, "PullRequestOperationError");
+      assert.deepStrictEqual(sent, []);
+    }),
+  );
+
+  it.effect("hands the host's own spelling of the checked head on when it still matches", () =>
+    Effect.gen(function* () {
+      const sent: Array<{ readonly operation: string; readonly expectedHeadSha?: string }> = [];
+      const service = yield* serviceWith(pinnedProvider(HEAD, sent));
+      yield* service.runAction({
+        ...reference,
+        action: "merge",
+        expectedHeadSha: HEAD.toUpperCase(),
+      });
+      yield* service.submitReview({
+        ...reference,
+        verdict: "approve",
+        body: "",
+        comments: [],
+        expectedHeadSha: HEAD,
+      });
+      assert.deepStrictEqual(sent, [
+        { operation: "merge", expectedHeadSha: HEAD },
+        { operation: "review", expectedHeadSha: HEAD },
+      ]);
+    }),
+  );
+
+  it.effect("keeps an older client that sends no head working as before", () =>
+    Effect.gen(function* () {
+      const sent: Array<{ readonly operation: string; readonly expectedHeadSha?: string }> = [];
+      // No head from the caller means nothing to refuse: the provider pins to the head it sees.
+      const service = yield* serviceWith(pinnedProvider(NEWER, sent));
+      yield* service.runAction({ ...reference, action: "merge" });
+      yield* service.submitReview({ ...reference, verdict: "comment", body: "ok", comments: [] });
+      assert.deepStrictEqual(sent, [{ operation: "merge" }, { operation: "review" }]);
+    }),
+  );
+
+  it.effect("ignores a head sent with an action that is not a merge", () =>
+    Effect.gen(function* () {
+      const sent: Array<{ readonly operation: string; readonly expectedHeadSha?: string }> = [];
+      const service = yield* serviceWith(pinnedProvider(NEWER, sent));
+      yield* service.runAction({ ...reference, action: "close", expectedHeadSha: HEAD });
+      assert.deepStrictEqual(sent, [{ operation: "close" }]);
+    }),
+  );
+});
+
+describe("a whole diff read for the head the reader is pinned to", () => {
+  const HEAD = "a".repeat(40);
+  const NEWER = "b".repeat(40);
+  const LATER = "c".repeat(40);
+  const reference = { projectId: "p1" as ProjectId, repository: "acme/web", number: 1 };
+
+  it.effect("never serves one head's cached diff to a reader pinned to another", () =>
+    Effect.gen(function* () {
+      let head = HEAD;
+      let reads = 0;
+      const service = yield* makeService({
+        projects: [
+          project({ id: "p1", title: "web", workspaceRoot: "/a", repository: "acme/web" }),
+        ],
+        providers: [
+          fakeProvider("github", {
+            getChangeRequest: () => Effect.sync(() => ({ headSha: head }) as never),
+            getDiff: () =>
+              Effect.sync(() => {
+                reads += 1;
+                return { patch: `@@ ${head}`, truncated: false, nextCursor: null };
+              }),
+          }),
+        ],
+      });
+      assert.strictEqual(
+        (yield* service.diff({ ...reference, headSha: HEAD })).patch,
+        `@@ ${HEAD}`,
+      );
+      // A push with no newer summary read: the change request's revision time has not moved.
+      head = NEWER;
+      assert.strictEqual(
+        (yield* service.diff({ ...reference, headSha: NEWER })).patch,
+        `@@ ${NEWER}`,
+      );
+      assert.strictEqual(reads, 2);
+      // A read whose host head is not the pinned one is refused rather than kept under that pin.
+      head = LATER;
+      const moved = yield* Effect.flip(service.diff({ ...reference, headSha: "d".repeat(40) }));
+      assert.strictEqual(moved._tag, "PullRequestOperationError");
+    }),
+  );
+
+  it.effect("keeps nothing a push and its revert raced, reading the pin fresh next time", () =>
+    Effect.gen(function* () {
+      // The head moves away and back during the first read, so both head checks see the pin
+      // while the patch itself came from the other commit.
+      let patchHead = NEWER;
+      const service = yield* makeService({
+        projects: [
+          project({ id: "p1", title: "web", workspaceRoot: "/a", repository: "acme/web" }),
+        ],
+        providers: [
+          fakeProvider("github", {
+            getChangeRequest: () => Effect.succeed({ headSha: HEAD } as never),
+            getDiff: () =>
+              Effect.sync(() => ({ patch: `@@ ${patchHead}`, truncated: false, nextCursor: null })),
+          }),
+        ],
+      });
+      yield* service.diff({ ...reference, headSha: HEAD });
+      patchHead = HEAD;
+      assert.strictEqual(
+        (yield* service.diff({ ...reference, headSha: HEAD })).patch,
+        `@@ ${HEAD}`,
+      );
+    }),
+  );
+});

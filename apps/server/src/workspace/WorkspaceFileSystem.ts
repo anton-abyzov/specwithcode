@@ -12,10 +12,22 @@
  */
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
-import { SHEET_ARTIFACT_SUFFIX, sheetContentRevision } from "@specweave-studio/shared/officeSheet";
+import {
+  NEW_FILE_REVISION,
+  SHEET_ARTIFACT_SUFFIX,
+  SHEET_LIMITS,
+  sheetContentRevision,
+} from "@specweave-studio/shared/officeSheet";
+import { isFormPath } from "@specweave-studio/shared/officeForm";
 import { WHITEBOARD_LIMITS, isWhiteboardPath } from "@specweave-studio/shared/officeWhiteboard";
 import { writeSheetFileCompareAndSet } from "../project/OfficeArtifacts.ts";
+import {
+  isOfficeArtifactPath,
+  OfficeWriteRefusedError,
+  OfficeWriteRoots,
+} from "./OfficeWriteRoots.ts";
 import * as NodePath from "node:path";
+import * as Option from "effect/Option";
 
 import type {
   ProjectReadFileInput,
@@ -34,6 +46,7 @@ import * as WorkspaceEntries from "./WorkspaceEntries.ts";
 import * as WorkspacePaths from "./WorkspacePaths.ts";
 import * as WorkspaceSensitivePaths from "./WorkspaceSensitivePaths.ts";
 
+type SnapshotReadMode = "snapshot-html" | "snapshot-image";
 const PROJECT_READ_FILE_MAX_BYTES = 1024 * 1024;
 
 export class WorkspaceFileSystemOperationError extends Schema.TaggedError<WorkspaceFileSystemOperationError>()(
@@ -121,6 +134,7 @@ export class WorkspaceFileSystem extends Context.Service<
      */
     readonly readFile: (
       input: ProjectReadFileInput,
+      snapshotMode?: SnapshotReadMode,
     ) => Effect.Effect<
       ProjectReadFileResult,
       WorkspaceFileSystemError | WorkspacePaths.WorkspacePathOutsideRootError
@@ -133,6 +147,8 @@ export class WorkspaceFileSystem extends Context.Service<
      */
     readonly writeFile: (
       input: ProjectWriteFileInput,
+      /** `destination`: the real file the caller means; a path that leads elsewhere now is not written. */
+      options?: { readonly destination?: string },
     ) => Effect.Effect<
       ProjectWriteFileResult,
       WorkspaceFileSystemError | WorkspacePaths.WorkspacePathOutsideRootError
@@ -393,6 +409,8 @@ export const make = Effect.gen(function* () {
   const workspacePaths = yield* WorkspacePaths.WorkspacePaths;
   const workspaceEntries = yield* WorkspaceEntries.WorkspaceEntries;
   const sensitivePaths = yield* WorkspaceSensitivePaths.sensitivePathGuard;
+  // Absent in a tool or a test that writes with no project list: no rule to apply there.
+  const officeWriteRoots = yield* Effect.serviceOption(OfficeWriteRoots);
 
   /**
    * Refuses a credential file as an access failure, the same answer a missing or
@@ -541,6 +559,7 @@ export const make = Effect.gen(function* () {
 
   const readCheckedFile = Effect.fn("WorkspaceFileSystem.readCheckedFile")(function* (
     input: ProjectReadFileInput,
+    snapshotMode?: SnapshotReadMode,
   ) {
     const target = yield* resolveReadTarget(input);
     const realTargetPath = target.realTargetPath;
@@ -602,9 +621,17 @@ export const make = Effect.gen(function* () {
 
           const size = Number(stat.size);
           // Whiteboards carry their images inline, so they may be larger than other text.
-          const cap = isWhiteboardPath(input.relativePath)
-            ? WHITEBOARD_LIMITS.bytes
-            : PROJECT_READ_FILE_MAX_BYTES;
+          // A sheet may be saved up to its own limit, so it is read up to it too.
+          const cap =
+            snapshotMode === "snapshot-image"
+              ? 10 * 1024 * 1024
+              : snapshotMode === "snapshot-html"
+                ? 25 * 1024 * 1024
+                : isWhiteboardPath(input.relativePath)
+                  ? WHITEBOARD_LIMITS.bytes
+                  : input.relativePath.toLowerCase().endsWith(SHEET_ARTIFACT_SUFFIX)
+                    ? Math.max(SHEET_LIMITS.bytes, PROJECT_READ_FILE_MAX_BYTES)
+                    : PROJECT_READ_FILE_MAX_BYTES;
           const limit = Math.min(input.maxBytes ?? Infinity, cap);
           const bytesToRead = Math.min(size, limit);
           const buffer = Buffer.alloc(bytesToRead);
@@ -635,7 +662,10 @@ export const make = Effect.gen(function* () {
           const truncated = size > limit || bytesRead < bytesToRead;
           // A file that is not UTF-8 text is refused, since a save of its lossy
           // decode would corrupt it. A character the limit split is dropped.
-          const contents = decodeEditableText(fileBytes, truncated);
+          const contents =
+            snapshotMode === "snapshot-image"
+              ? fileBytes.toString("base64")
+              : decodeEditableText(fileBytes, truncated);
           if (contents === null) {
             return yield* new WorkspaceBinaryFileError({
               workspaceRoot: input.cwd,
@@ -669,9 +699,9 @@ export const make = Effect.gen(function* () {
 
   const readFile: WorkspaceFileSystem["Service"]["readFile"] = Effect.fn(
     "WorkspaceFileSystem.readFile",
-  )(function* (input) {
+  )(function* (input, snapshotMode) {
     for (let attempt = 0; attempt < 2; attempt++) {
-      const result = yield* readCheckedFile(input);
+      const result = yield* readCheckedFile(input, snapshotMode);
       if (!("changed" in result)) return result;
     }
     // Replaced again while it was checked: a plain, retryable failure.
@@ -690,7 +720,7 @@ export const make = Effect.gen(function* () {
 
   const writeFile: WorkspaceFileSystem["Service"]["writeFile"] = Effect.fn(
     "WorkspaceFileSystem.writeFile",
-  )(function* (input) {
+  )(function* (input, options) {
     const target = yield* workspacePaths.resolveRelativePathWithinRoot({
       workspaceRoot: input.cwd,
       relativePath: input.relativePath,
@@ -717,6 +747,18 @@ export const make = Effect.gen(function* () {
       ))
     ) {
       return yield* sensitivePathError(input, target.absolutePath, "write-file");
+    }
+    // The caller holds one file open (a live session): a link on the way that was pointed at
+    // another file since is caught here, on the destination this write goes to.
+    if (options?.destination !== undefined && options.destination !== destination) {
+      return yield* new WorkspaceFileSystemOperationError({
+        workspaceRoot: input.cwd,
+        relativePath: input.relativePath,
+        resolvedPath: target.absolutePath,
+        operationPath: destination,
+        operation: "open",
+        cause: Object.assign(new Error("The path now leads to another file."), { code: "EXDEV" }),
+      });
     }
     const checkedStat = yield* Effect.promise(
       () =>
@@ -775,14 +817,9 @@ export const make = Effect.gen(function* () {
         : input.contents;
     const bytes = new TextEncoder().encode(contents);
 
-    // Sheets and whiteboards are saved by the locked compare-and-set writer, so an
+    // Sheets, whiteboards and forms are saved by the locked compare-and-set writer, so an
     // editor's autosave never overwrites a change made on disk since it read the file.
-    if (
-      target.relativePath.toLowerCase().endsWith(SHEET_ARTIFACT_SUFFIX) ||
-      destination.toLowerCase().endsWith(SHEET_ARTIFACT_SUFFIX) ||
-      isWhiteboardPath(target.relativePath) ||
-      isWhiteboardPath(destination)
-    ) {
+    if (isOfficeArtifactPath(target.relativePath) || isOfficeArtifactPath(destination)) {
       yield* Effect.tryPromise({
         try: async () => {
           const pinned =
@@ -792,27 +829,42 @@ export const make = Effect.gen(function* () {
           // The sheet writer renames over the file, which Windows refuses while
           // the scan still holds it open.
           if (existing.kind === "text") await existing.handle.close();
-          // A whiteboard stays inside the project, also through a symlinked
-          // folder: the editor opens only files that resolve inside it.
-          if (isWhiteboardPath(target.relativePath)) {
-            const realRoot = await NodeFSP.realpath(input.cwd);
-            const inside = NodePath.relative(realRoot, destination);
-            if (inside.startsWith("..") || NodePath.isAbsolute(inside)) {
-              throw new Error(`${target.relativePath} leads outside the project.`);
-            }
+          // A Sheet, a whiteboard or a form stays inside the project, also through a
+          // symlinked folder or file: the editor opens only files inside it.
+          const realRoot = await NodeFSP.realpath(input.cwd);
+          const inside = NodePath.relative(realRoot, destination);
+          if (
+            inside === ".." ||
+            inside.startsWith(`..${NodePath.sep}`) ||
+            NodePath.isAbsolute(inside)
+          ) {
+            throw new Error(`${target.relativePath} leads outside the project.`);
           }
-          // A new whiteboard may be the first file in its folder.
+          // And that folder is a project's (1728). Asked of the real folder, so a link to
+          // it, or another spelling of it, gets the same answer.
+          if (
+            Option.isSome(officeWriteRoots) &&
+            !(await officeWriteRoots.value.isProjectFolder(realRoot))
+          ) {
+            throw new OfficeWriteRefusedError(input.cwd);
+          }
+          // A new whiteboard or form may be the first file in its folder.
           if (existing.kind === "missing") {
             await NodeFSP.mkdir(NodePath.dirname(destination), { recursive: true });
           }
           await writeSheetFileCompareAndSet(
             input.cwd,
-            target.relativePath,
+            // A new file is named by the native path asked for: on POSIX a backslash
+            // stays part of the name, as the window's later reads of it expect.
+            input.expectedRevision === NEW_FILE_REVISION
+              ? NodePath.relative(input.cwd, target.absolutePath)
+              : target.relativePath,
             contents,
             input.expectedRevision,
             destination,
             pinned,
           );
+          if (Option.isSome(officeWriteRoots)) officeWriteRoots.value.written();
         },
         catch: (cause) =>
           new WorkspaceFileSystemOperationError({

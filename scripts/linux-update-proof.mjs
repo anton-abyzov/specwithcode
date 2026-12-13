@@ -86,7 +86,10 @@ const until = async (what, timeoutMs, read) => {
 let feed = { version: "0.0.0", file: null, signature: null };
 const sha512 = (file) => createHash("sha512").update(readFileSync(file)).digest("base64");
 const setFeed = (version, file, signature = null) => {
-  feed = { version, file, signature, name: `SpecWithCode-${version}-amd64.deb`, sha: sha512(file) };
+  // Named as the candidate's release names its .deb: Persi-<v>-amd64.deb from the rename on,
+  // SpecWithCode-<v>-amd64.deb before it.
+  const prefix = /^(Persi|SpecWithCode)-/u.exec(basename(candidateDeb))?.[1] ?? "SpecWithCode";
+  feed = { version, file, signature, name: `${prefix}-${version}-amd64.deb`, sha: sha512(file) };
 };
 const server = createServer((request, response) => {
   const name = basename(new URL(request.url, "http://x").pathname);
@@ -120,12 +123,13 @@ const pointInstallAtFeed = () => {
   sudo("cp", join(evidence, "app-update.yml"), FEED_CONFIG);
 };
 
-const appPid = () => {
+const appPids = () => {
   const out = spawnSync("pgrep", ["-f", `^${APP}( --remote-debugging-port=${CDP_PORT})?$`], {
     encoding: "utf8",
   }).stdout.trim();
-  return out === "" ? null : Number(out.split("\n")[0]);
+  return out === "" ? [] : out.split("\n").map(Number);
 };
+const appPid = () => appPids()[0] ?? null;
 /** As a desktop session does, the app's output goes to the journal, where the failure review reads it. */
 const SESSION_ENV = {
   DISPLAY,
@@ -265,6 +269,17 @@ const pkexecRunsOf = (command) =>
     .stdout.split("\n")
     .filter((line) => line.includes(`COMMAND=${command}`)).length;
 const pkexecRuns = () => pkexecRunsOf("/bin/bash");
+/** Whether the app process `pid` wrote a line containing `text` to the journal. */
+const appLogged = (pid, text) =>
+  spawnSync(
+    "journalctl",
+    ["-t", "specweave-studio-desktop.desktop", "-S", "-30min", "--no-pager", "-q", "-o", "short"],
+    { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 },
+  )
+    .stdout.split("\n")
+    .some(
+      (line) => line.includes(`specweave-studio-desktop.desktop[${pid}]: `) && line.includes(text),
+    );
 const helperRuns = () => pkexecRunsOf(HELPER);
 const hasHelper = (deb) =>
   execFileSync("dpkg-deb", ["-c", deb], {
@@ -569,6 +584,39 @@ const prove = async () => {
     if (!link.endsWith(" (deleted)")) fail(`Binary not replaced: ${link}`);
     const runs = pkexecRuns();
     await install();
+    await until("the replaced process to exit", 60_000, () => !existsSync(`/proc/${before}`));
+    // The app's own relaunch is a new process on the new binary that got as far as its window. It
+    // is read again on every poll: the first such process can be the short-lived one that only
+    // starts the app again without no_new_privs.
+    // The app starts its successor before it exits, so the successor can find the DevTools port
+    // still held and run without it. Only then, started and alive and with Chromium's own line as
+    // proof, does the proof start the app again to read the version. Anything else times out here.
+    const relaunch = await until("the app to relaunch itself and open its window", 180_000, () => {
+      const pid = appPids().find((candidate) => {
+        try {
+          return (
+            candidate !== before &&
+            readlinkSync(`/proc/${candidate}/exe`) === APP &&
+            appLogged(candidate, "main window created")
+          );
+        } catch {
+          return false;
+        }
+      });
+      if (pid === undefined) return false;
+      return updateState().then(
+        () => ({ pid, portLost: false }),
+        () =>
+          appLogged(pid, "Cannot start http server for devtools") ? { pid, portLost: true } : false,
+      );
+    });
+    if (pkexecRuns() !== runs) fail("The relaunch ran the updater's install");
+    if (relaunch.portLost) {
+      log(
+        `relaunched app (pid ${relaunch.pid}) opened its window without DevTools port ${CDP_PORT}; starting it again to read it`,
+      );
+      await relaunchOnFeed(previous);
+    }
     const after = await waitForApp(previous);
     if (after.pid === before) fail("The app did not relaunch");
     if (pkexecRuns() !== runs) fail("The relaunch ran the updater's install");

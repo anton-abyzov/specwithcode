@@ -104,7 +104,7 @@ export function isMovingDestination(
   project: {
     readonly environmentId: string;
     readonly id: string;
-    readonly workspaceRoot: string;
+    readonly workspaceRoot: string | null;
   },
   activities: ReadonlyMap<string, CopyActivity>,
 ): boolean {
@@ -121,8 +121,9 @@ export function isMovingDestination(
     if (source === copyActivityKey(project.environmentId, project.id)) continue;
     if (destination.projectId !== null && destination.projectId === project.id) return true;
     if (
+      project.workspaceRoot !== null &&
       copyDestinationKey(project.environmentId, project.workspaceRoot) ===
-      copyDestinationKey(destination.environmentId, destination.folder)
+        copyDestinationKey(destination.environmentId, destination.folder)
     )
       return true;
   }
@@ -190,7 +191,12 @@ const rates = new Map<
 /** The activity with its speed, from a reading taken now; every reading counts, unchanged ones too. */
 function withRate(key: string, activity: CopyActivity | null, now: number): CopyActivity | null {
   const progress = activity?.progress;
-  if (!activity || !progress?.bytes || progress.rateKey === null || progress.outcome !== "running") {
+  if (
+    !activity ||
+    !progress?.bytes ||
+    progress.rateKey === null ||
+    progress.outcome !== "running"
+  ) {
     rates.delete(key);
     return activity;
   }
@@ -534,7 +540,7 @@ export function withoutMovingDestinations<
     readonly memberProjects: ReadonlyArray<{
       readonly environmentId: string;
       readonly id: string;
-      readonly workspaceRoot: string;
+      readonly workspaceRoot: string | null;
     }>;
   },
 >(

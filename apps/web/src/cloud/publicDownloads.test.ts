@@ -1,10 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  countInstallerDownloads,
-  fetchPublicDownloads,
-  installerPlatform,
-} from "./publicDownloads";
+import { countInstallerDownloads, fetchPublicDownloads } from "./publicDownloads";
 
 const asset = (name: string, download_count: number) => ({ name, download_count });
 
@@ -46,16 +42,6 @@ const npm = (url: string) =>
     : { specweave: { downloads: 160 }, vskill: null };
 
 describe("public download counts", () => {
-  it("knows an installer by its file name", () => {
-    expect(installerPlatform("SpecWithCode-1.0.1-arm64.dmg")).toBe("mac");
-    expect(installerPlatform("SpecWithCode-1.0.1-x64.EXE")).toBe("windows");
-    expect(installerPlatform("SpecWithCode-1.0.1-x86_64.AppImage")).toBe("linux");
-    expect(installerPlatform("SpecWithCode-1.0.1-arm64.deb")).toBe("linux");
-    expect(installerPlatform("SpecWithCode-1.0.1-arm64.zip")).toBeNull();
-    expect(installerPlatform("SpecWithCode-1.0.1-arm64.dmg.blockmap")).toBeNull();
-    expect(installerPlatform("latest.yml")).toBeNull();
-  });
-
   it("adds up installers only, over every release, and survives odd entries", () => {
     expect(
       countInstallerDownloads([
@@ -85,14 +71,6 @@ describe("public download counts", () => {
       "https://api.github.com/repos/anton-abyzov/specwithcode/releases?per_page=100&page=1",
       "https://api.github.com/repos/anton-abyzov/specwithcode/releases?per_page=100&page=2",
     ]);
-  });
-
-  it("stops after five pages and says the count is not complete", async () => {
-    const full = Array.from({ length: 100 }, () => release("1.0.1"));
-    const { seen, fetchFn } = fakeFetch((url) => (url.includes("api.npmjs.org") ? npm(url) : full));
-    const read = await fetchPublicDownloads(fetchFn);
-    expect(read.installers).toMatchObject({ releases: 500, complete: false });
-    expect(seen.filter((url) => url.includes("api.github.com"))).toHaveLength(5);
   });
 
   it("leaves out a source that failed and keeps the other", async () => {

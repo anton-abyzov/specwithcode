@@ -109,7 +109,7 @@ it.effect("1050 legacy label-only sessions fail closed and reapproval restores a
     expect(yield* auth.getSessionState(request(old.token))).toMatchObject({
       authenticated: false,
       reapprovalRequired: true,
-      message: "Approve this device again in SpecWithCode.",
+      message: "Approve this device again in Persi.",
     });
     const reapproved = yield* auth.issuePairingCredential({ label: "Known machine" });
     const token = yield* auth.exchangeBootstrapCredentialForAccessToken(

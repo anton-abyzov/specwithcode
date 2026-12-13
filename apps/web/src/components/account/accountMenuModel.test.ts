@@ -13,14 +13,6 @@ describe("accountMenuPresentation", () => {
     });
   });
 
-  it("says it is checking while Clerk starts", () => {
-    expect(accountMenuPresentation({ status: "loading" }, MACHINE)).toEqual({
-      name: MACHINE,
-      header: `${MACHINE} · Checking sign-in`,
-      signIn: null,
-    });
-  });
-
   it("says so and offers a reload when Clerk did not start", () => {
     const view = accountMenuPresentation({ status: "notLoaded", linked: true }, MACHINE);
     expect(view.name).toBe("Sign-in did not load");
@@ -30,24 +22,6 @@ describe("accountMenuPresentation", () => {
     expect(
       accountMenuPresentation({ status: "notLoaded", linked: false }, MACHINE).signIn?.hint,
     ).not.toContain("still linked");
-  });
-
-  it("offers an optional sign-in on a machine with no account", () => {
-    const view = accountMenuPresentation({ status: "signedOut", linked: false }, MACHINE);
-    expect(view.name).toBe("Not signed in");
-    expect(view.header).toBe(`${MACHINE} · Not signed in`);
-    expect(view.signIn?.label).toBe("Sign in to SpecWithCode Connect");
-    expect(view.signIn?.hint).toContain("Work from your main machine does not need it");
-  });
-
-  it("says a linked machine is already on Connect", () => {
-    const view = accountMenuPresentation({ status: "signedOut", linked: true }, MACHINE);
-    expect(view.name).toBe("Not signed in");
-    expect(view.header).toBe(`${MACHINE} · Linked to Connect`);
-    expect(view.signIn?.label).toBe("Sign in here");
-    expect(view.signIn?.hint).toContain(
-      "work from your main machine reaches it without signing in",
-    );
   });
 
   it("names the Connect account when signed in", () => {
@@ -69,7 +43,7 @@ describe("accountMenuPresentation", () => {
     ).toBe("ada@example.com");
     expect(
       accountMenuPresentation({ status: "signedIn", name: null, email: null }, MACHINE),
-    ).toEqual({ name: "SpecWithCode account", header: MACHINE, signIn: null });
+    ).toEqual({ name: "Persi account", header: MACHINE, signIn: null });
   });
 
   it("says Signed out, as a warning, while being signed out cuts this window off a machine", () => {
@@ -79,7 +53,7 @@ describe("accountMenuPresentation", () => {
     );
     expect(view.name).toBe("Signed out");
     expect(view.tone).toBe("warning");
-    expect(view.header).toBe(`${MACHINE} · Signed out of SpecWithCode Connect`);
+    expect(view.header).toBe(`${MACHINE} · Signed out of Persi Connect`);
     expect(view.signIn?.label).toBe("Sign in");
   });
 

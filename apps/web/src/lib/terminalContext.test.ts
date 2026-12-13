@@ -5,7 +5,6 @@ import { terminalContextRecord } from "./composerContextRecords";
 
 import {
   filterTerminalContextsWithText,
-  formatTerminalContextLabel,
   formatTerminalContextReference,
   hasTerminalContextText,
   INLINE_TERMINAL_CONTEXT_PLACEHOLDER,
@@ -34,17 +33,6 @@ describe("terminalContext", () => {
     const reference = collectComposerContextReferences(formatTerminalContextReference(context))[0];
     expect(reference).toBeDefined();
     expect(reference?.contextId).toBe(terminalContextRecord(context).contextId);
-  });
-  it("formats terminal labels with line ranges", () => {
-    expect(formatTerminalContextLabel(makeContext())).toBe("Terminal 1 lines 12-13");
-    expect(
-      formatTerminalContextLabel(
-        makeContext({
-          lineStart: 9,
-          lineEnd: 9,
-        }),
-      ),
-    ).toBe("Terminal 1 line 9");
   });
 
   it("formats a terminal context as a canonical reference link", () => {

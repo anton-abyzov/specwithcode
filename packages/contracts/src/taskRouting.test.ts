@@ -3,7 +3,7 @@ import * as Schema from "effect/Schema";
 
 import { OrchestrationV2SubagentJson } from "./orchestrationV2.ts";
 import { OrchestratorMcpDelegateTaskInput } from "./orchestratorMcp.ts";
-import { ProjectSettingsOverrides, ServerSettings, ServerSettingsPatch } from "./settings.ts";
+import { ServerSettings } from "./settings.ts";
 import { DEFAULT_TASK_ROUTING_SETTINGS, TaskRoutingDecision } from "./taskRouting.ts";
 
 const decodeServerSettings = Schema.decodeUnknownSync(ServerSettings);
@@ -60,17 +60,6 @@ describe("taskRouting setting", () => {
       mode: "auto",
     });
     expect(() => decodeServerSettings({ taskRouting: { minimumTier: "cheapest" } })).toThrow();
-  });
-
-  it("can be overridden per project and patched", () => {
-    expect(
-      Schema.decodeUnknownSync(ProjectSettingsOverrides)({ taskRouting: { mode: "off" } })
-        .taskRouting?.mode,
-    ).toBe("off");
-    expect(
-      Schema.decodeUnknownSync(ServerSettingsPatch)({ taskRouting: { mode: "auto" } }).taskRouting
-        ?.mode,
-    ).toBe("auto");
   });
 });
 

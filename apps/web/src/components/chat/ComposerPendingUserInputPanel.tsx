@@ -1,6 +1,10 @@
 import { renderRich } from "../../i18n/rich";
 import { useTx } from "../../i18n";
-import { type RuntimeRequestId } from "@specweave-studio/contracts";
+import {
+  isPersonOnlyQuestionCard,
+  isPersonOnlyQuestionDecline,
+  type RuntimeRequestId,
+} from "@specweave-studio/contracts";
 import {
   memo,
   useCallback,
@@ -29,8 +33,10 @@ import { ComposerBanner } from "./ComposerBanner";
 import { Tooltip, TooltipPopup } from "../ui/tooltip";
 import { useQuestionCardCollapsed } from "./questionCardCollapse";
 import { OnActionMachine, type ActionMachine } from "../../studio/actionMachine";
+import { PersonOnlyTailnetNote, usePersonOnlyAcceptBlock } from "./CardAnswerNote";
 import { useQuestionOptionsLayout } from "./questionOptionsLayout";
 import {
+  blockedPreviewCard,
   deriveQuestionStep,
   presentQuestionOption,
   questionOptionIndexForKey,
@@ -93,11 +99,17 @@ export const ComposerPendingUserInputPanel = memo(function ComposerPendingUserIn
   if (pendingUserInputs.length === 0) return null;
   const activePrompt = pendingUserInputs[0];
   if (!activePrompt) return null;
+  const blocked = blockedPreviewCard(activePrompt);
+  const blockedIds = blocked
+    ? [...new Set(pendingUserInputs.filter(blockedPreviewCard).map((input) => input.requestId))]
+    : [];
 
   return (
     <ComposerPendingUserInputCard
       key={activePrompt.requestId}
-      prompt={activePrompt}
+      prompt={blocked ? { ...activePrompt, questions: [blocked] } : activePrompt}
+      blockedIds={blockedIds}
+      blockedBusy={blockedIds.some((id) => respondingRequestIds.includes(id))}
       waitingCount={pendingUserInputs.length - 1}
       disabled={disabled}
       isResponding={respondingRequestIds.includes(activePrompt.requestId)}
@@ -118,6 +130,8 @@ export const ComposerPendingUserInputPanel = memo(function ComposerPendingUserIn
 
 const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard({
   prompt,
+  blockedIds,
+  blockedBusy,
   waitingCount,
   disabled,
   isResponding,
@@ -134,6 +148,8 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
   collapseKey,
 }: {
   prompt: PendingUserInput;
+  blockedIds: RuntimeRequestId[];
+  blockedBusy: boolean;
   /** Requests queued behind this one; each shows after this one is answered. */
   waitingCount: number;
   disabled: boolean;
@@ -154,9 +170,28 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
   // Message-mode requests remain answerable after their provider turn ends.
   const canRespond = prompt.responseCapability !== "not_resumable";
   const responseDisabled = disabled || isResponding || !canRespond;
+  // A project-action or Gmail-send card over a fleet-paired tailnet route: the
+  // machine refuses every answer but the decline (1550 AC-06).
+  const acceptBlockedOn = usePersonOnlyAcceptBlock();
+  const personOnlyBlockedOn =
+    acceptBlockedOn !== null && isPersonOnlyQuestionCard(prompt.requestId) ? acceptBlockedOn : null;
+  const optionBlocked = useCallback(
+    (optionValue: string) =>
+      personOnlyBlockedOn !== null && !isPersonOnlyQuestionDecline(prompt.requestId, optionValue),
+    [personOnlyBlockedOn, prompt.requestId],
+  );
   const progress = derivePendingUserInputProgress(prompt.questions, answers, questionIndex);
   const activeQuestion = progress.activeQuestion;
   const autoAdvanceTimerRef = useRef<number | null>(null);
+  const dismiss = (ids: RuntimeRequestId[]) => {
+    if (isResponding || disabled) return;
+    // A choice waits briefly before sending. Dismissal must never send it.
+    if (autoAdvanceTimerRef.current !== null) {
+      window.clearTimeout(autoAdvanceTimerRef.current);
+      autoAdvanceTimerRef.current = null;
+    }
+    for (const id of ids) onDismiss(id);
+  };
   const onAdvanceRef = useRef(onAdvance);
   const [optimisticSingleSelect, setOptimisticSingleSelect] = useState<{
     questionId: string;
@@ -290,7 +325,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
 
   const handleOptionSelection = useCallback(
     (questionId: string, optionValue: string) => {
-      if (disabled || isResponding) return;
+      if (disabled || isResponding || optionBlocked(optionValue)) return;
       if (activeQuestion?.multiSelect) {
         onToggleOption(questionId, optionValue);
         return;
@@ -305,7 +340,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
         onAdvanceRef.current();
       }, 200);
     },
-    [activeQuestion, disabled, isResponding, onToggleOption],
+    [activeQuestion, disabled, isResponding, onToggleOption, optionBlocked],
   );
 
   // Keyboard shortcuts while focus is outside editable fields: a letter (A, B,
@@ -510,18 +545,18 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
               render={<span role="button" tabIndex={0} />}
               aria-label={tx("Dismiss question without answering")}
               title={tx("Dismiss question without answering")}
-              disabled={isResponding}
+              disabled={isResponding || disabled}
               data-pending-user-input-dismiss
               onClick={(event) => {
                 event.preventDefault();
                 event.stopPropagation();
-                onDismiss(prompt.requestId);
+                dismiss([prompt.requestId]);
               }}
               onKeyDown={(event) => {
                 if (event.key !== "Enter" && event.key !== " ") return;
                 event.preventDefault();
                 event.stopPropagation();
-                onDismiss(prompt.requestId);
+                if (!event.repeat) dismiss([prompt.requestId]);
               }}
             />
           ) : null}
@@ -570,7 +605,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
                   isOptimisticallySelected ||
                   (!customAnswerActive && progress.selectedOptionValues.includes(optionValue));
                 const letter = questionOptionLetter(index);
-                const unavailable = disabled || isResponding;
+                const unavailable = disabled || isResponding || optionBlocked(optionValue);
                 const optionKey = `${activeQuestion.id}:${optionValue}`;
                 const hasDescription = Boolean(presented.description);
                 const pinned = pinnedOptionKeys.has(optionKey);
@@ -777,7 +812,16 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
                 );
               })}
             </div>
-            {onReplyInChat && activeQuestion.allowCustomAnswer !== false && !showStepFooter ? (
+            {personOnlyBlockedOn !== null ? (
+              <PersonOnlyTailnetNote
+                machine={personOnlyBlockedOn}
+                className="mt-1.5 block px-1.5"
+              />
+            ) : null}
+            {onReplyInChat &&
+            personOnlyBlockedOn === null &&
+            activeQuestion.allowCustomAnswer !== false &&
+            !showStepFooter ? (
               <p className="mt-1.5 px-1.5 text-xs text-muted-foreground">
                 {renderRich(tx("Or just {button}."), {
                   button: (
@@ -813,7 +857,9 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
               >
                 {step.selection}
               </span>
-              {onReplyInChat && activeQuestion.allowCustomAnswer !== false ? (
+              {onReplyInChat &&
+              personOnlyBlockedOn === null &&
+              activeQuestion.allowCustomAnswer !== false ? (
                 // Narrow panels keep the count and the step; the composer below
                 // still takes a typed reply.
                 <span className="min-w-0 truncate whitespace-pre @max-[420px]:hidden">
@@ -865,6 +911,29 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
           </div>
         ) : null}
       </CollapsiblePanel>
+      {blockedIds.length > 0 ? (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-border/60 px-3 py-1.5">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            data-dismiss-blocked-preview
+            disabled={responseDisabled || blockedBusy}
+            onKeyDown={(event) => {
+              if (event.repeat && (event.key === "Enter" || event.key === " "))
+                event.preventDefault();
+            }}
+            onClick={() => dismiss(blockedIds)}
+          >
+            {blockedIds.length === 1
+              ? tx("Dismiss blocked Preview action")
+              : renderRich(tx("Dismiss {count} blocked Preview actions"), {
+                  count: blockedIds.length,
+                })}
+          </Button>
+          <span className="text-xs text-muted-foreground">{tx("No reply or retry.")}</span>
+        </div>
+      ) : null}
     </Collapsible>
   );
 });

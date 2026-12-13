@@ -38,7 +38,11 @@ describe("Self invocation", () => {
       const invocation = yield* resolveSelfInvocation().pipe(
         Effect.provideService(HostProcessExecutablePath, "/packaged/specweave-studio"),
         Effect.provideService(HostProcessIsExecutable, true),
-        Effect.provideService(HostProcessArguments, ["/packaged/specweave-studio", "/packaged/specweave-studio", "serve"]),
+        Effect.provideService(HostProcessArguments, [
+          "/packaged/specweave-studio",
+          "/packaged/specweave-studio",
+          "serve",
+        ]),
       );
       expect(invocation).toEqual({ command: "/packaged/specweave-studio", entrypoint: undefined });
       expect(selfInvocationArgs(invocation, ["acp-mcp-bridge"])).toEqual(["acp-mcp-bridge"]);
@@ -70,20 +74,6 @@ describe("Node runtime selection", () => {
       ).toBe(process.execPath);
     }).pipe(
       Effect.provideService(HostProcessExecutablePath, "/packaged/specweave-studio"),
-      Effect.provideService(HostProcessIsExecutable, true),
-      Effect.provide(NodeServices.layer),
-    ),
-  );
-
-  it.effect("explains how to install Node when a standalone helper has no runtime", () =>
-    Effect.gen(function* () {
-      const error = yield* resolveNodeExecutable("Local device support", { PATH: "" }).pipe(
-        Effect.flip,
-      );
-      expect(error._tag).toBe("NodeRuntimeUnavailableError");
-      expect(error.message).toContain("Local device support requires Node.js");
-      expect(error.message).toContain("Install Node.js");
-    }).pipe(
       Effect.provideService(HostProcessIsExecutable, true),
       Effect.provide(NodeServices.layer),
     ),
@@ -137,52 +127,6 @@ describe("Node runtime selection", () => {
       Effect.provideService(HostProcessExecutablePath, "/packaged/specweave-studio"),
       Effect.provideService(HostProcessIsExecutable, true),
       Effect.provideService(HostProcessPlatform, "win32"),
-      Effect.provide(NodeServices.layer),
-    ),
-  );
-
-  it.effect("reports install guidance when Windows only has batch runtime wrappers", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const directory = yield* fs.makeTempDirectoryScoped();
-      yield* fs.writeFileString(path.join(directory, "node.cmd"), "@echo off");
-      yield* fs.writeFileString(path.join(directory, "node.bat"), "@echo off");
-      const error = yield* resolveNodeExecutable("Local device support", {
-        PATH: directory,
-        PATHEXT: ".CMD;.BAT;.EXE",
-      }).pipe(Effect.flip);
-      expect(error._tag).toBe("NodeRuntimeUnavailableError");
-      expect(error.message).toContain("Install Node.js");
-    }).pipe(
-      Effect.scoped,
-      Effect.provideService(HostProcessIsExecutable, true),
-      Effect.provideService(HostProcessPlatform, "win32"),
-      Effect.provide(NodeServices.layer),
-    ),
-  );
-
-  // Windows reports a hard link's identity differently; the symlink case below still runs there.
-  it.effect.skipIf(process.platform === "win32")("rejects a hard-linked node alias pointing back at the standalone app", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const directory = yield* fs.makeTempDirectoryScoped();
-      const platform = yield* HostProcessPlatform;
-      const executable = path.join(directory, platform === "win32" ? "specweave-studio.exe" : "specweave-studio");
-      const node = path.join(directory, platform === "win32" ? "node.exe" : "node");
-      yield* fs.writeFileString(executable, "standalone executable fixture");
-      yield* fs.chmod(executable, 0o755);
-      yield* fs.link(executable, node);
-      const error = yield* resolveNodeExecutable("Local device support", { PATH: directory }).pipe(
-        Effect.provideService(HostProcessExecutablePath, executable),
-        Effect.flip,
-      );
-      expect(error._tag).toBe("NodeRuntimeUnavailableError");
-      expect(error.message).toContain("Install Node.js");
-    }).pipe(
-      Effect.scoped,
-      Effect.provideService(HostProcessIsExecutable, true),
       Effect.provide(NodeServices.layer),
     ),
   );

@@ -37,7 +37,8 @@ function layerElectronApp(
 
   return Layer.succeed(ElectronApp.ElectronApp, {
     metadata: Effect.die("unexpected metadata read"),
-    name: Effect.succeed("SpecWithCode"),
+    // The legacy Electron name off macOS; the tray must never show it.
+    name: Effect.succeed("SpecWeave Studio (Alpha)"),
     systemLocale: Effect.succeed("en-US"),
     whenReady: Effect.void,
     quit,
@@ -463,6 +464,7 @@ describe("DesktopLifecycle", () => {
         Layer.succeed(DesktopEnvironment.DesktopEnvironment, {
           platform: input.platform,
           isDevelopment: false,
+          displayName: "Persi",
         } as DesktopEnvironment.DesktopEnvironment["Service"]),
       ),
       Layer.provideMerge(DesktopShutdown.layer),
@@ -508,10 +510,12 @@ describe("DesktopLifecycle", () => {
             appListeners.get("window-all-closed")?.();
             const tray = yield* Effect.promise(() => trayCreated.promise);
             assert.equal(tray.iconPath, platform === "win32" ? "C:/app/icon.ico" : "/app/icon.png");
-            assert.equal(tray.quitLabel, "Quit SpecWithCode");
+            assert.equal(tray.tooltip, "Persi is running in the background");
+            assert.equal(tray.openLabel, "Open Persi");
+            assert.equal(tray.quitLabel, "Quit Persi");
             assert.deepEqual(
               tray.items?.map((item) => item.label),
-              ["Leave This Machine...", "Bring Work Back"],
+              ["Quick Ask", "Leave This Machine...", "Bring Work Back"],
             );
             assert.equal(yield* Queue.size(quits), 0, "the backend and its threads keep running");
 

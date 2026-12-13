@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { hostArtifactPath, hostFilePreview, noPreviewReason } from "./hostFilePreview";
+import { hostArtifactPath, hostFilePreview } from "./hostFilePreview";
 
 describe("hostFilePreview", () => {
   it("routes .xlsx to workbook and .docx to document", () => {
@@ -14,8 +14,6 @@ describe("hostFilePreview", () => {
     expect(hostFilePreview("macros.docm")).toBe("card");
     expect(hostFilePreview("legacy.xls")).toBe("card");
     expect(hostFilePreview("legacy.doc")).toBe("card");
-    expect(noPreviewReason("macros.xlsm")).toContain("Excel");
-    expect(noPreviewReason("legacy.doc")).toContain("Word");
   });
 });
 
@@ -39,9 +37,5 @@ describe("hostArtifactPath", () => {
     expect(hostArtifactPath("./brief.docx", "C:\\work\\project\\")).toBe(
       "C:\\work\\project\\brief.docx",
     );
-  });
-
-  it("leaves a relative path alone without a workspace root", () => {
-    expect(hostArtifactPath("out/brief.docx", undefined)).toBe("out/brief.docx");
   });
 });

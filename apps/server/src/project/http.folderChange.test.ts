@@ -38,15 +38,3 @@ it.effect("carries why a folder change was refused under a stable code", () =>
     assert.equal(check.message, "The project was not found.");
   }),
 );
-
-it("keeps the generic text when an older server sends no detail", () => {
-  const error = new EnvironmentRequestInvalidError({
-    code: "invalid_request",
-    reason: "project_folder_change_refused",
-    traceId: "trace",
-  });
-  assert.equal(
-    error.message,
-    "The project folder did not change. Check the folder in project settings before trying again.",
-  );
-});

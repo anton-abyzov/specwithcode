@@ -166,11 +166,11 @@ export function UpdatePreferencesSection() {
         description={
           setBy !== undefined
             ? preferences.checkAutomatically
-              ? "Your team's rules keep automatic updates on for this app and the SpecWithCode service on this computer."
-              : "Your team's rules turn off automatic updates for this app and the SpecWithCode service on this computer."
+              ? "Your team's rules keep automatic updates on for this app and the Persi service on this computer."
+              : "Your team's rules turn off automatic updates for this app and the Persi service on this computer."
             : locked
-              ? "Automatic updates are off in this build, for this app and the SpecWithCode service on this computer. Check now still works."
-              : "Look for new SpecWithCode releases in the background, for this app (every 10 minutes, with a notification when one is found or downloaded) and the SpecWithCode service on this computer."
+              ? "Automatic updates are off in this build, for this app and the Persi service on this computer. Check now still works."
+              : "Look for new Persi releases in the background, for this app (every 10 minutes, with a notification when one is found or downloaded) and the Persi service on this computer."
         }
         control={
           <Switch
@@ -251,7 +251,7 @@ export function UpdatePreferencesSection() {
       />
       <SettingsRow
         title="Pause running work after"
-        description="Applies once “Pause running work for updates” is on: how long an automatic update of the SpecWithCode service waits for running work. Then the running turns pause, the service updates, and they continue where they left off. Later in the sidebar waits another hour."
+        description="Applies once “Pause running work for updates” is on: how long an automatic update of the Persi service waits for running work. Then the running turns pause, the service updates, and they continue where they left off. Later in the sidebar waits another hour."
         control={
           <Select
             value={String(pauseWorkAfterMinutes(preferences))}
@@ -283,7 +283,7 @@ export function UpdatePreferencesSection() {
       />
       {serviceState && serviceState.status !== "not-managed" ? (
         <SettingsRow
-          title="SpecWithCode service"
+          title="Persi service"
           description={describeServiceUpdate(serviceState, preferences)}
           control={
             serviceAction === "none" || (runLive && serviceAction === "install") ? null : (

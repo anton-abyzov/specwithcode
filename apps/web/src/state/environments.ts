@@ -15,6 +15,7 @@ import {
   connectSignInShown,
 } from "../cloud/connectAccountState";
 import { environmentCatalog } from "../connection/catalog";
+import { appAtomRegistry } from "../rpc/atomRegistry";
 import { txNow, useLocale } from "../i18n";
 import { translateDeviceRefusal } from "../studio/connectDevices.logic";
 import {
@@ -95,6 +96,18 @@ export function useEnvironments() {
     environments,
     presentationById,
   };
+}
+
+/**
+ * The machines as they are now, for code that runs after a wait and cannot use
+ * the list a render captured.
+ */
+export function readEnvironments(): ReadonlyArray<EnvironmentPresentation> {
+  const account = appAtomRegistry.get(connectAccountStateAtom);
+  return [...appAtomRegistry.get(environmentPresentations.presentationsAtom).entries()].map(
+    ([environmentId, presentation]) =>
+      projectEnvironmentPresentation(environmentId, presentation, account),
+  );
 }
 
 export function usePrimaryEnvironmentId(): EnvironmentId | null {

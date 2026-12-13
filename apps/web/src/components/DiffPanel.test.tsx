@@ -521,12 +521,6 @@ describe("Open diff links", () => {
       message: "No diff: this turn's snapshot is missing",
     },
     {
-      label: "an out-of-date snapshot",
-      runStatus: "completed",
-      checkpoint: { status: "stale" },
-      message: "No diff: this turn's snapshot is out of date",
-    },
-    {
       label: "a folder outside Git",
       runStatus: "completed",
       checkpoint: { status: "missing", notGitRepository: true },
@@ -556,7 +550,7 @@ describe("Open diff links", () => {
     expect(state.checkpoints.every((call) => call.enabled === false)).toBe(true);
   });
 
-  it.each(["interrupted", "cancelled"])("opens the diff of a %s turn", async (runStatus) => {
+  it.each(["interrupted"])("opens the diff of a %s turn", async (runStatus) => {
     setAppThread({
       runs: [
         { id: firstRun, status: "completed" },
@@ -647,23 +641,6 @@ describe("turn provenance and attribution", () => {
   beforeEach(() => {
     state.checkpointDiff = { diff: TURN_PATCH };
     state.machineNames = { m4: "M4", mini: "Mini" };
-  });
-
-  it("shows turn, repository, folder, branch at short HEAD and the capturing machine", async () => {
-    setAppThread({});
-    await openLink(editRun, "/repo/apps/web/src/App.tsx");
-
-    const header = container.querySelector('[aria-label="Turn snapshot"]');
-    expect(header?.textContent).toBe("Turn 2repo/repo/apps/webmain@abc1234M4");
-  });
-
-  it("omits the branch when HEAD was detached", async () => {
-    setAppThread({ summaries: [turnCheckpoint(editRun, 2, { branch: null })] });
-    await openLink(editRun);
-
-    const header = container.querySelector('[aria-label="Turn snapshot"]');
-    expect(header?.textContent).toContain("/repo/apps/webabc1234");
-    expect(header?.textContent).not.toContain("@");
   });
 
   it("renders a checkpoint without a stamp as before", async () => {

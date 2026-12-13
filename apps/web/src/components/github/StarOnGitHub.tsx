@@ -6,11 +6,11 @@ import { Button } from "../ui/button";
 
 export const SPECWITHCODE_REPO_URL = "https://github.com/anton-abyzov/specwithcode";
 
-function openRepository() {
+export function openRepository() {
   void ensureLocalApi().shell.openExternal(SPECWITHCODE_REPO_URL);
 }
 
-/** Settings > About: always shown. */
+/** Settings > App > General > About: always shown. */
 export function StarOnGitHubButton() {
   const tx = useTx();
   return (

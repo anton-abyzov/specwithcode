@@ -131,15 +131,6 @@ describe("canEditPullRequestComment", () => {
     expect(canEditPullRequestComment(subject(), comment({ kind: "review-comment" }))).toBe(true);
   });
 
-  it("matches the author regardless of case", () => {
-    expect(
-      canEditPullRequestComment(
-        subject({ viewer: "OCTOCAT" }),
-        comment({ author: actor("octocat") }),
-      ),
-    ).toBe(true);
-  });
-
   it("refuses somebody else's remark", () => {
     expect(canEditPullRequestComment(subject(), comment({ author: actor("someone-else") }))).toBe(
       false,

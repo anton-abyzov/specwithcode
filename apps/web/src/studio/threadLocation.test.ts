@@ -66,19 +66,6 @@ describe("threadLocation", () => {
     expect(location.description).toBe("Lives on M4 · Unknown · Minis last seen 2:14 PM");
   });
 
-  it("does not guess a last-seen time it was never given", () => {
-    const location = threadLocation({
-      summary: {
-        ownerMachineId: "env-m4" as never,
-        executionMachineId: "env-minis" as never,
-        executionState: "unknown",
-      },
-      servingEnvironmentId: "env-m4",
-      name,
-    });
-    expect(location.description).toBe("Lives on M4 · Unknown · Minis not reached yet");
-  });
-
   it("leaves the serving machine's own reachability to the row", () => {
     const location = threadLocation({
       summary: {},

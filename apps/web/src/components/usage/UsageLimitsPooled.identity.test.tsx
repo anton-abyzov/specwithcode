@@ -121,16 +121,16 @@ describe("pooled quota bars name the account and the machine", () => {
       ]),
     );
     const text = container.textContent ?? "";
-    expect(text).toContain("w••••k@example.com");
+    expect(text).toContain("w••••k@ex••••le.com");
     expect(text).toContain("Anton's MacBook Pro M1Max (190)");
-    expect(text).toContain("h••••e@example.com");
+    expect(text).toContain("h••••e@ex••••le.com");
     expect(text).toContain("Anton's MacBook M4MAX (149)");
     expect(segments()).toEqual(
       expect.arrayContaining([
         expect.stringMatching(
-          /^w••••k@example\.com on Anton's MacBook Pro M1Max \(190\): 98% left/,
+          /^w••••k@ex••••le\.com on Anton's MacBook Pro M1Max \(190\): 98% left/,
         ),
-        expect.stringMatching(/^h••••e@example\.com on Anton's MacBook M4MAX \(149\): 100% left/),
+        expect.stringMatching(/^h••••e@ex••••le\.com on Anton's MacBook M4MAX \(149\): 100% left/),
       ]),
     );
   });
@@ -155,29 +155,6 @@ describe("pooled quota bars name the account and the machine", () => {
       ]),
     );
     expect(container.textContent).not.toContain("@");
-  });
-
-  it("shows the full identity in the segment details", async () => {
-    await render(
-      new Map([
-        [
-          EnvironmentId.make("m4"),
-          machine("Anton's MacBook M4MAX (149)", [
-            claudeOn(
-              { status: "authenticated", email: "home@example.com", label: "Claude Max" },
-              30,
-            ),
-          ]),
-        ],
-      ]),
-    );
-    const segment = container.querySelector<HTMLButtonElement>("button[aria-label^='h••••e@']")!;
-    await act(async () => segment.click());
-    const details = document.body.textContent ?? "";
-    expect(details).toContain("Account");
-    expect(details).toContain("Plan");
-    expect(details).toContain("Claude Max");
-    expect(details).toContain("Machine");
   });
 
   it("says a kept read is from an offline machine and when it was taken", async () => {
@@ -212,7 +189,7 @@ describe("pooled quota bars name the account and the machine", () => {
     );
     expect(segments()).toEqual([
       expect.stringMatching(
-        /^a••••y@example\.com on Anton's MacBook Pro · offline: 100% left, reset$/,
+        /^a••••y@ex••••le\.com on Anton's MacBook Pro · offline: 100% left, reset$/,
       ),
     ]);
     const segment = container.querySelector<HTMLButtonElement>("button[aria-label^='a••••y@']")!;

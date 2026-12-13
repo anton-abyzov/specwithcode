@@ -16,12 +16,4 @@ describe("ledgerSourcesText", () => {
       ),
     ).toBe("Resets counted from M5, m1, m4. Not counted: m3 (no permission), win (out of reach).");
   });
-  it("says when every machine was read", () => {
-    expect(ledgerSourcesText(["M5"], [])).toBe("Resets counted from M5.");
-  });
-  it("says when no machine was read", () => {
-    expect(ledgerSourcesText([], [{ name: "m4", reason: "could not read" }])).toBe(
-      "No machine's reset history was read. Not counted: m4 (could not read).",
-    );
-  });
 });

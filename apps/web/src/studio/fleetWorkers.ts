@@ -55,22 +55,31 @@ export const accessLabel = (access: StudioFleetWorkerAccess | null) =>
   access === null ? "Auto" : runtimeModeConfig[access].label;
 
 const PROBLEMS: Record<NonNullable<StudioFleetWorkers["problem"]>, string> = {
-  unsupported: "That machine's SpecWithCode is too old to run workers for another machine.",
+  unsupported: "That machine's Persi is too old to run workers for another machine.",
   route_mismatch: "That machine answers on a different address than configured here.",
   pairing_unavailable:
     "This machine's key there cannot make a code. On that machine, open Settings > Machines > Let another of your machines run work here and choose this machine.",
   pairing_code_rejected:
     "That machine did not accept the code. A code from Create link does not work here. On that machine, open Settings > Machines > Let another of your machines run work here and choose this machine.",
   unreachable: "That machine could not be reached.",
-  identity_mismatch: "A different SpecWithCode answers at that machine's address.",
+  identity_mismatch: "A different Persi answers at that machine's address.",
 };
+
+/** The sentence for a refused mint's reason, such as an unreachable machine. */
+export const fleetWorkersProblemText = (problem: NonNullable<StudioFleetWorkers["problem"]>) =>
+  PROBLEMS[problem];
 
 /**
  * Why Allow did not take, from the status the server answered with: it answers
  * a refused mint with the old status, so without this the press looks ignored.
  */
-export function fleetWorkersAllowFailure(workers: StudioFleetWorkers, label: string): string | null {
-  if (workers.status === "allowed" || workers.status === "expiring") return null;
+export function fleetWorkersAllowFailure(
+  workers: StudioFleetWorkers,
+  label: string,
+): string | null {
+  // A refused mint keeps the old grant's status beside its problem: that is no success.
+  if ((workers.status === "allowed" || workers.status === "expiring") && workers.problem === null)
+    return null;
   const why = workers.problem ? PROBLEMS[workers.problem] : null;
   return `${label} did not allow workers from this machine.${why ? ` ${why}` : " Refresh, then retry."}`;
 }

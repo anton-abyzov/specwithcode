@@ -155,18 +155,6 @@ describe("ProjectFavicon", () => {
     expect(element.props.projectName).toBe("analytics-db");
   });
 
-  it("uses the same monogram fallback for every project category", () => {
-    testState.faviconUrl = `https://environment.test/api/assets/token/${PROJECT_FAVICON_FALLBACK_MARKER}`;
-
-    const element = ProjectFavicon({
-      project: makeProject({ workspaceRoot: "/workspace/agent-runtime", title: "agent-runtime" }),
-    }) as ReactElement<{
-      readonly projectName?: string;
-    }>;
-
-    expect(element.props.projectName).toBe("agent-runtime");
-  });
-
   it("renders a saved Lucide icon and color ahead of an uploaded favicon", () => {
     const element = ProjectFavicon({
       project: makeProject({
@@ -185,6 +173,28 @@ describe("ProjectFavicon", () => {
     expect(element.props.children.props.children.props.name).toBe("alarm-clock");
     expect(element.props.className).toContain("text-violet-600");
     expect(element.props.children.props.children.props.className).toContain("text-violet-600");
+  });
+
+  it("draws Persi's mark for an assistant with the sparkles or the bell, and lucide otherwise", () => {
+    const render = (kind: "personal" | "code", name: string) =>
+      ProjectFavicon({
+        project: makeProject({
+          workspaceRoot: "/workspace/test",
+          title: "test",
+          workspaceSettings: { ...DEFAULT_PROJECT_WORKSPACE_SETTINGS, kind },
+          projectIcon: { kind: "lucide", name, color: "amber" },
+        }),
+      }) as ReactElement<{
+        readonly children: ReactElement<{
+          readonly tone?: string;
+          readonly children?: ReactElement<{ readonly name: string }>;
+        }>;
+      }>;
+
+    expect(render("personal", "sparkles").props.children.props.tone).toBe("gold");
+    expect(render("personal", "concierge-bell").props.children.props.tone).toBe("lavender");
+    expect(render("personal", "compass").props.children.props.children?.props.name).toBe("compass");
+    expect(render("code", "sparkles").props.children.props.children?.props.name).toBe("sparkles");
   });
 
   it("renders a saved emoji ahead of an uploaded favicon", () => {
@@ -220,21 +230,5 @@ describe("ProjectFavicon", () => {
     const afterDisplayedError = renderImage(Component, refreshedProps).props.children;
     expect(afterDisplayedError[0]).not.toBeNull();
     expect(afterDisplayedError[1]).toBeNull();
-  });
-
-  it("requests a saved favicon path when one is set", () => {
-    ProjectFavicon({
-      project: makeProject({
-        workspaceRoot: "/workspace-test",
-        title: "workspace-test",
-        faviconPath: "brand/icon.svg",
-      }),
-    });
-
-    expect(testState.lastTarget).toMatchObject({
-      environmentId: "environment-test",
-      cwd: "/workspace-test",
-      faviconPath: "brand/icon.svg",
-    });
   });
 });

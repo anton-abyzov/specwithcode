@@ -40,6 +40,7 @@ import {
   scopedSettingsSource,
 } from "./scopedSettings";
 import { useClearProjectOverrides, useClearScopedSettings } from "./useScopedSettings";
+import { useProjectPartMode } from "./projectPartMode";
 import {
   SettingInheritance,
   type SettingInheritanceState,
@@ -496,12 +497,15 @@ export function SettingsRow({
     isProjectFieldSettingKey(scopedKeys[0]!)
       ? scopedKeys[0]
       : undefined;
+  // Inside a project's model part the part names its source and resets as a whole.
+  const projectPart = useProjectPartMode() !== null;
   const mixed =
-    mixedOverride ??
-    (context !== null &&
-      (fieldKey !== undefined && settingField !== undefined
-        ? scopedSettingFieldMixed(context.targets, fieldKey, settingField)
-        : scopedSettingsAreMixed(context.targets, settingKeys)));
+    !projectPart &&
+    (mixedOverride ??
+      (context !== null &&
+        (fieldKey !== undefined && settingField !== undefined
+          ? scopedSettingFieldMixed(context.targets, fieldKey, settingField)
+          : scopedSettingsAreMixed(context.targets, settingKeys))));
   const source =
     context && isProjectScope
       ? fieldKey !== undefined && settingField !== undefined
@@ -560,17 +564,18 @@ export function SettingsRow({
       ];
     });
   }, [context, isProjectScope, navigate, scopedKeys]);
-  const renderedReset = unavailable ? null : isProjectScope && scopedKeys.length > 0 ? (
-    source === "project" || source === "mixed" ? (
-      <SettingResetButton
-        label={typeof shownTitle === "string" ? shownTitle : tx("override")}
-        tooltip={tx("Reset to inherited value")}
-        onClick={() => (onResetOverride ? onResetOverride() : clearOverrides(scopedKeys))}
-      />
-    ) : null
-  ) : (
-    resetAction
-  );
+  const renderedReset =
+    unavailable || projectPart ? null : isProjectScope && scopedKeys.length > 0 ? (
+      source === "project" || source === "mixed" ? (
+        <SettingResetButton
+          label={typeof shownTitle === "string" ? shownTitle : tx("override")}
+          tooltip={tx("Reset to inherited value")}
+          onClick={() => (onResetOverride ? onResetOverride() : clearOverrides(scopedKeys))}
+        />
+      ) : null
+    ) : (
+      resetAction
+    );
   const inertControl = (message: string) => (
     <Tooltip>
       <TooltipTrigger
@@ -644,7 +649,7 @@ export function SettingsRow({
             ? { state: "environment", summary: tx("Set on the environment") }
             : { state: "default", summary: tx("Built-in default") };
   const renderedInheritance =
-    context && serverScoped && settingKeys.length > 0 ? (
+    context && serverScoped && settingKeys.length > 0 && !projectPart ? (
       <SettingInheritance
         state={inheritance.state}
         summary={inheritance.summary}
@@ -725,7 +730,11 @@ export function SettingsRow({
         ) : null}
       </div>
       {unavailable && children ? (
-        <div inert className="opacity-50">
+        // Only the controls dim; the words under an unavailable row stay readable.
+        <div
+          inert
+          className="[&_[role=combobox]]:opacity-50 [&_[role=switch]]:opacity-50 [&_button]:opacity-50 [&_input]:opacity-50"
+        >
           {children}
         </div>
       ) : (

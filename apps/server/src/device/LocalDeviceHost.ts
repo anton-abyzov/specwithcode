@@ -33,7 +33,9 @@ import {
 } from "@specweave-studio/shared/nodeRuntime";
 import * as NetService from "@specweave-studio/shared/Net";
 import { isCommandAvailable } from "@specweave-studio/shared/shell";
+import * as Context from "effect/Context";
 import * as Clock from "effect/Clock";
+import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -56,6 +58,7 @@ import * as ProcessRunner from "../processRunner.ts";
 import * as ServiceUpdateHold from "../serviceUpdate/ServiceUpdateHold.ts";
 import * as DeviceHost from "./DeviceHost.ts";
 import { makeDeviceHubOperations } from "./DeviceHubOperations.ts";
+import { readHubToken, redactHubToken } from "./hubToken.ts";
 import {
   type IosSetupStatus,
   type IosSimulatorSetup,
@@ -120,6 +123,8 @@ interface HubProcess {
   readonly child: ChildProcessSpawner.ChildProcessHandle;
   readonly scope: Scope.Closeable;
   readonly origin: string;
+  /** Printed by the hub at start and required on every request to it. */
+  readonly token: string;
   readonly startedAtMillis: number;
 }
 
@@ -187,7 +192,16 @@ const iosAvailability = Effect.fn("LocalDeviceHost.iosAvailability")(function* (
     case "unknown":
       return { available: true, ...facts };
     default:
-      return { available: false, reason: IOS_REASONS[setup.status]!, code: setup.status, ...facts };
+      return {
+        available: false,
+        reason: IOS_REASONS[setup.status]!,
+        code: setup.status,
+        ...facts,
+        // The step for this code copies a command that names the app to select.
+        ...(setup.status === "xcode_not_selected" && setup.xcodeAppPath !== null
+          ? { xcodeAppPath: setup.xcodeAppPath }
+          : {}),
+      };
   }
 });
 
@@ -333,15 +347,28 @@ const platformReason = Effect.fn("LocalDeviceHost.platformReason")(function* (
   return availability.available ? null : (availability.reason ?? null);
 });
 
-/** Resolve the SDK once for both diagnostics and the environment passed to helpers. */
+/**
+ * Reads the Android SDK folder a person chose for this machine in device
+ * setup; empty when none was chosen. The device service provides the reader
+ * from its settings, so a new choice is seen by the next check.
+ */
+export const AndroidSdkFolder = Context.Reference<Effect.Effect<string>>(
+  "specweave-studio/device/LocalDeviceHost/AndroidSdkFolder",
+  { defaultValue: () => Effect.succeed("") },
+);
+
+/** Resolve the SDK for both diagnostics and the environment passed to helpers. */
 const androidSdk = Effect.gen(function* () {
+  const chosen = (yield* yield* AndroidSdkFolder).trim();
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const environment = yield* HostProcessEnvironment;
   const platform = yield* HostProcessPlatform;
   const windows = platform === "win32";
   const home = environment.HOME ?? environment.USERPROFILE ?? "";
-  const explicit = environment.ANDROID_HOME?.trim() || environment.ANDROID_SDK_ROOT?.trim();
+  // The folder chosen in Persi wins over the shell's variables, which this app never edits.
+  const explicit =
+    chosen || environment.ANDROID_HOME?.trim() || environment.ANDROID_SDK_ROOT?.trim();
   const exists = (file: string) => fs.exists(file).pipe(Effect.orElseSucceed(() => false));
   const adbBinary = windows ? "adb.exe" : "adb";
   const avdmanagerBinary = windows ? "avdmanager.bat" : "avdmanager";
@@ -480,8 +507,22 @@ export const make = Effect.fn("LocalDeviceHost.make")(function* () {
   const hostPlatform = yield* HostProcessPlatform;
   const updateHold = yield* ServiceUpdateHold.optional;
   const hostScope = yield* Effect.scope;
-  const sdk = yield* androidSdk;
-  const hostEnvironment = deviceHostEnvironment(environment, sdk.root, hostPlatform, path);
+  const chosenSdkFolder = yield* AndroidSdkFolder;
+  let sdk = yield* androidSdk;
+  let hostEnvironment = deviceHostEnvironment(environment, sdk.root, hostPlatform, path);
+  /** Reads the SDK again, so helpers started after a folder was chosen run with it. */
+  const resolveSdk = androidSdk.pipe(
+    Effect.provideService(FileSystem.FileSystem, fs),
+    Effect.provideService(Path.Path, path),
+    Effect.provideService(AndroidSdkFolder, chosenSdkFolder),
+    Effect.tap((next) =>
+      Effect.sync(() => {
+        if (next.root === sdk.root) return;
+        sdk = next;
+        hostEnvironment = deviceHostEnvironment(environment, next.root, hostPlatform, path);
+      }),
+    ),
+  );
   const startLock = yield* Semaphore.make(1);
   const runningRef = yield* Ref.make<RunningHost | null>(null);
   const restartDelayRef = yield* Ref.make(0);
@@ -513,6 +554,7 @@ export const make = Effect.fn("LocalDeviceHost.make")(function* () {
     const availability = yield* platformCheck(platform, iosSetup, force).pipe(
       Effect.provideService(FileSystem.FileSystem, fs),
       Effect.provideService(Path.Path, path),
+      Effect.provideService(AndroidSdkFolder, chosenSdkFolder),
     );
     return { platform, ...availability };
   });
@@ -676,6 +718,9 @@ export const make = Effect.fn("LocalDeviceHost.make")(function* () {
               String(port),
               "--host",
               "127.0.0.1",
+              // Loopback is open to every local process and web page; only this
+              // server reads the token the hub prints.
+              "--require-token",
               "--hide-sidebar",
               "--hide-boot-device",
               ...hubPlatformArguments(hostPlatform),
@@ -702,8 +747,8 @@ export const make = Effect.fn("LocalDeviceHost.make")(function* () {
           ),
         );
       const startedAtMillis = yield* Clock.currentTimeMillis;
-      const hub: HubProcess = { child, scope, origin, startedAtMillis, nodePath };
-      yield* Effect.forkIn(observeHubOutput(hub), scope);
+      const announced = yield* Deferred.make<string>();
+      yield* Effect.forkIn(observeHubOutput(child, announced), scope);
       yield* waitForHttpReady({
         baseUrl: origin,
         path: "/readyz",
@@ -715,21 +760,47 @@ export const make = Effect.fn("LocalDeviceHost.make")(function* () {
             cause: info.cause,
           }),
       }).pipe(Effect.provideService(HttpClient.HttpClient, httpClient));
+      // The hub prints its link as it starts listening, so this rarely waits.
+      const token = yield* Deferred.await(announced).pipe(
+        Effect.timeoutOrElse({
+          duration: Duration.millis(HUB_READY_TIMEOUT_MS),
+          orElse: () =>
+            Effect.fail(
+              new DeviceHost.DeviceHostError({
+                hostId,
+                step: "reading the device hub's session token",
+                cause: new Error("The device hub did not print its session token."),
+              }),
+            ),
+        }),
+      );
+      const hub: HubProcess = { child, scope, origin, token, startedAtMillis, nodePath };
       yield* recordHub(hub, hubTool);
       yield* Effect.logInfo("Device hub started", { pid: Number(child.pid), port });
       return hub;
     }).pipe(Effect.onError(() => Scope.close(scope, Exit.void).pipe(Effect.ignore)));
   });
 
-  const observeHubOutput = (hub: HubProcess) =>
-    hub.child.all.pipe(
+  /** Logs the hub's output with its token blanked, and hands over the first token it prints. */
+  const observeHubOutput = (
+    child: ChildProcessSpawner.ChildProcessHandle,
+    announced: Deferred.Deferred<string>,
+  ) =>
+    child.all.pipe(
       Stream.decodeText(),
       Stream.splitLines,
       Stream.map((line) => line.trim()),
       Stream.filter((line) => line.length > 0),
-      Stream.runForEach((line) =>
-        Effect.logDebug("Device hub output", { pid: Number(hub.child.pid), output: line }),
-      ),
+      Stream.runForEach((line) => {
+        const token = readHubToken(line);
+        return Effect.andThen(
+          token === undefined ? Effect.void : Deferred.succeed(announced, token),
+          Effect.logDebug("Device hub output", {
+            pid: Number(child.pid),
+            output: redactHubToken(line),
+          }),
+        );
+      }),
       Effect.ignoreCause,
     );
 
@@ -942,7 +1013,10 @@ export const make = Effect.fn("LocalDeviceHost.make")(function* () {
       if (alive) return running;
       yield* Ref.set(runningRef, null);
     }
-    const nodePath = yield* resolveNodeExecutable("Local device support", hostEnvironment).pipe(
+    // A hub that starts now runs with the SDK folder chosen since the last start.
+    yield* resolveSdk;
+    // Node comes from the machine's own PATH, never from a folder chosen in settings.
+    const nodePath = yield* resolveNodeExecutable("Local device support", environment).pipe(
       Effect.provideService(FileSystem.FileSystem, fs),
       Effect.provideService(Path.Path, path),
       Effect.provideService(HostProcessPlatform, hostPlatform),
@@ -1123,10 +1197,14 @@ export const make = Effect.fn("LocalDeviceHost.make")(function* () {
       );
 
   const toReady = (running: RunningHost): DeviceHost.DeviceHostReady => ({
-    hub: { origin: running.hub.origin } satisfies DeviceHost.DeviceHubEndpoint,
+    hub: {
+      origin: running.hub.origin,
+      token: running.hub.token,
+    } satisfies DeviceHost.DeviceHubEndpoint,
     devices: makeDeviceHubOperations({
       hostId,
       origin: running.hub.origin,
+      token: running.hub.token,
       http: httpClient,
       run,
       androidAvailable: platformAvailability("android").pipe(

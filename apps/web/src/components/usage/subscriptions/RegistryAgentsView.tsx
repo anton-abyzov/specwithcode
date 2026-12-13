@@ -230,7 +230,7 @@ export function RegistryAgentsView({
           Agents and models
         </h3>
         <span className="text-xs text-muted-foreground">
-          Last {AGENT_DAYS} days · turns SpecWithCode recorded
+          Last {AGENT_DAYS} days · turns Persi recorded
         </span>
       </div>
       {view === null || (loading && view.turns === 0) ? (

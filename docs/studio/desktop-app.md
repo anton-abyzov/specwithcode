@@ -4,9 +4,9 @@ The desktop app wraps the same web UI as the browser workbench in an Electron
 shell, so every browser feature is available on desktop. macOS is the first
 target; Windows builds from the same code as an unsigned x64 installer.
 
-## One server per SpecWithCode home
+## One server per Persi home
 
-The desktop never runs a second server on data another SpecWithCode process owns.
+The desktop never runs a second server on data another Persi process owns.
 On launch it looks for a live server, in this order:
 
 1. Its own home: `STUDIO_HOME`, or `~/.specwithcode` by default (a legacy
@@ -127,12 +127,12 @@ provisioning profile.
 These follow [security.md](security.md) where it covers the desktop:
 
 - The embedded server stays on loopback. Reach other devices through
-  SpecWithCode Connect (**Settings → Machines → SpecWithCode Connect**), not
+  Persi Connect (**Settings → Machines → Persi Connect**), not
   the `0.0.0.0` exposure mode. Tailscale Serve is optional, as a direct
   route tried first for worker delegation and folder copy.
 - The connection catalog is encrypted with the OS secure store (Keychain on
-  macOS) and kept in the SpecWithCode state folder, never in web storage.
+  macOS) and kept in the Persi state folder, never in web storage.
 - The CLIProxyAPI management key and provider tokens stay server-side; the
   renderer never receives them.
 - Telemetry stays off. Self-update is on by default and
-  reads only SpecWithCode's own releases; see [updates.md](updates.md).
+  reads only Persi's own releases; see [updates.md](updates.md).

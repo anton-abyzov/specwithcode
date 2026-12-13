@@ -1,8 +1,8 @@
 // @effect-diagnostics nodeBuiltinImport:off globalDate:off globalTimers:off -- the pairing file and the relay are plain Node, shared with tests.
 /**
- * The SpecWithCode Browser extension on this machine: the pairing code, the
+ * The Persi Browser extension on this machine: the pairing code, the
  * loopback WebSocket route every paired Chrome profile keeps open, the
- * Settings › Chrome RPCs, and the hub the `chrome_*` MCP tools drive.
+ * Settings › Machines › Chrome RPCs, and the hub the `chrome_*` MCP tools drive.
  */
 import { teamRulesToolOff, teamRulesToolRefusal } from "@specweave-studio/shared/teamRules";
 import { HostProcessPlatform } from "@specweave-studio/shared/hostProcess";
@@ -15,6 +15,7 @@ import {
   type BrowserExtensionPairing,
   type BrowserExtensionPeer,
   type BrowserExtensionStatus,
+  BrowserSignInError,
   WS_METHODS,
   WsBrowserExtensionRpcGroup,
   AuthAccessWriteScope,
@@ -22,6 +23,7 @@ import {
 } from "@specweave-studio/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
@@ -39,7 +41,15 @@ import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import { RpcInstrumentation } from "../observability/RpcInstrumentation.ts";
 import { EXTENSION_VERSION } from "./extensionVersion.generated.ts";
 import { chromeInstalled } from "../browserBridge/chromeBridgeFacts.ts";
-import { BrowserRelayHub, type RelaySocket } from "./relayHub.ts";
+import {
+  BrowserRelayError,
+  BrowserRelayHub,
+  type RelayLifecycleEvent,
+  type RelaySocket,
+} from "./relayHub.ts";
+import { SignInRequests } from "./signInRequests.ts";
+import { makeUploadPathCheck, type UploadPathCheck } from "./uploadPaths.ts";
+import { agentProtectedPathsForConfig } from "../provider/AgentProtectedPaths.ts";
 import {
   BROWSER_EXTENSION_DIR,
   PAIRING_FILE,
@@ -82,7 +92,7 @@ export function relayOriginExtensionId(origin: string | undefined): string | nul
  * open the relay: a loopback peer, exactly the store's origin, and no proxy in
  * between (a tunnel or `tailscale serve` also arrives from loopback but adds
  * forwarding headers). `allowHandLoaded` (the developer switch in Settings ›
- * Chrome) also admits a copy loaded by hand under any extension id.
+ * Machines › Chrome) also admits a copy loaded by hand under any extension id.
  *
  * This is a gate for browsers, not proof of who is calling: a local program
  * can send any `Origin`. The pairing token the hub checks in the first frame
@@ -260,7 +270,7 @@ export interface BrowserExtensionShape {
   readonly check: () => Promise<BrowserExtensionCheck>;
   /**
    * Whether another machine's grant may use this Chrome. The first request
-   * is recorded as pending for the owner to answer in Settings › Chrome.
+   * is recorded as pending for the owner to answer in Settings › Machines › Chrome.
    */
   readonly peerAccess: (input: {
     readonly id: string;
@@ -272,6 +282,8 @@ export interface BrowserExtensionShape {
   readonly peerState: (id: string) => BrowserExtensionPeer["state"] | undefined;
   /** The owner's answer; taking access back also lets go of that machine's tabs. */
   readonly answerPeer: (id: string, allow: boolean) => Promise<void>;
+  /** Sign-ins a person does here from another device (1488). */
+  readonly signIn: SignInRequests;
 }
 
 export class BrowserExtension extends Context.Service<BrowserExtension, BrowserExtensionShape>()(
@@ -286,6 +298,10 @@ export function makeBrowserExtension(options: {
   readonly allowHandLoaded?: () => boolean;
   /** Whether Google Chrome is installed; undefined where it is not checked, the default. */
   readonly chromeInstalled?: () => boolean | undefined;
+  /** Structured lifecycle hook for relay connection diagnostics. */
+  readonly onLifecycleEvent?: (event: RelayLifecycleEvent) => void;
+  /** The credential-store check `chrome_upload` runs; without it uploads are refused. */
+  readonly uploadPathCheck?: UploadPathCheck;
 }): BrowserExtensionShape {
   const readChromeInstalled = options.chromeInstalled ?? (() => undefined);
   const dir = NodePath.join(options.stateDir, BROWSER_EXTENSION_DIR);
@@ -309,6 +325,10 @@ export function makeBrowserExtension(options: {
     },
     machineName: () => machine,
     onUnpaired: () => store.markUnpaired(),
+    ...(options.onLifecycleEvent === undefined
+      ? {}
+      : { onLifecycleEvent: options.onLifecycleEvent }),
+    ...(options.uploadPathCheck === undefined ? {} : { uploadPathCheck: options.uploadPathCheck }),
     ...(options.allowHandLoaded === undefined
       ? {}
       : {
@@ -325,7 +345,7 @@ export function makeBrowserExtension(options: {
         state: "not_connected",
         profiles: [],
         message:
-          "No Chrome profile is paired and connected. Open Chrome, click the SpecWithCode icon and paste the pairing code.",
+          "No Chrome profile is paired and connected. Open Chrome, click the Persi icon and paste the pairing code.",
         checkedAt,
       };
     const results = await Promise.all(
@@ -337,7 +357,13 @@ export function makeBrowserExtension(options: {
             id: profile.id,
             label: profile.label,
             ok: true,
-            tabCount: Array.isArray(tabs) ? tabs.length : 0,
+            // A tab held for a person's sign-in is not counted (1488).
+            tabCount: Array.isArray(tabs)
+              ? tabs.filter((tab) => {
+                  const id = (tab as { id?: unknown } | null)?.id;
+                  return typeof id !== "number" || !hub.heldForPerson(profile, id);
+                }).length
+              : 0,
             roundTripMs: Date.now() - started,
           };
         } catch (error) {
@@ -359,9 +385,12 @@ export function makeBrowserExtension(options: {
     };
   };
 
+  const signIn = new SignInRequests(hub);
+
   return {
     hub,
     relayUrl,
+    signIn,
     pairing: (reset) => {
       const token = reset ? store.reset() : store.read();
       if (reset) hub.disconnectAll("pairing code reset");
@@ -380,6 +409,7 @@ export function makeBrowserExtension(options: {
         id,
         machine: record.machine,
         label: record.label,
+        environmentId: record.environmentId,
         state: record.state,
         requestedAt: record.requestedAt,
       })),
@@ -426,13 +456,30 @@ export const layer = Layer.effect(
     );
     // Chrome is looked for on macOS only; elsewhere the row does not claim it is missing.
     const platform = yield* HostProcessPlatform;
+    const runLogSync = Effect.runSyncWith(yield* Effect.context<never>());
+    const logLifecycleEvent = (event: RelayLifecycleEvent) => {
+      if (event.kind === "rejected" || event.kind === "replaced") {
+        runLogSync(Effect.logWarning("browser relay lifecycle", event));
+      } else {
+        runLogSync(Effect.logInfo("browser relay lifecycle", event));
+      }
+    };
+    // chrome_upload hands host files to a page, so the app's credential stores
+    // are refused there as in preview_upload.
+    const uploadPathCheck = makeUploadPathCheck(
+      yield* FileSystem.FileSystem,
+      agentProtectedPathsForConfig(config, NodePath),
+      Effect.runPromiseWith(yield* Effect.context<never>()),
+    );
     const extension = makeBrowserExtension({
       stateDir: config.stateDir,
       port: config.port,
       machineName: label,
+      uploadPathCheck,
       allowHandLoaded: () => allowHandLoaded,
       chromeInstalled: () =>
         platform === "darwin" ? chromeInstalled(NodeOS.homedir()) : undefined,
+      onLifecycleEvent: logLifecycleEvent,
     });
     // Turning the switch off closes hand-loaded copies at once; the relay refuses their return.
     yield* changes.pipe(
@@ -457,6 +504,8 @@ export const layer = Layer.effect(
         }
       }),
     ).pipe(Effect.forkScoped);
+    // Views open at shutdown end as cancelled and their tabs close.
+    yield* Effect.addFinalizer(() => Effect.promise(() => extension.signIn.dispose()));
     return extension;
   }),
 );
@@ -512,6 +561,7 @@ const relayHandler = (
         });
         // The extension says why it closed ("unpaired" from its popup) in the close frame.
         let closeReason: string | undefined;
+        let closeCode: number | undefined;
         const decoder = new TextDecoder();
         const send = Effect.forever(
           Queue.take(outgoing).pipe(
@@ -536,12 +586,15 @@ const relayHandler = (
         ).pipe(
           Effect.tapError((error) =>
             Effect.sync(() => {
-              if (error.reason._tag === "SocketCloseError") closeReason = error.reason.closeReason;
+              if (error.reason._tag === "SocketCloseError") {
+                closeReason = error.reason.closeReason;
+                closeCode = error.reason.code;
+              }
             }),
           ),
         );
         return yield* Effect.raceFirst(send, receive).pipe(
-          Effect.ensuring(Effect.sync(() => session.closed(closeReason))),
+          Effect.ensuring(Effect.sync(() => session.closed(closeReason, closeCode))),
         );
       }),
     ).pipe(Effect.orElseSucceed(() => HttpServerResponse.empty()));
@@ -555,7 +608,27 @@ export const routeLayer = HttpRouter.use((router) =>
   }),
 );
 
-// ── Settings › Chrome RPCs ──────────────────────────────────────────────────
+// ── Settings › Machines › Chrome RPCs ──────────────────────────────────────────────────
+
+/** The sign-in view's answers; its errors never carry what the person typed. */
+export const signInError = (error: unknown): BrowserSignInError => {
+  if (!(error instanceof BrowserRelayError))
+    return new BrowserSignInError({ code: "failed", reason: "Chrome did not answer. Try again." });
+  const code =
+    error.code === "not_connected"
+      ? "not_connected"
+      : error.code === "tab_in_use"
+        ? "already_open"
+        : /changed since the frame|keeps changing/.test(error.message)
+          ? "page_changed"
+          : /has ended|does not exist/.test(error.message)
+            ? "ended"
+            : "invalid_request";
+  return new BrowserSignInError({ code, reason: error.message.slice(0, 300) });
+};
+
+const signInCall = <A>(run: () => Promise<A>) =>
+  Effect.tryPromise({ try: run, catch: signInError });
 
 export const layerRpcHandlers = WsBrowserExtensionRpcGroup.middleware(RpcInstrumentation).toLayer(
   Effect.gen(function* () {
@@ -598,6 +671,20 @@ export const layerRpcHandlers = WsBrowserExtensionRpcGroup.middleware(RpcInstrum
         Effect.promise(async () => {
           await extension.answerPeer(payload.id, payload.allow);
           return extension.status();
+        }),
+      [WS_METHODS.browserSignInStart]: (payload) =>
+        signInCall(() => extension.signIn.start(payload.requestId, payload.viewerKey)),
+      [WS_METHODS.browserSignInFrame]: (payload) =>
+        signInCall(() => extension.signIn.frame(payload.viewId)),
+      [WS_METHODS.browserSignInInput]: (payload) =>
+        signInCall(async () => {
+          await extension.signIn.input(payload.viewId, payload.token, payload.input);
+          return {};
+        }),
+      [WS_METHODS.browserSignInEnd]: (payload) =>
+        signInCall(async () => {
+          await extension.signIn.end(payload.viewId, payload.end, payload.token);
+          return {};
         }),
     };
   }),

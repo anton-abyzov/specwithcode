@@ -121,7 +121,7 @@ export function resolveProjectPathForDispatch(value: string, cwd?: string | null
   );
 }
 
-export function findProjectByPath<T extends { workspaceRoot?: string; cwd?: string }>(
+export function findProjectByPath<T extends { workspaceRoot?: string | null; cwd?: string | null }>(
   projects: ReadonlyArray<T>,
   candidatePath: string,
 ): T | undefined {
@@ -135,13 +135,18 @@ export function findProjectByPath<T extends { workspaceRoot?: string; cwd?: stri
   });
 }
 
-/** Whether a project is its environment's Scratch project (`ServerConfig.scratchWorkspaceRoot`). */
+/**
+ * Whether a project is its environment's Scratch project: its server says so, or its folder is
+ * `ServerConfig.scratchWorkspaceRoot` (older servers send only that).
+ */
 export function isScratchProject(
-  project: { readonly workspaceRoot: string },
+  project: { readonly workspaceRoot: string | null; readonly scratch?: boolean | undefined },
   scratchWorkspaceRoot: string | null | undefined,
 ): boolean {
   return (
-    scratchWorkspaceRoot != null && findProjectByPath([project], scratchWorkspaceRoot) !== undefined
+    project.scratch === true ||
+    (scratchWorkspaceRoot != null &&
+      findProjectByPath([project], scratchWorkspaceRoot) !== undefined)
   );
 }
 

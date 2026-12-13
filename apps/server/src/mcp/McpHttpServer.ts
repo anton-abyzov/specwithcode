@@ -8,6 +8,8 @@ import { ProjectConnectionsToolkit } from "./toolkits/projectConnections/tools.t
 import { GoogleToolkit } from "./toolkits/google/tools.ts";
 import { TEAM_RULES_REFUSED_HEADER } from "@specweave-studio/contracts";
 import * as GoogleHandlers from "./toolkits/google/handlers.ts";
+import { SlackToolkit } from "./toolkits/slack/tools.ts";
+import * as SlackHandlers from "./toolkits/slack/handlers.ts";
 import * as ProjectConnectionsHandlers from "./toolkits/projectConnections/handlers.ts";
 import { ProjectPlanToolkit } from "./toolkits/projectPlan/tools.ts";
 import * as ProjectPlanHandlers from "./toolkits/projectPlan/handlers.ts";
@@ -46,10 +48,15 @@ import * as DesignSystems from "../design/systems/adapters.ts";
 import { DesignSystemsToolkit } from "./toolkits/designSystems/tools.ts";
 import * as DesignSystemsHandlers from "./toolkits/designSystems/handlers.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
+import * as ProcessRunner from "../processRunner.ts";
 import { advertisedJsonSchema, compactJsonSchema } from "./advertisedJsonSchema.ts";
 import * as ConnectDeviceTrust from "../fleet/ConnectDeviceTrust.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
 import * as McpToolAccess from "./McpToolAccess.ts";
+import { toolMeta } from "./McpToolMeta.ts";
+import * as McpToolVisibility from "./McpToolVisibility.ts";
+import { SpecweaveToolkit } from "./toolkits/specweave/tools.ts";
+import * as SpecweaveHandlers from "./toolkits/specweave/handlers.ts";
 import * as OrchestratorMcpService from "./OrchestratorMcpService.ts";
 import { PreviewControlsToolkit } from "./toolkits/previewControls/tools.ts";
 import * as PreviewControlsHandlers from "./toolkits/previewControls/handlers.ts";
@@ -61,6 +68,8 @@ import { ProjectKnowledgeToolkit } from "./toolkits/projectKnowledge/tools.ts";
 import * as ProjectKnowledgeHandlers from "./toolkits/projectKnowledge/handlers.ts";
 import { OfficeToolkit } from "./toolkits/office/tools.ts";
 import * as OfficeHandlers from "./toolkits/office/handlers.ts";
+import { FormToolkit } from "./toolkits/office/form.ts";
+import * as FormHandlers from "./toolkits/office/formHandlers.ts";
 import { WhiteboardToolkit } from "./toolkits/office/whiteboard.ts";
 import * as WhiteboardHandlers from "./toolkits/office/whiteboardHandlers.ts";
 import * as DocumentTools from "./toolkits/office/document.ts";
@@ -128,7 +137,7 @@ const mcpResourceMetadataUrl = (request: HttpServerRequest.HttpServerRequest) =>
   );
 
 /**
- * Agents SpecWithCode launched carry a registry token and must never be sent into
+ * Agents Persi launched carry a registry token and must never be sent into
  * an OAuth flow when it dies: they cannot open a browser, and a sign-in
  * would mint a credential that outlives their session. Only a request that
  * does not look like a provider token is pointed at the OAuth metadata.
@@ -155,10 +164,10 @@ const unauthorized = (input: {
     {
       error: "invalid_mcp_credential",
       message: input.reapprovalRequired
-        ? "Approve this device again in SpecWithCode. Create a new pairing code on the receiving machine and sign in again."
+        ? "Approve this device again in Persi. Create a new pairing code on the receiving machine and sign in again."
         : !input.presentedToken || input.offerOAuth
-          ? "A valid SpecWithCode MCP credential is required."
-          : "This SpecWithCode MCP credential is no longer valid (its thread was archived, deleted or idle too long). Send another message in the thread to reconnect.",
+          ? "A valid Persi MCP credential is required."
+          : "This Persi MCP credential is no longer valid (its thread was archived, deleted or idle too long). Send another message in the thread to reconnect.",
     },
     {
       status: 401,
@@ -350,6 +359,7 @@ const looksLikeProviderToken = (token: string) => token.length > 0 && !token.inc
 const makeMcpAuthMiddleware = Effect.gen(function* () {
   const registry = yield* McpSessionRegistry.McpSessionRegistry;
   const clients = yield* Effect.serviceOption(McpClientAuthenticator);
+  const filterToolList = yield* McpToolVisibility.makeToolListFilter;
   const authenticateRequest = Effect.fn("McpHttpServer.authenticateRequest")(function* (
     request: HttpServerRequest.HttpServerRequest,
   ) {
@@ -359,7 +369,7 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
         ? authorization.slice("Bearer ".length).trim()
         : "";
     // A proof-bound grant (another machine reaching this one over
-    // SpecWithCode Connect). Never a provider token, so only OAuth clients
+    // Persi Connect). Never a provider token, so only OAuth clients
     // can answer it; the authenticator checks the proof.
     const dpopToken =
       authorization?.startsWith("DPoP ") === true ? authorization.slice("DPoP ".length).trim() : "";
@@ -420,6 +430,15 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
   // the current span with the raw arguments. The HTTP server span covers it.
   return Effect.fnUntraced(function* (httpEffect) {
     const request = yield* HttpServerRequest.HttpServerRequest;
+    // No browser page is an MCP client here: a request with an Origin is a
+    // page trying its luck (or a rebound DNS name), refused before credentials
+    // are looked at. Agents and CLIs send no Origin.
+    if (request.headers.origin !== undefined) {
+      return HttpServerResponse.jsonUnsafe(
+        { error: "forbidden_origin", message: "Browser pages may not call this MCP server." },
+        { status: 403, headers: { "cache-control": "no-store" } },
+      );
+    }
     const admitted = yield* authenticateRequest(request);
     if (HttpServerResponse.isHttpServerResponse(admitted)) return admitted;
     // Only after sign-in, so an unknown caller never makes this server buffer
@@ -432,6 +451,8 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
       // The device a client acts for; tools also read it off the invocation (1327).
       Effect.provideService(ConnectDeviceTrust.RequestDevice, admitted.client?.deviceKey ?? null),
       Effect.map(normalizeMcpHttpResponse),
+      // Per-caller tool lists (1483): the SpecWeave tools only where `.specweave/` is.
+      Effect.flatMap((response) => filterToolList(bounded, admitted, response)),
     );
   }) satisfies McpAuthMiddleware;
 }).pipe(Effect.withSpan("McpHttpServer.makeAuthMiddleware"));
@@ -1189,6 +1210,24 @@ const withToolSpans = <A, E, R>(registration: Effect.Effect<A, E, R>) =>
     return yield* registration.pipe(Effect.provideService(McpServer.McpServer, tracingServer));
   });
 
+/** Each tool's `_meta` (`McpToolMeta`, 1483); a tool with none is added as it is. */
+const withToolMeta = <A, E, R>(registration: Effect.Effect<A, E, R>) =>
+  Effect.gen(function* () {
+    const server = yield* McpServer.McpServer;
+    const metaServer = McpServer.McpServer.of({
+      ...server,
+      addTool: (options) => {
+        const meta = toolMeta(options.tool.name);
+        if (Object.keys(meta).length === 0) return server.addTool(options);
+        return server.addTool({
+          ...options,
+          tool: new McpSchema.Tool({ ...options.tool, _meta: { ...options.tool._meta, ...meta } }),
+        });
+      },
+    });
+    return yield* registration.pipe(Effect.provideService(McpServer.McpServer, metaServer));
+  });
+
 /**
  * `McpServer.toolkit` for handlers that declared their access (see
  * `McpToolAccess`). Every toolkit on `/mcp` registers through this.
@@ -1200,8 +1239,12 @@ export const toolkitRegistration = <Tools extends Record<string, Tool.Any>, EX, 
 ) =>
   Layer.effectDiscard(
     withToolSpans(
-      withAdvertisedSchemas(
-        McpServer.registerToolkit(inputDecoding === "json" ? decodeAsAdvertised(toolkit) : toolkit),
+      withToolMeta(
+        withAdvertisedSchemas(
+          McpServer.registerToolkit(
+            inputDecoding === "json" ? decodeAsAdvertised(toolkit) : toolkit,
+          ),
+        ),
       ),
     ),
   ).pipe(
@@ -1214,7 +1257,7 @@ const imageToolRegistration = <Tools extends Record<string, Tool.Any>, A, E, R, 
   register: Effect.Effect<A, E, R>,
   handlers: McpToolAccess.HandlersLayer<Tools, EX, RX>,
 ) =>
-  Layer.effectDiscard(withToolSpans(register)).pipe(
+  Layer.effectDiscard(withToolSpans(withToolMeta(register))).pipe(
     Layer.provide(McpToolAccess.HandlersLayer.layer(handlers)),
   );
 
@@ -1336,11 +1379,17 @@ export const layer = Layer.mergeAll(
   toolkitRegistration(ResetAnnouncementToolkit, ResetAnnouncementHandlers.layer),
   toolkitRegistration(OfficeToolkit, OfficeHandlers.layer),
   toolkitRegistration(WhiteboardToolkit, WhiteboardHandlers.layer),
+  toolkitRegistration(FormToolkit, FormHandlers.layer),
   toolkitRegistration(DocumentTools.DocumentToolkit, DocumentTools.layer),
   toolkitRegistration(CoordinatorMessageToolkit, CoordinatorMessageHandlers.layer),
   toolkitRegistration(ProjectPlanToolkit, ProjectPlanHandlers.layer),
   toolkitRegistration(ProjectConnectionsToolkit, ProjectConnectionsHandlers.layer),
   toolkitRegistration(GoogleToolkit, GoogleHandlers.layer),
+  toolkitRegistration(SlackToolkit, SlackHandlers.layer),
+  // The runner is not a server-wide service, and registerToolkit's type does not ask for it.
+  toolkitRegistration(SpecweaveToolkit, SpecweaveHandlers.layer).pipe(
+    Layer.provide(ProcessRunner.layer),
+  ),
   layerEnvironmentRegistration,
   layerPreviewControlsRegistration,
   layerWorktreeToolkitRegistration,

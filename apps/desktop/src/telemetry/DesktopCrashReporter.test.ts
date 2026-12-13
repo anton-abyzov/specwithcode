@@ -37,7 +37,7 @@ function makeTempHome(settings?: unknown): string {
 function layerElectronApp(listeners: Map<string, Listener>) {
   return Layer.succeed(ElectronApp.ElectronApp, {
     metadata: Effect.die("unexpected metadata read"),
-    name: Effect.succeed("SpecWithCode"),
+    name: Effect.succeed("Persi"),
     systemLocale: Effect.succeed("en-US"),
     whenReady: Effect.void,
     quit: Effect.void,
@@ -341,16 +341,6 @@ describe("DesktopCrashReporter", () => {
       hooks.emit("unhandledRejection", new Error("nobody caught me"));
       const request = yield* Queue.take(sent);
       assert.strictEqual(request.report.kind, "unhandled_rejection");
-    }).pipe(Effect.scoped),
-  );
-
-  it.effect("sends a self test report when asked", () =>
-    Effect.gen(function* () {
-      const home = makeTempHome();
-      const { sent } = yield* setup({ home, env: { STUDIO_CRASH_REPORT_SELF_TEST: "1" } });
-      yield* TestClock.adjust("4 seconds");
-      const request = yield* Queue.take(sent);
-      assert.strictEqual(request.report.kind, "test");
     }).pipe(Effect.scoped),
   );
 });

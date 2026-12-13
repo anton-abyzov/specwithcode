@@ -135,6 +135,10 @@ export const workGrantsSnapshot = (input: {
     // A grant minted here but not used yet gets its policy now, so it can be seen and edited.
     for (const coordinator of new Set(sessions.map((entry) => entry.coordinator)))
       yield* grants.forCoordinator(coordinator);
+    // An old wrong-owner policy may exist with no live worker session. Normalize
+    // every management pairing as a complete owner grant before the snapshot reaches UI.
+    for (const coordinator of yield* grants.managers)
+      yield* grants.forCoordinator(EnvironmentId.make(coordinator));
     const policies = yield* grants.policies;
     const origins = yield* grants.origins;
     const threads = yield* ThreadManagement.ThreadManagementService;

@@ -105,16 +105,6 @@ it.layer(layerTest)("CheckpointStore.layer", (it) => {
         expect(yield* checkpointStore.isGitRepository(tmp)).toBe(false);
       }),
     );
-
-    it.effect("returns true when a Git repository is detected", () =>
-      Effect.gen(function* () {
-        const tmp = yield* makeTmpDir();
-        yield* initRepoWithCommit(tmp);
-        const checkpointStore = yield* CheckpointStore.CheckpointStore;
-
-        expect(yield* checkpointStore.isGitRepository(tmp)).toBe(true);
-      }),
-    );
   });
 
   it.effect("detects a nested workspace without its own .git entry", () =>

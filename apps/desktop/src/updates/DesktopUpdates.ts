@@ -60,6 +60,7 @@ import {
   DesktopUpdateUnexpectedActionError,
 } from "./desktopUpdateErrors.ts";
 import {
+  isDowngrade,
   isNewerRelease,
   newestRelease,
   readPendingAppDownload,
@@ -73,7 +74,10 @@ import { getAutoUpdateDisabledReason, isUpstreamUpdateFeed } from "./updateFeedG
 import { normalizeDesktopUpdateReleaseNotes } from "./releaseNotes.ts";
 import { runningInstallReplaced } from "./replacedInstall.ts";
 import { markRestartStep, markRestartStepFromNow } from "./restartTrace.ts";
-import { resolveDefaultDesktopUpdateChannel } from "./updateChannels.ts";
+import {
+  resolveDefaultDesktopUpdateChannel,
+  resolveDesktopUpdateChannel,
+} from "./updateChannels.ts";
 import {
   describeUpdateNotice,
   type DesktopUpdateNotice,
@@ -109,7 +113,7 @@ const DOWNLOAD_STALL_LIMIT = Duration.minutes(30);
 const SQUIRREL_STAGE_WAIT_POLLS = 240;
 const SQUIRREL_STAGE_POLL = Duration.millis(500);
 const INSTALL_NOT_STAGED = "macOS did not prepare the update. Try restarting to update again.";
-const INSTALL_DID_NOT_QUIT = "SpecWithCode did not restart to install the update.";
+const INSTALL_DID_NOT_QUIT = "Persi did not restart to install the update.";
 // A quitAndInstall that really quits starts the app's quit at once (Electron
 // emits before-quit-for-update, then before-quit). No quit begun by then, it
 // did nothing, as when Squirrel.Mac lost its staged bundle.
@@ -122,7 +126,7 @@ export const STALE_CHECK_MIN_AGE_MS = 10 * 60 * 1000;
 // While checks keep failing (offline, feed errors), those re-checks still wait
 // this long after the last attempt instead of firing on every focus.
 const STALE_RETRY_MIN_AGE_MS = 5 * 60 * 1000;
-// Opening Settings > General, where the version row is, checks when the last
+// Opening Settings > App > General, where the version row is, checks when the last
 // check is older than this, so the row never shows an old "Up to date".
 export const SETTINGS_CHECK_MIN_AGE_MS = 60 * 1000;
 
@@ -475,17 +479,16 @@ export const make = Effect.gen(function* () {
     channel: DesktopUpdateChannel,
   ) {
     yield* Effect.annotateCurrentSpan({ channel });
+    // One release channel: `nightly` is a developer build only, and nothing ever downgrades.
     const allowsPrerelease = channel === "nightly";
-    // Insiders builds ship `latest` manifests (docs/studio/release-train.md); the track only
-    // decides which releases count, through allowPrerelease and resolveUpdateFeed.
     yield* electronUpdater.setChannel("latest");
     yield* electronUpdater.setAllowPrerelease(allowsPrerelease);
-    yield* electronUpdater.setAllowDowngrade(allowsPrerelease);
+    yield* electronUpdater.setAllowDowngrade(false);
     yield* electronUpdater.setFullChangelog(allowsPrerelease);
     yield* logUpdaterInfo("using update channel", {
       channel,
       allowPrerelease: allowsPrerelease,
-      allowDowngrade: allowsPrerelease,
+      allowDowngrade: false,
       fullChangelog: allowsPrerelease,
     });
   });
@@ -502,14 +505,12 @@ export const make = Effect.gen(function* () {
     const { provider, owner, repo } = appUpdateYmlConfig.value;
     if (provider !== "github" || !owner || !repo) return;
     const token = isDebPackage ? null : yield* Effect.promise(() => updateTokenResolver.resolve());
-    const { channel } = yield* Ref.get(updateStateRef);
     const { platform, runtimeInfo } = environment;
     const { feed, fallbackTag } = yield* Effect.promise(() =>
       resolveUpdateFeed({
         owner,
         repo,
         token,
-        channel,
         platform,
         arch: runtimeInfo.appArch,
         isDebPackage,
@@ -891,6 +892,84 @@ export const make = Effect.gen(function* () {
       Effect.withSpan("desktop.updates.stageForInstall"),
     );
 
+  // The updater's quit skips the app's own shutdown and waits on every window. Work that holds a
+  // window only its owner closes is brought to rest and held there by the install attempt, which
+  // lets go of it on every way the attempt ends without a quit: refusal, recovery, interruption.
+  let quitHolds: {
+    readonly attempt: number;
+    readonly holds: Array<DesktopState.UpdateQuitHold>;
+    /** Aborted when the attempt lets go: a guard still bringing its work to rest gives up too. */
+    readonly abort: AbortController;
+  } | null = null;
+  /** Lets go of the holds of `attempt` (of whichever attempt holds them when omitted). */
+  const releaseQuitHolds = (attempt?: number) =>
+    Effect.sync(() => {
+      if (quitHolds === null || (attempt !== undefined && quitHolds.attempt !== attempt)) return;
+      const { holds, abort } = quitHolds;
+      quitHolds = null;
+      abort.abort();
+      for (const hold of holds) {
+        try {
+          hold.release();
+        } catch {
+          // A hold that cannot let go is its owner's to report.
+        }
+      }
+    });
+  /** True when every guard holds its work at rest for `attempt`, which then owns those holds. */
+  const quietForUpdateQuit = (attempt: number) =>
+    Effect.gen(function* () {
+      // One attempt holds at a time: whatever an older one still holds goes first.
+      yield* releaseQuitHolds();
+      const holds: Array<DesktopState.UpdateQuitHold> = [];
+      const abort = new AbortController();
+      quitHolds = { attempt, holds, abort };
+      for (const guard of yield* Ref.get(desktopState.updateQuitGuards)) {
+        // Interrupted, or let go by recovery, while this guard works: it gives up what it took,
+        // also when its hold was already on its way back (the guard keeps listening).
+        const hold = yield* Effect.promise((signal) =>
+          guard.quiet(AbortSignal.any([signal, abort.signal])).catch(() => null),
+        );
+        // Recovery or a newer attempt took over while this guard was quieting.
+        if (quitHolds?.attempt !== attempt) {
+          hold?.release();
+          return false;
+        }
+        if (hold === null) {
+          yield* releaseQuitHolds(attempt);
+          return false;
+        }
+        holds.push(hold);
+      }
+      return true;
+    });
+  /** Right before the quit: false when a hold lost its work's rest, or this attempt its holds. */
+  const commitQuitHolds = (attempt: number) =>
+    Effect.sync(() => {
+      if (quitHolds?.attempt !== attempt) return false;
+      return quitHolds.holds.every((hold) => {
+        try {
+          return hold.commit();
+        } catch {
+          return false;
+        }
+      });
+    });
+  /**
+   * Whether `attempt` still owns the install: its reservation and its holds. Recovery takes both;
+   * a later attempt takes the reservation. The action carries no attempt, so the counter does.
+   */
+  const ownsInstall = (attempt: number) =>
+    Ref.get(activeUpdateActionRef).pipe(
+      Effect.map(
+        (active) =>
+          attempt === installAttempt &&
+          quitHolds?.attempt === attempt &&
+          Option.isSome(active) &&
+          active.value === "install",
+      ),
+    );
+
   const recoverFailedInstall = Effect.fn("desktop.updates.recoverFailedInstall")(function* (
     message: string,
   ) {
@@ -906,6 +985,7 @@ export const make = Effect.gen(function* () {
     // bring a window back, and a later quit is the app's own, in order.
     yield* Ref.set(desktopState.shutdownBegun, false);
     yield* Ref.set(desktopState.updaterQuitAllowed, false);
+    yield* releaseQuitHolds();
     yield* removeUpdateRestartMarker;
     yield* removeInstallAttempt;
     const failedVersion = (yield* Ref.get(updateStateRef)).downloadedVersion;
@@ -1043,6 +1123,31 @@ export const make = Effect.gen(function* () {
             ? recoverStalledInstall.pipe(Effect.ensuring(afterFailure))
             : Effect.void,
         );
+        // Everything this attempt took before the quit, let go of on every way it ends without
+        // one: its holds, and its reservation and markers while no later attempt owns the updater.
+        let wroteMarkers = false;
+        // Set once the attempt handed over to shutdown (`quitting`): from there the interrupt
+        // reset and the watchdog own the cleanup, and an interrupt may be the quit itself.
+        let handedOff = false;
+        const giveUpAttempt = Effect.gen(function* () {
+          yield* releaseQuitHolds(attempt);
+          if (attempt !== installAttempt) return;
+          installAttempt++;
+          if (wroteMarkers) {
+            yield* removeUpdateRestartMarker;
+            yield* removeInstallAttempt;
+          }
+          yield* finishUpdateAction("install");
+          yield* activation.applyActivation;
+        });
+        // Interrupted before it handed over to shutdown.
+        yield* Effect.addFinalizer((exit) =>
+          Exit.hasInterrupts(exit) && !handedOff
+            ? Ref.get(desktopState.shutdownBegun).pipe(
+                Effect.flatMap((begun) => (begun ? Effect.void : giveUpAttempt)),
+              )
+            : Effect.void,
+        );
 
         const markStaged = yield* markRestartStepFromNow("staged");
         if (yield* electronUpdater.installReady) {
@@ -1070,23 +1175,38 @@ export const make = Effect.gen(function* () {
           );
         }
 
+        // Screen sharing's banner and control helper are gone before the updater's quit, which
+        // would otherwise wait on that window. A live session is never ended for an update, and a
+        // helper whose exit is not confirmed leaves the install for later too. This comes before
+        // the idle proof, so nothing waits between that proof and the quit.
+        const refuseAttempt = (detail?: string) =>
+          Effect.gen(function* () {
+            yield* giveUpAttempt;
+            if (detail !== undefined) yield* markRestartStep("app-install", { detail });
+            return { accepted: false, completed: false, failed: false, reason: "busy" as const };
+          });
+        if (!(yield* quietForUpdateQuit(attempt))) return yield* refuseAttempt("not-quiet");
+
+        // The updater quit destroys windows without a close event, so the last move, monitor and
+        // full-screen state are saved first. These writes come before the idle proof, so nothing
+        // waits from that proof to the first backend stop; a refusal removes the markers again.
+        yield* desktopWindow.flushMainWindowBounds;
+        wroteMarkers = true;
+        yield* writeUpdateRestartMarker;
+        // The relaunch into a replaced install runs no installer to report on.
+        if (!runningInstallReplaced()) yield* writeInstallAttempt;
+
         // Automatic installs fence admission only after staging has finished.
         // A refused fence must not leave a watchdog or action reservation behind.
-        if (beforeQuit !== undefined && !(yield* beforeQuit)) {
-          installAttempt++;
-          yield* finishUpdateAction("install");
-          yield* activation.applyActivation;
-          return { accepted: false, completed: false, failed: false, reason: "busy" as const };
-        }
+        if (beforeQuit !== undefined && !(yield* beforeQuit)) return yield* refuseAttempt();
+        // Nothing waits from here to the first backend stop. Recovery or a later attempt may have
+        // taken this one meanwhile, or a hold lost its rest: then nothing stops and nothing quits.
+        if (!(yield* ownsInstall(attempt)) || !(yield* commitQuitHolds(attempt)))
+          return yield* refuseAttempt("not-quiet");
+        handedOff = true;
         yield* Ref.set(desktopState.quitting, true);
 
         const result = yield* Effect.gen(function* () {
-          // The updater quit destroys windows without a close event, so the
-          // last move, monitor and full-screen state are saved here first.
-          yield* desktopWindow.flushMainWindowBounds;
-          yield* writeUpdateRestartMarker;
-          // The relaunch into a replaced install runs no installer to report on.
-          if (!runningInstallReplaced()) yield* writeInstallAttempt;
           // Stop every backend in the pool, not just the primary. With
           // parallel WSL + Windows backends, leaving the WSL instance up
           // means quitAndInstall's app.quit() exits before the pool's
@@ -1100,6 +1220,15 @@ export const make = Effect.gen(function* () {
             (instance) => instance.stop({ timeout: Duration.seconds(5) }),
             { concurrency: "unbounded" },
           );
+          // Recovery took the attempt while the backends stopped: it already started them, which
+          // this stop may have undone. They run again, and nothing quits.
+          if (!(yield* ownsInstall(attempt))) {
+            yield* Effect.forEach(instances, (instance) => instance.start, {
+              concurrency: "unbounded",
+              discard: true,
+            }).pipe(Effect.exit);
+            return { accepted: true, completed: false, failed: true };
+          }
           yield* markRestartStep("quit-and-install");
           yield* electronUpdater.quitAndInstall({
             isSilent: true,
@@ -1131,7 +1260,9 @@ export const make = Effect.gen(function* () {
               },
             ),
           }),
-          Effect.onInterrupt(() => resetInstallAction),
+          Effect.onInterrupt(() =>
+            resetInstallAction.pipe(Effect.andThen(releaseQuitHolds(attempt))),
+          ),
           Effect.catchCause((cause) =>
             Effect.gen(function* () {
               if (Cause.hasInterruptsOnly(cause)) {
@@ -1271,7 +1402,7 @@ export const make = Effect.gen(function* () {
     );
   }).pipe(Effect.withSpan("desktop.updates.startPollers"));
 
-  // Brings an app window forward on Settings > General, where the version
+  // Brings an app window forward on Settings > App > General, where the version
   // row shows the update.
   const openUpdateSettings = Effect.gen(function* () {
     const window = yield* electronWindow.focusedMainOrFirst;
@@ -1323,8 +1454,9 @@ export const make = Effect.gen(function* () {
         Effect.fn("desktop.updates.applyUpdateAvailable")(function* (info) {
           yield* markCheckSucceeded;
           const state = yield* Ref.get(updateStateRef);
-          if (resolveDefaultDesktopUpdateChannel(info.version) !== state.channel) {
-            yield* logUpdaterInfo("ignoring update that does not match selected channel", {
+          const older = isDowngrade(info.version, environment.appVersion);
+          if (older || resolveDefaultDesktopUpdateChannel(info.version) !== state.channel) {
+            yield* logUpdaterInfo("ignoring update that is older or on another channel", {
               version: info.version,
               channel: state.channel,
             });
@@ -1557,14 +1689,15 @@ export const make = Effect.gen(function* () {
       yield* startUpdatePollers;
     }).pipe(Effect.withSpan("desktop.updates.configure")),
     setChannel: Effect.fn("desktop.updates.setChannel")(function* (
-      nextChannel: DesktopUpdateChannel,
+      requestedChannel: DesktopUpdateChannel,
     ) {
+      const nextChannel = resolveDesktopUpdateChannel(environment.appVersion, requestedChannel);
       yield* Effect.annotateCurrentSpan({ channel: nextChannel });
       const activeAction = yield* tryStartChannelChange;
       if (Option.isSome(activeAction)) {
         return yield* new DesktopUpdateActionInProgressError({
           action: activeAction.value === "install-recovery" ? "install" : activeAction.value,
-          requestedChannel: nextChannel,
+          requestedChannel,
         });
       }
 
@@ -1590,11 +1723,7 @@ export const make = Effect.gen(function* () {
         }
 
         yield* applyAutoUpdaterChannel(nextChannel);
-        const allowDowngrade = yield* electronUpdater.allowDowngrade;
-        yield* electronUpdater.setAllowDowngrade(true);
-        yield* checkForUpdates("channel-change", "held").pipe(
-          Effect.ensuring(electronUpdater.setAllowDowngrade(allowDowngrade).pipe(Effect.ignore)),
-        );
+        yield* checkForUpdates("channel-change", "held");
         return yield* Ref.get(updateStateRef);
       }).pipe(Effect.ensuring(finishUpdateAction("channel")));
     }),

@@ -6,7 +6,7 @@ import type {
   ServerSettings,
   ThreadId,
 } from "@specweave-studio/contracts";
-import { isHeldSource } from "@specweave-studio/shared/modelTracks";
+import { isHeldSource, withTrackRowOptions } from "@specweave-studio/shared/modelTracks";
 import { resolveProjectSettings } from "@specweave-studio/shared/projectSettings";
 import { liveQuotaBoosts } from "@specweave-studio/shared/quotaBoost";
 import { limitAccountKey } from "@specweave-studio/shared/usageLimits";
@@ -100,6 +100,26 @@ export function projectUsesTracks(
 ): boolean {
   return (
     resolveProjectSettings(settings, project.id, project).settings.threadModelMode === "tracks"
+  );
+}
+
+/**
+ * A named model on a Tracks project inherits speed and Ultracode from the
+ * matching Daily or Complex row. Explicit options win.
+ */
+export function withProjectTrackRowOptions(
+  settings: ServerSettings,
+  project: Pick<Project, "id" | "defaultModelSelection">,
+  selection: ModelSelection,
+  providers: ReadonlyArray<ServerProvider>,
+): ModelSelection {
+  const resolved = resolveProjectSettings(settings, project.id, project).settings;
+  if (resolved.threadModelMode !== "tracks") return selection;
+  return withTrackRowOptions(
+    selection,
+    resolved.modelLanes,
+    providers,
+    resolved.defaultModelProviders,
   );
 }
 

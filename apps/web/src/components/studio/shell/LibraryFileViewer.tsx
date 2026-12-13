@@ -19,9 +19,16 @@ import { hostFilePreview, noPreviewReason } from "../../files/hostFilePreview";
 import { HostDocumentPreview, HostWorkbookPreview } from "../../files/OfficeDocumentPreview";
 import { useProjectFileQuery } from "../../files/projectFilesQueryState";
 import { SheetFileView } from "../../office/SheetFileView";
+import { FormFileView } from "../../office/form/FormFileView";
 import { WhiteboardFileView } from "../../office/whiteboard/WhiteboardFileView";
+import { isFormPath } from "@specweave-studio/shared/officeForm";
 import { isWhiteboardPath } from "@specweave-studio/shared/officeWhiteboard";
 import { Button } from "../../ui/button";
+import {
+  ARTIFACT_KIND_LABELS,
+  artifactKindOfFile,
+  artifactToneOfPath,
+} from "../../../studio/projectArtifacts";
 import { libraryFileType } from "../../../studio/projectPaneModel";
 import { incrementCopyRoot, pathInside } from "./boardPaths";
 
@@ -32,13 +39,20 @@ export interface LibraryViewerFile {
   readonly modifiedAt?: string | undefined;
 }
 
-function extensionBadge(name: string): string {
+function extensionBadge(path: string): string {
+  // The file's own name: a registered artifact's title ("Budget.v2") is not its type.
+  const name = path.slice(Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\")) + 1);
   const dot = name.lastIndexOf(".");
   return dot > 0 ? name.slice(dot + 1, dot + 5).toUpperCase() : "FILE";
 }
 
 /** What the viewer draws from a signed URL rather than from the file's text. */
 const ASSET_KINDS = new Set(["image", "html", "pdf", "video"]);
+/**
+ * Videos a browser plays; any other (`.avi`, `.mkv`) keeps the preview card
+ * with its open-in-app actions.
+ */
+const PLAYABLE_VIDEO = /\.(mp4|m4v|webm|ogv|mov)$/iu;
 
 /** The part of a path from `.specweave/` on, which every copy of a project shares. */
 function planningPath(path: string): string {
@@ -66,7 +80,7 @@ export function unreadableFileText(input: {
   }
   if (input.protected) {
     return input.where
-      ? `This machine's SpecWithCode cannot open the Board's copy of ${planningPath(input.path)}.${where} Update SpecWithCode on the machine that serves this project, or open the file in its project folder.`
+      ? `This machine's Persi cannot open the Board's copy of ${planningPath(input.path)}.${where} Update Persi on the machine that serves this project, or open the file in its project folder.`
       : `${input.path} is app state this machine does not open here.`;
   }
   return input.where
@@ -104,6 +118,12 @@ function hostPath(workspaceRoot: string, path: string): string {
   return absolute ? path : `${workspaceRoot.replace(/\/+$/, "")}/${path}`;
 }
 
+/** What the header calls a file: its type in a word, as the Artifacts tab says it. */
+function fileKindWord(path: string): string {
+  return artifactToneOfPath(path) === "sheets"
+    ? "Sheet"
+    : ARTIFACT_KIND_LABELS[artifactKindOfFile(path)];
+}
 /**
  * A Library file in the app's viewer overlay, with the Library's other files
  * a step away: markdown as a document, text read-only, and the file's
@@ -118,6 +138,12 @@ export function LibraryFileViewer(props: {
   readonly onClose: () => void;
   /** Which copy the files come from, said when one cannot be read. */
   readonly unreadableWhere?: string | undefined;
+  /** Where the viewer was opened from, for its breadcrumb: "Library" unless said. */
+  readonly origin?: string | undefined;
+  /** The file is shown and never saved, as a board no project owns is. */
+  readonly readOnly?: boolean | undefined;
+  /** Actions of the place the file was opened from, shown before the file's own. */
+  readonly extraActions?: ReactNode;
 }) {
   const [sourceFor, setSourceFor] = useState<string | null>(null);
   const index = Math.max(
@@ -135,10 +161,11 @@ export function LibraryFileViewer(props: {
   const slots = useViewerOverlay({
     open: true,
     title: file.name,
-    kind: "File",
-    badge: extensionBadge(file.name),
+    kind: fileKindWord(file.path),
+    badge: extensionBadge(file.path),
+    tone: artifactToneOfPath(file.path),
     detail: date,
-    origin: "Library",
+    origin: props.origin ?? "Library",
     onClose: props.onClose,
   });
   if (slots === null) return null;
@@ -180,6 +207,7 @@ export function LibraryFileViewer(props: {
           {sourceFor === file.path ? "Preview" : "View source"}
         </Button>
       ) : null}
+      {props.extraActions}
       <ViewerFileActions environmentId={props.environmentId} path={absolute} name={file.name} />
     </>
   );
@@ -194,6 +222,8 @@ export function LibraryFileViewer(props: {
           target instanceof HTMLInputElement ||
           target instanceof HTMLTextAreaElement ||
           target instanceof HTMLSelectElement ||
+          // A video's own controls seek and change volume with the arrows.
+          target instanceof HTMLMediaElement ||
           (target instanceof HTMLElement &&
             (target.isContentEditable || target.closest("[data-keybinding-capture]") !== null))
         ) {
@@ -215,6 +245,7 @@ export function LibraryFileViewer(props: {
             name={file.name}
             source={sourceFor === file.path}
             where={props.unreadableWhere}
+            readOnly={props.readOnly}
           />
         </div>
       </InViewerOverlay>
@@ -231,16 +262,22 @@ function LibraryFileBody(props: {
   /** An HTML file shows its text instead of the page. */
   readonly source?: boolean | undefined;
   readonly where?: string | undefined;
+  readonly readOnly?: boolean | undefined;
 }): ReactNode {
   const sheet = props.path.toLowerCase().endsWith(SHEET_ARTIFACT_SUFFIX);
   const whiteboard = isWhiteboardPath(props.path);
+  const form = isFormPath(props.path);
   const host = hostFilePreview(props.path);
   const kind = filePreviewKind({ name: props.path });
-  const asset = ASSET_KINDS.has(kind) && !(kind === "html" && props.source === true);
+  const asset =
+    ASSET_KINDS.has(kind) &&
+    !(kind === "html" && props.source === true) &&
+    (kind !== "video" || PLAYABLE_VIDEO.test(props.path));
   // HTML is read as text too: its source view, and a missing file said plainly.
   const readable =
     !sheet &&
     !whiteboard &&
+    !form &&
     host === "text" &&
     libraryFileType(props.path) !== "images" &&
     kind !== "pdf" &&
@@ -267,6 +304,7 @@ function LibraryFileBody(props: {
     if (readable && file.error && file.readError?.failure !== "binary_file") return unreadable();
     return (
       <LibraryAssetBody
+        key={absolute}
         environmentId={props.environmentId}
         workspaceRoot={props.workspaceRoot}
         path={absolute}
@@ -285,12 +323,22 @@ function LibraryFileBody(props: {
       />
     );
   }
+  if (form) {
+    return (
+      <FormFileView
+        environmentId={props.environmentId}
+        cwd={props.workspaceRoot}
+        path={props.path}
+      />
+    );
+  }
   if (whiteboard) {
     return (
       <WhiteboardFileView
         environmentId={props.environmentId}
         cwd={props.workspaceRoot}
         path={props.path}
+        readOnly={props.readOnly}
       />
     );
   }
@@ -372,7 +420,12 @@ function LibraryAssetBody(props: {
     [props.kind, props.path, props.workspaceRoot],
   );
   const asset = useAssetUrlState(props.environmentId, resource);
-  const [broken, setBroken] = useState(false);
+  // An error belongs to the URL that failed: a re-minted URL tries again.
+  const [brokenUrl, setBrokenUrl] = useState<string | null>(null);
+  const broken = asset._tag === "Success" && brokenUrl === asset.url;
+  const setBroken = () => {
+    if (asset._tag === "Success") setBrokenUrl(asset.url);
+  };
   if (asset._tag === "Failure" || broken) {
     return (
       <p className="m-auto max-w-xl p-6 text-center text-muted-foreground text-sm" role="alert">
@@ -390,7 +443,7 @@ function LibraryAssetBody(props: {
     );
   }
   if (props.kind === "image") {
-    return <ViewerImageStage src={asset.url} name={props.name} onError={() => setBroken(true)} />;
+    return <ViewerImageStage src={asset.url} name={props.name} onError={() => setBroken()} />;
   }
   if (props.kind === "video") {
     return (
@@ -401,6 +454,7 @@ function LibraryAssetBody(props: {
         preload="metadata"
         className="h-full max-h-full w-full"
         data-library-video={props.name}
+        onError={() => setBroken()}
       />
     );
   }
@@ -410,6 +464,12 @@ function LibraryAssetBody(props: {
       title={props.name}
       pdf={props.kind === "pdf"}
       lockedFile={props.kind === "html"}
+      fileLinks={{
+        environmentId: props.environmentId,
+        threadRef: null,
+        cwd: props.workspaceRoot,
+        filePath: props.path,
+      }}
     />
   );
 }

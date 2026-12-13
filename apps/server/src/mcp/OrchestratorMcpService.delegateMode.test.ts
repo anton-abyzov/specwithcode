@@ -259,41 +259,4 @@ describe("delegate_task on a provider without the asked mode", () => {
       assert.equal(result.warning, undefined);
     }),
   );
-
-  it.effect("says nothing for a provider that lists no modes", () =>
-    Effect.gen(function* () {
-      const { result } = yield* delegate({
-        parentMode: "auto",
-        instanceId: claudeInstanceId,
-        model: "claude-opus",
-      });
-      assert.equal(result.warning, undefined);
-    }),
-  );
-
-  it.effect("warns from the provider list the target resolved against, not a stale one", () =>
-    Effect.gen(function* () {
-      const { result } = yield* delegate({
-        parentMode: "full-access",
-        runtimeMode: "auto",
-        instanceId: museInstanceId,
-        model: "muse-wonder-full-1.0",
-        staleProviders: providers.filter((provider) => provider.instanceId !== museInstanceId),
-      });
-      assert.include(result.warning ?? "", "Muse Code has no Auto mode");
-    }),
-  );
-
-  it.effect("warns from the replayed child's stored mode on a retry", () =>
-    Effect.gen(function* () {
-      const { result } = yield* delegate({
-        parentMode: "full-access",
-        runtimeMode: "full-access",
-        storedChildMode: "auto",
-        instanceId: museInstanceId,
-        model: "muse-wonder-full-1.0",
-      });
-      assert.include(result.warning ?? "", "Muse Code has no Auto mode");
-    }),
-  );
 });

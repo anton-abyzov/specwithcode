@@ -193,7 +193,8 @@ export type EditableTool =
   | "copilot"
   | "cursor"
   | "opencode"
-  | "windsurf";
+  | "windsurf"
+  | "antigravity";
 
 /** Keys each JSON-configured tool reads in a server entry, beyond the launch itself. */
 const TOOL_KEYS: Record<Exclude<EditableTool, "codex" | "claude">, ReadonlySet<string>> = {
@@ -203,6 +204,7 @@ const TOOL_KEYS: Record<Exclude<EditableTool, "codex" | "claude">, ReadonlySet<s
   cursor: new Set(["type", "command", "args", "env", "url", "headers"]),
   opencode: new Set(["type", "command", "environment", "url", "headers", "enabled"]),
   windsurf: new Set(["command", "args", "env", "serverUrl", "headers", "disabled"]),
+  antigravity: new Set(["command", "args", "env", "serverUrl", "headers", "disabled"]),
 };
 
 /** A declaration in any tool's format as a launch every tool can run, or null. */
@@ -228,7 +230,11 @@ export function toolDeclaration(tool: EditableTool, config: unknown): PortableDe
   const type = config.type;
   const command = config.command;
   const url =
-    tool === "gemini" ? config.httpUrl : tool === "windsurf" ? config.serverUrl : config.url;
+    tool === "gemini"
+      ? config.httpUrl
+      : tool === "windsurf" || tool === "antigravity"
+        ? config.serverUrl
+        : config.url;
   if (typeof command === "string" && url === undefined) {
     if (type !== undefined && type !== "stdio" && type !== "local") return null;
     const args = config.args ?? [];
@@ -294,6 +300,7 @@ export function toolEntry(
           }
         : { type: "remote", url: http!.url, ...nonEmpty(http!.headers, "headers"), enabled: true };
     case "windsurf":
+    case "antigravity":
       return stdio
         ? { command: stdio.command, args: [...stdio.args], ...nonEmpty(stdio.env, "env") }
         : { serverUrl: http!.url, ...nonEmpty(http!.headers, "headers") };
@@ -758,7 +765,7 @@ export function setClaudePlugin(text: string | null, key: string, enabled: boole
 
 const MASK = "••••";
 const SECRET_WORD =
-  "key|token|secret|password|passwd|pwd|auth|authorization|credential|cookie|pat|session";
+  "key|token|secret|password|passwd|passphrase|pwd|auth|authorization|credential|cookie|pat|session|license|licence|signature";
 const SECRET_VALUE = /^(sk-|ph[xsp]_|gh[pousr]_|github_pat_|xox[abp]-|eyJ)|[A-Za-z0-9_-]{32}/i;
 /** A flag whose next argument is a secret, or a name-value pair (header, env) to keep only the name of. */
 const SECRET_FLAG = new RegExp(`^--?[\\w-]*(${SECRET_WORD})[\\w-]*$`, "i");
@@ -768,6 +775,8 @@ const SECRET_PAIR = new RegExp(`([\\w.-]*(?:${SECRET_WORD})[\\w.-]*\\s*[=:]\\s*)
 const SECRET_KEY = new RegExp(`(${SECRET_WORD})`, "i");
 const VALUE_TABLES = new Set(["env", "environment", "headers", "http_headers"]);
 
+/** A path segment of a web address that reads as an identifier, not a word: letters with digits, 12 or more. */
+const OPAQUE_SEGMENT = /^(?=[^/]*\d)(?=[^/]*[A-Za-z])[A-Za-z0-9_~-]{12,}$/;
 const maskString = (value: string) => {
   if (SECRET_VALUE.test(value)) return MASK;
   return (
@@ -777,6 +786,14 @@ const maskString = (value: string) => {
       // URL credentials and query strings carry tokens.
       .replace(/\/\/[^/@\s]+@/, `//${MASK}@`)
       .replace(/\?.*$/, (q) => (q ? `?${MASK}` : q))
+      .replace(
+        /^(https?:\/\/[^/?#\s]+)(\/[^?#\s]*)/i,
+        (_all, origin: string, path: string) =>
+          `${origin}${path
+            .split("/")
+            .map((part) => (OPAQUE_SEGMENT.test(part) ? MASK : part))
+            .join("/")}`,
+      )
   );
 };
 /** `NAME=value` or `Name: value`, keeping only the name. */

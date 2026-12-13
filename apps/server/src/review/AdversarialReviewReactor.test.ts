@@ -14,6 +14,8 @@ import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
+import * as EventSink from "../orchestration-v2/EventSink.ts";
+import * as IdAllocator from "../orchestration-v2/IdAllocator.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ThreadIncrementProgressService from "../project/ThreadIncrementProgressService.ts";
@@ -109,15 +111,6 @@ describe("runMayTakeAutoReview", () => {
       ),
     ).toBe(false);
   });
-
-  it("never reviews a thread set to Off", () => {
-    expect(
-      AdversarialReviewReactor.runMayTakeAutoReview(
-        { ...personThread, reviewMode: "off" } as never,
-        undefined,
-      ),
-    ).toBe(false);
-  });
 });
 
 describe("threadTakesAutoReview", () => {
@@ -142,12 +135,184 @@ describe("threadTakesAutoReview", () => {
       } as never),
     ).toBe(false);
   });
+});
 
-  it("keys one review per increment", () => {
-    expect(AdversarialReviewReactor.autoReviewCommandId(projectId, "0042-passkeys")).toBe(
-      "adversarial-review:project-review:0042-passkeys",
-    );
-  });
+const coordinatorId = ThreadId.make("thread:coordinator");
+const workerId = ThreadId.make("thread:worker");
+const otherWorkerId = ThreadId.make("thread:worker-2");
+const followsProject = { ...personThread, id: workerId, projectId, creationSource: "mcp" };
+const handed = (senderThreadId: string, senderRunId?: string) =>
+  ({ senderThreadId, ...(senderRunId === undefined ? {} : { senderRunId }) }) as never;
+const person = {} as never;
+const coordinator = { id: coordinatorId, projectId, title: "Coordinator", origin: undefined };
+/** Reads a launch chain from a table keyed "thread/run". */
+const chain =
+  (links: Record<string, AdversarialReviewReactor.LaunchChainLink | null>) =>
+  (
+    threadId: ThreadId,
+    runId: string,
+  ): Effect.Effect<AdversarialReviewReactor.LaunchChainLink | null> =>
+    Effect.succeed(links[`${threadId}/${runId}`] ?? null);
+const takes = (
+  thread: object,
+  message: never | undefined,
+  links: Record<string, AdversarialReviewReactor.LaunchChainLink | null> = {},
+) => AdversarialReviewReactor.runTakesAutoReview(thread as never, message, chain(links));
+
+describe("runTakesAutoReview", () => {
+  const fromPerson = { [`${coordinatorId}/run-c1`]: { thread: coordinator, message: person } };
+
+  it.effect("reviews a worker its coordinator launched from a person's run", () =>
+    Effect.gen(function* () {
+      expect(yield* takes(followsProject, handed(coordinatorId, "run-c1"), fromPerson)).toBe(true);
+      // A task handed out with delegate_task is the same handed work.
+      expect(
+        yield* takes(
+          { ...followsProject, lineage: { relationshipToParent: "subagent" } },
+          handed(coordinatorId, "run-c1"),
+          fromPerson,
+        ),
+      ).toBe(true);
+    }),
+  );
+
+  it.effect("does not review a routine's coordinator's worker", () =>
+    Effect.gen(function* () {
+      expect(
+        yield* takes(followsProject, handed(coordinatorId, "run-c1"), {
+          [`${coordinatorId}/run-c1`]: {
+            thread: coordinator,
+            message: { scheduledTaskId: "task:nightly" } as never,
+          },
+        }),
+      ).toBe(false);
+    }),
+  );
+
+  it.effect("does not review a worker another project's coordinator launched", () =>
+    Effect.gen(function* () {
+      expect(
+        yield* takes(followsProject, handed(coordinatorId, "run-c1"), {
+          [`${coordinatorId}/run-c1`]: {
+            thread: { ...coordinator, projectId: ProjectId.make("project-other") },
+            message: person,
+          },
+        }),
+      ).toBe(false);
+      expect(
+        yield* takes(followsProject, handed(coordinatorId, "run-c1"), {
+          [`${coordinatorId}/run-c1`]: {
+            thread: { ...coordinator, origin: { kind: "fleet_machine", label: "m4" } as never },
+            message: person,
+          },
+        }),
+      ).toBe(false);
+    }),
+  );
+
+  it.effect("never reviews a review thread, renamed or not, nor work one handed out", () =>
+    Effect.gen(function* () {
+      const reviewOf = { threadId: sourceId, incrementId: "0042-passkeys" };
+      expect(
+        yield* takes(
+          { ...followsProject, title: "Renamed", reviewOf },
+          handed(coordinatorId, "run-c1"),
+          fromPerson,
+        ),
+      ).toBe(false);
+      expect(
+        yield* takes(followsProject, handed(coordinatorId, "run-c1"), {
+          [`${coordinatorId}/run-c1`]: {
+            thread: { ...coordinator, title: "Renamed", reviewOf },
+            message: person,
+          },
+        }),
+      ).toBe(false);
+    }),
+  );
+
+  it.effect("follows four hops to a person and no further", () =>
+    Effect.gen(function* () {
+      const hop = (index: number, message: never) => ({
+        thread: { ...coordinator, id: ThreadId.make(`thread:hop-${index}`) },
+        message,
+      });
+      const four = {
+        "thread:hop-1/run-1": hop(1, handed("thread:hop-2", "run-2")),
+        "thread:hop-2/run-2": hop(2, handed("thread:hop-3", "run-3")),
+        "thread:hop-3/run-3": hop(3, handed("thread:hop-4", "run-4")),
+        "thread:hop-4/run-4": hop(4, person),
+      };
+      expect(yield* takes(followsProject, handed("thread:hop-1", "run-1"), four)).toBe(true);
+      expect(
+        yield* takes(followsProject, handed("thread:hop-1", "run-1"), {
+          ...four,
+          "thread:hop-4/run-4": hop(4, handed("thread:hop-5", "run-5")),
+          "thread:hop-5/run-5": hop(5, person),
+        }),
+      ).toBe(false);
+    }),
+  );
+
+  it.effect("does not review when the chain cannot be followed", () =>
+    Effect.gen(function* () {
+      // A launch from before the sending run was stamped.
+      expect(yield* takes(followsProject, handed(coordinatorId), fromPerson)).toBe(false);
+      // A sending run that cannot be read.
+      expect(yield* takes(followsProject, handed(coordinatorId, "run-gone"), fromPerson)).toBe(
+        false,
+      );
+      expect(
+        yield* takes(followsProject, handed(coordinatorId, "run-c1"), {
+          [`${coordinatorId}/run-c1`]: { thread: coordinator, message: undefined },
+        }),
+      ).toBe(false);
+      // A thread that comes up twice.
+      expect(
+        yield* takes(followsProject, handed(coordinatorId, "run-c1"), {
+          [`${coordinatorId}/run-c1`]: { thread: coordinator, message: handed(workerId, "run-w0") },
+          [`${workerId}/run-w0`]: { thread: followsProject, message: person },
+        }),
+      ).toBe(false);
+    }),
+  );
+
+  it.effect("keeps Off, advisors, a provider's own subagents and outside work out", () =>
+    Effect.gen(function* () {
+      const message = handed(coordinatorId, "run-c1");
+      expect(yield* takes({ ...followsProject, reviewMode: "off" }, message, fromPerson)).toBe(
+        false,
+      );
+      expect(yield* takes({ ...followsProject, purpose: "advisor" }, message, fromPerson)).toBe(
+        false,
+      );
+      expect(
+        yield* takes(
+          {
+            ...followsProject,
+            lineage: { relationshipToParent: "subagent" },
+            creationSource: "provider",
+          },
+          message,
+          fromPerson,
+        ),
+      ).toBe(false);
+      expect(
+        yield* takes(
+          { ...followsProject, origin: { kind: "mcp_client", label: "Cursor" } },
+          message,
+          fromPerson,
+        ),
+      ).toBe(false);
+      expect(
+        yield* takes(
+          { ...followsProject, archivedAt: "2026-12-09T00:00:00.000Z" },
+          message,
+          fromPerson,
+        ),
+      ).toBe(false);
+    }),
+  );
 });
 
 const sourceId = ThreadId.make("thread:source");
@@ -165,6 +330,7 @@ const completed = (threadId: ThreadId, runId: string) =>
 
 const runReactor = (input: {
   readonly auto: boolean;
+  readonly notices?: string[];
   /** The source thread's own review choice. */
   readonly reviewMode?: "on" | "off" | null;
   /** The choice from the source thread's second read on, as if changed during the recheck wait. */
@@ -178,6 +344,17 @@ const runReactor = (input: {
   readonly events: ReadonlyArray<never>;
   /** Time to let pass after the events, for the recheck. */
   readonly wait?: string;
+  /** Per thread: fields laid over the person's thread, its runs and its messages. */
+  readonly threads?: Record<
+    string,
+    {
+      readonly thread?: object;
+      readonly runs?: ReadonlyArray<object>;
+      readonly messages?: ReadonlyArray<object>;
+    }
+  >;
+  /** What already covers the finished work, as the review service reads it. */
+  readonly standing?: AdversarialReviewService.StandingReview;
 }) =>
   Effect.gen(function* () {
     const done = yield* Deferred.make<void>();
@@ -192,6 +369,14 @@ const runReactor = (input: {
       },
     };
     const services = Layer.mergeAll(
+      Layer.succeed(EventSink.EventSinkV2, {
+        commitCommand: (command: { events: { payload: { message: string } }[] }) =>
+          Effect.sync(() => input.notices?.push(command.events[0]!.payload.message)),
+      } as never),
+      Layer.succeed(IdAllocator.IdAllocatorV2, {
+        allocate: { event: () => Effect.succeed("event") },
+        derive: { runSignalTurnItem: () => "item" },
+      } as never),
       Layer.succeed(ThreadManagementService.ThreadManagementService, {
         streamDomainEvents: Stream.concat(
           Stream.fromIterable(input.events),
@@ -219,8 +404,10 @@ const runReactor = (input: {
                 threadId === reviewThreadId
                   ? AdversarialReviewService.adversarialReviewTitle(personThread.title)
                   : personThread.title,
+              ...input.threads?.[threadId]?.thread,
             },
-            messages: [],
+            messages: input.threads?.[threadId]?.messages ?? [],
+            runs: input.threads?.[threadId]?.runs ?? [],
           });
         },
       } as never),
@@ -248,6 +435,16 @@ const runReactor = (input: {
         start: (request: AdversarialReviewService.AdversarialReviewStartInput) =>
           Effect.sync(() => {
             starts.push(request);
+            if (input.notices)
+              return {
+                status: "no-reviewer" as const,
+                skipped: [
+                  {
+                    selection: { instanceId: "copilot", model: "gemini-4-neon" } as never,
+                    reason: "limited" as const,
+                  },
+                ],
+              };
             return {
               status: "started" as const,
               threadId: reviewThreadId,
@@ -255,6 +452,7 @@ const runReactor = (input: {
               skipped: [],
             };
           }),
+        standing: () => Effect.succeed(input.standing ?? null),
       }),
     );
     yield* AdversarialReviewReactor.start.pipe(Effect.provide(services));
@@ -267,6 +465,21 @@ const runReactor = (input: {
   }).pipe(Effect.scoped);
 
 describe("AdversarialReviewReactor", () => {
+  it.effect("reports unavailable reviewers once without consuming later attempts", () =>
+    Effect.gen(function* () {
+      const notices: string[] = [];
+      const starts = yield* runReactor({
+        notices,
+        auto: true,
+        tasks: [task("done")],
+        events: [completed(sourceId, "one"), completed(sourceId, "two")],
+      });
+      expect(starts).toHaveLength(2);
+      expect(notices).toEqual([
+        "No automatic review: no model from another family is ready. gemini-4-neon (copilot): at its usage limit.",
+      ]);
+    }),
+  );
   it.effect("starts one review when the increment's last task finishes", () =>
     Effect.gen(function* () {
       const starts = yield* runReactor({
@@ -392,6 +605,72 @@ describe("AdversarialReviewReactor", () => {
         wait: "6 seconds",
       });
       expect(starts).toEqual([]);
+    }),
+  );
+  const launchedBy = (workerRun: string) => ({
+    thread: { creationSource: "mcp" },
+    messages: [
+      { id: `message-${workerRun}`, senderThreadId: coordinatorId, senderRunId: "run-c1" },
+    ],
+  });
+  const coordinatorThreads = {
+    [coordinatorId]: {
+      runs: [{ id: "run-c1", userMessageId: "message-run-c1" }],
+      messages: [{ id: "message-run-c1" }],
+    },
+  };
+
+  it.effect("reviews a coordinator's worker when the project says so", () =>
+    Effect.gen(function* () {
+      const starts = yield* runReactor({
+        auto: true,
+        tasks: [task("done")],
+        events: [completed(workerId, "run-w1")],
+        threads: { ...coordinatorThreads, [workerId]: launchedBy("run-w1") },
+      });
+      expect(starts.map((start) => start.threadId)).toEqual([workerId]);
+      const off = yield* runReactor({
+        auto: false,
+        tasks: [task("done")],
+        events: [completed(workerId, "run-w1")],
+        threads: { ...coordinatorThreads, [workerId]: launchedBy("run-w1") },
+      });
+      expect(off).toEqual([]);
+    }),
+  );
+
+  it.effect("starts one review when two workers finish one increment", () =>
+    Effect.gen(function* () {
+      const starts = yield* runReactor({
+        auto: true,
+        tasks: [task("done")],
+        events: [completed(workerId, "run-w1"), completed(otherWorkerId, "run-w2")],
+        threads: {
+          ...coordinatorThreads,
+          [workerId]: launchedBy("run-w1"),
+          [otherWorkerId]: launchedBy("run-w2"),
+        },
+      });
+      expect(starts.map((start) => start.threadId)).toEqual([workerId]);
+    }),
+  );
+
+  it.effect("starts nothing while a handed-out review runs or the head is already reviewed", () =>
+    Effect.gen(function* () {
+      const running = yield* runReactor({
+        auto: true,
+        tasks: [task("done")],
+        events: [completed(sourceId, "run-1"), completed(sourceId, "run-2")],
+        standing: { kind: "running" },
+      });
+      const recorded = yield* runReactor({
+        auto: true,
+        tasks: [task("done")],
+        events: [completed(sourceId, "run-1")],
+        standing: { kind: "recorded", head: "a".repeat(40), reportPath: "/reports/review-1.md" },
+      });
+      expect(running).toEqual([]);
+      expect(recorded).toEqual([]);
     }),
   );
 });

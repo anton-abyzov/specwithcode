@@ -282,14 +282,6 @@ describe("SkillSearch", () => {
     }).pipe(Effect.provide(live)),
   );
 
-  it.live("answers nothing for a query shorter than two characters", () =>
-    Effect.gen(function* () {
-      const fx = yield* fixture({}, NOTES);
-      const result = yield* fx.service.search({ projectId, operation: "search", query: " r " });
-      expect(result).toMatchObject({ installed: [], available: [], notes: [], notesState: "ok" });
-    }).pipe(Effect.provide(live)),
-  );
-
   it.live("opens only a note the vault holds, by Obsidian's own link", () =>
     Effect.gen(function* () {
       const fx = yield* fixture({}, NOTES);

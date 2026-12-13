@@ -231,13 +231,13 @@ export function providerFailureFallbackMessage(
 }
 
 /**
- * The failure code of a turn SpecWithCode could not save: the disk filled up
+ * The failure code of a turn Persi could not save: the disk filled up
  * or SQLite could not open its database. The class stays `unknown`, because
  * older peers decode the class as a closed set; the code carries the cause.
  */
 export const LOCAL_STORAGE_FAILURE_CODE = "local_storage";
 export const LOCAL_STORAGE_FAILURE_MESSAGE =
-  "SpecWithCode could not save this turn because the disk is full or the database could not be opened. Free disk space, then press Continue.";
+  "Persi could not save this turn because the disk is full or the database could not be opened. Free disk space, then press Continue.";
 
 /** The failure code of a start that found the provider still running the previous turn. */
 export const PREVIOUS_TURN_ACTIVE_FAILURE_CODE = "previous_turn_active";
@@ -301,7 +301,7 @@ export function resumableRunId(input: {
  * next to the request, so the thread needs a model with a larger window.
  */
 export const CONTEXT_HANDOFF_TOO_LARGE_MESSAGE =
-  "The conversation is too large to hand over to this model's context window. When the project switches providers automatically, SpecWithCode sends your message again whole on a model with room; otherwise choose a larger-context model. Your message was not truncated.";
+  "The conversation is too large to hand over to this model's context window. When the project switches providers automatically, Persi sends your message again whole on a model with room; otherwise choose a larger-context model. Your message was not truncated.";
 
 /** Builds before 1.0.73 stored this wording, which promised a compaction that did not always run. */
 const LEGACY_CONTEXT_HANDOFF_BUDGET_PREFIX =

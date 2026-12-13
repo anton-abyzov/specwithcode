@@ -22,6 +22,7 @@ import { pairCommand } from "./cli/pair.ts";
 import { hasCloudPublicConfig } from "./cloud/publicConfig.ts";
 import { sharedServerCommandFlags } from "./cli/config.ts";
 import { invokedCliName, type StudioCliName } from "./cli/cliName.ts";
+import { persiCommand } from "./cli/percy.ts";
 import { projectCommand } from "./cli/project.ts";
 import { provisionCommand } from "./cli/provision.ts";
 import { skillsCommand } from "./cli/skills.ts";
@@ -37,6 +38,11 @@ import { themeCommand } from "./cli/theme.ts";
 import { doctorCommand, traceCommand } from "./cli/trace.ts";
 import { triageCommand } from "./cli/triage.ts";
 import { worktreeCommand } from "./cli/worktree.ts";
+import { threadCommand } from "./cli/thread.ts";
+import { routineCommand } from "./cli/routine.ts";
+import { mcpCommand } from "./cli/mcp.ts";
+import { applyCommand, exportCommand, planCommand } from "./cli/workspace.ts";
+import { makeAgentContextCommand } from "./cli/agentContext.ts";
 import { scratchCommand } from "./cli/scratch.ts";
 import { layerServerConfigProvider } from "./serverConfigProvider.ts";
 
@@ -48,7 +54,7 @@ const layerCliRuntime = Layer.mergeAll(
 );
 
 const connectPublicConfigMissingMessage =
-  "SpecWithCode Connect commands are unavailable: this build is missing SpecWithCode Connect public configuration.";
+  "Persi Connect commands are unavailable: this build is missing Persi Connect public configuration.";
 
 class ConnectPublicConfigMissingError extends CliError.UserError {
   override get message() {
@@ -59,9 +65,7 @@ class ConnectPublicConfigMissingError extends CliError.UserError {
 const connectUnavailableCommand = Command.make("connect", {
   command: Argument.String("command").pipe(Argument.variadic),
 }).pipe(
-  Command.withDescription(
-    "SpecWithCode Connect is unavailable in builds without public configuration.",
-  ),
+  Command.withDescription("Persi Connect is unavailable in builds without public configuration."),
   Command.unlisted,
   Command.withHandler(() =>
     Effect.fail(
@@ -80,7 +84,7 @@ export const makeCli = <const Name extends StudioCliName = "specweave-studio">({
 }: { readonly cloudEnabled?: boolean; readonly name?: Name } = {}) =>
   Command.make(name, { ...sharedServerCommandFlags }).pipe(
     Command.withDescription(
-      "Run the SpecWithCode server. For bounded Anthropic API workflows, see specweave-studio managed-agents --help (beta).",
+      "Run the Persi server. For bounded Anthropic API workflows, see specweave-studio managed-agents --help (beta).",
     ),
     Command.withHandler(runDefaultServerCommand),
     Command.withSubcommands([
@@ -100,6 +104,14 @@ export const makeCli = <const Name extends StudioCliName = "specweave-studio">({
       authCommand,
       browserCommand,
       projectCommand,
+      threadCommand,
+      routineCommand,
+      mcpCommand,
+      planCommand,
+      applyCommand,
+      exportCommand,
+      makeAgentContextCommand({ cli: name, version: packageJson.version }),
+      persiCommand,
       skillsCommand,
       serviceCommand,
       updateCommand,

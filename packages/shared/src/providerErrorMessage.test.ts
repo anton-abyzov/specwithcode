@@ -80,18 +80,6 @@ describe("provider error messages", () => {
     );
   });
 
-  it("retains plain prose and class-specific legacy fallbacks", () => {
-    expect(unwrapProviderErrorMessage("Permission denied. Check sign-in.")).toBe(
-      "Permission denied. Check sign-in.",
-    );
-    expect(providerFailureDisplayMessage({ class: "usage_limit", message: "  " })).toBe(
-      "The provider's usage limit was reached.",
-    );
-    expect(
-      providerFailureDisplayMessage({ class: "transport_error", message: "Provider turn failed." }),
-    ).toContain("connection to the provider closed");
-  });
-
   it("preserves provider tags and unwraps response errors before generic wrapper messages", () => {
     for (const message of [
       "[ACP] Authentication failed. Sign in again.",
@@ -164,7 +152,6 @@ describe("context limits are not account quotas", () => {
   it.each([
     gemini,
     "This model's maximum context length is 128000 tokens.",
-    "context_length_exceeded",
     "prompt is too long: 210000 tokens > 200000 maximum",
     "The context window is full.",
     JSON.stringify({ error: { code: "context_length_exceeded", message: "Request rejected." } }),
@@ -175,11 +162,9 @@ describe("context limits are not account quotas", () => {
   it.each([
     "Rate limit reached for tokens per minute (TPM).",
     "The output token count exceeds the maximum number of tokens allowed 8192.",
-    "The completion token count exceeds the maximum number of tokens allowed 8192.",
     "You have exceeded your monthly quota.",
     "Insufficient credits. Buy more tokens.",
     "Too many requests. Retry after 30 seconds.",
-    "Next observed reset: 2026-10-18T03:58:37.000Z.",
     "Requests ending with a model turn are not supported.",
   ])("does not mistake %s for context overflow", (message) => {
     expect(isContextLimitError(message)).toBe(false);

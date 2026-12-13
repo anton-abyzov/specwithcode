@@ -1,6 +1,6 @@
 import type { ServerSelfUpdateCapability } from "@specweave-studio/contracts";
 
-/** One server that runs an older SpecWithCode than this app, as its update row describes it. */
+/** One server that runs an older Persi than this app, as its update row describes it. */
 export interface ServerUpdateWordingInput {
   /** The machine's name, or null when it has none: it is then "the server". */
   readonly machine: string | null;
@@ -54,10 +54,10 @@ export function describeServerUpdate(input: ServerUpdateWordingInput): string {
   const target = input.targetVersion ?? input.clientVersion;
   return [
     target === input.clientVersion
-      ? `SpecWithCode on ${where} runs ${input.serverVersion}; this app runs ${input.clientVersion}.`
-      : `SpecWithCode on ${where} runs ${input.serverVersion}; the newest release is ${target}.`,
+      ? `Persi on ${where} runs ${input.serverVersion}; this app runs ${input.clientVersion}.`
+      : `Persi on ${where} runs ${input.serverVersion}; the newest release is ${target}.`,
     input.selfUpdate === "desktop-managed"
-      ? `Update installs the newest SpecWithCode release on ${where} and relaunches the app there.`
+      ? `Update installs the newest Persi release on ${where} and relaunches the app there.`
       : input.machine === null
         ? `Update installs ${target} on the server and restarts it.`
         : `Update installs ${target} on ${where} and restarts its server.`,

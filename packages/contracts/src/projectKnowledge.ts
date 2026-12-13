@@ -92,6 +92,11 @@ export const ProjectKnowledgeSearchInput = Schema.Struct({
   limit: Schema.optional(NonNegativeInt),
   /** Only documents whose location starts with this path, such as `.specweave/increments/0864`. */
   within: Schema.optional(Schema.String.check(Schema.isMaxLength(500))),
+  /**
+   * `active` (the default) leaves out memory files marked superseded or
+   * expired and those past their `expires_at`; `all` returns them too.
+   */
+  status: Schema.optional(Schema.Literals(["active", "all"])),
 });
 export type ProjectKnowledgeSearchInput = typeof ProjectKnowledgeSearchInput.Type;
 
@@ -110,6 +115,12 @@ export const ProjectKnowledgeSearchHit = Schema.Struct({
   /** When the document last changed, so an old or archived passage reads as such. */
   modifiedAt: Schema.String,
   score: Schema.Number,
+  /** A memory file's standing today: active, superseded, expired or archived. Absent for other documents. */
+  status: Schema.optional(Schema.String),
+  /** Memory files this one replaces, so the reader knows it holds the later ruling. */
+  supersedes: Schema.optional(Schema.Array(Schema.String)),
+  /** The memory file that replaced this one; read that instead. */
+  supersededBy: Schema.optional(Schema.String),
 });
 export type ProjectKnowledgeSearchHit = typeof ProjectKnowledgeSearchHit.Type;
 

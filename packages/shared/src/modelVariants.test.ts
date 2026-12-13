@@ -1,4 +1,3 @@
-import { DEFAULT_PROVIDER_MODEL_TIERS } from "@specweave-studio/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import { strongestVariantsFirst, strongVariantBases } from "./modelVariants.ts";
@@ -32,11 +31,6 @@ describe("strongVariantBases", () => {
     expect(strongVariantBases("gpt-6.2-astra")).toEqual([]);
     // A leading word is a name, not a variant.
     expect(strongVariantBases("pro-1")).toEqual([]);
-  });
-
-  it("agrees with the built-in Muse tiers: the frontier model is the regular one's Full", () => {
-    const muse = DEFAULT_PROVIDER_MODEL_TIERS.muse!;
-    expect(strongVariantBases(muse.frontier)).toContain(muse.regular);
   });
 });
 

@@ -298,7 +298,7 @@ export async function insideGitWorkTree(folder: string): Promise<boolean> {
 }
 
 /**
- * Where `specweave small-fix` records a SpecWithCode thread's declared small
+ * Where `specweave small-fix` records a Persi thread's declared small
  * fix: SpecWeave's work-session marker keyed `studio-<thread>`, sanitized the
  * way its `workSessionFile` does.
  */

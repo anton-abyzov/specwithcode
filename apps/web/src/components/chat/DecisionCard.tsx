@@ -7,6 +7,7 @@ import { useMemo, type ReactNode } from "react";
 
 import { cn } from "~/lib/utils";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
+import { cardAnswerLine } from "./cardAnswerLine";
 import { deriveDecision } from "./questionCard.logic";
 
 type AnsweredQuestionItem = Extract<OrchestrationV2TurnItem, { type: "user_input_request" }> & {
@@ -40,6 +41,11 @@ export function DecisionCard(props: {
   readonly defaultExpanded?: boolean | undefined;
   /** Who asked: the coordinator, or the thread's title. */
   readonly askedBy?: string | undefined;
+  /**
+   * Who answered, from the card's `answeredBy` with this window's names
+   * (1550 AC-09). Left out, it is read from the record alone; null shows none.
+   */
+  readonly answerLine?: string | null | undefined;
 }) {
   const tx = useTx();
   const { item } = props;
@@ -49,11 +55,23 @@ export function DecisionCard(props: {
   );
   const answeredAt = item.completedAt ?? item.updatedAt;
   const answeredDate = new Date(DateTime.toEpochMillis(answeredAt));
-  const byAgent = item.questionAnswer.answeredByThreadId !== undefined;
+  // The answer carries it, and since 1550 T-10 the item too (a dismissal has no answer).
+  const answeredBy = item.questionAnswer.answeredBy ?? item.answeredBy;
+  const answerLine =
+    props.answerLine !== undefined
+      ? props.answerLine
+      : cardAnswerLine(tx, answeredBy, { accepted: true });
+  // The machine's own record wins over the client-set thread marker (1550).
+  const byAgent =
+    answeredBy === undefined
+      ? item.questionAnswer.answeredByThreadId !== undefined
+      : answeredBy.presence === "code";
   const chooser = byAgent ? "An agent" : "You";
   const when = formatDecisionTime(answeredDate);
   const renderText = props.renderText ?? ((text: string) => text);
   const chosen = decision.flatMap((question) => question.choices.map((choice) => choice.label));
+  // A choice that went against the asker's recommendation shows even when closed (1746).
+  const differed = decision.some((question) => question.recommendation.status === "differed");
 
   return (
     <Collapsible defaultOpen={props.defaultExpanded ?? false}>
@@ -80,18 +98,33 @@ export function DecisionCard(props: {
                     ) : null,
                 })}
               </span>
-              <span
-                data-decision-summary
-                className="min-w-0 flex-1 truncate text-sm font-medium text-foreground group-data-panel-open/decision:invisible @max-[26rem]:order-last @max-[26rem]:basis-full @max-[26rem]:group-data-panel-open/decision:hidden"
-              >
-                {chosen.join(", ")}
+              {/* The choices and the mark move together to the second line when narrow. */}
+              <span className="flex min-w-0 flex-1 items-baseline gap-2 group-data-panel-open/decision:invisible @max-[26rem]:order-last @max-[26rem]:basis-full @max-[26rem]:group-data-panel-open/decision:hidden">
+                <span
+                  data-decision-summary
+                  className="min-w-0 flex-1 truncate text-sm font-medium text-foreground"
+                >
+                  {chosen.join(", ")}
+                </span>
+                {differed ? (
+                  <span
+                    data-decision-differs=""
+                    className="shrink-0 rounded px-1.5 py-px text-3xs font-medium bg-info/12 text-info-foreground"
+                  >
+                    {tx("Not the recommended choice")}
+                  </span>
+                ) : null}
               </span>
               <span className="ms-auto shrink-0 text-xs text-muted-foreground">
-                {byAgent
-                  ? tx("Answered by an agent")
-                  : item.questionAnswer.answeredInChat
-                    ? tx("Answered in chat")
-                    : tx("Sent to the agent")}{" "}
+                {answerLine !== null ? (
+                  <span data-card-answer-line="">{answerLine}</span>
+                ) : byAgent ? (
+                  tx("Answered by an agent")
+                ) : item.questionAnswer.answeredInChat ? (
+                  tx("Answered in chat")
+                ) : (
+                  tx("Sent to the agent")
+                )}{" "}
                 · <time dateTime={answeredDate.toISOString()}>{when}</time>
               </span>
             </span>
@@ -145,6 +178,14 @@ export function DecisionCard(props: {
                       >
                         {choice.label}
                       </span>
+                      {choice.recommended && question.recommendation.status === "followed" ? (
+                        <span
+                          data-decision-recommended=""
+                          className="shrink-0 rounded px-1.5 py-px text-3xs font-medium bg-info/12 text-info-foreground"
+                        >
+                          {tx("Recommended")}
+                        </span>
+                      ) : null}
                     </span>
                   ))}
                   <span className="text-xs text-muted-foreground">
@@ -155,6 +196,19 @@ export function DecisionCard(props: {
                       : tx("chose")}
                   </span>
                 </div>
+                {question.recommendation.status === "differed" ||
+                question.recommendation.status === "typed" ? (
+                  <p
+                    data-decision-recommendation=""
+                    className="mt-1 min-w-0 text-xs text-muted-foreground"
+                  >
+                    {tx("Recommended: {value}", {
+                      value: question.recommendation.recommended
+                        .map((option) => `${option.letter}, ${option.label}`)
+                        .join(" · "),
+                    })}
+                  </p>
+                ) : null}
               </div>
             ))}
           </div>

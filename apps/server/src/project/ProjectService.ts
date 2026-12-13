@@ -14,6 +14,14 @@ import type { ProjectOwnershipUpdate } from "../orchestration-v2/ProjectCommands
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import { replacesProjectModelOverride } from "./ProjectDelegation.ts";
+import {
+  CHAT_FOLDER_REFUSAL,
+  isScratchWorkspaceRoot,
+  storedScratchRootMatcher,
+  withoutChatContext,
+} from "./scratchProject.ts";
+import * as ServerConfig from "../config.ts";
+import { managedProjectWorkspace } from "./ProjectRuntimeRoot.ts";
 import { normalizeProjectEnvironment } from "./ProjectEnvironmentPaths.ts";
 import {
   CommandId,
@@ -67,7 +75,7 @@ import * as ProjectEnrichmentService from "./ProjectEnrichmentService.ts";
 import * as ProjectAdmission from "./ProjectAdmission.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
-import * as FirstFeatureSample from "./firstFeatureSample.ts";
+
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 import { machineAssistantOf } from "@specweave-studio/shared/personalAssistant";
 
@@ -83,13 +91,13 @@ export function createdOrigin(input: Pick<ProjectCreateInput, "origin" | "tempor
   return input.temporarySessionId !== undefined ? { origin: "automated" } : {};
 }
 
-/** Why a new personal assistant is refused while Settings keeps Percy off. */
+/** Why a new personal assistant is refused while Settings keeps Persi off. */
 export const PERSONAL_ASSISTANT_DISABLED_MESSAGE =
-  "The personal assistant is turned off. Turn it on in Settings > General.";
+  "The personal assistant is turned off. Turn it on in Settings > Persi.";
 
 /**
  * Whether a new personal assistant may be created: only while Settings turns
- * Percy on. Settings that cannot be read count as off. A host without a
+ * Persi on. Settings that cannot be read count as off. A host without a
  * settings service (a test double) is not gated. Existing assistants are
  * never affected; this only guards creation.
  */
@@ -116,10 +124,16 @@ export interface ProjectCreateInput extends ProjectCreatePayload {
   readonly projectId: ProjectId;
 }
 
-export interface ProjectUpdateInput extends ProjectUpdatePayload {
+export interface ProjectUpdateInput extends Omit<ProjectUpdatePayload, "workspaceRoot"> {
+  /** Null detaches the folder (only through the folder service, which checks first). */
+  readonly workspaceRoot?: string | null | undefined;
   /** Internal adoption guard: inspection does not authorize rebinding a canonical path. */
   readonly requireUnchangedEnvironmentPaths?: boolean;
   readonly ownership?: ProjectOwnershipUpdate;
+  /** Internal (1448): keep a linked personal peer's shared-settings time on a synced copy. */
+  readonly sharedSettingsStamp?: string;
+  /** Internal (1448 D-10): see `ProjectMetaUpdateCommand.sharedStampMode`. */
+  readonly sharedStampMode?: "force" | "suppress";
   /** Internal automatic initialization, checked under the project command lock. */
   readonly onlyIfDefaultModelUnset?: boolean;
   /**
@@ -134,6 +148,8 @@ export interface ProjectUpdateInput extends ProjectUpdatePayload {
     readonly mark: ProjectFirstFeatureGuideMark;
     readonly at: string;
   };
+  /** Internal (1687 AC-07): the all-projects card's answer; see ProjectMetaUpdateCommand. */
+  readonly assistantReach?: "accepted" | "declined";
   /**
    * Internal: the approval card that asked for this change. Its own pending
    * request does not count as active work in the thread that asked.
@@ -403,6 +419,7 @@ export class ProjectService extends Context.Service<
 export const make = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
+  const serverConfig = yield* Effect.serviceOption(ServerConfig.ServerConfig);
   const admission = yield* ProjectAdmission.ProjectAdmission;
   const projects = yield* ProjectStore.ProjectStoreV2;
   const projectEnrichment = yield* ProjectEnrichmentService.ProjectEnrichmentService;
@@ -427,6 +444,10 @@ export const make = Effect.gen(function* () {
     id: row.projectId,
     title: row.title,
     workspaceRoot: row.workspaceRoot,
+    // Where a project with no folder runs, also what older clients see as its folder.
+    ...(row.workspaceRoot === null && Option.isSome(serverConfig)
+      ? { managedWorkspaceRoot: managedProjectWorkspace(serverConfig.value.baseDir, row.projectId) }
+      : {}),
     repositoryIdentity: enrichment?.repositoryIdentity ?? null,
     faviconPath: row.faviconPath ?? enrichment?.faviconPath ?? null,
     defaultModelSelection: row.defaultModelSelection,
@@ -442,8 +463,19 @@ export const make = Effect.gen(function* () {
 
   const hydrate = Effect.fn("ProjectService.hydrate")(function* (row: ProjectStore.ProjectRow) {
     const enrichment =
-      row.deletedAt === null ? yield* projectEnrichment.getAvailable(row.workspaceRoot) : null;
-    return toProject(row, enrichment);
+      row.deletedAt === null && row.workspaceRoot !== null
+        ? yield* projectEnrichment.getAvailable(row.workspaceRoot)
+        : null;
+    const project = toProject(row, enrichment);
+    const settings = row.workspaceSettings;
+    // What "No project" saved in an older build stays stored and is never read or sent.
+    return settings &&
+      (settings.goal !== "" || settings.instructions !== "") &&
+      Option.isSome(serverConfig) &&
+      row.workspaceRoot !== null &&
+      storedScratchRootMatcher(serverConfig.value.baseDir)(row.workspaceRoot)
+      ? withoutChatContext(project)
+      : project;
   });
 
   const readRow = (projectId: ProjectId, options?: { readonly includeDeleted?: boolean }) =>
@@ -494,7 +526,10 @@ export const make = Effect.gen(function* () {
     const repositoryKeys = new Map<ProjectId, string>();
     for (const row of [target, ...named]) {
       // Resolved now if needed: a checkout added a moment ago has no cached identity yet.
-      const identity = yield* projectEnrichment.repositoryIdentityNow(row.workspaceRoot);
+      const identity =
+        row.workspaceRoot === null
+          ? null
+          : yield* projectEnrichment.repositoryIdentityNow(row.workspaceRoot);
       if (identity) repositoryKeys.set(row.projectId, repositoryGroupingKeyOf(identity));
     }
     return findProjectNameOwner({
@@ -520,7 +555,7 @@ export const make = Effect.gen(function* () {
     const planAndCommit = Effect.gen(function* () {
       const project = Option.getOrUndefined(yield* readRow(projectId, { includeDeleted: true }));
       const workspaceOwner =
-        workspaceRoot === undefined
+        workspaceRoot == null
           ? undefined
           : Option.getOrUndefined(
               yield* projects
@@ -561,10 +596,9 @@ export const make = Effect.gen(function* () {
         error: encodeProjectCommandRejection(planned.failure),
       });
     });
+    // A project with no folder locks by its id only (projectLocks below).
     const inWorkspace =
-      workspaceRoot === undefined
-        ? planAndCommit
-        : workspaceLocks.withLock(workspaceRoot, planAndCommit);
+      workspaceRoot == null ? planAndCommit : workspaceLocks.withLock(workspaceRoot, planAndCommit);
     // Two personal creates at once must see each other: they share one lock.
     const receipt = yield* projectLocks
       .withLock(
@@ -658,6 +692,8 @@ export const make = Effect.gen(function* () {
     kind: string | undefined,
     arriving: boolean,
     namedModel: boolean,
+    // A project with no folder has no repository to make worktrees of.
+    hasFolder: boolean,
   ) =>
     Effect.gen(function* () {
       const serverSettings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
@@ -670,21 +706,29 @@ export const make = Effect.gen(function* () {
           : {}),
         ...(settings.newProjectThreadEnvMode === "worktree" &&
         kind !== "personal" &&
+        hasFolder &&
         !arriving &&
         entry.defaultThreadEnvMode === undefined
           ? { defaultThreadEnvMode: "worktree" as const }
           : {}),
-        // A new project starts its threads on the tracks. One created with a
-        // model named for it, or arriving from another machine, keeps one model,
-        // as every project that existed before tracks does.
-        ...(kind !== "personal" && !arriving && !namedModel && entry.threadModelMode === undefined
-          ? { threadModelMode: "tracks" as const }
+        // A new project starts its threads on the tracks, the recommendation.
+        // One created with a model named for it keeps one model, written
+        // explicitly so the saved mode survives any later default change. One
+        // arriving from another machine carries its own mode in the bundle.
+        ...(!arriving && entry.threadModelMode === undefined
+          ? {
+              threadModelMode:
+                kind !== "personal" && !namedModel ? ("tracks" as const) : ("model" as const),
+            }
           : {}),
       };
       if (Object.keys(set).length === 0) return;
-      yield* serverSettings.value.updateSettings({
-        projectSettingsOverrideChanges: { [projectId]: { set } },
-      });
+      // Readers see the values before the project is returned; the settings
+      // file is saved right after, off the create path.
+      const changes = { [projectId]: { set } };
+      yield* serverSettings.value.applyProjectOverridesThenPersist === undefined
+        ? serverSettings.value.updateSettings({ projectSettingsOverrideChanges: changes })
+        : serverSettings.value.applyProjectOverridesThenPersist(changes);
     }).pipe(
       // Best effort: a settings store that cannot write (or a test double without
       // updateSettings) must never fail project creation.
@@ -696,18 +740,22 @@ export const make = Effect.gen(function* () {
   const create: ProjectService["Service"]["create"] = Effect.fn("ProjectService.create")(
     function* (input) {
       // Every create path (RPC, MCP, managed folders, older clients) ends here,
-      // so a hidden Percy cannot be brought back by creating a new one.
+      // so a hidden Persi cannot be brought back by creating a new one.
       if (input.kind === "personal" && !(yield* personalAssistantEnabled)) {
         return yield* new ProjectRequestDeniedError({
           projectId: input.projectId,
           reason: "assistant_disabled",
         });
       }
-      const workspaceRoot = yield* normalizeWorkspaceRoot({
-        projectId: input.projectId,
-        workspaceRoot: input.workspaceRoot,
-        createIfMissing: input.createWorkspaceRootIfMissing ?? false,
-      });
+      // No folder: nothing to resolve on disk, and no other project can hold it.
+      const workspaceRoot =
+        input.workspaceRoot === null
+          ? null
+          : yield* normalizeWorkspaceRoot({
+              projectId: input.projectId,
+              workspaceRoot: input.workspaceRoot,
+              createIfMissing: input.createWorkspaceRootIfMissing ?? false,
+            });
       const serverEnvironment = yield* Effect.serviceOption(ServerEnvironment.ServerEnvironment);
       const logicalId = input.initialLogicalProject?.id ?? `logical:${yield* randomUuidV4}`;
       const members = Option.isSome(serverEnvironment)
@@ -747,13 +795,14 @@ export const make = Effect.gen(function* () {
           ? {}
           : { sample: input.sample.kind, firstFeatureGuide: input.sample.firstFeatureGuide }),
       });
-      yield* projectEnrichment.invalidate([workspaceRoot]);
+      if (workspaceRoot !== null) yield* projectEnrichment.invalidate([workspaceRoot]);
       yield* seedNewProjectSettings(
         input.projectId,
         input.kind,
         input.initialLogicalProject !== undefined,
         // Only a model someone named: an explicit null just turns the default off.
         input.initialWorkerModelSelection != null,
+        workspaceRoot !== null,
       );
       const created = yield* readCommitted(input.projectId);
       if (input.initialWorkerModelSelection !== undefined || created.defaultModelSelection !== null)
@@ -801,14 +850,28 @@ export const make = Effect.gen(function* () {
       let workspaceRoot =
         input.workspaceRoot === undefined
           ? previousRoot
-          : yield* normalizeWorkspaceRoot({
-              projectId: input.projectId,
-              workspaceRoot: input.workspaceRoot,
-            });
+          : input.workspaceRoot === null
+            ? null
+            : yield* normalizeWorkspaceRoot({
+                projectId: input.projectId,
+                workspaceRoot: input.workspaceRoot,
+              });
       const priorEnvironment =
         existing.value.workspaceSettings?.environment ??
         DEFAULT_PROJECT_WORKSPACE_SETTINGS.environment;
       const changedRoot = workspaceRoot !== previousRoot;
+      const chats =
+        Option.isSome(serverConfig) &&
+        previousRoot !== null &&
+        isScratchWorkspaceRoot(serverConfig.value.baseDir, previousRoot);
+      // Moving the folder every chat lives in would turn "No project" into an ordinary
+      // project whose goal, instructions and memory all its chats read.
+      if (chats && changedRoot)
+        return yield* new ProjectFolderChangeError({
+          projectId: input.projectId,
+          reason: "folder_protected",
+          detail: CHAT_FOLDER_REFUSAL,
+        });
       // Settings sends the whole form, so an unchanged environment means "not edited": it must
       // not re-check folder access when only the goal or another field changed.
       const suppliedEnvironment =
@@ -820,7 +883,23 @@ export const make = Effect.gen(function* () {
         suppliedEnvironment ??
         existing.value.workspaceSettings?.environment ??
         DEFAULT_PROJECT_WORKSPACE_SETTINGS.environment;
+      // More folders and repositories are approved relative to the project's own folder,
+      // so a project with no folder attaches its main folder first.
       if (
+        workspaceRoot === null &&
+        suppliedEnvironment !== undefined &&
+        (requestedEnvironment.additionalFolders.length > 0 ||
+          requestedEnvironment.repositories.length > 0)
+      ) {
+        return yield* new ProjectEnvironmentError({
+          projectId: input.projectId,
+          code: "path_not_approved",
+        });
+      }
+      if (
+        // Scratch keeps the path it is known by, also when that is a link onto another disk.
+        !chats &&
+        workspaceRoot !== null &&
         (suppliedEnvironment !== undefined || input.workspaceRoot !== undefined) &&
         (requestedEnvironment.additionalFolders.length > 0 ||
           requestedEnvironment.repositories.length > 0 ||
@@ -854,8 +933,9 @@ export const make = Effect.gen(function* () {
       const environment =
         suppliedEnvironment === undefined && workspaceRoot === previousRoot
           ? undefined
-          : requestedEnvironment.additionalFolders.length === 0 &&
-              requestedEnvironment.repositories.length === 0
+          : workspaceRoot === null ||
+              (requestedEnvironment.additionalFolders.length === 0 &&
+                requestedEnvironment.repositories.length === 0)
             ? requestedEnvironment
             : yield* normalizeProjectEnvironment(
                 input.projectId,
@@ -912,6 +992,10 @@ export const make = Effect.gen(function* () {
       yield* commit({
         type: "project.meta.update",
         ...(input.ownership ? { ownership: input.ownership } : {}),
+        ...(input.sharedSettingsStamp === undefined
+          ? {}
+          : { sharedSettingsStamp: input.sharedSettingsStamp }),
+        ...(input.sharedStampMode === undefined ? {} : { sharedStampMode: input.sharedStampMode }),
         commandId: input.commandId,
         projectId: input.projectId,
         ...(input.workspaceSettings === undefined
@@ -928,6 +1012,7 @@ export const make = Effect.gen(function* () {
         ...(input.firstFeatureGuideMark === undefined
           ? {}
           : { firstFeatureGuideMark: input.firstFeatureGuideMark }),
+        ...(input.assistantReach === undefined ? {} : { assistantReach: input.assistantReach }),
         ...(input.title === undefined ? {} : { title: input.title }),
         ...(workspaceRoot === previousRoot ? {} : { workspaceRoot }),
         ...(input.defaultModelSelection === undefined
@@ -948,7 +1033,9 @@ export const make = Effect.gen(function* () {
         ...(input.scripts === undefined ? {} : { scripts: input.scripts }),
       });
       if (workspaceRoot !== previousRoot) {
-        yield* projectEnrichment.invalidate([previousRoot, workspaceRoot]);
+        yield* projectEnrichment.invalidate(
+          [previousRoot, workspaceRoot].filter((root): root is string => root !== null),
+        );
       }
       yield* dropProjectModelOverride(
         input.projectId,
@@ -1003,7 +1090,10 @@ export const make = Effect.gen(function* () {
 
   const bootstrap: ProjectService["Service"]["bootstrap"] = Effect.fn("ProjectService.bootstrap")(
     function* (input) {
-      const existing = yield* getByWorkspaceRoot(input.workspaceRoot);
+      const existing =
+        input.workspaceRoot === null
+          ? Option.none()
+          : yield* getByWorkspaceRoot(input.workspaceRoot);
       if (Option.isSome(existing)) return { project: existing.value, created: false };
       return { project: yield* create(input), created: true };
     },
@@ -1162,6 +1252,19 @@ export const make = Effect.gen(function* () {
       return index === -1 ? times : [...times.slice(0, index), ...times.slice(index + 1)];
     });
 
+  const removeOverrides = (projectId: ProjectId) =>
+    Effect.gen(function* () {
+      const service = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
+      if (Option.isNone(service)) return;
+      const settings = yield* service.value.getSettings;
+      if (settings.projectSettingsOverrides[projectId] === undefined) return;
+      yield* service.value.updateSettings({ projectSettingsOverrides: { [projectId]: null } });
+    }).pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning("Could not remove deleted project settings", { projectId, cause }),
+      ),
+    );
+
   const deleteProject: ProjectService["Service"]["delete"] = Effect.fn("ProjectService.delete")(
     function* (input) {
       const { projectId } = input;
@@ -1175,7 +1278,9 @@ export const make = Effect.gen(function* () {
       const project = existing.value;
       if (project.deletedAt !== null) {
         yield* commit({ type: "project.delete", commandId: input.commandId, projectId });
-        yield* projectEnrichment.invalidate([project.workspaceRoot]);
+        yield* removeOverrides(projectId);
+        if (project.workspaceRoot !== null)
+          yield* projectEnrichment.invalidate([project.workspaceRoot]);
         return yield* readCommitted(projectId);
       }
 
@@ -1206,10 +1311,7 @@ export const make = Effect.gen(function* () {
       yield* slot === undefined
         ? remove
         : remove.pipe(Effect.onError(() => releaseClientDelete(slot)));
-      // The sample's own review switch goes with it (1398 AC-21).
-      if (FirstFeatureSample.isFirstFeatureSample(project)) {
-        yield* FirstFeatureSample.dropSampleAutoReview(projectId);
-      }
+      yield* removeOverrides(projectId);
       // Deletion cannot be undone; this line is how the next incident shows who and what.
       yield* Effect.logInfo("project.deleted", {
         projectId,
@@ -1223,7 +1325,8 @@ export const make = Effect.gen(function* () {
           ? {}
           : { approvalRequestId: input.approvalRequestId }),
       });
-      yield* projectEnrichment.invalidate([project.workspaceRoot]);
+      if (project.workspaceRoot !== null)
+        yield* projectEnrichment.invalidate([project.workspaceRoot]);
       return yield* readCommitted(projectId);
     },
   );
@@ -1305,7 +1408,11 @@ export const make = Effect.gen(function* () {
   });
 
   const enrichShell = (shell: OrchestrationProjectShell) =>
-    projectEnrichment.getAvailable(shell.workspaceRoot).pipe(
+    shell.workspaceRoot === null
+      ? Effect.succeed(shell)
+      : enrichShellWithFolder(shell, shell.workspaceRoot);
+  const enrichShellWithFolder = (shell: OrchestrationProjectShell, workspaceRoot: string) =>
+    projectEnrichment.getAvailable(workspaceRoot).pipe(
       Effect.map((enrichment) => ({
         ...shell,
         repositoryIdentity: enrichment.repositoryIdentity,

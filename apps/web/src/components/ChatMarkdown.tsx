@@ -14,6 +14,7 @@ import {
   FileSpreadsheetIcon,
   FileTextIcon,
   GlobeIcon,
+  GraduationCapIcon,
   ImageIcon,
   InfoIcon,
   LightbulbIcon,
@@ -22,7 +23,6 @@ import {
   MessageSquareWarningIcon,
   OctagonAlertIcon,
   PresentationIcon,
-  SparklesIcon,
   TableIcon,
   TriangleAlertIcon,
   WorkflowIcon,
@@ -142,6 +142,7 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "./ui/tooltip";
 import { Button } from "./ui/button";
 import { MorphIcon } from "~/components/MorphIcon";
 import { ContextChip } from "./ContextChip";
+import { type RemoteFileMachine, useMachineName, useRemoteFileMachine } from "./chat/fileMachines";
 import { StudioThreadLink } from "./StudioThreadLink";
 import {
   STUDIO_THREAD_HREF_PREFIX,
@@ -186,13 +187,14 @@ import {
 } from "./chat/shellCodeBlocks";
 import { RenderErrorBoundary } from "./RenderErrorBoundary";
 import { remarkDocumentReadability } from "./chat/documentReadability";
-import { MermaidDiagram } from "./chat/MermaidDiagram";
+import { lazyFeature } from "./LazyFeature";
 import { structuredFenceView } from "./chat/StructuredBlocks";
 import { STRUCTURED_FENCE_LANGUAGES } from "./chat/structuredBlocks.logic";
 import { useTheme } from "../hooks/useTheme";
 import { getClientSettings, useClientSettings } from "../hooks/useSettings";
 import { remarkDisplayDates } from "../markdown-display-dates";
 import { remarkBareDomainLinks } from "../markdown-bare-domains";
+import { remarkProseFilePaths } from "../proseFilePaths";
 import { remarkPreserveWindowsPathText } from "../markdown-windows-paths";
 import { InsideMarkdownTable, MarkdownTable } from "./MarkdownTable";
 import { chatMarkdownClipboardPayload } from "../markdown-clipboard";
@@ -203,6 +205,9 @@ import {
   extractMarkdownLinkHrefs,
   isWindowsDrivePathHref,
   normalizeMarkdownLinkDestination,
+  confirmedFileLink,
+  confirmedFileLinks,
+  isBareFileNameSpan,
   resolveInlineCodeFileLinkMeta,
   mayBeDirectory,
   resolveInlineCodeFileLinks,
@@ -215,6 +220,8 @@ import {
   type MarkdownFileLinkMeta,
 } from "../markdown-links";
 import { isMarkdownFileLinkLabel } from "@specweave-studio/client-runtime/markdown-links";
+import { isElectron } from "../env";
+import { parseAllowlistedSystemSettingsHref } from "@specweave-studio/shared/systemSettingsLinks";
 import { readLocalApi } from "../localApi";
 import { useExistingFileLinks } from "./chat/useExistingFileLinks";
 import {
@@ -223,7 +230,7 @@ import {
   type MarkdownDocumentTarget,
 } from "./chat/MarkdownDocumentReader";
 import { useAssetUrlRefresh, useAssetUrlState } from "../assets/assetUrls";
-import { cn } from "../lib/utils";
+import { cn, isMacPlatform } from "../lib/utils";
 import { useRemoteOpenResolution, type RemoteOpenMode } from "../remoteOpen";
 import { useRightPanelStore } from "../rightPanelStore";
 import { openFileInFront, stepOutOfViewerOverlay, viewerOverlayInFront } from "~/lib/openInFront";
@@ -271,6 +278,8 @@ interface ChatMarkdownProps {
   pullRequestPanelRef?: ScopedThreadRef | undefined;
   /** Environment that owns non-thread markdown, such as a pull request panel. */
   environmentId?: EnvironmentId | undefined;
+  /** Environment that authored System Settings links when different from the file-link environment. */
+  systemSettingsEnvironmentId?: EnvironmentId | undefined;
   onTaskListChange?: ((input: { markerOffset: number; checked: boolean }) => void) | undefined;
   isStreaming?: boolean;
   skills?: ReadonlyArray<Pick<ServerProviderSkill, "name" | "displayName">>;
@@ -391,7 +400,7 @@ function CodexArtifactTemplateCard(props: {
         <span className="relative flex size-9 shrink-0 items-center justify-center rounded-lg border border-border/70 bg-background text-muted-foreground shadow-xs">
           <Icon aria-hidden className="size-5" />
           <span className="absolute -right-1 -bottom-1 flex size-4 items-center justify-center rounded-full border border-background bg-primary text-primary-foreground shadow-xs">
-            <SparklesIcon aria-hidden className="size-2.5" />
+            <GraduationCapIcon aria-hidden className="size-2.5" />
           </span>
         </span>
         <span className="min-w-0">
@@ -418,8 +427,8 @@ function CodexArtifactTemplateCard(props: {
 
 const CODE_FENCE_LANGUAGE_REGEX = /(?:^|\s)language-([^\s]+)/;
 const WINDOWS_DRIVE_PATH_REGEX = /^[A-Za-z]:[\\/]/;
-const MAX_HIGHLIGHT_CACHE_ENTRIES = 500;
-const MAX_HIGHLIGHT_CACHE_MEMORY_BYTES = 50 * 1024 * 1024;
+const MAX_HIGHLIGHT_CACHE_ENTRIES = 120;
+const MAX_HIGHLIGHT_CACHE_MEMORY_BYTES = 6 * 1024 * 1024;
 
 interface MarkdownActionFailureContext {
   readonly operation: string;
@@ -438,6 +447,25 @@ const highlightedCodeCache = new LRUCache<string>(
   MAX_HIGHLIGHT_CACHE_ENTRIES,
   MAX_HIGHLIGHT_CACHE_MEMORY_BYTES,
 );
+
+const HIGHLIGHT_CACHE_HIDDEN_EVICT_MS = 2 * 60_000;
+let highlightCacheEvictTimer: ReturnType<typeof setTimeout> | undefined;
+
+if (typeof document !== "undefined") {
+  document.addEventListener("visibilitychange", () => {
+    if (highlightCacheEvictTimer !== undefined) {
+      clearTimeout(highlightCacheEvictTimer);
+      highlightCacheEvictTimer = undefined;
+    }
+    if (document.visibilityState === "hidden") {
+      highlightCacheEvictTimer = setTimeout(() => {
+        highlightCacheEvictTimer = undefined;
+        if (document.visibilityState !== "hidden") return;
+        highlightedCodeCache.clear();
+      }, HIGHLIGHT_CACHE_HIDDEN_EVICT_MS);
+    }
+  });
+}
 
 function findTaskListMarkerOffset(markdown: string, listItemStart: number): number | null {
   const firstLineEnd = markdown.indexOf("\n", listItemStart);
@@ -600,7 +628,12 @@ const CHAT_MARKDOWN_SANITIZE_SCHEMA = {
   attributes: {
     ...defaultSchema.attributes,
     "*": (defaultSchema.attributes?.["*"] ?? []).filter((attribute) => attribute !== "title"),
-    code: [...(defaultSchema.attributes?.code ?? []), "dataCodeMeta", "dataInlineCode"],
+    code: [
+      ...(defaultSchema.attributes?.code ?? []),
+      "dataCodeMeta",
+      "dataInlineCode",
+      "dataProsePath",
+    ],
     time: [...(defaultSchema.attributes?.time ?? []), "dateTime", "dataMarkdownCopy"],
     th: [...(defaultSchema.attributes?.th ?? []), "scope"],
     blockquote: [...(defaultSchema.attributes?.blockquote ?? []), "dataAlert"],
@@ -621,6 +654,7 @@ const CHAT_MARKDOWN_SANITIZE_SCHEMA = {
       "studio",
       "studio-citation",
       "studio-context",
+      "x-apple.systempreferences",
     ],
     src: [...(defaultSchema.protocols?.src ?? []), "file", "studio-context"],
   },
@@ -635,6 +669,7 @@ const CHAT_MARKDOWN_REMARK_PLUGINS = [
   remarkNormalizeListItemIndentation,
   remarkCodexDirectives,
   remarkPreserveCodeMeta,
+  remarkProseFilePaths,
   remarkNormalizeLinksAndTagInlineCode,
 ] satisfies NonNullable<ReactMarkdownOptions["remarkPlugins"]>;
 
@@ -648,6 +683,7 @@ const CHAT_MARKDOWN_REMARK_PLUGINS_WITH_BREAKS = [
   remarkCodexDirectives,
   remarkBreaks,
   remarkPreserveCodeMeta,
+  remarkProseFilePaths,
   remarkNormalizeLinksAndTagInlineCode,
 ] satisfies NonNullable<ReactMarkdownOptions["remarkPlugins"]>;
 
@@ -1379,7 +1415,9 @@ interface MarkdownFileLinkProps {
   href: string;
   targetPath: string;
   iconPath: string;
-  displayPath: string;
+  /** What "Copy relative path" copies; null when the file sits outside the
+      workspace, so the menu offers only the full path. */
+  relativePath: string | null;
   /** What the files panel opens: workspace-relative inside the workspace, the
       absolute host path outside it, null when the panel cannot show the file. */
   panelPath: string | null;
@@ -1400,6 +1438,10 @@ interface MarkdownFileLinkProps {
   /** Platform-specific menu label ("Reveal in Finder", ...); required for the
       reveal item to show. */
   revealLabel?: string | undefined;
+  /** Opens the file in the app the host machine uses for its type. */
+  onOpenWithDefaultApp?: (() => Promise<AtomCommandResult<unknown, unknown>>) | undefined;
+  /** The machine the file is on, when it is not the one being viewed from. */
+  machine?: RemoteFileMachine | null | undefined;
 }
 
 const MARKDOWN_FILE_LINK_CLASS_NAME = "chat-markdown-file-link";
@@ -1462,6 +1504,11 @@ function buildFileLinkParentSuffixByPath(filePaths: ReadonlyArray<string>): Map<
   return suffixByPath;
 }
 
+// Diagram code (and its SVG sanitizer) loads with the first mermaid block; the
+// block's boundary shows the source if it cannot load.
+const MermaidDiagram = lazyFeature(() =>
+  import("./chat/MermaidDiagram").then((module) => module.MermaidDiagram),
+);
 const MessageFileViewer = lazy(() =>
   import("./chat/ThreadArtifacts").then((module) => ({ default: module.MessageFileViewer })),
 );
@@ -2169,7 +2216,7 @@ const MarkdownFileLink = memo(function MarkdownFileLink({
   href,
   targetPath,
   iconPath,
-  displayPath,
+  relativePath,
   panelPath,
   line,
   label,
@@ -2184,6 +2231,8 @@ const MarkdownFileLink = memo(function MarkdownFileLink({
   onOpenDocument,
   onReveal,
   revealLabel,
+  onOpenWithDefaultApp,
+  machine,
 }: MarkdownFileLinkProps) {
   const handleOpenInEditor = useCallback(() => {
     if (!onOpen) {
@@ -2223,7 +2272,22 @@ const MarkdownFileLink = memo(function MarkdownFileLink({
     })();
   }, [onOpen, targetPath]);
 
+  // A file on a machine that cannot be reached now says so, never opens blank:
+  // true when it said so and the open should stop.
+  const saidOffline = useCallback(() => {
+    if (!machine?.offline) return false;
+    toastManager.add(
+      stackedThreadToast({
+        type: "warning",
+        title: `${machine.name} is offline`,
+        description: `${targetPath}\nTry again once ${machine.name} is back online.`,
+      }),
+    );
+    return true;
+  }, [machine, targetPath]);
+
   const handleOpenInFilePreview = useCallback(() => {
+    if (saidOffline()) return;
     if (onOpenDocument) {
       onOpenDocument();
       return;
@@ -2243,6 +2307,7 @@ const MarkdownFileLink = memo(function MarkdownFileLink({
     canOpenFiles,
     handleOpenInEditor,
     line,
+    saidOffline,
     onOpenDocument,
     onOpenInPanel,
     onOpenMedia,
@@ -2325,6 +2390,35 @@ const MarkdownFileLink = memo(function MarkdownFileLink({
     })();
   }, [onReveal, targetPath]);
 
+  const handleOpenWithDefaultApp = useCallback(() => {
+    if (!onOpenWithDefaultApp) return;
+    void (async () => {
+      let failure: unknown;
+      try {
+        const result = await onOpenWithDefaultApp();
+        if (result._tag === "Success" || isAtomCommandInterrupted(result)) return;
+        reportMarkdownActionFailure(
+          { operation: "open-file-in-default-app", target: targetPath },
+          result.cause,
+        );
+        failure = squashAtomCommandFailure(result);
+      } catch (cause) {
+        reportMarkdownActionFailure(
+          { operation: "open-file-in-default-app", target: targetPath },
+          cause,
+        );
+        failure = cause;
+      }
+      toastManager.add(
+        stackedThreadToast({
+          type: "error",
+          title: "Unable to open file",
+          description: failure instanceof Error ? failure.message : "An error occurred.",
+        }),
+      );
+    })();
+  }, [onOpenWithDefaultApp, targetPath]);
+
   const handleCopy = useCallback(
     (value: string, title: string) => {
       if (typeof window === "undefined" || !navigator.clipboard?.writeText) {
@@ -2377,13 +2471,20 @@ const MarkdownFileLink = memo(function MarkdownFileLink({
             ...(onOpenInBrowser
               ? ([{ id: "open-in-browser", label: "Open in integrated browser" }] as const)
               : []),
+            ...(onOpenWithDefaultApp
+              ? ([{ id: "open-default", label: "Open with default app" }] as const)
+              : []),
             ...(onReveal && revealLabel ? ([{ id: "reveal", label: revealLabel }] as const) : []),
-            { id: "copy-relative", label: "Copy relative path" },
+            ...(relativePath !== null
+              ? ([{ id: "copy-relative", label: "Copy relative path" }] as const)
+              : []),
             { id: "copy-full", label: "Copy full path" },
           ] as const,
           position,
         );
 
+        // Copying a path needs no machine; every other item opens the file there.
+        if (clicked !== "copy-relative" && clicked !== "copy-full" && saidOffline()) return;
         if (clicked === "preview-media") {
           onOpenMedia?.();
           return;
@@ -2396,12 +2497,16 @@ const MarkdownFileLink = memo(function MarkdownFileLink({
           handleOpenInBrowser();
           return;
         }
+        if (clicked === "open-default") {
+          handleOpenWithDefaultApp();
+          return;
+        }
         if (clicked === "reveal") {
           handleRevealInFileManager();
           return;
         }
-        if (clicked === "copy-relative") {
-          handleCopy(displayPath, "Relative path");
+        if (clicked === "copy-relative" && relativePath !== null) {
+          handleCopy(relativePath, "Relative path");
           return;
         }
         if (clicked === "copy-full") {
@@ -2415,16 +2520,19 @@ const MarkdownFileLink = memo(function MarkdownFileLink({
       }
     },
     [
-      displayPath,
       handleCopy,
       handleOpenInBrowser,
       handleOpenInEditor,
       handleRevealInFileManager,
+      handleOpenWithDefaultApp,
       onOpenInBrowser,
       onOpenMedia,
       onOpen,
+      onOpenWithDefaultApp,
       onReveal,
+      saidOffline,
       openInEditorMenuLabel,
+      relativePath,
       revealLabel,
       targetPath,
     ],
@@ -2462,6 +2570,11 @@ const MarkdownFileLink = memo(function MarkdownFileLink({
     canOpenInPanel,
   });
 
+  // A file on another machine says which, and whether that machine is reachable.
+  const chipLabel = machine
+    ? `${label} · ${machine.offline ? `${machine.name}, offline` : `on ${machine.name}`}`
+    : label;
+
   return (
     <Tooltip>
       <TooltipTrigger
@@ -2475,6 +2588,7 @@ const MarkdownFileLink = memo(function MarkdownFileLink({
               onClick={(event) => {
                 event.preventDefault();
                 event.stopPropagation();
+                if (saidOffline()) return;
                 if (onOpen && shouldOpenMarkdownFileLinkInEditor(event)) {
                   handleOpenInEditor();
                   return;
@@ -2487,7 +2601,7 @@ const MarkdownFileLink = memo(function MarkdownFileLink({
               }}
               onContextMenu={handleContextMenu}
             >
-              <FileTagChipContent path={iconPath} label={label} theme={theme} />
+              <FileTagChipContent path={iconPath} label={chipLabel} theme={theme} />
             </ContextChip>
           ) : (
             <ContextChip
@@ -2500,7 +2614,7 @@ const MarkdownFileLink = memo(function MarkdownFileLink({
               onClick={handleContextMenu}
               onContextMenu={handleContextMenu}
             >
-              <FileTagChipContent path={iconPath} label={label} theme={theme} />
+              <FileTagChipContent path={iconPath} label={chipLabel} theme={theme} />
             </ContextChip>
           )
         }
@@ -2511,6 +2625,13 @@ const MarkdownFileLink = memo(function MarkdownFileLink({
         <div className="overflow-x-auto whitespace-nowrap scrollbar-thumb-border/78 scrollbar-track-transparent [scrollbar-width:thin] [&::-webkit-scrollbar]:h-1.5 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-border/78 [&::-webkit-scrollbar-track]:bg-transparent">
           {targetPath}
         </div>
+        {machine ? (
+          <div data-file-machine={machine.name}>
+            {machine.offline
+              ? `On ${machine.name}, which is offline now`
+              : `On ${machine.name}, opened read-only from there`}
+          </div>
+        ) : null}
       </TooltipPopup>
     </Tooltip>
   );
@@ -2524,7 +2645,7 @@ function areMarkdownFileLinkPropsEqual(
     previous.href === next.href &&
     previous.targetPath === next.targetPath &&
     previous.iconPath === next.iconPath &&
-    previous.displayPath === next.displayPath &&
+    previous.relativePath === next.relativePath &&
     previous.panelPath === next.panelPath &&
     previous.line === next.line &&
     previous.label === next.label &&
@@ -2538,7 +2659,10 @@ function areMarkdownFileLinkPropsEqual(
     previous.onOpenMedia === next.onOpenMedia &&
     previous.onOpenDocument === next.onOpenDocument &&
     previous.onReveal === next.onReveal &&
-    previous.revealLabel === next.revealLabel
+    previous.revealLabel === next.revealLabel &&
+    previous.onOpenWithDefaultApp === next.onOpenWithDefaultApp &&
+    previous.machine?.name === next.machine?.name &&
+    previous.machine?.offline === next.machine?.offline
   );
 }
 
@@ -2548,6 +2672,7 @@ function useChatMarkdownState({
   threadRef,
   pullRequestPanelRef,
   environmentId: explicitEnvironmentId,
+  systemSettingsEnvironmentId: explicitSystemSettingsEnvironmentId,
   onTaskListChange,
   isStreaming = false,
   skills = EMPTY_MARKDOWN_SKILLS,
@@ -2595,12 +2720,30 @@ function useChatMarkdownState({
   });
   const pullRequestLinking = usePullRequestLinking(threadRef?.environmentId);
   const environmentId = threadRef?.environmentId ?? explicitEnvironmentId ?? null;
+  const systemSettingsEnvironmentId = explicitSystemSettingsEnvironmentId ?? environmentId;
   const canOperateHost = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
+  const canOperateSystemSettingsHost = useEnvironmentScope(
+    systemSettingsEnvironmentId,
+    AuthOrchestrationOperateScope,
+  );
   const canOperatePreview = useEnvironmentScope(environmentId, AuthPreviewOperateScope);
   const remoteOpen = useRemoteOpenResolution(environmentId);
+  const systemSettingsRemoteOpen = useRemoteOpenResolution(systemSettingsEnvironmentId);
+  // Paths in a thread's messages are on that thread's machine; on another
+  // machine than this one, chips name it and say when it is offline.
+  const remoteFileMachine = useRemoteFileMachine(environmentId);
+  const machineName = useMachineName(environmentId);
+  const systemSettingsMachineName = useMachineName(systemSettingsEnvironmentId);
   const canUseShellActions =
     canOperateHost &&
     canUseMarkdownFileShellActions(environmentId, remoteOpen.state.mode, remoteOpen.isResolved);
+  const canUseSystemSettingsShellActions =
+    canOperateSystemSettingsHost &&
+    canUseMarkdownFileShellActions(
+      systemSettingsEnvironmentId,
+      systemSettingsRemoteOpen.state.mode,
+      systemSettingsRemoteOpen.isResolved,
+    );
   const preparedConnection = usePreparedConnection(environmentId);
   const openMarkdownMedia = useCallback(
     (
@@ -2697,6 +2840,19 @@ function useChatMarkdownState({
     },
     [environmentId, openInEditor],
   );
+  // A file opens in the app its machine uses for its type.
+  const openFileWithDefaultApp = useCallback(
+    (filePath: string) =>
+      openInEditor({
+        environmentId: environmentId!,
+        input: { cwd: filePath, editor: "file-manager" },
+      }),
+    [environmentId, openInEditor],
+  );
+  const canOpenWithDefaultApp =
+    canUseShellActions &&
+    environmentId !== null &&
+    serverConfig?.availableEditors.includes("file-manager") === true;
   // A folder opens in the file manager; where the host cannot open one, its
   // path is copied so it can still be found.
   const openFolder = useCallback(
@@ -2759,6 +2915,11 @@ function useChatMarkdownState({
     environmentId,
     cwd,
   );
+  // A bare name (`llms.txt`) links only once the thread's machine has it.
+  const confirmedInlineCodeFileLinks = useMemo(
+    () => confirmedFileLinks(inlineCodeFileLinkMetaByText),
+    [inlineCodeFileLinkMetaByText],
+  );
   // The message's file links in the order it names them, for the viewer.
   const viewerLinks = useMemo(
     () =>
@@ -2767,7 +2928,7 @@ function useChatMarkdownState({
           (meta) => [text.indexOf(meta.basename), meta] as const,
         ),
         // Shorthand stands for its files, in the order it names them.
-        ...[...inlineCodeFileLinkMetaByText].flatMap(([span, meta]) =>
+        ...[...confirmedInlineCodeFileLinks].flatMap(([span, meta]) =>
           meta.expansions
             ? meta.expansions.map((file, index) => [text.indexOf(span) + index, file] as const)
             : meta.glob
@@ -2777,18 +2938,19 @@ function useChatMarkdownState({
       ]
         .toSorted((left, right) => left[0] - right[0])
         .map(([, meta]) => meta),
-    [inlineCodeFileLinkMetaByText, markdownFileLinkMetaByHref, text],
+    [confirmedInlineCodeFileLinks, markdownFileLinkMetaByHref, text],
   );
   const fileLinkParentSuffixByPath = useMemo(() => {
     const filePaths = [
       ...[...markdownFileLinkMetaByHref.values()].map((meta) => meta.filePath),
-      ...[...inlineCodeFileLinkMetaByText.values()].map((meta) => meta.filePath),
+      ...[...confirmedInlineCodeFileLinks.values()].map((meta) => meta.filePath),
     ];
     return buildFileLinkParentSuffixByPath(filePaths);
-  }, [inlineCodeFileLinkMetaByText, markdownFileLinkMetaByHref]);
+  }, [confirmedInlineCodeFileLinks, markdownFileLinkMetaByHref]);
   const markdownUrlTransform = useCallback((href: string) => {
     if (parseAssistantCitationHref(href)) return href;
     if (parseComposerContextHref(href)) return href;
+    if (parseAllowlistedSystemSettingsHref(href) !== null) return href;
     // Every thread link renders as a chip below; one that names no thread says so.
     if (href.startsWith(STUDIO_THREAD_HREF_PREFIX)) return href;
     if (isWindowsDrivePathHref(href)) return href;
@@ -3017,12 +3179,14 @@ function useChatMarkdownState({
       toastManager.add(
         stackedThreadToast({
           type: "warning",
-          title: `${meta.basename} was not found`,
+          title: machineName
+            ? `File not found on ${machineName}`
+            : `${meta.basename} was not found`,
           description: `Looked in:\n${tried.join("\n")}`,
         }),
       );
     },
-    [cwd],
+    [cwd, machineName],
   );
   const fileLinkChip = useCallback(
     (fileLinkMeta: MarkdownFileLinkMeta, copyMarkdown: string, mediaSource?: string) => {
@@ -3073,7 +3237,13 @@ function useChatMarkdownState({
           href={fileLinkMeta.targetPath}
           targetPath={fileLinkMeta.targetPath}
           iconPath={fileLinkMeta.filePath}
-          displayPath={fileLinkMeta.displayPath}
+          // A file outside the workspace has no relative path: its display
+          // falls back to the full path, so copying it would repeat that.
+          relativePath={
+            fileLinkMeta.workspaceRelativePath !== null || !isAbsolutePath(fileLinkMeta.filePath)
+              ? fileLinkMeta.displayPath
+              : null
+          }
           panelPath={panelPath}
           line={fileLinkMeta.line}
           label={label}
@@ -3115,6 +3285,12 @@ function useChatMarkdownState({
               : undefined
           }
           revealLabel={revealInFileManagerLabel}
+          onOpenWithDefaultApp={
+            canOpenWithDefaultApp && !isDirectory
+              ? () => openFileWithDefaultApp(fileLinkMeta.filePath)
+              : undefined
+          }
+          machine={remoteFileMachine}
           onOpenInBrowser={
             threadRef &&
             !isDirectory &&
@@ -3131,8 +3307,11 @@ function useChatMarkdownState({
     [
       canUseShellActions,
       canOperatePreview,
+      canOpenWithDefaultApp,
       cwd,
       fileLinkParentSuffixByPath,
+      openFileWithDefaultApp,
+      remoteFileMachine,
       fileOpensFrom,
       openFileInPanel,
       openFolder,
@@ -3155,9 +3334,19 @@ function useChatMarkdownState({
     canUseShellActions && typeof window !== "undefined"
       ? window.desktopBridge?.startFileDrag
       : undefined;
+  const canOpenLocalMacSystemSettings =
+    (systemSettingsEnvironmentId === null
+      ? canOperateSystemSettingsHost
+      : canUseSystemSettingsShellActions) &&
+    isElectron &&
+    typeof navigator !== "undefined" &&
+    isMacPlatform(navigator.platform) &&
+    readLocalApi() !== undefined;
   const componentState = useMemo(
     () => ({
       canOperateHost,
+      canOpenLocalMacSystemSettings,
+      machineName: systemSettingsMachineName,
       startFileDrag,
       canOperatePreview,
       cwd,
@@ -3192,6 +3381,8 @@ function useChatMarkdownState({
     }),
     [
       canOperateHost,
+      canOpenLocalMacSystemSettings,
+      systemSettingsMachineName,
       startFileDrag,
       canOperatePreview,
       cwd,
@@ -3357,6 +3548,8 @@ const CHAT_MARKDOWN_COMPONENTS = {
   a: function MarkdownAnchor({ node, href, children, title: _title, ...props }) {
     const {
       canOperateHost,
+      canOpenLocalMacSystemSettings,
+      machineName,
       canOperatePreview,
       cwd,
       environmentId,
@@ -3420,6 +3613,50 @@ const CHAT_MARKDOWN_COMPONENTS = {
     // no thread; never let it fall through to an empty `<a href="">`.
     if (href?.startsWith(STUDIO_THREAD_HREF_PREFIX))
       return <DeadThreadLinkChip label={hastPlainTextDeep(node) || "Thread"} reason="missing" />;
+    const systemSettingsLink = href ? parseAllowlistedSystemSettingsHref(href) : null;
+    if (systemSettingsLink !== null) {
+      const label = hastPlainTextDeep(node) || `Open ${systemSettingsLink.macPath}`;
+      if (canOpenLocalMacSystemSettings) {
+        return (
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <button
+                  type="button"
+                  className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 align-baseline text-xs font-medium text-primary underline decoration-primary/40 underline-offset-2 transition-colors hover:bg-primary/10 hover:decoration-primary cursor-pointer"
+                  data-system-settings-pane={systemSettingsLink.pane}
+                  onClick={() => {
+                    void readLocalApi()?.shell.openSystemSettings(systemSettingsLink.pane);
+                  }}
+                >
+                  {label}
+                </button>
+              }
+            />
+            <TooltipPopup>{systemSettingsLink.macPath}</TooltipPopup>
+          </Tooltip>
+        );
+      }
+      const unavailableHint = machineName
+        ? `Open on ${machineName}: ${systemSettingsLink.macPath}`
+        : `Open on macOS: ${systemSettingsLink.macPath}`;
+      return (
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <span
+                className="inline-flex items-center gap-1 rounded bg-muted/60 px-1.5 py-0.5 align-baseline text-xs font-medium text-muted-foreground"
+                data-system-settings-pane={systemSettingsLink.pane}
+                data-system-settings-unavailable="true"
+              >
+                {label}
+              </span>
+            }
+          />
+          <TooltipPopup>{unavailableHint}</TooltipPopup>
+        </Tooltip>
+      );
+    }
     const normalizedHref = href ? normalizeMarkdownLinkHrefKey(href) : "";
     const fileLinkMeta = normalizedHref
       ? (markdownFileLinkMetaByHref.get(normalizedHref) ??
@@ -3672,9 +3909,18 @@ const CHAT_MARKDOWN_COMPONENTS = {
     const insideTable = use(InsideMarkdownTable);
     if (node?.properties?.dataInlineCode != null) {
       const codeText = nodeToPlainText(children);
-      const fileLinkMeta =
-        inlineCodeFileLinkMetaByText.get(codeText.trim()) ??
-        resolveInlineCodeFileLinkMeta(codeText, cwd, imageBaseDir ?? cwd);
+      // A path the message wrote as prose copies as prose, and stays prose if it is no file link.
+      const prose = node.properties.dataProsePath != null;
+      const copyText = prose ? codeText : `\`${codeText}\``;
+      const known = inlineCodeFileLinkMetaByText.get(
+        codeText.replace(/[ \t]*\n[ \t]*/g, " ").trim(),
+      );
+      // A bare name the host has not confirmed is code, not a link to nothing.
+      const fileLinkMeta = known
+        ? confirmedFileLink(known)
+        : isBareFileNameSpan(codeText)
+          ? null
+          : resolveInlineCodeFileLinkMeta(codeText, cwd, imageBaseDir ?? cwd);
       if (fileLinkMeta?.expansions && fileLinkMeta.expansions.length > 0) {
         // Shorthand is never a file of its own: each file it names gets a chip.
         return (
@@ -3692,10 +3938,11 @@ const CHAT_MARKDOWN_COMPONENTS = {
       if (fileLinkMeta && !fileLinkMeta.glob && !fileLinkMeta.expansions) {
         return fileLinkChip(
           fileLinkMeta,
-          `\`${codeText}\``,
+          copyText,
           inlineCodeFilePathCandidate(codeText) ?? codeText.trim(),
         );
       }
+      if (prose) return codeText;
       // Each word is one box, so a report table can wrap a command at its
       // spaces without splitting a path at a dash or slash. Find still reads
       // the boxes as one run of text.

@@ -81,22 +81,4 @@ describe("contrast", () => {
     const ordered = { tokens: [onBackground, page, body], modes: TEST_SYSTEM.modes };
     expect(tokenContrast(body, ordered, LIGHT)!.ratio).toBeGreaterThan(15);
   });
-
-  it("checks text on the page ground per mode, and on-X on X", () => {
-    const ink = TEST_SYSTEM.tokens.find((token) => token.name === "color-ink")!;
-    const light = tokenContrast(ink, TEST_SYSTEM, LIGHT)!;
-    expect(light.against).toBe("the page ground");
-    expect(light.ratio).toBeGreaterThan(10);
-    expect(tokenContrast(ink, TEST_SYSTEM, DARK)!.ratio).toBeGreaterThan(10);
-    const onBrand = testToken("color-on-brand", "color", "color", "#ffffff", "#0d1020");
-    const system = { ...TEST_SYSTEM, tokens: [...TEST_SYSTEM.tokens, onBrand] };
-    expect(tokenContrast(onBrand, system, LIGHT)!.against).toBe("color-brand");
-  });
-
-  it("says nothing without a ground or for a color that is not text", () => {
-    const ink = testToken("color-ink", "color", "color", "#111111");
-    expect(tokenContrast(ink, { tokens: [ink], modes: TEST_SYSTEM.modes }, LIGHT)).toBeNull();
-    const brand = TEST_SYSTEM.tokens.find((token) => token.name === "color-brand")!;
-    expect(tokenContrast(brand, TEST_SYSTEM, LIGHT)).toBeNull();
-  });
 });

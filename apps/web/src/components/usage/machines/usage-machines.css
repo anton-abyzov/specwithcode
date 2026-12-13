@@ -33,7 +33,7 @@
     0 0 0 2px var(--background),
     0 0 0 4px var(--foreground);
 }
-/* In SpecWithCode: the machine's colour, solid. */
+/* In Persi: the machine's colour, solid. */
 [data-share-kind="app"] {
   background: var(--machine, var(--muted-foreground));
   color: #fff;

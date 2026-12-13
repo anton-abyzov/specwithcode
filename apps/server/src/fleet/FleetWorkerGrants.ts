@@ -414,7 +414,7 @@ const make = Effect.gen(function* () {
     });
 
   /**
-   * An unbound (bearer) grant cannot cross SpecWithCode Connect. When the
+   * An unbound (bearer) grant cannot cross Persi Connect. When the
    * machine's tailnet address no longer answers but it has a Connect address,
    * and this server's management token there is bound to its fleet key, the
    * grant is minted again bound to that key, with the same access and only

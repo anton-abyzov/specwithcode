@@ -11,6 +11,7 @@ import * as Clock from "effect/Clock";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as Crypto from "effect/Crypto";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
@@ -57,46 +58,46 @@ export interface CodexReleaseAsset {
 // Official complete packages retain the code-mode, search, and resource companions.
 const RELEASES: Readonly<Record<string, CodexReleaseAsset>> = {
   "darwin-arm64": {
-    version: "0.156.1",
+    version: "0.177.3",
     target: "aarch64-apple-darwin",
-    url: "https://github.com/openai/codex/releases/download/rust-v0.156.1/codex-package-aarch64-apple-darwin.tar.gz",
-    sha256: "fea42f9625091f011e38f059da974d52e57ba31831648bb1c7f0b1a385fde547",
-    archiveBytes: 127394863,
+    url: "https://github.com/openai/codex/releases/download/rust-v0.177.3/codex-package-aarch64-apple-darwin.tar.gz",
+    sha256: "5cd7fc4752b7f9043fcbbf006ebe3bc733c7171ee5cdbf116fd43df1949b9736",
+    archiveBytes: 170640825,
   },
   "darwin-x64": {
-    version: "0.156.1",
+    version: "0.177.3",
     target: "x86_64-apple-darwin",
-    url: "https://github.com/openai/codex/releases/download/rust-v0.156.1/codex-package-x86_64-apple-darwin.tar.gz",
-    sha256: "618dbcd55419fa041871f777a14b107ceb3fe2d339ef81e21e6ab5374420dc71",
-    archiveBytes: 138670455,
+    url: "https://github.com/openai/codex/releases/download/rust-v0.177.3/codex-package-x86_64-apple-darwin.tar.gz",
+    sha256: "40db519595fe38ed193029cbb00d49234d612f4a661cb53e6678db6d4e93a389",
+    archiveBytes: 184810192,
   },
   "linux-arm64": {
-    version: "0.156.1",
+    version: "0.177.3",
     target: "aarch64-unknown-linux-musl",
-    url: "https://github.com/openai/codex/releases/download/rust-v0.156.1/codex-package-aarch64-unknown-linux-musl.tar.gz",
-    sha256: "fdd47ed6aade0360796fd3f6f95a45096f327c15e19e8c7339f9dc5633041786",
-    archiveBytes: 136933361,
+    url: "https://github.com/openai/codex/releases/download/rust-v0.177.3/codex-package-aarch64-unknown-linux-musl.tar.gz",
+    sha256: "a2cc80cb84f729216d0c52304acb358cde6f0899b15306bbc81e995ecee55002",
+    archiveBytes: 193788916,
   },
   "linux-x64": {
-    version: "0.156.1",
+    version: "0.177.3",
     target: "x86_64-unknown-linux-musl",
-    url: "https://github.com/openai/codex/releases/download/rust-v0.156.1/codex-package-x86_64-unknown-linux-musl.tar.gz",
-    sha256: "8b711520beddf385467b8da4d2c93736637c6ba1e46811cf0d8606b7c490b6f6",
-    archiveBytes: 145976992,
+    url: "https://github.com/openai/codex/releases/download/rust-v0.177.3/codex-package-x86_64-unknown-linux-musl.tar.gz",
+    sha256: "385ad23ba6e5c83fecd3dba8e01f03b1aa3f86d183e0828a0e7af8699f0db850",
+    archiveBytes: 191809423,
   },
   "win32-arm64": {
-    version: "0.156.1",
+    version: "0.177.3",
     target: "aarch64-pc-windows-msvc",
-    url: "https://github.com/openai/codex/releases/download/rust-v0.156.1/codex-package-aarch64-pc-windows-msvc.tar.gz",
-    sha256: "85994caecdc7609c49fd585c1cdb5677fa9d0acbf789650cff23a13afc9505db",
-    archiveBytes: 142037952,
+    url: "https://github.com/openai/codex/releases/download/rust-v0.177.3/codex-package-aarch64-pc-windows-msvc.tar.gz",
+    sha256: "1c18df80213e31280a230e0e99025e48bc4036d7c26d1a25043cb8626855ba9c",
+    archiveBytes: 186413045,
   },
   "win32-x64": {
-    version: "0.156.1",
+    version: "0.177.3",
     target: "x86_64-pc-windows-msvc",
-    url: "https://github.com/openai/codex/releases/download/rust-v0.156.1/codex-package-x86_64-pc-windows-msvc.tar.gz",
-    sha256: "a2e017db9807e6a2269a26fea0e1d9546469cef4d472a33016bc9f3ad7d3b733",
-    archiveBytes: 153839991,
+    url: "https://github.com/openai/codex/releases/download/rust-v0.177.3/codex-package-x86_64-pc-windows-msvc.tar.gz",
+    sha256: "e3998128143b607e284d83064d700ed927c6993615d0124207054b93928a64db",
+    archiveBytes: 201740225,
   },
 };
 export const resolveCodexReleaseAsset = (platform: NodeJS.Platform, arch: string) =>
@@ -157,6 +158,10 @@ export interface CodexInstallationOptions {
     executable: CodexExecutable,
     expectedVersion: string,
   ) => Effect.Effect<void, CodexInstallationError, Scope.Scope>;
+  /** Move an existing managed install to the pinned release at startup. Defaults to true. */
+  readonly autoUpdate?: boolean;
+  /** First wait before retrying a failed startup move; doubles up to 30 minutes. Defaults to 1 minute. */
+  readonly autoUpdateRetryMillis?: number;
 }
 const isRunning = (state: ProviderInstallState) =>
   ["downloading", "extracting", "verifying"].includes(state.phase);
@@ -290,7 +295,7 @@ export const makeCodexInstallation = Effect.fn("makeCodexInstallation")(function
       return executable;
     },
     Effect.mapError(
-      wrapFailure("resolve", "Codex is not installed in SpecWithCode. Install it to continue."),
+      wrapFailure("resolve", "Codex is not installed in Persi. Install it to continue."),
     ),
   );
   const acquire = Effect.fn("CodexInstallation.acquire")(function* () {
@@ -571,63 +576,62 @@ export const makeCodexInstallation = Effect.fn("makeCodexInstallation")(function
       ),
     ),
   );
+  // Begins an install; the caller holds `gate`.
+  const startHoldingGate = Effect.gen(function* () {
+    const current = yield* SubscriptionRef.get(state);
+    if (isRunning(current)) return current;
+    if (yield* reuseLocal()) return yield* SubscriptionRef.get(state);
+    if (!asset) {
+      return yield* installationError(
+        "start",
+        `OpenAI does not publish a Codex runtime for ${platform}-${arch}. Use a supported remote environment or a custom executable.`,
+      );
+    }
+    const operationId = yield* crypto.randomUUIDv4;
+    const next: ProviderInstallState = {
+      driver: DRIVER,
+      operationId,
+      phase: "downloading",
+      downloadedBytes: 0,
+      totalBytes: asset.archiveBytes,
+      version: asset.version,
+      installedVersion: current.installedVersion,
+      canRemove: current.canRemove,
+      message: "Downloading Codex.",
+    };
+    yield* SubscriptionRef.set(state, next);
+    const work = install(asset).pipe(
+      Effect.onExit((exit) =>
+        Exit.isFailure(exit)
+          ? SubscriptionRef.update(state, (value) => {
+              if (value.operationId !== operationId || value.phase === "succeeded") return value;
+              const error = Cause.findErrorOption(exit.cause);
+              const cancelled = Cause.hasInterruptsOnly(exit.cause);
+              return {
+                ...value,
+                phase: cancelled ? "cancelled" : "failed",
+                message: cancelled
+                  ? "Installation cancelled. The previous runtime is unchanged."
+                  : Option.isSome(error)
+                    ? error.value.detail
+                    : "Could not finish the Codex installation. Check disk space and directory access.",
+              } satisfies ProviderInstallState;
+            })
+          : Effect.void,
+      ),
+      Effect.ignoreCause,
+      Effect.ensuring(
+        Effect.sync(() => {
+          if (running?.operationId === operationId) running = undefined;
+        }),
+      ),
+    );
+    const fiber = yield* Effect.forkIn(Effect.interruptible(work), serviceScope);
+    running = { operationId, fiber };
+    return next;
+  }).pipe(Effect.uninterruptible);
   const start = gate
-    .withPermit(
-      Effect.gen(function* () {
-        const current = yield* SubscriptionRef.get(state);
-        if (isRunning(current)) return current;
-        if (yield* reuseLocal()) return yield* SubscriptionRef.get(state);
-        if (!asset) {
-          return yield* installationError(
-            "start",
-            `OpenAI does not publish a Codex runtime for ${platform}-${arch}. Use a supported remote environment or a custom executable.`,
-          );
-        }
-        const operationId = yield* crypto.randomUUIDv4;
-        const next: ProviderInstallState = {
-          driver: DRIVER,
-          operationId,
-          phase: "downloading",
-          downloadedBytes: 0,
-          totalBytes: asset.archiveBytes,
-          version: asset.version,
-          installedVersion: current.installedVersion,
-          canRemove: current.canRemove,
-          message: "Downloading Codex.",
-        };
-        yield* SubscriptionRef.set(state, next);
-        const work = install(asset).pipe(
-          Effect.onExit((exit) =>
-            Exit.isFailure(exit)
-              ? SubscriptionRef.update(state, (value) => {
-                  if (value.operationId !== operationId || value.phase === "succeeded")
-                    return value;
-                  const error = Cause.findErrorOption(exit.cause);
-                  const cancelled = Cause.hasInterruptsOnly(exit.cause);
-                  return {
-                    ...value,
-                    phase: cancelled ? "cancelled" : "failed",
-                    message: cancelled
-                      ? "Installation cancelled. The previous runtime is unchanged."
-                      : Option.isSome(error)
-                        ? error.value.detail
-                        : "Could not finish the Codex installation. Check disk space and directory access.",
-                  } satisfies ProviderInstallState;
-                })
-              : Effect.void,
-          ),
-          Effect.ignoreCause,
-          Effect.ensuring(
-            Effect.sync(() => {
-              if (running?.operationId === operationId) running = undefined;
-            }),
-          ),
-        );
-        const fiber = yield* Effect.forkIn(Effect.interruptible(work), serviceScope);
-        running = { operationId, fiber };
-        return next;
-      }).pipe(Effect.uninterruptible),
-    )
+    .withPermit(startHoldingGate)
     .pipe(Effect.mapError(wrapFailure("start", "Could not start the Codex installation.")));
 
   const cancel = Effect.fn("CodexInstallation.cancel")(function* (operationId: string) {
@@ -728,6 +732,53 @@ export const makeCodexInstallation = Effect.fn("makeCodexInstallation")(function
       ),
     ),
   );
+
+  // A new Persi release can pin a newer Codex, and a signed-in account shows no
+  // Update button. Install it in the background: the current runtime stays active until
+  // the new one verifies, and running sessions keep the binary they started with.
+  // A failed move (offline, a bad download) is retried with backoff while the app runs;
+  // it stops once the pinned release is active, the runtime is removed or the user cancels.
+  const startup = yield* SubscriptionRef.get(state);
+  if (
+    options.autoUpdate !== false &&
+    asset &&
+    startup.source === "managed" &&
+    startup.installedVersion !== asset.version
+  ) {
+    const firstRetryMillis = options.autoUpdateRetryMillis ?? 60_000;
+    const maxRetryMillis = 30 * 60_000;
+    const settled = SubscriptionRef.changes(state).pipe(
+      Stream.filter((current) => !isRunning(current)),
+      Stream.runHead,
+      Effect.map(Option.getOrThrow),
+    );
+    const shouldRetry = (current: ProviderInstallState) =>
+      current.phase === "failed" &&
+      current.installedVersion !== null &&
+      current.installedVersion !== asset.version;
+    const moveToPinned = Effect.gen(function* () {
+      let waitMillis = firstRetryMillis;
+      yield* start.pipe(Effect.ignore);
+      while (true) {
+        if (!shouldRetry(yield* settled)) return;
+        yield* Effect.sleep(Duration.millis(waitMillis));
+        waitMillis = Math.min(waitMillis * 2, maxRetryMillis);
+        // The user may have removed, reinstalled or cancelled during the wait. Decide under
+        // the install gate, so a removal cannot land between the check and the new start.
+        const next = yield* gate.withPermit(
+          Effect.gen(function* () {
+            const current = yield* SubscriptionRef.get(state);
+            if (isRunning(current)) return "wait" as const;
+            if (!shouldRetry(current)) return "stop" as const;
+            yield* startHoldingGate.pipe(Effect.ignore);
+            return "started" as const;
+          }),
+        );
+        if (next === "stop") return;
+      }
+    });
+    yield* Effect.forkIn(moveToPinned, serviceScope);
+  }
 
   return CodexInstallation.of({
     managedDirectory,

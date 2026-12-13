@@ -366,6 +366,7 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
           account: { type: "chatgpt", email: "test@example.com", planType: "plus" },
           failRateLimitsRead: true,
           resetCreditOutcome: "alreadyRedeemed",
+          recordRequests: true,
         }),
       );
       const codexId = ProviderInstanceId.make("codex_reset");
@@ -391,6 +392,15 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
       // The usage read fails, so the re-probe cannot confirm new limits.
       yield* codex!.snapshot.refresh;
       expect(yield* codex!.consumeResetCredit!()).toBe("alreadyRedeemed");
+      // The banner pins the reset it names; with no id Codex picks the next one.
+      expect(yield* codex!.consumeResetCredit!("credit-1")).toBe("alreadyRedeemed");
+      const consumed = (yield* fileSystem.readFileString(`${fixtures.codexScriptPath}.requests`))
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line) as { method: string; params: Record<string, unknown> })
+        .filter((request) => request.method === "account/rateLimitResetCredit/consume")
+        .map((request) => request.params.creditId ?? null);
+      expect(consumed).toEqual([null, "credit-1"]);
     }).pipe(Effect.provide(layerTest)),
   );
 
@@ -666,8 +676,11 @@ describe("ProviderInstanceRegistry — all drivers slice", () => {
       expect(openCode?.driverKind).toBe(openCodeDriverKind);
       expect(codex?.displayName).toBe("Codex");
       expect(claude?.displayName).toBe("Claude");
-      expect(cursor?.displayName).toBe("Cursor");
-      expect(grok?.displayName).toBe("Grok");
+      // "Cursor" and "Grok" are those drivers' former default names, as an older
+      // Add provider dialog saved them: they read as unset, so the instance takes
+      // the current name, Grok Build (1639).
+      expect(cursor?.displayName).toBeUndefined();
+      expect(grok?.displayName).toBeUndefined();
       expect(openCode?.displayName).toBe("OpenCode");
 
       // Every instance owns its own set of closures — no sharing across

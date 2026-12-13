@@ -46,7 +46,7 @@ function acquireDiffWorkerPool(themeName: DiffThemeName, poolSize: number) {
           }
         },
         poolSize,
-        totalASTLRUCacheSize: 240,
+        totalASTLRUCacheSize: 64,
       },
       {
         theme: themeName,
@@ -134,7 +134,7 @@ export function DiffWorkerPoolProvider({ children }: { children?: ReactNode }) {
   const workerPoolSize = useMemo(() => {
     const cores =
       typeof navigator === "undefined" ? 4 : Math.max(1, navigator.hardwareConcurrency || 4);
-    return Math.max(2, Math.min(6, Math.floor(cores / 2)));
+    return Math.max(2, Math.min(2, Math.floor(cores / 2)));
   }, []);
   const workerPool = useSyncExternalStore(
     useCallback(

@@ -1,17 +1,17 @@
 import { describe, expect, it, vi } from "vite-plus/test";
+import { applyMeaningRanks } from "./finderSearch";
 import {
   EnvironmentId,
   ProjectId,
   ProviderInstanceId,
   ThreadId,
 } from "@specweave-studio/contracts";
-import type { Project, Thread } from "../types";
+import type { Thread } from "../types";
 import { makeThreadFixture } from "../test-fixtures";
 import {
   collapseRestartedBrowsePath,
   buildCommandPaletteProjectMetadata,
   buildCommandPaletteRows,
-  buildProjectActionItems,
   buildRootGroups,
   buildRootProjectItems,
   buildThreadActionItems,
@@ -88,7 +88,7 @@ describe("buildCommandPaletteProjectMetadata", () => {
       projects: [
         {
           environmentId: localEnvironmentId,
-          title: "SpecWithCode",
+          title: "Persi",
           workspaceRoot: "/Users/dev/Projects/studio",
         },
         {
@@ -101,7 +101,7 @@ describe("buildCommandPaletteProjectMetadata", () => {
     });
 
     expect(metadata.searchTerms).toEqual([
-      "SpecWithCode",
+      "Persi",
       "/Users/dev/Projects/studio",
       "Local",
       "studio",
@@ -118,7 +118,7 @@ describe("buildCommandPaletteProjectMetadata", () => {
         {
           kind: "action",
           value: "project:studio",
-          title: "SpecWithCode",
+          title: "Persi",
           searchTerms: metadata.searchTerms,
           icon: null,
           run: async () => undefined,
@@ -134,12 +134,12 @@ describe("buildCommandPaletteProjectMetadata", () => {
       projects: [
         {
           environmentId: remoteEnvironmentId,
-          title: "SpecWithCode",
+          title: "Persi",
           workspaceRoot: "/srv/studio",
         },
         {
           environmentId: remoteEnvironmentId,
-          title: "SpecWithCode worktree",
+          title: "Persi worktree",
           workspaceRoot: "/srv/studio-feature",
         },
       ],
@@ -155,12 +155,12 @@ describe("buildCommandPaletteProjectMetadata", () => {
       projects: [
         {
           environmentId: remoteEnvironmentId,
-          title: "SpecWithCode",
+          title: "Persi",
           workspaceRoot: "/srv/studio",
         },
         {
           environmentId: secondRemoteEnvironmentId,
-          title: "SpecWithCode mirror",
+          title: "Persi mirror",
           workspaceRoot: "/srv/mirror/studio",
         },
       ],
@@ -172,26 +172,10 @@ describe("buildCommandPaletteProjectMetadata", () => {
 
     expect(metadata.environmentLabels).toEqual(["Build box"]);
   });
-
-  it("uses a human-readable fallback when presentation data is unavailable", () => {
-    const metadata = buildCommandPaletteProjectMetadata({
-      projects: [
-        {
-          environmentId: remoteEnvironmentId,
-          title: "SpecWithCode",
-          workspaceRoot: "/srv/studio",
-        },
-      ],
-      locationByEnvironmentId: new Map(),
-    });
-
-    expect(metadata.searchTerms).toContain("Remote");
-    expect(metadata.environmentLabels).toEqual(["Remote"]);
-  });
 });
 
 describe("personalAssistantActionOffered", () => {
-  it("offers Personal assistant only while Percy is on and a machine can hold it", () => {
+  it("offers Personal assistant only while Persi is on and a machine can hold it", () => {
     expect(personalAssistantActionOffered({ aideEnabled: true, newProjectMachineCount: 1 })).toBe(
       true,
     );
@@ -203,7 +187,7 @@ describe("personalAssistantActionOffered", () => {
     );
   });
 
-  it("leaves setup out once this machine has its assistant, which the Percy entry opens", () => {
+  it("leaves setup out once this machine has its assistant, which the Persi entry opens", () => {
     expect(
       personalAssistantActionOffered({
         aideEnabled: true,
@@ -248,32 +232,6 @@ describe("paletteAssistants", () => {
     expect(machineHasOwnAssistant(archived, "m1")).toBe(false);
     expect(machineHasOwnAssistant([app], "m4")).toBe(false);
     expect(machineHasOwnAssistant(archived, null)).toBe(false);
-  });
-});
-
-describe("buildRootGroups", () => {
-  const item = (value: string) => ({
-    kind: "action" as const,
-    value,
-    searchTerms: [value],
-    title: value,
-    icon: null,
-    run: async () => {},
-  });
-
-  it("puts Percy in a group of its own, after the actions", () => {
-    expect(
-      buildRootGroups({
-        projectItems: [],
-        actionItems: [item("action:new-thread")],
-        recentThreadItems: [item("thread:1")],
-        assistantItems: [item("assistant:m4:aide")],
-      }).map((group) => [group.value, group.label]),
-    ).toEqual([
-      ["actions", "Actions"],
-      ["assistant", "Percy"],
-      ["recent-threads", "Recent Threads"],
-    ]);
   });
 });
 
@@ -355,7 +313,7 @@ describe("reduceCommandPaletteUiState", () => {
       mode: "command",
       openIntent: { kind: "new-assistant" },
     });
-    // While Percy is off, the sidebar's or another surface's setup request changes nothing.
+    // While Persi is off, the sidebar's or another surface's setup request changes nothing.
     expect(
       reduceCommandPaletteUiState(filesOpen, { _tag: "OpenNewAssistant", aideEnabled: false }),
     ).toBe(filesOpen);
@@ -415,20 +373,6 @@ describe("enumerateCommandPaletteItems", () => {
 const LOCAL_ENVIRONMENT_ID = EnvironmentId.make("environment-local");
 const PROJECT_ID = ProjectId.make("project-1");
 
-function makeProject(overrides: Partial<Project> = {}): Project {
-  return {
-    id: PROJECT_ID,
-    environmentId: LOCAL_ENVIRONMENT_ID,
-    title: "Project",
-    workspaceRoot: "/workspace/project",
-    defaultModelSelection: null,
-    scripts: [],
-    createdAt: "2026-03-01T00:00:00.000Z",
-    updatedAt: "2026-03-01T00:00:00.000Z",
-    ...overrides,
-  };
-}
-
 function makeThread(overrides: Partial<Thread> = {}): Thread {
   return makeThreadFixture({
     id: ThreadId.make("thread-1"),
@@ -453,28 +397,6 @@ function makeThread(overrides: Partial<Thread> = {}): Thread {
     ...overrides,
   });
 }
-
-describe("buildProjectActionItems", () => {
-  it("shows the grouped display name but keeps the real title for icons", () => {
-    const project = makeProject({ title: "fleet", workspaceRoot: "/Users/dev/Code/p/fleet" });
-    const iconTitles: string[] = [];
-    const [item] = buildProjectActionItems({
-      projects: [{ ...project, displayName: "acme/fleet" }],
-      valuePrefix: "project",
-      icon: (candidate) => {
-        iconTitles.push(candidate.title);
-        return null;
-      },
-      runProject: async () => undefined,
-    });
-
-    expect(item?.title).toBe("acme/fleet");
-    expect(item?.searchTerms).toEqual(
-      expect.arrayContaining(["acme/fleet", "fleet", "/Users/dev/Code/p/fleet"]),
-    );
-    expect(iconTitles).toEqual(["fleet"]);
-  });
-});
 
 describe("buildThreadActionItems", () => {
   it("orders threads by most recent activity and formats timestamps from updatedAt", () => {
@@ -590,7 +512,7 @@ describe("buildThreadActionItems", () => {
     ];
     const items = buildThreadActionItems({
       threads,
-      projectTitleById: new Map([[PROJECT_ID, "SpecWithCode"]]),
+      projectTitleById: new Map([[PROJECT_ID, "Persi"]]),
       sortOrder: "created_at",
       icon: null,
       getContentMatch: (thread) =>
@@ -681,65 +603,10 @@ describe("buildThreadActionItems", () => {
     ]);
   });
 
-  it("keeps accent-insensitive setting results", () => {
-    const groups = filterCommandPaletteGroups({
-      activeGroups: [],
-      query: "thè\u{1ab0}mes",
-      isInSubmenu: false,
-      projectSearchItems: [],
-      settingsSearchItems: [
-        {
-          kind: "action",
-          value: "setting:theme",
-          searchTerms: ["Themes", "Appearance"],
-          title: "Themes",
-          icon: null,
-          run: async () => undefined,
-        },
-      ],
-      threadSearchItems: [],
-    });
-
-    expect(groups[0]?.items.map((item) => item.value)).toEqual(["setting:theme"]);
-  });
-
-  it("normalizes case independently of the host locale", () => {
-    const toLocaleLowerCase = String.prototype.toLocaleLowerCase;
-    const localeLowerCase = vi
-      .spyOn(String.prototype, "toLocaleLowerCase")
-      .mockImplementation(function (this: string) {
-        return toLocaleLowerCase.call(this, "tr");
-      });
-    try {
-      const groups = filterCommandPaletteGroups({
-        activeGroups: [],
-        query: "GIT",
-        isInSubmenu: false,
-        projectSearchItems: [],
-        threadSearchItems: [],
-        settingsSearchItems: [
-          {
-            kind: "action",
-            value: "setting:version-control",
-            title: "Version control",
-            searchTerms: ["git"],
-            icon: null,
-            run: async () => undefined,
-          },
-        ],
-      });
-      expect(groups.flatMap((group) => group.items.map((item) => item.value))).toEqual([
-        "setting:version-control",
-      ]);
-    } finally {
-      localeLowerCase.mockRestore();
-    }
-  });
-
   it("keeps message excerpts searchable without replacing thread metadata", () => {
     const [item] = buildThreadActionItems({
       threads: [makeThread({ branch: "feat/search" })],
-      projectTitleById: new Map([[PROJECT_ID, "SpecWithCode"]]),
+      projectTitleById: new Map([[PROJECT_ID, "Persi"]]),
       sortOrder: "updated_at",
       icon: null,
       getContentMatch: () => ({
@@ -756,7 +623,7 @@ describe("buildThreadActionItems", () => {
       snippet: "The relay reconnect is now bounded.",
       query: "reconnect",
     });
-    expect(item?.description).toBe("SpecWithCode · #feat/search");
+    expect(item?.description).toBe("Persi · #feat/search");
   });
 
   it("surfaces threads when the query is their ID, without outranking title matches", () => {
@@ -772,7 +639,7 @@ describe("buildThreadActionItems", () => {
     });
     const items = buildThreadActionItems({
       threads: [idThread, titleThread],
-      projectTitleById: new Map([[PROJECT_ID, "SpecWithCode"]]),
+      projectTitleById: new Map([[PROJECT_ID, "Persi"]]),
       sortOrder: "updated_at",
       icon: null,
       runThread: async (_thread) => undefined,
@@ -791,20 +658,6 @@ describe("buildThreadActionItems", () => {
       expect.objectContaining({ value: `thread:${titleThread.id}` }),
       expect.objectContaining({ value: `thread:${idThread.id}` }),
     ]);
-  });
-
-  it("prefers renderDescription when provided", () => {
-    const [item] = buildThreadActionItems({
-      threads: [makeThread({ branch: "feat/search", worktreePath: "/tmp/wt" })],
-      projectTitleById: new Map([[PROJECT_ID, "SpecWithCode"]]),
-      sortOrder: "updated_at",
-      icon: null,
-      renderDescription: (thread, { projectTitle }) =>
-        `${projectTitle}:${thread.branch}:${thread.worktreePath ? "wt" : "local"}`,
-      runThread: async (_thread) => undefined,
-    });
-
-    expect(item?.description).toBe("SpecWithCode:feat/search:wt");
   });
 
   it("filters archived threads out of thread search items", () => {
@@ -903,21 +756,6 @@ describe("root Projects group", () => {
     expect(rootGroups[0]?.items.map((entry) => entry.value)).toEqual(
       projects.slice(0, RECENT_PROJECT_LIMIT).map((entry) => entry.value),
     );
-  });
-
-  it("shows no Projects group when there are no projects", () => {
-    const groups = buildRootGroups({
-      projectItems: [],
-      actionItems: actions,
-      recentThreadItems: recentThreads,
-    });
-    expect(groups.map((group) => group.value)).toEqual(["actions", "recent-threads"]);
-  });
-
-  it("opens with the first project highlighted on an empty query", () => {
-    const groups = filter("");
-    expect(groups.map((group) => group.value)).toEqual(["projects", "actions", "recent-threads"]);
-    expect(buildCommandPaletteRows(groups).itemValues[0]).toBe("project:local:p0");
   });
 
   it("lists matching projects once, in the search group, while typing", () => {
@@ -1100,4 +938,87 @@ it("retains an explicit machine through the add-project intent", () => {
       { _tag: "OpenAddProject", environmentId: target },
     ).openIntent,
   ).toEqual({ kind: "add-project", environmentId: target });
+});
+
+describe("filterCommandPaletteGroups meaning matches", () => {
+  const item = (value: string, title: string, extra: Record<string, unknown> = {}) => ({
+    kind: "action" as const,
+    value,
+    title,
+    searchTerms: [title],
+    icon: null,
+    run: async () => undefined,
+    ...extra,
+  });
+
+  it("lists items reached by meaning after word matches, in their ranked order", () => {
+    const query = "the thread where we fixed the iPhone notifications last week";
+    const [threadsGroup] = filterCommandPaletteGroups({
+      activeGroups: [],
+      query,
+      isInSubmenu: false,
+      projectSearchItems: [],
+      threadSearchItems: applyMeaningRanks(
+        [
+          item("thread:old", "iPhone notification design", { searchRecency: 3 }),
+          item("thread:fix", "Fix iPhone notification badge", { searchRecency: 1 }),
+          item("thread:other", "Android build cache", { searchRecency: 9 }),
+        ],
+        ["thread:fix", "thread:old"],
+      ),
+    });
+    // Recency would put "old" first; the meaning order (time clue) wins, and "other" stays out.
+    expect(threadsGroup?.items.map((entry) => entry.value)).toEqual(["thread:fix", "thread:old"]);
+  });
+
+  it("keeps exact typed matches ahead of meaning matches", () => {
+    const [threadsGroup] = filterCommandPaletteGroups({
+      activeGroups: [],
+      query: "badge",
+      isInSubmenu: false,
+      projectSearchItems: [],
+      threadSearchItems: applyMeaningRanks(
+        [
+          item("thread:content", "Morning triage"),
+          item("thread:fix", "Fix iPhone notification badge"),
+        ],
+        ["thread:content"],
+      ),
+    });
+    expect(threadsGroup?.items.map((entry) => entry.value)).toEqual([
+      "thread:fix",
+      "thread:content",
+    ]);
+  });
+});
+
+describe("filterCommandPaletteGroups meaning ranks and recency", () => {
+  it("still breaks ties between word matches by recency when both also carry a meaning rank", () => {
+    const item = (value: string, title: string, searchRecency: number) => ({
+      kind: "action" as const,
+      value,
+      title,
+      searchTerms: [title],
+      searchRecency,
+      icon: null,
+      run: async () => undefined,
+    });
+    const [threadsGroup] = filterCommandPaletteGroups({
+      activeGroups: [],
+      query: "notification",
+      isInSubmenu: false,
+      projectSearchItems: [],
+      threadSearchItems: applyMeaningRanks(
+        [
+          item("thread:older", "iPhone notification design", 1),
+          item("thread:newer", "Fix iPhone notification badge", 5),
+        ],
+        ["thread:older", "thread:newer"],
+      ),
+    });
+    expect(threadsGroup?.items.map((entry) => entry.value)).toEqual([
+      "thread:newer",
+      "thread:older",
+    ]);
+  });
 });

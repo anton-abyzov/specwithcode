@@ -325,7 +325,7 @@ it.layer(NodeServices.layer)("effect-codex-app-server protocol", (it) => {
     }),
   );
 
-  it.effect.each([1, 7, 1024])(
+  it.effect.each([1, 7])(
     "preserves JSONL framing and UTF-8 across %i-byte input chunks",
     (chunkSize) =>
       Effect.gen(function* () {

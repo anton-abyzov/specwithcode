@@ -237,8 +237,8 @@ describe("SkillRepoSources", () => {
       });
       expect(result.repos).toEqual([]);
       expect(result.refusal).toEqual({ reason: "needs-sign-in", repo: "acme/private-skills" });
-      expect(skillRepoRefusalMessage(result.refusal!.reason, result.refusal!.repo, "M5")).toBe(
-        "Sign in to GitHub on M5 to read acme/private-skills",
+      expect(skillRepoRefusalMessage(result.refusal!.reason, result.refusal!.repo, "laptop")).toBe(
+        "Sign in to GitHub on laptop with an account that can read acme/private-skills",
       );
       expect(
         yield* Effect.promise(() => NodeFSP.readFile(fx.storePath, "utf8").catch(() => null)),
@@ -340,6 +340,38 @@ describe("SkillRepoSources", () => {
         state: "needs-sign-in",
         skills: [],
       });
+    }).pipe(Effect.provide(live)),
+  );
+
+  it.live("asks for a sign-in with access when a saved private repo answers not found", () =>
+    Effect.gen(function* () {
+      let account = "member";
+      const fx = yield* harness({
+        gh: (args) =>
+          account === "member" || args[0] === "auth"
+            ? privateGh(args)
+            : failed("gh: Not Found (HTTP 404)"),
+        get: () => ({ status: 404, body: "" }),
+      });
+      const sources = yield* makeSkillRepoSources(fx.deps);
+      yield* sources.repos({ projectId, operation: "connect", repo: "acme/private-skills" });
+      // Another account without access is now signed in to gh.
+      account = "outsider";
+      const read = yield* sources.repos({ projectId, operation: "read", refresh: true });
+      expect(read.repos[0]).toMatchObject({
+        repo: "acme/private-skills",
+        visibility: "private",
+        state: "needs-sign-in",
+      });
+      const skill = yield* sources.readSkill({
+        repo: "acme/private-skills",
+        name: "secret-sauce",
+        path: "skills/secret-sauce/SKILL.md",
+      });
+      expect(skill).toEqual({ state: "needs-sign-in" });
+      // A repo the list does not hold stays not found.
+      const other = yield* sources.readSkill({ repo: "acme/unknown", name: "secret-sauce" });
+      expect(other).toEqual({ state: "not-found" });
     }).pipe(Effect.provide(live)),
   );
 

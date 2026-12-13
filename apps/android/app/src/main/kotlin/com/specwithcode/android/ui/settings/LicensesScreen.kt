@@ -40,12 +40,16 @@ private const val APACHE_URL = "https://www.apache.org/licenses/LICENSE-2.0"
 val OpenSourceLibraries: List<OpenSourceLibrary> = listOf(
     OpenSourceLibrary("AndroidX (Activity, Core, Lifecycle, Navigation)", "The Android Open Source Project", APACHE, APACHE_URL),
     OpenSourceLibrary("Jetpack Compose and Material 3", "The Android Open Source Project", APACHE, APACHE_URL),
+    OpenSourceLibrary("Firebase Cloud Messaging", "Google LLC", APACHE, APACHE_URL),
+    OpenSourceLibrary("Google Play services", "Google LLC", "Android Software Development Kit License", "https://developer.android.com/studio/terms"),
     OpenSourceLibrary("CameraX", "The Android Open Source Project", APACHE, APACHE_URL),
     OpenSourceLibrary("ML Kit Barcode Scanning", "Google LLC", "ML Kit Terms of Service", "https://developers.google.com/ml-kit/terms"),
     OpenSourceLibrary("Kotlin standard library", "JetBrains s.r.o.", APACHE, APACHE_URL),
     OpenSourceLibrary("kotlinx.coroutines", "JetBrains s.r.o.", APACHE, APACHE_URL),
     OpenSourceLibrary("kotlinx.serialization", "JetBrains s.r.o.", APACHE, APACHE_URL),
     OpenSourceLibrary("OkHttp and Okio", "Square, Inc.", APACHE, APACHE_URL),
+    OpenSourceLibrary("Coil", "Coil Contributors", APACHE, APACHE_URL),
+    OpenSourceLibrary("Mermaid", "Knut Sveidqvist", "MIT License", "https://github.com/mermaid-js/mermaid/blob/develop/LICENSE"),
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -69,7 +73,7 @@ fun LicensesScreen(onBack: () -> Unit) {
         ) {
             item {
                 Text(
-                    "SpecWithCode for Android is built with these libraries. Tap one to read its license.",
+                    "Persi for Android is built with these libraries. Tap one to read its license.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = Weave.colors.muted,
                 )

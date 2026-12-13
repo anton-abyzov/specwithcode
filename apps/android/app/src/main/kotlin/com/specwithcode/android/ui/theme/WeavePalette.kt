@@ -6,8 +6,8 @@ import kotlin.math.pow
 
 /**
  * Weave color values as plain ARGB data, free of Compose so the contrast math runs in plain
- * unit tests. Ported from the iOS `WeavePalette`, with the accent moved to the iris/indigo
- * family around #5B6CFF, between the two ends of the launcher icon's gradient tile.
+ * unit tests. Ported from the iOS `WeavePalette`: the iris family matches iOS exactly, and gold
+ * marks selected, checked, badged and highlighted states while iris stays the action color.
  */
 enum class WeaveToken(val light: Long, val dark: Long) {
     Canvas(0xFFF8F7FA, 0xFF14131C),
@@ -17,10 +17,19 @@ enum class WeaveToken(val light: Long, val dark: Long) {
     Muted(0xFF5F5C6E, 0xFFA7A5B7),
     Line(0xFFDEDCE6, 0xFF302E3F),
     Control(0xFF858296, 0xFF7B798F),
-    Iris(0xFF4A56E2, 0xFF8F9BFF),
-    IrisStrong(0xFF323DB0, 0xFFC4CAFF),
-    IrisTint(0xFFE8EAFF, 0xFF262A4D),
-    OnIris(0xFFFFFFFF, 0xFF10132E),
+    Iris(0xFF6D4FB5, 0xFFA88CF6),
+    IrisStrong(0xFF4A3678, 0xFFCBBCFF),
+    IrisTint(0xFFECE6F8, 0xFF2B2340),
+    OnIris(0xFFFFFFFF, 0xFF1B1328),
+
+    /** Weave wv-accent: selected, checked, badged and highlighted states. Never an action or a status. */
+    Gold(0xFF7A5800, 0xFFFFD15C),
+    /** wv-accent-tint: ground of a selected or highlighted row. */
+    GoldTint(0xFFFBF2CC, 0xFF332E12),
+    /** wv-accent-fill: bright badge fill, always with OnGold text. */
+    GoldFill(0xFFFFD15C, 0xFFFFD15C),
+    /** wv-on-accent: text and icons on GoldFill. */
+    OnGold(0xFF241A00, 0xFF241A00),
     Pass(0xFF1D7348, 0xFF5CC68D),
     PassTint(0xFFE3F2E9, 0xFF15301F),
     Warn(0xFF8F5400, 0xFFE8AB3E),
@@ -29,14 +38,14 @@ enum class WeaveToken(val light: Long, val dark: Long) {
     FailTint(0xFFF9E3E4, 0xFF3A1A1D),
 
     /** Fill of the user's message bubble: iris tint in light, panel in dark. */
-    Bubble(0xFFE8EAFF, 0xFF262A4D),
+    Bubble(0xFFECE6F8, 0xFF201C29),
     ;
 
     fun argb(dark: Boolean): Long = if (dark) this.dark else light
 
     companion object {
         /** The brand color of the launcher icon. */
-        const val BRAND: Long = 0xFF5B6CFF
+        const val BRAND: Long = 0xFF6D4FB5
     }
 }
 
@@ -110,6 +119,9 @@ object WeaveContrast {
         Triple(WeaveToken.Fail, WeaveToken.FailTint, 4.5), Triple(WeaveToken.Pass, WeaveToken.Panel, 4.5),
         Triple(WeaveToken.Warn, WeaveToken.Panel, 4.5), Triple(WeaveToken.Fail, WeaveToken.Panel, 4.5),
         Triple(WeaveToken.Control, WeaveToken.Canvas, 3.0), Triple(WeaveToken.Control, WeaveToken.Panel, 3.0),
+        Triple(WeaveToken.Gold, WeaveToken.Canvas, 4.5), Triple(WeaveToken.Gold, WeaveToken.Panel, 4.5),
+        Triple(WeaveToken.Gold, WeaveToken.Sunken, 4.5), Triple(WeaveToken.Gold, WeaveToken.IrisTint, 4.5),
+        Triple(WeaveToken.Gold, WeaveToken.GoldTint, 4.5), Triple(WeaveToken.OnGold, WeaveToken.GoldFill, 4.5),
     )
 
     data class Failure(val foreground: WeaveToken, val background: WeaveToken, val dark: Boolean, val ratio: Double, val minimum: Double)

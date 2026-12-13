@@ -448,6 +448,35 @@ describe("claudeRateLimitEventToUpdate", () => {
     },
   );
 
+  // The Fable rejection of 2026-12-09 20:08Z reported its weekly at 1.02 while
+  // the account weekly stood at 0.66; it was recorded as an account denial and
+  // refused Opus starts until the Fable reset.
+  it("keeps a rejected model weekly reported past 100% to its own row", () => {
+    const update = claudeRateLimitEventToUpdate(
+      {
+        status: "rejected",
+        resetsAt: 1_797_386_400,
+        rateLimitType: "seven_day_overage_included",
+        overageStatus: "rejected",
+        isUsingOverage: false,
+        unifiedWindows: {
+          seven_day: { utilization: 0.66, resetsAt: 1_797_386_400, status: "allowed" },
+          seven_day_overage_included: {
+            utilization: 1.02,
+            resetsAt: 1_797_386_400,
+            status: "rejected",
+          },
+        },
+      } as never,
+      { overageIncluded: "Fable" },
+    );
+    expect(update).not.toHaveProperty("ordinaryUsageAllowed");
+    expect(update?.windows.map((window) => [window.id, window.usedPercent])).toEqual([
+      ["seven_day_fable", 100],
+      ["seven_day", 66],
+    ]);
+  });
+
   it("still denies the account when a rejected model weekly comes with a spent account-wide window", () => {
     const update = claudeRateLimitEventToUpdate(
       {

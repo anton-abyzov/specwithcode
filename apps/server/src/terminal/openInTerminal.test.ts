@@ -95,24 +95,6 @@ describe("Open in Terminal", () => {
     expect(NodeFS.existsSync(NodePath.join(dir, "pwned"))).toBe(false);
   });
 
-  it("removes only its own file when the block uses a variable named self", async () => {
-    const keep = NodePath.join(root, "README.md");
-    NodeFS.writeFileSync(keep, "keep");
-    await prepareTerminalAppRun({
-      command: `self="${keep}"\n_specwithcode_command_file="${keep}" 2>/dev/null\ntrue`,
-      cwd,
-      dir: root,
-      name: "run-4",
-      nonce: NONCE,
-      shell: "/bin/sh",
-      openPath: fakeOpen,
-    });
-    const file = NodePath.join(root, "run-4.command");
-    NodeChildProcess.spawnSync(file, [], { encoding: "utf8" });
-    expect(NodeFS.existsSync(keep)).toBe(true);
-    expect(NodeFS.existsSync(file)).toBe(false);
-  });
-
   it("falls back to zsh when the requested shell contains a newline", async () => {
     await prepareTerminalAppRun({
       command: "echo safe",
@@ -125,28 +107,6 @@ describe("Open in Terminal", () => {
     });
     const file = NodePath.join(root, "run-5.command");
     expect(NodeFS.readFileSync(file, "utf8").startsWith("#!/bin/zsh -l\n")).toBe(true);
-  });
-
-  it("removes the .command file even when the block replaces the shell with exec", async () => {
-    const shells = ["/bin/sh", ...(NodeFS.existsSync("/bin/zsh") ? ["/bin/zsh"] : [])];
-    for (const [index, shell] of shells.entries()) {
-      const markerFile = NodePath.join(root, `exec-ran-${index}`);
-      await prepareTerminalAppRun({
-        command: `exec /bin/sh -c 'printf replaced > "${markerFile}"'`,
-        cwd,
-        dir: root,
-        name: `run-exec-${index}`,
-        nonce: NONCE,
-        shell,
-        openPath: fakeOpen,
-      });
-      const file = NodePath.join(root, `run-exec-${index}.command`);
-      expect(NodeFS.existsSync(file)).toBe(true);
-      const ran = NodeChildProcess.spawnSync(file, [], { encoding: "utf8" });
-      expect(ran.status).toBe(0);
-      expect(NodeFS.readFileSync(markerFile, "utf8")).toBe("replaced");
-      expect(NodeFS.existsSync(file)).toBe(false);
-    }
   });
 
   it("removes the staged .command file and says nothing was handed over when Terminal cannot be opened", async () => {

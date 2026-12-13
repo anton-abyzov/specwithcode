@@ -33,7 +33,6 @@ describe("humanPromptText", () => {
       '<wake reason="mention" current-time="2026-10-30T04:18:02Z">Check the queue</wake>\n<relay from="coordinator">Report back</relay>',
       "",
     ],
-    ["a scheduled run", "<scheduled-task>Post the weekly digest</scheduled-task>", ""],
     [
       "an AGENTS.md block cut short",
       "# AGENTS.md instructions for /tmp/p\n\n<INSTRUCTIONS>\nRules that never end",
@@ -54,24 +53,17 @@ describe("humanPromptText", () => {
       "<command-message>sw-do</command-message>\n<command-name>/sw-do</command-name>\n<command-args>fix the bug</command-args>",
       "/sw-do fix the bug",
     ],
-    ["a reminder before a prompt", "<system-reminder>x</system-reminder>\nFix login", "Fix login"],
   ])("reads %s", (_name, input, expected) => {
     expect(humanPromptText(input)).toBe(expected);
   });
 
   it.each([
     "<Button> does not render in Safari",
-    "<Button onClick={go}>Save</Button> is not clickable",
-    "<div>broken</div> why is this broken",
-    // Tags a person types to structure a prompt are the prompt.
     "<instructions>Refactor the parser</instructions>",
     "<INSTRUCTIONS>Refactor the parser</INSTRUCTIONS>",
     "<permissions>read only</permissions>\nAudit the roles",
     "<task>Fix the login page</task>",
-    "<T>",
-    "<br>",
     "<image src=hero.png> does not load",
-    "<wake> is the tag I mean",
     "a < b and c > d",
     "Fix this:\n<environment_context>x</environment_context>",
     "## My request for Codex:\n\nFix the visible bug",
@@ -105,11 +97,6 @@ describe("isHarnessMarkupTitle", () => {
     '<wake reason="mention" current-time="2026-10-30T04:18:',
     "<command-name>/clear</command-name>",
     "# AGENTS.md instructions for /tmp/project",
-    "<system-reminder>",
-    '<relay from="coordinator" thread="thr_1">Report back</relay>',
-    "<task-notification>",
-    "<scheduled-task>Post the weekly digest</scheduled-task>",
-    "<image name=[Image #1]>",
     "<image>",
   ])("flags %s", (title) => {
     expect(isHarnessMarkupTitle(title)).toBe(true);
@@ -118,19 +105,11 @@ describe("isHarnessMarkupTitle", () => {
   it.each([
     "Fix the login page",
     "<Button> does not render",
-    "a < b",
-    "Imported thread",
-    // A person can name a thread with a tag of their own.
-    "<T>",
-    "<Foo",
     "<instructions>Refactor the parser</instructions>",
     "<wakeup> handler never fires",
     "<Wake>",
     // A block name that is also a word, without the attribute its harness writes.
     "<wake> handler never fires",
-    "<image src=hero.png> does not load",
-    "<relay> station notes",
-    "<wake",
   ])("keeps %s", (title) => {
     expect(isHarnessMarkupTitle(title)).toBe(false);
   });

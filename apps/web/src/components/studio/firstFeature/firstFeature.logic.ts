@@ -72,8 +72,7 @@ export const END_REVIEW_ALL_NOT_ALLOWED = "This connection cannot change the set
 export const END_REVIEW_ALL_DONE =
   "On for all projects on this Mac. Each review uses the reviewer's plan.";
 export const END_REMOVE = "Remove the sample project";
-export const END_REMOVE_CONFIRM =
-  "Remove {name} from SpecWithCode? Its folder and files stay on disk.";
+export const END_REMOVE_CONFIRM = "Remove {name} from Persi? Its folder and files stay on disk.";
 export const END_REMOVE_YES = "Remove";
 export const END_CANCEL = "Cancel";
 

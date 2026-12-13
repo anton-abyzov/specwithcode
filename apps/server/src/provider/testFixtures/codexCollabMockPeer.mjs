@@ -95,6 +95,12 @@ rl.on("line", (line) => {
     return;
   }
   if (method === "account/rateLimitResetCredit/consume" && script.resetCreditOutcome) {
+    if (script.recordRequests) {
+      NodeFS.appendFileSync(
+        `${process.env.STUDIO_CODEX_COLLAB_SCRIPT}.requests`,
+        `${JSON.stringify({ method, params: message.params })}\n`,
+      );
+    }
     write({ id, result: { outcome: script.resetCreditOutcome } });
     return;
   }

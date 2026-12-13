@@ -67,7 +67,7 @@ Review changed TypeScript for the conventions below. They apply when a pull requ
 ## Change discipline
 
 - Every new or broadened directive that disables a lint, type-checker, LSP, or static-analysis diagnostic needs an adjacent comment explaining why. The directive itself is not an explanation; a missing one is a concrete violation.
-- If backend behavior changes, require focused tests that use test layers for external services only, never mocks of core business logic. Do not require new tests for mechanical refactors or import-only changes.
+- If orchestration, persistence, auth, git and worktree safety, or provider protocol behavior changes, require focused tests that use test layers for external services only, never mocks of core business logic. For other backend changes, ask for a test only when you can name the realistic regression it would catch and why existing checks miss it (`docs/internals/testing.md`). Do not require new tests for mechanical refactors, import-only changes or narrow fixes whose proof is in the PR's Verification section.
 - Do not require `Layer.effect`, universal namespace imports, generic `make`/`layer` names for abstract-port implementations, or separate error classes for diagnostic-only fields.
 
 ## Reporting

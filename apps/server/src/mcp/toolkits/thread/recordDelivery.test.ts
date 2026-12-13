@@ -37,7 +37,12 @@ const invoke = (
   target: ThreadId,
   parents: ReadonlyMap<ThreadId, ThreadId> = new Map(),
   recorded: {
-    readonly fileChanges?: ReadonlyArray<{ readonly runId: string; readonly fileName: string }>;
+    readonly fileChanges?: ReadonlyArray<{
+      readonly runId: string;
+      readonly fileName: string;
+      readonly changes?: ReadonlyArray<{ readonly path: string; readonly oldPath?: string }>;
+    }>;
+    readonly commands?: ReadonlyArray<{ readonly runId: string; readonly input: string }>;
     readonly pullRequests?: ReadonlyArray<unknown>;
     readonly kind?: "code" | "no_code";
   } = {},
@@ -88,12 +93,17 @@ const invoke = (
           },
           messages: [],
           runs: [],
-          turnItems: (filter?.turnItemTypes?.includes("file_change")
-            ? (recorded.fileChanges ?? [])
-            : []
-          )
-            .filter((item) => filter?.turnItemRunIds?.includes(item.runId) ?? true)
-            .map((item) => ({ type: "file_change", ...item })),
+          turnItems: [
+            ...(filter?.turnItemTypes?.includes("file_change")
+              ? (recorded.fileChanges ?? []).map((item) => ({ type: "file_change", ...item }))
+              : []),
+            ...(filter?.turnItemTypes?.includes("command_execution")
+              ? (recorded.commands ?? []).map((item) => ({
+                  type: "command_execution",
+                  ...item,
+                }))
+              : []),
+          ].filter((item) => filter?.turnItemRunIds?.includes(item.runId) ?? true),
         })) as never,
       dispatch: (command) =>
         Effect.sync(() => {
@@ -227,5 +237,68 @@ it.effect("still records kind code for a run that changed files", () =>
       fileChanges: [{ runId: "run:worker:1", fileName: "/repo/src/auth.ts" }],
     });
     expect(result).toEqual({ sequence: 7 });
+  }),
+);
+
+it.effect("records no_code when the run only wrote provider scratch and a review report", () =>
+  Effect.gen(function* () {
+    const { result } = yield* invoke(targetId, new Map(), {
+      fileChanges: [
+        { runId: "run:worker:1", fileName: "~/.gemini/tmp/abc123/plan.md" },
+        {
+          runId: "run:worker:1",
+          fileName: "/repo/.specweave/increments/1720-fix/reports/review-round-1.md",
+        },
+      ],
+      commands: [{ runId: "run:worker:1", input: "git diff origin/main --stat" }],
+    });
+    expect(result).toEqual({ sequence: 7 });
+  }),
+);
+
+it.effect("refuses no_code when a report run also changed a repository file", () =>
+  Effect.gen(function* () {
+    const { result, dispatched } = yield* invoke(targetId, new Map(), {
+      fileChanges: [
+        { runId: "run:worker:1", fileName: "/repo/.specweave/increments/1720/reports/r.md" },
+        { runId: "run:worker:1", fileName: "/repo/src/auth.ts" },
+      ],
+    });
+    expect((result as { message: string }).message).toContain("/repo/src/auth.ts");
+    expect((result as { message: string }).message).not.toContain("reports/r.md");
+    expect(dispatched).toEqual([]);
+  }),
+);
+
+it.effect("refuses no_code when the run committed its report", () =>
+  Effect.gen(function* () {
+    const { result, dispatched } = yield* invoke(targetId, new Map(), {
+      fileChanges: [
+        { runId: "run:worker:1", fileName: "/repo/.specweave/increments/1720/reports/r.md" },
+      ],
+      commands: [{ runId: "run:worker:1", input: 'git commit -m "review report"' }],
+    });
+    expect(result).toMatchObject({ code: "invalid_request" });
+    expect((result as { message: string }).message).toContain("committed, pushed");
+    expect(dispatched).toEqual([]);
+  }),
+);
+
+it.effect("refuses no_code when a patch's later file or a move's source is in the repository", () =>
+  Effect.gen(function* () {
+    const { result, dispatched } = yield* invoke(targetId, new Map(), {
+      fileChanges: [
+        {
+          runId: "run:worker:1",
+          fileName: "/repo/.specweave/increments/1720/reports/r.md",
+          changes: [
+            { path: "/repo/.specweave/increments/1720/reports/r.md" },
+            { path: "/tmp/auth.ts", oldPath: "/repo/src/auth.ts" },
+          ],
+        },
+      ],
+    });
+    expect((result as { message: string }).message).toContain("/repo/src/auth.ts");
+    expect(dispatched).toEqual([]);
   }),
 );

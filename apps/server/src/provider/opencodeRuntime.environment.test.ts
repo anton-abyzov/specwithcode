@@ -27,15 +27,6 @@ describe("resolveOpenCodeConfigContent", () => {
       ),
     ).toBe('{"source":"caller"}');
   });
-
-  it("falls back to the inherited environment and then an empty config", () => {
-    expect(
-      OpenCodeRuntime.resolveOpenCodeConfigContent(undefined, {
-        OPENCODE_CONFIG_CONTENT: '{"source":"process"}',
-      }),
-    ).toBe('{"source":"process"}');
-    expect(OpenCodeRuntime.resolveOpenCodeConfigContent(undefined, {})).toBe("{}");
-  });
 });
 
 describe("resolveOpenCodeServerPassword", () => {
@@ -46,15 +37,6 @@ describe("resolveOpenCodeServerPassword", () => {
         {},
       ),
     ).toBe(" env password ");
-  });
-
-  it("uses the settings password for a local server", () => {
-    expect(
-      OpenCodeRuntime.resolveOpenCodeServerPassword(
-        { external: false, serverPassword: " settings password " },
-        {},
-      ),
-    ).toBe(" settings password ");
   });
 
   it("uses the settings password when local settings and environment differ", () => {

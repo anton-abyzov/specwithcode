@@ -19,14 +19,14 @@ import {
 // with the refusal still shown.
 
 const LOG_DELETED =
-  "SpecWithCode cannot be updated right now: The SpecWithCode service is using a database log that was deleted from disk. Restart SpecWithCode, then update";
+  "Persi cannot be updated right now: The Persi service is using a database log that was deleted from disk. Restart Persi, then update";
 const LOCKS_LOST =
-  "SpecWithCode cannot be updated right now: The SpecWithCode service lost its SQLite locks on its database. Restart SpecWithCode, then update";
+  "Persi cannot be updated right now: The Persi service lost its SQLite locks on its database. Restart Persi, then update";
 // The same refusals as agents since 1085 word them: Update now restarts the service.
 const LOG_DELETED_NOW =
-  "SpecWithCode cannot be updated right now: The SpecWithCode service is using a database log that was deleted from disk. Press Update now: SpecWithCode saves that log, restarts its background service and then updates";
+  "Persi cannot be updated right now: The Persi service is using a database log that was deleted from disk. Press Update now: Persi saves that log, restarts its background service and then updates";
 const LOCKS_LOST_NOW =
-  "SpecWithCode cannot be updated right now: The SpecWithCode service lost its SQLite locks on its database. Press Update now: SpecWithCode restarts its background service and then updates";
+  "Persi cannot be updated right now: The Persi service lost its SQLite locks on its database. Press Update now: Persi restarts its background service and then updates";
 
 // The app already runs the release the service lacks (it updated on quit).
 const appCurrent: DesktopUpdateState = {
@@ -82,7 +82,7 @@ describe("a service whose last update pass failed", () => {
       label: "Update now",
       description: [
         `${LOG_DELETED_NOW}.`,
-        "The SpecWithCode service on this machine still runs 1.0.62; this installs 1.0.63.",
+        "The Persi service on this machine still runs 1.0.62; this installs 1.0.63.",
         SERVICE_UPDATE_NOW_DESCRIPTION,
       ].join(" "),
     });
@@ -113,11 +113,11 @@ describe("a service whose last update pass failed", () => {
         expect(isServiceErrorWithRelease(refused)).toBe(true);
         expect(isRestartRefusalWithRelease(refused)).toBe(true);
         const description = getRestartToUpdateView(appCurrent, refused)?.description;
-        expect(description).not.toContain("Restart SpecWithCode");
+        expect(description).not.toContain("Restart Persi");
         expect(description).toBe(
           [
             `${shown}.`,
-            "The SpecWithCode service on this machine still runs 1.0.62; this installs 1.0.63.",
+            "The Persi service on this machine still runs 1.0.62; this installs 1.0.63.",
             SERVICE_UPDATE_NOW_DESCRIPTION,
           ].join(" "),
         );
@@ -210,8 +210,7 @@ describe("a service whose last update pass failed", () => {
       "a service that does not match its installation",
       {
         ...failed,
-        message:
-          "SpecWithCode cannot be updated right now: the service does not match its installation",
+        message: "Persi cannot be updated right now: the service does not match its installation",
       },
     ],
     // The desktop could not start the agent at all, and flags it whatever the words.
@@ -273,7 +272,7 @@ describe("a service whose install request lapsed before it could start", () => {
     expect(view?.description).toBe(
       [
         SERVICE_REQUEST_EXPIRED,
-        "The SpecWithCode service on this machine still runs 1.0.62; this installs 1.0.63.",
+        "The Persi service on this machine still runs 1.0.62; this installs 1.0.63.",
         SERVICE_UPDATE_NOW_DESCRIPTION,
       ].join(" "),
     );

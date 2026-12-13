@@ -1,7 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
-import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import { vi } from "vite-plus/test";
 
 vi.mock("electron", () => ({}));
@@ -13,11 +13,6 @@ const trustEverySender: DesktopIpc.DesktopIpcSenderGuard = () => Effect.succeed(
 
 const invokeMethod: DesktopIpc.DesktopIpcMethod<never, never> = {
   channel: "desktop.test.invoke",
-  handler: () => Effect.void,
-};
-
-const syncMethod: DesktopIpc.DesktopSyncIpcMethod<never, never> = {
-  channel: "desktop.test.sync",
   handler: () => Effect.void,
 };
 
@@ -127,31 +122,6 @@ describe("DesktopIpc", () => {
     }),
   );
 
-  it.effect("preserves sync unregistration context and cause in the finalizer defect", () =>
-    Effect.gen(function* () {
-      const cause = new Error("sync unregistration failed");
-      let removeCount = 0;
-      const ipcMain = makeIpcMain({
-        removeAllListeners: () => {
-          removeCount += 1;
-          if (removeCount === 2) throw cause;
-        },
-      });
-      const ipc = DesktopIpc.make(ipcMain, trustEverySender);
-
-      const exit = yield* Effect.exit(Effect.scoped(ipc.handleSync(syncMethod)));
-
-      assert.isTrue(exit._tag === "Failure");
-      if (exit._tag === "Success") return;
-      const error = Cause.squash(exit.cause);
-      assert.instanceOf(error, DesktopIpc.DesktopIpcUnregistrationError);
-      assert.strictEqual(error.handlerKind, "sync");
-      assert.strictEqual(error.channel, syncMethod.channel);
-      assert.strictEqual(error.cause, cause);
-      assert.notInclude(error.message, cause.message);
-    }),
-  );
-
   describe("sender check", () => {
     interface FakeFrame {
       readonly name: string;
@@ -205,7 +175,14 @@ describe("DesktopIpc", () => {
             }).pipe(
               Layer.provide(
                 Layer.succeed(ElectronWindow.ElectronWindow, {
-                  appWindows: Effect.sync(() => [...windows]),
+                  // Like the real service: app windows and installed pages' windows,
+                  // found by the renderer's id, destroyed ones included.
+                  appWindowForWebContents: (id: number) =>
+                    Effect.sync(() =>
+                      Option.fromNullishOr(
+                        windows.find((window) => window.webContents.id === id) ?? null,
+                      ),
+                    ),
                 } as unknown as ElectronWindow.ElectronWindow["Service"]),
               ),
             ),

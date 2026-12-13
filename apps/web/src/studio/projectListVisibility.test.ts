@@ -4,7 +4,6 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   archivedMemberKeys,
   archiveWorkspacePatch,
-  ineligibleProjectLabel,
   ineligibleSelectedGroup,
   ineligibleSelectedMember,
   isArchivedGroup,
@@ -18,6 +17,7 @@ import {
   partitionProjectGroups,
   projectChoiceIneligibleReason,
   projectPickerGroups,
+  sameNameHints,
   projectPickerMembers,
   groupNotificationLevel,
   membersToNotify,
@@ -175,7 +175,7 @@ describe("project pickers", () => {
     id: id as ProjectId,
   });
 
-  it("offers only the person's own projects: no archived, automated, Percy or No project row", () => {
+  it("offers only the person's own projects: no archived, automated, Persi or No project row", () => {
     expect(projectPickerGroups(pickerGroups, scratchRootFor).map((g) => g.projectKey)).toEqual([
       "atlas",
       "shared",
@@ -237,16 +237,6 @@ describe("project pickers", () => {
     expect(describeMember("host", "r1")).toBeNull();
     expect(describeMember("host", "a1")).toBeNull();
     expect(ineligibleSelectedMember(members, null, scratchRootFor)).toBeNull();
-  });
-
-  it("says why a current selection cannot be chosen", () => {
-    expect(ineligibleProjectLabel("archived")).toBe("Archived project, not available here");
-    expect(ineligibleProjectLabel("automated")).toBe("Automated project, not available here");
-    expect(ineligibleProjectLabel("scratch")).toBe("No project, not available here");
-    expect(ineligibleProjectLabel("not-code")).toBe("Not a code project, not available here");
-    expect(ineligibleProjectLabel("assistant")).toBe(
-      "Percy is opened from its own entry, not as a project",
-    );
   });
 
   it("keeps personal assistants for design and any, never for work, and only code for code", () => {
@@ -500,5 +490,36 @@ describe("notification level of a project on two machines", () => {
     expect(membersToNotify(group, "none", noScratch)).toEqual([check]);
     const saved = member("c", "/Users/me/Projects/own", { notifications: "none" });
     expect(membersToNotify({ memberProjects: [saved] }, "none", noScratch)).toEqual([]);
+  });
+});
+
+describe("sameNameHints", () => {
+  const local = {
+    projectKey: "a",
+    workspaceRoot: "/code/site",
+    environmentPresence: "local-only" as const,
+  };
+  const remote = {
+    projectKey: "b",
+    workspaceRoot: "/srv/Site",
+    environmentPresence: "remote-only" as const,
+    remoteEnvironmentLabels: ["m4", "m1"],
+  };
+  const name = () => "Site";
+
+  it("names a remote-only namesake's machines when nothing else on its row does", () => {
+    expect(sameNameHints([local, remote], name).get("b")).toBe("m4, m1");
+  });
+
+  it("never repeats machines a row's chip already names", () => {
+    const hints = sameNameHints([local, remote], name, (group) => group.projectKey === "b");
+    // The folder is named like the project, so it tells nothing apart either.
+    expect(hints.has("b")).toBe(false);
+    expect(hints.get("a")).toBeUndefined();
+  });
+
+  it("keeps a folder hint for a row whose chip names its machines", () => {
+    const other = { ...remote, workspaceRoot: "/srv/site-v2" };
+    expect(sameNameHints([local, other], name, () => true).get("b")).toBe("site-v2");
   });
 });

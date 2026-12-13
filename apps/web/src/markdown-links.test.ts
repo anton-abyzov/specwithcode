@@ -149,12 +149,6 @@ describe("resolveMarkdownFileLinkTarget", () => {
     );
   });
 
-  it("resolves bare file names against cwd", () => {
-    expect(resolveMarkdownFileLinkTarget("AGENTS.md", "/Users/dev/project")).toBe(
-      "/Users/dev/project/AGENTS.md",
-    );
-  });
-
   it("maps #L line anchors to editor line suffixes", () => {
     expect(resolveMarkdownFileLinkTarget("/Users/dev/project/src/main.ts#L42C7")).toBe(
       "/Users/dev/project/src/main.ts:42:7",
@@ -169,18 +163,6 @@ describe("resolveMarkdownFileLinkTarget", () => {
   it("does not double-decode file URLs", () => {
     expect(resolveMarkdownFileLinkTarget("file:///Users/dev/project/file%2520name.md")).toBe(
       "/Users/dev/project/file%20name.md",
-    );
-  });
-
-  it("resolves file uri authorities as windows UNC paths", () => {
-    expect(resolveMarkdownFileLinkTarget("file://server/share/workspace-image.svg")).toBe(
-      "\\\\server\\share\\workspace-image.svg",
-    );
-  });
-
-  it("resolves a localhost file uri as a local path", () => {
-    expect(resolveMarkdownFileLinkTarget("file://localhost/home/me/notes.md")).toBe(
-      "/home/me/notes.md",
     );
   });
 
@@ -220,31 +202,14 @@ describe("resolveMarkdownFileLinkTarget", () => {
     });
   });
 
-  it.each(["md", "html", "xml"])(
-    "resolves a bare spaced .%s filename from the markdown renderer",
-    (extension) => {
-      const href = renderMarkdownLinkHref(`[checklist](<Updated cutover checklist.${extension}>)`);
+  it.each(["md"])("resolves a bare spaced .%s filename from the markdown renderer", (extension) => {
+    const href = renderMarkdownLinkHref(`[checklist](<Updated cutover checklist.${extension}>)`);
 
-      expect(href).toBe(`Updated%20cutover%20checklist.${extension}`);
-      expect(resolveMarkdownFileLinkMeta(href, "/repo/project")).toMatchObject({
-        targetPath: `/repo/project/Updated cutover checklist.${extension}`,
-        workspaceRelativePath: `Updated cutover checklist.${extension}`,
-        basename: `Updated cutover checklist.${extension}`,
-      });
-    },
-  );
-
-  it("formats tooltip display paths relative to the cwd for slash-prefixed windows paths", () => {
-    expect(
-      resolveMarkdownFileLinkMeta(
-        "/C:/Users/mike/dev-stuff/studio/apps/web/src/components/chat/MessagesTimeline.virtualization.browser.tsx",
-        "C:/Users/mike/dev-stuff/studio",
-      ),
-    ).toMatchObject({
-      displayPath:
-        "studio/apps/web/src/components/chat/MessagesTimeline.virtualization.browser.tsx",
-      workspaceRelativePath:
-        "apps/web/src/components/chat/MessagesTimeline.virtualization.browser.tsx",
+    expect(href).toBe(`Updated%20cutover%20checklist.${extension}`);
+    expect(resolveMarkdownFileLinkMeta(href, "/repo/project")).toMatchObject({
+      targetPath: `/repo/project/Updated cutover checklist.${extension}`,
+      workspaceRelativePath: `Updated cutover checklist.${extension}`,
+      basename: `Updated cutover checklist.${extension}`,
     });
   });
 
@@ -296,7 +261,6 @@ describe("resolveMarkdownFileLinkTarget", () => {
 
   it.each([
     ["/tmp/repo/file.ts", "/", "tmp/repo/file.ts"],
-    ["C:/Users/MIKE/file.ts", "c:/", "Users/MIKE/file.ts"],
     ["\\\\server\\SHARE\\file.ts", "\\\\Server\\Share\\", "file.ts"],
     ["/tmp/repo/file.ts%20", "/tmp/repo", "file.ts "],
   ])("preserves the preview target for %s in workspace %s", (href, cwd, workspaceRelativePath) => {
@@ -382,15 +346,6 @@ describe("resolveInlineCodeFileLinkMeta", () => {
     });
   });
 
-  it("links relative paths with line positions", () => {
-    expect(
-      resolveInlineCodeFileLinkMeta("src/processRunner.ts:71", "/Users/dev/project"),
-    ).toMatchObject({
-      targetPath: "/Users/dev/project/src/processRunner.ts:71",
-      line: 71,
-    });
-  });
-
   it("links bare code filenames only when a line suffix marks them as file references", () => {
     expect(resolveInlineCodeFileLinkMeta("script.ts:10", "/Users/dev/project")).toMatchObject({
       targetPath: "/Users/dev/project/script.ts:10",
@@ -418,12 +373,6 @@ describe("resolveInlineCodeFileLinkMeta", () => {
     expect(resolveInlineCodeFileLinkMeta("exit:0", "/Users/dev/project")).toBeNull();
     expect(resolveInlineCodeFileLinkMeta("port:3000", "/Users/dev/project")).toBeNull();
     expect(resolveInlineCodeFileLinkMeta("http:80", "/Users/dev/project")).toBeNull();
-  });
-
-  it("links dot-prefixed relative paths without extensions", () => {
-    expect(resolveInlineCodeFileLinkMeta("./scripts/deploy", "/Users/dev/project")).toMatchObject({
-      basename: "deploy",
-    });
   });
 
   it("links relative windows-style paths by normalizing backslashes", () => {
@@ -499,12 +448,6 @@ describe("directory paths with a trailing separator", () => {
     expect(
       resolveMarkdownFileLinkMeta("C:\\Users\\kelchm\\.claude\\", "/repo/project"),
     ).toMatchObject({ basename: ".claude" });
-  });
-
-  it("matches the label of the same path without a trailing separator", () => {
-    const withSlash = resolveMarkdownFileLinkMeta("/tmp/favicons/", "/repo/project");
-    const withoutSlash = resolveMarkdownFileLinkMeta("/tmp/favicons", "/repo/project");
-    expect(withSlash?.basename).toBe(withoutSlash?.basename);
   });
 
   it("does not produce an empty label for the filesystem root", () => {

@@ -1,0 +1,32 @@
+import type { PhraseCatalog } from "../../phrases";
+
+/** Chinese (Simplified): the Connect admin Accounts filters (1708). */
+export const connectAdminFiltersZh: PhraseCatalog = {
+  Filters: "筛选",
+  "Add filter": "添加筛选",
+  Founder: "创始用户",
+  "First seen": "首次出现",
+  "Last seen": "最近出现",
+  "Founder number": "创始用户编号",
+  "Set by an owner": "由所有者设置",
+  "Free plan": "免费方案",
+  "{min} to {max}": "{min} 至 {max}",
+  "{min} or more": "{min} 及以上",
+  "at most {max}": "最多 {max}",
+  "last 24 hours": "过去 24 小时",
+  "last {count} days": "过去 {count} 天",
+  "since {date}": "自 {date} 起",
+  "{field}: {value}": "{field}：{value}",
+  "Founders only": "仅创始用户",
+  "Not founders": "非创始用户",
+  "At least": "至少",
+  "At most": "至多",
+  To: "至",
+  "Remove filter {name}": "移除筛选 {name}",
+  "Matching accounts: {count}": "匹配的账户：{count}",
+  "Sort accounts by": "账户排序方式",
+  "Sort: {field}": "排序：{field}",
+  Descending: "降序",
+  Ascending: "升序",
+  "No account matches these filters.": "没有账户符合这些筛选条件。",
+};

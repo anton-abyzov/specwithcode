@@ -3,7 +3,8 @@ import {
   DEFAULT_PERSONAL_ASSISTANT_NAME,
   PERSONAL_ASSISTANT_LABEL,
 } from "@specweave-studio/contracts";
-import { CheckIcon, ConciergeBellIcon, FolderGit2Icon, ListChecksIcon } from "lucide-react";
+import { CheckIcon, FolderGit2Icon, ListChecksIcon } from "lucide-react";
+import { PersiGlyph } from "../PersiGlyph";
 import { AssistantIconGlyph, type AssistantLucideIcon } from "./AssistantIconChoice";
 import { useId, type ReactNode } from "react";
 import type { CommandPaletteView } from "../CommandPalette.logic";
@@ -26,11 +27,11 @@ export const SPECWEAVE_SETUP_SUMMARY =
   "Plans each piece of work as a short spec with tasks in your repository, and gives the project a board.";
 
 /** The row where the server cannot set SpecWeave up: shown off, never hidden (1396 AC-16). */
-export const SPECWEAVE_TOO_OLD = "This machine's SpecWithCode is too old to set it up.";
+export const SPECWEAVE_TOO_OLD = "This machine's Persi is too old to set it up.";
 
 /** What a project without SpecWeave goes without, checked against the features gated on it. */
 export const SPECWEAVE_OFF_DESCRIPTION =
-  "Without it, threads keep SpecWithCode's own plan and memory, but there are no increments to link threads to, no spec and acceptance-criteria plan card, no SpecWeave pickup and no saved reports. You can turn it on later in Project settings > General.";
+  "Without it, threads keep Persi's own plan and memory, but there are no increments to link threads to, no spec and acceptance-criteria plan card, no SpecWeave pickup and no saved reports. You can turn it on later in Project settings > General.";
 
 export function SpecweaveSetupDetails() {
   return (
@@ -93,6 +94,25 @@ export function ProjectMachineChoice({
   onSelect: (environmentId: string) => void;
 }) {
   const reasonId = useId();
+  const only = machines.length === 1 ? machines[0] : undefined;
+  // One machine to choose from is no choice: one line says where it goes (1642).
+  if (
+    only !== undefined &&
+    only.environmentId === selectedId &&
+    only.isConnected &&
+    !only.unavailableReason
+  ) {
+    return (
+      <section aria-label="Machine" className="mx-4 mt-2" data-slot="project-machine-single">
+        <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+          <span>On</span>
+          {only.icon}
+          <span className="font-medium text-foreground">{only.label}</span>
+          {only.isPrimary ? <span>(this device)</span> : null}
+        </p>
+      </section>
+    );
+  }
   return (
     <section aria-label="Machine" className="mx-4 mt-2">
       <p className="text-sm font-medium">Machine</p>
@@ -177,12 +197,15 @@ export function ProjectCreationPreview({
   root,
   machine,
   icon,
+  withoutFolder = false,
 }: {
   kind: NewProjectKind;
   name: string;
   path: string | null;
   root: string | null;
   machine: string | null;
+  /** The project starts with no folder (1646), so no location is asked for. */
+  withoutFolder?: boolean;
   /** The icon a new assistant will get, chosen below the preview. */
   icon?: AssistantLucideIcon | null;
 }) {
@@ -193,7 +216,7 @@ export function ProjectCreationPreview({
           icon ? (
             <AssistantIconGlyph icon={icon} />
           ) : (
-            <ConciergeBellIcon className="size-4 shrink-0" />
+            <PersiGlyph tone="gold" className="size-4 shrink-0" />
           )
         ) : (
           <FolderGit2Icon className="size-4 shrink-0" />
@@ -209,9 +232,11 @@ export function ProjectCreationPreview({
                 : "Press Enter to keep this name, or type your own"
               : !name
                 ? "Type a project name in the field above"
-                : root === null
-                  ? "Choose where it goes below"
-                  : "A code project in the location chosen below"}
+                : withoutFolder
+                  ? "New project, no folder needed"
+                  : root === null
+                    ? "Choose where it goes below"
+                    : "New code project"}
             {machine === null ? "" : ` on ${machine}`}
           </span>
           {kind === "code" && newProjectNameNotice(name) ? (

@@ -22,6 +22,7 @@ import {
   mergeSheetInput,
   parseSheetDocument,
   serializeSheetDocument,
+  NEW_FILE_REVISION,
   sheetContentRevision,
   sheetSlug,
   validateSheetDocument,
@@ -572,12 +573,26 @@ export async function writeSheetArtifact(
   const lockIdentity = await resolveSheetLockIdentity(target);
   return oneWriteAtATime(lockIdentity, () =>
     withKernelSheetLock(lockIdentity, stem, async () => {
-      const before = await readFrom(realRoot, stem).catch((error: unknown) => {
-        // A broken file of that name is replaced by a plain write, never merged into.
-        if (options.merge === true || options.expectedRevision !== undefined) throw error;
-        return null;
-      });
-      if (options.expectedRevision !== undefined) {
+      const createOnly = options.expectedRevision === NEW_FILE_REVISION;
+      // A create-only write asks only whether the name is taken; a broken file there is
+      // taken too, and is never parsed or replaced.
+      if (
+        createOnly &&
+        (await NodeFSP.lstat(target).then(
+          () => true,
+          () => false,
+        ))
+      ) {
+        throw invalid(`Conflict: sheet ${stem} already exists. Re-read the sheet and retry.`);
+      }
+      const before = createOnly
+        ? null
+        : await readFrom(realRoot, stem).catch((error: unknown) => {
+            // A broken file of that name is replaced by a plain write, never merged into.
+            if (options.merge === true || options.expectedRevision !== undefined) throw error;
+            return null;
+          });
+      if (options.expectedRevision !== undefined && !createOnly) {
         if (before === null) {
           throw invalid(
             `Conflict: expected revision ${options.expectedRevision}, but sheet ${stem} does not exist yet.`,
@@ -623,11 +638,15 @@ export async function writeSheetArtifact(
         throw error;
       }
       await writer.close();
-      try {
-        await NodeFSP.rename(temporaryPath, target);
-      } catch (error) {
-        await NodeFSP.unlink(temporaryPath).catch(() => undefined);
-        throw error;
+      if (createOnly) {
+        await renameIfFree(temporaryPath, target, `sheet ${stem}`);
+      } else {
+        try {
+          await NodeFSP.rename(temporaryPath, target);
+        } catch (error) {
+          await NodeFSP.unlink(temporaryPath).catch(() => undefined);
+          throw error;
+        }
       }
       return {
         name: stem,
@@ -647,6 +666,32 @@ export async function writeSheetArtifact(
  * is provided by `WorkspaceFileSystem`, writes to that exact authorized path
  * instead of re-splitting `relativePath`.
  */
+/**
+ * Moves a fully written staging file onto `target` only while that name is free.
+ * Called under the Sheet writer lock, which every app writer of a Sheet takes, so
+ * no app write lands between the check and the rename; the file keeps one name,
+ * is never seen half written, and a refusal removes only the staging file.
+ */
+async function renameIfFree(stagingPath: string, target: string, label: string): Promise<void> {
+  // A name taken by anything, a dangling link included, is not free.
+  const present = await NodeFSP.lstat(target).then(
+    () => true,
+    async (error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT") return false;
+      await NodeFSP.unlink(stagingPath).catch(() => undefined);
+      throw error;
+    },
+  );
+  if (present) {
+    await NodeFSP.unlink(stagingPath).catch(() => undefined);
+    throw invalid(`Conflict: ${label} already exists. Re-read it and retry.`);
+  }
+  await NodeFSP.rename(stagingPath, target).catch(async (error) => {
+    await NodeFSP.unlink(stagingPath).catch(() => undefined);
+    throw error;
+  });
+}
+
 export async function writeSheetFileCompareAndSet(
   workspaceRoot: string,
   relativePath: string,
@@ -657,12 +702,33 @@ export async function writeSheetFileCompareAndSet(
 ): Promise<void> {
   const realRoot = await NodeFSP.realpath(workspaceRoot);
   const normalizedRel = relativePath.replace(/\\/g, "/").replace(/^\/+/, "");
+  const createOnly = expectedRevision === NEW_FILE_REVISION;
+  // A new file is placed by the name asked for, read the way this platform reads
+  // paths (a backslash is a separator only on Windows), never through a link that
+  // name may already be: the routing, the lock, the staging copy and the
+  // destination all come from this one path, checked to be inside the project.
+  const requested = createOnly ? NodePath.resolve(realRoot, relativePath) : null;
+  const requestedRel =
+    requested === null
+      ? null
+      : NodePath.relative(realRoot, requested).split(NodePath.sep).join("/");
+  if (
+    requestedRel !== null &&
+    (requestedRel.length === 0 ||
+      requestedRel === ".." ||
+      requestedRel.startsWith("../") ||
+      NodePath.isAbsolute(requestedRel))
+  ) {
+    throw invalid(`${normalizedRel} leads outside the project.`);
+  }
   const target =
-    checkedAbsolutePath !== undefined
-      ? checkedAbsolutePath
-      : NodePath.resolve(realRoot, ...normalizedRel.split("/"));
+    requested !== null
+      ? requested
+      : checkedAbsolutePath !== undefined
+        ? checkedAbsolutePath
+        : NodePath.resolve(realRoot, ...normalizedRel.split("/"));
 
-  if (checkedAbsolutePath === undefined) {
+  if (checkedAbsolutePath === undefined && requested === null) {
     const relCheck = NodePath.relative(realRoot, target);
     if (relCheck.startsWith("..") || NodePath.isAbsolute(relCheck)) {
       throw invalid(`${normalizedRel} leads outside the project.`);
@@ -704,11 +770,24 @@ export async function writeSheetFileCompareAndSet(
       // The new contents go to disk first and the revision is checked last, just
       // before the rename, so a write from outside the app has the shortest
       // possible window to land unseen.
-      const tempPath = `${target}.${NodeCrypto.randomUUID()}.tmp`;
-      const handle = await NodeFSP.open(
-        tempPath,
-        NodeFS.constants.O_CREAT | NodeFS.constants.O_EXCL | NodeFS.constants.O_WRONLY,
-      );
+      // A new file's staging copy is opened through the checked folder, so its
+      // contents never land outside the project if a folder is swapped meanwhile,
+      // and the file goes beside it under the name asked for.
+      const stagingRel = `${requestedRel ?? normalizedRel}.${NodeCrypto.randomUUID()}.tmp`;
+      const destination = target;
+      const tempPath = createOnly
+        ? NodePath.join(realRoot, ...stagingRel.split("/"))
+        : `${target}.${NodeCrypto.randomUUID()}.tmp`;
+      const handle = createOnly
+        ? await openInside(
+            realRoot,
+            stagingRel,
+            NodeFS.constants.O_CREAT | NodeFS.constants.O_EXCL | NodeFS.constants.O_WRONLY,
+          )
+        : await NodeFSP.open(
+            tempPath,
+            NodeFS.constants.O_CREAT | NodeFS.constants.O_EXCL | NodeFS.constants.O_WRONLY,
+          );
       try {
         await handle.writeFile(contents, "utf8");
         await handle.sync();
@@ -718,6 +797,10 @@ export async function writeSheetFileCompareAndSet(
         throw error;
       }
       await handle.close();
+      if (createOnly) {
+        await renameIfFree(tempPath, destination, normalizedRel);
+        return;
+      }
       if (requiredRevision !== undefined) {
         const currentContents = await NodeFSP.readFile(target, "utf8").catch(() => null);
         const conflict =
@@ -737,4 +820,102 @@ export async function writeSheetFileCompareAndSet(
       });
     }),
   );
+}
+
+/** The checks a loose-file save runs inside the lock: before staging, and again just before the rename. */
+export type ReplaceCheck = () => Promise<void>;
+
+/**
+ * Replaces an existing board outside every project (1728 D-14): under the same
+ * per-file lock project boards take, the new bytes go to a temporary file beside
+ * it (created exclusively, never through a link), are synced, and are renamed
+ * over it once `check` passes again and the revision on disk is still
+ * `expectedRevision`. A rename never writes through a link, and a crash or a
+ * full disk mid-save leaves the old board whole. `target` is a real path.
+ */
+export async function replaceFileCompareAndSet(input: {
+  readonly target: string;
+  readonly contents: string;
+  readonly expectedRevision: string;
+  readonly check: ReplaceCheck;
+  /** The largest file on disk this save compares itself with; a larger one is a conflict. */
+  readonly maxBytes?: number;
+}): Promise<void> {
+  const { target, contents, expectedRevision, check } = input;
+  if (expectedRevision === NEW_FILE_REVISION)
+    throw invalid("Conflict: this save may only replace a file that is there.");
+  const label = NodePath.basename(target);
+  // First, so a file or folder that is gone is reported by the caller's own rule.
+  await check();
+  // The same identity the project writer uses, without creating any folder.
+  const lockIdentity = NodePath.join(
+    await NodeFSP.realpath(NodePath.dirname(target)),
+    label,
+  ).toLowerCase();
+  await oneWriteAtATime(lockIdentity, () =>
+    withKernelSheetLock(lockIdentity, label, async () => {
+      await check();
+      // The saved file keeps the permissions the board had; until then only its owner reads it.
+      const mode = (await NodeFSP.lstat(target)).mode & 0o777;
+      const tempPath = `${target}.${NodeCrypto.randomUUID()}.tmp`;
+      const noFollow = NodeFS.constants.O_NOFOLLOW ?? 0;
+      const handle = await NodeFSP.open(
+        tempPath,
+        NodeFS.constants.O_CREAT | NodeFS.constants.O_EXCL | NodeFS.constants.O_WRONLY | noFollow,
+        0o600,
+      );
+      // Any failure before the rename, a late one from close included, removes the temp file.
+      try {
+        try {
+          await handle.writeFile(contents, "utf8");
+          await handle.chmod(mode);
+          await handle.sync();
+        } catch (error) {
+          await handle.close().catch(() => undefined);
+          throw error;
+        }
+        await handle.close();
+        await check();
+        const current = await readNoFollow(target, input.maxBytes);
+        if (current === null)
+          throw invalid(`Conflict: expected revision ${expectedRevision}, but ${label} is gone.`);
+        const revision = sheetContentRevision(current);
+        if (revision !== expectedRevision)
+          throw invalid(
+            `Conflict: ${label} changed on disk (expected ${expectedRevision}, current ${revision}).`,
+          );
+        await NodeFSP.rename(tempPath, target);
+      } catch (error) {
+        await NodeFSP.unlink(tempPath).catch(() => undefined);
+        throw error;
+      }
+    }),
+  );
+}
+
+/**
+ * A file's text read without following a link at its end; null when it is not there.
+ * Where the platform cannot refuse a link on open (Windows), the opened file must be the
+ * regular file `lstat` saw. A file over `maxBytes` is a conflict: nothing that large was read.
+ */
+async function readNoFollow(target: string, maxBytes?: number): Promise<string | null> {
+  const noFollow = NodeFS.constants.O_NOFOLLOW ?? 0;
+  const missing = (error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return null;
+    throw error;
+  };
+  const before = await NodeFSP.lstat(target).catch(missing);
+  if (before === null) return null;
+  const changed = () => invalid(`Conflict: ${NodePath.basename(target)} changed on disk.`);
+  if (!before.isFile()) throw changed();
+  const handle = await NodeFSP.open(target, NodeFS.constants.O_RDONLY | noFollow).catch(missing);
+  if (handle === null) return null;
+  try {
+    const opened = await handle.stat();
+    if (!opened.isFile() || opened.ino !== before.ino || opened.dev !== before.dev) throw changed();
+    if (maxBytes !== undefined && opened.size > maxBytes) throw changed();
+    return await handle.readFile("utf8");
+  } finally {
+    await handle.close().catch(() => undefined);
+  }
 }

@@ -52,7 +52,7 @@ export const WORKING_SESSION_STATUSES = ["running", "working", "connecting", "st
 export const CHECKPOINT_CAPTURE_COMMAND_PREFIX = "command:effect:checkpoint.capture:";
 /** Shown on a finished turn whose checkpoint the update could not wait for. */
 export const CHECKPOINT_SKIPPED_MESSAGE =
-  "This turn's checkpoint was skipped to install the SpecWithCode update, so it cannot be rolled back.";
+  "This turn's checkpoint was skipped to install the Persi update, so it cannot be rolled back.";
 
 const SETTLED_NODE_STATUSES: ReadonlySet<string> = new Set([
   "completed",

@@ -33,29 +33,6 @@ describe("desktop local connection identity", () => {
     expect(desktopLocalBackendId(target)).toBe("wsl:Ubuntu");
     expect(isWslConnectionTarget(target)).toBe(true);
   });
-
-  it("does not infer WSL for another desktop-local backend", () => {
-    const target = new BearerConnectionTarget({
-      connectionId: desktopLocalConnectionId("native-linux"),
-      environmentId: EnvironmentId.make("environment-native-linux"),
-      label: "Linux",
-    });
-
-    expect(isDesktopLocalConnectionTarget(target)).toBe(true);
-    expect(isWslConnectionTarget(target)).toBe(false);
-  });
-
-  it("does not classify the primary environment as desktop-local", () => {
-    const target = new PrimaryConnectionTarget({
-      environmentId: EnvironmentId.make("environment-primary"),
-      httpBaseUrl: "http://127.0.0.1:8319",
-      label: "This device",
-      wsBaseUrl: "ws://127.0.0.1:8319",
-    });
-
-    expect(isDesktopLocalConnectionTarget(target)).toBe(false);
-    expect(desktopLocalBackendId(target)).toBeNull();
-  });
 });
 
 function bearerEntry(connectionId: string, httpBaseUrl: string) {

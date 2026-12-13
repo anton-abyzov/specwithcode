@@ -131,6 +131,15 @@ final class ModelOptionsUITests: SWCUITestCase {
     XCTAssertTrue(element(containing: "Closest").exists || element(containing: "CLOSEST").exists, "The fallback is labelled")
     attachScreenshot("Closest matches")
 
+    // A provider's label as written, brackets included.
+    clear(search)
+    search.typeText("Gemini CLI (Vertex AI)")
+    settle()
+    waitFor(row("search", "gemini/gemini-4-carbon"), "A label with brackets finds its models")
+    XCTAssertFalse(element(containing: "Closest").exists || element(containing: "CLOSEST").exists, "The label matches exactly")
+    XCTAssertFalse(row("search", "acpRegistry_copilot/gemini-4-carbon").exists, "Only that provider is listed")
+    attachScreenshot("Label with brackets")
+
     clear(search)
     search.typeText("zzzz")
     settle()

@@ -2,9 +2,8 @@ import { runRanAfter } from "@specweave-studio/shared/orchestrationV2ThreadError
 import { resolveProjectSettings } from "@specweave-studio/shared/projectSettings";
 import {
   CommandId,
-  SERVICE_UPDATE_IN_PROGRESS_MESSAGE,
-  SERVICE_UPDATE_STOP_REASON,
-  SERVICE_UPDATE_VERIFYING_MESSAGE,
+  SERVICE_UPDATE_HOLD_MESSAGES,
+  SERVICE_UPDATE_STOP_REASONS,
   type OrchestrationV2DomainEvent,
   type ProviderThreadId,
   type OrchestrationV2RestartCancelledBackgroundWork,
@@ -269,7 +268,7 @@ export const make = Effect.gen(function* () {
           turnItems: projection.turnItems ?? [],
         },
         status: "interrupted",
-        progress: `Stopped when SpecWithCode ${trigger === "startup" ? "restarted" : "shut down"}`,
+        progress: `Stopped when Persi ${trigger === "startup" ? "restarted" : "shut down"}`,
         now,
         allocateEventId,
       });
@@ -684,10 +683,9 @@ export const make = Effect.gen(function* () {
     readonly lastError: string | null;
   }) =>
     effect.status === "cancelled"
-      ? effect.lastError === SERVICE_UPDATE_STOP_REASON
+      ? effect.lastError !== null && SERVICE_UPDATE_STOP_REASONS.includes(effect.lastError)
       : effect.lastError !== null &&
-        (effect.lastError.includes(SERVICE_UPDATE_IN_PROGRESS_MESSAGE) ||
-          effect.lastError.includes(SERVICE_UPDATE_VERIFYING_MESSAGE));
+        SERVICE_UPDATE_HOLD_MESSAGES.some((message) => effect.lastError!.includes(message));
 
   // Runs the server stopped to install an update are already `interrupted`
   // when it shuts down, so reconcile never sees them. Once it is back, each

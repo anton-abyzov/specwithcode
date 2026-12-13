@@ -28,34 +28,34 @@ import { openZipArchive } from "../zipArchive.ts";
 // download each platform's chrome-headless-shell zip, and replace the version
 // and every byte count and SHA-256 below. Hosts drop the old build after the
 // new one installs.
-// Stay at 157.0.8103.78 or newer: it carries Chromium security fixes the 156
+// Stay at 158.0.8127.88 or newer: it carries Chromium security fixes the 157
 // builds lack. This shell also has no CRLSet, and builds older than 156.0.8078.70
 // still trust certificate authorities that have since been blocklisted.
-const VERSION = "157.0.8103.78";
+const VERSION = "158.0.8127.88";
 const ARCHIVES = {
   linux64: {
-    bytes: 127_965_683,
-    sha256: "f90329720fb61e5a76da9b6b509b6ad12a484c9c5df0359403e935177c6d153a",
+    bytes: 132_091_593,
+    sha256: "63401333cc587645bfaeea7f0c90958b327d249251e23954a47f30112ca23d5b",
   },
   "linux-arm64": {
-    bytes: 128_047_138,
-    sha256: "912fbf877e53de34d7b3cca5104f3b95607d41bd35412ccc6cd2a599ff0c0dbf",
+    bytes: 129_942_265,
+    sha256: "9f89b7ef6574e4bbf6ddda9f17f1fab5626e93d6f7d852653232d0d3554df975",
   },
   "mac-arm64": {
-    bytes: 104_822_985,
-    sha256: "17bf66d53c1b1104dcb641c5b331cd4ac5d200c778f5feed0934a0b92deaf8d6",
+    bytes: 105_060_087,
+    sha256: "69320f6869c4defbbdac8b8fa83aef65dc63975e83bbd06899b75dbea5c464b3",
   },
   "mac-x64": {
-    bytes: 110_132_547,
-    sha256: "f1a6a9561eaf1f409849538de663695d36d72fbf1ebca4d42e47c7b5f2a157f3",
+    bytes: 112_314_759,
+    sha256: "dc1ac31965cb2ec7794aed8c66127aceea304ae15353cd56fc4b8bde44091548",
   },
   win32: {
-    bytes: 120_403_126,
-    sha256: "d9829c59dcc79d9e6e920f8ab841f2a9a055dcf54229d756ac0b42dfec303910",
+    bytes: 122_509_314,
+    sha256: "936ad5e7f530bdd66b7261d0a2ceed76b057d429cf31b770a95fd903a7969856",
   },
   win64: {
-    bytes: 126_047_001,
-    sha256: "2138c1583d25d6f3abec5269943b2f430207d87a539895aa9e90cc4697ec0e1f",
+    bytes: 127_879_225,
+    sha256: "e935ea2d4633495b5e9ab7bc66bcd982806329c0ee9ecbafc1ac9596a3b34cdb",
   },
 } as const;
 
@@ -104,7 +104,7 @@ export class PreviewBrowserInstallError extends Schema.TaggedError<PreviewBrowse
   { detail: Schema.String, cause: Schema.optional(Schema.Defect()) },
 ) {
   override get message(): string {
-    return `SpecWithCode could not install its headless browser: ${this.detail} Try again.`;
+    return `Persi could not install its headless browser: ${this.detail} Try again.`;
   }
 }
 const isInstallError = Schema.is(PreviewBrowserInstallError);
@@ -117,7 +117,7 @@ export class PreviewBrowserInstallingError extends Schema.TaggedError<PreviewBro
     const progress = this.unpacking
       ? "unpacking"
       : `${megabytes(this.downloadedBytes)} of ${megabytes(this.totalBytes)} MB downloaded`;
-    return `SpecWithCode is installing its headless browser (${progress}). Try again in a minute.`;
+    return `Persi is installing its headless browser (${progress}). Try again in a minute.`;
   }
 }
 
@@ -126,7 +126,7 @@ export class PreviewBrowserUnsupportedError extends Schema.TaggedError<PreviewBr
   { platform: Schema.String, arch: Schema.String },
 ) {
   override get message(): string {
-    return `SpecWithCode's headless browser is not available on ${this.platform}-${this.arch}: Chrome for Testing has no headless shell for it.`;
+    return `Persi's headless browser is not available on ${this.platform}-${this.arch}: Chrome for Testing has no headless shell for it.`;
   }
 }
 
@@ -315,9 +315,7 @@ export const makePreviewBrowser = Effect.fn("PreviewBrowser.make")(function* (
     },
     Effect.scoped,
     Effect.mapError(
-      wrapFailure(
-        "Could not unpack the browser. Check free disk space in SpecWithCode's home directory.",
-      ),
+      wrapFailure("Could not unpack the browser. Check free disk space in Persi's home directory."),
     ),
   );
 
@@ -368,7 +366,7 @@ export const makePreviewBrowser = Effect.fn("PreviewBrowser.make")(function* (
       );
       return path.join(installRoot, release.version, executableName);
     },
-    Effect.mapError(wrapFailure("Could not save the browser in SpecWithCode's home directory.")),
+    Effect.mapError(wrapFailure("Could not save the browser in Persi's home directory.")),
   );
 
   // Joins the current install or starts one. A failure is reported once, then cleared.

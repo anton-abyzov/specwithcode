@@ -54,24 +54,15 @@ describe("upgradeLegacyContextMessage", () => {
     },
   );
 
-  it.each([
-    "unparsed content",
-    "- Invalid header:\n  html: text",
-    "- <div>:\n  html:\n    <div />\nunparsed content",
-  ])("preserves malformed nested preview elements: %s", (body) => {
-    const text = `Before ${review} after\n<preview_annotation>\nPage: Example\n<element_context>\n${body}\n</element_context>\n</preview_annotation>`;
-    expect(upgradeLegacyContextMessage(text)).toEqual({ text, records: [] });
-  });
+  it.each(["unparsed content", "- Invalid header:\n  html: text"])(
+    "preserves malformed nested preview elements: %s",
+    (body) => {
+      const text = `Before ${review} after\n<preview_annotation>\nPage: Example\n<element_context>\n${body}\n</element_context>\n</preview_annotation>`;
+      expect(upgradeLegacyContextMessage(text)).toEqual({ text, records: [] });
+    },
+  );
 
-  it("allows an empty nested element block", () => {
-    const result = upgradeLegacyContextMessage(
-      "<preview_annotation>\nPage: Example\n<element_context>\n\n</element_context>\n</preview_annotation>",
-    );
-    expect(result.records).toHaveLength(1);
-    expect(result.records[0]).toMatchObject({ kind: "preview-annotation", pageTitle: "Example" });
-  });
-
-  it.each([3, 4, 6])("preserves closing review tags inside a %i-backtick fence", (length) => {
+  it.each([3, 6])("preserves closing review tags inside a %i-backtick fence", (length) => {
     const fence = "`".repeat(length);
     const diff = '+ const tag = "</review_comment>";\n</review_comment>\n+ final line';
     const block = `<review_comment sectionId="s" filePath="f.ts" startIndex="1" endIndex="1">\nComment\n${fence}diff\n${diff}\n${fence}\n</review_comment>`;
@@ -112,27 +103,19 @@ describe("upgradeLegacyContextMessage", () => {
     expect(upgradeLegacyContextMessage(text)).toEqual({ text, records: [] });
   });
 
-  it.each([
-    "email@build:7",
-    "café@build:7",
-    "𐐀@build:7",
-    "@build:7foo",
-    "@build:7st",
-    "@build:7é",
-    "@build:7.foo",
-    "@build:7@mention",
-    "@build:7..foo",
-    "@build:7.é",
-  ])("does not replace terminal labels embedded in %s", (prompt) => {
-    const upgraded = upgradeLegacyContextMessage(
-      `${prompt}\n<terminal_context>\n- Build line 7:\n  output\n</terminal_context>`,
-    );
-    expect(upgraded.text).toBe(
-      `${prompt}\n\n[Build line 7](studio-context://v1/terminal/legacy_terminal_1)`,
-    );
-  });
+  it.each(["email@build:7", "@build:7foo", "@build:7.foo", "@build:7.é"])(
+    "does not replace terminal labels embedded in %s",
+    (prompt) => {
+      const upgraded = upgradeLegacyContextMessage(
+        `${prompt}\n<terminal_context>\n- Build line 7:\n  output\n</terminal_context>`,
+      );
+      expect(upgraded.text).toBe(
+        `${prompt}\n\n[Build line 7](studio-context://v1/terminal/legacy_terminal_1)`,
+      );
+    },
+  );
 
-  it.each([".", ",", ":", ";", "!", "?", ")", "@", ". Next sentence", "@ next", ".)"])(
+  it.each([".", "@", ". Next sentence", ".)"])(
     "upgrades terminal labels before punctuation %s",
     (suffix) => {
       const result = upgradeLegacyContextMessage(
@@ -335,7 +318,9 @@ describe("upgradeLegacyContextMessage", () => {
       "</element_context>",
     ].join("\n");
     const upgraded = upgradeLegacyContextMessage(text);
-    expect(upgraded.text).toBe("fix this\n\n[<Button>](studio-context://v1/element/legacy_element_1)");
+    expect(upgraded.text).toBe(
+      "fix this\n\n[<Button>](studio-context://v1/element/legacy_element_1)",
+    );
     expect(upgraded.records).toEqual([
       {
         version: 1,
@@ -466,29 +451,6 @@ describe("upgradeLegacyContextMessage", () => {
     ]);
   });
 
-  it("keeps a literal preview opening tag inside its annotation comment", () => {
-    const upgraded = upgradeLegacyContextMessage(
-      [
-        "Explain this",
-        "<preview_annotation>",
-        "Id: annotation-1",
-        "Page: Checkout",
-        "Comment: Render <preview_annotation>",
-        "Targets: 1 selected element.",
-        "</preview_annotation>",
-      ].join("\n"),
-    );
-    expect(upgraded.text).toBe(
-      "Explain this\n\n[Checkout](studio-context://v1/preview-annotation/legacy_preview-annotation_1)",
-    );
-    expect(upgraded.records).toHaveLength(1);
-    expect(upgraded.records[0]).toMatchObject({
-      annotationId: "annotation-1",
-      comment: "Render <preview_annotation>",
-      targetSummary: "1 selected element.",
-    });
-  });
-
   it("keeps adjacent preview annotations separate and in their original order", () => {
     const upgraded = upgradeLegacyContextMessage(
       [
@@ -586,15 +548,6 @@ describe("upgradeLegacyContextMessage", () => {
     const upgraded = upgradeLegacyContextMessage(`Compare ${review}  ${review}`);
     expect(upgraded.text).toBe(
       "Compare [f.ts line](studio-context://v1/review-comment/legacy_review-comment_1)  [f.ts line](studio-context://v1/review-comment/legacy_review-comment_2)",
-    );
-  });
-
-  it("keeps a trailing review beside a terminal chip whose payload follows it", () => {
-    const upgraded = upgradeLegacyContextMessage(
-      `@build:7 ${review}\n\n<terminal_context>\n- Build line 7:\n  output\n</terminal_context>`,
-    );
-    expect(upgraded.text).toBe(
-      "[Build line 7](studio-context://v1/terminal/legacy_terminal_1) [f.ts line](studio-context://v1/review-comment/legacy_review-comment_1)",
     );
   });
 

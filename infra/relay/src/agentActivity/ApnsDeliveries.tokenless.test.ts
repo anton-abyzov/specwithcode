@@ -36,7 +36,7 @@ const config = RelayConfiguration.RelayConfiguration.of({
 });
 
 const waitingForInput: RelayAgentActivityAggregateState = {
-  title: "SpecWithCode",
+  title: "Persi",
   subtitle: "Agent work in progress",
   activeCount: 1,
   updatedAt: "1970-01-01T00:00:00.000Z",

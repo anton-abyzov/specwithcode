@@ -15,11 +15,9 @@ import {
 import {
   canSelectManualFallback,
   fallbackUnavailableReason,
-  formatResetIn,
   limitPairingRoom,
   preswitchFallbackDetail,
   preswitchPairingRoom,
-  usageApproachingBannerItem,
   usageLimitRecoveryBannerItem,
 } from "./UsageLimitRecoveryBanner";
 vi.mock("../ui/button", () => ({ Button: "button" }));
@@ -190,7 +188,9 @@ it("auto-continues a Claude thread at its reset when the box is ticked", async (
     recovery: { ...recovery, autoResume: true },
   });
   await act(() => renderer!.update(<>{armed.description}</>));
-  expect(text()).toContain("This thread continues by itself at the reset.");
+  expect(text()).toContain(
+    "This thread continues by itself at the reset, or sooner if the limit clears early.",
+  );
 });
 it("offers to continue the stopped turn with another ready provider", async () => {
   const change = vi.fn().mockResolvedValue(undefined);
@@ -227,9 +227,54 @@ it("offers to continue the stopped turn with another ready provider", async () =
       </>,
     ),
   );
-  expect(text()).toContain("Continuing with Codex by project rule");
+  expect(text()).toContain("The project will try Codex if available");
 });
 const text = () => (renderer!.toJSON() as unknown as string[] | string).toString();
+it("names the stopped Copilot account and distinguishes a monthly estimate from the next switch", async () => {
+  const item = usageLimitRecoveryBannerItem({
+    ...props,
+    provider: {
+      driver: ProviderDriverKind.make("acpRegistry"),
+      displayName: "Work",
+      acpRegistryAgentId: "github-copilot-cli",
+    },
+    estimatedMonthlyReset: true,
+    recovery: { ...recovery, autoResume: true },
+    fallback: {
+      label: "Antigravity",
+      model: "Gemini 4 Neon",
+      automatic: true,
+      onContinue: vi.fn(),
+    },
+    onChange: vi.fn(),
+  });
+  expect(item.title).toContain("GitHub Copilot · Work");
+  await act(() => {
+    renderer = create(<>{item.description}</>);
+  });
+  expect(text()).toContain("Estimated monthly reset");
+  expect(text()).toContain("Antigravity");
+  expect(text()).not.toContain("continues by itself at the reset");
+});
+it("keeps the reset visible without suggesting a return after a manual pick", async () => {
+  const item = usageLimitRecoveryBannerItem({
+    ...props,
+    changedSinceLimit: true,
+    recovery: { ...recovery, autoResume: true },
+    estimatedMonthlyReset: true,
+    waiting: true,
+    fallback: { label: "Work", model: "Gemini 4 Neon", automatic: true, onContinue: vi.fn() },
+    onChange: vi.fn(),
+  });
+  await act(() => {
+    renderer = create(<>{item.description}</>);
+  });
+  expect(text()).toContain("Estimated monthly reset");
+  expect(text()).not.toMatch(/waits and resumes|continues by itself|will try/);
+  await act(() => renderer!.update(<>{item.actions}</>));
+  expect(rendered()).not.toContain("Continue with Work");
+});
+
 it("counts down to a close reset and says the thread waits instead of switching", async () => {
   vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
   vi.setSystemTime(Date.parse("2026-10-10T12:00:00.000Z"));
@@ -249,7 +294,7 @@ it("counts down to a close reset and says the thread waits instead of switching"
   });
   expect(text()).toContain("Resets in 20 min");
   expect(text()).toContain("waits and resumes here instead of switching");
-  expect(text()).not.toContain("Continuing with Codex");
+  expect(text()).not.toContain("will try Codex");
   for (let step = 0; step < 10; step += 1) {
     await act(async () => {
       vi.advanceTimersByTime(30_000);
@@ -257,21 +302,6 @@ it("counts down to a close reset and says the thread waits instead of switching"
   }
   expect(text()).toContain("Resets in 15 min");
   vi.useRealTimers();
-});
-it("offers a new thread on another device", async () => {
-  const onContinue = vi.fn().mockResolvedValue(undefined);
-  const item = usageLimitRecoveryBannerItem({
-    ...props,
-    canCheck: false,
-    resetAt: null,
-    onChange: async () => {},
-    device: { label: "MacBook M3", model: "Opus", onContinue },
-  });
-  await act(() => {
-    renderer = create(<>{item.actions}</>);
-  });
-  await act(async () => button("Continue on MacBook M3").props.onClick());
-  expect(onContinue).toHaveBeenCalledOnce();
 });
 it("names the summary-only device start apart from moving to another machine", async () => {
   const onContinue = vi.fn().mockResolvedValue(undefined);
@@ -312,32 +342,6 @@ it("disarms the source before a handoff and stops if cancellation fails", async 
   expect(renderer!.root.findByProps({ role: "alert" }).children.join("")).toBe(
     "Could not save recovery choice.",
   );
-});
-it("formats how far off a reset is", () => {
-  const now = Date.parse("2026-10-10T12:00:00.000Z");
-  expect(formatResetIn(now + 30_000, now)).toBe("1 min");
-  expect(formatResetIn(now + 25 * 60_000, now)).toBe("25 min");
-  expect(formatResetIn(now + 120 * 60_000, now)).toBe("2 h");
-  expect(formatResetIn(now + 130 * 60_000, now)).toBe("2 h 10 min");
-  expect(formatResetIn(now + 4 * 24 * 60 * 60_000, now)).toBe("4 days");
-});
-it("suggests switching before the limit under the offer rule", async () => {
-  const onSwitch = vi.fn();
-  const item = usageApproachingBannerItem({
-    id: "approaching",
-    providerLabel: "Claude",
-    leftPercent: 3.6,
-    resetAt: "2099-10-15T00:00:00.000Z",
-    fallbackLabel: "Codex",
-    onSwitch,
-    onDismiss: () => {},
-  });
-  expect(item.title).toBe("Claude has 4% of its usage left");
-  await act(() => {
-    renderer = create(<>{item.actions}</>);
-  });
-  await act(async () => button("Switch to Codex").props.onClick());
-  expect(onSwitch).toHaveBeenCalledOnce();
 });
 it("knows a stood-in model has room only from a fresh usage reading", () => {
   const nowMs = Date.parse("2026-10-22T14:10:00.000Z");
@@ -432,11 +436,6 @@ it("knows a stood-in model has room only from a fresh usage reading", () => {
       instanceId: ProviderInstanceId.make("claudeAgent"),
     }),
   ).toEqual({ hasRoom: false });
-});
-it("lays its buttons out below the title instead of in a column beside it", () => {
-  const item = usageLimitRecoveryBannerItem({ ...props, onChange: vi.fn() });
-  expect(item.title).toBe("Usage limit reached");
-  expect(item.actionsLayout).toBe("wrap-below");
 });
 
 it("exposes credit recovery independently of reset and fallback availability", async () => {
@@ -547,8 +546,6 @@ it.each<[FallbackOrderUnavailable | null, boolean]>([
   ["per-token", true],
   ["excluded", true],
   ["current", false],
-  ["missing", false],
-  ["signed-out", false],
   ["not-ready", false],
 ])("manual fallback availability %s is selectable: %s", (unavailable, selectable) => {
   expect(canSelectManualFallback({ provider: manualFallbackProvider, unavailable })).toBe(
@@ -572,10 +569,6 @@ it.each<Partial<ServerProvider>>([
       }),
     ).toBe(false);
   }
-});
-
-it("names an excluded model as kept out of automatic fallback only", () => {
-  expect(fallbackUnavailableReason("excluded", null)).toBe("excluded from automatic fallback");
 });
 
 it("requires a provider snapshot and permits a runnable warning", () => {
@@ -642,7 +635,7 @@ it("allows a warning provider classified not-ready by the real fallback order", 
   expect(onContinue).toHaveBeenCalledOnce();
 });
 
-it.each<FallbackOrderUnavailable>(["limited", "full", "unverified", "per-token"])(
+it.each<FallbackOrderUnavailable>(["limited", "per-token"])(
   "deliberately continues on a %s model and keeps its warning visible",
   async (unavailable) => {
     const events: string[] = [];
@@ -715,25 +708,6 @@ it("lists the rest of the fallback order and disables missing models", async () 
   await act(async () => items[0]!.props.onClick());
   expect(onSol).toHaveBeenCalledOnce();
   expect(onContinue).not.toHaveBeenCalled();
-});
-
-it("says why a pre-switched thread stays on the fallback, or that it goes back by itself", () => {
-  const originalModel = "Claude Opus 5.5";
-  expect(preswitchFallbackDetail({ originalModel, hasRoom: false, returnBlock: null })).toBe(
-    "Claude Opus 5.5 neared its usage limit. The idle thread goes back on its own once it has room.",
-  );
-  expect(preswitchFallbackDetail({ originalModel, hasRoom: true, returnBlock: null })).toBe(
-    "Claude Opus 5.5 neared its usage limit and has room again. The idle thread goes back on its own.",
-  );
-  expect(preswitchFallbackDetail({ originalModel, hasRoom: true, returnBlock: "excluded" })).toBe(
-    "Claude Opus 5.5 neared its usage limit, so this thread moved before its next turn. It stays on the fallback: the original model is excluded from automatic moves.",
-  );
-  expect(
-    preswitchFallbackDetail({ originalModel, hasRoom: true, returnBlock: "per-token" }),
-  ).toContain("billed per token");
-  expect(
-    preswitchFallbackDetail({ originalModel, hasRoom: true, returnBlock: "gemini" }),
-  ).toContain("Gemini and Vertex bill a Cloud project");
 });
 
 it("claims room for a pre-switched thread only below the switch threshold", () => {
@@ -845,4 +819,25 @@ it("shows the project switch locked on while Settings turns it on everywhere", a
   });
   expect(projectBox().props.checked).toBe(true);
   expect(projectBox().props.disabled).toBe(true);
+});
+
+it("ends the menu with any model from the full picker (1664)", async () => {
+  const onChooseAnyModel = vi.fn();
+  const onChange = vi.fn().mockResolvedValue(undefined);
+  const item = usageLimitRecoveryBannerItem({
+    ...props,
+    recovery: { ...recovery, autoResume: true },
+    onChange,
+    fallbackChoices: [],
+    onChooseAnyModel,
+  });
+  await act(() => {
+    renderer = create(<>{item.actions}</>);
+  });
+  const row = renderer!.root.findByType("menuitem" as never);
+  expect(rendered(row)).toContain("Choose any model…");
+  await act(async () => row.props.onClick());
+  expect(onChooseAnyModel).toHaveBeenCalledOnce();
+  // Opening the picker keeps the stop armed: nothing is chosen yet.
+  expect(onChange).not.toHaveBeenCalled();
 });

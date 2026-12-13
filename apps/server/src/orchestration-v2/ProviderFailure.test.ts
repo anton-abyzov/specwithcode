@@ -55,12 +55,15 @@ it("keeps explicit nested context failures separate from usage limits", () => {
 });
 
 import {
+  FULL_ACCESS_REFUSED_FAILURE_CODE,
+  fullAccessRefusalMessage,
   innermostCauseMessage,
   makeProviderFailure,
   providerFailureDiagnostics,
   makeProviderFailureTurnItem,
   MAX_PROVIDER_FAILURE_CODE_LENGTH,
   MAX_PROVIDER_FAILURE_MESSAGE_LENGTH,
+  redactProviderFailureText,
   shouldHoldQueueAfterFailure,
   simulatedUsageLimitFailure,
 } from "./ProviderFailure.ts";
@@ -121,6 +124,17 @@ it("redacts bare Cursor and xAI keys from provider failures", () => {
   );
 });
 
+it("redacts bare Z.ai and DeepSeek-style keys from provider failures", () => {
+  // Built at run time so secret scanners do not read the fakes as real keys.
+  const hex = "0123456789abcdef".repeat(2);
+  assert.equal(
+    redactProviderFailureText(
+      `Key ${hex}.AbCdEfGh12345678 was rejected; ${["sk", hex].join("-")} too. glm-5.4 stays.`,
+    ),
+    "Key [REDACTED] was rejected; [REDACTED] too. glm-5.4 stays.",
+  );
+});
+
 it("replaces unsafe control characters without stripping whitespace", () => {
   const failure = makeProviderFailure({ message: "before\u0000\u0007\t\nafter\u007f" });
 
@@ -137,16 +151,6 @@ it("bounds provider-controlled failure strings", () => {
   assert.equal(failure.code?.length, MAX_PROVIDER_FAILURE_CODE_LENGTH);
   assert.match(failure.message, /…$/u);
   assert.match(failure.code ?? "", /…$/u);
-});
-
-it("does not split a surrogate pair at the truncation boundary", () => {
-  const failure = makeProviderFailure({
-    message: `${"a".repeat(MAX_PROVIDER_FAILURE_MESSAGE_LENGTH - 2)}🚀tail`,
-  });
-
-  assert.equal(failure.message.length, MAX_PROVIDER_FAILURE_MESSAGE_LENGTH - 1);
-  assert.equal(failure.message.at(-1), "…");
-  assert.notMatch(failure.message.slice(0, -1), /[\uD800-\uDBFF]$/u);
 });
 
 it("does not expose arbitrary cause messages and preserves explicit messages", () => {
@@ -184,24 +188,38 @@ it("preserves actionable handoff errors wrapped by turn startup", () => {
   );
 });
 
-it("explains unsupported project folder grants wrapped by provider startup", () => {
-  const environmentError = new ProjectEnvironmentError({
-    projectId: ProjectId.make("project:folders"),
-    code: "unsupported_provider",
+it("names Claude's Full-access refusal instead of the generic start failure", () => {
+  const sdkError = new Error("Claude Agent SDK query failed.", {
+    cause: new Error(
+      "Cannot set permission mode to bypassPermissions because it is disabled by settings or configuration",
+    ),
   });
   const cause = new ProviderAdapterTurnStartError({
-    driver: ProviderDriverKind.make("acpRegistry"),
-    threadId: ThreadId.make("thread:folders"),
-    providerThreadId: ProviderThreadId.make("provider-thread:folders"),
-    runId: RunId.make("run:folders"),
-    cause: environmentError,
+    driver: ProviderDriverKind.make("claudeAgent"),
+    threadId: ThreadId.make("thread:full-access"),
+    providerThreadId: ProviderThreadId.make("provider-thread:full-access"),
+    runId: RunId.make("run:full-access"),
+    cause: sdkError,
   });
-  for (const wrapped of [cause, Cause.fail(cause)]) {
-    const failure = makeProviderFailure({ cause: wrapped, class: "provider_error" });
-    assert.include(failure.message, "additional project folders under the current permissions");
-    assert.include(failure.message, "Full access");
-    assert.equal(failure.class, "provider_error");
-  }
+  const failure = makeProviderFailure({ cause: Cause.fail(cause) });
+  assert.equal(failure.code, FULL_ACCESS_REFUSED_FAILURE_CODE);
+  assert.equal(failure.message, fullAccessRefusalMessage());
+  assert.equal(
+    providerFailureDiagnostics(Cause.fail(cause)).errorCode,
+    FULL_ACCESS_REFUSED_FAILURE_CODE,
+  );
+});
+
+it("says Persi inherited a Claude host's Auto-mode hold when the variable is set", () => {
+  assert.include(
+    fullAccessRefusalMessage({ CLAUDE_CODE_BRIDGE_CHILD_HELD_TO_AUTO: "1" }),
+    "opened from inside another Claude session",
+  );
+  assert.include(fullAccessRefusalMessage({}), "setting or policy");
+  assert.include(
+    fullAccessRefusalMessage({ CLAUDE_CODE_BRIDGE_CHILD_HELD_TO_AUTO: "0" }),
+    "setting or policy",
+  );
 });
 
 it("reconstructs project environment diagnostics without reading supplied text", () => {

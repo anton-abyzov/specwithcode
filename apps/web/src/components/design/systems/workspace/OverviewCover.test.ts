@@ -1,15 +1,7 @@
-import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vite-plus/test";
 
 import { fontFiles } from "./FontFiles";
-import {
-  coverColors,
-  coverNameSize,
-  displayFamily,
-  mosaicColumns,
-  OverviewCover,
-} from "./OverviewCover";
+import { coverColors, displayFamily } from "./OverviewCover";
 import { TEST_SYSTEM, testToken } from "./testSystem";
 
 describe("the Overview cover", () => {
@@ -31,37 +23,6 @@ describe("the Overview cover", () => {
     const colors = coverColors({ tokens, modes: TEST_SYSTEM.modes });
     expect(colors).toHaveLength(2);
     for (const color of colors) expect(color).toMatch(/^#[0-9A-F]{6}$/);
-  });
-
-  it("lays out one tile per column up to four colors, then pairs", () => {
-    expect(mosaicColumns(["#1", "#2"])).toEqual([["#1"], ["#2"]]);
-    expect(mosaicColumns(["#1", "#2", "#3", "#4", "#5"])).toEqual([
-      ["#1", "#2"],
-      ["#3", "#4"],
-      ["#5"],
-    ]);
-  });
-
-  it("sizes the name so its longest word fits its column, down to 1rem", () => {
-    expect(coverNameSize("Acceptance Basics")).toBe(
-      "max(1rem, min(clamp(1.25rem, 10cqi, 5.5rem), calc(100cqi / 6.20)))",
-    );
-    expect(coverNameSize("  Internationalization ")).toBe(
-      "max(1rem, min(clamp(1.25rem, 10cqi, 5.5rem), calc(100cqi / 12.40)))",
-    );
-    expect(coverNameSize("")).toContain("calc(100cqi / 0.62)");
-  });
-
-  it("lays out on its own width from inside the cover container", () => {
-    const html = renderToStaticMarkup(
-      createElement(OverviewCover, { system: TEST_SYSTEM, headingId: "cover", children: null }),
-    );
-    // A container can't query itself: the element naming `cover` must not
-    // carry the classes that ask about it.
-    const own = /class="([^"]*@container\/cover[^"]*)"/.exec(html)?.[1] ?? "";
-    expect(own).not.toBe("");
-    expect(own).not.toMatch(/@[\w-]+\/cover:/);
-    expect(html.indexOf("@2xl/cover:grid-cols")).toBeGreaterThan(html.indexOf("@container/cover"));
   });
 
   it("sets the name in the display style's family, or the app's face", () => {

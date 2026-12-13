@@ -35,7 +35,7 @@ interface RecordedRequest {
  */
 export function fakeStudioMcp(input: {
   readonly origin: string;
-  /** More addresses the machine answers on (its SpecWithCode Connect address). */
+  /** More addresses the machine answers on (its Persi Connect address). */
   readonly alsoAnswersOn?: ReadonlyArray<string>;
   /** What the machine's identity says about its Team rules. */
   readonly teamRules?: { readonly status: "active"; readonly fingerprint: string };

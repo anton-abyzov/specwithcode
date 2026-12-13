@@ -212,8 +212,13 @@ class Notes(Temporary):
 
         base = commit('Previous release')
         commit('Show usage per project (#250)')
+        # A subject the public notes check refuses never reaches the draft, so a release cut by a
+        # workflow does not stop for a hand edit. Assembled so this file passes the same check.
+        commit('README: when %s resumes (#251)' % ('T' + '3 Code'))
         head = commit('Prepare SpecWithCode 1.2.0 release')
         text = release_tools.notes(repo, head, '1.2.0', base)
+        self.assertNotIn('README', text)
+        self.assertEqual(release_tools.public_notes(text), text)
         self.assertNotIn('<!--', text)
         self.assertIn('- Show usage per project\n', text)
         self.assertNotIn('Prepare SpecWithCode', text)

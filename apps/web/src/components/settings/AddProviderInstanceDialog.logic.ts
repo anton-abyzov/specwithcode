@@ -48,7 +48,7 @@ export const BUILT_IN_ACP_REGISTRY_AGENTS: Readonly<Record<string, string>> = {
   "codex-acp": "Codex",
   "claude-acp": "Claude",
   cursor: "Cursor",
-  "grok-build": "Grok",
+  "grok-build": "Grok Build",
   opencode: "OpenCode",
   "opencode-v2": "OpenCode",
   "antigravity-acp": "Antigravity",

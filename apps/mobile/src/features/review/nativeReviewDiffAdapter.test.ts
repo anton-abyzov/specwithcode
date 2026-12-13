@@ -134,13 +134,6 @@ describe("getCachedNativeReviewDiffData", () => {
     },
   );
 
-  it("reuses the row model for equivalent empty comment arrays", () => {
-    const first = getCachedNativeReviewDiffData(buildInput([]));
-    const second = getCachedNativeReviewDiffData(buildInput([]));
-
-    expect(second).toBe(first);
-  });
-
   it("reuses equivalent comment contents and invalidates changed comments", () => {
     const first = getCachedNativeReviewDiffData(buildInput([makeComment("First")]));
     const equivalent = getCachedNativeReviewDiffData(buildInput([makeComment("First")]));
@@ -296,14 +289,4 @@ describe("createNativeReviewDiffTheme", () => {
       }
     },
   );
-
-  it("uses the selected app palette for native code surfaces", () => {
-    const standard = createNativeReviewDiffTheme("dark", "studio-code", appTheme("studio-code", "dark"));
-    const iris = createNativeReviewDiffTheme("dark", "iris", appTheme("iris", "dark"));
-
-    expect(iris.background).not.toBe(standard.background);
-    expect(iris.hunkText).not.toBe(standard.hunkText);
-    expect(iris.addBar).toBe(standard.addBar);
-    expect(iris.deleteBar).toBe(standard.deleteBar);
-  });
 });

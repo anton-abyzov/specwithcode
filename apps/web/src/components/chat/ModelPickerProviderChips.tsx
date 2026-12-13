@@ -1,4 +1,5 @@
 import { useTx } from "../../i18n";
+import { noModelsReason } from "./unlistedCustomModel";
 import { Toolbar } from "@base-ui/react/toolbar";
 import { type ProviderInstanceId } from "@specweave-studio/contracts";
 import { memo, useLayoutEffect, useRef } from "react";
@@ -24,7 +25,8 @@ export function describeUnavailableInstance(entry: ProviderInstanceEntry): strin
     return `${label} — Disabled in settings.`;
   }
   if (entry.status === "ready" && entry.isAvailable) {
-    return label;
+    const reason = noModelsReason(entry.snapshot);
+    return reason ? `${label} — ${reason}` : label;
   }
   const kind =
     entry.status === "error" ? "Unavailable" : entry.status === "warning" ? "Limited" : "Not ready";
@@ -56,6 +58,8 @@ export const ModelPickerProviderChips = memo(function ModelPickerProviderChips(p
   onFocusSearch: () => void;
   /** One chip per entry, by `instanceId`, so a custom Codex sits apart from the default. */
   instanceEntries: ReadonlyArray<ProviderInstanceEntry>;
+  /** Names for the column; two accounts of one product are told apart by what differs. */
+  columnLabels?: ReadonlyMap<ProviderInstanceId, string>;
   /** Instance ids shown but unavailable in this picker's context (a thread's lock). */
   disabledInstanceIds?: ReadonlySet<ProviderInstanceId>;
   /** Non-ready instances whose selected unavailable model remains reachable. */
@@ -218,13 +222,14 @@ export const ModelPickerProviderChips = memo(function ModelPickerProviderChips(p
                 accentColor={entry.accentColor}
                 acpRegistryAgentId={entry.acpRegistryAgentId}
                 acpRegistryIconUrl={entry.acpRegistryIconUrl}
+                openModelPreset={entry.openModelPreset}
                 // The name sits beside the mark, so two Copilots need no initials badge on it.
                 showBadge={false}
                 className="size-4 shrink-0"
                 iconClassName="size-4"
               />
               <span className={column ? "min-w-0 flex-1 truncate" : "max-w-28 truncate"}>
-                {entry.displayName}
+                {props.columnLabels?.get(entry.instanceId) ?? entry.displayName}
               </span>
               {showNewBadge ? (
                 <SparklesIcon className="size-3 shrink-0 text-update-foreground" aria-hidden />

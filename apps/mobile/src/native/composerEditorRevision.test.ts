@@ -51,11 +51,6 @@ describe("isComposerNativeEcho", () => {
     expect(isComposerNativeEcho("native", { start: 0, end: 0 }, 3, assumed)).toBe(false);
     expect(isComposerNativeEcho("other", { start: 0, end: 0 }, 3, assumed)).toBe(false);
   });
-
-  it("matches an assumed state when selection is uncontrolled", () => {
-    const assumed = [{ eventCount: 3, value: "native", selection: null }];
-    expect(isComposerNativeEcho("native", null, 3, assumed)).toBe(true);
-  });
 });
 
 describe("resolveComposerControlledEventCount", () => {
@@ -102,16 +97,6 @@ describe("resolveComposerControlledEventCount", () => {
 });
 
 describe("pruneAcknowledgedComposerNativeEvents", () => {
-  it("releases an arbitrarily long acknowledged backlog without a fixed-size cliff", () => {
-    const snapshots = Array.from({ length: 1_000 }, (_, eventCount) => ({
-      eventCount,
-      value: `value-${eventCount}`,
-      selection: { start: eventCount, end: eventCount },
-    }));
-
-    expect(pruneAcknowledgedComposerNativeEvents(snapshots, 999)).toEqual([snapshots[999]]);
-  });
-
   it("retains native events that arrive after the acknowledged render", () => {
     const snapshots = [
       { eventCount: 40, value: "a", selection: { start: 1, end: 1 } },

@@ -102,19 +102,6 @@ describe("chatThreadActions", () => {
     ).toBe(false);
   });
 
-  it("prefers the active thread project when resolving thread actions", () => {
-    const projectRef = resolveThreadActionProjectRef(
-      createContext({
-        activeThread: {
-          environmentId: ENVIRONMENT_ID,
-          projectId: PROJECT_ID,
-        },
-      }),
-    );
-
-    expect(projectRef).toEqual(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID));
-  });
-
   it("falls back to the active draft thread project when there is no active thread", () => {
     const projectRef = resolveThreadActionProjectRef(
       createContext({

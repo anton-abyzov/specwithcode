@@ -7,7 +7,6 @@ import {
   WAITING_ASK,
   WAITING_SPECWEAVE,
   askStatus,
-  brandForFamily,
   featureCard,
   firstFeatureOffer,
   guideShown,
@@ -187,16 +186,6 @@ describe("step 3: the reviews", () => {
     expect(reviewNote(card(), false)).toEqual({ kind: "no-second-family" });
     expect(reviewNote(card({ column: "done" }), true)).toEqual({ kind: "none-recorded" });
     expect(reviewNote(card(), true)).toBeNull();
-  });
-
-  it("draws a mark for known families only", () => {
-    expect(brandForFamily("openai")).toBe("openai");
-    expect(brandForFamily("meta")).toBe("meta");
-    expect(brandForFamily("google")).toBe("gemini");
-    expect(brandForFamily("xai")).toBe("grok");
-    expect(brandForFamily("unknown")).toBeNull();
-    expect(brandForFamily("other")).toBeNull();
-    expect(brandForFamily(null)).toBeNull();
   });
 });
 

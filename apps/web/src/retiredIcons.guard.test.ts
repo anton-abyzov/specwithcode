@@ -6,7 +6,7 @@ import * as NodeURL from "node:url";
 import { describe, expect, it } from "vite-plus/test";
 
 /**
- * Brain, padlock and "psychology" artwork is retired from every SpecWithCode
+ * Brain, padlock and "psychology" artwork is retired from every Persi
  * surface. Thinking rows show the provider mark or three dots, access modes
  * use the crafted AccessGlyph, and secrets use the masked field. This guard
  * fails when one comes back in any app: a Lucide or Tabler import, an SF
@@ -41,7 +41,7 @@ const SKIPPED_DIRECTORIES = new Set([
   ".cxx",
   "DerivedData",
   "Pods",
-  "SpecWithCode.xcodeproj",
+  "Persi.xcodeproj",
 ]);
 
 const SOURCE_EXTENSIONS =
@@ -100,12 +100,17 @@ const NON_ICON_NAMES = new Set([
 const ALLOWED: ReadonlyArray<{ readonly file: string; readonly text: string }> = [
   // Firefox's profile lock file, not an icon.
   { file: "apps/desktop/src/preview/BrowserImport/Sources.ts", text: '"lock"' },
+  // Remote control's "Lock screen" action, a name on the wire, never drawn as an icon.
+  { file: "apps/web/src/components/screenShare/screenViewer.logic.ts", text: '"lock"' },
   // The update check's reason after an Electron "unlock-screen" event.
   { file: "apps/desktop/src/app/DesktopApp.ts", text: '"unlock"' },
   // Saved project icon names, drawn as a lightbulb, a CPU and a shield.
   { file: "apps/ios/SWCKit/Sources/Weave/Components/ProjectAvatar.swift", text: '"brain"' },
   { file: "apps/ios/SWCKit/Sources/Weave/Components/ProjectAvatar.swift", text: '"brain-circuit"' },
   { file: "apps/ios/SWCKit/Sources/Weave/Components/ProjectAvatar.swift", text: '"lock"' },
+  // Mermaid's vendored build: its own keyword and state strings, never drawn as icons.
+  { file: "apps/ios/SWCKit/Sources/Weave/Resources/Mermaid/mermaid.min.js", text: '"lock"' },
+  { file: "apps/ios/SWCKit/Sources/Weave/Resources/Mermaid/mermaid.min.js", text: '"unlock"' },
 ];
 
 const isTestFile = (file: string) =>

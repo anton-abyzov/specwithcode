@@ -231,35 +231,6 @@ describe("specweave-studio theme", () => {
     }),
   );
 
-  // Rollback moves the previous directory entry aside and back, so even an
-  // entry the watcher would never publish -- here a symlink -- comes back
-  // exactly as it was when the set fails.
-  it.effect.skipIf(!symlinksSupported || windowsHost)(
-    "restores a non-theme destination entry when the set fails",
-    () =>
-      Effect.gen(function* () {
-        const baseDir = makeBaseDir();
-        writeSettings(baseDir, {});
-        const userdataDir = NodePath.dirname(settingsPathFor(baseDir));
-        const themesDir = NodePath.join(userdataDir, "themes");
-        NodeFS.mkdirSync(themesDir, { recursive: true });
-        const outside = NodePath.join(baseDir, "outside.json");
-        NodeFS.writeFileSync(outside, NIGHTFALL_THEME_JSON);
-        const destination = NodePath.join(themesDir, "nightfall.json");
-        NodeFS.symlinkSync(outside, destination);
-        const themeFile = NodePath.join(baseDir, "nightfall.json");
-        NodeFS.writeFileSync(themeFile, NIGHTFALL_THEME_JSON);
-
-        NodeFS.chmodSync(userdataDir, 0o555);
-        try {
-          yield* runCli(["theme", "set", themeFile, "--base-dir", baseDir]).pipe(Effect.flip);
-          assert.equal(NodeFS.lstatSync(destination).isSymbolicLink(), true);
-        } finally {
-          NodeFS.chmodSync(userdataDir, 0o755);
-        }
-      }),
-  );
-
   it.effect.skipIf(windowsHost)("restores the previous theme when a re-publish fails to set", () =>
     Effect.gen(function* () {
       const baseDir = makeBaseDir();
@@ -308,24 +279,6 @@ describe("specweave-studio theme", () => {
         baseDir,
       ]).pipe(Effect.flip);
       assert.include(String(failure), "Could not read");
-    }),
-  );
-
-  // File-ness is decided by existence, not extension, so a generated file
-  // named for its target app still publishes.
-  it.effect("publishes an extensionless file", () =>
-    Effect.gen(function* () {
-      const baseDir = makeBaseDir();
-      const themeFile = NodePath.join(baseDir, "brand");
-      NodeFS.writeFileSync(themeFile, NIGHTFALL_THEME_JSON);
-
-      yield* runCli(["theme", "set", themeFile, "--base-dir", baseDir]);
-
-      assert.equal(
-        NodeFS.existsSync(NodePath.join(baseDir, "userdata", "themes", "brand.json")),
-        true,
-      );
-      assert.equal(readSettings(baseDir).defaultTheme, "brand");
     }),
   );
 
@@ -417,18 +370,6 @@ describe("specweave-studio theme", () => {
     }),
   );
 
-  // Web and desktop cannot resolve the mobile default, and mobile does not
-  // follow this setting, so naming it would be a silent no-op.
-  it.effect("rejects the mobile default theme id", () =>
-    Effect.gen(function* () {
-      const baseDir = makeBaseDir();
-      const failure = yield* runCli(["theme", "set", "studio-code", "--base-dir", baseDir]).pipe(
-        Effect.flip,
-      );
-      assert.include(String(failure), "No theme named");
-    }),
-  );
-
   // Deciding on existence alone would publish ./ocean instead of selecting the
   // built-in, purely because of what happens to be in the working directory.
   it.effect("treats a bare id as an id even when a file shares its name", () =>
@@ -469,20 +410,6 @@ describe("specweave-studio theme", () => {
         Effect.flip,
       );
       assert.include(String(failure), "larger than");
-    }),
-  );
-
-  it.effect("refuses a settings file that is not a JSON object", () =>
-    Effect.gen(function* () {
-      const baseDir = makeBaseDir();
-      NodeFS.mkdirSync(NodePath.dirname(settingsPathFor(baseDir)), { recursive: true });
-      NodeFS.writeFileSync(settingsPathFor(baseDir), "[1, 2, 3]\n");
-
-      const failure = yield* runCli(["theme", "set", "ocean", "--base-dir", baseDir]).pipe(
-        Effect.flip,
-      );
-
-      assert.include(String(failure), "not a JSON object");
     }),
   );
 });

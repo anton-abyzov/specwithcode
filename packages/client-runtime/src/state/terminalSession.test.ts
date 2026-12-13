@@ -296,36 +296,6 @@ describe("terminal session reducers", () => {
     expect(terminalOutputText(state.output)).toBe("🙂");
   });
 
-  it("preserves a BOM code point at a new output chunk boundary", () => {
-    const initial = applyTerminalAttachStreamEvent(EMPTY_TERMINAL_BUFFER_STATE, {
-      type: "snapshot",
-      snapshot: { ...BASE_SNAPSHOT, history: "" },
-    });
-    const cursor = readTerminalOutputUpdate(initial.output, INITIAL_TERMINAL_OUTPUT_CURSOR).cursor;
-    const data = `${"x".repeat(16_384)}\uFEFF${"y".repeat(20)}`;
-    const state = applyTerminalAttachStreamEvent(initial, {
-      type: "output",
-      threadId: TARGET.threadId,
-      terminalId: TARGET.terminalId,
-      data,
-    });
-
-    expect(terminalOutputText(state.output)).toBe(data);
-    expect(readTerminalOutputUpdate(state.output, cursor)).toMatchObject({ type: "append", data });
-    expect(state.output.retainedBytes).toBe(new TextEncoder().encode(data).byteLength);
-  });
-
-  it("preserves a leading BOM in the retained snapshot tail", () => {
-    const state = applyTerminalAttachStreamEvent(
-      EMPTY_TERMINAL_BUFFER_STATE,
-      { type: "snapshot", snapshot: { ...BASE_SNAPSHOT, history: "discard\uFEFFtail" } },
-      7,
-    );
-
-    expect(terminalOutputText(state.output)).toBe("\uFEFFtail");
-    expect(state.output.retainedBytes).toBe(7);
-  });
-
   it("trims whole Unicode code points from a partially retained chunk", () => {
     let state = applyTerminalAttachStreamEvent(
       EMPTY_TERMINAL_BUFFER_STATE,

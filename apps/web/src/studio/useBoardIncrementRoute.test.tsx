@@ -61,9 +61,19 @@ describe("useBoardIncrementRoute", () => {
     expect(route.incrementId).toBeNull();
   });
 
-  it("brings up the Board tab for a link that names an increment", async () => {
-    await render({ increment: "0040-search" }, { available: true, shown: false });
-    expect(show).toHaveBeenCalledTimes(1);
+  it("opens a shared filtered board and replaces the filters without dropping an open card", async () => {
+    await render(
+      { kind: "social-post", increment: "0040-search" },
+      { available: true, shown: false },
+    );
+    expect(show).toHaveBeenCalledOnce();
+    expect(route.filters.kind).toBe("social-post");
+    route.replaceFilters({ status: "needs-you" });
+    const update = router.navigate.mock.lastCall![0];
+    expect(update.replace).toBe(true);
+    expect(update.search(router.search)).toEqual({ increment: "0040-search", status: "needs-you" });
+    await render({ status: "needs-you" }, { available: true, shown: false });
+    expect(show).toHaveBeenCalledTimes(2);
   });
 
   it("waits until the project is known to have a board", async () => {

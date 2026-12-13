@@ -34,7 +34,9 @@ import {
   readCustomModelEntries,
 } from "@specweave-studio/shared/model";
 import { modelFamily } from "@specweave-studio/shared/modelTiers";
+import { HostProcessEnvironment, HostProcessPlatform } from "@specweave-studio/shared/hostProcess";
 import { resolveSpawnCommand } from "@specweave-studio/shared/shell";
+import { inheritableAgentEnvironment } from "./ProviderInstanceEnvironment.ts";
 import { codexAppServerArgs, resolveCodexLaunchArgs } from "./codexLaunchArgs.ts";
 import {
   AUTH_PROBE_TIMEOUT_MS,
@@ -101,9 +103,9 @@ const REASONING_EFFORT_LABELS: Readonly<Record<string, string>> = {
 
 const DEFAULT_SERVICE_TIER_ID = "default";
 
-/** Shorter copy for tiers whose catalog description wraps in the traits menu. */
-const SERVICE_TIER_DESCRIPTIONS: Readonly<Record<string, string>> = {
-  ultrafast: "Even faster, more expensive",
+const SERVICE_TIER_LABELS: Readonly<Record<string, string>> = {
+  fast: "Fast",
+  ultrafast: "Ultrafast",
 };
 
 function reasoningEffortLabel(reasoningEffort: string): string {
@@ -211,7 +213,7 @@ export function mapCodexModelCapabilities(
       ? model.serviceTiers
       : (model.additionalSpeedTiers ?? []).map((id) => ({
           id,
-          name: id === "fast" ? "Fast" : id,
+          name: SERVICE_TIER_LABELS[id] ?? id,
           description: "",
         }));
   const catalogDefaultServiceTier = serviceTiers.some(
@@ -243,10 +245,10 @@ export function mapCodexModelCapabilities(
           ...(defaultServiceTier === DEFAULT_SERVICE_TIER_ID ? { isDefault: true } : {}),
         },
         ...serviceTiers.map((tier) => {
-          const description = SERVICE_TIER_DESCRIPTIONS[tier.id] ?? tier.description;
+          const description = tier.description;
           return {
             id: tier.id,
-            label: tier.name,
+            label: SERVICE_TIER_LABELS[tier.id] ?? tier.name,
             ...(description ? { description } : {}),
             ...(defaultServiceTier === tier.id ? { isDefault: true } : {}),
           };
@@ -354,8 +356,8 @@ export function makeCodexModelCatalogCache() {
 
 /**
  * Codex has no static default capability set, so a bare custom slug borrows
- * the first built-in's descriptors; an entry with its own capabilities keeps
- * them.
+ * the first built-in's descriptors for traits other than speed. Only the
+ * provider catalog can advertise tiers for a model.
  */
 function appendCustomCodexModels(
   models: ReadonlyArray<ServerProviderModel>,
@@ -373,11 +375,19 @@ function appendCustomCodexModels(
       continue;
     }
     seen.add(entry.slug);
+    const capabilities = entry.capabilities ?? fallbackCapabilities;
     customEntries.push({
       slug: entry.slug,
       name: entry.name,
       isCustom: true,
-      capabilities: entry.capabilities ?? fallbackCapabilities,
+      capabilities: capabilities
+        ? {
+            ...capabilities,
+            optionDescriptors: capabilities.optionDescriptors?.filter(
+              (descriptor) => descriptor.id !== "serviceTier",
+            ),
+          }
+        : null,
     });
   }
   return customEntries.length === 0 ? models : [...models, ...customEntries];
@@ -471,21 +481,24 @@ export const withCodexAppServerClient = Effect.fn("withCodexAppServerClient")(fu
   // Expand here for parity with `CodexTextGeneration`.
   const resolvedHomePath = input.homePath ? expandHomePath(input.homePath) : undefined;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  // A complete environment: extending the server's own would merge back the
+  // AppImage runtime and any thread's MCP credentials the server inherited.
   const environment = {
+    ...inheritableAgentEnvironment(yield* HostProcessEnvironment, yield* HostProcessPlatform),
     ...input.environment,
     ...(resolvedHomePath ? { CODEX_HOME: resolvedHomePath } : {}),
   };
   const spawnCommand = yield* resolveSpawnCommand(
     input.binaryPath,
     codexAppServerArgs(input.launchArgs),
-    { env: environment, extendEnv: true },
+    { env: environment, extendEnv: false },
   );
   const child = yield* spawner
     .spawn(
       ChildProcess.make(spawnCommand.command, spawnCommand.args, {
         cwd: input.cwd,
         env: environment,
-        extendEnv: true,
+        extendEnv: false,
         forceKillAfter: CODEX_APP_SERVER_PROBE_FORCE_KILL_AFTER,
         shell: spawnCommand.shell,
       }),
@@ -739,7 +752,7 @@ const makePendingCodexProvider = (
           version: null,
           status: "warning",
           auth: { status: "unknown" },
-          message: "Codex is disabled in SpecWithCode settings.",
+          message: "Codex is disabled in Persi settings.",
         },
       });
     }
@@ -863,7 +876,7 @@ export const checkCodexProviderStatus = Effect.fn("checkCodexProviderStatus")(fu
         version: null,
         status: "warning",
         auth: { status: "unknown" },
-        message: "Codex is disabled in SpecWithCode settings.",
+        message: "Codex is disabled in Persi settings.",
       },
     });
   }

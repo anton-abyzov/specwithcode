@@ -13,7 +13,10 @@ export interface RepositoryReplanSteps {
     operationId: string,
     choices: RepositoryChoices,
   ) => Promise<void>;
-  readonly pollCopy: (environmentId: EnvironmentId, operationId: string) => Promise<FolderCopyStatus>;
+  readonly pollCopy: (
+    environmentId: EnvironmentId,
+    operationId: string,
+  ) => Promise<FolderCopyStatus>;
   readonly withoutReplaceAll: (saved: PendingCopy) => PendingCopy;
   readonly show: (next: FolderCopyStatus) => void;
   readonly setError: (message: string) => void;

@@ -141,8 +141,8 @@ export const describeFinishedRun = (
   if (status === "completed") return text === "" ? null : text;
   if (status === "failed") {
     return text === ""
-      ? "The coordinator's turn failed. Open SpecWithCode for details."
-      : `${text}\n\n(The turn ended with an error. Open SpecWithCode for details.)`;
+      ? "The coordinator's turn failed. Open Persi for details."
+      : `${text}\n\n(The turn ended with an error. Open Persi for details.)`;
   }
   return null;
 };
@@ -167,13 +167,13 @@ export const chunkTelegramText = (text: string, limit = TELEGRAM_CHUNK_LIMIT): s
 };
 
 export const HELP_TEXT = [
-  "This chat talks to your SpecWithCode project's coordinator.",
+  "This chat talks to your Persi project's coordinator.",
   "",
   "Send any message and the coordinator works on it on your machine. Its answer comes back here, and so do your routines' results.",
   "",
   "/status shows the project and whether the coordinator is busy.",
-  "Approvals and questions from agents still need SpecWithCode; this chat tells you when one is waiting.",
+  "Approvals and questions from agents still need Persi; this chat tells you when one is waiting.",
 ].join("\n");
 
 export const PAIRING_HINT_TEXT =
-  "This bot is not paired yet. Open SpecWithCode, go to Settings, Messaging, and send the pairing code shown there.";
+  "This bot is not paired yet. Open Persi, go to Settings, Messaging, and send the pairing code shown there.";

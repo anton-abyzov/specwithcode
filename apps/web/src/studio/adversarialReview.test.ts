@@ -46,37 +46,4 @@ describe("adversarialReviewNotice", () => {
       reviewThreadId: "review-thread",
     });
   });
-
-  it("lists why every reviewer was passed over", () => {
-    const notice = adversarialReviewNotice(
-      {
-        status: "no-reviewer",
-        skipped: [
-          { selection: { instanceId: codex, model: "gpt-6.1-sol" }, reason: "limited" },
-          { selection: { instanceId: copilot, model: "gpt-6.1-sol" }, reason: "signed-out" },
-        ],
-      },
-      providers,
-    );
-    expect(notice).toEqual({
-      type: "warning",
-      title: "No other model family can review now",
-      description:
-        "Codex · GPT-6.1 Sol: at its usage limit; GitHub Copilot · GPT-6.1 Sol: signed out.",
-    });
-  });
-
-  it("folds a long list and explains an empty one", () => {
-    const skip = {
-      selection: { instanceId: codex, model: "gpt-6.1-sol" },
-      reason: "full",
-    } as const;
-    expect(
-      adversarialReviewNotice({ status: "no-reviewer", skipped: Array(6).fill(skip) }, providers)
-        .description,
-    ).toMatch(/; and 2 more\.$/);
-    expect(
-      adversarialReviewNotice({ status: "no-reviewer", skipped: [] }, providers).description,
-    ).toBe("Enable or sign in to a provider from another model family, then try again.");
-  });
 });

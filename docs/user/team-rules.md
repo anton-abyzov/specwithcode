@@ -1,6 +1,6 @@
 # Team rules
 
-Team rules let a company set limits for everyone using SpecWithCode on a machine. An administrator
+Team rules let a company set limits for everyone using Persi on a machine. An administrator
 places one JSON file on the machine. Rules only tighten: they never raise anything and never rewrite
 your settings, so your own choices come back if the file is removed.
 
@@ -30,7 +30,13 @@ variable names that look like credentials are an error.
   },
   "agents": { "ceiling": "auto-accept-edits", "routines": "approval-required" },
   "reach": { "phones": false, "connect": false, "machines": "same-rules", "webhooks": false },
-  "tools": { "chrome": false, "computerUse": false, "google": false, "telegram": false },
+  "tools": {
+    "chrome": false,
+    "computerUse": false,
+    "google": false,
+    "telegram": false,
+    "slack": false
+  },
   "telemetry": { "export": false }
 }
 ```
@@ -44,10 +50,10 @@ variable names that look like credentials are an error.
 | `ai.models`         | Allowed model names; `*` matches any text                                   |
 | `ai.pin`            | Environment, launch arguments and binary path for a provider                |
 | `reach.phones`      | `false` refuses phone pairing and phones already paired                     |
-| `reach.connect`     | `false` refuses SpecWithCode Connect and stops a running tunnel             |
+| `reach.connect`     | `false` refuses Persi Connect and stops a running tunnel                    |
 | `reach.machines`    | `any`, `same-rules` or `none`: which machines this one works with           |
 | `reach.webhooks`    | `false` refuses webhooks and webhook routines                               |
-| `tools.*`           | `false` turns off `chrome`, `computerUse`, `google` or `telegram`           |
+| `tools.*`           | `false` turns off `chrome`, `computerUse`, `google`, `telegram` or `slack`  |
 | `telemetry.export`  | `false` turns off OTLP export                                               |
 | `connections.allow` | Connection names agents may use; `*` matches any text                       |
 | `updates.automatic` | `true` or `false` locks automatic updates on or off                         |
@@ -186,8 +192,8 @@ specweave-studio rules records --output records.jsonl
 - **Machines**: each reachable machine shows its rule fingerprint, and a machine with different rules,
   no rules or a broken file is flagged.
 - **Phones, Connect, webhooks and tools**: the rows the rules turn off say "Set by Acme Engineering", and
-  older clients get a refusal naming the owner. Disconnecting a Google account or unpairing Telegram
-  stays available.
+  older clients get a refusal naming the owner. Disconnecting a Google account or Slack, or unpairing
+  Telegram, stays available.
 
 - **Projects**: Project settings and the chat notice name the zone or repository that set a limit.
 - **Connections and updates**: a connection off the list says who refused it, and locked update switches
@@ -267,7 +273,7 @@ session management stop in the same cases, and ACP endpoint changes are refused 
 - A restart during a hold restores a stored Connect tunnel. The rules stop it again once the file is fixed.
 - Older builds ignore the file. Device application control handles that.
 - Windows reads the default `C:\ProgramData` location, even when ProgramData has moved.
-- Repository rules are a team agreement, not a security boundary. They bind only people using SpecWithCode on that repository, anyone who can push to the default branch can change them, and they reach a machine only after a fetch.
+- Repository rules are a team agreement, not a security boundary. They bind only people using Persi on that repository, anyone who can push to the default branch can change them, and they reach a machine only after a fetch.
 - Repository rules cannot loosen anything, set a provider's launch, turn off reach or tools, change telemetry or updates, or affect another repository.
 - A zone trusts the folder's Git remotes, which the person controls. It catches honest use, not someone renaming a remote.
 - Anyone who can run a shell in the repository, agents included, can move the remote-tracking ref or change remotes, so repository rules and zones bind cooperative use.

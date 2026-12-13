@@ -5,6 +5,7 @@
  */
 import { RelayApi } from "@specweave-studio/contracts/relay";
 import type {
+  RelayAdminAccountsFilterParams,
   RelayAdminAccountResponse,
   RelayAdminAccountsResponse,
   RelayAdminActionsResponse,
@@ -83,14 +84,17 @@ export interface RelayAdminClientShape {
   readonly usage: (input: {
     readonly clerkToken: string;
   }) => Effect.Effect<RelayAdminUsageResponse, RelayAdminRequestError>;
+  /** `filter` narrows and sorts on the relay; it never names a person. */
   readonly listAccounts: (input: {
     readonly clerkToken: string;
     readonly cursor?: string;
+    readonly filter?: RelayAdminAccountsFilterParams;
   }) => Effect.Effect<RelayAdminAccountsResponse, RelayAdminRequestError>;
   /** The search text travels in the request body, never in the URL. */
   readonly searchAccounts: (input: {
     readonly clerkToken: string;
     readonly query: string;
+    readonly filter?: RelayAdminAccountsFilterParams;
   }) => Effect.Effect<RelayAdminAccountsResponse, RelayAdminRequestError>;
   readonly account: (input: {
     readonly clerkToken: string;
@@ -266,14 +270,22 @@ export const make = Effect.fn("RelayAdminClient.make")(function* (options: {
         "listAccounts",
         input.clerkToken,
         admin.listAccounts({
-          query: input.cursor === undefined ? {} : { cursor: input.cursor },
+          query: {
+            ...input.filter,
+            ...(input.cursor === undefined ? {} : { cursor: input.cursor }),
+          },
         }),
       ),
     searchAccounts: (input) =>
       call(
         "searchAccounts",
         input.clerkToken,
-        admin.searchAccounts({ payload: { query: input.query } }),
+        admin.searchAccounts({
+          payload: {
+            query: input.query,
+            ...(input.filter === undefined ? {} : { filter: input.filter }),
+          },
+        }),
       ),
     account: (input) =>
       call("account", input.clerkToken, admin.account({ params: { userId: input.userId } })),

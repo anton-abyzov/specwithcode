@@ -3,7 +3,7 @@ import type { ResponseStyle } from "@specweave-studio/contracts";
 import { withGitHubSpawnEnvironment } from "../sourceControl/gitHubSpawnEnvironment.ts";
 
 /**
- * Set on every provider process SpecWithCode starts, so Playwright stays out of
+ * Set on every provider process Persi starts, so Playwright stays out of
  * its debugger and never opens an HTML report window whatever the agent runs.
  * Cursor's SDK runs inside the server process and Managed Agents run remotely,
  * so neither has a child environment to set. The prose below covers what an
@@ -51,7 +51,7 @@ export function specweaveAgentEnvironment(identity: SpecweaveAgentIdentity): {
 }
 
 /**
- * `environment` with specweaveAgentEnvironment applied last, plus SpecWithCode's
+ * `environment` with specweaveAgentEnvironment applied last, plus Persi's
  * GitHub access as it is at this spawn (see gitHubSpawnEnvironment.ts), so a
  * copy or removal reaches the next session without rebuilding the adapter. Every
  * spawn site that has a per-thread environment uses it; providerSpawnSites.test.ts
@@ -137,14 +137,25 @@ Run full lint, typecheck and test suites only through \`specweave-studio checks 
 </heavy_checks>`;
 
 /**
+ * On December 6, 2026 an assistant thread shut down the owner's Google Cloud
+ * project in their Chrome as "cleanup" and the provider mailed a deletion
+ * warning. Every agent on every provider gets this on every turn, with or
+ * without the studio-code tools; chrome_click also holds such a click for the
+ * person (cloudDeleteApproval.ts). RuntimeInstructions.test.ts caps its length.
+ */
+export const STUDIO_CLOUD_RESOURCES_INSTRUCTIONS = `<cloud_resources>
+Never delete, shut down or close a cloud project, account, billing account, organization, domain or OAuth app (Google Cloud, Cloudflare, Hetzner, AWS, Apple, Clerk and the like) by any route (browser, computer use, CLI or API) without the user's approval, through ask_user when you have it. This holds for one you created minutes ago and one that can be restored; "cleanup" is not approval. Otherwise leave it and name it in your report. Pass this rule to agents you delegate to.
+</cloud_resources>`;
+
+/**
  * The thread's own branch pull request is detected by ThreadPullRequestService,
  * so only pull requests the server cannot see need the tool.
  */
 const PULL_REQUEST_LINKING_INSTRUCTIONS = `<pull_requests>
-SpecWithCode tracks the pull request for this thread's own branch by itself. Register any other pull request you open or work on (each stack layer, another repository) with link_pull_request when that tool is available. To monitor one, call watch_pull_request and end your turn instead of polling; call unwatch_pull_request before handing the work back.
+Persi tracks the pull request for this thread's own branch by itself. Register any other pull request you open or work on (each stack layer, another repository) with link_pull_request when that tool is available. To monitor one, call watch_pull_request and end your turn instead of polling; call unwatch_pull_request before handing the work back.
 </pull_requests>`;
 
-export const STUDIO_OUTPUT_FORMATTING_INSTRUCTIONS = `<output_formatting>
+const STUDIO_OUTPUT_FORMATTING_INSTRUCTIONS = `<output_formatting>
 Write dates with the month name, day and year (October 17, 2026), not ISO timestamps; give times in the user's timezone when known, otherwise the source's; never guess one. Leave code, commands, paths, URLs, identifiers, data and quoted errors exactly as they are.
 Fences \`\`\`status (\`ok|warn|fail: label | detail\`), \`\`\`kv (\`key: value\`) and \`\`\`json render as cards.
 </output_formatting>`;
@@ -161,36 +172,40 @@ export const STUDIO_WRITING_INSTRUCTIONS = `<writing>
 - Be specific: a number, file or command, not an adverb.
 - Cut puffery, praise, closing offers, chatbot phrases ("Certainly!") and stock -ing tails ("ensuring...").
 - Avoid em dashes; use a period or comma. Concise means fewer sentences, not dropped articles, verbs or spaces.
+- Write short sentences, one idea each, in common words and the active voice.
 - Before sending, ask what makes this look machine-generated, and fix it.
 </writing>`;
 
 /**
  * Shared by both styles. The user's attention is the bottleneck and tokens are
- * cheap, so results arrive in the form that is quickest to grasp (Karpathy's
- * writing, diagram, HTML, video ladder). The chat renders Mermaid fences,
+ * cheap, so results arrive in the form that is quickest to grasp: Karpathy's
+ * ladder of controlled English, diagram, HTML page and explainer video (X post,
+ * October 2, 2026). Anton made it the standing rule on December 9, 2026: lead
+ * with the visual, keep one-line answers plain. The chat renders Mermaid fences,
  * Markdown images and videos, and html_render pages and show_visual diagrams inline; the file rule keeps
  * written reports from reading as one glued paragraph. Every turn carries
  * this block; RuntimeInstructions.test.ts caps its length.
  */
 export const STUDIO_PRESENTATION_INSTRUCTIONS = `<presentation>
-The user's attention is scarce and tokens are cheap: give each result the form quickest to grasp, aligned and polished.
-- Simple answers stay plain text; never add a visual for its own sake.
-- Flows, architecture, state and before/after get a show_visual or Mermaid diagram; comparisons a table of short cells, then each item's detail; UI changes a screenshot.
+The user's attention is scarce and tokens are cheap: lead with the visual that explains the result fastest, then 1-3 sentences.
+- One-line answers stay plain text. Prefer a diagram to a paragraph whenever the result has more than one part.
+- Flows, architecture, state, plans and before/after get a show_visual or Mermaid diagram (whiteboard_write when available, for an editable Excalidraw board); comparisons, findings and status a table of short cells, then each item's detail; UI changes a screenshot.
 - A decision the user must make, a review or a large result gets a designed HTML page (html_render when available, preview first) with the diagram, mockup or screenshots and the checks run.
-- Make an animated explainer video when asked or when motion is the explanation.
+- To show how something works, animate the diagram in an HTML page; make a narrated explainer video when asked.
+- Check every arrow, number and label in a visual against its source.
 - If the user skipped a long reply, walk them through it one step at a time.
 - In Markdown files you write, separate paragraphs with a blank line, keep a space between a label and its value (HTTP 200), and put hashes, paths and commands in backticks.
 </presentation>`;
 
 /**
- * Shared by both styles. Reports belong to SpecWithCode, whatever the provider:
+ * Shared by both styles. Reports belong to Persi, whatever the provider:
  * on November 13, 2026 a worker passed a claude.ai artifact link from a Claude
  * desktop session straight into its reply, where it opened only for that Claude
  * account. Saved reports open in the app's own viewer and list on the
  * Artifacts shelf. RuntimeInstructions.test.ts caps its length.
  */
 export const STUDIO_REPORTS_INSTRUCTIONS = `<reports>
-Documents you make or cite live in SpecWithCode: save each as a report with studio_report_save (or as Markdown in the increment's reports/ folder) and link the saved file. Never publish to or link a provider-hosted page (claude.ai artifacts or docs, ChatGPT canvases or shares); import a document another tool made first, with its source and original link.
+Documents you make or cite live in Persi: save each as a report with studio_report_save (or as Markdown in the increment's reports/ folder) and link the saved file. Never publish to or link a provider-hosted page (claude.ai artifacts or docs, ChatGPT canvases or shares); import a document another tool made first, with its source and original link.
 </reports>`;
 
 /**
@@ -207,21 +222,21 @@ const REPORT_RULES =
   "- Your work is finished when its owner accepts it or takes what remains: hand over your scope and evidence and never vouch for your own delivery. Required CI and readiness gates remain required.";
 
 /**
- * How every SpecWithCode agent writes, whatever its provider: the user's reply,
+ * How every Persi agent writes, whatever its provider: the user's reply,
  * a worker's report to its coordinator, and the briefs it writes. Concise
  * follows Claude Code's Concise output style. Include the shared writing and
  * formatting blocks in both constants: Pi embeds these directly.
  */
 export const STUDIO_CONCISE_RESPONSE_STYLE_INSTRUCTIONS = `<response_style mode="concise">
 - Lead with the result. Skip narration, restating the request and closing recaps.
-- Answer a simple question in 1-3 sentences; use headers, tables or bullets only for real structure. Give full detail when asked.
+- Answer a simple question in 1-3 plain sentences; lead anything with more than one part with a diagram or table. Give full detail when asked.
 - Reporting to a coordinator or parent thread, write a few plain sentences and the path or link that proves it; put more in a file, never compressed. Label paragraphs (**Outcome:**, **Evidence:**) only when needed.
 - ${REPORT_RULES}
 - Ask workers and subagents you brief to report the same way.
 </response_style>\n\n${STUDIO_PRESENTATION_INSTRUCTIONS}\n\n${STUDIO_REPORTS_INSTRUCTIONS}\n\n${STUDIO_WRITING_INSTRUCTIONS}\n\n${STUDIO_OUTPUT_FORMATTING_INSTRUCTIONS}`;
 
 export const STUDIO_DETAILED_RESPONSE_STYLE_INSTRUCTIONS = `<response_style mode="detailed">
-- Lead with the result, then the evidence, trade-offs, open questions and the steps that help the reader check the work. Structure long answers with short headers or lists.
+- Lead with the result, then the evidence, trade-offs, open questions and the steps that help the reader check the work. Open long answers with a diagram or table, then short headers or lists.
 - Reporting to a coordinator or parent thread, write the result as paragraphs that open with bold labels (**Outcome:**, **Evidence:**, **Blockers:**); **Blockers:** is none or the one question the user must answer.
 - ${REPORT_RULES}
 - Ask workers and subagents you brief to report the same way.
@@ -254,7 +269,7 @@ export function buildRuntimeInstructions(runtime: {
   /** Concise unless the user chose detailed responses; see `responseStyleInstructions`. */
   readonly responseStyle?: ResponseStyle | undefined;
   /**
-   * Settings > Agents instructions, already resolved for the project. Claude
+   * Settings > Instructions rules, already resolved for the project. Claude
    * receives them through its own system-prompt append, so it leaves this out.
    */
   readonly agentInstructions?: string | undefined;
@@ -280,7 +295,7 @@ export function buildRuntimeInstructions(runtime: {
     agentInstructions.length === 0
       ? ""
       : `<agent_instructions>\n${agentInstructions}\n</agent_instructions>\n\n`;
-  return `${agentBlock}<runtime_info>You are running in SpecWithCode through the ${harness} harness${modelInfo}${effortInfo}; mention it only if asked. ${STUDIO_MEDIA_INSTRUCTIONS}</runtime_info>\n\n${responseStyleInstructions(runtime.responseStyle)}\n\n${PULL_REQUEST_LINKING_INSTRUCTIONS}\n\n${STUDIO_HEADLESS_INSTRUCTIONS}\n\n${STUDIO_HEAVY_CHECKS_INSTRUCTIONS}${advisorBlock}`;
+  return `${agentBlock}<runtime_info>You are running in Persi through the ${harness} harness${modelInfo}${effortInfo}; mention it only if asked. ${STUDIO_MEDIA_INSTRUCTIONS}</runtime_info>\n\n${responseStyleInstructions(runtime.responseStyle)}\n\n${PULL_REQUEST_LINKING_INSTRUCTIONS}\n\n${STUDIO_HEADLESS_INSTRUCTIONS}\n\n${STUDIO_CLOUD_RESOURCES_INSTRUCTIONS}\n\n${STUDIO_HEAVY_CHECKS_INSTRUCTIONS}${advisorBlock}`;
 }
 
 function toSingleLine(value: string): string {

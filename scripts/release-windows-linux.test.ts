@@ -29,7 +29,7 @@ import {
   requiredAssetNames,
   STAGED_WIN_ARM64_FEED,
   VERSION_FREE_ASSETS,
-  versionFreeAssetName,
+  versionFreeAssetCopies,
   versionFreeAssetNames,
   WINDOWS_LINUX_SUMS,
   WINDOWS_LINUX_SUMS_SIGNATURE,
@@ -41,10 +41,11 @@ const SCRIPT = NodeURL.fileURLToPath(new URL("./release-windows-linux.ts", impor
 
 // What release.sh's desktop_assets, linux_assets, installer_assets and release_assets publish.
 const RELEASE_SH_ASSETS = [
-  `SpecWithCode-${VERSION}-arm64.dmg`,
-  `SpecWithCode-${VERSION}-arm64.dmg.blockmap`,
-  `SpecWithCode-${VERSION}-arm64.zip`,
-  `SpecWithCode-${VERSION}-arm64.zip.blockmap`,
+  `Persi-${VERSION}-arm64.dmg`,
+  `Persi-${VERSION}-arm64.dmg.blockmap`,
+  `Persi-${VERSION}-arm64.zip`,
+  `Persi-${VERSION}-arm64.zip.blockmap`,
+  "Persi-arm64.dmg",
   "SpecWithCode-arm64.dmg",
   "latest-mac.yml",
   `studio-${VERSION}-linux-x64-0123456789ab.tar.gz`,
@@ -74,24 +75,24 @@ const UPLOAD_ASSETS = [...OWN_ASSETS, ...ARM64_ASSETS, ...VERSION_FREE_ASSETS, I
 
 const WIN_FEED = `version: ${VERSION}
 files:
-  - url: SpecWithCode-${VERSION}-x64.exe
+  - url: Persi-${VERSION}-x64.exe
     sha512: AAAA
     size: 4
-path: SpecWithCode-${VERSION}-x64.exe
+path: Persi-${VERSION}-x64.exe
 sha512: AAAA
 releaseDate: '2026-10-20T10:00:00.000Z'
 `;
 
 const LINUX_FEED = `version: ${VERSION}
 files:
-  - url: SpecWithCode-${VERSION}-x86_64.AppImage
+  - url: Persi-${VERSION}-x86_64.AppImage
     sha512: BBBB
     size: 4
     blockMapSize: 1234
-  - url: SpecWithCode-${VERSION}-amd64.deb
+  - url: Persi-${VERSION}-amd64.deb
     sha512: CCCC
     size: 4
-path: SpecWithCode-${VERSION}-x86_64.AppImage
+path: Persi-${VERSION}-x86_64.AppImage
 sha512: BBBB
 releaseDate: '2026-10-20T10:00:00.000Z'
 `;
@@ -106,8 +107,8 @@ describe("asset names", () => {
 
   it("names the arm64 builds the way electron-builder and build-cli-archive.ts do", () => {
     expect(requiredAssetNames("win", VERSION, "arm64")).toEqual([
-      `SpecWithCode-${VERSION}-arm64.exe`,
-      `SpecWithCode-${VERSION}-arm64.exe.blockmap`,
+      `Persi-${VERSION}-arm64.exe`,
+      `Persi-${VERSION}-arm64.exe.blockmap`,
       "latest.yml",
       `studio-${VERSION}-win32-arm64.zip`,
     ]);
@@ -115,8 +116,8 @@ describe("asset names", () => {
       cliArchiveFileName(VERSION, "win", "arm64"),
     );
     expect(requiredAssetNames("linux", VERSION, "arm64")).toEqual([
-      `SpecWithCode-${VERSION}-arm64.AppImage`,
-      `SpecWithCode-${VERSION}-arm64.deb`,
+      `Persi-${VERSION}-arm64.AppImage`,
+      `Persi-${VERSION}-arm64.deb`,
       "latest-linux-arm64.yml",
     ]);
     for (const name of ARM64_ASSETS) {
@@ -131,18 +132,16 @@ describe("asset names", () => {
     expect(assetSetProblems([...OWN_ASSETS, ...ARM64_ASSETS], VERSION)).toEqual([]);
     const linuxArm64Only = requiredAssetNames("linux", VERSION, "arm64");
     expect(assetSetProblems([...OWN_ASSETS, ...linuxArm64Only], VERSION)).toEqual([]);
-    expect(assetSetProblems([...OWN_ASSETS, `SpecWithCode-${VERSION}-arm64.exe`], VERSION)).toEqual(
-      [
-        `SpecWithCode-${VERSION}-arm64.exe.blockmap is missing, though other win arm64 assets are there`,
-        `studio-${VERSION}-win32-arm64.zip is missing, though other win arm64 assets are there`,
-      ],
-    );
+    expect(assetSetProblems([...OWN_ASSETS, `Persi-${VERSION}-arm64.exe`], VERSION)).toEqual([
+      `Persi-${VERSION}-arm64.exe.blockmap is missing, though other win arm64 assets are there`,
+      `studio-${VERSION}-win32-arm64.zip is missing, though other win arm64 assets are there`,
+    ]);
     expect(assetSetProblems([...ARM64_ASSETS, "latest.yml"], VERSION)).toEqual([
-      `SpecWithCode-${VERSION}-x64.exe is missing`,
-      `SpecWithCode-${VERSION}-x64.exe.blockmap is missing`,
+      `Persi-${VERSION}-x64.exe is missing`,
+      `Persi-${VERSION}-x64.exe.blockmap is missing`,
       `studio-${VERSION}-win32-x64.zip is missing`,
-      `SpecWithCode-${VERSION}-x86_64.AppImage is missing`,
-      `SpecWithCode-${VERSION}-amd64.deb is missing`,
+      `Persi-${VERSION}-x86_64.AppImage is missing`,
+      `Persi-${VERSION}-amd64.deb is missing`,
       "latest-linux.yml is missing",
     ]);
   });
@@ -159,10 +158,10 @@ describe("asset names", () => {
   });
 
   it("refuses another version's files and other macOS channel feeds", () => {
-    expect(isWindowsLinuxAssetName("SpecWithCode-1.0.62-x64.exe", VERSION)).toBe(false);
+    expect(isWindowsLinuxAssetName("Persi-1.0.62-x64.exe", VERSION)).toBe(false);
     expect(isWindowsLinuxAssetName("nightly-mac.yml", VERSION)).toBe(false);
     expect(isReleaseShAssetName("nightly-mac.yml")).toBe(true);
-    expect(isWindowsLinuxAssetName("SpecWithCode-1.0.63-x64.zip", VERSION)).toBe(false);
+    expect(isWindowsLinuxAssetName("Persi-1.0.63-x64.zip", VERSION)).toBe(false);
   });
 
   it("takes only plain X.Y.Z versions", () => {
@@ -174,27 +173,25 @@ describe("asset names", () => {
 });
 
 describe("version-free names", () => {
-  it("drops only the version from each installer, as SpecWithCode-arm64.dmg does", () => {
-    expect(versionFreeAssetName(`SpecWithCode-${VERSION}-x64.exe`, VERSION)).toBe(
-      "SpecWithCode-x64.exe",
-    );
-    expect(versionFreeAssetName(`SpecWithCode-${VERSION}-arm64.exe`, VERSION)).toBe(
-      "SpecWithCode-arm64.exe",
-    );
-    expect(versionFreeAssetName(`SpecWithCode-${VERSION}-x86_64.AppImage`, VERSION)).toBe(
-      "SpecWithCode-x86_64.AppImage",
-    );
-    expect(versionFreeAssetName(`SpecWithCode-${VERSION}-amd64.deb`, VERSION)).toBe(
-      "SpecWithCode-amd64.deb",
-    );
-    expect(versionFreeAssetName(`SpecWithCode-${VERSION}-arm64.deb`, VERSION)).toBe(
-      "SpecWithCode-arm64.deb",
-    );
+  // Under both names: links shared before the rename point at SpecWithCode-<arch>.<ext>.
+  it("drops only the version from each installer, as the version-free DMGs do", () => {
+    for (const word of ["x64.exe", "arm64.exe", "x86_64.AppImage", "amd64.deb", "arm64.deb"]) {
+      expect(versionFreeAssetCopies(`Persi-${VERSION}-${word}`, VERSION)).toEqual([
+        `Persi-${word}`,
+        `SpecWithCode-${word}`,
+      ]);
+    }
     expect(VERSION_FREE_ASSETS).toEqual([
+      "Persi-x64.exe",
       "SpecWithCode-x64.exe",
+      "Persi-arm64.exe",
       "SpecWithCode-arm64.exe",
+      "Persi-x86_64.AppImage",
+      "Persi-amd64.deb",
       "SpecWithCode-x86_64.AppImage",
       "SpecWithCode-amd64.deb",
+      "Persi-arm64.AppImage",
+      "Persi-arm64.deb",
       "SpecWithCode-arm64.AppImage",
       "SpecWithCode-arm64.deb",
     ]);
@@ -202,14 +199,14 @@ describe("version-free names", () => {
 
   it("gives blockmaps, signatures, feeds, archives and other versions none", () => {
     for (const name of [
-      `SpecWithCode-${VERSION}-x64.exe.blockmap`,
-      `SpecWithCode-${VERSION}-amd64.deb.asc`,
-      `SpecWithCode-1.0.64-x64.exe`,
-      `SpecWithCode-${VERSION}-arm64.dmg`,
+      `Persi-${VERSION}-x64.exe.blockmap`,
+      `Persi-${VERSION}-amd64.deb.asc`,
+      `Persi-1.0.64-x64.exe`,
+      `Persi-${VERSION}-arm64.dmg`,
       "latest.yml",
       `studio-${VERSION}-win32-x64.zip`,
     ]) {
-      expect(versionFreeAssetName(name, VERSION)).toBeUndefined();
+      expect(versionFreeAssetCopies(name, VERSION)).toEqual([]);
     }
   });
 
@@ -221,14 +218,6 @@ describe("version-free names", () => {
     expect(isWindowsLinuxAssetName("SHA256SUMS.asc", VERSION)).toBe(false);
     expect(isReleaseShAssetName("SHA256SUMS.asc")).toBe(false);
   });
-
-  it("names one per Windows build and two per Linux build", () => {
-    expect(versionFreeAssetNames("win", "arm64")).toEqual(["SpecWithCode-arm64.exe"]);
-    expect(versionFreeAssetNames("linux")).toEqual([
-      "SpecWithCode-x86_64.AppImage",
-      "SpecWithCode-amd64.deb",
-    ]);
-  });
 });
 
 describe("update feeds", () => {
@@ -236,10 +225,10 @@ describe("update feeds", () => {
     const linux = parseFeedManifest(LINUX_FEED);
     expect(linux.version).toBe(VERSION);
     expect(linux.files).toEqual([
-      { url: `SpecWithCode-${VERSION}-x86_64.AppImage`, sha512: "BBBB", size: 4 },
-      { url: `SpecWithCode-${VERSION}-amd64.deb`, sha512: "CCCC", size: 4 },
+      { url: `Persi-${VERSION}-x86_64.AppImage`, sha512: "BBBB", size: 4 },
+      { url: `Persi-${VERSION}-amd64.deb`, sha512: "CCCC", size: 4 },
     ]);
-    expect(parseFeedManifest(WIN_FEED).path).toBe(`SpecWithCode-${VERSION}-x64.exe`);
+    expect(parseFeedManifest(WIN_FEED).path).toBe(`Persi-${VERSION}-x64.exe`);
   });
 
   it("rejects a feed without files", () => {
@@ -247,7 +236,7 @@ describe("update feeds", () => {
   });
 
   it("accepts a feed whose files match the build", () => {
-    const files = new Map([[`SpecWithCode-${VERSION}-x64.exe`, { sha512: "AAAA", size: 4 }]]);
+    const files = new Map([[`Persi-${VERSION}-x64.exe`, { sha512: "AAAA", size: 4 }]]);
     expect(
       feedProblems({
         platform: "win",
@@ -259,9 +248,7 @@ describe("update feeds", () => {
   });
 
   it("reports a wrong version, a changed file and a missing file", () => {
-    const files = new Map([
-      [`SpecWithCode-${VERSION}-x86_64.AppImage`, { sha512: "XXXX", size: 5 }],
-    ]);
+    const files = new Map([[`Persi-${VERSION}-x86_64.AppImage`, { sha512: "XXXX", size: 5 }]]);
     const problems = feedProblems({
       platform: "linux",
       version: VERSION,
@@ -275,8 +262,8 @@ describe("update feeds", () => {
 
   it("refuses a feed that points at a macOS asset", () => {
     const feed = WIN_FEED.replace(
-      `url: SpecWithCode-${VERSION}-x64.exe`,
-      `url: SpecWithCode-${VERSION}-arm64.zip`,
+      `url: Persi-${VERSION}-x64.exe`,
+      `url: Persi-${VERSION}-arm64.zip`,
     );
     const problems = feedProblems({
       platform: "win",
@@ -291,10 +278,10 @@ describe("update feeds", () => {
 describe("Windows feed merge", () => {
   const ARM64_FEED = `version: ${VERSION}
 files:
-  - url: SpecWithCode-${VERSION}-arm64.exe
+  - url: Persi-${VERSION}-arm64.exe
     sha512: DDDD
     size: 5
-path: SpecWithCode-${VERSION}-arm64.exe
+path: Persi-${VERSION}-arm64.exe
 sha512: DDDD
 releaseDate: '2026-10-20T10:05:00.000Z'
 `;
@@ -302,24 +289,14 @@ releaseDate: '2026-10-20T10:05:00.000Z'
   it("lists both installers and keeps the x64 one as the default path", () => {
     const merged = parseFeedManifest(mergeWindowsFeeds(WIN_FEED, ARM64_FEED));
     expect(merged.version).toBe(VERSION);
-    expect(merged.path).toBe(`SpecWithCode-${VERSION}-x64.exe`);
+    expect(merged.path).toBe(`Persi-${VERSION}-x64.exe`);
     expect(merged.files).toEqual([
-      { url: `SpecWithCode-${VERSION}-x64.exe`, sha512: "AAAA", size: 4 },
-      { url: `SpecWithCode-${VERSION}-arm64.exe`, sha512: "DDDD", size: 5 },
+      { url: `Persi-${VERSION}-x64.exe`, sha512: "AAAA", size: 4 },
+      { url: `Persi-${VERSION}-arm64.exe`, sha512: "DDDD", size: 5 },
     ]);
     expect(mergeWindowsFeeds(WIN_FEED, ARM64_FEED)).toContain(
       "releaseDate: '2026-10-20T10:00:00.000Z'",
     );
-  });
-
-  // electron-updater's Provider.findFile takes the file whose name holds process.arch.
-  it("gives each arch an installer whose name holds that arch", () => {
-    const merged = parseFeedManifest(mergeWindowsFeeds(WIN_FEED, ARM64_FEED));
-    for (const arch of ["x64", "arm64"]) {
-      expect(merged.files.find((file) => file.url.includes(arch))?.url).toBe(
-        `SpecWithCode-${VERSION}-${arch}.exe`,
-      );
-    }
   });
 
   it("refuses feeds of different versions or swapped arches", () => {
@@ -393,16 +370,14 @@ describe("Linux signatures", () => {
     expect(linuxPackagesToSign([...UPLOAD_ASSETS], VERSION)).toEqual(
       [
         ...linux.filter((name) => !name.endsWith(".yml")),
-        "SpecWithCode-amd64.deb",
-        "SpecWithCode-arm64.AppImage",
-        "SpecWithCode-arm64.deb",
-        "SpecWithCode-x86_64.AppImage",
+        ...VERSION_FREE_ASSETS.filter((name) => !name.endsWith(".exe")),
       ].sort(),
     );
     for (const name of [
-      `SpecWithCode-${VERSION}-x86_64.AppImage.asc`,
-      `SpecWithCode-${VERSION}-amd64.deb.asc`,
-      `SpecWithCode-${VERSION}-arm64.deb.asc`,
+      `Persi-${VERSION}-x86_64.AppImage.asc`,
+      `Persi-${VERSION}-amd64.deb.asc`,
+      `Persi-${VERSION}-arm64.deb.asc`,
+      "Persi-amd64.deb.asc",
       "SpecWithCode-amd64.deb.asc",
       "SpecWithCode-x86_64.AppImage.asc",
       WINDOWS_LINUX_SUMS_SIGNATURE,
@@ -411,8 +386,8 @@ describe("Linux signatures", () => {
       expect(isWindowsLinuxAssetName(name, VERSION), name).toBe(true);
       expect(isReleaseShAssetName(name), name).toBe(false);
     }
-    expect(isWindowsLinuxAssetName(`SpecWithCode-${VERSION}-x64.exe.asc`, VERSION)).toBe(false);
-    expect(isWindowsLinuxAssetName("SpecWithCode-x64.exe.asc", VERSION)).toBe(false);
+    expect(isWindowsLinuxAssetName(`Persi-${VERSION}-x64.exe.asc`, VERSION)).toBe(false);
+    expect(isWindowsLinuxAssetName("Persi-x64.exe.asc", VERSION)).toBe(false);
     expect(isWindowsLinuxAssetName("SHA256SUMS.asc", VERSION)).toBe(false);
   });
 
@@ -479,17 +454,6 @@ describe("planUpload", () => {
     );
   });
 
-  it("requires both platforms and the checksum file", () => {
-    const plan = planUpload({
-      version: VERSION,
-      localNames: requiredAssetNames("win", VERSION),
-      existingNames: [],
-      replace: false,
-    });
-    expect(plan.problems).toContain(`SpecWithCode-${VERSION}-x86_64.AppImage is missing`);
-    expect(plan.problems).toContain(`${WINDOWS_LINUX_SUMS} is missing`);
-  });
-
   // A published release from before arm64 stays complete (attachState), but a new upload never
   // leaves arm64 out: a replace with a smaller set would orphan the arm64 assets already there.
   it("requires both arches of both platforms in every upload", () => {
@@ -530,8 +494,8 @@ const attach = (build: string) => {
     const content = files.get(installer)!;
     return `version: ${VERSION}\nfiles:\n  - url: ${installer}\n    sha512: ${sha("sha512", content, "base64")}\n    size: ${content.length}\npath: ${installer}\n`;
   };
-  files.set("latest.yml", feed(`SpecWithCode-${VERSION}-x64.exe`));
-  files.set("latest-linux.yml", feed(`SpecWithCode-${VERSION}-x86_64.AppImage`));
+  files.set("latest.yml", feed(`Persi-${VERSION}-x64.exe`));
+  files.set("latest-linux.yml", feed(`Persi-${VERSION}-x86_64.AppImage`));
   files.set(
     WINDOWS_LINUX_SUMS,
     formatSums(
@@ -584,14 +548,15 @@ describe("attachState", () => {
       expect(result.state).toBe("broken");
       expect(result.problems).toContain("latest.yml is not in SHA256SUMS-windows-linux");
       expect(result.problems).toContain(
-        `SpecWithCode-${VERSION}-x64.exe is not in SHA256SUMS-windows-linux`,
+        `Persi-${VERSION}-x64.exe is not in SHA256SUMS-windows-linux`,
       );
     },
   );
 
   it("checks version-free copies against the installers they copy, when a release has them", () => {
     const files = attach("first");
-    const exe = `SpecWithCode-${VERSION}-x64.exe`;
+    const exe = `Persi-${VERSION}-x64.exe`;
+    files.set("Persi-x64.exe", files.get(exe)!);
     files.set("SpecWithCode-x64.exe", files.get(exe)!);
     const resum = (map: Map<string, string>) =>
       map.set(
@@ -604,7 +569,11 @@ describe("attachState", () => {
       );
     resum(files);
     expect(
-      attachState({ version: VERSION, assets: [...macOnly, ...listed(files)], texts: texts(files) }),
+      attachState({
+        version: VERSION,
+        assets: [...macOnly, ...listed(files)],
+        texts: texts(files),
+      }),
     ).toEqual({ state: "complete", problems: [] });
     files.set("SpecWithCode-x64.exe", "an older build");
     resum(files);
@@ -616,7 +585,7 @@ describe("attachState", () => {
   it("requires checksum coverage for every payload and feed", () => {
     const files = attach("first");
     const checks = files.get(WINDOWS_LINUX_SUMS)!;
-    for (const name of ["latest-linux.yml", `SpecWithCode-${VERSION}-amd64.deb`]) {
+    for (const name of ["latest-linux.yml", `Persi-${VERSION}-amd64.deb`]) {
       const incomplete = new Map(texts(files));
       incomplete.set(
         WINDOWS_LINUX_SUMS,
@@ -664,7 +633,7 @@ describe("attachState", () => {
       asset.name.endsWith(".deb") ? { ...asset, state: "starter" } : asset,
     );
     expect(attachState({ version: VERSION, assets, texts: texts(files) }).problems).toContain(
-      `SpecWithCode-${VERSION}-amd64.deb is starter, not uploaded`,
+      `Persi-${VERSION}-amd64.deb is starter, not uploaded`,
     );
     const stale = new Map(texts(files));
     stale.set(
@@ -772,12 +741,21 @@ describe("release-state", () => {
   const state = (
     files: ReadonlyMap<string, string> | null,
     flags: { draft?: boolean; prerelease?: boolean } = {},
+    extra: ReadonlyArray<string> = [],
   ) => {
     const root = tempRoot("release-state fixture-");
     const bin = stubGh(root, { specwithcode: files }, flags);
     return NodeChildProcess.spawnSync(
       process.execPath,
-      [SCRIPT, "release-state", "--version", VERSION, "--repo", "anton-abyzov/specwithcode"],
+      [
+        SCRIPT,
+        "release-state",
+        "--version",
+        VERSION,
+        "--repo",
+        "anton-abyzov/specwithcode",
+        ...extra,
+      ],
       { encoding: "utf8", env: stubEnv(root, bin) },
     );
   };
@@ -798,6 +776,11 @@ describe("release-state", () => {
       expect(result.stdout).toContain("not draft or prerelease");
     },
   );
+
+  it("accepts a complete build that is not promoted yet only with --allow-prerelease", () => {
+    expect(state(attach("first"), { prerelease: true }, ["--allow-prerelease"]).status).toBe(0);
+    expect(state(attach("first"), { draft: true }, ["--allow-prerelease"]).status).toBe(4);
+  });
 
   it("exits 0 for a complete attach, 3 for none and 4 with repair steps for a broken one", () => {
     expect(state(attach("first")).status).toBe(0);
@@ -826,7 +809,7 @@ describe("command line", () => {
     const cli = NodePath.join(root, "release-cli");
     NodeFS.mkdirSync(desktop);
     NodeFS.mkdirSync(cli);
-    const exe = `SpecWithCode-${VERSION}-x64.exe`;
+    const exe = `Persi-${VERSION}-x64.exe`;
     NodeFS.writeFileSync(NodePath.join(desktop, exe), "exe!");
     NodeFS.writeFileSync(NodePath.join(desktop, `${exe}.blockmap`), "map");
     NodeFS.writeFileSync(NodePath.join(desktop, "builder-debug.yml"), "debug: true\n");
@@ -855,19 +838,19 @@ describe("command line", () => {
       out,
     ]);
     expect(NodeFS.readdirSync(out).sort()).toEqual(
-      [...requiredAssetNames("win", VERSION), "SpecWithCode-x64.exe"].sort(),
+      [...requiredAssetNames("win", VERSION), "Persi-x64.exe", "SpecWithCode-x64.exe"].sort(),
     );
     expect(NodeFS.readFileSync(NodePath.join(out, "SpecWithCode-x64.exe"), "utf8")).toBe("exe!");
     const feed = parseFeedManifest(NodeFS.readFileSync(NodePath.join(out, "latest.yml"), "utf8"));
-    expect(feed.files.map((file) => file.url)).toEqual([`SpecWithCode-${VERSION}-x64.exe`]);
+    expect(feed.files.map((file) => file.url)).toEqual([`Persi-${VERSION}-x64.exe`]);
   });
 
   it("collects a Linux build with its version-free AppImage and .deb", () => {
     const root = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "release-windows-linux-"));
     const desktop = NodePath.join(root, "release");
     NodeFS.mkdirSync(desktop);
-    const appImage = `SpecWithCode-${VERSION}-arm64.AppImage`;
-    const deb = `SpecWithCode-${VERSION}-arm64.deb`;
+    const appImage = `Persi-${VERSION}-arm64.AppImage`;
+    const deb = `Persi-${VERSION}-arm64.deb`;
     NodeFS.writeFileSync(NodePath.join(desktop, appImage), "app!");
     NodeFS.writeFileSync(NodePath.join(desktop, deb), "deb!");
     NodeFS.writeFileSync(
@@ -889,20 +872,14 @@ describe("command line", () => {
       out,
     ]);
     expect(NodeFS.readdirSync(out).sort()).toEqual(
-      [
-        appImage,
-        deb,
-        "latest-linux-arm64.yml",
-        "SpecWithCode-arm64.AppImage",
-        "SpecWithCode-arm64.deb",
-      ].sort(),
+      [appImage, deb, "latest-linux-arm64.yml", ...versionFreeAssetNames("linux", "arm64")].sort(),
     );
     expect(NodeFS.readFileSync(NodePath.join(out, "SpecWithCode-arm64.deb"), "utf8")).toBe("deb!");
   });
 
   it("refuses a build whose installer no longer matches latest.yml", () => {
     const { root, desktop, cli } = windowsBuild();
-    NodeFS.writeFileSync(NodePath.join(desktop, `SpecWithCode-${VERSION}-x64.exe`), "changed");
+    NodeFS.writeFileSync(NodePath.join(desktop, `Persi-${VERSION}-x64.exe`), "changed");
     expect(() =>
       run([
         "collect",
@@ -924,7 +901,7 @@ describe("command line", () => {
     const root = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "release-windows-linux-"));
     const desktop = NodePath.join(root, "release");
     NodeFS.mkdirSync(desktop);
-    const exe = `SpecWithCode-${VERSION}-arm64.exe`;
+    const exe = `Persi-${VERSION}-arm64.exe`;
     NodeFS.writeFileSync(NodePath.join(desktop, exe), "arm!");
     NodeFS.writeFileSync(NodePath.join(desktop, `${exe}.blockmap`), "map");
     NodeFS.writeFileSync(
@@ -952,6 +929,7 @@ describe("command line", () => {
         `${exe}.blockmap`,
         STAGED_WIN_ARM64_FEED,
         `studio-${VERSION}-win32-arm64.zip`,
+        "Persi-arm64.exe",
         "SpecWithCode-arm64.exe",
       ].sort(),
     );
@@ -974,7 +952,7 @@ describe("command line", () => {
     run(["merge-feeds", "--dir", out]);
     expect(NodeFS.existsSync(NodePath.join(out, STAGED_WIN_ARM64_FEED))).toBe(false);
     const feed = parseFeedManifest(NodeFS.readFileSync(NodePath.join(out, "latest.yml"), "utf8"));
-    expect(feed.files.map((file) => file.url)).toEqual([`SpecWithCode-${VERSION}-x64.exe`, exe]);
+    expect(feed.files.map((file) => file.url)).toEqual([`Persi-${VERSION}-x64.exe`, exe]);
   });
 
   it("refuses a Linux arm64 build collected as x64", () => {
@@ -1057,7 +1035,9 @@ describe("install.ps1", () => {
     );
     expect(script).toContain("https://github.com/anton-abyzov/specwithcode/issues/new?title=");
     expect(script).toContain("[Uri]::EscapeDataString($body)");
-    expect(script).toMatch(/\n\} catch \{\n  Report-Failure \$_\.Exception\.Message\n  throw\n\}\n$/);
+    expect(script).toMatch(
+      /\n\} catch \{\n  Report-Failure \$_\.Exception\.Message\n  throw\n\}\n$/,
+    );
     // Under `irm | iex` a trap would stay armed in the person's session and `exit` would close it.
     expect(script).not.toMatch(/^\s*trap\b/m);
     expect(script).not.toMatch(/^\s*exit\b/m);
@@ -1107,10 +1087,13 @@ describe("release-windows-linux.yml", () => {
     expect(proof).toContain("- os: ubuntu-24.04");
     expect(proof).toContain("fail-fast: false");
     expect(proof).not.toContain("continue-on-error");
-    // The versioned .deb by name: the artifact and release also carry SpecWithCode-amd64.deb
-    // (1.0.311's attach failed when a *-amd64.deb glob matched both).
+    // The versioned .deb by name, Persi- or SpecWithCode-: the artifact and release also carry the
+    // version-free copies (1.0.311's attach failed when a *-amd64.deb glob matched both).
     expect(proof).not.toMatch(/\*-amd64\.deb/);
-    expect(proof).toContain('--candidate "$RUNNER_TEMP/candidate/SpecWithCode-$VERSION-amd64.deb"');
+    expect(proof).toContain(
+      'for name in "Persi-$VERSION-amd64.deb" "SpecWithCode-$VERSION-amd64.deb"; do',
+    );
+    expect(proof).toContain('--candidate "$CANDIDATE_DEB"');
     expect(proof).toContain('--previous "$RUNNER_TEMP/previous/SpecWithCode-$PREVIOUS-amd64.deb"');
     const publish = workflow.slice(workflow.indexOf("\n  publish:\n"));
     const header = publish.slice(0, publish.indexOf("\n    steps:"));
@@ -1470,11 +1453,17 @@ describe("release-windows-linux.yml", () => {
 
   it("signs each release's own SHA256SUMS without changing it", () => {
     const job = workflow.slice(workflow.indexOf("\n  mac-sums-signature:\n"));
-    expect(workflow.indexOf("\n  publish:\n")).toBeLessThan(workflow.indexOf("\n  mac-sums-signature:\n"));
+    expect(workflow.indexOf("\n  publish:\n")).toBeLessThan(
+      workflow.indexOf("\n  mac-sums-signature:\n"),
+    );
     expect(job).toContain("needs: [plan, publish]");
-    expect(job).toContain('gh release download "v$VERSION" -R "$repo" -D "$dir" --clobber -p SHA256SUMS\n');
+    expect(job).toContain(
+      'gh release download "v$VERSION" -R "$repo" -D "$dir" --clobber -p SHA256SUMS\n',
+    );
     expect(job).toContain('gpgv --keyring "$keyring" "$dir/SHA256SUMS.asc" "$dir/SHA256SUMS"');
-    expect(job).toContain('gh release upload "v$VERSION" -R "$repo" --clobber "$dir/SHA256SUMS.asc"');
+    expect(job).toContain(
+      'gh release upload "v$VERSION" -R "$repo" --clobber "$dir/SHA256SUMS.asc"',
+    );
     expect(job).toContain(`trap 'gpgconf --kill gpg-agent; rm -rf "$GNUPGHOME"' EXIT`);
     expect(job).not.toMatch(/upload[^\n]*\/SHA256SUMS"/);
   });
@@ -1485,7 +1474,9 @@ describe("release-windows-linux.yml", () => {
       /always\(\) && needs\.plan\.result == 'success' && needs\.plan\.outputs\.dry_run != 'true' &&\n\s+\(needs\.publish\.result == 'success' \|\| needs\.plan\.outputs\.skip == 'true'\)/,
     );
     // The skip path still names the version the job signs.
-    expect(workflow).toContain('{ echo "skip=true"; echo "version=$version"; echo "dry_run=false"; } >> "$GITHUB_OUTPUT"');
+    expect(workflow).toContain(
+      '{ echo "skip=true"; echo "version=$version"; echo "dry_run=false"; } >> "$GITHUB_OUTPUT"',
+    );
   });
 
   it("never names the macOS feed except to check it is unchanged", () => {

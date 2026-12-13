@@ -1,7 +1,7 @@
-# SpecWithCode Mobile
+# Persi Mobile
 
 > [!WARNING]
-> SpecWithCode Mobile is currently in development and is not distributed yet. If you want to try it out, you can build it from source.
+> Persi Mobile is currently in development and is not distributed yet. If you want to try it out, you can build it from source.
 
 ## Quickstart
 
@@ -16,7 +16,7 @@ This app has three variants:
 
 Run commands from `apps/mobile`.
 
-SpecWithCode Connect is optional and disabled in a fresh clone. Public configuration belongs in the
+Persi Connect is optional and disabled in a fresh clone. Public configuration belongs in the
 repository-root `.env` or `.env.local`, not an `apps/mobile/.env` file. See
 [`../../.env.example`](../../.env.example).
 

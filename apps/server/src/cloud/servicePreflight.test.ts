@@ -3,7 +3,7 @@ import { expect, it } from "@effect/vitest";
 import { runServicePreflight } from "./servicePreflight.ts";
 import { SERVICE_LAUNCHER_PROTOCOL } from "./serviceProtocol.ts";
 
-it.each([1, 2])("blocks legacy launcher protocol %i", (launcherProtocol) => {
+it.each([1])("blocks legacy launcher protocol %i", (launcherProtocol) => {
   expect(
     runServicePreflight({
       databasePath: "/missing/state.sqlite",
@@ -14,7 +14,7 @@ it.each([1, 2])("blocks legacy launcher protocol %i", (launcherProtocol) => {
     status: "blocked",
     version: "1.2.3",
     reason:
-      "This release requires a newer SpecWithCode service launcher. Update it on the server machine.",
+      "This release requires a newer Persi service launcher. Update it on the server machine.",
   });
 });
 

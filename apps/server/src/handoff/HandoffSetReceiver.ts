@@ -11,7 +11,7 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import type * as Scope from "effect/Scope";
 
-import { incomingRef } from "./bundleGit.ts";
+import { type IncomingBundle, incomingRef } from "./bundleGit.ts";
 import type { HandoffRefusal } from "./HandoffReceiver.ts";
 import {
   checkArrivedSet,
@@ -88,7 +88,7 @@ export const makeSetReceiver = <E>(
       caller: { readonly grant: unknown },
       linked: Effect.Effect<P, HandoffRefusal>,
       sent: ReplicateMeta,
-      bundle: Uint8Array | null,
+      bundle: IncomingBundle | null,
     ): Effect.Effect<
       { readonly meta: ReplicateMeta | null; readonly landed: boolean; readonly project: P },
       HandoffRefusal,

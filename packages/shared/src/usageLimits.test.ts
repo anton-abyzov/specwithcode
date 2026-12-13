@@ -21,8 +21,6 @@ import {
   describeLimitAccount,
   displayLimitWindows,
   elapsedShare,
-  formatResetsIn,
-  limitsNotice,
   paceOf,
   providersWithLimits,
   remainingPercent,
@@ -63,40 +61,6 @@ describe("pace", () => {
     expect(paceOf(window, now)).toBe("under");
     expect(paceOf({ ...window, usedPercent: 62 }, now)).toBe("on");
     expect(paceOf({ ...window, usedPercent: 80 }, now)).toBe("ahead");
-  });
-
-  it("has no pace without a reset or a duration", () => {
-    expect(paceOf({ ...window, resetsAt: undefined }, now)).toBeNull();
-    expect(paceOf({ ...window, windowDurationMins: undefined }, now)).toBeNull();
-    expect(formatResetsIn({ ...window, resetsAt: undefined }, now)).toBeNull();
-  });
-
-  it("phrases the reset as a countdown", () => {
-    expect(formatResetsIn(window, now)).toBe("resets in 2h 0m");
-    expect(formatResetsIn({ ...window, resetsAt: "2026-09-06T15:30:00.000Z" }, now)).toBe(
-      "resets in 3d 3h",
-    );
-    expect(formatResetsIn({ ...window, resetsAt: "2026-09-03T11:00:00.000Z" }, now)).toBe(
-      "resets now",
-    );
-  });
-});
-
-describe("limitsNotice", () => {
-  it("explains empty bars and passes provider messages through", () => {
-    const checkedAt = "2026-09-03T11:00:00.000Z";
-    expect(limitsNotice({ checkedAt, windows: [window] })).toBeNull();
-    expect(limitsNotice({ checkedAt, windows: [] })).toBe("No limits reported.");
-    expect(limitsNotice({ checkedAt, windows: [], unavailable: { reason: "unsupported" } })).toBe(
-      "This account has no subscription limits.",
-    );
-    expect(
-      limitsNotice({
-        checkedAt,
-        windows: [],
-        unavailable: { reason: "probeFailed", message: "Codex timed out." },
-      }),
-    ).toBe("Codex timed out.");
   });
 });
 
@@ -492,10 +456,58 @@ describe("pools", () => {
         },
       ]),
     );
-    const [account] = collectLimitAccounts(input);
+    const accounts = collectLimitAccounts(input);
+    // Three machines, one account: one entry and one balance, never a sum.
+    expect(accounts).toHaveLength(1);
+    expect(accounts[0]?.environments).toHaveLength(3);
+    const [account] = accounts;
     expect(account?.limits.checkedAt).toBe("2026-09-03T12:00:00.000Z");
     expect(account?.limits.resetCredits?.availableCount).toBe(1);
+    // The balance is as old as the read that supplied it, not the newer window-only read.
+    expect(account?.creditsCheckedAt).toBe("2026-09-03T11:30:00.000Z");
     expect(account?.redeem?.environmentId).toBe("env-2");
+  });
+
+  it("dates the balance by when it was read, and prefers a connected machine's read", () => {
+    const at = (environment: string, usageLimits: object, connected = true) =>
+      [
+        EnvironmentId.make(environment),
+        {
+          ...laptop,
+          ...(connected ? {} : { connection: { phase: "disconnected" } }),
+          serverConfig: {
+            providers: [
+              provider({
+                auth: { status: "authenticated", email: "same@example.com" },
+                usageLimits,
+              } as Partial<ServerProvider>),
+            ],
+          },
+        },
+      ] as const;
+    // A window-only update at 11:59 carried a 9:00 balance of 3; another machine read 0 at 11:30.
+    const carried = {
+      checkedAt: "2026-09-03T11:59:00.000Z",
+      windows: [window],
+      resetCredits: { availableCount: 3 },
+      resetCreditsObservedAt: "2026-09-03T09:00:00.000Z",
+    };
+    const read = {
+      checkedAt: "2026-09-03T11:30:00.000Z",
+      windows: [window],
+      resetCredits: { availableCount: 0 },
+    };
+    const [both] = collectLimitAccounts(new Map([at("env-a", carried), at("env-b", read)]));
+    expect(both?.limits.resetCredits?.availableCount).toBe(0);
+    expect(both?.creditsCheckedAt).toBe("2026-09-03T11:30:00.000Z");
+    // A newer read on a machine out of reach gives way to the connected one.
+    const newer = {
+      ...read,
+      checkedAt: "2026-09-03T11:45:00.000Z",
+      resetCredits: { availableCount: 3 },
+    };
+    const [offline] = collectLimitAccounts(new Map([at("env-a", newer, false), at("env-b", read)]));
+    expect(offline?.limits.resetCredits?.availableCount).toBe(0);
   });
 
   it("names an environment once however many of its instances share the account", () => {

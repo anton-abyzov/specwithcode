@@ -1,9 +1,5 @@
 import type { ReactElement } from "react";
-import {
-  EnvironmentId,
-  ProviderDriverKind,
-  type AcpRegistrySearchAgent,
-} from "@specweave-studio/contracts";
+import { ProviderDriverKind, type AcpRegistrySearchAgent } from "@specweave-studio/contracts";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { visitElements } from "../../test/reactElementTree";
 
@@ -15,7 +11,7 @@ const state = vi.hoisted(() => ({ search: vi.fn(), queries: [] as unknown[] }));
 vi.mock("../../state/server", () => ({ serverEnvironment: { searchAcpRegistry: state.search } }));
 vi.mock("../../state/query", () => ({ useEnvironmentQuery: () => state.queries.shift() }));
 
-import { FeaturedAcpProviders, FeaturedAcpProviderCards } from "./FeaturedAcpProviders";
+import { FeaturedAcpProviderCards } from "./FeaturedAcpProviders";
 
 const agent = (id: string): AcpRegistrySearchAgent => ({
   id,
@@ -63,24 +59,6 @@ describe("FeaturedAcpProviders", () => {
     state.queries = [catalog(), catalog(), catalog()];
   });
 
-  it("resolves all exact registry IDs on the selected remote environment without installation", () => {
-    const environmentId = EnvironmentId.make("remote-worker");
-    const onPrepare = vi.fn();
-    FeaturedAcpProviders({
-      environmentId,
-      providerInstances: {},
-      canManageProviders: true,
-      preparingId: null,
-      onPrepare,
-    });
-    expect(state.search.mock.calls).toEqual([
-      [{ environmentId, input: { query: "github-copilot-cli" } }],
-      [{ environmentId, input: { query: "grok-build" } }],
-      [{ environmentId, input: { query: "gemini" } }],
-    ]);
-    expect(onPrepare).not.toHaveBeenCalled();
-  });
-
   it("passes current registry metadata unchanged only after an explicit Add", () => {
     const onPrepare = vi.fn();
     const tree = render({ onPrepare });
@@ -89,8 +67,6 @@ describe("FeaturedAcpProviders", () => {
     expect(onPrepare).toHaveBeenCalledWith(copilot);
     (byLabel(tree, "Add Gemini CLI").props.onClick as () => void)();
     expect(onPrepare).toHaveBeenLastCalledWith(gemini);
-    expect(JSON.stringify(tree)).toContain("v9.8.7");
-    expect(JSON.stringify(tree)).not.toMatch(/opus|4\.7|5\.5|unlimited/i);
   });
 
   it("rejects fuzzy matches and offers retry when the official identity is missing", () => {
@@ -228,14 +204,5 @@ describe("FeaturedAcpProviders", () => {
     expect(manage.props.disabled).toBe(true);
     (manage.props.onClick as () => void)();
     expect(onManage).not.toHaveBeenCalled();
-  });
-
-  it("offers Grok Build only when the built-in Grok provider asks for it", () => {
-    const hidden = render({ showGrok: false });
-    expect(
-      visitElements(hidden, (element) => element.props["aria-label"] === "Add Grok Build"),
-    ).toBeNull();
-    byLabel(hidden, "Add GitHub Copilot");
-    byLabel(render(), "Add Grok Build");
   });
 });

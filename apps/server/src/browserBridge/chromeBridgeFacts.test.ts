@@ -3,9 +3,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 import {
-  chromeProfileNames,
   claudeChromeFacts,
-  liveExtensionConnections,
   providerWiring,
   specWithCodeBrowserPaired,
 } from "./chromeBridgeFacts.ts";
@@ -35,34 +33,16 @@ describe("Chrome facts", () => {
       ".claude.json",
       JSON.stringify({
         oauthAccount: { emailAddress: "owner@example.com", accountUuid: "secret-ish" },
-        chromeExtension: { pairedDeviceId: "id", pairedDeviceName: "SpecWithCode" },
+        chromeExtension: { pairedDeviceId: "id", pairedDeviceName: "Persi" },
         claudeInChromeDefaultEnabled: true,
       }),
     );
     expect(claudeChromeFacts(paths().claudeFile)).toEqual({
       account: "owner@example.com",
-      pairedBrowserName: "SpecWithCode",
+      pairedBrowserName: "Persi",
       enabledByDefault: true,
       installed: true,
     });
-  });
-  it("lists Chrome profile names, or null when the folder is unreadable", async () => {
-    expect(chromeProfileNames(home)).toBeNull();
-    await put(
-      "Library/Application Support/Google/Chrome/Local State",
-      JSON.stringify({
-        profile: {
-          info_cache: { Default: { name: "Personal" }, "Profile 2": { name: "SpecWithCode" } },
-        },
-      }),
-    );
-    expect(chromeProfileNames(home)).toEqual(["Personal", "SpecWithCode"]);
-  });
-  it("counts native hosts whose process is alive", async () => {
-    const bridge = `claude-mcp-browser-bridge-${NodeOS.userInfo().username}`;
-    await put(`${bridge}/${process.pid}.sock`, "");
-    await put(`${bridge}/999999.sock`, "");
-    expect(liveExtensionConnections([home])).toBe(1);
   });
   it("tells each provider's route to Chrome apart", async () => {
     await put(".claude.json", JSON.stringify({ claudeInChromeDefaultEnabled: true }));
@@ -83,7 +63,7 @@ describe("Chrome facts", () => {
     ]);
   });
 
-  it("says Claude threads use SpecWithCode Browser once a profile is paired", async () => {
+  it("says Claude threads use Persi Browser once a profile is paired", async () => {
     await put(".claude.json", JSON.stringify({ claudeInChromeDefaultEnabled: true }));
     const claude = claudeChromeFacts(paths().claudeFile);
     const claudeRoute = (useSpecWithCode: boolean) =>

@@ -3,6 +3,7 @@ import type {
   RunHealth,
 } from "@specweave-studio/shared/orchestrationV2PendingBackgroundWork";
 import { presentPendingBackgroundWork } from "@specweave-studio/client-runtime/state/thread-execution";
+import { compactAge } from "../../studio/shellModel";
 
 /** Use the same settled-turn gate as the composer's background-work strip. */
 export function threadTimingBackground(
@@ -94,7 +95,10 @@ export function deriveThreadTiming(input: ThreadTimingInput) {
   }
   const duration = elapsedMs === null ? null : formatRunDuration(elapsedMs);
   let state: "running" | "waiting" | "done" | "queued" | "unknown" = live ? "running" : "done";
-  let label = duration === null ? "Last turn · timing unknown" : `Last turn ${duration}`;
+  // "Last turn <1m" alone is the turn's length; say when it ended too.
+  const age = run?.completedAt ? compactAge(run.completedAt, input.nowMs) : "";
+  const ended = age === "" ? "" : age === "now" ? " · ended just now" : ` · ended ${age} ago`;
+  let label = duration === null ? "Last turn · timing unknown" : `Last turn ${duration}${ended}`;
   if (run?.status === "failed")
     label = duration === null ? "Failed turn" : `Failed · ${duration} elapsed`;
   else if (run?.status === "interrupted" || run?.status === "cancelled")

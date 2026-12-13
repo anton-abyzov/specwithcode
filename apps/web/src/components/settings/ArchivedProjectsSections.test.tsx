@@ -97,9 +97,3 @@ it("restores an archived project and moves an automated one to the person's proj
     input: { projectId: "check-id", workspaceSettings: { expectedRevision: 1, origin: "user" } },
   });
 });
-
-it("shows nothing when no project is archived or automated", async () => {
-  state.groups = [state.groups[0]];
-  await show();
-  expect(container.textContent).toBe("");
-});

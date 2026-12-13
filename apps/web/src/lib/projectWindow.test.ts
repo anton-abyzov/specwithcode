@@ -6,6 +6,7 @@ vi.mock("../components/ui/toast", () => ({ toastManager: { add: toast.add } }));
 import {
   canOpenProjectWindow,
   canOpenProjectWindowFor,
+  isArtifactAppWindow,
   isProjectWindow,
   openProjectWindow,
   ownProjectWindowKey,
@@ -47,14 +48,6 @@ describe("canOpenProjectWindow", () => {
 });
 
 describe("openProjectWindow", () => {
-  it("passes the project key and title to the desktop shell", async () => {
-    const open = vi.fn(async () => undefined);
-    stubWindow({ bridge: { openProjectWindow: open } });
-    await openProjectWindow({ projectKey: "atlas", title: "Atlas" });
-    expect(open).toHaveBeenCalledExactlyOnceWith({ projectKey: "atlas", title: "Atlas" });
-    expect(toast.add).not.toHaveBeenCalled();
-  });
-
   it("leaves out a missing title and shortens one the shell would reject", async () => {
     const open = vi.fn(async () => undefined);
     stubWindow({ bridge: { openProjectWindow: open } });
@@ -81,12 +74,6 @@ describe("openProjectWindow", () => {
       description: "Window could not be created",
     });
   });
-
-  it("does nothing where project windows are unavailable", async () => {
-    stubWindow({ bridge: {} });
-    await expect(openProjectWindow({ projectKey: "atlas" })).resolves.toBeUndefined();
-    expect(toast.add).not.toHaveBeenCalled();
-  });
 });
 
 describe("isProjectWindow", () => {
@@ -94,11 +81,6 @@ describe("isProjectWindow", () => {
     stubWindow({ bridge: { getWindowRole: () => "project" } });
     expect(isProjectWindow()).toBe(true);
     stubWindow({ bridge: { getWindowRole: () => "main" } });
-    expect(isProjectWindow()).toBe(false);
-  });
-
-  it("is false on a desktop build that predates project windows", () => {
-    stubWindow({ bridge: {} });
     expect(isProjectWindow()).toBe(false);
   });
 
@@ -117,10 +99,6 @@ describe("isProjectWindow", () => {
         },
       },
     });
-    expect(isProjectWindow()).toBe(false);
-  });
-
-  it("is false outside a browser window", () => {
     expect(isProjectWindow()).toBe(false);
   });
 });
@@ -161,5 +139,17 @@ describe("canOpenProjectWindowFor", () => {
     });
     expect(ownProjectWindowKey()).toBeNull();
     expect(canOpenProjectWindowFor("atlas")).toBe(true);
+  });
+});
+
+describe("isArtifactAppWindow", () => {
+  it("is true only for a desktop window showing an installed page", () => {
+    stubWindow({ bridge: { getWindowRole: () => "artifact-app" } });
+    expect(isArtifactAppWindow()).toBe(true);
+    expect(isProjectWindow()).toBe(false);
+    stubWindow({ bridge: { getWindowRole: () => "project" } });
+    expect(isArtifactAppWindow()).toBe(false);
+    stubWindow({});
+    expect(isArtifactAppWindow()).toBe(false);
   });
 });

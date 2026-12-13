@@ -1,5 +1,5 @@
 /**
- * Disk room over SpecWithCode Connect (increment 1240).
+ * Disk room over Persi Connect (increment 1240).
  *
  * Before a release, the fleet primary asks each machine how much disk its
  * update to a version needs, with the management token it already holds

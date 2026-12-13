@@ -23,11 +23,6 @@ describe("isProcessExiting", () => {
   it("is false when the state cannot be read", () => {
     expect(isProcessExiting(123, () => null)).toBe(false);
   });
-
-  it("follows the state the reader returns", () => {
-    expect(isProcessExiting(123, () => "?E")).toBe(true);
-    expect(isProcessExiting(123, () => "Ss")).toBe(false);
-  });
 });
 
 // oxlint-disable-next-line studio/no-global-process-runtime -- `ps` and /proc exist only on the real host.

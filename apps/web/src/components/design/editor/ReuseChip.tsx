@@ -28,7 +28,7 @@ export function ReuseChip({
   reuse: DesignReuse;
   /** The header has room for the system's name beside the icon. */
   named?: boolean;
-  /** Opens Settings > Design systems, where the proposal waits for review. */
+  /** Opens Settings > Projects > Design systems, where the proposal waits for review. */
   onOpenSettings: (() => void) | null;
 }) {
   const folder = foundSystemFolder({ sources: [], paths: reuse.paths });

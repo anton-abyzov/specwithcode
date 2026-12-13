@@ -128,7 +128,9 @@ export function CopilotSignInHints({
     !needsNode &&
     !needsInstall &&
     !showHostChoice &&
-    (!showExistingSignIns || found === undefined || (!found.vscodeCopilot && found.ghAccounts.length === 0))
+    (!showExistingSignIns ||
+      found === undefined ||
+      (!found.vscodeCopilot && found.ghAccounts.length === 0))
   )
     return null;
   return (
@@ -202,7 +204,9 @@ export function CopilotSignInHints({
           </Button>
         </div>
       ) : null}
-      {showExistingSignIns && found !== undefined && (found.vscodeCopilot || found.ghAccounts.length > 0) ? (
+      {showExistingSignIns &&
+      found !== undefined &&
+      (found.vscodeCopilot || found.ghAccounts.length > 0) ? (
         <div className="rounded-md border bg-muted/30 px-3 py-2 text-muted-foreground">
           <p className="font-medium text-foreground">
             {renderRich(tx("Other GitHub sign-ins on {environmentLabel}"), { environmentLabel })}
@@ -223,7 +227,7 @@ export function CopilotSignInHints({
                   { host: enterprise[0]! },
                 )
               : tx(
-                  "Copilot CLI keeps its own sign-in, and SpecWithCode never copies another app's. Sign in once with the same account.",
+                  "Copilot CLI keeps its own sign-in, and Persi never copies another app's. Sign in once with the same account.",
                 )}
           </p>
         </div>

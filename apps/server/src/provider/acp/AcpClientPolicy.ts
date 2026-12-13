@@ -241,7 +241,7 @@ export function acpPermissionDisposition(
 const CHANGING_KINDS: ReadonlySet<string> = new Set(["edit", "delete", "move", "execute"]);
 
 /**
- * A provider's permission request: SpecWithCode's own read-only tools run in
+ * A provider's permission request: Persi's own read-only tools run in
  * every mode; everything else follows the provider's rule.
  */
 export function acpRequestDisposition<Policy extends AcpRuntimePolicy>(

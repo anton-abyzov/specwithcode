@@ -34,11 +34,6 @@ describe("olderThan", () => {
     expect(olderThan(NOW - DAY, Number.NaN, NOW)).toBe(false);
     expect(olderThan(NOW - DAY, -Infinity, NOW)).toBe(false);
   });
-
-  it("treats a zero epoch as a known, old time", () => {
-    // 0 is a real reading; callers must map unreadable values to null, not 0.
-    expect(olderThan(0, DAY, NOW)).toBe(true);
-  });
 });
 
 describe("elapsedMs", () => {

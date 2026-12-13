@@ -6,9 +6,9 @@
  * much was used on no reporting machine at all.
  *
  * Providers that keep local transcripts (Claude, Codex, Grok) are read from
- * them, so sessions run outside SpecWithCode on the machine are included and
+ * them, so sessions run outside Persi on the machine are included and
  * marked `native`. Providers that keep none (Copilot and other ACP agents) are
- * read from the turns SpecWithCode recorded.
+ * read from the turns Persi recorded.
  *
  * @module usageMachineReport
  */
@@ -30,7 +30,7 @@ export const USAGE_MACHINE_REPORT_HOURLY_DAYS = 14 as const;
 export const USAGE_MACHINE_REPORT_MAX_DAYS = 92 as const;
 
 /**
- * `app`: a SpecWithCode thread owns the session. `native`: a session on this
+ * `app`: a Persi thread owns the session. `native`: a session on this
  * machine that no thread owns, such as the CLI in a terminal.
  */
 export const UsageMachineOrigin = Schema.Literals(["app", "native"]);
@@ -94,7 +94,7 @@ export const UsageMachineCell = Schema.Struct({
   origin: UsageMachineOrigin,
   /** The owning thread's project; absent for `native` and for chats without one. */
   projectId: Schema.optional(TrimmedNonEmptyString),
-  /** Index into `sources`; absent for turns read from SpecWithCode's own records. */
+  /** Index into `sources`; absent for turns read from Persi's own records. */
   source: Schema.optional(NonNegativeInt),
   tokens: NonNegativeInt,
   costUsd: Schema.Number,

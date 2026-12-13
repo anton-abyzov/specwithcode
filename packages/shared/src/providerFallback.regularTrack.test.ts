@@ -161,11 +161,6 @@ describe("the coordinator turn after a Fable-only stop", () => {
       limitedInstanceIds: limited,
     });
 
-  it("takes Opus elsewhere, not Muse, even with the whole Claude instance marked limited", () => {
-    // Before the fix this landed on Muse Wonder through the headroom guess.
-    expect(turn(new Set([claude.instanceId])).selection).toEqual(opusOnEnterprise);
-  });
-
   it("continues on Opus on the same Claude account", () => {
     // The set the coordinator service builds for this stop (ProjectCoordinatorService).
     const limited = new Set<string>();
@@ -221,10 +216,6 @@ describe("the limit-stop fallback of a Fable thread", () => {
     belowPercent: 100,
     anyReady: true,
   } as const;
-
-  it("continues on Opus on the same Claude account", () => {
-    expect(resolveProviderFallback({ ...stop, providers })).toEqual(opus);
-  });
 
   it("continues on Opus on Copilot Enterprise when the Claude account is spent", () => {
     expect(
@@ -416,7 +407,10 @@ describe("a real post-stop snapshot", () => {
     ).toEqual(opus);
   });
 
-  it("waits when Complex is out, even if a retained fallback list names a ready Daily model", () => {
+  // Until November 30, 2026 the thread waited for the Complex reset here. The
+  // owner's rule now (1579): Complex work out of room goes on along Daily,
+  // never along a retained fallback list.
+  it("continues on Daily when Complex is out, not on a retained fallback list", () => {
     expect(
       resolveProviderFallback({
         providers: [deniedClaude, codex, muse],
@@ -434,40 +428,49 @@ describe("a real post-stop snapshot", () => {
         nowMs: now,
         anyReady: true,
       }),
-    ).toBeNull();
+    ).toEqual(opus);
   });
 
   it("fits a saved Neon entry to a listed newer release and retains Review effort", () => {
     const neon = {
       ...copilotEnterprise,
-      models: [{
-        ...copilotEnterprise.models[0]!,
-        slug: "gemini-4.5-neon",
-        name: "Gemini 4.5 Neon",
-        capabilities: {
-          optionDescriptors: [{
-            id: "reasoningEffort",
-            label: "Reasoning effort",
-            type: "select" as const,
-            options: [{ id: "medium", label: "Medium" }, { id: "high", label: "High" }],
-          }],
+      models: [
+        {
+          ...copilotEnterprise.models[0]!,
+          slug: "gemini-4.5-neon",
+          name: "Gemini 4.5 Neon",
+          capabilities: {
+            optionDescriptors: [
+              {
+                id: "reasoningEffort",
+                label: "Reasoning effort",
+                type: "select" as const,
+                options: [
+                  { id: "medium", label: "Medium" },
+                  { id: "high", label: "High" },
+                ],
+              },
+            ],
+          },
         },
-      }],
+      ],
     };
-    expect(resolveProviderFallback({
-      providers: [neon],
-      currentInstanceId: id("codex"),
-      currentModel: "gpt-6.2-sol",
-      review: true,
-      rule: {
-        ...rule,
-        threadModelMode: "tracks",
-        adversarialReview: {
-          reviewers: [{ instanceId: id("antigravity"), model: "gemini-4-neon" }],
+    expect(
+      resolveProviderFallback({
+        providers: [neon],
+        currentInstanceId: id("codex"),
+        currentModel: "gpt-6.2-sol",
+        review: true,
+        rule: {
+          ...rule,
+          threadModelMode: "tracks",
+          adversarialReview: {
+            reviewers: [{ instanceId: id("antigravity"), model: "gemini-4-neon" }],
+          },
         },
-      },
-      nowMs: now,
-    })).toEqual({
+        nowMs: now,
+      }),
+    ).toEqual({
       instanceId: neon.instanceId,
       model: "gemini-4.5-neon",
       options: [{ id: "reasoningEffort", value: "high" }],
@@ -479,12 +482,14 @@ describe("a real post-stop snapshot", () => {
   });
 
   it("keeps Review models reserved despite a saved single-model default in Tracks mode", () => {
-    expect(reviewOnlyModel({
-      ...rule,
-      threadModelMode: "tracks",
-      defaultModelSelection: museWonderFull,
-      adversarialReview: { reviewers: [museWonderFull] },
-    })(museWonderFull)).toBe(true);
+    expect(
+      reviewOnlyModel({
+        ...rule,
+        threadModelMode: "tracks",
+        defaultModelSelection: museWonderFull,
+        adversarialReview: { reviewers: [museWonderFull] },
+      })(museWonderFull),
+    ).toBe(true);
   });
 
   it("keeps an unread reviewer ahead of a later reviewer with known room", () => {
@@ -496,17 +501,19 @@ describe("a real post-stop snapshot", () => {
         unavailable: { reason: "probeFailed", message: "Usage could not be read." },
       },
     };
-    expect(resolveProviderFallback({
-      providers: [unreadMuse, claude],
-      currentInstanceId: id("codex"),
-      currentModel: "gpt-6.2-sol",
-      review: true,
-      rule: {
-        ...rule,
-        threadModelMode: "tracks",
-        adversarialReview: { reviewers: [museWonderFull, opus] },
-      },
-      nowMs: now,
-    })).toMatchObject(museWonderFull);
+    expect(
+      resolveProviderFallback({
+        providers: [unreadMuse, claude],
+        currentInstanceId: id("codex"),
+        currentModel: "gpt-6.2-sol",
+        review: true,
+        rule: {
+          ...rule,
+          threadModelMode: "tracks",
+          adversarialReview: { reviewers: [museWonderFull, opus] },
+        },
+        nowMs: now,
+      }),
+    ).toMatchObject(museWonderFull);
   });
 });

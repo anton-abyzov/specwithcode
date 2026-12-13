@@ -236,12 +236,6 @@ describe("serve-emu frames", () => {
     expect(Array.from(packet.data)).toEqual([7, 8, 9]);
   });
 
-  it("treats a frame without the header as raw data", () => {
-    const packet = parseSemuPacket(new Uint8Array([0, 0, 1, 0x65]).buffer);
-    expect(packet.isKey).toBeNull();
-    expect(packet.data.length).toBe(4);
-  });
-
   it("finds the SPS and IDR NAL units in an Annex-B access unit", () => {
     const unit = new Uint8Array([0, 0, 0, 1, 0x67, 0x64, 0x00, 0x1f, 0, 0, 1, 0x65, 0xaa]);
     const scanned = scanAccessUnit(unit);

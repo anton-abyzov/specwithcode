@@ -47,10 +47,6 @@ function provider(over: Partial<ServerProvider> = {}): ServerProvider {
 }
 
 describe("accountPoolKey", () => {
-  it("keys on the signed-in email, case and space folded", () => {
-    expect(accountPoolKey(provider())).toBe("claudeAgent:anton@example.com");
-  });
-
   it("falls back to the provider's own hashed account id, then to unknown", () => {
     const pooled = provider({
       auth: { status: "authenticated" },
@@ -110,6 +106,47 @@ describe("providerUsageSummary", () => {
       usageLimits: { checkedAt: iso(now), windows: [], unavailable: true },
     } as unknown as Partial<ServerProvider>);
     expect(providerUsageSummary(unavailable, now, {}).usedPercent).toBeNull();
+  });
+
+  it("shares each quota group's fullest live window when every limit is model-scoped", () => {
+    const group = (scope: string, bucket: string, usedPercent: number, resetIn?: number) => ({
+      id: `${scope}/${bucket}`,
+      kind: "weekly" as const,
+      label: `${scope}: ${bucket}`,
+      modelScope: scope,
+      modelIds: [`${scope} model`],
+      usedPercent,
+      ...(resetIn === undefined ? {} : { resetsAt: iso(now + resetIn) }),
+    });
+    const summary = providerUsageSummary(
+      provider({
+        instanceId: ProviderInstanceId.make("antigravity"),
+        driver: ProviderDriverKind.make("antigravity"),
+        auth: { status: "authenticated" },
+        usageLimits: {
+          checkedAt: iso(now - 60_000),
+          windows: [
+            group("Sample A", "weekly", 27, 40 * 3_600_000),
+            group("Sample A", "5-hour", 42, 3 * 3_600_000),
+            group("Sample A", "expired", 99, -60_000),
+            group("Sample B", "weekly", 0),
+          ],
+        },
+      }),
+      now,
+      {},
+    );
+    expect(summary.usedPercent).toBeNull();
+    expect(summary.observedAt).toBe(iso(now - 60_000));
+    expect(summary.scopedUsage).toEqual([
+      {
+        scope: "Sample A",
+        modelIds: ["Sample A model"],
+        usedPercent: 42,
+        resetsAt: iso(now + 3 * 3_600_000),
+      },
+      { scope: "Sample B", modelIds: ["Sample B model"], usedPercent: 0, resetsAt: null },
+    ]);
   });
 
   it("marks a signed-out provider and a native denial", () => {

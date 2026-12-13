@@ -293,7 +293,7 @@ export function buildInitialPiProviderSnapshot(
           version: null,
           status: "warning",
           auth: { status: "unknown" },
-          message: "Pi is disabled in SpecWithCode settings.",
+          message: "Pi is disabled in Persi settings.",
         },
       });
     }
@@ -312,6 +312,24 @@ export function buildInitialPiProviderSnapshot(
     });
   });
 }
+
+/** The check result when Pi has no private folder to run in, so it is not started. */
+export const piStatusFolderUnavailable = (piSettings: PiSettings, detail: string) =>
+  Effect.gen(function* () {
+    return buildServerProvider({
+      presentation: PI_PRESENTATION,
+      enabled: piSettings.enabled,
+      checkedAt: DateTime.formatIso(yield* DateTime.now),
+      models: piModelsFromSettings(piSettings.customModels),
+      probe: {
+        installed: false,
+        version: null,
+        status: "error",
+        auth: { status: "unknown" },
+        message: `Pi was not checked: Persi could not make a private folder for the check (${detail}).`,
+      },
+    });
+  });
 
 export const checkPiProviderStatus = Effect.fn("checkPiProviderStatus")(function* (
   piSettings: PiSettings,
@@ -332,7 +350,7 @@ export const checkPiProviderStatus = Effect.fn("checkPiProviderStatus")(function
         version: null,
         status: "warning",
         auth: { status: "unknown" },
-        message: "Pi is disabled in SpecWithCode settings.",
+        message: "Pi is disabled in Persi settings.",
       },
     });
   }
@@ -407,7 +425,7 @@ export const checkPiProviderStatus = Effect.fn("checkPiProviderStatus")(function
         version: null,
         status: "error",
         auth: { status: "unknown" },
-        message: `SpecWithCode could not determine the Pi version. Pi ${MINIMUM_PI_VERSION} or newer is required.`,
+        message: `Persi could not determine the Pi version. Pi ${MINIMUM_PI_VERSION} or newer is required.`,
       },
     });
   }
@@ -466,7 +484,7 @@ export const checkPiProviderStatus = Effect.fn("checkPiProviderStatus")(function
         status: "warning",
         auth: { status: "unknown" },
         message:
-          "Pi CLI is installed, but RPC startup failed. SpecWithCode could not verify its models and commands. Check Pi in a terminal, then refresh the provider.",
+          "Pi CLI is installed, but RPC startup failed. Persi could not verify its models and commands. Check Pi in a terminal, then refresh the provider.",
       },
     });
   }

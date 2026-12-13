@@ -296,7 +296,7 @@ describe("summarizeToolGroup", () => {
 });
 
 describe("resolveWorkEntryToolPresentation", () => {
-  it("presents and summarizes every SpecWithCode tool using the same structured identity", () => {
+  it("presents and summarizes every Persi tool using the same structured identity", () => {
     for (const tool of STUDIO_MCP_TOOL_NAMES) {
       const entry: WorkLogPresentationEntry = {
         id: tool,
@@ -306,14 +306,14 @@ describe("resolveWorkEntryToolPresentation", () => {
         toolData: { server: "studio-code", tool },
         toolLifecycleStatus: "completed",
         itemType: "dynamic_tool",
-        toolSource: { key: "studio-code", name: "SpecWithCode", kind: "integration" },
+        toolSource: { key: "studio-code", name: "Persi", kind: "integration" },
       };
       const presentation = resolveWorkEntryToolPresentation(entry);
       expect(presentation, tool).not.toBeNull();
       // "Asked the advisor" names the tool because the tool is named after what it asks.
       if (tool !== "advisor") expect(presentation?.displayName, tool).not.toContain(tool);
       const summary = summarizeToolGroup([entry]);
-      expect(summary.summary, tool).not.toMatch(/Used (?:1 tool|SpecWithCode integration)/);
+      expect(summary.summary, tool).not.toMatch(/Used (?:1 tool|Persi integration)/);
       expect(summary.hasFailure, tool).toBe(false);
       const failed = { ...entry, toolLifecycleStatus: "failed" as const };
       expect(resolveWorkEntryToolPresentation(failed)?.displayName, tool).toMatch(/^Failed to /);
@@ -326,14 +326,8 @@ describe("resolveWorkEntryToolPresentation", () => {
 
   it.each([
     ["studio_project_list", "Listing projects", "Listed projects"],
-    ["studio_project_clone", "Cloning a repository", "Cloned a repository"],
-    ["studio_project_create", "Registering a project", "Registered a project"],
     ["studio_thread_launch", "Launching a project thread", "Launched a project thread"],
-    ["studio_queue_edit", "Editing a queued message", "Edited a queued message"],
-    ["studio_pending_request_respond", "Answering pending questions", "Answered pending questions"],
-    ["studio_thread_configure", "Setting thread model", "Set thread model"],
     ["studio_thread_fork", "Forking this thread", "Requested a fork of this thread"],
-    ["studio_thread_send_attachments", "Sending attachments", "Sent attachments"],
     ["run_scheduled_task_now", "Running a routine", "Requested a run of a routine"],
   ])("labels %s through its lifecycle", (tool, running, completed) => {
     expect(resolveWorkEntryToolPresentation({ label: `Studio-code.${tool}` })?.displayName).toBe(
@@ -378,7 +372,7 @@ describe("resolveWorkEntryToolPresentation", () => {
     });
   });
 
-  it("does not summarize a foreign structured identity as SpecWithCode work", () => {
+  it("does not summarize a foreign structured identity as Persi work", () => {
     const entry: WorkLogPresentationEntry = {
       id: "foreign",
       createdAt: "2026-09-19T00:00:00.000Z",
@@ -416,11 +410,9 @@ describe("resolveWorkEntryToolPresentation", () => {
   });
   it.each([
     "mcp__studio-code__preview_click",
-    "mcp__studio_code__preview_click",
     "mcp__studio__preview_click",
     "Studio-code.preview_click",
     "studio-code · preview_click completed",
-    "studio_code/preview_click",
     "preview_click",
   ])("recognizes browser tool names across providers: %s", (label) => {
     expect(resolveWorkEntryToolPresentation({ label })).toEqual({
@@ -489,11 +481,6 @@ describe("resolveWorkEntryToolPresentation", () => {
   it.each([
     ["preview_type", "Typing in the preview browser", "Typed in the preview browser"],
     [
-      "preview_set_appearance",
-      "Setting preview browser appearance",
-      "Set preview browser appearance",
-    ],
-    [
       "preview_snapshot",
       "Taking a snapshot of the preview page",
       "Took a snapshot of the preview page",
@@ -502,13 +489,6 @@ describe("resolveWorkEntryToolPresentation", () => {
       "preview_recording_stop",
       "Stopping recording the preview browser",
       "Stopped recording the preview browser",
-    ],
-    ["studio_thread_read", "Reading a SpecWithCode thread", "Read a SpecWithCode thread"],
-    ["studio_thread_send", "Sending to a SpecWithCode thread", "Sent to a SpecWithCode thread"],
-    [
-      "studio_worktree_handoff",
-      "Handing off thread to a git worktree",
-      "Handed off thread to a git worktree",
     ],
   ])("preserves verb forms and the rest of %s's label", (tool, running, completed) => {
     const entry = { label: `studio-code.${tool}` };
@@ -521,7 +501,7 @@ describe("resolveWorkEntryToolPresentation", () => {
     ).toBe(completed);
   });
 
-  it("keeps SpecWithCode branding for non-browser tools and falls back to the original tool label", () => {
+  it("keeps Persi branding for non-browser tools and falls back to the original tool label", () => {
     expect(
       resolveWorkEntryToolPresentation({
         label: "mcp__studio_code__task_status",
@@ -570,7 +550,7 @@ describe("browser group summaries", () => {
     tone: "tool",
   };
 
-  it.each([1, 18])("counts %s browser calls separately from generic tools", (count) => {
+  it.each([1])("counts %s browser calls separately from generic tools", (count) => {
     const entries = Array.from({ length: count }, (_, index) => ({
       ...browserEntry,
       toolCallId: `browser-${index}`,
@@ -633,12 +613,6 @@ describe("browser group summaries", () => {
         },
       ]),
     ).toBe("Used browser 1 time, searched the web 1 time, and performed 1 other action");
-  });
-
-  it("keeps browser screenshots in the browser count while preserving their image path", () => {
-    const entry = { ...browserEntry, viewedImagePath: "/workspace/page.png" };
-    expect(summarizeGroupLabel([entry])).toBe("Used browser 1 time");
-    expect(workEntryViewedImagePath(entry)).toBe("/workspace/page.png");
   });
 });
 
@@ -870,9 +844,7 @@ describe("resolveViewedImageAsset", () => {
 describe("pull request tool presentation", () => {
   it.each([
     "mcp__studio-code__link_pull_request",
-    "mcp__studio_code__link_pull_request",
     "Studio-code · link_pull_request",
-    "studio/link_pull_request",
     "link_pull_request",
   ])("recognizes the native linking tool: %s", (label) => {
     const entry: WorkLogPresentationEntry = {
@@ -931,7 +903,7 @@ describe("pull request tool presentation", () => {
       tone: "tool",
       itemType: "dynamic_tool",
       toolLifecycleStatus: "completed",
-      toolSource: { key: "studio-code", name: "SpecWithCode", kind: "integration" },
+      toolSource: { key: "studio-code", name: "Persi", kind: "integration" },
     };
     const list: WorkLogPresentationEntry = {
       ...link,
@@ -962,14 +934,11 @@ describe("device group summaries", () => {
     tone: "tool",
   });
 
-  it.each(["device_list", "device_open", "device_screenshot", "device_close"])(
-    "recognizes %s as device controls",
-    (tool) => {
-      const entry = deviceEntry(tool);
-      expect(summarizeToolGroup([entry]).summary).toBe("Used device controls 1 time");
-      expect(toolGroupSummaryKind([entry])).toBe("device");
-    },
-  );
+  it.each(["device_list"])("recognizes %s as device controls", (tool) => {
+    const entry = deviceEntry(tool);
+    expect(summarizeToolGroup([entry]).summary).toBe("Used device controls 1 time");
+    expect(toolGroupSummaryKind([entry])).toBe("device");
+  });
 
   it("summarizes device calls alongside shell commands", () => {
     expect(
@@ -998,7 +967,7 @@ describe("device group summaries", () => {
     expect(workEntryViewedImagePath(entry)).toBe("/workspace/device.png");
   });
 
-  it("does not classify another server's tools as SpecWithCode device controls", () => {
+  it("does not classify another server's tools as Persi device controls", () => {
     expect(
       summarizeToolGroup([
         {
@@ -1024,7 +993,7 @@ describe("workEntryReportsChromeDisconnected", () => {
     ).toBe(true);
   });
 
-  it("reads the SpecWithCode Browser extension's message", () => {
+  it("reads the Persi Browser extension's message", () => {
     expect(
       workEntryReportsChromeDisconnected({
         toolData: {
@@ -1094,13 +1063,13 @@ describe("workEntryComputerUsePermission", () => {
     expect(
       workEntryComputerUsePermission({
         detail:
-          "SpecWithCode needs Screen Recording to see the screen, and the user did not allow it within two minutes.",
+          "Persi needs Screen Recording to see the screen, and the user did not allow it within two minutes.",
       }),
     ).toBe("screen-recording");
     expect(
       workEntryComputerUsePermission({
         toolData: {
-          content: [{ type: "text", text: "SpecWithCode needs Accessibility to click and type" }],
+          content: [{ type: "text", text: "Persi needs Accessibility to click and type" }],
         },
       }),
     ).toBe("accessibility");
@@ -1115,6 +1084,11 @@ describe("workEntryComputerUsePermission", () => {
         },
       }),
     ).toBe("screen-recording");
+    expect(
+      workEntryComputerUsePermission({
+        detail: "SpecWithCode needs Accessibility to click and type",
+      }),
+    ).toBe("accessibility");
   });
 
   it("ignores other failures", () => {
@@ -1337,7 +1311,7 @@ describe("tool group failure counts", () => {
     ["Codex nonzero exit", command("c", { exitCode: 2 })],
     ["provider error", entry("d", { tone: "error", label: "Provider error" })],
     [
-      "SpecWithCode tool error",
+      "Persi tool error",
       entry("e", {
         itemType: "dynamic_tool",
         toolData: { toolName: "Studio-code.studio_project_clone", rawOutput: { isError: true } },

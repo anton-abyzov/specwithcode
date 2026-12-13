@@ -2,12 +2,14 @@ import type { RelayPhoneRecord } from "@specweave-studio/contracts/relay";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
-  lastSeenLabel,
-  phoneDetail,
-  phoneTitle,
+  countPhones,
+  groupDetail,
+  groupPhones,
+  installDetail,
+  installLabel,
+  isEarlierInstall,
   removedPhoneToast,
   removePhoneDialogCopy,
-  sortPhones,
   visiblePhones,
 } from "./PhoneDevices.logic";
 
@@ -25,51 +27,6 @@ const phone = (overrides: Partial<RelayPhoneRecord> = {}): RelayPhoneRecord => (
   ...overrides,
 });
 
-describe("lastSeenLabel", () => {
-  it("names recent activity in plain units", () => {
-    expect(lastSeenLabel(minutesAgo(1), now)).toBe("Active now");
-    expect(lastSeenLabel(minutesAgo(5), now)).toBe("Last seen 5 minutes ago");
-    expect(lastSeenLabel(minutesAgo(60), now)).toBe("Last seen 1 hour ago");
-    expect(lastSeenLabel(minutesAgo(60 * 5), now)).toBe("Last seen 5 hours ago");
-    expect(lastSeenLabel(minutesAgo(60 * 24), now)).toBe("Last seen 1 day ago");
-  });
-
-  it("shows a date for older activity and survives bad input", () => {
-    expect(lastSeenLabel(minutesAgo(60 * 24 * 30), now)).toMatch(/^Last seen \D+/);
-    expect(lastSeenLabel("not a date", now)).toBe("Last seen unknown");
-    // A phone clock ahead of this one is still "now".
-    expect(lastSeenLabel(minutesAgo(-10), now)).toBe("Active now");
-  });
-});
-
-describe("phoneDetail", () => {
-  it("pairs the model with when it was last seen", () => {
-    expect(phoneDetail(phone(), now)).toBe("iPhone 16 Pro · App 0.1.1 · Last seen 30 minutes ago");
-  });
-
-  it("says when the app did not report a model", () => {
-    expect(phoneDetail(phone({ model: null, appVersion: null }), now)).toBe(
-      "Model shows after the app updates · Last seen 30 minutes ago",
-    );
-    expect(phoneDetail(phone({ model: null, appVersion: null, platform: "android" }), now)).toBe(
-      "Last seen 30 minutes ago",
-    );
-  });
-});
-
-describe("sortPhones", () => {
-  it("lists the current phone first, then the most recently seen", () => {
-    const old = phone({ deviceId: "old", lastSeenAt: minutesAgo(600) });
-    const recent = phone({ deviceId: "recent", lastSeenAt: minutesAgo(1) });
-    const current = phone({ deviceId: "current", lastSeenAt: minutesAgo(900), current: true });
-    expect(sortPhones([old, recent, current]).map((entry) => entry.deviceId)).toEqual([
-      "current",
-      "recent",
-      "old",
-    ]);
-  });
-});
-
 describe("visiblePhones", () => {
   it("hides phones removed here before the relay listing catches up", () => {
     const kept = phone({ deviceId: "kept" });
@@ -78,51 +35,207 @@ describe("visiblePhones", () => {
   });
 });
 
-describe("phone identity", () => {
-  it("names a phone by its model when it can only report iPhone", () => {
-    const duo = phone({
-      label: "iPhone",
-      model: "iPhone Duo",
-      iosMajorVersion: 27,
-      appVersion: "0.1.4",
+const duo = (overrides: Partial<RelayPhoneRecord> = {}): RelayPhoneRecord =>
+  phone({
+    label: "iPhone",
+    model: "iPhone Duo",
+    iosMajorVersion: 27,
+    appVersion: "0.1.9",
+    bundleId: "com.specwithcode.ios",
+    ...overrides,
+  });
+
+const keys = (phones: ReadonlyArray<RelayPhoneRecord>) =>
+  groupPhones(phones).map((group) => group.phones.map((member) => member.deviceId));
+
+describe("groupPhones", () => {
+  it("keeps phones without a group apart", () => {
+    expect(keys([phone({ deviceId: "a" }), phone({ deviceId: "b", phoneGroup: null })])).toEqual([
+      ["a"],
+      ["b"],
+    ]);
+  });
+
+  it("never merges two identical phones by model and iOS version alone", () => {
+    const differentGroups = [
+      duo({ deviceId: "a", phoneGroup: "1111111111111111" }),
+      duo({ deviceId: "b", phoneGroup: "2222222222222222", lastSeenAt: minutesAgo(60) }),
+    ];
+    expect(keys(differentGroups)).toEqual([["a"], ["b"]]);
+    const noGroups = [duo({ deviceId: "a" }), duo({ deviceId: "b", lastSeenAt: minutesAgo(60) })];
+    expect(keys(noGroups)).toEqual([["a"], ["b"]]);
+    expect(countPhones(noGroups)).toBe(2);
+  });
+
+  it("puts installs on one phone in one group, newest first", () => {
+    const store = duo({ deviceId: "store", phoneGroup: "g", lastSeenAt: minutesAgo(1) });
+    const dev = duo({
+      deviceId: "dev",
+      phoneGroup: "g",
+      bundleId: "com.specwithcode.ios.dev",
+      lastSeenAt: minutesAgo(120),
     });
-    expect(phoneTitle(duo)).toBe("iPhone Duo");
-    expect(phoneDetail(duo, now)).toBe("iOS 27 · App 0.1.4 · Last seen 30 minutes ago");
+    const [group] = groupPhones([dev, store]);
+    expect(group?.phones.map((member) => member.deviceId)).toEqual(["store", "dev"]);
+    expect(group?.lastSeenAt).toBe(store.lastSeenAt);
+    expect(group && installDetail(store, group, now)).toBe("Persi · App 0.1.9 · Active now");
+    expect(group && installDetail(dev, group, now)).toBe(
+      "Persi Dev · App 0.1.9 · Last seen 2 hours ago",
+    );
   });
 
-  it("keeps a chosen name and shows the model beside it", () => {
-    const named = phone({ label: "Work phone", model: "iPhone 17 Pro", appVersion: null });
-    expect(phoneTitle(named)).toBe("Work phone");
-    expect(phoneDetail(named, now)).toBe("iPhone 17 Pro · Last seen 30 minutes ago");
+  it("splits a group back into single rows when its models or platforms disagree", () => {
+    const models = [
+      duo({ deviceId: "a", phoneGroup: "g" }),
+      duo({ deviceId: "b", phoneGroup: "g", model: "iPhone 16 Pro", lastSeenAt: minutesAgo(60) }),
+    ];
+    expect(keys(models)).toEqual([["a"], ["b"]]);
+    const platforms = [
+      duo({ deviceId: "a", phoneGroup: "g" }),
+      duo({ deviceId: "b", phoneGroup: "g", platform: "android", lastSeenAt: minutesAgo(60) }),
+    ];
+    expect(keys(platforms)).toEqual([["a"], ["b"]]);
   });
 
-  it("says when an older entry has no exact model yet", () => {
-    for (const model of [null, "iPhone"]) {
-      const old = phone({ label: "iPhone", model, appVersion: null });
-      expect(phoneTitle(old)).toBe("iPhone");
-      expect(phoneDetail(old, now)).toBe(
-        "Model shows after the app updates · Last seen 30 minutes ago",
-      );
-    }
+  it("keeps one phone together when one build reports a raw model identifier", () => {
+    const store = duo({ deviceId: "store", phoneGroup: "g", model: "iPhone20,1" });
+    const dev = duo({
+      deviceId: "dev",
+      phoneGroup: "g",
+      model: "iPhone 19 Pro",
+      bundleId: "com.specwithcode.ios.dev",
+      lastSeenAt: minutesAgo(60),
+    });
+    expect(keys([store, dev])).toEqual([["store", "dev"]]);
+    const generic = duo({ deviceId: "generic", phoneGroup: "h", model: "iPhone" });
+    const named = duo({ deviceId: "named", phoneGroup: "h", lastSeenAt: minutesAgo(60) });
+    expect(keys([generic, named])).toEqual([["generic", "named"]]);
   });
 
-  it("marks a dev build", () => {
-    const dev = phone({ bundleId: "com.specwithcode.ios.dev", appVersion: "0.1.1" });
-    expect(phoneDetail(dev, now)).toContain("App 0.1.1 (dev build)");
+  it("gives every row a unique key, even when a deviceId mimics a group key", () => {
+    const groups = groupPhones([
+      duo({ deviceId: "store", phoneGroup: "a1b2c3d4e5f60718" }),
+      duo({
+        deviceId: "dev",
+        phoneGroup: "a1b2c3d4e5f60718",
+        bundleId: "com.specwithcode.ios.dev",
+        lastSeenAt: minutesAgo(60),
+      }),
+      duo({ deviceId: "ios:a1b2c3d4e5f60718", lastSeenAt: minutesAgo(90) }),
+      duo({ deviceId: "group:ios:a1b2c3d4e5f60718", lastSeenAt: minutesAgo(100) }),
+    ]);
+    const groupKeys = groups.map((group) => group.key);
+    expect(groupKeys).toHaveLength(3);
+    expect(new Set(groupKeys).size).toBe(3);
+  });
+
+  it("marks a group current when any install is this phone, and lists it first", () => {
+    const groups = groupPhones([
+      phone({ deviceId: "other", lastSeenAt: minutesAgo(1) }),
+      duo({ deviceId: "store", phoneGroup: "g", lastSeenAt: minutesAgo(90) }),
+      duo({ deviceId: "dev", phoneGroup: "g", current: true, lastSeenAt: minutesAgo(120) }),
+    ]);
+    expect(groups.map((group) => group.current)).toEqual([true, false]);
+    expect(groups[0]?.phones.map((member) => member.deviceId)).toEqual(["dev", "store"]);
+  });
+
+  it("does not bring back an install removed in this window", () => {
+    const phones = [
+      duo({ deviceId: "store", phoneGroup: "g" }),
+      duo({ deviceId: "dev", phoneGroup: "g", bundleId: "com.specwithcode.ios.dev" }),
+    ];
+    expect(keys(visiblePhones(phones, new Set(["dev"])))).toEqual([["store"]]);
+    expect(groupPhones(visiblePhones(phones, new Set(["store", "dev"])))).toEqual([]);
+  });
+
+  it("labels an older install of the same app as an earlier install", () => {
+    const now0 = duo({ deviceId: "new", phoneGroup: "g", lastSeenAt: minutesAgo(1) });
+    const old = duo({
+      deviceId: "old",
+      phoneGroup: "g",
+      appVersion: "0.1.7",
+      lastSeenAt: minutesAgo(60 * 24 * 30),
+    });
+    const [group] = groupPhones([now0, old]);
+    expect(group && isEarlierInstall(old, group)).toBe(true);
+    expect(group && isEarlierInstall(now0, group)).toBe(false);
+    expect(group && installDetail(old, group, now)).toMatch(
+      /^Persi \(earlier install\) · App 0\.1\.7 · Last seen /,
+    );
+    expect(group && groupDetail(group)).toBe("iOS 27 · 2 installs");
+    // The Remove buttons of the two installs need different accessible names.
+    expect(group && installLabel(now0, group)).toBe("Persi");
+    expect(group && installLabel(old, group)).toBe("Persi (earlier install)");
   });
 });
 
-describe("copy", () => {
-  it("says what removing does and how to undo it", () => {
-    expect(removePhoneDialogCopy(phone())).toEqual({
-      title: "Remove Anton's iPhone?",
+describe("countPhones", () => {
+  it("counts each phone once, whatever installs it holds", () => {
+    expect(
+      countPhones([
+        duo({ deviceId: "store", phoneGroup: "g" }),
+        duo({ deviceId: "dev", phoneGroup: "g", bundleId: "com.specwithcode.ios.dev" }),
+        phone({ deviceId: "other" }),
+      ]),
+    ).toBe(2);
+    expect(countPhones([])).toBe(0);
+  });
+});
+
+describe("removing one install of several", () => {
+  const store = duo({ deviceId: "store", phoneGroup: "g" });
+  const dev = duo({
+    deviceId: "dev",
+    phoneGroup: "g",
+    bundleId: "com.specwithcode.ios.dev",
+    lastSeenAt: minutesAgo(120),
+  });
+
+  it("names the app and the sibling that stays signed in", () => {
+    const [group] = groupPhones([store, dev]);
+    expect(removePhoneDialogCopy(dev, group)).toEqual({
+      title: "Remove Persi Dev from iPhone Duo?",
       description:
-        "It stops getting alerts and can no longer reach your computers. To use it again, sign in to SpecWithCode Connect on that phone.",
+        "Persi Dev on this phone stops getting alerts and can no longer reach your computers. Persi on the same phone stays signed in. To use Persi Dev again, sign in to Persi Connect in it.",
+      confirm: "Remove app",
+    });
+    expect(removedPhoneToast(dev, { removed: true }, group)).toEqual({
+      title: "App removed",
+      description: "Persi Dev on iPhone Duo is signed out.",
+    });
+    expect(group && groupDetail(group)).toBe("iOS 27 · 2 apps");
+  });
+
+  it("calls a reinstall's old row an earlier install, never the live app", () => {
+    const live = duo({ deviceId: "new", phoneGroup: "g", lastSeenAt: minutesAgo(1) });
+    const old = duo({ deviceId: "old", phoneGroup: "g", lastSeenAt: minutesAgo(60 * 24 * 30) });
+    const [group] = groupPhones([live, old]);
+    expect(removePhoneDialogCopy(old, group)).toEqual({
+      title: "Remove the earlier install of Persi from iPhone Duo?",
+      description:
+        "This install no longer runs on the phone. Persi on the same phone stays signed in.",
+      confirm: "Remove install",
+    });
+    expect(removedPhoneToast(old, { removed: true }, group)).toEqual({
+      title: "Earlier install removed",
+      description: "The earlier install of Persi on iPhone Duo is removed.",
+    });
+    expect(removedPhoneToast(old, { removed: false }, group).title).toBe(
+      "Earlier install already removed",
+    );
+    expect(removePhoneDialogCopy(live, group)).toEqual({
+      title: "Remove Persi from iPhone Duo?",
+      description:
+        "Persi on this phone stops getting alerts and can no longer reach your computers. To use Persi again, sign in to Persi Connect in it.",
+      confirm: "Remove app",
     });
   });
 
-  it("confirms the removal, or that the phone was already gone", () => {
-    expect(removedPhoneToast(phone(), { removed: true }).title).toBe("Phone removed");
-    expect(removedPhoneToast(phone(), { removed: false }).title).toBe("Phone already removed");
+  it("keeps the single-phone copy for a phone with one install", () => {
+    const [group] = groupPhones([store]);
+    expect(removePhoneDialogCopy(store, group)).toEqual(removePhoneDialogCopy(store));
+    expect(removePhoneDialogCopy(store).title).toBe("Remove iPhone Duo?");
+    expect(removePhoneDialogCopy(store).confirm).toBe("Remove phone");
+    expect(removedPhoneToast(store, { removed: true }, group).title).toBe("Phone removed");
   });
 });

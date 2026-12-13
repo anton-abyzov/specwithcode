@@ -63,6 +63,11 @@ export const projectLink = {
     label: "project-link:commit",
     tag: WS_METHODS.projectLinkCommit,
   }),
+  /** Joining machine, after the commit: one routine moved or left off as the review chose (1472). */
+  moveRoutine: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: "project-link:move-routine",
+    tag: WS_METHODS.projectLinkMoveRoutine,
+  }),
   unlink: createEnvironmentRpcCommand(connectionAtomRuntime, {
     label: "project-link:unlink",
     tag: WS_METHODS.projectUnlink,
@@ -194,6 +199,57 @@ export function linkMachineState(input: {
   return input.canWrite ? "ready" : "permission";
 }
 
+/** Said when a machine cannot link a project with no folder yet (1647). */
+export const FOLDERLESS_LINK_UPDATE = "Update Persi on {machine} to link a project with no folder.";
+
+/**
+ * Why `machine` cannot link this project, beyond its general link state: a project with
+ * no folder needs `capabilities.optionalProjectFolder` (1647). Null when nothing more is needed.
+ */
+export function folderlessLinkProblem(input: {
+  readonly folderless: boolean;
+  readonly supportsOptionalProjectFolder: boolean | undefined;
+}): string | null {
+  return input.folderless && input.supportsOptionalProjectFolder !== true
+    ? FOLDERLESS_LINK_UPDATE
+    : null;
+}
+
+/**
+ * Whether two previews may link, and how they compare: two copies with no folder share no
+ * repository and always match; a copy with no folder never matches a folder-backed one.
+ */
+export function previewMatch(
+  joining: Pick<ProjectLinkPreview, "fingerprint" | "folderless">,
+  kept: Pick<ProjectLinkPreview, "fingerprint" | "folderless">,
+): { score: number; rootMatches: boolean; summary: string; shared: number } {
+  const joiningFolderless = joining.folderless === true;
+  const keptFolderless = kept.folderless === true;
+  if (joiningFolderless && keptFolderless)
+    return { score: 1, rootMatches: true, summary: "Neither copy has a folder.", shared: 0 };
+  if (joiningFolderless || keptFolderless)
+    return {
+      score: 0,
+      rootMatches: false,
+      summary:
+        "One copy has no folder and the other has one. Attach a folder to the first, or detach the other's.",
+      shared: 0,
+    };
+  return fingerprintSummary(joining.fingerprint, kept.fingerprint);
+}
+
+/** What prepare adds for a kept copy with no folder: the caller checked the other machine. */
+export const folderlessPrepareFields = (kept: Pick<ProjectLinkPreview, "folderless">) =>
+  kept.folderless === true ? { optionalProjectFolder: true as const } : {};
+
+/** What accept carries from a prepared kept copy with no folder. */
+export const folderlessAcceptFields = (
+  prepared: Pick<ProjectLinkPrepareResult, "folderless" | "keptContent">,
+) => ({
+  ...(prepared.folderless === true ? { keptFolderless: true as const } : {}),
+  ...(prepared.keptContent ? { keptContent: prepared.keptContent } : {}),
+});
+
 export function linkMachineProblem(state: LinkMachineState, machine: string): string | null {
   switch (state) {
     case "ready":
@@ -201,7 +257,7 @@ export function linkMachineProblem(state: LinkMachineState, machine: string): st
     case "offline":
       return `Connect ${machine} first.`;
     case "update":
-      return `Update SpecWithCode on ${machine} to link projects.`;
+      return `Update Persi on ${machine} to link projects.`;
     case "permission":
       return `This app's connection to ${machine} needs permission to change settings and run work.`;
   }
@@ -258,7 +314,9 @@ export function looksLikeSameProject(
   return (
     (key !== null && key === groupingKey(there)) ||
     here.title.trim().toLowerCase() === there.title.trim().toLowerCase() ||
-    folder(here.workspaceRoot) === folder(there.workspaceRoot)
+    (here.workspaceRoot !== null &&
+      there.workspaceRoot !== null &&
+      folder(here.workspaceRoot) === folder(there.workspaceRoot))
   );
 }
 
@@ -305,14 +363,19 @@ export function rankCandidates(candidates: ReadonlyArray<LinkCandidate>): LinkCa
  */
 export function linkCandidates<P extends EnvironmentProject>(
   projects: ReadonlyArray<P>,
-  project: Pick<EnvironmentProject, "environmentId" | "workspaceSettings">,
+  project: Pick<EnvironmentProject, "environmentId" | "workspaceSettings"> & {
+    readonly workspaceRoot?: string | null;
+  },
   scratchRootFor: ScratchRootLookup,
   initialCandidate: { readonly environmentId: EnvironmentId; readonly projectId: ProjectId } | null,
 ): P[] {
   const ownIdentity = project.workspaceSettings?.logicalProject?.id;
+  // A project with no folder links only with copies with no folder, and the other way round (1647).
+  const folderless = project.workspaceRoot === null;
   return projects.filter((item) => {
     if (item.environmentId === project.environmentId) return false;
-    if (!isProjectFolder(item.workspaceRoot, item.id)) return false;
+    if (folderless !== (item.workspaceRoot === null)) return false;
+    if (item.workspaceRoot !== null && !isProjectFolder(item.workspaceRoot, item.id)) return false;
     if ((item.workspaceSettings?.kind ?? "code") !== "code") return false;
     const named =
       initialCandidate !== null &&
@@ -656,6 +719,50 @@ export function linkIsResuming(kept: ProjectLinkPreview, joining: ProjectLinkPre
   );
 }
 
+/** What reading both copies back after a commit shows. */
+export type LinkAgreement =
+  | { readonly status: "agreed" }
+  /** The two copies name different shared projects. */
+  | { readonly status: "different-projects" }
+  /** `side` does not list the other copy at all. */
+  | { readonly status: "missing"; readonly side: "kept" | "joining" | "both" }
+  /** `side` lists the other copy, but under an earlier link. */
+  | { readonly status: "earlier-link"; readonly side: "kept" | "joining" };
+
+/**
+ * Read back after a commit: both copies name one shared project, each lists the other,
+ * and where both record a membership's link id, they record the same one for it.
+ */
+export function linkAgreement(
+  kept: Pick<ProjectLinkPreview, "member" | "logicalProject">,
+  joining: Pick<ProjectLinkPreview, "member" | "logicalProject">,
+): LinkAgreement {
+  const entry = (side: typeof kept, of: LogicalProjectMember) =>
+    side.logicalProject?.members.find((candidate) => sameMember(candidate, of));
+  // Each side lists the other copy, and itself: a list without its own copy is not this link.
+  const keptLists =
+    entry(kept, joining.member) !== undefined && entry(kept, kept.member) !== undefined;
+  const joiningLists =
+    entry(joining, kept.member) !== undefined && entry(joining, joining.member) !== undefined;
+  if (!keptLists || !joiningLists)
+    return {
+      status: "missing",
+      side: !keptLists && !joiningLists ? "both" : !keptLists ? "kept" : "joining",
+    };
+  if (kept.logicalProject?.id !== joining.logicalProject?.id)
+    return { status: "different-projects" };
+  // Each membership's link id is the same on every machine; the copy that joined wrote
+  // its own, and the kept copy wrote its own, so the other side's entry is the one to check.
+  const differs = (owner: typeof kept, other: typeof kept) => {
+    const own = entry(owner, owner.member)?.linkId;
+    const seen = entry(other, owner.member)?.linkId;
+    return own !== undefined && seen !== undefined && own !== seen;
+  };
+  if (differs(joining, kept)) return { status: "earlier-link", side: "kept" };
+  if (differs(kept, joining)) return { status: "earlier-link", side: "joining" };
+  return { status: "agreed" };
+}
+
 type LinkCall<I, A> = (args: {
   readonly environmentId: EnvironmentId;
   readonly input: I;
@@ -724,12 +831,12 @@ export async function linkCopyAsWorkers(
     [joining, input.joiningLabel],
   ] as const)
     if (side.equalCoordinators !== true)
-      return refused("Update SpecWithCode on {machine} to link projects.", { machine: label });
+      return refused("Update Persi on {machine} to link projects.", { machine: label });
   if (kept.keepRefusal)
     return refused(LINK_REFUSAL_WORDS[kept.keepRefusal], { machine: input.keptLabel });
   if (joining.joinRefusal && !resuming)
     return refused(LINK_REFUSAL_WORDS[joining.joinRefusal], { machine: input.joiningLabel });
-  if (!fingerprintSummary(joining.fingerprint, kept.fingerprint).rootMatches)
+  if (!previewMatch(joining, kept).rootMatches)
     return refused("The copy's repository does not match the source.");
   const rows = noteMergeRows(kept.notes, joining.notes);
   if (joining.notesTruncated || rows.some((row) => row.kind === "conflict"))
@@ -745,6 +852,7 @@ export async function linkCopyAsWorkers(
         projectId: input.kept.projectId,
         joining: joining.member,
         equalCoordinators: true,
+        ...folderlessPrepareFields(kept),
       },
     }),
   );
@@ -760,6 +868,7 @@ export async function linkCopyAsWorkers(
         keptFingerprint: prepared.fingerprint,
         ...(prepared.sharedIcon ? { sharedIcon: prepared.sharedIcon } : {}),
         equalCoordinators: true,
+        ...folderlessAcceptFields(prepared),
       },
     }),
   );

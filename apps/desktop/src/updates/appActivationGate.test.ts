@@ -26,7 +26,7 @@ describe("evaluateAppActivation", () => {
       snapshot: service(
         "1.0.62",
         "error",
-        "The SpecWithCode service is using a database log that was deleted from disk. Restart SpecWithCode, then update",
+        "The Persi service is using a database log that was deleted from disk. Restart Persi, then update",
       ),
     });
     expect(activation).toMatchObject({
@@ -35,9 +35,6 @@ describe("evaluateAppActivation", () => {
       serviceVersion: "1.0.62",
       serviceStatus: "error",
     });
-    expect(describeAppActivation(activation)).toBe(
-      "SpecWithCode 1.0.64 installs after the SpecWithCode service on this machine, which runs 1.0.62 and cannot update yet: The SpecWithCode service is using a database log that was deleted from disk. Restart SpecWithCode, then update.",
-    );
     expect(installOnQuitAllowed(true, activation)).toBe(false);
   });
 
@@ -100,16 +97,6 @@ describe("evaluateAppActivation", () => {
     expect(
       evaluateAppActivation({ targetVersion: "1.0.64", snapshot: service(null, "starting") }),
     ).toMatchObject({ gate: "closed", reason: "service-unknown" });
-  });
-
-  it("says the service is behind without blaming an error it does not have", () => {
-    const activation = evaluateAppActivation({
-      targetVersion: "1.0.64",
-      snapshot: service("1.0.62", "waiting-for-quiet"),
-    });
-    expect(describeAppActivation(activation)).toBe(
-      "SpecWithCode 1.0.64 installs after the SpecWithCode service on this machine, which runs 1.0.62.",
-    );
   });
 
   it("stops waiting for a service that needs a manual step, which will not catch up alone", () => {

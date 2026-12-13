@@ -119,17 +119,6 @@ async function pick(label: string) {
   return item;
 }
 
-it("tags a project with no copy on this device with its machine, mutes it, and says why", async () => {
-  await render("remote-only", [project("m5", false)]);
-  expect(row()?.hasAttribute("data-elsewhere")).toBe(true);
-  expect(container.querySelector("[data-project-elsewhere]")?.textContent).toBe("M5");
-  expect(container.querySelector("[data-tip]")?.getAttribute("data-tip")).toContain(
-    "On M5. Not on this device.",
-  );
-  // It still opens: the row stays a link to the project.
-  expect(container.querySelector("a.sws-side-row")).not.toBeNull();
-});
-
 it("shows no tag on a project this device has a copy of", async () => {
   await render("mixed", [project("m4", false), project("m5", false)]);
   expect(row()?.hasAttribute("data-elsewhere")).toBe(false);

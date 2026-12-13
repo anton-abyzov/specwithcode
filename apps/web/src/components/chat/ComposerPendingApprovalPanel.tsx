@@ -5,6 +5,28 @@ import { type PendingApproval } from "../../session-logic";
 import { cn } from "~/lib/utils";
 import { ComposerBanner } from "./ComposerBanner";
 import { OnActionMachine, type ActionMachine } from "../../studio/actionMachine";
+import { McpElicitationForm, type McpElicitationFormProps } from "./McpElicitationForm";
+import { McpElicitationUrlCard } from "./McpElicitationUrlCard";
+import { PersonOnlyTailnetNote, usePersonOnlyAcceptBlock } from "./CardAnswerNote";
+
+/**
+ * An MCP server's form the person can still answer: drawn as the form, with
+ * its own Submit, Decline and Cancel instead of the approval actions (1481).
+ */
+export const isMcpElicitationFormApproval = (approval: PendingApproval) =>
+  approval.requestKind === "mcp-elicitation" &&
+  approval.elicitation?.mode === "form" &&
+  approval.responseCapability === "live";
+
+/** An MCP server's link the person can still answer: drawn as the link card (1498). */
+export const isMcpElicitationUrlApproval = (approval: PendingApproval) =>
+  approval.requestKind === "mcp-elicitation" &&
+  approval.elicitation?.mode === "url" &&
+  approval.responseCapability === "live";
+
+/** A form or a link card: it brings its own actions, so the approval actions hide. */
+export const isMcpElicitationCardApproval = (approval: PendingApproval) =>
+  isMcpElicitationFormApproval(approval) || isMcpElicitationUrlApproval(approval);
 
 interface ComposerPendingApprovalPanelProps {
   approval: PendingApproval;
@@ -12,6 +34,10 @@ interface ComposerPendingApprovalPanelProps {
   className?: string;
   /** The thread's machine when it is not the window's own (1427 AC-07). */
   machine?: ActionMachine | null | undefined;
+  /** Answers an MCP server's form or link; without it the card shows as a plain approval. */
+  onRespond?: McpElicitationFormProps["onRespond"];
+  disabled?: boolean;
+  isResponding?: boolean;
 }
 
 export const ComposerPendingApprovalPanel = memo(function ComposerPendingApprovalPanel({
@@ -19,8 +45,41 @@ export const ComposerPendingApprovalPanel = memo(function ComposerPendingApprova
   pendingCount,
   className,
   machine,
+  onRespond,
+  disabled = false,
+  isResponding = false,
 }: ComposerPendingApprovalPanelProps) {
   const tx = useTx();
+  // Over a fleet-paired tailnet route the machine refuses an accept (1550 AC-06).
+  const acceptBlockedOn = usePersonOnlyAcceptBlock();
+  if (onRespond !== undefined && approval.elicitation && isMcpElicitationUrlApproval(approval)) {
+    return (
+      <McpElicitationUrlCard
+        key={approval.requestId}
+        requestId={approval.requestId}
+        elicitation={approval.elicitation}
+        pendingCount={pendingCount}
+        disabled={disabled}
+        isResponding={isResponding}
+        machine={machine}
+        onRespond={onRespond}
+      />
+    );
+  }
+  if (onRespond !== undefined && approval.elicitation && isMcpElicitationFormApproval(approval)) {
+    return (
+      <McpElicitationForm
+        key={approval.requestId}
+        requestId={approval.requestId}
+        elicitation={approval.elicitation}
+        pendingCount={pendingCount}
+        disabled={disabled}
+        isResponding={isResponding}
+        machine={machine}
+        onRespond={onRespond}
+      />
+    );
+  }
   const Detail = approval.requestKind === "mcp-elicitation" ? "span" : "code";
   const fallbackLabel =
     approval.requestKind === "mcp-elicitation"
@@ -126,6 +185,9 @@ export const ComposerPendingApprovalPanel = memo(function ComposerPendingApprova
         </ComposerBanner.Scroll>
       ) : null}
       {approval.requestKind === "file-change" && !hasFileDetails ? previewUnavailable : null}
+      {acceptBlockedOn !== null && !notResumable ? (
+        <PersonOnlyTailnetNote machine={acceptBlockedOn} />
+      ) : null}
     </span>
   );
 });

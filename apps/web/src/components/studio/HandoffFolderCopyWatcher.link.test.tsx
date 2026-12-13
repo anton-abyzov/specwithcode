@@ -209,13 +209,13 @@ it.each([
   {
     access: "denied" as const,
     who: "only the source's own window can send",
-    text: "1 secret-like file (.env and similar) stayed on M4. This window can't send them: only SpecWithCode on M4 can. Start the copy again there with Secrets ticked.",
+    text: "1 secret-like file (.env and similar) stayed on M4. This window can't send them: only Persi on M4 can. Start the copy again there with Secrets ticked.",
   },
   {
     // An unanswered session may turn out denied: no promise that this window can.
     access: "unknown" as const,
     who: "the source's window sends, while this window's access is unconfirmed,",
-    text: "1 secret-like file (.env and similar) stayed on M4. To send them, start the copy again in SpecWithCode on M4 with Secrets ticked.",
+    text: "1 secret-like file (.env and similar) stayed on M4. To send them, start the copy again in Persi on M4 with Secrets ticked.",
   },
   {
     access: "granted" as const,

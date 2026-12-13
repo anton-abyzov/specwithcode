@@ -2,7 +2,7 @@ import type { ProjectSkillRow, ProjectSkillsSnapshot } from "@specweave-studio/c
 import { describe, expect, it } from "vite-plus/test";
 
 import { skillSwitchFor } from "../settings/ProjectSkillActions.logic";
-import { builtInSkillSource, emptySkillAgents, splitBuiltInSkillRows } from "./skillsPage.logic";
+import { emptySkillAgents, splitBuiltInSkillRows } from "./skillsPage.logic";
 
 const presence = (driver: string, label: string, scope: string, path: string) => ({
   instanceId: driver,
@@ -36,11 +36,6 @@ describe("the Skills page's built-in block", () => {
     ]);
     expect(split.installed.map((entry) => entry.name)).toEqual(["notes", "mixed", "lock-only"]);
     expect(split.builtIn.map((entry) => entry.name)).toEqual(["anthropic-skills:pdf", "plan"]);
-  });
-
-  it("names where a built-in skill comes from", () => {
-    expect(builtInSkillSource(row("anthropic-skills:pdf", [synced]))).toBe("claude.ai");
-    expect(builtInSkillSource(row("plan", [system]))).toBe("Codex");
   });
 
   it("offers no switch for a claude.ai-synced skill", () => {

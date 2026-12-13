@@ -24,9 +24,11 @@ import {
   providersForModel,
   trackAlternate,
   trackStartEffort,
+  withRunnableTrackOptions,
   withTrackEffort,
 } from "./modelTracks.ts";
 import { type ModelFamily, modelFamily } from "./fallbackOptions.ts";
+import { isOpenModelRoute } from "./openModelPresets.ts";
 import { describeModel, isSameModel, sameModelOn } from "./modelIdentity.ts";
 import { fallbackSelectionKey, tierModelFor } from "./modelTiers.ts";
 import {
@@ -35,7 +37,9 @@ import {
   type FallbackOrderUnavailable,
   isGeminiSpendProvider,
   isUnknownBillingAgent,
+  usageUnknownReason,
 } from "./providerFallback.ts";
+import { windowAppliesToModel } from "./usageWindows.ts";
 
 /** Families a default reviewer chain tries first; the author's own family is always skipped. */
 const REVIEWER_FAMILY_ORDER: ReadonlyArray<ModelFamily> = [
@@ -84,11 +88,13 @@ export function defaultReviewerChain(input: {
   /** The saved Sources order (`defaultModelProviders`): which source of a model is tried first. */
   readonly sourceOrder?: ReadonlyArray<ProviderInstanceId> | undefined;
 }): ReadonlyArray<ModelSelection> {
-  const preferred = input.tier === "regular"
-    ? defaultTrackSelections("review", input.providers, input.sourceOrder)
-    : [];
+  const preferred =
+    input.tier === "regular"
+      ? defaultTrackSelections("review", input.providers, input.sourceOrder)
+      : [];
+  // Review never runs an open-model route (D-08), even one serving a tier model's id.
   const picks = input.providers
-    .filter((provider) => provider.enabled)
+    .filter((provider) => provider.enabled && !isOpenModelRoute(provider))
     .flatMap((provider) => {
       const model = tierModelFor(provider, input.tier, input.tiers);
       return model === undefined ? [] : [{ instanceId: provider.instanceId, model }];
@@ -113,12 +119,14 @@ export function namedReviewSourceKeys(
   reviewers: ReadonlyArray<ModelSelection>,
   providers: ReadonlyArray<ServerProvider>,
 ): ReadonlySet<string> {
-  return new Set(reviewers.flatMap((entry) => {
-    const fitted = fitSavedTrackEntry("review", entry, providers);
-    return fitted.instanceId === entry.instanceId
-      ? [fallbackSelectionKey(entry), fallbackSelectionKey(fitted)]
-      : [fallbackSelectionKey(entry)];
-  }));
+  return new Set(
+    reviewers.flatMap((entry) => {
+      const fitted = fitSavedTrackEntry("review", entry, providers);
+      return fitted.instanceId === entry.instanceId
+        ? [fallbackSelectionKey(entry), fallbackSelectionKey(fitted)]
+        : [fallbackSelectionKey(entry)];
+    }),
+  );
 }
 
 /** One step of the reviewer order: a model, then the same model on other providers. */
@@ -172,11 +180,11 @@ export function reviewerOrderGroups(input: {
   };
   const groups: ReviewerOrderGroup[] = [];
   for (const { entry, family } of base) {
+    const source = input.providers.find((provider) => provider.instanceId === entry.instanceId);
+    // Review never runs an open-model route, even one saved as a reviewer (D-08).
+    if (source !== undefined && isOpenModelRoute(source)) continue;
     if (!claim(entry)) continue;
-    const names = describeModel(
-      input.providers.find((provider) => provider.instanceId === entry.instanceId),
-      entry.model,
-    );
+    const names = describeModel(source, entry.model);
     const alternates: ModelSelection[] = [];
     // The same ranking the Models page shows: the saved Sources order, then the maker's harness.
     for (const { provider, slug } of providersForModel({
@@ -187,6 +195,8 @@ export function reviewerOrderGroups(input: {
       family,
     })) {
       if (provider.instanceId === entry.instanceId) continue;
+      // Nor as a same-model alternate (D-08).
+      if (isOpenModelRoute(provider)) continue;
       // The entry's effort goes with it, matched to the levels that source offers.
       const alternate = trackAlternate(
         entry,
@@ -194,9 +204,11 @@ export function reviewerOrderGroups(input: {
         input.providers,
       );
       if (listed.has(fallbackSelectionKey(alternate))) continue;
-      if (claim(alternate)) alternates.push(alternate);
+      if (claim(alternate)) alternates.push(withRunnableTrackOptions(alternate, input.providers));
     }
-    groups.push({ primary: entry, alternates });
+    // The row's Ultracode and speed go only where the model that runs offers them (1807).
+    // Alternates are taken from the saved entry, so another account keeps a speed it lists.
+    groups.push({ primary: withRunnableTrackOptions(entry, input.providers), alternates });
   }
   return groups;
 }
@@ -221,8 +233,11 @@ export type ReviewerStepStatus = Exclude<ReviewerSkipReason, "same-family" | "cu
  * The first entry of the reviewer order that can run now and is not in the
  * author's family. An entry whose usage was never read keeps its place: the
  * order is the person's ranking, and a later model with known room never jumps
- * ahead of it (Muse reports no percent, so it lost to GPT-6.1 Sol). A stale or
- * denied reading ("unverified") still yields to an entry with room.
+ * ahead of it (Muse reports no percent, so it lost to GPT-6.1 Sol). So does an
+ * entry whose last reading is stale but showed room (`staleUsageHadRoom`): a
+ * reading a few minutes old with most of the allowance left is no reason to
+ * pass over the first reviewer. Any other stale or denied reading
+ * ("unverified") still yields to an entry with room.
  */
 export function resolveReviewer(input: {
   readonly providers: ReadonlyArray<ServerProvider>;
@@ -235,6 +250,8 @@ export function resolveReviewer(input: {
   readonly excludedModels?: ReadonlyArray<ExcludedFallbackModel> | undefined;
   readonly nowMs: number;
   readonly limitedInstanceIds?: ReadonlySet<string> | undefined;
+  /** A turn refused on this exact account and model overrides an account-wide reading. */
+  readonly heldSelections?: ReadonlySet<string> | undefined;
   /**
    * The models a person chose, when `reviewers` is an order already expanded
    * from them (review delegation). Only these are consent to unknown billing
@@ -288,14 +305,22 @@ export function resolveReviewer(input: {
     // replaces "has room" and "usage unknown".
     const reason: ReviewerSkipReason | null = sameFamily
       ? "same-family"
-      : unnamedSpend
-        ? "per-token"
-        : unconsented && (entry.unavailable === null || entry.unavailable === "unverified")
-          ? "unknown-billing"
-          : entry.unavailable;
-    // Usage never read here keeps the entry's place; a stale reading or one a
-    // later denial overtook does not, since the account may be at its limit.
-    if (reason === null || (reason === "unverified" && usageNeverRead(provider)))
+      : input.heldSelections?.has(fallbackSelectionKey(entry.selection))
+        ? "limited"
+        : unnamedSpend
+          ? "per-token"
+          : unconsented && (entry.unavailable === null || entry.unavailable === "unverified")
+            ? "unknown-billing"
+            : entry.unavailable;
+    // Usage never read here keeps the entry's place, and so does a stale
+    // reading that showed room; a reading near full, an old one or one a later
+    // denial overtook does not, since the account may be at its limit.
+    if (
+      reason === null ||
+      (reason === "unverified" &&
+        (usageNeverRead(provider) ||
+          staleUsageHadRoom(provider, entry.selection.model, input.nowMs)))
+    )
       return { reviewer: entry.selection, skipped, authorFamily };
     if (reason === "unverified" && unverified === null) unverified = entry.selection;
     skipped.push({ selection: entry.selection, reason });
@@ -321,6 +346,46 @@ export function usageNeverRead(provider: ServerProvider | undefined): boolean {
     limits.unavailable !== undefined &&
     limits.windows.length === 0 &&
     limits.nativeDenialObservedAt === undefined
+  );
+}
+
+/** A stale reading still vouches for room this long after it was taken. */
+export const REVIEW_STALE_USAGE_MAX_AGE_MS = 60 * 60_000;
+/** Below this used percent a stale reading counts as room for one review. */
+export const REVIEW_STALE_USAGE_ROOM_PERCENT = 80;
+
+/**
+ * Whether an account's last usage reading, though too old to count as known
+ * (or followed by a failed check that kept its bars), showed room for a
+ * review: every bar of this model under REVIEW_STALE_USAGE_ROOM_PERCENT, taken
+ * within REVIEW_STALE_USAGE_MAX_AGE_MS, and no turn refused since. One review
+ * does not use a fifth of an allowance within the hour.
+ */
+export function staleUsageHadRoom(
+  provider: ServerProvider | undefined,
+  model: string,
+  nowMs: number,
+): boolean {
+  const limits = provider?.usageLimits;
+  if (provider === undefined || limits === undefined || limits.windows.length === 0) return false;
+  const reason = usageUnknownReason(provider, nowMs, model);
+  if (reason?.kind !== "stale" && reason?.kind !== "check-failed") return false;
+  const readAt = Date.parse(limits.nativeAllowanceObservedAt ?? limits.checkedAt);
+  if (!Number.isFinite(readAt) || readAt > nowMs || nowMs - readAt > REVIEW_STALE_USAGE_MAX_AGE_MS)
+    return false;
+  const deniedAt = Date.parse(limits.nativeDenialObservedAt ?? "");
+  if (Number.isFinite(deniedAt) && deniedAt >= readAt) return false;
+  // Every bar of this model, a window whose reset has passed included: a
+  // spent window nobody read since may still be spent.
+  const bars = limits.windows.filter((window) => windowAppliesToModel(window, model));
+  return (
+    bars.length > 0 &&
+    bars.every(
+      (window) =>
+        Number.isFinite(window.usedPercent) &&
+        window.usedPercent >= 0 &&
+        window.usedPercent < REVIEW_STALE_USAGE_ROOM_PERCENT,
+    )
   );
 }
 
@@ -414,6 +479,37 @@ export const ADVERSARIAL_REVIEW_TITLE_PREFIX = "Adversarial review:";
 /** Whether a thread is an adversarial review thread, by its title. */
 export function isAdversarialReviewThreadTitle(title: string): boolean {
   return title.startsWith(ADVERSARIAL_REVIEW_TITLE_PREFIX);
+}
+
+/**
+ * Whether a thread is a review of other work. The stored marks come first and
+ * a rename changes none of them: `reviewOf` on a review the app started, the
+ * reviewer lock on a review handed out with `delegate_task`, and the review
+ * task class on such a child whose reviewer has no known family. The title
+ * prefix is read for review threads made before the marks existed.
+ */
+export function isReviewThread(thread: {
+  readonly title: string;
+  readonly reviewOf?: unknown;
+  readonly routing?:
+    | {
+        readonly taskClass?: string | null | undefined;
+        readonly reviewFamily?: unknown;
+        readonly reviewAuthorFamily?: unknown;
+      }
+    | null
+    | undefined;
+  readonly lineage?: { readonly relationshipToParent?: string | null | undefined } | undefined;
+}): boolean {
+  return (
+    thread.reviewOf !== undefined ||
+    thread.routing?.reviewFamily !== undefined ||
+    thread.routing?.reviewAuthorFamily !== undefined ||
+    // An Auto-routed thread a person started may be classed "review" too; only a child counts.
+    (thread.lineage?.relationshipToParent === "subagent" &&
+      thread.routing?.taskClass === "review") ||
+    isAdversarialReviewThreadTitle(thread.title)
+  );
 }
 
 export interface ThreadReviewState {

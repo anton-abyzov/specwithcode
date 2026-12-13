@@ -13,6 +13,7 @@ import {
 } from "./markdown-links";
 import type { NativeArtifactReference } from "./nativeArtifacts";
 import { SHEET_ARTIFACT_SUFFIX } from "@specweave-studio/shared/officeSheet";
+import { isFormPath } from "@specweave-studio/shared/officeForm";
 import { isWhiteboardPath } from "@specweave-studio/shared/officeWhiteboard";
 
 export type ThreadArtifactKind =
@@ -24,6 +25,7 @@ export type ThreadArtifactKind =
   | "pdf"
   | "sheet"
   | "whiteboard"
+  | "form"
   | "code"
   | "file"
   | "link"
@@ -48,6 +50,8 @@ export interface ThreadLinkArtifact extends ThreadArtifactBase {
   readonly kind: "link";
   readonly url: string;
   readonly host: string;
+  /** True when the message gave the link a label; otherwise `name` is cut from the address. */
+  readonly labelled?: boolean;
 }
 
 /** A page the thread published with `html_render`, kept as an attachment. */
@@ -85,6 +89,7 @@ const WORKSPACE_DELIVERABLE_KINDS = new Set<ThreadArtifactKind>([
   "html",
   "sheet",
   "whiteboard",
+  "form",
 ]);
 
 /** A file outside the workspace, or a picture, recording, PDF or page inside it. */
@@ -111,6 +116,7 @@ function proseSegments(text: string): string[] {
 function fileKind(name: string): ThreadFileArtifact["kind"] {
   if (name.toLowerCase().endsWith(SHEET_ARTIFACT_SUFFIX)) return "sheet";
   if (isWhiteboardPath(name)) return "whiteboard";
+  if (isFormPath(name)) return "form";
   const kind = filePreviewKind({ name });
   if (kind === "text") return "code";
   if (kind === "unsupported") return "file";
@@ -123,12 +129,14 @@ function linkArtifact(url: string, messageId: string, title?: string): ThreadLin
     if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return null;
     const path = parsed.pathname.replace(/\/+$/, "");
     const tail = path.split("/").filter(Boolean).slice(-2).join("/");
+    const label = title?.trim() ?? "";
     return {
       key: url,
       kind: "link",
       url,
       host: parsed.hostname.replace(/^www\./, ""),
-      name: title?.trim() || (tail.length > 0 ? tail : parsed.hostname),
+      name: label || (tail.length > 0 ? tail : parsed.hostname),
+      labelled: label.length > 0,
       messageId,
     };
   } catch {
@@ -223,12 +231,13 @@ export function settleThreadArtifacts(
       if (meta.glob || meta.expansions) {
         // Newest first, like the rest, so stepping through reads in written order.
         return (meta.expansions ?? [])
-          .filter((file) => !file.unresolved)
+          .filter((file) => !file.unresolved && !file.requiresHost)
           .map((file) => fileArtifact(file, artifact.messageId))
           .toReversed();
       }
-      // A file the host does not have is not something to open.
-      if (meta.unresolved) return [];
+      // A file the host does not have, or a bare name it has not confirmed
+      // yet, is not something to open.
+      if (meta.unresolved || meta.requiresHost) return [];
       return [{ ...artifact, meta }];
     })
     .filter((artifact) => !seen.has(artifact.key) && !!seen.add(artifact.key));

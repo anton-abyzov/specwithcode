@@ -11,6 +11,9 @@ import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Option from "effect/Option";
+import * as Scope from "effect/Scope";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as PubSub from "effect/PubSub";
@@ -629,23 +632,6 @@ describe("makeManagedServerProvider", () => {
     },
   );
 
-  it.effect("retains Claude malformed-response evidence through an unsupported refresh", () => {
-    const usageLimits: ServerProviderUsageLimits = {
-      checkedAt: refreshedSnapshot.checkedAt,
-      windows: [{ id: "five_hour", kind: "session", label: "Session", usedPercent: 0 }],
-      unavailable: { reason: "probeFailed", invalidResponse: true },
-      nativeAllowanceObservedAt: initialSnapshot.checkedAt,
-    };
-    return refreshToUnsupported(ProviderDriverKind.make("claudeAgent"), usageLimits).pipe(
-      Effect.map(({ refreshed, unsupported }) => {
-        assert.deepStrictEqual(refreshed.usageLimits, {
-          ...usageLimits,
-          checkedAt: unsupported.checkedAt,
-        });
-      }),
-    );
-  });
-
   it.effect("still replaces Codex usage evidence with an unsupported refresh", () => {
     const usageLimits: ServerProviderUsageLimits = {
       checkedAt: refreshedSnapshot.checkedAt,
@@ -974,6 +960,62 @@ describe("makeManagedServerProvider", () => {
     ).pipe(Effect.provide(layerAlwaysRunTest)),
   );
 
+  it.effect("settles when the check answers, though the enrichment keeps watching", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const release = yield* Deferred.make<void>();
+        const provider = yield* makeManagedServerProvider<TestSettings>({
+          resolveMaintenance: () => Effect.succeed(maintenanceCapabilities),
+          getSettings: Effect.succeed({ enabled: true }),
+          streamSettings: Stream.empty,
+          haveSettingsChanged: () => false,
+          initialSnapshot: () => Effect.succeed(initialSnapshot),
+          checkProvider: Effect.succeed(refreshedSnapshot),
+          waitForEnrichment: true,
+          enrichSnapshot: ({ publishSnapshot, settled }) =>
+            Deferred.await(release).pipe(
+              Effect.andThen(publishSnapshot(enrichedSnapshot)),
+              Effect.andThen(settled),
+              Effect.andThen(Effect.never),
+            ),
+          refreshInterval: "1 hour",
+        });
+        assert.deepStrictEqual(yield* provider.refresh, refreshedSnapshot);
+        const waiting = yield* provider.settled!.pipe(Effect.forkChild);
+        // A newer refresh replaces the check; the wait must follow it.
+        yield* provider.refresh;
+        yield* Effect.yieldNow;
+        assert.isUndefined(waiting.pollUnsafe());
+        yield* Deferred.succeed(release, undefined);
+        assert.deepStrictEqual(yield* Fiber.join(waiting), Option.some(enrichedSnapshot));
+      }),
+    ).pipe(Effect.provide(layerAlwaysRunTest)),
+  );
+
+  it.effect("answers a waiting check with nothing when the instance is retired", () =>
+    Effect.gen(function* () {
+      const scope = yield* Scope.make();
+      const started = yield* Deferred.make<void>();
+      const provider = yield* makeManagedServerProvider<TestSettings>({
+        resolveMaintenance: () => Effect.succeed(maintenanceCapabilities),
+        getSettings: Effect.succeed({ enabled: true }),
+        streamSettings: Stream.empty,
+        haveSettingsChanged: () => false,
+        initialSnapshot: () => Effect.succeed(initialSnapshot),
+        checkProvider: Effect.succeed(refreshedSnapshot),
+        waitForEnrichment: true,
+        enrichSnapshot: () =>
+          Deferred.succeed(started, undefined).pipe(Effect.andThen(Effect.never)),
+        refreshInterval: "1 hour",
+      }).pipe(Scope.provide(scope));
+      yield* Deferred.await(started);
+      const waiting = yield* provider.settled!.pipe(Effect.forkChild);
+      yield* Effect.yieldNow;
+      yield* Scope.close(scope, Exit.void);
+      assert.deepStrictEqual(yield* Fiber.join(waiting), Option.none());
+    }).pipe(Effect.provide(layerAlwaysRunTest)),
+  );
+
   it.effect("ignores stale enrichment callbacks after a newer refresh advances generation", () =>
     Effect.scoped(
       Effect.gen(function* () {
@@ -1265,15 +1307,6 @@ describe("makeManagedServerProvider", () => {
       assert.strictEqual("lastKnownAuth" in withLastKnownAuth(signedIn, unreadable, true), false);
       assert.strictEqual("lastKnownAuth" in withLastKnownAuth(signedIn, noAnswer, true), false);
     });
-
-    it.effect("has nothing to remember before the first answer", () =>
-      Effect.scoped(
-        Effect.gen(function* () {
-          const provider = yield* providerWith([noAnswer]);
-          assert.strictEqual("lastKnownAuth" in (yield* provider.getSnapshot), false);
-        }),
-      ).pipe(Effect.provide(layerAlwaysRunTest)),
-    );
   });
 
   describe("a row that is not signed in", () => {

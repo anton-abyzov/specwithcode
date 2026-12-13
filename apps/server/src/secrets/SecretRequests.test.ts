@@ -2,6 +2,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
+  type CardAnswerProvenance,
   ProjectId,
   type OrchestrationV2ServerCommand,
   ThreadId,
@@ -24,6 +25,16 @@ import * as SecretRequests from "./SecretRequests.ts";
 const threadId = ThreadId.make("thread-orchestrator");
 const turnItemId = TurnItemId.make("turn-item:secret-request:1");
 const projectId = ProjectId.make("project-1");
+/** This machine's own app: the person (1550). */
+const person: CardAnswerProvenance = { presence: "person", route: "own-app" };
+/** Another machine's management key: code. */
+const managementKey: CardAnswerProvenance = {
+  presence: "code",
+  route: "management-key",
+  machineId: "environment-a",
+  machineLabel: "Machine A",
+};
+const fullAccess: CardAnswerProvenance = { presence: "system", route: "server" };
 
 /** Runs `body` against the service with an in-memory store and a thread holding one request. */
 const withService = <A, E>(
@@ -142,11 +153,14 @@ const valuesOf = (stored: Map<string, Uint8Array>) =>
 it.effect("a saved answer becomes a one-use ref, and the thread only learns it was saved", () =>
   withService(({ service, stored, dispatched }) =>
     Effect.gen(function* () {
-      yield* service.answer({
-        threadId,
-        turnItemId,
-        answer: { type: "save", secret: "ghp_secret" },
-      });
+      yield* service.answer(
+        {
+          threadId,
+          turnItemId,
+          answer: { type: "save", secret: "ghp_secret" },
+        },
+        person,
+      );
       assert.equal(dispatched.length, 1);
       assert.include(dispatched[0] as object, {
         type: "secret_request.record",
@@ -167,11 +181,14 @@ it.effect("a saved answer becomes a one-use ref, and the thread only learns it w
 it.effect("two concurrent uses of one ref hand the value out once", () =>
   withService(({ service }) =>
     Effect.gen(function* () {
-      yield* service.answer({
-        threadId,
-        turnItemId,
-        answer: { type: "save", secret: "ghp_secret" },
-      });
+      yield* service.answer(
+        {
+          threadId,
+          turnItemId,
+          answer: { type: "save", secret: "ghp_secret" },
+        },
+        person,
+      );
       const ref = Option.getOrThrow(yield* service.savedRef({ threadId, turnItemId }));
       const results = yield* Effect.all(
         [service.consume({ ref, projectId }), service.consume({ ref, projectId })].map(
@@ -189,7 +206,7 @@ it.effect("a save that loses to the card closing deletes the value and says so",
     ({ service, stored }) =>
       Effect.gen(function* () {
         const error = yield* service
-          .answer({ threadId, turnItemId, answer: { type: "save", secret: "ghp_secret" } })
+          .answer({ threadId, turnItemId, answer: { type: "save", secret: "ghp_secret" } }, person)
           .pipe(Effect.flip);
         assert.equal(error.reason, "agent_stopped");
         assert.isFalse(valuesOf(stored).some((value) => value.includes("ghp_secret")));
@@ -203,14 +220,17 @@ it.effect("a save whose record failed can be saved again", () =>
     ({ service }) =>
       Effect.gen(function* () {
         const failed = yield* service
-          .answer({ threadId, turnItemId, answer: { type: "save", secret: "ghp_secret" } })
+          .answer({ threadId, turnItemId, answer: { type: "save", secret: "ghp_secret" } }, person)
           .pipe(Effect.flip);
         assert.equal(failed.reason, "record_failed");
-        yield* service.answer({
-          threadId,
-          turnItemId,
-          answer: { type: "save", secret: "ghp_secret" },
-        });
+        yield* service.answer(
+          {
+            threadId,
+            turnItemId,
+            answer: { type: "save", secret: "ghp_secret" },
+          },
+          person,
+        );
         const ref = Option.getOrThrow(yield* service.savedRef({ threadId, turnItemId }));
         assert.equal(yield* service.consume({ ref, projectId }), "ghp_secret");
       }),
@@ -223,13 +243,16 @@ it.effect("a save whose record and cleanup both failed is finished by saving aga
     ({ service }) =>
       Effect.gen(function* () {
         yield* service
-          .answer({ threadId, turnItemId, answer: { type: "save", secret: "ghp_secret" } })
+          .answer({ threadId, turnItemId, answer: { type: "save", secret: "ghp_secret" } }, person)
           .pipe(Effect.flip);
-        yield* service.answer({
-          threadId,
-          turnItemId,
-          answer: { type: "save", secret: "ghp_secret" },
-        });
+        yield* service.answer(
+          {
+            threadId,
+            turnItemId,
+            answer: { type: "save", secret: "ghp_secret" },
+          },
+          person,
+        );
         assert.isTrue(Option.isSome(yield* service.savedRef({ threadId, turnItemId })));
       }),
     { failedRecords: 1, removeFails: true },
@@ -239,11 +262,14 @@ it.effect("a save whose record and cleanup both failed is finished by saving aga
 it.effect("a ref only works in the project it was entered for", () =>
   withService(({ service }) =>
     Effect.gen(function* () {
-      yield* service.answer({
-        threadId,
-        turnItemId,
-        answer: { type: "save", secret: "ghp_secret" },
-      });
+      yield* service.answer(
+        {
+          threadId,
+          turnItemId,
+          answer: { type: "save", secret: "ghp_secret" },
+        },
+        person,
+      );
       const ref = Option.getOrThrow(yield* service.savedRef({ threadId, turnItemId }));
       const elsewhere = yield* service
         .consume({ ref, projectId: ProjectId.make("project-other") })
@@ -258,11 +284,11 @@ it.effect("a ref only works in the project it was entered for", () =>
 it.effect("declining stores nothing, and a request is answered once", () =>
   withService(({ service, stored, dispatched }) =>
     Effect.gen(function* () {
-      yield* service.answer({ threadId, turnItemId, answer: { type: "decline" } });
+      yield* service.answer({ threadId, turnItemId, answer: { type: "decline" } }, person);
       assert.deepEqual(valuesOf(stored), []);
       assert.isTrue(Option.isNone(yield* service.savedRef({ threadId, turnItemId })));
       const late = yield* service
-        .answer({ threadId, turnItemId, answer: { type: "save", secret: "ghp_secret" } })
+        .answer({ threadId, turnItemId, answer: { type: "save", secret: "ghp_secret" } }, person)
         .pipe(Effect.flip);
       assert.include(late.message, "already answered");
       assert.equal(dispatched.length, 1);
@@ -294,11 +320,14 @@ it.effect("traces and counts a saved answer without ever recording the value", (
     const before = yield* counted;
     yield* withService(({ service }) =>
       Effect.gen(function* () {
-        yield* service.answer({
-          threadId,
-          turnItemId,
-          answer: { type: "save", secret: "ghp_secret" },
-        });
+        yield* service.answer(
+          {
+            threadId,
+            turnItemId,
+            answer: { type: "save", secret: "ghp_secret" },
+          },
+          person,
+        );
         const ref = Option.getOrThrow(yield* service.savedRef({ threadId, turnItemId }));
         yield* service.consume({ ref, projectId });
       }),
@@ -321,11 +350,14 @@ it.effect("works in threads with long ids, such as a delegated subagent's", () =
   return withService(
     ({ service, stored }) =>
       Effect.gen(function* () {
-        yield* service.answer({
-          threadId: delegatedThreadId,
-          turnItemId,
-          answer: { type: "save", secret: "ghp_secret" },
-        });
+        yield* service.answer(
+          {
+            threadId: delegatedThreadId,
+            turnItemId,
+            answer: { type: "save", secret: "ghp_secret" },
+          },
+          person,
+        );
         // Store names never grow with the thread id, so they fit any filesystem.
         assert.isTrue(Array.from(stored.keys()).every((name) => name.length < 100));
         const ref = Option.getOrThrow(
@@ -342,7 +374,7 @@ it.effect("refuses an answer once the agent that asked has stopped", () =>
     ({ service, stored, dispatched }) =>
       Effect.gen(function* () {
         const late = yield* service
-          .answer({ threadId, turnItemId, answer: { type: "save", secret: "ghp_secret" } })
+          .answer({ threadId, turnItemId, answer: { type: "save", secret: "ghp_secret" } }, person)
           .pipe(Effect.flip);
         assert.include(late.message, "has stopped");
         assert.deepEqual(valuesOf(stored), []);
@@ -399,15 +431,86 @@ it.effect("a used value that cannot be deleted is not handed out", () =>
   withService(
     ({ service }) =>
       Effect.gen(function* () {
-        yield* service.answer({
-          threadId,
-          turnItemId,
-          answer: { type: "save", secret: "ghp_secret" },
-        });
+        yield* service.answer(
+          {
+            threadId,
+            turnItemId,
+            answer: { type: "save", secret: "ghp_secret" },
+          },
+          person,
+        );
         const ref = Option.getOrThrow(yield* service.savedRef({ threadId, turnItemId }));
         const failed = yield* service.consume({ ref, projectId }).pipe(Effect.flip);
         assert.include(failed.message, "Could not use");
       }),
     { removeFails: true },
   ),
+);
+
+it.effect(
+  "only a person can save: code, Full access and missing provenance store nothing (1550)",
+  () =>
+    withService(({ service, stored, dispatched }) =>
+      Effect.gen(function* () {
+        for (const answeredBy of [managementKey, fullAccess, undefined]) {
+          const refused = yield* service
+            .answer(
+              { threadId, turnItemId, answer: { type: "save", secret: "ghp_secret" } },
+              answeredBy,
+            )
+            .pipe(Effect.flip);
+          assert.equal(refused.refusal, "person_only");
+          // A reason 1.0 readers know, so they still decode the refusal (1550 round 1).
+          assert.equal(refused.reason, "store_failed");
+          // It names the machine that holds the card, never the caller's machine.
+          assert.equal(
+            refused.message,
+            "Only you can answer this card, from this machine's own app or a device you approved there.",
+          );
+        }
+        assert.deepEqual(valuesOf(stored), []);
+        assert.equal(dispatched.length, 0);
+        assert.isTrue(Option.isNone(yield* service.savedRef({ threadId, turnItemId })));
+        // The card stays open: the person can still save it.
+        yield* service.answer(
+          { threadId, turnItemId, answer: { type: "save", secret: "ghp_secret" } },
+          person,
+        );
+        assert.include(dispatched[0] as object, { secretStatus: "saved" });
+      }),
+    ),
+);
+
+it.effect("a person's save records who saved it on the card's record", () =>
+  withService(({ service, dispatched }) =>
+    Effect.gen(function* () {
+      yield* service.answer(
+        { threadId, turnItemId, answer: { type: "save", secret: "ghp_secret" } },
+        person,
+      );
+      assert.deepEqual((dispatched[0] as { answeredBy?: unknown }).answeredBy, person);
+    }),
+  ),
+);
+
+it.effect("anyone can decline, and the record says who declined", () =>
+  Effect.gen(function* () {
+    yield* withService(({ service, stored, dispatched }) =>
+      Effect.gen(function* () {
+        yield* service.answer({ threadId, turnItemId, answer: { type: "decline" } }, managementKey);
+        assert.include(dispatched[0] as object, { secretStatus: "declined" });
+        assert.deepEqual((dispatched[0] as { answeredBy?: unknown }).answeredBy, managementKey);
+        assert.deepEqual(valuesOf(stored), []);
+      }),
+    );
+    // Missing provenance may decline too; the record then carries no answeredBy,
+    // so the card shows no line rather than "Answered by code".
+    yield* withService(({ service, dispatched }) =>
+      Effect.gen(function* () {
+        yield* service.answer({ threadId, turnItemId, answer: { type: "decline" } }, undefined);
+        assert.include(dispatched[0] as object, { secretStatus: "declined" });
+        assert.notProperty(dispatched[0] as object, "answeredBy");
+      }),
+    );
+  }),
 );

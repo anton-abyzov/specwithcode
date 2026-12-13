@@ -20,7 +20,7 @@ import type { SecretsChoice } from "./handoffFolderCopyPending";
 
 /**
  * Sending secret files is as strong as granting the destination access, so the plain way
- * needs access:write on the source: SpecWithCode on that machine itself. A window on
+ * needs access:write on the source: Persi on that machine itself. A window on
  * another machine (signed in through Connect) sends them sealed instead, when the source
  * can reach the destination and that machine takes its secrets (see copySecretsRoute).
  * Where neither works, the rest of the copy runs, the secrets stay on the source, and a

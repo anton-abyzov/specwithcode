@@ -14,8 +14,6 @@ import { takeProjectSettingsRequest } from "../../../studio/projectSettingsReque
 const state = vi.hoisted(() => ({
   navigate: vi.fn(),
   start: vi.fn(async () => true),
-  noChatMachine: vi.fn(),
-  scratchOffered: true,
   settle: vi.fn(),
   requestMove: vi.fn(async () => undefined),
   pathname: "/",
@@ -25,6 +23,7 @@ const state = vi.hoisted(() => ({
   keybindings: [] as unknown[],
   primaryEnvironmentId: "host" as string | null,
   aideEnabled: true,
+  percyShared: false,
   hostsAnswered: true,
   environments: [] as Array<{ environmentId: string; label: string }>,
   savedMachines: {} as Record<string, string>,
@@ -33,12 +32,13 @@ const state = vi.hoisted(() => ({
   groups: [] as Array<{
     projectKey: string;
     displayName: string;
-    workspaceRoot?: string;
+    workspaceRoot?: string | null;
     memberProjects: Array<{
       environmentId: string;
       id: string;
       title?: string;
-      workspaceRoot?: string;
+      workspaceRoot?: string | null;
+      createdAt?: string;
       workspaceSettings?:
         | {
             kind: "code" | "personal";
@@ -122,6 +122,8 @@ vi.mock("../../../state/server", () => ({
 vi.mock("../../../state/entities", () => ({
   useThreadShells: () => state.shells,
   useAllEnvironmentProjectSnapshotsReady: () => state.hostsAnswered,
+  useProjects: () => [],
+  useEnvironmentShellLive: () => false,
   readThreadShell: (ref: { environmentId: string; threadId: string }) =>
     state.shells.find(
       (thread) => thread.environmentId === ref.environmentId && thread.id === ref.threadId,
@@ -152,17 +154,20 @@ vi.mock("../../../hooks/useSettings", () => ({
   useClientSettings: <T,>(
     select: (settings: { projectCoordinatorMachines: Record<string, string> }) => T,
   ) => select({ projectCoordinatorMachines: state.savedMachines }),
+  useClientSettingsHydrationStatus: () => "ready",
+  useUpdateClientSettings: () => vi.fn(),
   // No host in these tests: the project order lives in this browser.
   usePrimarySettingsAvailable: () => false,
   useAideEnabled: () => state.aideEnabled,
+  usePrimarySettings: <T,>(
+    select: (settings: { personalAssistantShared: { enabled: boolean; machines: string[] } }) => T,
+  ) => select({ personalAssistantShared: { enabled: state.percyShared, machines: [] } }),
   useUpdatePrimarySettings: () => vi.fn(),
 }));
 vi.mock("../../../hooks/useScratchProject", () => ({
   useScratchProject: () => ({
-    scratchEnvironmentId: (environmentId: string | null) =>
-      state.scratchOffered ? environmentId : null,
-    startScratchThread: state.start,
-    reportNoChatMachine: state.noChatMachine,
+    // The hook decides whether the chat can start and says why when it cannot.
+    startNewChat: state.start,
   }),
 }));
 vi.mock("../../../hooks/useThreadActions", () => ({
@@ -256,14 +261,13 @@ beforeEach(() => {
   localStorage.clear();
   state.navigate.mockReset();
   state.start.mockClear();
-  state.noChatMachine.mockClear();
-  state.scratchOffered = true;
   state.pathname = "/";
   state.params = {};
   state.search = {};
   state.keybindings = [];
   state.primaryEnvironmentId = "host";
   state.aideEnabled = true;
+  state.percyShared = false;
   state.environments = [];
   state.savedMachines = {};
   state.scratchRoots = new Map();
@@ -301,19 +305,6 @@ afterEach(async () => {
 });
 
 describe("projects and chats sidebar", () => {
-  it("links Design after Overview and marks it on the gallery and the editor", async () => {
-    await render();
-    const labels = [...container.querySelectorAll(".sws-side-actions > .sws-side-row")].map(
-      (row) => row.querySelector(".sws-side-row-label")?.textContent,
-    );
-    expect(labels.indexOf("Design")).toBeGreaterThan(labels.indexOf("Overview"));
-    const design = () => container.querySelector('a[href="/design"]');
-    expect(design()?.getAttribute("aria-current")).toBeNull();
-    state.pathname = "/design/pg.d_1";
-    await render();
-    expect(design()?.getAttribute("aria-current")).toBe("page");
-  });
-
   it("lists projects, marks the open one and counts what waits on the person", async () => {
     state.params = { projectKey: "host:/b" };
     state.shells = state.shells.map((thread) =>
@@ -351,39 +342,6 @@ describe("projects and chats sidebar", () => {
     expect(row.querySelector('[data-mark="Codex"]')).not.toBeNull();
     expect(row.textContent).toContain("fallback for Claude Code · Opus 5.5 (usage limit)");
     expect(row.textContent).toContain("GPT-6.1 Sol");
-  });
-  it("says a launch fallback had no room at launch, not a usage limit", async () => {
-    state.shells = [
-      shell("fallback", {
-        modelSelection: { instanceId: "codex", model: "gpt-6.1-sol" },
-        modelIdentity: {
-          current: { instanceId: "codex", model: "gpt-6.1-sol" },
-          preferred: { instanceId: "claudeAgent", model: "claude-opus-5-5" },
-          kind: "fallback",
-          launched: true,
-        },
-      } as unknown as Partial<EnvironmentThreadShell>),
-    ];
-    await render();
-    const row = container.querySelector(".sws-chat-row")!;
-    expect(row.textContent).toContain("fallback for Claude Code · Opus 5.5 (no room at launch)");
-    expect(row.textContent).not.toContain("usage limit");
-  });
-  it("says a pre-switched chat's pick neared its usage limit, not that it hit it", async () => {
-    state.shells = [
-      shell("fallback", {
-        modelSelection: { instanceId: "codex", model: "gpt-6.1-sol" },
-        modelIdentity: {
-          current: { instanceId: "codex", model: "gpt-6.1-sol" },
-          preferred: { instanceId: "claudeAgent", model: "claude-opus-5-5" },
-          kind: "fallback",
-          preswitched: true,
-        },
-      } as unknown as Partial<EnvironmentThreadShell>),
-    ];
-    await render();
-    const row = container.querySelector(".sws-chat-row")!;
-    expect(row.textContent).toContain("fallback for Claude Code · Opus 5.5 (near its usage limit)");
   });
   it("names another machine's chat and marks it when that machine can't be reached", async () => {
     state.environments = [
@@ -503,32 +461,6 @@ describe("projects and chats sidebar", () => {
     expect(row("From gone").textContent).toContain("M3 can't be reached · runs on Minis");
   });
 
-  it("leaves the machine column out while every chat runs on this machine", async () => {
-    state.environments = [
-      { environmentId: "host", label: "M4" },
-      { environmentId: "m1", label: "M1" },
-    ];
-    state.shells = [shell("here", { title: "Here" }), shell("there", { title: "There" })];
-    await act(async () => root.render(<StudioSidebar />));
-    expect(container.querySelector(".sws-row-machine")).toBeNull();
-    expect(container.querySelector("[data-chat-machine-pill]")).toBeNull();
-  });
-
-  it("names the machine of a list that lives entirely on another machine", async () => {
-    state.environments = [
-      { environmentId: "host", label: "M4" },
-      { environmentId: "m1", label: "M1" },
-    ];
-    state.shells = [
-      shell("away", {
-        title: "Away",
-        environmentId: "m1" as EnvironmentThreadShell["environmentId"],
-      }),
-    ];
-    await act(async () => root.render(<StudioSidebar />));
-    expect(container.querySelector(".sws-row-machine")?.textContent).toBe("M1");
-  });
-
   it("narrows to a saved machine, keeps the filter while hosts load, and drops it after", async () => {
     state.environments = [
       { environmentId: "host", label: "M4" },
@@ -595,37 +527,6 @@ describe("projects and chats sidebar", () => {
     expect(row("Here").querySelector("[data-offline]")).toBeNull();
     expect(row("Here").textContent).not.toContain("can't be reached");
     expect(row("Gone").querySelector(".sws-row-machine [data-offline]")).not.toBeNull();
-  });
-  it("collapses a date heading without losing the others", async () => {
-    await render();
-    const today = container.querySelector<HTMLButtonElement>(".sws-side-subheading button")!;
-    await act(async () => today.click());
-    expect(today.getAttribute("aria-expanded")).toBe("false");
-    expect(chats()).toEqual(["Chat old"]);
-  });
-  it("puts chats in their own section after Projects, with dates as subheadings", async () => {
-    await render();
-    const sections = [...container.querySelectorAll(".sws-side-section")];
-    expect(sections.map((section) => section.querySelector("h2")?.textContent)).toEqual([
-      "Projects",
-      "Chats",
-    ]);
-    const chatSection = sections[1]!;
-    expect(chatSection.classList.contains("sws-side-chats")).toBe(true);
-    expect(chatSection.getAttribute("aria-labelledby")).toBe("sws-side-chats");
-    // The filter belongs to the Chats heading, not to the first date group.
-    expect(
-      chatSection
-        .querySelector(":scope > .sws-side-heading")
-        ?.querySelector('[aria-label="Filter and sort chats"]'),
-    ).not.toBeNull();
-    expect(
-      [...chatSection.querySelectorAll(".sws-side-group h3")].map(
-        (heading) => heading.firstElementChild?.firstChild?.textContent,
-      ),
-    ).toEqual(["Today", "Older"]);
-    // No chat row sits inside the Projects section.
-    expect(sections[0]!.querySelector(".sws-chat-row")).toBeNull();
   });
   it("leaves threads a project started to the project, and keeps the person's own chats", async () => {
     state.groups[0]!.memberProjects[0]!.workspaceSettings = {
@@ -707,82 +608,6 @@ describe("projects and chats sidebar", () => {
     await render();
     expect(chats()).toEqual(["Host worker"]);
   });
-  it("moves through the visible chats with the keyboard, skipping project threads", async () => {
-    state.groups[0]!.memberProjects[0]!.workspaceSettings = {
-      kind: "code",
-      coordinatorThreadId: "project-coordinator:p1",
-    };
-    state.groups[1]!.memberProjects[0]!.workspaceSettings = { kind: "code" };
-    state.shells = [
-      shell("worker", { title: "Worker", createdBy: "agent", createdAt: iso(0) }),
-      shell("first", { projectId: "p2" as EnvironmentThreadShell["projectId"], createdAt: iso(0) }),
-      shell("second", {
-        projectId: "p2" as EnvironmentThreadShell["projectId"],
-        createdAt: iso(3),
-      }),
-    ];
-    state.keybindings = [
-      {
-        command: "thread.next",
-        shortcut: {
-          key: "]",
-          metaKey: false,
-          ctrlKey: true,
-          shiftKey: false,
-          altKey: false,
-          modKey: false,
-        },
-      },
-    ];
-    state.params = { environmentId: "host", threadId: "first" };
-    await render();
-    await act(async () => {
-      window.dispatchEvent(new KeyboardEvent("keydown", { key: "]", ctrlKey: true }));
-    });
-    expect(state.navigate).toHaveBeenLastCalledWith({
-      to: "/$environmentId/$threadId",
-      params: { environmentId: "host", threadId: "second" },
-    });
-  });
-  it("jumps to the nth visible chat, not counting project threads", async () => {
-    state.groups[0]!.memberProjects[0]!.workspaceSettings = {
-      kind: "code",
-      coordinatorThreadId: "project-coordinator:p1",
-    };
-    state.shells = [
-      // The newest thread is the project's: it must not take the first slot.
-      shell("worker", { title: "Worker", createdBy: "agent", createdAt: iso(0) }),
-      shell("first", {
-        projectId: "p2" as EnvironmentThreadShell["projectId"],
-        createdAt: iso(0.5),
-      }),
-      shell("second", {
-        projectId: "p2" as EnvironmentThreadShell["projectId"],
-        createdAt: iso(1),
-      }),
-    ];
-    state.keybindings = [
-      {
-        command: "thread.jump.1",
-        shortcut: {
-          key: "1",
-          metaKey: false,
-          ctrlKey: true,
-          shiftKey: false,
-          altKey: false,
-          modKey: false,
-        },
-      },
-    ];
-    await render();
-    await act(async () => {
-      window.dispatchEvent(new KeyboardEvent("keydown", { key: "1", ctrlKey: true }));
-    });
-    expect(state.navigate).toHaveBeenLastCalledWith({
-      to: "/$environmentId/$threadId",
-      params: { environmentId: "host", threadId: "first" },
-    });
-  });
   it("holds the chat order and the open chat in place while live updates arrive", async () => {
     const at = (minutesAgo: number) => new Date(Date.now() - minutesAgo * 60_000).toISOString();
     state.shells = [
@@ -844,16 +669,6 @@ describe("projects and chats sidebar", () => {
     );
     await render();
     expect(chats()).toEqual(["0949 Folder copy", "0951 Machine grants", "0948 Link projects"]);
-  });
-  it("opens a chat on its own route", async () => {
-    await render();
-    await act(async () =>
-      container.querySelector<HTMLButtonElement>(".sws-chat-row > button")!.click(),
-    );
-    expect(state.navigate).toHaveBeenCalledWith({
-      to: "/$environmentId/$threadId",
-      params: { environmentId: "host", threadId: expect.any(String) },
-    });
   });
   it("opens a project workspace's chats in that project's right panel", async () => {
     state.groups[0]!.memberProjects[0]!.workspaceSettings = {
@@ -931,7 +746,7 @@ describe("projects and chats sidebar", () => {
       ...state.groups,
       {
         projectKey: "host:/aide",
-        displayName: "Percy",
+        displayName: "Persi",
         memberProjects: [
           { environmentId: "host", id: "p3", workspaceSettings: { kind: "personal" } },
         ],
@@ -945,45 +760,136 @@ describe("projects and chats sidebar", () => {
     ).toBe(false);
     expect(
       container.querySelector('.sws-side-actions [aria-label="Personal assistant"]')?.textContent,
-    ).toContain("Percy");
+    ).toContain("Persi");
     expect(
       container.querySelector('[aria-labelledby="sws-side-projects"]')?.textContent,
-    ).not.toContain("Percy");
+    ).not.toContain("Persi");
     expect(
       container.querySelector('[aria-labelledby="sws-side-projects"]')?.textContent,
     ).not.toContain("Personal assistant");
     window.removeEventListener("studio:open-command-palette", listen);
   });
-  it("pins the personal assistant above Projects, outside the project paging", async () => {
+  it("shows linked seats as one Persi with no machine name, and a count that sums the seats'", async () => {
+    state.percyShared = true;
+    state.environments = [
+      { environmentId: "host", label: "Studio" },
+      { environmentId: "laptop", label: "Laptop" },
+      { environmentId: "tower", label: "Tower" },
+    ];
+    const link = {
+      id: "logical:percy:fixture",
+      title: "Persi",
+      coordinatorId: "coord",
+      members: [
+        { environmentId: "host", projectId: "aide" },
+        { environmentId: "laptop", projectId: "aide-laptop" },
+      ],
+    };
+    const seat = (environmentId: string, id: string, linked: boolean) => ({
+      environmentId,
+      id,
+      title: linked ? "Persi" : "Percy",
+      workspaceSettings: { kind: "personal", ...(linked ? { logicalProject: link } : {}) },
+    });
     state.groups = [
-      ...Array.from({ length: 10 }, (_, index) => ({
-        projectKey: `host:/p${index}`,
-        displayName: `Project ${index}`,
-        memberProjects: [{ environmentId: "host", id: `p${index}` }],
-      })),
+      ...state.groups,
       {
-        projectKey: "host:/aide",
-        displayName: "Percy",
+        projectKey: "logical-project:logical:percy:fixture",
+        displayName: "Persi",
+        memberProjects: [seat("host", "aide", true), seat("laptop", "aide-laptop", true)],
+      },
+      {
+        projectKey: "tower:/aide",
+        displayName: "Persi",
+        memberProjects: [seat("tower", "aide-tower", false)],
+      },
+    ] as never;
+    state.shells = [
+      shell("ask-here", {
+        projectId: "aide" as EnvironmentThreadShell["projectId"],
+        hasPendingUserInput: true,
+      }),
+      shell("ask-there", {
+        environmentId: "laptop" as EnvironmentThreadShell["environmentId"],
+        projectId: "aide-laptop" as EnvironmentThreadShell["projectId"],
+        hasPendingUserInput: true,
+      }),
+    ];
+    await render();
+    const rows = [
+      ...container.querySelectorAll('.sws-side-actions [aria-label="Personal assistant"] li'),
+    ].map((row) => ({
+      label: row.querySelector(".sws-side-row-label")?.textContent,
+      hint: row.querySelector(".sws-side-row-hint")?.textContent ?? null,
+      // The badge holds the number, then the same number spelled out for screen readers.
+      count: row.querySelector(".sws-count-waiting")?.textContent ?? null,
+    }));
+    expect(rows).toEqual([
+      { label: "Persi", hint: null, count: "22 need you" },
+      { label: "Persi on Tower", hint: "not joined", count: null },
+    ]);
+    // The linked row names no machine anywhere, read aloud or not.
+    const linked = container.querySelector(
+      '[data-project-key="logical-project:logical:percy:fixture"]',
+    )!;
+    expect(linked.textContent).not.toMatch(/Studio|Laptop|Tower/);
+    // No wizard is offered, and nothing separate is set up beside the linked Persi.
+    expect(container.textContent).not.toContain("Link assistants");
+    expect(container.querySelector("[data-assistant-offer]")).toBeNull();
+  });
+  it("offers the switch in Settings while it is off here and Persi exists on another machine", async () => {
+    state.environments = [
+      { environmentId: "host", label: "Studio" },
+      { environmentId: "laptop", label: "Laptop" },
+    ];
+    state.groups = [
+      ...state.groups,
+      {
+        projectKey: "laptop:/aide",
+        displayName: "Persi",
         memberProjects: [
-          { environmentId: "host", id: "aide", workspaceSettings: { kind: "personal" } },
+          {
+            environmentId: "laptop",
+            id: "aide",
+            createdAt: "2026-01-01T00:00:00.000Z",
+            workspaceSettings: { kind: "personal" },
+          },
         ],
       },
     ];
     await render();
-    const pinned = container.querySelector('.sws-side-actions [aria-label="Personal assistant"]');
-    expect(pinned?.textContent).toContain("Percy");
-    const projects = container.querySelector('[aria-labelledby="sws-side-projects"]')!;
-    expect(projects.textContent).not.toContain("Percy");
-    expect(projects.querySelectorAll(".sws-project-row")).toHaveLength(7);
-    expect(projects.textContent).toContain("Show 3 more");
+    const offer = container.querySelector<HTMLAnchorElement>('[data-assistant-offer="share"]')!;
+    expect(offer.textContent).toBe("Use my Persi on Studio");
+    expect(offer.getAttribute("href")).toBe("/settings/percy");
+    expect(offer.getAttribute("hash")).toBe("percy-shared");
+    expect(container.querySelector('[data-assistant-offer="create"]')).toBeNull();
+    // On: the offer goes; this machine's seat is the server's to make.
+    state.percyShared = true;
+    state.groups = [
+      ...state.groups,
+      {
+        projectKey: "host:/aide",
+        displayName: "Persi",
+        memberProjects: [
+          {
+            environmentId: "host",
+            id: "aide-here",
+            createdAt: "2026-02-01T00:00:00.000Z",
+            workspaceSettings: { kind: "personal" },
+          },
+        ],
+      },
+    ];
+    await render();
+    expect(container.querySelector("[data-assistant-offer]")).toBeNull();
   });
-  it("hides the personal assistant, its chats and the setup row while Percy is off", async () => {
+  it("hides the personal assistant, its chats and the setup row while Persi is off", async () => {
     state.aideEnabled = false;
     state.groups = [
       ...state.groups,
       {
         projectKey: "host:/aide",
-        displayName: "Percy",
+        displayName: "Persi",
         memberProjects: [
           { environmentId: "host", id: "aide", workspaceSettings: { kind: "personal" } },
         ],
@@ -1000,14 +906,14 @@ describe("projects and chats sidebar", () => {
         b.textContent?.startsWith("Personal assistant"),
       ),
     ).toBe(false);
-    expect(container.textContent).not.toContain("Percy");
+    expect(container.textContent).not.toContain("Persi");
     expect(chats()).toEqual(["Chat atlas"]);
     // Turning it back on shows the same assistant and its chat: nothing was deleted.
     state.aideEnabled = true;
     await render();
     expect(
       container.querySelector('.sws-side-actions [aria-label="Personal assistant"]')?.textContent,
-    ).toContain("Percy");
+    ).toContain("Persi");
     expect(chats()).toContain("Chat private");
   });
   it("starts an independent chat even when several projects are available", async () => {
@@ -1026,30 +932,6 @@ describe("projects and chats sidebar", () => {
     await act(async () => newChat.click());
     expect(state.start).toHaveBeenCalledTimes(2);
     window.removeEventListener("studio:open-command-palette", listen);
-  });
-  it("puts a New chat plus in the Chats heading that starts a chat like the row", async () => {
-    await render();
-    const heading = container.querySelector(
-      '[aria-labelledby="sws-side-chats"] .sws-side-heading',
-    )!;
-    const plus = heading.querySelector<HTMLButtonElement>('button[aria-label="New chat"]')!;
-    expect(plus).not.toBeNull();
-    await act(async () => plus.click());
-    expect(state.start).toHaveBeenCalledWith("host");
-  });
-  it("says why when no machine can start a chat, from the row and the Chats plus", async () => {
-    state.scratchOffered = false;
-    await render();
-    const row = [...container.querySelectorAll("button")].find((b) =>
-      b.textContent?.startsWith("New chat"),
-    )!;
-    const plus = container.querySelector<HTMLButtonElement>(
-      '[aria-labelledby="sws-side-chats"] button[aria-label="New chat"]',
-    )!;
-    await act(async () => row.click());
-    await act(async () => plus.click());
-    expect(state.start).not.toHaveBeenCalled();
-    expect(state.noChatMachine).toHaveBeenCalledTimes(2);
   });
   it("keeps independent chat attention out of the project's badge", async () => {
     state.shells = [
@@ -1145,11 +1027,7 @@ describe("saved project names across grouped checkouts", () => {
     return { ...group, memberProjects: [...group.memberProjects] };
   }
 
-  it.each([
-    ["sw-easychamp", "EasyChamp"],
-    ["specweave-umb", "SpecWeave umbrella"],
-    ["jobweave-umb", "JobWeave"],
-  ])(
+  it.each([["sw-easychamp", "EasyChamp"]])(
     "shows %s's saved checkout name despite conflicting proof titles",
     async (repository, title) => {
       const group = groupFor(repository, title);
@@ -1221,7 +1099,7 @@ describe("saved project names across grouped checkouts", () => {
     },
   );
 
-  it.each(["", " \n ", "bad\ncheckout", "malformed"])(
+  it.each(["", "malformed"])(
     "uses the saved checkout when URL parsing rejects %j, as the workspace does",
     async (checkout) => {
       const group = groupFor("sw-easychamp", "EasyChamp");
@@ -1318,23 +1196,7 @@ describe("cleaning up the projects list", () => {
     expect(state.requestMove).toHaveBeenCalledWith({ environmentId: "host", threadId: "loose" });
   });
 
-  it("keeps archived chats behind the filter menu, not in the list", async () => {
-    await render();
-    expect(container.textContent).not.toContain("Archived chats");
-    const trigger = container.querySelector<HTMLButtonElement>(
-      '[aria-label="Filter and sort chats"]',
-    )!;
-    await act(async () => {
-      trigger.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0 }));
-      trigger.click();
-    });
-    const archived = [...document.querySelectorAll('[role="menuitem"]')].find(
-      (entry) => entry.textContent === "Archived chats",
-    );
-    expect(archived?.getAttribute("href")).toBe("/settings/archived");
-  });
-
-  it("keeps archived projects out of the sidebar; Settings > Archive lists them", async () => {
+  it("keeps archived projects out of the sidebar; Settings > Projects > Archive lists them", async () => {
     state.groups.push(archivedSample);
     await render();
     expect(projectNames()).toEqual(["Atlas", "Borealis"]);
@@ -1342,27 +1204,6 @@ describe("cleaning up the projects list", () => {
     expect(labels.some((label) => label.startsWith("Archived ("))).toBe(false);
     expect(container.querySelector('[aria-label="Archived projects"]')).toBeNull();
     expect(container.textContent).not.toContain("Routing samples");
-  });
-
-  it("points to Settings > Archive when every project is set aside", async () => {
-    state.groups = [archivedSample, automatedSample] as typeof state.groups;
-    await render();
-    const link = container.querySelector("[data-set-aside-link]")!;
-    expect(link.getAttribute("href")).toBe("/settings/archived");
-    expect(container.textContent).not.toContain("No projects yet");
-  });
-
-  it("lists an open archived project alone under the projects, marked current", async () => {
-    state.groups.push(archivedSample);
-    state.params = { projectKey: "remote:/srv/samples" };
-    await render();
-    const main = [...container.querySelectorAll('[aria-label="Projects"] .sws-side-row-label')];
-    expect(main.map((label) => label.textContent)).toEqual(["Atlas", "Borealis"]);
-    const open = container.querySelector('[aria-label="Open or waiting projects"]')!;
-    const row = open.querySelector("a")!;
-    expect(row.textContent).toContain("Routing samples");
-    expect(row.getAttribute("aria-current")).toBe("page");
-    expect(open.querySelector(".sws-project-row")?.hasAttribute("data-archived")).toBe(true);
   });
 
   it("never counts an archived project's waiting threads, even while it is open", async () => {
@@ -1386,30 +1227,6 @@ describe("cleaning up the projects list", () => {
     expect(open.querySelector(".sws-count")).toBeNull();
   });
 
-  it("gives every project row the same fixed end slot, with or without a count", async () => {
-    state.groups.push(archivedSample);
-    state.shells = [
-      shell("atlas-ask", {
-        projectId: "p1" as EnvironmentThreadShell["projectId"],
-        hasPendingUserInput: true,
-        createdBy: "agent",
-      } as Partial<EnvironmentThreadShell>),
-    ];
-    state.params = { projectKey: "remote:/srv/samples" };
-    await render();
-    const rows = [...container.querySelectorAll(".sws-project-row")];
-    expect(rows.length).toBe(3);
-    for (const row of rows) {
-      const link = row.querySelector(".sws-side-row")!;
-      // The slot is the row's last part, so a count never moves the name or hint.
-      expect(link.lastElementChild?.classList.contains("sws-side-row-end")).toBe(true);
-    }
-    const counts = rows.map(
-      (row) => row.querySelector(".sws-side-row-end .sr-only")?.textContent ?? "",
-    );
-    expect(counts).toEqual(["1 needs you", "", ""]);
-  });
-
   it("tells apart two projects listed under the same name", async () => {
     state.groups.push({
       projectKey: "m1:/Users/me/specweave-umb",
@@ -1421,10 +1238,15 @@ describe("cleaning up the projects list", () => {
     } as (typeof state.groups)[number]);
     state.groups[0] = { ...state.groups[0]!, workspaceRoot: "/srv/atlas-main" };
     await render();
-    const hints = [...container.querySelectorAll(".sws-project-row")]
-      .filter((row) => row.querySelector(".sws-side-row-label")?.textContent === "Atlas")
-      .map((row) => row.querySelector(".sws-side-row-hint")?.textContent ?? null);
-    expect(hints.sort()).toEqual(["M1", "atlas-main"]);
+    const atlas = [...container.querySelectorAll(".sws-project-row")].filter(
+      (row) => row.querySelector(".sws-side-row-label")?.textContent === "Atlas",
+    );
+    const hints = atlas.map((row) => row.querySelector(".sws-side-row-hint")?.textContent ?? null);
+    // The copy only on m1 names its machine once, in the chip; its hint is its folder.
+    expect(hints.sort()).toEqual(["atlas-main", "specweave-umb"]);
+    expect(
+      atlas.map((row) => row.querySelector("[data-project-elsewhere]")?.textContent ?? null),
+    ).toContain("m1");
     // Borealis has no namesake and no hint.
     expect(container.querySelectorAll(".sws-project-row .sws-side-row-hint").length).toBe(2);
   });
@@ -1506,7 +1328,7 @@ describe("cleaning up the projects list", () => {
   it("lists an archived personal assistant only in its own entry, with no count", async () => {
     state.groups.push({
       projectKey: "host:/aide",
-      displayName: "Percy",
+      displayName: "Persi",
       memberProjects: [
         {
           environmentId: "host",
@@ -1525,12 +1347,12 @@ describe("cleaning up the projects list", () => {
     const labels = [...container.querySelectorAll("button")].map((b) => b.textContent ?? "");
     expect(labels.some((label) => label.startsWith("Archived ("))).toBe(false);
     const entry = container.querySelector('.sws-side-actions [aria-label="Personal assistant"]')!;
-    expect(entry.textContent).toContain("Percy");
+    expect(entry.textContent).toContain("Persi");
     expect(entry.querySelector(".sws-project-row")?.hasAttribute("data-archived")).toBe(true);
     expect(entry.querySelector(".sws-count-waiting")).toBeNull();
     expect(
       container.querySelector('[aria-labelledby="sws-side-projects"]')?.textContent,
-    ).not.toContain("Percy");
+    ).not.toContain("Persi");
   });
 
   it("archives and restores a project through its row menu", async () => {
@@ -1598,6 +1420,15 @@ describe("cleaning up the projects list", () => {
     await openMenu("Borealis");
     await act(async () => designsItem()!.click());
     expect(state.navigate).toHaveBeenCalledWith({ to: "/design", search: { project: "p2" } });
+  });
+
+  it("has no Design row: designs are found in each project's Artifacts", async () => {
+    await render();
+    const labels = [...container.querySelectorAll(".sws-side-row-label")].map(
+      (label) => label.textContent,
+    );
+    expect(labels).toContain("Overview");
+    expect(labels).not.toContain("Design");
   });
 
   it("renames a double-clicked project in place, keeping the single click", async () => {

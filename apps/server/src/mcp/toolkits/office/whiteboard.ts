@@ -110,12 +110,12 @@ const Lint = Schema.Struct({
 });
 
 /**
- * Whiteboards belong to SpecWithCode whatever the provider: a plain
+ * Whiteboards belong to Persi whatever the provider: a plain
  * `.excalidraw` file in the project that opens in the app's Excalidraw editor.
  */
 const WhiteboardWriteTool = Tool.make(WHITEBOARD_WRITE_TOOL_NAME, {
   description:
-    "Create or update a Whiteboard: a diagram saved in this project as a plain Excalidraw file (.specweave/artifacts/<name>.excalidraw) that opens in SpecWithCode's whiteboard editor, lists on the Artifacts shelf and opens unchanged on excalidraw.com. Use it for architecture and flow diagrams, sketches and maps instead of ASCII art or Mermaid. Pass a skeleton: shapes (rectangle, ellipse, diamond) with x, y, width, height and an optional label; text with x, y (or center) and text; arrows with from and to naming shapes defined earlier (route: ortho for an L shape) and an optional label; zones (background rectangles with a top-left zoneLabel). Labels become real bound text and the box grows to fit, arrows bind to their shapes both ways, so the file never opens with empty boxes or loose arrows. Lay shapes on a grid (for example 200 px apart, 150x80 boxes), keep fonts 16 px or larger, and use a few soft fills (#a5d8ff, #b2f2bb, #ffec99, #ffc9c9, #d0bfff). The reply lists lint errors and warnings: fix errors with another write. Writing an existing name replaces it; pass append to add elements to it (arrows may then bind to shapes already there) or a delete element to remove ids. Pass expectedRevision from the last read or write so a person's edits are never overwritten. Link the returned file in your reply.",
+    "Create or update a Whiteboard: a diagram saved in this project as a plain Excalidraw file (.specweave/artifacts/<name>.excalidraw) that opens in Persi's whiteboard editor, lists on the Artifacts shelf and opens unchanged on excalidraw.com. Use it for architecture and flow diagrams, sketches and maps instead of ASCII art or Mermaid. Pass a skeleton: shapes (rectangle, ellipse, diamond) with x, y, width, height and an optional label; text with x, y (or center) and text; arrows with from and to naming shapes defined earlier (route: ortho for an L shape) and an optional label; zones (background rectangles with a top-left zoneLabel). Labels become real bound text and the box grows to fit, arrows bind to their shapes both ways, so the file never opens with empty boxes or loose arrows. Lay shapes on a grid (for example 200 px apart, 150x80 boxes), keep fonts 16 px or larger, and use a few soft fills (#a5d8ff, #b2f2bb, #ffec99, #ffc9c9, #d0bfff). The reply lists lint errors and warnings: fix errors with another write. Writing an existing name replaces it; pass append to add elements to it (arrows may then bind to shapes already there) or a delete element to remove ids. Pass expectedRevision from the last read or write so a person's edits are never overwritten. Link the returned file in your reply.",
   parameters: Schema.Struct({
     title: Schema.optional(
       Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200)).annotate({
@@ -131,7 +131,8 @@ const WhiteboardWriteTool = Tool.make(WHITEBOARD_WRITE_TOOL_NAME, {
     elements: Schema.Array(SkeletonElement).check(Schema.isMaxLength(2_000)),
     append: Schema.optional(
       Schema.Boolean.annotate({
-        description: "Add these elements to the saved whiteboard of this name instead of replacing it.",
+        description:
+          "Add these elements to the saved whiteboard of this name instead of replacing it.",
       }),
     ),
     dark: Schema.optional(

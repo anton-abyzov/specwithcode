@@ -610,6 +610,138 @@ config = [ { path = "/x/SKILL.md", enabled = false } ]
       expect((yield* readJson(".claude.json")).mcpServers.notes).toBeDefined();
     }),
   );
+  it.effect("refuses a save whose reviewed file changed, and saves the one that did not", () =>
+    Effect.gen(function* () {
+      yield* setup;
+      const add = {
+        action: "add",
+        name: "search",
+        tools: ["cursor"],
+        server: { url: "https://search.test/mcp" },
+      } as const;
+      const seen = yield* managed((d) => d.apply({ ...add, preview: true }));
+      const review = seen.change?.review;
+      expect(review).toMatch(/^[0-9a-f]{40}$/);
+      const again = yield* managed((d) => d.apply({ ...add, preview: true }));
+      expect(again.change?.review).toBe(review);
+      yield* write("cursor/mcp.json", { mcpServers: { other: { command: "other-mcp" } } });
+      const stale = yield* Effect.flip(managed((d) => d.apply({ ...add, review: review! })));
+      expect(stale.code).toBe("changed");
+      expect((yield* readJson("cursor/mcp.json")).mcpServers.search).toBeUndefined();
+      const fresh = yield* managed((d) => d.apply({ ...add, preview: true }));
+      expect(fresh.change?.review).not.toBe(review);
+      yield* managed((d) => d.apply({ ...add, review: fresh.change!.review! }));
+      expect((yield* readJson("cursor/mcp.json")).mcpServers.search).toBeDefined();
+    }),
+  );
+  it.effect(
+    "refuses a save when the folder of a file to create points elsewhere since the review",
+    () =>
+      Effect.gen(function* () {
+        yield* setup;
+        const add = {
+          action: "add",
+          name: "search",
+          tools: ["windsurf"],
+          server: { url: "https://search.test/mcp" },
+        } as const;
+        const seen = yield* managed((d) => d.apply({ ...add, preview: true }));
+        yield* Effect.promise(async () => {
+          await NodeFSP.mkdir(NodePath.join(root, "elsewhere"));
+          await NodeFSP.rmdir(NodePath.join(root, "windsurf"));
+          await NodeFSP.symlink(NodePath.join(root, "elsewhere"), NodePath.join(root, "windsurf"));
+        });
+        const moved = yield* Effect.flip(
+          managed((d) => d.apply({ ...add, review: seen.change!.review! })),
+        );
+        expect(moved.code).toBe("changed");
+        expect(
+          yield* Effect.promise(() => NodeFSP.readdir(NodePath.join(root, "elsewhere"))),
+        ).toEqual([]);
+      }),
+  );
+  it.effect(
+    "binds a file to create to its real folder even when folders above it are missing",
+    () =>
+      Effect.gen(function* () {
+        yield* setup;
+        const notes = (yield* managed((d) => d.read())).connections.find(
+          (c) => c.name === "notes",
+        )!;
+        // The store of kept servers lives in a folder that does not exist yet.
+        const there = (name: string) => NodePath.join(root, name);
+        yield* Effect.promise(async () => {
+          await NodeFSP.mkdir(there("state-a"));
+          await NodeFSP.mkdir(there("state-b"));
+          await NodeFSP.rm(there("state"), { recursive: true, force: true });
+          await NodeFSP.symlink(there("state-a"), there("state"));
+        });
+        const disable = { action: "disable", connectionId: notes.id } as const;
+        const seen = yield* managed((d) => d.apply({ ...disable, preview: true }));
+        yield* Effect.promise(async () => {
+          await NodeFSP.rm(there("state"));
+          await NodeFSP.symlink(there("state-b"), there("state"));
+        });
+        const moved = yield* Effect.flip(
+          managed((d) => d.apply({ ...disable, review: seen.change!.review! })),
+        );
+        expect(moved.code).toBe("changed");
+        expect(yield* Effect.promise(() => NodeFSP.readdir(there("state-b")))).toEqual([]);
+      }),
+  );
+  it.effect("refuses to write over a link whose file is missing", () =>
+    Effect.gen(function* () {
+      yield* setup;
+      const link = NodePath.join(root, "windsurf", "mcp_config.json");
+      yield* Effect.promise(() => NodeFSP.symlink(NodePath.join(root, "nowhere.json"), link));
+      const refused = yield* Effect.flip(
+        managed((d) =>
+          d.apply({ action: "add", name: "s", tools: ["windsurf"], server: { command: "s-mcp" } }),
+        ),
+      );
+      expect(["write_failed", "unsupported"]).toContain(refused.code);
+      expect(yield* Effect.promise(() => NodeFSP.readlink(link))).toBe(
+        NodePath.join(root, "nowhere.json"),
+      );
+    }),
+  );
+  it.effect("refuses an add that would grow a file past the size it can read back", () =>
+    Effect.gen(function* () {
+      yield* setup;
+      const text = JSON.stringify({ pad: "x".repeat(2 * 1024 * 1024 - 60), mcpServers: {} });
+      yield* write("cursor/mcp.json", text);
+      const refused = yield* Effect.flip(
+        managed((d) =>
+          d.apply({ action: "add", name: "s", tools: ["cursor"], server: { command: "s-mcp" } }),
+        ),
+      );
+      expect(refused.code).toBe("write_failed");
+      expect(yield* readText("cursor/mcp.json")).toBe(text);
+    }),
+  );
+  it.effect("undoes a change whose backup is larger than one file may be", () =>
+    Effect.gen(function* () {
+      yield* setup;
+      const pad = "x".repeat(1200 * 1024);
+      yield* write("cursor/mcp.json", { pad, mcpServers: {} });
+      const added = yield* managed((d) =>
+        d.apply({ action: "add", name: "s", tools: ["cursor"], server: { command: "s-mcp" } }),
+      );
+      yield* managed((d) => d.apply({ action: "undo", changeId: added.change!.id! }));
+      expect((yield* readJson("cursor/mcp.json")).mcpServers).toEqual({});
+    }),
+  );
+  it.effect("refuses a web address that names no host", () =>
+    Effect.gen(function* () {
+      yield* setup;
+      const refused = yield* Effect.flip(
+        managed((d) =>
+          d.apply({ action: "add", name: "s", tools: ["cursor"], server: { url: "https://:" } }),
+        ),
+      );
+      expect(refused.code).toBe("invalid_input");
+    }),
+  );
   it.effect("edits one tool while another tool's file is too large to read", () =>
     Effect.gen(function* () {
       yield* setup;

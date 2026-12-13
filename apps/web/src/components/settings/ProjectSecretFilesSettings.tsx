@@ -41,7 +41,7 @@ export function secretFileEntries(text: string): string[] {
 }
 
 /**
- * Settings > Project: extra secret files a copy offers beside the built-in list
+ * Settings > Projects > Project: extra secret files a copy offers beside the built-in list
  * (.env, keys, credentials, .NET user secrets). Gitignore-style entries; `~/`
  * names a file or folder in the home folder. Written to every machine with a copy.
  */

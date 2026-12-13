@@ -98,7 +98,7 @@ export function describePhoneNetworkHint(hint: PhoneNetworkHint): string {
     case "tailnet":
       return "Your phone needs the Tailscale app, signed in to the same Tailscale network as this computer.";
     case "same-network":
-      return "Your phone needs to be on the same Wi-Fi as this computer. To reach it from anywhere, sign in to SpecWithCode Connect instead.";
+      return "Your phone needs to be on the same Wi-Fi as this computer. To reach it from anywhere, sign in to Persi Connect instead.";
     case "anywhere":
       return "Your phone must be able to open this address. Keep this computer awake and online.";
   }

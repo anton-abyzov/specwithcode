@@ -32,6 +32,10 @@ export function createDeviceEnvironmentAtoms<R, E>(
       label: "environment-data:device:test-host",
       tag: WS_METHODS.deviceTestHost,
     }),
+    openSetupTarget: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:device:open-setup-target",
+      tag: WS_METHODS.deviceOpenSetupTarget,
+    }),
     list: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:device:list",
       tag: WS_METHODS.deviceList,
@@ -96,4 +100,4 @@ export function deviceToolUpdatePolicy(tools: DeviceToolVersions | undefined) {
     : "Required tools are installed automatically when needed. Checking versions does not install or start anything.";
 }
 export const deviceToolUpdateOwnership =
-  "This environment's SpecWithCode server chooses device tool versions for itself and its SSH hosts. Update that server to receive newer tool versions; updating only your browser or mobile app does not update a remote server.";
+  "This environment's Persi server chooses device tool versions for itself and its SSH hosts. Update that server to receive newer tool versions; updating only your browser or mobile app does not update a remote server.";

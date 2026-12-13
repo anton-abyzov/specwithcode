@@ -4,7 +4,7 @@
  * in. One flow per server, shared by every client and connection, so a
  * reconnect or a second window sees the same code instead of starting over.
  *
- * `gitHubCredential.*`: this machine's GitHub access as SpecWithCode sees it,
+ * `gitHubCredential.*`: this machine's GitHub access as Persi sees it,
  * removing a sign-in copied here, and copying this machine's sign-in to a
  * fleet machine (GitHubCredentialCopy.ts). No result or error holds a token.
  */

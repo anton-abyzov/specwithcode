@@ -205,7 +205,7 @@ export function resetReport(
   };
 }
 
-/** The report as Markdown, for saving as a SpecWithCode report. */
+/** The report as Markdown, for saving as a Persi report. */
 export function resetReportMarkdown(
   report: ResetReport,
   labelOf: (accountKey: string) => string,

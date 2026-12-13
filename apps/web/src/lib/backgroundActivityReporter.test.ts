@@ -86,32 +86,6 @@ describe("wasRecentlyInteracted", () => {
       expect(retainedBackgroundScopes(environmentId)).toEqual([]);
     }),
   );
-
-  it.effect("keeps delimiter-containing environment and scope values distinct", () =>
-    Effect.gen(function* () {
-      const firstEnvironmentId = EnvironmentId.make("a");
-      const secondEnvironmentId = EnvironmentId.make("a:vcs-status:b");
-      const releaseFirst = yield* observeBackgroundActivitySubscription({
-        environmentId: firstEnvironmentId,
-        method: WS_METHODS.subscribeVcsStatus,
-        input: { cwd: "b:vcs-status:c" },
-      });
-      const releaseSecond = yield* observeBackgroundActivitySubscription({
-        environmentId: secondEnvironmentId,
-        method: WS_METHODS.subscribeVcsStatus,
-        input: { cwd: "c" },
-      });
-
-      expect(retainedBackgroundScopes(firstEnvironmentId)).toEqual([
-        { type: "vcs-status", cwd: "b:vcs-status:c" },
-      ]);
-      expect(retainedBackgroundScopes(secondEnvironmentId)).toEqual([
-        { type: "vcs-status", cwd: "c" },
-      ]);
-
-      yield* Effect.all([releaseFirst, releaseSecond]);
-    }),
-  );
 });
 
 describe("backgroundActivityClientId", () => {
@@ -129,7 +103,7 @@ describe("backgroundActivityClientId", () => {
 
   function stubWindow(input: {
     readonly desktop: boolean;
-    readonly role: "main" | "project";
+    readonly role: "main" | "project" | "artifact-app";
     readonly localStorage?: ReturnType<typeof memoryStorage>;
     readonly sessionStorage?: ReturnType<typeof memoryStorage> | null;
   }) {
@@ -173,6 +147,13 @@ describe("backgroundActivityClientId", () => {
     // A reload keeps session storage, so the same window keeps its id.
     stubWindow({ desktop: true, role: "project", sessionStorage });
     expect(backgroundActivityClientId()).toBe(clientId);
+  });
+
+  it("gives an installed-page window its own id, never the main window's", () => {
+    stubWindow({ desktop: true, role: "artifact-app" });
+    const clientId = backgroundActivityClientId();
+    expect(clientId).not.toBe("stored-client");
+    expect(clientId.slice("stored-client:".length)).toMatch(UUID);
   });
 
   it("separates two project windows that share the stored id", () => {

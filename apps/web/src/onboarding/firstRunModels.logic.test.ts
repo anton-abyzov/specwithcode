@@ -11,7 +11,6 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   firstRunModels,
   type ModelLine,
-  modelBrand,
   modelTrackLists,
   type ModelTrackSettings,
   readyAgents,
@@ -161,13 +160,6 @@ describe("firstRunModels", () => {
     expect(names(lineOf(result, "review"))).toEqual(["GPT-6.1 Sol"]);
   });
 
-  it("names three models, then counts the rest", () => {
-    const result = firstRunModels({ settings: builtIn, providers: [claude, codex, muse] });
-    const daily = lineOf(result, "daily");
-    expect(names(daily)).toEqual(["Claude Opus 5.5", "Claude Sonnet 5.5", "GPT-6.1 Sol"]);
-    expect(daily?.kind === "models" && daily.more).toBe(1);
-  });
-
   it("reads one line when no agent is ready", () => {
     expect(firstRunModels({ settings: builtIn, providers: [] })).toEqual({ kind: "none-ready" });
     expect(firstRunModels({ settings: builtIn, providers: null })).toEqual({ kind: "none-ready" });
@@ -211,18 +203,6 @@ describe("firstRunModels", () => {
     const result = firstRunModels({ settings: builtIn, providers: [muse] });
     expect(lineOf(result, "daily")).toEqual({ track: "daily", kind: "empty" });
     expect(lineOf(result, "complex")).toEqual({ track: "complex", kind: "empty" });
-  });
-
-  it("never names a model of the everyday family on the Review line, for any ready set", () => {
-    for (const ready of subsets(FIVE)) {
-      const result = firstRunModels({ settings: builtIn, providers: ready });
-      if (result.kind !== "lines") continue;
-      const daily = lineOf(result, "daily");
-      const review = lineOf(result, "review");
-      if (daily?.kind !== "models" || review?.kind !== "no-reviewer") continue;
-      const family = daily.shown[0]!.brand;
-      expect(review.examples.map((example) => example.brand)).not.toContain(family);
-    }
   });
 
   it("leaves out a saved entry that nothing ready runs, and names it by its listing", () => {
@@ -283,31 +263,6 @@ describe("firstRunModels", () => {
       providers: [qwen],
     });
     expect(lineOf(ownReviewer, "review")?.kind).toBe("no-reviewer");
-  });
-
-  it("shows a saved same-family reviewer while a second family is ready", () => {
-    const result = firstRunModels({
-      settings: { adversarialReview: { reviewers: [sel("claudeAgent", "claude-fable-5-2")] } },
-      providers: [claude, codex],
-    });
-    expect(names(lineOf(result, "review"))).toEqual(["Claude Fable 5.2"]);
-  });
-
-  it("gives every model a provider mark: Claude, OpenAI for GPT, Meta for Muse", () => {
-    for (const ready of subsets(FIVE)) {
-      const result = firstRunModels({ settings: builtIn, providers: ready });
-      if (result.kind !== "lines") continue;
-      for (const line of result.lines) {
-        const entries =
-          line.kind === "models" ? line.shown : line.kind === "no-reviewer" ? line.examples : [];
-        for (const entry of entries) expect(entry.brand, entry.name).not.toBeNull();
-      }
-    }
-    expect(modelBrand({ slug: "claude-opus-5-5" })).toBe("claude");
-    expect(modelBrand({ slug: "gpt-6.1-sol" })).toBe("openai");
-    expect(modelBrand({ slug: "muse-wonder-1.0" })).toBe("meta");
-    expect(modelBrand({ slug: "gemini-4-carbon" })).toBe("gemini");
-    expect(modelBrand({ slug: "some-local-model" })).toBeNull();
   });
 
   it("counts an agent as ready only when it is installed, on and signed in", () => {

@@ -61,7 +61,11 @@ export interface AntigravityTextGenerationOptions {
   ) => Effect.Effect<A, E | ProviderSetupError, R | Scope.Scope>;
 }
 
-/** Global hooks and MCP servers can run before a helper can deny a tool request. */
+/**
+ * Global hooks and MCP servers can run before a helper can deny a tool request.
+ * Both launchers read `<profile>/config`: the bundle through GEMINI_HOME, the
+ * CLI through `--gemini-dir`. The CLI creates an empty `mcp_config.json`.
+ */
 export const isAntigravityTextGenerationAvailable = Effect.fn(
   "isAntigravityTextGenerationAvailable",
 )(function* (profileDirectory: string) {
@@ -76,8 +80,12 @@ export const isAntigravityTextGenerationAvailable = Effect.fn(
     if (info.type !== "File" || info.size > 64_000n) {
       return false;
     }
-    const empty = yield* fs.readFileString(configurationPath).pipe(
-      Effect.flatMap(decodeConfiguration),
+    const contents = yield* fs
+      .readFileString(configurationPath)
+      .pipe(Effect.orElseSucceed(() => null));
+    if (contents === null) return false;
+    if (contents.trim() === "") continue;
+    const empty = yield* decodeConfiguration(contents).pipe(
       Effect.flatMap((configuration) =>
         decodeConfigurationObject(
           configuration[name === "hooks.json" ? "hooks" : "mcpServers"] ?? configuration,

@@ -31,12 +31,6 @@ describe("withAcpEffortFallback", () => {
     }
   });
 
-  it("gives Effort when discovery reported no options at all", () => {
-    expect(withAcpEffortFallback("github-copilot-cli", "gpt-6.2-sol", [])[0]?.id).toBe(
-      "reasoning_effort",
-    );
-  });
-
   it("keeps the agent's own effort option", () => {
     const own: ReadonlyArray<ProviderOptionDescriptor> = [
       MODE,

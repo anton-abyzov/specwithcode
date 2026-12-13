@@ -18,6 +18,7 @@ import * as Tracer from "effect/Tracer";
 import { clearEnvironmentRequestCooldown } from "../state/environmentHttpAuth.ts";
 import type { ConnectionCatalogEntry, ConnectionRoute } from "./catalog.ts";
 import * as Connectivity from "./connectivity.ts";
+import { withoutMachineLabelsInRelaySpans } from "./relaySpanPrivacy.ts";
 import * as ConnectionDriver from "./driver.ts";
 import {
   type ConnectionAttemptError,
@@ -58,6 +59,17 @@ export const OFFLINE_MACHINE_RETRY_MAX_DELAY_MS = 600_000;
  */
 export const RECENT_MACHINE_RETRY_MAX_DELAY_MS = 60_000;
 export const RECENT_CONNECTION_WINDOW_MS = 30 * 60_000;
+/**
+ * Cap for a machine this device had a session with in the last
+ * {@link KNOWN_CONNECTION_WINDOW_MS}, after the recent window. A home machine
+ * that slept or lost its tunnel while the owner is away comes back on its own;
+ * waiting up to ten minutes between tries left it reading offline long after
+ * it returned. Two minutes is about 30 relay requests an hour per window.
+ */
+export const KNOWN_MACHINE_RETRY_MAX_DELAY_MS = 120_000;
+export const KNOWN_CONNECTION_WINDOW_MS = 7 * 24 * 60 * 60_000;
+/** How often a live session refreshes the saved time of the last session (1517). */
+const LAST_CONNECTED_REFRESH = Duration.hours(1);
 const CONNECTION_ESTABLISHMENT_TIMEOUT = "15 seconds";
 const establishmentTimeout = Duration.fromInputUnsafe(CONNECTION_ESTABLISHMENT_TIMEOUT);
 const loopbackEstablishmentTimeout = Duration.fromInputUnsafe(
@@ -163,6 +175,15 @@ export interface EnvironmentSupervisorOptions {
     readonly activeRoute: ConnectionRoute;
     readonly reported: ReadonlyArray<{ readonly httpBaseUrl: string }>;
   }) => Effect.Effect<Option.Option<ConnectionCatalogEntry>>;
+  /**
+   * When this device last had a session with the machine, kept across app
+   * restarts: read once at start, written when a session starts or ends, so
+   * the retry cap for a machine used this week survives a relaunch (1517).
+   */
+  readonly lastConnected?: {
+    readonly read: Effect.Effect<number | null>;
+    readonly write: (at: number) => Effect.Effect<void>;
+  };
 }
 
 interface SilentRoute {
@@ -208,6 +229,9 @@ export function retryMaxDelayMs(
   if (prefersLoopback) return LOOPBACK_RETRY_MAX_DELAY_MS;
   if (sinceLastConnectedMs !== null && sinceLastConnectedMs < RECENT_CONNECTION_WINDOW_MS) {
     return RECENT_MACHINE_RETRY_MAX_DELAY_MS;
+  }
+  if (sinceLastConnectedMs !== null && sinceLastConnectedMs < KNOWN_CONNECTION_WINDOW_MS) {
+    return KNOWN_MACHINE_RETRY_MAX_DELAY_MS;
   }
   // Only the machine itself being away earns the long cap; a relay or
   // provisioning failure keeps the normal ladder so clients recover quickly.
@@ -385,6 +409,8 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
   // No network hint: setup reached past the relay, so the silence is the
   // machine's, not this device's network.
   const setupTimeoutDetail = `${target.label} did not respond during connection setup.`;
+  // Names a host reported for itself while connecting; relay spans leave them out too.
+  const preparedLabels = new Set<string>();
   yield* annotateTarget(target);
 
   const connectivity = yield* Connectivity.Connectivity;
@@ -409,6 +435,13 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
   // When this device last had a session with the machine, since when it has
   // had none while wanting one, and why the latest attempt failed. Merged into
   // every published state, so a retry cannot blank what a person reads.
+  const rememberLastConnected = (at: number) => options?.lastConnected?.write(at) ?? Effect.void;
+  // The last session from an earlier run of the app counts only toward the
+  // retry cap; what a person reads starts fresh, so a first attempt after a
+  // relaunch does not read as a reconnect.
+  const rememberedLastConnectedAt = options?.lastConnected
+    ? yield* options.lastConnected.read
+    : null;
   const reach = yield* Ref.make<ConnectionReach>({
     lastConnectedAt: null,
     lostAt: initialIntent.desired ? yield* Clock.currentTimeMillis : null,
@@ -566,6 +599,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
   ) {
     const now = yield* Clock.currentTimeMillis;
     const current = yield* Ref.updateAndGet(reach, (previous) => nextReach(previous, next, now));
+    if (next.phase === "connected") yield* rememberLastConnected(now);
     yield* SubscriptionRef.set(state, { ...next, ...current });
   });
 
@@ -589,6 +623,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
     progress: ConnectionDriver.ConnectionDriverProgress,
   ) {
     if ("prepared" in progress) {
+      preparedLabels.add(progress.prepared.label);
       yield* SubscriptionRef.set(prepared, Option.some(progress.prepared));
     }
     yield* setState(
@@ -620,8 +655,10 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
   ) => {
     const traced = Effect.gen(function* () {
       const attemptSpan = yield* Effect.currentSpan.pipe(Effect.orDie);
-      yield* annotateTarget(target);
+      // Relay spans leave the device, so they carry no machine label.
       yield* Effect.annotateCurrentSpan({
+        "environment.id": target.environmentId,
+        "environment.target.kind": target._tag,
         "connection.attempt": attempt,
         "connection.generation": generation,
         "connection.retry.failure_count": Option.match(pendingRetry, {
@@ -647,7 +684,11 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
             "connection.retry.reason": retry.reason,
           }),
         ),
-    }).pipe(withRelayClientTracing);
+    }).pipe(
+      withRelayClientTracing,
+      // Errors name the machine for the person; the relay never sees that name.
+      withoutMachineLabelsInRelaySpans(() => [target.label, ...preparedLabels]),
+    );
   };
 
   const establishTracedConnection = Effect.fnUntraced(function* (
@@ -774,7 +815,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
       case "NetworkChanged":
         return next.network === "offline" ? QUICK_CONNECTION_PROBE_TIMEOUT : undefined;
       case "Wakeup":
-        if (next.reason === "application-active") {
+        if (next.reason === "application-active" || next.reason === "desktop-window-active") {
           return CONNECTION_PROBE_TIMEOUT;
         }
         // A socket opened on the previous network may now be unroutable.
@@ -938,7 +979,25 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
             ),
           Duration.zero,
         ),
-      ).pipe(Effect.as<EstablishmentEvent>({ _tag: "TimedOut" })),
+      ).pipe(
+        Effect.andThen(
+          Effect.gen(function* () {
+            // A busy relay peer can take the whole setup budget to send its
+            // first config. Give an already open socket one more window instead
+            // of restarting the subscription. Only session.ready admits the peer.
+            const current = yield* SubscriptionRef.get(state);
+            const route = yield* SubscriptionRef.get(prepared);
+            if (
+              current.stage === "synchronizing" &&
+              Option.isSome(route) &&
+              route.value.target._tag === "RelayConnectionTarget"
+            ) {
+              yield* Effect.sleep("30 seconds");
+            }
+          }),
+        ),
+        Effect.as<EstablishmentEvent>({ _tag: "TimedOut" }),
+      ),
     ]);
 
     if (establishment._tag === "Interrupted") {
@@ -1016,6 +1075,16 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
     if (options?.learnRoutes !== undefined) {
       yield* learnRoutesFrom(options.learnRoutes, active.lease).pipe(Effect.forkScoped);
     }
+    if (options?.lastConnected !== undefined) {
+      // Kept fresh while the session lasts: closing the app can skip the write
+      // at its end, and a session older than the window would lose the cap.
+      yield* Effect.sleep(LAST_CONNECTED_REFRESH).pipe(
+        Effect.andThen(Clock.currentTimeMillis),
+        Effect.flatMap(rememberLastConnected),
+        Effect.forever,
+        Effect.forkScoped,
+      );
+    }
     yield* setState({
       desired: true,
       network: currentIntent.network,
@@ -1049,6 +1118,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
       lastConnectedAt: endedAt,
       lostAt: endedAt,
     }));
+    yield* rememberLastConnected(endedAt);
     if (Exit.isSuccess(connectedExit)) {
       return {
         _tag: "Interrupted",
@@ -1228,7 +1298,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
       }
 
       failureCount += 1;
-      const lastConnectedAt = (yield* Ref.get(reach)).lastConnectedAt;
+      const lastConnectedAt = (yield* Ref.get(reach)).lastConnectedAt ?? rememberedLastConnectedAt;
       // A device waiting for approval asks again on a steady beat, so it gets
       // in within seconds of the owner typing its code (1327).
       const waitingForApproval =

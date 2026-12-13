@@ -9,6 +9,7 @@ import type {
 } from "@specweave-studio/contracts";
 import * as Arr from "effect/Array";
 import * as Result from "effect/Result";
+import { shortName } from "./shortName.ts";
 import { detectSourceControlProviderFromRemoteUrl } from "./sourceControl.ts";
 
 export const WORKTREE_BRANCH_PREFIX = "specweave-studio";
@@ -46,10 +47,28 @@ export function sanitizeBranchFragment(raw: string): string {
   return branchFragment.length > 0 ? branchFragment : "update";
 }
 
+/** A semantic prefix the model may put first: one short word such as `feat` or `fix`. */
+const SEMANTIC_PREFIX = /^[a-z]{1,12}$/;
+
+/**
+ * The descriptive part of a generated branch follows the short-name rule (5
+ * words, 40 characters, hyphens only); a one-word semantic prefix (`feat/`)
+ * and the configured static prefix sit outside it. Any other slashes and
+ * underscores count as word breaks, so no part of the name escapes the cap.
+ */
+function capGeneratedBranch(branch: string): string {
+  const segments = branch.split("/");
+  const prefix = segments.length > 1 && SEMANTIC_PREFIX.test(segments[0]!) ? segments[0]! : null;
+  const rest = (prefix === null ? segments : segments.slice(1)).join("-");
+  const descriptive = shortName(rest, { from: "name" });
+  if (descriptive.length === 0) return branch;
+  return prefix === null ? descriptive : `${prefix}/${descriptive}`;
+}
+
 /** Custom naming preserves the model's complete ref; Git validates it on rename. */
 export function formatGeneratedBranchName(raw: string, naming?: BranchNamingOptions): string {
   if (naming?.mode === "custom") return raw.trim();
-  const branch = sanitizeBranchFragment(raw);
+  const branch = capGeneratedBranch(sanitizeBranchFragment(raw));
   if (naming?.mode !== "static") return branch;
   const prefix = naming.prefix
     .split("/")
@@ -166,11 +185,36 @@ function azureDevOpsRepositoryKey(host: string, segments: ReadonlyArray<string>)
 }
 
 /**
- * Normalize a git remote URL into a stable comparison key.
+ * A `scheme://` remote without what it carries as a login: the password always, the user
+ * unless the scheme is SSH (where it is the account name, part of the address), and any
+ * query or fragment. Git's `transport::address` form is cleaned the same way on its address.
+ * A `file://` path keeps every character, since `?` and `#` are part of a file name there.
+ * Other spellings (scp-style, paths) are returned as they are.
+ */
+export function withoutRemoteUrlLogin(url: string): string {
+  const helper = /^([a-z][a-z0-9+.-]*)::/i.exec(url);
+  if (helper !== null) return `${helper[0]}${withoutRemoteUrlLogin(url.slice(helper[0].length))}`;
+  const scheme = /^([a-z][a-z0-9+.-]*):\/\//i.exec(url);
+  if (scheme === null) return url;
+  const rest = url.slice(scheme[0].length);
+  const authorityEnd = rest.search(/[/?#]/);
+  const authority = authorityEnd === -1 ? rest : rest.slice(0, authorityEnd);
+  const afterAuthority = authorityEnd === -1 ? "" : rest.slice(authorityEnd);
+  const queryStart = /^file$/i.test(scheme[1] ?? "") ? -1 : afterAuthority.search(/[?#]/);
+  const path = queryStart === -1 ? afterAuthority : afterAuthority.slice(0, queryStart);
+  const at = authority.lastIndexOf("@");
+  const host = authority.slice(at + 1);
+  const user = at === -1 ? "" : (authority.slice(0, at).split(":")[0] ?? "");
+  const keepUser = user !== "" && /ssh/i.test(scheme[1] ?? "");
+  return `${scheme[0]}${keepUser ? `${user}@` : ""}${host}${path}`;
+}
+
+/**
+ * Normalize a git remote URL into a stable comparison key. The key reaches clients and is
+ * stored, so it never carries a remote's login.
  */
 export function normalizeGitRemoteUrl(value: string): string {
-  const normalized = value
-    .trim()
+  const normalized = withoutRemoteUrlLogin(value.trim())
     .replace(/\/+$/g, "")
     .replace(/\.git$/i, "")
     .toLowerCase();

@@ -5,6 +5,10 @@ import type {
   RunId,
 } from "@specweave-studio/contracts";
 import { backgroundWorkHoldsCompletion } from "@specweave-studio/shared/orchestrationV2PendingBackgroundWork";
+import {
+  threadPullRequestsOf,
+  visibleThreadPullRequests,
+} from "@specweave-studio/shared/threadPullRequests";
 import { latestExecutedRun } from "@specweave-studio/shared/orchestrationV2ThreadError";
 
 /**
@@ -46,6 +50,9 @@ export function deferredResolutionBlocked(projection: ResolutionProjection, runI
     thread.pinnedAt != null ||
     thread.autoSettleDisabledAt != null ||
     thread.movedTo != null ||
+    visibleThreadPullRequests(threadPullRequestsOf(thread)).some(
+      (link) => link.watch !== undefined,
+    ) ||
     runtimeRequests.some((request) => request.status === "pending") ||
     turnItems.some(
       (item) =>

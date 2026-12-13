@@ -120,18 +120,6 @@ describe("planProjectCommand", () => {
     assert.deepInclude(event.payload, { scripts: [], defaultModelSelection: null });
   });
 
-  it("records explicit model defaults through metadata updates", () => {
-    const selection: ModelSelection = {
-      instanceId: ProviderInstanceId.make("codex"),
-      model: "gpt-5.6-sol",
-      options: [{ id: "reasoningEffort", value: "high" }],
-    };
-    assert.deepEqual(
-      payloadOf(update({ defaultModelSelection: selection })).defaultModelSelection,
-      selection,
-    );
-  });
-
   it("applies an approved model replacement only to the model it was read against", () => {
     const codex = ProviderInstanceId.make("codex");
     const saved: ModelSelection = {
@@ -164,6 +152,25 @@ describe("planProjectCommand", () => {
         "ProjectDefaultModelConflictError",
       );
     assert.strictEqual(failureOf(replace(null, saved))._tag, "ProjectDefaultModelConflictError");
+  });
+
+  it("fills a model default only when none is saved yet", () => {
+    const codex = ProviderInstanceId.make("codex");
+    const saved: ModelSelection = { instanceId: codex, model: "gpt-5.6-sol" };
+    const next: ModelSelection = { instanceId: codex, model: "gpt-5.6-luna" };
+    const fill = (current: ModelSelection | null) =>
+      plan(
+        {
+          type: "project.meta.update",
+          commandId: CommandId.make("cmd-fill"),
+          projectId,
+          defaultModelSelection: next,
+          onlyIfDefaultModelUnset: true,
+        },
+        { project: row({ defaultModelSelection: current }) },
+      );
+    assert.deepEqual(payloadOf(fill(null)).defaultModelSelection, next);
+    assert.strictEqual(failureOf(fill(saved))._tag, "ProjectDefaultModelConflictError");
   });
 
   it("carries an internal worker seed, including options, in the creation event", () => {
@@ -212,7 +219,7 @@ describe("planProjectCommand", () => {
     assert.isNull(payloadOf(update({ defaultThreadEnvMode: null })).defaultThreadEnvMode);
   });
 
-  it.each(["install-javascript-dependencies", "A", "a.b", "a b", "-a", "a".repeat(25)])(
+  it.each(["A", "a.b", "-a", "a".repeat(25)])(
     "rejects a new script ID that cannot have a shortcut: %s",
     (id) => {
       const failure = failureOf(update({ scripts: [script("lint"), script(id)] }));

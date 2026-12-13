@@ -20,7 +20,7 @@ import { usePrimaryEnvironment, usePullRequestsSupported } from "../../state/env
 import { primaryServerKeybindingsAtom } from "../../state/server";
 import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
 import { readPullRequestListPreferences } from "../pullRequest/pullRequestListPreferences";
-import { AddDeviceDialog } from "../settings/AddDeviceDialog";
+import { FeatureSlot, lazyFeature } from "../LazyFeature";
 import {
   Menu,
   MenuGroup,
@@ -54,6 +54,7 @@ export function AccountMenuView({
   machine,
   connect,
   usageShortcut,
+  machinesShortcut = null,
   pullRequestsSupported,
   onNavigate,
   onOpenPullRequests,
@@ -63,6 +64,8 @@ export function AccountMenuView({
   readonly machine: string;
   readonly connect: ConnectAccountActions | null;
   readonly usageShortcut: string | null;
+  /** The `machines.open` shortcut label, shown beside "Machines and connections". */
+  readonly machinesShortcut?: string | null;
   readonly pullRequestsSupported: boolean;
   readonly onNavigate: (to: AccountMenuDestination) => void;
   readonly onOpenPullRequests: () => void;
@@ -165,6 +168,7 @@ export function AccountMenuView({
             <MenuItem onClick={() => onNavigate("/settings/connections")}>
               <NetworkIcon />
               Machines and connections
+              {machinesShortcut ? <MenuShortcut>{machinesShortcut}</MenuShortcut> : null}
             </MenuItem>
           </MenuGroup>
           {signedIn && connect ? (
@@ -190,12 +194,17 @@ export function AccountMenuView({
   );
 }
 
+// The add dialog (pairing codes, machine setup) loads when it is first asked for.
+const AddDeviceDialog = lazyFeature(() =>
+  import("../settings/AddDeviceDialog").then((module) => module.AddDeviceDialog),
+);
+
 /**
  * One account button in place of the footer's row of icons, like Claude's:
  * Settings, Usage and Pull Requests live in its menu, along with the add
  * dialog for a phone or a computer and the way to Settings > Machines. On Settings, Usage or
  * Pull Requests it shrinks to its avatar beside the Back button. `connect` is
- * null in builds without SpecWithCode Connect.
+ * null in builds without Persi Connect.
  */
 export function AccountMenu({
   compact,
@@ -224,8 +233,11 @@ export function AccountMenu({
 
   // Adding opens a dialog over the current screen; Settings > Machines is the list.
   const [adding, setAdding] = useState(false);
+  // The dialog mounts on its first open and stays, so closing it still animates.
+  const [addMounted, setAddMounted] = useState(false);
   const addDeviceOrMachine = useCallback(() => {
     if (isMobile) setOpenMobile(false);
+    setAddMounted(true);
     setAdding(true);
   }, [isMobile, setOpenMobile]);
   const showFallback = useCallback(
@@ -240,17 +252,26 @@ export function AccountMenu({
         machine={primary?.label ?? "This machine"}
         connect={connect}
         usageShortcut={shortcutLabelForCommand(keybindings, "usage.open")}
+        machinesShortcut={shortcutLabelForCommand(keybindings, "machines.open")}
         pullRequestsSupported={pullRequestsSupported}
         onNavigate={go}
         onOpenPullRequests={openPullRequests}
         onAddDevice={addDeviceOrMachine}
       />
-      <AddDeviceDialog
-        environmentId={primary?.environmentId ?? null}
-        open={adding}
-        onOpenChange={setAdding}
-        onShowFallback={showFallback}
-      />
+      {addMounted ? (
+        <FeatureSlot
+          feature={AddDeviceDialog}
+          placement="overlay"
+          onDismiss={() => setAdding(false)}
+        >
+          <AddDeviceDialog
+            environmentId={primary?.environmentId ?? null}
+            open={adding}
+            onOpenChange={setAdding}
+            onShowFallback={showFallback}
+          />
+        </FeatureSlot>
+      ) : null}
     </>
   );
 }

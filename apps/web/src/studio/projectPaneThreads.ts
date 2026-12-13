@@ -2,11 +2,12 @@
  * Agent-owned workers open beside their project coordinator. Independent chats
  * retain their full page even when they use the same folder.
  */
+import { boardFilterSearch, type BoardFilterSearch } from "./boardFilterSearch";
 import { ThreadId } from "@specweave-studio/contracts";
 import type { EnvironmentThreadShell } from "@specweave-studio/client-runtime/state/shell";
 
 import { isOrchestratorThreadId, projectCoordinatorRole } from "./projectCoordinatorThreads";
-import { PROJECT_PANE_TABS, type ProjectPaneTab } from "./projectPaneModel";
+import { projectPaneTabOf, type ProjectPaneTab } from "./projectPaneModel";
 
 type PaneShell = Pick<
   EnvironmentThreadShell,
@@ -176,7 +177,7 @@ export function paneSelectionCorrection(
 }
 
 /** `?thread=<id>` on /projects/$projectKey names the thread open in the right panel. */
-export interface ProjectWorkspaceSearch {
+export interface ProjectWorkspaceSearch extends BoardFilterSearch {
   /** Sidebar return, validated before showing a remembered worker. */
   readonly restoreThread?: boolean;
   readonly thread?: ThreadId;
@@ -185,7 +186,7 @@ export interface ProjectWorkspaceSearch {
   readonly checkout?: string;
   /**
    * A one-shot request to open the right panel on a tab, as the Share dialog's
-   * owner chip asks for `designs`. The page takes it once and drops it.
+   * owner chip asks for `artifacts`. The page takes it once and drops it.
    */
   readonly pane?: ProjectPaneTab;
   /**
@@ -193,6 +194,31 @@ export interface ProjectWorkspaceSearch {
    * stays in the URL, so back closes the view and a link can open it.
    */
   readonly increment?: string;
+  /**
+   * A one-shot request to make a new artifact and open it, as the whiteboard
+   * shortcut asks for `whiteboard`. The page takes it once and drops it.
+   */
+  readonly new?: "whiteboard";
+  /**
+   * A one-shot request to open a whiteboard of the project by its
+   * project-relative path, as the whiteboard picker asks. Taken once and dropped.
+   */
+  readonly open?: string;
+}
+
+/** A project-relative `.excalidraw` path, with no way out of the project. */
+export function safeWhiteboardPath(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const path = value;
+  if (path.length === 0 || path.length > 1024 || !path.toLowerCase().endsWith(".excalidraw")) {
+    return null;
+  }
+  if (path.startsWith("/") || path.includes("\\") || /^[A-Za-z]:/.test(path)) return null;
+  if (path.split("/").some((part) => part === "" || part === "." || part === "..")) return null;
+  if ([...path].some((char) => char.charCodeAt(0) < 0x20 || char.charCodeAt(0) === 0x7f)) {
+    return null;
+  }
+  return path;
 }
 
 /** An increment folder name: its number, then words joined by hyphens. Nothing else reaches the server. */
@@ -214,17 +240,27 @@ export function parseProjectWorkspaceSearch(raw: Record<string, unknown>): Proje
   const thread = valid(raw.thread, MAX_THREAD_ID_LENGTH);
   const checkout = valid(raw.checkout, 1024);
   const threadEnvironment = valid(raw.threadEnvironment, 512);
-  const pane = PROJECT_PANE_TABS.find((tab) => tab === raw.pane);
+  const pane = projectPaneTabOf(raw.pane);
   const named = valid(raw.increment, MAX_INCREMENT_ID_LENGTH);
   const increment = named && INCREMENT_FOLDER.test(named) ? named : null;
+  // A whiteboard opens over the page, and a later change of the page's thread closes it. So with
+  // one asked for, nothing else in the link may clear the thread: a tab (`pane`) is dropped, and
+  // an increment, which takes the panel, comes without a thread.
+  const create = raw.new === "whiteboard";
+  const open = safeWhiteboardPath(raw.open);
+  const whiteboard = create || open !== null;
+  const panelThread = whiteboard && increment ? null : thread;
   return {
-    ...(thread && raw.restoreThread === true ? { restoreThread: true } : {}),
-    ...(thread
-      ? { thread: ThreadId.make(thread), ...(threadEnvironment ? { threadEnvironment } : {}) }
+    ...boardFilterSearch(raw),
+    ...(panelThread && raw.restoreThread === true ? { restoreThread: true } : {}),
+    ...(panelThread
+      ? { thread: ThreadId.make(panelThread), ...(threadEnvironment ? { threadEnvironment } : {}) }
       : {}),
     ...(checkout && checkout.includes(":") ? { checkout } : {}),
-    ...(pane ? { pane } : {}),
+    ...(pane && !whiteboard ? { pane } : {}),
     ...(increment ? { increment } : {}),
+    ...(create ? { new: "whiteboard" as const } : {}),
+    ...(open !== null ? { open } : {}),
   };
 }
 
@@ -233,8 +269,10 @@ export function projectWorkspaceSearch(
   thread: ThreadId | null,
   checkout?: string | null,
   threadEnvironment?: string | null,
+  filters: BoardFilterSearch = {},
 ): ProjectWorkspaceSearch {
   return {
+    ...boardFilterSearch(filters),
     ...(thread === null ? {} : { thread, ...(threadEnvironment ? { threadEnvironment } : {}) }),
     ...(checkout ? { checkout } : {}),
   };
@@ -242,16 +280,23 @@ export function projectWorkspaceSearch(
 
 /**
  * The search a project page keeps when its key is replaced by the project's
- * current one: the same thread, checkout and open increment, so a link made
- * under the old key still lands where it pointed.
+ * current one: the same thread, checkout, open increment and whiteboard request, so a
+ * link made under the old key still lands where it pointed.
  */
 export function projectKeyMoveSearch(search: {
   readonly [Key in keyof ProjectWorkspaceSearch]?: ProjectWorkspaceSearch[Key] | undefined;
 }): ProjectWorkspaceSearch {
   return {
-    ...projectWorkspaceSearch(search.thread ?? null, search.checkout, search.threadEnvironment),
+    ...projectWorkspaceSearch(
+      search.thread ?? null,
+      search.checkout,
+      search.threadEnvironment,
+      search,
+    ),
     ...(search.restoreThread ? { restoreThread: true } : {}),
     ...(search.increment ? { increment: search.increment } : {}),
+    ...(search.new ? { new: search.new } : {}),
+    ...(search.open ? { open: search.open } : {}),
   };
 }
 

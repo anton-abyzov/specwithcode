@@ -3,9 +3,19 @@
  * machine reads it: usage, the grant's accounts, and which models are billed
  * per token or held back from automatic starts.
  */
-import type { OrchestratorMcpMachineProvider, ServerProvider } from "@specweave-studio/contracts";
+import {
+  ModelSelection,
+  type OrchestratorMcpMachineProvider,
+  OrchestrationV2RunStatus,
+  ProjectId,
+  RunId,
+  type ServerProvider,
+  ThreadId,
+} from "@specweave-studio/contracts";
 import { isPaidModel } from "@specweave-studio/shared/modelBilling";
 import { isHeldSource } from "@specweave-studio/shared/modelTracks";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -92,3 +102,35 @@ export const readProviders = (
         } as unknown as OrchestratorMcpMachineProvider,
       ];
     });
+
+const RemoteLaunchAnswer = Schema.Struct({
+  threadId: ThreadId,
+  projectId: ProjectId,
+  modelSelection: ModelSelection,
+  runId: Schema.NullOr(RunId),
+  status: Schema.NullOr(OrchestrationV2RunStatus),
+});
+const decodeLaunchAnswer = Schema.decodeUnknownOption(RemoteLaunchAnswer);
+export const decodeRunStatus = Schema.decodeUnknownOption(OrchestrationV2RunStatus);
+export const decodeModelSelection = Schema.decodeUnknownOption(ModelSelection);
+const decodeThreadId = Schema.decodeUnknownOption(ThreadId);
+const decodeRunId = Schema.decodeUnknownOption(RunId);
+const decodeProjectId = Schema.decodeUnknownOption(ProjectId);
+
+/**
+ * The thread id is all a launch answer must carry: a machine on another
+ * version may send a status or model shape this one cannot read, and the
+ * thread it started there is followed all the same.
+ */
+export const readLaunchAnswer = (value: unknown) => {
+  const full = decodeLaunchAnswer(value);
+  if (Option.isSome(full)) return full;
+  if (!isRecord(value)) return Option.none();
+  return Option.map(decodeThreadId(value.threadId), (threadId) => ({
+    threadId,
+    projectId: Option.getOrUndefined(decodeProjectId(value.projectId)),
+    runId: Option.getOrNull(decodeRunId(value.runId)),
+    status: Option.getOrNull(decodeRunStatus(value.status)),
+    modelSelection: Option.getOrUndefined(decodeModelSelection(value.modelSelection)),
+  }));
+};

@@ -18,4 +18,17 @@ export const providerSignInPt: PhraseCatalog = {
   "Installed on {environmentLabel}. Google refused this account for Gemini CLI.":
     "Instalado em {environmentLabel}. O Google recusou esta conta para o Gemini CLI.",
   "Use an API key": "Usar uma chave de API",
+  "The check did not finish. Try again in a moment.":
+    "A verificação não terminou. Tente novamente em instantes.",
+  "Check status": "Verificar estado",
+  "Could not check the sign-in. Try again.": "Não foi possível verificar o login. Tente novamente.",
+  "Checked: signed in.": "Verificado: conectado.",
+  "Checked: sign-in failed.": "Verificado: o login falhou.",
+  "Checked: sign-in could not be verified.": "Verificado: não foi possível confirmar o login.",
+  "Checked: not signed in yet.": "Verificado: ainda não conectado.",
+  "Check {account} sign-in": "Verificar login do {account}",
+  "Check sign-in": "Verificar login",
+  "Checking your {account} sign-in on {environmentLabel}…":
+    "Verificando seu login do {account} em {environmentLabel}…",
+  "Checking the sign-in on {environmentLabel}…": "Verificando o login em {environmentLabel}…",
 };

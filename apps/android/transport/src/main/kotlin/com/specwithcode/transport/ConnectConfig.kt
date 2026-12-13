@@ -3,7 +3,7 @@ package com.specwithcode.transport
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 /**
- * Public settings for SpecWithCode Connect. A build without its own values uses the hosted
+ * Public settings for Persi Connect. A build without its own values uses the hosted
  * service, so no build lands on pairing with no way to sign in.
  */
 data class ConnectConfig(

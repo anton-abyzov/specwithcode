@@ -4,6 +4,8 @@ import { DESKTOP_FEEDBACK_ACTIONS } from "@specweave-studio/contracts";
 import { useSettingsOriginTracker } from "./settings/useSettingsOriginTracker";
 import * as Schema from "effect/Schema";
 import {
+  lazy,
+  Suspense,
   useEffect,
   useState,
   useSyncExternalStore,
@@ -38,11 +40,13 @@ import {
   usePanelAnimationSettings,
   usePanelNavigationSuppression,
 } from "../panelAnimations";
-import LegacyThreadSidebar from "./LegacySidebar";
 import { useThreadVisitedMigration } from "../hooks/useThreadVisitedMigration";
-import ThreadSidebar from "./Sidebar";
-import { ViewerOverlayHost, ViewerOverlayRouteGuard } from "./ViewerOverlayHost";
+const LegacyThreadSidebar = lazy(() => import("./LegacySidebar"));
+const ThreadSidebar = lazy(() => import("./Sidebar"));
+import { DeferredViewerOverlayHost } from "./DeferredViewerOverlayHost";
+import { ViewerOverlayRouteGuard } from "./ViewerOverlayRouteGuard";
 import { LowDiskSpaceBanner } from "./LowDiskSpaceBanner";
+import { NextNeedsYouShortcut } from "./NextNeedsYouShortcut";
 import StudioSidebar from "./studio/shell/StudioSidebar";
 import { UnreachableHostsProvider } from "../studio/unreachableHosts";
 import { SidebarBrandWidthProbe } from "./sidebar/SidebarChrome";
@@ -52,6 +56,7 @@ import { useProjects } from "../state/entities";
 import { useOpenFeedback } from "./github/SendFeedback";
 import type { FeedbackKind } from "./github/feedback";
 import { FolderCopyWatchers } from "./studio/FolderCopyWatchers";
+import { onDesktopMenuAction } from "./studio/guidedTour/desktopMenuActions";
 import {
   clampThreadSidebarWidth,
   resolveInitialThreadSidebarWidth,
@@ -69,6 +74,7 @@ import {
   useSidebarVisibility,
 } from "./ui/sidebar";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "./ui/tooltip";
+import { parseQuickAskOpenAction } from "./quickAsk/quickAsk.logic";
 
 const MACOS_TRAFFIC_LIGHTS_LEFT_INSET = "var(--desktop-window-controls-inset, 90px)";
 
@@ -297,17 +303,21 @@ export function AppSidebarLayout({ children }: { children: ReactNode }) {
 
   const openFeedback = useOpenFeedback();
   useEffect(() => {
-    const onMenuAction = window.desktopBridge?.onMenuAction;
-    if (typeof onMenuAction !== "function") {
-      return;
-    }
-
-    const unsubscribe = onMenuAction((action) => {
+    const unsubscribe = onDesktopMenuAction(window.desktopBridge, (action) => {
       if (action === "open-settings") {
         const isSettingsRoute = /^\/settings(\/|$)/.test(pathname);
         if (!isSettingsRoute) {
           void navigate({ to: "/settings" });
         }
+      }
+      // A setup notice from screen sharing (1519): its section, on this machine's page.
+      if (action === "open-screen-share-settings") {
+        void navigate({ to: "/settings/machines", hash: "screen-sharing" });
+      }
+      // "Open in Persi" from the quick pop-up (1678): its conversation, here.
+      const quickAsk = parseQuickAskOpenAction(action);
+      if (quickAsk) {
+        void navigate({ to: "/$environmentId/$threadId", params: quickAsk });
       }
       const feedbackKind = (Object.keys(DESKTOP_FEEDBACK_ACTIONS) as FeedbackKind[]).find(
         (kind) => DESKTOP_FEEDBACK_ACTIONS[kind] === action,
@@ -349,9 +359,13 @@ export function AppSidebarLayout({ children }: { children: ReactNode }) {
           >
             {/* Settings opens as a sheet over the app, so the app sidebar stays. */}
             {legacySidebarEnabled ? (
-              <LegacyThreadSidebar />
+              <Suspense fallback={null}>
+                <LegacyThreadSidebar />
+              </Suspense>
             ) : inboxSidebarEnabled ? (
-              <ThreadSidebar />
+              <Suspense fallback={null}>
+                <ThreadSidebar />
+              </Suspense>
             ) : (
               <StudioSidebar />
             )}
@@ -361,9 +375,10 @@ export function AppSidebarLayout({ children }: { children: ReactNode }) {
           <SidebarControl />
           <LowDiskSpaceBanner />
           <FolderCopyWatchers />
-          <ViewerOverlayHost />
+          <DeferredViewerOverlayHost />
           <ViewerOverlayRouteGuard />
           <NavigationHistoryShortcuts />
+          <NextNeedsYouShortcut />
           <MainAppLocationTracker />
         </SidebarProvider>
       </PanelAnimationSuppressionProvider>

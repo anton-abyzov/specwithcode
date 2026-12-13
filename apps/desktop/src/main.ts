@@ -49,12 +49,15 @@ import * as DesktopNetworkInterfaces from "./backend/DesktopNetworkInterfaces.ts
 import * as DesktopEnvironment from "./app/DesktopEnvironment.ts";
 import * as DesktopLifecycle from "./app/DesktopLifecycle.ts";
 import * as DesktopLinuxUrlHandler from "./app/DesktopLinuxUrlHandler.ts";
+import * as DesktopLooseFileGrant from "./app/DesktopLooseFileGrant.ts";
+import * as DesktopOpenFile from "./app/DesktopOpenFile.ts";
 import * as DesktopShutdown from "./app/DesktopShutdown.ts";
 import * as DesktopObservability from "./app/DesktopObservability.ts";
 import * as DesktopServerExposure from "./backend/DesktopServerExposure.ts";
 import * as DesktopClientSettings from "./settings/DesktopClientSettings.ts";
 import * as DesktopSavedEnvironments from "./settings/DesktopSavedEnvironments.ts";
 import * as DesktopSnapShot from "./snapShot/DesktopSnapShot.ts";
+import * as QuickEntry from "./quickEntry/QuickEntryWindow.ts";
 import * as DesktopAppSettings from "./settings/DesktopAppSettings.ts";
 import * as DesktopPreReadyFileSystem from "./app/DesktopPreReadyFileSystem.ts";
 import * as DesktopPreReadyPlatform from "./app/DesktopPreReadyPlatform.ts";
@@ -77,12 +80,32 @@ import * as DesktopWindow from "./window/DesktopWindow.ts";
 import * as DesktopWslBackend from "./wsl/DesktopWslBackend.ts";
 import * as DesktopWslEnvironment from "./wsl/DesktopWslEnvironment.ts";
 import * as DesktopWslServerTree from "./wsl/DesktopWslServerTree.ts";
+import * as ArtifactAppGrants from "./artifactApps/ArtifactAppGrants.ts";
+import * as ArtifactAppIconFiles from "./artifactApps/ArtifactAppIconFiles.ts";
+import * as ArtifactAppInstaller from "./artifactApps/ArtifactAppInstaller.ts";
+import * as ArtifactAppPowerService from "./artifactApps/ArtifactAppPowerService.ts";
+import * as ArtifactAppPowersHost from "./artifactApps/ArtifactAppPowersHost.ts";
+import * as ArtifactAppRecords from "./artifactApps/ArtifactAppRecords.ts";
+import * as ArtifactAppRouting from "./artifactApps/ArtifactAppRouting.ts";
+import * as ArtifactAppShimRecords from "./artifactApps/ArtifactAppShimRecords.ts";
+import * as ArtifactAppShims from "./artifactApps/ArtifactAppShims.ts";
+import * as ArtifactAppWindows from "./artifactApps/ArtifactAppWindows.ts";
 
 import { configureDesktopOffscreenTest } from "./electron/DesktopOffscreen.ts";
 import { installDesktopProcessErrorGuards } from "./electron/DesktopProcessErrorGuard.ts";
 
+// Older desktops may launch this executable as a standalone pairing CLI.
+// Fail before starting a window or attempting another local service attach.
+if (process.argv[1] === "pair" && process.argv.includes("--base-dir")) {
+  Electron.app.exit(1);
+}
+
 configureDesktopOffscreenTest();
 installDesktopProcessErrorGuards();
+// Before anything yields: the open-url that launched the app is dropped unless someone listens.
+const earlyArtifactAppLaunches = ArtifactAppRouting.bufferEarlyArtifactAppLaunches(Electron.app);
+// The same for a board opened from Finder: macOS sends `open-file` before the app is ready.
+const earlyOpenFiles = DesktopOpenFile.bufferEarlyOpenFiles(Electron.app);
 
 if (process.argv.includes("--version")) {
   try {
@@ -199,6 +222,8 @@ const layerDesktopSnapShot = DesktopSnapShot.layer.pipe(
   Layer.provideMerge(layerDesktopWindow),
   Layer.provideMerge(layerDesktopFoundation),
 );
+// The quick pop-up: its own window and shortcut, beside capture.
+const layerDesktopQuickEntry = QuickEntry.layer.pipe(Layer.provideMerge(layerDesktopSnapShot));
 const layerDesktopAppActivation = DesktopAppActivation.layer.pipe(
   Layer.provide(layerDesktopWindow),
 );
@@ -235,15 +260,74 @@ const layerDesktopLocalEnvironmentAuth = DesktopLocalEnvironmentAuth.layer.pipe(
   Layer.provideMerge(layerDesktopLocalService),
 );
 
+// Installed pages. One record store for the process: each built store has its own write lock.
+const layerArtifactAppRecords = Layer.unwrap(
+  Effect.gen(function* () {
+    const environment = yield* DesktopEnvironment.DesktopEnvironment;
+    // Beside desktop-settings.json and the other desktop stores.
+    return ArtifactAppRecords.layer(
+      environment.path.join(environment.stateDir, ArtifactAppRecords.ARTIFACT_APPS_RECORD_FILE),
+    );
+  }),
+);
+
+// The person's answers about a page's desktop powers, beside the record of installs.
+const layerArtifactAppGrants = Layer.unwrap(
+  Effect.gen(function* () {
+    const environment = yield* DesktopEnvironment.DesktopEnvironment;
+    return ArtifactAppGrants.layer(
+      environment.path.join(environment.stateDir, ArtifactAppGrants.ARTIFACT_APP_GRANTS_FILE),
+    );
+  }),
+);
+
+// What the shell keeps about macOS shim launchers (their code hashes) and the pages to reopen.
+const layerArtifactAppShimRecords = Layer.unwrap(
+  Effect.gen(function* () {
+    const environment = yield* DesktopEnvironment.DesktopEnvironment;
+    return ArtifactAppShimRecords.layer(environment.stateDir);
+  }),
+);
+
+// Each installed page's own icon, drawn once and kept beside the shim records.
+const layerArtifactAppIconFiles = Layer.unwrap(
+  Effect.gen(function* () {
+    const environment = yield* DesktopEnvironment.DesktopEnvironment;
+    return ArtifactAppIconFiles.layer(environment.stateDir, NodeOS.release()).pipe(
+      Layer.provide(ArtifactAppPowersHost.layerElectron),
+    );
+  }),
+);
+
+const layerArtifactApps = Layer.mergeAll(
+  ArtifactAppShims.layer.pipe(Layer.provide(ArtifactAppShims.layerElectronShimServer)),
+  ArtifactAppPowerService.layer.pipe(Layer.provide(ArtifactAppPowersHost.layerElectron)),
+  ArtifactAppRouting.layer(earlyArtifactAppLaunches),
+).pipe(
+  // One installer: the shim server checks shims against the launchers it wrote.
+  Layer.provideMerge(ArtifactAppInstaller.layer),
+  Layer.provideMerge(layerArtifactAppIconFiles),
+  // One host for all: the consent dialog uses the install confirmation's dialog seam.
+  Layer.provide(ArtifactAppInstaller.layerElectronHost),
+  Layer.provideMerge(ArtifactAppWindows.layer),
+  Layer.provideMerge(layerArtifactAppGrants),
+  Layer.provideMerge(layerArtifactAppShimRecords),
+  Layer.provideMerge(layerArtifactAppRecords),
+);
+
 const layerDesktopApplication = Layer.mergeAll(
   DesktopLifecycle.layer,
   layerDesktopAppActivation,
   DesktopApplicationMenu.layer,
   DesktopLinuxUrlHandler.layer,
+  DesktopOpenFile.layer(earlyOpenFiles),
+  // Asks this machine's server for a one-file grant on a board Finder opened (1728).
+  DesktopLooseFileGrant.layer,
   DesktopShellEnvironment.layer,
   layerDesktopSsh,
+  layerArtifactApps,
 ).pipe(
-  Layer.provideMerge(layerDesktopSnapShot),
+  Layer.provideMerge(layerDesktopQuickEntry),
   Layer.provideMerge(DesktopUpdates.layer),
   Layer.provideMerge(layerDesktopWslBackend),
   Layer.provideMerge(layerDesktopLocalEnvironmentAuth),

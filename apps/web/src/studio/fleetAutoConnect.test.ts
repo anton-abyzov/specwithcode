@@ -66,7 +66,7 @@ describe("automatic private machine connection", () => {
     ).toEqual(["m1", "m3"]);
   });
 
-  it("waits for the tailnet before pairing a machine that has only a SpecWithCode Connect address", () => {
+  it("waits for the tailnet before pairing a machine that has only a Persi Connect address", () => {
     const connectOnly: StudioFleetSnapshot = {
       ...snapshot,
       machines: snapshot.machines.map((entry) =>

@@ -14,8 +14,7 @@ vi.mock("~/components/ChatMarkdown", () => ({
   default: (props: { text: string }) => <div data-testid="markdown-body">{props.text}</div>,
 }));
 
-const { OverviewReadmeView, README_PLACEHOLDER, README_TOO_LONG, splitTitle } =
-  await import("./OverviewReadme");
+const { OverviewReadmeView, README_TOO_LONG, splitTitle } = await import("./OverviewReadme");
 
 let container: HTMLDivElement;
 let root: Root;
@@ -98,18 +97,6 @@ describe("OverviewReadme", () => {
     await click(button("Cancel")!);
     expect(api.put).not.toHaveBeenCalled();
     expect($('[data-testid="readme"]')!.textContent).toContain("Acme");
-  });
-
-  it("offers a starter brand book when there is no README", async () => {
-    const { api } = fakeFilesApi([]);
-    await render(api);
-    expect($('[data-testid="readme-empty"]')!.textContent).toContain(README_PLACEHOLDER);
-    expect(README_PLACEHOLDER).toBe("Write the brand book here.");
-    await click(button("Start from a template")!);
-    const draft = $<HTMLTextAreaElement>('[data-testid="readme-editor"] textarea')!.value;
-    expect(draft.startsWith("# Acme\n")).toBe(true);
-    for (const heading of ["Principles", "Using tokens", "Using components", "Accessibility"])
-      expect(draft).toContain(`\n## ${heading}\n`);
   });
 
   it("refuses a README over 200 KB", async () => {

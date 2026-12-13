@@ -26,7 +26,8 @@ import {
 export interface ProjectListMember {
   readonly environmentId: EnvironmentId;
   readonly id: ProjectId;
-  readonly workspaceRoot?: string | undefined;
+  readonly workspaceRoot?: string | null | undefined;
+  readonly scratch?: boolean | undefined;
   readonly workspaceSettings?:
     | {
         readonly archived?: boolean | undefined;
@@ -50,8 +51,11 @@ export type ScratchRootLookup = (environmentId: EnvironmentId) => string | null 
 
 export function isScratchMember(member: ProjectListMember, scratchRootFor: ScratchRootLookup) {
   return (
-    member.workspaceRoot !== undefined &&
-    isScratchProject({ workspaceRoot: member.workspaceRoot }, scratchRootFor(member.environmentId))
+    member.workspaceRoot != null &&
+    isScratchProject(
+      { workspaceRoot: member.workspaceRoot, scratch: member.scratch },
+      scratchRootFor(member.environmentId),
+    )
   );
 }
 
@@ -346,7 +350,7 @@ const INELIGIBLE_PROJECT_LABELS: Record<IneligibleProjectReason, string> = {
   archived: "Archived project, not available here",
   automated: "Automated project, not available here",
   "not-code": "Not a code project, not available here",
-  assistant: "Percy is opened from its own entry, not as a project",
+  assistant: "Persi is opened from its own entry, not as a project",
 };
 
 /** What a picker says beside a current selection it does not offer. */
@@ -439,7 +443,7 @@ export function membersToToggle<M extends ProjectListMember>(
 
 export interface NamedProjectGroup {
   readonly projectKey: string;
-  readonly workspaceRoot?: string | undefined;
+  readonly workspaceRoot?: string | null | undefined;
   readonly environmentPresence?: "local-only" | "remote-only" | "mixed" | undefined;
   readonly remoteEnvironmentLabels?: ReadonlyArray<string> | undefined;
 }
@@ -447,11 +451,14 @@ export interface NamedProjectGroup {
 /**
  * Tells apart projects listed under the same name. They are separate projects,
  * often one repository registered on two machines or in two folders, so each
- * gets its other machine's name, or else its folder's name.
+ * gets its other machine's name, or else its folder's name. A row that already
+ * names its machines (`machinesShown`) gets only its folder: the machine chip
+ * tells it apart, and repeating the machines in grey beside it says them twice.
  */
 export function sameNameHints<G extends NamedProjectGroup>(
   groups: ReadonlyArray<G>,
   nameOf: (group: G) => string,
+  machinesShown: (group: G) => boolean = () => false,
 ): Map<string, string> {
   const byName = new Map<string, G[]>();
   for (const group of groups) {
@@ -465,7 +472,7 @@ export function sameNameHints<G extends NamedProjectGroup>(
       const machines = group.remoteEnvironmentLabels ?? [];
       const folder = group.workspaceRoot?.split(/[\\/]/).findLast(Boolean);
       const hint =
-        group.environmentPresence === "remote-only" && machines.length > 0
+        group.environmentPresence === "remote-only" && machines.length > 0 && !machinesShown(group)
           ? machines.join(", ")
           : folder;
       // A folder named like the project tells nothing apart.

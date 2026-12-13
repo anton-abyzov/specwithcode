@@ -8,7 +8,6 @@ import {
 import { EnvironmentId, ProviderInstanceId } from "@specweave-studio/contracts";
 import { HostProcessArguments } from "@specweave-studio/shared/hostProcess";
 import { assert, describe, it, expect } from "@effect/vitest";
-import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import { beforeEach, vi } from "vite-plus/test";
@@ -200,54 +199,6 @@ describe("DesktopClerk", () => {
     },
   );
 
-  it.effect("preserves bridge initialization failures", () => {
-    const cause = new Error("bridge initialization failed");
-    storageMock.mockReturnValue(storageAdapter);
-    createClerkBridgeMock.mockImplementationOnce(() => {
-      throw cause;
-    });
-
-    return Effect.gen(function* () {
-      const error = yield* Effect.scoped(Layer.build(layerDesktopClerk())).pipe(Effect.flip);
-
-      assert.instanceOf(error, DesktopClerk.DesktopClerkBridgeInitializationError);
-      assert.equal(error.stateDir, "/tmp/studio-state");
-      assert.equal(error.isDevelopment, true);
-      assert.strictEqual(error.cause, cause);
-      assert.equal(
-        error.message,
-        'Failed to initialize the desktop Clerk bridge for state directory "/tmp/studio-state" (development: true).',
-      );
-    });
-  });
-
-  it.effect("preserves bridge cleanup failures", () => {
-    const cause = new Error("bridge cleanup failed");
-    storageMock.mockReturnValue(storageAdapter);
-    createClerkBridgeMock.mockReturnValue({
-      cleanup: () => {
-        throw cause;
-      },
-    });
-
-    return Effect.gen(function* () {
-      const exit = yield* Effect.exit(Effect.scoped(Layer.build(layerDesktopClerk(false))));
-
-      assert.equal(exit._tag, "Failure");
-      if (exit._tag === "Failure") {
-        const error = Cause.squash(exit.cause);
-        assert.instanceOf(error, DesktopClerk.DesktopClerkBridgeCleanupError);
-        assert.equal(error.stateDir, "/tmp/studio-state");
-        assert.equal(error.isDevelopment, false);
-        assert.strictEqual(error.cause, cause);
-        assert.equal(
-          error.message,
-          'Failed to clean up the desktop Clerk bridge for state directory "/tmp/studio-state" (development: false).',
-        );
-      }
-    });
-  });
-
   it.effect("registers the second-instance handler in the primary instance", () => {
     storageMock.mockReturnValue(storageAdapter);
     createClerkBridgeMock.mockReturnValue({ cleanup: vi.fn(), isPrimaryInstance: true });
@@ -423,6 +374,51 @@ it.effect(
     );
   },
 );
+
+it.effect("a second launch from an installed page's launcher leaves the main window alone", () => {
+  storageMock.mockReturnValue(storageAdapter);
+  createClerkBridgeMock.mockReturnValue({ cleanup: vi.fn(), isPrimaryInstance: true });
+  const listeners = new Map<string, (...args: unknown[]) => void>();
+  const mainWindow = { id: 1 } as Electron.BrowserWindow;
+  const revealed: Electron.BrowserWindow[] = [];
+  const settled = Promise.withResolvers<void>();
+  const electronApp = {
+    on: (name: string, listener: (...args: unknown[]) => void) =>
+      Effect.sync(() => {
+        listeners.set(name, listener);
+      }),
+  } as unknown as ElectronApp.ElectronApp["Service"];
+  const electronWindow = {
+    currentMainOrFirst: Effect.succeed(Option.some(mainWindow)),
+    reveal: (window: Electron.BrowserWindow) =>
+      Effect.sync(() => {
+        revealed.push(window);
+        settled.resolve();
+      }),
+  } as unknown as ElectronWindow.ElectronWindow["Service"];
+  const installId = "0123456789abcdef0123456789abcdef";
+  return Effect.gen(function* () {
+    const clerk = yield* DesktopClerk.DesktopClerk;
+    yield* clerk.configure;
+    // A plain relaunch reveals the main window, and does so before the listener returns.
+    listeners.get("second-instance")!({}, ["specweave-studio"]);
+    assert.deepEqual(revealed, [mainWindow]);
+    yield* Effect.promise(() => settled.promise);
+    // Both schemes, so the case holds for a development and a packaged build alike.
+    listeners.get("second-instance")!({}, [
+      "specweave-studio",
+      `studio://app/artifact-app/${installId}`,
+      `studio-dev://app/artifact-app/${installId}`,
+    ]);
+    assert.deepEqual(revealed, [mainWindow]);
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(layerDesktopClerk()),
+    Effect.provideService(ElectronApp.ElectronApp, electronApp),
+    Effect.provideService(ElectronWindow.ElectronWindow, electronWindow),
+    Effect.provideService(DesktopWindow.DesktopWindow, desktopWindow),
+  );
+});
 
 it.effect.each(["startup", "open-url"] as const)(
   "receives web client sign-in through the desktop %s handler",

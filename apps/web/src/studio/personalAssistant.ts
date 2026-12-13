@@ -13,15 +13,17 @@ interface AssistantCandidate {
     | undefined;
 }
 
-/** The one line for anyone looking to move or transfer an assistant to another machine. */
-export const PERSONAL_ASSISTANT_PER_MACHINE_LINE =
-  "Each machine has its own private assistant. Nothing transfers between them.";
+/**
+ * The one line for anyone asking where Persi lives or how to move it (1448
+ * AC-23): Persi belongs to the Connect account, and a chat stays where it began.
+ */
+export const PERSONAL_ASSISTANT_SHARED_LINE =
+  "Persi is the same on each machine where you turned it on. A chat stays on the machine it was started on.";
 
 /**
- * One machine's personal assistant. Each machine has its own, private to it:
- * another machine's assistant is never opened, reused or merged in its place.
- * A duplicate from before that rule keeps its history; the earliest one is
- * the machine's assistant.
+ * One machine's seat of the personal assistant: the project that holds Persi
+ * on that machine. A duplicate from before one seat per machine keeps its
+ * history; the earliest one is the machine's seat.
  */
 export function findMachineAssistant<T extends AssistantCandidate>(
   projects: readonly T[],
@@ -65,6 +67,52 @@ export function machineNeedsAssistantSetup<T extends AssistantCandidate>(input: 
     : findMachineAssistant(input.assistants, input.ownEnvironmentId) === undefined;
 }
 
+export type PersonalAssistantSidebarOffer =
+  | {
+      /** Opens the switch "Use my Persi on <machine>" in Settings > Persi. */
+      readonly kind: "share";
+      readonly machine: string;
+      readonly label: string;
+    }
+  | { readonly kind: "create"; readonly label: string };
+
+/** The switch's name, with its machine: the sidebar offer and Settings say the same words. */
+export const USE_MY_PERCY_PHRASE = "Use my Persi on {machine}";
+
+/**
+ * The sidebar's assistant offer (1448 AC-11). While this machine's switch is
+ * off and an assistant exists on another machine, it offers the switch: Persi
+ * belongs to the Connect account, so nothing separate is set up here. With no
+ * assistant anywhere, Set up makes the first one.
+ */
+export function personalAssistantSidebarOffer<T extends AssistantCandidate>(input: {
+  readonly assistants: readonly T[];
+  readonly ownEnvironmentId: string | null;
+  readonly ownMachineLabel: string | null | undefined;
+  readonly machineCount: number;
+  /** This machine's `personalAssistantShared.enabled`. */
+  readonly sharedHere: boolean;
+}): PersonalAssistantSidebarOffer | null {
+  const elsewhere = input.assistants.some(
+    (assistant) =>
+      assistant.workspaceSettings?.kind === "personal" &&
+      assistant.workspaceSettings?.archived !== true &&
+      assistant.environmentId !== input.ownEnvironmentId,
+  );
+  if (input.ownEnvironmentId !== null && !input.sharedHere && elsewhere && input.ownMachineLabel) {
+    return {
+      kind: "share",
+      machine: input.ownMachineLabel,
+      label: USE_MY_PERCY_PHRASE.replace("{machine}", input.ownMachineLabel),
+    };
+  }
+  if (!machineNeedsAssistantSetup(input)) return null;
+  return {
+    kind: "create",
+    label: input.machineCount > 1 ? "Set up here" : "Set up",
+  };
+}
+
 export type PersonalAssistantSetupStep<T> =
   | { readonly kind: "open"; readonly assistant: T }
   | { readonly kind: "create"; readonly environmentId: string }
@@ -73,8 +121,8 @@ export type PersonalAssistantSetupStep<T> =
 /**
  * What Set up does: on this window's own machine, or without one the machine
  * in context (or the only connected one), open its assistant or make it one.
- * Looking at another machine's project never turns Percy into that machine's.
- * Otherwise the user picks the machine; nothing crosses between them.
+ * Looking at another machine's project never turns Persi into that machine's.
+ * Otherwise the user picks the machine.
  */
 export function personalAssistantSetupStep<T extends AssistantCandidate>(input: {
   readonly projects: readonly T[];
@@ -97,7 +145,7 @@ export function personalAssistantSetupStep<T extends AssistantCandidate>(input: 
   return assistant ? { kind: "open", assistant } : { kind: "create", environmentId: target };
 }
 
-/** "Percy · Anna's MacBook" once more than one machine is connected; the plain name otherwise. */
+/** "Persi · Anna's MacBook" once more than one machine is connected; the plain name otherwise. */
 export function assistantDisplayTitle(
   title: string,
   machineLabel: string | null | undefined,
@@ -122,7 +170,7 @@ export function visibleWithAide<T extends Parameters<typeof isPersonalAssistantP
 /**
  * `visibleWithAide` for a picker that has a saved choice: a hidden personal
  * project stays listed while it is the one saved or selected (`keepIds`), so
- * hiding Percy never silently changes or blanks what a setting points at.
+ * hiding Persi never silently changes or blanks what a setting points at.
  */
 export function visibleWithAideKeeping<
   T extends Parameters<typeof isPersonalAssistantProject>[0] & { readonly id: string },
@@ -162,7 +210,7 @@ export function threadsVisibleWithAide<
 /**
  * Whether Set up may make an assistant on this machine. The switch is saved on
  * each machine, and a change reaches only the machines connected at the time,
- * so machines can disagree: only one whose own settings turn Percy on (or that
+ * so machines can disagree: only one whose own settings turn Persi on (or that
  * already has its assistant, which is then opened) is offered.
  */
 export function machineOffersAssistant<T extends AssistantCandidate>(input: {
@@ -176,18 +224,54 @@ export function machineOffersAssistant<T extends AssistantCandidate>(input: {
   );
 }
 
-/** Why Set up was refused, naming the machine that keeps Percy off. */
+/** Why Set up was refused, naming the machine that keeps Persi off. */
 export function personalAssistantDisabledMessage(machineLabel: string | null | undefined): string {
   return machineLabel
-    ? `The personal assistant is turned off on ${machineLabel}. Turn it on in Settings > General while ${machineLabel} is connected.`
-    : "The personal assistant is turned off on this machine. Turn it on in Settings > General.";
+    ? `The personal assistant is turned off on ${machineLabel}. Turn it on in Settings > Persi while ${machineLabel} is connected.`
+    : "The personal assistant is turned off on this machine. Turn it on in Settings > Persi.";
 }
 
-/** Whether a failed create is the server refusing a personal assistant because Percy is off there. */
+/** Whether a failed create is the server refusing a personal assistant because Persi is off there. */
 export function isPersonalAssistantDisabledError(error: unknown): boolean {
   if (typeof error !== "object" || error === null) return false;
   const reason = (error as { readonly reason?: unknown }).reason;
   if (reason === "project_assistant_disabled" || reason === "assistant_disabled") return true;
   const message = (error as { readonly message?: unknown }).message;
   return typeof message === "string" && message.startsWith("The personal assistant is turned off.");
+}
+
+/**
+ * The copy of a linked personal assistant that runs its routines (1448 AC-09),
+ * or null when none does, such as after a runner change that failed partway.
+ * A copy with no flag runs them, as the server defaults to.
+ */
+export function personalRoutineRunnerOf<
+  T extends {
+    readonly workspaceSettings?:
+      | {
+          readonly coordinatorBinding?:
+            | { readonly routineOwner?: boolean | undefined }
+            | null
+            | undefined;
+        }
+      | null
+      | undefined;
+  },
+>(copies: readonly T[]): T | null {
+  return (
+    copies.find((copy) => copy.workspaceSettings?.coordinatorBinding?.routineOwner !== false) ??
+    null
+  );
+}
+
+/** Whether choosing `environmentId` as the runner needs a change: always, unless it already runs them. */
+export function personalRoutineRunnerChangeNeeded(
+  runner: { readonly environmentId?: string | undefined } | null,
+  environmentId: string | null | undefined,
+): boolean {
+  return (
+    typeof environmentId === "string" &&
+    environmentId.length > 0 &&
+    runner?.environmentId !== environmentId
+  );
 }

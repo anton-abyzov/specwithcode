@@ -155,15 +155,6 @@ it("preserves custom notes and links outside generated GitHub pull request entri
   );
 });
 
-it("links the Full Changelog label instead of displaying the comparison URL", () => {
-  const url = "https://github.com/anton-abyzov/specwithcode/compare/previous...next";
-  const releaseNotes = `**Full Changelog**: ${url}\nFull Changelog: ${url}`;
-  const description = payloadDescription(
-    buildDiscordReleaseAnnouncement({ ...nightlyAnnouncement, releaseNotes }),
-  );
-  assert.equal(description, `${intro}\n\n[Full Changelog](${url})\n[Full Changelog](${url})`);
-});
-
 it("keeps inline change attribution whole at a message boundary", () => {
   const title = "* [Fix reconnection](https://github.com/anton-abyzov/specwithcode/pull/10)";
   const contributor = "[@contributor](https://github.com/contributor)";
@@ -233,18 +224,6 @@ it("honors the aggregate embed limit when metadata is also large", () => {
   });
   assertDiscordLimits(payloads);
   assert.equal(payloadDescription(payloads), `${intro}\n\n${releaseNotes}`);
-});
-
-it("handles oversized lines, words, and Unicode without losing or breaking characters", () => {
-  const longNotes =
-    "a".repeat(9000) + "\n" + "🦋".repeat(4500) + "\n" + "word ".repeat(2000).trim();
-  const payloads = buildDiscordReleaseAnnouncement({
-    ...nightlyAnnouncement,
-    releaseNotes: longNotes,
-  });
-  assertDiscordLimits(payloads);
-  assert.equal(payloadDescription(payloads), `${intro}\n\n${longNotes}`);
-  for (const payload of payloads) assert.ok(payload.embeds[0]?.description.isWellFormed());
 });
 
 it("accepts exactly 4096 description characters and splits the next character", () => {

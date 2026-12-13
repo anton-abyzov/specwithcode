@@ -28,8 +28,11 @@ object ShellSummaries {
         val scratchWorkspaceRoot: String? = null,
         val lastSeenAt: Instant? = null,
         val providers: List<ServerProviderSummary> = emptyList(),
+        /** The user's nickname for this machine, when one is set. */
+        val nickname: String? = null,
     ) {
-        val displayName: String get() = MachineNickname.shortName(label)
+        val displayName: String
+            get() = MachineNickname.resolve(environmentId, label, nickname?.let { mapOf(environmentId to it) } ?: emptyMap())
     }
 
     data class Output(
@@ -62,11 +65,14 @@ object ShellSummaries {
             val includeAide: Boolean,
             val directory: Map<String, MachineInfo>,
             val listed: Set<String>,
+            val names: Map<String, String> = emptyMap(),
+            val nicknames: Map<String, String> = emptyMap(),
         ) {
             fun matches(other: TopLevelKey): Boolean =
                 snapshot === other.snapshot && environmentId == other.environmentId && label == other.label &&
                     online == other.online && lastSeenAt == other.lastSeenAt && includeAide == other.includeAide &&
-                    providers == other.providers && directory == other.directory && listed == other.listed
+                    providers == other.providers && directory == other.directory && listed == other.listed &&
+                    names == other.names && nicknames == other.nicknames
         }
 
         private class TopLevel(val key: TopLevelKey, val value: Map<String, List<ThreadSummary>>)
@@ -96,14 +102,33 @@ object ShellSummaries {
     }
 
     /**
-     * [includeAide] false hides Percy: no `aide`, and its chats are left out of recents and `threadsByProject`.
+     * [names] are labels of machines the phone knows only from a roster, so a thread running
+     * there still shows its name. [nicknames] are the user's nicknames by environment id.
+     * [home] are the machines whose projects are listed, as the desktop lists its own machine's
+     * (see [listedMachines]); empty lists every machine.
+     * [includeAide] false hides Persi: no `aide`, and its chats are left out of recents and `threadsByProject`.
      * [cache] reuses unchanged machines' thread rows; the output is the same with or without it.
      */
-    fun build(machines: List<Machine>, includeAide: Boolean = true, cache: Cache? = null): Output {
-        val ordered = machines.sortedBy { it.environmentId }
+    fun build(
+        machines: List<Machine>,
+        includeAide: Boolean = true,
+        cache: Cache? = null,
+        names: Map<String, String> = emptyMap(),
+        nicknames: Map<String, String> = emptyMap(),
+        home: Set<String> = emptySet(),
+    ): Output {
+        val withNames = machines.map { if (it.nickname == null && nicknames[it.environmentId] != null) it.copy(nickname = nicknames[it.environmentId]) else it }
+        val known = withNames.sortedBy { it.environmentId }
+        val listedIds = listedMachines(known, home)
+        val ordered = known.filter { it.environmentId in listedIds }
         val orders = ordered.mapNotNull { it.projectOrder }
-        val mainOrder = machines.mapNotNull { it.projectOrder }.firstOrNull { it.pinned.isNotEmpty() || it.unpinned.isNotEmpty() }
-        val directory = ordered.associateBy { it.environmentId }
+        // The desktop arranges its list by its own machine's saved order: the first home
+        // machine that holds one, in pairing order, then any other listed machine's.
+        val byPairing = withNames.filter { it.environmentId in listedIds }
+        val mainOrder = (byPairing.filter { it.environmentId in home } + byPairing)
+            .mapNotNull { it.projectOrder }.firstOrNull { it.pinned.isNotEmpty() || it.unpinned.isNotEmpty() }
+        // Every known machine still names threads that run on it.
+        val directory = known.associateBy { it.environmentId }
         val listed = if (cache == null) {
             ordered.flatMap { m -> (m.snapshot?.threads ?: emptyList()).map { "${m.environmentId}/${it.id}" } }.toSet()
         } else {
@@ -121,11 +146,11 @@ object ShellSummaries {
         for (machine in ordered) {
             val snapshot = machine.snapshot ?: continue
             val personalIds = snapshot.projects.filter { it.isPersonal }.map { it.id }.toSet()
-            val compute = { topLevelThreads(machine, directory, listed) { includeAide || it !in personalIds } }
+            val compute = { topLevelThreads(machine, directory, listed, names, nicknames) { includeAide || it !in personalIds } }
             val byProject = if (cache == null) compute() else {
                 val key = Cache.TopLevelKey(
                     snapshot, machine.environmentId, machine.label, machine.online, machine.lastSeenAt, machine.providers,
-                    includeAide, directoryInfo, listed,
+                    includeAide, directoryInfo, listed, names, nicknames,
                 )
                 cache.topLevel(key, compute)
             }
@@ -146,6 +171,25 @@ object ShellSummaries {
                         )
                         copies += LinkedCopy(project, summary, threads, machine.lastSeenAt, ProjectPinning.projectKeys(project, machine.environmentId))
                     }
+                }
+            }
+        }
+        // A machine the desktop does not list may still hold Persi. Those machines are searched
+        // after the listed ones, so the phone never offers to set up a second Persi.
+        if (includeAide && aides.isEmpty()) {
+            for (machine in known) {
+                if (machine.environmentId in listedIds) continue
+                val snapshot = machine.snapshot ?: continue
+                val personalIds = snapshot.projects.filter { it.isPersonal && it.deletedAt == null }.map { it.id }.toSet()
+                if (personalIds.isEmpty()) continue
+                val byProject = topLevelThreads(machine, directory, listed, names, nicknames) { it in personalIds }
+                for (project in snapshot.projects) {
+                    if (project.id !in personalIds) continue
+                    val ref = ProjectRef(machine.environmentId, project.id)
+                    val threads = sortThreads(byProject[project.id] ?: emptyList())
+                    threadsByProject[ref] = threads
+                    all += threads
+                    aides += projectSummary(project, machine.environmentId, machine.displayName, machine.online, threads)
                 }
             }
         }
@@ -188,6 +232,8 @@ object ShellSummaries {
         machine: Machine,
         directory: Map<String, Machine>,
         listed: Set<String>,
+        names: Map<String, String> = emptyMap(),
+        nicknames: Map<String, String> = emptyMap(),
         include: (String) -> Boolean,
     ): Map<String, List<ThreadSummary>> {
         val snapshot = machine.snapshot ?: return emptyMap()
@@ -199,16 +245,22 @@ object ShellSummaries {
             val next = thread.movedTo
             if (next != null && next.isHandoff && "${next.environmentId ?: machine.environmentId}/${next.threadId}" in listed) continue
             val summary = threadSummary(thread, machine.environmentId, titles[thread.projectId], machine.displayName, machine.online, machine.providers)
-                .copy(placement = placement(thread, machine, directory))
+                .copy(placement = placement(thread, machine, directory, names, nicknames))
             byProject.getOrPut(thread.projectId) { mutableListOf() } += summary
         }
         return byProject
     }
 
     /** Where a thread lives and runs. A thread listed by an unreachable machine, or one its machine cannot reach, is unknown. */
-    internal fun placement(thread: ThreadShell, machine: Machine, directory: Map<String, Machine>): ThreadPlacement {
+    internal fun placement(
+        thread: ThreadShell,
+        machine: Machine,
+        directory: Map<String, Machine>,
+        names: Map<String, String> = emptyMap(),
+        nicknames: Map<String, String> = emptyMap(),
+    ): ThreadPlacement {
         fun name(id: String, reported: String? = null): String =
-            directory[id]?.displayName ?: reported?.let { MachineNickname.shortName(it) }?.ifEmpty { null } ?: "Another machine"
+            directory[id]?.displayName ?: MachineNickname.known(id, names[id] ?: reported.orEmpty(), nicknames) ?: "Another machine"
         val owner = thread.ownerMachineId ?: machine.environmentId
         val handoff = thread.movedTo?.takeIf { it.isHandoff }
         val execution = thread.executionMachineId ?: handoff?.environmentId ?: owner
@@ -221,6 +273,37 @@ object ShellSummaries {
             else -> null
         }
         return ThreadPlacement(owner = name(owner), runsOn = if (execution == owner) null else executionName, unknown = unknown)
+    }
+
+    /**
+     * The machines whose projects and threads the phone lists, as the desktop app's catalog
+     * holds them: the home machines, then every machine a listed project names as a linked
+     * member or as its coordinator's new home, or a listed thread was moved to, repeated until
+     * nothing new is named. With no home machine known yet, every machine is listed.
+     */
+    fun listedMachines(machines: List<Machine>, home: Set<String>): Set<String> {
+        val all = machines.map { it.environmentId }.toSet()
+        val listed = home.intersect(all).toMutableSet()
+        if (listed.isEmpty()) return all
+        val byId = machines.associateBy { it.environmentId }
+        val pending = ArrayDeque(listed)
+        while (pending.isNotEmpty()) {
+            val snapshot = byId[pending.removeLast()]?.snapshot
+            val named = mutableListOf<String>()
+            for (project in snapshot?.projects ?: emptyList()) {
+                if (project.deletedAt != null) continue
+                val settings = project.workspaceSettings
+                settings?.logicalProject?.members?.forEach { named += it.environmentId }
+                settings?.coordinatorBinding?.successor?.environmentId?.let { named += it }
+            }
+            // A handoff to a worker is not a move: the source copy stays listed, placed on the worker.
+            for (thread in snapshot?.threads ?: emptyList()) {
+                val moved = thread.movedTo ?: continue
+                if (!moved.isHandoff) moved.environmentId?.let { named += it }
+            }
+            for (next in named) if (next in all && listed.add(next)) pending.addLast(next)
+        }
+        return listed
     }
 
     // One row per project
@@ -284,6 +367,29 @@ object ShellSummaries {
         return groups.values.toList()
     }
 
+    /**
+     * Where [copy]'s coordinator went when it was handed off, following later moves, as the
+     * web's `coordinatorElsewhere`. Null when the copy is not workers-only, names no successor,
+     * or the coordinator is on its own machine.
+     */
+    internal fun coordinatorElsewhere(copy: LinkedCopy, copies: List<LinkedCopy>): String? {
+        val first = copy.project.workspaceSettings?.coordinatorBinding ?: return null
+        if (first.state != CoordinatorBindingState.Transferred) return null
+        var successor = first.successor ?: return null
+        fun key(environmentId: String, projectId: String) = "$environmentId:$projectId"
+        val seen = mutableSetOf(key(copy.summary.ref.environmentId, copy.summary.ref.projectId))
+        while (true) {
+            val next = key(successor.environmentId, successor.projectId)
+            if (!seen.add(next)) return null
+            val binding = copies.firstOrNull { key(it.summary.ref.environmentId, it.summary.ref.projectId) == next }
+                ?.project?.workspaceSettings?.coordinatorBinding
+            val later = binding?.successor
+            if (binding == null || binding.state != CoordinatorBindingState.Transferred || later == null) break
+            successor = later
+        }
+        return successor.environmentId.takeIf { it != copy.summary.ref.environmentId }
+    }
+
     /** The active coordinator with the highest epoch among linked copies. */
     internal fun activeCoordinator(copies: List<LinkedCopy>): LinkedCopy? = copies
         .filter { it.project.workspaceSettings?.coordinatorBinding?.state == CoordinatorBindingState.Active }
@@ -311,9 +417,13 @@ object ShellSummaries {
                 folder = ProjectPinning.normalizePath(copy.project.workspaceRoot),
             )
         }
+        val here = primary.summary.ref.environmentId
         val summary = primary.summary.copy(
             title = groupLabel(copies, primary, logicalId),
             members = members,
+            linkedMachineIds = (primary.project.workspaceSettings?.logicalProject?.members ?: emptyList())
+                .map { it.environmentId }.filter { it != here }.distinct(),
+            coordinatorElsewhereId = coordinatorElsewhere(primary, copies),
             isPinned = copies.any { it.summary.isPinned },
             archived = live.isEmpty(),
             isAutomated = copies.all { it.summary.isAutomated },
@@ -430,6 +540,9 @@ object ShellSummaries {
             isDone = thread.status == ThreadStatus.Completed,
             waitReason = ThreadAttention.dependencyWait(thread),
             asksForAccess = thread.pendingRuntimeRequest?.isAccessRequest == true,
+            modelSelection = thread.modelSelection,
+            runtimeMode = RuntimeModeChoice.fromRaw(thread.runtimeMode.rawValue),
+            latestRunStartedAt = thread.latestRunStartedAt,
         )
     }
 
@@ -440,7 +553,7 @@ object ShellSummaries {
         val title = project.displayTitle.trim()
         return ProjectSummary(
             ref = ProjectRef(environmentId, project.id),
-            title = title.ifEmpty { if (personal) "Percy" else "Project" },
+            title = title.ifEmpty { if (personal) "Persi" else "Project" },
             icon = icon(project.projectIcon ?: if (personal) ProjectIconOverride.PersonalAssistant else null),
             kind = if (personal) ProjectKind.Personal else ProjectKind.Code,
             machineLabel = machineLabel,
@@ -549,7 +662,7 @@ object ProjectPinning {
     }
 }
 
-/** Which thread a project's or Percy's chat shows. */
+/** Which thread a project's or Persi's chat shows. */
 object CoordinatorRouting {
     sealed interface Resolution {
         data class Known(val threadId: String) : Resolution

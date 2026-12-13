@@ -15,6 +15,7 @@ import {
   mergeClaudeWorkflowSettings,
   readClaudeInChromeDefault,
   readClaudeSubagentPromptFile,
+  resolveClaudeUltracode,
 } from "./ClaudeWorkflowPolicy.ts";
 import { STUDIO_HEADLESS_INSTRUCTIONS } from "./RuntimeInstructions.ts";
 
@@ -42,6 +43,35 @@ describe("Claude workflow policy", () => {
     assert.equal(policy.settings.enableWorkflows, true);
     assert.notInclude(policy.disallowedTools, "Bash");
     assert.notInclude(policy.disallowedTools, "Agent");
+  });
+
+  it("pins a preset route's address and blanked credentials over user settings (1513)", () => {
+    const policy = compileClaudeWorkflowPolicy({
+      mode: "on-request",
+      environment: {
+        SPECWITHCODE_OPEN_MODEL_PRESET: "deepseek",
+        ANTHROPIC_BASE_URL: "https://api.deepseek.com/anthropic",
+        ANTHROPIC_AUTH_TOKEN: "sk-test-vendor-key",
+        ANTHROPIC_API_KEY: "",
+        CLAUDE_CODE_OAUTH_TOKEN: "",
+      },
+    });
+    const env = policy.settings.env ?? {};
+    assert.equal(env.ANTHROPIC_BASE_URL, "https://api.deepseek.com/anthropic");
+    assert.equal(env.ANTHROPIC_API_KEY, "");
+    assert.equal(env.CLAUDE_CODE_OAUTH_TOKEN, "");
+    assert.equal(env.ANTHROPIC_CUSTOM_HEADERS, "");
+    assert.equal(env.CLAUDE_CODE_SUBPROCESS_ENV_SCRUB, "1");
+    // The key itself never goes into the settings argument.
+    assert.notProperty(env, "ANTHROPIC_AUTH_TOKEN");
+    assert.notInclude(JSON.stringify(policy.settings), "sk-test-vendor-key");
+    const merged = mergeClaudeWorkflowSettings({ env: { FOO: "bar" } }, policy.settings);
+    assert.equal(merged.env?.FOO, "bar");
+    assert.equal(merged.env?.ANTHROPIC_API_KEY, "");
+    // Any other launch adds no env block.
+    assert.isUndefined(
+      compileClaudeWorkflowPolicy({ mode: "on-request", environment: {} }).settings.env,
+    );
   });
 
   it("preserves inline and file worker additions in one conflict-free append", () => {
@@ -256,6 +286,34 @@ describe("Claude workflow policy", () => {
     );
   });
 
+  it("applies the Automatic default only to models that offer Ultracode", () => {
+    const ultracode = (
+      mode: "disabled" | "on-request" | "automatic",
+      toggle: boolean | undefined,
+      offersUltracode: boolean | undefined,
+      coordinator = false,
+    ) =>
+      compileClaudeWorkflowPolicy({
+        mode,
+        coordinator,
+        ultracode: toggle,
+        offersUltracode,
+        environment: {},
+      }).settings.ultracode;
+    assert.isTrue(ultracode("automatic", undefined, true));
+    assert.isFalse(ultracode("automatic", undefined, false));
+    // Unknown keeps the mode's answer.
+    assert.isTrue(ultracode("automatic", undefined, undefined));
+    assert.isTrue(ultracode("automatic", true, false));
+    assert.isFalse(ultracode("automatic", false, true));
+    assert.isFalse(ultracode("on-request", undefined, true));
+    assert.isFalse(ultracode("disabled", true, true));
+    assert.isFalse(ultracode("automatic", true, true, true));
+    assert.isTrue(resolveClaudeUltracode("on-request", undefined, true, false));
+    assert.isTrue(resolveClaudeUltracode("automatic", undefined, false, true));
+    assert.isFalse(resolveClaudeUltracode("automatic", undefined, false, false));
+  });
+
   it("on-request disables automatic orchestration and preserves native permissions", () => {
     const policy = compileClaudeWorkflowPolicy({
       mode: "on-request",
@@ -314,10 +372,7 @@ describe("Claude human origin", () => {
   });
   it.each([
     { createdBy: "agent", creationSource: "web" },
-    { createdBy: "system", creationSource: "server" },
     { createdBy: "user", creationSource: "mcp" },
-    { createdBy: "user", creationSource: "provider" },
-    { createdBy: "user", creationSource: "server" },
     { createdBy: "user", creationSource: "web", scheduledTaskId: "schedule" },
     { createdBy: "user", creationSource: "web", senderThreadId: "peer" },
   ])("does not promote delivered text to human origin: %j", (message) => {

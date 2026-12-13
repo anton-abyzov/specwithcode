@@ -33,7 +33,7 @@ const project = (
 const projects = [
   project("p-web", "/Users/me/code/web", {
     logicalProject: {
-      title: "SpecWithCode",
+      title: "Persi",
       members: [{ environmentId: M4 }, { environmentId: OWN }],
     },
   }),
@@ -61,7 +61,7 @@ describe("work grant project choices", () => {
         chosenProjectIds: new Set(),
       }),
     ).toEqual([
-      { id: "p-web", title: "SpecWithCode", linkedTo: [M4] },
+      { id: "p-web", title: "Persi", linkedTo: [M4] },
       { id: "p-mine", title: "p-mine", linkedTo: [] },
     ]);
   });

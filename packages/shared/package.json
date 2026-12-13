@@ -4,6 +4,30 @@
   "license": "MIT",
   "type": "module",
   "exports": {
+    "./voiceVocabulary": {
+      "types": "./src/voiceVocabulary.ts",
+      "import": "./src/voiceVocabulary.ts"
+    },
+    "./destructiveCloudAction": {
+      "types": "./src/destructiveCloudAction.ts",
+      "import": "./src/destructiveCloudAction.ts"
+    },
+    "./settingsMenu": {
+      "types": "./src/settingsMenu.ts",
+      "import": "./src/settingsMenu.ts"
+    },
+    "./systemSettingsLinks": {
+      "types": "./src/systemSettingsLinks.ts",
+      "import": "./src/systemSettingsLinks.ts"
+    },
+    "./signInSeal": {
+      "types": "./src/signInSeal.ts",
+      "import": "./src/signInSeal.ts"
+    },
+    "./accountIdentity": {
+      "types": "./src/accountIdentity.ts",
+      "import": "./src/accountIdentity.ts"
+    },
     "./maskEmail": {
       "types": "./src/maskEmail.ts",
       "import": "./src/maskEmail.ts"
@@ -64,6 +88,10 @@
       "types": "./src/taskRepositories.ts",
       "import": "./src/taskRepositories.ts"
     },
+    "./questionRecommendation": {
+      "types": "./src/questionRecommendation.ts",
+      "import": "./src/questionRecommendation.ts"
+    },
     "./themePalettes": {
       "types": "./src/themePalettes.ts",
       "import": "./src/themePalettes.ts"
@@ -79,6 +107,10 @@
     "./projectIconLegacy": {
       "types": "./src/projectIconLegacy.ts",
       "import": "./src/projectIconLegacy.ts"
+    },
+    "./codexSpeed": {
+      "types": "./src/codexSpeed.ts",
+      "import": "./src/codexSpeed.ts"
     },
     "./effortLevel": {
       "types": "./src/effortLevel.ts",
@@ -172,6 +204,10 @@
       "types": "./src/toolActivity.ts",
       "import": "./src/toolActivity.ts"
     },
+    "./skillUse": {
+      "types": "./src/skillUse.ts",
+      "import": "./src/skillUse.ts"
+    },
     "./toolOutput": {
       "types": "./src/toolOutput.ts",
       "import": "./src/toolOutput.ts"
@@ -184,6 +220,10 @@
       "types": "./src/htmlRender.ts",
       "import": "./src/htmlRender.ts"
     },
+    "./htmlFileLinks": {
+      "types": "./src/htmlFileLinks.ts",
+      "import": "./src/htmlFileLinks.ts"
+    },
     "./boardReports": {
       "types": "./src/boardReports.ts",
       "import": "./src/boardReports.ts"
@@ -195,6 +235,14 @@
     "./officeSheet": {
       "types": "./src/officeSheet/index.ts",
       "import": "./src/officeSheet/index.ts"
+    },
+    "./sheetCollab": {
+      "types": "./src/sheetCollab/index.ts",
+      "import": "./src/sheetCollab/index.ts"
+    },
+    "./officeForm": {
+      "types": "./src/officeForm/index.ts",
+      "import": "./src/officeForm/index.ts"
     },
     "./officeWhiteboard": {
       "types": "./src/officeWhiteboard.ts",
@@ -256,6 +304,10 @@
       "types": "./src/routineBrief.ts",
       "import": "./src/routineBrief.ts"
     },
+    "./projectMemoryMeta": {
+      "types": "./src/projectMemoryMeta.ts",
+      "import": "./src/projectMemoryMeta.ts"
+    },
     "./routineTemplates": {
       "types": "./src/routineTemplates.ts",
       "import": "./src/routineTemplates.ts"
@@ -276,9 +328,17 @@
       "types": "./src/usageLimitReply.ts",
       "import": "./src/usageLimitReply.ts"
     },
+    "./dailyContinuation": {
+      "types": "./src/dailyContinuation.ts",
+      "import": "./src/dailyContinuation.ts"
+    },
     "./providerFallback": {
       "types": "./src/providerFallback.ts",
       "import": "./src/providerFallback.ts"
+    },
+    "./providerUsageReading": {
+      "types": "./src/providerUsageReading.ts",
+      "import": "./src/providerUsageReading.ts"
     },
     "./regularTrack": {
       "types": "./src/regularTrack.ts",
@@ -287,6 +347,10 @@
     "./modelBilling": {
       "types": "./src/modelBilling.ts",
       "import": "./src/modelBilling.ts"
+    },
+    "./openModelPresets": {
+      "types": "./src/openModelPresets.ts",
+      "import": "./src/openModelPresets.ts"
     },
     "./taskRouting": {
       "types": "./src/taskRouting.ts",
@@ -299,6 +363,18 @@
     "./decisionModel": {
       "types": "./src/decisionModel.ts",
       "import": "./src/decisionModel.ts"
+    },
+    "./mcpElicitationForm": {
+      "types": "./src/mcpElicitationForm.ts",
+      "import": "./src/mcpElicitationForm.ts"
+    },
+    "./mcpElicitationUrl": {
+      "types": "./src/mcpElicitationUrl.ts",
+      "import": "./src/mcpElicitationUrl.ts"
+    },
+    "./mcpElicitationDateTime": {
+      "types": "./src/mcpElicitationDateTime.ts",
+      "import": "./src/mcpElicitationDateTime.ts"
     },
     "./teamRules": {
       "types": "./src/teamRules.ts",
@@ -319,6 +395,14 @@
     "./providerUsageLinks": {
       "types": "./src/providerUsageLinks.ts",
       "import": "./src/providerUsageLinks.ts"
+    },
+    "./sharedModelSetup": {
+      "types": "./src/sharedModelSetup.ts",
+      "import": "./src/sharedModelSetup.ts"
+    },
+    "./modelReplace": {
+      "types": "./src/modelReplace.ts",
+      "import": "./src/modelReplace.ts"
     },
     "./modelTrackRules": {
       "types": "./src/modelTrackRules.ts",
@@ -375,6 +459,10 @@
     "./dpop": {
       "types": "./src/dpop.ts",
       "import": "./src/dpop.ts"
+    },
+    "./screenShareChannel": {
+      "types": "./src/screenShareChannel.ts",
+      "import": "./src/screenShareChannel.ts"
     },
     "./desktopBootstrapToken": {
       "types": "./src/desktopBootstrapToken.ts",
@@ -463,6 +551,10 @@
     "./composerContextReferences": {
       "types": "./src/composerContextReferences.ts",
       "import": "./src/composerContextReferences.ts"
+    },
+    "./artifactLink": {
+      "types": "./src/artifactLink.ts",
+      "import": "./src/artifactLink.ts"
     },
     "./studioThreadLinks": {
       "types": "./src/studioThreadLinks.ts",
@@ -596,6 +688,10 @@
       "types": "./src/usageResetLedger.ts",
       "import": "./src/usageResetLedger.ts"
     },
+    "./fullResetReminders": {
+      "types": "./src/fullResetReminders.ts",
+      "import": "./src/fullResetReminders.ts"
+    },
     "./quotaAlerts": {
       "types": "./src/quotaAlerts.ts",
       "import": "./src/quotaAlerts.ts"
@@ -640,10 +736,6 @@
       "types": "./src/hostClassification.ts",
       "import": "./src/hostClassification.ts"
     },
-    "./dateTime": {
-      "types": "./src/dateTime.ts",
-      "import": "./src/dateTime.ts"
-    },
     "./cliRelease": {
       "types": "./src/cliRelease.ts",
       "import": "./src/cliRelease.ts"
@@ -675,6 +767,10 @@
     "./attentionAsk": {
       "types": "./src/attentionAsk.ts",
       "import": "./src/attentionAsk.ts"
+    },
+    "./shortName": {
+      "types": "./src/shortName.ts",
+      "import": "./src/shortName.ts"
     },
     "./threadReport": {
       "types": "./src/threadReport.ts",
@@ -712,6 +808,14 @@
       "types": "./src/personalAssistant.ts",
       "import": "./src/personalAssistant.ts"
     },
+    "./speakableText": {
+      "types": "./src/speakableText.ts",
+      "import": "./src/speakableText.ts"
+    },
+    "./personalAssistantMigration": {
+      "types": "./src/personalAssistantMigration.ts",
+      "import": "./src/personalAssistantMigration.ts"
+    },
     "./projectOrigin": {
       "types": "./src/projectOrigin.ts",
       "import": "./src/projectOrigin.ts"
@@ -745,7 +849,15 @@
       "import": "./src/coordinatorReplySources.ts"
     },
     "./threadList.cases.json": "./src/threadList.cases.json",
-    "./transcriptDetail.cases.json": "./src/transcriptDetail.cases.json"
+    "./transcriptDetail.cases.json": "./src/transcriptDetail.cases.json",
+    "./meaningfulSearch": {
+      "types": "./src/meaningfulSearch.ts",
+      "import": "./src/meaningfulSearch.ts"
+    },
+    "./previewEgressProxy": {
+      "types": "./src/previewEgressProxy.ts",
+      "import": "./src/previewEgressProxy.ts"
+    }
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
@@ -757,7 +869,8 @@
     "@specweave-studio/contracts": "workspace:*",
     "effect": "catalog:",
     "jose": "catalog:",
-    "yaml": "catalog:"
+    "yaml": "catalog:",
+    "yjs": "13.6.33"
   },
   "devDependencies": {
     "@effect/platform-node": "catalog:",

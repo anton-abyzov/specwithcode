@@ -14,6 +14,7 @@ import * as Clock from "effect/Clock";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as Crypto from "effect/Crypto";
+import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
@@ -27,16 +28,19 @@ import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
+import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 
 import * as ServerConfig from "../config.ts";
+import { collectUint8StreamText } from "../stream/collectUint8StreamText.ts";
 import { openZipArchive } from "../zipArchive.ts";
 import { makeAntigravityAcpRuntime } from "./acp/AntigravityAcpSupport.ts";
 import {
   buildAntigravityAcpSpawnInput,
   prepareAntigravityProfile,
+  type AntigravityLauncher,
 } from "./antigravityAuthSupport.ts";
 import {
   resolveAntigravityReleaseAsset,
@@ -76,13 +80,29 @@ export class AntigravityInstallationError extends Schema.TaggedError<Antigravity
 }
 const isInstallationError = Schema.is(AntigravityInstallationError);
 
-export interface AntigravityExecutable {
+export type { AntigravityLauncher };
+
+/** Google's ACP registry bundle: `agy_acp_server.par` with its harness beside it. */
+export interface AntigravityBundleExecutable {
+  readonly launcher: "bundle";
   readonly executablePath: string;
   readonly harnessPath: string;
   readonly source: "override" | "managed" | "path";
   readonly version: string | null;
   readonly managedVersionDirectory: string | null;
 }
+
+/** The Antigravity CLI (`agy`), run as `agy acp`. Persi never installs or removes it. */
+export interface AntigravityCliExecutable {
+  readonly launcher: "cli";
+  /** The path as given or found on PATH: the Homebrew wrapper turns off self-update. */
+  readonly executablePath: string;
+  readonly source: "override" | "path";
+  readonly version: string | null;
+  readonly managedVersionDirectory: null;
+}
+
+export type AntigravityExecutable = AntigravityBundleExecutable | AntigravityCliExecutable;
 
 interface AntigravityInstallationService {
   readonly managedDirectory: string;
@@ -123,9 +143,13 @@ export interface AntigravityInstallationOptions {
   readonly baseDir: string;
   readonly releaseAsset?: AntigravityReleaseAsset | null;
   readonly validate?: (
-    executable: AntigravityExecutable,
+    executable: AntigravityBundleExecutable,
     expectedVersion: string,
   ) => Effect.Effect<void, AntigravityInstallationError, Scope.Scope>;
+  /** How long `agy --version` may run. Defaults to 5 seconds. */
+  readonly cliVersionTimeout?: Duration.Input;
+  /** How long a `agy --version` that ignores SIGTERM gets before SIGKILL. Defaults to 1 second. */
+  readonly cliVersionForceKillAfter?: Duration.Input;
 }
 
 const installationError = (operation: string, detail: string, cause?: unknown) =>
@@ -146,6 +170,12 @@ function executableNames(platform: NodeJS.Platform) {
   return platform === "win32"
     ? { executable: "agy_acp_server.exe", harness: "localharness_external.exe" }
     : { executable: "agy_acp_server.par", harness: "localharness_external" };
+}
+
+/** Base names the Antigravity CLI installs under. Only a configured path selects it. */
+export function isAntigravityCliName(platform: NodeJS.Platform, fileName: string) {
+  const name = platform === "win32" ? fileName.toLowerCase().replace(/\.exe$/u, "") : fileName;
+  return name === "agy" || name === "antigravity";
 }
 
 function isRunning(state: ProviderInstallState) {
@@ -245,13 +275,54 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
       );
     }
     return {
+      launcher: "bundle",
       executablePath: path.join(directory, names.executable),
       harnessPath: path.join(directory, names.harness),
       source: "managed",
       version: record.version,
       managedVersionDirectory: directory,
-    } satisfies AntigravityExecutable;
+    } satisfies AntigravityBundleExecutable;
   });
+
+  // `agy --version` starts a large binary, so probe each file once.
+  const cliVersionCache = new Map<string, { fingerprint: string; version: string }>();
+  const cliVersion = Effect.fn("AntigravityInstallation.cliVersion")(
+    function* (executablePath: string) {
+      const info = yield* fs.stat(executablePath);
+      const fingerprint = `${yield* fs.realPath(executablePath)}:${info.size}:${Option.getOrUndefined(info.mtime)?.getTime()}:${Option.getOrUndefined(info.ino)}`;
+      const cached = cliVersionCache.get(executablePath);
+      if (cached?.fingerprint === fingerprint) return cached.version;
+      const version = yield* Effect.gen(function* () {
+        const child = yield* spawner.spawn(
+          ChildProcess.make(executablePath, ["--version"], {
+            shell: false,
+            stdin: "ignore",
+            // The timeout below waits for the kill; a child that ignores SIGTERM must not stall it.
+            forceKillAfter: options.cliVersionForceKillAfter ?? "1 second",
+          }),
+        );
+        const [{ text: output }, , exitCode] = yield* Effect.all(
+          [
+            collectUint8StreamText({ stream: child.stdout, maxBytes: 4_096 }),
+            child.stderr.pipe(Stream.runDrain),
+            child.exitCode,
+          ],
+          { concurrency: "unbounded" },
+        );
+        const firstLine = output.split(/\r?\n/u)[0]?.trim();
+        return Number(exitCode) === 0 && firstLine ? firstLine : null;
+      }).pipe(
+        Effect.scoped,
+        Effect.timeout(options.cliVersionTimeout ?? "5 seconds"),
+        Effect.orElseSucceed(() => null),
+      );
+      // A timeout or failure may be transient (cold start, Gatekeeper): probe again next time.
+      if (version !== null) cliVersionCache.set(executablePath, { fingerprint, version });
+      else cliVersionCache.delete(executablePath);
+      return version;
+    },
+    Effect.orElseSucceed(() => null),
+  );
 
   const fromExternal = Effect.fn("AntigravityInstallation.fromExternal")(function* (
     candidate: string,
@@ -261,7 +332,16 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
     const executablePath = yield* fs.realPath(candidate);
     const directory = path.dirname(executablePath);
     const harnessPath = path.join(directory, names.harness);
-    if (!(yield* executableFile(harnessPath))) return null;
+    if (!(yield* executableFile(harnessPath))) {
+      if (!isAntigravityCliName(platform, path.basename(candidate))) return null;
+      return {
+        launcher: "cli",
+        executablePath: candidate,
+        source,
+        version: yield* cliVersion(candidate),
+        managedVersionDirectory: null,
+      } satisfies AntigravityCliExecutable;
+    }
     const realVersions = yield* fs.realPath(versionsDirectory).pipe(Effect.option);
     if (
       Option.isSome(realVersions) &&
@@ -269,15 +349,21 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
       /^[a-f0-9]{64}$/u.test(path.basename(directory))
     ) {
       const installed = yield* completedRelease(path.basename(directory));
-      return { ...installed, executablePath, harnessPath, source } satisfies AntigravityExecutable;
+      return {
+        ...installed,
+        executablePath,
+        harnessPath,
+        source,
+      } satisfies AntigravityBundleExecutable;
     }
     return {
+      launcher: "bundle",
       executablePath,
       harnessPath,
       source,
       version: null,
       managedVersionDirectory: null,
-    } satisfies AntigravityExecutable;
+    } satisfies AntigravityBundleExecutable;
   });
 
   const pathCandidates = (binary: string, processEnvironment = environment) => {
@@ -301,20 +387,26 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
         const candidates =
           path.isAbsolute(override) || override.includes("/") || override.includes("\\")
             ? [path.resolve(override)]
-            : pathCandidates(override, processEnvironment);
+            : pathCandidates(override, processEnvironment).flatMap((candidate) =>
+                // Windows installs `agy.exe`; a bare `agy` override must find it on PATH.
+                platform === "win32" && !path.extname(override)
+                  ? [candidate, `${candidate}.exe`]
+                  : [candidate],
+              );
         for (const candidate of candidates) {
           const selected = yield* fromExternal(candidate, "override");
           if (selected) return selected;
         }
         return yield* installationError(
           "resolve",
-          "The custom Antigravity executable or its localharness_external sibling is missing or not executable.",
+          "The custom Antigravity executable is missing or not executable. Point it at the Antigravity CLI (agy) or at a runtime with its localharness_external sibling.",
         );
       }
       if (yield* fs.exists(activePath)) {
         const active = yield* readRecord(activePath, ActiveRelease);
         return yield* completedRelease(active.releaseId);
       }
+      // Only the bundle is looked up here. The CLI is opt-in through binaryPath.
       for (const candidate of pathCandidates(names.executable, processEnvironment)) {
         const selected = yield* fromExternal(candidate, "path");
         if (selected) return selected;
@@ -359,12 +451,13 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
   const validate =
     options.validate ??
     Effect.fn("AntigravityInstallation.validate")(
-      function* (executable: AntigravityExecutable, expectedVersion: string) {
+      function* (executable: AntigravityBundleExecutable, expectedVersion: string) {
         const profileDirectory = yield* fs.makeTempDirectoryScoped({
           prefix: "studio-antigravity-validate-",
         });
         const profile = yield* prepareAntigravityProfile({
           profileDirectory,
+          launcher: executable.launcher,
           platform,
           baseEnv: environment,
           // The profile is scoped, so it cleans up the unpack; a shallow
@@ -632,6 +725,7 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
       yield* report("verifying", "Checking the downloaded runtime.");
       yield* validate(
         {
+          launcher: "bundle",
           executablePath: path.join(pairDirectory, asset.executable.name),
           harnessPath: path.join(pairDirectory, asset.harness.name),
           source: "managed",

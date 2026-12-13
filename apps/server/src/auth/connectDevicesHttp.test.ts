@@ -13,7 +13,9 @@ import {
   AuthEnvironmentBootstrapTokenType,
   AuthStandardClientScopes,
   AuthTokenExchangeGrantType,
+  AuthVoiceConverseScope,
   EnvironmentHttpApi,
+  MACHINE_COLOR_IDS,
 } from "@specweave-studio/contracts";
 import { DESKTOP_OWNER_PROOF_HEADER } from "@specweave-studio/shared/httpObservability";
 import * as Duration from "effect/Duration";
@@ -30,6 +32,7 @@ import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ConnectDeviceTrust from "../fleet/ConnectDeviceTrust.ts";
+import { layerNamingRecords, writeFleetList } from "../fleet/linkedMachineNames.testkit.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import { deviceApprover, layer as connectDevicesLayer } from "./connectDevicesHttp.ts";
 import { desktopOwnerProofMatches, desktopOwnerProofOf, isMachineOwner } from "./deviceApprover.ts";
@@ -97,6 +100,19 @@ it.effect("only this machine's owner or an approved device may approve (B-02)", 
         isApproved,
       ),
     ).toEqual({ kind: "device", name: "Work laptop", key: "jkt:approved-laptop" });
+    // The same approved key holding only a locked phone's voice login (1690 AC-02): no.
+    for (const scopes of [[AuthVoiceConverseScope], [AuthVoiceConverseScope, AuthAccessWriteScope]])
+      expect(
+        yield* deviceApprover(
+          {
+            subject: "cloud-connect",
+            scopes: new Set(scopes),
+            proofKeyThumbprint: "approved-laptop",
+            clientLabel: "Work laptop",
+          },
+          isApproved,
+        ),
+      ).toBeNull();
 
     // The device that is asking can not approve anything, its own code included.
     expect(
@@ -232,12 +248,15 @@ class DeviceControlApi extends HttpApi.make("environment")
   .add(EnvironmentHttpApi.groups.connectDevices)
   .add(EnvironmentHttpApi.groups.deviceSignIn) {}
 
+/** Another of the owner's machines, as this machine's fleet list holds it. */
+const OFFICE = "env-office-machine";
+
 /** The real routes on a real loopback socket of a private test machine. */
 const layerDeviceControl = () =>
   HttpRouter.serve(
     HttpApiBuilder.layer(DeviceControlApi).pipe(
       Layer.provide(AuthHttp.layer),
-      Layer.provide(connectDevicesLayer),
+      Layer.provide(connectDevicesLayer.pipe(Layer.provide(layerNamingRecords()))),
       Layer.provide(DeviceSignInHttp.layer),
       Layer.provide(AuthHttp.layerAuthenticatedAuth),
     ),
@@ -318,8 +337,7 @@ const dpopRequest = (key: TestDpopKey, token: string, path = "/api/auth/session"
 
 const isInvalidCredential = Schema.is(EnvironmentAuth.ServerAuthInvalidCredentialError);
 const asInvalidCredential = (error: unknown) => {
-  if (!isInvalidCredential(error))
-    throw new Error("expected an invalid credential refusal");
+  if (!isInvalidCredential(error)) throw new Error("expected an invalid credential refusal");
   return error;
 };
 
@@ -528,4 +546,85 @@ it.live("Allow and Deny end Later for that device only", () =>
     for (const code of [allowed.code, denied.code, kept.code])
       expect(after.text).not.toContain(code);
   }).pipe(Effect.scoped, Effect.provide(layerDeviceControl())),
+);
+
+it.live(
+  "lists a device linked to one of the owner's machines under this machine's name for it",
+  () =>
+    Effect.gen(function* () {
+      const trust = yield* ConnectDeviceTrust.ConnectDeviceTrust;
+      yield* trust.snapshot;
+      const wire = yield* makeWire;
+      const owner = yield* ownerHeaders(wire);
+      const mac = yield* waitingPhone("SpecWithCode Desktop");
+      const key = ConnectDeviceTrust.deviceKeyOfThumbprint(mac.key.thumbprint);
+      const allowed = yield* wire.post(
+        "/api/auth/connect-devices/approve",
+        { code: mac.code },
+        owner,
+      );
+      expect(allowed.status).toBe(200);
+      // A device approved a moment ago is linked to no machine.
+      expect(JSON.parse(allowed.text).device).not.toHaveProperty("machine");
+      const device = (text: string) =>
+        (JSON.parse(text) as { devices: ReadonlyArray<Record<string, unknown>> }).devices.find(
+          (entry) => entry.key === key,
+        )!;
+      const plain = device((yield* listed(wire, owner)).text);
+      expect(plain).not.toHaveProperty("machine");
+
+      writeFleetList((yield* ServerConfig.ServerConfig).baseDir, [
+        { id: "office", label: "Office Mac", environmentId: OFFICE },
+      ]);
+      expect(yield* trust.linkMachine(key, OFFICE)).toBe(true);
+      const linked = device((yield* listed(wire, owner)).text);
+      // The fleet list's name and colour for that machine; the approved name stays beside it.
+      expect(linked).toEqual({
+        ...plain,
+        machine: {
+          environmentId: OFFICE,
+          name: "Office Mac",
+          color: expect.toBeOneOf([...MACHINE_COLOR_IDS]),
+        },
+      });
+
+      // A machine this machine's records do not name gives the device no machine name.
+      expect(yield* trust.linkMachine(key, "env-nobody-listed")).toBe(true);
+      expect(device((yield* listed(wire, owner)).text)).toEqual(plain);
+    }).pipe(Effect.scoped, Effect.provide(layerDeviceControl())),
+);
+
+it.live(
+  "an approved phone's voice login may not approve, deny or remove devices (1690 AC-02)",
+  () =>
+    Effect.gen(function* () {
+      const auth = yield* EnvironmentAuth.EnvironmentAuth;
+      const trust = yield* ConnectDeviceTrust.ConnectDeviceTrust;
+      yield* trust.snapshot;
+      const phone = yield* waitingPhone("Owner phone");
+      expect(
+        (yield* trust.approve({ code: phone.code, approvedBy: "this machine", approverKey: null }))
+          .status,
+      ).toBe("approved");
+      /** The session as the connect-devices routes see it, from a signed request. */
+      const approverOf = (token: string) =>
+        Effect.gen(function* () {
+          const session = yield* auth.authenticateHttpRequest(dpopRequest(phone.key, token));
+          return yield* deviceApprover(
+            { ...session, scopes: new Set(session.scopes) },
+            trust.isApproved,
+          );
+        });
+
+      // The phone's own full session approves, as before.
+      expect(yield* approverOf(phone.session.token)).toMatchObject({ kind: "device" });
+      // Its locked-phone voice login, on the same approved key, does not.
+      const voice = yield* auth.issueSession({
+        subject: "cloud-connect",
+        proofKeyThumbprint: phone.key.thumbprint,
+        scopes: [AuthVoiceConverseScope],
+        label: "SpecWithCode Connect voice",
+      });
+      expect(yield* approverOf(voice.token)).toBeNull();
+    }).pipe(Effect.scoped, Effect.provide(layerDeviceControl())),
 );

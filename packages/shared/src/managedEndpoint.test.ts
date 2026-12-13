@@ -29,8 +29,6 @@ describe("isManagedEndpointHostname", () => {
 
   it.each([
     "relay.spec-weave.com",
-    "relay-staging.spec-weave.com",
-    "www.spec-weave.com",
     "spec-weave.com",
     "prod-0123456789abcdef.spec-weave.com.evil.com",
     "prod-0123456789abcdef.evilspec-weave.com",

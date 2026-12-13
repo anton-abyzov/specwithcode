@@ -1,6 +1,8 @@
 import * as Schema from "effect/Schema";
 import * as HttpApiSchema from "effect/http-api/HttpApiSchema";
 
+import { CardAnswerPresence } from "./cardAnswerProvenance.ts";
+
 import {
   AuthSessionId,
   EnvironmentId,
@@ -111,6 +113,13 @@ export const AuthFleetUpdateScope = "fleet:update" as const;
  * and nothing else. No RPC maps to it.
  */
 export const AuthFleetSkillsScope = "fleet:skills" as const;
+/**
+ * Lets a phone talk to this machine's Persi by voice (1690): send what the
+ * person said, hear the answer, and open or end a live voice session. Nothing
+ * else: no card answers, thread reads or settings. It is never in the standard
+ * or administrative lists, so only a voice credential minted for it carries it.
+ */
+export const AuthVoiceConverseScope = "voice:converse" as const;
 export const AuthEnvironmentScope = Schema.Literals([
   AuthOrchestrationReadScope,
   AuthOrchestrationOperateScope,
@@ -131,6 +140,7 @@ export const AuthEnvironmentScope = Schema.Literals([
   AuthRelayWriteScope,
   AuthFleetUpdateScope,
   AuthFleetSkillsScope,
+  AuthVoiceConverseScope,
 ]);
 export type AuthEnvironmentScope = typeof AuthEnvironmentScope.Type;
 export const AuthEnvironmentScopes = Schema.Array(AuthEnvironmentScope);
@@ -180,6 +190,7 @@ const legacyParents: Partial<Record<AuthEnvironmentScope, AuthEnvironmentScope>>
   // Presentation only, so old clients can decode a denial naming it.
   [AuthFleetUpdateScope]: AuthOrchestrationOperateScope,
   [AuthFleetSkillsScope]: AuthOrchestrationOperateScope,
+  [AuthVoiceConverseScope]: AuthOrchestrationOperateScope,
 };
 
 /** Keep permission denials decodable by clients with the original scope enum. */
@@ -528,6 +539,12 @@ export const AuthSessionState = Schema.Struct({
   expiresAt: Schema.optionalKey(Schema.DateTimeUtc),
   /** This session may approve devices as the machine's owner. Absent on older servers. */
   machineOwner: Schema.optionalKey(Schema.Boolean),
+  /**
+   * Who this session counts as when it answers a card (1550 AC-02): only
+   * `person` may accept a person-only card. Lets a window say where to answer
+   * before the press (AC-06). Absent on older servers, which accept as before.
+   */
+  cardAnswerPresence: Schema.optionalKey(CardAnswerPresence),
 });
 export type AuthSessionState = typeof AuthSessionState.Type;
 

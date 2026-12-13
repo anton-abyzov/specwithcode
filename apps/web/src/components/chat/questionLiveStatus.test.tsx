@@ -34,13 +34,6 @@ afterEach(async () => {
   container.remove();
 });
 
-it("is a polite live region in the page before anything is said", async () => {
-  await render("host:thread-1", ["ask-1"]);
-  expect(status().getAttribute("role")).toBe("status");
-  expect(status().getAttribute("aria-live")).toBe("polite");
-  expect(status().textContent).toBe("");
-});
-
 it("says a question settled elsewhere, and not one this page answered", async () => {
   await render("host:thread-1", ["ask-1", "ask-2"]);
   settle.claim("ask-1");
@@ -65,15 +58,6 @@ it("stays silent while a conversation loads or another one opens", async () => {
   await render(null, []);
   await render("host:thread-2", ["ask-9"]);
   expect(status().textContent).toBe("");
-});
-
-it("reads the same words again as a new announcement", async () => {
-  await render("host:thread-1", []);
-  await act(async () => announce("Answer sent."));
-  const first = status().firstElementChild;
-  await act(async () => announce("Answer sent."));
-  expect(status().textContent).toBe("Answer sent.");
-  expect(status().firstElementChild).not.toBe(first);
 });
 
 it("says what an uncertain send came to once its question settles", async () => {

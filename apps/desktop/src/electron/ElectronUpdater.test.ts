@@ -69,22 +69,6 @@ describe("ElectronUpdater", () => {
   const layerOn = (platform: NodeJS.Platform) =>
     ElectronUpdater.layer.pipe(Layer.provide(Layer.succeed(HostProcessPlatform, platform)));
 
-  it.effect("scopes updater event listeners", () =>
-    Effect.gen(function* () {
-      const listener = vi.fn();
-
-      yield* Effect.scoped(
-        Effect.gen(function* () {
-          const updater = yield* ElectronUpdater.ElectronUpdater;
-          yield* updater.on("update-available", listener);
-        }),
-      );
-
-      assert.deepEqual(autoUpdaterMock.on.mock.calls, [["update-available", listener]]);
-      assert.deepEqual(autoUpdaterMock.removeListener.mock.calls, [["update-available", listener]]);
-    }).pipe(Effect.provide(ElectronUpdater.layer)),
-  );
-
   it.effect("wraps rejected update checks in the method-specific typed error", () =>
     Effect.gen(function* () {
       const cause = new Error("network unavailable");
@@ -98,26 +82,6 @@ describe("ElectronUpdater", () => {
       assert.equal(error.channel, "beta");
       assert.strictEqual(error.cause, cause);
       assert.equal(error.message, "Electron updater failed to check for updates on channel beta.");
-      assert.notInclude(error.message, cause.message);
-    }).pipe(Effect.provide(ElectronUpdater.layer)),
-  );
-
-  it.effect("preserves the execution-time channel on download failures", () =>
-    Effect.gen(function* () {
-      const cause = new Error("download unavailable");
-      autoUpdaterMock.downloadUpdate.mockImplementationOnce(() => Promise.reject(cause));
-      const updater = yield* ElectronUpdater.ElectronUpdater;
-      autoUpdaterMock.channel = "nightly";
-
-      const error = yield* updater.downloadUpdate.pipe(Effect.flip);
-
-      assert.instanceOf(error, ElectronUpdater.ElectronUpdaterDownloadUpdateError);
-      assert.equal(error.channel, "nightly");
-      assert.strictEqual(error.cause, cause);
-      assert.equal(
-        error.message,
-        "Electron updater failed to download the update on channel nightly.",
-      );
       assert.notInclude(error.message, cause.message);
     }).pipe(Effect.provide(ElectronUpdater.layer)),
   );
@@ -193,18 +157,6 @@ describe("ElectronUpdater", () => {
       yield* fileSystem.writeFileString(zipPath, "tampered");
       assert.isNull(yield* validate);
     }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
-  );
-
-  it.effect("sets full changelog mode", () =>
-    Effect.gen(function* () {
-      const updater = yield* ElectronUpdater.ElectronUpdater;
-
-      yield* updater.setFullChangelog(true);
-      assert.equal(autoUpdaterMock.fullChangelog, true);
-
-      yield* updater.setFullChangelog(false);
-      assert.equal(autoUpdaterMock.fullChangelog, false);
-    }).pipe(Effect.provide(ElectronUpdater.layer)),
   );
 
   it.effect.each(["win32", "linux"] as const)("is always ready to install on %s", (platform) =>

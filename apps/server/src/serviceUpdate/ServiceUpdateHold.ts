@@ -154,6 +154,17 @@ export const HELD_COMMAND_TYPES: ReadonlySet<OrchestrationV2ServerCommand["type"
   "runtime-request.respond",
 ]);
 
+/**
+ * Admitted while the only hold is an app restart's: the restarted app's own
+ * login. The update helper's guarded prestate (why a pairing row is held) only
+ * runs for an install, and a hold taken again for one ("install") refuses it
+ * again. Refusing it here left the new app without a login until the restart's
+ * lease ran out (120 s on m4, November 30, 2026), so its window failed to load.
+ */
+export const APP_RESTART_ADMITTED_ACTIONS: ReadonlySet<string> = new Set([
+  "auth.pairingCredential",
+]);
+
 /** `updates/hold.json`, read by `update.py --reap` (scripts/studio-fleet). */
 export const HOLD_MARKER_FILE = "hold.json";
 
@@ -161,12 +172,16 @@ const encodeHoldMarker = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknow
 
 /** What the hold records for the update helper: which process is held, and for how long. */
 export const holdMarkerContent = (hold: ServiceUpdateHoldState, pid: number) => ({
-  schemaVersion: 1,
+  // An app restart's lease admits the restarted app's login, so it must never
+  // prove an install hold: helpers of every release accept only schema 1
+  // (`update_service.assert_held`), and the current one also refuses the reason.
+  schemaVersion: hold.reason === "app-restart" ? 2 : 1,
   pid,
   holdId: hold.holdId,
   startedAt: DateTime.formatIso(DateTime.makeUnsafe(hold.startedAtMs)),
   expiresAt: DateTime.formatIso(DateTime.makeUnsafe(hold.expiresAtMs)),
   ...(hold.request === undefined ? {} : { request: hold.request }),
+  ...(hold.reason === "app-restart" ? { reason: hold.reason } : {}),
   ...(hold.carriedCeilingMs === undefined
     ? {}
     : { ceiling: DateTime.formatIso(DateTime.makeUnsafe(hold.carriedCeilingMs)) }),
@@ -293,7 +308,10 @@ export interface ServiceUpdateHoldShape {
     readonly draining?: boolean;
   }) => Effect.Effect<ServiceUpdateHoldState>;
   /** Atomically closes admission only when no other hold or install gate exists. */
-  readonly acquireIfUnheld: (ttlMs: number) => Effect.Effect<Option.Option<ServiceUpdateHoldState>>;
+  readonly acquireIfUnheld: (
+    ttlMs: number,
+    reason?: string,
+  ) => Effect.Effect<Option.Option<ServiceUpdateHoldState>>;
   /** Extends only this caller's still-live conditional lease. */
   readonly confirmLease: (
     token: string,
@@ -679,7 +697,9 @@ export const makeWithOptions = (options: ServiceUpdateHoldOptions) =>
           )
             return;
           const temporary = `${holdMarkerPath}.${process.pid}.tmp`;
-          const content = yield* encodeHoldMarker(holdMarkerContent(hold, process.pid));
+          const content = yield* encodeHoldMarker(
+            holdMarkerContent({ ...hold, reason: held.value.reason }, process.pid),
+          );
           yield* fileSystem.writeFileString(temporary, `${content}\n`, { mode: 0o600 });
           yield* fileSystem.rename(temporary, holdMarkerPath);
         }).pipe(
@@ -879,12 +899,16 @@ export const makeWithOptions = (options: ServiceUpdateHoldOptions) =>
 
     const acquire: ServiceUpdateHoldShape["acquire"] = (input) =>
       admissionLock.withPermits(1)(acquireUnfenced(input));
-    const acquireIfUnheld: ServiceUpdateHoldShape["acquireIfUnheld"] = (ttlMs) =>
+    const acquireIfUnheld: ServiceUpdateHoldShape["acquireIfUnheld"] = (ttlMs, reason) =>
       admissionLock.withPermits(1)(
         Effect.gen(function* () {
           if (Option.isSome(yield* current) || (yield* installGated)) return Option.none();
           const leaseToken = NodeCrypto.randomBytes(32).toString("hex");
-          const next = yield* acquireUnfenced({ ttlMs, reason: "install", draining: true });
+          const next = yield* acquireUnfenced({
+            ttlMs,
+            reason: reason === "app-restart" ? reason : "install",
+            draining: true,
+          });
           yield* Ref.update(state, (held) =>
             Option.map(held, (value) => ({ ...value, leaseToken })),
           );
@@ -920,7 +944,10 @@ export const makeWithOptions = (options: ServiceUpdateHoldOptions) =>
       Effect.acquireUseRelease(
         admissionLock.withPermits(1)(
           Effect.gen(function* () {
-            const held = Option.isSome(yield* current);
+            const hold = yield* current;
+            const held =
+              Option.isSome(hold) &&
+              !(hold.value.reason === "app-restart" && APP_RESTART_ADMITTED_ACTIONS.has(action));
             const gated = !held && (yield* installGated);
             if (held || gated) {
               yield* recordRefusal(action);

@@ -27,16 +27,24 @@ import {
   withEffortForModel,
   withEffortSelection,
 } from "./effortLevel.ts";
+import { crossesToDaily, dailyEntryTakesComplexWork } from "./dailyContinuation.ts";
 import { describeModel, isSameModel, sameModelOn } from "./modelIdentity.ts";
 import {
   chainNamedByPerson,
   effectiveFallbackOrder,
   fallbackModelOrder,
   fallbackSelectionKey,
+  isAutoPickHeld,
+  isHeldOffHome,
   namedFallbackOrder,
 } from "./modelTiers.ts";
 import { namedReviewSourceKeys, reviewerChain, usageNeverRead } from "./adversarialReview.ts";
-import { isHeldSource } from "./modelTracks.ts";
+import {
+  isHeldSource,
+  trackEntryOffersUltracode,
+  withRunnableTrackOptions,
+  withTrackRowOptions,
+} from "./modelTracks.ts";
 import { providerSetupProblem } from "./providerSetup.ts";
 import {
   denialSparesModel,
@@ -237,6 +245,21 @@ export function isPaidModelOn(
 
 /** Suggestions need a recent successful observation, not merely an installed CLI. */
 export const FALLBACK_USAGE_MAX_AGE_MS = 5 * 60_000;
+
+/**
+ * Providers whose usage is read only by starting their agent on demand
+ * (Antigravity's `/usage`): no turn renews the reading, so a reading this
+ * old still counts, and a spent live window still blocks.
+ */
+const ON_DEMAND_USAGE_DRIVERS: ReadonlySet<string> = new Set(["antigravity"]);
+export const ON_DEMAND_USAGE_MAX_AGE_MS = 60 * 60_000;
+
+/** How old a usage reading may be and still count as known room for `provider`. */
+export function fallbackUsageMaxAgeMs(provider: ServerProvider): number {
+  return ON_DEMAND_USAGE_DRIVERS.has(provider.driver)
+    ? ON_DEMAND_USAGE_MAX_AGE_MS
+    : FALLBACK_USAGE_MAX_AGE_MS;
+}
 export function hasUsableFallbackCapacity(
   provider: ServerProvider,
   nowMs: number,
@@ -254,7 +277,7 @@ export function hasUsableFallbackCapacity(
   if (
     !Number.isFinite(observedAt) ||
     observedAt > nowMs ||
-    nowMs - observedAt > FALLBACK_USAGE_MAX_AGE_MS
+    nowMs - observedAt > fallbackUsageMaxAgeMs(provider)
   )
     return false;
   const deniedAt = Date.parse(limits.nativeDenialObservedAt ?? "");
@@ -321,7 +344,8 @@ export function usageUnknownReason(
     return { kind: "check-failed", message: limits.unavailable.message ?? null };
   const observedAt = Date.parse(limits.nativeAllowanceObservedAt ?? limits.checkedAt);
   if (!Number.isFinite(observedAt) || observedAt > nowMs) return { kind: "stale", readAt: null };
-  if (nowMs - observedAt > FALLBACK_USAGE_MAX_AGE_MS) return { kind: "stale", readAt: observedAt };
+  if (nowMs - observedAt > fallbackUsageMaxAgeMs(provider))
+    return { kind: "stale", readAt: observedAt };
   const deniedAt = Date.parse(limits.nativeDenialObservedAt ?? "");
   if (
     Number.isFinite(deniedAt) &&
@@ -404,16 +428,23 @@ function fitsContext(fit: ContextFitRequirement | undefined, selection: ModelSel
 export function reportsNoUsage(provider: ServerProvider): boolean {
   const limits = provider.usageLimits;
   return (
-    limits === undefined || (limits.unavailable?.unmetered === true && limits.windows.length === 0)
+    limits === undefined ||
+    (limits.windows.length === 0 &&
+      (provider.openModelPreset === "deepseek" ||
+        limits.unavailable?.unmetered === true ||
+        // An on-demand provider with no quota read yet (an older agent, an
+        // API-key sign-in, a failed read) behaves as before it could report.
+        ON_DEMAND_USAGE_DRIVERS.has(provider.driver)))
   );
 }
 
 /** Whether a launch fallback may return without waiting for usage evidence. */
 export function launchPickReportsNoUsage(provider: ServerProvider): boolean {
-  return reportsNoUsage(provider) && (
-    provider.usageLimits !== undefined ||
-    provider.driver === "muse" ||
-    isGitHubCopilotIcon(null, provider.iconUrl)
+  return (
+    reportsNoUsage(provider) &&
+    ((provider.usageLimits !== undefined && provider.openModelPreset !== "deepseek") ||
+      provider.driver === "muse" ||
+      isGitHubCopilotIcon(null, provider.iconUrl))
   );
 }
 
@@ -478,7 +509,7 @@ export function ruleNamesInstance(
  * Whether a thread may start or continue on `provider` with `model`:
  * verified room below `belowPercent`, or a provider that reports no usage
  * and can take a turn. Null when it has neither, is in `limited`, or is
- * billed per token (never picked by itself).
+ * billed per token or an open-model route (never picked by itself).
  */
 function roomOn(
   provider: ServerProvider,
@@ -491,7 +522,7 @@ function roomOn(
     readonly named?: boolean;
   },
 ): "verified" | "unreported" | null {
-  if (input.limited?.has(provider.instanceId) || isPaidModelOn(provider, model)) return null;
+  if (input.limited?.has(provider.instanceId) || isAutoPickHeld(provider, model)) return null;
   if (input.named !== true && isUnknownBillingAgent(provider, model)) return null;
   if (reportsNoUsage(provider)) return canTakeTurn(provider, model) ? "unreported" : null;
   if (!hasUsableFallbackCapacity(provider, input.nowMs, model)) return null;
@@ -750,7 +781,10 @@ export function describeFallbackOrder(input: {
   // built-in track entry is nobody's choice, so it gets the expansion's trust.
   const namedTiers = chain.fromTiers
     ? new Set(
-        effectiveFallbackOrder(input.rule, input.currentModel, input.providers, { expand: false, lane: input.lane })
+        effectiveFallbackOrder(input.rule, input.currentModel, input.providers, {
+          expand: false,
+          lane: input.lane,
+        })
           .order.map(fallbackSelectionKey)
           .filter((key) => !chain.builtIn.has(key)),
       )
@@ -833,7 +867,16 @@ export function resolveProviderFallback(
   const target =
     resolveProviderFallbackPass({ ...input, verifiedOnly: true }) ??
     resolveProviderFallbackPass({ ...input, verifiedOnly: false, allowLastResort: true });
-  return target === null ? null : withMovedEffort(target, input);
+  if (target === null) return null;
+  const moved = withMovedEffort(target, input);
+  // The same model on another account of the harness keeps the thread's options;
+  // an Ultracode or speed that account does not list is dropped (1807).
+  return withRunnableTrackOptions(
+    input.rowUltracode === true
+      ? withMovedRowUltracode(moved, input)
+      : withKeptUltracodeOff(moved, input),
+    input.providers,
+  );
 }
 
 /**
@@ -845,7 +888,10 @@ export function resolveProviderFallback(
  */
 function withMovedEffort(
   target: ModelSelection,
-  input: Pick<ResolveProviderFallbackInput, "providers" | "currentInstanceId" | "currentModel" | "currentOptions">,
+  input: Pick<
+    ResolveProviderFallbackInput,
+    "providers" | "currentInstanceId" | "currentModel" | "currentOptions"
+  >,
 ): ModelSelection {
   const descriptors = input.providers
     .find((provider) => provider.instanceId === target.instanceId)
@@ -857,7 +903,8 @@ function withMovedEffort(
     target.model === input.currentModel &&
     input.providers.find((provider) => provider.instanceId === target.instanceId)?.driver ===
       input.providers.find((provider) => provider.instanceId === input.currentInstanceId)?.driver
-  ) return target;
+  )
+    return target;
   const carried =
     input.currentOptions === undefined
       ? undefined
@@ -866,6 +913,38 @@ function withMovedEffort(
   const resolved = kept?.ok === true ? kept : resolveEffort(START_EFFORT, descriptors);
   if (!resolved.ok) return target;
   return { ...target, options: withEffortSelection(target.options, resolved) };
+}
+
+/** An off the thread chose stays off on any model that offers the switch (1506). */
+function withKeptUltracodeOff(
+  target: ModelSelection,
+  input: Pick<ResolveProviderFallbackInput, "providers" | "currentOptions">,
+): ModelSelection {
+  if (!input.currentOptions?.some((option) => option.id === "ultracode" && option.value === false))
+    return target;
+  if (!trackEntryOffersUltracode(target, input.providers)) return target;
+  const others = (target.options ?? []).filter((option) => option.id !== "ultracode");
+  return { ...target, options: [...others, { id: "ultracode", value: false }] };
+}
+
+/**
+ * A worker launched onto a Daily or Complex row takes the row's Ultracode on
+ * a Tracks project (1506); a review launch takes nothing. Only launches read
+ * the rows: the fallback sweep keeps a thread's own options (D-05).
+ */
+function withMovedRowUltracode(
+  target: ModelSelection,
+  input: Pick<ResolveProviderFallbackInput, "providers" | "rule" | "currentOptions" | "review">,
+): ModelSelection {
+  if (input.rule.threadModelMode !== "tracks" || input.review === true) return target;
+  if (input.currentOptions?.some((option) => option.id === "ultracode" && option.value === false))
+    return withKeptUltracodeOff(target, input);
+  return withTrackRowOptions(
+    target,
+    input.rule.modelLanes,
+    input.providers,
+    input.rule.defaultModelProviders,
+  );
 }
 
 /** The level a model nobody chose a level for starts at (`TRACK_DEFAULT_EFFORT`). */
@@ -896,6 +975,11 @@ function resolveProviderFallbackPass(input: {
   readonly anyReady?: boolean;
   /** Review work may fall back to the Review track; regular work never does. */
   readonly review?: boolean;
+  /**
+   * Review work that keeps its own track's order but never continues on Daily
+   * (a review worker's launch; see `crossesToDaily`).
+   */
+  readonly reviewWork?: boolean;
   /** Instances known to be limited whatever their usage read says (a current limit stop). */
   readonly limitedInstanceIds?: ReadonlySet<string>;
   /**
@@ -920,6 +1004,11 @@ function resolveProviderFallbackPass(input: {
   /** Internal: leave out providers that report no usage unless the user named them. */
   readonly verifiedOnly?: boolean;
   readonly allowLastResort?: boolean;
+  /**
+   * A worker launch moving onto a Daily or Complex row takes the row's
+   * Ultracode (1506). Only `resolveWorkerLaunchSelection` sets it.
+   */
+  readonly rowUltracode?: boolean;
 }): ModelSelection | null {
   const verifiedOnly = input.verifiedOnly === true;
   const reviewOnly = input.review === true ? () => false : reviewOnlyModel(input.rule);
@@ -940,12 +1029,9 @@ function resolveProviderFallbackPass(input: {
     // Gemini and Vertex bill a Cloud project even when a read shows room
     // or the project default names them. Other API keys that report usage
     // can still be that default; one that reports none needs the API-credit
-    // rule, never a guess. A model billed per token by its router or API never is.
-    if (
-      isGeminiSpendProvider(provider) ||
-      isPaidModelBilling(providerModelBilling(provider, model))
-    )
-      return false;
+    // rule, never a guess. A model billed per token by its router or API never is,
+    // nor an open-model route the default does not name (1513).
+    if (isGeminiSpendProvider(provider) || isHeldOffHome(provider, model, input.rule)) return false;
     if (reportsNoUsage(provider))
       return allowUnreported && canTakeTurn(provider, model) && !isPerTokenProvider(provider);
     if (!hasUsableFallbackCapacity(provider, input.nowMs, model)) return false;
@@ -956,12 +1042,15 @@ function resolveProviderFallbackPass(input: {
     const provider = input.providers.find((entry) => entry.instanceId === selection.instanceId);
     return provider !== undefined && reportsNoUsage(provider);
   };
-  const firstAvailable = (allow: (selection: ModelSelection) => boolean = () => true) =>
+  const firstAvailable = (
+    allow: (selection: ModelSelection) => boolean = () => true,
+    lane: ModelLane | undefined = input.lane,
+  ) =>
     describeFallbackOrder({
       providers: input.providers,
       currentInstanceId: input.currentInstanceId,
       currentModel: input.currentModel,
-      lane: input.lane,
+      lane,
       rule: input.rule,
       nowMs: input.nowMs,
       belowPercent: input.belowPercent,
@@ -975,12 +1064,14 @@ function resolveProviderFallbackPass(input: {
         allow(entry.selection),
     )?.selection;
   if (input.rule.threadModelMode === "tracks") {
-    if (input.currentModel !== undefined) {
-      const same = resolveSameModelElsewhere({
+    const currentModel = input.currentModel;
+    const sameModelElsewhere = () => {
+      if (currentModel === undefined) return null;
+      return resolveSameModelElsewhere({
         providers: input.providers,
         current: {
           instanceId: input.currentInstanceId,
-          model: input.currentModel,
+          model: currentModel,
           ...(input.currentOptions === undefined ? {} : { options: input.currentOptions }),
         },
         order: input.rule.defaultModelProviders,
@@ -991,44 +1082,83 @@ function resolveProviderFallbackPass(input: {
         excludedModels: input.rule.providerLimitExcludedModels,
         contextFit: input.contextFit,
       });
-      if (same !== null) return same;
-    }
+    };
     if (input.review === true) {
       const reviewers = input.rule.adversarialReview?.reviewers ?? [];
       const explicitlyNamed = namedReviewSourceKeys(reviewers, input.providers);
-      const order = reviewerChain({
+      const chain = reviewerChain({
         providers: input.providers,
         reviewers,
         trackOnly: true,
         tier: "regular",
         sourceOrder: input.rule.defaultModelProviders,
-      }).filter((selection) => {
-        const provider = input.providers.find((item) => item.instanceId === selection.instanceId);
-        return provider !== undefined && (
-          explicitlyNamed.has(fallbackSelectionKey(selection)) ||
-          !isHeldSource(provider, selection.model)
-        );
       });
+      // Match the expanded rows: built-in and fitted models may have no
+      // literal saved entry. Keep the running model first in Sources order.
+      const current = input.providers.find((p) => p.instanceId === input.currentInstanceId);
+      const names = currentModel === undefined ? null : describeModel(current, currentModel);
+      const same: ModelSelection[] = [];
+      const others: ModelSelection[] = [];
+      for (const row of chain) {
+        const source = input.providers.find((p) => p.instanceId === row.instanceId);
+        if (
+          !source ||
+          isPaidModelOn(source, row.model) ||
+          (!explicitlyNamed.has(fallbackSelectionKey(row)) && isHeldSource(source, row.model))
+        )
+          continue;
+        if (names && isSameModel(describeModel(source, row.model), names)) same.push(row);
+        else others.push(row);
+      }
+      // A caller can pin a reviewer outside the track.
+      if (same.length === 0) {
+        const alternate = sameModelElsewhere();
+        if (alternate !== null) return alternate;
+      }
+      const order = [...same, ...others];
       if (order.length === 0) return null;
-      return describeFallbackOrder({
-        ...input,
-        rule: {
-          ...input.rule,
-          threadModelMode: "model",
-          providerLimitFallbackModelSelection: null,
-          providerLimitFallbackModels: order,
-        },
-      }).find((entry) =>
-        (entry.unavailable === null ||
-          (entry.unavailable === "unverified" && usageNeverRead(entry.provider))) &&
-        !input.excludedSelections?.has(fallbackSelectionKey(entry.selection)),
-      )?.selection ?? null;
+      return (
+        describeFallbackOrder({
+          ...input,
+          rule: {
+            ...input.rule,
+            threadModelMode: "model",
+            providerLimitFallbackModelSelection: null,
+            providerLimitFallbackModels: order,
+          },
+        }).find(
+          (entry) =>
+            (entry.unavailable === null ||
+              (entry.unavailable === "unverified" && usageNeverRead(entry.provider))) &&
+            !input.excludedSelections?.has(fallbackSelectionKey(entry.selection)),
+        )?.selection ?? null
+      );
     }
+    const alternate = sameModelElsewhere();
+    if (alternate !== null) return alternate;
     const reserved = reviewOnlyModel({ adversarialReview: input.rule.adversarialReview });
-    return (
+    const own =
       firstAvailable((selection) => !reserved(selection)) ??
-      (input.allowLastResort ? firstAvailable((selection) => !reviewOnly(selection)) : undefined) ??
-      null
+      (input.allowLastResort ? firstAvailable((selection) => !reviewOnly(selection)) : undefined);
+    if (own !== undefined) return own;
+    // Complex work out of room here goes on along Daily before it waits (1579).
+    if (
+      !crossesToDaily({
+        threadModelMode: input.rule.threadModelMode,
+        modelLanes: input.rule.modelLanes,
+        // Review work returned above; a review worker's launch keeps its own track too.
+        review: input.reviewWork,
+        lane: input.lane,
+        currentModel: input.currentModel,
+      })
+    )
+      return null;
+    return (
+      firstAvailable(
+        (selection) =>
+          !reserved(selection) && dailyEntryTakesComplexWork(selection, input.providers),
+        "routine",
+      ) ?? null
     );
   }
   const home = (allowUnreported = !verifiedOnly) => {
@@ -1066,10 +1196,16 @@ function resolveProviderFallbackPass(input: {
   // Sources the person ranked say where the same model runs next. That
   // keeps the model and the transcript, so it comes before a different model
   // from the order, as the setting says. "Only these models" still holds.
+  // With no sources ranked, the same model on a source whose usage read shows
+  // room still goes first (1684): a list of other models is no reason to
+  // leave the model while another account or harness can run it.
   const rankedSources = input.rule.defaultModelProviders ?? [];
-  if (explicitOrder && !listOnly && rankedSources.length > 0 && input.currentModel !== undefined) {
+  const ranked = rankedSources.length > 0;
+  if (explicitOrder && !listOnly && input.currentModel !== undefined) {
     const elsewhere = resolveSameModelElsewhere({
-      providers: input.providers.filter((entry) => rankedSources.includes(entry.instanceId)),
+      providers: ranked
+        ? input.providers.filter((entry) => rankedSources.includes(entry.instanceId))
+        : input.providers,
       current: {
         instanceId: input.currentInstanceId,
         model: input.currentModel,
@@ -1082,9 +1218,14 @@ function resolveProviderFallbackPass(input: {
       excludedSelections: input.excludedSelections,
       excludedModels: input.rule.providerLimitExcludedModels,
       contextFit: input.contextFit,
-      verifiedOnly,
+      verifiedOnly: verifiedOnly || !ranked,
     });
-    if (elsewhere !== null) return elsewhere;
+    const target =
+      elsewhere === null
+        ? undefined
+        : input.providers.find((entry) => entry.instanceId === elsewhere.instanceId);
+    if (elsewhere !== null && (ranked || (target !== undefined && !reportsNoUsage(target))))
+      return elsewhere;
   }
   // A Review-track model the person saved on their list (Muse Wonder Full on
   // Daily) is the last resort for regular work: it runs only once every other
@@ -1194,7 +1335,7 @@ function resolveProviderFallbackPass(input: {
       provider !== undefined &&
       !input.limitedInstanceIds?.has(provider.instanceId) &&
       canTakeTurn(provider, proven.model) &&
-      !isPaidModelOn(provider, proven.model) &&
+      !isAutoPickHeld(provider, proven.model) &&
       !isUnknownBillingAgent(provider, proven.model) &&
       (perTokenHome === null || !reportsNoUsage(provider)) &&
       (used === null || used < (input.belowPercent ?? 100))
@@ -1263,7 +1404,7 @@ function resolveProviderFallbackPass(input: {
       (provider) =>
         usable(provider, candidateModel(provider)) &&
         (perTokenHome === null || !reportsNoUsage(provider)) &&
-        !isPaidModelOn(provider, candidateModel(provider)) &&
+        !isAutoPickHeld(provider, candidateModel(provider)) &&
         !isUnknownBillingAgent(provider, candidateModel(provider)) &&
         !excluded(provider.instanceId, candidateModel(provider)) &&
         !reviewOnly({ model: candidateModel(provider) ?? "" }),
@@ -1340,15 +1481,21 @@ export function resolveWorkerLaunchSelection(input: {
   readonly rule: ProviderFallbackRule;
   readonly nowMs: number;
   readonly limitedInstanceIds?: ReadonlySet<string>;
+  /** Sources (`fallbackSelectionKey`) a current limit stop holds, whatever their read (1460). */
+  readonly heldSelections?: ReadonlySet<string>;
+  /** Review work: a moved reviewer never takes a track row's Ultracode (1506). */
+  readonly review?: boolean;
 }): { readonly selection: ModelSelection; readonly reason: WorkerLaunchSelectionReason } {
   const threshold = input.rule.providerLimitSwitchAtPercent ?? 100;
   const limited = input.limitedInstanceIds ?? new Set<string>();
+  const held = input.heldSelections;
   const preferred = input.preferred;
   const preferredProvider = input.providers.find(
     (provider) => provider.instanceId === preferred.instanceId,
   );
   const full = (provider: ServerProvider | undefined, model: string): boolean => {
     if (provider === undefined) return false;
+    if (held?.has(fallbackSelectionKey({ instanceId: provider.instanceId, model }))) return true;
     if (limited.has(provider.instanceId) || usageDeniesTurn(provider, model)) return true;
     const used = providerUsedPercent(provider, input.nowMs, model);
     return used !== null && used >= threshold;
@@ -1359,6 +1506,7 @@ export function resolveWorkerLaunchSelection(input: {
     return { selection: preferred, reason: "waits-for-reset" };
   if (
     !limited.has(preferred.instanceId) &&
+    !held?.has(fallbackSelectionKey(preferred)) &&
     usageResetsSoon({
       provider: preferredProvider,
       threshold,
@@ -1385,8 +1533,17 @@ export function resolveWorkerLaunchSelection(input: {
         // with verified room does (see resolveProviderFallback).
         verifiedOnly: true,
         excludedModels: input.rule.providerLimitExcludedModels,
+        excludedSelections: held,
       });
-  if (same !== null) return { selection: same, reason: "same-model" };
+  if (same !== null)
+    return {
+      selection: withMovedRowUltracode(same, {
+        ...input,
+        currentOptions: preferred.options,
+        review: input.review === true,
+      }),
+      reason: "same-model",
+    };
   const coordinator = input.coordinator;
   // A worker does regular work: never on a Review-track model the coordinator runs.
   if (
@@ -1400,7 +1557,7 @@ export function resolveWorkerLaunchSelection(input: {
     if (
       provider !== undefined &&
       canTakeTurn(provider, coordinator.model) &&
-      !isPaidModelOn(provider, coordinator.model) &&
+      !isAutoPickHeld(provider, coordinator.model) &&
       !isUnknownBillingAgent(provider, coordinator.model) &&
       !full(provider, coordinator.model) &&
       !isExcludedFallbackModel(
@@ -1443,6 +1600,9 @@ export function resolveWorkerLaunchSelection(input: {
     belowPercent: threshold,
     anyReady: true,
     limitedInstanceIds: limited,
+    ...(held === undefined ? {} : { excludedSelections: held }),
+    rowUltracode: input.review !== true,
+    reviewWork: input.review === true,
   });
   if (target === null) return { selection: preferred, reason: "no-room" };
   const targetProvider = input.providers.find(
@@ -1657,11 +1817,15 @@ export function resolveCoordinatorTurnSelection(input: {
    * longer applies and the coordinator goes back to it.
    */
   readonly savedStopWasPlanLimit?: boolean;
+  /** Sources (`fallbackSelectionKey`) a current limit stop holds, whatever their read (1460). */
+  readonly heldSelections?: ReadonlySet<string>;
 }): { readonly selection: ModelSelection; readonly reason: CoordinatorTurnSelectionReason } {
   const threshold = input.rule.providerLimitSwitchAtPercent ?? 100;
   const limited = input.limitedInstanceIds ?? new Set<string>();
+  const held = input.heldSelections;
   const full = (provider: ServerProvider | undefined, model: string): boolean => {
     if (provider === undefined) return false;
+    if (held?.has(fallbackSelectionKey({ instanceId: provider.instanceId, model }))) return true;
     if (limited.has(provider.instanceId)) return true;
     if (usageDeniesTurn(provider, model)) return true;
     const used = providerUsedPercent(provider, input.nowMs, model);
@@ -1695,6 +1859,7 @@ export function resolveCoordinatorTurnSelection(input: {
     !savedBroken &&
     !stoppedRecently &&
     !limited.has(input.saved.instanceId) &&
+    !held?.has(fallbackSelectionKey(input.saved)) &&
     usageResetsSoon({
       provider: savedProvider,
       threshold,
@@ -1713,7 +1878,7 @@ export function resolveCoordinatorTurnSelection(input: {
   ) {
     const current = input.providers.find((provider) => provider.instanceId === thread.instanceId);
     // Gemini/Vertex never continue as an automatic fallback, including one
-    // selected before this guard, nor does a model a paid router or API bills.
+    // selected before this guard, nor a paid router or API model or an open-model route.
     // API-credit consent applies to other providers. An unknown-billing agent
     // (Devin) stays only when the person named it, as it may only be picked.
     const chain = namedFallbackOrder(input.rule, input.saved.model, input.providers);
@@ -1727,7 +1892,7 @@ export function resolveCoordinatorTurnSelection(input: {
       );
     const paid =
       isGeminiSpendProvider(current) ||
-      isPaidModelBilling(providerModelBilling(current, thread.model)) ||
+      isHeldOffHome(current, thread.model, input.rule) ||
       (isPerTokenProvider(current) && input.rule.providerLimitUseApiCredits !== true) ||
       (isUnknownBillingAgent(current, thread.model) &&
         !ruleNamesInstance(input.rule, thread.instanceId) &&
@@ -1767,6 +1932,7 @@ export function resolveCoordinatorTurnSelection(input: {
       belowPercent,
       anyReady: true,
       limitedInstanceIds: limited,
+      ...(held === undefined ? {} : { excludedSelections: held }),
     });
   // With the saved provider broken, a fallback past the switch threshold but
   // not spent still beats refusing every message.

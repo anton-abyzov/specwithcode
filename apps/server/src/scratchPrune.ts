@@ -29,19 +29,105 @@ export const SCRATCH_PRUNE_DEFAULT_AGE_MS = 14 * DAY_MS;
 export const SCRATCH_PRUNE_WALK_LIMIT = 20_000;
 
 /**
- * A folder the walk reads but does not enter: `node_modules`, and the
- * `objects` folder of a `.git` folder. Installs and fetches fill them with
- * tens of thousands of entries, which would put every clone past the limit,
- * and their contents' times say when packages arrived, not when anyone last
- * worked there. The folder's own time still counts, so an install in progress
- * keeps the clone, and a commit still shows through the rest of `.git`.
+ * Directory names that belong exclusively to dependency installs, tool caches,
+ * or generated build output and never hold hand-authored work.
+ */
+const UNAMBIGUOUS_OPAQUE_FOLDERS: ReadonlySet<string> = new Set([
+  "node_modules",
+  ".pnpm-store",
+  ".next",
+  ".nuxt",
+  ".output",
+  ".svelte-kit",
+  ".turbo",
+  ".vite",
+  ".parcel-cache",
+  ".cache",
+  ".gradle",
+  ".venv",
+  ".tox",
+  ".mypy_cache",
+  ".pytest_cache",
+  ".ruff_cache",
+  "__pycache__",
+  ".dart_tool",
+  ".angular",
+  ".expo",
+  "DerivedData",
+]);
+
+const GENERATED_BUILD_OUTPUT_MARKERS = [
+  "CACHEDIR.TAG",
+  "CMakeCache.txt",
+  "build.ninja",
+  "asset-manifest.json",
+  ".vite/manifest.json",
+  "tsconfig.tsbuildinfo",
+  ".tsbuildinfo",
+] as const;
+
+const isRealFile = (target: string): boolean => {
+  try {
+    const stat = NodeFS.lstatSync(target);
+    return !stat.isSymbolicLink() && stat.isFile();
+  } catch {
+    return false;
+  }
+};
+
+const isRealDir = (target: string): boolean => {
+  try {
+    const stat = NodeFS.lstatSync(target);
+    return !stat.isSymbolicLink() && stat.isDirectory();
+  } catch {
+    return false;
+  }
+};
+
+const hasInnerFile = (dir: string, relPaths: ReadonlyArray<string>): boolean =>
+  relPaths.some((rel) => {
+    const parts = rel.split("/");
+    let cur = dir;
+    for (let i = 0; i < parts.length; i += 1) {
+      cur = NodePath.join(cur, parts[i]!);
+      if (i < parts.length - 1) {
+        if (!isRealDir(cur)) return false;
+      } else if (!isRealFile(cur)) {
+        return false;
+      }
+    }
+    return true;
+  });
+
+/**
+ * A folder the walk reads but does not enter: unambiguous dependency/cache/build
+ * folders (`node_modules`, `.git/objects`, `.next`, `.turbo`, `.venv`, etc.) and
+ * marker-verified generated output folders whose own contents carry a tool
+ * marker (`venv/pyvenv.cfg`, `target/CACHEDIR.TAG`, `target/.rustc_info.json`,
+ * `target/maven-status` beside `pom.xml`, `Pods/Manifest.lock`,
+ * `.build/workspace-state.json` or `.build/build.db`, and `dist`/`build`/`out`
+ * containing a concrete generated-output marker such as `CACHEDIR.TAG`,
+ * `CMakeCache.txt`, `build.ninja`, `asset-manifest.json`, `.vite/manifest.json`,
+ * or `.tsbuildinfo`). A sibling manifest alone (e.g. `../package.json`) never
+ * hides `dist`/`build`/`out`, so hand-authored files edited in place inside them
+ * are always dated.
  */
 export const isOpaqueFolder = (path: string): boolean => {
   const name = NodePath.basename(path);
-  return (
-    name === "node_modules" ||
-    (name === "objects" && NodePath.basename(NodePath.dirname(path)) === ".git")
-  );
+  if (UNAMBIGUOUS_OPAQUE_FOLDERS.has(name)) return true;
+  if (name === "objects" && NodePath.basename(NodePath.dirname(path)) === ".git") return true;
+  if (name === "venv") return isRealFile(NodePath.join(path, "pyvenv.cfg"));
+  if (name === "target")
+    return (
+      hasInnerFile(path, ["CACHEDIR.TAG", ".rustc_info.json"]) ||
+      (isRealFile(NodePath.join(NodePath.dirname(path), "pom.xml")) &&
+        isRealDir(NodePath.join(path, "maven-status")))
+    );
+  if (name === "Pods") return isRealFile(NodePath.join(path, "Manifest.lock"));
+  if (name === ".build") return hasInnerFile(path, ["workspace-state.json", "build.db"]);
+  if (name === "dist" || name === "build" || name === "out")
+    return hasInnerFile(path, GENERATED_BUILD_OUTPUT_MARKERS);
+  return false;
 };
 
 /** `14d`, `2w` or `336h` in milliseconds; null for anything else. */

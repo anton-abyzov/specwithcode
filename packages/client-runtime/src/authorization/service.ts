@@ -476,6 +476,8 @@ export const make = Effect.gen(function* () {
           ),
         );
       yield* assertSession(identity);
+      // The machine stores the name this sign-in gives, so the client's own name is waited for.
+      if (presentation.ready !== undefined) yield* presentation.ready;
       const access = yield* exchangeRemoteDpopAccessToken({
         httpBaseUrl: bootstrap.endpoint.httpBaseUrl,
         credential: bootstrap.credential,

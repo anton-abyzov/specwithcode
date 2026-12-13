@@ -702,7 +702,7 @@ export const layerWithOptions = (
                 }
                 // Revoking every instance here 401ed a provider the thread had
                 // switched away from while its background agents still worked,
-                // and their MCP client then dropped SpecWithCode's tools.
+                // and their MCP client then dropped Persi's tools.
                 yield* mcpSessionRegistry.revokeThreadInstance(threadId, providerInstanceId);
                 const credential = yield* mcpSessionRegistry.issue({
                   threadId,
@@ -2480,7 +2480,7 @@ export const layerWithOptions = (
                   return yield* new ProviderSessionOpenError({
                     instanceId: input.modelSelection.instanceId,
                     providerSessionId: input.providerSessionId,
-                    cause: `${restartReason} SpecWithCode restarts it when the turns and background work still running on it finish. Send this message again then.`,
+                    cause: `${restartReason} Persi restarts it when the turns and background work still running on it finish. Send this message again then.`,
                   });
               }
               // A process still serving the previous subscription is replaced

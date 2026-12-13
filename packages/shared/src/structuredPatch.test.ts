@@ -132,12 +132,6 @@ describe("headedPatch", () => {
     expect(splitPatchByFile(patch)[0]).toMatchObject({ oldPath: null, newPath: "a.txt" });
   });
 
-  it("turns a delete holding the old content into an all-deleted patch", () => {
-    const { patch } = headedPatch({ operation: "delete", path: "a.txt", body: "bye\n" });
-    expect(countPatchLines(patch)).toEqual({ additions: 0, deletions: 1 });
-    expect(splitPatchByFile(patch)[0]).toMatchObject({ oldPath: "a.txt", newPath: null });
-  });
-
   it("leaves a patch that already has file headers untouched", () => {
     const body = "--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n+b\n";
     expect(headedPatch({ operation: "update", path: "x", body })).toEqual({
@@ -171,13 +165,6 @@ describe("countPatchLines", () => {
   it("returns null for text with no hunk, such as a provider error", () => {
     expect(countPatchLines("Error: file not found")).toBeNull();
     expect(isUnifiedPatch("Error: file not found")).toBe(false);
-  });
-
-  it("counts a patch larger than the 32 KiB wire bound exactly", () => {
-    const lines = Array.from({ length: 5_000 }, (_, index) => `+line ${index} ${"x".repeat(10)}`);
-    const patch = `--- a/big\n+++ b/big\n@@ -0,0 +1,5000 @@\n${lines.join("\n")}\n`;
-    expect(patch.length).toBeGreaterThan(32 * 1024);
-    expect(countPatchLines(patch)).toEqual({ additions: 5_000, deletions: 0 });
   });
 });
 

@@ -2,10 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   buildSections,
-  familyKeyOf,
   groupTokensByName,
-  humanizeKey,
-  isSectionId,
   placeToken,
   searchSections,
   sharedPrefix,
@@ -111,25 +108,6 @@ describe("placing a token", () => {
       kind: "family",
       key: "fontFeature",
     });
-  });
-});
-
-describe("keys and titles", () => {
-  it("camel-cases groups and humanizes keys", () => {
-    expect(familyKeyOf("z-index")).toBe("zIndex");
-    expect(familyKeyOf("font_size")).toBe("fontSize");
-    expect(familyKeyOf("Breakpoint")).toBe("breakpoint");
-    expect(humanizeKey("zIndex")).toBe("Z index");
-    expect(humanizeKey("breakpoint")).toBe("Breakpoint");
-    expect(humanizeKey("line_height")).toBe("Line height");
-    expect(humanizeKey("font-size")).toBe("Font size");
-  });
-
-  it("knows which hashes name sections", () => {
-    expect(isSectionId("colors")).toBe(true);
-    expect(isSectionId("family-zIndex")).toBe(true);
-    expect(isSectionId("family-")).toBe(false);
-    expect(isSectionId("elsewhere")).toBe(false);
   });
 });
 

@@ -29,6 +29,8 @@ export const PROTECTED_HOME_FOLDERS = [
   ".codex",
   ".specwithcode",
   ".specweave-studio",
+  // The app-managed workspaces of projects with no folder (1729): never another project's.
+  "Persi/Projects",
   "Library/Keychains",
 ] as const;
 

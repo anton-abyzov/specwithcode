@@ -122,7 +122,7 @@ it("downloads an available update from setup", async () => {
   mocks.state = available;
   downloadUpdate.mockResolvedValue({ accepted: true, completed: true, state: available });
   await act(async () => root.render(<FirstRunUpdateNotice />));
-  expect(container.textContent).toContain("SpecWithCode 1.0.136 is available.");
+  expect(container.textContent).toContain("Persi 1.0.136 is available.");
   await act(async () => button("Download update")!.click());
   expect(downloadUpdate).toHaveBeenCalledOnce();
   expect(mocks.toast).not.toHaveBeenCalled();
@@ -132,7 +132,7 @@ it("installs a downloaded update through the same Restart to update path", async
   mocks.state = downloaded;
   mocks.restart.mockReturnValue(true);
   await act(async () => root.render(<FirstRunUpdateNotice />));
-  expect(container.textContent).toContain("SpecWithCode 1.0.136 is ready to install.");
+  expect(container.textContent).toContain("Persi 1.0.136 is ready to install.");
   await act(async () => button("Restart to update")!.click());
   expect(mocks.restart).toHaveBeenCalledOnce();
   expect(mocks.toast).not.toHaveBeenCalled();
@@ -144,6 +144,6 @@ it("says to quit and reopen when no Restart to update control is mounted", async
   await act(async () => root.render(<FirstRunUpdateNotice />));
   await act(async () => button("Restart to update")!.click());
   expect(mocks.toast).toHaveBeenCalledWith(
-    expect.objectContaining({ description: "Quit and reopen SpecWithCode to install it." }),
+    expect.objectContaining({ description: "Quit and reopen Persi to install it." }),
   );
 });

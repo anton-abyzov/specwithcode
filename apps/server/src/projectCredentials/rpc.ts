@@ -67,7 +67,14 @@ export const layerRpcHandlers = WsProjectCredentialsRpcGroup.middleware(RpcInstr
                   reason: "The project is no longer on this machine.",
                 }),
               )
-            : Effect.succeed(found.value.workspaceRoot),
+            : found.value.workspaceRoot === null
+              ? Effect.fail(
+                  new ProjectCredentialsError({
+                    code: "failed",
+                    reason: "This project has no folder. Attach a folder first.",
+                  }),
+                )
+              : Effect.succeed(found.value.workspaceRoot),
         ),
       );
 
@@ -146,7 +153,7 @@ export const layerRpcHandlers = WsProjectCredentialsRpcGroup.middleware(RpcInstr
           if (input.ids.some((id) => credentialEntry(id) === undefined))
             return yield* new ProjectCredentialsError({
               code: "invalid",
-              reason: "That is not a credential SpecWithCode checks.",
+              reason: "That is not a credential Persi checks.",
             });
           // Without the list of projects nothing says which tools are a project's own: no check runs.
           const shells = yield* projects.listShells().pipe(
@@ -180,7 +187,9 @@ export const layerRpcHandlers = WsProjectCredentialsRpcGroup.middleware(RpcInstr
               gate.run(
                 await probeMachine(
                   sources,
-                  shells.map((shell) => shell.workspaceRoot),
+                  shells.flatMap((shell) =>
+                    shell.workspaceRoot === null ? [] : [shell.workspaceRoot],
+                  ),
                   Option.isSome(project) ? project.value.workspaceRoot : null,
                   fresh,
                 ),

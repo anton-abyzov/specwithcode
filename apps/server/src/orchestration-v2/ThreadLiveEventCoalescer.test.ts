@@ -167,6 +167,29 @@ describe("ThreadLiveEventCoalescer", () => {
     ).pipe(Effect.provide(TestClock.layer())),
   );
 
+  it.effect("force-flushes at 512 pending updates without waiting for the window", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const coalescer = yield* makeThreadLiveEventCoalescer({ coalesceWindow: "1 hour" });
+        const startedAt = yield* Clock.currentTimeMillis;
+        yield* Effect.forEach(
+          Array.from({ length: 512 }, (_, index) => index + 1),
+          (sequence) => coalescer.offer(makeToolActivity(sequence)),
+          { discard: true },
+        );
+
+        expect(yield* Clock.currentTimeMillis).toBe(startedAt);
+        // The flush already replaced the 512 pending updates with one survivor.
+        expect((yield* coalescer.usage).retainedItems).toBe(1);
+        expect(
+          (yield* coalescer.stream.pipe(Stream.take(1), Stream.runCollect)).map((item) =>
+            item.kind === "event" ? item.sequence : item.kind,
+          ),
+        ).toEqual([512]);
+      }),
+    ).pipe(Effect.provide(TestClock.layer())),
+  );
+
   it.effect("fails and clears pending updates when their serialized payload fills the budget", () =>
     Effect.scoped(
       Effect.gen(function* () {

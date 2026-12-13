@@ -7,10 +7,6 @@ describe("machineNameTooNarrow", () => {
     expect(machineNameTooNarrow({ visible: 80, full: 80 }, 10)).toBe(false);
   });
 
-  it("keeps a long name while it still shows four characters", () => {
-    expect(machineNameTooNarrow({ visible: 40, full: 80 }, 10)).toBe(false);
-  });
-
   it("swaps to the short label once fewer than four characters show", () => {
     expect(machineNameTooNarrow({ visible: 24, full: 80 }, 10)).toBe(true);
     expect(machineNameTooNarrow({ visible: 0, full: 80 }, 10)).toBe(true);

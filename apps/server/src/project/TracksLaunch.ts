@@ -9,10 +9,12 @@ import type {
 } from "@specweave-studio/contracts";
 import { isHeldSource, withoutTrackUltracode } from "@specweave-studio/shared/modelTracks";
 import { resolveProjectSettings } from "@specweave-studio/shared/projectSettings";
+import { providerEnforcesNoShell } from "@specweave-studio/contracts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
 import * as ServerSettings from "../serverSettings.ts";
+import { projectKeepsConversationsNarrow } from "./assistantNarrowMode.ts";
 import { routedSelection, routeWorkerTask } from "./TaskRouting.ts";
 
 /** The part of a launch request the tracks read. */
@@ -83,10 +85,15 @@ export const routeUnnamedLaunch = Effect.fn("project.routeUnnamedLaunch")(functi
     input.seededFromTrack === true
       ? withoutTrackUltracode(input.modelSelection)
       : input.modelSelection;
+  // A tracked launch is a conversation of its own: in a narrow project the
+  // tracks only consider providers that enforce the no-shell mode (1687 AC-05).
+  const candidates = projectKeepsConversationsNarrow(project)
+    ? input.providers.filter((provider) => providerEnforcesNoShell(provider.driver))
+    : input.providers;
   const decision = yield* routeWorkerTask({
     project,
     baseline,
-    providers: input.providers,
+    providers: candidates,
     task: { text: input.text, title: input.title },
     settings: input.settings,
     laneHint: input.laneHint,

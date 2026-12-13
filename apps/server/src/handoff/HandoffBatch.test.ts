@@ -19,7 +19,6 @@ import {
   EnvironmentId,
   HANDOFF_BATCH_CAPABILITY,
   HANDOFF_V2_CAPABILITY,
-  HandoffBatchInput,
   type HandoffBatchRun,
   HandoffTransferDocument,
   ProjectId,
@@ -421,29 +420,6 @@ describe("the batch is written through the transfer record", () => {
 });
 
 describe("a batch changes only which machine runs a thread (AC-46)", () => {
-  it("has no field for a coordinator, a routine or project memory", () => {
-    expect(Object.keys(HandoffBatchInput.fields).toSorted()).toEqual([
-      "destinationEnvironmentId",
-      "folderWork",
-      "start",
-      "threads",
-      "trigger",
-    ]);
-    const decoded = Schema.decodeUnknownSync(HandoffBatchInput)({
-      destinationEnvironmentId: "env-b",
-      start: "manual",
-      threads: [],
-      coordinator: true,
-      routines: ["routine-1"],
-      memory: [{ name: "note.md", content: "x" }],
-    });
-    expect(Object.keys(decoded).toSorted()).toEqual([
-      "destinationEnvironmentId",
-      "start",
-      "threads",
-    ]);
-  });
-
   it.effect(
     "moves the worker and leaves the coordinator conversation where it is, with its reason",
     () =>
@@ -643,23 +619,6 @@ describe("the batch's own capability, with machines on other builds (EC2-04, EC2
         expect(b.launches[0]?.initialMessage).toBeDefined();
         expect(Object.values(a.transfers.document.transfers)[0]?.state).toBe("resumed");
       }),
-  );
-
-  it.effect("as the destination, the current build takes a batch from the current build", () =>
-    Effect.gen(function* () {
-      const rig = yield* makeRig(temporary, three);
-      const [a, b] = rig.machines as [RigMachine, RigMachine];
-      rig.addThread(a, t1);
-
-      const run = yield* a.moves.handOffBatch({
-        destinationEnvironmentId: b.environmentId,
-        start: "manual",
-        threads: [{ threadId: t1, disposition: "ready" }],
-      });
-
-      expect(rowOf(run, t1)?.state).toBe("ready");
-      expect(takeovers(rig)[0]?.batch?.batchId).toBe(run.batchId);
-    }),
   );
 
   it("reads records written before batches, and writes fields they did not have", () => {

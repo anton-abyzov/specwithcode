@@ -1,5 +1,5 @@
 /**
- * The SpecWithCode Browser pairing file, `<stateDir>/browser-extension/pairing.json`.
+ * The Persi Browser pairing file, `<stateDir>/browser-extension/pairing.json`.
  * It holds the pairing token and, once a Chrome profile has presented that
  * token, when that first happened. Kept free of server imports so provider
  * adapters can ask "is a profile paired here?" without the relay.

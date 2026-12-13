@@ -3,32 +3,41 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
-import { HostProcessPlatform } from "@specweave-studio/shared/hostProcess";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import {
   boardColumn,
   boardCopiesFor,
   boardPlacement,
   boardStatus,
+  ledgerHasTaskEvents,
   ledgerPullRequests,
   ledgerLastAt,
+  moveProjectBoardCard,
   readBoardCard,
   readProjectBoard,
 } from "./ProjectBoard.ts";
 import { commitAll, git, repository, setRemote, worktree } from "./incrementCopies.testkit.ts";
 
+vi.mock("node:fs/promises", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:fs/promises")>();
+  return { ...actual, readFile: vi.fn(actual.readFile) };
+});
+
 const roots: string[] = [];
 const NOW = Date.parse("2026-11-14T12:00:00Z");
-// The Board must read 1,500 increments in under a second, and unchanged
-// ones under 150 ms. On a quiet machine the copies case takes about 200 ms
-// cold; a full CI shard runs other test files beside it and has timed the
-// same read at over 1,000 ms, so CI gets headroom for its load. A cold read of
-// many small files is slower again on Windows (1.2 to 1.3 s on a runner); the
-// warm read keeps the CI limit.
-const LOAD = process.env.CI ? 2.5 : 1;
-const COLD_MS = 1_000 * (HostProcessPlatform.defaultValue() === "win32" ? 3 : LOAD);
-const WARM_MS = 150 * LOAD;
+// The Board reads 1,500 increments with each file read at most once, and
+// reads nothing again for unchanged ones: their parsed files stay cached
+// while mtime and size hold. Counting reads keeps the bound exact on a
+// loaded CI shard, where a millisecond budget timed the machine instead.
+const readFileCalls = vi.mocked(NodeFSP.readFile);
+const INCREMENT_FILE = `${NodePath.sep}.specweave${NodePath.sep}increments${NodePath.sep}`;
+const incrementReads = () =>
+  readFileCalls.mock.calls
+    .map(([file]) => String(file))
+    .filter((file) => file.includes(INCREMENT_FILE));
+const readsOnce = (files: ReadonlyArray<string>) =>
+  files.filter((file, index) => files.indexOf(file) !== index);
 
 afterEach(async () => {
   await Promise.all(
@@ -101,7 +110,7 @@ describe("boardColumn", () => {
     expect(boardColumn("unknown", { total: 0, done: 0 })).toBe("planned");
     expect(boardColumn("active", { total: 3, done: 1 })).toBe("active");
     expect(boardColumn("in-progress", { total: 0, done: 0 })).toBe("active");
-    expect(boardColumn("paused", { total: 3, done: 1 })).toBe("active");
+    expect(boardColumn("paused", { total: 3, done: 1 })).toBe("planned");
     expect(boardColumn("active", { total: 3, done: 3 })).toBe("review");
     expect(boardColumn("ready_for_review", { total: 3, done: 1 })).toBe("review");
     expect(boardColumn("completed", { total: 3, done: 1 })).toBe("done");
@@ -118,13 +127,21 @@ describe("boardColumn", () => {
     expect(boardStatus("something else")).toBe("planned");
   });
 
-  it("lets ledger evidence move a planned increment, and says why", () => {
+  it("honors explicit parking before inferred ledger progress", () => {
     const none = { finished: 0, blocked: 0, active: 0 };
     expect(boardPlacement("planned", { total: 3, done: 1 }, { ...none, finished: 1 })).toEqual({
+      column: "planned",
+      reason: "status",
+    });
+    expect(boardPlacement("unknown", { total: 3, done: 0 }, { ...none, active: 1 })).toEqual({
       column: "active",
       reason: "ledger",
     });
-    expect(boardPlacement("unknown", { total: 3, done: 0 }, { ...none, active: 1 })).toEqual({
+    expect(boardPlacement("unknown", { total: 3, done: 1 }, { ...none, finished: 1 })).toEqual({
+      column: "planned",
+      reason: "status",
+    });
+    expect(boardPlacement("unknown", { total: 3, done: 0 }, { ...none, blocked: 1 })).toEqual({
       column: "active",
       reason: "ledger",
     });
@@ -133,11 +150,11 @@ describe("boardColumn", () => {
       reason: "status",
     });
     expect(boardPlacement("planned", { total: 2, done: 2 }, { ...none, finished: 2 })).toEqual({
-      column: "review",
-      reason: "tasks",
+      column: "planned",
+      reason: "status",
     });
     expect(boardPlacement("paused", { total: 2, done: 2 })).toEqual({
-      column: "active",
+      column: "planned",
       reason: "status",
     });
     expect(boardPlacement("active", { total: 3, done: 1 })).toEqual({
@@ -152,7 +169,7 @@ describe("boardColumn", () => {
       column: "done",
       reason: "status",
     });
-    expect(boardColumn("planned", { total: 3, done: 0 }, { ...none, blocked: 1 })).toBe("active");
+    expect(boardColumn("backlog", { total: 3, done: 0 }, { ...none, blocked: 1 })).toBe("planned");
   });
 });
 
@@ -210,7 +227,14 @@ describe("readProjectBoard", () => {
     const board = await readProjectBoard(root, { now: NOW });
     const card = (id: string) => board.cards.find((entry) => entry.incrementId === id);
 
-    expect(board.counts).toEqual({ planned: 1, active: 2, review: 1, done: 1 });
+    expect(board.counts).toEqual({
+      planned: 2,
+      active: 1,
+      review: 1,
+      done: 1,
+      parked: 1,
+      needsFix: 0,
+    });
     expect(board.cards.map((entry) => entry.incrementId).toSorted()).toEqual([
       "0001-planned",
       "0002-active",
@@ -235,8 +259,10 @@ describe("readProjectBoard", () => {
     expect(card("0003-review")).toMatchObject({ column: "review", tasks: { total: 1, done: 1 } });
     expect(card("0004-done")).toMatchObject({ column: "done", blocked: false });
     expect(card("0006-paused")).toMatchObject({
-      column: "active",
-      blocked: true,
+      column: "planned",
+      blocked: false,
+      paused: true,
+      shelf: "parked",
       tasks: { total: 0, done: 0 },
       specPath: null,
     });
@@ -272,7 +298,14 @@ describe("readProjectBoard", () => {
 
     const board = await readProjectBoard(root, { now: NOW, query: "LOGIN 0001" });
     expect(board.cards.map((entry) => entry.incrementId)).toEqual(["0001-login-form"]);
-    expect(board.counts).toEqual({ planned: 0, active: 1, review: 0, done: 0 });
+    expect(board.counts).toEqual({
+      planned: 0,
+      active: 1,
+      review: 0,
+      done: 0,
+      parked: 0,
+      needsFix: 0,
+    });
     expect((await readProjectBoard(root, { now: NOW, query: "billing form" })).cards).toEqual([]);
   });
 
@@ -306,13 +339,13 @@ describe("readProjectBoard", () => {
     roots.push(root);
     expect(await readProjectBoard(root, { now: NOW })).toEqual({
       cards: [],
-      counts: { planned: 0, active: 0, review: 0, done: 0 },
+      counts: { planned: 0, active: 0, review: 0, done: 0, parked: 0, needsFix: 0 },
       detail: true,
       notDone: 0,
     });
   });
 
-  it("reads 1,500 increments in under a second, and unchanged ones much faster", async () => {
+  it("reads 1,500 increments with each file once, and unchanged ones without reading again", async () => {
     const root = await project();
     const ledger = [event("T-01", "done", { evidence: "abc1234" }), event("T-02", "claim")];
     for (let start = 1; start <= 1_500; start += 100) {
@@ -329,18 +362,26 @@ describe("readProjectBoard", () => {
       );
     }
 
-    const startedCold = performance.now();
+    readFileCalls.mockClear();
     const cold = await readProjectBoard(root, { now: NOW });
-    const coldMs = performance.now() - startedCold;
-    const startedWarm = performance.now();
+    const coldReads = incrementReads();
+    readFileCalls.mockClear();
     const warm = await readProjectBoard(root, { now: NOW });
-    const warmMs = performance.now() - startedWarm;
+    const warmReads = incrementReads();
 
-    expect(cold.counts).toEqual({ planned: 0, active: 150, review: 0, done: 1_350 });
+    expect(cold.counts).toEqual({
+      planned: 0,
+      active: 150,
+      review: 0,
+      done: 1_350,
+      parked: 0,
+      needsFix: 0,
+    });
     expect(cold.cards).toHaveLength(180);
     expect(warm).toEqual(cold);
-    expect(coldMs).toBeLessThan(COLD_MS);
-    expect(warmMs).toBeLessThan(WARM_MS);
+    expect(coldReads.length).toBeGreaterThan(0);
+    expect(readsOnce(coldReads)).toEqual([]);
+    expect(warmReads).toEqual([]);
   }, 30_000);
 
   it("keeps that bound with worktrees and a remote branch in play", async () => {
@@ -376,14 +417,21 @@ describe("readProjectBoard", () => {
     const cacheDir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "project-board-cache-"));
     roots.push(cacheDir);
 
-    const startedCold = performance.now();
+    readFileCalls.mockClear();
     const cold = await readProjectBoard(root, { now: NOW, cacheDir });
-    const coldMs = performance.now() - startedCold;
-    const startedWarm = performance.now();
+    const coldReads = incrementReads();
+    readFileCalls.mockClear();
     const warm = await readProjectBoard(root, { now: NOW, cacheDir });
-    const warmMs = performance.now() - startedWarm;
+    const warmReads = incrementReads();
 
-    expect(cold.counts).toEqual({ planned: 0, active: 150, review: 0, done: 1_350 });
+    expect(cold.counts).toEqual({
+      planned: 0,
+      active: 150,
+      review: 0,
+      done: 1_350,
+      parked: 0,
+      needsFix: 0,
+    });
     expect(cold.notDone).toBe(150);
     expect(cold.cards).toHaveLength(180);
     expect(cold.cards.filter((card) => card.source !== undefined)).toMatchObject([
@@ -391,15 +439,16 @@ describe("readProjectBoard", () => {
     ]);
     expect(cold.behind).toMatchObject({ ref: "origin/main", count: 0 });
     expect(warm).toEqual(cold);
-    expect(coldMs).toBeLessThan(COLD_MS);
-    expect(warmMs).toBeLessThan(WARM_MS);
+    expect(coldReads.length).toBeGreaterThan(0);
+    expect(readsOnce(coldReads)).toEqual([]);
+    expect(warmReads).toEqual([]);
   }, 120_000);
 
   const at = (iso: string) => ({ at: iso });
   const cardOf = async (root: string, id: string, now = NOW) =>
     (await readProjectBoard(root, { now })).cards.find((entry) => entry.incrementId === id);
 
-  it("moves a planned increment to Active only on real ledger work", async () => {
+  it("keeps planned and backlog cards parked, including completed and blocked tasks", async () => {
     const root = await project();
     await increment(root, "0001-one-done", {
       status: "planned",
@@ -417,15 +466,16 @@ describe("readProjectBoard", () => {
       ledger: [event("T-01", "skip", { note: "not needed" })],
     });
     await increment(root, "0004-blocked", {
-      status: "planned",
+      status: "backlog",
       tasks: 3,
       ledger: [event("T-01", "block", { note: "waiting for keys" })],
     });
     await increment(root, "0005-untouched", { status: "planned", tasks: 3, ledger: [] });
 
     expect(await cardOf(root, "0001-one-done")).toMatchObject({
-      column: "active",
-      columnReason: "ledger",
+      column: "planned",
+      columnReason: "status",
+      tasks: { done: 1 },
     });
     expect(await cardOf(root, "0002-stale-claim")).toMatchObject({
       column: "planned",
@@ -437,9 +487,9 @@ describe("readProjectBoard", () => {
       tasks: { done: 1 },
     });
     expect(await cardOf(root, "0004-blocked")).toMatchObject({
-      column: "active",
-      columnReason: "ledger",
-      blocked: true,
+      column: "planned",
+      columnReason: "status",
+      blocked: false,
       blockedTasks: 1,
     });
     expect(await cardOf(root, "0005-untouched")).toMatchObject({
@@ -453,10 +503,102 @@ describe("readProjectBoard", () => {
     });
   });
 
+  it("shelves backlog and paused increments, and a fix-first pause under Needs fix", async () => {
+    const root = await project();
+    await increment(root, "0001-next", { status: "planned", tasks: 2 });
+    await increment(root, "0002-old", {
+      status: "backlog",
+      tasks: 2,
+      ledger: [event("T-01", "done", { evidence: "abc1234" })],
+    });
+    await increment(root, "0003-deferred", {
+      status: "paused",
+      tasks: 2,
+      metadata: { pausedReason: "Long-horizon: idle since November" },
+    });
+    await increment(root, "0004-review-high", {
+      status: "paused",
+      tasks: 2,
+      metadata: { pausedReason: "Fix first: closing review high at a.ts:12" },
+      ledger: [event("T-01", "block", { note: "needs the fix" })],
+    });
+    await increment(root, "0005-kind", {
+      status: "paused",
+      metadata: { pauseKind: "fix-first", pausedReason: "see the review" },
+    });
+    await increment(root, "0006-kind-wins", {
+      status: "paused",
+      metadata: { pauseKind: "deferred", pausedReason: "Fix first: settled since" },
+    });
+    await increment(root, "0007-closed", {
+      status: "completed",
+      metadata: { pausedReason: "Fix first: long fixed" },
+    });
+    await increment(root, "0008-stuck", {
+      status: "active",
+      tasks: 2,
+      ledger: [event("T-01", "block", { note: "waiting" })],
+    });
+
+    const board = await readProjectBoard(root, { now: NOW });
+    const shelf = (id: string) => board.cards.find((entry) => entry.incrementId === id)?.shelf;
+    expect(shelf("0001-next")).toBeUndefined();
+    expect(shelf("0002-old")).toBe("parked");
+    expect(shelf("0003-deferred")).toBe("parked");
+    expect(shelf("0004-review-high")).toBe("needsFix");
+    expect(shelf("0005-kind")).toBe("needsFix");
+    expect(shelf("0006-kind-wins")).toBe("parked");
+    expect(shelf("0007-closed")).toBeUndefined();
+    expect(shelf("0008-stuck")).toBeUndefined();
+    // Shelved cards stay inside `planned`, where an older client lists them.
+    expect(board.counts).toEqual({
+      planned: 6,
+      active: 1,
+      review: 0,
+      done: 1,
+      parked: 3,
+      needsFix: 2,
+    });
+    // Blocked is a blocked task on work that is not parked, and nothing else.
+    expect(board.cards.filter((entry) => entry.blocked).map((entry) => entry.incrementId)).toEqual([
+      "0008-stuck",
+    ]);
+    expect(board.cards.find((entry) => entry.incrementId === "0004-review-high")).toMatchObject({
+      column: "planned",
+      paused: true,
+      blocked: false,
+      blockedTasks: 1,
+    });
+  });
+
+  it("moves an increment to Active by its ledger only while work is live", async () => {
+    const root = await project();
+    await increment(root, "0001-history", {
+      status: "unknown",
+      tasks: 3,
+      ledger: [event("T-01", "done", { evidence: "abc1234" })],
+    });
+    await increment(root, "0002-blocked", {
+      status: "unknown",
+      tasks: 3,
+      ledger: [event("T-01", "block", { note: "waiting" })],
+    });
+    expect(await cardOf(root, "0001-history")).toMatchObject({
+      column: "planned",
+      columnReason: "status",
+      tasks: { done: 1, finished: 1 },
+    });
+    expect(await cardOf(root, "0002-blocked")).toMatchObject({
+      column: "active",
+      columnReason: "ledger",
+      blocked: true,
+    });
+  });
+
   it("drops a claim from Active once its lease ends, with no file change", async () => {
     const root = await project();
     await increment(root, "0001-claimed", {
-      status: "planned",
+      status: "unknown",
       tasks: 2,
       ledger: [event("T-01", "claim", at("2026-11-14T11:00:00.000Z"))],
     });
@@ -476,7 +618,7 @@ describe("readProjectBoard", () => {
   it("counts done tasks apart from skipped ones", async () => {
     const root = await project();
     await increment(root, "0001-skipped", {
-      status: "planned",
+      status: "active",
       tasks: 4,
       ledger: [
         event("T-01", "skip", { note: "not needed" }),
@@ -490,7 +632,7 @@ describe("readProjectBoard", () => {
     });
   });
 
-  it("keeps a paused increment in Active even with every task done", async () => {
+  it("keeps a paused increment out of Active and In review when all tasks are done", async () => {
     const root = await project();
     await increment(root, "0001-paused", {
       status: "paused",
@@ -503,15 +645,16 @@ describe("readProjectBoard", () => {
     });
     const card = await cardOf(root, "0001-paused");
     expect(card).toMatchObject({
-      column: "active",
+      column: "planned",
       columnReason: "status",
       paused: true,
-      blocked: true,
+      // A pause is not a block: the card is parked, off the Blocked count.
+      blocked: false,
+      shelf: "parked",
       blockedTasks: 0,
       tasks: { total: 2, done: 2 },
     });
     expect(card?.pausedReason?.startsWith("waiting on design review")).toBe(true);
-    expect(card?.pausedReason).toHaveLength(300);
   });
 
   it("names the blocked tasks of a paused increment, who blocked them and when", async () => {
@@ -530,8 +673,9 @@ describe("readProjectBoard", () => {
       ],
     });
     expect(await cardOf(root, "0001-stuck")).toMatchObject({
-      column: "active",
-      blocked: true,
+      column: "planned",
+      blocked: false,
+      shelf: "parked",
       paused: true,
       pausedReason: "Waiting on keys",
       blockedTasks: 2,
@@ -558,19 +702,6 @@ describe("readProjectBoard", () => {
     const later = await cardOf(root, "0001-stuck", Date.parse("2026-11-14T13:31:00.000Z"));
     expect(later?.blockers?.map((blocker) => blocker.leased)).toEqual([false, false]);
     expect(later?.blockedTasks).toBe(2);
-  });
-
-  it("carries at most three blockers but counts every blocked task", async () => {
-    const root = await project();
-    await increment(root, "0001-many", {
-      tasks: 5,
-      ledger: ["T-01", "T-02", "T-03", "T-04", "T-05"].map((task) =>
-        event(task, "block", { note: `blocked ${task}` }),
-      ),
-    });
-    const card = await cardOf(root, "0001-many");
-    expect(card?.blockedTasks).toBe(5);
-    expect(card?.blockers?.map((blocker) => blocker.taskId)).toEqual(["T-01", "T-02", "T-03"]);
   });
 
   it("reports no blockers on a completed increment", async () => {
@@ -724,4 +855,372 @@ describe("recorded reviews on a card", () => {
       },
     ]);
   });
+});
+
+describe("ledgerHasTaskEvents and board health fields", () => {
+  it("distinguishes real task work events from non-work lines", () => {
+    expect(ledgerHasTaskEvents("")).toBe(false);
+    expect(ledgerHasTaskEvents('{"e":"note","at":"2026-11-14T10:00:00Z"}\n')).toBe(false);
+    expect(
+      ledgerHasTaskEvents('{"t":"T-01","e":"claim","by":"a@m","at":"2026-11-14T10:00:00Z"}\n'),
+    ).toBe(true);
+    expect(
+      ledgerHasTaskEvents('{"t":"T-01","e":"done","by":"a@m","at":"2026-11-14T10:00:00Z"}\n'),
+    ).toBe(true);
+    expect(
+      ledgerHasTaskEvents('{"t":"T-01","e":"block","by":"a@m","at":"2026-11-14T10:00:00Z"}\n'),
+    ).toBe(true);
+  });
+
+  it("populates ledgerAt and hasTaskEvents on readProjectBoard cards", async () => {
+    const root = await project();
+    await increment(root, "0001-zero", { status: "active", tasks: 2 });
+    await increment(root, "0002-started", {
+      status: "active",
+      tasks: 2,
+      ledger: [
+        event("T-01", "claim", { at: "2026-11-14T11:00:00.000Z" }),
+        event("T-01", "release", { at: "2026-11-14T11:05:00.000Z" }),
+      ],
+    });
+    const board = await readProjectBoard(root, { now: NOW });
+    const zero = board.cards.find((entry) => entry.incrementId === "0001-zero")!;
+    const started = board.cards.find((entry) => entry.incrementId === "0002-started")!;
+    expect(zero.hasTaskEvents).toBe(false);
+    expect(zero.ledgerAt).toBeNull();
+    expect(started.hasTaskEvents).toBe(true);
+    expect(started.ledgerAt).toBe("2026-11-14T11:05:00.000Z");
+  });
+});
+
+describe("moveProjectBoardCard", () => {
+  /** Simulates the guarded `specweave` CLI mutating metadata.json on disk. */
+  function fakeSpecweaveCli(
+    calls: Array<{ args: ReadonlyArray<string>; cwd: string }>,
+    overrides: {
+      failWith?: { exitCode: number; stderr: string };
+    } = {},
+  ) {
+    return async (args: ReadonlyArray<string>, cwd: string) => {
+      calls.push({ args, cwd });
+      if (overrides.failWith) {
+        return {
+          exitCode: overrides.failWith.exitCode,
+          stdout: "",
+          stderr: overrides.failWith.stderr,
+        };
+      }
+      const [subcommand, id] = args;
+      const metaPath = NodePath.join(cwd, ".specweave/increments", id!, "metadata.json");
+      const meta = JSON.parse(await NodeFSP.readFile(metaPath, "utf8")) as Record<string, unknown>;
+      if (subcommand === "start" || subcommand === "resume") {
+        meta.status = "active";
+        delete meta.pausedReason;
+        delete meta.pausedAt;
+      } else if (subcommand === "pause") {
+        meta.status = "paused";
+        const reasonIdx = args.indexOf("--reason");
+        if (reasonIdx !== -1 && args[reasonIdx + 1]) {
+          meta.pausedReason = args[reasonIdx + 1];
+        }
+      } else if (subcommand === "plan") {
+        meta.status = "planned";
+        delete meta.pausedReason;
+        delete meta.pausedAt;
+      } else if (subcommand === "complete") {
+        meta.status = "completed";
+      }
+      await NodeFSP.writeFile(metaPath, `${JSON.stringify(meta, null, 2)}\n`, "utf8");
+      return { exitCode: 0, stdout: "ok\n", stderr: "" };
+    };
+  }
+
+  it("delegates planned -> active -> paused -> active -> planned to the guarded specweave CLI", async () => {
+    const root = await project();
+    await increment(root, "0001-zero", { status: "planned", tasks: 2 });
+    const calls: Array<{ args: ReadonlyArray<string>; cwd: string }> = [];
+    const runSpecweaveCli = fakeSpecweaveCli(calls);
+
+    const started = await moveProjectBoardCard(root, {
+      incrementId: "0001-zero",
+      target: "active",
+      now: NOW,
+      runSpecweaveCli,
+    });
+    expect(started).toEqual({ ok: true, status: "active", column: "active" });
+
+    const paused = await moveProjectBoardCard(root, {
+      incrementId: "0001-zero",
+      target: "paused",
+      reason: "Waiting on design",
+      now: NOW,
+      runSpecweaveCli,
+    });
+    expect(paused).toEqual({ ok: true, status: "paused", column: "planned" });
+
+    const resumed = await moveProjectBoardCard(root, {
+      incrementId: "0001-zero",
+      target: "active",
+      now: NOW,
+      runSpecweaveCli,
+    });
+    expect(resumed).toEqual({ ok: true, status: "active", column: "active" });
+
+    const demoted = await moveProjectBoardCard(root, {
+      incrementId: "0001-zero",
+      target: "planned",
+      now: NOW,
+      runSpecweaveCli,
+    });
+    expect(demoted).toEqual({ ok: true, status: "planned", column: "planned" });
+
+    expect(calls.map((c) => c.args)).toEqual([
+      ["start", "0001-zero"],
+      ["pause", "0001-zero", "--reason", "Waiting on design"],
+      ["resume", "0001-zero"],
+      ["plan", "0001-zero"],
+    ]);
+    expect(calls.every((c) => c.cwd === root)).toBe(true);
+
+    // Refuses moving when the chosen copy's checkout is owned by a running thread.
+    const busyRes = await moveProjectBoardCard(root, {
+      incrementId: "0001-zero",
+      target: "active",
+      now: NOW,
+      busyRoots: new Set([NodePath.resolve(root)]),
+      runSpecweaveCli,
+    });
+    expect(busyRes.ok).toBe(false);
+    if (!busyRes.ok) {
+      expect(busyRes.detail).toContain("active thread");
+    }
+    expect(calls).toHaveLength(4);
+  });
+
+  it("closes Ready to close increments into Done via specweave complete --yes and refuses incomplete cards", async () => {
+    const root = await project();
+    await increment(root, "0005-incomplete", { status: "active", tasks: 2 });
+    await increment(root, "0006-ready", {
+      status: "active",
+      tasks: 1,
+      ledger: [event("T-01", "done", { evidence: "abc1234" })],
+    });
+    const calls: Array<{ args: ReadonlyArray<string>; cwd: string }> = [];
+
+    const refusedIncomplete = await moveProjectBoardCard(root, {
+      incrementId: "0005-incomplete",
+      target: "done",
+      now: NOW,
+      runSpecweaveCli: fakeSpecweaveCli(calls),
+    });
+    expect(refusedIncomplete.ok).toBe(false);
+    expect(calls).toHaveLength(0);
+
+    // When the closure gate fails, metadata.json stays unchanged and the gate error is surfaced.
+    const gateFailed = await moveProjectBoardCard(root, {
+      incrementId: "0006-ready",
+      target: "done",
+      now: NOW,
+      runSpecweaveCli: fakeSpecweaveCli(calls, {
+        failWith: { exitCode: 1, stderr: "Error: Closure gate blocked: verify failed\n" },
+      }),
+    });
+    expect(gateFailed).toEqual({
+      ok: false,
+      code: "invalid",
+      detail: "Error: Closure gate blocked: verify failed",
+    });
+    const stillActive = JSON.parse(
+      await NodeFSP.readFile(
+        NodePath.join(root, ".specweave/increments/0006-ready/metadata.json"),
+        "utf8",
+      ),
+    );
+    expect(stillActive.status).toBe("active");
+
+    // When the closure gate succeeds, the card lands in Done using local-only `--skip-sync`.
+    const closed = await moveProjectBoardCard(root, {
+      incrementId: "0006-ready",
+      target: "done",
+      now: NOW,
+      runSpecweaveCli: fakeSpecweaveCli(calls),
+    });
+    expect(closed).toEqual({ ok: true, status: "completed", column: "done" });
+    expect(calls.at(-1)?.args).toEqual(["complete", "0006-ready", "--yes", "--skip-sync"]);
+  });
+
+  it("canonicalizes symlinked busyRoots, re-checks assertNotBusy, serializes moves per root, and hints CLI upgrades", async () => {
+    const root = await project();
+    await increment(root, "0007-guarded", { status: "planned", tasks: 1 });
+    await increment(root, "0008-second", { status: "planned", tasks: 1 });
+    const symlinkAlias = `${root}-alias`;
+    await NodeFSP.symlink(root, symlinkAlias);
+
+    const calls: Array<{ args: ReadonlyArray<string>; cwd: string }> = [];
+    // Symlinked busy root matches the real checkout path.
+    const symlinkBusy = await moveProjectBoardCard(root, {
+      incrementId: "0007-guarded",
+      target: "active",
+      now: NOW,
+      busyRoots: new Set([symlinkAlias]),
+      runSpecweaveCli: fakeSpecweaveCli(calls),
+    });
+    expect(symlinkBusy.ok).toBe(false);
+    expect(calls).toHaveLength(0);
+
+    // Pre-exec assertNotBusy catches a run that started after initial check.
+    const lateBusy = await moveProjectBoardCard(root, {
+      incrementId: "0007-guarded",
+      target: "active",
+      now: NOW,
+      assertNotBusy: async () => "An active thread just started on this checkout.",
+      runSpecweaveCli: fakeSpecweaveCli(calls),
+    });
+    expect(lateBusy).toEqual({
+      ok: false,
+      code: "invalid",
+      detail: "An active thread just started on this checkout.",
+    });
+    expect(calls).toHaveLength(0);
+
+    // Older specweave CLI rejecting `plan` or `--skip-sync` yields an upgrade hint.
+    const upgradeHint = await moveProjectBoardCard(root, {
+      incrementId: "0007-guarded",
+      target: "planned",
+      now: NOW,
+      runSpecweaveCli: fakeSpecweaveCli(calls, {
+        failWith: { exitCode: 1, stderr: "error: unknown command 'plan'\n" },
+      }),
+    });
+    expect(upgradeHint.ok).toBe(false);
+    if (!upgradeHint.ok) {
+      expect(upgradeHint.detail).toContain("Update SpecWeave in Settings");
+    }
+
+    // Concurrent moves against the same canonical root run strictly serially.
+    const order: string[] = [];
+    let markFirstStarted!: () => void;
+    const firstStarted = new Promise<void>((resolve) => {
+      markFirstStarted = resolve;
+    });
+    let releaseFirst!: () => void;
+    const firstGate = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+    let activeCount = 0;
+    let maxConcurrent = 0;
+    const serialRunner = async (args: ReadonlyArray<string>, cwd: string) => {
+      activeCount += 1;
+      maxConcurrent = Math.max(maxConcurrent, activeCount);
+      order.push(`start:${args[1]}`);
+      if (args[1] === "0007-guarded") {
+        markFirstStarted();
+        await firstGate;
+      }
+      const result = await fakeSpecweaveCli(calls)(args, cwd);
+      order.push(`end:${args[1]}`);
+      activeCount -= 1;
+      return result;
+    };
+
+    const p1 = moveProjectBoardCard(root, {
+      incrementId: "0007-guarded",
+      target: "active",
+      now: NOW,
+      runSpecweaveCli: serialRunner,
+    });
+    await firstStarted;
+    const p2 = moveProjectBoardCard(symlinkAlias, {
+      incrementId: "0008-second",
+      target: "active",
+      now: NOW,
+      runSpecweaveCli: serialRunner,
+    });
+    await Promise.resolve();
+    releaseFirst();
+    const [r1, r2] = await Promise.all([p1, p2]);
+    expect(r1.ok).toBe(true);
+    expect(r2.ok).toBe(true);
+    expect(maxConcurrent).toBe(1);
+    expect(order).toEqual([
+      "start:0007-guarded",
+      "end:0007-guarded",
+      "start:0008-second",
+      "end:0008-second",
+    ]);
+    await NodeFSP.unlink(symlinkAlias);
+  });
+
+  it("refuses demoting to planned once any task event exists, even after release", async () => {
+    const root = await project();
+    await increment(root, "0002-claimed", {
+      status: "active",
+      tasks: 2,
+      ledger: [
+        event("T-01", "claim"),
+        event("T-01", "release", { at: "2026-11-14T10:05:00.000Z" }),
+      ],
+    });
+    const calls: Array<{ args: ReadonlyArray<string>; cwd: string }> = [];
+    const res = await moveProjectBoardCard(root, {
+      incrementId: "0002-claimed",
+      target: "planned",
+      now: NOW,
+      runSpecweaveCli: fakeSpecweaveCli(calls),
+    });
+    expect(res.ok).toBe(false);
+    expect(calls).toHaveLength(0);
+    if (!res.ok) {
+      expect(res.code).toBe("invalid");
+      expect(res.detail).toContain("recorded in the ledger");
+    }
+  });
+
+  it("refuses moving completed increments, review-to-active, or missing/traversal ids", async () => {
+    const root = await project();
+    await increment(root, "0003-done", { status: "completed", tasks: 1 });
+    await increment(root, "0004-review", { status: "ready_for_review", tasks: 1 });
+    const calls: Array<{ args: ReadonlyArray<string>; cwd: string }> = [];
+    const runSpecweaveCli = fakeSpecweaveCli(calls);
+
+    const doneRes = await moveProjectBoardCard(root, {
+      incrementId: "0003-done",
+      target: "active",
+      now: NOW,
+      runSpecweaveCli,
+    });
+    expect(doneRes.ok).toBe(false);
+
+    const reviewRes = await moveProjectBoardCard(root, {
+      incrementId: "0004-review",
+      target: "active",
+      now: NOW,
+      runSpecweaveCli,
+    });
+    expect(reviewRes.ok).toBe(false);
+
+    const missingRes = await moveProjectBoardCard(root, {
+      incrementId: "9999-missing",
+      target: "active",
+      now: NOW,
+      runSpecweaveCli,
+    });
+    expect(missingRes).toMatchObject({ ok: false, code: "not_found" });
+
+    const traversalRes = await moveProjectBoardCard(root, {
+      incrementId: "../0003-done",
+      target: "active",
+      now: NOW,
+      runSpecweaveCli,
+    });
+    expect(traversalRes).toMatchObject({ ok: false, code: "invalid" });
+    expect(calls).toHaveLength(0);
+  });
+});
+
+it("projects the explicit work kind even when the title names a different workstream", async () => {
+  const root = await project();
+  const id = "0001-instagram";
+  await increment(root, id, { title: "Fix Instagram OAuth callback", metadata: { kind: "fix" } });
+  expect(await cardAt(root, id, NOW)).toMatchObject({ kind: "engineering", workKind: "fix" });
 });

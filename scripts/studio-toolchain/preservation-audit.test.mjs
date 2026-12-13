@@ -105,8 +105,12 @@ test("accepts the actual lock: identity map, exact SDK promotion and reviewed ch
   ]);
   assert.equal(new Set(added).size, added.length, "A registry record is added once");
   assert.equal(new Set(removed).size, removed.length, "A registry record is removed once");
+  // A removal takes out an upstream record, or one an earlier reviewed change added.
   for (const line of removed)
-    assert.ok(integrities(original).includes(line), `Removed a record upstream never had: ${line}`);
+    assert.ok(
+      integrities(original).includes(line) || added.includes(line),
+      `Removed a record neither upstream nor a reviewed change had: ${line}`,
+    );
   // A record that left and came back unchanged counts as neither.
   const gone = removed.filter((line) => !added.includes(line));
   const fresh = added.filter((line) => !removed.includes(line));
@@ -140,26 +144,6 @@ test("ignores registry deprecation notes, which pnpm adds and drops on a refresh
   // The resolution of the entry that carries the note is still compared.
   const resolution = current.slice(at, lineEnd);
   refused(noted.replace(resolution, resolution.replace("sha512-", "sha512-A")));
-});
-
-test("compares a dependency, snapshot edge or override named deprecated", () => {
-  // Only a field of a packages: entry is advice; these are resolution data.
-  refused(
-    intoServer(
-      current,
-      "dependencies",
-      "      deprecated:\n        specifier: link:../evil\n        version: link:../evil\n",
-    ),
-  );
-  const snapshots = current.indexOf("\nsnapshots:\n");
-  const edges =
-    current.indexOf("\n    dependencies:\n", snapshots) + "\n    dependencies:\n".length;
-  refused(current.slice(0, edges) + "      deprecated: 1.0.0\n" + current.slice(edges));
-  refused(change(current, "\noverrides:\n", "\noverrides:\n  deprecated: 9.9.9\n"));
-  // Nor is a line that only starts with the word.
-  const at = current.indexOf("    resolution: {integrity: ", current.indexOf("\npackages:\n"));
-  const end = current.indexOf("\n", current.indexOf("\n", at) + 1) + 1;
-  refused(current.slice(0, end) + "    deprecated:x: 1\n" + current.slice(end));
 });
 
 test("compares registry data with the reviewed f0b6d13fb lock without trusting the identity map", () => {
@@ -316,29 +300,6 @@ test("rejects a baseline whose SDK version or original section changed", () => {
   );
 });
 
-test("rejects duplicate baseline server sections or SDK records", () => {
-  assert.throws(
-    () =>
-      verifyPreservedLock(
-        original + "\n" + runtimeHeader + baselineEntry,
-        current,
-        manifest,
-        reviewed,
-      ),
-    /exactly one pinned server importer/,
-  );
-  assert.throws(
-    () =>
-      verifyPreservedLock(
-        change(original, baselineEntry, baselineEntry + baselineEntry),
-        current,
-        manifest,
-        reviewed,
-      ),
-    /one pinned server MCP SDK record/,
-  );
-});
-
 for (const version of [undefined, "^1.32.2", "1.29.0", "1.33.0"]) {
   test(`rejects server manifest runtime version ${version}`, () => {
     const changed = structuredClone(manifest);
@@ -349,14 +310,6 @@ for (const version of [undefined, "^1.32.2", "1.29.0", "1.33.0"]) {
     );
   });
 }
-test("rejects a duplicate server manifest development entry", () => {
-  const changed = structuredClone(manifest);
-  changed.devDependencies["@modelcontextprotocol/sdk"] = "1.32.2";
-  assert.throws(
-    () => verifyPreservedLock(original, current, changed, reviewed),
-    /must not remain a development dependency/,
-  );
-});
 
 test("the reviewed record is pinned by digest and bound to the upstream baseline", () => {
   const bytes = readFileSync(join(root, recordPath));

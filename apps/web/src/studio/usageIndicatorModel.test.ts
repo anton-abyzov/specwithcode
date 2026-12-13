@@ -6,10 +6,8 @@ import {
   blockedLabel,
   usageIndicatorProviders,
   usageIndicatorSummary,
-  usageLeftLabel,
   usageTone,
   usageToneOfUsed,
-  usageToneTextClassOfUsed,
 } from "./usageIndicatorModel";
 
 const now = Date.parse("2026-10-10T12:00:00.000Z");
@@ -118,12 +116,6 @@ describe("usage indicator", () => {
       "full",
     ]);
     expect([95, 99.6, 100].map(usageToneOfUsed)).toEqual(["warn", "warn", "full"]);
-    expect([50, 99.6, 100].map(usageToneTextClassOfUsed)).toEqual([
-      "text-foreground",
-      "text-warning-foreground",
-      "text-destructive-foreground",
-    ]);
-    expect([23, 99.6, 100].map(usageLeftLabel)).toEqual(["77% left", "0% left", "Limit reached"]);
     const providers = usageIndicatorProviders(
       pools([account("codex", "codex", [{ id: "primary", kind: "session", used: 96, reset: 1 }])]),
       now,

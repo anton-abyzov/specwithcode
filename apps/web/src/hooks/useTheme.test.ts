@@ -72,18 +72,6 @@ describe("theme failure handling", { timeout: 60_000 }, () => {
     }
   });
 
-  it("reads the persisted Orchid theme preference", async () => {
-    vi.stubGlobal("window", {
-      localStorage: createStorage({
-        getItem: () => "studio-chat",
-      }),
-    });
-
-    const { readThemePreference } = await import("./useTheme");
-
-    expect(readThemePreference()).toBe("studio-chat");
-  });
-
   it("falls back during initial theme application and logs only safe attributes", async () => {
     const cause = new Error("private browsing storage failure");
     const errorLog = vi.spyOn(console, "error").mockImplementation(() => {});

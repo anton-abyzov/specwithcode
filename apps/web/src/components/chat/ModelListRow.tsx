@@ -39,6 +39,7 @@ export const ModelListRow = memo(function ModelListRow(props: {
   providerAccentColor?: string | undefined;
   acpRegistryAgentId?: string | undefined;
   acpRegistryIconUrl?: string | undefined;
+  openModelPreset?: string | undefined;
   isFavorite: boolean;
   isSelected: boolean;
   showSelection?: boolean;
@@ -58,6 +59,8 @@ export const ModelListRow = memo(function ModelListRow(props: {
   disabledReason?: string | null;
   /** A usage warning stays readable without blocking deliberate selection. */
   warningReason?: string | null;
+  /** Added by hand and missing from the agent's own list for this sign-in. */
+  handAdded?: boolean;
   /** Its part in a fallback: `Now`, `Your pick`, `Fallback 2`. */
   fallbackRole?: { readonly label: string; readonly tone: "now" | "pick" | "order" } | null;
   onToggleFavorite: () => void;
@@ -81,6 +84,7 @@ export const ModelListRow = memo(function ModelListRow(props: {
         accentColor={props.providerAccentColor}
         acpRegistryAgentId={props.acpRegistryAgentId}
         acpRegistryIconUrl={props.acpRegistryIconUrl}
+        openModelPreset={props.openModelPreset}
         showBadge={false}
         className="size-4 shrink-0"
         iconClassName="size-4"
@@ -156,6 +160,23 @@ export const ModelListRow = memo(function ModelListRow(props: {
           <Badge variant="outline" size="sm">
             {tx("Unavailable")}
           </Badge>
+        ) : null}
+        {props.handAdded ? (
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Badge variant="outline" size="sm" className="shrink-0" data-model-hand-added="" />
+              }
+            >
+              {tx("Added by hand")}
+            </TooltipTrigger>
+            <TooltipPopup side="top" align="start" className="max-w-72">
+              {tx(
+                "{provider} does not list this model for this sign-in, so it may refuse it. It lists the models the signed-in account's plan includes.",
+                { provider: props.providerDisplayName },
+              )}
+            </TooltipPopup>
+          </Tooltip>
         ) : null}
         {props.warningReason ? <span className="sr-only">{props.warningReason}</span> : null}
       </div>

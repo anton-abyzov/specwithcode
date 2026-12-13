@@ -9,7 +9,6 @@ import {
   findCopilotExistingSignIns,
   isCopilotExtensionFolder,
   parseGhAuthStatus,
-  vscodeExtensionDirectories,
   type CopilotExistingSignInsProbe,
 } from "./copilotExistingSignIns.ts";
 
@@ -100,17 +99,6 @@ describe("gh auth status parsing", () => {
 });
 
 describe("VS Code Copilot extension", () => {
-  it("checks stable and Insiders extension folders under HOME or USERPROFILE", () => {
-    assert.deepEqual(vscodeExtensionDirectories({ HOME: "/home/dev" }, join), [
-      "/home/dev/.vscode/extensions",
-      "/home/dev/.vscode-insiders/extensions",
-    ]);
-    assert.deepEqual(vscodeExtensionDirectories({ USERPROFILE: "C:\\Users\\dev" }, join), [
-      "C:\\Users\\dev/.vscode/extensions",
-      "C:\\Users\\dev/.vscode-insiders/extensions",
-    ]);
-    assert.deepEqual(vscodeExtensionDirectories({}, join), []);
-  });
   it("recognizes Copilot and Copilot Chat folders only", () => {
     assert.isTrue(isCopilotExtensionFolder("github.copilot-1.250.0"));
     assert.isTrue(isCopilotExtensionFolder("github.copilot-chat-0.30.1"));

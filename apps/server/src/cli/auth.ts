@@ -12,14 +12,23 @@ import * as Console from "effect/Console";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import * as References from "effect/References";
 import * as Schema from "effect/Schema";
 import { Argument, Command, Flag, GlobalFlag } from "effect/cli";
 import { FetchHttpClient, type HttpClient } from "effect/http";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
+import {
+  forgetFulfilledPhoneRemovals,
+  keepPendingPhoneRemoval,
+  removeClientKeyAtRelay,
+} from "../cloud/ConnectPhoneRevocation.ts";
+import { refuseWhileServiceRuns } from "../persistence/liveServiceOwner.ts";
+import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 
 import {
   formatIssuedPairingCredential,
@@ -54,9 +63,24 @@ import {
  * database is not opened (cli/liveService.ts). Otherwise `offline` opens the
  * store directly, which itself refuses if a service has started meanwhile.
  */
+type OfflineServices = Layer.Success<typeof EnvironmentAuth.layerRuntime>;
+
+/** How far a phone's revoke reached beyond this machine, in the CLI's words (1690). */
+const accountWideNote = (accountWide: "removed" | "pending" | "failed" | "none") =>
+  accountWide === "removed"
+    ? " The phone was also removed from your Persi Connect account."
+    : accountWide === "pending"
+      ? " Your Persi Connect account could not be reached yet; this machine retries it, and until then the phone keeps access on your other machines."
+      : accountWide === "failed"
+        ? " Your Persi Connect account could not be reached, so the phone keeps access on your other machines. Remove it again once you are online."
+        : "";
+
 const runWithEnvironmentAuth = <A, E, A2, E2>(
   flags: CliAuthLocationFlags,
-  offline: (environmentAuth: EnvironmentAuth.EnvironmentAuth["Service"]) => Effect.Effect<A, E>,
+  offline: (
+    environmentAuth: EnvironmentAuth.EnvironmentAuth["Service"],
+    config: ServerConfig.ServerConfig["Service"],
+  ) => Effect.Effect<A, E, OfflineServices | FileSystem.FileSystem | Path.Path>,
   live: (access: LiveServiceAccess) => Effect.Effect<A2, E2, HttpClient.HttpClient>,
   options?: {
     readonly quietLogs?: boolean;
@@ -72,7 +96,7 @@ const runWithEnvironmentAuth = <A, E, A2, E2>(
     const minimumLogLevel = options?.quietLogs ? "Error" : config.logLevel;
     return yield* Effect.gen(function* () {
       const environmentAuth = yield* EnvironmentAuth.EnvironmentAuth;
-      return yield* offline(environmentAuth);
+      return yield* offline(environmentAuth, config);
     }).pipe(
       Effect.provide(
         Layer.mergeAll(EnvironmentAuth.layerRuntime).pipe(
@@ -321,7 +345,7 @@ const sessionIssueCommand = Command.make("issue", {
           liveServiceRefusal(
             access.state,
             "Issuing a bearer access token",
-            "Pair the device instead (`pair`, or Settings > Machines), or stop SpecWithCode and run this again.",
+            "Pair the device instead (`pair`, or Settings > Machines), or stop Persi and run this again.",
           ),
         ),
       {
@@ -358,6 +382,9 @@ const sessionListCommand = Command.make("list", {
   ),
 );
 
+/** Never a real session id: the offline CLI revokes as no session. */
+const OFFLINE_CLI_CALLER = AuthSessionId.make("offline-cli");
+
 const sessionRevokeCommand = Command.make("revoke", {
   ...authLocationFlags,
   sessionId: Argument.String("session-id").pipe(
@@ -369,23 +396,82 @@ const sessionRevokeCommand = Command.make("revoke", {
   Command.withHandler((flags) =>
     runWithEnvironmentAuth(
       flags,
-      (environmentAuth) =>
+      (environmentAuth, config) =>
         Effect.gen(function* () {
-          const revoked = yield* environmentAuth.revokeSession(flags.sessionId);
+          // As the running service does: a Connect device's other sessions on its key
+          // end too, and the phone leaves the account, or it would sign itself back in.
+          // There is no caller session here, so none is kept.
+          const { revoked, connectProofKeyThumbprint } = yield* environmentAuth.revokeClientSession(
+            OFFLINE_CLI_CALLER,
+            flags.sessionId,
+          );
+          // Sent without its cutoff, as a first send; kept with it if the relay missed it.
+          const removal =
+            connectProofKeyThumbprint === null
+              ? null
+              : {
+                  proofKeyThumbprint: connectProofKeyThumbprint,
+                  requestedAt: DateTime.formatIso(yield* DateTime.now),
+                };
+          const atRelay =
+            removal === null
+              ? null
+              : yield* ServerEnvironment.ServerEnvironmentIdentity.pipe(
+                  Effect.flatMap((identity) => identity.getEnvironmentId),
+                  Effect.flatMap((environmentId) =>
+                    removeClientKeyAtRelay(
+                      { proofKeyThumbprint: removal.proofKeyThumbprint },
+                      environmentId,
+                    ),
+                  ),
+                  Effect.provide(FetchHttpClient.layer),
+                );
+          // The relay missed it: kept here for the service to send at its next start.
+          // Not while a service has started meanwhile: it owns the outbox then, and
+          // the owner is told to remove the phone again instead (1690).
+          // Removed now: earlier revokes of this phone still queued are fulfilled and
+          // dropped, so none replays after it signs in again. Again only with no service.
+          if (atRelay === "removed" && removal !== null) {
+            yield* refuseWhileServiceRuns({
+              dbPath: config.dbPath,
+              serverRuntimeStatePath: config.serverRuntimeStatePath,
+            }).pipe(
+              Effect.andThen(
+                forgetFulfilledPhoneRemovals(removal.proofKeyThumbprint, removal.requestedAt),
+              ),
+              Effect.ignore,
+            );
+          }
+          const accountWide =
+            atRelay === "removed"
+              ? "removed"
+              : atRelay === "failed" && removal !== null
+                ? yield* refuseWhileServiceRuns({
+                    dbPath: config.dbPath,
+                    serverRuntimeStatePath: config.serverRuntimeStatePath,
+                  }).pipe(
+                    Effect.andThen(keepPendingPhoneRemoval(removal)),
+                    Effect.as("pending" as const),
+                    Effect.orElseSucceed(() => "failed" as const),
+                  )
+                : "none";
           yield* Console.log(
             revoked
-              ? `Revoked session ${flags.sessionId}.\n`
+              ? `Revoked session ${flags.sessionId}.${accountWideNote(accountWide)}\n`
               : `No active session found for ${flags.sessionId}.\n`,
           );
         }),
       (access) =>
         Effect.gen(function* () {
-          const { revoked } = yield* callLive(access, "revoke the session", (client, headers) =>
-            client.auth.revokeClient({ headers, payload: { sessionId: flags.sessionId } }),
+          const { revoked, accountWide } = yield* callLive(
+            access,
+            "revoke the session",
+            (client, headers) =>
+              client.auth.revokeClient({ headers, payload: { sessionId: flags.sessionId } }),
           );
           yield* Console.log(
             revoked
-              ? `Revoked session ${flags.sessionId}.\n`
+              ? `Revoked session ${flags.sessionId}.${accountWideNote(accountWide ?? "none")}\n`
               : `No active session found for ${flags.sessionId}.\n`,
           );
         }),

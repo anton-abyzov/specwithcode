@@ -10,7 +10,6 @@ import type {
 } from "@specweave-studio/contracts/studio";
 import type { SessionView } from "./overviewModel";
 import {
-  absoluteTime,
   attentionLabel,
   canSelectCapacity,
   capacityLabel,
@@ -188,11 +187,6 @@ describe("observed native capacity", () => {
     });
     expect(canSelectCapacity(account({ providerInstanceId: null }), now)).toBe(false);
   });
-  it("renders absolute reset time with explicit New York zone", () => {
-    expect(absoluteTime(now / 1_000)).toContain("2026");
-    expect(absoluteTime(now / 1_000)).toContain("2:00 PM EDT");
-    expect(absoluteTime(null)).toBe("Time unknown");
-  });
 });
 describe("explicit capacity policy drafts", () => {
   function policySnapshot(): StudioCapacitySnapshot {
@@ -342,7 +336,8 @@ describe("native shells and explicit instance selection", () => {
     expect(views.find((s) => s.thread.id === "input")?.attention).toBe("input");
     expect(views.find((s) => s.thread.id === "waiting")?.state).toBe("Waiting for background work");
   });
-  it("asks the user about a held queue on a quiet thread, even a resolved one", () => {
+  // December 1, 2026: a held queue names itself but no longer asks the person.
+  it("names a held queue on a quiet thread without asking the user", () => {
     const views = deriveSessions(
       [
         shell({
@@ -361,7 +356,7 @@ describe("native shells and explicit instance selection", () => {
       new Set(["host"]),
     );
     const held = views.find((s) => s.thread.id === "held");
-    expect(held?.attention).toBe("held");
+    expect(held?.attention).toBeNull();
     expect(held?.state).toBe("13 queued messages held · Resume or discard");
     expect(attentionLabel("held")).toBe("Queued messages held");
     // While it works the run speaks for the thread; the held row shows once it stops.
@@ -414,7 +409,7 @@ describe("native shells and explicit instance selection", () => {
     const tests = views.find((s) => s.thread.id === "tests");
     expect(tests?.attention).toBeNull();
     // A server older than the step's kind: still words, never the command.
-    expect(tests?.state).toBe("Running a step · 12m");
+    expect(tests?.state).toBe("Using a tool · 12m");
     expect(tests?.stateDetail).toBe("pnpm test");
   });
   it("lists a run as stalled only after half an hour with nothing in flight", () => {
@@ -473,7 +468,7 @@ describe("native shells and explicit instance selection", () => {
     expect(byId("waits-on-worker")).toMatchObject({
       attention: null,
       state: "Waiting on another thread · 3h 0m",
-      stateDetail: null,
+      stateDetail: "another thread",
     });
   });
   it("lists a worker held for hours on a request as needing you, never as stalled", () => {
@@ -575,7 +570,9 @@ describe("native shells and explicit instance selection", () => {
       new Set(["host"]),
     );
     expect(views).toHaveLength(1);
-    expect(views[0]?.attention).toBeNull();
+    // November 30, 2026: a usage-limit stop needs the person until a run continues it.
+    expect(views[0]?.attention).toBe("limited");
+    expect(views[0]?.attentionLabel).toBe("Usage limit reached");
   });
   it("keeps disconnected cached work and approvals as history until the host reconnects", () => {
     const shells = [

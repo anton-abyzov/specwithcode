@@ -235,6 +235,13 @@
   border-radius: var(--radius-lg);
   background: color-mix(in srgb, var(--shell-waiting) 10%, transparent);
 }
+.sws-board-view-blocker[data-kind="paused"] {
+  border-color: var(--border);
+  background: color-mix(in srgb, var(--muted) 55%, transparent);
+}
+.sws-board-view-blocker[data-kind="paused"] .sws-board-view-blocker-title {
+  color: var(--muted-foreground);
+}
 .sws-board-view-blocker-title {
   display: flex;
   align-items: center;

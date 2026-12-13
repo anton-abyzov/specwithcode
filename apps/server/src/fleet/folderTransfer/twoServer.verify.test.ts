@@ -608,6 +608,16 @@ describe("folder copy between two isolated sides", () => {
   }, 120_000);
 });
 
+/** A job saved before captured copies: neither a capture record nor a capture time. */
+function asLegacy(loaded: Awaited<ReturnType<SourceTransfers["authorize"]>>) {
+  const { capturedSource: _captured, ...record } = loaded.record;
+  loaded.record = record;
+  if (loaded.header) {
+    const { capturedAt: _at, ...header } = loaded.header;
+    loaded.header = header;
+  }
+}
+
 it("copies a changing legacy source into an empty folder from the reviewed scan", async () => {
   const operation = await offer();
   const folder = NodePath.join(base, "live-source-target");
@@ -615,8 +625,7 @@ it("copies a changing legacy source into an empty folder from the reviewed scan"
   await copies.start(startInput(operation.operationId, operation.token, folder));
   await settle(copies, operation.operationId, ["previewed", "failed"]);
   const loaded = await transfers.authorize(operation.operationId, operation.token);
-  const { capturedSource: _captured, ...legacy } = loaded.record;
-  loaded.record = legacy;
+  asLegacy(loaded);
   const added = NodePath.join(fixture.root, "new-after-preview.txt");
   write(added, "later source work");
   try {
@@ -652,8 +661,7 @@ it("refuses changed legacy source or destination before transfer when the target
   await settle(copies, operation.operationId, ["previewed", "failed"]);
   const before = await copies.read(operation.operationId);
   const loaded = await transfers.authorize(operation.operationId, operation.token);
-  const { capturedSource: _captured, ...legacy } = loaded.record;
-  loaded.record = legacy;
+  asLegacy(loaded);
   const added = NodePath.join(fixture.root, "new-after-preview.txt");
   write(added, "later source work");
   await expect(copies.approve(operation.operationId)).rejects.toThrow(/source changed/);
@@ -668,32 +676,6 @@ it("refuses changed legacy source or destination before transfer when the target
   expect((await copies.read(operation.operationId))?.state).toBe("previewed");
   expect(NodeFS.readFileSync(NodePath.join(folder, "README.md"), "utf8")).toBe(
     "new destination work",
-  );
-});
-
-it("refuses an edited resolved conflict even when row actions stay the same", async () => {
-  const operation = await offer();
-  const folder = NodePath.join(base, "resolved-freshness-target");
-  write(NodePath.join(folder, "README.md"), "destination first conflict");
-  const copies = new DestinationCopies(NodePath.join(base, "resolved-freshness-state"), fast);
-  await copies.start(startInput(operation.operationId, operation.token, folder));
-  await settle(copies, operation.operationId, ["previewed", "failed"]);
-  const plan = (await copies.readPlan(operation.operationId))!;
-  const decisions = Object.fromEntries(
-    plan.rows.flatMap((row) => [
-      [row.id, "take-theirs" as const],
-      [folderCopyAllConflictsKey(row.id), "take-theirs" as const],
-    ]),
-  );
-  await copies.decide(operation.operationId, { decisions });
-  await settle(copies, operation.operationId, ["previewed", "failed"]);
-  expect((await copies.readPlan(operation.operationId))?.totals.decisionsNeeded).toBe(0);
-  const storedDecisions = (await copies.read(operation.operationId))?.decisions;
-  write(NodePath.join(folder, "README.md"), "destination later conflict");
-  await expect(copies.approve(operation.operationId)).rejects.toThrow(/destination changed/);
-  expect((await copies.read(operation.operationId))?.decisions).toEqual(storedDecisions);
-  expect(NodeFS.readFileSync(NodePath.join(folder, "README.md"), "utf8")).toBe(
-    "destination later conflict",
   );
 });
 

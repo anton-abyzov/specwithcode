@@ -1,7 +1,7 @@
 /**
  * Which human devices may use this machine (1327).
  *
- * A device signed in to the owner's SpecWithCode Connect account (subject
+ * A device signed in to the owner's Persi Connect account (subject
  * `cloud-connect`), or a phone a hub machine linked here (`phone-link:`), gets
  * no access until someone on this machine types the 6-character code that
  * device shows. Machine-to-machine sessions (`mcp-client` worker grants, the
@@ -203,6 +203,12 @@ const DeviceRecord = Schema.Struct({
   keptByUpdate: Schema.Boolean,
   /** Names this approval: what the device minted dies with it, even if approved again. */
   approvalId: Schema.optionalKey(Schema.String),
+  /**
+   * The environment id of the owner's machine this device is a window of, once
+   * that machine vouched for it (`windowVouch.ts`). Only says how the device
+   * is named; an older app reads the list without it and drops it on a write.
+   */
+  machine: Schema.optionalKey(Schema.String),
 });
 export type DeviceRecord = typeof DeviceRecord.Type;
 
@@ -482,6 +488,12 @@ export interface ConnectDeviceTrustShape {
    * how many were. Changes no access.
    */
   readonly later: (requests: ReadonlyArray<string>) => Effect.Effect<number, DeviceTrustError>;
+  /**
+   * Notes which of the owner's machines an approved device is a window of.
+   * Changes how the device is named and nothing else: not its approval, its
+   * bindings or its sessions. False when the key is not approved here.
+   */
+  readonly linkMachine: (key: string, environmentId: string) => Effect.Effect<boolean>;
   /** Forgets one device; the caller ends its sessions. Answers the removed record. */
   readonly remove: (key: string) => Effect.Effect<DeviceRecord | null, DeviceTrustError>;
   readonly confirmReview: Effect.Effect<void, DeviceTrustError>;
@@ -491,7 +503,7 @@ export interface ConnectDeviceTrustShape {
 
 const refusedUnwired: TrustVerdict = {
   _tag: "refused",
-  message: "This machine cannot check new devices yet. Open SpecWithCode on it and update.",
+  message: "This machine cannot check new devices yet. Open Persi on it and update.",
 };
 
 /** Without the store a gated device is refused: failing closed is the point of the gate. */
@@ -509,6 +521,7 @@ const unwired: ConnectDeviceTrustShape = {
   snapshot: Effect.fail(new DeviceTrustError({ reason: "unwired" })),
   approve: () => Effect.fail(new DeviceTrustError({ reason: "unwired" })),
   deny: () => Effect.fail(new DeviceTrustError({ reason: "unwired" })),
+  linkMachine: () => Effect.succeed(false),
   remove: () => Effect.fail(new DeviceTrustError({ reason: "unwired" })),
   later: () => Effect.fail(new DeviceTrustError({ reason: "unwired" })),
   confirmReview: Effect.fail(new DeviceTrustError({ reason: "unwired" })),
@@ -847,16 +860,16 @@ export const makeWith = (options: MakeOptions = {}) =>
       });
 
     const waitingMessage = (machineName: string, code: string) =>
-      `Open SpecWithCode on ${machineName} and type this code: ${code}`;
+      `Open Persi on ${machineName} and type this code: ${code}`;
     const deniedMessage = (machineName: string) =>
-      `${machineName} turned this device away. Ask again tomorrow, or approve it in SpecWithCode on ${machineName}.`;
+      `${machineName} turned this device away. Ask again tomorrow, or approve it in Persi on ${machineName}.`;
     const fullMessage = (machineName: string) =>
       `Too many devices are waiting for approval on ${machineName}. Try again in a few minutes.`;
     const damagedMessage = (machineName: string) =>
-      `The device list on ${machineName} is damaged. Open SpecWithCode on ${machineName} to repair it.`;
+      `The device list on ${machineName} is damaged. Open Persi on ${machineName} to repair it.`;
 
     const removedMessage = (machineName: string) =>
-      `${machineName} no longer lets this device in. Approve it again in SpecWithCode on ${machineName}.`;
+      `${machineName} no longer lets this device in. Approve it again in Persi on ${machineName}.`;
 
     const bindingFor: ConnectDeviceTrustShape["bindingFor"] = (key) =>
       withLock(load).pipe(
@@ -943,7 +956,7 @@ export const makeWith = (options: MakeOptions = {}) =>
         if (device.key === null)
           return {
             _tag: "refused",
-            message: `Sign in to SpecWithCode Connect again on this device to ask ${machineName} for approval.`,
+            message: `Sign in to Persi Connect again on this device to ask ${machineName} for approval.`,
           } as const;
         const loaded = yield* withLock(load);
         if (loaded._tag === "damaged")
@@ -1110,6 +1123,23 @@ export const makeWith = (options: MakeOptions = {}) =>
         ] as const;
       });
 
+    const linkMachine: ConnectDeviceTrustShape["linkMachine"] = (key, environmentId) =>
+      modify((file): readonly [boolean, StoreFile | undefined] => {
+        const match = file.devices.find((entry) => entry.key === key);
+        if (match === undefined) return [false, undefined];
+        // Written only when it changes: the same window says so on every view.
+        if (match.machine === environmentId) return [true, undefined];
+        return [
+          true,
+          {
+            ...file,
+            devices: file.devices.map((entry) =>
+              entry.key === key ? { ...entry, machine: environmentId } : entry,
+            ),
+          },
+        ];
+      }).pipe(Effect.orElseSucceed(() => false));
+
     const remove: ConnectDeviceTrustShape["remove"] = (key) =>
       modify((file, now) => {
         const match = file.devices.find((entry) => entry.key === key);
@@ -1203,6 +1233,7 @@ export const makeWith = (options: MakeOptions = {}) =>
       snapshot,
       approve,
       deny,
+      linkMachine,
       remove,
       later,
       confirmReview,

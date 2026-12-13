@@ -126,6 +126,8 @@ it.effect("an agent cannot replace a project's saved models, only ask the user",
       // Project settings (Settings scoped to a project) hold a thread model too: one
       // project has Fable saved there, another has "no model" saved there.
       ServerSettings.layerTest({
+        // Explicit one-model mode, as the 1653 migration leaves pinned projects.
+        threadModelMode: "model",
         projectSettingsOverrides: {
           [overriddenProjectId]: { defaultModelSelection: threadsModel },
           [noModelProjectId]: { defaultModelSelection: null },
@@ -138,7 +140,10 @@ it.effect("an agent cannot replace a project's saved models, only ask the user",
           return Effect.succeed({ requestId: RuntimeRequestId.make("project-action:1") });
         },
       }),
-      Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({ namedProjectsRoot: "/projects" }),
+      Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+        isScratch: () => Effect.succeed(false),
+        namedProjectsRoot: "/projects",
+      }),
       Layer.mock(GitVcsDriver.GitVcsDriver)({}),
       Layer.mock(ProviderRegistry.ProviderRegistry)({ getProviders: Effect.succeed(catalog) }),
       NodeServices.layer,

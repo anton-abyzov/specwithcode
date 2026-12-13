@@ -44,12 +44,14 @@ export function isLogicalProjectBinding(
 export interface MatchableProject {
   readonly id: ProjectId;
   readonly title: string;
-  readonly workspaceRoot: string;
+  /** `null` when the project has no folder: it is never matched by repository. */
+  readonly workspaceRoot: string | null;
   readonly repositoryIdentity?: RepositoryIdentity | null | undefined;
 }
 
-/** Where a project sits inside its repository: "" at the root, null when unknown. */
+/** Where a project sits inside its repository: "" at the root, null when unknown or folderless. */
 export function repositoryRelativePath(project: MatchableProject): string | null {
+  if (project.workspaceRoot === null) return null;
   return repositoryRelativePathOf(project.workspaceRoot, project.repositoryIdentity?.rootPath);
 }
 
@@ -158,6 +160,12 @@ export function matchRemoteProject(input: {
       };
     return { match: "configured", projectId: chosen.id, title: chosen.title };
   }
+  if (input.local.workspaceRoot === null)
+    return {
+      match: "none",
+      reason:
+        "This project has no folder to match by; pass machineProjectId or set the project's worker machine project.",
+    };
   if (localKey === undefined)
     return {
       match: "none",
@@ -167,7 +175,9 @@ export function matchRemoteProject(input: {
   const localPath = repositoryRelativePath(input.local) ?? "";
   const candidates = input.remote.filter(
     (project) =>
-      groupingKey(project) === localKey && (repositoryRelativePath(project) ?? "") === localPath,
+      project.workspaceRoot !== null &&
+      groupingKey(project) === localKey &&
+      (repositoryRelativePath(project) ?? "") === localPath,
   );
   if (candidates.length === 1)
     return { match: "identity", projectId: candidates[0]!.id, title: candidates[0]!.title };
@@ -196,10 +206,10 @@ export const canMatchRemoteCopies = (local: MatchableProject): boolean =>
  * only finds the candidate; linking it still runs the link flow, which compares both
  * folders before anything changes.
  */
-export function unlinkedRemoteCopies(input: {
+export function unlinkedRemoteCopies<P extends Project>(input: {
   readonly local: MatchableProject;
-  readonly remote: ReadonlyArray<Project>;
-}): ReadonlyArray<Project> {
+  readonly remote: ReadonlyArray<P>;
+}): ReadonlyArray<P> {
   if (!canMatchRemoteCopies(input.local)) return [];
   const localKey = groupingKey(input.local);
   const localPath = repositoryRelativePath(input.local);
@@ -228,11 +238,11 @@ export function unlinkedRemoteCopies(input: {
  * project there, while `local` does not list them yet: a link whose last step here
  * did not finish. Linking one again finishes it.
  */
-export function halfLinkedRemoteCopies(input: {
+export function halfLinkedRemoteCopies<P extends Project>(input: {
   readonly local: Project;
   readonly environmentId: EnvironmentId;
-  readonly remote: ReadonlyArray<Project>;
-}): ReadonlyArray<Project> {
+  readonly remote: ReadonlyArray<P>;
+}): ReadonlyArray<P> {
   const logical = input.local.workspaceSettings?.logicalProject;
   if (logical == null) return [];
   return input.remote.filter((project) => {

@@ -205,6 +205,9 @@ it.layer(layerTest)("CodexDriver", (it) => {
         yield* Deferred.await(startupChecksInterrupted);
         const restored = yield* instance.snapshot.refresh;
         expect(restored.auth.email).toBe("account@example.test");
+        // The app owns this sign-in: it signs out and Change account asks again.
+        expect(restored.auth.signOut).toBe("app");
+        expect(restored.auth.freshSignIn).toBe(true);
         expect(restored.runtimePaths?.homePath).toBe(sharedHome);
         expect(restored.runtimePaths?.shadowHomePath).toContain(
           NodePath.join("providers", "codex", instanceId, "shadow"),
@@ -237,6 +240,7 @@ it.layer(layerTest)("CodexDriver", (it) => {
         const after = Option.getOrThrow(yield* Fiber.join(disconnected));
         expect(after.auth.status).toBe("unauthenticated");
         expect(after.auth.email).toBeUndefined();
+        expect(after.auth.signOut).toBe("app");
         expect(after.installed).toBe(true);
         expect(after.models).toEqual([]);
         expect(Option.isNone(yield* store.get)).toBe(true);

@@ -11,6 +11,7 @@ import type { VocabularyTerm } from "./vocabulary.ts";
  * one that is not ordinary English itself: "cloud code" is real, so it is not here.
  */
 export const PRODUCT_VOCABULARY: readonly VocabularyTerm[] = [
+  { phrase: "Persi" },
   { phrase: "SpecWithCode" },
   { phrase: "SpecWeave" },
   { phrase: "work tree", replacement: "worktree" },

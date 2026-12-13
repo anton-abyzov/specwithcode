@@ -92,6 +92,8 @@ import {
   type PullRequestProviderApi,
   PullRequestProviderError,
 } from "./PullRequestProvider.ts";
+import { withListedCommit } from "./listedCommit.ts";
+import { pinnedHead } from "./pinnedHead.ts";
 import * as PullRequestReadCache from "./PullRequestReadCache.ts";
 import * as PullRequestProviderRegistry from "./PullRequestProviderRegistry.ts";
 import * as ViewedFiles from "./pullRequestViewedFiles.ts";
@@ -343,10 +345,13 @@ const ACTION_ACCESS_REFUSALS: Record<PullRequestAction, string> = {
 const REVIEWER_REQUEST_REFUSAL = "You need write access on this repository to ask for a review.";
 const LABEL_CHANGE_REFUSAL = "You need triage access on this repository to change its labels.";
 
+/** A project with a folder attached; a project with no folder has no repository to read. */
+export type FolderProjectShell = OrchestrationProjectShell & { readonly workspaceRoot: string };
+
 /** A project this page can read: its remote is on a host with an implementation. */
 export interface SupportedProject {
   readonly cursorKey: string;
-  readonly project: OrchestrationProjectShell;
+  readonly project: FolderProjectShell;
   readonly api: PullRequestProviderApi;
   readonly repository: string;
   /** The host the repository lives on, which is the account boundary rather than the kind. */
@@ -686,11 +691,11 @@ export const make = Effect.gen(function* () {
   const readCache = yield* PullRequestReadCache.PullRequestReadCache;
 
   const refineUnknownProjectKinds = (
-    projects: ReadonlyArray<OrchestrationProjectShell>,
+    projects: ReadonlyArray<FolderProjectShell>,
     filter: Pick<PullRequestListInput, "projectId" | "host">,
   ) => {
     type RefinementCandidate = {
-      readonly project: OrchestrationProjectShell;
+      readonly project: FolderProjectShell;
       readonly provider: SourceControlProviderInfo;
       readonly remoteName: string;
       readonly remoteUrl: string;
@@ -781,7 +786,10 @@ export const make = Effect.gen(function* () {
       ),
       Effect.flatMap((projects) =>
         Effect.forEach(
-          projects,
+          // A project with no folder has no checkout, so it has no change requests to list.
+          projects.filter(
+            (project): project is FolderProjectShell => project.workspaceRoot !== null,
+          ),
           (project) =>
             project.repositoryIdentity != null
               ? Effect.succeed(project)
@@ -1964,6 +1972,24 @@ export const make = Effect.gen(function* () {
       ),
     );
 
+  // Read fresh: a pinned write compares against the head as it stands, not a cached one.
+  const currentHeadOf = (
+    project: SupportedProject,
+    number: number,
+    operation: string,
+  ): Effect.Effect<string | undefined, PullRequestError> =>
+    project.api
+      .getChangeRequest({
+        cwd: project.project.workspaceRoot,
+        repository: project.repository,
+        host: project.host,
+        number,
+      })
+      .pipe(
+        Effect.map((current) => current.headSha ?? undefined),
+        Effect.mapError(toPullRequestError(operation)),
+      );
+
   const runAction = (input: PullRequestActionInput): Effect.Effect<string, PullRequestError> =>
     requireProject(input).pipe(
       Effect.flatMap((project): Effect.Effect<string, PullRequestError> => {
@@ -2070,8 +2096,22 @@ export const make = Effect.gen(function* () {
                     ),
                   )
                 : Effect.succeed(false);
-            return mergeSettings.pipe(
-              Effect.flatMap((removeAgentCreditsOnMerge) =>
+            // Only a merge is pinned to a head; a stack carries its own expected heads.
+            const pinsHead =
+              input.stackNumber === undefined &&
+              (input.action === "merge" || input.action === "enable-auto-merge");
+            return pinnedHead(
+              pinsHead ? input.expectedHeadSha : undefined,
+              "runAction",
+              currentHeadOf(project, input.number, "runAction"),
+            ).pipe(
+              Effect.flatMap((expectedHeadSha) =>
+                Effect.map(mergeSettings, (removeAgentCreditsOnMerge) => ({
+                  expectedHeadSha,
+                  removeAgentCreditsOnMerge,
+                })),
+              ),
+              Effect.flatMap(({ expectedHeadSha, removeAgentCreditsOnMerge }) =>
                 project.api
                   .runAction({
                     cwd: project.project.workspaceRoot,
@@ -2088,6 +2128,7 @@ export const make = Effect.gen(function* () {
                     ...(input.updateMethod === undefined
                       ? {}
                       : { updateMethod: input.updateMethod }),
+                    ...(expectedHeadSha === undefined ? {} : { expectedHeadSha }),
                   })
                   .pipe(
                     // Once the authorized provider action starts, a failure may leave partial
@@ -2264,17 +2305,26 @@ export const make = Effect.gen(function* () {
                 "You need write access on this repository to comment on a line of a change request.",
               );
             }
-            return project.api
-              .submitReview({
-                cwd: project.project.workspaceRoot,
-                repository: project.repository,
-                host: project.host,
-                number: input.number,
-                verdict: input.verdict,
-                body: input.body,
-                comments: input.comments,
-              })
-              .pipe(Effect.mapError(toPullRequestError("submitReview")));
+            return pinnedHead(
+              input.expectedHeadSha,
+              "submitReview",
+              currentHeadOf(project, input.number, "submitReview"),
+            ).pipe(
+              Effect.flatMap((expectedHeadSha) =>
+                project.api
+                  .submitReview({
+                    cwd: project.project.workspaceRoot,
+                    repository: project.repository,
+                    host: project.host,
+                    number: input.number,
+                    verdict: input.verdict,
+                    body: input.body,
+                    comments: input.comments,
+                    ...(expectedHeadSha === undefined ? {} : { expectedHeadSha }),
+                  })
+                  .pipe(Effect.mapError(toPullRequestError("submitReview"))),
+              ),
+            );
           }),
         );
       }),
@@ -2486,21 +2536,20 @@ export const make = Effect.gen(function* () {
           );
         }
         return viewerPermissionsOf(project, input, "labelCandidates").pipe(
-          Effect.flatMap(
-            (viewer): Effect.Effect<PullRequestLabelCandidateList, PullRequestError> =>
-              viewer.labels === false
-                ? Effect.fail(
-                    new PullRequestOperationError({
-                      operation: "labelCandidates",
-                      detail: LABEL_CHANGE_REFUSAL,
-                    }),
-                  )
-                : list({
-                    cwd: project.project.workspaceRoot,
-                    repository: project.repository,
-                    host: project.host,
-                    number: input.number,
-                  }).pipe(Effect.mapError(toPullRequestError("labelCandidates"))),
+          Effect.flatMap((viewer): Effect.Effect<PullRequestLabelCandidateList, PullRequestError> =>
+            viewer.labels === false
+              ? Effect.fail(
+                  new PullRequestOperationError({
+                    operation: "labelCandidates",
+                    detail: LABEL_CHANGE_REFUSAL,
+                  }),
+                )
+              : list({
+                  cwd: project.project.workspaceRoot,
+                  repository: project.repository,
+                  host: project.host,
+                  number: input.number,
+                }).pipe(Effect.mapError(toPullRequestError("labelCandidates"))),
           ),
         );
       }),
@@ -3149,18 +3198,39 @@ export const make = Effect.gen(function* () {
 
   const diffCache = yield* Cache.makeWith(
     (key: string) => {
-      const [reference, cursor, commit] = JSON.parse(key) as [string, string | null, string | null];
-      return diffUncached({
-        ...refOfCacheKey(reference),
+      const [reference, cursor, commit, , head] = JSON.parse(key) as [
+        string,
+        string | null,
+        string | null,
+        string | null,
+        string | null,
+      ];
+      const ref = refOfCacheKey(reference);
+      const read = diffUncached({
+        ...ref,
         ...(cursor === null ? {} : { cursor }),
         ...(commit === null ? {} : { commit }),
       } as PullRequestDiffInput);
+      if (head === null) return read;
+      // The host's head is checked before and after the read. A push and its revert inside the
+      // read can still pass both checks with the other commit's patch, so a pinned read is
+      // never kept: the next one reads the host again, and the race lasts one read at most.
+      const checkHead = requireProject(ref).pipe(
+        Effect.flatMap((project) =>
+          pinnedHead(head, "diff", currentHeadOf(project, ref.number, "diff")),
+        ),
+      );
+      return checkHead.pipe(
+        Effect.andThen(read),
+        Effect.tap(() => checkHead),
+      );
     },
     {
       capacity: DIFF_CACHE_CAPACITY,
       timeToLive: (exit, key) => {
         if (!Exit.isSuccess(exit)) return Duration.zero;
-        const commit = (JSON.parse(key) as ReadonlyArray<unknown>)[2];
+        const [, , commit, , head] = JSON.parse(key) as ReadonlyArray<unknown>;
+        if (head !== null) return Duration.zero;
         return commit === null ? DIFF_CACHE_TTL : COMMIT_DIFF_CACHE_TTL;
       },
     },
@@ -3173,7 +3243,10 @@ export const make = Effect.gen(function* () {
       input.commit === undefined
         ? (lastGoodSummary.peek(refCacheKey(input))?.updatedAt ?? null)
         : null,
+      // A commit's own diff never changes; the whole change's diff for a pinned head is not kept.
+      input.commit === undefined ? (input.headSha ?? null) : null,
     ]);
+    const pinned = input.commit === undefined && input.headSha !== undefined;
     const read = Cache.get(diffCache, key).pipe(
       Effect.tap((value) =>
         canCacheDiff(value)
@@ -3188,7 +3261,7 @@ export const make = Effect.gen(function* () {
             ),
       ),
     );
-    return staleDiff(key, read);
+    return pinned ? read : staleDiff(key, read);
   };
 
   const filesViewedCache = yield* Cache.makeWith(
@@ -3412,8 +3485,16 @@ export const make = Effect.gen(function* () {
     activity: credentialCached(activity),
     preview: credentialCached(preview),
     threadComments,
-    diff: credentialCached(diff),
-    diffFileContents,
+    // A named commit must be one the change request lists before a host is asked for it. The
+    // list is read fresh: a cached one would still name a commit a force-push just removed.
+    diff: (input) =>
+      withListedCommit("diff", input, credentialCached(activityUncached)).pipe(
+        Effect.flatMap(credentialCached(diff)),
+      ),
+    diffFileContents: (input) =>
+      withListedCommit("diffFileContents", input, credentialCached(activityUncached)).pipe(
+        Effect.flatMap(diffFileContents),
+      ),
     checkFailureLog,
     filesViewed: credentialCached(filesViewed),
     setFilesViewed,

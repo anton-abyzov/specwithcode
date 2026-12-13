@@ -37,6 +37,7 @@ import {
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as Equal from "effect/Equal";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
@@ -58,7 +59,7 @@ import { noteMachineRemoved } from "../studio/knownMachines";
 import { isHostedStaticApp } from "../hostedPairing";
 import { isLocalEnvironmentDisabled } from "../localEnvironment";
 import { appAtomRegistry } from "../rpc/atomRegistry";
-import { currentOwnMachineName } from "./ownMachineName";
+import { currentOwnMachineName, ownMachineNameSettled } from "./ownMachineName";
 import { acknowledgeRpcRequest, trackRpcRequestSent } from "../rpc/requestLatencyState";
 import {
   desktopLocalConnectionId,
@@ -168,19 +169,48 @@ export const backendRestarts = Stream.callback<"local-backend-ready">((queue) =>
   ).pipe(Effect.asVoid),
 );
 
+const systemResumeListeners = new Set<() => void>();
+let stopSystemResumeBridge: (() => void) | undefined;
+
+function onSystemResume(listener: () => void): () => void {
+  systemResumeListeners.add(listener);
+  if (systemResumeListeners.size === 1 && typeof window !== "undefined") {
+    stopSystemResumeBridge = window.desktopBridge?.onSystemResume?.(() => {
+      for (const each of [...systemResumeListeners]) each();
+    });
+  }
+  return () => {
+    if (!systemResumeListeners.delete(listener) || systemResumeListeners.size > 0) return;
+    stopSystemResumeBridge?.();
+    stopSystemResumeBridge = undefined;
+  };
+}
+
+/**
+ * The computer woke from sleep or was unlocked. Sockets to other machines
+ * rarely survive a sleep without a close event, so every connection gets a
+ * quick probe and a pending retry runs now, hidden window or not.
+ */
+export const systemResumes = Stream.callback<"application-active-probe">((queue) =>
+  Effect.acquireRelease(
+    Effect.sync(() => onSystemResume(() => Queue.offerUnsafe(queue, "application-active-probe"))),
+    (unsubscribe) => Effect.sync(unsubscribe),
+  ).pipe(Effect.asVoid),
+);
+
 export const layerWakeups = Wakeups.layer({
   changes: Stream.mergeAll(
     [
-      Stream.callback<"application-active" | "retry-hint">((queue) =>
+      Stream.callback<"application-active" | "desktop-window-active" | "retry-hint">((queue) =>
         Effect.acquireRelease(
           Effect.sync(() => {
-            const gate = createApplicationActiveGate({
-              desktop: typeof window !== "undefined" && window.desktopBridge !== undefined,
-            });
+            const desktop = typeof window !== "undefined" && window.desktopBridge !== undefined;
+            const gate = createApplicationActiveGate({ desktop });
             const listener = () => {
               if (document.visibilityState !== "visible") gate.hidden();
-              else if (gate.shown()) Queue.offerUnsafe(queue, "application-active");
-              else if (gate.hinted()) Queue.offerUnsafe(queue, "retry-hint");
+              else if (gate.shown()) {
+                Queue.offerUnsafe(queue, desktop ? "desktop-window-active" : "application-active");
+              } else if (gate.hinted()) Queue.offerUnsafe(queue, "retry-hint");
             };
             // Moving between windows, or back to a window that stayed visible,
             // fires no visibility change. Focus only cuts short a pending retry
@@ -209,6 +239,7 @@ export const layerWakeups = Wakeups.layer({
         ).pipe(Effect.asVoid),
       ),
       backendRestarts,
+      systemResumes,
       managedRelayAccountChanges(appAtomRegistry).pipe(
         Stream.map(() => "credentials-changed" as const),
       ),
@@ -302,7 +333,7 @@ export const readConnectClerkToken = (
     if (session === null) {
       return yield* new ConnectionBlockedError({
         reason: "authentication",
-        detail: "Sign in to SpecWithCode Connect to connect this environment.",
+        detail: "Sign in to Persi Connect to connect this environment.",
         connectSignInRequired: true,
       });
     }
@@ -318,7 +349,7 @@ export const readConnectClerkToken = (
     if (token === null) {
       return yield* new ConnectionBlockedError({
         reason: "authentication",
-        detail: "The SpecWithCode Connect session is unavailable.",
+        detail: "The Persi Connect session is unavailable.",
         connectSignInRequired: true,
       });
     }
@@ -332,6 +363,10 @@ const layerCapabilities = Layer.effectContext(
       get metadata() {
         return clientMetadata();
       },
+      // Only the app has a machine name to wait for; a tab's metadata is whole at once.
+      ...(window.desktopBridge === undefined
+        ? {}
+        : { ready: Effect.promise(() => ownMachineNameSettled()) }),
     });
     const cloudSession = ClientCapabilities.CloudSession.of({
       identity: Effect.sync(() =>
@@ -646,6 +681,16 @@ export function secondaryRegistrationsToRetainAfterTopologyRead(
   );
 }
 
+export function platformRegistrationsEqual(
+  left: ReadonlyArray<PlatformConnectionRegistration>,
+  right: ReadonlyArray<PlatformConnectionRegistration>,
+): boolean {
+  return (
+    left.length === right.length &&
+    left.every((registration, index) => Equal.equals(registration, right[index]))
+  );
+}
+
 const layerPlatformConnectionSource = Layer.effect(
   PlatformConnectionSource.PlatformConnectionSource,
   Effect.gen(function* () {
@@ -819,6 +864,7 @@ const layerPlatformConnectionSource = Layer.effect(
     return PlatformConnectionSource.PlatformConnectionSource.of({
       registrations: Stream.tick(PLATFORM_POLL_INTERVAL).pipe(
         Stream.mapEffect(() => buildPlatformRegistrations),
+        Stream.changesWith(platformRegistrationsEqual),
       ),
     });
   }),

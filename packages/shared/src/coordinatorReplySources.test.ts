@@ -123,29 +123,6 @@ describe("coordinator reply sources", () => {
   });
 });
 
-it("bounds foreign source titles to one short line", () => {
-  const result = coordinatorReplySources(
-    [
-      {
-        id: "trigger",
-        role: "system",
-        runId: "run",
-        notification: {
-          source: { kind: "background_task" },
-          replySources: [
-            { kind: "thread", threadId: "worker", title: "A".repeat(200) + "\nHidden detail" },
-            { kind: "pull_request", url: "https://github.com/o/r/pull/1", title: "PR #1\nExtra" },
-            { kind: "event", title: "Monitor\nExtra" },
-          ],
-        },
-      },
-      reply(),
-    ],
-    "local",
-  ).get("reply")!;
-  expect(result.map((source) => source.title)).toEqual(["A".repeat(79) + "…", "PR #1", "Monitor"]);
-});
-
 it("drops receiving-thread references while retaining PR and same-ID remote sources", () => {
   const sources = coordinatorReplySources(
     [

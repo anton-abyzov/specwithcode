@@ -118,11 +118,14 @@ data class SubscribeThreadInput(
     val requestCompletionMarker: Boolean? = null,
     /** Allow a bounded snapshot with pageable history. */
     val acceptBoundedSnapshot: Boolean? = null,
+    /** Also window inside one long turn (the window then carries `windowTurnStart`). */
+    val boundLongTurns: Boolean? = null,
 )
 
 object SubscribeThreadInputSerializer : ObjectSerializer<SubscribeThreadInput>("SubscribeThreadInput") {
     override fun JsonReader.read() = SubscribeThreadInput(
         string("threadId"), optInt("afterSequence"), optBool("requestCompletionMarker"), optBool("acceptBoundedSnapshot"),
+        optBool("boundLongTurns"),
     )
 
     override fun JsonWriter.write(value: SubscribeThreadInput) {
@@ -130,6 +133,7 @@ object SubscribeThreadInputSerializer : ObjectSerializer<SubscribeThreadInput>("
         put("afterSequence", value.afterSequence)
         put("requestCompletionMarker", value.requestCompletionMarker)
         put("acceptBoundedSnapshot", value.acceptBoundedSnapshot)
+        put("boundLongTurns", value.boundLongTurns)
     }
 }
 
@@ -150,10 +154,36 @@ data class GetTurnItemInput(
     val itemId: String,
     /** The item `updatedAt` last seen; only keys the server's cache. */
     val revision: String? = null,
+    /** Reads one page of this field (`output`, `input` or `body`) instead of the bounded item. */
+    val field: String? = null,
+    /** UTF-16 offset the page starts at. */
+    val offset: Int? = null,
+)
+
+/** Where a detail read cut a field to its first page, or one page of it. */
+@Serializable
+data class TurnItemPage(
+    val field: String,
+    val offset: Int,
+    val end: Int,
+    val totalLength: Int,
+    /** Where the next page starts, or null on the last page. */
+    val nextOffset: Int? = null,
+    /** Pages of one text join only within one revision. */
+    val revision: String,
+    /** The text is the compact JSON of a structured value. */
+    val structured: Boolean? = null,
+    /** The page's text; absent in a `truncated` entry. */
+    val text: String? = null,
 )
 
 @Serializable
-data class GetTurnItemResult(val item: TurnItem? = null)
+data class GetTurnItemResult(
+    val item: TurnItem? = null,
+    val page: TurnItemPage? = null,
+    /** Fields this read cut to their first page. */
+    val truncated: List<TurnItemPage>? = null,
+)
 
 /** Result of `orchestration.dispatchCommand`: the event sequence the command produced. */
 @Serializable

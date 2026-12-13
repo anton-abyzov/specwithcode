@@ -1,0 +1,7 @@
+{
+  "name": "blocked-tasks",
+  "version": "1.0.0",
+  "description": "Blocked tasks across open SpecWeave increments, with the reason and how long each has waited",
+  "main": "./register.js",
+  "permissions": ["specweave:read"]
+}

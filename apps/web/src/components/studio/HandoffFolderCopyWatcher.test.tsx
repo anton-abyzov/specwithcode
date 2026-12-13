@@ -5,6 +5,10 @@ import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import { currentCopyActivities, resetCopyActivityForTests } from "../../studio/folderCopyActivity";
 import { resetSealedRoutes } from "../../studio/copySecretsRoute";
 import { HandoffFolderCopyWatcher } from "./HandoffFolderCopyWatcher";
+import {
+  publishLocalProjectMembership,
+  setNotificationProjectScope,
+} from "../../notificationProjectScope";
 import { closeCopyReviewToast } from "./folderCopyToasts";
 
 const state = vi.hoisted(() => ({
@@ -201,25 +205,6 @@ const renderWatcher = () =>
       />,
     ),
   );
-
-it("asks to reopen the dialog to finish linking a copy-only copy", async () => {
-  vi.useFakeTimers();
-  try {
-    pointer();
-    state.handlers.copyStatus = () => copyStatus("applied");
-    await renderWatcher();
-    await act(async () => vi.advanceTimersByTimeAsync(2000));
-    expect(state.toasts).toEqual([
-      {
-        type: "success",
-        title: "Copy to M3 is done. Open Move Project to finish setting it up.",
-        data: finishedTrack,
-      },
-    ]);
-  } finally {
-    vi.useRealTimers();
-  }
-});
 
 it.each([
   [
@@ -1194,7 +1179,8 @@ it("offers a copy closed at its review once, with Review, and never approves it"
     // The toast offers Review as the sidebar, banner and Needs you do (1332 AC-09).
     expect(state.toasts).toHaveLength(1);
     expect(state.toasts[0]).toMatchObject({
-      title: "Copy Project to M3 is waiting for your review. Nothing is copied until you approve it.",
+      title:
+        "Copy Project to M3 is waiting for your review. Nothing is copied until you approve it.",
       actionProps: { children: "Review" },
     });
     expect(done).toBe(1);
@@ -1410,36 +1396,41 @@ it("keeps a failed copy's toast until closed, with the reason and a Retry", asyn
   }
 });
 
-it("puts the next step on the Open button when the dialog can open", async () => {
-  vi.useFakeTimers();
-  try {
-    pointer();
-    state.handlers.copyStatus = () => copyStatus("applied");
-    const opened = vi.fn();
-    await act(async () =>
-      root.render(
-        <HandoffFolderCopyWatcher
-          environmentId={"m4" as never}
-          projectId="source"
-          projectName="Project"
-          machineLabel={() => "M3"}
-          onOpenDialog={opened}
-        />,
-      ),
-    );
-    await act(async () => vi.advanceTimersByTimeAsync(2000));
-    expect(state.toasts).toEqual([
-      expect.objectContaining({
-        type: "success",
-        title: "Copy to M3 is done",
-        description: "Open it to finish setting it up.",
-        actionProps: expect.objectContaining({ children: "Open" }),
-      }),
-    ]);
-  } finally {
-    vi.useRealTimers();
-  }
-});
+it.each([false, true])(
+  "keeps muted projects quiet with reviewOnly=%s and keeps the banner (1701)",
+  async (reviewOnly) => {
+    vi.useFakeTimers();
+    // The source project lives only on another machine; this device takes local alerts only.
+    setNotificationProjectScope("local");
+    publishLocalProjectMembership(() => false);
+    try {
+      pointer();
+      let copied = reviewOnly;
+      state.handlers.copyStatus = () => (copied ? copyStatus("previewed") : copyStatus("scanning"));
+      await act(async () =>
+        root.render(
+          <HandoffFolderCopyWatcher
+            environmentId={"m4" as never}
+            projectId="source"
+            projectName="Project"
+            reviewOnly={reviewOnly}
+            machineLabel={(id) => (id === "m3" ? "M3" : "Machine")}
+          />,
+        ),
+      );
+      await act(async () => vi.advanceTimersByTimeAsync(2000));
+      copied = true;
+      await act(async () => vi.advanceTimersByTimeAsync(2000));
+      expect(state.toasts).toEqual([]);
+      // The sidebar, banner and Needs you still offer Review.
+      expect(currentCopyActivities().get("m4:source")).toMatchObject({ waiting: true });
+    } finally {
+      publishLocalProjectMembership(null);
+      setNotificationProjectScope("all");
+      vi.useRealTimers();
+    }
+  },
+);
 
 it("follows the source reading files while the destination compares (1332 AC-03)", async () => {
   vi.useFakeTimers();
@@ -1451,7 +1442,13 @@ it("follows the source reading files while the destination compares (1332 AC-03)
       state: "building",
       summary,
       error: null,
-      progress: { step: "hashing", files: 469, bytes: 21_100_000, totalFiles: 121_868, totalBytes: 7_500_000_000 },
+      progress: {
+        step: "hashing",
+        files: 469,
+        bytes: 21_100_000,
+        totalFiles: 121_868,
+        totalBytes: 7_500_000_000,
+      },
     });
     await renderWatcherFrom("M4");
     await act(async () => vi.advanceTimersByTimeAsync(2000));

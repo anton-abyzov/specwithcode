@@ -4,10 +4,9 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   type DesktopUpdateActionResult,
   DesktopUpdateActionResultSchema,
-  DesktopUpdateCheckResultSchema,
   DesktopUpdateInstallOptionsSchema,
 } from "./desktopUpdateActions.ts";
-import { type DesktopUpdateState, DesktopUpdateStateSchema } from "./desktopUpdateState.ts";
+import { type DesktopUpdateState } from "./desktopUpdateState.ts";
 
 // The desktop encodes each updater answer with these schemas before a window
 // sees it: a key they leave out never reaches the window.
@@ -55,22 +54,11 @@ describe("an updater answer sent to a window", () => {
       encodeAction({ accepted: false, completed: false, reason: "no-download", state }),
     ).toMatchObject({ accepted: false, reason: "no-download" });
   });
-
-  it("says whether a check ran", () => {
-    expect(
-      Schema.encodeUnknownSync(DesktopUpdateCheckResultSchema)({ checked: true, state }),
-    ).toMatchObject({ checked: true });
-  });
 });
 
-const decodeState = Schema.decodeUnknownSync(DesktopUpdateStateSchema);
 const decodeInstallOptions = Schema.decodeUnknownSync(DesktopUpdateInstallOptionsSchema);
 
 describe("what a window and the desktop read from each other", () => {
-  it("a window reads the state of a check in progress", () => {
-    expect(decodeState({ ...state, status: "checking" })).toMatchObject({ status: "checking" });
-  });
-
   it("the desktop reads the version an install asks for", () => {
     expect(decodeInstallOptions({ expectedVersion: "1.0.64" })).toEqual({
       expectedVersion: "1.0.64",

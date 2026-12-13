@@ -174,7 +174,7 @@ describe("pendingAppUpdate", () => {
       "null",
       JSON.stringify({ fileName: 7, sha512 }),
       JSON.stringify({ fileName: "SpecWithCode-1.0.74-arm64.zip", sha512: "" }),
-      JSON.stringify({ fileName: "SpecWithCode-latest-arm64.zip", sha512 }),
+      JSON.stringify({ fileName: "Persi-latest-arm64.zip", sha512 }),
       JSON.stringify({ fileName: "sub\\SpecWithCode-1.0.74-arm64.zip", sha512 }),
     ]) {
       assert.equal(parsePendingUpdateInfo(raw), null, raw);

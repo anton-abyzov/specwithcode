@@ -10,7 +10,7 @@ data class AppState(
     val machines: List<MachineSummary> = emptyList(),
     /** The personal assistant project, if one exists on any machine. */
     val aide: ProjectSummary? = null,
-    /** Whether Percy is shown. While false, [aide] is null and Percy's chats are left out of every list. */
+    /** Whether Persi is shown. While false, [aide] is null and Persi's chats are left out of every list. */
     val aideEnabled: Boolean = false,
     /** Code projects across machines, pinned first, then by title. */
     val projects: List<ProjectSummary> = emptyList(),
@@ -27,7 +27,16 @@ data class AppState(
     val modelChoices: Map<String, List<ModelChoice>> = emptyMap(),
     /** Reply styles by machine id. A machine is missing until its settings arrive. */
     val replyStyles: Map<String, MachineReplyStyles> = emptyMap(),
+    /** This phone as machines name it while they wait to approve it: its name and short ID. */
+    val thisPhoneName: String? = null,
+    val thisPhoneShortId: String? = null,
+    /** Simulators and emulators open on each machine, by machine id. A machine is missing until it answers. */
+    val devices: Map<String, MachineDevices> = emptyMap(),
 ) {
+    /** The devices [thread] has open on its machine. */
+    fun deviceSessions(thread: ThreadRef): List<DeviceSessionSummary> =
+        devices[thread.environmentId]?.sessions(thread.threadId) ?: emptyList()
+
     /** The reply style of a project on its machine, or null while unknown. */
     fun replyStyle(project: ProjectRef): ProjectReplyStyle? {
         val machine = replyStyles[project.environmentId] ?: return null
@@ -177,6 +186,16 @@ data class ChatState(
     val lastError: String? = null,
     /** The conversation could not be loaded; [AppEngine.reload] tries again. */
     val loadError: String? = null,
+    /** The machine holds older history than the chat has; [AppEngine.loadEarlier] asks for it. */
+    val hasMoreHistory: Boolean = false,
+    /** An older page is on its way. */
+    val loadingEarlier: Boolean = false,
+    /** The last older page could not be read; asking again retries it. */
+    val earlierError: String? = null,
+    /** A project coordinator's or Persi's model, by its name on the machine. */
+    val coordinatorModel: String? = null,
+    /** The coordinator's model may be changed from this phone: its machine is online and may be operated. */
+    val canEditCoordinatorModel: Boolean = false,
 )
 
 /** One open conversation. The engine keeps it current while a screen shows it. */
@@ -204,7 +223,7 @@ class ChatSession(val id: ChatTarget, title: String, subtitle: String, machineLa
     val sendBlockedReason: String? get() = value.sendBlockedReason
 
     companion object {
-        /** The line under a thread's title. Each machine has its own Percy, so a Percy thread names its machine. */
+        /** The line under a thread's title. Each machine has its own Persi, so a Persi thread names its machine. */
         fun threadSubtitle(projectTitle: String, machine: String, isPersonal: Boolean): String =
             if (isPersonal && machine.isNotEmpty()) "$projectTitle · $machine" else projectTitle
     }

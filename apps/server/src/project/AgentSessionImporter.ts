@@ -189,9 +189,17 @@ const make = Effect.gen(function* () {
         }),
       ),
     );
+    const workspaceRoot = project.workspaceRoot;
+    // A project with no folder has no agent sessions recorded against a folder to import.
+    if (workspaceRoot === null) {
+      if (input.expectedWorkspaceRoot !== undefined) {
+        return yield* new AgentSessionImportProjectChangedError({ projectId: input.projectId });
+      }
+      return { importedCount: 0, skippedCount: 0 } satisfies AgentSessionImportResult;
+    }
     if (
       input.expectedWorkspaceRoot !== undefined &&
-      normalizeProjectPathForComparison(project.workspaceRoot) !==
+      normalizeProjectPathForComparison(workspaceRoot) !==
         normalizeProjectPathForComparison(input.expectedWorkspaceRoot)
     ) {
       return yield* new AgentSessionImportProjectChangedError({ projectId: input.projectId });
@@ -209,13 +217,13 @@ const make = Effect.gen(function* () {
         Option.isNone(payload) ||
         payload.value.cwd === undefined ||
         normalizeProjectPathForComparison(payload.value.cwd) !==
-          normalizeProjectPathForComparison(project.workspaceRoot)
+          normalizeProjectPathForComparison(workspaceRoot)
       ) {
         return [];
       }
       return payload.value.importedTranscripts ?? [];
     });
-    const outcomes = scanner.recentThreads(project.workspaceRoot, completedSources);
+    const outcomes = scanner.recentThreads(workspaceRoot, completedSources);
     const importedThreadIds = new Set<ThreadId>();
     let importedCount = 0;
     let skippedCount = 0;

@@ -1,6 +1,7 @@
 import { createClerkClient } from "@clerk/backend";
 import { isClerkAPIResponseError } from "@clerk/backend/errors";
 import { and, eq, notExists, sql } from "drizzle-orm";
+import { QueryBuilder } from "drizzle-orm/sqlite-core";
 import * as Context from "effect/Context";
 import * as Crypto from "effect/Crypto";
 import * as DateTime from "effect/DateTime";
@@ -25,6 +26,8 @@ import {
   relayManagedEndpointAllocations,
   relayAdminActions,
   relayManagedTunnelLimits,
+  relayConnectEntitlementEvents,
+  relayConnectEntitlements,
   relayClientKeys,
   relayMobileDeviceRemovals,
   relayMobileDevices,
@@ -142,8 +145,10 @@ export const layerAccountRecords = Layer.effect(
       }),
       deleteUserRows: Effect.fn("relay.account.deleteUserRows")(function* (input) {
         const userId = input.userId;
+        // A plain query builder: the Worker's `db` is a chain proxy, and a
+        // subquery built from it renders as nothing inside `notExists`.
         const noAllocation = notExists(
-          db
+          new QueryBuilder()
             .select({ userId: relayManagedEndpointAllocations.userId })
             .from(relayManagedEndpointAllocations)
             .where(eq(relayManagedEndpointAllocations.userId, userId)),
@@ -167,6 +172,13 @@ export const layerAccountRecords = Layer.effect(
           db
             .delete(relayManagedTunnelLimits)
             .where(and(eq(relayManagedTunnelLimits.userId, userId), noAllocation)),
+          // Extra links bought or granted go with the account, and so does their history.
+          db
+            .delete(relayConnectEntitlements)
+            .where(and(eq(relayConnectEntitlements.userId, userId), noAllocation)),
+          db
+            .delete(relayConnectEntitlementEvents)
+            .where(and(eq(relayConnectEntitlementEvents.userId, userId), noAllocation)),
           // What an owner did to this account names its machines and phones, so
           // it goes with the account. What this person did as an owner stays.
           db
@@ -261,6 +273,9 @@ export const deleteAccountRecords = Effect.fn("relay.account.deleteAccountRecord
         userId: input.userId,
         environmentId,
         managedEndpointNamespace: input.managedEndpointNamespace,
+        // The account is going away, so its machines' tunnels go too, even
+        // while a machine is still connected.
+        forceDisconnect: true,
       });
       // Unlink clears the inbox only while it still finds the allocation, and
       // only as best effort. A retry may find no allocation left, so clear by

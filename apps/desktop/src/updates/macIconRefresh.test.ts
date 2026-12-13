@@ -23,7 +23,6 @@ const base = {
   execPath: EXEC,
   appVersion: "1.0.345",
   iconStamp: "icon.icns:new",
-  hadPriorLaunch: true,
 };
 
 describe("planIconRefresh", () => {
@@ -57,44 +56,6 @@ describe("planIconRefresh", () => {
       planIconRefresh({ ...base, previous: { version: "1.0.341", iconStamp: "icon.icns:old" } }),
     ).toMatchObject({ kind: "refresh", offerDockRestart: true });
   });
-
-  it("does not offer the reload over a stamp it cannot compare", () => {
-    // 1.0.347 to 1.0.349 saved an Assets.car digest, which changes with every build.
-    expect(
-      planIconRefresh({
-        ...base,
-        appVersion: "1.0.350",
-        previous: { version: "1.0.349", iconStamp: "Assets.car:47d8255b8474ae75173ac03a83ff2bef" },
-      }),
-    ).toEqual({
-      kind: "refresh",
-      bundle: "/Applications/SpecWithCode.app",
-      offerDockRestart: false,
-    });
-    expect(
-      planIconRefresh({ ...base, previous: { version: "1.0.344", iconStamp: null } }),
-    ).toMatchObject({ kind: "refresh", offerDockRestart: false });
-    // No readable icon in this build: nothing to compare either.
-    expect(
-      planIconRefresh({
-        ...base,
-        iconStamp: null,
-        previous: { version: "1.0.344", iconStamp: "icon.icns:old" },
-      }),
-    ).toMatchObject({ kind: "refresh", offerDockRestart: false });
-  });
-
-  it("offers the reload on the first launch after updating from a version without the record", () => {
-    expect(planIconRefresh({ ...base, previous: null })).toMatchObject({
-      kind: "refresh",
-      offerDockRestart: true,
-    });
-    // A new install has nothing cached to replace.
-    expect(planIconRefresh({ ...base, previous: null, hadPriorLaunch: false })).toMatchObject({
-      kind: "refresh",
-      offerDockRestart: false,
-    });
-  });
 });
 
 describe("parseIconRefreshRecord", () => {
@@ -110,6 +71,12 @@ describe("parseIconRefreshRecord", () => {
 });
 
 // The run builds a macOS app bundle on disk and resolves it with POSIX paths.
+function savedVersion(stateDir: string): string | undefined {
+  return parseIconRefreshRecord(
+    NodeFS.readFileSync(NodePath.join(stateDir, ICON_REFRESH_FILE), "utf8"),
+  )?.version;
+}
+
 describe.skipIf(process.platform === "win32")("refreshMacIconAfterUpdate", () => {
   const scratch: string[] = [];
   afterEach(() => {
@@ -126,7 +93,15 @@ describe.skipIf(process.platform === "win32")("refreshMacIconAfterUpdate", () =>
     NodeFS.writeFileSync(NodePath.join(bundle, "Contents", "Resources", "icon.icns"), "icon");
     const stateDir = NodePath.join(root, "userdata");
     NodeFS.mkdirSync(stateDir);
-    if (options.prior) NodeFS.writeFileSync(NodePath.join(stateDir, "environment-id"), "env");
+    // The service's marker is always there once any version has run.
+    NodeFS.writeFileSync(NodePath.join(stateDir, "environment-id"), "env");
+    // An earlier version that recorded a different icon.
+    if (options.prior) {
+      NodeFS.writeFileSync(
+        NodePath.join(stateDir, ICON_REFRESH_FILE),
+        JSON.stringify({ version: "1.0.344", iconStamp: "icon.icns:old" }),
+      );
+    }
     const calls: string[] = [];
     const tools: IconRefreshTools = {
       touch: async (path) => {
@@ -198,18 +173,6 @@ describe.skipIf(process.platform === "win32")("refreshMacIconAfterUpdate", () =>
     ]);
   });
 
-  it("stamps the icon the same across builds that only recompiled Assets.car", () => {
-    const f = fixture({ prior: true });
-    const resources = NodePath.join(f.bundle, "Contents", "Resources");
-    const first = readIconStamp(f.bundle);
-    NodeFS.writeFileSync(NodePath.join(resources, "Assets.car"), "build 2");
-    expect(readIconStamp(f.bundle)).toBe(first);
-    NodeFS.writeFileSync(NodePath.join(resources, "icon.icns"), "another icon");
-    expect(readIconStamp(f.bundle)).not.toBe(first);
-    NodeFS.rmSync(NodePath.join(resources, "icon.icns"));
-    expect(readIconStamp(f.bundle)).toBeNull();
-  });
-
   it("does not ask again on later updates that keep the icon", async () => {
     const f = fixture({ prior: true });
     const recordPath = NodePath.join(f.stateDir, ICON_REFRESH_FILE);
@@ -257,7 +220,7 @@ describe.skipIf(process.platform === "win32")("refreshMacIconAfterUpdate", () =>
     expect(asked).toBe(1);
   });
 
-  it("never asks on a new install", async () => {
+  it("never asks without a saved record, even when the data folder was kept", async () => {
     const f = fixture({ prior: false });
     let asked = false;
     await refreshMacIconAfterUpdate({
@@ -277,6 +240,8 @@ describe.skipIf(process.platform === "win32")("refreshMacIconAfterUpdate", () =>
     });
     expect(asked).toBe(false);
     expect(f.calls).toEqual([`touch ${f.bundle}`, `lsregister -f ${f.bundle}`]);
+    // The baseline record is saved, so a later icon change is offered.
+    expect(savedVersion(f.stateDir)).toBe("1.0.345");
   });
 
   it("never asks in automated runs, and retries a failed registration next launch", async () => {
@@ -306,10 +271,10 @@ describe.skipIf(process.platform === "win32")("refreshMacIconAfterUpdate", () =>
       },
     });
     expect(asked).toBe(false);
-    expect(NodeFS.existsSync(NodePath.join(f.stateDir, ICON_REFRESH_FILE))).toBe(false);
+    expect(savedVersion(f.stateDir)).toBe("1.0.344");
     await refreshMacIconAfterUpdate({ ...host, tools: f.tools });
     expect(asked).toBe(false);
-    expect(NodeFS.existsSync(NodePath.join(f.stateDir, ICON_REFRESH_FILE))).toBe(true);
+    expect(savedVersion(f.stateDir)).toBe("1.0.345");
   });
 
   it("asks again next launch when the app quits before the prompt", async () => {
@@ -331,6 +296,6 @@ describe.skipIf(process.platform === "win32")("refreshMacIconAfterUpdate", () =>
       whenWindowShown: () => new Promise(() => undefined),
     });
     await new Promise((resolve) => setImmediate(resolve));
-    expect(NodeFS.existsSync(NodePath.join(f.stateDir, ICON_REFRESH_FILE))).toBe(false);
+    expect(savedVersion(f.stateDir)).toBe("1.0.344");
   });
 });

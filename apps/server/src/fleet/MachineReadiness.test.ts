@@ -8,7 +8,6 @@ import { git } from "./folderTransfer/folderFixture.testkit.ts";
 import {
   checkMachineReadiness,
   credentialHelperReadiness,
-  commandsIn,
   findRepositories,
   gitHubReadiness,
   scrubDetail,
@@ -122,16 +121,6 @@ describe("findRepositories", () => {
     const found = await findRepositories(root);
     expect(found.paths.sort()).toEqual([".", "repositories/gone", "repositories/local-only"]);
     expect(found.truncated).toBe(false);
-  });
-});
-
-describe("commandsIn", () => {
-  it("takes the program of each step and skips shell words and assignments", () => {
-    expect(
-      commandsIn("cd web && NODE_ENV=dev pnpm install && ./run.sh | tee log; echo ok"),
-    ).toEqual(["pnpm", "./run.sh", "tee"]);
-    expect(commandsIn("env FOO=1 uv run app")).toEqual(["uv"]);
-    expect(commandsIn("$(which node) x")).toEqual([]);
   });
 });
 

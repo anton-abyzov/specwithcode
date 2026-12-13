@@ -119,6 +119,60 @@ describe.skipIf(process.platform !== "darwin")("makeMacSwapUpdater", () => {
     );
   });
 
+  it("downloads from the repository that listed the release", async () => {
+    const dir = FS.mkdtempSync(Path.join(OS.tmpdir(), "studio-swap-updater-"));
+    scratch.push(dir);
+    const zip = makeZip(dir, "Studio-0.2.9-arm64.zip", "0.2.9");
+    const manifest = new TextEncoder().encode(
+      `version: 0.2.9\nfiles:\n  - url: Studio-0.2.9-arm64.zip\n    sha512: ${zip.sha512}\n    size: ${zip.bytes.length}\n`,
+    );
+    const calls: string[] = [];
+    const fetchImpl = (async (input: string | URL) => {
+      const url = String(input);
+      calls.push(url);
+      // Only the first repository has the release; its asset ids mean nothing in the second.
+      if (!url.includes("/repos/o/first/")) return new Response(null, { status: 404 });
+      if (url.includes("/releases?")) {
+        return Response.json([
+          {
+            tag_name: "v0.2.9",
+            assets: [
+              { id: 10, name: "latest-mac.yml", size: 0 },
+              { id: 11, name: "Studio-0.2.9-arm64.zip", size: zip.bytes.length },
+            ],
+          },
+        ]);
+      }
+      return new Response((url.endsWith("/10") ? manifest : zip.bytes) as unknown as BodyInit);
+    }) as typeof fetch;
+    const updater = makeMacSwapUpdater({
+      app: {
+        getPath: () => dir,
+        getVersion: () => "0.2.8",
+        quit: () => undefined,
+        on: () => undefined as never,
+      },
+      fetch: fetchImpl,
+      resolveToken: async () => null,
+      arch: "arm64",
+      execPath: Path.join(dir, "bin", "electron"),
+      pid: 999_999,
+    });
+    await Effect.runPromise(
+      updater.setFeedURL({ provider: "github", owner: "o", repo: "first" } as never),
+    );
+    await Effect.runPromise(updater.checkForUpdates);
+    // The feed moves to another repository between the check and the download.
+    await Effect.runPromise(
+      updater.setFeedURL({ provider: "github", owner: "o", repo: "second" } as never),
+    );
+    await Effect.runPromise(updater.downloadUpdate);
+    expect(calls.at(-1)).toContain("/repos/o/first/releases/assets/11");
+    expect(
+      FS.existsSync(Path.join(dir, "pending-update", "staged.noindex", STAGED_COMPLETE_FILE)),
+    ).toBe(true);
+  });
+
   it("keeps the staged release an update run is installing, and only that release", async () => {
     for (const [retained, complete] of [
       ["0.2.9", true],

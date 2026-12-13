@@ -1,4 +1,4 @@
-/** Assertions executed through SpecWithCode preview_evaluate after preview_click.
+/** Assertions executed through Persi preview_evaluate after preview_click.
  * The caller supplies this function's source and saves its returned receipt.
  * Browser is headless; PWDEBUG=0, PLAYWRIGHT_HTML_OPEN=never, HTML open=never.
  */

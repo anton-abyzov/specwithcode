@@ -1,6 +1,8 @@
 // @effect-diagnostics nodeBuiltinImport:off
 import type * as NodeHttp from "node:http";
 
+export { holdEarlyHttpRequests } from "./httpEarlyRequests.ts";
+
 /**
  * Node surfaces late socket write failures (EPIPE, ECONNRESET,
  * ERR_STREAM_DESTROYED) as "error" events. An "error" event without a

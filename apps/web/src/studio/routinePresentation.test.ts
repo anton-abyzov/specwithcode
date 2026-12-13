@@ -1,11 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  routineCountsLabel,
-  routineDestinationLabel,
-  routineRunTimeLabel,
-  routineState,
-} from "./routinePresentation";
+import { routineCountsLabel, routineRunTimeLabel, routineState } from "./routinePresentation";
 
 const daily = { type: "fixed_time" } as const;
 const task = (overrides: Partial<Parameters<typeof routineState>[0]> = {}) => ({
@@ -16,14 +11,6 @@ const task = (overrides: Partial<Parameters<typeof routineState>[0]> = {}) => ({
 });
 
 describe("routineState", () => {
-  it("names each state in one word or two", () => {
-    expect(routineState(task()).label).toBe("Active");
-    expect(routineState(task({ enabled: false })).label).toBe("Paused");
-    expect(routineState(task({ schedule: { type: "manual" } })).label).toBe("On request");
-    expect(routineState(task({ schedule: { type: "webhook" } })).label).toBe("Listening");
-    expect(routineState(task({ lastRunStatus: "running" })).label).toBe("Running");
-    expect(routineState(task({ lastRunStatus: "failed" })).label).toBe("Last run failed");
-  });
   it("keeps a paused routine paused even after a failed run", () => {
     expect(routineState(task({ enabled: false, lastRunStatus: "failed" })).tone).toBe("paused");
   });
@@ -50,10 +37,6 @@ describe("routineRunTimeLabel", () => {
     expect(routineRunTimeLabel("2026-10-22T13:00:00Z", opts)).toBe("Tomorrow 9:00 AM EDT");
     expect(routineRunTimeLabel("2026-10-20T13:00:00Z", opts)).toBe("Yesterday 9:00 AM EDT");
   });
-  it("uses a short weekday and month further out, with the year only when it differs", () => {
-    expect(routineRunTimeLabel("2026-11-03T14:00:00Z", opts)).toBe("Tue, Nov 3, 9:00 AM EST");
-    expect(routineRunTimeLabel("2027-01-05T14:00:00Z", opts)).toBe("Tue, Jan 5, 2027, 9:00 AM EST");
-  });
   it("counts calendar days across daylight-saving changes", () => {
     // 11:30 PM EST on the eve of spring-forward: March 14 is tomorrow, March 15 is not.
     const eve = { ...opts, now: new Date("2027-03-14T04:30:00Z") };
@@ -68,18 +51,6 @@ describe("routineRunTimeLabel", () => {
   });
   it("returns nothing for an unreadable date", () => {
     expect(routineRunTimeLabel("not a date", opts)).toBe("");
-  });
-});
-
-describe("routineDestinationLabel", () => {
-  it("names where runs land", () => {
-    // Only a host from before own threads still reports a threadless routine like this.
-    expect(routineDestinationLabel({ threadId: null })).toBe("Coordinator");
-    expect(routineDestinationLabel({ threadId: "t" as never })).toBe("Continues a worker's thread");
-    expect(routineDestinationLabel({ threadId: null, ownThread: true })).toBe("Own thread");
-    expect(routineDestinationLabel({ threadId: "t" as never, ownThread: true })).toBe(
-      "Its own thread",
-    );
   });
 });
 

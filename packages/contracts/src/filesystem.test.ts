@@ -6,8 +6,11 @@ import {
   FilesystemBrowseError,
   FilesystemBrowseInput,
   FilesystemBrowseResult,
+  FilesystemCreateDirectoryInput,
+  FilesystemCreateDirectoryResult,
   folderNameProblem,
 } from "./filesystem.ts";
+import { ProjectCreateFailure, ProjectCreateNewInput, ProjectCreateNewResult } from "./project.ts";
 
 describe("folderNameProblem", () => {
   it("accepts one ordinary folder name", () => {
@@ -92,24 +95,6 @@ describe("browse results for New project", () => {
     expect(result.entries[0]?.link).toBe(true);
   });
 
-  it("decodes an older server's result with no outcome, links or permission flag", () => {
-    const result = decodeResult({ parentPath: "/home/me", entries: [] });
-    expect(result.outcome).toBeUndefined();
-    expect(result.unreadable).toBeUndefined();
-  });
-
-  it("types an unreadable folder instead of an empty listing", () => {
-    expect(decodeResult({ parentPath: "/root", entries: [], unreadable: true }).unreadable).toBe(
-      true,
-    );
-  });
-
-  it("accepts a project name on browse, and an input without one", () => {
-    const decodeInput = Schema.decodeUnknownSync(FilesystemBrowseInput);
-    expect(decodeInput({ partialPath: "~/", projectName: "My app" }).projectName).toBe("My app");
-    expect(decodeInput({ partialPath: "~/" }).projectName).toBeUndefined();
-  });
-
   it("says a missing folder is missing without reading its message", () => {
     const error = Schema.decodeUnknownSync(FilesystemBrowseError)({
       _tag: "FilesystemBrowseError",
@@ -142,13 +127,67 @@ describe("New project create failures", () => {
       expect(error.projectCreateFailure?.folder).toBe("/home/me/Projects");
     }
   });
+});
 
-  it("decodes an older server's message-only failure", () => {
-    const error = decode({
-      _tag: "OrchestrationDispatchCommandError",
-      message: "Failed to create the project folder.",
+const decodeBrowseInput = Schema.decodeUnknownSync(FilesystemBrowseInput);
+const decodeBrowseResult = Schema.decodeUnknownSync(FilesystemBrowseResult);
+const decodeCreateDirectoryInput = Schema.decodeUnknownSync(FilesystemCreateDirectoryInput);
+const decodeCreateDirectoryResult = Schema.decodeUnknownSync(FilesystemCreateDirectoryResult);
+const decodeCreateNewInput = Schema.decodeUnknownSync(ProjectCreateNewInput);
+const decodeCreateNewResult = Schema.decodeUnknownSync(ProjectCreateNewResult);
+const decodeCreateFailure = Schema.decodeUnknownSync(ProjectCreateFailure);
+
+// A folder named "trip notes " (trailing space) was trimmed on the wire,
+// so the create asked for a folder that does not exist (1642).
+describe("paths keep their exact spelling", () => {
+  const spaced = "/Users/me/Projects/trip notes ";
+  const odd = [spaced, "/Users/me/ leading", "/Users/me/café", "/Users/me/кафе 🚀/"];
+
+  it("in a browse request, its result, its entries and its outcome", () => {
+    for (const path of odd) {
+      expect(decodeBrowseInput({ partialPath: path }).partialPath).toBe(path);
+      const result = decodeBrowseResult({
+        parentPath: path,
+        homePath: path,
+        entries: [{ name: "x ", fullPath: `${path}/x ` }],
+        outcome: { kind: "creates", path: `${path}/quorum` },
+      });
+      expect(result.parentPath).toBe(path);
+      expect(result.homePath).toBe(path);
+      expect(result.entries[0]).toEqual({ name: "x ", fullPath: `${path}/x ` });
+      expect(result.outcome?.path).toBe(`${path}/quorum`);
+    }
+  });
+
+  it("in New folder, whose typed name is still trimmed", () => {
+    const input = decodeCreateDirectoryInput({
+      parentPath: spaced,
+      name: "  clients  ",
     });
-    expect(error.projectCreateFailure).toBeUndefined();
-    expect(error.message).toBe("Failed to create the project folder.");
+    expect(input).toEqual({ parentPath: spaced, name: "clients" });
+    expect(decodeCreateDirectoryResult({ path: spaced }).path).toBe(spaced);
+  });
+
+  it("in a new project's parent, result and failure", () => {
+    const input = decodeCreateNewInput({
+      name: "  quorum ",
+      parentPath: spaced,
+    });
+    expect(input.parentPath).toBe(spaced);
+    expect(input.name).toBe("quorum");
+    expect(
+      decodeCreateNewResult({
+        projectId: "p1",
+        workspaceRoot: `${spaced}/quorum`,
+      }).workspaceRoot,
+    ).toBe(`${spaced}/quorum`);
+    expect(decodeCreateFailure({ reason: "parent_missing", folder: spaced }).folder).toBe(spaced);
+  });
+
+  it("still refuses a blank path", () => {
+    for (const partialPath of ["", "   "]) {
+      expect(() => decodeBrowseInput({ partialPath })).toThrow();
+    }
+    expect(() => decodeCreateNewInput({ name: "quorum", parentPath: " " })).toThrow();
   });
 });

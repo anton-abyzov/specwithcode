@@ -11,6 +11,17 @@ import * as Schema from "effect/Schema";
 
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import * as DocumentSession from "../documents/DocumentSession.ts";
+import { overDeepFormula } from "@specweave-studio/shared/officeSheet";
+import { formResponseCount } from "@specweave-studio/shared/officeForm";
+
+import {
+  type SavedForm,
+  readFormArtifact,
+  readResponsesSheetFile,
+  responsesSheetName,
+  writeFormArtifact,
+} from "./FormArtifacts.ts";
 import { type SavedSheet, readSheetArtifact, writeSheetArtifact } from "./OfficeArtifacts.ts";
 import { ProjectLibraryProblem } from "./ProjectLibrary.ts";
 import {
@@ -19,10 +30,15 @@ import {
   writeWhiteboardArtifact,
 } from "./WhiteboardArtifacts.ts";
 import type { SkeletonElement } from "./whiteboardBuild.ts";
+import { runtimeRootOf } from "./ProjectRuntimeRoot.ts";
 
 export class OfficeArtifactService extends Context.Service<
   OfficeArtifactService,
   {
+    /**
+     * Save a sheet. One that is open in a window takes the write as a merged
+     * change through its live session (1480); any other is written to its file.
+     */
     readonly writeSheet: (input: {
       readonly projectId: ProjectId;
       readonly threadId: ThreadId;
@@ -30,7 +46,14 @@ export class OfficeArtifactService extends Context.Service<
       readonly name?: string | undefined;
       readonly merge?: boolean | undefined;
       readonly expectedRevision?: string | undefined;
+      /** The writing thread's title, shown to the windows that have the sheet open. */
+      readonly label?: string | undefined;
     }) => Effect.Effect<SavedSheet, ProjectLibraryError>;
+    /**
+     * Read a sheet. One that is open is read from its live session, which holds
+     * what the windows see even when the file would not take it or cannot be
+     * read right now; any other is read from its file.
+     */
     readonly readSheet: (input: {
       readonly projectId: ProjectId;
       readonly threadId: ThreadId;
@@ -52,6 +75,24 @@ export class OfficeArtifactService extends Context.Service<
       readonly name?: string | undefined;
       readonly path?: string | undefined;
     }) => Effect.Effect<SavedWhiteboard, ProjectLibraryError>;
+    /** Save a form, and an empty responses Sheet beside it when it has none yet. */
+    readonly writeForm: (input: {
+      readonly projectId: ProjectId;
+      readonly threadId: ThreadId;
+      readonly form: unknown;
+      readonly name?: string | undefined;
+      readonly expectedRevision?: string | undefined;
+    }) => Effect.Effect<SavedForm, ProjectLibraryError>;
+    /**
+     * Read a form and count its responses. A responses Sheet open in a window is
+     * counted from its live session, which holds rows not yet in the file.
+     */
+    readonly readForm: (input: {
+      readonly projectId: ProjectId;
+      readonly threadId: ThreadId;
+      readonly name?: string | undefined;
+      readonly path?: string | undefined;
+    }) => Effect.Effect<SavedForm, ProjectLibraryError>;
     /** The project folder of a thread's own project, for the other office artifacts. */
     readonly projectFolder: (input: {
       readonly projectId: ProjectId;
@@ -63,6 +104,7 @@ export class OfficeArtifactService extends Context.Service<
 export const make = Effect.gen(function* () {
   const projects = yield* ProjectStore.ProjectStoreV2;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
+  const live = yield* DocumentSession.DocumentSession;
 
   const failure =
     (projectId: ProjectId) =>
@@ -90,35 +132,63 @@ export const make = Effect.gen(function* () {
       const thread = yield* projections.getThreadShell(threadId);
       if (thread === null || thread.projectId !== projectId) return yield* notFound;
       // Artifacts live in the project folder, not a thread's worktree: the shelf,
-      // the Library and the viewer all read them there.
-      return project.value.workspaceRoot;
+      // the Library and the viewer all read them there. A project with no folder
+      // keeps them in its app-managed folder.
+      const root = yield* runtimeRootOf({
+        id: project.value.projectId,
+        workspaceRoot: project.value.workspaceRoot,
+      });
+      if (root === null)
+        return yield* new ProjectLibraryError({
+          projectId,
+          code: "not_found",
+          detail: "The project's app folder could not be made.",
+        });
+      return root;
     }).pipe(Effect.mapError(failure(projectId)));
 
   return OfficeArtifactService.of({
     projectFolder: (input) => locate(input.projectId, input.threadId),
     writeSheet: (input) =>
-      locate(input.projectId, input.threadId).pipe(
-        Effect.flatMap((workspaceRoot) =>
-          Effect.tryPromise({
-            try: () =>
-              writeSheetArtifact(workspaceRoot, input.sheet, {
-                name: input.name,
-                merge: input.merge,
-                expectedRevision: input.expectedRevision,
-              }),
-            catch: failure(input.projectId),
-          }),
-        ),
-      ),
+      Effect.gen(function* () {
+        const workspaceRoot = yield* locate(input.projectId, input.threadId);
+        const tooDeep = overDeepFormula(input.sheet);
+        if (tooDeep !== null)
+          return yield* new ProjectLibraryError({
+            projectId: input.projectId,
+            code: "invalid",
+            detail: tooDeep,
+          });
+        const merged = yield* live.writeSheet({
+          projectId: input.projectId,
+          workspaceRoot,
+          sheet: input.sheet,
+          name: input.name,
+          merge: input.merge,
+          expectedRevision: input.expectedRevision,
+          by: { id: input.threadId, label: input.label },
+        });
+        if (Option.isSome(merged)) return merged.value;
+        return yield* Effect.tryPromise({
+          try: () =>
+            writeSheetArtifact(workspaceRoot, input.sheet, {
+              name: input.name,
+              merge: input.merge,
+              expectedRevision: input.expectedRevision,
+            }),
+          catch: failure(input.projectId),
+        });
+      }),
     readSheet: (input) =>
-      locate(input.projectId, input.threadId).pipe(
-        Effect.flatMap((workspaceRoot) =>
-          Effect.tryPromise({
-            try: () => readSheetArtifact(workspaceRoot, input.name),
-            catch: failure(input.projectId),
-          }),
-        ),
-      ),
+      Effect.gen(function* () {
+        const workspaceRoot = yield* locate(input.projectId, input.threadId);
+        const shown = yield* live.settle({ workspaceRoot, name: input.name });
+        if (Option.isSome(shown)) return shown.value;
+        return yield* Effect.tryPromise({
+          try: () => readSheetArtifact(workspaceRoot, input.name),
+          catch: failure(input.projectId),
+        });
+      }),
     writeWhiteboard: (input) =>
       locate(input.projectId, input.threadId).pipe(
         Effect.flatMap((workspaceRoot) =>
@@ -140,11 +210,54 @@ export const make = Effect.gen(function* () {
       locate(input.projectId, input.threadId).pipe(
         Effect.flatMap((workspaceRoot) =>
           Effect.tryPromise({
-            try: () => readWhiteboardArtifact(workspaceRoot, { name: input.name, path: input.path }),
+            try: () =>
+              readWhiteboardArtifact(workspaceRoot, { name: input.name, path: input.path }),
             catch: failure(input.projectId),
           }),
         ),
       ),
+    writeForm: (input) =>
+      locate(input.projectId, input.threadId).pipe(
+        Effect.flatMap((workspaceRoot) =>
+          Effect.tryPromise({
+            try: () =>
+              writeFormArtifact(workspaceRoot, {
+                form: input.form,
+                name: input.name,
+                expectedRevision: input.expectedRevision,
+              }),
+            catch: failure(input.projectId),
+          }),
+        ),
+      ),
+    readForm: (input) =>
+      Effect.gen(function* () {
+        const workspaceRoot = yield* locate(input.projectId, input.threadId);
+        const form = yield* Effect.tryPromise({
+          try: () => readFormArtifact(workspaceRoot, { name: input.name, path: input.path }),
+          catch: failure(input.projectId),
+        });
+        const { responsesPath, ...saved } = form;
+        const sheetName = responsesSheetName(responsesPath);
+        const shown =
+          sheetName === null
+            ? Option.none()
+            : yield* live.settle({ workspaceRoot, name: sheetName });
+        const sheet = Option.isSome(shown)
+          ? shown.value.document
+          : yield* Effect.promise(() =>
+              readResponsesSheetFile(workspaceRoot, responsesPath).catch(() => null),
+            );
+        return {
+          ...saved,
+          responses: {
+            relativePath: responsesPath,
+            sheetName,
+            count: sheet === null ? null : formResponseCount(sheet),
+            created: false,
+          },
+        } satisfies SavedForm;
+      }),
   });
 });
 

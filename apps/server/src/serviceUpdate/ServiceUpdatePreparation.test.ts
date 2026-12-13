@@ -39,7 +39,7 @@ const schema = [
   `CREATE TABLE orchestration_v2_effect_outbox (thread_id TEXT, status TEXT, command_id TEXT, effect_type TEXT)`,
   `CREATE TABLE orchestration_v2_projection_provider_sessions (thread_id TEXT, status TEXT)`,
   `CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT, title TEXT, project_id TEXT)`,
-  `CREATE TABLE projection_projects (project_id TEXT, title TEXT)`,
+  `CREATE TABLE projection_projects (project_id TEXT, title TEXT, workspace_settings_json TEXT)`,
   `CREATE TABLE orchestration_v2_projection_provider_threads (provider_thread_id TEXT, provider_session_id TEXT)`,
   `CREATE TABLE orchestration_v2_projection_provider_turns (provider_thread_id TEXT, provider_turn_id TEXT, ordinal INTEGER, run_attempt_id TEXT)`,
 ];
@@ -98,7 +98,7 @@ const run = <E>(
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     for (const statement of schema) yield* sql.unsafe(statement);
-    yield* sql`INSERT INTO projection_projects VALUES ('p1', 'EasyChamp')`;
+    yield* sql`INSERT INTO projection_projects (project_id, title) VALUES ('p1', 'EasyChamp')`;
     yield* sql`INSERT INTO orchestration_v2_projection_threads VALUES ('t1', 'Fix login', 'p1'), ('t2', 'Docs', 'p1')`;
     const mocks = Layer.mergeAll(
       Layer.mock(ThreadManagementService.ThreadManagementService)({
@@ -763,6 +763,31 @@ it.live("a failed drain lets work start again", () =>
 // stop the work it finds.
 const noAgentHold = () =>
   Hold.makeWithOptions({ agentStatePath: "/nonexistent/specweave-studio-test/updates/state.json" });
+
+it.live("an idle app restart's lease says so, so the restarted app can still sign in", () =>
+  Effect.gen(function* () {
+    const hold = yield* noAgentHold();
+    const fixture = newFixture(false, { hold });
+    yield* run(
+      fixture,
+      Effect.gen(function* () {
+        const preparation = yield* Preparation.ServiceUpdatePreparation;
+        const result = yield* preparation.prepare({
+          stopWork: false,
+          hold: true,
+          ifIdle: true,
+          reason: "app-restart",
+        });
+        assert.isTrue(result.held);
+        assert.equal(result.holdReason, "app-restart");
+        assert.equal(
+          yield* hold.withAdmission("auth.pairingCredential", Effect.succeed("minted")),
+          "minted",
+        );
+      }),
+    );
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
 
 it.live("an if-idle hold holds an idle service, stopping nothing, without an update agent", () =>
   Effect.gen(function* () {

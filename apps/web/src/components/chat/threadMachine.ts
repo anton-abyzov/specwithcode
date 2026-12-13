@@ -83,7 +83,7 @@ export function threadMachinePresentation(input: {
   /** How the thread's own menu offers "Move thread…" now; the tip says no more than that. */
   readonly handoff: ThreadMachineHandoff;
   readonly color?: MachineColorId | undefined;
-  /** The fleet says its address now answers as a different SpecWithCode. */
+  /** The fleet says its address now answers as a different Persi. */
   readonly identityMismatch?: boolean | undefined;
 }): ThreadMachine {
   const os = input.os ? OS_LABELS[input.os] : null;
@@ -91,7 +91,7 @@ export function threadMachinePresentation(input: {
   const facts = [host, os].filter((fact): fact is string => fact !== null).join(", ");
   const where = input.isThisMachine ? `this computer, ${input.name}` : input.name;
   const connection = input.connection ?? { phase: input.phase, error: input.error };
-  // Down at an address that answers as another SpecWithCode: retrying never fixes it.
+  // Down at an address that answers as another Persi: retrying never fixes it.
   const status =
     !input.isThisMachine &&
     identityMismatchShown(machineReach(connection, Date.now()).state, input.identityMismatch)

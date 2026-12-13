@@ -16,6 +16,7 @@ import {
   resolveLinuxSystemPackageDesktopEntry,
 } from "./DesktopLinuxUrlHandler.ts";
 import * as ElectronProtocol from "../electron/ElectronProtocol.ts";
+import { isDesktopOffscreenTest } from "../electron/DesktopOffscreen.ts";
 
 export interface DesktopPreReadyCommandLineReader {
   readonly hasSwitch: (switchName: string) => boolean;
@@ -60,6 +61,11 @@ export const make = Effect.gen(function* () {
         ? readCommandLineSwitchValue(Electron.app.commandLine, "password-store")
         : null;
     const linux = platform === "linux" ? resolveEarlyLinuxElectronOptionsFromProcess() : null;
+    // An offscreen test run keeps safeStorage off the login keychain, also when
+    // the app relaunches itself (the bundle rename passes only the environment).
+    if (platform === "darwin" && isDesktopOffscreenTest()) {
+      Electron.app.commandLine.appendSwitch("use-mock-keychain");
+    }
 
     if (linux !== null) {
       // The portal also requires a valid desktop entry. An AppImage update may

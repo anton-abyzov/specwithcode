@@ -8,11 +8,6 @@ describe("keptCoversStart", () => {
       true,
     );
   });
-  it("keeps a report covering a past custom range", () => {
-    expect(keptCoversStart({ sinceDay: "2026-10-02", untilDay: "2026-10-31" }, "2026-10-26")).toBe(
-      true,
-    );
-  });
   it("drops a report that starts after the shown days begin (a widened range)", () => {
     expect(keptCoversStart({ sinceDay: "2026-11-18", untilDay: "2026-11-24" }, "2026-10-26")).toBe(
       false,

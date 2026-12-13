@@ -1,5 +1,5 @@
 /**
- * What a project's design rows do, shared by the Designs tab and the Library:
+ * What a project's design rows do, shared by the Artifacts tab and the Library:
  * open the editor, copy to the Playground, and find the design's own file.
  */
 import type { DesignSummary, EnvironmentId, ProjectId } from "@specweave-studio/contracts";

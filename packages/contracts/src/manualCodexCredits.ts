@@ -25,8 +25,13 @@ export function manualCreditBindingMatches(
   now: number,
 ): boolean {
   const age = now - Date.parse(intent.observedAt);
-  return intent.instanceId === selection.instanceId && intent.model === selection.model &&
-    Number.isFinite(age) && age >= 0 && age <= MANUAL_CREDIT_OBSERVATION_MAX_AGE_MS;
+  return (
+    intent.instanceId === selection.instanceId &&
+    intent.model === selection.model &&
+    Number.isFinite(age) &&
+    age >= 0 &&
+    age <= MANUAL_CREDIT_OBSERVATION_MAX_AGE_MS
+  );
 }
 
 /**
@@ -52,19 +57,36 @@ export function manualCreditDispatchAllowed(input: {
   readonly sourcePlanRef?: unknown;
   readonly text: string;
 }): boolean {
-  const automatic = [input.scheduledTaskId,input.senderThreadId,input.notification,input.delegatedCompletion,
-    input.restartContinuationOfRunId,input.usageLimitContinuationOfRunId,
-    input.usageLimitRecoveryRequestId,input.sourcePlanRef];
+  const automatic = [
+    input.scheduledTaskId,
+    input.senderThreadId,
+    input.notification,
+    input.delegatedCompletion,
+    input.restartContinuationOfRunId,
+    input.usageLimitContinuationOfRunId,
+    input.usageLimitRecoveryRequestId,
+    input.sourcePlanRef,
+  ];
   if (input.manualCodexCreditIntent?.type === "project-rule-existing-credits") {
-    return input.createdBy === "user" && input.creationSource === "server" &&
+    return (
+      input.createdBy === "user" &&
+      input.creationSource === "server" &&
       input.dispatchMode === "start_immediately" &&
-      (input.deliveryIntent === undefined || input.deliveryIntent === "auto" || input.deliveryIntent === "start") &&
+      (input.deliveryIntent === undefined ||
+        input.deliveryIntent === "auto" ||
+        input.deliveryIntent === "start") &&
       !/^\s*\/goal(?:\s|$)/i.test(input.text) &&
-      automatic.every((value) => value === undefined);
+      automatic.every((value) => value === undefined)
+    );
   }
-  return input.createdBy === "user" && input.creationSource === "web" &&
+  return (
+    input.createdBy === "user" &&
+    input.creationSource === "web" &&
     (input.dispatchMode === "start_immediately" || input.dispatchMode === "defer_start") &&
-    (input.deliveryIntent === undefined || input.deliveryIntent === "auto" || input.deliveryIntent === "start") &&
+    (input.deliveryIntent === undefined ||
+      input.deliveryIntent === "auto" ||
+      input.deliveryIntent === "start") &&
     !/^\s*\/goal(?:\s|$)/i.test(input.text) &&
-    [...automatic, input.manualContinuationOfRunId].every((value) => value === undefined);
+    [...automatic, input.manualContinuationOfRunId].every((value) => value === undefined)
+  );
 }

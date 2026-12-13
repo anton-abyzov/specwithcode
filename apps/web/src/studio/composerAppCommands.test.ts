@@ -13,7 +13,6 @@ import {
   composerAppCommandDescription,
   isAwayAppCommand,
   leadingSlashQuery,
-  matchAwaySkillCommands,
   matchComposerAppCommands,
   parseAwayAppCommand,
   parseComposerAppCommand,
@@ -73,15 +72,6 @@ describe("matchComposerAppCommands", () => {
     expect(isAwayAppCommand("handoff")).toBe(false);
     expect(matchComposerAppCommands("aw").map((entry) => entry.command)).toEqual(["away"]);
     expect(matchComposerAppCommands("back").map((entry) => entry.command)).toEqual(["back"]);
-  });
-});
-
-describe("matchAwaySkillCommands", () => {
-  it("offers $away and $back in the skill menu by prefix", () => {
-    expect(matchAwaySkillCommands("").map((entry) => entry.command)).toEqual(["away", "back"]);
-    expect(matchAwaySkillCommands("AW").map((entry) => entry.command)).toEqual(["away"]);
-    expect(matchAwaySkillCommands("b").map((entry) => entry.command)).toEqual(["back"]);
-    expect(matchAwaySkillCommands("review")).toEqual([]);
   });
 });
 

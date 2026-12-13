@@ -1,5 +1,6 @@
 import {
   type AdvertisedEndpoint,
+  type AuthClientSessionRevokeResult,
   type AuthGrantScope,
   AuthTerminalOperateScope,
   AuthTerminalReadScope,
@@ -104,7 +105,7 @@ export interface RevokeUnusedResult {
  */
 export async function revokeClientSessions<Id extends string>(
   sessionIds: ReadonlyArray<Id>,
-  revoke: (sessionId: Id) => Promise<void>,
+  revoke: (sessionId: Id) => Promise<unknown>,
   stillWanted: (sessionId: Id) => boolean = () => true,
   concurrency = 4,
 ): Promise<RevokeUnusedResult> {
@@ -147,7 +148,7 @@ export async function revokeUnusedClients<Id extends string>(input: {
   readonly sessions: () => ReadonlyArray<UnusedClientCandidate<Id>> | null;
   readonly now: () => number;
   readonly confirm: (count: number) => Promise<boolean>;
-  readonly revoke: (sessionId: Id) => Promise<void>;
+  readonly revoke: (sessionId: Id) => Promise<unknown>;
 }): Promise<RevokeUnusedResult | null> {
   const unusedNow = () =>
     new Set(
@@ -269,4 +270,33 @@ export function resolveTailscaleHttpsRowState(input: {
 /** Studio may turn off only a Serve route it set up itself. */
 export function canDisableTailscaleHttpsEndpoint(endpoint: AdvertisedEndpoint): boolean {
   return endpoint.status === "available" && endpoint.managedOutsideStudio !== true;
+}
+
+/**
+ * What the owner hears after revoking a Connect phone, or null for any other
+ * sign-in (the row simply goes). A removal from the account that the relay
+ * has not recorded yet is said plainly: until it is, the phone still works on
+ * the owner's other Macs (1690).
+ */
+export function revokeClientNotice(result: Pick<AuthClientSessionRevokeResult, "accountWide">): {
+  readonly type: "success" | "warning";
+  readonly title: string;
+  readonly description: string;
+} | null {
+  switch (result.accountWide) {
+    case "pending":
+      return {
+        type: "warning",
+        title: "Phone access revoked",
+        description: "Removed on this Mac. Removal on your other Macs is pending and will retry.",
+      };
+    case "removed":
+      return {
+        type: "success",
+        title: "Phone access revoked",
+        description: "Removed on this Mac and your other Macs.",
+      };
+    default:
+      return null;
+  }
 }

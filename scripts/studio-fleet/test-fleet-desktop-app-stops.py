@@ -66,20 +66,32 @@ class StoppedRuns(desktop_tests.Machine):
         self.processes.append(script)
         return script
 
-    def held(self):
+    def hold(self, stub):
+        """Sets a new hold on `stub`, under a generation of its own; returns that generation."""
+        self.generation = getattr(self, 'generation', 0) + 1
+        for name, text in (('hold.generation', str(self.generation)), ('hold', stub + '\n')):
+            partial = self.fake / (name + '.partial')
+            partial.write_text(text)
+            os.replace(str(partial), str(self.fake / name))  # A stub never reads half a file.
+        return str(self.generation)
+
+    def held(self, generation):
+        """The calls held under the hold of `generation`."""
         path = self.fake / 'held'
-        return len(path.read_text().split()) if path.exists() else 0
+        lines = path.read_text().splitlines() if path.exists() else []
+        return len([line for line in lines if line.split(' ')[1:] == [generation]])
 
     def signal_held(self, script, stub, signum, group=False):
         """Holds the run in its next call of `stub` (from now on, unless $FAKE/hold names it already), sends it `signum`
         there (to its process group with `group`), and lets it go on. bash 3.2 drops a SIGINT that lands just after
         it reaped a command that ended by itself, which is when a line the run printed is out; one that lands while
         it waits on a command is taken once that ends."""
-        before = self.held()
-        if not (self.fake / 'hold').exists():
-            (self.fake / 'hold').write_text(stub + '\n')
+        if (self.fake / 'hold').exists():
+            generation = str(getattr(self, 'generation', ''))
+        else:
+            generation = self.hold(stub)
         deadline = time.time() + 30
-        while self.held() == before:
+        while self.held(generation) == 0:
             self.assertIsNone(script.poll(), 'the run ended before it called %s' % stub)
             self.assertLess(time.time(), deadline, 'the run never called %s' % stub)
             time.sleep(0.01)
@@ -104,7 +116,7 @@ class StoppedRuns(desktop_tests.Machine):
         self.serve()
         running = self.start(**app)
         if hold == 'trash':  # Called right after the line: held from the start.
-            (self.fake / 'hold').write_text('trash\n')
+            self.hold('trash')
         script = self.spawn()
         lines = []
         for line in script.stdout:

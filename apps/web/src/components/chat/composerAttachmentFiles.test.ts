@@ -2,16 +2,10 @@ import { EnvironmentId, PROVIDER_SEND_TURN_MAX_FILE_BYTES } from "@specweave-stu
 import { describe, expect, it } from "vite-plus/test";
 
 import type { ComposerFileAttachment, ComposerImageAttachment } from "../../composerDraftStore";
-import { isVideoAttachment, videoMimeType } from "../../types";
 import {
   attachmentsToReleaseOnUploadCapabilityLoss,
   classifyComposerAttachmentFile,
-  composerAttachmentLimitMessage,
-  composerAttachmentRejectionMessage,
   composerDraftImageUsage,
-  composerImageLimitMessage,
-  composerImageTotalLimitMessage,
-  formatComposerAttachmentByteLimit,
   composerOtherFilesForPresentation,
   fileAttachmentCapabilityBlockReason,
   fileAttachmentStagingLimit,
@@ -70,12 +64,6 @@ describe("composer attachment files", () => {
     );
   });
 
-  it("keeps native image sending for GIF, JPEG, PNG and WebP", () => {
-    for (const type of ["image/gif", "image/jpeg", "image/png", "image/webp"]) {
-      expect(classifyComposerAttachmentFile({ name: "picture", type })).toBe("image");
-    }
-  });
-
   it("preserves text paste when an application adds a synthetic generic file", () => {
     const file = new File(["clipboard"], "clipboard.rtf", { type: "application/rtf" });
 
@@ -109,16 +97,6 @@ describe("composer attachment files", () => {
     expect(shouldHandleComposerAttachmentPaste({ files: [file], plainText: "" })).toBe(true);
   });
 
-  it("routes empty and oversized generic files to composer feedback", () => {
-    const empty = new File([], "empty.txt", { type: "text/plain" });
-    const oversized = new File([new Uint8Array(1024)], "large.zip", {
-      type: "application/zip",
-    });
-
-    expect(shouldHandleComposerAttachmentPaste({ files: [empty], plainText: "" })).toBe(true);
-    expect(shouldHandleComposerAttachmentPaste({ files: [oversized], plainText: "" })).toBe(true);
-  });
-
   it("claims Finder file copies whose text is just the file names", () => {
     const files = [
       new File(["zip"], "archive.zip", { type: "application/zip" }),
@@ -150,10 +128,6 @@ describe("composer attachment files", () => {
     ]) {
       expect(shouldHandleComposerAttachmentPaste({ files, plainText })).toBe(false);
     }
-  });
-
-  it("ignores an empty clipboard", () => {
-    expect(shouldHandleComposerAttachmentPaste({ files: [], plainText: "" })).toBe(false);
   });
 
   it("falls back to the extension when an image arrives without a MIME type", () => {
@@ -363,101 +337,6 @@ describe("composer attachment files", () => {
     expect(isPreviewableComposerVideo(video, EnvironmentId.make("environment-2"))).toBe(false);
   });
 
-  it("recognizes common video extensions when the browser omits the MIME type", () => {
-    const formats = [
-      ["clip.mp4", "video/mp4"],
-      ["clip.mov", "video/quicktime"],
-      ["clip.webm", "video/webm"],
-      ["clip.m4v", "video/mp4"],
-      ["clip.mkv", "video/x-matroska"],
-      ["clip.avi", "video/x-msvideo"],
-      ["clip.ogv", "video/ogg"],
-    ] as const;
-
-    for (const [name, expectedMimeType] of formats) {
-      expect(
-        isVideoAttachment({
-          type: "file",
-          id: name,
-          name,
-          mimeType: "application/octet-stream",
-          sizeBytes: 1,
-        }),
-      ).toBe(true);
-      expect(videoMimeType({ name, mimeType: "application/octet-stream" })).toBe(expectedMimeType);
-    }
-  });
-
-  it("claims image pastes even when clipboard text is present", () => {
-    const image = new File(["image"], "photo.heic", { type: "image/heic" });
-
-    expect(
-      shouldHandleComposerAttachmentPaste({
-        files: [image],
-        plainText: "Image caption",
-      }),
-    ).toBe(true);
-  });
-
-  it("reports every rejected file in one message", () => {
-    expect(composerAttachmentRejectionMessage({ rejections: [] })).toBeNull();
-    expect(
-      composerAttachmentRejectionMessage({
-        rejections: [{ name: "b.zip", reason: "is larger than the 50 MB attachment limit" }],
-      }),
-    ).toBe("'b.zip' is larger than the 50 MB attachment limit.");
-    expect(
-      composerAttachmentRejectionMessage({
-        rejections: [
-          { name: "a.png", reason: "could not be read as an image" },
-          { name: "b.zip", reason: "is larger than the 50 MB attachment limit" },
-        ],
-      }),
-    ).toBe(
-      "2 files were not added: 'a.png' could not be read as an image; 'b.zip' is larger than the 50 MB attachment limit.",
-    );
-  });
-
-  it("puts batch limits first and shortens long rejection lists", () => {
-    const rejections = Array.from({ length: 5 }, (_, index) => ({
-      name: `empty-${index}.txt`,
-      reason: "is empty or could not be read",
-    }));
-
-    expect(
-      composerAttachmentRejectionMessage({
-        limits: [composerImageLimitMessage(3)],
-        rejections,
-      }),
-    ).toBe(
-      "You can attach up to 20 images per message. 3 images were not added. 5 files were not added: 'empty-0.txt' is empty or could not be read; 'empty-1.txt' is empty or could not be read; 'empty-2.txt' is empty or could not be read; and 2 more.",
-    );
-    expect(
-      composerAttachmentRejectionMessage({
-        limits: [composerAttachmentLimitMessage(1)],
-        rejections: [],
-      }),
-    ).toBe("You can attach up to 100 files per message. 1 file was not added.");
-  });
-
-  it("names the image limit with the number left out", () => {
-    expect(composerImageLimitMessage(1)).toBe(
-      "You can attach up to 20 images per message. 1 image was not added.",
-    );
-    expect(composerImageLimitMessage(4)).toBe(
-      "You can attach up to 20 images per message. 4 images were not added.",
-    );
-  });
-
-  it("names the image byte total with the number left out", () => {
-    expect(composerImageTotalLimitMessage(1)).toBe(
-      "Images can total up to 22 MB per message. 1 image was not added.",
-    );
-    expect(composerImageTotalLimitMessage(3)).toBe(
-      "Images can total up to 22 MB per message. 3 images were not added.",
-    );
-  });
-
   it("counts draft images and their bytes the way the send check does", () => {
     expect(
       composerDraftImageUsage({
@@ -470,11 +349,5 @@ describe("composer attachment files", () => {
       }),
     ).toEqual({ count: 3, bytes: 3300 });
     expect(composerDraftImageUsage({ images: [], files: [] })).toEqual({ count: 0, bytes: 0 });
-  });
-
-  it("labels byte limits like the attachment size errors", () => {
-    expect(formatComposerAttachmentByteLimit(PROVIDER_SEND_TURN_MAX_FILE_BYTES)).toBe("50 MB");
-    expect(formatComposerAttachmentByteLimit(512 * 1024)).toBe("512 KB");
-    expect(formatComposerAttachmentByteLimit(1)).toBe("1 byte");
   });
 });

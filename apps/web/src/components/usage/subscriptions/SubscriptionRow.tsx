@@ -132,13 +132,18 @@ function RenewalDay({
         ? `Renews ${formatDay(renewal.at)} (set by you)`
         : `Renews ${formatDay(renewal.at)} (reported by ${renewal.vendor ?? "the provider"})`;
   return (
-    <span className="flex flex-wrap items-center gap-x-1.5" data-renewal={renewal?.source ?? "none"}>
+    <span
+      className="flex flex-wrap items-center gap-x-1.5"
+      data-renewal={renewal?.source ?? "none"}
+    >
       {text}
       <button
         type="button"
         className="rounded-sm text-foreground underline underline-offset-2 outline-none focus-visible:ring-2 focus-visible:ring-ring"
         onClick={() => {
-          setValue(renewal?.source === "set" ? String(renewal.day ?? new Date(renewal.at).getDate()) : "");
+          setValue(
+            renewal?.source === "set" ? String(renewal.day ?? new Date(renewal.at).getDate()) : "",
+          );
           setEditing(true);
         }}
       >
@@ -171,7 +176,13 @@ export function SubscriptionRow({
       data-subscription-row={row.key}
     >
       <div className="flex min-w-0 flex-col gap-1">
-        <AccountHeader driver={row.driver} label={label} plan={row.plan} email={row.email} />
+        <AccountHeader
+          driver={row.driver}
+          label={label}
+          plan={row.plan}
+          maskNumber={row.maskNumber}
+          email={row.email}
+        />
         <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
           {row.machines.map((machine) => (
             <span key={machine} className="rounded-full border border-border px-1.5">

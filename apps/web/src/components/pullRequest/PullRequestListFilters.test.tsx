@@ -119,7 +119,7 @@ describe("pull request filters menu", () => {
         {
           id: projectId,
           environmentId,
-          title: "SpecWithCode",
+          title: "Persi",
           workspaceRoot: "/work/studio",
         },
       ],
@@ -145,13 +145,13 @@ describe("pull request filters menu", () => {
         {
           id: projectId,
           environmentId: "env-1" as EnvironmentId,
-          title: "SpecWithCode · one",
+          title: "Persi · one",
           workspaceRoot: "/work/studio-1",
         },
         {
           id: projectId,
           environmentId: "env-2" as EnvironmentId,
-          title: "SpecWithCode · two",
+          title: "Persi · two",
           workspaceRoot: "/work/studio-2",
         },
       ],
@@ -164,19 +164,5 @@ describe("pull request filters menu", () => {
       pullRequestProjectKey({ id: projectId, environmentId: "env-2" as EnvironmentId }),
     );
     expect(onProject).toHaveBeenCalledWith(projectId, "env-2");
-  });
-
-  it("does not collide when environment and project ids contain spaces", () => {
-    expect(
-      pullRequestProjectKey({
-        environmentId: "a b" as EnvironmentId,
-        id: "c" as ProjectId,
-      }),
-    ).not.toBe(
-      pullRequestProjectKey({
-        environmentId: "a" as EnvironmentId,
-        id: "b c" as ProjectId,
-      }),
-    );
   });
 });

@@ -1,68 +1,101 @@
-# Release train
+# Release channel and cadence
 
-Decision, November 13, 2026. SpecWithCode ships to its users once a day at most, through a stable
-train fed by an Insiders channel. Every build still ships right away, to Insiders. This page is the
-decision and the runbook. The mechanics of a single release run are in [releasing](./releasing.md).
+Decisions, November 30 and December 5, 2026. Persi has one release channel. A build reaches
+everyone as soon as it is complete. `main` is released on a schedule, four times a day, so work
+merged between two windows goes out together; only an urgent fix is released in between. This page is the decision and the runbook. The mechanics of a single release run are in
+[releasing](./releasing.md).
 
 ## Why
 
-On November 12 and 13, 2026, versions 1.0.262 to 1.0.276 were published in about 20 hours. That is
-15 releases, and the last one held a single fix. Every one became GitHub's Latest release, so every
-desktop app, service update agent and the download page took each one. Nothing ran anywhere before
-it reached users, several machines and agent sessions asked for releases independently, and 1.0,
-announced as the stable line, was not stable.
+From 1.1.0, by a decision of November 13, 2026, every build went to an Insiders channel first and reached everyone
+else a day later, through a daily train with a 24-hour soak and a hotfix path. Few people used
+Insiders, and every fix waited a day. The owner decided on November 30, 2026 to drop the second
+channel: everything is released as soon as it is ready, once a day by default and faster when
+needed.
 
-## What established products do
+## One channel
 
-| Product        | Stable cadence                                                                                                                                         | Fast channel                                                                                                                            | Soak, rollout and hotfix rules                                                                                                                                                                                                                       |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Chrome         | Every 2 weeks since Chrome 153 (September 2026), Extended Stable every 8 ([Chrome blog](https://developer.chrome.com/blog/chrome-two-week-release))    | Canary daily, Dev, Beta                                                                                                                 | Branch, then about 3 weeks of stabilization; Early Stable to a small share first; weekly "stable refresh" for security and urgent regressions ([release cycle](https://chromium.googlesource.com/chromium/src/+/main/docs/process/release_cycle.md)) |
-| VS Code        | Weekly since 1.111 (March 2026), monthly before ([Thurrott](https://www.thurrott.com/dev/333528/visual-studio-code-moves-to-a-weekly-update-schedule)) | Insiders, nightly                                                                                                                       | Recovery builds only for data loss, big regressions, security ([endgame](https://github.com/microsoft/vscode/wiki/Running-the-Endgame)); a recovery fix ran 24 hours on Insiders first                                                               |
-| Firefox        | Every 2 weeks ([pocket guide](https://firefox-source-docs.mozilla.org/contributing/pocket-guide-shipping-firefox.html))                                | Nightly every 12 hours, Beta 3 times a week                                                                                             | Starts at 25% of users; a "chemspill" is the emergency dot release; 0% halts                                                                                                                                                                         |
-| Slack desktop  | About every 1-2 weeks ([Mac notes](https://slack.com/release-notes/mac))                                                                               | Opt-in beta, installed within 6 hours ([help](https://slack.com/help/articles/226192087-Join-Slack%E2%80%99s-desktop-app-beta-program)) | Server deploys go 2%, 10, 25, 50, 75, 100% ([Slack Engineering](https://slack.engineering/deploys-at-slack/))                                                                                                                                        |
-| GitHub Desktop | About every 2 weeks ([release planning](https://github.com/desktop/desktop/blob/development/docs/process/release-planning.md))                         | Beta                                                                                                                                    | Production is built only from a beta tag; new features behind flags                                                                                                                                                                                  |
-| Cursor         | Default channel of "tested releases" ([docs](https://cursor.com/docs/account/update-access))                                                           | Nightly                                                                                                                                 | No public rollout numbers                                                                                                                                                                                                                            |
-| Linear         | Desktop updates silently in the background ([docs](https://linear.app/docs/get-the-app))                                                               | none public                                                                                                                             | Internal process not published                                                                                                                                                                                                                       |
+|               |                                                                   |
+| ------------- | ----------------------------------------------------------------- |
+| Who           | Everyone: the desktop app, the service agent, the website, npm    |
+| What          | GitHub's Latest release                                           |
+| Desktop app   | No setting. A saved Insiders choice (`nightly`) is read as Stable |
+| Service agent | `channel: stable`. A saved `channel: preview` is read as `stable` |
 
-What they share: a fixed stable cadence, a fast channel that takes every build, promotion of a build
-that has already run (not a rebuild), a written and narrow hotfix bar, and one owner who decides.
-electron-updater cannot recall a release; the only fix for a bad one is a higher version
-([electron-builder](https://www.electron.build/docs/features/auto-update)). Version numbers in apps
-are loose: VS Code stays on 1.x and Slack's third number grows with every build. The full notes with
-sources were collected for this decision.
+Nothing ever installs an older build. A machine that ran Insiders can hold a build newer than
+Latest; it stays on that build and updates again when Latest passes it.
 
-## The train
+## How a build becomes Latest
 
-**Cadence.** One stable release a day at most, cut at **15:00 UTC** by
-[`.github/workflows/release-train.yml`](../../.github/workflows/release-train.yml). A day where no
-build qualifies ends green and ships nothing. Daily rather than weekly because agents fix things
-every hour and a day-old fix is still fresh; the soak keeps it safe.
+1. Release macOS publishes the build as a GitHub **prerelease** that is not Latest
+   (`scripts/studio-projects/release-flags.mjs`). The Windows and Linux apps are attached 20 to 60
+   minutes later, and a Mac-only Latest would make the website's
+   `releases/latest/download/SpecWithCode-x64.exe` links answer 404. Every client passes a
+   prerelease by, so nobody sees the build yet.
+2. Release Windows and Linux attaches its files. Its last step starts
+   [`.github/workflows/release-train.yml`](../../.github/workflows/release-train.yml).
+3. Release train promotes the newest build that
+   - is above the current Latest release and at or above 1.1.0,
+   - carries all four update manifests (`latest-mac.yml`, `latest.yml`, `latest-linux.yml`,
+     `latest-linux-arm64.yml`), each fully uploaded,
+   - has a Windows and Linux attach that checks out: every asset uploaded, each digest matching
+     `SHA256SUMS-windows-linux`, the feeds naming this version (`release-state` in
+     `scripts/release-windows-linux.ts`). An attach whose verification failed, or a `replace=true`
+     repair still uploading, fails this check. That build is passed over with a warning naming
+     the repair, and the next newest build that checks out is promoted instead, and
+   - is not held. Just before the edit the files are checked again, the release is read once more,
+     and it must still be unheld and hold the very assets that check saw (same ids and digests).
+     A GitHub read error fails the run instead of passing the build over; the next run tries again.
 
-**Two channels.**
+   It promotes the same release: no rebuild, not a prerelease, Latest. The notes list the builds it
+   includes when it passes over some. Then it asks `release-npm.yml` for the oldest promoted build
+   npm does not have yet (`release_train.py npm-next`), unless a Release npm run is under way. Every
+   run does this, so a failed dispatch or publish is retried within the hour, and two promotions
+   during one npm run are both published, oldest first. A version whose real (not dry-run) Release
+   npm run failed three times is passed by so it never blocks a newer one, and every run names it
+   as an error. It can be published by hand (Release npm, `version=X.Y.Z`, `dry_run=false`) only
+   until a newer version is on npm: `npm-release.mjs` never publishes below npm's latest. After that
+   the version stays off npm; `npm i -g specwithcode@X.Y.Z` for it fails, and the newer version is
+   the one to install.
 
-|               | Insiders                                                                | Stable                                     |
-| ------------- | ----------------------------------------------------------------------- | ------------------------------------------ |
-| Who           | The fleet's own machines (M4, M1, the Linux worker), anyone who opts in | Everyone else, the website, npm            |
-| What          | Every build, minutes after it is published                              | A build that ran 24 hours on Insiders      |
-| GitHub        | Prerelease, never Latest                                                | Not a prerelease, Latest                   |
-| Desktop app   | Settings > Update track > Insiders                                      | Settings > Update track > Stable (default) |
-| Service agent | `channel: preview`                                                      | `channel: stable` (default)                |
+There is no soak, no daily limit and no hotfix path. Release train also runs every hour, so a
+missed dispatch costs an hour at most. A run with nothing to promote ends green.
 
-Settings writes the desktop track to the service agent too, so one switch moves a machine.
+## Cadence
 
-**Soak gate.** The train promotes the newest Insiders build that
+Decision, December 5, 2026. Releases had been going out one per merge: 318 in the 30 days before
+it, 29 on the busiest day. Each one keeps the release Mac busy for about 45 minutes and offers
+every machine another update. Merged work is now released together.
 
-- is above the current stable release and at or above 1.1.0,
-- was published at least 24 hours before the cut,
-- carries all four update manifests (`latest-mac.yml`, `latest.yml`, `latest-linux.yml`,
-  `latest-linux-arm64.yml`), so every platform can update, and
-- is not held.
+- **Every 6 hours.** [`.github/workflows/release-daily.yml`](../../.github/workflows/release-daily.yml)
+  (Release scheduled) runs at 05:07, 11:07, 17:07 and 23:07 UTC: midnight, 6 AM, noon and 6 PM
+  Eastern standard time, one hour later in local time during daylight saving. It requests a
+  release of `main` when `main` holds commits that are not released yet. Otherwise it ends
+  green, so a quiet window makes no release. When a release is still running at a window (an
+  urgent one, or a slow one), the request queues one more run behind it, which releases what
+  was merged since that run started, or ends green in seconds when nothing was. The midnight
+  Eastern window is the nightly one: it carries the evening's work.
+- **After a merge, do nothing.** The next window releases it. A plain
+  `bash scripts/release/request-release.sh --by "<session or thread>"` dispatches nothing: it
+  prints the next window and exits 0 (with `--wait`, 2). Only `main` is scheduled: a branch
+  ships after it is merged. Check that a change shipped with
+  `--released <commit>`.
+- **Urgent.** `bash scripts/release/request-release.sh --by "<session or thread>" --urgent "<reason>"`
+  releases now, with no approval step. The reason is shown in the run's title. Urgent means a
+  broken install or update, data loss, a security fix, a crash or a blocker for people using the
+  app, or the owner asking for it now. A feature, a small fix or a wish to see one's own change
+  live is not urgent. `--hotfix` is accepted and ignored.
+- **Changing the windows.** The hours are in the workflow's `cron` line and in
+  `RELEASE_WINDOW_HOURS_UTC` in `request-release.sh`; `scripts/release/test-release-plan.py` fails
+  when they differ.
 
-It promotes the same release: no rebuild, so stable users get the files the fleet ran. The notes
-list the Insiders builds it includes. One promotion per 20 hours.
+GitHub does not bill for any of this: the repository is public, so its hosted runners and release
+storage are free, and the macOS build runs on the project's own Mac. The cadence is about the
+release Mac's time and how often people are asked to update, not about money.
 
-**Holding a bad build.** Anyone who sees an Insiders build misbehave holds it, and the train skips
-it:
+## Holding a build
+
+A build that misbehaves can be held while it is still a prerelease, and the promotion skips it:
 
 ```sh
 python3 -B scripts/release/release_train.py hold --repo anton-abyzov/specwithcode --version 1.1.4 --reason "login loops on Windows"
@@ -70,91 +103,40 @@ python3 -B scripts/release/release_train.py unhold --repo anton-abyzov/specwithc
 python3 -B scripts/release/release_train.py status --repo anton-abyzov/specwithcode
 ```
 
-A newer build that fixes it ships on its own schedule. When every build is broken, hold them all.
-
-## Hotfixes
-
-A hotfix skips the soak and the daily limit. It qualifies only for:
-
-- a security issue,
-- data loss or corruption (the database, threads, worktrees, credentials),
-- an update or install that fails or leaves the app unusable,
-- a crash at start, or a primary flow broken for stable users.
-
-Features, polish, performance and anything seen only on Insiders ride the next train.
-
-**Approval.** Anton approves every hotfix. An agent proposes it with the evidence; on Anton's yes
-the merged pull request gets the `hotfix` label, then:
-
-```sh
-bash scripts/release/request-release.sh --hotfix 123   # run in the background
-```
-
-It requests a build when none holds the fix yet, waits for it, and runs the train with
-`hotfix_pr`, which checks that the pull request is merged and labelled and promotes the newest
-complete build that holds it. If the train answers that the Windows and Linux manifests are
-missing, run it again when the Release Windows and Linux run ends:
-`gh workflow run release-train.yml -R anton-abyzov/specwithcode -f hotfix_pr=123`.
-
-A hotfix ships main's head, so anything merged since the last stable ships with it unsoaked.
-Before asking for one, look at what main holds since the last stable; a cherry-pick release
-branch is the next step if that becomes a problem.
+`hold` works only before promotion, which is a window of 20 to 60 minutes. The attach job and the
+train both read the notes again right before they write them, so a hold written meanwhile is kept.
+GitHub has no compare-and-set on a release, so a hold that lands in the second between that read and
+the write can still be lost: check `status` after holding. For the same reason, hold a build
+before repairing it with `replace=true`, and unhold it once the repair is verified. A build that is Latest
+cannot be held or recalled: electron-updater has no recall, so the fix for a bad release is a
+higher version. Request one.
 
 ## Who releases
 
-- **Builds (Insiders):** anyone, as before. Sessions run `request-release.sh`; the Release macOS
-  queue picks the version and cuts one build at a time on the M1 release Mac. Nobody needs to
-  coordinate builds.
-- **Stable:** only the Release train workflow. It is the release owner; no machine or session
-  promotes by hand, and no one edits a release to Latest. The guard is structural:
-  `release-flags.mjs` publishes every 1.1+ build as a prerelease, and only `release_train.py`
-  turns one into stable, with the soak or a labelled hotfix.
-- **Machines:** M4, M1 and the Linux worker run Insiders, so they are the canary ring for every
-  build. Their sessions report problems by holding the build. The M4 coordinator watches the train
-  run each day and says when a hold or a hotfix is needed; the other machines do not dispatch
-  hotfixes on their own.
+- **Builds:** the schedule. Sessions leave merged work to the next window and run
+  `request-release.sh --urgent "<reason>"` only for an urgent fix; the Release macOS queue picks
+  the version and cuts one build at a time on the release Mac. Nobody coordinates builds.
+- **Latest:** only the Release train workflow. No machine or session edits a release to Latest by
+  hand. `release-flags.mjs` publishes every 1.1+ build as a prerelease, and only
+  `release_train.py` turns a complete one into Latest.
 
-## Versions: the 1.1 line
+## Versions
 
-- **1.1.0 is the first stable release.** It is cut as an Insiders build like any other and the
-  train promotes it after its soak. Its notes say it starts the 1.1 line and that 1.0.x is frozen.
-- **1.0.x is frozen** at the last 1.0 release. Nothing is deleted or rewritten; the tags and
-  releases stay. Once v1.1.0 exists, the release plan counts from it, so no new 1.0.x is cut, and
-  a dispatch below the newest version is refused. 1.0 installs update to 1.1.0 when it becomes
-  stable, through the normal updater.
-- **Numbers after 1.1.0.** Insiders and stable share one series: 1.1.0, 1.1.1, 1.1.2 and so on,
-  one per build. A stable release can skip numbers (1.1.0, then 1.1.6), and its notes list the
-  builds it includes. The minor goes up for a release worth announcing, by dispatching Release macOS
-  with that version once (1.2.0).
-- **Website.** The download page already shows only stable releases; it now reads the newest 30
-  releases so a day of Insiders builds cannot hide the stable one. It changes once a day at most.
-- **Release notes.** Each Insiders build keeps its own notes. The promoted release gets a header,
-  its own notes and the notes of every build it includes.
-- **npm.** `specwithcode` on npm follows stable: the train asks release-npm.yml for each promoted
-  version. Insiders builds are not published to npm.
-- **Installers.** `install.sh` reads the Latest release for stable; `install.ps1` skips prereleases.
-- **App Store.** The iOS app keeps its own version line (0.1.x today) and build numbers that only
-  go up, as Apple requires; it is not tied to the desktop number. When it reaches the App Store as
-  stable it can take 1.1.0 to match, since that is above every version it shipped.
-
-## Rollout of this change
-
-1. Merge the tooling. Until a v1.1.0 tag exists, releases behave exactly as before: 1.0.x builds
-   are Latest.
-2. Let one more 1.0.x release ship and install. It carries the agent, desktop and installer code
-   that skips Insiders builds on Stable. A host that has not taken it yet would install Insiders
-   builds, because older code ignores GitHub's prerelease flag.
-3. Switch M4, M1 and the Linux worker to Settings > Update track > Insiders.
-4. Stabilize: only fixes merge between that release and the 1.1.0 cut.
-5. On Anton's go, dispatch Release macOS with `version=1.1.0`. It publishes as an Insiders build.
-6. The next 15:00 UTC train after 24 hours promotes it to stable.
-
-Proposed dates: 1.1.0 cut on Monday, November 16, 2026, promoted on Tuesday, November 17, 2026
-at 15:00 UTC.
+- **1.0.x is frozen** at its last release. Nothing is deleted or rewritten. The release plan counts
+  from the 1.1 line, and a dispatch below the newest version is refused.
+- **Numbers.** One series: 1.1.0, 1.1.1, 1.1.2 and so on, one per build. Latest can skip a number
+  when a build was held or a newer one was complete first. The minor goes up for a release worth
+  announcing, by dispatching Release macOS with that version once (1.2.0).
+- **Website.** The download page shows GitHub's Latest release.
+- **npm.** `specwithcode` on npm follows Latest: Release train asks `release-npm.yml` for each
+  promoted version. `release-npm.yml` leaves a prerelease alone and skips a version already on npm.
+- **Installers.** `install.sh` reads the Latest release; `install.ps1` and the CLI's own update
+  skip prereleases.
+- **Developer builds.** Suffixed `-nightly` and `-preview` builds are cut by hand and are not part
+  of this channel.
+- **App Store.** The iOS app keeps its own version line and build numbers.
 
 ## Later
 
-- Percentage rollout for stable through electron-updater's `stagingPercentage` (start near 10%,
-  0% halts), and the same for the service agent.
-- A release branch for hotfixes, so a hotfix carries only its fix.
-- Read the fleet's installed versions and crash counts into the soak gate, not only time.
+- Percentage rollout through electron-updater's `stagingPercentage` (start near 10%, 0% halts), and
+  the same for the service agent.

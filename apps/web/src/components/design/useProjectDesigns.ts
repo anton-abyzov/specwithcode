@@ -1,6 +1,6 @@
 /**
  * The designs one project owns (`<checkout>/.specweave/design/`), newest
- * first. The project page's header button, its Designs tab, the Library and
+ * first. The project page's header button, its Artifacts tab, the Library and
  * the Threads pane all read this one list: the query input is the same as the
  * Library's, so they share one cached request.
  *

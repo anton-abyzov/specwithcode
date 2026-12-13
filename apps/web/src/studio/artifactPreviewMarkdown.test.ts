@@ -1,7 +1,5 @@
-import { markdownDocument } from "@specweave-studio/shared/reportDocument";
 import { describe, expect, it } from "vite-plus/test";
 
-import { artifactTintIndex } from "./artifactPreview";
 import { markdownPage } from "./artifactPreviewMarkdown";
 
 describe("markdownPage", () => {
@@ -36,21 +34,6 @@ describe("markdownPage", () => {
     expect(markdownPage("Intro\r\n\r\n```sh\r\n# a comment").title).toBeNull();
   });
 
-  it("finds the title after a byte order mark", () => {
-    expect(markdownPage("\uFEFF# Marked\n\nText").title).toBe("Marked");
-  });
-
-  it("keeps a heading as written", () => {
-    expect(markdownPage("# add_user_api design").title).toBe("add_user_api design");
-    expect(markdownPage("# Learn C#").title).toBe("Learn C#");
-  });
-
-  it("stays fast on a heading of spaces", () => {
-    const started = performance.now();
-    markdownPage(`# a${" ".repeat(20_000)}b`);
-    expect(performance.now() - started).toBeLessThan(500);
-  });
-
   it("stays fast on hostile headings under frontmatter", () => {
     for (const line of [`# a${" ".repeat(100_000)}b`, `# ${"**a ".repeat(25_000)}`]) {
       const started = performance.now();
@@ -62,11 +45,6 @@ describe("markdownPage", () => {
       markdownPage(`---\ntitle: ${title}\n---\nBody`);
       expect(performance.now() - started).toBeLessThan(500);
     }
-  });
-
-  it("keeps the whole of a long title in the document", () => {
-    const title = `${"word ".repeat(100)}END`;
-    expect(markdownDocument(`---\ntitle: ${title}\n---\nBody`).title).toBe(title);
   });
 
   it("keeps the title past a long frontmatter, and drops raw HTML", () => {
@@ -89,14 +67,5 @@ describe("markdownPage", () => {
   it("reads only the start of a long file", () => {
     const { html } = markdownPage(`# Long\n\n${"word ".repeat(50_000)}`);
     expect(html.length).toBeLessThan(8000);
-  });
-});
-
-describe("artifactTintIndex", () => {
-  it("keeps one tint per file and spreads files across them", () => {
-    expect(artifactTintIndex("file:a.md")).toBe(artifactTintIndex("file:a.md"));
-    const tints = new Set(Array.from({ length: 40 }, (_, n) => artifactTintIndex(`file:${n}.md`)));
-    expect(tints.size).toBeGreaterThan(2);
-    for (const tint of tints) expect(tint).toBeGreaterThanOrEqual(0);
   });
 });

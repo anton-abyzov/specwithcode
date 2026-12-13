@@ -1,4 +1,3 @@
-import { useAtomValue } from "@effect/atom-react";
 import {
   EMPTY_V2_ITEM_SUPPORT,
   resolveV2ItemSupport,
@@ -10,6 +9,7 @@ import { scopeThreadRef } from "@specweave-studio/client-runtime/environment";
 import { Atom } from "effect/reactivity";
 
 import { environmentThreadDetails } from "./threads";
+import { useAtomValueWhileShown } from "./shownPage";
 
 function supportKey(input: {
   readonly environmentId: EnvironmentId;
@@ -50,7 +50,7 @@ export function useV2ItemSupport(input: {
   readonly sourceThreadId: ThreadId;
   readonly sourceItemId: TurnItemId;
 }): V2ItemSupport {
-  return useAtomValue(
+  return useAtomValueWhileShown(
     itemSupportAtomFamily(
       supportKey({
         environmentId: input.environmentId,
@@ -58,5 +58,6 @@ export function useV2ItemSupport(input: {
         itemId: input.sourceItemId,
       }),
     ),
+    EMPTY_V2_ITEM_SUPPORT,
   );
 }

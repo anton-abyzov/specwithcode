@@ -3,7 +3,7 @@
 Permission modes control when an agent needs your approval to act. Choose a mode in the message
 composer; it applies to that thread.
 
-Set the default for new threads in **Settings → General → New threads → Permissions**.
+Set the default for new threads in **Settings → Projects → Threads → New threads → Permissions**.
 Projects can override the environment default. New threads use this setting rather than the
 mode of the thread you were viewing. The initial default is **Full access**; existing threads
 and modes you choose in a draft keep their permissions.
@@ -18,7 +18,7 @@ and modes you choose in a draft keep their permissions.
 Approve or reject requests in the conversation to let the agent continue. Permission modes do
 not prevent the agent from asking questions about the task.
 
-Providers take a new mode on their next turn. On **Full access**, SpecWithCode approves the
+Providers take a new mode on their next turn. On **Full access**, Persi approves the
 command, file and permission requests a turn still sends, including ones left from before the
 thread was raised, and MCP server requests that only ask you to confirm. It checks again every two
 minutes and retries an answer that failed. Questions, sign-ins and MCP requests that ask you to fill
@@ -48,10 +48,10 @@ Grok offers no **Auto-accept edits**. A Grok thread already set to it runs in **
 file-change approvals offer **Allow all edits this session**. Its command approvals have no
 session-wide choice, because Grok would remember that command for the whole project.
 
-ACP Registry agents run their own tools in their own mode; SpecWithCode answers their approval requests
+ACP Registry agents run their own tools in their own mode; Persi answers their approval requests
 by the permission mode. See [ACP Registry permissions](./providers-acp.md#permissions-and-terminals).
 
-Antigravity can still send native approval requests in **Full access**; SpecWithCode approves its
+Antigravity can still send native approval requests in **Full access**; Persi approves its
 command and file requests. It only offers remembered approvals for actions that support them.
 
 See the [provider guides](./install.md#providers) for setup and provider-specific limits.

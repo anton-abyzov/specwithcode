@@ -22,11 +22,11 @@ struct AttachmentViewerTests {
 @Suite("Thread subtitle")
 struct ThreadSubtitleTests {
   @Test func aideThreadNamesItsMachine() {
-    #expect(ChatSession.threadSubtitle("Percy", machine: "m1", isPersonal: true) == "Percy · m1")
+    #expect(ChatSession.threadSubtitle("Persi", machine: "m1", isPersonal: true) == "Persi · m1")
   }
 
   @Test func aideThreadWithoutAKnownMachineStaysPlain() {
-    #expect(ChatSession.threadSubtitle("Percy", machine: "", isPersonal: true) == "Percy")
+    #expect(ChatSession.threadSubtitle("Persi", machine: "", isPersonal: true) == "Persi")
   }
 
   @Test func projectThreadIsUnchanged() {

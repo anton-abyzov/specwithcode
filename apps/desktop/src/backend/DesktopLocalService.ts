@@ -270,7 +270,7 @@ export class DesktopLocalServicePairingError extends Schema.TaggedError<DesktopL
   { reason: Schema.String, cause: Schema.optional(Schema.Defect()) },
 ) {
   override get message(): string {
-    return `Could not pair with the running SpecWithCode service: ${this.reason}`;
+    return `Could not pair with the running Persi service: ${this.reason}`;
   }
 }
 
@@ -279,7 +279,7 @@ export class DesktopLocalServiceNotAttachedError extends Schema.TaggedError<Desk
   {},
 ) {
   override get message(): string {
-    return "The desktop app is not attached to a running SpecWithCode service.";
+    return "The desktop app is not attached to a running Persi service.";
   }
 }
 
@@ -991,7 +991,12 @@ export const make = Effect.gen(function* () {
           }),
         mint: mintBearer(service),
       });
-      yield* Ref.set(tokenRef, Option.some(token));
+      // Cached only for the service it came from: a reattach while this lookup
+      // ran cleared the cache for the new service, and must not be undone.
+      const still = yield* Ref.get(attachedRef);
+      if (Option.isSome(still) && still.value === service) {
+        yield* Ref.set(tokenRef, Option.some(token));
+      }
       return token;
     }),
   );
@@ -1010,9 +1015,12 @@ export const make = Effect.gen(function* () {
       Effect.gen(function* () {
         const stateDir = service.stateDir ?? environment.path.join(service.baseDir, "userdata");
         const runtime = yield* readRuntime(stateDir);
+        // The same address is news only when another process serves it: a
+        // service that restarted on its own port must not keep the exited pid,
+        // whose command line the desktop reads to mint a login.
         if (
           runtime === null ||
-          runtime.origin === service.runtime.origin ||
+          (runtime.origin === service.runtime.origin && runtime.pid === service.runtime.pid) ||
           runtime.pid === process.pid ||
           !isProcessAlive(runtime.pid)
         )

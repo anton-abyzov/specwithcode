@@ -1,0 +1,7 @@
+{
+  "name": "checks-watch",
+  "version": "1.0.0",
+  "description": "A toast when a linked pull request's checks turn red or green, and a list of the changes seen since the app started",
+  "main": "./register.js",
+  "permissions": ["git:read"]
+}

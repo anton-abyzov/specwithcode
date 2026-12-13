@@ -36,6 +36,7 @@ import {
   recordServedSecret,
   servedSecretsFile,
   uncopyableCounts,
+  carriedOrigins,
   indexDigests,
   refDigests,
   readDriftReport,
@@ -268,6 +269,7 @@ const PROGRESS_SAVE_MS = 3_000;
 const MEASURE_REUSE_MS = 30_000;
 
 const TERMINAL: ReadonlySet<SourceState> = new Set(["committed", "released", "cancelled"]);
+const SNAPSHOT_UNAVAILABLE = "The captured copy files are missing or changed. Compare again.";
 
 /** An operation whose chunk reads or transitions were still running when `close` stopped waiting. */
 export interface PendingAtClose {
@@ -503,6 +505,9 @@ export class SourceTransfers {
 
   /** `durable` writes even after `close`, for a removal `persistsAfterClose` cannot see. */
   private async save(loaded: Loaded, patch: Partial<SourceOperationRecord>, durable = false) {
+    // An end state owes cleanup from the moment it is on disk: a crash before it runs is retried.
+    if (patch.state && (TERMINAL.has(patch.state) || patch.state === "failed"))
+      patch = { snapshotCleanupPending: true, ...patch };
     loaded.record = { ...loaded.record, ...patch };
     if (this.closed && !durable && !persistsAfterClose(patch)) return;
     const record = loaded.record;
@@ -634,7 +639,7 @@ export class SourceTransfers {
       const scanned = await scanFolder(loaded.record.folder, {
         shouldStop: () => this.closed || stop.signal.aborted,
         onProgress: this.progressReporter(loaded, stop, "listing"),
-        secretPattern: secretPatternMatcher(loaded.record.secretPatterns),
+        secretPattern: this.secretPattern(loaded.record),
       });
       await checkPortableGit(scanned);
       this.assertOpen();
@@ -651,6 +656,7 @@ export class SourceTransfers {
           withGitNotice(scanned),
           loaded.record.warnings,
           await this.secretLocations(loaded.record, scanned),
+          this.secretPattern(loaded.record),
         ),
       });
     } catch (cause) {
@@ -744,7 +750,7 @@ export class SourceTransfers {
     const scan = await scanFolder(original.folder, {
       expandRebuildable: original.selection?.includes("rebuildable") ?? false,
       shouldStop: () => this.closed,
-      secretPattern: secretPatternMatcher(original.secretPatterns),
+      secretPattern: this.secretPattern(original),
     });
     if (loaded.record !== original || loaded.building)
       throw new SourceTransferError(
@@ -760,6 +766,7 @@ export class SourceTransfers {
           withGitNotice(scan),
           original.warnings,
           await this.secretLocations(original, scan),
+          this.secretPattern(original),
         ),
         current:
           !!original.sourceFingerprint && original.sourceFingerprint === inventoryFingerprint(scan),
@@ -911,7 +918,7 @@ export class SourceTransfers {
       const listing = () => ({
         shouldStop,
         onProgress: this.progressReporter(loaded, stop, "listing"),
-        secretPattern: secretPatternMatcher(loaded.record.secretPatterns),
+        secretPattern: this.secretPattern(loaded.record),
       });
       let scan = measured ?? (await scanFolder(loaded.record.folder, listing()));
       // A prepared scan carries an earlier Git snapshot. Re-read the live
@@ -949,6 +956,10 @@ export class SourceTransfers {
         sourceRoot: (entry) =>
           sourceEntryRoot(loaded.record.folder, this.snapshotRoot(loaded), entry),
         progress: hashing,
+        ...(scan.contentProbed ? { contentProbed: scan.contentProbed } : {}),
+        ...(scan.rootIdentity
+          ? { scannedRoots: new Map([[loaded.record.folder, scan.rootIdentity]]) }
+          : {}),
         onChanging: moving ? "keep-last" : "fail",
         ...(this.hooks.stampClock ? { now: this.hooks.stampClock } : {}),
         ...(this.hooks.verifyCaptureFilesystem
@@ -1008,6 +1019,7 @@ export class SourceTransfers {
           changing: capture?.changing ?? [],
           indexes: await indexDigests(this.snapshotRoot(loaded), scan.repositories),
           refs: await refDigests(this.snapshotRoot(loaded), scan.repositories),
+          origins: await carriedOrigins(this.snapshotRoot(loaded), scan.repositories),
           uncopyable: uncopyableCounts(scan.warnings),
         });
       loaded.scan = scan;
@@ -1043,6 +1055,7 @@ export class SourceTransfers {
           scan,
           loaded.record.warnings,
           await this.secretLocations(loaded.record, scan),
+          this.secretPattern(loaded.record),
         ),
       });
       if (capturedSource) await syncCapturedDirectory(this.directory(loaded.record.operationId));
@@ -1084,11 +1097,7 @@ export class SourceTransfers {
           );
           return { current: true, captured: true };
         } catch {
-          throw new SourceTransferError(
-            409,
-            "snapshot_unavailable",
-            "The captured copy files are missing or changed. Compare again.",
-          );
+          throw new SourceTransferError(409, "snapshot_unavailable", SNAPSHOT_UNAVAILABLE);
         }
       });
     }
@@ -1201,6 +1210,9 @@ export class SourceTransfers {
       const manifest = await readManifestFile(this.manifestFile(loaded.record.operationId));
       this.index(loaded, manifest.header, manifest.entries);
     }
+    // A captured manifest without its capture record never falls back to live files.
+    if (!loaded.record.capturedSource && loaded.header?.capturedAt !== undefined)
+      throw new SourceTransferError(409, "snapshot_unavailable", SNAPSHOT_UNAVAILABLE);
     for (const entry of loaded.entries!.values())
       if (
         entry.class !== "tracked" &&
@@ -1400,7 +1412,7 @@ export class SourceTransfers {
       manifestFile: this.manifestFile(operationId),
       basisFile: driftBasisFile(directory),
       servedSecretsFile: servedSecretsFile(directory),
-      secretPattern: secretPatternMatcher(loaded.record.secretPatterns),
+      secretPattern: this.secretPattern(loaded.record),
       now: () => this.now(),
     });
   }
@@ -1501,7 +1513,7 @@ export class SourceTransfers {
         this.secretRoots(loaded.record),
         loaded.record.summary.secretFiles,
         input.paths,
-        secretPatternMatcher(loaded.record.secretPatterns),
+        this.secretPattern(loaded.record),
       );
       files = selectSecretFiles(offered, input.paths);
     } catch (cause) {
@@ -1526,6 +1538,11 @@ export class SourceTransfers {
   /** Where this copy's secret files are read: the folder, and the home for `~/` files. */
   private secretRoots(record: SourceOperationRecord): SecretRoots {
     return { folder: record.folder, home: this.hooks.home?.() ?? NodeOS.homedir() };
+  }
+
+  /** The project's own Secret files patterns, matched from the project's top inside a containing folder. */
+  private secretPattern(record: SourceOperationRecord) {
+    return secretPatternMatcher(record.secretPatterns, record.projectRelativePath ?? ".");
   }
 
   /** `~/` secret files and vault hints for a finished listing of this copy's folder. */

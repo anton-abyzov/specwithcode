@@ -1,15 +1,18 @@
+import { SYSTEM_SETTINGS_PANE_URLS } from "@specweave-studio/shared/systemSettingsLinks";
+
 export const MAC_PERMISSION_SETTINGS_URLS = {
-  "screen-recording":
-    "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture",
-  accessibility: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility",
-  "full-disk-access":
-    "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_AllFiles",
-  "app-data":
-    "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_AppData",
-  automation: "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation",
+  "screen-recording": SYSTEM_SETTINGS_PANE_URLS["screen-recording"],
+  accessibility: SYSTEM_SETTINGS_PANE_URLS.accessibility,
+  "full-disk-access": SYSTEM_SETTINGS_PANE_URLS["full-disk-access"],
+  "app-data": SYSTEM_SETTINGS_PANE_URLS["app-data"],
+  automation: SYSTEM_SETTINGS_PANE_URLS.automation,
 };
 
 export type MacPermission = keyof typeof MAC_PERMISSION_SETTINGS_URLS;
+
+export function isMacPermission(pane: string): pane is MacPermission {
+  return Object.prototype.hasOwnProperty.call(MAC_PERMISSION_SETTINGS_URLS, pane);
+}
 
 export const MAC_PERMISSION_TITLES: Record<MacPermission, string> = {
   "screen-recording": "Screen Recording",

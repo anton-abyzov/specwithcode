@@ -2,7 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { deliveredReportMarkdown } from "./deliveredReport";
 import { cost, group, increment, model, report } from "./deliveredFixtures";
-import { isWeakBinding, mergeDelivered, stateLabel } from "./usageDeliveredMerge";
+import { mergeDelivered } from "./usageDeliveredMerge";
 
 const all = { drivers: new Set<string>(), modelQuery: "", projects: new Set<string>() };
 const day = (iso: string) => iso.slice(5, 10);
@@ -151,6 +151,46 @@ describe("mergeDelivered", () => {
     expect(byModelQuery.increments).toEqual([]);
   });
 
+  it("counts each registry agent as itself, never Copilot and Gemini together (1571)", () => {
+    const icon = "https://cdn.agentclientprotocol.com/registry/v1/latest";
+    const agent = (name: string, file: string, costUsd: number) => ({
+      ...model("acpRegistry", "gpt-5", costUsd),
+      instanceName: name,
+      instanceIconUrl: `${icon}/${file}.svg`,
+    });
+    const answer = {
+      kind: "report" as const,
+      report: report({
+        increments: [
+          increment({
+            incrementId: "1571-x",
+            byModel: [
+              agent("GitHub Copilot", "github-copilot-cli", 5),
+              agent("GitHub Copilot Enterprise", "github-copilot-cli", 3),
+              agent("Gemini CLI", "gemini", 2),
+            ],
+          }),
+        ],
+      }),
+    };
+    const machines = [{ machineId: "a", name: "Laptop", answer }];
+    const gemini = mergeDelivered(machines, { ...all, drivers: new Set(["acpRegistry:gemini"]) });
+    expect(gemini.increments.map((entry) => entry.cost.costUsd)).toEqual([2]);
+    const copilot = mergeDelivered(machines, {
+      ...all,
+      drivers: new Set(["acpRegistry:copilot"]),
+    });
+    expect(copilot.increments.map((entry) => entry.cost.costUsd)).toEqual([8]);
+    // Unfiltered, one model on two agents stays two rows.
+    const both = mergeDelivered(machines, all);
+    expect(both.increments[0]!.byModel.map((entry) => [entry.instanceName, entry.costUsd])).toEqual(
+      [
+        ["GitHub Copilot", 8],
+        ["Gemini CLI", 2],
+      ],
+    );
+  });
+
   it("hides the groups under a project filter, since they carry no project", () => {
     const view = mergeDelivered(
       [
@@ -282,22 +322,6 @@ describe("mergeDelivered", () => {
       all,
     );
     expect(view.increments[0]!.startedBeforeRange).toBe(true);
-  });
-});
-
-describe("labels", () => {
-  it("names the state with its date", () => {
-    expect(
-      stateLabel({ state: "closed", closedAt: "2026-11-20T00:00:00Z", mergedAt: null }, day),
-    ).toBe("Closed 11-20");
-    expect(stateLabel({ state: "in_progress", closedAt: null, mergedAt: null }, day)).toBe(
-      "In progress",
-    );
-  });
-  it("treats title matches as the weakest binding", () => {
-    expect(isWeakBinding("name")).toBe(true);
-    expect(isWeakBinding("checkpoint")).toBe(true);
-    expect(isWeakBinding("claim")).toBe(false);
   });
 });
 

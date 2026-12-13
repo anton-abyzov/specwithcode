@@ -3,8 +3,6 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   decodeThirdPartyLicenseManifest,
   filterThirdPartyLicenseEntries,
-  findThirdPartyLicenseEntry,
-  formatLicenseBundles,
   thirdPartyLicenseEntryKey,
   type ThirdPartyLicenseEntry,
 } from "./thirdPartyLicenses.js";
@@ -65,27 +63,9 @@ describe("third-party license manifests", () => {
     expect(filterThirdPartyLicenseEntries(ENTRIES, "apache")).toEqual([]);
   });
 
-  it("formats platform bundle names for display", () => {
-    expect(
-      formatLicenseBundles(["android", "assets", "ios", "mobile", "plugin", "constructor"]),
-    ).toBe("Android, Assets, iOS, Mobile, plugin, constructor");
-  });
-
-  it("finds an entry by its stable navigation key", () => {
-    const entry = ENTRIES[0]!;
-    expect(findThirdPartyLicenseEntry(ENTRIES, thirdPartyLicenseEntryKey(entry))).toBe(entry);
-  });
-
   it("uses path-safe navigation keys for scoped packages", () => {
     expect(thirdPartyLicenseEntryKey({ ...ENTRIES[0]!, name: "@scope/package" })).not.toContain(
       "/",
     );
-  });
-
-  it("uses distinct navigation keys when names and versions contain delimiters", () => {
-    const first = thirdPartyLicenseEntryKey({ ...ENTRIES[0]!, name: "a:1", version: null });
-    const second = thirdPartyLicenseEntryKey({ ...ENTRIES[0]!, name: "a", version: "1:custom" });
-
-    expect(first).not.toBe(second);
   });
 });

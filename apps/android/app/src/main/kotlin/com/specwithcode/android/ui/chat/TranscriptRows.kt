@@ -53,6 +53,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.specwithcode.android.ui.components.Banner
 import com.specwithcode.android.ui.components.COLLAPSE_THRESHOLD
+import com.specwithcode.android.ui.components.MarkdownLinks
 import com.specwithcode.android.ui.components.MarkdownText
 import com.specwithcode.android.ui.components.StatusChip
 import com.specwithcode.android.ui.components.Tone
@@ -81,26 +82,52 @@ class RowActions(
     val onOpenThread: (ThreadRef) -> Unit = {},
     /** Opens or closes a fold row, by its id. */
     val onToggleFold: (String) -> Unit = {},
-)
+    /** Fetches a tool output the machine withheld, by row id. */
+    val onLoadWithheld: (String, com.specwithcode.sync.WithheldOutput) -> Unit = { _, _ -> },
+    /** A `studio://thread/...` link tapped in a message, with that message's text for the link's label. */
+    val onOpenLink: (url: String, label: String?) -> Unit = { _, _ -> },
+    /** A file on the conversation's machine a message links to, by absolute path; null leaves such links as text. */
+    val onOpenFile: ((String) -> Unit)? = null,
+) {
+    /** Links in [markdown]: thread links and host files open here. */
+    fun links(markdown: String): MarkdownLinks = MarkdownLinks(onOpenThread = onOpenLink, onOpenFile = onOpenFile)
+}
 
 /** One transcript row drawn with the matching Weave component. */
 @Composable
-fun TranscriptRowView(row: TranscriptRow, busyRequests: Set<String>, actions: RowActions, modifier: Modifier = Modifier) {
+fun TranscriptRowView(
+    row: TranscriptRow,
+    busyRequests: Set<String>,
+    actions: RowActions,
+    modifier: Modifier = Modifier,
+    /** The withheld output asked for on this row, when it is a tool row. */
+    withheld: WithheldView? = null,
+) {
     val inset = Modifier.padding(start = WeaveSpacing.s2, end = WeaveSpacing.s2)
     Box(modifier.fillMaxWidth().testTag("transcript.row.${row.kind.tagName()}")) {
         when (val kind = row.kind) {
-            is Kind.User -> UserBubble(kind)
+            is Kind.User -> UserBubble(kind, actions)
             is Kind.Assistant -> if (kind.markdown.isNotEmpty() || !kind.streaming) {
-                MarkdownText(kind.markdown, inset, collapsible = !kind.streaming && kind.markdown.length > COLLAPSE_THRESHOLD)
+                MarkdownText(
+                    kind.markdown,
+                    inset,
+                    collapsible = !kind.streaming && kind.markdown.length > COLLAPSE_THRESHOLD,
+                    streaming = kind.streaming,
+                    mediaFallback = true,
+                    links = actions.links(kind.markdown),
+                )
             } else {
                 Text("…", style = MaterialTheme.typography.bodyLarge, color = Weave.colors.muted, modifier = inset)
             }
             is Kind.Reasoning -> ReasoningRow(kind, inset)
-            is Kind.Tool -> ToolRow(kind, inset)
+            is Kind.Tool -> Column {
+                ToolRow(kind, inset)
+                kind.withheld?.let { output -> WithheldOutputView(withheld, inset) { actions.onLoadWithheld(row.id, output) } }
+            }
             is Kind.Plan -> PlanCard(kind.steps)
             is Kind.ProposedPlan -> Card {
                 CardTitle("Proposed plan")
-                MarkdownText(kind.markdown, collapsible = kind.markdown.length > COLLAPSE_THRESHOLD)
+                MarkdownText(kind.markdown, collapsible = kind.markdown.length > COLLAPSE_THRESHOLD, links = actions.links(kind.markdown))
             }
             is Kind.Approval -> ApprovalCard(kind, kind.requestId in busyRequests) { actions.onDecision(kind.requestId, it) }
             is Kind.Question -> QuestionCard(kind)
@@ -144,17 +171,14 @@ internal fun UserMessageState.footnote(): String? = when (this) {
 }
 
 @Composable
-private fun UserBubble(kind: Kind.User) {
+private fun UserBubble(kind: Kind.User, actions: RowActions) {
     val colors = Weave.colors
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
-        if (kind.attachments.isNotEmpty()) {
-            val count = kind.attachments.size
-            StatusChip(if (count == 1) "1 attachment" else "$count attachments", Tone.Neutral, Modifier.padding(bottom = WeaveSpacing.s1))
-        }
+        if (kind.attachments.isNotEmpty()) MessageAttachments(kind.attachments)
         if (kind.text.isNotEmpty()) {
             SelectionContainer {
                 Text(
-                    inlineString(kind.text, colors),
+                    inlineString(kind.text, colors, actions.links(kind.text)),
                     style = MaterialTheme.typography.bodyLarge,
                     color = colors.ink,
                     modifier = Modifier
@@ -259,6 +283,38 @@ private fun ToolRow(kind: Kind.Tool, modifier: Modifier) {
                 maxLines = if (expanded) Int.MAX_VALUE else 1,
                 modifier = Modifier.padding(start = 24.dp, top = 2.dp),
             )
+        }
+    }
+}
+
+/** A tool output the machine left out of the transcript: a button, then the output or why it failed. */
+@Composable
+private fun WithheldOutputView(state: WithheldView?, modifier: Modifier, onLoad: () -> Unit) {
+    val colors = Weave.colors
+    Column(modifier.fillMaxWidth().padding(start = 24.dp).testTag("transcript.withheld")) {
+        when (state) {
+            null -> TextButton(onClick = onLoad, modifier = Modifier.heightIn(min = WeaveSize.minTap).testTag("transcript.withheld.load")) { Text("Show full output") }
+            WithheldView.Loading -> Text("Loading output…", style = MaterialTheme.typography.bodySmall, color = colors.muted, modifier = Modifier.padding(vertical = WeaveSpacing.s2))
+            is WithheldView.Failed -> {
+                Text("Couldn't load output: ${state.message}", style = MaterialTheme.typography.bodySmall, color = colors.fail, modifier = Modifier.testTag("transcript.withheld.error"))
+                TextButton(onClick = onLoad, modifier = Modifier.heightIn(min = WeaveSize.minTap)) { Text("Try again") }
+            }
+            is WithheldView.Loaded -> {
+                val text = state.text.ifBlank { "No output." }
+                SelectionContainer {
+                    Text(
+                        text,
+                        style = WeaveCodeStyle,
+                        color = colors.ink,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(WeaveRadius.tile))
+                            .background(colors.sunken)
+                            .padding(WeaveSpacing.s3)
+                            .testTag("transcript.withheld.output"),
+                    )
+                }
+            }
         }
     }
 }

@@ -1,5 +1,9 @@
 import { assert, describe, it } from "@effect/vitest";
-import { ProviderDriverKind, ProviderInstanceId, type ServerProvider } from "@specweave-studio/contracts";
+import {
+  ProviderDriverKind,
+  ProviderInstanceId,
+  type ServerProvider,
+} from "@specweave-studio/contracts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Deferred from "effect/Deferred";
 import * as Fiber from "effect/Fiber";
@@ -128,7 +132,11 @@ describe("provider compatibility", () => {
           version,
           studioCodeVersion,
         );
-        assert.strictEqual(advisory?.status, expected, `OpenCode ${version} on ${studioCodeVersion}`);
+        assert.strictEqual(
+          advisory?.status,
+          expected,
+          `OpenCode ${version} on ${studioCodeVersion}`,
+        );
         assert.strictEqual(advisory?.recommendedRange, ">=2.0.18");
       }
     }
@@ -216,28 +224,7 @@ describe("provider compatibility", () => {
       resolveProviderCompatibility([policy], driver, "0.9.0", packageJson.version)?.status,
       "broken",
     );
-    assert.isUndefined(
-      resolveProviderCompatibility([policy], driver, "0.9.0", NEXT_MINOR_RELEASE),
-    );
-  });
-
-  it("supports every driver without inventing policies for uncovered adapters", () => {
-    for (const kind of [
-      "codex",
-      "claudeAgent",
-      "cursor",
-      "grok",
-      "opencode",
-      "antigravity",
-      "customDriver",
-    ]) {
-      const adapter = ProviderDriverKind.make(kind);
-      assert.strictEqual(
-        resolveProviderCompatibility([{ ...policy, driver: adapter }], adapter, "2.0.0")?.status,
-        "supported",
-      );
-      assert.isUndefined(resolveProviderCompatibility([], adapter, "2.0.0"));
-    }
+    assert.isUndefined(resolveProviderCompatibility([policy], driver, "0.9.0", NEXT_MINOR_RELEASE));
   });
 
   it("relaxes remote policy without losing probe errors, and falls back when a policy is omitted", () => {

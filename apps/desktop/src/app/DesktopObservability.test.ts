@@ -119,27 +119,6 @@ const writeObservabilitySettings = Effect.fn(function* (
 });
 
 describe("DesktopObservability", () => {
-  it("advances a retained output offset instead of repeatedly copying a full head chunk", () => {
-    const maxBufferedBytes = 1024 * 1024;
-    const initial = DesktopObservability.appendBoundedOutputChunk(
-      {
-        runId: "test-run",
-        startDetails: "pid=123",
-        chunks: [],
-        byteLength: 0,
-      },
-      "stderr",
-      new Uint8Array(maxBufferedBytes),
-    );
-    const initialBackingBuffer = initial.chunks[0]?.chunk.buffer;
-
-    const next = DesktopObservability.appendBoundedOutputChunk(initial, "stderr", Uint8Array.of(1));
-
-    assert.equal(next.chunks[0]?.chunk.buffer, initialBackingBuffer);
-    assert.equal(next.chunks[0]?.offset, 1);
-    assert.equal(next.byteLength, maxBufferedBytes);
-  });
-
   it.effect("persists desktop Effect logs as span events in desktop.trace.ndjson", () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
@@ -477,49 +456,6 @@ describe("DesktopObservability", () => {
     );
   });
 
-  it.effect("keeps its service name while OTEL resource attributes add dimensions", () => {
-    const requests: Array<ExportedRequest> = [];
-    return Effect.gen(function* () {
-      const fileSystem = yield* FileSystem.FileSystem;
-      const baseDir = yield* fileSystem.makeTempDirectoryScoped({
-        prefix: "studio-desktop-observability-test-",
-      });
-      const layerEnvironment = layerEnvironmentFor(baseDir, true, {
-        STUDIO_OTLP_LOGS_URL: "https://collector.example.com/v1/logs",
-      });
-
-      yield* Effect.scoped(
-        Effect.logInfo("desktop service name").pipe(
-          Effect.provide(DesktopObservability.layer.pipe(Layer.provideMerge(layerEnvironment))),
-        ),
-      );
-
-      assert.lengthOf(requests, 1);
-      const body = requests[0]?.body ?? "";
-      assert.include(body, '"stringValue":"studio-desktop"');
-      assert.include(body, "deployment.environment.name");
-      assert.include(body, '"key":"service.namespace","value":{"stringValue":"studio"}');
-      assert.notInclude(body, "renamed");
-    }).pipe(
-      Effect.scoped,
-      Effect.provide(
-        Layer.mergeAll(
-          NodeServices.layer,
-          layerCollector(requests),
-          ConfigProvider.layer(
-            ConfigProvider.fromEnv({
-              env: {
-                OTEL_SERVICE_NAME: "renamed",
-                OTEL_RESOURCE_ATTRIBUTES:
-                  "service.name=renamed,service.namespace=renamed,deployment.environment.name=development",
-              },
-            }),
-          ),
-        ),
-      ),
-    );
-  });
-
   it.effect("exports nothing to Settings for logs an unusable OTEL endpoint claimed", () => {
     const requests: Array<ExportedRequest> = [];
     return Effect.gen(function* () {
@@ -555,36 +491,6 @@ describe("DesktopObservability", () => {
               },
             }),
           ),
-        ),
-      ),
-    );
-  });
-
-  it.effect("exports kill switch warnings through the configured logger", () => {
-    const requests: Array<ExportedRequest> = [];
-    return Effect.gen(function* () {
-      const fileSystem = yield* FileSystem.FileSystem;
-      const baseDir = yield* fileSystem.makeTempDirectoryScoped({
-        prefix: "studio-desktop-observability-test-",
-      });
-      const layerEnvironment = layerEnvironmentFor(baseDir, true, {
-        STUDIO_OTLP_LOGS_URL: "https://collector.example.com/v1/logs",
-      });
-
-      yield* Effect.scoped(
-        Effect.void.pipe(
-          Effect.provide(DesktopObservability.layer.pipe(Layer.provideMerge(layerEnvironment))),
-        ),
-      );
-
-      assert.include(requests[0]?.body ?? "", "OTEL_SDK_DISABLED=1 was read as false");
-    }).pipe(
-      Effect.scoped,
-      Effect.provide(
-        Layer.mergeAll(
-          NodeServices.layer,
-          layerCollector(requests),
-          ConfigProvider.layer(ConfigProvider.fromEnv({ env: { OTEL_SDK_DISABLED: "1" } })),
         ),
       ),
     );

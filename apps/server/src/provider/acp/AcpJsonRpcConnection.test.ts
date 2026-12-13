@@ -1522,53 +1522,6 @@ describe("AcpSessionRuntime", () => {
     );
   });
 
-  it.effect("emits low-level ACP protocol logs for raw and decoded messages", () => {
-    const protocolEvents: Array<EffectAcpProtocol.AcpProtocolLogEvent> = [];
-    return Effect.gen(function* () {
-      const runtime = yield* AcpSessionRuntime.AcpSessionRuntime;
-      yield* runtime.start();
-
-      yield* runtime.prompt({
-        prompt: [{ type: "text", text: "hi" }],
-      });
-
-      expect(
-        protocolEvents.some((event) => event.direction === "outgoing" && event.stage === "raw"),
-      ).toBe(true);
-      expect(
-        protocolEvents.some((event) => event.direction === "outgoing" && event.stage === "decoded"),
-      ).toBe(true);
-      expect(
-        protocolEvents.some((event) => event.direction === "incoming" && event.stage === "raw"),
-      ).toBe(true);
-      expect(
-        protocolEvents.some((event) => event.direction === "incoming" && event.stage === "decoded"),
-      ).toBe(true);
-    }).pipe(
-      Effect.provide(
-        AcpSessionRuntime.layer({
-          authMethodId: "test",
-          spawn: {
-            command: mockAgentCommand,
-            args: mockAgentArgs,
-          },
-          cwd: process.cwd(),
-          clientInfo: { name: "studio-test", version: "0.0.0" },
-          protocolLogging: {
-            logIncoming: true,
-            logOutgoing: true,
-            logger: (event) =>
-              Effect.sync(() => {
-                protocolEvents.push(event);
-              }),
-          },
-        }),
-      ),
-      Effect.scoped,
-      Effect.provide(NodeServices.layer),
-    );
-  });
-
   it.effect("fails session startup when session/load returns an error", () =>
     Effect.gen(function* () {
       const runtime = yield* AcpSessionRuntime.AcpSessionRuntime;

@@ -30,7 +30,7 @@ export interface SignalExport {
   readonly exportIntervalMs: number;
 }
 
-/** What SpecWithCode exports with when nothing configured a signal. */
+/** What Persi exports with when nothing configured a signal. */
 export const DEFAULT_SIGNAL_EXPORT: SignalExport = {
   protocol: "http/json",
   headers: undefined,

@@ -27,14 +27,14 @@ import { parse as parseToml } from "smol-toml";
 export type NativeSkillHarness = "grok" | "gemini" | "copilot" | "opencode" | "pi";
 
 export const NATIVE_SKILL_HARNESS_LABELS: Readonly<Record<NativeSkillHarness, string>> = {
-  grok: "Grok",
+  grok: "Grok Build",
   gemini: "Gemini CLI",
   copilot: "Copilot CLI",
   opencode: "OpenCode",
   pi: "Pi",
 };
 
-/** ACP registry agents whose skills SpecWithCode can switch. */
+/** ACP registry agents whose skills Persi can switch. */
 const ACP_AGENT_HARNESSES: Readonly<Record<string, NativeSkillHarness>> = {
   gemini: "gemini",
   "github-copilot-cli": "copilot",

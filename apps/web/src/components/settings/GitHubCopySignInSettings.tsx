@@ -39,7 +39,7 @@ export function GitHubCopySignInSettings({
           </span>
           <p className="text-xs text-muted-foreground">
             {tx(
-              "The token goes to that machine's secret store over the tailnet and is used by SpecWithCode only. Off: a one-time code is offered first.",
+              "The token goes to that machine's secret store over the tailnet and is used by Persi only. Off: a one-time code is offered first.",
             )}
           </p>
         </div>

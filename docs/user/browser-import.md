@@ -10,9 +10,9 @@ unlock prompt if one appears.
 This is a one-time copy. Later login changes stay separate between the two browsers, and some
 sites may still require you to sign in again.
 
-On macOS, Safari imports need Full Disk Access. Choose **Allow**, drag SpecWithCode into the
+On macOS, Safari imports need Full Disk Access. Choose **Allow**, drag Persi into the
 System Settings permission list, and turn access on. **Continue** becomes available when access
-is detected. macOS may require you to quit and reopen SpecWithCode before the grant applies; reopen
+is detected. macOS may require you to quit and reopen Persi before the grant applies; reopen
 the import wizard afterward. You can revoke Full Disk Access once the import is done.
 
 On Windows, import supports Firefox and Helium profiles that use standard profile encryption.

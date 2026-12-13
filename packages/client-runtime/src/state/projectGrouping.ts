@@ -1,5 +1,6 @@
 import { scopedProjectKey, scopeProjectRef } from "../environment/scoped.ts";
 import {
+  personalAssistantDisplayName,
   repositoryGroupingDisplayNameOf,
   repositoryGroupingKeyOf,
   type EnvironmentId,
@@ -11,6 +12,9 @@ import { isWindowsAbsolutePath } from "@specweave-studio/shared/path";
 
 import type { EnvironmentProject } from "./models.ts";
 import { inferProjectTitleFromPath, normalizeProjectPathForComparison } from "./projects.ts";
+
+/** Every linked project groups under this prefix and its logical project id. */
+export const LOGICAL_PROJECT_KEY_PREFIX = "logical-project:";
 
 export interface ProjectGroupingSettings {
   readonly sidebarProjectGroupingMode: SidebarProjectGroupingMode;
@@ -44,7 +48,7 @@ function deriveRepositoryRelativeProjectPath(
   project: Pick<EnvironmentProject, "workspaceRoot" | "repositoryIdentity">,
 ): string | null {
   const rootPath = project.repositoryIdentity?.rootPath?.trim();
-  if (!rootPath) {
+  if (!rootPath || project.workspaceRoot === null) {
     return null;
   }
 
@@ -71,26 +75,30 @@ export function derivePhysicalProjectKeyFromPath(environmentId: string, cwd: str
   return `${environmentId}:${normalizeProjectPathForComparison(cwd)}`;
 }
 
+/** A project with no folder keys by its id: two folderless projects are never the same folder. */
 export function derivePhysicalProjectKey(
-  project: Pick<EnvironmentProject, "environmentId" | "workspaceRoot">,
+  project: Pick<EnvironmentProject, "environmentId" | "id" | "workspaceRoot">,
 ): string {
+  if (project.workspaceRoot === null) {
+    return scopedProjectKey(scopeProjectRef(project.environmentId, project.id));
+  }
   return derivePhysicalProjectKeyFromPath(project.environmentId, project.workspaceRoot);
 }
 
 export function deriveProjectGroupingOverrideKey(
-  project: Pick<EnvironmentProject, "environmentId" | "workspaceRoot">,
+  project: Pick<EnvironmentProject, "environmentId" | "id" | "workspaceRoot">,
 ): string {
   return derivePhysicalProjectKey(project);
 }
 
 export function getProjectOrderKey(
-  project: Pick<EnvironmentProject, "environmentId" | "workspaceRoot">,
+  project: Pick<EnvironmentProject, "environmentId" | "id" | "workspaceRoot">,
 ): string {
   return derivePhysicalProjectKey(project);
 }
 
 export function resolveProjectGroupingMode(
-  project: Pick<EnvironmentProject, "environmentId" | "workspaceRoot">,
+  project: Pick<EnvironmentProject, "environmentId" | "id" | "workspaceRoot">,
   settings: ProjectGroupingSettings,
 ): SidebarProjectGroupingMode {
   return (
@@ -103,9 +111,10 @@ function deriveRepositoryScopedKey(
   project: Pick<EnvironmentProject, "workspaceRoot" | "repositoryIdentity">,
   groupingMode: SidebarProjectGroupingMode,
 ): string | null {
-  const canonicalKey = project.repositoryIdentity
-    ? repositoryGroupingKeyOf(project.repositoryIdentity)
-    : null;
+  const canonicalKey =
+    project.repositoryIdentity && project.workspaceRoot !== null
+      ? repositoryGroupingKeyOf(project.repositoryIdentity)
+      : null;
   if (!canonicalKey) {
     return null;
   }
@@ -134,7 +143,7 @@ export function deriveLogicalProjectKey(
   },
 ): string {
   const identity = project.workspaceSettings?.logicalProject;
-  if (identity) return `logical-project:${identity.id}`;
+  if (identity) return `${LOGICAL_PROJECT_KEY_PREFIX}${identity.id}`;
   const groupingMode = options?.groupingMode ?? "repository";
   if (groupingMode === "separate") {
     return derivePhysicalProjectKey(project);
@@ -157,6 +166,24 @@ export function deriveLogicalProjectKeyFromSettings(
   return deriveLogicalProjectKey(project, {
     groupingMode: resolveProjectGroupingMode(project, settings),
   });
+}
+
+/**
+ * The key a project groups under without its logical project: its group before it was
+ * linked, and the one it returns to when unlinked. A link changes a copy's key from this
+ * one to `logical-project:<id>`, and the sidebar's pins and saved choices follow it.
+ */
+export function deriveUnlinkedProjectKey(
+  project: Pick<
+    EnvironmentProject,
+    "environmentId" | "id" | "workspaceRoot" | "repositoryIdentity" | "workspaceSettings"
+  >,
+  settings?: ProjectGroupingSettings,
+): string {
+  const unlinked = { ...project, workspaceSettings: undefined };
+  return settings
+    ? deriveLogicalProjectKeyFromSettings(unlinked, settings)
+    : deriveLogicalProjectKey(unlinked);
 }
 
 export function deriveProjectGroupLabel(input: {
@@ -190,6 +217,7 @@ export function deriveProjectGroupLabel(input: {
     input.members.map((member) => {
       const title = member.title.trim();
       if (sharedDisplayNames.includes(title) || sharedRepositoryNames.includes(title)) return null;
+      if (member.workspaceRoot === null) return title;
       const path = normalizeProjectPathForComparison(member.workspaceRoot);
       const windowsPath = isWindowsAbsolutePath(path);
       const folderName = path.slice(path.lastIndexOf(windowsPath ? "\\" : "/") + 1);
@@ -379,20 +407,30 @@ export function buildProjectGroups<TProject extends EnvironmentProject>(input: {
 
   const preferredEnvironmentId = input.preferredEnvironmentId ?? null;
   return Array.from(groupedMembers, ([key, members]) => {
+    const isPersonal = members.some(
+      (member) => member.project.workspaceSettings?.kind === "personal",
+    );
     const representative =
       (preferredEnvironmentId
         ? members.find((member) => member.project.environmentId === preferredEnvironmentId)?.project
-        : null) ?? members[0]!.project;
+        : null) ??
+      (isPersonal
+        ? members.find(
+            (member) => member.project.workspaceSettings?.coordinatorBinding?.routineOwner === true,
+          )?.project
+        : null) ??
+      members[0]!.project;
+    const title =
+      identities.get(key.replace(/^logical-project:/, ""))?.title ??
+      (members.length > 1
+        ? deriveProjectGroupLabel({
+            representative,
+            members: members.map((member) => member.project),
+          })
+        : representative.title);
     return {
       key,
-      label:
-        identities.get(key.replace(/^logical-project:/, ""))?.title ??
-        (members.length > 1
-          ? deriveProjectGroupLabel({
-              representative,
-              members: members.map((member) => member.project),
-            })
-          : representative.title),
+      label: isPersonal ? personalAssistantDisplayName(title) : title,
       representative,
       members,
       memberProjectRefs: [
@@ -406,4 +444,51 @@ export function buildProjectGroups<TProject extends EnvironmentProject>(input: {
       ),
     };
   });
+}
+
+/**
+ * Unified personal assistant seat selection for phone and multi-machine clients.
+ * Resolves consistently by `logicalProject.id`, preferring `preferredEnvironmentId`,
+ * then the `routineOwner` seat when multiple linked seats exist, then earliest seat.
+ */
+export function resolvePersonalAssistantSeat<TProject extends EnvironmentProject>(input: {
+  readonly projects: ReadonlyArray<TProject>;
+  readonly logicalProjectId?: string | null | undefined;
+  readonly preferredEnvironmentId?: EnvironmentId | null | undefined;
+}): TProject | null {
+  const candidates = input.projects.filter(
+    (project) =>
+      project.workspaceSettings?.kind === "personal" &&
+      project.workspaceSettings?.archived !== true &&
+      (input.logicalProjectId == null ||
+        project.workspaceSettings?.logicalProject?.id === input.logicalProjectId),
+  );
+  if (candidates.length === 0) return null;
+
+  // Group linked seats by logicalProject.id; prefer linked groups over unlinked stragglers when no logicalProjectId was specified.
+  const linked = candidates.filter(
+    (project) => (project.workspaceSettings?.logicalProject?.members.length ?? 0) > 1,
+  );
+  const pool = linked.length > 0 ? linked : candidates;
+
+  if (input.preferredEnvironmentId) {
+    const preferred = pool.find(
+      (project) => project.environmentId === input.preferredEnvironmentId,
+    );
+    if (preferred) return preferred;
+  }
+
+  const routineOwner = pool.find(
+    (project) => project.workspaceSettings?.coordinatorBinding?.routineOwner === true,
+  );
+  if (routineOwner) return routineOwner;
+
+  return (
+    [...pool].sort(
+      (a, b) =>
+        a.createdAt.localeCompare(b.createdAt) ||
+        a.environmentId.localeCompare(b.environmentId) ||
+        a.id.localeCompare(b.id),
+    )[0] ?? null
+  );
 }

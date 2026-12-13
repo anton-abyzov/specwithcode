@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { incrementCopyRoot, parentPath, pathInside } from "./boardPaths";
+import { incrementCopyRoot, pathInside } from "./boardPaths";
 
 describe("boardPaths", () => {
   it("finds a path inside a root a segment at a time", () => {
@@ -37,8 +37,4 @@ describe("boardPaths", () => {
     expect(incrementCopyRoot("/work/app/docs/r.html")).toBeNull();
   });
 
-  it("cuts a file's folder from the original path", () => {
-    expect(parentPath("C:\\a\\spec.md")).toBe("C:\\a");
-    expect(parentPath("/a/b/spec.md")).toBe("/a/b");
-  });
 });

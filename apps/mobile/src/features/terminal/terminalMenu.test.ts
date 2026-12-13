@@ -155,11 +155,6 @@ describe("nextOpenTerminalId", () => {
     expect(nextVisit).not.toBe(first);
   });
 
-  it("matches nextTerminalId when not on a terminal route", () => {
-    expect(nextOpenTerminalId({ listedTerminalIds: [] })).toBe(DEFAULT_TERMINAL_ID);
-    expect(nextOpenTerminalId({ listedTerminalIds: [DEFAULT_TERMINAL_ID] })).toBe("term-2");
-  });
-
   it("avoids the mounted primary tab when the session list is still empty", () => {
     expect(
       nextOpenTerminalId({

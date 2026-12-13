@@ -21,6 +21,8 @@ export interface ViewerOverlayEntry {
   readonly kind: string;
   /** A short type badge beside the title, such as "MD". */
   readonly badge: string | null;
+  /** The badge's colour family, as the Artifacts tab colours that type ("sheets"). */
+  readonly tone?: string | null | undefined;
   /** Quiet facts after the title: a date, a word count. */
   readonly detail: string | null;
   /** Shown beside the viewer, so the conversation stays in reach. */
@@ -202,6 +204,7 @@ export function useViewerOverlay(options: {
   readonly title: string;
   readonly kind?: string | undefined;
   readonly badge?: string | null | undefined;
+  readonly tone?: string | null | undefined;
   readonly detail?: string | null | undefined;
   readonly threadRef?: ScopedThreadRef | null | undefined;
   readonly origin?: string | null | undefined;
@@ -218,6 +221,7 @@ export function useViewerOverlay(options: {
   const { open, title } = options;
   const kind = options.kind ?? "File";
   const badge = options.badge ?? null;
+  const tone = options.tone ?? null;
   const detail = options.detail ?? null;
   const origin = options.origin ?? null;
   const trail = options.trail ?? NO_TRAIL;
@@ -230,6 +234,7 @@ export function useViewerOverlay(options: {
     title,
     kind,
     badge,
+    tone,
     detail,
     origin,
     trail: trailKey === "[]" ? NO_TRAIL : (JSON.parse(trailKey) as ReadonlyArray<ViewerCrumb>),
@@ -260,7 +265,7 @@ export function useViewerOverlay(options: {
   // A new title or trail changes the header in place; the overlay stays open.
   useEffect(() => {
     if (open) useViewerOverlayStore.getState().update(key, detailsRef.current());
-  }, [badge, canGoBack, detail, key, kind, open, origin, title, trailKey]);
+  }, [badge, canGoBack, detail, key, kind, open, origin, title, tone, trailKey]);
 
   const active = useViewerOverlayStore((state) => state.active?.key === key);
   const content = useViewerOverlayStore((state) => state.slot);

@@ -19,7 +19,7 @@ import type {
   ThreadAdvisorMode,
 } from "@specweave-studio/contracts";
 
-import { usageNeverRead } from "./adversarialReview.ts";
+import { isAdversarialReviewThreadTitle, usageNeverRead } from "./adversarialReview.ts";
 import { describeModel, isSameModel, sameModelOn } from "./modelIdentity.ts";
 import { fallbackSelectionKey } from "./modelTiers.ts";
 import { launchTrackLanes } from "./modelTracks.ts";
@@ -28,6 +28,7 @@ import {
   type ExcludedFallbackModel,
   type FallbackOrderUnavailable,
   isGeminiSpendProvider,
+  isPaidModelOn,
   isPerTokenProvider,
   isUnknownBillingAgent,
 } from "./providerFallback.ts";
@@ -50,6 +51,37 @@ export function threadAdvisorState(
 ): ThreadAdvisorState {
   if (mode === "on" || mode === "off") return { enabled: mode === "on", source: "thread" };
   return { enabled: settings.enabled, source: "settings" };
+}
+
+/** What marks a thread as review work: its routing or its review title. */
+export interface AdvisorThreadKind {
+  readonly title?: string | undefined;
+  readonly routing?: { readonly taskClass?: string | undefined } | null | undefined;
+}
+
+/**
+ * Whether a thread is a review: launched as one (`taskClass` "review") or an
+ * automatic adversarial review by its title. A review is already the second
+ * opinion, so it does not also consult the advisor.
+ */
+export function isReviewThreadForAdvisor(thread: AdvisorThreadKind): boolean {
+  return (
+    thread.routing?.taskClass === "review" ||
+    (thread.title !== undefined && isAdversarialReviewThreadTitle(thread.title))
+  );
+}
+
+/**
+ * The thread's advisor choice as every gate reads it: its own choice when it
+ * made one, else "off" for a review thread, else none (follow the project).
+ * A review's "off" counts as the thread's own, so Claude's own advisor is
+ * switched off too rather than left to the person's Claude setting.
+ */
+export function effectiveThreadAdvisorMode(
+  thread: AdvisorThreadKind & { readonly advisorMode?: ThreadAdvisorMode | null | undefined },
+): ThreadAdvisorMode | null {
+  if (thread.advisorMode === "on" || thread.advisorMode === "off") return thread.advisorMode;
+  return isReviewThreadForAdvisor(thread) ? "off" : null;
 }
 
 // ── The advisor order ────────────────────────────────────────────────
@@ -119,6 +151,9 @@ export function resolveAdvisor(
     readonly thread: ModelSelection;
     readonly excludedModels?: ReadonlyArray<ExcludedFallbackModel> | undefined;
     readonly nowMs: number;
+    /** A runtime refusal does not authorize switching to metered billing. */
+    readonly automaticRetry?: boolean;
+    readonly heldSelections?: ReadonlySet<string> | undefined;
     readonly limitedInstanceIds?: ReadonlySet<string> | undefined;
   },
 ): AdvisorResolution {
@@ -146,15 +181,19 @@ export function resolveAdvisor(
     const sameModel =
       entry.unavailable === "current" ||
       isSameModel(threadNames, describeModel(provider, entry.selection.model));
-    const unnamedSpend = !named.has(key) && isGeminiSpendProvider(provider);
+    const unnamedSpend =
+      (!named.has(key) && isGeminiSpendProvider(provider)) ||
+      (input.automaticRetry && isPaidModelOn(provider, entry.selection.model));
     const unconsented = !named.has(key) && isUnknownBillingAgent(provider, entry.selection.model);
-    const reason: AdvisorSkipReason | null = sameModel
-      ? "same-model"
-      : unnamedSpend
-        ? "per-token"
-        : unconsented && (entry.unavailable === null || entry.unavailable === "unverified")
-          ? "unknown-billing"
-          : entry.unavailable;
+    const reason: AdvisorSkipReason | null = input.heldSelections?.has(key)
+      ? "limited"
+      : sameModel
+        ? "same-model"
+        : unnamedSpend
+          ? "per-token"
+          : unconsented && (entry.unavailable === null || entry.unavailable === "unverified")
+            ? "unknown-billing"
+            : entry.unavailable;
     if (reason === null || (reason === "unverified" && usageNeverRead(provider)))
       return { advisor: entry.selection, skipped };
     if (reason === "unverified" && unverified === null) unverified = entry.selection;

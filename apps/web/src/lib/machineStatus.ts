@@ -73,12 +73,12 @@ const NEEDS_UPDATE: MachineReachWords = {
 };
 
 /**
- * A saved machine whose address now answers as another SpecWithCode (the fleet
+ * A saved machine whose address now answers as another Persi (the fleet
  * says `identity-mismatch`). Retrying never fixes it, so it names the step the
  * owner takes instead of "Retrying by itself".
  */
 const IDENTITY_MISMATCH: MachineReachWords = {
-  headline: "{machine}'s address now answers as a different SpecWithCode",
+  headline: "{machine}'s address now answers as a different Persi",
   short: "Different machine at address",
   next: null,
   hint: null,
@@ -86,7 +86,7 @@ const IDENTITY_MISMATCH: MachineReachWords = {
 };
 
 /**
- * Whether a machine reads as answering as a different SpecWithCode: it is down
+ * Whether a machine reads as answering as a different Persi: it is down
  * and the fleet marks it `identity-mismatch`. While it is connected or only
  * reconnecting it keeps its own words, and so does a device with no network,
  * whose own cause comes first.
@@ -106,7 +106,7 @@ export function identityMismatchShown(
 /**
  * The words for a reach state. A stopped connection this build cannot use asks
  * for an update; a down machine the fleet marks `identity-mismatch` says its
- * address answers as a different SpecWithCode.
+ * address answers as a different Persi.
  */
 export function machineReachWords(
   state: MachineReachState,
@@ -121,7 +121,7 @@ export function machineReachWords(
 
 /**
  * Why a down machine is out of reach, when the app knows more than the reach
- * state says: this window has no SpecWithCode Connect sign-in and its only way
+ * state says: this window has no Persi Connect sign-in and its only way
  * there needs one (`needs-sign-in`), or this machine's server still reaches it
  * though this window cannot (`reachable-from-machine`).
  */
@@ -135,7 +135,7 @@ const HOST_DOWN_NOTE_WORDS: Record<HostDownNote, Partial<MachineReachWords>> = {
     next: null,
     hint: null,
     action:
-      "This window reaches it through SpecWithCode Connect and is signed out. Sign in to reach it again.",
+      "This window reaches it through Persi Connect and is signed out. Sign in to reach it again.",
   },
   "reachable-from-machine": {
     headline: "Can't reach {machine} from this window",
@@ -190,7 +190,7 @@ export function fleetReachableEnvironmentIds(
 const NO_MISMATCH: ReadonlySet<string> = new Set();
 
 /**
- * The saved machines the fleet says now answer as a different SpecWithCode at
+ * The saved machines the fleet says now answer as a different Persi at
  * their address, by the environment id saved for them. Empty without a fleet.
  */
 export function identityMismatchedEnvironmentIds(
@@ -204,16 +204,16 @@ export function identityMismatchedEnvironmentIds(
 
 /**
  * A machine's status line once its connection stopped because this window has
- * no SpecWithCode Connect sign-in. Retrying cannot fix it; signing in does.
+ * no Persi Connect sign-in. Retrying cannot fix it; signing in does.
  */
 export const NEEDS_SIGN_IN_STATUS: MachineStatus = {
-  text: "Needs sign-in. Sign in to SpecWithCode Connect to reach it from this window",
+  text: "Needs sign-in. Sign in to Persi Connect to reach it from this window",
   short: "Needs sign-in",
   reason: null,
   retryable: false,
 };
 
-/** Whether a connection stopped for want of a SpecWithCode Connect sign-in. */
+/** Whether a connection stopped for want of a Persi Connect sign-in. */
 export function needsConnectSignIn(
   connection: Pick<EnvironmentConnectionPresentation, "phase"> &
     Partial<Pick<EnvironmentConnectionPresentation, "connectSignInRequired">>,
@@ -221,7 +221,7 @@ export function needsConnectSignIn(
   return connection.phase === "error" && connection.connectSignInRequired === true;
 }
 
-/** A machine's status line once its address answers as a different SpecWithCode. */
+/** A machine's status line once its address answers as a different Persi. */
 export const IDENTITY_MISMATCH_STATUS: MachineStatus = {
   text: "Different machine at address. Open Settings > Machines to fix it",
   short: "Different machine at address",
@@ -257,7 +257,7 @@ export function reachFromPhase(
 
 /**
  * What a thread's row says in place of its own state while its machine is
- * down. A machine whose address answers as a different SpecWithCode says so,
+ * down. A machine whose address answers as a different Persi says so,
  * unless this device has no network.
  */
 export function hostDownWord(
@@ -379,7 +379,7 @@ type ReachConnection = Pick<EnvironmentConnectionPresentation, "phase" | "error"
 /** What the app says about its own machine while its server is slow to answer. */
 export const THIS_MACHINE_CATCHING_UP = "Catching up…";
 /** The banner title for the app's own machine while its server is slow to answer. */
-export const THIS_MACHINE_BUSY_TITLE = "SpecWithCode on this machine is busy";
+export const THIS_MACHINE_BUSY_TITLE = "Persi on this machine is busy";
 
 /**
  * The app's own machine is never offline or unreachable: its server shares this
@@ -423,7 +423,7 @@ export function machineUnavailableTitle(
   if (isThisMachine) {
     if (isThisMachineCatchingUp(connection.phase)) return THIS_MACHINE_BUSY_TITLE;
     if (connection.phase === "unsupported") return `${label} needs an app update`;
-    return "Connection to SpecWithCode on this machine failed";
+    return "Connection to Persi on this machine failed";
   }
   switch (connection.phase) {
     case "connecting":
@@ -493,7 +493,7 @@ export function savedMachineStatus(
         ? {
             text: "Needs sign-in",
             tone: "error",
-            reason: "Sign in to SpecWithCode Connect to reach it from this window.",
+            reason: "Sign in to Persi Connect to reach it from this window.",
             retryable: false,
           }
         : { text: "Connection failed", tone: "error", reason, retryable: true };
@@ -568,6 +568,57 @@ export function environmentUnavailableSendToast(input: {
       : "Not connected: message not sent",
     description: `Your message stays in the composer. Send it once ${input.label ?? "the machine"} is back${input.continueOn ? `, or continue on ${input.continueOn}` : ""}.`,
   };
+}
+
+/**
+ * The toast for a send pressed while this machine's own server is out. The
+ * thread view holds it and sends it once the connection is back.
+ */
+export const HELD_SEND_TOAST = {
+  title: `${THIS_MACHINE_BUSY_TITLE}: will send when it catches up`,
+  description:
+    "Your message stays in the composer and is sent once this machine catches up. Edit it or press Cancel to stop.",
+} as const;
+
+/**
+ * What a held send that did not go out says, so nobody waits for it. `place`
+ * is where the composer is: a thread, or a project's coordinator.
+ */
+export function heldSendStoppedToast(
+  reason: "edited" | "left" | "timed-out" | "stopped" | "not-ready",
+  place: "thread" | "project" = "thread",
+): {
+  readonly title: string;
+  readonly description: string;
+} {
+  switch (reason) {
+    case "edited":
+      return {
+        title: "Not sent automatically: the draft changed",
+        description: "Press Send when it is ready.",
+      };
+    case "left":
+      return {
+        title: `Not sent: you left the ${place} first`,
+        description: `Your message is still in that ${place}'s composer.`,
+      };
+    case "timed-out":
+      return {
+        title: "Not sent: this machine did not catch up in 10 minutes",
+        description: "Your message is still in the composer.",
+      };
+    case "stopped":
+      return {
+        title: "Not sent: the connection to Persi on this machine failed",
+        description: "Your message is still in the composer.",
+      };
+    // Also shown after a send that failed with its own message, so it names no cause.
+    case "not-ready":
+      return {
+        title: "Not sent automatically",
+        description: `Your message is still in the composer. Check the ${place}, then press Send.`,
+      };
+  }
 }
 
 // Only a request that got no answer at all; a certificate, CORS or encoding

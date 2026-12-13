@@ -1,15 +1,19 @@
-import type {
-  OrchestratorMcpOriginHint,
-  OrchestrationV2ThreadOrigin,
-  TeamRulesCarried,
+import {
+  FLEET_ORIGIN_APP_LABEL,
+  type OrchestratorMcpOriginHint,
+  type OrchestrationV2ThreadOrigin,
+  type TeamRulesCarried,
 } from "@specweave-studio/contracts";
 import { teamRulesArrivingCarried } from "@specweave-studio/shared/teamRules";
 
 import type { McpInvocationScope } from "./McpInvocationContext.ts";
 import type { WorkGrantContext } from "./workGrantAccess.ts";
 
-/** The app that sends fleet work between machines, as the badge names it. */
-export const FLEET_ORIGIN_APP_LABEL = "SpecWithCode";
+/**
+ * The app that sends fleet work between machines, as the badge names it.
+ * Threads recorded as "SpecWithCode" show as Persi through `threadOriginDisplayLabel`. (persi-rename-keep)
+ */
+export { FLEET_ORIGIN_APP_LABEL };
 
 const MAX_LABEL_LENGTH = 80;
 
@@ -59,6 +63,8 @@ export const launchOriginOf = (
     const machineLabel = cleanLabel(work.coordinatorLabel);
     const hint = context.caller === undefined ? originHint : undefined;
     const environmentId = work.origin.coordinatorEnvironmentId;
+    const parentProjectLabel =
+      hint?.parentThreadId === undefined ? undefined : cleanLabel(hint.projectLabel);
     return {
       kind: "fleet_machine",
       label: cleanLabel(hint?.clientLabel) ?? FLEET_ORIGIN_APP_LABEL,
@@ -67,6 +73,7 @@ export const launchOriginOf = (
       ...(hint?.parentThreadId === undefined
         ? {}
         : { parentThreadRef: { environmentId, threadId: hint.parentThreadId } }),
+      ...(parentProjectLabel === undefined ? {} : { parentProjectLabel }),
       ...(carried === undefined ? {} : { carried }),
     };
   }

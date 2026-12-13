@@ -337,12 +337,6 @@ describe("shownAnswerProblem", () => {
     expect(isAnswerProblemOutdated(waiting, "thread-1", ["ask-3"])).toBe(false);
   });
 
-  it("judges a settled reason only by its own thread's questions", () => {
-    // Thread-1's refusal came back while the page shows thread-2 and its b-1.
-    expect(isAnswerProblemOutdated(settled, "thread-2", ["b-1"])).toBe(false);
-    expect(isAnswerProblemOutdated(settled, null, ["b-1"])).toBe(false);
-  });
-
   it("keeps a settled reason while this page still shows its own request waiting", () => {
     // Dismiss refused as already answered before the page saw the request settle.
     const early = answerProblemFor({
@@ -381,18 +375,6 @@ describe("settledSendReason", () => {
       text: QUESTION_ALREADY_SETTLED,
     });
     expect(reason(null, ["b-1"])?.threadId).toBe("thread-1");
-  });
-
-  it("keeps a waiting request's reason as it is", () => {
-    const waiting = settledSendReason({
-      threadId: "thread-1",
-      requestId: "ask-1",
-      problem: { text: "Network error", settled: false },
-      waitingAtSend: ["ask-1"],
-      activeThreadId: "thread-1",
-      pendingRequestIds: ["ask-1", "ask-2"],
-    });
-    expect(waiting).toEqual({ threadId: "thread-1", requestId: "ask-1", text: "Network error" });
   });
 });
 

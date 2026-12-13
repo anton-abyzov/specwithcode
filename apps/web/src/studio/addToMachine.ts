@@ -97,8 +97,11 @@ export function destinationPlan(
 }
 
 /** A copy Run on may use: not archived, a real project folder, not the personal assistant. */
-export const usableCopy = (project: EnvironmentProject) =>
+export const usableCopy = (
+  project: EnvironmentProject,
+): project is EnvironmentProject & { readonly workspaceRoot: string } =>
   !isArchivedMember(project) &&
+  project.workspaceRoot !== null &&
   isProjectFolder(project.workspaceRoot, project.id) &&
   project.workspaceSettings?.kind !== "personal";
 
@@ -137,7 +140,8 @@ export function runOnMachineGroups(input: {
     };
   for (const environmentId of input.environmentIds) {
     const here = input.projects.filter(
-      (project) => project.environmentId === environmentId && usableCopy(project),
+      (project): project is EnvironmentProject & { readonly workspaceRoot: string } =>
+        project.environmentId === environmentId && usableCopy(project),
     );
     const member =
       environmentId === input.active.environmentId
@@ -147,7 +151,12 @@ export function runOnMachineGroups(input: {
       withProject.push({ environmentId, project: member });
       continue;
     }
-    const found = existingCopyOn({ source: input.active, candidates: here });
+    // Adding to a machine copies a folder; a project with no folder is never addable.
+    if (input.active.workspaceRoot === null) continue;
+    const found = existingCopyOn({
+      source: { ...input.active, workspaceRoot: input.active.workspaceRoot },
+      candidates: here,
+    });
     addable.push({
       environmentId,
       copy: found.kind === "same-repository" || found.kind === "linked" ? found.copy : null,

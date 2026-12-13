@@ -202,7 +202,7 @@ public enum AccessRequestCopy {
     return "\(names.dropLast().joined(separator: ", ")) and \(names[names.count - 1])"
   }
 
-  /// "Claude wants to use SpecWithCode", "Codex wants to control iPhone 17 Pro".
+  /// "Claude wants to use Persi", "Codex wants to control iPhone 17 Pro".
   public static func headline(agentLabel: String?, subjects: [SubjectName]) -> String {
     let trimmed = agentLabel?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
     let agent = trimmed.isEmpty ? "The agent" : trimmed

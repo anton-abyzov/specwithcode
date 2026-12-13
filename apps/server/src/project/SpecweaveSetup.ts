@@ -1,7 +1,7 @@
 /**
  * SpecweaveSetup - turns SpecWeave on for a project folder, and only when the
  * person asks: the "Use SpecWeave" box on a new project, or "Set up
- * SpecWeave" in Project settings. SpecWithCode never runs it on its own.
+ * SpecWeave" in Project settings. Persi never runs it on its own.
  *
  * It runs the person's own `specweave` CLI (`specweave init --quick --adapter
  * claude`), or the current 3.x release through npx when none is installed.
@@ -31,10 +31,11 @@ import * as Path from "effect/Path";
 
 import * as ServerConfig from "../config.ts";
 import { vskillSearchDirs } from "../fleet/fleetSkills.ts";
+import { terminalCommandsDir } from "../machineTools/terminalPath.ts";
 import { expandHomePath } from "../pathExpansion.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import { refreshServerPath } from "../serverPath.ts";
-import { nodeToolDirs } from "./nodeToolDirs.ts";
+import { dropNvmFallbacks, nodeToolDirs } from "./nodeToolDirs.ts";
 import { hasAnySpecweaveConfig, hasSpecweaveConfig } from "./ThreadIncrementProgress.ts";
 
 /** Non-interactive, never `--force`: an existing `.specweave` is left alone. */
@@ -48,8 +49,8 @@ const NPM_PREFIX_TIMEOUT = Duration.seconds(10);
 /** Why nothing ran, and a fix that needs no sudo and no reinstall. */
 export const specweaveUnavailableDetail = (platform: NodeJS.Platform): string =>
   platform === "win32"
-    ? "SpecWeave needs Node.js, and SpecWithCode found neither specweave nor npx on this machine. Install Node.js from nodejs.org, then try again."
-    : 'SpecWeave needs Node.js, and SpecWithCode found neither specweave nor npx on this machine (it looked on its PATH, in ~/.local/bin and in the fnm, nvm, volta and npm folders). Install Node.js, or if a terminal already has it run: mkdir -p ~/.local/bin && ln -sf "$(command -v node)" "$(command -v npx)" ~/.local/bin/ and try again.';
+    ? "SpecWeave needs Node.js, and Persi found neither specweave nor npx on this machine. Install Node.js from nodejs.org, then try again."
+    : 'SpecWeave needs Node.js, and Persi found neither specweave nor npx on this machine (it looked on its PATH, in ~/.local/bin and in the fnm, nvm, volta and npm folders). Install Node.js, or if a terminal already has it run: mkdir -p ~/.local/bin && ln -sf "$(command -v node)" "$(command -v npx)" ~/.local/bin/ and try again.';
 
 /** The refusal older clients get for a folder outside Git, word for word. */
 export const NOT_A_REPOSITORY_DETAIL =
@@ -82,6 +83,18 @@ export class SpecweaveSetup extends Context.Service<
       cwd: string,
       options?: SpecweaveSetupOptions,
     ) => Effect.Effect<SpecweaveSetupResult>;
+    /**
+     * Runs an arbitrary `specweave` subcommand using the managed and login-shell
+     * search paths (including Windows `.cmd` shims via `ProcessRunner`).
+     */
+    readonly runCli?: (
+      cwd: string,
+      args: ReadonlyArray<string>,
+    ) => Effect.Effect<{
+      readonly exitCode: number;
+      readonly stdout: string;
+      readonly stderr: string;
+    }>;
   }
 >()("specweave-studio/project/SpecweaveSetup") {}
 
@@ -145,11 +158,11 @@ const make = Effect.gen(function* () {
       Effect.provideService(FileSystem.FileSystem, fs),
       Effect.provideService(Path.Path, path),
     );
-    // The server's PATH may list every nvm version newest first (fixPath's known
-    // folders); nvm's own order, the default alias first, decides among them.
-    const managed = new Set(managerDirs);
-    const usualDirs = vskillSearchDirs({ home, pathEnv, platform, appData }).filter(
-      (dir) => !(managed.has(dir) && /[\\/]versions[\\/]node[\\/]/.test(dir)),
+    // The Node a login shell puts first stays ahead of the system's; the nvm versions
+    // the server added itself are searched last, nvm's default alias first.
+    const usualDirs = dropNvmFallbacks(
+      vskillSearchDirs({ home, pathEnv, platform, appData }),
+      managerDirs,
     );
     return { pathExt, managerDirs, usualDirs };
   });
@@ -408,6 +421,125 @@ const make = Effect.gen(function* () {
     return { ok: true, alreadySetUp: false } as const;
   });
 
+  const CLI_TIMEOUT = Duration.minutes(2);
+  const runCli: NonNullable<SpecweaveSetup["Service"]["runCli"]> = Effect.fn(
+    "specweaveSetup.runCli",
+  )(function* (cwd, args) {
+    const { pathExt, managerDirs, usualDirs } = yield* searchNow;
+    const managedCommands = studioHome ? [terminalCommandsDir(studioHome)] : [];
+    const searchDirs = [...new Set([...managedCommands, ...usualDirs, ...managerDirs])];
+
+    const seenReal = new Set<string>();
+    const collectCandidates = (dirs: ReadonlyArray<string>) =>
+      Effect.gen(function* () {
+        const foundList: string[] = [];
+        for (const dir of dirs) {
+          const found = yield* findIn([dir], "specweave", pathExt);
+          if (found === null) continue;
+          const real = yield* fs
+            .realPath(found)
+            .pipe(Effect.orElseSucceed(() => path.resolve(found)));
+          if (seenReal.has(real)) continue;
+          seenReal.add(real);
+          foundList.push(found);
+        }
+        return foundList;
+      });
+
+    const invokeCandidate = (specweave: string) =>
+      runner
+        .run({
+          command: specweave,
+          args,
+          cwd,
+          timeout: CLI_TIMEOUT,
+          timeoutBehavior: "timedOutResult",
+          maxOutputBytes: 4 * 1024 * 1024,
+          outputMode: "truncate",
+          env: {
+            PATH: [
+              ...new Set([
+                path.dirname(specweave),
+                ...managedCommands,
+                ...managerDirs,
+                ...usualDirs,
+              ]),
+            ]
+              .filter(Boolean)
+              .join(delimiter),
+            NO_COLOR: "1",
+            FORCE_COLOR: "0",
+            CI: "1",
+            NoDefaultCurrentDirectoryInExePath: "1",
+          },
+        })
+        .pipe(Effect.option);
+
+    let firstUnsupported: { exitCode: number; stdout: string; stderr: string } | null = null;
+    let triedAny = false;
+
+    const tryBatch = (candidates: ReadonlyArray<string>) =>
+      Effect.gen(function* () {
+        for (const specweave of candidates) {
+          triedAny = true;
+          const output = yield* invokeCandidate(specweave);
+          if (Option.isNone(output)) continue;
+          const result = output.value;
+          if (result.timedOut) {
+            return {
+              exitCode: 124,
+              stdout: result.stdout,
+              stderr: "specweave command timed out.",
+            };
+          }
+          const formatted = {
+            exitCode: result.code ?? 1,
+            stdout: result.stdout,
+            stderr: result.stderr,
+          };
+          if (formatted.exitCode === 0) {
+            return formatted;
+          }
+          // Commander exits before running any handler on unknown command/option,
+          // so trying a newer distinct candidate binary has zero side effects.
+          const combined = `${formatted.stderr}\n${formatted.stdout}`;
+          if (/unknown (?:command|option)/i.test(combined)) {
+            firstUnsupported ??= formatted;
+            continue;
+          }
+          return formatted;
+        }
+        return null;
+      });
+
+    // Try candidates in search order first; only probe `npm prefix -g` lazily
+    // when nothing in searchDirs exists or every candidate rejected the command.
+    const primaryCandidates = yield* collectCandidates(searchDirs);
+    const primaryResult = yield* tryBatch(primaryCandidates);
+    if (primaryResult !== null) return primaryResult;
+
+    const npmBin = yield* npmGlobalBin(searchDirs, pathExt);
+    if (npmBin !== null && !searchDirs.includes(npmBin)) {
+      const extraCandidates = yield* collectCandidates([npmBin]);
+      const extraResult = yield* tryBatch(extraCandidates);
+      if (extraResult !== null) return extraResult;
+    }
+
+    if (firstUnsupported !== null) return firstUnsupported;
+    if (!triedAny) {
+      return {
+        exitCode: 127,
+        stdout: "",
+        stderr: specweaveUnavailableDetail(platform),
+      };
+    }
+    return {
+      exitCode: 127,
+      stdout: "",
+      stderr: "specweave command could not be started.",
+    };
+  });
+
   // The reason reaches the person once, in the app; the log keeps it for later.
   const setUp: SpecweaveSetup["Service"]["setUp"] = (cwd, options) =>
     run(cwd, options).pipe(
@@ -422,7 +554,7 @@ const make = Effect.gen(function* () {
       ),
     );
 
-  return SpecweaveSetup.of({ setUp });
+  return SpecweaveSetup.of({ setUp, runCli });
 });
 
 export const layer = Layer.effect(SpecweaveSetup, make);

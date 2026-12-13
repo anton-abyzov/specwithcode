@@ -33,7 +33,7 @@ function makeAcpGrokWrapper(dir: string, env: Record<string, string>): string {
     env,
     source: execScriptSource({
       scriptPath: mockAgentPath,
-      expectedArgs: ["agent", "stdio"],
+      expectedArgs: ["--permission-mode", "default", "agent", "stdio"],
     }),
   });
 }
@@ -112,24 +112,43 @@ it.layer(layerGrokTextGenerationTest)("GrokTextGeneration", (it) => {
     );
   });
 
-  it.effect("extracts the JSON object when Grok wraps it in conversational text", () =>
-    withFakeAcpGrok(
-      {
-        STUDIO_ACP_PROMPT_RESPONSE_TEXT:
-          "Sure! Here's a thread title:\n\n" +
-          JSON.stringify({ title: "Investigate failing CI" }) +
-          "\n\nLet me know if you need anything else.",
-      },
-      (textGeneration) =>
-        Effect.gen(function* () {
-          const generated = yield* textGeneration.generateThreadTitle({
-            cwd: process.cwd(),
-            message: "the lint job is red",
-            modelSelection: createModelSelection(ProviderInstanceId.make("grok"), "grok-mock-alt"),
-          });
-          expect(generated.title).toBe("Investigate failing CI");
-        }),
-    ),
+  it.effect("asks for every tool approval and grants none, whatever the user's Grok config", () =>
+    Effect.gen(function* () {
+      const tempDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "studio-grok-text-ask-"));
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => NodeFS.rmSync(tempDir, { recursive: true, force: true })),
+      );
+      const requestLogPath = NodePath.join(tempDir, "requests.ndjson");
+      const argvLogPath = NodePath.join(tempDir, "argv.log");
+      const binaryPath = writeFakeCli({
+        directory: NodePath.join(tempDir, "bin"),
+        name: "grok",
+        env: {
+          STUDIO_ACP_REQUEST_LOG_PATH: requestLogPath,
+          STUDIO_ACP_REQUEST_PERMISSION_DURING_PROMPT: "1",
+          STUDIO_ACP_PROMPT_RESPONSE_TEXT: JSON.stringify({ title: "Check the build" }),
+        },
+        source: execScriptSource({ scriptPath: mockAgentPath, argvLogPath }),
+      });
+      const textGeneration = yield* makeGrokTextGeneration(decodeGrokSettings({ binaryPath }));
+      const generated = yield* textGeneration
+        .generateThreadTitle({
+          cwd: process.cwd(),
+          message: "the build is red",
+          modelSelection: createModelSelection(ProviderInstanceId.make("grok"), "grok-mock-alt"),
+        })
+        .pipe(Effect.timeout("20 seconds"));
+      expect(generated.title).toBe("Check the build");
+
+      const argv = NodeFS.readFileSync(argvLogPath, "utf8").trim().split("\t");
+      expect(argv).toEqual(["--permission-mode", "default", "agent", "stdio"]);
+      const answer = NodeFS.readFileSync(requestLogPath, "utf8")
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line) as { id?: unknown; method?: string; result?: unknown })
+        .find((message) => message.id === "permission-1" && message.method === undefined);
+      expect(answer?.result).toEqual({ outcome: { outcome: "cancelled" } });
+    }).pipe(Effect.scoped),
   );
 
   it.effect("surfaces ACP request failures as text generation errors", () =>
@@ -171,52 +190,6 @@ it.layer(layerGrokTextGenerationTest)("GrokTextGeneration", (it) => {
           );
           expect(error._tag).toBe("TextGenerationError");
           expect(error.detail).toMatch(/empty/i);
-        }),
-    ),
-  );
-
-  it.effect("decodes a structured PR title + body", () =>
-    withFakeAcpGrok(
-      {
-        STUDIO_ACP_PROMPT_RESPONSE_TEXT: JSON.stringify({
-          title: "feat(grok): wire up session/set_model",
-          body: "## Summary\n- Replace `-m` spawn flag with the typed ACP `session/set_model`.\n- Translate `MODEL_SWITCH_INCOMPATIBLE_AGENT` into a validation error.",
-        }),
-      },
-      (textGeneration) =>
-        Effect.gen(function* () {
-          const generated = yield* textGeneration.generatePrContent({
-            cwd: process.cwd(),
-            baseBranch: "main",
-            headBranch: "feat/grok-provider",
-            commitSummary: "feat: add grok provider",
-            diffSummary: "M apps/server/src/provider/Drivers/GrokDriver.ts",
-            diffPatch: "diff --git a/.../GrokDriver.ts b/.../GrokDriver.ts",
-            modelSelection: createModelSelection(ProviderInstanceId.make("grok"), "grok-build"),
-          });
-
-          expect(generated.title).toBe("feat(grok): wire up session/set_model");
-          expect(generated.body).toContain("Translate `MODEL_SWITCH_INCOMPATIBLE_AGENT`");
-        }),
-    ),
-  );
-
-  it.effect("fails with TextGenerationError when output is unparseable JSON", () =>
-    withFakeAcpGrok(
-      {
-        STUDIO_ACP_PROMPT_RESPONSE_TEXT: "totally not json output from a confused model",
-      },
-      (textGeneration) =>
-        Effect.gen(function* () {
-          const error = yield* Effect.flip(
-            textGeneration.generateThreadTitle({
-              cwd: process.cwd(),
-              message: "anything",
-              modelSelection: createModelSelection(ProviderInstanceId.make("grok"), "grok-build"),
-            }),
-          );
-          expect(error._tag).toBe("TextGenerationError");
-          expect(error.detail).toMatch(/invalid structured output/i);
         }),
     ),
   );

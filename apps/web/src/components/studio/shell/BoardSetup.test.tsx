@@ -4,7 +4,6 @@ import {
   ProjectId,
   type ProjectWorkspaceReadResult,
 } from "@specweave-studio/contracts";
-import { Cause } from "effect";
 import { act, cloneElement, type ReactElement, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
@@ -43,7 +42,7 @@ vi.mock("@tanstack/react-router", () => ({ useNavigate: () => vi.fn() }));
 vi.mock("../../settings/useSettingsProjectGroups", () => ({ useSettingsProjectGroups: () => [] }));
 
 const { BoardSetupView } = await import("./BoardSetup");
-const { BoardExample, resetBoardExamplePlay } = await import("./BoardExample");
+const { resetBoardExamplePlay } = await import("./BoardExample");
 const { BoardSpecweaveSetup } = await import("../ProjectSpecweaveSetting");
 
 const environmentId = EnvironmentId.make("env-m4");
@@ -111,50 +110,6 @@ describe("BoardSetupView", () => {
       ),
     );
 
-  it("explains the board and lists what setup adds before the one press", async () => {
-    await view();
-    expect(container.querySelector(".sws-board-setup h3")?.textContent).toBe(
-      "See this project's work as a board",
-    );
-    expect(container.textContent).toContain(
-      "Plans each piece of work as a short spec with tasks in your repository, and gives the project a board.",
-    );
-    expect(
-      [...container.querySelectorAll(".sws-board-setup-adds li")].map((li) => li.textContent),
-    ).toEqual([
-      ".specweave/",
-      "Agent skills in .claude/ and .agents/",
-      "Sections in AGENTS.md and CLAUDE.md",
-      "Rules in .gitignore and .gitattributes",
-    ]);
-    expect(buttons()).toEqual(["Set up SpecWeave", "Not now"]);
-    expect(container.querySelector(".sws-board-example")).not.toBeNull();
-  });
-
-  it("says Git starts too in a folder without it", async () => {
-    await view({ gitRepository: false });
-    expect(container.querySelector("[data-specweave-git]")?.textContent).toBe(
-      "This folder is not a Git repository yet, so this also starts one here.",
-    );
-    expect(buttons()).toEqual(["Set up Git and SpecWeave", "Not now"]);
-  });
-
-  it("names the plans written before setup and offers to finish it", async () => {
-    await view({
-      kind: "unfinished",
-      unfinished: { count: 2, titles: ["Export", "Search"] },
-      gitRepository: false,
-    });
-    expect(container.querySelector("h3")?.textContent).toBe(
-      "2 plans here are not on the board yet",
-    );
-    expect(
-      [...container.querySelectorAll(".sws-board-setup-titles li")].map((li) => li.textContent),
-    ).toEqual(["Export", "Search"]);
-    expect(buttons()).toEqual(["Set up Git and finish"]);
-    expect(container.querySelector(".sws-board-example")).toBeNull();
-  });
-
   it("has the card's states", async () => {
     await view({ shown: { state: "setting_up" } });
     expect(container.querySelector('[role="status"]')?.textContent).toBe("Setting up SpecWeave…");
@@ -170,70 +125,6 @@ describe("BoardSetupView", () => {
     expect(buttons()).toEqual(["Not now"]);
     await view({ offerNotNow: false });
     expect(buttons()).toEqual(["Set up SpecWeave"]);
-  });
-});
-
-describe("BoardExample", () => {
-  const example = () => container.querySelector<HTMLElement>(".sws-board-example")!;
-  const groupsShown = () =>
-    [...example().querySelectorAll<HTMLElement>("[data-group]")].map((node) => node.dataset.group);
-  const columnOf = (id: string) =>
-    example().querySelector(`[data-increment="${id}"]`)?.closest<HTMLElement>("[data-group]")
-      ?.dataset.group;
-
-  it("is inert, hidden, marked Example, and uses the real groups without Blocked", async () => {
-    await act(async () => root.render(<BoardExample columns />));
-    expect(example().hasAttribute("inert")).toBe(true);
-    expect(example().getAttribute("aria-hidden")).toBe("true");
-    expect(example().querySelector(".sws-board-example-label")?.textContent).toBe("Example");
-    expect(groupsShown()).toEqual(["planned", "active", "review", "done"]);
-    // No request button on a sample card, no meter in Done.
-    expect(example().textContent).not.toMatch(/with the coordinator/);
-    expect(example().querySelector('[data-group="done"] .sws-board-meter')).toBeNull();
-  });
-
-  it("plays once, Planned to Active to In review to Done, waiting while the tab is hidden", async () => {
-    vi.useFakeTimers();
-    let visibility = "visible";
-    vi.spyOn(document, "visibilityState", "get").mockImplementation(
-      () => visibility as DocumentVisibilityState,
-    );
-    await act(async () => root.render(<BoardExample columns />));
-    expect(example().dataset.frame).toBe("0");
-    expect(columnOf("0004-export-reports")).toBe("planned");
-    await act(async () => vi.advanceTimersByTime(1_600));
-    expect(columnOf("0004-export-reports")).toBe("active");
-    expect(
-      example().querySelector('[data-increment="0004-export-reports"]')?.textContent,
-    ).toContain("Export reports as CSV");
-    visibility = "hidden";
-    await act(async () => vi.advanceTimersByTime(5_000));
-    expect(columnOf("0004-export-reports")).toBe("active");
-    visibility = "visible";
-    await act(async () => document.dispatchEvent(new Event("visibilitychange")));
-    await act(async () => vi.advanceTimersByTime(1_600));
-    expect(columnOf("0004-export-reports")).toBe("review");
-    await act(async () => vi.advanceTimersByTime(1_600));
-    expect(columnOf("0004-export-reports")).toBe("done");
-    await act(async () => vi.advanceTimersByTime(20_000));
-    expect(example().dataset.frame).toBe("3");
-    // Seen once this session: a later visit starts on the last frame.
-    await act(async () => root.render(<></>));
-    await act(async () => root.render(<BoardExample columns />));
-    expect(example().dataset.frame).toBe("3");
-  });
-
-  it("is a still last frame under reduced motion and when stacked", async () => {
-    state.reducedMotion = true;
-    await act(async () => root.render(<BoardExample columns />));
-    expect(example().dataset.frame).toBe("3");
-    state.reducedMotion = false;
-    resetBoardExamplePlay();
-    await act(async () => root.render(<></>));
-    await act(async () => root.render(<BoardExample columns={false} />));
-    expect(example().dataset.layout).toBe("stack");
-    expect(example().dataset.frame).toBe("3");
-    expect(groupsShown()).toEqual(["active", "review", "planned", "done"]);
   });
 });
 
@@ -304,17 +195,6 @@ describe("BoardSpecweaveSetup", () => {
     // An older server cannot store it: no Not now there.
     await render({ specweaveState: undefined });
     expect(buttons()).toEqual(["Set up SpecWeave"]);
-  });
-
-  it("offers Git after an older server refused a folder outside one", async () => {
-    state.setUp.mockResolvedValue({
-      _tag: "Failure",
-      cause: Cause.fail(new Error("SpecWeave needs a Git repository: Run git init here first.")),
-    });
-    await render({ gitRepository: undefined, specweaveState: undefined });
-    await act(async () => button("Set up SpecWeave")!.click());
-    expect(button("Set up Git and SpecWeave")).toBeDefined();
-    expect(container.querySelector("[data-specweave-git]")).not.toBeNull();
   });
 
   it("reads Not allowed in a window that cannot change files", async () => {

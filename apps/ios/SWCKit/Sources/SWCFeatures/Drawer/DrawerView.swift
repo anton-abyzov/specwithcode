@@ -2,15 +2,13 @@ import SwiftUI
 import SWCSync
 import Weave
 
-/// The side drawer: Percy, projects, recent threads, machines, settings and a
+/// The side drawer: Persi, projects, recent threads, machines, settings and a
 /// new chat button.
 struct DrawerView: View {
   @Environment(AppModel.self) private var model
   @Environment(AppRouter.self) private var router
-  @State private var showAllProjects = false
-  @State private var showAllRecents = false
-  @State private var showAutomated = false
-  @State private var showArchived = false
+  @State private var scrollPosition = ScrollPosition(edge: .top)
+  @State private var awaitingScrollLayout = true
   @State private var settingUpAide = false
 
   private static let collapsedProjectCount = 6
@@ -33,6 +31,23 @@ struct DrawerView: View {
           .padding(.bottom, 112)
         }
         .scrollIndicators(.hidden)
+        // Opening the drawer again shows the list where it was left.
+        .scrollPosition($scrollPosition)
+        .onScrollGeometryChange(for: CGFloat?.self, of: { geometry in
+          guard geometry.containerSize.height > 0, geometry.contentSize.height > 0 else { return nil }
+          return max(0, geometry.contentOffset.y + geometry.contentInsets.top)
+        }) { _, offset in
+          guard let offset else { return }
+          if awaitingScrollLayout {
+            awaitingScrollLayout = false
+            if router.drawerScrollOffset > 0 {
+              scrollPosition.scrollTo(y: router.drawerScrollOffset)
+              return
+            }
+          }
+          router.drawerScrollOffset = offset
+        }
+        .onDisappear { awaitingScrollLayout = true }
         .overlay(alignment: .bottom) { bottomBar }
       }
     }
@@ -45,11 +60,7 @@ struct DrawerView: View {
     HStack(spacing: WeaveSpacing.s2) {
       WeaveLogo(size: 30)
         .accessibilityHidden(true)
-      Text("SpecWithCode")
-        .weaveFont(.title, weight: .bold)
-        .foregroundStyle(Color.weave.ink)
-        .lineLimit(1)
-        .minimumScaleFactor(0.7)
+      PersiWordmark(height: 22)
         .accessibilityAddTraits(.isHeader)
       Spacer(minLength: 0)
       if !router.isDrawerSearching {
@@ -63,21 +74,21 @@ struct DrawerView: View {
     .padding(.bottom, WeaveSpacing.s2)
   }
 
-  // MARK: Percy
+  // MARK: Persi
 
   @ViewBuilder private var aideRow: some View {
-    // Percy stays hidden, set-up offer included, until its switch is on.
+    // Persi stays hidden, set-up offer included, until its switch is on.
     if !model.aideEnabled {
       EmptyView()
     } else if let aide = model.aide, !aide.archived {
-      // One row per machine's Percy, the home one first; each keeps its own chats.
+      // One row for the Persi machines linked, then one per assistant that is not linked.
       ForEach(model.aideSeats.isEmpty ? [aide] : model.aideSeats, id: \.ref) { seat in
         aideSeatRow(seat)
       }
     } else if model.allMachinesLoaded {
-      // Only once every machine has answered: an offline one may hold Percy.
-      WeaveRow("Set up Percy", subtitle: "Your personal assistant", action: setUpAide) {
-        ProjectAvatar(icon: .lucide(name: "concierge-bell", tint: "violet"), title: "Percy", size: 24, style: .plain)
+      // Only once every machine has answered: an offline one may hold Persi.
+      WeaveRow("Set up Persi", subtitle: "Your personal assistant", action: setUpAide) {
+        ProjectAvatar(icon: .lucide(name: "concierge-bell", tint: "violet"), title: "Persi", size: 24, style: .plain)
           .frame(width: 28)
           .accessibilityHidden(true)
       } trailing: {
@@ -93,11 +104,11 @@ struct DrawerView: View {
       .disabled(settingUpAide)
     } else if !model.machines.isEmpty, !model.isLoading, model.aide == nil {
       HStack(spacing: WeaveSpacing.s3) {
-        ProjectAvatar(icon: .lucide(name: "concierge-bell", tint: "violet"), title: "Percy", size: 24, style: .plain)
+        ProjectAvatar(icon: .lucide(name: "concierge-bell", tint: "violet"), title: "Persi", size: 24, style: .plain)
           .frame(width: 28)
           .opacity(0.5)
           .accessibilityHidden(true)
-        Text("Percy appears when your machines reconnect")
+        Text("Persi appears when your machines reconnect")
           .weaveFont(.callout)
           .foregroundStyle(Color.weave.muted)
           .frame(maxWidth: .infinity, alignment: .leading)
@@ -109,8 +120,20 @@ struct DrawerView: View {
   }
 
   private func aideSeatRow(_ seat: ProjectSummary) -> some View {
+    // Its row opens the seat the phone talks to, on whichever seat the chat was.
     let target = ChatTarget.aide(seat.ref)
-    return WeaveRow("Percy", subtitle: seat.machineLabel.isEmpty ? nil : seat.machineLabel, titleLineLimit: 1, action: { router.open(target) }) {
+    return HStack(spacing: 0) {
+      aideSeatLink(seat, target: target)
+      // The Talk button sits beside the row, never inside its button, and
+      // only on the Persi that voice talks to (the phone's own Persi).
+      if seat.ref == model.aide?.ref {
+        talkButton.padding(.trailing, WeaveSpacing.s2)
+      }
+    }
+  }
+
+  private func aideSeatLink(_ seat: ProjectSummary, target: ChatTarget) -> some View {
+    WeaveRow(seat.aideRowTitle, subtitle: seat.aideRowSubtitle, titleLineLimit: 1, action: { router.open(target) }) {
       ProjectAvatar(icon: seat.icon.avatarIcon, title: seat.title, size: 24, style: .plain)
         .frame(width: 28)
         .accessibilityHidden(true)
@@ -119,7 +142,27 @@ struct DrawerView: View {
     }
     .accessibilityValue(ProjectStatusGlyphs.spoken(seat))
     .accessibilityIdentifier("drawer.percy.\(seat.ref.environmentId)")
-    .drawerSelection(isSelected(target))
+    .drawerSelection(router.main.path.isEmpty && router.showsAide(seat, in: model))
+  }
+
+  /// Talk to Persi by voice (1690). Its value is the turn's phase, spoken by VoiceOver.
+  private var talkButton: some View {
+    let talk = VoiceTalk.shared
+    let active = talk.isRunning
+    return Button {
+      Task { await talk.talk(model: model) }
+    } label: {
+      Image(systemName: active ? "waveform" : "mic")
+        .font(.system(size: 15, weight: .medium))
+        .foregroundStyle(active ? Color.weave.iris : Color.weave.muted)
+        .symbolEffect(.variableColor.iterative, isActive: active && talk.phase == .listening)
+        .frame(width: 32, height: 32)
+        .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .accessibilityLabel("Talk to Persi")
+    .accessibilityValue(active ? talk.phase.label : "")
+    .accessibilityIdentifier("drawer.percy.talk")
   }
 
   private func setUpAide() {
@@ -143,31 +186,31 @@ struct DrawerView: View {
     let archived = model.archivedProjects
     if !projects.isEmpty || !automated.isEmpty || !archived.isEmpty {
       DrawerSectionLabel("Projects")
-      let visible = showAllProjects ? projects : Array(projects.prefix(Self.collapsedProjectCount))
+      let visible = router.drawerFolds.allProjects ? projects : Array(projects.prefix(Self.collapsedProjectCount))
       let shared = Self.sharedTitles(projects + automated + archived)
-      ForEach(visible) { project in projectRow(project, shared: shared) }
+      ForEach(visible, id: \.rowKey) { project in projectRow(project, shared: shared) }
       if projects.count > Self.collapsedProjectCount {
-        foldButton(showAllProjects ? "Show less" : "Show all \(projects.count)", open: showAllProjects) {
-          showAllProjects.toggle()
+        foldButton(router.drawerFolds.allProjects ? "Show less" : "Show all \(projects.count)", open: router.drawerFolds.allProjects) {
+          router.drawerFolds.allProjects.toggle()
         }
       }
       if !automated.isEmpty {
         // Checks and agents make these for themselves; they stay folded until asked for.
-        let open = showAutomated || automated.contains { isSelected(.project($0.ref)) }
+        let open = router.drawerFolds.automated || automated.contains { isSelected(.project($0.ref)) }
         foldButton(open ? "Hide automated" : "Automated (\(automated.count))", open: open) {
-          showAutomated = !open
+          router.drawerFolds.automated = !open
         }
         if open {
-          ForEach(automated) { project in projectRow(project, shared: shared) }
+          ForEach(automated, id: \.rowKey) { project in projectRow(project, shared: shared) }
         }
       }
       if !archived.isEmpty {
-        let open = showArchived || archived.contains { isSelected(.project($0.ref)) }
+        let open = router.drawerFolds.archived || archived.contains { isSelected(.project($0.ref)) }
         foldButton(open ? "Hide archived" : "Archived (\(archived.count))", open: open) {
-          showArchived = !open
+          router.drawerFolds.archived = !open
         }
         if open {
-          ForEach(archived) { project in projectRow(project, shared: shared) }
+          ForEach(archived, id: \.rowKey) { project in projectRow(project, shared: shared) }
         }
       }
     }
@@ -181,7 +224,10 @@ struct DrawerView: View {
     let subtitle = machines.isEmpty
       ? (shared.contains(project.title.lowercased()) ? project.machineLabel : nil)
       : machines.map(\.name).joined(separator: " · ")
-    return WeaveRow(project.title, subtitle: subtitle, titleLineLimit: 1, subtitleLineLimit: machines.count > 1 ? 2 : 1, action: { router.open(target) }) {
+    let styled = machines.isEmpty
+      ? MachineMark.text(project.machineLabel, model.machineColors[project.ref.environmentId])
+      : MachineMark.joined(machines.map { MachineMark.text($0.name, $0.color) })
+    return WeaveRow(project.title, subtitle: subtitle, styledSubtitle: styled, titleLineLimit: 1, subtitleLineLimit: machines.count > 1 ? 2 : 1, action: { router.open(target) }) {
       ProjectAvatar(icon: project.icon.avatarIcon, title: project.title, size: 24, style: .plain)
         .frame(width: 28)
         .accessibilityHidden(true)
@@ -223,7 +269,7 @@ struct DrawerView: View {
 
   @ViewBuilder private var recentsSection: some View {
     let grouped = RecentChatGroups(model.recentThreads)
-    let visible = Set((showAllRecents ? grouped.groups.flatMap(\.threads) : Array(grouped.groups.flatMap(\.threads).prefix(Self.recentCount))).map(\.ref))
+    let visible = Set((router.drawerFolds.allRecents ? grouped.groups.flatMap(\.threads) : Array(grouped.groups.flatMap(\.threads).prefix(Self.recentCount))).map(\.ref))
     if !grouped.groups.isEmpty {
       DrawerSectionLabel("Recents", detail: model.staleMachines.isEmpty ? nil : "Updating")
       ForEach(grouped.groups, id: \.label) { group in
@@ -233,7 +279,7 @@ struct DrawerView: View {
             .padding(.horizontal, WeaveSpacing.s4)
           ForEach(rows) { thread in
             let target = ChatTarget.thread(thread.ref)
-            WeaveRow(thread.title, subtitle: (thread.accessWaitLine ?? thread.identity.label) + "\n" + thread.placement.subtitle(), titleLineLimit: 1, subtitleLineLimit: 3, action: { router.open(target) }) {
+            WeaveRow(thread.title, subtitle: (thread.accessWaitLine ?? thread.identity.label) + "\n" + thread.placement.subtitle(), styledSubtitle: MachineMark.joined([Text(thread.accessWaitLine ?? thread.identity.label), MachineMark.subtitle(thread.placement)], separator: "\n"), titleLineLimit: 1, subtitleLineLimit: 3, action: { router.open(target) }) {
               ThreadIdentityMarks(identity: thread.identity)
             } trailing: {
               RecentThreadGlyph(thread: thread)
@@ -245,7 +291,7 @@ struct DrawerView: View {
         }
       }
       if model.recentThreads.count > Self.recentCount {
-        foldButton(showAllRecents ? "Show fewer chats" : "Show all \(model.recentThreads.count) chats", open: showAllRecents) { showAllRecents.toggle() }
+        foldButton(router.drawerFolds.allRecents ? "Show fewer chats" : "Show all \(model.recentThreads.count) chats", open: router.drawerFolds.allRecents) { router.drawerFolds.allRecents.toggle() }
       }
     }
   }
@@ -380,6 +426,8 @@ struct ProjectStatusGlyphs: View {
     if project.hasUnread { parts.append("Unread") }
     if project.paused { parts.append("Paused") }
     if project.showsMachineOffline { parts.append("\(project.machineLabel) offline") }
+    // A linked Persi's row names no machine, so speech says which seats are away.
+    parts += project.aideOfflineLines.isEmpty || project.showsMachineOffline ? [] : project.members.filter(\.showsMachineOffline).map { "\($0.machineLabel) offline" }
     return parts.joined(separator: ", ")
   }
 }
@@ -390,8 +438,8 @@ struct RecentThreadGlyph: View {
 
   var body: some View {
     HStack(spacing: WeaveSpacing.s2) {
-      if thread.isUnread, thread.activity == .idle || thread.isUnknown { UnreadDot() }
-      switch thread.isUnknown ? .idle : thread.activity {
+      if thread.isUnread, thread.displayActivity == .idle { UnreadDot() }
+      switch thread.displayActivity {
       case .needsYou where thread.asksForAccess:
         Image(systemName: "hand.raised")
           .font(.system(size: 14, weight: .medium))
@@ -411,7 +459,7 @@ struct RecentThreadGlyph: View {
 
   static func symbol(for thread: ThreadSummary) -> String {
     if thread.isUnknown { return "questionmark.circle" }
-    return switch thread.activity {
+    return switch thread.displayActivity {
     case .needsYou: "hand.raised"
     case .working: "ellipsis.bubble"
     case .failed: "exclamationmark.bubble"
@@ -420,11 +468,11 @@ struct RecentThreadGlyph: View {
   }
 
   static func tint(for thread: ThreadSummary) -> Color? {
-    thread.activity == .idle || thread.isUnknown ? Color.weave.muted : Color.weave.ink
+    thread.displayActivity == .idle ? Color.weave.muted : Color.weave.ink
   }
 
   static func spoken(_ thread: ThreadSummary) -> String {
-    var parts = [thread.isUnknown ? "Unknown" : thread.activity.label]
+    var parts = [thread.isResolved ? "Resolved" : thread.isUnknown ? "Unknown" : thread.displayActivity.label]
     if let wait = thread.accessWaitLine { parts.append(wait) }
     parts.append(ProjectOverviewView.spokenPlacement(thread.placement))
     if let project = thread.projectTitle { parts.append(project) }
@@ -446,5 +494,17 @@ extension View {
         }
       }
       .accessibilityAddTraits(isSelected ? .isSelected : [])
+  }
+}
+
+extension ProjectSummary {
+  /// A project row's identity in a list. A project on several machines is
+  /// shown through one copy, and that copy changes as machines connect and
+  /// threads update; keyed by it, the row was removed and inserted again under
+  /// the person scrolling. The linked project's id stays the same while
+  /// copies load; without one, the set of its copies does.
+  var rowKey: AnyHashable {
+    if let logicalProjectId { return AnyHashable("logical:\(logicalProjectId)") }
+    return members.isEmpty ? AnyHashable(ref) : AnyHashable(Set(members.map(\.ref)))
   }
 }

@@ -12,6 +12,7 @@ import { studioOrchestrationInstructionsForRole } from "../../provider/StudioOrc
 import {
   STUDIO_CONCISE_RESPONSE_STYLE_INSTRUCTIONS,
   STUDIO_DETAILED_RESPONSE_STYLE_INSTRUCTIONS,
+  STUDIO_CLOUD_RESOURCES_INSTRUCTIONS,
   STUDIO_HEADLESS_INSTRUCTIONS,
   STUDIO_MEDIA_INSTRUCTIONS,
 } from "../../provider/RuntimeInstructions.ts";
@@ -21,8 +22,15 @@ export const PI_STUDIO_MCP_EXTENSION_FILENAME = "pi-studio-mcp-extension.ts";
 export const STUDIO_MCP_URL_ENV = "STUDIO_MCP_URL";
 export const STUDIO_MCP_BEARER_ENV = "STUDIO_MCP_BEARER_TOKEN";
 export const STUDIO_PI_RUNTIME_MODE_ENV = "STUDIO_PI_RUNTIME_MODE";
-/** The response style chosen for this session: "concise" (default) or "detailed". */
+/** The response style this session started with: "concise" (default) or "detailed". */
 export const STUDIO_PI_RESPONSE_STYLE_ENV = "STUDIO_PI_RESPONSE_STYLE";
+/**
+ * Name of the extension command that gives the running process another response
+ * style. The adapter sends it between turns, before a prompt whose style differs;
+ * it runs at once and starts no agent. The name is random per process, so no chat
+ * message can call it.
+ */
+export const STUDIO_PI_RESPONSE_STYLE_COMMAND_ENV = "STUDIO_PI_RESPONSE_STYLE_COMMAND";
 /**
  * When to consult the advisor (`runtimePolicy.advisorGuidance`). Set only while
  * the thread's advisor is on and the studio-code server is wired; the
@@ -50,10 +58,12 @@ const ORCHESTRATION_INSTRUCTIONS = ${JSON.stringify(studioOrchestrationInstructi
 const COORDINATOR_ORCHESTRATION_INSTRUCTIONS = ${JSON.stringify(studioOrchestrationInstructionsForRole(true).trim())};
 const COORDINATOR_ENV = ${JSON.stringify(STUDIO_PI_COORDINATOR_ENV)};
 const RESPONSE_STYLE_ENV = ${JSON.stringify(STUDIO_PI_RESPONSE_STYLE_ENV)};
+const RESPONSE_STYLE_COMMAND_ENV = ${JSON.stringify(STUDIO_PI_RESPONSE_STYLE_COMMAND_ENV)};
 const ADVISOR_GUIDANCE_ENV = ${JSON.stringify(STUDIO_PI_ADVISOR_GUIDANCE_ENV)};
 const CONCISE_RESPONSE_STYLE = ${JSON.stringify(STUDIO_CONCISE_RESPONSE_STYLE_INSTRUCTIONS)};
 const DETAILED_RESPONSE_STYLE = ${JSON.stringify(STUDIO_DETAILED_RESPONSE_STYLE_INSTRUCTIONS)};
 const HEADLESS_INSTRUCTIONS = ${JSON.stringify(STUDIO_HEADLESS_INSTRUCTIONS)};
+const CLOUD_RESOURCES_INSTRUCTIONS = ${JSON.stringify(STUDIO_CLOUD_RESOURCES_INSTRUCTIONS)};
 const MEDIA_INSTRUCTIONS = ${JSON.stringify(STUDIO_MEDIA_INSTRUCTIONS)};
 const PROTOCOL = "2025-06-18";
 const READ_ONLY_TOOLS = new Set(["read", "grep", "find", "ls"]);
@@ -97,7 +107,7 @@ function responseStyleInstructions(): string {
   return env(RESPONSE_STYLE_ENV) === "detailed" ? DETAILED_RESPONSE_STYLE : CONCISE_RESPONSE_STYLE;
 }
 
-// SpecWithCode keys "Always allow this session" on this text, so a cut summary ends
+// Persi keys "Always allow this session" on this text, so a cut summary ends
 // with the full input's hash: calls that differ only past the cut get separate grants.
 function toolInputSummary(input: unknown): string {
   let text: string;
@@ -149,8 +159,8 @@ function formatMcpContent(result: unknown): string {
       if (part?.type === "text" && typeof part.text === "string") texts.push(part.text);
     }
   }
-  // Most SpecWithCode tools mirror structuredContent in a text block. Repeating it would
-  // leave SpecWithCode's own output parsing two JSON documents instead of one.
+  // Most Persi tools mirror structuredContent in a text block. Repeating it would
+  // leave Persi's own output parsing two JSON documents instead of one.
   if (record.structuredContent !== undefined) {
     const structured = JSON.stringify(record.structuredContent);
     if (!texts.includes(structured)) texts.push(structured);
@@ -272,7 +282,7 @@ export default async function studioMcpExtension(pi: ExtensionAPI) {
     if (changed) return replacement;
   });
 
-  // Pi deliberately leaves permission policy to extensions. SpecWithCode's injected
+  // Pi deliberately leaves permission policy to extensions. Persi's injected
   // bridge uses Pi's public blocking tool hook so the shared runtime modes
   // keep their normal meaning without replacing or shadowing Pi's runtime.
   pi.on("tool_call", async (event, ctx) => {
@@ -286,16 +296,27 @@ export default async function studioMcpExtension(pi: ExtensionAPI) {
       toolInputSummary(event.input),
     );
     if (!approved) {
-      return { block: true, reason: \`\${event.toolName} was declined in SpecWithCode.\` };
+      return { block: true, reason: \`\${event.toolName} was declined in Persi.\` };
     }
   });
+
+  // Kept in the environment so it outlives a session switch, which reloads extensions.
+  const responseStyleCommand = env(RESPONSE_STYLE_COMMAND_ENV);
+  if (responseStyleCommand !== undefined) {
+    pi.registerCommand(responseStyleCommand, {
+      description: "Set by Persi when the thread's reply style changes.",
+      handler: async (args) => {
+        process.env[RESPONSE_STYLE_ENV] = args.trim();
+      },
+    });
+  }
 
   const endpoint = env(URL_ENV);
   const token = env(TOKEN_ENV);
   const hasStudioMcp = endpoint !== undefined && token !== undefined;
 
-  // Deliver the response style, media and headless rules (always) and orchestration guidance (with the
-  // SpecWithCode MCP server) through pi's real system-prompt channel. Wrapping the
+  // Deliver the response style, media, headless and cloud-resource rules (always) and orchestration guidance (with the
+  // Persi MCP server) through pi's real system-prompt channel. Wrapping the
   // first user message instead would stop it from starting with "/" and
   // silently break slash-command expansion.
   pi.on("before_agent_start", (event) => ({
@@ -304,6 +325,7 @@ export default async function studioMcpExtension(pi: ExtensionAPI) {
       responseStyleInstructions(),
       MEDIA_INSTRUCTIONS,
       HEADLESS_INSTRUCTIONS,
+      CLOUD_RESOURCES_INSTRUCTIONS,
       ...(hasStudioMcp
         ? [
             env(COORDINATOR_ENV) === "1" ? COORDINATOR_ORCHESTRATION_INSTRUCTIONS : ORCHESTRATION_INSTRUCTIONS,
@@ -341,9 +363,6 @@ export default async function studioMcpExtension(pi: ExtensionAPI) {
           label: name,
           description,
           promptSnippet: description.split("\\n")[0] ?? name,
-          promptGuidelines: [
-            \`Use \${registeredName} from the studio-code MCP server when the user asks for SpecWithCode orchestration that this tool covers.\`,
-          ],
           parameters: jsonSchemaToTypebox(tool.inputSchema),
           async execute(_toolCallId, params, signal) {
             const result = await client.callTool(

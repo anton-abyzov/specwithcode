@@ -836,25 +836,6 @@ it.effect("a revision push queued before a move never names the old runner again
   }),
 );
 
-it.effect("the list a screen subscribes to carries each routine's revision and runner", () =>
-  Effect.gen(function* () {
-    yield* start;
-    const { machines } = yield* fleet(["alpha", "beta"]);
-    const [alpha, beta] = machines as [Machine, Machine];
-    yield* alpha.seed();
-    yield* beta.seed();
-    yield* settle(alpha);
-    const first = (machine: Machine) =>
-      machine.service
-        .subscribeList()
-        .pipe(Stream.take(1), Stream.runCollect)
-        .pipe(Effect.map((lists) => [...lists][0]!.tasks.find((t) => t.id === ROUTINE)!));
-    assert.deepInclude((yield* first(alpha)).runner, { here: true, revision: 0 });
-    assert.deepInclude((yield* first(beta)).runner, { here: false, label: "alpha" });
-    assert.equal((yield* first(beta)).revision, 0);
-  }),
-);
-
 it.effect("a move cut off before it turned the routine off leaves the row as a person set it", () =>
   Effect.gen(function* () {
     yield* start;

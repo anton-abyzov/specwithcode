@@ -723,6 +723,18 @@ describe("DesktopLocalService.discover", () => {
         assert.equal(moved.value.baseDir, discovery.service.baseDir);
         // Nothing moved: the address the home names is the one held.
         assert.isTrue(Option.isNone(yield* service.relocate(discovery.service)));
+        // Same address, but the app holds a process that has exited: a restart
+        // on the same port is followed to the process that serves it now.
+        const exited = {
+          ...discovery.service,
+          runtime: { ...discovery.service.runtime, pid: 999_999 },
+        };
+        const restarted = yield* service.relocate(exited);
+        assert.isTrue(Option.isSome(restarted));
+        if (Option.isSome(restarted)) {
+          assert.equal(restarted.value.runtime.pid, discovery.service.runtime.pid);
+          assert.equal(restarted.value.httpBaseUrl.origin, new URL(origin).origin);
+        }
         // Another environment at that address is never followed.
         const other = {
           ...attached,

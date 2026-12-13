@@ -105,28 +105,12 @@ it("offers Review once for a copy closed at its review, until used or reopened (
   offerCopyReview("m4:source", waiting);
   expect(toasts.added).toHaveLength(1);
   expect(toasts.added[0]!.options).toMatchObject({
-    title: "Copy Project from m4 to m5 is waiting for your review. Nothing is copied until you approve it.",
+    title:
+      "Copy Project from m4 to m5 is waiting for your review. Nothing is copied until you approve it.",
     actionProps: { children: "Review" },
   });
   closeCopyReviewToast("m4:source");
   expect(toasts.closed).toEqual(["toast-1"]);
   offerCopyReview("m4:source", waiting);
   expect(toasts.added).toHaveLength(2);
-});
-
-it("says only the step while the totals are not known yet", () => {
-  const measuring: CopyActivity = {
-    ...sending(0),
-    progress: {
-      ...sending(0).progress!,
-      phase: "measure",
-      step: "Measuring on m4",
-      fraction: null,
-      bytes: null,
-      files: null,
-      rateKey: null,
-    },
-  };
-  syncCopyToasts(new Map([["m4:source", measuring]]), new Map([["m4:source", watch]]));
-  expect(toasts.added[0]!.options).toMatchObject({ description: "Measuring on m4." });
 });

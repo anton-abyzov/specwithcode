@@ -123,6 +123,10 @@ export const project = {
   title: "Atlas Studio",
   workspaceRoot: "/scratch/atlas",
   defaultModelSelection: legacy !== null ? null : { instanceId: "codex", model: "Codex worker" },
+  // The project record says it is the assistant too, as a thread's own menu reads it.
+  ...(new URLSearchParams(window.location.search).has("personal")
+    ? { workspaceSettings: { kind: "personal" } }
+    : {}),
 };
 export const settings = {
   revision: 7,
@@ -237,7 +241,7 @@ export const ANSWER_TEXT = [
   "",
   "I checked it by rotating the key by hand with all three machines connected. None of them dropped, and the Threads pane stayed responsive the whole time. I also unplugged M3 from the network while the pane was open: it turned grey within five seconds and the rest of the list kept working, and plugging it back in brought it back without a restart.",
   "",
-  "Nothing needs you right now. If a machine still shows as offline after the next rotation tonight, restarting its SpecWithCode service will pick up a fresh token, and I would like to hear about it because it would mean the grace window is too short for that machine's heartbeat interval. The fix ships in the next build; until you update, the old behavior can come back after a rotation, and reconnecting the machine from Settings clears it the same way it did today.",
+  "Nothing needs you right now. If a machine still shows as offline after the next rotation tonight, restarting its Persi service will pick up a fresh token, and I would like to hear about it because it would mean the grace window is too short for that machine's heartbeat interval. The fix ships in the next build; until you update, the old behavior can come back after a rotation, and reconnecting the machine from Settings clears it the same way it did today.",
 ].join("\n");
 export const RELAY_TEXT = [
   "The review worker finished cycle 2 of 0973. Here is what it found:",

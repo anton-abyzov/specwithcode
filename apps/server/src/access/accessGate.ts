@@ -11,12 +11,9 @@ import {
 } from "@specweave-studio/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
 
-import { normalizeMachineNickname } from "@specweave-studio/shared/machineNicknames";
 import * as ComputerUseBroker from "../computerUse/ComputerUseBroker.ts";
-import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
-import * as ServerSettings from "../serverSettings.ts";
+import { thisMachineLabel } from "../environment/thisMachineLabel.ts";
 import type { McpInvocationScope } from "../mcp/McpInvocationContext.ts";
 import * as OrchestratorMcpService from "../mcp/OrchestratorMcpService.ts";
 import * as AccessRequests from "./AccessRequests.ts";
@@ -28,21 +25,22 @@ export const DEVICE_ACCESS_DETAIL = "See its screen, tap, type and install apps"
 export const IMPLICIT_ACCESS_TIMEOUT_MS = 5 * 60 * 1000;
 
 /**
- * What agents are told when they aim input at SpecWithCode: the access card
+ * What agents are told when they aim input at Persi: the access card
  * is answered there, so an agent that could click in it could allow itself.
  */
 export const SELF_CONTROL_REFUSAL =
-  "Agents cannot click or type in SpecWithCode itself, so they cannot answer their own access requests.";
+  "Agents cannot click or type in Persi itself, so they cannot answer their own access requests.";
 
 /**
- * Names the desktop app goes by: "SpecWithCode", stage builds such as
- * "SpecWithCode (Dev)" or "SpecWithCode (Nightly)", and older "SpecWeave
- * Studio" builds (see apps/desktop DesktopEnvironment and electron-launcher).
+ * Names the desktop app goes by: "Persi", stage builds such as "Persi
+ * (Nightly)", and the earlier "SpecWithCode" and "SpecWeave Studio" builds,
+ * which a machine still runs until it updates or the bundle renames itself
+ * (see apps/desktop DesktopEnvironment, macBundleName and electron-launcher).
  */
 const SELF_APP_NAME =
-  /^(specwithcode|specweave studio)(\s*\([^)]*\)|\s+(dev|nightly|alpha|beta|preview|desktop))?$/;
+  /^(persi|specwithcode|specweave studio)(\s*\([^)]*\)|\s+(dev|nightly|alpha|beta|preview|desktop))?$/;
 
-/** Whether an app name is SpecWithCode itself, in any of its builds. */
+/** Whether an app name is the app itself (Persi, under any name it has had), in any of its builds. */
 export function isSpecWithCodeApp(name: string): boolean {
   return SELF_APP_NAME.test(
     name
@@ -108,24 +106,8 @@ export const appSubject = (name: string) =>
     return onThisMachine(subject);
   });
 
-/**
- * This machine as the person knows it: their nickname for it, else its host
- * label. Read without adding a requirement; undefined where neither is known.
- */
-const thisMachineLabel = Effect.gen(function* () {
-  const environment = yield* Effect.serviceOption(ServerEnvironment.ServerEnvironment);
-  if (Option.isNone(environment)) return undefined;
-  const descriptor = yield* environment.value.getDescriptor;
-  const settings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
-  const read = Option.isSome(settings)
-    ? yield* settings.value.getSettings.pipe(Effect.option)
-    : Option.none();
-  const nickname = Option.isSome(read)
-    ? normalizeMachineNickname(read.value.machineNicknames?.[descriptor.environmentId]?.name ?? "")
-    : "";
-  const label = nickname || descriptor.label.trim();
-  return label === "" ? undefined : label;
-});
+/** This machine as the person knows it; its own module, so AccessRequests reads it without a cycle. */
+export { thisMachineLabel };
 
 /** The grant key of one device on one host. */
 export const deviceGrantKey = (hostId: string, deviceId: string) =>

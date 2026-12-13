@@ -222,7 +222,8 @@ export function useNewThreadHandler() {
       const resolveDefaultEnvMode = async (): Promise<DraftThreadEnvMode> => {
         const configured = projectSettings.settings.defaultThreadEnvMode;
         if (configured !== null) return configured;
-        if (project === undefined) return "local";
+        // A project with no folder has no project file and no checkout to branch from.
+        if (project === undefined || project.workspaceRoot === null) return "local";
         const projectFile = await readStudioProjectFile(
           project.environmentId,
           project.workspaceRoot,

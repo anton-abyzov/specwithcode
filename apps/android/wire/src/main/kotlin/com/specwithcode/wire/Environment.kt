@@ -1,6 +1,7 @@
 package com.specwithcode.wire
 
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -224,14 +225,125 @@ object ServerProviderSummarySerializer : ObjectSerializer<ServerProviderSummary>
     }
 }
 
-@Serializable
+@Serializable(with = ServerProviderModelSerializer::class)
 data class ServerProviderModel(
     val slug: String,
     val name: String,
     val aliases: List<String>? = null,
     val badge: String? = null,
     val isCustom: Boolean? = null,
+    /** The options the model takes, such as effort, Ultracode or fast mode, from `capabilities.optionDescriptors`. */
+    val optionDescriptors: List<ProviderOptionDescriptor> = emptyList(),
 )
+
+object ServerProviderModelSerializer : ObjectSerializer<ServerProviderModel>("ServerProviderModel") {
+    override fun JsonReader.read(): ServerProviderModel {
+        val capabilities = element("capabilities") as? JsonObject
+        return ServerProviderModel(
+            slug = string("slug"),
+            name = string("name"),
+            aliases = lenient("aliases"),
+            badge = lenient("badge"),
+            isCustom = lenient("isCustom"),
+            optionDescriptors = capabilities?.let {
+                try {
+                    JsonReader(it, json).lossyList("optionDescriptors", ProviderOptionDescriptorSerializer)
+                } catch (_: IllegalArgumentException) {
+                    null
+                }
+            } ?: emptyList(),
+        )
+    }
+
+    override fun JsonWriter.write(value: ServerProviderModel) {
+        put("slug", value.slug)
+        put("name", value.name)
+        put("aliases", value.aliases)
+        put("badge", value.badge)
+        put("isCustom", value.isCustom)
+        if (value.optionDescriptors.isNotEmpty()) {
+            members["capabilities"] = JsonWriter(json).apply {
+                put("optionDescriptors", value.optionDescriptors, ListSerializer(ProviderOptionDescriptorSerializer))
+            }.build()
+        }
+    }
+}
+
+/**
+ * One option a model takes, from its capabilities: a choice among values (effort, context
+ * window) or an on/off switch (Ultracode, fast mode).
+ */
+@Serializable(with = ProviderOptionDescriptorSerializer::class)
+data class ProviderOptionDescriptor(
+    val id: String,
+    val label: String,
+    val description: String? = null,
+    val kind: Kind,
+    /** The machine's value when the thread has not chosen one. */
+    val currentValue: ModelOption.Value? = null,
+) {
+    data class Choice(val id: String, val label: String, val description: String? = null, val isDefault: Boolean? = null)
+
+    sealed interface Kind {
+        data class Select(val choices: List<Choice>) : Kind
+        data object Toggle : Kind
+    }
+}
+
+object ProviderOptionDescriptorSerializer : ObjectSerializer<ProviderOptionDescriptor>("ProviderOptionDescriptor") {
+    private object ChoiceSerializer : ObjectSerializer<ProviderOptionDescriptor.Choice>("ProviderOptionChoice") {
+        override fun JsonReader.read() = ProviderOptionDescriptor.Choice(
+            id = string("id"),
+            label = string("label"),
+            description = lenient("description"),
+            isDefault = lenient("isDefault"),
+        )
+
+        override fun JsonWriter.write(value: ProviderOptionDescriptor.Choice) {
+            put("id", value.id)
+            put("label", value.label)
+            put("description", value.description)
+            put("isDefault", value.isDefault)
+        }
+    }
+
+    override fun JsonReader.read(): ProviderOptionDescriptor {
+        val id = string("id")
+        val label = string("label")
+        val description = lenient<String>("description")
+        return when (val type = string("type")) {
+            "select" -> ProviderOptionDescriptor(
+                id, label, description,
+                ProviderOptionDescriptor.Kind.Select(lossyList("options", ChoiceSerializer)),
+                lenient<String>("currentValue")?.let { ModelOption.Value.Text(it) },
+            )
+            "boolean" -> ProviderOptionDescriptor(
+                id, label, description,
+                ProviderOptionDescriptor.Kind.Toggle,
+                lenient<Boolean>("currentValue")?.let { ModelOption.Value.Flag(it) },
+            )
+            else -> throw WireDecodingException("Unknown option type $type")
+        }
+    }
+
+    override fun JsonWriter.write(value: ProviderOptionDescriptor) {
+        put("id", value.id)
+        put("label", value.label)
+        put("description", value.description)
+        when (val kind = value.kind) {
+            is ProviderOptionDescriptor.Kind.Select -> {
+                put("type", "select")
+                put("options", kind.choices, ListSerializer(ChoiceSerializer))
+            }
+            ProviderOptionDescriptor.Kind.Toggle -> put("type", "boolean")
+        }
+        when (val current = value.currentValue) {
+            is ModelOption.Value.Text -> put("currentValue", current.value)
+            is ModelOption.Value.Flag -> put("currentValue", current.value)
+            null -> Unit
+        }
+    }
+}
 
 /** Items of the `subscribeServerConfig` stream. Only the snapshot, settings and provider statuses are modelled. */
 @Serializable(with = ServerConfigStreamItemSerializer::class)

@@ -1,9 +1,11 @@
 import { renderRich } from "../../i18n/rich";
+import { useCloudPickerHints } from "../../cloud/useCloudPickerHints";
 import { useTx } from "../../i18n";
 import { scopeProjectRef } from "@specweave-studio/client-runtime/environment";
 import { isScratchProject } from "@specweave-studio/client-runtime/state/projects";
 import {
   AuthOrchestrationOperateScope,
+  AuthSettingsWriteScope,
   resolveEnvironmentMachineKind,
   type EnvironmentId,
 } from "@specweave-studio/contracts";
@@ -20,13 +22,14 @@ import {
   RotateCwIcon,
 } from "lucide-react";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { FeatureSlot, lazyFeature } from "../LazyFeature";
 
 import { useComposerDraftStore, type DraftId } from "~/composerDraftStore";
 import { environmentCatalog } from "~/connection/catalog";
 import { isThisMachineTarget } from "~/connection/desktopLocal";
 import { useScratchProject } from "~/hooks/useScratchProject";
 import { useAideEnabled, useClientSettings, useLegacySidebarEnabled } from "~/hooks/useSettings";
-import { PERSONAL_ASSISTANT_PER_MACHINE_LINE, visibleWithAide } from "~/studio/personalAssistant";
+import { PERSONAL_ASSISTANT_SHARED_LINE, visibleWithAide } from "~/studio/personalAssistant";
 import { useProjectCoordinatorHandoff } from "~/hooks/useProjectCoordinatorHandoff";
 import {
   deriveLogicalProjectKeyFromSettings,
@@ -69,11 +72,9 @@ import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import { machineShortCharsProps, useMachineNameFit } from "../machineNameFit";
 import { RenameMachineDialog } from "../settings/RenameMachineDialog";
 import { platformName } from "../settings/AccountJoinCard.logic";
-import { ProjectLinkDialog, type ProjectLinkTarget } from "../studio/ProjectLinkDialog";
+import type { ProjectLinkTarget } from "../studio/ProjectLinkDialog";
 import { cn } from "~/lib/utils";
 import { machineColorProps, useMachineIdentity } from "../../studio/machineIdentity";
-import { AddToMachineDialog } from "./AddToMachineDialog";
-import { DraftFolderCopy } from "./DraftFolderCopy";
 import { ComposerControl } from "./ComposerControl";
 import { composerFloatingLayerProps } from "./composerEventScope";
 import {
@@ -83,6 +84,17 @@ import {
   selectDraftMachineTarget,
   type DraftMachineTarget,
 } from "./draftMachineSelection";
+
+// Each opens from one menu choice; their code loads when it is picked.
+const AddToMachineDialog = lazyFeature(() =>
+  import("./AddToMachineDialog").then((module) => module.AddToMachineDialog),
+);
+const DraftFolderCopy = lazyFeature(() =>
+  import("./DraftFolderCopy").then((module) => module.DraftFolderCopy),
+);
+const ProjectLinkDialog = lazyFeature(() =>
+  import("../studio/ProjectLinkDialog").then((module) => module.ProjectLinkDialog),
+);
 
 interface Props {
   readonly draftId: DraftId;
@@ -101,7 +113,16 @@ export function DraftMachinePicker(props: Props) {
   const composer = useComposerDraftStore((store) => store.getComposerDraft(draftId));
   const { environments } = useEnvironments();
   const permitted = useEnvironmentsWithScope(environments, AuthOrchestrationOperateScope);
-  // A hidden personal assistant (Settings → General) is not offered as a destination.
+  const settingsWritable = useEnvironmentsWithScope(environments, AuthSettingsWriteScope);
+  const cloudHints = useCloudPickerHints(
+    environments.find(
+      (item) =>
+        isThisMachineTarget(item.entry) &&
+        settingsWritable.has(item.environmentId) &&
+        item.serverConfig?.environment.capabilities.cloudEnvironments === true,
+    )?.environmentId ?? null,
+  );
+  // A hidden personal assistant (Settings → Persi) is not offered as a destination.
   const aideEnabled = useAideEnabled();
   const catalogProjects = useProjects();
   const projects = useMemo(
@@ -149,14 +170,23 @@ export function DraftMachinePicker(props: Props) {
       onPendingChange(false);
     };
   }, [draftId, onPendingChange]);
+  const shownDraftIdRef = useRef(draftId);
   useLayoutEffect(() => {
+    // Load balancing moves an untouched draft to another machine by itself.
+    // That must not close the open menu or send it back to the machine list
+    // while a project is being picked; a pick of its own, or another draft,
+    // still resets it.
+    const sameDraft = shownDraftIdRef.current === draftId;
+    shownDraftIdRef.current = draftId;
+    const ownPick = requestRef.current !== null;
     requestRef.current = null;
     setPending(false);
+    setError(null);
+    onPendingChange(false);
+    if (sameDraft && !ownPick) return;
     setOpen(false);
     setChoosingEnvironmentId(null);
     setView("machines");
-    setError(null);
-    onPendingChange(false);
   }, [draftId, draft?.environmentId, draft?.projectId, onPendingChange]);
 
   const activeEnvironment = environments.find(
@@ -408,6 +438,7 @@ export function DraftMachinePicker(props: Props) {
         : null,
       status.reason,
     );
+    const cloudHint = cloudHints.get(environment.environmentId) ?? null;
     const retryRow = Boolean(reason) && status.retryable;
     const fixRow =
       Boolean(reason) &&
@@ -444,6 +475,11 @@ export function DraftMachinePicker(props: Props) {
           {detail && !isRetrying && (
             <span className="block truncate text-xs text-muted-foreground" title={detail}>
               {detail}
+            </span>
+          )}
+          {cloudHint && (
+            <span className="block truncate text-xs text-muted-foreground" data-machine-cloud>
+              {cloudHint}
             </span>
           )}
         </span>
@@ -522,7 +558,7 @@ export function DraftMachinePicker(props: Props) {
           {rows}
           {runOnProject?.workspaceSettings?.kind === "personal" && (
             <p className="max-w-64 px-2 py-1 text-muted-foreground text-xs">
-              {tx(PERSONAL_ASSISTANT_PER_MACHINE_LINE)}
+              {tx(PERSONAL_ASSISTANT_SHARED_LINE)}
             </p>
           )}
           {props.onAutoEnvironment && (
@@ -857,38 +893,56 @@ export function DraftMachinePicker(props: Props) {
         </MenuPopup>
       </Menu>
       {addTarget && (
-        <AddToMachineDialog
-          open
-          onOpenChange={(next) => {
-            if (!next) setAddTarget(null);
-          }}
-          source={addTarget.source}
-          destinationEnvironmentId={addTarget.environmentId}
-          onAdded={(target) => {
-            setAddTarget(null);
-            void select(target);
-          }}
-        />
+        <FeatureSlot
+          feature={AddToMachineDialog}
+          placement="overlay"
+          onDismiss={() => setAddTarget(null)}
+        >
+          <AddToMachineDialog
+            open
+            onOpenChange={(next) => {
+              if (!next) setAddTarget(null);
+            }}
+            source={addTarget.source}
+            destinationEnvironmentId={addTarget.environmentId}
+            onAdded={(target) => {
+              setAddTarget(null);
+              void select(target);
+            }}
+          />
+        </FeatureSlot>
       )}
       {copyTarget && (
-        <DraftFolderCopy
+        <FeatureSlot
           key={`${copyTarget.source.environmentId}:${copyTarget.source.id}`}
-          project={copyTarget.source}
-          machine={copyTarget.environmentId}
-          seq={copyTarget.seq}
-          onClose={() => setCopyTarget(null)}
-        />
+          feature={DraftFolderCopy}
+          placement="overlay"
+          onDismiss={() => setCopyTarget(null)}
+        >
+          <DraftFolderCopy
+            project={copyTarget.source}
+            machine={copyTarget.environmentId}
+            seq={copyTarget.seq}
+            onClose={() => setCopyTarget(null)}
+          />
+        </FeatureSlot>
       )}
       {linkTarget && (
-        <ProjectLinkDialog
-          open
-          onOpenChange={(next) => {
-            if (!next) setLinkTarget(null);
-          }}
-          project={linkTarget.project}
-          initialCandidate={linkTarget.candidate}
-          onLinked={() => void select(linkTarget.candidate)}
-        />
+        <FeatureSlot
+          feature={ProjectLinkDialog}
+          placement="overlay"
+          onDismiss={() => setLinkTarget(null)}
+        >
+          <ProjectLinkDialog
+            open
+            onOpenChange={(next) => {
+              if (!next) setLinkTarget(null);
+            }}
+            project={linkTarget.project}
+            initialCandidate={linkTarget.candidate}
+            onLinked={() => void select(linkTarget.candidate)}
+          />
+        </FeatureSlot>
       )}
       <RenameMachineDialog
         environmentId={renameTarget?.environmentId ?? null}

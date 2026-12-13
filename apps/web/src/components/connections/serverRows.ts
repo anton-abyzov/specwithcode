@@ -1,8 +1,9 @@
-import type {
-  NativeConnection,
-  NativeConnectionApplyInput,
-  NativeConnectionsSnapshot,
-  NativeTool,
+import {
+  nativeListedTools,
+  type NativeConnection,
+  type NativeConnectionApplyInput,
+  type NativeConnectionsSnapshot,
+  type NativeTool,
 } from "@specweave-studio/contracts";
 
 /**
@@ -26,9 +27,9 @@ export interface ServerListEntry {
   readonly id: string;
   readonly state: NativeConnection["state"];
   readonly origin: ServerOrigin;
-  /** In a user file SpecWithCode edits. */
+  /** In a user file Persi edits. */
   readonly editable: boolean;
-  /** A turned-off entry SpecWithCode can turn back on. */
+  /** A turned-off entry Persi can turn back on. */
   readonly canTurnOn: boolean;
 }
 
@@ -61,7 +62,7 @@ function originOf(connection: NativeConnection): ServerOrigin {
 
 /** One row per server name, each with the entry every tool actually uses. */
 export function serverListRows(snapshot: NativeConnectionsSnapshot): ReadonlyArray<ServerListRow> {
-  const others = (snapshot.otherTools ?? []).filter((tool) => tool.status !== "missing");
+  const others = nativeListedTools(snapshot).filter((tool) => tool.status !== "missing");
   const names = [
     ...new Set([
       ...snapshot.connections.map((connection) => connection.name),
@@ -151,12 +152,52 @@ export function filterServerRows(
   );
 }
 
+/** Where a row's server comes from, in the order the list shows the groups. */
+export type ServerRowGroup = "own" | "project" | "plugin" | "folder";
+export const SERVER_ROW_GROUPS: ReadonlyArray<ServerRowGroup> = [
+  "own",
+  "project",
+  "plugin",
+  "folder",
+];
+
+/** A row is the owner's when any tool has it in a file Persi edits. */
+export function serverRowGroup(row: ServerListRow): ServerRowGroup {
+  if (row.entries.some((entry) => entry.origin.kind === "own")) return "own";
+  if (row.thisProject) return "project";
+  if (row.entries.some((entry) => entry.origin.kind === "plugin")) return "plugin";
+  return "folder";
+}
+
+/** "added" is every row not turned off everywhere; "off" is the rest. */
+export type ServerStateFilter = "all" | "added" | "off";
+
+export function filterServerRowsByState(
+  rows: ReadonlyArray<ServerListRow>,
+  state: ServerStateFilter,
+): ReadonlyArray<ServerListRow> {
+  return state === "all" ? rows : rows.filter((row) => row.off === (state === "off"));
+}
+
+/**
+ * Groups that start collapsed: on a long list with servers of the owner's own,
+ * the plugin and other-folder groups, which Persi does not edit.
+ */
+export function collapsedServerGroups(
+  rows: ReadonlyArray<ServerListRow>,
+): ReadonlySet<ServerRowGroup> {
+  if (rows.length <= SERVER_LIST_SEARCH_ABOVE) return new Set();
+  const groups = new Set(rows.map(serverRowGroup));
+  if (!groups.has("own") && !groups.has("project")) return new Set();
+  return new Set<ServerRowGroup>(["plugin", "folder"]);
+}
+
 /** A file could not be read or the scan was cut short, so servers may be missing. */
 export function snapshotIncomplete(snapshot: NativeConnectionsSnapshot): boolean {
   return (
     snapshot.truncated ||
     snapshot.sources.some((source) => source.status !== "read" && source.status !== "missing") ||
-    (snapshot.otherTools ?? []).some((tool) => tool.status !== "read" && tool.status !== "missing")
+    nativeListedTools(snapshot).some((tool) => tool.status !== "read" && tool.status !== "missing")
   );
 }
 

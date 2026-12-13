@@ -131,6 +131,21 @@ it.layer(layerTest)("MuseDriver account", (it) => {
       const own = path.join(path.basename(config.stateDir), "muse-model-list");
       expect(ran.every((folder) => folder.endsWith(own))).toBe(true);
 
+      expect(first.models.map((model) => model.slug)).toContain("muse-wonder-full");
+      const fs = yield* FileSystem.FileSystem;
+      const usage = path.join(muse.dir, "usage.json");
+      const subscribed = yield* fs.readFileString(usage);
+      yield* fs.writeFileString(usage, JSON.stringify({ allowance: null, reason: "no_plan" }));
+      expect(yield* instance.snapshot.refresh).toMatchObject({
+        status: "warning",
+        auth: { status: "authenticated" },
+        models: [],
+      });
+      yield* fs.writeFileString(usage, subscribed);
+      expect((yield* instance.snapshot.refresh).models.map((model) => model.slug)).toContain(
+        "muse-wonder-full",
+      );
+
       // Signed out in a terminal: one line, no install step.
       yield* muse.signOut;
       const out = yield* instance.snapshot.refresh;

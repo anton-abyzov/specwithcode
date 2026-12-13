@@ -30,11 +30,7 @@ import * as VcsDriverRegistry from "../vcs/VcsDriverRegistry.ts";
 import * as VcsProcess from "../vcs/VcsProcess.ts";
 import * as CheckpointDiffQuery from "./CheckpointDiffQuery.ts";
 import * as CheckpointStore from "./CheckpointStore.ts";
-import {
-  CheckpointRefUnavailableError,
-  CheckpointThreadNotFoundError,
-  CheckpointTurnRangeUnavailableError,
-} from "./Errors.ts";
+import { CheckpointRefUnavailableError, CheckpointTurnRangeUnavailableError } from "./Errors.ts";
 
 const threadId = ThreadId.make("thread:checkpoint-diff-v2");
 const firstRunId = RunId.make("run:checkpoint-diff-v2:1");
@@ -130,25 +126,6 @@ it.effect("computes V2 run diffs from projected checkpoint scopes", () => {
       fallbackFromToHead: false,
       ignoreWhitespace: true,
     });
-  }).pipe(Effect.provide(layer));
-});
-
-it.effect("preserves the typed missing-thread error contract", () => {
-  const layer = layerFor({
-    projection: Effect.fail(new OrchestratorProjectionError({ threadId })),
-  });
-
-  return Effect.gen(function* () {
-    const query = yield* CheckpointDiffQuery.CheckpointDiffQuery;
-    const error = yield* query
-      .getTurnDiff({ threadId, fromTurnCount: 0, toTurnCount: 1 })
-      .pipe(Effect.flip);
-
-    assert.instanceOf(error, CheckpointThreadNotFoundError);
-    assert.deepEqual(
-      { operation: error.operation, threadId: error.threadId },
-      { operation: "CheckpointDiffQuery.getTurnDiff", threadId },
-    );
   }).pipe(Effect.provide(layer));
 });
 

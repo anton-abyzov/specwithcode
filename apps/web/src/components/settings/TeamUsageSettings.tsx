@@ -107,7 +107,7 @@ export function TeamUsageSettings({
   if (unsupported)
     return (
       <p className="p-4 text-sm text-muted-foreground sm:p-5" data-slot="team-usage">
-        {tx("{machine} needs a newer SpecWithCode to share usage with a team.", {
+        {tx("{machine} needs a newer Persi to share usage with a team.", {
           machine: environmentLabel,
         })}
       </p>

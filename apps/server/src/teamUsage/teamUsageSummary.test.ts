@@ -125,7 +125,10 @@ function summary() {
       // Disabled instances are not seats here.
       fullProvider({ instanceId: ProviderInstanceId.make("off"), enabled: false }),
     ],
-    config: { enabled: true, accountLabels: { [ProviderInstanceId.make("claude-work")]: "  Work Max  " } },
+    config: {
+      enabled: true,
+      accountLabels: { [ProviderInstanceId.make("claude-work")]: "  Work Max  " },
+    },
     defaultMachineLabel: "M4",
     history,
     counts: new Map([["claude-work", { limitHits: 2, handoffs: 1, providerSwitches: 3 }]]),
@@ -248,7 +251,10 @@ describe("team usage summary (0898 AC-02)", () => {
     const nested = {
       ...leaky,
       accounts: [
-        { ...leaky.accounts[0]!, windows: [{ ...leaky.accounts[0]!.windows[0]!, id: "five_hour" }] },
+        {
+          ...leaky.accounts[0]!,
+          windows: [{ ...leaky.accounts[0]!.windows[0]!, id: "five_hour" }],
+        },
       ],
     } as unknown as typeof leaky;
     expect(teamUsageSummaryExtraKeys(nested)).toEqual(["accounts[0].windows[0].id"]);

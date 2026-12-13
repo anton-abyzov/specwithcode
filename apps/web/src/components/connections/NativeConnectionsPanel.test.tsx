@@ -5,6 +5,10 @@ import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import { EnvironmentId, ProjectId } from "@specweave-studio/contracts";
 import { NativeConnectionsPanel } from "./NativeConnectionsPanel";
 import { ConnectionsLibrarySettings } from "../settings/ConnectionsLibrarySettings";
+// The sign-in check has its own tests (McpSignIn.test.tsx); here it adds nothing.
+// The claude.ai group asks the machine on its own; AccountConnectors.test.tsx covers it.
+vi.mock("./AccountConnectors", () => ({ AccountConnectors: () => "[claude.ai group]" }));
+vi.mock("./McpSignIn", () => ({ useMcpSignIn: () => ({ bar: null, cell: () => null }) }));
 vi.mock("../../studio/machineNickname", () => ({
   useMachineNickname: (_id: string, label?: string | null) => label ?? "",
   useMachineNicknames: () => (id: string, label?: string | null) => label ?? id,
@@ -50,7 +54,8 @@ vi.mock("../../state/use-atom-command", () => ({ useAtomCommand: () => state.app
 vi.mock("../../state/session", () => ({
   useEnvironmentScope: (_id: string, scope: string) =>
     state.permitted &&
-    (scope === "filesystem:read" || (scope === "filesystem:write" ? state.mayWrite : state.mayOperate)),
+    (scope === "filesystem:read" ||
+      (scope === "filesystem:write" ? state.mayWrite : state.mayOperate)),
 }));
 vi.mock("../../state/environments", () => ({
   useEnvironment: () => ({
@@ -153,6 +158,8 @@ it.each(["offline", "denied"])(
     expect(text()).toContain(
       mode === "offline" ? "Connect this machine" : "Filesystem read access",
     );
+    // The group has a permission of its own, so it stays where only file reading is refused.
+    expect(text().includes("[claude.ai group]")).toBe(mode === "denied");
   },
 );
 it("queries the exact destination and project and exposes refresh", async () => {
@@ -184,6 +191,9 @@ it("edits directly without preview on a machine that predates managing servers",
   };
   await renderPanel();
   expect(text()).not.toContain("Enter details by hand");
+  // It gets no add box either: the page says to update that machine first.
+  expect(byTestId("add-server")).toEqual([]);
+  expect(text()).toContain("Update Persi on Mac to add servers from here.");
   // An older machine cannot preview, so the list offers no edits of its own.
   expect(labelled("Turn on: docs")).toBeUndefined();
   await compare();
@@ -206,6 +216,7 @@ it("previews a change, saves it after review, and offers Undo", async () => {
   const change = {
     preview: true,
     files: [{ tool: "Cursor", path: "~/.cursor/mcp.json", lines: ["Remove docs"] }],
+    review: "review-cursor",
   };
   state.apply
     .mockResolvedValueOnce({ _tag: "Success", value: { ...snapshot, change } })
@@ -242,9 +253,10 @@ it("previews a change, saves it after review, and offers Undo", async () => {
       .findAllByType("button")
       .find((b) => JSON.stringify(b.props.children) === JSON.stringify(label))!;
   await act(() => button("Save").props.onClick());
+  // The save carries the review, so a file changed since the preview is refused.
   expect(state.apply).toHaveBeenLastCalledWith({
     environmentId: mac,
-    input: { action: "remove", connectionId: "cursor:abc" },
+    input: { action: "remove", connectionId: "cursor:abc", review: "review-cursor" },
   });
   expect(text()).toContain("Saved to 1 file.");
   await act(() => button("Undo").props.onClick());
@@ -259,9 +271,12 @@ it("hides prior success on failure and distinguishes loading", async () => {
   await renderPanel();
   expect(text()).toContain("Could not inspect");
   expect(text()).not.toContain("No MCP declarations");
+  // The account's group asks the machine on its own, so a failed file read does not hide it.
+  expect(text()).toContain("[claude.ai group]");
   state.query = { ...state.query, error: null, data: null, isPending: true };
   await act(() => renderer.update(<NativeConnectionsPanel environmentId={mac} />));
   expect(text()).toContain("Reading native");
+  expect(text()).toContain("[claude.ai group]");
   expect(renderer.root.findByType("button").props.disabled).toBe(true);
 });
 it("follows the page's machine and never falls back to another one", async () => {
@@ -289,27 +304,6 @@ it("asks for a machine when none is connected", async () => {
   expect(state.request).not.toHaveBeenCalled();
 });
 
-it("shows the plain list first and keeps the matrix one click away, empty or not", async () => {
-  await renderTab();
-  expect(text()).toContain("Your servers on Mac");
-  expect(text()).toContain("No MCP servers on Mac yet");
-  expect(byTestId("connection-matrix")).toEqual([]);
-  expect(byTestId("built-in-tools")).toHaveLength(1);
-  expect(named("Compare by AI tool").props["aria-pressed"]).toBe(false);
-  await compare();
-  expect(byTestId("connection-matrix")).toHaveLength(1);
-  expect(named("Compare by AI tool").props["aria-pressed"]).toBe(true);
-  await compare();
-  expect(byTestId("server-list-empty")).toHaveLength(1);
-});
-it("keeps the sentence about declarations under About this list", async () => {
-  await renderTab();
-  const about = byTestId("server-list-about")[0]!;
-  const sentence = "No MCP declarations found in the inspected configuration files.";
-  expect(JSON.stringify(renderer.toJSON()).split(sentence)).toHaveLength(2);
-  expect(about.findAll((n) => n.type === "p" && n.children.includes(sentence))).toHaveLength(1);
-  expect(text()).toContain("It cannot tell whether a server is signed in or running.");
-});
 it("lists a server once with its kind, its tools and where other entries come from", async () => {
   state.query.data = {
     ...snapshot,
@@ -328,15 +322,24 @@ it("lists a server once with its kind, its tools and where other entries come fr
     rows[index]!.findAll((n) => typeof n.type === "string")
       .flatMap((n) => n.children.filter((child) => typeof child === "string"))
       .join(" ");
-  expect(shown(0)).toContain("figma");
-  expect(shown(0)).toContain("Program on this machine");
-  // A plugin's entry says where it comes from and is not edited from the list.
-  expect(text()).toContain("Codex: from the Figma plugin");
+  // The owner's own servers come first; the plugin's sits in its own group.
+  expect(shown(2)).toContain("figma");
+  expect(
+    byTestId("server-group").map((group) => [
+      group.props["data-group"],
+      group.findAll((n) => n.props["data-testid"] === "server-row").length,
+    ]),
+  ).toEqual([
+    ["own", 2],
+    ["plugin", 1],
+  ]);
+  // A plugin's entry is not edited from the list.
   expect(labelled("Remove: figma")).toBeUndefined();
-  expect(text()).toContain("Web address");
   // Off in one of two tools names the tool; off everywhere marks the row.
   expect(text()).toContain("Claude Code, off");
-  expect(rows[2]!.findAll((n) => n.children.includes("Off"))).not.toEqual([]);
+  expect(rows[1]!.findAll((n) => n.children.includes("Off"))).not.toEqual([]);
+  // A server that is on carries no status chip.
+  expect(rows[0]!.findAll((n) => n.children.includes("Added"))).toEqual([]);
   expect(labelled("Turn on: notes")).toBeDefined();
   expect(labelled("Turn off: notes")).toBeUndefined();
 });
@@ -352,8 +355,9 @@ it("marks what the project's own folder declares on the Project page", async () 
   await renderPanel();
   expect(byTestId("built-in-tools")).toEqual([]);
   const rows = byTestId("server-row");
-  expect(rows[0]!.findAll((n) => n.children.includes("This project"))).not.toEqual([]);
-  expect(rows[1]!.findAll((n) => n.children.includes("This project"))).toEqual([]);
+  // The owner's own server first, then the project's group.
+  expect(rows[1]!.findAll((n) => n.children.includes("This project"))).not.toEqual([]);
+  expect(rows[0]!.findAll((n) => n.children.includes("This project"))).toEqual([]);
   expect(text()).toContain("Claude Code: from this project's folder");
   expect(labelled("Remove: docs")).toBeUndefined();
 });
@@ -361,7 +365,10 @@ it("turns a server off in two tools with one review and an Undo per tool", async
   const file = (tool: string, path: string) => ({ tool, path, lines: ["Turn off linear"] });
   const preview = (tool: string, path: string) => ({
     _tag: "Success",
-    value: { ...snapshot, change: { preview: true, files: [file(tool, path)] } },
+    value: {
+      ...snapshot,
+      change: { preview: true, files: [file(tool, path)], review: `review-${tool}` },
+    },
   });
   const saved = (tool: string, path: string, id: string) => ({
     _tag: "Success",
@@ -389,9 +396,14 @@ it("turns a server off in two tools with one review and an Undo per tool", async
   expect(text()).toContain("~/.codex/config.toml");
   expect(text()).toContain("~/.claude.json");
   await act(() => named("Save").props.onClick());
+  // Each tool's save carries its own preview's review.
   expect(state.apply.mock.calls.slice(2).map((call) => call[0].input)).toEqual([
-    { action: "disable", connectionId: "codex:codex-user:linear" },
-    { action: "disable", connectionId: "claude:claude-user:linear" },
+    { action: "disable", connectionId: "codex:codex-user:linear", review: "review-Codex" },
+    {
+      action: "disable",
+      connectionId: "claude:claude-user:linear",
+      review: "review-Claude Code",
+    },
   ]);
   expect(byTestId("change-preview")).toEqual([]);
   expect(labelled("Undo: Codex")).toBeDefined();
@@ -407,8 +419,11 @@ it("turns a server off in two tools with one review and an Undo per tool", async
   expect(labelled("Undo: Codex")).toBeDefined();
 });
 it("keeps the failure reason and the successful tool's Undo after a partial save", async () => {
-  const file = { tool: "SpecWithCode", path: "parked.json", lines: ["Turn off linear"] };
-  const preview = { _tag: "Success", value: { ...snapshot, change: { preview: true, files: [file] } } };
+  const file = { tool: "Persi", path: "parked.json", lines: ["Turn off linear"] };
+  const preview = {
+    _tag: "Success",
+    value: { ...snapshot, change: { preview: true, files: [file] } },
+  };
   state.apply
     .mockResolvedValueOnce(preview)
     .mockResolvedValueOnce(preview)
@@ -449,23 +464,141 @@ it("writes nothing when one tool's preview is refused", async () => {
   expect(byTestId("change-preview")).toEqual([]);
   expect(text()).toContain("did not confirm the change");
 });
-it("offers a search once the list is longer than eight servers", async () => {
-  const many = (count: number) =>
-    Array.from({ length: count }, (_, index) => entry("codex", `server-${index}`));
-  state.query.data = { ...snapshot, plugins: [], connections: many(8) };
+it("collapses plugin servers on a long list and opens them for a search or a filter", async () => {
+  const plugins = Array.from({ length: 9 }, (_, index) =>
+    entry("codex", `plugin-${index}`, {
+      plugin: `Plugin ${index}`,
+      ...(index === 3 ? { state: "disabled" } : {}),
+    }),
+  );
+  state.query.data = {
+    ...snapshot,
+    plugins: [],
+    connections: [entry("codex", "linear"), ...plugins],
+  };
   await renderTab();
-  expect(renderer.root.findAll((n) => n.type === "input")).toEqual([]);
-  state.query = { ...state.query, data: { ...snapshot, plugins: [], connections: many(9) } };
-  await act(() => renderer.update(<NativeConnectionsPanel environmentId={mac} />));
-  const search = renderer.root.find((n) => n.type === "input");
-  await act(() => search.props.onChange({ target: { value: "server-7" } }));
+  const header = (group: string) =>
+    byTestId("server-group")
+      .find((node) => node.props["data-group"] === group)!
+      .find((n) => n.type === "button");
+  // Only the owner's own server shows; the plugin group previews its first names.
   expect(byTestId("server-row")).toHaveLength(1);
-  state.query = { ...state.query, data: { ...snapshot, plugins: [], connections: many(8) } };
+  expect(header("plugin").props["aria-expanded"]).toBe(false);
+  expect(text()).toContain("plugin-0, plugin-1, plugin-2, plugin-3");
+  await act(() => header("plugin").props.onClick());
+  expect(header("plugin").props["aria-expanded"]).toBe(true);
+  expect(byTestId("server-row")).toHaveLength(10);
+  await act(() => header("plugin").props.onClick());
+  expect(byTestId("server-row")).toHaveLength(1);
+  // The Off filter shows the one off server, inside its collapsed group.
+  const filter = (label: string) =>
+    renderer.root.find(
+      (n) =>
+        n.type === "button" && n.props["aria-pressed"] !== undefined && n.children.includes(label),
+    );
+  expect(filter("All").props["aria-pressed"]).toBe(true);
+  await act(() => filter("Off").props.onClick());
+  expect(filter("Off").props["aria-pressed"]).toBe(true);
+  expect(byTestId("server-row")).toHaveLength(1);
+  expect(text()).toContain("plugin-3");
+  // While a filter is on, group headers are titles, not toggles.
+  expect(
+    byTestId("server-group").flatMap((g) =>
+      g.findAll((n) => n.props["aria-expanded"] !== undefined),
+    ),
+  ).toEqual([]);
+  await act(() => filter("Added").props.onClick());
+  expect(byTestId("server-row")).toHaveLength(9);
+  await act(() => filter("All").props.onClick());
+  // The group stays as the person left it once the filter is off.
+  expect(header("plugin").props["aria-expanded"]).toBe(false);
+  // A space is not a search.
+  await act(() =>
+    renderer.root.find((n) => n.type === "input").props.onChange({ target: { value: " " } }),
+  );
+  expect(header("plugin").props["aria-expanded"]).toBe(false);
+  // A search reaches into the collapsed group too.
+  const search = renderer.root.find((n) => n.type === "input");
+  await act(() => search.props.onChange({ target: { value: "plugin-7" } }));
+  expect(byTestId("server-row")).toHaveLength(1);
+  expect(text()).toContain("plugin-7");
+});
+it("keeps a group the person opened open when the list gets shorter", async () => {
+  const plugins = (count: number) =>
+    Array.from({ length: count }, (_, index) => entry("codex", `plugin-${index}`, { plugin: "P" }));
+  state.query.data = {
+    ...snapshot,
+    plugins: [],
+    connections: [entry("codex", "linear"), ...plugins(8)],
+  };
+  await renderTab();
+  const header = () =>
+    byTestId("server-group")
+      .find((node) => node.props["data-group"] === "plugin")!
+      .find((n) => n.type === "button");
+  expect(header().props["aria-expanded"]).toBe(false);
+  await act(() => header().props.onClick());
+  expect(header().props["aria-expanded"]).toBe(true);
+  // Down to 8 servers, where nothing starts collapsed: the group stays open.
+  state.query = {
+    ...state.query,
+    data: { ...snapshot, plugins: [], connections: [entry("codex", "linear"), ...plugins(7)] },
+  };
   await act(() => renderer.update(<NativeConnectionsPanel environmentId={mac} />));
-  const retainedSearch = renderer.root.find((n) => n.type === "input");
-  await act(() => retainedSearch.props.onChange({ target: { value: "" } }));
+  expect(header().props["aria-expanded"]).toBe(true);
   expect(byTestId("server-row")).toHaveLength(8);
-  expect(renderer.root.findAll((n) => n.type === "input")).toEqual([]);
+});
+it("says a filter, not the search, left nothing to show", async () => {
+  state.query.data = {
+    ...snapshot,
+    plugins: [],
+    connections: [
+      entry("codex", "linear", { state: "disabled" }),
+      ...Array.from({ length: 9 }, (_, index) => entry("codex", `s-${index}`)),
+    ],
+  };
+  await renderTab();
+  const filter = (label: string) =>
+    renderer.root.find(
+      (n) =>
+        n.type === "button" && n.props["aria-pressed"] !== undefined && n.children.includes(label),
+    );
+  await act(() => filter("Off").props.onClick());
+  expect(byTestId("server-row")).toHaveLength(1);
+  state.query = {
+    ...state.query,
+    data: {
+      ...snapshot,
+      plugins: [],
+      connections: [
+        entry("codex", "linear"),
+        ...Array.from({ length: 9 }, (_, index) => entry("codex", `s-${index}`)),
+      ],
+    },
+  };
+  await act(() => renderer.update(<NativeConnectionsPanel environmentId={mac} />));
+  expect(text()).toContain("No server matches this filter.");
+  // The filter stays, so the person can go back to All.
+  await act(() => filter("All").props.onClick());
+  expect(byTestId("server-row")).toHaveLength(10);
+});
+it("shows no group headers or Off filter when every server has one source and is on", async () => {
+  state.query.data = {
+    ...snapshot,
+    plugins: [],
+    connections: Array.from({ length: 12 }, (_, index) =>
+      entry("codex", `plugin-${index}`, { plugin: "Plugin" }),
+    ),
+  };
+  await renderTab();
+  expect(byTestId("server-row")).toHaveLength(12);
+  expect(byTestId("server-group")[0]!.findAll((n) => n.type === "button")).toEqual([]);
+  expect(
+    renderer.root.findAll(
+      (n) =>
+        n.type === "button" && n.props["aria-pressed"] !== undefined && n.children.includes("Off"),
+    ),
+  ).toEqual([]);
 });
 it.each(["mayWrite", "mayOperate"] as const)("needs %s for server list edits", async (scope) => {
   state.query.data = { ...snapshot, plugins: [], connections: [entry("codex", "linear")] };
@@ -474,4 +607,6 @@ it.each(["mayWrite", "mayOperate"] as const)("needs %s for server list edits", a
   expect(byTestId("server-row")).toHaveLength(1);
   expect(labelled("Remove: linear")).toBeUndefined();
   expect(named("Enter details by hand")).toBeUndefined();
+  expect(byTestId("add-server")).toEqual([]);
+  expect(byTestId("add-server-update")).toEqual([]);
 });

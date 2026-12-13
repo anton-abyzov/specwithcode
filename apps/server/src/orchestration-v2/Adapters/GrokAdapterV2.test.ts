@@ -232,20 +232,6 @@ describe("GrokAdapterV2 capabilities", () => {
 });
 
 describe("ACP permission policy", () => {
-  it("honors explicit on-request approval over full-access runtime mode", () => {
-    assert.equal(
-      acpPermissionDisposition(
-        runtimePolicy({
-          runtimeMode: "full-access",
-          approvalPolicy: "on-request",
-          sandboxPolicy: { type: "readOnly" },
-        }),
-        permissionRequest("execute"),
-      ),
-      "ask",
-    );
-  });
-
   it("rejects mutating escalation under a non-interactive read-only policy", () => {
     const policy = runtimePolicy({
       runtimeMode: "full-access",

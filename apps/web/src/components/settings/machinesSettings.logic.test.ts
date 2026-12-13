@@ -20,7 +20,6 @@ import {
   buildMachineRows,
   canAllowBack,
   copyRole,
-  connectBothWaysInstruction,
   pairingLinkBaseUrl,
   rejoinedMachineOf,
   replacedMachineRecords,
@@ -263,7 +262,7 @@ describe("machine rows", () => {
       hostBlocks: [],
     });
     expect(rows.slice(1).map((row) => [row.label, row.seen.state, row.seen.text])).toEqual([
-      ["m1", "reachable", "Reachable via SpecWithCode Connect · not open in this window"],
+      ["m1", "reachable", "Reachable via Persi Connect · not open in this window"],
       ["m3", "reachable", "Reachable via Tailscale · not open in this window"],
       ["Laptop", "not-connected", "Unreachable"],
       ["Moved", "not-connected", "Address needs attention"],
@@ -483,12 +482,6 @@ describe("connect both ways", () => {
     ).toBeNull();
   });
 
-  it("names the exact place to paste the link", () => {
-    expect(connectBothWaysInstruction("MacBook Pro")).toBe(
-      "On MacBook Pro, open Settings > Machines > Advanced > Saved connections > Add connection > Remote link and paste this link.",
-    );
-  });
-
   it("leaves every row as it was with no rules anywhere", () => {
     const rows = buildMachineRows({
       environments: [env(m4, "M4MAX"), env(m3, "MacBook Pro")],
@@ -601,6 +594,18 @@ describe("buildMachineRows project lists", () => {
     expect(row?.projects.archived.map((entry) => entry.title)).toEqual(["old", "old-check"]);
   });
 
+  it("shows the current display name for a saved personal seat on its machine", () => {
+    const saved = { ...project("seat", { kind: "personal" }), title: "Percy" };
+    const code = { ...project("code"), title: "Percy" };
+    const [row] = rowsFor([saved, code]);
+
+    expect(row?.projects.own.map((entry) => [entry.key, entry.title])).toEqual([
+      ["code", "Percy"],
+      ["seat", "Persi"],
+    ]);
+    expect(saved.title).toBe("Percy");
+  });
+
   it("labels an unlinked copy that exists elsewhere a separate project, also on that machine", () => {
     const identity = (rootPath: string) =>
       ({
@@ -633,11 +638,6 @@ describe("buildMachineRows project lists", () => {
     // Named, because the card is about another machine than the one showing it.
     expect(otherRow?.projects.own[0]?.roleLabel).toBe("Only on {machine}");
     expect(otherRow?.projects.own[0]?.roleValues).toEqual({ machine: "M4MAX" });
-  });
-
-  it("puts shared copies ahead of the ones only this machine has", () => {
-    const [row] = rowsFor([project("a-solo"), easyChamp(m4, "p-m4", "/Users/a/easychamp")]);
-    expect(row?.projects.own.map((entry) => entry.title)).toEqual(["EasyChamp", "a-solo"]);
   });
 
   it("offers Add for agents only for a machine this app sees and the server does not list", () => {
@@ -795,7 +795,7 @@ describe("withAccountConnectState", () => {
   it("says it is connecting while it is saved, and the reason once it failed", () => {
     const row = connectOnlyRow();
     const connecting = withAccountConnectState(row, { phase: "connecting" }, true, false);
-    expect(connecting.seen.text).toBe("Connecting over SpecWithCode Connect…");
+    expect(connecting.seen.text).toBe("Connecting over Persi Connect…");
     expect(connecting.connect).toEqual({ enabled: false, label: "Connecting…" });
     const failed = withAccountConnectState(
       row,

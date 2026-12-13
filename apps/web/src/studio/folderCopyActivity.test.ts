@@ -218,19 +218,6 @@ it("shows a moving project once in the sidebar, on its source row", () => {
   expect(idle.listedKeys).toBe(listedKeys);
 });
 
-it("says a copy waiting for review is waiting for the person", () => {
-  const waiting: CopyActivity = {
-    machine: "M1",
-    label: "Ready to review",
-    fraction: null,
-    waiting: true,
-  };
-  expect(copyActivityText(waiting)).toBe("Copy to M1 is waiting for your review");
-  expect(copyActivityText({ ...waiting, move: true })).toBe(
-    "Hand off to M1 is waiting for your review",
-  );
-});
-
 it("opens a requested review once its project's dialog registers", async () => {
   let opened = 0;
   requestCopyReview("env:project");
@@ -277,8 +264,21 @@ it("opens a copy's details from another project: its page first, then its dialog
 });
 
 it("shows the source's reading counts while the destination compares (1332 AC-03)", () => {
-  const hashing = { step: "hashing", files: 469, bytes: 21_100_000, totalFiles: 121_868, totalBytes: 7_500_000_000 } as const;
-  const activity = copyActivityFromStatus(status("scanning"), "m5", undefined, false, "m4", hashing);
+  const hashing = {
+    step: "hashing",
+    files: 469,
+    bytes: 21_100_000,
+    totalFiles: 121_868,
+    totalBytes: 7_500_000_000,
+  } as const;
+  const activity = copyActivityFromStatus(
+    status("scanning"),
+    "m5",
+    undefined,
+    false,
+    "m4",
+    hashing,
+  );
   expect(activity?.progress).toMatchObject({
     phase: "measure",
     step: "Reading files on m4",

@@ -446,10 +446,10 @@ export const ChangedFilesTree = memo(function ChangedFilesTree(props: {
               icon={isExpanded ? Folder : FolderClosed}
             />
             <span
-              className="truncate font-mono text-2xs text-muted-foreground group-hover:text-foreground/90"
+              className="flex min-w-0 overflow-hidden whitespace-nowrap font-mono text-2xs text-muted-foreground group-hover:text-foreground/90"
               title={node.path}
             >
-              {node.name}
+              <DirectoryLabel name={node.name} />
             </span>
             {hasNonZeroStat(node.stat) && (
               <span className="ml-auto shrink-0 font-mono text-3xs tabular-nums">
@@ -512,4 +512,22 @@ function collectDirectoryPaths(nodes: ReadonlyArray<TurnDiffTreeNode>): string[]
     paths.push(...collectDirectoryPaths(node.children));
   }
   return paths;
+}
+
+/**
+ * A compacted directory (`.specweave/increments/1550-card-answers`) gives up its
+ * leading folders before its last one: the last folder says what changed, the
+ * shared prefix does not. Both parts truncate, the prefix far sooner.
+ */
+function DirectoryLabel(props: { readonly name: string }) {
+  const slash = props.name.lastIndexOf("/");
+  if (slash <= 0 || slash === props.name.length - 1) {
+    return <span className="min-w-0 truncate">{props.name}</span>;
+  }
+  return (
+    <>
+      <span className="min-w-0 shrink-[100] truncate">{props.name.slice(0, slash + 1)}</span>
+      <span className="min-w-0 truncate">{props.name.slice(slash + 1)}</span>
+    </>
+  );
 }

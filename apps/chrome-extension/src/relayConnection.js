@@ -13,13 +13,13 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  *
- * Modified for SpecWithCode: derived from packages/extension/src/relayConnection.ts
+ * Modified for Persi: derived from packages/extension/src/relayConnection.ts
  * in https://github.com/microsoft/playwright. Changes: plain JavaScript, a
  * pairing handshake, a connection that stays open with no tabs attached, a few
  * more allow-listed tab calls, and agent tabs kept in one tab group. See NOTICE.
  */
 
-/** Allow-listed chrome.* calls the SpecWithCode service may make. Positional params are spread into the call. */
+/** Allow-listed chrome.* calls the Persi service may make. Positional params are spread into the call. */
 export const ALLOWED_CHROME_COMMANDS = new Set([
   "chrome.debugger.attach",
   "chrome.debugger.detach",
@@ -49,7 +49,7 @@ export function isNonDebuggableUrl(url) {
 export class RelayConnection {
   /**
    * @param {WebSocket} ws an open socket that already passed the pairing handshake
-   * @param {{ chrome?: any, onTabAttached?: (tabId: number) => void, onTabDetached?: (tabId: number) => void }} [options]
+   * @param {{ chrome?: any, onTabAttached?: (tabId: number) => void, onTabDetached?: (tabId: number) => void, beforeCommand?: (method: string, args: unknown[]) => void | Promise<void> }} [options]
    */
   constructor(ws, options = {}) {
     this._ws = ws;
@@ -60,6 +60,7 @@ export class RelayConnection {
     this.onclose = undefined;
     this.ontabattached = options.onTabAttached;
     this.ontabdetached = options.onTabDetached;
+    this._beforeCommand = options.beforeCommand;
     this._installEventForwarders();
     this._ws.addEventListener("message", (event) => this._onMessage(event));
     this._ws.addEventListener("close", () => this._onClose());
@@ -85,12 +86,16 @@ export class RelayConnection {
 
   /** Detach one tab on the user's request (the tab left the agents' group). */
   detachTab(tabId) {
-    if (this._closed || !this._attachedTabs.has(tabId)) return;
-    this._detachDebugger(tabId);
-    this._attachedTabs.delete(tabId);
-    this.ontabdetached?.(tabId);
-    // chrome.debugger.detach does not fire onDetach for the caller.
-    this._send({ method: "chrome.debugger.onDetach", params: [{ tabId }, "canceled_by_user"] });
+    if (this._closed) return;
+    if (this._attachedTabs.has(tabId)) {
+      this._detachDebugger(tabId);
+      this._attachedTabs.delete(tabId);
+      this.ontabdetached?.(tabId);
+      // chrome.debugger.detach does not fire onDetach for the caller.
+      this._send({ method: "chrome.debugger.onDetach", params: [{ tabId }, "canceled_by_user"] });
+    }
+    // Always notify the service so restored (not yet reattached) agent tabs lose ownership too.
+    this._send({ method: "tab_released", params: { tabId } });
   }
 
   _installEventForwarders() {
@@ -145,11 +150,15 @@ export class RelayConnection {
   }
 
   async _handleCommand(message) {
+    if (this._closed) throw new Error("Connection closed.");
     if (!ALLOWED_CHROME_COMMANDS.has(message.method))
       throw new Error(`Unknown method: ${message.method}`);
     const args = Array.isArray(message.params) ? message.params : [];
+    if (this._beforeCommand) await this._beforeCommand(message.method, args);
+    if (this._closed) throw new Error("Connection closed.");
     if (message.method === "chrome.debugger.attach") {
       const tab = await this._chrome.tabs.get(args[0]?.tabId);
+      if (this._closed) throw new Error("Connection closed.");
       if (isNonDebuggableUrl(tab?.url))
         throw new Error("Chrome does not let extensions control this page.");
     }

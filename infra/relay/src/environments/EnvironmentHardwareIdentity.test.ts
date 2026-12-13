@@ -26,6 +26,7 @@ import { layerSqliteRelayDb } from "../testing/sqliteD1.ts";
 import * as ConnectAccounts from "./ConnectAccounts.ts";
 import * as EnvironmentCredentials from "./EnvironmentCredentials.ts";
 import * as EnvironmentLinker from "./EnvironmentLinker.ts";
+import * as LinkEligibility from "./LinkEligibility.ts";
 import * as EnvironmentLinks from "./EnvironmentLinks.ts";
 import { recordEnvironmentHardwareIdentity } from "./EnvironmentUnlink.ts";
 import * as ManagedEndpointProvider from "./ManagedEndpointProvider.ts";
@@ -145,6 +146,7 @@ const activeIds = (userId: string) =>
 
 const layer = (deprovisioned: Array<string> = []) =>
   EnvironmentLinker.layer.pipe(
+    Layer.provide(LinkEligibility.layerAllowAll),
     Layer.provideMerge(RelayTokens.layer),
     Layer.provideMerge(
       Layer.mergeAll(
@@ -285,6 +287,13 @@ describe("machine hardware identity on Connect links", () => {
       const sharedKey = newKeyPair();
       yield* link({ userId: ALICE, environmentId: "env-shared", keyPair: sharedKey });
       yield* link({ userId: BOB, environmentId: "env-shared", keyPair: sharedKey });
+      // A link now ends other accounts' links of the same key. Two active
+      // accounts remain only in rows written before that, so restore Alice's.
+      const db = yield* RelayDb.RelayDb;
+      yield* db
+        .update(relayEnvironmentLinks)
+        .set({ revokedAt: null })
+        .where(eq(relayEnvironmentLinks.userId, ALICE));
       const backfill = (userId: string | undefined) =>
         recordEnvironmentHardwareIdentity({
           environmentId: "env-shared",

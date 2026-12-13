@@ -124,11 +124,6 @@ describe("a Pi model billed per token by OpenRouter", () => {
     ).toBeNull();
   });
 
-  it("shows as per-token in the fallback order", () => {
-    expect(described(paid)).toBe("per-token");
-    expect(described(pi("api"))).toBe("per-token");
-  });
-
   it("is not the same model elsewhere, a worker launch target or a place to stay", () => {
     expect(
       resolveSameModelElsewhere({

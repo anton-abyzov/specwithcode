@@ -20,8 +20,6 @@ import {
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
-import * as Path from "effect/Path";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
@@ -38,11 +36,11 @@ import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../../../serverSettings.ts";
 import * as ManagedProjectFolders from "../../../project/ManagedProjectFolders.ts";
 import * as GitVcsDriver from "../../../vcs/GitVcsDriver.ts";
-import * as VcsProcess from "../../../vcs/VcsProcess.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import * as ProjectHandlers from "./handlers.ts";
 import { ProjectToolkit } from "./tools.ts";
+import { clientLaunchHarness } from "./handlers.testkit.ts";
 
 it.effect("attributes a launched thread's first message to the calling thread", () =>
   Effect.gen(function* () {
@@ -107,7 +105,10 @@ it.effect("attributes a launched thread's first message to the calling thread", 
             }),
           ),
       }),
-      Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({ namedProjectsRoot: "/projects" }),
+      Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+        isScratch: () => Effect.succeed(false),
+        namedProjectsRoot: "/projects",
+      }),
       Layer.mock(GitVcsDriver.GitVcsDriver)({}),
       Layer.mock(ProviderRegistry.ProviderRegistry)({ getProviders: Effect.succeed([]) }),
       NodeServices.layer,
@@ -220,15 +221,19 @@ it.effect("binds a launched thread to the increment it names, and refuses a bad 
             ),
           ),
       }),
-      Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({ namedProjectsRoot: "/projects" }),
+      Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+        isScratch: () => Effect.succeed(false),
+        namedProjectsRoot: "/projects",
+      }),
       Layer.mock(ServerSettings.ServerSettingsService)({
         getSettings: Effect.sync(() =>
           useWorktrees
             ? {
                 ...DEFAULT_SERVER_SETTINGS,
+                threadModelMode: "model" as const,
                 projectSettingsOverrides: { [projectId]: { defaultThreadEnvMode: "worktree" } },
               }
-            : DEFAULT_SERVER_SETTINGS,
+            : { ...DEFAULT_SERVER_SETTINGS, threadModelMode: "model" as const },
         ),
       }),
       Layer.mock(GitVcsDriver.GitVcsDriver)({}),
@@ -409,7 +414,10 @@ it.effect("a coordinator's launch falls back to the host's worker model like del
               ),
             ),
         }),
-        Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({ namedProjectsRoot: "/projects" }),
+        Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+          isScratch: () => Effect.succeed(false),
+          namedProjectsRoot: "/projects",
+        }),
         Layer.mock(GitVcsDriver.GitVcsDriver)({}),
         Layer.mock(ProviderRegistry.ProviderRegistry)({ getProviders: Effect.succeed(providers) }),
         NodeServices.layer,
@@ -530,7 +538,10 @@ it.effect("any caller's unnamed launch starts on the project's own model, not it
               ),
             ),
         }),
-        Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({ namedProjectsRoot: "/projects" }),
+        Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+          isScratch: () => Effect.succeed(false),
+          namedProjectsRoot: "/projects",
+        }),
         Layer.mock(GitVcsDriver.GitVcsDriver)({}),
         Layer.mock(ProviderRegistry.ProviderRegistry)({ getProviders: Effect.succeed(providers) }),
         NodeServices.layer,
@@ -610,6 +621,7 @@ it.effect("launches a scratch thread into the Scratch project", () =>
         getById: (id) => Effect.succeed(Option.some(projectFixture(id))),
       }),
       Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+        isScratch: () => Effect.succeed(false),
         namedProjectsRoot: "/projects",
         ensureScratchProject: Effect.succeed({ projectId: scratchProjectId }),
       }),
@@ -727,7 +739,7 @@ it.effect("starts a project from just a title when workspaceRoot is omitted", ()
       Layer.mock(Project.ProjectService)({
         create: (input) =>
           Effect.sync(() => {
-            registered.push(input.workspaceRoot);
+            registered.push(input.workspaceRoot!);
             return { ...createdProject, id: input.projectId, workspaceRoot: input.workspaceRoot };
           }),
         getById: (projectId) =>
@@ -736,6 +748,7 @@ it.effect("starts a project from just a title when workspaceRoot is omitted", ()
           ),
       }),
       Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+        isScratch: () => Effect.succeed(false),
         namedProjectsRoot: "/projects",
         previewNamedProject: () => Effect.succeed(Option.none()),
         createNamedProject: (input) =>
@@ -778,7 +791,7 @@ it.effect("starts a project from just a title when workspaceRoot is omitted", ()
     expect(kinds).toEqual([undefined]);
 
     // A personal one keeps its kind, so this machine's assistant is returned, not a code project.
-    yield* handle({ title: "Second Percy", kind: "personal" });
+    yield* handle({ title: "Second Persi", kind: "personal" });
     expect(kinds).toEqual([undefined, "personal"]);
     named.pop();
 
@@ -799,104 +812,6 @@ it.effect("starts a project from just a title when workspaceRoot is omitted", ()
     expect(named).toEqual(["Pinball Stats"]);
   }),
 );
-
-const clientLaunchHarness = (input: {
-  readonly runtimeModeCeiling: "approval-required" | "auto-accept-edits" | "auto" | "full-access";
-  readonly launched: Array<ThreadLaunch.ThreadLaunchInput>;
-  readonly workspaceRoot?: string;
-  readonly providers?: ReadonlyArray<ServerProvider>;
-  readonly taskRouting?: Partial<TaskRoutingSettings>;
-}) => {
-  const projectId = ProjectId.make("project:client-target");
-  const modelSelection = { instanceId: ProviderInstanceId.make("claude"), model: "claude-opus" };
-  const layerDependencies = Layer.mergeAll(
-    NodeCrypto.layer,
-    Layer.succeed(McpInvocationContext.McpInvocationContext, {
-      environmentId: EnvironmentId.make("environment"),
-      requestNamespace: "client:session-1",
-      thread: undefined,
-      client: {
-        sessionId: "session-1",
-        label: "Claude Code",
-        access: input.runtimeModeCeiling,
-      },
-      issuedAt: 0,
-      capabilities: new Set(["orchestration" as const]),
-    }),
-    Layer.mock(ThreadManagement.ThreadManagementService)({}),
-    Layer.mock(ThreadLaunch.ThreadLaunchService)({
-      launch: (launch) => {
-        input.launched.push(launch);
-        return Effect.succeed({
-          threadId: launch.threadId,
-          projection: {
-            thread: {
-              id: launch.threadId,
-              projectId: launch.projectId,
-              modelSelection: launch.modelSelection,
-            },
-            runs: [],
-          },
-          resumed: false,
-        } as unknown as ThreadLaunch.ThreadLaunchResult);
-      },
-    }),
-    Layer.mock(Project.ProjectService)({
-      getById: (id) =>
-        Effect.succeed(
-          id === projectId
-            ? Option.some({
-                id,
-                workspaceRoot: input.workspaceRoot ?? "/projects/client-target",
-                defaultModelSelection: modelSelection,
-              } as unknown as ProjectRecord)
-            : Option.none(),
-        ),
-    }),
-    Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({ namedProjectsRoot: "/projects" }),
-    Layer.mock(ServerSettings.ServerSettingsService)({
-      getSettings: Effect.succeed({
-        ...DEFAULT_SERVER_SETTINGS,
-        taskRouting: { ...DEFAULT_TASK_ROUTING_SETTINGS, ...input.taskRouting },
-      }),
-    }),
-    Layer.mock(ProviderRegistry.ProviderRegistry)({
-      getProviders: Effect.succeed(
-        input.providers ?? [
-          {
-            instanceId: modelSelection.instanceId,
-            models: [
-              {
-                slug: modelSelection.model,
-                capabilities: {
-                  optionDescriptors: [
-                    {
-                      id: "effort",
-                      label: "Reasoning",
-                      type: "select",
-                      options: ["low", "medium", "high", "max"].map((id) => ({ id, label: id })),
-                    },
-                  ],
-                },
-              },
-            ],
-          } as unknown as ServerProvider,
-        ],
-      ),
-    }),
-    NodeServices.layer,
-  ).pipe(
-    Layer.provideMerge(GitVcsDriver.layer),
-    Layer.provideMerge(VcsProcess.layer),
-    Layer.provideMerge(
-      ServerConfig.layerTest(process.cwd(), { prefix: "studio-client-launch-" }).pipe(
-        Layer.provide(NodeServices.layer),
-      ),
-    ),
-    Layer.provideMerge(NodeServices.layer),
-  );
-  return { projectId, modelSelection, dependencies: layerDependencies };
-};
 
 it.effect("a client launches at its ceiling with the project's default model", () =>
   Effect.gen(function* () {
@@ -1013,67 +928,6 @@ it.effect("a launch with a task class routes under Auto and keeps the decision o
   }),
 );
 
-it.effect("a launch binds only an existing checkout that is one of the project's worktrees", () =>
-  Effect.gen(function* () {
-    const fileSystem = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
-    const root = yield* fileSystem.makeTempDirectoryScoped({ prefix: "studio-launch-worktree-" });
-    const repo = path.join(root, "repo");
-    const worktree = path.join(root, "feature");
-    const outside = path.join(root, "outside");
-    yield* fileSystem.makeDirectory(repo);
-    yield* fileSystem.makeDirectory(outside);
-
-    const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
-    const { projectId, dependencies } = clientLaunchHarness({
-      runtimeModeCeiling: "auto",
-      launched,
-      workspaceRoot: repo,
-    });
-    const git = yield* GitVcsDriver.GitVcsDriver.pipe(Effect.provide(dependencies));
-    for (const args of [
-      ["init", "-b", "main"],
-      ["-c", "user.email=t@t", "-c", "user.name=t", "commit", "--allow-empty", "-m", "init"],
-      ["worktree", "add", "-b", "feature", worktree],
-    ]) {
-      yield* git.execute({ operation: "test.setupRepo", cwd: repo, args });
-    }
-    const toolkit = yield* ProjectToolkit.pipe(
-      Effect.provide(
-        McpToolAccess.HandlersLayer.layer(ProjectHandlers.layer).pipe(Layer.provide(dependencies)),
-      ),
-    );
-    const launchInto = (worktreePath: string) =>
-      toolkit
-        .handle("studio_thread_launch", {
-          title: "Fix",
-          projectId,
-          workspaceStrategy: { type: "existing_worktree", worktreePath },
-        })
-        .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(dependencies));
-
-    expect((yield* launchInto(worktree)).at(-1)?.result).toMatchObject({ projectId });
-    expect((yield* launchInto(repo)).at(-1)?.result).toMatchObject({ projectId });
-    for (const elsewhere of [outside, path.join(worktree, "..", "outside"), "/"]) {
-      expect((yield* launchInto(elsewhere)).at(-1)?.result).toMatchObject({
-        code: "invalid_request",
-      });
-    }
-    expect(launched.map((launch) => launch.workspaceStrategy)).toEqual([
-      { type: "existing_worktree", worktreePath: worktree },
-      { type: "existing_worktree", worktreePath: repo },
-    ]);
-
-    // A removed worktree stays listed as prunable until `git worktree prune`;
-    // whatever directory is later made at its path is not one of the project's.
-    yield* fileSystem.remove(worktree, { recursive: true });
-    yield* fileSystem.makeDirectory(worktree);
-    expect((yield* launchInto(worktree)).at(-1)?.result).toMatchObject({
-      code: "invalid_request",
-    });
-  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-);
-
 it.effect("refuses agent changes to pause, archive, auto-resume and project instructions", () =>
   Effect.gen(function* () {
     const sourceThreadId = ThreadId.make("coordinator-thread");
@@ -1112,7 +966,10 @@ it.effect("refuses agent changes to pause, archive, auto-resume and project inst
           return Effect.succeed(projectFixture(input.projectId));
         },
       }),
-      Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({ namedProjectsRoot: "/projects" }),
+      Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+        isScratch: () => Effect.succeed(false),
+        namedProjectsRoot: "/projects",
+      }),
       Layer.mock(GitVcsDriver.GitVcsDriver)({}),
       Layer.mock(ProviderRegistry.ProviderRegistry)({ getProviders: Effect.succeed([]) }),
       NodeServices.layer,
@@ -1216,7 +1073,10 @@ it.effect("routes folder moves, archive and delete through the user's approval c
           return Effect.succeed({ requestId: RuntimeRequestId.make("project-action:1") });
         },
       }),
-      Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({ namedProjectsRoot: "/projects" }),
+      Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+        isScratch: () => Effect.succeed(false),
+        namedProjectsRoot: "/projects",
+      }),
       Layer.mock(GitVcsDriver.GitVcsDriver)({}),
       Layer.mock(ProviderRegistry.ProviderRegistry)({ getProviders: Effect.succeed([]) }),
       NodeServices.layer,

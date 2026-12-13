@@ -1,4 +1,8 @@
-import type { ProviderDriverKind, ProviderInstanceId, ServerProvider } from "@specweave-studio/contracts";
+import type {
+  ProviderDriverKind,
+  ProviderInstanceId,
+  ServerProvider,
+} from "@specweave-studio/contracts";
 import type * as Stream from "effect/Stream";
 import type { ServerProviderShape } from "./ServerProvider.ts";
 
@@ -13,5 +17,6 @@ export type ProviderSnapshotSource = {
   readonly driverKind: ProviderDriverKind;
   readonly getSnapshot: ServerProviderShape["getSnapshot"];
   readonly refresh: ServerProviderShape["refresh"];
+  readonly settled?: ServerProviderShape["settled"];
   readonly streamChanges: Stream.Stream<ServerProvider>;
 };

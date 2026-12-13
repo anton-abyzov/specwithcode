@@ -292,6 +292,10 @@
       "types": "./src/state/subagentDisplay.ts",
       "default": "./src/state/subagentDisplay.ts"
     },
+    "./state/wake-label": {
+      "types": "./src/state/wakeLabel.ts",
+      "default": "./src/state/wakeLabel.ts"
+    },
     "./state/subagentRuntime": {
       "types": "./src/state/subagentRuntime.ts",
       "default": "./src/state/subagentRuntime.ts"
@@ -331,6 +335,10 @@
     "./state/thread-subagents": {
       "types": "./src/state/threadSubagents.ts",
       "default": "./src/state/threadSubagents.ts"
+    },
+    "./state/thread-delegation": {
+      "types": "./src/state/threadDelegation.ts",
+      "default": "./src/state/threadDelegation.ts"
     },
     "./state/thread-settled": {
       "types": "./src/state/threadSettled.ts",
@@ -423,6 +431,10 @@
     "./state/managedUpdates": {
       "types": "./src/state/managedUpdates.ts",
       "default": "./src/state/managedUpdates.ts"
+    },
+    "./state/cloudEnvironments": {
+      "types": "./src/state/cloudEnvironments.ts",
+      "default": "./src/state/cloudEnvironments.ts"
     },
     "./state/projectAttention": {
       "types": "./src/state/projectAttention.ts",

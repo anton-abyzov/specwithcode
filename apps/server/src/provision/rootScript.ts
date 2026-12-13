@@ -35,7 +35,7 @@ export function rootPlanIsEmpty(plan: RootPlan): boolean {
 export function renderRootScript(plan: RootPlan): string {
   const lines = [
     "#!/bin/sh",
-    `# SpecWithCode provision: the steps that need root, written ${plan.generatedAt} for ${plan.user}.`,
+    `# Persi provision: the steps that need root, written ${plan.generatedAt} for ${plan.user}.`,
     "# Read it before you run it. It installs only from signed sources and changes nothing else.",
     "set -eu",
   ];
@@ -58,7 +58,7 @@ export function renderRootScript(plan: RootPlan): string {
     if (plan.tailscale) lines.push("systemctl enable --now tailscaled");
     if (plan.enableLinger)
       lines.push(
-        "# Keeps the SpecWithCode user service running after you log out.",
+        "# Keeps the Persi user service running after you log out.",
         `loginctl enable-linger ${shellQuote(plan.user)}`,
       );
   } else if (plan.tailscale) {
@@ -68,6 +68,6 @@ export function renderRootScript(plan: RootPlan): string {
       `installer -pkg ${shellQuote(plan.tailscale.file)} -target /`,
     );
   }
-  lines.push("echo 'SpecWithCode provision: root steps finished.'", "");
+  lines.push("echo 'Persi provision: root steps finished.'", "");
   return lines.join("\n");
 }

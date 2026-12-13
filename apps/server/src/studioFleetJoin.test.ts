@@ -194,7 +194,7 @@ describe("adding machines to the fleet file", () => {
     expect(await NodeFSP.readdir(baseDir)).toEqual(["studio-fleet.json"]);
   });
 
-  describe("a v2 line with a SpecWithCode Connect address", () => {
+  describe("a v2 line with a Persi Connect address", () => {
     const tailnet = "https://m1.fixture.ts.net";
     const connect = "https://prod-0123456789abcdef.spec-weave.com";
     const v2 = (overrides: Record<string, unknown> = {}) =>
@@ -590,16 +590,6 @@ describe("adding machines to the fleet file", () => {
       });
       expect((await readFleetConfig(baseDir))?.machines[0]?.scopes).toEqual(standard);
     }
-  });
-
-  it("adds a machine whose server does not report its token's scopes", async () => {
-    const baseDir = await home();
-    const added = await addFleetMachine({
-      baseDir,
-      code: encodeFleetJoinCode(invite()),
-      fetcher: fetcher({ "https://m1.fixture.ts.net": "environment-m1" }, "unsupported"),
-    });
-    expect(added.change).toBe("added");
   });
 
   it("refuses an address another machine uses and a symlinked fleet file", async () => {

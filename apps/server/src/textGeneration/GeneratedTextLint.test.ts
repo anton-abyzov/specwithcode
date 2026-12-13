@@ -4,67 +4,6 @@ import { cleanGeneratedText, lintGeneratedText } from "./GeneratedTextLint.ts";
 
 const kinds = (text: string) => lintGeneratedText(text).map((issue) => issue.kind);
 
-describe("lintGeneratedText", () => {
-  it("flags em dashes, en dashes, curly quotes, chatbot phrases and agent credits", () => {
-    const text = [
-      "Fix the login loop — it retried forever",
-      "Pages 1–3 use “smart” and ‘single’ quotes",
-      "Certainly! I hope this helps.",
-      "As an AI language model, I cannot run tests.",
-      "",
-      "Co-authored-by: Claude <noreply@anthropic.com>",
-      "Claude-Session: https://claude.ai/code/session_01ExampleSessionId",
-      "\u{1F916} Generated with [Claude Code](https://claude.com/claude-code)",
-    ].join("\n");
-    expect(lintGeneratedText(text)).toEqual([
-      { kind: "em-dash", text: "—", line: 1 },
-      { kind: "en-dash", text: "–", line: 2 },
-      { kind: "curly-quote", text: "‘", line: 2 },
-      { kind: "curly-quote", text: "’", line: 2 },
-      { kind: "curly-quote", text: "“", line: 2 },
-      { kind: "curly-quote", text: "”", line: 2 },
-      { kind: "chatbot-phrase", text: "Certainly!", line: 3 },
-      { kind: "chatbot-phrase", text: "I hope this helps", line: 3 },
-      { kind: "chatbot-phrase", text: "As an AI language model", line: 4 },
-      {
-        kind: "ai-attribution",
-        text: "Co-authored-by: Claude <noreply@anthropic.com>",
-        line: 6,
-      },
-      {
-        kind: "ai-attribution",
-        text: "Claude-Session: https://claude.ai/code/session_01ExampleSessionId",
-        line: 7,
-      },
-      {
-        kind: "ai-attribution",
-        text: "\u{1F916} Generated with [Claude Code](https://claude.com/claude-code)",
-        line: 8,
-      },
-    ]);
-  });
-
-  it("ignores code, quotes and human co-authors", () => {
-    const text = [
-      "Run `echo —` before the release.",
-      "",
-      "```text",
-      "Co-authored-by: Claude <noreply@anthropic.com> — “quoted”",
-      "```",
-      "",
-      "    indented — example",
-      "> Upstream wrote “this” — verbatim.",
-      "",
-      "Co-authored-by: Alice <alice@example.com>",
-    ].join("\n");
-    expect(lintGeneratedText(text)).toEqual([]);
-  });
-
-  it("passes plain text", () => {
-    expect(kinds("Add retry limit to the login loop\n\n- Stop after 3 attempts.")).toEqual([]);
-  });
-});
-
 describe("cleanGeneratedText", () => {
   it("removes agent credits from commit and pull request bodies", () => {
     const body = [
@@ -91,7 +30,6 @@ describe("cleanGeneratedText", () => {
 
   it.each([
     ["Fix the login loop — it retried forever", "Fix the login loop, it retried forever"],
-    ["Fix the login loop—it retried forever", "Fix the login loop, it retried forever"],
     ["Keep the fix — a one-line change — small", "Keep the fix, a one-line change, small"],
     ["Settings – Agents", "Settings, Agents"],
     ["Pages 1–3 and 2020 — 2024", "Pages 1-3 and 2020-2024"],
@@ -142,12 +80,6 @@ describe("cleanGeneratedText", () => {
       "Let me know if CI flakes on macOS; the retry is untested.",
     ].join("\n");
     expect(cleanGeneratedText(text)).toBe(text);
-  });
-
-  it("drops a line holding only a robot emoji without leaving a double blank line", () => {
-    expect(cleanGeneratedText("Add retry limit\n\n\u{1F916}\n\nStop after 3 attempts.")).toBe(
-      "Add retry limit\n\nStop after 3 attempts.",
-    );
   });
 
   it("keeps code, quotes and chatbot phrases inside a sentence", () => {

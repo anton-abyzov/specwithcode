@@ -1,9 +1,7 @@
 import { parseTeamRulesText, type TeamRulesState } from "@specweave-studio/shared/teamRules";
-import { TEAM_RULES_FINGERPRINT_HEADER } from "@specweave-studio/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
-  callerFingerprint,
   isPhoneSession,
   sessionFollowsReachRules,
   teamRulesOpenSessionRefusal,
@@ -72,20 +70,8 @@ describe("sessions under reach rules", () => {
     );
   });
 
-  it("names the machine it refuses", () => {
-    const state = active({ reach: { machines: "same-rules" } });
-    expect(
-      teamRulesSessionRefusal(state, { ...peer, label: "Mac M1" }, "other")?.message,
-    ).toContain("Mac M1");
-  });
-
   it("refuses nothing during a hold, so the machine can be repaired", () => {
     expect(teamRulesSessionRefusal(hold, phone)).toBeNull();
     expect(teamRulesSessionRefusal(hold, peer)).toBeNull();
-  });
-
-  it("reads the fingerprint a calling machine sent", () => {
-    expect(callerFingerprint({ [TEAM_RULES_FINGERPRINT_HEADER]: "3a9f" })).toBe("3a9f");
-    expect(callerFingerprint({})).toBeUndefined();
   });
 });

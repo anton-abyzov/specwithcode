@@ -1,7 +1,7 @@
 import { ProviderDriverKind } from "@specweave-studio/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { groupResolver, providerGroupOf } from "./providerGroups";
+import { groupResolver, providerDisplayLabel, providerGroupOf } from "./providerGroups";
 
 const acp = ProviderDriverKind.make("acpRegistry");
 const codex = ProviderDriverKind.make("codex");
@@ -41,21 +41,6 @@ describe("providerGroupOf", () => {
     expect(providerGroupOf({ driver: acp }).label).toBe("Other registry agents");
   });
 
-  it("keeps two instances of an agent without a bundled mark together by registry id", () => {
-    const work = providerGroupOf({
-      driver: acp,
-      displayName: "Devin Work",
-      iconUrl: icon("devin"),
-    });
-    const home = providerGroupOf({
-      driver: acp,
-      displayName: "Devin Home",
-      iconUrl: icon("devin"),
-    });
-    expect(work.key).toBe("acpRegistry:agent:devin");
-    expect(home.key).toBe(work.key);
-  });
-
   it("ignores an icon URL off the registry's own origin", () => {
     expect(
       providerGroupOf({
@@ -83,5 +68,26 @@ describe("groupResolver", () => {
     const named = providerGroupOf({ driver: acp, displayName: "Copilot testing", iconUrl: icon });
     expect(named.key).toBe("acpRegistry:agent:new-agent");
     expect(named.key).toBe(night.key);
+  });
+});
+
+describe("providerDisplayLabel (1571)", () => {
+  const ICON = "https://cdn.agentclientprotocol.com/registry/v1/latest";
+  const registry = ProviderDriverKind.make("acpRegistry");
+  it("names a registry agent by what it is, never ACP Registry", () => {
+    expect(
+      providerDisplayLabel({ driver: registry, iconUrl: `${ICON}/github-copilot-cli.svg` }),
+    ).toBe("GitHub Copilot");
+    expect(providerDisplayLabel({ driver: registry, displayName: "Gemini CLI" })).toBe(
+      "Gemini CLI",
+    );
+    expect(providerDisplayLabel({ driver: registry })).toBe("Registry agent");
+    expect(
+      providerDisplayLabel({
+        driver: ProviderDriverKind.make("claudeAgent"),
+        openModelPreset: "deepseek",
+      }),
+    ).toBe("DeepSeek");
+    expect(providerDisplayLabel({ driver: ProviderDriverKind.make("codex") })).toBe("Codex");
   });
 });

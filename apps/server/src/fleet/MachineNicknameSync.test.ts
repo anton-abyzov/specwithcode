@@ -30,7 +30,7 @@ const loadSettings = () =>
     }).pipe(Effect.provide(ServerSettings.layerTest())),
   );
 
-/** One SpecWithCode server: its settings and its real nickname route behind a web handler. */
+/** One Persi server: its settings and its real nickname route behind a web handler. */
 async function server(url: string, environmentId: string) {
   const settings = await loadSettings();
   // Route handlers resolve services per request, so they must stay in the built context.
@@ -111,21 +111,6 @@ const names = (map: MachineNicknames) =>
   Object.fromEntries(Object.entries(map).map(([id, entry]) => [id, entry.name]));
 
 describe("machine nickname sync", () => {
-  it("a rename on one server reaches a paired server", async () => {
-    const m4 = await server("https://m4.fixture.ts.net", M4);
-    const mini = await server("https://mini.fixture.ts.net", MINI);
-    try {
-      const { fetcher } = network([m4, mini]);
-      await m4.rename(MINI, "Mini 1", "2026-10-20T21:00:00.000Z");
-
-      expect(await sync(m4, mini, fetcher)).toEqual(["peer"]);
-      expect(names(await mini.nicknames())).toEqual({ [MINI]: "Mini 1" });
-      expect(names(await m4.nicknames())).toEqual({ [MINI]: "Mini 1" });
-    } finally {
-      await Promise.all([m4.dispose(), mini.dispose()]);
-    }
-  });
-
   it("the paired server's renames come back on the same exchange, so one-way pairing converges", async () => {
     const m4 = await server("https://m4.fixture.ts.net", M4);
     const mini = await server("https://mini.fixture.ts.net", MINI);

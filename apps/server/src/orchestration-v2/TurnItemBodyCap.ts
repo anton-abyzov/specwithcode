@@ -75,7 +75,7 @@ const boundary = (text: string, index: number) => {
 
 /** The note between the kept head and tail; it says what went. */
 export const cutNote = (originalChars: number, keptChars: number) =>
-  `\n\n[… SpecWithCode saved ${kib(keptChars)} of ${kib(originalChars)} here: the start and the end, ${kib(originalChars - keptChars)} cut …]\n\n`;
+  `\n\n[… Persi saved ${kib(keptChars)} of ${kib(originalChars)} here: the start and the end, ${kib(originalChars - keptChars)} cut …]\n\n`;
 
 /**
  * Head and tail of `text` with the note between them, `limit` characters at

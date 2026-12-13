@@ -37,6 +37,7 @@ import {
   PromptSuggestionOffers,
 } from "./PromptSuggestions.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
+import { runtimeRootOf } from "../project/ProjectRuntimeRoot.ts";
 
 /** How long a Claude run waits for the SDK's own suggestion before writing one. */
 export const NATIVE_SUGGESTION_GRACE = Duration.seconds(8);
@@ -210,8 +211,15 @@ export const start = Effect.gen(function* () {
     ).settings;
     const generatePromptSuggestion = textGeneration.generatePromptSuggestion;
     if (generatePromptSuggestion === undefined) return;
+    const cwd =
+      projection.thread.worktreePath ??
+      (yield* runtimeRootOf({
+        id: project.value.projectId,
+        workspaceRoot: project.value.workspaceRoot,
+      }));
+    if (cwd === null) return;
     const generated = yield* generatePromptSuggestion({
-      cwd: projection.thread.worktreePath ?? project.value.workspaceRoot,
+      cwd,
       transcript,
       modelSelection: settings.textGenerationModelSelection,
     }).pipe(Effect.timeoutOption(GENERATION_TIMEOUT));

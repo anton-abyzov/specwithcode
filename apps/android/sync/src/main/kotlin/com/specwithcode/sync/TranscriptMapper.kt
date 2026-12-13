@@ -26,7 +26,13 @@ import java.time.Duration
 import kotlin.math.roundToLong
 
 /** A user message the machine holds, for matching optimistic rows to their echo. */
-data class ReceivedUserMessage(val id: String, val messageId: String, val text: String)
+data class ReceivedUserMessage(
+    val id: String,
+    val messageId: String,
+    val text: String,
+    /** The attachments' file names, which a coordinator send matches on along with the text. */
+    val attachmentNames: List<String> = emptyList(),
+)
 
 /** Maps a thread projection to the rows and composer state a [ChatSession] shows. */
 object TranscriptMapper {
@@ -34,7 +40,7 @@ object TranscriptMapper {
     fun rows(projection: ThreadProjection, environmentId: String): List<TranscriptRow> {
         val requests = projection.runtimeRequests.associateBy { it.id }
         val timeline = projection.visibleTurnItems.sortedBy { it.position }.mapNotNull { row ->
-            kind(row.item, requests, environmentId)?.let { TranscriptRow(row.id, placed(it, row.visibility)) }
+            kind(row.item, requests, environmentId)?.let { TranscriptRow(row.id, withheld(placed(it, row.visibility), row)) }
         }
         return timeline + queuedRows(projection)
     }
@@ -162,8 +168,27 @@ object TranscriptMapper {
 
             is TurnItem.Content.NotificationContent -> TranscriptRow.Kind.Notice(content.value.summary)
 
+            is TurnItem.Content.SecretRequestContent -> TranscriptRow.Kind.Notice(secretNotice(content.value))
+
             is TurnItem.Content.Unknown -> null
         }
+
+    /**
+     * The phone never takes a secret, so a request shows as a notice: where to answer it while
+     * it waits, otherwise how it was answered.
+     */
+    fun secretNotice(request: com.specwithcode.wire.SecretRequest): String {
+        val trimmed = request.label.trim()
+        val label = trimmed.ifEmpty { "a secret" }
+        val outcome = when (request.secretStatus) {
+            com.specwithcode.wire.SecretRequestStatus.Pending -> return "Waiting for $label. Enter it on your computer or the desktop app."
+            com.specwithcode.wire.SecretRequestStatus.Saved -> "Saved securely and kept private"
+            com.specwithcode.wire.SecretRequestStatus.Declined -> "Declined"
+            // Cancelled, or a status this build does not know: nothing left to answer.
+            else -> "Request ended"
+        }
+        return "${trimmed.ifEmpty { "Secret" }}: $outcome"
+    }
 
     /** A run holds the thread now. */
     fun isRunning(projection: ThreadProjection): Boolean = projection.activeRun != null
@@ -193,7 +218,7 @@ object TranscriptMapper {
     /** User message items, for matching optimistic rows to their echo. */
     internal fun userMessages(projection: ThreadProjection): List<ReceivedUserMessage> = projection.turnItems.mapNotNull { item ->
         val content = item.content as? TurnItem.Content.UserMessageContent ?: return@mapNotNull null
-        ReceivedUserMessage(item.id, content.value.messageId, content.value.text)
+        ReceivedUserMessage(item.id, content.value.messageId, content.value.text, content.value.attachments.map { it.name })
     }
 
     /**
@@ -205,7 +230,7 @@ object TranscriptMapper {
         val inTimeline = items.map { it.messageId }.toSet()
         val waiting = projection.messages
             .filter { it.role == MessageRole.User && it.id !in inTimeline }
-            .map { ReceivedUserMessage("message:${it.id}", it.id, it.text) }
+            .map { ReceivedUserMessage("message:${it.id}", it.id, it.text, it.attachments.map { a -> a.name }) }
         return items + waiting
     }
 
@@ -301,7 +326,7 @@ object TranscriptMapper {
 
 /**
  * Human-facing activity titles. The tool's name stays in the detail, including for unknown
- * tools: a SpecWithCode tool by its own name, any other by the exact provider name. A failure's
+ * tools: a Persi tool by its own name, any other by the exact provider name. A failure's
  * reason comes first, so a row that is not opened shows the reason. Success is never inferred
  * from text.
  */

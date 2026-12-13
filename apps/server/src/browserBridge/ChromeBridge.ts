@@ -147,12 +147,12 @@ export const layerRpcHandlers = WsBrowserBridgeRpcGroup.middleware(RpcInstrument
       [WS_METHODS.browserBridgeTest]: () =>
         orUnavailable(
           run(runCheck(CHECK_CALLS, CHECK_TIMEOUT_MS)),
-          failedCheck("SpecWithCode could not read its Claude settings."),
+          failedCheck("Persi could not read its Claude settings."),
         ),
       [WS_METHODS.browserBridgeReconnect]: () =>
         orUnavailable(
           run(runCheck(RECONNECT_CALLS, RECONNECT_TIMEOUT_MS)),
-          failedCheck("SpecWithCode could not read its Claude settings."),
+          failedCheck("Persi could not read its Claude settings."),
         ),
     };
   }),

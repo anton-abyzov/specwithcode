@@ -31,6 +31,7 @@ import {
 } from "./DesktopHandoffSleep.ts";
 import * as DesktopApplicationMenu from "../window/DesktopApplicationMenu.ts";
 import * as DesktopWindow from "../window/DesktopWindow.ts";
+import { broadcastBackendReady, broadcastSystemResume } from "../window/systemResume.ts";
 import * as DesktopBackendPool from "../backend/DesktopBackendPool.ts";
 import * as DesktopLocalEnvironmentAuth from "../backend/DesktopLocalEnvironmentAuth.ts";
 import * as DesktopLocalService from "../backend/DesktopLocalService.ts";
@@ -51,11 +52,15 @@ import * as DesktopState from "./DesktopState.ts";
 import * as DesktopRemoteUpdates from "../updates/DesktopRemoteUpdates.ts";
 import * as DesktopUpdates from "../updates/DesktopUpdates.ts";
 import * as MacBundleName from "../updates/macBundleName.ts";
+import { repairLaunchAgentsAfterRename } from "../updates/macRenameLaunchAgents.ts";
+import { repairDockTilesAfterRename } from "../updates/macRenameDockTiles.ts";
+import { repairPinnedLaunchersAfterRename } from "../updates/macRenamePinnedLaunchers.ts";
 import { refreshMacIconAfterUpdate } from "../updates/macIconRefresh.ts";
 import { isDesktopOffscreenTest } from "../electron/DesktopOffscreen.ts";
 import { runElectronSelfInstall } from "../install/electronSelfInstall.ts";
 import type { SelfInstallOutcome } from "../install/macSelfInstall.ts";
 import * as DesktopSnapShot from "../snapShot/DesktopSnapShot.ts";
+import * as QuickEntry from "../quickEntry/QuickEntryWindow.ts";
 import * as DesktopWslBackend from "../wsl/DesktopWslBackend.ts";
 import * as DesktopRendererHistory from "../telemetry/DesktopRendererHistory.ts";
 
@@ -92,10 +97,10 @@ export class DesktopLocalServiceUnresponsiveError extends Schema.TaggedError<Des
   },
 ) {
   override get message(): string {
-    const unresponsive = `Another SpecWithCode process (pid ${this.pid}) owns ${this.stateDir} but does not answer at ${this.origin}.`;
+    const unresponsive = `Another Persi process (pid ${this.pid}) owns ${this.stateDir} but does not answer at ${this.origin}.`;
     if (this.lowDisk !== undefined) {
       const machine = this.lowDisk.onMac ? "This Mac" : "This computer";
-      return `${machine} is almost out of disk space (${formatStorageFreeSpace(this.lowDisk.freeBytes)} free), which is the likely reason SpecWithCode does not respond. ${unresponsive} Free some space, then open the app again. Starting a second server on the same data could damage it.`;
+      return `${machine} is almost out of disk space (${formatStorageFreeSpace(this.lowDisk.freeBytes)} free), which is the likely reason Persi does not respond. ${unresponsive} Free some space, then open the app again. Starting a second server on the same data could damage it.`;
     }
     return `${unresponsive} Wait for it to finish starting or stop it, then open the app again. Starting a second server on the same data could damage it.`;
   }
@@ -110,7 +115,7 @@ export class DesktopInstalledServiceNotStartedError extends Schema.TaggedError<D
   },
 ) {
   override get message(): string {
-    const holds = `The SpecWithCode service that holds your projects (${this.stateDir})`;
+    const holds = `The Persi service that holds your projects (${this.stateDir})`;
     const fix = `The app did not open an empty store in its place. Check it with \`specweave-studio triage\` or restart the service, then retry.`;
     if (this.reason === "not-running") {
       return `${holds} keeps stopping right after launchd starts it. ${fix}`;
@@ -127,7 +132,7 @@ export class DesktopEmbeddedBackendRefusedError extends Schema.TaggedError<Deskt
   { reason: Schema.String },
 ) {
   override get message(): string {
-    return `SpecWithCode did not start its own server: ${this.reason}. Start the installed service (\`specweave-studio triage\`), then open the app again.`;
+    return `Persi did not start its own server: ${this.reason}. Start the installed service (\`specweave-studio triage\`), then open the app again.`;
   }
 }
 
@@ -212,7 +217,7 @@ const handleFatalStartupError = Effect.fn("desktop.startup.handleFatalStartupErr
   const wasQuitting = yield* Ref.getAndSet(state.quitting, true);
   if (!wasQuitting) {
     yield* electronDialog.showErrorBox(
-      "SpecWithCode failed to start",
+      "Persi failed to start",
       `Stage: ${stage}\n${message}${detail}`,
     );
   }
@@ -260,8 +265,8 @@ const askToRetryLocalService = Effect.fn("desktop.bootstrap.askToRetryLocalServi
   const choice = yield* electronDialog
     .showMessageBox({
       type: "warning",
-      title: "SpecWithCode service",
-      message: "The SpecWithCode service is not responding",
+      title: "Persi service",
+      message: "The Persi service is not responding",
       detail,
       buttons: ["Retry", "Quit"],
       defaultId: 0,
@@ -301,6 +306,8 @@ const bootstrap = Effect.gen(function* () {
   );
 
   yield* snapShot.initialize;
+  // After capture, so a chord both were given stays capture's, as it was before.
+  yield* (yield* QuickEntry.QuickEntry).initialize;
 
   if (!settings.localEnvironmentEnabled) {
     yield* logBootstrapInfo("bootstrap skipping local environment (disabled in settings)");
@@ -407,6 +414,14 @@ const bootstrap = Effect.gen(function* () {
           attached: localService.attached,
           answers: localService.answers,
           relocate: localService.relocate,
+          recovered: (service) =>
+            logBootstrapInfo("the Studio server answers again", {
+              origin: service.httpBaseUrl.href,
+            }).pipe(
+              Effect.andThen(
+                Effect.sync(() => broadcastBackendReady(Electron.BrowserWindow.getAllWindows())),
+              ),
+            ),
           reattach: (service) =>
             Effect.gen(function* () {
               if (yield* Ref.get(state.quitting)) return;
@@ -419,7 +434,12 @@ const bootstrap = Effect.gen(function* () {
               });
               // Windows read the address again on their next topology poll; this
               // wakes their reconnect now. No reload, so drafts and files stay.
-              yield* desktopWindow.handleBackendReady(service.httpBaseUrl);
+              // Every open window hears it, installed pages included, and none
+              // is opened: after the last window closed the app runs on, and a
+              // routine restart must not bring a window back.
+              yield* Effect.sync(() =>
+                broadcastBackendReady(Electron.BrowserWindow.getAllWindows()),
+              );
             }).pipe(
               // Logged, then failed again, so the next check retries it.
               Effect.catchCause((cause) =>
@@ -645,6 +665,69 @@ const startup = Effect.gen(function* () {
     yield* electronApp.exit(0);
     return yield* Effect.never;
   }
+  // After that rename, background jobs that ran from the old bundle path run from this one.
+  const repairAgentsAfterRename = Effect.sync(() =>
+    repairLaunchAgentsAfterRename({
+      platform: environment.platform,
+      isPackaged: environment.isPackaged,
+      execPath: process.execPath,
+    }),
+  ).pipe(
+    Effect.flatMap((result) =>
+      result.rewritten.length > 0
+        ? logStartupInfo("pointed launch agents at the renamed app", { ...result })
+        : Effect.void,
+    ),
+    Effect.catchCause((cause) =>
+      logStartupError("could not update launch agents after the rename", {
+        cause: Cause.pretty(cause),
+      }),
+    ),
+  );
+  // A service installed from the bundled command starts through a launcher that names the old executable.
+  const repairLaunchersAfterRename = Effect.sync(() =>
+    repairPinnedLaunchersAfterRename({
+      platform: environment.platform,
+      isPackaged: environment.isPackaged,
+      execPath: process.execPath,
+      baseDir: environment.baseDir,
+    }),
+  ).pipe(
+    Effect.flatMap((rewritten) =>
+      rewritten.length > 0
+        ? logStartupInfo("pointed service launchers at the renamed app", { rewritten })
+        : Effect.void,
+    ),
+    Effect.catchCause((cause) =>
+      logStartupError("could not update service launchers after the rename", {
+        cause: Cause.pretty(cause),
+      }),
+    ),
+  );
+  // Launchers first: an agent reloaded below may start the service through one.
+  yield* repairLaunchersAfterRename;
+  yield* repairAgentsAfterRename;
+  // An update that renamed the bundle left Dock tiles on the deleted old bundle.
+  yield* Effect.forkScoped(
+    Effect.promise(() =>
+      repairDockTilesAfterRename({
+        platform: environment.platform,
+        isPackaged: environment.isPackaged,
+        execPath: process.execPath,
+      }),
+    ).pipe(
+      Effect.flatMap((repaired) =>
+        repaired.length > 0
+          ? logStartupInfo("pointed Dock tiles at the renamed app", { repaired })
+          : Effect.void,
+      ),
+      Effect.catchCause((cause) =>
+        logStartupError("could not update Dock tiles after the rename", {
+          cause: Cause.pretty(cause),
+        }),
+      ),
+    ),
+  );
   // The first launch of each version re-registers the bundle so macOS draws its current icon.
   const iconRefreshContext = yield* Effect.context<never>();
   yield* Effect.forkScoped(
@@ -697,7 +780,10 @@ const startup = Effect.gen(function* () {
       Effect.catchCause((cause) =>
         logStartupError("could not remove an earlier app copy", { cause: Cause.pretty(cause) }),
       ),
-      // Again once the earlier copies are gone, for a command that pointed into one of them.
+      // Again once the earlier copies are gone, for a command, a launcher or a background job
+      // that pointed into one of them.
+      Effect.andThen(repairLaunchersAfterRename),
+      Effect.andThen(repairAgentsAfterRename),
       Effect.andThen(repairCommandLineToolAtLaunch()),
       Effect.catchCause((cause) =>
         logStartupError("could not repair the specwithcode command", {
@@ -734,8 +820,20 @@ const startup = Effect.gen(function* () {
   const checkIfStale = (reason: string) => () => {
     void Effect.runPromiseWith(updateContext)(updates.checkIfStale(reason));
   };
-  yield* powerMonitor.onSimpleEvent("resume", checkIfStale("resume"));
-  yield* powerMonitor.onSimpleEvent("unlock-screen", checkIfStale("unlock"));
+  // Waking also has every window check its connections now: sockets to other
+  // machines rarely survive a sleep, and a window in the background would
+  // otherwise wait out its retry timer.
+  const wakeWindows = () => {
+    broadcastSystemResume(Electron.BrowserWindow.getAllWindows());
+  };
+  yield* powerMonitor.onSimpleEvent("resume", () => {
+    checkIfStale("resume")();
+    wakeWindows();
+  });
+  yield* powerMonitor.onSimpleEvent("unlock-screen", () => {
+    checkIfStale("unlock")();
+    wakeWindows();
+  });
   // Before this Mac sleeps the main process tells its server, with the desktop
   // service credential, so coordinator standbys hear of the sleep with no window
   // open. Sleep moves no thread.

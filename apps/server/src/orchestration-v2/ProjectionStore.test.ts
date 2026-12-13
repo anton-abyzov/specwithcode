@@ -364,25 +364,70 @@ it.effect("memory projection keeps restart-cancelled work through a stale run.up
   restartCancelledWorkSurvivesStaleRunUpdate.pipe(Effect.provide(ProjectionStore.layerMemory)),
 );
 
-it.effect("memory recovery selection ignores unfinished items from rolled-back runs", () =>
-  Effect.gen(function* () {
-    const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
-    const threadId = yield* addRolledBackRecoveryCandidate("memory-recovery-candidates");
-
-    assert.notInclude(yield* projectionStore.getRecoveryThreadIds("runtime"), threadId);
-  }).pipe(Effect.provide(ProjectionStore.layerMemory)),
-);
-
-it.effect("memory recovery selection includes unfinished items from missing runs", () =>
-  Effect.gen(function* () {
-    const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
-    const threadId = yield* addOrphanedRecoveryCandidate("memory-recovery-candidates");
-
-    assert.include(yield* projectionStore.getRecoveryThreadIds("runtime"), threadId);
-  }).pipe(Effect.provide(ProjectionStore.layerMemory)),
-);
-
 it.layer(layerTest)("ProjectionStoreV2", (it) => {
+  it.effect("reads a deleted thread's snapshot as missing, and a live one as before", () =>
+    Effect.gen(function* () {
+      const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
+      const now = yield* DateTime.now;
+      const shell = (threadId: ThreadId) => ({
+        createdBy: "user" as const,
+        creationSource: "web" as const,
+        id: threadId,
+        projectId: ProjectId.make("project:deleted-read"),
+        title: "Deleted read",
+        providerInstanceId,
+        modelSelection,
+        runtimeMode: "full-access" as const,
+        interactionMode: "default" as const,
+        branch: null,
+        worktreePath: null,
+        activeProviderThreadId: null,
+        lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: threadId },
+        forkedFrom: null,
+        createdAt: now,
+        updatedAt: now,
+        archivedAt: null,
+        settledOverride: null,
+        settledAt: null,
+        lastVisitedAt: null,
+        deletedAt: null,
+      });
+      const deleted = ThreadId.make("thread:deleted-read:gone");
+      const live = ThreadId.make("thread:deleted-read:live");
+      for (const threadId of [deleted, live]) {
+        yield* projectionStore.apply({
+          id: EventId.make(`event:${threadId}:created`),
+          type: "thread.created",
+          threadId,
+          occurredAt: now,
+          payload: shell(threadId),
+        });
+      }
+      // Deleting keeps the rows (forks may still read them); readers must not get the thread.
+      yield* projectionStore.apply({
+        id: EventId.make(`event:${deleted}:deleted`),
+        type: "thread.deleted",
+        threadId: deleted,
+        occurredAt: now,
+        payload: { ...shell(deleted), deletedAt: now },
+      });
+
+      const snapshot = yield* projectionStore.getThreadSnapshot(deleted).pipe(Effect.flip);
+      assert.instanceOf(snapshot, ProjectionStore.ProjectionStoreThreadNotFoundError);
+      const window = yield* projectionStore
+        .getThreadSnapshotWindow(deleted, { rowLimit: 50 })
+        .pipe(Effect.flip);
+      assert.instanceOf(window, ProjectionStore.ProjectionStoreThreadNotFoundError);
+
+      assert.equal((yield* projectionStore.getThreadSnapshot(live)).projection.thread.id, live);
+      assert.equal(
+        (yield* projectionStore.getThreadSnapshotWindow(live, { rowLimit: 50 })).projection.thread
+          .id,
+        live,
+      );
+    }),
+  );
+
   it.effect(
     "keeps restart-cancelled work through a stale run.updated",
     () => restartCancelledWorkSurvivesStaleRunUpdate,
@@ -3320,13 +3365,13 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
           completedAt: null,
           updatedAt: now,
           type: "access_request",
-          accessTitle: "Use SpecWithCode",
+          accessTitle: "Use Persi",
           reason: "Capture screenshots for the showcase.",
           subjects: [
             {
               kind: "app",
               key: "app:specwithcode",
-              label: "SpecWithCode",
+              label: "Persi",
               detail: "See and control its windows",
               hostLabel: "M4",
               icon: { mimeType: "image/png", data: "iVBORw0KGgo=" },
@@ -3348,10 +3393,10 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         WHERE run_id = ${runId}
       `;
       const expected: OrchestrationV2PendingAccessRequest = {
-        accessTitle: "Use SpecWithCode",
+        accessTitle: "Use Persi",
         reason: "Capture screenshots for the showcase.",
         subjects: [
-          { kind: "app", label: "SpecWithCode", hostLabel: "M4" },
+          { kind: "app", label: "Persi", hostLabel: "M4" },
           { kind: "device", label: "iPhone 17 Pro" },
         ],
       };

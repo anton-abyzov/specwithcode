@@ -48,11 +48,37 @@ it.effect("moves the joined project's existing coordinator to the carried access
     const prepared = yield* service.prepare(projectFolderPreview);
     expect(prepared.bundle.context.runtimeMode).toBe("full-access");
     const bundle = projectFolderBundle(prepared.bundle);
-    yield* service.receive({ projectId, operationId: id, bundle, mode: "start" });
+    // Received by the person (1550 AC-10): only a person's session carries Full access.
+    yield* service.receive(
+      { projectId, operationId: id, bundle, mode: "start" },
+      Effect.succeed({ presence: "person", route: "own-app" }),
+    );
     const settings = yield* (yield* ServerSettings.ServerSettingsService).getSettings;
     expect(settings.projectSettingsOverrides[projectId]?.defaultRuntimeMode).toBe("full-access");
     // The same save a person's project access change makes: the coordinator follows it.
     expect(h.state.runtimeModeSets).toEqual([{ threadId, runtimeMode: "full-access" }]);
+  }).pipe(Effect.provide(h.layer));
+});
+
+it.effect("leaves the joined project's coordinator alone when code receives Full access", () => {
+  const h = makeHarness({
+    coordinatorRuntimeMode: "full-access",
+    defaultRuntimeMode: "approval-required",
+  });
+  return Effect.gen(function* () {
+    const service = yield* MachineHandoff.MachineHandoff;
+    const prepared = yield* service.prepare(projectFolderPreview);
+    const bundle = projectFolderBundle(prepared.bundle);
+    yield* service.receive(
+      { projectId, operationId: id, bundle, mode: "start" },
+      Effect.succeed({ presence: "code", route: "management-key" }),
+    );
+    const settings = yield* (yield* ServerSettings.ServerSettingsService).getSettings;
+    // This machine's own mode stays; the handoff still lands.
+    expect(settings.projectSettingsOverrides[projectId]?.defaultRuntimeMode).toBe(
+      "approval-required",
+    );
+    expect(h.state.runtimeModeSets).toEqual([]);
   }).pipe(Effect.provide(h.layer));
 });
 

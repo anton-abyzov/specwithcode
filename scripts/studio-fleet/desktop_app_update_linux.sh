@@ -7,14 +7,16 @@
 #   ssh <worker> 'V=1.0.268 SHA_AMD64=<sha256> SHA_ARM64=<sha256> sh -s' < scripts/studio-fleet/desktop_app_update_linux.sh
 #   ssh <worker> 'DRY_RUN=1 V=1.0.268 SHA_AMD64=<sha256> SHA_ARM64=<sha256> sh -s' < scripts/studio-fleet/desktop_app_update_linux.sh
 #
-# The SHAs are the .deb lines of the release's SHA256SUMS-windows-linux; the .deb and its .asc come
-# from the public mirror's release (REPO, default anton-abyzov/specwithcode).
+# The SHAs are the .deb lines of the release's SHA256SUMS-windows-linux, and DEB_AMD64 and DEB_ARM64
+# the names on those lines: Persi-$V-<arch>.deb from the rename on, SpecWithCode-$V-<arch>.deb before
+# it (the default). The .deb and its .asc come from the public mirror's release (REPO, default
+# anton-abyzov/specwithcode). The app itself stays in /opt/SpecWithCode under either name.
 #   1. No `studio` package installed: nothing to do (a headless worker), how=no-desktop-app.
 #   2. Installed version $V or newer: how=already-current.
 #   3. The helper, its polkit action and pkcheck's answer for a process in the user's own manager
 #      (where the install runs, so no SSH session asks): any of them missing ends with exit 7 and
 #      the reason, before anything is downloaded or quit. The .deb is then installed by hand once.
-#   4. Download SpecWithCode-$V-<arch>.deb and its .asc, check the .deb's sha256.
+#   4. Download the .deb and its .asc, check the .deb's sha256.
 #   5. Quit the app (TERM to the main /opt/SpecWithCode process, then wait): its own updater may
 #      install a download it holds as it quits, through the same helper; wait for that to finish.
 #   6. Still older: run the helper (pkexec, no password in the user's active session). It checks
@@ -209,6 +211,7 @@ main() {
   trap 'die 143 "stopped by SIGTERM"' TERM
   QUIT=0 WAS_RUNNING=0 RELAUNCHED=no REASON=''
   V=${V:-} SHA_AMD64=${SHA_AMD64:-} SHA_ARM64=${SHA_ARM64:-} REPO=${REPO:-anton-abyzov/specwithcode} DRY_RUN=${DRY_RUN:-0}
+  DEB_AMD64=${DEB_AMD64:-} DEB_ARM64=${DEB_ARM64:-}
   trap finish EXIT
   init
   printf '%s\n' "$V" | grep -Eqx '(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})' ||
@@ -235,12 +238,16 @@ main() {
   fi
   ARCH=${SWC_ARCH:-$("$DPKG" --print-architecture)}
   case "$ARCH" in
-    amd64) SHA=$SHA_AMD64 ;;
-    arm64) SHA=$SHA_ARM64 ;;
+    amd64) SHA=$SHA_AMD64 DEB=$DEB_AMD64 ;;
+    arm64) SHA=$SHA_ARM64 DEB=$DEB_ARM64 ;;
     *) die 2 "no SpecWithCode .deb is published for $ARCH" ;;
   esac
   printf '%s\n' "$SHA" | grep -Eqx '[0-9a-f]{64}' || die 2 "the sha256 for $ARCH must be 64 lowercase hex digits"
-  DEB="SpecWithCode-$V-$ARCH.deb"
+  DEB=${DEB:-SpecWithCode-$V-$ARCH.deb}
+  case "$DEB" in
+    "Persi-$V-$ARCH.deb" | "SpecWithCode-$V-$ARCH.deb") ;;
+    *) die 2 "the .deb for $ARCH must be Persi-$V-$ARCH.deb or SpecWithCode-$V-$ARCH.deb" ;;
+  esac
   check_unattended
   fetch
   if dry; then
@@ -264,7 +271,8 @@ main() {
   fi
   after=$(installed_version)
   [ "$after" = "$V" ] || die 5 "dpkg reads back ${after:-nothing} after the install, not $V"
-  rm -f "$CACHE"/SpecWithCode-*.deb "$CACHE"/SpecWithCode-*.deb.asc "$CACHE"/SpecWithCode-*.deb.part
+  rm -f "$CACHE"/SpecWithCode-*.deb "$CACHE"/SpecWithCode-*.deb.asc "$CACHE"/SpecWithCode-*.deb.part \
+    "$CACHE"/Persi-*.deb "$CACHE"/Persi-*.deb.asc "$CACHE"/Persi-*.deb.part
   if [ "$WAS_RUNNING" = 1 ]; then reopen; else say "the app was not running before; left closed"; fi
   result "$after" "$how"
 }

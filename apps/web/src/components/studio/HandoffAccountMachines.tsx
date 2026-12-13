@@ -23,7 +23,7 @@ import { useMachineNicknames } from "../../studio/machineNickname";
 import { Button } from "../ui/button";
 
 /**
- * Under the move dialog's machine list. A machine of this SpecWithCode
+ * Under the move dialog's machine list. A machine of this Persi
  * Connect account that let this one run work on it joins the list on its own;
  * this only shows the exceptions: one being saved right now, Connect by hand
  * when that failed or is held (with the reason), account machines that have
@@ -56,7 +56,7 @@ export function HandoffAccountMachines({
     (fleetSnapshot?.machines ?? []).map((machine) => [machine.environmentId, machine.status]),
   );
   // A tailnet machine's automatic pairing is over, or will never run (Connect
-  // automatically off, removed here): Connect over SpecWithCode Connect is
+  // automatically off, removed here): Connect over Persi Connect is
   // offered then. One still booting may yet pair over Tailscale, so it waits.
   const pairingDone = (environmentId: string) =>
     fleetStatusById.get(environmentId) !== "identity-mismatch" &&
@@ -151,7 +151,7 @@ export function HandoffAccountMachines({
           role="status"
         >
           {tx(
-            "Not listed: {names}. This app has no connection to them yet. Sign in to SpecWithCode Connect here with the same account, or connect them in",
+            "Not listed: {names}. This app has no connection to them yet. Sign in to Persi Connect here with the same account, or connect them in",
             { names: fleetOnly.map((machine) => machine.label).join(", ") },
           )}{" "}
           <Link to="/settings/machines" className="underline underline-offset-2">

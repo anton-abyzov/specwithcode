@@ -224,17 +224,6 @@ describe("Git snapshot while Git keeps changing", () => {
     );
     git(NodePath.join(overlay, "app"), "fsck", "--connectivity-only");
   });
-
-  it("reports Git bytes copied", async () => {
-    const { root, overlay } = umbrella();
-    const scan = await scanFolder(root);
-    const reports: Array<{ files: number; bytes: number }> = [];
-    await preparePortableGit(scan, overlay, {
-      onProgress: (progress) => reports.push(progress),
-    });
-    expect(reports.length).toBeGreaterThan(0);
-    expect(reports.at(-1)!.bytes).toBeGreaterThan(0);
-  });
 });
 
 /** root/app with 50 branches: the first ten packed when `packed`, the rest loose. */

@@ -49,6 +49,7 @@ import {
 import { previewUndo, undoApply, type UndoPreview, type UndoResult } from "./undo.ts";
 import { type ReceivedSecret, removeReceivedSecrets, writeSecretFile } from "./secrets.ts";
 import { dropReceivingKey, openSealedSecret, receivingKeyFor } from "./secretsKey.ts";
+import { previewRevision } from "./destinationPreviewRevision.ts";
 import {
   homeSecretRelative,
   isDotnetUserSecretsFile,
@@ -116,7 +117,7 @@ export interface DestinationRecord {
   readonly operationId: string;
   /** The source's remaining address: its Tailscale one when both are offered (the fallback), or its only address. */
   readonly sourceUrl: string;
-  /** The source's SpecWithCode Connect address, pulled from first when present. */
+  /** The source's Persi Connect address, pulled from first when present. */
   readonly sourceConnectUrl?: string;
   readonly token: string;
   readonly sourceEnvironmentId: string;
@@ -415,7 +416,7 @@ export class DestinationCopies {
     once?: { readonly timeoutMs: number },
     connectOnly = false,
   ) {
-    // SpecWithCode Connect is the primary route; the tailnet is the fallback.
+    // Persi Connect is the primary route; the tailnet is the fallback.
     const options: SourceClientOptions = {
       baseUrl: record.sourceConnectUrl ?? record.sourceUrl,
       ...(record.sourceConnectUrl !== undefined
@@ -641,12 +642,20 @@ export class DestinationCopies {
     options: {
       readonly withoutSecrets?: boolean;
       readonly expectedSecrets?: ReadonlyArray<string>;
+      /** The preview the window showed; absent from older windows, which approve unbound. */
+      readonly previewRevision?: string;
     } = {},
   ): Promise<DestinationRecord> {
     const record = await this.require(operationId);
     if (record.state !== "previewed")
       throw new CopyError("refused", "Review the copy before approving it.");
     const plan = await this.readPlan(operationId);
+    if (
+      plan &&
+      options.previewRevision !== undefined &&
+      options.previewRevision !== previewRevision(record, plan)
+    )
+      throw new CopyError("refused", "The copy changed since you reviewed it. Review it again.");
     if (!plan || !planReady(plan))
       throw new CopyError("refused", "Some rows still need a decision.");
     // Revalidation is read-only and keeps the resumable job and all existing choices.
@@ -690,6 +699,13 @@ export class DestinationCopies {
       await this.locked(operationId, async () => {
         await assertSamePreview();
         await writeJson(this.paths(operationId).plan, currentPlan);
+        // The new plan has not been measured for space; approving it measures again.
+        if (record.disk)
+          await writeJson(this.paths(operationId).record, {
+            ...(await this.require(operationId)),
+            disk: null,
+            updatedAt: this.now(),
+          });
       });
       throw new CopyError(
         "refused",
@@ -701,7 +717,15 @@ export class DestinationCopies {
     const needed = bytesNeeded(plan, sameVolume);
     const free = await (this.hooks.freeBytes ?? freeBytes)(record.targetFolder);
     if (needed > free) {
-      await this.update(operationId, { disk: { needed, free } });
+      // Only on the preview it measured: a newer comparison has not been measured yet.
+      await this.locked(operationId, async () => {
+        await assertSamePreview();
+        await writeJson(this.paths(operationId).record, {
+          ...(await this.require(operationId)),
+          disk: { needed, free },
+          updatedAt: this.now(),
+        });
+      });
       throw new CopyError(
         "disk_space",
         `The copy needs ${formatBytes(needed)} free here and ${formatBytes(free)} is available.`,
@@ -1208,6 +1232,8 @@ export class DestinationCopies {
     await writeJson(this.paths(record.operationId).plan, plan);
     await this.update(record.operationId, {
       state: "previewed",
+      // A shortage was measured against the earlier plan; approving measures again.
+      disk: null,
       ...(manifest.header.capturedAt !== undefined
         ? { capturedAt: manifest.header.capturedAt }
         : {}),
@@ -1259,7 +1285,11 @@ export class DestinationCopies {
     checked?: Plan["cloneOrigins"],
   ): Promise<Plan> {
     const client = this.client(record, signal);
-    const destination = await scanDestination(record.targetFolder, manifest.entries);
+    const destination = await scanDestination(
+      record.targetFolder,
+      manifest.entries,
+      manifest.header.repositories,
+    );
     const relations = await repositoryRelations(
       record.targetFolder,
       manifest.header.repositories,
@@ -1720,7 +1750,7 @@ export function toCopyError(cause: unknown, record?: DestinationRecord): CopyErr
       unsupported_url: "The source address is not a private tailnet address.",
       unreachable: "The source machine stopped answering.",
       outdated_source:
-        "The source machine runs an older SpecWithCode without folder copy. Update it first.",
+        "The source machine runs an older Persi without folder copy. Update it first.",
       unauthorized: "The source no longer accepts this copy. Start it again.",
       wrong_machine: "The source address answered for a different machine.",
       refused: cause.message,

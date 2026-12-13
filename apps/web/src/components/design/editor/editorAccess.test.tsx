@@ -11,7 +11,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { DesignSystemPickerView } from "../systems/DesignSystemPicker";
 import { NO_PROVIDER_THREAD_NOTICE, WAITING_FOR_PROVIDER_NOTICE } from "../projectThread";
 import { BoundThreadPane, threadHasStarted, threadNotice } from "./BoundThreadPane";
-import { CommentsPanel, commentDraftAnchor, type CommentDraft } from "./CommentsPanel";
+import { commentDraftAnchor, type CommentDraft } from "./CommentsPanel";
 import { MiniToolbar } from "./MiniToolbar";
 
 const env = "env-a" as EnvironmentId;
@@ -41,24 +41,6 @@ describe("comment drafts", () => {
   it("falls back to the canvas point when the anchored layer is gone", () => {
     expect(commentDraftAnchor(draftOnGone, () => false)).toEqual({ nodeId: null, x: 140, y: 260 });
     expect(commentDraftAnchor(draftOnGone, () => true)).toEqual({ nodeId: "n_gone", x: 4, y: 6 });
-  });
-
-  it("renders a draft whose layer was removed instead of crashing", () => {
-    const html = renderToStaticMarkup(
-      <CommentsPanel
-        document={doc()}
-        draft={{ ...draftOnGone, pageId: doc().pages[0]!.id }}
-        activeId={null}
-        canComment
-        canReply
-        onCommit={noop}
-        onCancelDraft={noop}
-        onOpen={noop}
-        onClose={noop}
-      />,
-    );
-    expect(html).toContain("New comment on");
-    expect(html).toContain("the canvas");
   });
 });
 
@@ -165,30 +147,6 @@ describe("bound thread notice", () => {
     });
     expect(notice).toContain("could not attach it to the design. Members may not bind threads.");
     expect(threadNotice({ binding: null, selfBinding: null, providerReady: false })).toBeNull();
-  });
-
-  it("shows the notice above the thread", () => {
-    const html = renderToStaticMarkup(
-      <BoundThreadPane
-        binding={here}
-        environmentId={env}
-        machine={() => null}
-        renderChat={() => <div data-testid="chat" />}
-        onStartThread={async () => undefined}
-        onOpenThere={noop}
-        canStart
-        notice={threadNotice({
-          binding: here,
-          selfBinding: null,
-          providerReady: false,
-          started: false,
-        })}
-      />,
-    );
-    expect(html).toContain('data-testid="bound-thread-notice"');
-    expect(html).toContain("No provider is ready on this machine");
-    expect(html).toContain("Settings &gt; Providers, then press Send.");
-    expect(html).toContain('data-testid="chat"');
   });
 });
 

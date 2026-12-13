@@ -22,6 +22,7 @@ import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as SqlClient from "effect/sql/SqlClient";
 import type * as SqlError from "effect/sql/SqlError";
+import { withLocalTracing } from "@specweave-studio/shared/relayTracing";
 
 import * as Metrics from "../observability/Metrics.ts";
 import {
@@ -39,6 +40,8 @@ import type {
   WebhookTriggerRequest,
   WebhookTriggerResult,
 } from "./ScheduledTaskTypes.ts";
+import { firstLineOf } from "./dispatchFailureReason.ts";
+import { evaluateGithubGuard } from "./githubPullRequestGuard.ts";
 import { redactHeaders, redactQuery, renderWebhookPrompt } from "./webhookTemplate.ts";
 import { constantTimeEquals, verifyWebhookSignature } from "./webhookVerification.ts";
 
@@ -87,6 +90,27 @@ export const makeWebhookTrigger = Effect.fnUntraced(function* (deps: {
   // finish late release their own count, never a recreated task's.
   const webhookQueued = yield* Ref.make<ReadonlyMap<string, number>>(new Map());
   const webhookRateWindows = yield* Ref.make<ReadonlyMap<ScheduledTaskId, RateWindow>>(new Map());
+  // When each pull request last started a guarded run, per task. In memory:
+  // a restart allows at most one extra review.
+  type GithubCooldowns = ReadonlyMap<ScheduledTaskId, ReadonlyMap<string, number>>;
+  const githubCooldowns = yield* Ref.make<GithubCooldowns>(new Map());
+
+  /** Takes the pull request's cooldown slot, or says it is still resting. */
+  const takeGithubCooldown = (
+    id: ScheduledTaskId,
+    key: string,
+    nowMs: number,
+    cooldownMs: number,
+  ) =>
+    Ref.modify(githubCooldowns, (all): readonly [boolean, GithubCooldowns] => {
+      const current = all.get(id) ?? new Map<string, number>();
+      const last = current.get(key);
+      if (last !== undefined && nowMs - last < cooldownMs) return [false, all];
+      const next = new Map(
+        [...current].filter(([, at]) => nowMs - at < Math.max(cooldownMs, 60_000)),
+      ).set(key, nowMs);
+      return [true, new Map(all).set(id, next)];
+    });
 
   const deliveryHeaders = (row: WebhookDeliveryRow): Readonly<Record<string, string>> =>
     Option.getOrElse(decodeHeadersJson(row.headers_json), () => ({}));
@@ -100,7 +124,8 @@ export const makeWebhookTrigger = Effect.fnUntraced(function* (deps: {
     outcome: row.outcome as ScheduledTaskWebhookDeliveryOutcome,
     signatureVerified: row.signature_verified === 1,
     missingFields: Option.getOrElse(decodeMissingFieldsJson(row.missing_fields_json), () => []),
-    error: row.error,
+    // One line, whichever writer stored it (a handoff reason can carry a machine label).
+    error: row.error === null ? null : firstLineOf(row.error),
   });
 
   const listWebhookDeliveries = (
@@ -461,6 +486,26 @@ export const makeWebhookTrigger = Effect.fnUntraced(function* (deps: {
             return { _tag: "expired" as const };
           }
 
+          // The GitHub guard reads only the signed payload's structured
+          // fields, so a delivery it turns away never reaches a prompt.
+          const github = schedule.github ?? null;
+          const guard =
+            github === null
+              ? null
+              : signature === null
+                ? ({ allow: false, reason: "A GitHub guard needs a signature check." } as const)
+                : evaluateGithubGuard({
+                    guard: github,
+                    headers: request.headers,
+                    bodyText: request.bodyText,
+                  });
+          const filtered = (reason: string) =>
+            log("filtered", { signatureVerified: signature !== null, error: reason }).pipe(
+              Effect.andThen(observe("filtered")),
+              Effect.as({ _tag: "accepted" as const, deliveryId, outcome: "filtered" as const }),
+            );
+          if (guard !== null && !guard.allow) return yield* filtered(guard.reason);
+
           const rendered = renderWebhookPrompt(task.prompt, request);
           // A provider refuses a turn this long, so it is not started. The
           // delivery is not retryable, so the claim is kept. Providers trim
@@ -502,6 +547,21 @@ export const makeWebhookTrigger = Effect.fnUntraced(function* (deps: {
             else next.set(queueKey, count);
             return next;
           });
+          if (
+            guard !== null &&
+            guard.allow &&
+            !(yield* takeGithubCooldown(
+              task.id,
+              guard.pullRequestKey,
+              DateTime.toEpochMillis(now),
+              guard.cooldownMs,
+            ))
+          ) {
+            yield* release;
+            return yield* filtered(
+              `Pull request ${guard.pullRequestKey} was reviewed less than ${Math.round(guard.cooldownMs / 60_000)} minutes ago.`,
+            );
+          }
           yield* log("accepted", {
             signatureVerified: signature !== null,
             missing: rendered.missing,
@@ -545,6 +605,9 @@ export const makeWebhookTrigger = Effect.fnUntraced(function* (deps: {
                 "scheduled_task.webhook.delivery_id": deliveryId,
               },
             }),
+            // A relay delivery is answered under the relay's tracer, but the run it starts works
+            // with this machine's files and threads, so the run and its root span stay local.
+            withLocalTracing,
             Effect.ensuring(release),
             Effect.forkIn(serviceScope),
           );
@@ -558,6 +621,11 @@ export const makeWebhookTrigger = Effect.fnUntraced(function* (deps: {
     Effect.all([
       Ref.update(webhookRateWindows, (windows) => {
         const next = new Map(windows);
+        next.delete(id);
+        return next;
+      }),
+      Ref.update(githubCooldowns, (all) => {
+        const next = new Map(all);
         next.delete(id);
         return next;
       }),

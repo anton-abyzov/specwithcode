@@ -117,15 +117,6 @@ describe("composer clipboard paste", () => {
       error: null,
     });
   });
-
-  it("reports an empty text clipboard", async () => {
-    clipboard.getStringAsync.mockResolvedValue("");
-    expect(await pasteComposerClipboard({ existingCount: 0 })).toEqual({
-      images: [],
-      text: null,
-      error: "Clipboard is empty.",
-    });
-  });
 });
 
 describe("native pasted image cleanup", () => {
@@ -229,12 +220,6 @@ describe("composerStripAttachments", () => {
     fileUri: "file:///notes.txt",
   };
 
-  it("keeps media, because a thumbnail is the only way to see it", async () => {
-    const { composerStripAttachments } = await import("./composerImages");
-    const kept = composerStripAttachments([image, video] as never);
-    expect(kept.map((a) => a.id)).toEqual(["img-1", "vid-1"]);
-  });
-
   it("never shows a non-media file above the composer", async () => {
     const { composerStripAttachments } = await import("./composerImages");
     // A document reads as its inline chip. A tile with a generic glyph says less than the
@@ -308,21 +293,6 @@ describe("composerAttachmentInlineUri", () => {
         sizeBytes: 10,
         fileUri: "file:///owned.jpg",
         previewUri: "file:///owned.jpg",
-      } as never),
-    ).toBeUndefined();
-  });
-
-  it("has nothing to offer for a plain file or a missing attachment", async () => {
-    const { composerAttachmentInlineUri } = await import("./composerImages");
-    expect(composerAttachmentInlineUri(undefined)).toBeUndefined();
-    expect(
-      composerAttachmentInlineUri({
-        id: "doc-1",
-        type: "file",
-        name: "notes.txt",
-        mimeType: "text/plain",
-        sizeBytes: 4,
-        fileUri: "file:///notes.txt",
       } as never),
     ).toBeUndefined();
   });

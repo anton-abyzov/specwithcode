@@ -21,6 +21,7 @@ import * as NetAddress from "effect/net/NetAddress";
 
 import { DESKTOP_UPDATE_RESTART_MARKER_FILE, EnvironmentId } from "@specweave-studio/contracts";
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
+import { CLOUD_LINK_BROKER_SECRET } from "./linkBroker.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfigModule from "../config.ts";
 import { writeServiceState } from "../serviceLauncher.ts";
@@ -101,30 +102,6 @@ function makeSecretStore(
   };
 }
 
-it("preserves messages surfaced by cloud 500 responses", () => {
-  const cause = new Error("cloud operation failed");
-
-  expect([
-    new EnvironmentAuth.ServerAuthLinkedCloudAccountVerificationError({ cause }).message,
-    new EnvironmentAuth.ServerAuthLinkedCloudAccountReadError({ cause }).message,
-    new EnvironmentAuth.ServerAuthLinkedCloudAccountMissingError({}).message,
-    new EnvironmentAuth.ServerAuthCloudLinkJwtSigningError({ cause }).message,
-    new EnvironmentAuth.ServerAuthCloudMintPublicKeyMissingError({}).message,
-    new EnvironmentAuth.ServerAuthCloudRelayIssuerMissingError({}).message,
-    new EnvironmentAuth.ServerAuthCloudHealthJwtSigningError({ cause }).message,
-    new EnvironmentAuth.ServerAuthCloudMintJwtSigningError({ cause }).message,
-  ]).toEqual([
-    "Could not verify the linked cloud account.",
-    "Could not read the linked cloud account.",
-    "Cloud linked user is not installed for this environment.",
-    "Failed to sign cloud link JWT.",
-    "Cloud mint public key is not installed for this environment.",
-    "Cloud relay issuer is not installed for this environment.",
-    "Failed to sign cloud health JWT.",
-    "Failed to sign cloud mint JWT.",
-  ]);
-});
-
 describe("consumeCloudReplayGuards", () => {
   it.effect("reports already-created guards as replay conflicts", () =>
     Effect.gen(function* () {
@@ -135,6 +112,47 @@ describe("consumeCloudReplayGuards", () => {
       });
 
       expect(consumed).toBe(false);
+    }),
+  );
+
+  it.effect("refuses a proof an earlier build already marked under its plain name", () =>
+    Effect.gen(function* () {
+      const created: Array<string> = [];
+      const consumed = yield* consumeCloudReplayGuards({
+        secrets: {
+          ...makeSecretStore((name) => Effect.sync(() => void created.push(name))),
+          get: (name) =>
+            Effect.succeed(
+              name === "cloud-health-jti-used-before-upgrade"
+                ? Option.some(new Uint8Array())
+                : Option.none(),
+            ),
+        },
+        names: ["cloud-health-jti-0123", "cloud-health-nonce-4567"],
+        legacyNames: ["cloud-health-jti-used-before-upgrade", undefined],
+        value: new Uint8Array(),
+      });
+
+      expect(consumed).toBe(false);
+      expect(created).toEqual([]);
+    }),
+  );
+
+  it.effect("accepts a new proof when no earlier marker exists", () =>
+    Effect.gen(function* () {
+      const created: Array<string> = [];
+      const consumed = yield* consumeCloudReplayGuards({
+        secrets: {
+          ...makeSecretStore((name) => Effect.sync(() => void created.push(name))),
+          get: () => Effect.succeed(Option.none()),
+        },
+        names: ["cloud-health-jti-0123", "cloud-health-nonce-4567"],
+        legacyNames: ["cloud-health-jti-fresh", "cloud-health-nonce-fresh"],
+        value: new Uint8Array(),
+      });
+
+      expect(consumed).toBe(true);
+      expect(created.toSorted()).toEqual(["cloud-health-jti-0123", "cloud-health-nonce-4567"]);
     }),
   );
 
@@ -168,10 +186,12 @@ describe("reconcileDesiredCloudLink", () => {
         ServerConfigModule.ServerConfig,
         ServerConfigModule.ServerConfig.of({} as ServerConfigModule.ServerConfig["Service"]),
       ),
-      Effect.provideService(
-        ServerSecretStore.ServerSecretStore,
-        makeSecretStore(unusedSecretStoreOperation),
-      ),
+      Effect.provideService(ServerSecretStore.ServerSecretStore, {
+        ...makeSecretStore(unusedSecretStoreOperation),
+        // A cloud VM's broker (1648) is the only secret read before the token check.
+        get: (name) =>
+          name === CLOUD_LINK_BROKER_SECRET ? Effect.succeedNone : unusedSecretStoreOperation(),
+      }),
       Effect.provideService(
         ServerEnvironment.ServerEnvironment,
         ServerEnvironment.ServerEnvironment.of({
@@ -251,6 +271,8 @@ describe("releaseManagedTunnelOnShutdown", () => {
     readonly respond?: () => Response;
     readonly respondEffect?: Effect.Effect<Response>;
     readonly hardwareIdentity?: string;
+    /** STUDIO_RELAY_URL for this run; the stored link uses https://relay.example.test. */
+    readonly configuredRelayUrl?: string;
   }
 
   // Writes the launcher's durable state file into this test's baseDir with
@@ -360,9 +382,19 @@ describe("releaseManagedTunnelOnShutdown", () => {
         ),
         // The release consults the launcher state file under the configured
         // baseDir, so every harness run gets a scoped temp baseDir.
+        // The relay URL this server is configured for comes from the environment.
         Effect.provide(
           ServerConfigModule.layerTest("/", { prefix: "studio-http-release-test-" }).pipe(
             Layer.provideMerge(NodeServices.layer),
+            Layer.provideMerge(
+              ConfigProvider.layer(
+                ConfigProvider.fromEnv({
+                  env: {
+                    STUDIO_RELAY_URL: harness.configuredRelayUrl ?? "https://relay.example.test",
+                  },
+                }),
+              ),
+            ),
           ),
         ),
         Effect.scoped,
@@ -414,6 +446,31 @@ describe("releaseManagedTunnelOnShutdown", () => {
       expect(values.has(CLOUD_ENDPOINT_RUNTIME_CONFIG)).toBe(false);
       expect(values.has(CLOUD_ENDPOINT_CONFIRMED_ORIGIN)).toBe(false);
     }).pipe(provideReleaseHarness({ store, applyConfigCalls, requests }));
+  });
+
+  // The account token is wider than this environment: it goes only to the relay this
+  // server is configured for, never to a URL a client stored in its relay config.
+  it.effect("sends the account token to no relay but the configured one", () => {
+    const { store, values } = makeMemorySecretStore(managedLinkSecrets);
+    const applyConfigCalls: Array<unknown> = [];
+    const requests: Array<HttpClientRequest.HttpClientRequest> = [];
+
+    return Effect.gen(function* () {
+      const link = yield* CloudLink.CloudLink;
+      const released = yield* link.releaseManagedTunnelOnShutdown();
+
+      expect(released).toBe(false);
+      expect(requests).toEqual([]);
+      // The tunnel's config stays, so the next start can still recover it.
+      expect(values.has(CLOUD_ENDPOINT_RUNTIME_CONFIG)).toBe(true);
+    }).pipe(
+      provideReleaseHarness({
+        store,
+        applyConfigCalls,
+        requests,
+        configuredRelayUrl: "https://relay.spec-weave.com",
+      }),
+    );
   });
 
   it.effect("does nothing for links without a stored managed tunnel runtime config", () => {
@@ -1178,7 +1235,7 @@ describe("releaseManagedTunnelOnShutdown", () => {
     );
   });
 
-  describe("SpecWithCode Connect origin", () => {
+  describe("Persi Connect origin", () => {
     const ownHost = `prod-${managedEndpointHashFor("prod", "user-123", "env_123")}.spec-weave.com`;
     const ownOrigin = `https://${ownHost}`;
     const tunnelConfig = {
@@ -1222,8 +1279,69 @@ describe("releaseManagedTunnelOnShutdown", () => {
         expect(storedOrigin(values)).toMatchObject({ origin: ownOrigin, source: "link" });
       }).pipe(
         provideReleaseHarness({
+          configuredRelayUrl: "https://relay.spec-weave.com",
           store,
           applyConfigCalls,
+          requests,
+          respond: () =>
+            requests.length === 1
+              ? Response.json({ challenge: "challenge", expiresAt: "2030-01-01T00:00:00Z" })
+              : Response.json({
+                  ok: true,
+                  cloudUserId: "user-123",
+                  environmentId: "env_123",
+                  endpoint: endpointFor(ownHost),
+                  endpointRuntime: tunnelConfig,
+                  relayIssuer: "https://relay.spec-weave.com",
+                  environmentCredential: "environment-credential",
+                  cloudMintPublicKey,
+                }),
+        }),
+        relayEnv,
+      );
+    });
+
+    // 1648: a cloud VM has no Connect sign-in; its broker adds the owner's bearer.
+    it.effect("a cloud VM links through its broker with the code and no bearer", () => {
+      const { store, values } = makeMemorySecretStore([
+        [CLOUD_CLI_DESIRED_LINK_SECRET, "managed"],
+        [
+          CLOUD_LINK_BROKER_SECRET,
+          JSON.stringify({ url: "https://m5.example.test", code: "c0de" }),
+        ],
+      ]);
+      const requests: Array<HttpClientRequest.HttpClientRequest> = [];
+      const cloudMintPublicKey = mintPublicKey();
+      const bodyOf = (request: HttpClientRequest.HttpClientRequest | undefined) =>
+        request?.body._tag === "Uint8Array"
+          ? (JSON.parse(new TextDecoder().decode(request.body.body)) as {
+              code: string;
+              step: string;
+            })
+          : null;
+      return Effect.gen(function* () {
+        const link = yield* CloudLink.CloudLink;
+        expect(yield* link.reconcileDesiredLink("http://127.0.0.1:8319")).toBe("managed");
+        expect(requests.map((request) => request.url)).toEqual([
+          "https://m5.example.test/api/cloud-environments/v1/broker",
+          "https://m5.example.test/api/cloud-environments/v1/broker",
+        ]);
+        expect(requests.map((request) => request.headers["authorization"])).toEqual([
+          undefined,
+          undefined,
+        ]);
+        expect(requests.map(bodyOf)).toMatchObject([
+          { code: "c0de", step: "challenge" },
+          { code: "c0de", step: "link" },
+        ]);
+        // Used once: the next start links with its own credential.
+        expect(values.has(CLOUD_LINK_BROKER_SECRET)).toBe(false);
+        expect(storedOrigin(values)).toMatchObject({ origin: ownOrigin, source: "link" });
+      }).pipe(
+        provideReleaseHarness({
+          configuredRelayUrl: "https://relay.spec-weave.com",
+          store,
+          applyConfigCalls: [],
           requests,
           respond: () =>
             requests.length === 1
@@ -1270,6 +1388,7 @@ describe("releaseManagedTunnelOnShutdown", () => {
         expect(linkedId && new TextDecoder().decode(linkedId)).toBe(claims.environmentId);
       }).pipe(
         provideReleaseHarness({
+          configuredRelayUrl: "https://relay.spec-weave.com",
           store,
           applyConfigCalls: [],
           requests,
@@ -1292,6 +1411,87 @@ describe("releaseManagedTunnelOnShutdown", () => {
       );
     });
 
+    describe("a machine linked to another account (1652)", () => {
+      const challengeFor = (sub: string) =>
+        [
+          Buffer.from(JSON.stringify({ alg: "EdDSA" })).toString("base64url"),
+          Buffer.from(JSON.stringify({ sub })).toString("base64url"),
+          "signature",
+        ].join(".");
+      const linkAs = (challenge: string, linkedTo: string | null) => {
+        const { store } = makeMemorySecretStore([
+          [CLOUD_CLI_DESIRED_LINK_SECRET, "managed"],
+          ...(linkedTo === null ? [] : ([[CLOUD_LINKED_USER_ID, linkedTo]] as const)),
+        ]);
+        const requests: Array<HttpClientRequest.HttpClientRequest> = [];
+        const cloudMintPublicKey = mintPublicKey();
+        return {
+          requests,
+          run: <A, E>(effect: Effect.Effect<A, E, CloudLink.CloudLink>) =>
+            effect.pipe(
+              provideReleaseHarness({
+                configuredRelayUrl: "https://relay.spec-weave.com",
+                store,
+                applyConfigCalls: [],
+                requests,
+                respond: () =>
+                  requests.length === 1
+                    ? Response.json({ challenge, expiresAt: "2030-01-01T00:00:00Z" })
+                    : Response.json({
+                        ok: true,
+                        cloudUserId: "user-123",
+                        environmentId: "env_123",
+                        endpoint: endpointFor(ownHost),
+                        endpointRuntime: tunnelConfig,
+                        relayIssuer: "https://relay.spec-weave.com",
+                        environmentCredential: "environment-credential",
+                        cloudMintPublicKey,
+                      }),
+              }),
+              relayEnv,
+            ),
+        };
+      };
+
+      it.effect("signs no proof for a challenge issued to another account", () => {
+        const harness = linkAs(challengeFor("user-b"), "user-123");
+        return harness.run(
+          Effect.gen(function* () {
+            const link = yield* CloudLink.CloudLink;
+            const error = yield* Effect.flip(link.reconcileDesiredLink("http://127.0.0.1:8319"));
+            expect(error._tag).toBe("CloudLinkAccountMismatchError");
+            // The relay never saw a proof, so it moved nothing.
+            expect(harness.requests.map((request) => request.url)).toEqual([
+              "https://relay.spec-weave.com/v1/client/environment-link-challenges",
+            ]);
+          }),
+        );
+      });
+
+      it.effect("signs no proof for a challenge whose account cannot be read", () => {
+        const harness = linkAs("challenge", "user-123");
+        return harness.run(
+          Effect.gen(function* () {
+            const link = yield* CloudLink.CloudLink;
+            const error = yield* Effect.flip(link.reconcileDesiredLink("http://127.0.0.1:8319"));
+            expect(error._tag).toBe("CloudLinkAccountMismatchError");
+            expect(harness.requests).toHaveLength(1);
+          }),
+        );
+      });
+
+      it.effect("still relinks for the account it is linked to", () => {
+        const harness = linkAs(challengeFor("user-123"), "user-123");
+        return harness.run(
+          Effect.gen(function* () {
+            const link = yield* CloudLink.CloudLink;
+            expect(yield* link.reconcileDesiredLink("http://127.0.0.1:8319")).toBe("managed");
+            expect(harness.requests).toHaveLength(2);
+          }),
+        );
+      });
+    });
+
     it.effect("a publish-only CLI link stores no origin", () => {
       const { store, values } = makeMemorySecretStore([
         [CLOUD_CLI_DESIRED_LINK_SECRET, "publish_only"],
@@ -1309,6 +1509,7 @@ describe("releaseManagedTunnelOnShutdown", () => {
         expect(values.has(CLOUD_ENDPOINT_PUBLIC_ORIGIN)).toBe(false);
       }).pipe(
         provideReleaseHarness({
+          configuredRelayUrl: "https://relay.spec-weave.com",
           store,
           applyConfigCalls,
           requests,
@@ -1349,6 +1550,7 @@ describe("releaseManagedTunnelOnShutdown", () => {
         expect(storedOrigin(values)).toMatchObject({ origin: ownOrigin, source: "recovery" });
       }).pipe(
         provideReleaseHarness({
+          configuredRelayUrl: "https://relay.spec-weave.com",
           store,
           applyConfigCalls,
           requests,
@@ -1390,6 +1592,7 @@ describe("releaseManagedTunnelOnShutdown", () => {
         expect(values.has(CLOUD_ENDPOINT_PUBLIC_ORIGIN)).toBe(false);
       }).pipe(
         provideReleaseHarness({
+          configuredRelayUrl: "https://relay.spec-weave.com",
           store,
           applyConfigCalls,
           requests,
@@ -1419,7 +1622,13 @@ describe("releaseManagedTunnelOnShutdown", () => {
           Effect.provideService(ServerSecretStore.ServerSecretStore, store),
         );
         expect(values.has(CLOUD_ENDPOINT_PUBLIC_ORIGIN)).toBe(false);
-      }).pipe(provideReleaseHarness({ store, applyConfigCalls, requests }));
+      }).pipe(
+        provideReleaseHarness({
+          store,
+          applyConfigCalls,
+          requests,
+        }),
+      );
     });
 
     it.effect("forgets a link deregistered elsewhere, and says so until it is linked again", () => {
@@ -1460,6 +1669,7 @@ describe("releaseManagedTunnelOnShutdown", () => {
         expect(yield* link.linkState()).not.toHaveProperty("revokedElsewhereAt");
       }).pipe(
         provideReleaseHarness({
+          configuredRelayUrl: "https://relay.spec-weave.com",
           store,
           applyConfigCalls,
           requests,

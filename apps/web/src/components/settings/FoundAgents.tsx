@@ -17,6 +17,7 @@ import { acpAgentIdForInstanceConfig } from "../../providerInstances";
 import { serverEnvironment } from "../../state/server";
 import { useEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { Button } from "../ui/button";
 import { getDriverOption } from "./providerDriverMeta";
 
@@ -302,6 +303,15 @@ export function FoundAgentsList({
         <ul className="divide-y divide-border/50 border-t border-border/50">
           {view.rows.map((row) => (
             <li key={row.agent} className="flex items-center gap-2 px-3 py-2">
+              <ProviderInstanceIcon
+                driverKind={ProviderDriverKind.make(
+                  row.kind === "registry" ? "acpRegistry" : row.agent,
+                )}
+                displayName={row.name}
+                acpRegistryAgentId={row.kind === "registry" ? row.agent : undefined}
+                className="size-4"
+                iconClassName="size-3.5"
+              />
               <div className="min-w-0 flex-1">
                 <span className="font-medium text-foreground">{row.name}</span>{" "}
                 <span className="text-muted-foreground">

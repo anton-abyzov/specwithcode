@@ -46,7 +46,7 @@ class TimelineDetailPrefs(private val store: SettingsStore) {
     companion object {
         const val MAX_THREADS = 300
 
-        /** The key a chat's own level is saved under: its machine and thread, or the project for a coordinator or Percy. */
+        /** The key a chat's own level is saved under: its machine and thread, or the project for a coordinator or Persi. */
         fun key(target: ChatTarget): String = when (target) {
             is ChatTarget.Thread -> "${target.thread.environmentId}:${target.thread.threadId}"
             is ChatTarget.Project -> "${target.project.environmentId}:coordinator:${target.project.projectId}"

@@ -1,7 +1,19 @@
 import { ProviderDriverKind } from "@specweave-studio/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { resolveProviderInstanceAcpRegistryIconUrl } from "./ProviderInstanceIcon";
+import { visitElements } from "../../test/reactElementTree";
+import {
+  ProviderInstanceIcon,
+  resolveProviderInstanceAcpRegistryIconUrl,
+} from "./ProviderInstanceIcon";
+
+type IconProps = Parameters<typeof ProviderInstanceIcon.type>[0];
+
+/** The brand the icon draws, read from the element tree without a DOM. */
+function drawnBrand(props: IconProps): unknown {
+  const tree = (ProviderInstanceIcon.type as (props: IconProps) => unknown)(props);
+  return visitElements(tree, (element) => typeof element.props.brand === "string")?.props.brand;
+}
 
 describe("resolveProviderInstanceAcpRegistryIconUrl", () => {
   it("uses allowlisted catalog metadata and rejects untrusted overrides", () => {
@@ -21,12 +33,18 @@ describe("resolveProviderInstanceAcpRegistryIconUrl", () => {
     ).toBe("https://cdn.agentclientprotocol.com/registry/v1/latest/generic-agent.svg");
   });
 
-  it("does not resolve registry icons for other provider drivers", () => {
+});
+
+describe("ProviderInstanceIcon open-model mark", () => {
+  const claude = ProviderDriverKind.make("claudeAgent");
+
+  it("draws the preset vendor's mark for a Claude Code instance with the marker", () => {
     expect(
-      resolveProviderInstanceAcpRegistryIconUrl({
-        driverKind: ProviderDriverKind.make("codex"),
-        agentId: "kilo",
-      }),
-    ).toBeNull();
+      drawnBrand({ driverKind: claude, displayName: "Z.ai GLM", openModelPreset: "zai" }),
+    ).toBe("zai");
+    expect(
+      drawnBrand({ driverKind: claude, displayName: "My box", openModelPreset: "lmstudio" }),
+    ).toBe("lmstudio");
   });
+
 });

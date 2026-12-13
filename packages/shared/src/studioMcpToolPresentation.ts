@@ -77,6 +77,8 @@ export type StudioMcpToolSummaryAction =
   | "sheet-read"
   | "whiteboard-write"
   | "whiteboard-read"
+  | "form-write"
+  | "form-read"
   | "doc-write"
   | "doc-read"
   | "design-read"
@@ -148,44 +150,35 @@ const STUDIO_MCP_TOOLS: Readonly<Record<string, StudioMcpToolDefinition>> = {
   request_secret: tool(["Ask for", "Asking for", "Asked for", "a secret"], "secret-request"),
   request_access: tool(["Ask for", "Asking for", "Asked for", "access"], "access-request"),
   ask_user: tool(["Ask", "Asking", "Asked", "the user"], "question-respond"),
-  create_threads: tool(["Create", "Creating", "Created", "SpecWithCode threads"], "thread-create"),
-  studio_thread_start: tool(
-    ["Start", "Starting", "Started", "a SpecWithCode thread"],
-    "thread-create",
-  ),
-  studio_thread_list: tool(["List", "Listing", "Listed", "SpecWithCode threads"], "thread-list"),
-  studio_thread_read: tool(["Read", "Reading", "Read", "a SpecWithCode thread"], "thread-read"),
-  studio_thread_send: tool(["Send", "Sending", "Sent", "to a SpecWithCode thread"], "thread-send"),
-  studio_thread_wait: tool(
-    ["Wait", "Waiting", "Waited", "for a SpecWithCode thread"],
-    "thread-wait",
-  ),
-  studio_threads_wait: tool(
-    ["Wait", "Waiting", "Waited", "for SpecWithCode threads"],
-    "thread-wait",
-  ),
+  create_threads: tool(["Create", "Creating", "Created", "Persi threads"], "thread-create"),
+  studio_thread_start: tool(["Start", "Starting", "Started", "a Persi thread"], "thread-create"),
+  studio_thread_list: tool(["List", "Listing", "Listed", "Persi threads"], "thread-list"),
+  studio_thread_read: tool(["Read", "Reading", "Read", "a Persi thread"], "thread-read"),
+  studio_thread_send: tool(["Send", "Sending", "Sent", "to a Persi thread"], "thread-send"),
+  studio_thread_wait: tool(["Wait", "Waiting", "Waited", "for a Persi thread"], "thread-wait"),
+  studio_threads_wait: tool(["Wait", "Waiting", "Waited", "for Persi threads"], "thread-wait"),
   studio_thread_interrupt: tool(
-    ["Interrupt", "Interrupting", "Requested an interrupt of", "a SpecWithCode thread"],
+    ["Interrupt", "Interrupting", "Requested an interrupt of", "a Persi thread"],
     "thread-interrupt",
   ),
   studio_threads_stop_all: tool(
-    ["Stop", "Stopping", "Stopped", "all running SpecWithCode threads"],
+    ["Stop", "Stopping", "Stopped", "all running Persi threads"],
     "thread-stop-all",
   ),
   studio_threads_continue_all: tool(
-    ["Continue", "Continuing", "Continued", "all interrupted SpecWithCode threads"],
+    ["Continue", "Continuing", "Continued", "all interrupted Persi threads"],
     "thread-continue-all",
   ),
   studio_thread_migrate: tool(
-    ["Move", "Moving", "Moved", "SpecWithCode threads to another machine"],
+    ["Move", "Moving", "Moved", "Persi threads to another machine"],
     "thread-migrate",
   ),
   studio_handoff_ready_list: tool(
-    ["List", "Listing", "Listed", "SpecWithCode threads ready to continue here"],
+    ["List", "Listing", "Listed", "Persi threads ready to continue here"],
     "thread-list",
   ),
   studio_thread_continue_here: tool(
-    ["Continue", "Continuing", "Continued", "a SpecWithCode thread on this machine"],
+    ["Continue", "Continuing", "Continued", "a Persi thread on this machine"],
     "thread-continue-here",
   ),
   studio_worktree_handoff: tool(
@@ -316,6 +309,19 @@ const STUDIO_MCP_TOOLS: Readonly<Record<string, StudioMcpToolDefinition>> = {
     "browser",
   ),
   chrome_close: tool(["Close", "Closing", "Closed", "a Chrome tab"], "browser", "browser"),
+  chrome_sign_in_needed: tool(
+    ["Ask", "Waiting for", "Waited for", "you to sign in"],
+    "browser",
+    "browser",
+  ),
+  computer_screenshot: tool(["Capture", "Capturing", "Captured", "the screen"], "device", "device"),
+  computer_click: tool(["Click", "Clicking", "Clicked", "on the screen"], "device", "device"),
+  computer_move: tool(["Move", "Moving", "Moved", "the pointer"], "device", "device"),
+  computer_drag: tool(["Drag", "Dragging", "Dragged", "on the screen"], "device", "device"),
+  computer_scroll: tool(["Scroll", "Scrolling", "Scrolled", "on the screen"], "device", "device"),
+  computer_type: tool(["Type", "Typing", "Typed", "on the computer"], "device", "device"),
+  computer_key: tool(["Press", "Pressing", "Pressed", "a key on the computer"], "device", "device"),
+  computer_open: tool(["Open", "Opening", "Opened", "an app"], "device", "device"),
   device_list: tool(["List", "Listing", "Listed", "simulators and emulators"], "device", "device"),
   device_open: tool(
     ["Open", "Opening", "Opened", "a device in the Device panel"],
@@ -390,7 +396,7 @@ const STUDIO_MCP_TOOLS: Readonly<Record<string, StudioMcpToolDefinition>> = {
     "thread-organize",
   ),
   studio_thread_update: tool(
-    ["Update", "Updating", "Updated", "SpecWithCode thread metadata"],
+    ["Update", "Updating", "Updated", "Persi thread metadata"],
     "thread-update",
   ),
   studio_worktree_list: tool(["List", "Listing", "Listed", "workspace branches"], "worktree-list"),
@@ -459,6 +465,10 @@ const STUDIO_MCP_TOOLS: Readonly<Record<string, StudioMcpToolDefinition>> = {
     ["Route", "Routing", "Routed", "a request to a project"],
     "thread-send",
   ),
+  studio_route_reach_propose: tool(
+    ["Propose", "Proposing", "Proposed", "the all-projects reach"],
+    "project-update",
+  ),
   studio_model_preference: tool(
     ["Manage", "Managing", "Managed", "project model preferences"],
     "project-update",
@@ -487,6 +497,8 @@ const STUDIO_MCP_TOOLS: Readonly<Record<string, StudioMcpToolDefinition>> = {
   sheet_read: tool(["Read", "Reading", "Read", "a sheet"], "sheet-read"),
   whiteboard_write: tool(["Draw", "Drawing", "Drew", "a whiteboard"], "whiteboard-write"),
   whiteboard_read: tool(["Read", "Reading", "Read", "a whiteboard"], "whiteboard-read"),
+  form_write: tool(["Save", "Saving", "Saved", "a form"], "form-write"),
+  form_read: tool(["Read", "Reading", "Read", "a form"], "form-read"),
   doc_write: tool(["Write", "Writing", "Wrote", "a document"], "doc-write"),
   doc_read: tool(["Read", "Reading", "Read", "a document"], "doc-read"),
   design_list: tool(["List", "Listing", "Listed", "designs"], "design-read"),

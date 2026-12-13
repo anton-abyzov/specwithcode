@@ -11,7 +11,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
 import { simulatedUsageLimitInstances } from "../orchestration-v2/ProviderFailure.ts";
-import { usageLimitHeldInstances } from "../orchestration-v2/UnopenableHolds.ts";
+import { heldLimitSources, heldInstances } from "../orchestration-v2/UnopenableHolds.ts";
 import { ProviderFallbackEnv } from "../orchestration-v2/ProviderFallbackWorker.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { projectCompatibleProviders } from "./ProjectProviderCompatibility.ts";
@@ -38,6 +38,8 @@ export const workerLaunchWithRoom = Effect.fn("project.workerLaunchWithRoom")(fu
   readonly providers: ReadonlyArray<ServerProvider>;
   /** The modes the worker runs with: agents behind an ACP bridge need full access for project folders. */
   readonly runtimePolicy: { readonly runtimeMode: string; readonly interactionMode: string };
+  /** Review work: a moved reviewer never takes a track row's Ultracode (1506). */
+  readonly review?: boolean;
 }) {
   const settings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
   const preferences = Option.isSome(settings)
@@ -46,9 +48,7 @@ export const workerLaunchWithRoom = Effect.fn("project.workerLaunchWithRoom")(fu
   const rule = resolveProjectSettings(preferences, input.project.id, input.project).settings;
   const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
   const limited = new Set<string>(simulatedUsageLimitInstances(yield* ProviderFallbackEnv));
-  // A provider that reports no usage but stopped a thread on its limit
-  // (Copilot's monthly quota) reads as ready: no new worker starts there.
-  for (const instanceId of yield* usageLimitHeldInstances(nowMs)) limited.add(instanceId);
+  for (const instanceId of yield* heldInstances(nowMs)) limited.add(instanceId);
   const providers = projectCompatibleProviders({
     project: input.project,
     providers: input.providers,
@@ -62,6 +62,9 @@ export const workerLaunchWithRoom = Effect.fn("project.workerLaunchWithRoom")(fu
     rule,
     nowMs,
     limitedInstanceIds: limited,
+    // A model a provider just refused stays off new workers too (1460).
+    heldSelections: yield* heldLimitSources(nowMs),
+    review: input.review === true,
   });
   const moved = decision.selection !== input.preferred;
   if (moved)

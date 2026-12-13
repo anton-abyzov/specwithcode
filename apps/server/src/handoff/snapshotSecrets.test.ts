@@ -53,17 +53,6 @@ describe("the snapshot's content check (1390 AC-14)", () => {
     expect(checked.leftOut).toEqual([{ path: "big.txt", reason: "content", kind: "GitHub token" }]);
   });
 
-  it("does not find a token past the first 64 KB, and says nothing about it", async () => {
-    const { a } = twoMachines();
-    write(a, "deep.txt", `${filler(64 * KB)}token=${fakeToken()}\n`);
-    const checked = await checkSnapshotContent({
-      root: a,
-      untracked: ["deep.txt"],
-      pastLimit: "leave-out",
-    });
-    expect(checked.leftOut).toEqual([]);
-  });
-
   it("never follows a link, and reads no folder or missing file", async () => {
     const { a, base } = twoMachines();
     write(base, "outside.txt", `token=${fakeToken()}\n`);

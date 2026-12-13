@@ -70,7 +70,7 @@ function StatusLine({ state }: { state: DesktopCommandLineToolState }) {
       return (
         <p data-command-line-status="blocked-managed" className="text-sm text-muted-foreground">
           {tx(
-            "{path} comes from the command-line install of SpecWithCode, which keeps it up to date. The app leaves it as it is.",
+            "{path} comes from the command-line install of Persi, which keeps it up to date. The app leaves it as it is.",
             {
               path: state.commandPath,
             },
@@ -169,7 +169,7 @@ function PathAdvice({
             {tx("Add it to {file}", { file: state.startupFile })}
           </Button>
           <span className="text-xs text-muted-foreground">
-            {tx("Adds only this line, marked as added by SpecWithCode. Remove takes it out again.")}
+            {tx("Adds only this line, marked as added by Persi. Remove takes it out again.")}
           </span>
         </div>
       ) : null}
@@ -187,7 +187,7 @@ function PathAdvice({
 const UNAVAILABLE: Record<NonNullable<DesktopCommandLineToolState["unavailable"]>, string> = {
   development: "A development build has no command to install.",
   "temporary-location":
-    "This copy of the app runs from a disk image or a temporary folder. Move SpecWithCode to Applications and open it from there first.",
+    "This copy of the app runs from a disk image or a temporary folder. Move Persi to Applications and open it from there first.",
   "missing-shim": "This copy of the app has no specwithcode command inside it. Reinstall the app.",
 };
 
@@ -210,7 +210,7 @@ export function reasonText(tx: Tx, reason: DesktopCommandLineToolReason): string
       return tx(UNAVAILABLE[reason.code]);
     case "blocked-managed":
       return tx(
-        "{path} comes from the command-line install of SpecWithCode, which keeps it up to date. The app leaves it as it is.",
+        "{path} comes from the command-line install of Persi, which keeps it up to date. The app leaves it as it is.",
         { path },
       );
     case "blocked-other":

@@ -9,6 +9,7 @@ import {
   encodeCrashReport,
   parseCrashReport,
   parseSiteEvent,
+  redactDiagnosticText,
   sanitizeErrorMessage,
   sanitizeStack,
   siteEventPlatformForAsset,
@@ -339,5 +340,62 @@ describe("site events", () => {
     expect(parseSiteEvent({ v: 1, event: "page_view", platform: "mac" })).toBeNull();
     expect(siteEventPlatformForAsset("SpecWithCode-1.0.1-x64.exe")).toBe("windows");
     expect(siteEventPlatformForAsset("x86_64.AppImage")).toBe("linux-appimage");
+  });
+
+  it("keeps a campaign source on referral landings and other events", () => {
+    expect(
+      parseSiteEvent({
+        v: 1,
+        event: "referral_landing",
+        platform: "other",
+        source: "anymodel",
+        page: "/code/",
+      }),
+    ).toEqual({
+      v: 1,
+      event: "referral_landing",
+      platform: "other",
+      page: "/code/",
+      source: "anymodel",
+    });
+    expect(
+      parseSiteEvent({ v: 1, event: "download_click", platform: "mac", source: " AnyModel " })
+        ?.source,
+    ).toBe("anymodel");
+  });
+
+  it("drops an invalid source without rejecting the event", () => {
+    for (const source of ["a b", "x".repeat(33), "evil<script>", "", 42, null, "ünicode"]) {
+      const parsed = parseSiteEvent({ v: 1, event: "download_click", platform: "mac", source });
+      expect(parsed).toEqual({ v: 1, event: "download_click", platform: "mac" });
+    }
+  });
+});
+
+describe("open-model vendor keys", () => {
+  // Built at run time so secret scanners do not read the fakes as real keys.
+  const hex = "0123456789abcdef".repeat(2);
+  const zaiKey = `${hex}.AbCdEfGh12345678`;
+  const deepseekKey = ["sk", hex].join("-");
+
+  it("redacts a bare Z.ai key, tail included", () => {
+    const text = redactDiagnosticText(`request rejected for ${zaiKey} by the endpoint`);
+    expect(text).not.toContain("0123456789abcdef");
+    expect(text).not.toContain("AbCdEfGh12345678");
+    expect(text).toContain("<redacted-key>");
+    expect(text).toContain("by the endpoint");
+  });
+
+  it("redacts a Slack refresh token", () => {
+    const refreshToken = ["xo" + "xe", "1", "AbCdEfGh12345678"].join("-");
+    const text = redactDiagnosticText(`refresh failed for ${refreshToken} at Slack`);
+    expect(text).not.toContain("AbCdEfGh12345678");
+    expect(text).toContain("<redacted-key>");
+  });
+
+  it("redacts a bare DeepSeek-style sk- key", () => {
+    const text = redactDiagnosticText(`request rejected for ${deepseekKey} by the endpoint`);
+    expect(text).not.toContain("0123456789abcdef");
+    expect(text).toContain("<redacted-key>");
   });
 });

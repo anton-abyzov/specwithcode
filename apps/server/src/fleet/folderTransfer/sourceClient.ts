@@ -36,7 +36,7 @@ export class UnavailableSnapshotError extends SourceClientError {}
 
 /**
  * The destination reaches the source only over the source's private HTTPS name
- * on the tailnet (`*.ts.net`) or its SpecWithCode Connect address, by the same
+ * on the tailnet (`*.ts.net`) or its Persi Connect address, by the same
  * rule as the fleet file. Loopback is accepted only when the destination's
  * operator set STUDIO_FOLDER_TRANSFER_ALLOW_LOOPBACK for isolated tests.
  */
@@ -63,7 +63,7 @@ const RETRY_DELAYS_MS = [500, 1_000, 2_000, 4_000, 8_000, 15_000, 30_000];
 export interface SourceClientOptions {
   readonly baseUrl: string;
   /**
-   * A second address of the same source (its SpecWithCode Connect address),
+   * A second address of the same source (its Persi Connect address),
    * checked by the same rule. A network failure or 5xx moves to the other
    * address; a 4xx is final on either.
    */

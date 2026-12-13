@@ -18,7 +18,7 @@ import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
-import { HttpClient } from "effect/http";
+import { HttpClient, HttpClientResponse } from "effect/http";
 import { ChildProcessSpawner } from "effect/process";
 import {
   createProviderVersionAdvisory,
@@ -30,7 +30,6 @@ import {
   makeProviderMaintenanceCapabilities,
   normalizeCommandPath,
   npmGlobalPrefixFromCommandPath,
-  parseHomebrewLatestVersion,
   ProviderVersionCache,
   resolveLatestProviderVersion,
   resolvePackageManagedProviderMaintenance,
@@ -158,6 +157,24 @@ it.layer(NodeServices.layer)("providerMaintenance", (it) => {
     ),
   );
 
+  it.effect("reads Grok's stable unified version pointer", () =>
+    resolveLatestProviderVersion({
+      provider: driver("grok"),
+      update: null,
+      packageName: null,
+    }).pipe(
+      Effect.provideService(ProviderVersionCache, new Map()),
+      Effect.provideService(
+        HttpClient.HttpClient,
+        HttpClient.make((request) => {
+          expect(request.url).toBe("https://x.ai/cli/unified/latest");
+          return Effect.succeed(HttpClientResponse.fromWeb(request, new Response("2.0.9\n")));
+        }),
+      ),
+      Effect.map((version) => expect(version).toBe("2.0.9")),
+    ),
+  );
+
   it.effect("prefers the installer's own latest version over the npm registry", () =>
     resolveLatestProviderVersion({ ...manualPackageTool, latestVersion: "1.2.0" }).pipe(
       Effect.provideService(ProviderVersionCache, new Map()),
@@ -238,7 +255,7 @@ it.layer(NodeServices.layer)("providerMaintenance", (it) => {
       updateCommand: null,
       canUpdate: false,
       message:
-        "Update the configured executable with its owning installer, then refresh Providers. This installation cannot be updated from SpecWithCode.",
+        "Update the configured executable with its owning installer, then refresh Providers. This installation cannot be updated from Persi.",
     });
   });
 
@@ -764,6 +781,7 @@ it.layer(NodeServices.layer)("providerMaintenance", (it) => {
                 ? ["upgrade", "--cask", fixture.name]
                 : ["upgrade", fixture.name],
             lockKey: "homebrew",
+            env: { HOMEBREW_NO_AUTO_UPDATE: "1" },
             idlePaths: [link, NodeFS.realpathSync(link)],
             idlePackageName: "@example/package-tool",
           },
@@ -809,13 +827,6 @@ it.layer(NodeServices.layer)("providerMaintenance", (it) => {
       }),
   );
 
-  it("reads the stable formula version from brew info", () => {
-    const info = JSON.stringify({ formulae: [{ versions: { stable: "2.1.5" } }] });
-    const formula = { kind: "formula", name: "claude-code", prefix: "/opt/homebrew" } as const;
-    expect(parseHomebrewLatestVersion(info, formula)).toBe("2.1.5");
-    expect(parseHomebrewLatestVersion("not json", formula)).toBeNull();
-  });
-
   it.effect.skipIf(windowsHost)(
     "disables one-click updates for explicit custom binary paths it cannot safely map",
     () =>
@@ -833,6 +844,41 @@ it.layer(NodeServices.layer)("providerMaintenance", (it) => {
         ).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, noSpawn));
 
         expect(capabilities).toEqual(manualPackageTool);
+      }),
+  );
+
+  it.effect.skipIf(windowsHost)(
+    "returns an explicit manualUpdateReason for Persi's bundled runtime tools directory",
+    () =>
+      Effect.gen(function* () {
+        const tempDir = yield* makeTempDir("studio-bundled-runtime");
+        const bundledBinary = NodePath.join(
+          tempDir,
+          ".specwithcode",
+          "tools",
+          "codex",
+          "0.172.0",
+          "bin",
+          "codex",
+        );
+        writeExecutable(bundledBinary);
+        const codexResolver = makePackageManagedProviderMaintenanceResolver({
+          provider: driver("codex"),
+          npmPackageName: "@openai/codex",
+          nativeUpdate: {
+            args: ["update"],
+            isCommandPath: (commandPath) => commandPath.includes("/.codex/packages/standalone/"),
+            fallback: false,
+          },
+        });
+
+        const capabilities = yield* resolveProviderMaintenanceCapabilitiesEffect(codexResolver, {
+          binaryPath: bundledBinary,
+          env: { PATH: "" },
+        }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, noSpawn));
+
+        expect(capabilities.update).toBeNull();
+        expect(capabilities.manualUpdateReason).toContain("bundled runtime copy");
       }),
   );
 
@@ -1024,6 +1070,78 @@ it.layer(NodeServices.layer)("providerMaintenance", (it) => {
       expect(resolutions).toBe(2);
     }),
   );
+  it.effect.skipIf(windowsHost)(
+    "uses the sibling npm binary under an npm global prefix when present",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        // The prefix is found by following the link, so compare real paths (macOS /var is /private/var).
+        const tempDir = yield* fs.realPath(
+          yield* fs.makeTempDirectoryScoped({ prefix: "studio-npm-sibling-" }),
+        );
+        const binDir = NodePath.join(tempDir, "bin");
+        const pkgDir = NodePath.join(tempDir, "lib", "node_modules", "@example", "package-tool");
+        const entry = NodePath.join(pkgDir, "bin", "tool.js");
+        const link = NodePath.join(binDir, "tool");
+        const prefixNpm = NodePath.join(binDir, "npm");
+        yield* fs.makeDirectory(binDir, { recursive: true });
+        yield* fs.makeDirectory(NodePath.dirname(entry), { recursive: true });
+        yield* fs.writeFileString(
+          NodePath.join(pkgDir, "package.json"),
+          JSON.stringify({ name: "@example/package-tool" }),
+        );
+        yield* fs.writeFileString(entry, "#!/usr/bin/env node\n");
+        yield* fs.chmod(entry, 0o755);
+        yield* fs.writeFileString(prefixNpm, "#!/bin/sh\n");
+        yield* fs.chmod(prefixNpm, 0o755);
+        yield* fs.symlink(entry, link);
+
+        const capabilities = yield* resolveProviderMaintenanceCapabilitiesEffect(
+          packageToolUpdate,
+          {
+            binaryPath: link,
+            env: { PATH: "/usr/bin" },
+          },
+        ).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, noSpawn));
+
+        expect(capabilities.update).toMatchObject({
+          executable: prefixNpm,
+          command: `npm install -g --prefix ${tempDir} --allow-scripts=@example/package-tool @example/package-tool@latest`,
+          env: { PATH: `${binDir}:/usr/bin` },
+        });
+      }),
+  );
+
+  it.effect(
+    "stays manual-only when nativeUpdate sets fallback: false and no package manager matches",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const tempDir = yield* fs.makeTempDirectoryScoped({ prefix: "studio-no-fallback-" });
+        const binary = NodePath.join(tempDir, "codex");
+        yield* fs.writeFileString(binary, "#!/bin/sh\n");
+        const strictCodexResolver = makePackageManagedProviderMaintenanceResolver({
+          provider: driver("codex"),
+          npmPackageName: "@openai/codex",
+          nativeUpdate: {
+            args: ["update"],
+            isCommandPath: (candidate) => candidate.includes("/packages/standalone/"),
+            fallback: false,
+          },
+        });
+
+        const capabilities = yield* resolveProviderMaintenanceCapabilitiesEffect(
+          strictCodexResolver,
+          {
+            binaryPath: binary,
+            env: { PATH: "" },
+          },
+        ).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, noSpawn));
+
+        expect(capabilities.update).toBeNull();
+      }),
+  );
+
 });
 
 it("pins only owned package-manager installs and preserves their execution context", () => {

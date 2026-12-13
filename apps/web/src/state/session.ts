@@ -62,6 +62,22 @@ export function environmentScopeAccess(
   return sessionGrantsScope(session, scope) ? "granted" : "denied";
 }
 
+/**
+ * Who this window's session counts as on an environment's cards (1550 AC-06),
+ * as that environment reports it; null until known or from an older server.
+ */
+export function useEnvironmentCardAnswerPresence(
+  environmentId: EnvironmentId | null,
+): AuthSessionState["cardAnswerPresence"] | null {
+  const result = useAtomValue(
+    environmentId === null
+      ? EMPTY_SESSION_STATE_ATOM
+      : environmentSession.sessionStateAtom(environmentId),
+  );
+  const session = Option.getOrNull(AsyncResult.value(result));
+  return session?.authenticated === true ? (session.cardAnswerPresence ?? null) : null;
+}
+
 export function useEnvironmentScopeAccess(
   environmentId: EnvironmentId | null,
   scope: AuthEnvironmentScope,
@@ -73,6 +89,20 @@ export function useEnvironmentScopeAccess(
       : environmentSession.sessionStateAtom(environmentId),
   );
   return environmentScopeAccess(result, scope, connection);
+}
+
+/**
+ * The session read ended in a failure and is not being read again. It tells a
+ * grant that is still on its way from one that will not arrive by itself:
+ * both read as `unknown`.
+ */
+export function useEnvironmentSessionReadFailed(environmentId: EnvironmentId | null): boolean {
+  const result = useAtomValue(
+    environmentId === null
+      ? EMPTY_SESSION_STATE_ATOM
+      : environmentSession.sessionStateAtom(environmentId),
+  );
+  return result._tag === "Failure" && !result.waiting;
 }
 
 export function readEnvironmentScopeAccess(

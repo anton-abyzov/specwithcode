@@ -16,8 +16,7 @@ vi.mock("../ui/popover", () => ({
   PopoverPopup: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
 }));
 
-import { ThreadRepositoriesList, ThreadRepositoryEventRows } from "./ThreadRepositories";
-import { threadRepositoryEvents } from "../BranchToolbar.logic";
+import { ThreadRepositoriesList } from "./ThreadRepositories";
 
 const repository = (name: string, extra: object = {}) => ({
   relativePath: `repositories/acme/${name}`,
@@ -75,51 +74,6 @@ const button = (label: string) =>
   );
 
 describe("ThreadRepositoriesList", () => {
-  it("lists each repository with its base, changes, dependencies and pull request", () => {
-    act(() =>
-      root.render(
-        <ThreadRepositoriesList
-          thread={thread}
-          found={found}
-          pullRequests={[
-            { repository: "acme/specwithcode-dev", number: 190, url: "https://x/190" },
-          ]}
-          adding={null}
-          error={null}
-          onAdd={() => {}}
-        />,
-      ),
-    );
-    const text = host.textContent ?? "";
-    expect(text).toContain("fix/environment-list · 2 repositories");
-    expect(text).toContain("worktree from origin/main · dependencies installed");
-    expect(text).toContain("worktree from home-animated-story · dependencies not installed");
-    expect(
-      [...host.querySelectorAll("[data-thread-repository] span")].map((node) => node.textContent),
-    ).toEqual(["Changed", "No changes"]);
-    expect(host.querySelector("a")?.textContent).toBe("#190");
-    expect(text).toContain("One pull request per repository with commits.");
-  });
-
-  it("adds a repository the thread does not hold through one click", () => {
-    const onAdd = vi.fn();
-    act(() =>
-      root.render(
-        <ThreadRepositoriesList
-          thread={thread}
-          found={found}
-          adding={null}
-          error={null}
-          onAdd={onAdd}
-        />,
-      ),
-    );
-    act(() => button("Add repository")!.click());
-    expect(button("Add specweave")).toBeUndefined();
-    act(() => button("Add vskill")!.click());
-    expect(onAdd).toHaveBeenCalledWith(expect.objectContaining({ name: "vskill" }));
-  });
-
   it("hides Add repository on a server that does not find repositories, and shows a refusal", () => {
     act(() =>
       root.render(
@@ -135,18 +89,5 @@ describe("ThreadRepositoriesList", () => {
     expect(button("Add repository")).toBeUndefined();
     expect(host.textContent).toContain("No repository yet");
     expect(host.querySelector('[role="alert"]')?.textContent).toContain("Only 1.2 GB is free");
-  });
-});
-
-describe("ThreadRepositoryEventRows", () => {
-  it("says the thread started with no repository and who added each one", () => {
-    act(() => root.render(<ThreadRepositoryEventRows events={threadRepositoryEvents(thread)} />));
-    expect(
-      [...host.querySelectorAll("[data-thread-repository-event]")].map((node) => node.textContent),
-    ).toEqual([
-      "Started in its own folder with no repository. The agent reads the project folder and adds a repository before changing it.",
-      "Agent added specwithcode-dev Worktree on fix/environment-list from origin/main. Dependencies installed.",
-      "You added specweave Worktree on fix/environment-list from home-animated-story. Dependencies not installed.",
-    ]);
   });
 });

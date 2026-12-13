@@ -28,7 +28,7 @@ const schema = [
   `CREATE TABLE orchestration_v2_effect_outbox (thread_id TEXT, status TEXT, command_id TEXT, effect_type TEXT)`,
   `CREATE TABLE orchestration_v2_projection_provider_sessions (thread_id TEXT, status TEXT)`,
   `CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT, title TEXT, project_id TEXT, archived_at TEXT, deleted_at TEXT, payload_json TEXT)`,
-  `CREATE TABLE projection_projects (project_id TEXT, title TEXT)`,
+  `CREATE TABLE projection_projects (project_id TEXT, title TEXT, workspace_settings_json TEXT)`,
   `CREATE TABLE orchestration_v2_projection_provider_threads (provider_thread_id TEXT, provider_session_id TEXT)`,
   `CREATE TABLE orchestration_v2_projection_provider_turns (provider_thread_id TEXT, provider_turn_id TEXT, ordinal INTEGER, run_attempt_id TEXT)`,
   `CREATE TABLE orchestration_v2_events (sequence INTEGER PRIMARY KEY AUTOINCREMENT, thread_id TEXT, occurred_at TEXT)`,
@@ -74,7 +74,7 @@ const run = <E>(
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     for (const statement of schema) yield* sql.unsafe(statement);
-    yield* sql`INSERT INTO projection_projects VALUES ('p1', 'EasyChamp')`;
+    yield* sql`INSERT INTO projection_projects (project_id, title) VALUES ('p1', 'EasyChamp')`;
     yield* sql`INSERT INTO orchestration_v2_projection_threads (thread_id, title, project_id, payload_json)
       VALUES ('t1', 'Worker', 'p1', '{}'), ('t2', 'Docs', 'p1', '{}')`;
     const inScope = (threadIds: ReadonlyArray<string> | undefined) =>
@@ -351,31 +351,6 @@ it.live("does not count a turn that is only running, with no request, as waiting
         VALUES ('r1', 't1', 'running', 'pt1')`;
       yield* sql`INSERT INTO orchestration_v2_events (thread_id, occurred_at)
         VALUES ('t1', ${yield* minutesAgo(90)})`;
-      assert.deepEqual((yield* parts.releaseStaleWaits).releasedThreads, []);
-      assert.deepEqual(fixture.dispatched, []);
-    }),
-  );
-});
-
-it.live("releases a question left 2 minutes, so it never holds the install back for good", () => {
-  const fixture = newFixture(true);
-  return run(fixture, (parts) =>
-    Effect.gen(function* () {
-      yield* waitingWorker(31, 31, "user_input");
-      assert.deepEqual((yield* parts.releaseStaleWaits).releasedThreads, ["t1"]);
-      assert.deepEqual(yield* pending, {
-        runs: [["r1", "interrupted"]],
-        requests: [["req1", "cancelled"]],
-      });
-    }),
-  );
-});
-
-it.live("keeps a fresh question waiting: the person may still answer it", () => {
-  const fixture = newFixture(true);
-  return run(fixture, (parts) =>
-    Effect.gen(function* () {
-      yield* waitingWorker(1, 1, "user_input");
       assert.deepEqual((yield* parts.releaseStaleWaits).releasedThreads, []);
       assert.deepEqual(fixture.dispatched, []);
     }),

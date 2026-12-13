@@ -1,4 +1,7 @@
-import type { ModelSelection, OrchestrationV2ProviderCapabilities } from "@specweave-studio/contracts";
+import type {
+  ModelSelection,
+  OrchestrationV2ProviderCapabilities,
+} from "@specweave-studio/contracts";
 
 export interface ProviderSelectionTransitionInput {
   readonly current: ModelSelection;

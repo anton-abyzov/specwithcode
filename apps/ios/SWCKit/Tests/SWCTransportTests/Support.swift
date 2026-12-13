@@ -129,10 +129,18 @@ final class FakeConnector: WebSocketConnector {
     self.steps = Mutex(steps)
   }
 
+  private let headerLog = Recorder<[String: String]>()
   var urls: [URL] { urlLog.values }
   var connections: [ScriptedConnection] { connectionLog.values }
+  /// The upgrade headers sent with each attempt.
+  var headers: [[String: String]] { headerLog.values }
 
   func connect(to url: URL) async throws -> any WebSocketConnection {
+    try await connect(to: url, headers: [:])
+  }
+
+  func connect(to url: URL, headers: [String: String]) async throws -> any WebSocketConnection {
+    headerLog.append(headers)
     urlLog.append(url)
     let step = steps.withLock { $0.isEmpty ? nil : $0.removeFirst() }
     switch step {

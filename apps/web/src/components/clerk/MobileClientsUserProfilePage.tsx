@@ -69,8 +69,8 @@ function EmptyMobileClients() {
       <EmptyHeader>
         <EmptyTitle>No mobile clients</EmptyTitle>
         <EmptyDescription>
-          Install SpecWithCode on your phone and sign in to SpecWithCode Connect to get push
-          notifications and Live Activities.
+          Install Persi on your phone and sign in to Persi Connect to get push notifications and
+          Live Activities.
         </EmptyDescription>
       </EmptyHeader>
     </Empty>

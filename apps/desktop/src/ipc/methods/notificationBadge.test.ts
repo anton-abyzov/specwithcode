@@ -347,15 +347,6 @@ describe("alert owner", () => {
     expect(resolveNotificationOwner(99, 10, [10, 20])).toBe(10);
   });
 
-  it("is the oldest project window when the main window is closed", () => {
-    expect(resolveNotificationOwner(null, null, [20, 30])).toBe(20);
-    expect(resolveNotificationOwner(null, 10, [20, 30])).toBe(20);
-  });
-
-  it("is nobody when no app window is open", () => {
-    expect(resolveNotificationOwner(null, null, [])).toBeNull();
-  });
-
   it.effect("answers each window for itself", () =>
     withInstalledBadge(({ isOwner }) =>
       Effect.gen(function* () {

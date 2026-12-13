@@ -444,8 +444,8 @@ export const makePendingOpenCodeProvider = (
           auth: { status: "unknown" },
           message:
             openCodeSettings.serverUrl.trim().length > 0
-              ? "OpenCode is disabled in SpecWithCode settings. A server URL is configured."
-              : "OpenCode is disabled in SpecWithCode settings.",
+              ? "OpenCode is disabled in Persi settings. A server URL is configured."
+              : "OpenCode is disabled in Persi settings.",
         },
       });
     }
@@ -744,8 +744,8 @@ export const checkOpenCodeProviderStatus = Effect.fn("checkOpenCodeProviderStatu
         status: "warning",
         auth: { status: "unknown" },
         message: isExternalServer
-          ? "OpenCode is disabled in SpecWithCode settings. A server URL is configured."
-          : "OpenCode is disabled in SpecWithCode settings.",
+          ? "OpenCode is disabled in Persi settings. A server URL is configured."
+          : "OpenCode is disabled in Persi settings.",
       },
     });
   }

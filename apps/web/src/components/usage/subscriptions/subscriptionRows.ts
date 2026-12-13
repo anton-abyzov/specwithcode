@@ -12,6 +12,7 @@ import { expiringQuota } from "@specweave-studio/shared/expiringQuota";
 import {
   type LimitAccount,
   type UnreportedLimitAccount,
+  creditsReadAt,
   formatDuration,
   limitAccountKey,
   remainingPercent,
@@ -87,6 +88,7 @@ export interface SubscriptionRow {
   /** The instance's registry icon URL, naming an ACP Registry agent; null otherwise. */
   readonly iconUrl: string | null;
   readonly plan: string | null;
+  readonly maskNumber?: number | undefined;
   readonly email: string | null;
   /** Machines signed in to it, or the hub that read it. */
   readonly machines: readonly string[];
@@ -94,7 +96,12 @@ export interface SubscriptionRow {
   readonly checkedAt: number | null;
   readonly windows: readonly SubscriptionWindow[];
   readonly renewal: SubscriptionRenewal | null;
-  readonly credits: { readonly count: number; readonly nextExpiresAt: number | null } | null;
+  readonly credits: {
+    readonly count: number;
+    readonly nextExpiresAt: number | null;
+    /** When the balance was read. */
+    readonly checkedAt?: number | null;
+  } | null;
   readonly lastLoss: SubscriptionLoss | null;
   /**
    * The provider stops ordinary turns, a spend control was reached, or an
@@ -306,6 +313,7 @@ export function subscriptionRows(
       displayName: account.displayName,
       iconUrl: account.iconUrl ?? null,
       plan: account.limits.planLabel?.trim() || account.plan?.trim() || null,
+      maskNumber: account.maskNumber,
       email: account.email?.trim() || null,
       machines:
         account.environments.length > 0
@@ -330,7 +338,11 @@ export function subscriptionRows(
             : null,
       credits:
         credits && credits.availableCount > 0
-          ? { count: credits.availableCount, nextExpiresAt: parseTime(credits.nextExpiresAt) }
+          ? {
+              count: credits.availableCount,
+              nextExpiresAt: parseTime(credits.nextExpiresAt),
+              checkedAt: parseTime(account.creditsCheckedAt ?? creditsReadAt(account.limits)),
+            }
           : null,
       lastLoss: lastLossOf(account, accountKey, periods),
       atLimit: atLimitOf(account.limits, windows),
@@ -354,10 +366,13 @@ export function subscriptionRows(
 /** Rows for the accounts without a reading, in the order they were collected. */
 export function noReadingRows(
   accounts: readonly UnreportedLimitAccount[],
-  driverLabel: (driver: ServerProvider["driver"]) => string,
+  driverLabel: (
+    driver: ServerProvider["driver"],
+    provider?: { readonly displayName?: string | undefined; readonly iconUrl?: string | undefined },
+  ) => string,
 ): NoReadingRow[] {
   return accounts.map((account) => {
-    const name = account.displayName ?? driverLabel(account.driver);
+    const name = account.displayName ?? driverLabel(account.driver, account);
     return {
       key: account.key,
       driver: account.driver,

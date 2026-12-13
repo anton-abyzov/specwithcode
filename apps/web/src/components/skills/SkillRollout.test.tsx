@@ -154,7 +154,7 @@ describe("Also add on", () => {
     expect(places()).toBe("On M5 only.");
     expect(box("m4").getAttribute("aria-checked")).toBe("false");
     expect(host.textContent).toContain("linux-mini is offline");
-    expect(host.textContent).toContain("old needs a newer SpecWithCode to preview this");
+    expect(host.textContent).toContain("old needs a newer Persi to preview this");
     expect(box("linux-mini").hasAttribute("data-disabled")).toBe(true);
     await tick("m4");
     expect(places()).toBe("On M5 and m4.");

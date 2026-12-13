@@ -36,7 +36,7 @@ export function createProjectWorkspaceAtoms<R, E>(
     browserExtensionStatus: createEnvironmentGuardedRpcQueryAtomFamily(runtime, {
       label: "browser-extension:status",
       tag: WS_METHODS.browserExtensionStatus,
-      staleTimeMs: 0,
+      staleTimeMs: 15_000,
       idleTtlMs: 30_000,
     }),
     browserExtensionPairing: createEnvironmentRpcCommand(runtime, {
@@ -59,6 +59,23 @@ export function createProjectWorkspaceAtoms<R, E>(
       label: "browser-extension:peer",
       tag: WS_METHODS.browserExtensionPeer,
     }),
+    // The sign-in view (1488): frames come sealed to this window's key, typed text goes sealed.
+    browserSignInStart: createEnvironmentRpcCommand(runtime, {
+      label: "browser-sign-in:start",
+      tag: WS_METHODS.browserSignInStart,
+    }),
+    browserSignInFrame: createEnvironmentRpcCommand(runtime, {
+      label: "browser-sign-in:frame",
+      tag: WS_METHODS.browserSignInFrame,
+    }),
+    browserSignInInput: createEnvironmentRpcCommand(runtime, {
+      label: "browser-sign-in:input",
+      tag: WS_METHODS.browserSignInInput,
+    }),
+    browserSignInEnd: createEnvironmentRpcCommand(runtime, {
+      label: "browser-sign-in:end",
+      tag: WS_METHODS.browserSignInEnd,
+    }),
     nativeConnectionApply: createEnvironmentRpcCommand(runtime, {
       label: "native-connections:apply",
       tag: WS_METHODS.nativeConnectionApply,
@@ -66,7 +83,7 @@ export function createProjectWorkspaceAtoms<R, E>(
     connections: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "project-connections:read",
       tag: WS_METHODS.projectsConnectionsRead,
-      staleTimeMs: 0,
+      staleTimeMs: 15_000,
       idleTtlMs: 30_000,
     }),
     connectionSave: createEnvironmentRpcCommand(runtime, {
@@ -88,8 +105,8 @@ export function createProjectWorkspaceAtoms<R, E>(
     environmentRead: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "project-environment:read",
       tag: WS_METHODS.projectsEnvironmentRead,
-      staleTimeMs: 0,
-      idleTtlMs: 30_000,
+      staleTimeMs: 15_000,
+      idleTtlMs: 60_000,
     }),
     environmentPrepare: createEnvironmentRpcCommand(runtime, {
       label: "project-environment:prepare",
@@ -160,7 +177,7 @@ export function createProjectWorkspaceAtoms<R, E>(
     memoryRead: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "project-workspace:memory",
       tag: WS_METHODS.projectsMemoryRead,
-      staleTimeMs: 0,
+      staleTimeMs: 10_000,
       idleTtlMs: 30_000,
     }),
     /** One-off reads for exporting memory; the open file uses `memoryRead`. */
@@ -245,7 +262,7 @@ export function createProjectWorkspaceAtoms<R, E>(
     library: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "project-workspace:library",
       tag: WS_METHODS.projectsLibraryRead,
-      staleTimeMs: 5_000,
+      staleTimeMs: 15_000,
       idleTtlMs: 30_000,
     }),
     knowledge: createEnvironmentRpcQueryAtomFamily(runtime, {
@@ -280,22 +297,34 @@ export function createProjectWorkspaceAtoms<R, E>(
       label: "project-workspace:first-feature-guide",
       tag: WS_METHODS.projectsFirstFeatureGuide,
     }),
+    /** "Use all my projects" in the assistant's Environment settings (1687). */
+    assistantReachPropose: createEnvironmentRpcCommand(runtime, {
+      label: "project-workspace:assistant-reach-propose",
+      tag: WS_METHODS.projectsAssistantReachPropose,
+    }),
     /** Messages between this project's coordinators on linked machines (1427). */
     coordinatorMessages: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "project-workspace:coordinator-messages",
       tag: WS_METHODS.projectsCoordinatorMessages,
-      staleTimeMs: 2_000,
+      staleTimeMs: 10_000,
       idleTtlMs: 60_000,
     }),
     threadReports: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "project-workspace:thread-reports",
       tag: WS_METHODS.projectsThreadReportsRead,
-      staleTimeMs: 5_000,
+      staleTimeMs: 15_000,
       idleTtlMs: 60_000,
     }),
     threadIncrementProgress: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "project-workspace:thread-increment-progress",
       tag: WS_METHODS.projectsThreadIncrementProgressRead,
+      staleTimeMs: 15_000,
+      idleTtlMs: 60_000,
+    }),
+    /** The skills each thread and its subagents and workers used (1781). */
+    threadSkillUses: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "project-workspace:thread-skill-uses",
+      tag: WS_METHODS.projectsThreadSkillUsesRead,
       staleTimeMs: 5_000,
       idleTtlMs: 60_000,
     }),
@@ -316,6 +345,10 @@ export function createProjectWorkspaceAtoms<R, E>(
       tag: WS_METHODS.projectsBoardIncrement,
       staleTimeMs: 5_000,
       idleTtlMs: 30_000,
+    }),
+    boardMove: createEnvironmentRpcCommand(runtime, {
+      label: "project-workspace:board-move",
+      tag: WS_METHODS.projectsBoardMove,
     }),
     threadIncrementLink: createEnvironmentRpcCommand(runtime, {
       label: "project-workspace:thread-increment-link",

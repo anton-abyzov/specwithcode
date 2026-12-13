@@ -1,3 +1,4 @@
+import { accountMaskNumbers } from "./maskEmail.ts";
 /**
  * Selection and pace maths for the provider limits view, shared by web and
  * mobile so both agree on which providers show, what "ahead of pace" means,
@@ -127,7 +128,7 @@ export function collectExternalUsageLinks(presentations: LimitPresentations) {
   return [...links.values()];
 }
 
-/** Prefer the reported email; use an identical credential when no email is available. */
+/** Use the Copilot login and plan digest when reported. Otherwise prefer email, then credential. */
 export function limitAccountKey(
   driver: ServerProvider["driver"],
   email: string | undefined,
@@ -141,6 +142,9 @@ function accountKey(
   email: string | undefined,
   limits?: ServerProviderUsageLimits,
 ): string | null {
+  // Copilot supplies the login + plan digest even for an external CLI sign-in.
+  if (limits?.subscriptionKey?.startsWith("copilot:sha256:"))
+    return `${driver}:subscription:${limits.subscriptionKey}`;
   const normalizedEmail = email?.trim().toLowerCase();
   if (normalizedEmail) return `${driver}:${normalizedEmail}`;
   return limits?.credentialFingerprint
@@ -165,6 +169,9 @@ export interface LimitAccount {
    */
   readonly iconUrl?: string | undefined;
   readonly email: string | undefined;
+  readonly maskNumber?: number | undefined;
+  /** The account name the provider's CLI reports (a GitHub login), for naming it without an email. */
+  readonly login?: string | undefined;
   readonly plan: string | undefined;
   readonly accentColor: string | undefined;
   /** Environments the account is signed in on; empty when only a hub reports it. */
@@ -185,7 +192,13 @@ export interface LimitAccount {
     readonly input: ProviderConsumeResetCreditInput;
   } | null;
   readonly limits: ServerProviderUsageLimits;
+  /** When the reading that supplied `limits.resetCredits` was taken; it may be older than `limits`. */
+  readonly creditsCheckedAt?: string | undefined;
 }
+
+/** When an account's banked-reset balance was actually read. */
+export const creditsReadAt = (limits: ServerProviderUsageLimits): string =>
+  limits.resetCreditsObservedAt ?? limits.checkedAt;
 
 /**
  * Every account with usable windows across the connected environments, one
@@ -220,7 +233,12 @@ export function collectLimitAccounts(
     if (
       next.limits.resetCredits &&
       (!previousCredit ||
-        Date.parse(next.limits.checkedAt) > Date.parse(previousCredit.limits.checkedAt))
+        // A machine in reach can re-read the balance; one out of reach cannot,
+        // so its balance gives way to any connected read, then the newest read wins.
+        (previousCredit.offline && !next.offline) ||
+        (previousCredit.offline === next.offline &&
+          Date.parse(creditsReadAt(next.limits)) >
+            Date.parse(creditsReadAt(previousCredit.limits))))
     ) {
       creditSources.set(key, next);
     }
@@ -247,6 +265,7 @@ export function collectLimitAccounts(
       displayName: previous.displayName ?? next.displayName,
       iconUrl: previous.iconUrl ?? next.iconUrl,
       plan: previous.plan ?? next.plan,
+      login: previous.login ?? next.login,
       accentColor: previous.accentColor ?? next.accentColor,
       environments,
       offline: previous.offline && next.offline,
@@ -255,6 +274,7 @@ export function collectLimitAccounts(
       redeem:
         hubRedeems.get(key)?.redeem ??
         (creditSource ? creditSource.redeem : (winner.redeem ?? previous.redeem ?? next.redeem)),
+      creditsCheckedAt: creditSource ? creditsReadAt(creditSource.limits) : undefined,
       limits: {
         ...winner.limits,
         ...(creditSource?.limits.resetCredits
@@ -279,6 +299,7 @@ export function collectLimitAccounts(
           displayName: provider.displayName?.trim() || null,
           iconUrl: provider.iconUrl,
           email: provider.auth.email,
+          login: provider.auth.login,
           plan: provider.auth.label,
           accentColor: provider.accentColor,
           environments: [{ environmentId, label }],
@@ -330,7 +351,12 @@ export function collectLimitAccounts(
       }
     }
   }
-  return [...accounts.values()];
+  const pooled = [...accounts.values()];
+  const numbers = accountMaskNumbers(pooled.map((account) => account.email));
+  return pooled.map((account) => {
+    const number = numbers.get(account.email?.trim().toLowerCase() ?? "");
+    return number === undefined ? account : { ...account, maskNumber: number };
+  });
 }
 
 function isConnected(presentation: {
@@ -465,6 +491,8 @@ export interface UnreportedLimitAccount {
   readonly instanceId?: ProviderInstanceId;
   /** Only with `drivers: "all"`: the instance's configured name, when it has one. */
   readonly displayName?: string | undefined;
+  /** Only with `drivers: "all"`: a registry agent's icon URL, which names the agent (1571). */
+  readonly iconUrl?: string | undefined;
 }
 
 /** What a board row says for an account without a reading, by its reason. */
@@ -483,7 +511,13 @@ export function collectUnreportedLimitAccounts(
      */
     readonly drivers?: "subscription" | "all";
     /** The driver's name for a row whose instance has none; used only with `drivers: "all"`. */
-    readonly driverLabel?: (driver: ServerProvider["driver"]) => string;
+    readonly driverLabel?: (
+      driver: ServerProvider["driver"],
+      provider?: {
+        readonly displayName?: string | undefined;
+        readonly iconUrl?: string | undefined;
+      },
+    ) => string;
   } = {},
 ): readonly UnreportedLimitAccount[] {
   if (options.drivers === "all") return collectNoReadingAccounts(presentations, pooled, options);
@@ -544,7 +578,13 @@ function collectNoReadingAccounts(
   pooled: readonly LimitAccount[],
   options: {
     readonly machineName?: (environmentId: EnvironmentId, hostLabel: string) => string;
-    readonly driverLabel?: (driver: ServerProvider["driver"]) => string;
+    readonly driverLabel?: (
+      driver: ServerProvider["driver"],
+      provider?: {
+        readonly displayName?: string | undefined;
+        readonly iconUrl?: string | undefined;
+      },
+    ) => string;
   },
 ): readonly UnreportedLimitAccount[] {
   const pooledKeys = new Set(
@@ -563,7 +603,8 @@ function collectNoReadingAccounts(
       const key = accountKey(provider.driver, provider.auth.email, limits);
       if (key !== null && pooledKeys.has(key)) continue;
       const displayName = provider.displayName?.trim() || undefined;
-      const name = displayName ?? options.driverLabel?.(provider.driver) ?? String(provider.driver);
+      const name =
+        displayName ?? options.driverLabel?.(provider.driver, provider) ?? String(provider.driver);
       const readerNotice =
         limits?.unavailable?.message?.trim() ||
         (limits?.unavailable?.reason === "probeFailed" ? "Could not read limits." : undefined);
@@ -595,6 +636,7 @@ function collectNoReadingAccounts(
         environmentId,
         instanceId: provider.instanceId,
         displayName,
+        ...(provider.iconUrl ? { iconUrl: provider.iconUrl } : {}),
       });
     }
   }
@@ -803,6 +845,19 @@ export function limitsNotice(limits: ServerProviderUsageLimits): string | null {
   }
   if (limits.unavailable?.reason === "probeFailed") {
     return limits.unavailable.message ?? "Could not read limits.";
+  }
+  const balance = limits.deepSeekBalance;
+  if (limits.windows.length === 0 && balance) {
+    const amounts = balance.balances
+      .map(({ currency, total }) => `${total} ${currency}`)
+      .join(", ");
+    return [
+      balance.isAvailable ? null : "DeepSeek reports this balance is unavailable for use.",
+      amounts ? `Balance ${amounts}.` : null,
+      "DeepSeek bills per token and reports no token limit.",
+    ]
+      .filter(Boolean)
+      .join(" ");
   }
   return limits.windows.length === 0 ? "No limits reported." : null;
 }

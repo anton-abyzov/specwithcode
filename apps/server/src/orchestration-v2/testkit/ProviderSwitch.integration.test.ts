@@ -3088,7 +3088,7 @@ describe("orchestration v2 provider switching", () => {
             id: string,
             text: string,
             modelSelection: ModelSelection,
-          ): OrchestrationV2Command => ({
+          ): Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }> => ({
             type: "message.dispatch",
             createdBy: "user",
             creationSource: "web",

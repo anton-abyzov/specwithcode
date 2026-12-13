@@ -99,6 +99,11 @@ import {
   recoverElevatedRun,
 } from "./elevatedRun.ts";
 import * as PtyAdapter from "./PtyAdapter.ts";
+import {
+  windowsPowerShellPath,
+  windowsPwshPath,
+  windowsSystem32Path,
+} from "../process/windowsSystemTools.ts";
 
 export {
   TerminalCwdError,
@@ -601,7 +606,7 @@ function enqueueProcessEvent(
 
 function defaultShellResolver(platform: NodeJS.Platform, env: NodeJS.ProcessEnv): string {
   if (platform === "win32") {
-    return "pwsh.exe";
+    return windowsPwshPath(env);
   }
   // A service started by launchd has no SHELL; the account's login shell
   // (zsh on macOS) is what the user's own terminal would open.
@@ -632,16 +637,6 @@ function basenameForPlatform(command: string, platform: NodeJS.Platform): string
     .split(platform === "win32" ? /\\+/ : /\/+/)
     .filter((part) => part.length > 0);
   return parts.at(-1) ?? normalized;
-}
-
-function joinWindowsPath(...parts: ReadonlyArray<string>): string {
-  return parts
-    .map((part, index) => {
-      if (index === 0) return part.replace(/[\\/]+$/g, "");
-      return part.replace(/^[\\/]+|[\\/]+$/g, "");
-    })
-    .filter((part) => part.length > 0)
-    .join("\\");
 }
 
 function shellCandidateFromCommand(
@@ -678,22 +673,8 @@ export function shellCandidateArgs(
   return [...(candidate.args ?? []), "-c", command];
 }
 
-function windowsSystemRoot(env: NodeJS.ProcessEnv): string {
-  return env.SystemRoot?.trim() || env.windir?.trim() || "C:\\Windows";
-}
-
-function windowsPowerShellPath(env: NodeJS.ProcessEnv): string {
-  return joinWindowsPath(
-    windowsSystemRoot(env),
-    "System32",
-    "WindowsPowerShell",
-    "v1.0",
-    "powershell.exe",
-  );
-}
-
 function windowsCmdPath(env: NodeJS.ProcessEnv): string {
-  return joinWindowsPath(windowsSystemRoot(env), "System32", "cmd.exe");
+  return windowsSystem32Path("cmd.exe", env);
 }
 
 function formatShellCandidate(candidate: ShellCandidate): string {
@@ -725,14 +706,14 @@ function resolveShellCandidates(
   );
 
   if (platform === "win32") {
+    // PowerShell and cmd only from System32: a bare name is looked up in the
+    // terminal's folder first. pwsh comes from its fixed install folder, and
+    // ComSpec is not trusted: the System32 cmd is the only cmd.
     return uniqueShellCandidates([
       requested,
-      shellCandidateFromCommand("pwsh.exe", platform),
+      shellCandidateFromCommand(windowsPwshPath(env), platform),
       shellCandidateFromCommand(windowsPowerShellPath(env), platform),
-      shellCandidateFromCommand("powershell.exe", platform),
-      shellCandidateFromCommand(env.ComSpec ?? null, platform),
       shellCandidateFromCommand(windowsCmdPath(env), platform),
-      shellCandidateFromCommand("cmd.exe", platform),
     ]);
   }
 
@@ -941,11 +922,12 @@ const windowsProcessTableSnapshot = Effect.fn("terminal.windowsProcessTableSnaps
     ProcessRunner.ProcessRunner
   > {
     const processRunner = yield* ProcessRunner.ProcessRunner;
+    const powerShell = windowsPowerShellPath();
     const command =
       'Get-CimInstance Win32_Process -ErrorAction Stop | ForEach-Object { Write-Output "$($_.ProcessId)|$($_.ParentProcessId)|$($_.Name)" }';
     const result = yield* processRunner
       .run({
-        command: "powershell.exe",
+        command: powerShell,
         args: ["-NoProfile", "-NonInteractive", "-Command", command],
         timeout: "1500 millis",
         maxOutputBytes: 262_144,

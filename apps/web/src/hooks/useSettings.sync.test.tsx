@@ -3,6 +3,7 @@ import {
   AuthSettingsWriteScope,
   DEFAULT_SERVER_SETTINGS,
   EnvironmentId,
+  ProjectId,
   type AuthEnvironmentScope,
   type AuthSessionState,
   type ServerSettingsPatch,
@@ -72,20 +73,20 @@ const session = (scopes: ReadonlyArray<AuthEnvironmentScope>): AuthSessionState 
 });
 let renderer: ReactTestRenderer | undefined;
 
-function SettingsEditor() {
+function SettingsEditor({ change }: { change: ServerSettingsPatch }) {
   const updateSettings = useUpdatePrimarySettings();
-  return <button onClick={() => updateSettings(patch)}>Save shared setting</button>;
+  return <button onClick={() => updateSettings(change)}>Save shared setting</button>;
 }
 
 function saveSharedSettings() {
   renderer!.root.findByType("button").props.onClick();
 }
 
-async function mountEditor() {
+async function mountEditor(change: ServerSettingsPatch = patch) {
   await act(() => {
     renderer = create(
       <RegistryContext.Provider value={state.registry!}>
-        <SettingsEditor />
+        <SettingsEditor change={change} />
       </RegistryContext.Provider>,
     );
   });
@@ -122,6 +123,21 @@ afterEach(async () => {
 });
 
 describe("shared settings writes", () => {
+  it("sends the Tracks choice and prompt dismissal together to the primary server", async () => {
+    const change = {
+      threadModelModePrompt: [],
+      projectSettingsOverrideChanges: {
+        [ProjectId.make("atlas")]: { set: { threadModelMode: "tracks" } },
+      },
+    } satisfies ServerSettingsPatch;
+    await mountEditor(change);
+    saveSharedSettings();
+    expect(state.persist).toHaveBeenCalledExactlyOnceWith({
+      environmentId: primaryId,
+      input: { patch: change },
+    });
+  });
+
   it("dispatches to the primary and connected remote before the remote grant finishes loading", async () => {
     await mountEditor();
     saveSharedSettings();

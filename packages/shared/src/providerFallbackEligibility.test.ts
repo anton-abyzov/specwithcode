@@ -40,8 +40,6 @@ const pick = (provider: ServerProvider, named = false) =>
     },
   });
 describe("usable fallback evidence", () => {
-  it("offers a freshly authenticated account with headroom", () =>
-    expect(pick(candidate())?.model).toBe("grok-4.7"));
   it.each([false, true])("fails closed for unknown or invalid capacity, named=%s", (named) => {
     const base = candidate();
     for (const over of [

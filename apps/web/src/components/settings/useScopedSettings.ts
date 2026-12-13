@@ -21,12 +21,15 @@ import {
   mergeEnvironmentSettings,
   persistClientSettingsPatch,
   useClientSettings,
+  withDeviceLock,
 } from "../../hooks/useSettings";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { useLocale } from "../../i18n";
 import { requestConfirmDialog } from "../../confirmDialog";
 import { toastManager } from "../ui/toast";
 import { useOptionalSettingsScope, useSettingsScope } from "./SettingsScopeContext";
+import { useProjectPartMode } from "./projectPartMode";
 import {
   persistScopedSettingsPatch,
   planProjectOverrideEdits,
@@ -36,6 +39,9 @@ import {
   restrictPlanToEnvironments,
   scopedSettingsAreMixed,
   scopedSettingsSource,
+  snapshotProjectOverrideEdits,
+  unreachableScopeMachines,
+  isProjectScopedSettingKey,
   type ProjectOverrideEntry,
   type ScopedSettingsPatch,
 } from "./scopedSettings";
@@ -56,7 +62,9 @@ export function useScopedSettings<T = UnifiedSettings>(
 
 export function useScopedSettingsMixed(keys: readonly (keyof ServerSettings)[]): boolean {
   const { targets } = useSettingsScope();
-  return scopedSettingsAreMixed(targets, keys);
+  // A project part shows the machine in view and names the others itself.
+  const part = useProjectPartMode();
+  return part === null && scopedSettingsAreMixed(targets, keys);
 }
 
 /** Where the keys' effective values come from across the selected targets. */
@@ -74,8 +82,17 @@ export interface ScopedPlanFeedback {
   /** Restricted to the environments that saved before it runs; Undo is offered only when set. */
   readonly undo?: ScopedPlan;
   /** Called when the toast's Undo runs, so a caller's own marker can clear. */
-  readonly onUndone?: () => void;
+  readonly onUndone?: () => string | void;
+  /**
+   * Builds the undo when Undo is pressed, against the settings as they are
+   * then, instead of `undo`; `description` says what it left as it is.
+   */
+  readonly undoLater?: () => UndoLater | Promise<UndoLater>;
+  /** A device lock held while the undo is built and written, so it never runs beside another writer of the same lists. */
+  readonly undoLock?: string;
 }
+
+type UndoLater = { readonly plan: ScopedPlan | null; readonly description?: string };
 
 export interface ScopedPlanResult {
   readonly savedEnvironmentIds: ReadonlySet<EnvironmentId>;
@@ -125,17 +142,53 @@ export function useRunScopedPlan() {
         feedback?.undo && savedEnvironmentIds.size > 0
           ? restrictPlanToEnvironments(feedback.undo, savedEnvironmentIds)
           : undefined;
+      const undoLater = feedback?.undoLater;
       const undoAction =
-        undo && undo.serverWrites.length > 0
+        undoLater && savedEnvironmentIds.size > 0
           ? (id: () => string) => ({
               children: "Undo",
               onClick: () => {
                 toastManager.close(id());
-                feedback?.onUndone?.();
-                void run(undo, { title: "Change undone" });
+                // What the caller took back itself, such as machines still waiting for the change.
+                const alsoUndone = feedback?.onUndone?.() || undefined;
+                const undoNow = async () => {
+                  const later = await undoLater();
+                  const plan =
+                    later.plan === null
+                      ? null
+                      : restrictPlanToEnvironments(later.plan, savedEnvironmentIds);
+                  const description =
+                    [alsoUndone, later.description].filter(Boolean).join(" ") || undefined;
+                  if (plan === null || plan.serverWrites.length === 0) {
+                    toastManager.add({
+                      type: "info",
+                      title: alsoUndone ? "Change undone where it was waiting" : "Nothing undone",
+                      ...(description ? { description } : {}),
+                    });
+                    return;
+                  }
+                  await run(plan, {
+                    title: "Change undone",
+                    ...(description ? { description } : {}),
+                  });
+                };
+                const lock = feedback?.undoLock;
+                void (lock === undefined ? undoNow() : withDeviceLock(lock, undoNow));
               },
             })
-          : undefined;
+          : undo && undo.serverWrites.length > 0
+            ? (id: () => string) => ({
+                children: "Undo",
+                onClick: () => {
+                  toastManager.close(id());
+                  const alsoUndone = feedback?.onUndone?.() || undefined;
+                  void run(undo, {
+                    title: "Change undone",
+                    ...(alsoUndone ? { description: alsoUndone } : {}),
+                  });
+                },
+              })
+            : undefined;
       if (failedEnvironments.length > 0) {
         let id = "";
         id = toastManager.add({
@@ -167,10 +220,38 @@ export function useRunScopedPlan() {
 export function useUpdateScopedSettings() {
   const { scope, environments } = useSettingsScope();
   const run = useRunScopedPlan();
+  const part = useProjectPartMode();
+  const locale = useLocale();
   return useCallback(
-    (patch: ScopedSettingsPatch) => void run(planScopedSettingsPatch(scope, environments, patch)),
-    [environments, run, scope],
+    (patch: ScopedSettingsPatch) => {
+      if (part === null) {
+        void run(planScopedSettingsPatch(scope, environments, patch));
+        return;
+      }
+      const keys = Object.keys(patch).filter(isProjectScopedSettingKey);
+      void run(planScopedSettingsPatch(scope, environments, patch, { explicit: true }), {
+        title: `${part} saved for this project`,
+        ...projectPartNotice(unreachableScopeMachines(scope, environments), locale),
+        undo: planProjectOverrideEdits(
+          environments,
+          snapshotProjectOverrideEdits(scope, environments, keys),
+        ),
+      });
+    },
+    [environments, locale, part, run, scope],
   );
+}
+
+/** Names the machines a project part's save or reset could not reach, so nobody assumes they changed. */
+export function projectPartNotice(
+  unreachable: readonly string[],
+  locale = "en",
+): { description?: string } {
+  if (unreachable.length === 0) return {};
+  const names = new Intl.ListFormat(locale, { type: "conjunction" }).format(unreachable);
+  return {
+    description: `Not changed on ${names}: ${unreachable.length === 1 ? "it is" : "they are"} offline or run an older version.`,
+  };
 }
 
 /**

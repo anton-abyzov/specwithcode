@@ -5,11 +5,9 @@ import {
   componentGroups,
   NO_PREVIEW,
   previewKind,
-  previewSummary,
   storyNames,
 } from "./componentCards";
 import { fontFacesIn } from "./kitFonts";
-import { TEST_SYSTEM } from "./testSystem";
 
 const component = (
   name: string,
@@ -59,18 +57,6 @@ describe("component cards", () => {
   });
 
   it("summarizes a build and reads story captions back", () => {
-    expect(previewSummary(TEST_SYSTEM)).toBeNull();
-    expect(
-      previewSummary({
-        ...TEST_SYSTEM,
-        previews: {
-          stylesheetFile: "previews/preview.css",
-          builtAt: "2026-10-26T00:00:00Z",
-          rendered: 1275,
-          total: 1317,
-        },
-      }),
-    ).toBe("1,275 of 1,317 components render from the kit's stories.");
     expect(
       storyNames(
         '<section data-swc-story="Both themes">x</section>\n<section data-swc-story="A &amp; &quot;B&quot;">y</section>',

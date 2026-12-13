@@ -1,5 +1,5 @@
 /**
- * Brain and padlock artwork is retired from SpecWithCode. Projects that saved
+ * Brain and padlock artwork is retired from Persi. Projects that saved
  * one as their icon keep their stored value; it is drawn as a replacement
  * when read, so no user data is rewritten.
  */

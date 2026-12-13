@@ -28,6 +28,11 @@ const state = vi.hoisted(() => ({
 }));
 
 vi.mock("@effect/atom-react", () => ({ useAtomValue: () => serverConfig }));
+// Every atom reads as the server config here, so the thread's machine is this one.
+vi.mock("./chat/fileMachines", () => ({
+  useMachineName: () => "This Mac",
+  useRemoteFileMachine: () => null,
+}));
 vi.mock("../hooks/useTheme", () => ({ useTheme: () => ({ resolvedTheme: "dark" }) }));
 vi.mock("../hooks/useSettings", () => ({
   getClientSettings: () => DEFAULT_CLIENT_SETTINGS,
@@ -197,7 +202,13 @@ function offeredActions() {
 it("removes host actions after revocation while keeping file preview and copying", async () => {
   await renderMarkdown("[Readme](docs/readme.md)");
   await openContextMenu();
-  expect(offeredActions()).toEqual(["open", "reveal", "copy-relative", "copy-full"]);
+  expect(offeredActions()).toEqual([
+    "open",
+    "open-default",
+    "reveal",
+    "copy-relative",
+    "copy-full",
+  ]);
   await act(async () => {
     state.allowed = false;
     for (const listener of state.listeners) listener();
@@ -309,3 +320,20 @@ it.each(["link-to-thread", "unlink-from-thread"])(
     });
   },
 );
+
+it("copies a workspace file's relative path", async () => {
+  state.choose.mockResolvedValue("copy-relative");
+  await renderMarkdown("[Readme](docs/readme.md)");
+  await openContextMenu();
+  expect(offeredActions()).toEqual(expect.arrayContaining(["copy-relative", "copy-full"]));
+  expect(state.copy).toHaveBeenCalledWith("work/docs/readme.md");
+});
+
+it("offers only the full path for a file outside the workspace", async () => {
+  state.choose.mockResolvedValue("copy-full");
+  await renderMarkdown("[Notes](/elsewhere/Downloads/notes.txt)");
+  await openContextMenu();
+  expect(offeredActions()).not.toContain("copy-relative");
+  expect(offeredActions()).toContain("copy-full");
+  expect(state.copy).toHaveBeenCalledWith("/elsewhere/Downloads/notes.txt");
+});

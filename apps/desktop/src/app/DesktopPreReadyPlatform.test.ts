@@ -120,7 +120,7 @@ describe("DesktopPreReadyPlatform", () => {
         const identity = yield* Effect.promise(() => portalIdentity);
         assert.equal(identity.desktopName, "com.specweave.SpecWeaveStudio.desktop");
         assert.include(identity.desktopEntry ?? "", 'Exec="/Applications/current.AppImage" %U');
-        assert.include(identity.desktopEntry ?? "", "Name=SpecWithCode\n");
+        assert.include(identity.desktopEntry ?? "", "Name=Persi\n");
         assert.include(identity.desktopEntry ?? "", "MimeType=x-scheme-handler/studio;");
         assert.include(
           identity.desktopEntry ?? "",

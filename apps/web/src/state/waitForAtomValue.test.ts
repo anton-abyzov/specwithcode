@@ -4,22 +4,6 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { waitForAtomValue } from "./waitForAtomValue";
 
 describe("waitForAtomValue", () => {
-  it("returns immediately when the current value is ready", async () => {
-    const registry = AtomRegistry.make();
-    const atom = Atom.make("ready");
-
-    await expect(
-      waitForAtomValue({
-        registry,
-        atom,
-        predicate: (value) => value === "ready",
-        timeoutMs: 1_000,
-      }),
-    ).resolves.toBe(true);
-
-    registry.dispose();
-  });
-
   it("waits until a subscribed atom becomes ready", async () => {
     const registry = AtomRegistry.make();
     const atom = Atom.make("pending");

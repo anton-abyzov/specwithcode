@@ -19,7 +19,7 @@ import { traceLocalHandlerWork } from "../cloud/traceRelayRequest.ts";
 import * as ServerRuntimeStartup from "../serverRuntimeStartup.ts";
 import { ProjectFolderService } from "./ProjectFolderChange.ts";
 import * as ProjectService from "./ProjectService.ts";
-import { projectMutationOperation } from "./ProjectMutation.ts";
+import { projectMutationOperation, touchesPersonOnlySettings } from "./ProjectMutation.ts";
 import { temporarySessionIdFor } from "./TemporaryProjects.ts";
 
 export const failProjectMutation = Effect.fn("environment.projects.failMutation")(function* (
@@ -103,13 +103,9 @@ export const layer = HttpApiBuilder.group(
           yield* annotateEnvironmentRequest(args.endpoint.name);
           const session = yield* requireEnvironmentScope(AuthOrchestrationOperateScope);
           const operation = projectMutationOperation(
-            { ...projects, changeFolder: folders.change },
+            { ...projects, changeFolder: folders.change, detachFolder: folders.detach },
             args.payload,
-            args.payload.type === "project.create" ||
-              (args.payload.type === "project.update" &&
-                (args.payload.workspaceSettings?.origin !== undefined ||
-                  args.payload.workspaceSettings?.notifications !== undefined ||
-                  args.payload.workspaceSettings?.secretFiles !== undefined))
+            touchesPersonOnlySettings(args.payload)
               ? yield* temporarySessionIdFor(session.sessionId)
               : undefined,
           );

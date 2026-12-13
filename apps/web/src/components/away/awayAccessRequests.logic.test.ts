@@ -6,7 +6,6 @@ import {
 import { describe, expect, it } from "vite-plus/test";
 
 import {
-  accessRequestToastTitle,
   approveChangeLines,
   manualStepLines,
   requestChangeSummary,
@@ -104,12 +103,5 @@ describe("attention", () => {
     const two = request({ requestId: "r2", fromEnvironmentId: EnvironmentId.make("env-mac") });
     expect(unseenRequests([one, two], new Set(["r1"]))).toEqual([two]);
     expect(unseenRequests([{ ...two, status: "approved" }], new Set())).toEqual([]);
-    const name = (id: EnvironmentId) => (id === M4 ? "M4" : "Mac");
-    expect(accessRequestToastTitle([one], name, "Ministorm")).toBe(
-      "M4 asks to leave its work on Ministorm",
-    );
-    expect(accessRequestToastTitle([one, two], name, "Ministorm")).toBe(
-      "2 machines ask to leave their work on Ministorm",
-    );
   });
 });

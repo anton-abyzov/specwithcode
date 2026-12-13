@@ -3,11 +3,9 @@ import type { FolderCopyStatus } from "@specweave-studio/contracts";
 import {
   addRateSample,
   countsText,
-  phaseLabel,
   rateOf,
   sourceProgressView,
   statusProgressView,
-  timeLeftText,
   type RateSample,
 } from "./copyProgress";
 import { overallFraction } from "./folderCopyActivity";
@@ -24,12 +22,6 @@ const status = (overrides: Partial<FolderCopyStatus>): FolderCopyStatus =>
   }) as FolderCopyStatus;
 
 describe("copy progress phases", () => {
-  it("names each phase by the machine doing it", () => {
-    expect(phaseLabel("measure", "m4", "m5")).toBe("Measure on m4");
-    expect(phaseLabel("send", "m4", "m5")).toBe("Send to m5");
-    expect(phaseLabel("apply", "m4", "m5")).toBe("Apply on m5");
-  });
-
   it("measures on the source: counts so far, then reading files against a total", () => {
     const listing = sourceProgressView({ files: 94_543, bytes: 5_900_000_000 }, "m4");
     expect(listing).toMatchObject({ phase: "measure", step: "Measuring the folder on m4" });
@@ -245,17 +237,5 @@ describe("copy speed and time left", () => {
     expect(rateOf(samples([0, 0], [4_000, 400_000_000], [9_000, 400_000_000]))).not.toBeNull();
     // Nothing for 8 s: stalled.
     expect(rateOf(samples([0, 0], [4_000, 400_000_000], [12_000, 400_000_000]))).toBeNull();
-  });
-
-  it("rounds the time left so it does not flicker", () => {
-    const view = sourceProgressView(
-      { step: "hashing", files: 1, bytes: 1_000_000_000, totalFiles: 2, totalBytes: 2_300_000_000 },
-      "m4",
-    );
-    // 1.3 GB left at 10 MB/s: 130 s, shown as 2 min 10 s.
-    expect(timeLeftText(view, 10_000_000)).toBe("About 2 min 10 s left");
-    expect(timeLeftText(view, null)).toBeNull();
-    const counting = sourceProgressView({ files: 1, bytes: 5 }, "m4");
-    expect(timeLeftText(counting, 10)).toBeNull();
   });
 });

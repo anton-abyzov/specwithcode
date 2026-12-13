@@ -4,10 +4,13 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Path from "effect/Path";
+import { OPEN_MODEL_PRESET_ENV } from "@specweave-studio/shared/openModelPresets";
 
+import { claudeHomeFromContinuationKey } from "./ClaudeTranscriptTransfer.ts";
 import {
-  claudeNotSignedInMessage,
-  claudeSignedOutMessage,
+  claudeEndpointFromContinuationKey,
+  claudeHomeKeyOfContinuationKey,
+  claudeOpenModelEndpoint,
   makeClaudeCapabilitiesCacheKey,
   makeClaudeContinuationGroupKey,
   makeClaudeEnvironment,
@@ -66,33 +69,64 @@ it.layer(NodeServices.layer)("ClaudeHome", (it) => {
       }),
     );
 
-    it("points the signed-out hint at the configured Claude home", () => {
-      expect(claudeSignedOutMessage({ configDir: undefined, cwd: "/synthetic" })).toContain(
-        "run `claude auth login`",
-      );
-      const configDir = "/synthetic/Claude work's $literal";
-      const message = claudeSignedOutMessage({ configDir, cwd: "/synthetic/project" });
-      expect(message).toContain(`CLAUDE_CONFIG_DIR set to "${configDir}"`);
-      expect(message).not.toContain("CLAUDE_CONFIG_DIR=");
-      expect(message).toContain("then start a new thread");
-    });
+    it.effect("keeps the plain home key for every instance without the preset marker", () =>
+      Effect.gen(function* () {
+        const path = yield* Path.Path;
+        const home = path.resolve("/tmp/claude-endpoint-home");
+        const plain = `claude:home:${home}`;
+        const handBuilt = { ANTHROPIC_BASE_URL: "https://api.deepseek.com/anthropic" };
+        const unknownMarker = { [OPEN_MODEL_PRESET_ENV]: "not-a-preset", ...handBuilt };
+        for (const environment of [undefined, {}, handBuilt, unknownMarker]) {
+          expect(yield* makeClaudeContinuationGroupKey({ homePath: home }, environment)).toBe(
+            plain,
+          );
+          expect(claudeOpenModelEndpoint(environment)).toBeNull();
+        }
+        expect(claudeEndpointFromContinuationKey(plain)).toBeNull();
+        expect(claudeHomeKeyOfContinuationKey(plain)).toBe(plain);
+        expect(claudeEndpointFromContinuationKey("codex:home:/tmp/codex")).toBeNull();
+      }),
+    );
 
-    it("says which other sign-ins do not count, wherever Claude is signed out", () => {
-      const read = (platform: NodeJS.Platform) =>
-        claudeNotSignedInMessage({
-          executablePath: "/synthetic/claude",
-          configDir: "/synthetic/.claude",
-          customConfigDir: false,
-          platform,
-        });
-      for (const platform of ["darwin", "linux", "win32"] as const) {
-        expect(read(platform)).toContain(
-          "The Claude desktop app has its own sign-in, and it does not count here.",
+    it.effect("folds a preset instance's endpoint into its continuation key", () =>
+      Effect.gen(function* () {
+        const path = yield* Path.Path;
+        const home = path.resolve("/tmp/claude-endpoint-home");
+        const environment = {
+          [OPEN_MODEL_PRESET_ENV]: "deepseek",
+          ANTHROPIC_BASE_URL: "https://api.deepseek.com/anthropic",
+          ANTHROPIC_AUTH_TOKEN: "sk-test-not-a-real-key",
+        };
+        const key = yield* makeClaudeContinuationGroupKey({ homePath: home }, environment);
+
+        expect(key).toBe(
+          `claude:endpoint:${encodeURIComponent("https://api.deepseek.com/anthropic")}:claude:home:${home}`,
         );
-      }
-      expect(read("win32")).toContain("inside WSL");
-      expect(read("darwin")).not.toContain("WSL");
-      expect(read("linux")).toMatch(/refresh provider status\. The Claude desktop app/);
+        expect(key).not.toContain("sk-test");
+        expect(claudeEndpointFromContinuationKey(key)).toBe("https://api.deepseek.com/anthropic");
+        expect(claudeHomeKeyOfContinuationKey(key)).toBe(`claude:home:${home}`);
+        // Folder moves still find the home; crossing endpoints is refused in the switch.
+        expect(claudeHomeFromContinuationKey(key)).toBe("/tmp/claude-endpoint-home");
+      }),
+    );
+
+    it("normalizes a preset endpoint and never drops it", () => {
+      const endpoint = (preset: string, baseUrl?: string) =>
+        claudeOpenModelEndpoint({
+          [OPEN_MODEL_PRESET_ENV]: preset,
+          ...(baseUrl === undefined ? {} : { ANTHROPIC_BASE_URL: baseUrl }),
+        });
+      const deepseek = "https://api.deepseek.com/anthropic";
+      expect(endpoint("deepseek", deepseek)).toBe(deepseek);
+      expect(endpoint("DeepSeek", " HTTPS://API.DeepSeek.com/Anthropic/ ")).toBe(deepseek);
+      expect(endpoint("deepseek", "https://user:pw@api.deepseek.com:443/anthropic?x=1#y")).toBe(
+        deepseek,
+      );
+      expect(endpoint("ollama", "http://127.0.0.1:11500/")).toBe("http://127.0.0.1:11500");
+      expect(endpoint("ollama")).toBe("http://localhost:11434");
+      expect(endpoint("ollama", "")).toBe("http://localhost:11434");
+      expect(endpoint("kimi", "not a url")).toBe("not a url");
+      expect(endpoint("kimi")).not.toBe(endpoint("deepseek"));
     });
 
     it.effect("separates capability probes by cwd", () =>

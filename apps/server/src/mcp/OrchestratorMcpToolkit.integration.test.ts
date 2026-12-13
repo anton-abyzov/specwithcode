@@ -108,6 +108,8 @@ const claudeModel = "claude-sonnet-4-6";
 const parentPrompt = "Keep this parent turn active while orchestration tools are tested.";
 const delegatedPrompt = "Inspect the delegated API boundary and return the result.";
 const delegatedResult = "Delegated API boundary inspected.";
+// A delegated child's provider text opens with a line naming the parent agent.
+const providerTaskText = (text: string) => text.replace(/^\[Persi: [^\]]*\]\n\n/u, "");
 const cancellationPrompt = "Remain active until the parent cancels this delegated task.";
 const createdThreadPrompt = "Complete the newly created ordinary thread.";
 const queuedFollowupPrompt = "Complete the queued follow-up and return the final result.";
@@ -593,7 +595,7 @@ describe("orchestrator MCP toolkit", () => {
           const deliveryMessageGates = new Map<MessageId, Deferred.Deferred<void>>();
           const terminalGate = (turn: ProviderAdapterV2TurnInput) =>
             deliveryMessageGates.get(turn.message.messageId) ??
-            (turn.message.text.startsWith("Delegated task")
+            (providerTaskText(turn.message.text).startsWith("Delegated task")
               ? deliveryTerminalGates.get(turn.threadId)
               : parentTerminalGates.get(turn.threadId));
           const layerRegistry = ProviderAdapterRegistry.layerFromAdapters([
@@ -608,21 +610,22 @@ describe("orchestrator MCP toolkit", () => {
               },
               capturedTurns,
               shouldComplete: (turn) =>
-                turn.threadId !== parentThreadId && turn.message.text !== cancellationPrompt,
+                turn.threadId !== parentThreadId &&
+                providerTaskText(turn.message.text) !== cancellationPrompt,
               terminalGate,
-              response: (turn) => `Codex completed: ${turn.message.text}`,
+              response: (turn) => `Codex completed: ${providerTaskText(turn.message.text)}`,
             }),
             makeDeterministicAdapter({
               instanceId: claudeInstanceId,
               driver: ProviderDriverKind.make("claudeAgent"),
               capabilities: ClaudeProviderCapabilitiesV2,
               capturedTurns,
-              shouldComplete: (turn) => turn.message.text !== cancellationPrompt,
+              shouldComplete: (turn) => providerTaskText(turn.message.text) !== cancellationPrompt,
               terminalGate,
               response: (turn) =>
-                turn.message.text === delegatedPrompt
+                providerTaskText(turn.message.text) === delegatedPrompt
                   ? delegatedResult
-                  : `Claude completed: ${turn.message.text}`,
+                  : `Claude completed: ${providerTaskText(turn.message.text)}`,
             }),
           ]);
           // Captures parent-wake offers made when a delegated child
@@ -1592,6 +1595,15 @@ describe("orchestrator MCP toolkit", () => {
             expect(capabilities.structuredContent).toMatchObject({
               inheritedProviderInstanceId: codexInstanceId,
               inheritedModel: codexModel,
+              hardware: expect.objectContaining({
+                arch: expect.any(String),
+                cpuCores: expect.any(Number),
+                memoryGiB: expect.any(Number),
+              }),
+              load: expect.objectContaining({
+                observedAt: expect.any(String),
+                activeRuns: expect.any(Number),
+              }),
               features: {
                 appOwnedSubagents: true,
                 asyncPolling: true,
@@ -1763,12 +1775,16 @@ describe("orchestrator MCP toolkit", () => {
             expect(threadShellFromProjection(asked).pendingRuntimeRequest).toMatchObject({
               kind: "user_input",
             });
-            // What the card's Save sends (secrets.answerRequest).
-            yield* secretRequests.answer({
-              threadId: parentThreadId,
-              turnItemId: card.id,
-              answer: { type: "save", secret: "github-webhook-secret" },
-            });
+            // What the card's Save sends (secrets.answerRequest), from this
+            // machine's own app: only a person may save (1550).
+            yield* secretRequests.answer(
+              {
+                threadId: parentThreadId,
+                turnItemId: card.id,
+                answer: { type: "save", secret: "github-webhook-secret" },
+              },
+              { presence: "person", route: "own-app" },
+            );
             const secretCall = yield* Fiber.join(secretFiber);
             expect(secretCall.isError).toBe(false);
             const secretResult = secretCall.structuredContent as {
@@ -1780,6 +1796,16 @@ describe("orchestrator MCP toolkit", () => {
               (yield* orchestrator.getThreadShell(parentThreadId))?.pendingRuntimeRequest ?? null,
             ).toBeNull();
             expect(secretResult.secretRef).toMatch(/^secret-ref:[0-9a-f]{32}$/);
+            // The resolved card keeps who saved it, read back from the store (1550 AC-01).
+            expect(
+              (yield* orchestrator.getThreadProjection(parentThreadId)).turnItems.find(
+                (item) => item.id === card.id,
+              ),
+            ).toMatchObject({
+              type: "secret_request",
+              secretStatus: "saved",
+              answeredBy: { presence: "person", route: "own-app" },
+            });
             // The value appears nowhere in what the agent received.
             const received = [
               ...secretCall.content.map((part) => ("text" in part ? part.text : "")),
@@ -1838,7 +1864,12 @@ describe("orchestrator MCP toolkit", () => {
                   },
                 ],
                 accessStatus,
-                ...(accessStatus === "allowed" ? { accessScope: "machine" as const } : {}),
+                ...(accessStatus === "allowed"
+                  ? {
+                      accessScope: "machine" as const,
+                      answeredBy: { presence: "person" as const, route: "own-app" as const },
+                    }
+                  : {}),
               });
             yield* recordAccess("pending", "pending");
             const accessAsked = yield* orchestrator.getThreadProjection(parentThreadId);
@@ -1867,6 +1898,8 @@ describe("orchestrator MCP toolkit", () => {
               status: "completed",
               accessStatus: "allowed",
               accessScope: "machine",
+              // Who allowed it stays on the card, and a late close does not replace it (1550).
+              answeredBy: { presence: "person", route: "own-app" },
             });
             expect(
               (yield* orchestrator.getThreadShell(parentThreadId))?.pendingRuntimeRequest ?? null,
@@ -1935,6 +1968,7 @@ describe("orchestrator MCP toolkit", () => {
               commandId: CommandId.make("command:test:ask-user-dismiss"),
               threadId: parentThreadId,
               requestId: askResult.requestId as never,
+              answeredBy: { presence: "person", route: "own-app" },
             });
             const afterDismiss = yield* invoke("ask_user", {
               questions: [{ question: "Clear caches?", options: [] }],
@@ -2031,7 +2065,8 @@ describe("orchestrator MCP toolkit", () => {
               {
                 instanceId: claudeInstanceId,
                 threadId: delegated.childThreadId,
-                text: delegatedPrompt,
+                // The child reads that its task came from the parent's agent.
+                text: `[Persi: the agent in thread "${parentThreadId}" sent this message, not the person using this chat.]\n\n${delegatedPrompt}`,
               },
             ]);
             expect(

@@ -41,6 +41,7 @@ import {
   buildThreadRouteParams,
   resolveThreadRouteTarget,
 } from "../threadRoutes";
+import { onDesktopMenuAction } from "./studio/guidedTour/desktopMenuActions";
 import { toastManager } from "./ui/toast";
 
 const isGlobalPullRequests = (ref: ScopedThreadRef) =>
@@ -163,7 +164,7 @@ export function ReopenClosedViewShortcut() {
       if (!event.repeat) enqueueReopen();
     };
     window.addEventListener("keydown", onKeyDown, true);
-    const unsubscribe = window.desktopBridge?.onMenuAction((action) => {
+    const unsubscribe = onDesktopMenuAction(window.desktopBridge, (action) => {
       if (action === "view.reopenClosed" && !isCommandPaletteOpen()) enqueueReopen();
     });
     return () => {

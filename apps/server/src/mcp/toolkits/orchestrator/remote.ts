@@ -125,7 +125,7 @@ const outsideFleet = () =>
   new OrchestratorMcpFailure({
     code: "capability_denied",
     message:
-      "Work on another machine is for an agent running inside a SpecWithCode thread on this one, or an MCP client the user approved on it.",
+      "Work on another machine is for an agent running inside a Persi thread on this one, or an MCP client the user approved on it.",
   });
 
 /** A client signed in as another machine's coordinator, or under a worker grant's label. */
@@ -196,7 +196,9 @@ const assertGrantMayReach = (
     const work = yield* workGrantOf(context);
     if (work === undefined) return;
     yield* refuseRevoked(work);
-    if (work.grant.legacy === true && access === "observe") return;
+    // A single-hop worker reaches no further machine, to read as little as to act.
+    if (work.grant.legacy === true && access === "observe" && work.origin?.singleHop !== true)
+      return;
     const workers = yield* RemoteWorkers.RemoteWorkers;
     // Back on the machine that sent the work, it reaches only the threads it launched there.
     const returning = mayReturnToOrigin({

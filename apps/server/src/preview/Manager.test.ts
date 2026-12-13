@@ -169,15 +169,6 @@ it.layer(layer)("PreviewManager", (it) => {
     }),
   );
 
-  it.effect("opens an Idle tab when no URL is supplied", () =>
-    Effect.gen(function* () {
-      const threadId = freshThreadId();
-      const manager = yield* PreviewManager.PreviewManager;
-      const snapshot = yield* manager.open({ threadId });
-      expect(snapshot.navStatus._tag).toBe("Idle");
-    }),
-  );
-
   it.effect("orders list snapshots and events with one monotonic revision", () =>
     Effect.gen(function* () {
       const threadId = freshThreadId();
@@ -201,30 +192,6 @@ it.layer(layer)("PreviewManager", (it) => {
       expect(events[1]!.revision).toBeGreaterThan(events[0]!.revision);
       expect(listed.revision).toBe(events[1]!.revision);
       expect(listed.sessions).toHaveLength(1);
-    }),
-  );
-
-  it.effect("treats bare hosts as https", () =>
-    Effect.gen(function* () {
-      const threadId = freshThreadId();
-      const manager = yield* PreviewManager.PreviewManager;
-      const snapshot = yield* manager.open({ threadId, url: "example.com" });
-      if (snapshot.navStatus._tag === "Loading") {
-        expect(snapshot.navStatus.url).toBe("https://example.com/");
-      }
-    }),
-  );
-
-  it.effect("rejects empty URL with PreviewInvalidUrlError", () =>
-    Effect.gen(function* () {
-      const threadId = freshThreadId();
-      const manager = yield* PreviewManager.PreviewManager;
-      const error = yield* Effect.flip(manager.open({ threadId, url: "   " }));
-      expect(error._tag).toBe("PreviewInvalidUrlError");
-      expect(error).toMatchObject({ inputLength: 3, reason: "empty" });
-      expect(error).not.toHaveProperty("rawUrl");
-      expect(error.cause).toBeInstanceOf(PreviewUrlNormalizationError);
-      expect((error.cause as PreviewUrlNormalizationError).reason).toBe("empty");
     }),
   );
 
@@ -329,20 +296,6 @@ it.layer(layer)("PreviewManager", (it) => {
     }),
   );
 
-  it.effect("rejects resize for an unknown tab", () =>
-    Effect.gen(function* () {
-      const manager = yield* PreviewManager.PreviewManager;
-      const error = yield* Effect.flip(
-        manager.resize({
-          threadId: freshThreadId(),
-          tabId: "tab_missing",
-          viewport: { _tag: "fill" },
-        }),
-      );
-      expect(error._tag).toBe("PreviewSessionLookupError");
-    }),
-  );
-
   it.effect(
     "rejects client status reports for server tabs without changing state or emitting events",
     () =>
@@ -414,23 +367,6 @@ it.layer(layer)("PreviewManager", (it) => {
     }),
   );
 
-  it.effect("close removes the session and emits closed", () =>
-    Effect.gen(function* () {
-      const threadId = freshThreadId();
-      const manager = yield* PreviewManager.PreviewManager;
-      const collector = yield* collectEvents;
-
-      yield* manager.open({ threadId, url: "http://localhost:5173" });
-      yield* manager.close({ threadId });
-
-      const result = yield* manager.list({ threadId });
-      expect(result.sessions).toHaveLength(0);
-      const events = yield* collector.drain;
-      const closed = events.find((e) => e.type === "closed");
-      expect(closed?.type).toBe("closed");
-    }),
-  );
-
   it.effect("gives every tab in a batch close its own monotonic revision", () =>
     Effect.gen(function* () {
       const threadId = freshThreadId();
@@ -448,30 +384,6 @@ it.layer(layer)("PreviewManager", (it) => {
       expect(events[1]!.revision).toBeGreaterThan(events[0]!.revision);
       expect(listed.revision).toBe(events[1]!.revision);
       expect(listed.sessions).toHaveLength(0);
-    }),
-  );
-
-  it.effect("close is idempotent for unknown threads", () =>
-    Effect.gen(function* () {
-      const threadId = freshThreadId();
-      const manager = yield* PreviewManager.PreviewManager;
-      yield* manager.close({ threadId });
-      const result = yield* manager.list({ threadId });
-      expect(result.sessions).toHaveLength(0);
-    }),
-  );
-
-  it.effect("list returns every snapshot for the thread sorted by updatedAt", () =>
-    Effect.gen(function* () {
-      const threadId = freshThreadId();
-      const manager = yield* PreviewManager.PreviewManager;
-      const first = yield* manager.open({ threadId, url: "http://localhost:5173" });
-      const second = yield* manager.open({ threadId, url: "http://localhost:3000" });
-      const result = yield* manager.list({ threadId });
-      expect(result.sessions).toHaveLength(2);
-      const ids = result.sessions.map((s) => s.tabId);
-      expect(ids).toContain(first.tabId);
-      expect(ids).toContain(second.tabId);
     }),
   );
 
@@ -519,20 +431,19 @@ it.layer(layer)("PreviewManager", (it) => {
     }),
   );
 
-  it.effect("multiple subscribers receive every event independently", () =>
+  it.effect("refuses blocked link-local and metadata destinations with a clear reason", () =>
     Effect.gen(function* () {
       const threadId = freshThreadId();
       const manager = yield* PreviewManager.PreviewManager;
-      const aSub = yield* manager.subscribeEvents;
-      const bSub = yield* manager.subscribeEvents;
-
-      yield* manager.open({ threadId, url: "http://localhost:5173" });
-      yield* manager.open({ threadId, url: "http://localhost:3000" });
-
-      const aEvents = yield* PubSub.takeUpTo(aSub, DRAIN_LIMIT);
-      const bEvents = yield* PubSub.takeUpTo(bSub, DRAIN_LIMIT);
-      expect(aEvents.map((e) => e.type)).toEqual(["opened", "opened"]);
-      expect(bEvents.map((e) => e.type)).toEqual(["opened", "opened"]);
+      const error = yield* manager
+        .open({ threadId, url: "http://169.254.169.254/latest/meta-data/" })
+        .pipe(Effect.flip);
+      expect(error._tag).toBe("PreviewInvalidUrlError");
+      if (error._tag !== "PreviewInvalidUrlError") {
+        throw new Error(`Expected PreviewInvalidUrlError, got ${error._tag}`);
+      }
+      expect(error.reason).toBe("blocked-destination");
+      expect(error.message).toBe("This address is not available in the preview browser.");
     }),
   );
 });

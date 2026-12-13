@@ -17,7 +17,7 @@ export const STATUS_GROUPS: ReadonlyArray<{
 }> = [
   {
     id: "app",
-    name: "SpecWithCode",
+    name: "Persi",
     description: "This machine's service, coordinators and updates",
   },
   { id: "machines", name: "Machines", description: "Paired machines and the private network" },
@@ -198,7 +198,7 @@ export function statusHeadline(services: ReadonlyArray<StatusService>): {
   if (ownTrouble.length === 0) {
     return {
       level: "degraded",
-      title: "SpecWithCode is operational",
+      title: "Persi is operational",
       description: `${dependencyTrouble.map((service) => service.name).join(", ")} ${
         dependencyTrouble.length === 1 ? "reports" : "report"
       } issues.`,

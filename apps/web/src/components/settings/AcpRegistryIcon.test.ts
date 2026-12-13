@@ -16,7 +16,6 @@ vi.mock("react", async (importOriginal) => {
 });
 
 import {
-  AcpRegistryAgentIcon as ProviderRegistryIcon,
   RemoteAcpRegistryAgentIcon as AcpRegistryAgentIcon,
   loadCachedAcpRegistryIcon,
   officialAcpRegistryIconUrlForAgentId,
@@ -204,16 +203,4 @@ describe("ACP Registry icon cache", () => {
       visitElements(failed, (element) => element.props["data-slot"] === "acp-icon-fallback"),
     ).not.toBeNull();
   });
-});
-
-it("renders bundled Copilot immediately without fetching or cache access", () => {
-  const fetchIcon = vi.fn();
-  vi.stubGlobal("fetch", fetchIcon);
-  const element = ProviderRegistryIcon({ agentId: "github-copilot-cli", icon: null });
-  expect(element.props.brand).toBe("copilot");
-  const logo = (element.type as Function)(element.props);
-  const svg = (logo.type as Function)(logo.props);
-  expect(svg.props["data-provider-icon"]).toBe("github-copilot");
-  expect(svg.props.viewBox).toBe("0 0 16 16");
-  expect(fetchIcon).not.toHaveBeenCalled();
 });

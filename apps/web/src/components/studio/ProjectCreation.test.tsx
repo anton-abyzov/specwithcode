@@ -21,11 +21,6 @@ const input = () => ({
   specweave: { checked: false, toggle: vi.fn() },
 });
 describe("project creation choices", () => {
-  it("leaves the machine to the row above the form and omits GitHub publishing for Personal", () => {
-    const groups = projectCreationGroups(input());
-    expect(groups.some((g) => g.value === "new-project-machines")).toBe(false);
-    expect(groups.some((g) => g.value === "new-project-options")).toBe(false);
-  });
   it("keeps code publishing opt-in and blocks every choice during creation", () => {
     const groups = projectCreationGroups({ ...input(), kind: "code", busy: true });
     expect(groups.some((g) => g.value === "new-project-options")).toBe(true);
@@ -66,15 +61,6 @@ describe("project creation choices", () => {
     expect(option?.disabled).toBe(true);
     if (option?.kind === "action") void option.run();
     expect(toggle).not.toHaveBeenCalled();
-  });
-  it("never offers project types or a second assistant", () => {
-    for (const kind of ["code", "personal"] as const) {
-      const groups = projectCreationGroups({ ...input(), kind });
-      expect(groups.some((group) => group.label === "Project type")).toBe(false);
-      expect(
-        groups.flatMap((group) => group.items).some((item) => item.value.includes(":kind:")),
-      ).toBe(false);
-    }
   });
 });
 
@@ -165,7 +151,7 @@ describe("machines that cannot be chosen", () => {
       "Read-only access: this device may not create projects there.",
     );
     expect(projectMachineUnavailableReason({ ...base, supportsCreate: false })).toBe(
-      "Needs a newer SpecWithCode to create projects.",
+      "Needs a newer Persi to create projects.",
     );
   });
   it("disables the machine and puts the reason in its description", () => {
@@ -190,5 +176,34 @@ describe("machines that cannot be chosen", () => {
     expect(html).toContain('data-unavailable="true"');
     expect(html).toMatch(/aria-describedby="[^"]+-1"/);
     expect(html).toContain('class="sr-only">Offline: it cannot be used right now.</span>');
+  });
+});
+
+describe("one machine", () => {
+  it("says where the project goes in one line instead of a one-button chooser", () => {
+    const only = { environmentId: "air", label: "MacBook Air", isPrimary: true, icon: null };
+    const html = renderToStaticMarkup(
+      <ProjectMachineChoice
+        machines={[{ ...only, isConnected: true }]}
+        selectedId="air"
+        busy={false}
+        onSelect={vi.fn()}
+      />,
+    );
+    expect(html).toContain('data-slot="project-machine-single"');
+    expect(html).toContain("MacBook Air");
+    expect(html).toContain("(this device)");
+    expect(html).not.toContain('role="radio"');
+    // An offline only machine still says why it cannot be used.
+    const offline = renderToStaticMarkup(
+      <ProjectMachineChoice
+        machines={[{ ...only, isConnected: false }]}
+        selectedId="air"
+        busy={false}
+        onSelect={vi.fn()}
+      />,
+    );
+    expect(offline).toContain('role="radio"');
+    expect(offline).toContain("Not connected.");
   });
 });

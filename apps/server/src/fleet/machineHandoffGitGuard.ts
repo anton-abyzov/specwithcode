@@ -10,7 +10,7 @@ import type { HandoffGitError } from "./handoffGitTypes.ts";
 /** The handoff error code of a Git refusal, for callers that build the error themselves. */
 export const gitRefusalCode = (error: HandoffGitError): MachineHandoffError["code"] =>
   (
-    ({
+    {
       "dirty-repository":
         error.stage === "inspect" || error.stage === "publish"
           ? "dirty_source"
@@ -26,7 +26,7 @@ export const gitRefusalCode = (error: HandoffGitError): MachineHandoffError["cod
       "operation-conflict": "conflict",
       "worktree-conflict": "conflict",
       "in-use": "busy",
-    }) as Partial<Record<HandoffGitError["reason"], MachineHandoffError["code"]>>
+    } as Partial<Record<HandoffGitError["reason"], MachineHandoffError["code"]>>
   )[error.reason] ?? "git_refused";
 
 const SKIPPED: Partial<

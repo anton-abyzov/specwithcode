@@ -13,6 +13,7 @@ import { type DesktopSnapShotEvent, DEFAULT_CLIENT_SETTINGS } from "@specweave-s
 
 import * as DesktopAssets from "../app/DesktopAssets.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
+import * as DesktopState from "../app/DesktopState.ts";
 import { makeComponentLogger } from "../app/DesktopObservability.ts";
 import * as ElectronMenu from "../electron/ElectronMenu.ts";
 import {
@@ -29,6 +30,7 @@ import { isDesktopOffscreenTest } from "../electron/DesktopOffscreen.ts";
 import * as WindowPlacement from "./windowPlacement.ts";
 import {
   BACKEND_READY_CHANNEL,
+  FRAME_ESCAPE_CHANNEL,
   MENU_ACTION_CHANNEL,
   QUIT_SHORTCUT_CHANNEL,
   SNAP_SHOT_EVENT_CHANNEL,
@@ -36,11 +38,13 @@ import {
   WINDOW_FULLSCREEN_STATE_CHANNEL,
 } from "../ipc/channels.ts";
 import * as PreviewManager from "../preview/Manager.ts";
+import { isPlainEscapeDown } from "./frameEscape.ts";
 import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
 import * as DesktopClientSettings from "../settings/DesktopClientSettings.ts";
 import * as ElectronApp from "../electron/ElectronApp.ts";
 import * as DesktopRendererHistory from "../telemetry/DesktopRendererHistory.ts";
 import { makeQuitShortcutHandler } from "./QuitHold.ts";
+import { viewerMenuShortcuts } from "../screenShare/screenViewerKeys.logic.ts";
 
 const TITLEBAR_HEIGHT = 40;
 // Matches --workspace-topbar-height in apps/web/src/styles/base.css. Native macOS
@@ -224,11 +228,6 @@ type DisplayBounds = Pick<Electron.Rectangle, "x" | "y" | "width" | "height">;
 
 const windowFitsWithinDisplay = WindowPlacement.windowFitsWithinDisplay;
 
-// How long a window that opened away from its saved monitor waits for that
-// monitor to appear. After an update restart an external display can take a
-// few seconds to report itself again.
-const SAVED_DISPLAY_WAIT_MS = 2 * 60 * 1000;
-
 // When the monitor a window is saved on goes away (unplugged, or asleep while
 // the Mac wakes), macOS moves the window to another display, sometimes in
 // several steps. Moves until this long after the last one are the system's.
@@ -253,8 +252,8 @@ function windowBoundsEqual(
 }
 
 const CONNECTING_TO_WSL_LABEL = "Connecting to WSL…";
-const WAITING_FOR_SERVICE_UPDATE_LABEL = "Waiting for the SpecWithCode service update…";
-const WAITING_FOR_SERVICE_START_LABEL = "Waiting for the SpecWithCode service to start…";
+const WAITING_FOR_SERVICE_UPDATE_LABEL = "Waiting for the Persi service update…";
+const WAITING_FOR_SERVICE_START_LABEL = "Waiting for the Persi service to start…";
 
 // A self-contained splash, shown immediately in wsl-only mode while the WSL
 // backend (which serves the renderer) cold-boots, or while the installed
@@ -461,6 +460,11 @@ export const make = Effect.gen(function* () {
   const context = yield* Effect.context<DesktopWindowRuntimeServices>();
   const runFork = Effect.runForkWith(context);
   const runPromise = Effect.runPromiseWith(context);
+  // Set by every quit (Quit, an update install, a relaunch, a signal) before
+  // it flushes window placement, and cleared again by an install that failed.
+  const desktopState = yield* Effect.serviceOption(DesktopState.DesktopState);
+  const quitBegun = () =>
+    Option.isSome(desktopState) && Effect.runSync(Ref.get(desktopState.value.quitting));
   // One pending-bounds flush per open app window, so quitting saves the
   // position of the main window and of every project window.
   const windowBoundsFlushers = new Map<number, Effect.Effect<void>>();
@@ -576,6 +580,7 @@ export const make = Effect.gen(function* () {
     // window lands when no monitor was recorded.
     const restoreFullScreen =
       persisted.fullScreen && placement.kind !== "default" && !placement.savedDisplayMissing;
+    const restoreMode = WindowPlacement.resolveRestoreMode(persisted, restoreFullScreen);
     const window = yield* electronWindow.create({
       ...initialBounds,
       minWidth: 840,
@@ -633,6 +638,8 @@ export const make = Effect.gen(function* () {
     // Whether the first reveal puts the window into full screen. A saved
     // monitor that appears before the reveal sets it too.
     let fullScreenOnReveal = restoreFullScreen;
+    let maximizeOnReveal = restoreMode.maximized;
+    let restoringInitialFullScreen = restoreFullScreen;
     // The monitor a full-screen window is on. Its normal bounds can sit on
     // another monitor, so it is read when full screen starts.
     let fullScreenDisplay: DesktopAppSettings.DesktopWindowDisplay | null = null;
@@ -645,6 +652,56 @@ export const make = Effect.gen(function* () {
     // window opens does not save it as windowed.
     const isEffectivelyFullScreen = () =>
       window.isFullScreen() || fullScreenRestoreFiber !== undefined;
+    // Maximized or not outside full screen. Electron reads a full-screen window
+    // as not maximized, so this is what is saved while it is full screen.
+    let windowedMaximized = restoreMode.maximized;
+    let windowBeforeFullScreenTransitionMaximized = windowedMaximized;
+    let fullScreenTransitionMaximizedPending = false;
+    let fullScreenTransitionMaximizedFiber: Fiber.Fiber<void, never> | undefined;
+    const stopFullScreenTransitionMaximized = () => {
+      fullScreenTransitionMaximizedPending = false;
+      if (fullScreenTransitionMaximizedFiber === undefined) return;
+      const fiber = fullScreenTransitionMaximizedFiber;
+      fullScreenTransitionMaximizedFiber = undefined;
+      runFork(Fiber.interrupt(fiber));
+    };
+    const deferMaximizeUpdateForFullScreenTransition = () => {
+      if (
+        isEffectivelyFullScreen() ||
+        !windowedMaximized ||
+        window.isMaximized() ||
+        fullScreenTransitionMaximizedPending
+      )
+        return;
+      windowBeforeFullScreenTransitionMaximized = windowedMaximized;
+      fullScreenTransitionMaximizedPending = true;
+      fullScreenTransitionMaximizedFiber = runFork(
+        Effect.sleep(1500).pipe(
+          Effect.andThen(
+            Effect.sync(() => {
+              fullScreenTransitionMaximizedFiber = undefined;
+              fullScreenTransitionMaximizedPending = false;
+              if (window.isDestroyed()) return;
+              if (!isEffectivelyFullScreen()) {
+                windowedMaximized = window.isMaximized();
+                scheduleBoundsPersist();
+              }
+            }),
+          ),
+        ),
+      );
+    };
+    const readMaximized = () => {
+      if (placementFrozen || quitBegun()) return windowedMaximized;
+      if (!isEffectivelyFullScreen()) {
+        const nativeMaximized = window.isMaximized();
+        if (!nativeMaximized && fullScreenTransitionMaximizedPending) {
+          return windowedMaximized;
+        }
+        windowedMaximized = nativeMaximized;
+      }
+      return windowedMaximized;
+    };
     const readPlacementExtras = (
       bounds: DesktopAppSettings.DesktopWindowBounds,
     ): DesktopAppSettings.DesktopWindowPlacementExtras => {
@@ -670,13 +727,50 @@ export const make = Effect.gen(function* () {
     // it is the user's and turns saving back on. Moving a full-screen window
     // to another monitor changes only the monitor, so that is compared too.
     let fallbackWindowBounds = boundsPersistenceEnabled ? null : readPersistableBounds();
-    let fallbackWindowMaximized = spec.persisted.maximized;
+    let fallbackWindowMaximized = restoreMode.maximized;
     // Full screen as restored; leaving or entering it is the user's change.
     let fallbackWindowFullScreen = restoreFullScreen;
     let fallbackWindowDisplayId =
       fallbackWindowBounds === null
         ? null
         : (readPlacementExtras(fallbackWindowBounds).display?.id ?? null);
+    let applyingFallbackMaximize =
+      !revealedWindows.has(window) &&
+      placement.savedDisplayMissing &&
+      restoreMode.maximized &&
+      !boundsPersistenceEnabled;
+    let fallbackMaximizeSettleFiber: Fiber.Fiber<void, never> | undefined;
+    const stopFallbackMaximizeSettle = () => {
+      if (fallbackMaximizeSettleFiber === undefined) return;
+      const fiber = fallbackMaximizeSettleFiber;
+      fallbackMaximizeSettleFiber = undefined;
+      runFork(Fiber.interrupt(fiber));
+    };
+    const settleFallbackMaximize = () => {
+      if (!applyingFallbackMaximize || window.isDestroyed()) return;
+      const bounds = readPersistableBounds();
+      if (bounds !== null) {
+        fallbackWindowBounds = bounds;
+        fallbackWindowMaximized = readMaximized();
+        fallbackWindowFullScreen = isEffectivelyFullScreen();
+        fallbackWindowDisplayId = readPlacementExtras(bounds).display?.id ?? null;
+      }
+      applyingFallbackMaximize = false;
+      stopFallbackMaximizeSettle();
+    };
+    const startFallbackMaximizeSettle = () => {
+      if (!applyingFallbackMaximize || fallbackMaximizeSettleFiber !== undefined) return;
+      fallbackMaximizeSettleFiber = runFork(
+        Effect.sleep(1500).pipe(
+          Effect.andThen(
+            Effect.sync(() => {
+              fallbackMaximizeSettleFiber = undefined;
+              settleFallbackMaximize();
+            }),
+          ),
+        ),
+      );
+    };
     // The monitor last saved for this window.
     let savedDisplay = persisted.display;
     // Running while macOS moves the window off a monitor that just went away.
@@ -726,7 +820,7 @@ export const make = Effect.gen(function* () {
               const bounds = readPersistableBounds();
               if (bounds === null) return;
               fallbackWindowBounds = bounds;
-              fallbackWindowMaximized = window.isMaximized();
+              fallbackWindowMaximized = readMaximized();
               fallbackWindowFullScreen = isEffectivelyFullScreen();
               fallbackWindowDisplayId = readPlacementExtras(bounds).display?.id ?? null;
             }),
@@ -752,7 +846,7 @@ export const make = Effect.gen(function* () {
       savedDisplay = extras.display;
       acceptedMissingDisplayId = null;
       pendingBoundsPersistFiber = runFork(
-        spec.persistBounds(bounds, window.isMaximized(), extras).pipe(
+        spec.persistBounds(bounds, readMaximized(), extras).pipe(
           Effect.asVoid,
           Effect.catch((error) =>
             logWindowWarning(`failed to persist ${windowLabel} bounds`, {
@@ -764,20 +858,25 @@ export const make = Effect.gen(function* () {
       return pendingBoundsPersistFiber;
     };
     const scheduleBoundsPersist = () => {
-      if (placementFrozen) {
+      // Once a quit has begun, its own flush saved the placement; windows
+      // leaving full screen or closing on the way out are not the user's.
+      if (placementFrozen || quitBegun()) {
         return;
       }
+      // Read at the change itself: full screen may have begun by the save.
+      readMaximized();
       if (displayRemovedSettleFiber !== undefined) {
         settleAfterDisplayRemoved();
         return;
       }
+      if (applyingFallbackMaximize) return;
       if (!boundsPersistenceEnabled) {
         const currentBounds = readPersistableBounds();
         if (
           currentBounds === null ||
           (fallbackWindowBounds !== null &&
             windowBoundsEqual(currentBounds, fallbackWindowBounds) &&
-            window.isMaximized() === fallbackWindowMaximized &&
+            readMaximized() === fallbackWindowMaximized &&
             isEffectivelyFullScreen() === fallbackWindowFullScreen &&
             (readPlacementExtras(currentBounds).display?.id ?? null) === fallbackWindowDisplayId)
         ) {
@@ -811,6 +910,10 @@ export const make = Effect.gen(function* () {
     };
     const flushBoundsPersist = Effect.sync(() => {
       clearBoundsPersist();
+      if (fullScreenTransitionMaximizedPending && !isEffectivelyFullScreen()) {
+        windowedMaximized = window.isMaximized();
+        stopFullScreenTransitionMaximized();
+      }
       return persistCurrentBounds();
     }).pipe(
       Effect.flatMap((fiber) =>
@@ -845,6 +948,7 @@ export const make = Effect.gen(function* () {
           }
           finished = true;
           fullScreenRestoreFiber = undefined;
+          restoringInitialFullScreen = false;
           if (!window.isDestroyed() && !placementFrozen && !window.isFullScreen()) {
             yield* logWindowWarning(`${windowLabel} could not be put back into full screen`);
           }
@@ -878,7 +982,7 @@ export const make = Effect.gen(function* () {
       webPreferences.sandbox = true;
       webPreferences.nodeIntegration = false;
       webPreferences.nodeIntegrationInSubFrames = false;
-      webPreferences.contextIsolation = false;
+      webPreferences.contextIsolation = true;
     });
 
     const contextMenuContents = new WeakSet<Electron.WebContents>();
@@ -960,7 +1064,7 @@ export const make = Effect.gen(function* () {
     });
 
     window.webContents.setWindowOpenHandler(({ url }) => {
-      if (Option.isSome(ElectronShell.parseSafeExternalUrl(url))) {
+      if (Option.isSome(ElectronShell.parseWebExternalUrl(url))) {
         void runPromise(openLinkExternally(url));
       }
       return { action: "deny" };
@@ -1009,6 +1113,10 @@ export const make = Effect.gen(function* () {
       concealWindow: () => {
         // Save full screen and the monitor before concealing leaves full screen.
         clearBoundsPersist();
+        if (fullScreenTransitionMaximizedPending && !isEffectivelyFullScreen()) {
+          windowedMaximized = window.isMaximized();
+          stopFullScreenTransitionMaximized();
+        }
         void persistCurrentBounds();
         placementFrozen = true;
         stopFullScreenRestore();
@@ -1019,7 +1127,12 @@ export const make = Effect.gen(function* () {
       },
     });
     window.webContents.on("before-input-event", (event, input) => {
+      // 1519: a screen viewer in this window has the keys: Cmd+Q and Cmd+W are the other
+      // machine's, so nothing here quits or closes (the menu shortcuts stand aside too).
+      if (viewerMenuShortcuts.keysAway(window.webContents.id)) return;
       quitShortcutHandler(event, input);
+      // A viewer's PDF keeps Escape from the page; the page closes the viewer if focus is there.
+      if (isPlainEscapeDown(input)) window.webContents.send(FRAME_ESCAPE_CHANNEL);
       if (input.type !== "keyDown" || !input.isAutoRepeat) return;
       const modifier = environment.platform === "darwin" ? input.meta : input.control;
       if (modifier && !input.alt && !input.shift && input.key.toLowerCase() === "w") {
@@ -1037,15 +1150,36 @@ export const make = Effect.gen(function* () {
       event.preventDefault();
       window.setTitle(title);
     });
-    window.on("resize", scheduleBoundsPersist);
+    window.on("resize", () => {
+      deferMaximizeUpdateForFullScreenTransition();
+      scheduleBoundsPersist();
+    });
     window.on("move", scheduleBoundsPersist);
-    window.on("maximize", scheduleBoundsPersist);
-    window.on("unmaximize", scheduleBoundsPersist);
+    window.on("maximize", () => {
+      settleFallbackMaximize();
+      scheduleBoundsPersist();
+    });
+    window.on("unmaximize", () => {
+      deferMaximizeUpdateForFullScreenTransition();
+      scheduleBoundsPersist();
+    });
     window.on("close", () => {
-      runFork(flushBoundsPersist);
+      if (fullScreenTransitionMaximizedPending && !isEffectivelyFullScreen()) {
+        windowedMaximized = window.isMaximized();
+      }
+      stopFullScreenTransitionMaximized();
+      stopFallbackMaximizeSettle();
+      if (!quitBegun()) runFork(flushBoundsPersist);
     });
     window.on("enter-full-screen", () => {
       stopFullScreenRestore();
+      const initialFullScreenEvent = restoringInitialFullScreen;
+      restoringInitialFullScreen = false;
+      if (fullScreenTransitionMaximizedPending) {
+        windowedMaximized = windowBeforeFullScreenTransitionMaximized;
+        maximizeOnReveal = windowBeforeFullScreenTransitionMaximized;
+        stopFullScreenTransitionMaximized();
+      }
       try {
         fullScreenDisplay = WindowPlacement.toSavedDisplay(
           WindowPlacement.displayForBounds(window.getBounds(), readConnectedDisplaysSync()),
@@ -1053,7 +1187,7 @@ export const make = Effect.gen(function* () {
       } catch {
         fullScreenDisplay = null;
       }
-      scheduleBoundsPersist();
+      if (!initialFullScreenEvent) scheduleBoundsPersist();
       if (environment.platform === "darwin") {
         window.webContents.send(WINDOW_FULLSCREEN_STATE_CHANNEL, true);
       }
@@ -1061,6 +1195,7 @@ export const make = Effect.gen(function* () {
     window.on("leave-full-screen", () => {
       // Leaving full screen is the user's choice; stop asking for it.
       stopFullScreenRestore();
+      stopFullScreenTransitionMaximized();
       fullScreenDisplay = null;
       scheduleBoundsPersist();
       if (environment.platform === "darwin") {
@@ -1099,14 +1234,9 @@ export const make = Effect.gen(function* () {
     if (placement.savedDisplayMissing) {
       const screen = Electron.screen as Partial<Pick<Electron.Screen, "on" | "removeListener">>;
       if (typeof screen.on === "function" && typeof screen.removeListener === "function") {
-        let waitFiber: Fiber.Fiber<void, never> | undefined;
         const stopWaiting = () => {
           screen.removeListener?.("display-added", onDisplayAdded);
-          if (waitFiber !== undefined) {
-            const fiber = waitFiber;
-            waitFiber = undefined;
-            runFork(Fiber.interrupt(fiber));
-          }
+          screen.removeListener?.("display-metrics-changed", onDisplayAdded);
         };
         const onDisplayAdded = () => {
           // The user moved, resized or toggled full screen in the meantime.
@@ -1122,11 +1252,15 @@ export const make = Effect.gen(function* () {
           }
           if (next.kind === "default" || next.savedDisplayMissing) return;
           stopWaiting();
-          const maximized = window.isMaximized();
-          if (maximized) window.unmaximize();
+          // Maximized only in place of the missing full screen: back to the
+          // saved state before full screen is asked for again.
+          if (window.isMaximized()) window.unmaximize();
           window.setBounds(next.bounds);
-          if (maximized) window.maximize();
+          if (spec.persisted.maximized) window.maximize();
+          windowedMaximized = spec.persisted.maximized;
+          maximizeOnReveal = spec.persisted.maximized;
           boundsPersistenceEnabled = true;
+          settleFallbackMaximize();
           if (spec.persisted.fullScreen) {
             if (revealedWindows.has(window)) requestSavedFullScreen();
             else fullScreenOnReveal = true;
@@ -1134,16 +1268,8 @@ export const make = Effect.gen(function* () {
           runFork(logWindowInfo(`${windowLabel} moved to its saved display`));
         };
         screen.on("display-added", onDisplayAdded);
-        waitFiber = runFork(
-          Effect.sleep(SAVED_DISPLAY_WAIT_MS).pipe(
-            Effect.andThen(
-              Effect.sync(() => {
-                waitFiber = undefined;
-                stopWaiting();
-              }),
-            ),
-          ),
-        );
+        // A waking monitor can be listed before it reports its real size.
+        screen.on("display-metrics-changed", onDisplayAdded);
         window.once("closed", stopWaiting);
       }
     }
@@ -1280,12 +1406,26 @@ export const make = Effect.gen(function* () {
       }
       // Reveal the real window, then close the connecting splash (if any) so the
       // two don't overlap and there's no blank gap between them.
-      if (spec.persisted.maximized) {
+      if (maximizeOnReveal) {
         window.maximize();
       }
       // Full screen only once the window is on screen: macOS ignores or
-      // half-applies it on a window that is not ordered in yet.
+      // half-applies it on a window that is not ordered in yet. A maximize
+      // asked of a window not yet on screen is checked and asked again too.
       const enterSavedFullScreen = Effect.sync(() => {
+        if (
+          maximizeOnReveal &&
+          !window.isDestroyed() &&
+          !window.isMaximized() &&
+          !window.isFullScreen()
+        ) {
+          window.maximize();
+        }
+        if (window.isMaximized()) {
+          settleFallbackMaximize();
+        } else {
+          startFallbackMaximizeSettle();
+        }
         if (fullScreenOnReveal) requestSavedFullScreen();
       });
       void runPromise(
@@ -1306,6 +1446,8 @@ export const make = Effect.gen(function* () {
       clearDevelopmentLoadRetry();
       clearBoundsPersist();
       stopFullScreenRestore();
+      stopFullScreenTransitionMaximized();
+      stopFallbackMaximizeSettle();
       windowTitleSetters.delete(windowId);
       // A write started by "close" may still be running. Quit has to be able
       // to wait for it, so the entry stays until that write settles.

@@ -1,5 +1,5 @@
 /**
- * How Settings > Routines narrows and groups its list: one entry per routine
+ * How Settings > Projects > Routines narrows and groups its list: one entry per routine
  * across every machine in scope, filtered by machine, project, provider, state
  * and a search, then grouped. Routines that need nothing from the reader
  * (paused, or a one-time run that already happened) sort into a collapsed tail
@@ -37,6 +37,32 @@ export interface RoutineListEntry {
   /** The provider instance the routine is pinned to, or its thread starts on. */
   readonly providerKey: string;
   readonly providerLabel: string;
+  /** What draws the provider's mark in the Provider filter (1571); absent when unknown. */
+  readonly providerIdentity?: RoutineProviderIdentity | undefined;
+}
+
+/** A provider instance as the routine list names and draws it. */
+export interface RoutineProviderIdentity {
+  readonly label: string;
+  readonly driverKind: string;
+  readonly acpRegistryAgentId?: string | undefined;
+  readonly acpRegistryIconUrl?: string | undefined;
+  readonly openModelPreset?: string | undefined;
+  readonly enabled: boolean;
+  readonly installed: boolean;
+}
+
+/** Equal when every field the list shows is equal. */
+export function sameProviderIdentity(a: RoutineProviderIdentity, b: RoutineProviderIdentity) {
+  return (
+    a.label === b.label &&
+    a.driverKind === b.driverKind &&
+    a.acpRegistryAgentId === b.acpRegistryAgentId &&
+    a.acpRegistryIconUrl === b.acpRegistryIconUrl &&
+    a.openModelPreset === b.openModelPreset &&
+    a.enabled === b.enabled &&
+    a.installed === b.installed
+  );
 }
 
 export interface RoutineListFilters {

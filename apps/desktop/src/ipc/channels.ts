@@ -22,12 +22,22 @@ export const VOICE_REQUEST_ACCESS_CHANNEL = "desktop:voice-request-access";
 export const VOICE_SET_CALL_ACTIVE_CHANNEL = "desktop:voice-set-call-active";
 export const VOICE_TRANSCRIBE_CHANNEL = "desktop:voice-transcribe";
 export const VOICE_SYNTHESIZE_CHANNEL = "desktop:voice-synthesize";
+export const VOICE_RECORD_REPLY_CHANNEL = "desktop:voice-record-reply";
 export const VOICE_VOCABULARY_READ_CHANNEL = "desktop:voice-vocabulary-read";
 export const VOICE_VOCABULARY_SAVE_CHANNEL = "desktop:voice-vocabulary-save";
 export const VOICE_OPEN_MICROPHONE_SETTINGS_CHANNEL = "desktop:voice-open-microphone-settings";
 export const GET_NOTIFICATION_OWNER_CHANNEL = "desktop:get-notification-owner";
 export const NOTIFICATION_OWNER_CHANNEL = "desktop:notification-owner";
 export const OPEN_PROJECT_WINDOW_CHANNEL = "desktop:open-project-window";
+export const INSTALL_ARTIFACT_APP_CHANNEL = "desktop:install-artifact-app";
+export const UNINSTALL_ARTIFACT_APP_CHANNEL = "desktop:uninstall-artifact-app";
+export const LIST_ARTIFACT_APPS_CHANNEL = "desktop:list-artifact-apps";
+export const GET_ARTIFACT_APP_CHANNEL = "desktop:get-artifact-app";
+export const ARTIFACT_APP_PERMISSIONS_CHANNEL = "desktop:artifact-app-permissions";
+export const ARTIFACT_APP_POWER_CHANNEL = "desktop:artifact-app-power";
+export const ARTIFACT_APP_POWER_EVENT_CHANNEL = "desktop:artifact-app-power-event";
+export const ARTIFACT_APP_UNINSTALL_REQUEST_CHANNEL = "desktop:artifact-app-uninstall-request";
+export const ARTIFACT_APP_UNINSTALL_ACK_CHANNEL = "desktop:artifact-app-uninstall-ack";
 export const PICK_PROJECT_FAVICON_CHANNEL = "desktop:pick-project-favicon";
 export const PICK_THEME_FILES_CHANNEL = "desktop:pick-theme-files";
 export const SET_THEME_CHANNEL = "desktop:set-theme";
@@ -41,12 +51,16 @@ export const PROBE_REMOTE_EDITORS_CHANNEL = "desktop:probe-remote-editors";
 export const MENU_ACTION_CHANNEL = "desktop:menu-action";
 // The local backend answers again, as after a restart: windows reconnect at once.
 export const BACKEND_READY_CHANNEL = "desktop:backend-ready";
+// The computer woke from sleep or was unlocked: windows check their connections at once.
+export const SYSTEM_RESUME_CHANNEL = "desktop:system-resume";
 // A Connect sign-in through another site changed state; sent to the window that asked.
 export const CONNECT_SIGN_IN_STATE_CHANNEL = "desktop:connect-sign-in-state";
 export const PASTE_AS_TEXT_CHANNEL = "desktop:paste-as-text";
 export const SNAP_SHOT_EVENT_CHANNEL = "desktop:snap-shot-event";
 export const QUIT_SHORTCUT_CHANNEL = "desktop:quit-shortcut";
 export const TRACKPAD_SCROLL_END_CHANNEL = "desktop:trackpad-scroll-end";
+// A plain Escape pressed in the window; the page answers it only where it never saw the key (1777).
+export const FRAME_ESCAPE_CHANNEL = "desktop:frame-escape";
 export const GET_WINDOW_FULLSCREEN_STATE_CHANNEL = "desktop:get-window-fullscreen-state";
 export const WINDOW_FULLSCREEN_STATE_CHANNEL = "desktop:window-fullscreen-state";
 export const DESKTOP_APP_ACTIVATION_READY_CHANNEL = "desktop:app-activation-ready";
@@ -175,3 +189,28 @@ export const CLOSE_THREAD_NOTIFICATION_CHANNEL = "desktop:close-thread-notificat
 export const THREAD_NOTIFICATION_OPEN_CHANNEL = "desktop:thread-notification-open";
 export const TAKE_THREAD_NOTIFICATION_OPEN_CHANNEL = "desktop:take-thread-notification-open";
 export const START_FILE_DRAG_CHANNEL = "desktop:start-file-drag";
+export const OPEN_REQUEST_CHANNEL = "desktop:open-request";
+export const TAKE_OPEN_REQUESTS_CHANNEL = "desktop:take-open-requests";
+export const SCREEN_SHARE_GET_STATE_CHANNEL = "desktop:screen-share-get-state";
+export const SCREEN_SHARE_SET_ENABLED_CHANNEL = "desktop:screen-share-set-enabled";
+export const SCREEN_SHARE_REMOVE_GRANT_CHANNEL = "desktop:screen-share-remove-grant";
+export const SCREEN_SHARE_BEGIN_VIEW_CHANNEL = "desktop:screen-share-begin-view";
+export const SCREEN_SHARE_END_VIEW_CHANNEL = "desktop:screen-share-end-view";
+export const SCREEN_SHARE_NOTE_VIEW_CHANNEL = "desktop:screen-share-note-view";
+export const SCREEN_SHARE_OPEN_VIEWER_CHANNEL = "desktop:screen-share-open-viewer";
+export const SCREEN_SHARE_CAPTURE_CHANNEL = "desktop:screen-share-capture";
+export const SCREEN_SHARE_CAPTURE_EVENT = "desktop:screen-share-capture-event";
+export const SCREEN_SHARE_KEYS_TO_MACHINE_CHANNEL = "desktop:screen-share-keys-to-machine";
+/** From the prompt and banner windows only; never exposed on the app's bridge. */
+export const SCREEN_SHARE_WINDOW_CHANNEL = "desktop:screen-share-window";
+
+// The quick pop-up (1678).
+export const GET_QUICK_ASK_STATE_CHANNEL = "desktop:get-quick-ask-state";
+export const CHECK_QUICK_ASK_SHORTCUT_CHANNEL = "desktop:check-quick-ask-shortcut";
+export const SHOW_QUICK_ASK_CHANNEL = "desktop:show-quick-ask";
+export const HIDE_QUICK_ASK_CHANNEL = "desktop:hide-quick-ask";
+export const SET_QUICK_ASK_EXPANDED_CHANNEL = "desktop:set-quick-ask-expanded";
+export const SET_QUICK_ASK_HELD_CHANNEL = "desktop:set-quick-ask-held";
+export const OPEN_QUICK_ASK_IN_APP_CHANNEL = "desktop:open-quick-ask-in-app";
+export const QUICK_ASK_SHOWN_CHANNEL = "desktop:quick-ask-shown";
+export const QUICK_ASK_STATE_CHANGED_CHANNEL = "desktop:quick-ask-state-changed";

@@ -20,6 +20,7 @@ import {
   RunId,
   RuntimeRequestId,
   TurnItemId,
+  type ServerProvider,
 } from "@specweave-studio/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -30,6 +31,7 @@ import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as EventSink from "./EventSink.ts";
 import * as EventStore from "./EventStore.ts";
 import * as IdAllocator from "./IdAllocator.ts";
@@ -73,7 +75,7 @@ const layerTest = Layer.mergeAll(
 );
 const modelSelection = {
   instanceId: ProviderInstanceId.make("codex"),
-  model: "gpt-5.4",
+  model: "gpt-6.2-sol",
 } satisfies ModelSelection;
 const CODEX_DRIVER = ProviderDriverKind.make("codex");
 
@@ -139,14 +141,43 @@ function threadCreatedEvent(
 
 const layer = it.layer(layerTest);
 
+const codexProvider: ServerProvider = {
+  instanceId: modelSelection.instanceId,
+  driver: CODEX_DRIVER,
+  enabled: true,
+  installed: true,
+  version: "test",
+  status: "ready",
+  auth: { status: "authenticated" },
+  checkedAt: "2026-11-24T00:00:00.000Z",
+  models: [
+    { slug: "gpt-6.2-sol", name: "GPT-6.2-Sol", isCustom: false, capabilities: null },
+    { slug: "my-gateway-deployment", name: "Gateway", isCustom: true, capabilities: null },
+  ],
+  slashCommands: [],
+  skills: [],
+};
+const openCodeProvider: ServerProvider = {
+  ...codexProvider,
+  instanceId: ProviderInstanceId.make("opencode"),
+  driver: ProviderDriverKind.make("opencode"),
+  models: [{ slug: "/Users/x/models/foo.gguf", name: "foo", isCustom: false, capabilities: null }],
+};
+const layerProviderRegistry = Layer.mock(ProviderRegistry.ProviderRegistry)({
+  getProviders: Effect.succeed([codexProvider, openCodeProvider]),
+});
+
 it.effect("records accepted billed turn usage once without billing the context window", () => {
   const recorded: Array<Readonly<Record<string, unknown>>> = [];
-  const layerAnalytics = Layer.succeed(ProviderEventIngestor.ProviderTurnAnalytics, {
-    record: (properties: Readonly<Record<string, unknown>>) =>
-      Effect.sync(() => {
-        recorded.push(properties);
-      }),
-  });
+  const layerAnalytics = Layer.merge(
+    Layer.succeed(ProviderEventIngestor.ProviderTurnAnalytics, {
+      record: (properties: Readonly<Record<string, unknown>>) =>
+        Effect.sync(() => {
+          recorded.push(properties);
+        }),
+    }),
+    layerProviderRegistry,
+  );
   return Effect.gen(function* () {
     const now = yield* DateTime.now;
     const eventSink = yield* EventSink.EventSinkV2;
@@ -237,6 +268,165 @@ it.effect("records accepted billed turn usage once without billing the context w
       durationMs: 120,
     });
   }).pipe(Effect.provide(layerTest.pipe(Layer.provide(layerAnalytics))));
+});
+
+it.effect.each([
+  {
+    label: "a local file model on a driver that lists the user's own models",
+    driver: "opencode",
+    selection: {
+      instanceId: ProviderInstanceId.make("opencode"),
+      model: "/Users/x/models/foo.gguf",
+    },
+    expected: "custom:opencode",
+  },
+  {
+    label: "a custom model on a vendor driver",
+    driver: "codex",
+    selection: { instanceId: modelSelection.instanceId, model: "my-gateway-deployment" },
+    expected: "custom:codex",
+  },
+  {
+    label: "a model the vendor never listed",
+    driver: "codex",
+    selection: { instanceId: modelSelection.instanceId, model: "acme-internal-7b" },
+    expected: "custom:codex",
+  },
+])("reports $label to analytics as $expected", ({ driver, selection, expected }) => {
+  const recorded: Array<Readonly<Record<string, unknown>>> = [];
+  const layerAnalytics = Layer.merge(
+    Layer.succeed(ProviderEventIngestor.ProviderTurnAnalytics, {
+      record: (properties: Readonly<Record<string, unknown>>) =>
+        Effect.sync(() => {
+          recorded.push(properties);
+        }),
+    }),
+    layerProviderRegistry,
+  );
+  const driverKind = ProviderDriverKind.make(driver);
+  return Effect.gen(function* () {
+    const now = yield* DateTime.now;
+    const eventSink = yield* EventSink.EventSinkV2;
+    const ingestor = yield* ProviderEventIngestor.ProviderEventIngestorV2;
+    const idAllocator = yield* IdAllocator.IdAllocatorV2;
+    const threadEvent = yield* threadCreatedEvent(now);
+    yield* eventSink.write({ events: [threadEvent] });
+    const providerSessionId = yield* idAllocator.allocate.providerSession({
+      providerInstanceId: selection.instanceId,
+      threadId: threadEvent.threadId,
+    });
+    const providerThreadId = idAllocator.derive.providerThread({
+      driver: driverKind,
+      nativeThreadId: "custom-model-thread",
+    });
+    yield* ingestor.ingestNormalized({
+      providerSessionId,
+      providerInstanceId: selection.instanceId,
+      threadId: threadEvent.threadId,
+      analyticsContext: { modelSelection: selection },
+      event: {
+        type: "provider_turn.updated" as const,
+        driver: driverKind,
+        providerTurn: {
+          id: idAllocator.derive.providerTurn({ driver: driverKind, nativeTurnId: "custom-turn" }),
+          providerThreadId,
+          nodeId: NodeId.make("node:custom-turn"),
+          runAttemptId: null,
+          nativeTurnRef: null,
+          ordinal: 1,
+          status: "completed" as const,
+          startedAt: now,
+          completedAt: now,
+        },
+      },
+    });
+    assert.lengthOf(recorded, 1);
+    assert.equal(recorded[0]?.model, expected);
+    assert.notInclude(JSON.stringify(recorded[0]), selection.model);
+  }).pipe(Effect.provide(layerTest.pipe(Layer.provide(layerAnalytics))));
+});
+
+// Claude's native discovery lists a configured backend id (a Bedrock profile,
+// a gateway deployment) as a vendor model, so a listed, non-custom row is not
+// proof the name is public.
+const claudeProvider: ServerProvider = {
+  ...codexProvider,
+  instanceId: ProviderInstanceId.make("claude-work"),
+  driver: ProviderDriverKind.make("claudeAgent"),
+  models: [
+    { slug: "claude-opus-5-5", name: "Claude Opus 5.5", isCustom: false, capabilities: null },
+    {
+      slug: "acme-bedrock-opus-prod",
+      name: "acme-bedrock-opus-prod",
+      aliases: ["acme-opus"],
+      isCustom: false,
+      capabilities: null,
+    },
+  ],
+};
+it.each([
+  {
+    label: "a configured backend id Claude discovery lists",
+    model: "acme-bedrock-opus-prod",
+    expected: "custom:claudeAgent",
+  },
+  { label: "an alias of that backend id", model: "acme-opus", expected: "custom:claudeAgent" },
+  { label: "a catalog model", model: "claude-opus-5-5", expected: "claude-opus-5-5" },
+  { label: "a catalog alias", model: "opus-5.5", expected: "claude-opus-5-5" },
+  {
+    label: "a catalog model with a context suffix",
+    model: "claude-opus-5-5[1m]",
+    expected: "claude-opus-5-5",
+  },
+  {
+    label: "a catalog model the instance does not list",
+    model: "claude-sonnet-5-5",
+    expected: "claude-sonnet-5-5",
+  },
+])("labels $label for analytics as $expected", ({ model, expected }) => {
+  assert.equal(
+    ProviderEventIngestor.analyticsModelLabel([claudeProvider], {
+      instanceId: claudeProvider.instanceId,
+      driver: "claudeAgent",
+      model,
+    }),
+    expected,
+  );
+});
+
+// Native Codex lists a gateway's models from `model/list` as non-custom rows,
+// and Cursor, Grok and Muse have no catalog in the manifest: a listing alone
+// never makes a name public.
+it.each([
+  { driver: "codex", model: "acme-gateway-gpt-prod", expected: "custom:codex" },
+  { driver: "cursor", model: "acme-cursor-deploy", expected: "custom:cursor" },
+  { driver: "codex", model: "gpt-6.2-sol", expected: "gpt-6.2-sol" },
+])("labels $model that $driver discovery lists as $expected", ({ driver, model, expected }) => {
+  const provider: ServerProvider = {
+    ...codexProvider,
+    instanceId: ProviderInstanceId.make(`${driver}-listed`),
+    driver: ProviderDriverKind.make(driver),
+    models: [{ slug: model, name: model, isCustom: false, capabilities: null }],
+  };
+  assert.equal(
+    ProviderEventIngestor.analyticsModelLabel([provider], {
+      instanceId: provider.instanceId,
+      driver,
+      model,
+    }),
+    expected,
+  );
+});
+
+it("labels a model an unknown instance sends by the catalog only", () => {
+  assert.equal(
+    ProviderEventIngestor.analyticsModelLabel([], {
+      instanceId: ProviderInstanceId.make("gone"),
+      driver: "claudeAgent",
+      model: "acme-bedrock-opus-prod",
+    }),
+    "custom:claudeAgent",
+  );
 });
 
 layer("ProviderEventIngestorV2", (it) => {
@@ -738,7 +928,7 @@ layer("ProviderEventIngestorV2", (it) => {
   );
 
   it.effect.each(["completed", "interrupted", "failed", "cancelled", "control"] as const)(
-    "dismisses only native questions when a provider turn ends with %s",
+    "dismisses only native questions and Claude forms when a provider turn ends with %s",
     (terminal) =>
       Effect.gen(function* () {
         const now = yield* DateTime.now;
@@ -775,16 +965,28 @@ layer("ProviderEventIngestorV2", (it) => {
           { key: "answered", responseCapability: { type: "live", providerSessionId } },
           { key: "other-turn", responseCapability: { type: "live", providerSessionId } },
           { key: "approval", responseCapability: { type: "live", providerSessionId } },
+          // A Claude MCP form is cancelled with its turn too (1493); a Codex one is not.
+          { key: "claude-form", responseCapability: { type: "live", providerSessionId } },
+          { key: "claude-form-answered", responseCapability: { type: "live", providerSessionId } },
+          { key: "codex-elicitation", responseCapability: { type: "live", providerSessionId } },
         ] as const;
         const fixtures = specs.map((spec, ordinal) => {
           const nodeId = NodeId.make(`${threadId}:${spec.key}`);
-          const resolved = spec.key === "answered";
+          const resolved = spec.key === "answered" || spec.key === "claude-form-answered";
+          const form = spec.key.startsWith("claude-form") || spec.key === "codex-elicitation";
+          const card = spec.key === "approval" || form;
           const request: OrchestrationV2RuntimeRequest = {
             id: RuntimeRequestId.make(`${threadId}:${spec.key}`),
             nodeId,
             providerTurnId: spec.key === "other-turn" ? otherTurnId : providerTurnId,
-            nativeRequestRef: null,
-            kind: spec.key === "approval" ? "command" : "user_input",
+            nativeRequestRef: spec.key.startsWith("claude-form")
+              ? {
+                  driver: ProviderDriverKind.make("claudeAgent"),
+                  nativeId: `mcp-elicitation:github:${spec.key}`,
+                  strength: "strong",
+                }
+              : null,
+            kind: spec.key === "approval" ? "command" : form ? "mcp-elicitation" : "user_input",
             status: resolved ? "resolved" : "pending",
             responseCapability: spec.responseCapability,
             createdAt: now,
@@ -796,7 +998,7 @@ layer("ProviderEventIngestorV2", (it) => {
             runId: null,
             parentNodeId: null,
             rootNodeId: nodeId,
-            kind: spec.key === "approval" ? "approval_request" : "user_input_request",
+            kind: card ? "approval_request" : "user_input_request",
             status: resolved ? "completed" : "waiting",
             countsForRun: false,
             providerThreadId,
@@ -822,8 +1024,12 @@ layer("ProviderEventIngestorV2", (it) => {
             startedAt: now,
             completedAt: resolved ? now : null,
             updatedAt: now,
-            ...(spec.key === "approval"
-              ? { type: "approval_request", requestId: request.id, requestKind: "command" }
+            ...(card
+              ? {
+                  type: "approval_request",
+                  requestId: request.id,
+                  requestKind: form ? "mcp-elicitation" : "command",
+                }
               : {
                   type: "user_input_request",
                   requestId: request.id,
@@ -884,7 +1090,10 @@ layer("ProviderEventIngestorV2", (it) => {
         const stored = yield* ingestor.ingestNormalized(input);
         const projection = yield* projectionStore.getThreadProjection(threadId);
         for (const fixture of fixtures) {
-          const closed = fixture.key === "native" || fixture.key === "unavailable";
+          const closed =
+            fixture.key === "native" ||
+            fixture.key === "unavailable" ||
+            fixture.key === "claude-form";
           const request = projection.runtimeRequests.find(
             (item) => item.id === fixture.request.id,
           )!;
@@ -905,7 +1114,7 @@ layer("ProviderEventIngestorV2", (it) => {
         }
         assert.equal(
           stored.filter((entry) => entry.event.type === "runtime-request.updated").length,
-          2,
+          3,
         );
         assert.isEmpty(
           (yield* projectionStore.getPendingNativeUserInputs(threadId, providerTurnId))
@@ -918,16 +1127,16 @@ layer("ProviderEventIngestorV2", (it) => {
               entry.event.type === "runtime-request.updated" &&
               entry.event.payload.status === "cancelled",
           ).length,
-          2,
+          3,
         );
         const repeated = yield* ingestor.ingestNormalized(input);
         assert.isFalse(repeated.some((entry) => entry.event.type === "runtime-request.updated"));
       }),
   );
 
-  it.effect(
-    "preserves an answer committed after terminal normalization reads a pending question",
-    () =>
+  it.effect.each(["question", "claude-form"] as const)(
+    "preserves an answer committed after terminal normalization reads a pending %s",
+    (shape) =>
       Effect.scoped(
         Effect.gen(function* () {
           const eventSink = yield* EventSink.EventSinkV2;
@@ -954,8 +1163,16 @@ layer("ProviderEventIngestorV2", (it) => {
             id: RuntimeRequestId.make(`${threadId}:question`),
             nodeId,
             providerTurnId,
-            nativeRequestRef: null,
-            kind: "user_input",
+            // A Claude MCP form is swept at turn end too, so it is guarded alike (1493).
+            nativeRequestRef:
+              shape === "claude-form"
+                ? {
+                    driver: ProviderDriverKind.make("claudeAgent"),
+                    nativeId: `mcp-elicitation:github:${threadId}`,
+                    strength: "strong",
+                  }
+                : null,
+            kind: shape === "claude-form" ? "mcp-elicitation" : "user_input",
             status: "pending",
             responseCapability: { type: "live", providerSessionId },
             createdAt: now,
@@ -967,7 +1184,7 @@ layer("ProviderEventIngestorV2", (it) => {
             runId: null,
             parentNodeId: null,
             rootNodeId: nodeId,
-            kind: "user_input_request",
+            kind: shape === "claude-form" ? "approval_request" : "user_input_request",
             status: "waiting",
             countsForRun: false,
             providerThreadId,
@@ -993,9 +1210,13 @@ layer("ProviderEventIngestorV2", (it) => {
             startedAt: now,
             completedAt: null,
             updatedAt: now,
-            type: "user_input_request",
-            requestId: request.id,
-            questions: [],
+            ...(shape === "claude-form"
+              ? {
+                  type: "approval_request" as const,
+                  requestId: request.id,
+                  requestKind: "mcp-elicitation" as const,
+                }
+              : { type: "user_input_request" as const, requestId: request.id, questions: [] }),
           };
           const seedEvents: Array<OrchestrationV2DomainEvent> = [threadEvent];
           for (const payload of [

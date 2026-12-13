@@ -56,7 +56,7 @@ export function keepAwakeBatteryNotice(input: {
       kind: "held",
       title: `Keeping ${input.machine} awake on battery while ${threads(input.working)}`,
       description:
-        "Hand them to a plugged-in machine to save the battery, or change Settings > Keep awake on battery.",
+        "Hand them to a plugged-in machine to save the battery, or change Settings > Machines > Updates > Keep awake on battery.",
     };
   }
   return {

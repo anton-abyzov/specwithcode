@@ -14,7 +14,7 @@ import * as Tracer from "effect/Tracer";
 
 import Migration0074 from "../persistence/Migrations/074_ShellReadIndexes.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
-import { selectBackgroundBusyThreads } from "../serviceUpdate/ServiceUpdatePreparation.ts";
+import { selectBackgroundBusyThreads } from "../serviceUpdate/ServiceUpdateBackgroundWork.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import {
   PREVIOUS_ACTIVE_LOCATION_FILTER,
@@ -27,12 +27,15 @@ import {
 // The two statements behind 95% of the slow-statement warnings on a large
 // install: the update readiness look for background work and the thread shell
 // list. This builds a database of that size, checks the current reads return
-// the rows the previous statements returned, and holds each statement under
-// SLOW_STATEMENT_BUDGET_MS at p95.
+// the rows the previous statements returned, and guards their cost by what
+// decides it on every machine: the query plan (an index search per thread, no
+// table scan), with the list read a page of 200 threads to a statement. Elapsed
+// time on a shared runner decides nothing and is not asserted.
 
 const THREAD_COUNT = 3_600;
-const SLOW_STATEMENT_BUDGET_MS = 50;
 const PAGE_SIZE = 200;
+/** The only scans a per-thread read may plan: its id list, a constant row, its own co-routine. */
+const ALLOWED_SCAN = /^SCAN (json_each VIRTUAL TABLE|CONSTANT ROW|per_run)\b/;
 const INDEX_NAMES = [
   "orchestration_v2_projection_nodes_live_subagent_idx",
   "orchestration_v2_projection_runs_active_latest_idx",
@@ -107,18 +110,7 @@ const isShellIdsStatement = (statement: string) =>
     "SELECT t.thread_id FROM orchestration_v2_projection_threads t WHERE t.deleted_at IS NULL",
   );
 
-const percentile = (values: ReadonlyArray<number>, fraction: number) => {
-  const sorted = [...values].sort((left, right) => left - right);
-  return sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * fraction))] ?? 0;
-};
-const round = (value: number) => Math.round(value * 10) / 10;
-
-const timed = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-  Effect.gen(function* () {
-    const started = performance.now();
-    const value = yield* effect;
-    return { value, ms: performance.now() - started };
-  });
+const scans = (plan: string) => plan.split("\n").filter((line) => line.startsWith("SCAN "));
 
 // A timestamp `seconds` after 2026-01-01, in the ISO form the projection writes.
 const at = (seconds: string) =>
@@ -344,7 +336,7 @@ const seed = Effect.gen(function* () {
 });
 
 it.effect(
-  "returns the previous rows and stays under the slow-statement budget at 3,600 threads",
+  "returns the previous rows at 3,600 threads, reading each thread by index with no table scan",
   () =>
     Effect.gen(function* () {
       const store = yield* ProjectionStore.ProjectionStoreV2;
@@ -398,19 +390,13 @@ it.effect(
         readonly runs: number;
         readonly thread_bytes: number;
         readonly run_bytes: number;
-        readonly messages: number;
-        readonly items: number;
-        readonly nodes: number;
       }>`
         SELECT
           (SELECT COUNT(*) FROM orchestration_v2_projection_threads) AS threads,
           (SELECT COUNT(*) FROM orchestration_v2_projection_threads WHERE deleted_at IS NULL) AS listed,
           (SELECT COUNT(*) FROM orchestration_v2_projection_runs) AS runs,
           (SELECT AVG(length(payload_json)) FROM orchestration_v2_projection_threads) AS thread_bytes,
-          (SELECT AVG(length(payload_json)) FROM orchestration_v2_projection_runs) AS run_bytes,
-          (SELECT COUNT(*) FROM orchestration_v2_projection_messages) AS messages,
-          (SELECT COUNT(*) FROM orchestration_v2_projection_turn_items) AS items,
-          (SELECT COUNT(*) FROM orchestration_v2_projection_nodes) AS nodes
+          (SELECT AVG(length(payload_json)) FROM orchestration_v2_projection_runs) AS run_bytes
       `;
       assert.isDefined(sizes);
       if (sizes === undefined) return;
@@ -424,9 +410,21 @@ it.effect(
       const busyIds = (rows: ReadonlyArray<{ readonly thread_id?: unknown }>) =>
         rows.map((row) => String(row.thread_id)).sort();
 
+      // Columns added since the previous statements were frozen (1737, 1778): the
+      // rest of each row must still match them.
+      const comparable = (rows: ReadonlyArray<Record<string, unknown>>) =>
+        JSON.stringify(
+          rows.map(
+            ({
+              blocker_verdict_message_at: _verdictAt,
+              blocker_verdict_text: _verdictText,
+              lost_background_work_json: _lostWork,
+              ...row
+            }) => row,
+          ),
+        );
       // Before: the previous statements on the schema as migration 073 left it.
       for (const name of INDEX_NAMES) yield* sql.unsafe(`DROP INDEX ${name}`);
-      const previousList = previousShellThreadRowsSql("");
       const previousRows = new Map<string, string>();
       for (const variant of variants) {
         previousRows.set(
@@ -444,29 +442,18 @@ it.effect(
       }
       const previousBusy = busyIds(yield* rowsOf(PREVIOUS_BACKGROUND_BUSY_SQL));
       assert.isAbove(previousBusy.length, 3);
-      const previousListMs: Array<number> = [];
-      const previousBusyMs: Array<number> = [];
-      for (let round = 0; round < 7; round += 1) {
-        previousListMs.push((yield* timed(rowsOf(previousList))).ms);
-        previousBusyMs.push((yield* timed(rowsOf(PREVIOUS_BACKGROUND_BUSY_SQL))).ms);
-      }
 
       // After: migration 074's indexes and the statements the store runs now.
-      const migration = yield* timed(Migration0074);
-      const readPages = (ids: string, durations?: Array<number>) =>
+      yield* Migration0074;
+      const readPages = (ids: string) =>
         Effect.gen(function* () {
-          const ordered = yield* timed(rowsOf(ids));
-          durations?.push(ordered.ms);
-          const threadIds = ordered.value.map((row) => String(row.thread_id));
+          const threadIds = (yield* rowsOf(ids)).map((row) => String(row.thread_id));
           const rows: Array<Record<string, unknown>> = [];
           for (let start = 0; start < threadIds.length; start += PAGE_SIZE) {
-            const page = yield* timed(
-              rowsOf(pageStatement as string, [
-                JSON.stringify(threadIds.slice(start, start + PAGE_SIZE)),
-              ]),
-            );
-            durations?.push(page.ms);
-            for (const row of page.value) rows.push(row);
+            const page = yield* rowsOf(pageStatement as string, [
+              JSON.stringify(threadIds.slice(start, start + PAGE_SIZE)),
+            ]);
+            for (const row of page) rows.push(row);
           }
           return rows;
         });
@@ -475,79 +462,60 @@ it.effect(
         const rows = yield* readPages(variant.ids);
         assert.isAbove(rows.length, PAGE_SIZE, variant.name);
         assert.isTrue(
-          JSON.stringify(rows) === previousRows.get(variant.name),
+          comparable(rows) === previousRows.get(variant.name),
           `${variant.name}: the paged rows differ from the previous statement's`,
         );
       }
       for (const [index, id] of sampleIds.entries()) {
         assert.strictEqual(
-          JSON.stringify(yield* rowsOf(oneThreadStatement as string, [id])),
+          comparable(yield* rowsOf(oneThreadStatement as string, [id])),
           previousSamples[index],
           id,
         );
       }
-      assert.deepStrictEqual(busyIds(yield* selectBackgroundBusyThreads(sql)), previousBusy);
+      const allIds = (yield* rowsOf(
+        "SELECT thread_id FROM orchestration_v2_projection_threads",
+      )).map((row) => String(row.thread_id));
+      assert.deepStrictEqual(
+        busyIds(yield* selectBackgroundBusyThreads(sql, new Set(allIds))),
+        previousBusy,
+      );
+      const candidates = new Set([...sampleIds, ...previousBusy.slice(1)]);
+      const busyQuery = selectBackgroundBusyThreads(sql, candidates);
+      assert.deepStrictEqual(
+        busyIds(yield* busyQuery),
+        previousBusy.filter((id) => candidates.has(id)),
+      );
 
-      const plan = (statement: string, params: ReadonlyArray<string> = []) =>
+      const plan = (statement: string, params: ReadonlyArray<unknown> = []) =>
         sql
           .unsafe<{ readonly detail: string }>(`EXPLAIN QUERY PLAN ${statement}`, params)
           .pipe(Effect.map((rows) => rows.map((row) => row.detail).join("\n")));
-      const busyPlan = yield* plan(PREVIOUS_BACKGROUND_BUSY_SQL);
+      const [busySql, busyParams] = busyQuery.compile();
+      const busyPlan = yield* plan(busySql, busyParams);
       assert.include(busyPlan, "orchestration_v2_projection_nodes_live_subagent_idx");
       assert.notMatch(busyPlan, /SCAN n$/m);
+      assert.include(
+        busyPlan,
+        "orchestration_v2_projection_provider_threads_thread_idx (thread_id=?)",
+      );
       const pagePlan = yield* plan(pageStatement as string, ["[]"]);
       for (const name of INDEX_NAMES.slice(1)) assert.include(pagePlan, name);
       assert.match(pagePlan, /SEARCH t USING INDEX \S+ \(thread_id=\?\)/);
+      const oneThreadPlan = yield* plan(oneThreadStatement as string, ["thread:slow:missing"]);
+      for (const name of INDEX_NAMES.slice(1)) assert.include(oneThreadPlan, name);
+      assert.match(oneThreadPlan, /SEARCH t USING INDEX \S+ \(thread_id=\?\)/);
 
-      const listStatementMs: Array<number> = [];
-      const listTotalMs: Array<number> = [];
-      const busyMs: Array<number> = [];
-      const oneThreadMs: Array<number> = [];
-      for (let round = 0; round < 12; round += 1) {
-        listTotalMs.push((yield* timed(readPages(variants[0]?.ids ?? "", listStatementMs))).ms);
-      }
-      for (let round = 0; round < 60; round += 1) {
-        busyMs.push((yield* timed(selectBackgroundBusyThreads(sql))).ms);
-        oneThreadMs.push(
-          (yield* timed(rowsOf(oneThreadStatement as string, [sampleIds[1 + (round % 79)] ?? ""])))
-            .ms,
-        );
-      }
-
-      const report = {
-        rows: {
-          ...sizes,
-          thread_bytes: round(sizes.thread_bytes),
-          run_bytes: round(sizes.run_bytes),
-        },
-        migration074Ms: round(migration.ms),
-        shellList: {
-          previousOneStatementMs: {
-            p50: round(percentile(previousListMs, 0.5)),
-            max: round(Math.max(...previousListMs)),
-          },
-          pagedStatementMs: {
-            p50: round(percentile(listStatementMs, 0.5)),
-            p95: round(percentile(listStatementMs, 0.95)),
-            max: round(Math.max(...listStatementMs)),
-            statementsPerRead: listStatementMs.length / listTotalMs.length,
-          },
-          pagedWholeReadMs: { p50: round(percentile(listTotalMs, 0.5)) },
-          oneThreadMs: { p95: round(percentile(oneThreadMs, 0.95)) },
-        },
-        backgroundBusy: {
-          previousMs: {
-            p50: round(percentile(previousBusyMs, 0.5)),
-            max: round(Math.max(...previousBusyMs)),
-          },
-          currentMs: { p50: round(percentile(busyMs, 0.5)), p95: round(percentile(busyMs, 0.95)) },
-        },
-      };
-      yield* Effect.logInfo(`slow query timings ${JSON.stringify(report)}`);
-
-      assert.isBelow(percentile(listStatementMs, 0.95), SLOW_STATEMENT_BUDGET_MS);
-      assert.isBelow(percentile(oneThreadMs, 0.95), SLOW_STATEMENT_BUDGET_MS);
-      assert.isBelow(percentile(busyMs, 0.95), SLOW_STATEMENT_BUDGET_MS);
+      // Each page reads its threads by key and every per-thread part through an
+      // index: no statement scans a table, whatever the install's size.
+      assert.deepStrictEqual(
+        scans(pagePlan).filter((line) => !ALLOWED_SCAN.test(line)),
+        [],
+      );
+      assert.deepStrictEqual(
+        scans(oneThreadPlan).filter((line) => !ALLOWED_SCAN.test(line)),
+        [],
+      );
     }).pipe(Effect.provide(layerTest)),
   { timeout: 300_000 },
 );

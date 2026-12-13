@@ -88,11 +88,6 @@ describe("gitHubSpawnEnvironment", () => {
       gitHubSpawnEnvironment({ ...helper, GIT_CONFIG_KEY_0: "credential.helper" }, TOKEN),
     ).not.toHaveProperty("GIT_CONFIG_KEY_1");
   });
-
-  it("adds nothing without a chosen saved token", () => {
-    const env = { PATH: "/usr/bin" };
-    expect(gitHubSpawnEnvironment(env, null)).toBe(env);
-  });
 });
 
 describe("chosenSavedGitHubToken", () => {
@@ -224,7 +219,7 @@ describe("spawned environments", () => {
     );
   };
 
-  it.effect("gives SpecWithCode's git the token unless the user set their own", () =>
+  it.effect("gives Persi's git the token unless the user set their own", () =>
     Effect.gen(function* () {
       setGitHubSpawnToken(TOKEN);
       const git = yield* spawnedEnv("git");

@@ -52,7 +52,7 @@ export const LimitHandoffCandidate = Schema.Struct({
   text: Schema.String,
   /**
    * Set when a review thread stays because of this machine: it offers no
-   * reviewer the lock permits, or its SpecWithCode is too old to keep the
+   * reviewer the lock permits, or its Persi is too old to keep the
    * lock. `reason` stays one an older client reads.
    */
   review: Schema.optional(Schema.Literals(["no_reviewer", "update_needed"])),

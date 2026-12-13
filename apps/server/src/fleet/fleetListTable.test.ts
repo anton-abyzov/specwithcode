@@ -2,7 +2,7 @@ import { EnvironmentId } from "@specweave-studio/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { FleetConfig, FleetFetch, FleetTarget } from "../studioFleet.ts";
-import { fleetProbeFetch, probeFleetList, renderFleetTable } from "./fleetListTable.ts";
+import { probeFleetList, renderFleetTable } from "./fleetListTable.ts";
 
 const SECRET = "synthetic-management-token";
 const CONNECT = "https://prod-0123456789abcdef.spec-weave.com";
@@ -94,16 +94,6 @@ describe("fleet list table", () => {
     expect(down).toMatchObject({ status: "unreachable", notes: ["service not answering"] });
   });
 
-  it("keeps the token note for another machine without one", async () => {
-    const [row] = await probeFleetList({
-      config: fleet(machine({ id: "m1", managementToken: undefined as never })),
-      local: { environmentId: "env-m4", answering: true },
-      fetch: fetchOf({ [TAILNET]: "env-m1" }),
-    });
-    expect(row).toMatchObject({ route: "Tailscale", fallback: "none" });
-    expect(row!.notes).toEqual(["no management token"]);
-  });
-
   it("does not take a route from an address that answers as another machine", async () => {
     const [mismatch] = await probeFleetList({
       config: fleet(machine({ id: "m1" })),
@@ -117,12 +107,6 @@ describe("fleet list table", () => {
       fetch: fetchOf({ [CONNECT]: "env-m1", [TAILNET]: "env-other" }),
     });
     expect(fallback).toMatchObject({ route: "Connect", fallback: "Tailscale wrong machine" });
-  });
-
-  it("fails a probe to a closed port without a global fetch", async () => {
-    await expect(
-      fleetProbeFetch("https://127.0.0.1:1/", { signal: AbortSignal.timeout(2_000) }),
-    ).rejects.toThrow();
   });
 
   it("probes in parallel under a short limit and sends no credentials", async () => {

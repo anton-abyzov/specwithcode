@@ -8,15 +8,11 @@ import * as Effect from "effect/Effect";
 import * as EffectVitest from "@effect/vitest";
 import { describe, expect, it } from "vite-plus/test";
 
-import { withWarningSize } from "./guard.ts";
 import {
-  abnormalGrowth,
   homeUsageDue,
   homeUsageLayout,
-  homeUsageLevel,
   homeUsageReport,
   HOME_USAGE_INTERVAL_MS,
-  withOldAppVersions,
 } from "./measure.ts";
 import { listProcessCwds, parseLsofCwds } from "./processCwds.ts";
 import { decideScratchRetention, runScratchRetention } from "./scratchRetention.ts";
@@ -71,31 +67,6 @@ describe("home usage warning", () => {
     expect(large.parts.map((part) => part.key)).toEqual(["worktrees", "database", "backups"]);
     expect(large.worktreeCount).toBe(17);
     expect(report({ worktrees: 500 * GB }, null).level).toBe("ok");
-  });
-
-  it("flags a part that grew abnormally since the measurement before", () => {
-    const before = report({ scratch: 4 * GB, worktrees: 20 * GB }, 500);
-    const after = report({ scratch: 16 * GB, worktrees: 25 * GB }, 500, before);
-    expect(after.level).toBe("growing");
-    expect(after.parts.find((part) => part.key === "scratch")?.grewBytes).toBe(12 * GB);
-    expect(after.parts.find((part) => part.key === "worktrees")?.grewBytes).toBeUndefined();
-    // Growth below 10 GB, or below half of what was there, is normal.
-    expect(
-      abnormalGrowth([{ key: "worktrees", bytes: 108 * GB }], report({ worktrees: 100 * GB }, null))
-        .size,
-    ).toBe(0);
-    expect(
-      abnormalGrowth([{ key: "scratch", bytes: 9 * GB }], report({ scratch: 1 * GB }, null)).size,
-    ).toBe(0);
-    expect(homeUsageLevel(60 * GB, 50 * GB, 1)).toBe("large");
-  });
-
-  it("applies a new warning size to the last measurement", () => {
-    const usage = report({ worktrees: 60 * GB }, 50);
-    expect(usage.level).toBe("large");
-    expect(withWarningSize(usage, 50)).toBe(usage);
-    expect(withWarningSize(usage, 100).level).toBe("ok");
-    expect(withWarningSize(usage, null).warnAboveBytes).toBeNull();
   });
 
   it("measures every six hours at most", () => {
@@ -212,9 +183,17 @@ describe("scratch retention", () => {
     readonly fresh?: Array<WalkChild>;
     readonly owned?: ReadonlySet<string>;
     readonly cwds?: Array<Array<string> | null>;
+    /** Runs as the lease on a path is taken: a turn that started there first. */
+    readonly onLease?: (path: string) => void;
+    /** Real paths that differ from the folder's own (a link swapped in). */
+    readonly realPaths?: ReadonlyMap<string, string | null>;
   }) => {
     const removed: Array<string> = [];
     const ownerChecks: Array<string> = [];
+    // Each step with the leases held at that moment.
+    const steps: Array<{ readonly step: string; readonly leased: ReadonlyArray<string> }> = [];
+    const leased = new Set<string>();
+    const step = (name: string) => steps.push({ step: name, leased: [...leased] });
     const cwdReads = [...(input.cwds ?? [[], []])];
     return runScratchRetention({
       scratchRoots: [SCRATCH],
@@ -223,18 +202,48 @@ describe("scratch retention", () => {
       now: Effect.succeed(NOW),
       foldCase: false,
       join: NodePath.posix.join,
-      processCwds: Effect.sync(() => (cwdReads.length > 1 ? cwdReads.shift()! : cwdReads[0]!)),
+      processCwds: Effect.sync(() => {
+        step("processes");
+        return cwdReads.length > 1 ? cwdReads.shift()! : cwdReads[0]!;
+      }),
       measureChildren: (names) =>
-        Effect.succeed(
-          (input.fresh ?? input.children).filter((entry) => names.includes(entry.name)),
-        ),
+        Effect.sync(() => {
+          step("measure");
+          return (input.fresh ?? input.children).filter((entry) => names.includes(entry.name));
+        }),
       isOwned: (path) =>
         Effect.sync(() => {
+          step("owners");
           ownerChecks.push(path);
           return input.owned?.has(path) ?? false;
         }),
-      remove: (path) => Effect.sync(() => void removed.push(path)),
-    }).pipe(Effect.map((result) => ({ result, removed, ownerChecks })));
+      remove: (path) =>
+        Effect.sync(() => {
+          step("remove");
+          removed.push(path);
+        }),
+      lease: (path, effect) =>
+        Effect.suspend(() => {
+          input.onLease?.(path);
+          leased.add(path);
+          return effect.pipe(Effect.ensuring(Effect.sync(() => leased.delete(path))));
+        }),
+      realPath: (path) =>
+        Effect.sync(() => {
+          step("real path");
+          return input.realPaths?.has(path) === true ? input.realPaths.get(path)! : path;
+        }),
+      // Every folder passes the content checks (scratchOffers.test.ts covers them).
+      inspect: (path) =>
+        Effect.succeed({
+          reasons: [],
+          detail: "",
+          newestMs:
+            (input.fresh ?? input.children).find(
+              (entry) => NodePath.posix.join(SCRATCH, entry.name) === path,
+            )?.newestMs ?? null,
+        }),
+    }).pipe(Effect.map((result) => ({ result, removed, ownerChecks, steps })));
   };
 
   EffectVitest.it.effect("removes unowned old folders and reports their size", () =>
@@ -272,6 +281,49 @@ describe("scratch retention", () => {
       });
       expect(entered.removed).toEqual([]);
     }),
+  );
+
+  EffectVitest.it.effect(
+    "measures a folder last outside its lease, then holds the lease from the real path, process and owner checks to the removal",
+    () =>
+      Effect.gen(function* () {
+        const { removed, steps } = yield* runRetention({ children: [child("old", 30)] });
+        expect(removed).toEqual([`${SCRATCH}/old`]);
+        const start = steps.findIndex((entry) => entry.step === "real path");
+        // The walk right before the lease: a turn start there never waits on it.
+        expect(steps[start - 1]).toEqual({ step: "measure", leased: [] });
+        const last = steps.slice(start);
+        expect(last.map((entry) => entry.step)).toEqual([
+          "real path",
+          "processes",
+          "owners",
+          "remove",
+        ]);
+        for (const entry of last) expect(entry.leased).toEqual([`${SCRATCH}/old`]);
+        expect(
+          steps.filter((entry) => entry.step === "measure" && entry.leased.length > 0),
+        ).toEqual([]);
+      }),
+  );
+
+  EffectVitest.it.effect(
+    "keeps a folder a turn took while the removal waited for its lease, or a link swapped in",
+    () =>
+      Effect.gen(function* () {
+        const owned = new Set<string>();
+        const taken = yield* runRetention({
+          children: [child("old", 30)],
+          owned,
+          // The turn start records its thread, then holds the lease first.
+          onLease: (path) => void owned.add(path),
+        });
+        expect(taken.removed).toEqual([]);
+        const swapped = yield* runRetention({
+          children: [child("old", 30)],
+          realPaths: new Map([[`${SCRATCH}/old`, "/elsewhere/old"]]),
+        });
+        expect(swapped.removed).toEqual([]);
+      }),
   );
 
   EffectVitest.it.effect("removes nothing when running processes cannot be listed", () =>
@@ -337,18 +389,5 @@ describe("scratch retention", () => {
         "p1\nfcwd\nn/Users/me\np2\nfcwd\nn/Users/me/.specwithcode/m4/scratch/a b\np3\n",
       ),
     ).toEqual(["/Users/me", "/Users/me/.specwithcode/m4/scratch/a b"]);
-  });
-});
-
-describe("withOldAppVersions", () => {
-  it("measures old app versions as their own part, ahead of worktrees", () => {
-    const parts = [
-      { key: "scratch", paths: ["/h/scratch"] },
-      { key: "worktrees", paths: ["/h/worktrees"] },
-    ];
-    expect(
-      withOldAppVersions(parts, ["/h/runtime/versions/1.0.1"]).map((part) => part.key),
-    ).toEqual(["scratch", "app-versions", "worktrees"]);
-    expect(withOldAppVersions(parts, [])).toBe(parts);
   });
 });

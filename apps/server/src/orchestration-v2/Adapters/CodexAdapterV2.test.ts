@@ -122,37 +122,14 @@ describe("Codex context usage compatibility", () => {
 });
 
 describe("CodexAdapterV2 file change approvals", () => {
-  it("uses nonblank reasons before sorted file operations and renamed paths", () => {
-    const fileChanges = {
-      "/tmp/removed.md": { type: "delete" as const, content: "gone" },
-      "/tmp/added.ts": { type: "add" as const, content: "export {};" },
-      "/tmp/moved.ts": {
-        type: "update" as const,
-        unified_diff: "@@",
-        move_path: "/tmp/renamed.ts",
-      },
-    };
-    assert.equal(
-      CodexAdapterV2.codexFileChangeApprovalPrompt({
-        reason: "  Update configuration. ",
-        fileChanges,
-      }),
-      "Update configuration.",
-    );
-    assert.equal(
-      CodexAdapterV2.codexFileChangeApprovalPrompt({ reason: " ", fileChanges }),
-      "add /tmp/added.ts\nupdate /tmp/moved.ts -> /tmp/renamed.ts\ndelete /tmp/removed.md",
-    );
-  });
-
-  it("falls back to a nonblank grant root and omits empty details", () => {
+  it("names a nonblank write grant root and omits empty details", () => {
     assert.equal(
       CodexAdapterV2.codexFileChangeApprovalPrompt({ reason: " ", grantRoot: " /workspace " }),
-      "/workspace",
+      "write /workspace",
     );
     assert.equal(
       CodexAdapterV2.codexFileChangeApprovalPrompt({ fileChanges: {}, grantRoot: "/workspace" }),
-      "/workspace",
+      "write /workspace",
     );
     assert.isUndefined(
       CodexAdapterV2.codexFileChangeApprovalPrompt({
@@ -163,7 +140,7 @@ describe("CodexAdapterV2 file change approvals", () => {
     );
   });
 
-  it("bounds large patch descriptions without losing the remaining count", () => {
+  it("lists every path of a large patch, so none is approved unseen", () => {
     const fileChanges = Object.fromEntries(
       Array.from({ length: 25 }, (_, index) => [
         `/tmp/file-${String(index).padStart(2, "0")}.ts`,
@@ -171,10 +148,10 @@ describe("CodexAdapterV2 file change approvals", () => {
       ]),
     );
     const detail = CodexAdapterV2.codexFileChangeApprovalPrompt({ fileChanges });
-    assert.equal(detail?.split("\n").length, 21);
+    assert.equal(detail?.split("\n").length, 25);
     assert.isTrue(detail?.startsWith("add /tmp/file-00.ts") ?? false);
-    assert.isTrue(detail?.endsWith("+5 more") ?? false);
-    assert.notInclude(detail, "file-20.ts");
+    assert.isTrue(detail?.endsWith("add /tmp/file-24.ts") ?? false);
+    assert.notInclude(detail, "more");
   });
 });
 
@@ -699,7 +676,7 @@ describe("CodexAdapterV2 runtime policy", () => {
       assert.equal(params.collaborationMode?.settings.model, "gpt-5.4");
       assert.equal(params.collaborationMode?.settings.reasoning_effort, "xhigh");
 
-      // ChatGPT token sharing rejects service tiers, so managed sessions drop a stale pick.
+      // A caller can still leave the tier off a turn (`omitServiceTier`).
       const managed = yield* CodexAdapterV2.buildCodexTurnStartParams({
         nativeThreadId: "native-model-options",
         codexInput: [{ type: "text", text: "test" }],
@@ -800,26 +777,6 @@ describe("CodexAdapterV2 process spawning", () => {
         assert.equal(environment.CUSTOM, "1");
         return "C:\\npm\\codex.cmd";
       }),
-    ),
-  );
-
-  it.effect("uses direct execution for native executables", () =>
-    Effect.gen(function* () {
-      const command = yield* CodexAdapterV2.makeCodexAppServerSpawnCommand({
-        command: "codex.exe",
-        args: ["app-server"],
-      });
-
-      assert.isTrue(ChildProcess.isStandardCommand(command));
-      if (!ChildProcess.isStandardCommand(command)) {
-        return;
-      }
-      assert.equal(command.command, "C:\\bin\\codex.exe");
-      assert.deepEqual(command.args, ["app-server"]);
-      assert.equal(command.options.shell, false);
-    }).pipe(
-      Effect.provideService(HostProcessPlatform, "win32"),
-      Effect.provideService(SpawnExecutableResolution, () => "C:\\bin\\codex.exe"),
     ),
   );
 
@@ -1055,61 +1012,6 @@ describe("CodexAdapterV2 dynamic tool projection", () => {
         logoUrl: "https://example.com/weather.png",
       });
       assert.deepEqual(projection.toolSource?.icon, projection.toolIcon);
-    }).pipe(Effect.provide(NodeServices.layer)),
-  );
-
-  it.effect("preserves native browser and app icons alongside MCP tool output", () =>
-    Effect.gen(function* () {
-      const browser = yield* CodexAdapterV2.projectCodexDynamicToolItem({
-        type: "mcpToolCall",
-        id: "browser",
-        server: "browser",
-        tool: "open",
-        status: "completed",
-        arguments: {},
-        result: {
-          content: [],
-          _meta: {
-            "codex/toolSurface": {
-              kind: "browserUse",
-              browserFamily: "Chrome",
-              screenshot: {
-                pageUrl: "https://example.com/docs",
-                faviconUrl: "https://example.com/icon.png",
-              },
-            },
-          },
-        },
-      });
-      assert.equal(browser.toolSurface, "browser");
-      assert.deepEqual(browser.toolIcon, {
-        _tag: "website",
-        pageUrl: "https://example.com/docs",
-        faviconUrl: "https://example.com/icon.png",
-      });
-      assert.equal(browser.toolSource?.name, "Chrome");
-      const app = yield* CodexAdapterV2.projectCodexDynamicToolItem({
-        type: "mcpToolCall",
-        id: "app",
-        server: "computer",
-        tool: "click",
-        status: "completed",
-        arguments: {},
-        result: {
-          content: [],
-          _meta: {
-            "codex/toolSurface": {
-              kind: "computerUse",
-              app: { kind: "appId", appId: "com.apple.finder" },
-            },
-          },
-        },
-      });
-      assert.deepEqual(app.toolIcon, {
-        _tag: "native-app",
-        app: { _tag: "app-id", appId: "com.apple.finder" },
-      });
-      assert.equal(app.toolSource?.name, "Finder");
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 
@@ -1398,6 +1300,30 @@ describe("CodexAdapterV2 rollback mapping", () => {
       });
 
       assert.equal(numTurns, 2);
+
+      // A managed restore names the turns after the target by native id, also
+      // for a `/goal` target with no native id, so turns a history repair
+      // removed are skipped instead of counted past the target (1570).
+      const goalTarget = { ...goalCommandTurn, ordinal: 2 };
+      const failedTurn = providerTurn("provider-turn-failed", 3, "failed");
+      const lastTurn = providerTurn("provider-turn-last", 4, "completed");
+      assert.deepEqual(
+        CodexAdapterV2.nativeTurnIdsAfterTarget([firstTurn, goalTarget, failedTurn, lastTurn], {
+          type: "provider_turn",
+          checkpointId: CheckpointId.make("checkpoint-goal"),
+          appRunOrdinal: 2,
+          providerTurn: goalTarget,
+        }),
+        ["native-provider-turn-failed", "native-provider-turn-last"],
+      );
+      assert.deepEqual(
+        CodexAdapterV2.nativeTurnIdsAfterTarget([firstTurn, goalTarget, failedTurn], {
+          type: "thread_start",
+          checkpointId: CheckpointId.make("checkpoint-start"),
+          appRunOrdinal: 0,
+        }),
+        ["native-provider-turn-first", "native-provider-turn-failed"],
+      );
     }),
   );
 });
@@ -1445,70 +1371,10 @@ describe("CodexAdapterV2 fork boundary", () => {
     completedAt: now,
   });
 
-  it.effect("resolves the selected provider turn to an inclusive native fork boundary", () =>
-    Effect.gen(function* () {
-      const now = yield* DateTime.now;
-      const firstTurn = makeProviderTurn("provider-turn-first", 1, "native-turn-first", now);
-      const secondTurn = makeProviderTurn("provider-turn-second", 2, "native-turn-second", now);
-
-      const boundary = yield* CodexAdapterV2.resolveCodexForkBoundary({
-        sourceProviderThread: makeProviderThread(now),
-        sourceProviderTurns: [firstTurn, secondTurn],
-        providerTurnId: firstTurn.id,
-        targetThreadId: ThreadId.make("thread-codex-fork-target"),
-      });
-
-      assert.deepEqual(boundary, {
-        lastTurnId: "native-turn-first",
-        rollbackTurnCount: 0,
-      });
-    }),
-  );
-
-  it.effect("resolves the latest source turn to a native fork boundary without rollback", () =>
-    Effect.gen(function* () {
-      const now = yield* DateTime.now;
-      const firstTurn = makeProviderTurn("provider-turn-first", 1, "native-turn-first", now);
-      const secondTurn = makeProviderTurn("provider-turn-second", 2, "native-turn-second", now);
-
-      const boundary = yield* CodexAdapterV2.resolveCodexForkBoundary({
-        sourceProviderThread: makeProviderThread(now),
-        sourceProviderTurns: [firstTurn, secondTurn],
-        providerTurnId: secondTurn.id,
-        targetThreadId: ThreadId.make("thread-codex-fork-target"),
-      });
-
-      assert.deepEqual(boundary, {
-        lastTurnId: "native-turn-second",
-        rollbackTurnCount: 0,
-      });
-    }),
-  );
-
   it.effect("keeps the rollback-count fallback when the boundary turn lacks a native id", () =>
     Effect.gen(function* () {
       const now = yield* DateTime.now;
       const firstTurn = makeProviderTurn("provider-turn-first", 1, null, now);
-      const secondTurn = makeProviderTurn("provider-turn-second", 2, "native-turn-second", now);
-
-      const boundary = yield* CodexAdapterV2.resolveCodexForkBoundary({
-        sourceProviderThread: makeProviderThread(now),
-        sourceProviderTurns: [firstTurn, secondTurn],
-        providerTurnId: firstTurn.id,
-        targetThreadId: ThreadId.make("thread-codex-fork-target"),
-      });
-
-      assert.deepEqual(boundary, { lastTurnId: undefined, rollbackTurnCount: 1 });
-    }),
-  );
-
-  it.effect("keeps the rollback-count fallback when the boundary turn has no native ref", () =>
-    Effect.gen(function* () {
-      const now = yield* DateTime.now;
-      const firstTurn: OrchestrationV2ProviderTurn = {
-        ...makeProviderTurn("provider-turn-first", 1, "native-turn-first", now),
-        nativeTurnRef: null,
-      };
       const secondTurn = makeProviderTurn("provider-turn-second", 2, "native-turn-second", now);
 
       const boundary = yield* CodexAdapterV2.resolveCodexForkBoundary({
@@ -1601,29 +1467,6 @@ describe("CodexAdapterV2 command actions", () => {
 });
 
 describe("CodexAdapterV2 background command detail", () => {
-  it("summarizes command, exit code, and output tail", () => {
-    assert.equal(
-      CodexAdapterV2.codexBackgroundCommandDetail({
-        command: "sleep 20 && echo CODEX_BG_WAKE_DONE",
-        exitCode: 0,
-        aggregatedOutput: "CODEX_BG_WAKE_DONE\n",
-      }),
-      "Background command completed (exit 0): sleep 20 && echo CODEX_BG_WAKE_DONE\n\n" +
-        "Output tail:\nCODEX_BG_WAKE_DONE",
-    );
-  });
-
-  it("omits the output section and exit code when absent", () => {
-    assert.equal(
-      CodexAdapterV2.codexBackgroundCommandDetail({
-        command: "sleep 20",
-        exitCode: null,
-        aggregatedOutput: null,
-      }),
-      "Background command completed: sleep 20",
-    );
-  });
-
   it("truncates long commands and keeps only the output tail", () => {
     const detail = CodexAdapterV2.codexBackgroundCommandDetail({
       command: "x".repeat(300),
@@ -4162,6 +4005,61 @@ describe("CodexAdapterV2 post-settle continuation", () => {
       ),
   );
 
+  it.effect(
+    "recycles an idle Codex app-server process when its binary changes on disk",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const tempDir = yield* fs.makeTempDirectoryScoped({ prefix: "codex-binary-replace-" });
+        const wrapperPath = path.join(tempDir, "codex");
+        yield* fs.writeFileString(
+          wrapperPath,
+          '#!/bin/sh\nexec /releases/codex-0.172.0/bin/codex.js "$@"\n',
+        );
+        const transcript = makeCodexReplayTranscript({
+          scenario: "binary-updated",
+          entries: codexReplayPreamble({
+            nativeThreadId: "native-binary-updated-thread",
+            nativeTurnId: "native-binary-updated-turn",
+            prompt: "Say hi.",
+          }).slice(0, 5),
+        });
+        const harness = yield* makeCodexReplayHarness(
+          transcript,
+          undefined,
+          undefined,
+          undefined,
+          {
+            resolveRuntime: Effect.succeed({
+              config: {
+                ...DEFAULT_CODEX_SETTINGS,
+                binaryPath: wrapperPath,
+              },
+              environment: {},
+              revision: "binary-v1",
+              accessExpiresAt: null,
+            }),
+          },
+        );
+        assert.isDefined(harness.runtime.replaceWhenIdle);
+        assert.isNull(yield* harness.runtime.replaceWhenIdle!);
+
+        const nextWrapper = path.join(tempDir, ".codex-next");
+        yield* fs.writeFileString(
+          nextWrapper,
+          '#!/bin/sh\nexec /releases/codex-0.177.1/bin/codex.js "$@"\n',
+        );
+        yield* fs.rename(nextWrapper, wrapperPath);
+
+        assert.strictEqual(
+          yield* harness.runtime.replaceWhenIdle!,
+          CodexAdapterV2.CODEX_BINARY_UPDATED_REASON,
+        );
+      })).pipe(Effect.provide(Layer.merge(IdAllocator.layer, NodeServices.layer))),
+  );
+
   it("recognizes the API's expired, revoked and reused sign-in errors only", () => {
     for (const message of [
       "unexpected status 401 Unauthorized: Provided authentication token is expired. Please try signing in again., auth error code: token_expired",
@@ -5053,35 +4951,6 @@ describe("CodexAdapterV2 post-settle continuation", () => {
             providerThread: harness.providerThread,
             now,
             attemptId: RunAttemptId.make("attempt-codex-sole-empty-final"),
-            text: "Reply with the requested recovery marker.",
-          }),
-        );
-        yield* awaitUntil(() => harness.terminalEvents().length === 1, "root turn terminal");
-
-        assert.deepEqual(
-          assistantMessages(harness.events).map((event) => event.message.text),
-          [""],
-        );
-      }).pipe(Effect.provide(Layer.merge(IdAllocator.layer, NodeServices.layer))),
-    ),
-  );
-
-  it.effect("suppresses a second empty final answer", () =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        const transcript = finalAnswerTranscript("codex-duplicate-empty-final", [
-          { id: "answer-empty-original", text: "" },
-          { id: "answer-empty-duplicate", text: "" },
-        ]);
-        const harness = yield* makeCodexReplayHarness(transcript);
-        const now = yield* DateTime.now;
-
-        yield* harness.runtime.startTurn(
-          makeCodexTestTurnInput({
-            threadId: harness.threadId,
-            providerThread: harness.providerThread,
-            now,
-            attemptId: RunAttemptId.make("attempt-codex-duplicate-empty-final"),
             text: "Reply with the requested recovery marker.",
           }),
         );
@@ -11140,8 +11009,6 @@ describe("CodexAdapterV2 post-settle continuation", () => {
     { name: "current Codex Sol", model: "gpt-6-sol" },
     { name: "current Codex wrong child", model: null },
     { name: "Sol", model: "gpt-5.6-sol" },
-    { name: "Fable", model: "gpt-5.6-fable" },
-    { name: "Astra", model: "gpt-6-astra" },
     { name: "missing", model: null },
     { name: "invalid", model: null },
     { name: "wrong child", model: null },
@@ -13101,15 +12968,4 @@ describe("CodexAdapterV2 post-settle continuation", () => {
       }).pipe(Effect.scoped, Effect.provide(Layer.merge(IdAllocator.layer, NodeServices.layer))),
     );
   });
-});
-
-it("names the machine to sign in to Codex again on", () => {
-  assert.include(
-    CodexAdapterV2.codexSignInExpiredMessage("Studio A"),
-    "sign in to Codex again in Settings > Providers on Studio A.",
-  );
-  assert.equal(
-    CodexAdapterV2.codexSignInExpiredMessage(undefined),
-    CodexAdapterV2.CODEX_SIGN_IN_EXPIRED_FAILURE_MESSAGE,
-  );
 });

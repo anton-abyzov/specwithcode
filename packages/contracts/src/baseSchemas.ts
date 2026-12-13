@@ -25,6 +25,14 @@ const isNonBlank = Schema.makeFilter((value: string) => value.trim().length > 0,
   arbitraryConstraint: { minLength: 1 },
 });
 export const TrimmedNonEmptyString = TrimmedString.check(isNonBlank);
+/**
+ * A file system path kept exactly as spelled. Folder names may begin or end
+ * with spaces (Finder allows it), so trimming a path can name a folder that
+ * does not exist. Use it for paths a machine lists or resolves; names a
+ * person types stay `TrimmedNonEmptyString`. An older peer that trims gets
+ * what it always got.
+ */
+export const FilesystemPathString = Schema.String.check(isNonBlank);
 
 export const NonNegativeInt = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
 export const PositiveInt = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1));

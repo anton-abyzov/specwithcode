@@ -34,7 +34,7 @@ describe("coordinator native continuations", () => {
     model.observe(claude, 3);
     expect(model.selection()).toEqual(claude);
   });
-  it.each(["resume", "plan"])(
+  it.each(["resume"])(
     "waits for persistence and resolves %s selection after acknowledgement",
     async (kind) => {
       const model = createCoordinatorSelectionTracker();

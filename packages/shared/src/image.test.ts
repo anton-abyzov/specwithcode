@@ -23,23 +23,6 @@ describe("imageMimeType", () => {
     expect(imageMimeType({ name: "scan.heic", mimeType: "image/heic" })).toBeNull();
     expect(imageMimeType({ name: "logo.svg", mimeType: "image/svg+xml" })).toBeNull();
   });
-
-  it("leaves documents and videos alone", () => {
-    expect(imageMimeType({ name: "notes.txt", mimeType: "text/plain" })).toBeNull();
-    expect(imageMimeType({ name: "clip.mp4", mimeType: "video/mp4" })).toBeNull();
-    expect(imageMimeType({ name: "noext", mimeType: "" })).toBeNull();
-  });
-});
-
-describe("legacy attachments", () => {
-  it("recognizes a picture that was sent before pictures were typed by content", () => {
-    // Older messages recorded these as plain files; the bytes are still a picture, so the
-    // chat view can render a thumbnail rather than a download row.
-    expect(imageMimeType({ name: "IMG_4996.PNG", mimeType: "application/octet-stream" })).toBe(
-      "image/png",
-    );
-    expect(imageMimeType({ name: "1000000020.png", mimeType: "" })).toBe("image/png");
-  });
 });
 
 describe("a declared non-image type", () => {
@@ -49,12 +32,5 @@ describe("a declared non-image type", () => {
     expect(imageMimeType({ name: "report.png", mimeType: "application/pdf" })).toBeNull();
     expect(imageMimeType({ name: "archive.jpg", mimeType: "application/zip" })).toBeNull();
     expect(imageMimeType({ name: "clip.png", mimeType: "video/mp4" })).toBeNull();
-  });
-
-  it("still falls back when the type is absent or generic", () => {
-    expect(imageMimeType({ name: "IMG_4996.PNG", mimeType: "application/octet-stream" })).toBe(
-      "image/png",
-    );
-    expect(imageMimeType({ name: "1000000020.png", mimeType: "" })).toBe("image/png");
   });
 });

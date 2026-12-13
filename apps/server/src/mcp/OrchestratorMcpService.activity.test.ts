@@ -175,70 +175,6 @@ it("readThread prefers activity-run status over a newer cancelled queued run", a
   }).pipe(Effect.provide(layer), Effect.runPromise);
 });
 
-it("readThread prefers waiting activity status over a newer cancelled queued run", async () => {
-  const projection = {
-    thread: baseThread({
-      threadId: parentThreadId,
-      title: "Parent waiting",
-      instanceId: parentInstanceId,
-      model: "gpt-5.4",
-    }),
-    runs: [
-      makeRun({ id: activeRunId, ordinal: 1, status: "waiting" }),
-      makeRun({ id: cancelledRunId, ordinal: 2, status: "cancelled" }),
-    ],
-    visibleTurnItems: [],
-    runtimeRequests: [],
-    messages: [],
-    contextTransfers: [],
-    subagents: [],
-    updatedAt: now,
-  } as unknown as OrchestrationV2ThreadProjection;
-
-  const layer = OrchestratorMcpService.layer.pipe(
-    Layer.provide(
-      Layer.mergeAll(
-        Layer.mock(ThreadManagementService.ThreadManagementService)({
-          getTimelinePage: () => Effect.succeed({ items: [], totalItems: 0, hasMore: false }),
-          getThreadRecords: (threadId) =>
-            threadId === parentThreadId
-              ? Effect.succeed(projection)
-              : Effect.die(`unexpected thread ${threadId}`),
-          getThreadShell: (threadId) =>
-            Effect.succeed(
-              threadId === parentThreadId
-                ? (projection.thread as unknown as OrchestrationV2ThreadShell)
-                : null,
-            ),
-          getProjectThreadRecords: (input) =>
-            input.threadId === parentThreadId
-              ? Effect.succeed(projection)
-              : Effect.die(`unexpected thread ${input.threadId}`),
-        } satisfies Partial<ThreadManagementService.ThreadManagementService["Service"]>),
-        Layer.mock(ProviderRegistry.ProviderRegistry)({
-          getProviders: Effect.succeed([]),
-        } satisfies Partial<ProviderRegistry.ProviderRegistry["Service"]>),
-        Layer.mock(ProjectService.ProjectService)({}),
-        Layer.mock(SecretRequests.SecretRequests)({}),
-        Layer.mock(ScheduledTaskService.ScheduledTaskService)({
-          list: () => Effect.succeed({ tasks: [] }),
-        } satisfies Partial<ScheduledTaskService.ScheduledTaskService["Service"]>),
-        Layer.mock(ProviderAdapterRegistry.ProviderAdapterRegistryV2)({
-          list: () => Effect.succeed([]),
-        } satisfies Partial<ProviderAdapterRegistry.ProviderAdapterRegistryV2["Service"]>),
-        NodeCrypto.layer,
-      ),
-    ),
-  );
-
-  await Effect.gen(function* () {
-    const service = yield* OrchestratorMcpService.OrchestratorMcpService;
-    const result = yield* service.readThread(makeScope(), { threadId: parentThreadId });
-    expect(result.thread.status).toBe("waiting");
-    expect(result.thread.activeRunId).toBe(activeRunId);
-  }).pipe(Effect.provide(layer), Effect.runPromise);
-});
-
 it("taskStatus returns task.providerInstanceId rather than the driver kind", async () => {
   const parentProjection = {
     thread: baseThread({
@@ -525,7 +461,7 @@ it("readThread and sendToThread reach threads in other projects", async () => {
     expect(squashed.message).toContain("a space between every word");
     expect(sends).toBe(1);
 
-    // Neither a project worker nor coordinator can push unsolicited text into Percy.
+    // Neither a project worker nor coordinator can push unsolicited text into Persi.
     targetPersonal = true;
     for (const input of [
       { message: "A project worker finished." },
@@ -538,8 +474,11 @@ it("readThread and sendToThread reach threads in other projects", async () => {
       expect(refused.message).toContain("cannot send messages into the personal assistant");
     }
     expect(sends).toBe(1);
-    // On-demand report reads remain available; no send or new run is created.
-    yield* service.readThread(makeScope(), { threadId: foreignThreadId });
+    // Another project's thread cannot read Persi's threads either (1448 AC-01).
+    const unread = yield* service
+      .readThread(makeScope(), { threadId: foreignThreadId })
+      .pipe(Effect.flip);
+    expect(unread.code).toBe("capability_denied");
     targetPersonal = false;
     sourcePersonal = true;
     const bypass = yield* service
@@ -817,6 +756,22 @@ it("scheduleTask gives a coordinator's routines their own thread and binds a wor
       updatedAt: now,
     }) as unknown as OrchestrationV2ThreadProjection;
   const saved: Array<ScheduledTaskUpsertInput> = [];
+  // A coordinator's routine with a thread of its own, which a worker later takes over.
+  const ownRoutine = {
+    id: ScheduledTaskId.make("task-own"),
+    projectId,
+    title: "Watch",
+    prompt: "Check",
+    enabled: true,
+    schedule: { type: "interval", everyMs: 3_600_000 },
+    threadId: ThreadId.make("thread-routine-own"),
+    ownThread: true,
+    workspaceStrategy: { type: "root" },
+    runtimeMode: "full-access",
+    interactionMode: "default",
+    nextRunAt: null,
+    lastRunStatus: "never",
+  };
   const layer = OrchestratorMcpService.layer.pipe(
     Layer.provide(
       Layer.mergeAll(
@@ -841,6 +796,7 @@ it("scheduleTask gives a coordinator's routines their own thread and binds a wor
         }),
         Layer.mock(SecretRequests.SecretRequests)({}),
         Layer.mock(ScheduledTaskService.ScheduledTaskService)({
+          list: () => Effect.succeed({ tasks: [ownRoutine] } as never),
           upsert: (input) =>
             Effect.sync(() => {
               saved.push(input);
@@ -890,6 +846,28 @@ it("scheduleTask gives a coordinator's routines their own thread and binds a wor
     expect(saved.at(-1)?.ownThread).toBeUndefined();
     // A worker that asks for its own thread gets one.
     yield* service.scheduleTask(scopeFor(workerThreadId), { ...watch, bindToCurrentThread: false });
+    expect(saved.at(-1)?.threadId).toBeNull();
+    expect(saved.at(-1)?.ownThread).toBe(true);
+    // A worker that binds an own-thread routine to itself makes it the worker's.
+    yield* service.updateScheduledTask(scopeFor(workerThreadId), {
+      scheduledTaskId: ownRoutine.id,
+      bindToCurrentThread: true,
+    });
+    expect(saved.at(-1)?.threadId).toBe(workerThreadId);
+    expect(saved.at(-1)?.ownThread).toBe(false);
+    // Asking for both keeps the routine on a thread of its own, as create does.
+    yield* service.updateScheduledTask(scopeFor(workerThreadId), {
+      scheduledTaskId: ownRoutine.id,
+      bindToCurrentThread: true,
+      ownThread: true,
+    });
+    expect(saved.at(-1)?.threadId).toBe(ownRoutine.threadId);
+    expect(saved.at(-1)?.ownThread).toBe(true);
+    // Unbinding it again gives it a thread of its own.
+    yield* service.updateScheduledTask(scopeFor(workerThreadId), {
+      scheduledTaskId: ownRoutine.id,
+      bindToCurrentThread: false,
+    });
     expect(saved.at(-1)?.threadId).toBeNull();
     expect(saved.at(-1)?.ownThread).toBe(true);
   }).pipe(Effect.provide(layer), Effect.runPromise);

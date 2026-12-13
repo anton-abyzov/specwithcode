@@ -36,6 +36,12 @@ import { quoteGitPatchPath } from "@specweave-studio/shared/gitPatchPath";
 import { decodeJsonResult } from "@specweave-studio/shared/schemaJson";
 
 import { dedupeChecks } from "./pullRequestChecks.ts";
+import {
+  checkSuitesSelection,
+  RawCheckSuitesSchema,
+  toWorkflowSuites,
+  type GitHubWorkflowSuite,
+} from "./gitHubWorkflowSuites.ts";
 
 /**
  * Enum-ish GitHub CLI fields are decoded as plain strings and normalized here: a `gh`
@@ -748,6 +754,7 @@ const RawCoreSchema = Schema.Struct({
                     }),
                   }),
                 ),
+                checkSuites: Schema.optional(Schema.NullOr(RawCheckSuitesSchema)),
               }),
             }),
           ),
@@ -841,7 +848,7 @@ export const pullRequestCoreGraphQlQuery = (host: string) => {
         nodes { commit { statusCheckRollup { contexts(first: 100) {
           ${checkContextNodesSelection(host)}
           pageInfo { hasNextPage }
-        } } } }
+        } }${checkSuitesSelection(host)} } }
       }
     }
   }
@@ -1148,8 +1155,8 @@ export function decodePullRequestNodeIdJson(raw: string): Result.Result<string, 
 }
 
 /**
- * Where a client-given reaction subject actually hangs: the pull request itself, or the pull
- * request an issue comment, a review comment, or a review belongs to. Read before a mutation
+ * Where a client-given subject actually hangs: the pull request itself, or the pull request an
+ * issue comment, a review comment, a review or a review thread belongs to. Read before a mutation
  * reaches it, so a subject named for one pull request cannot react on another's behalf.
  */
 export const REACTION_SUBJECT_PULL_REQUEST_GRAPHQL_QUERY = `query($owner: String!, $name: String!, $number: Int!, $subjectId: ID!) {
@@ -1159,6 +1166,7 @@ export const REACTION_SUBJECT_PULL_REQUEST_GRAPHQL_QUERY = `query($owner: String
     ... on IssueComment { pullRequest { id } }
     ... on PullRequestReviewComment { pullRequest { id } }
     ... on PullRequestReview { pullRequest { id } }
+    ... on PullRequestReviewThread { reviewThreadPullRequest: pullRequest { id } }
   }
 }`;
 
@@ -1171,6 +1179,7 @@ const RawReactionSubjectScopeSchema = Schema.Struct({
       Schema.Struct({
         id: Schema.String,
         pullRequest: Schema.optional(Schema.Struct({ id: Schema.String })),
+        reviewThreadPullRequest: Schema.optional(Schema.Struct({ id: Schema.String })),
       }),
     ),
   }),
@@ -1187,7 +1196,8 @@ export function decodeReactionSubjectScopeJson(raw: string): Result.Result<boole
   if (!Result.isSuccess(decoded)) return Result.fail(decoded.failure);
   const expected = decoded.success.data.repository?.pullRequest?.id ?? null;
   const node = decoded.success.data.node;
-  const actual = node === null ? null : (node.pullRequest?.id ?? node.id);
+  const actual =
+    node === null ? null : (node.pullRequest?.id ?? node.reviewThreadPullRequest?.id ?? node.id);
   return Result.succeed(expected !== null && actual !== null && expected === actual);
 }
 
@@ -1241,6 +1251,8 @@ export const UPDATE_REVIEW_COMMENT_GRAPHQL_MUTATION = `mutation($commentId: ID!,
 
 /** The body of `POST /repos/{owner}/{repo}/pulls/{number}/reviews`, which sends a review whole. */
 const ReviewSubmissionSchema = Schema.Struct({
+  /** Without it GitHub attaches the review to whatever the head is when the request lands. */
+  commit_id: Schema.optional(Schema.String),
   event: Schema.Literals(["COMMENT", "APPROVE", "REQUEST_CHANGES"]),
   body: Schema.String,
   comments: Schema.Array(
@@ -1295,8 +1307,10 @@ export function buildReviewSubmission(input: {
   readonly verdict: PullRequestReviewVerdict;
   readonly body: string;
   readonly comments: ReadonlyArray<PullRequestReviewCommentDraft>;
+  readonly expectedHeadSha?: string;
 }): typeof ReviewSubmissionSchema.Type {
   return {
+    ...(input.expectedHeadSha === undefined ? {} : { commit_id: input.expectedHeadSha }),
     event: REVIEW_EVENTS[input.verdict],
     body: input.body,
     comments: input.comments.map((comment) => ({
@@ -2283,6 +2297,8 @@ export interface GitHubPullRequestCore extends GitHubPullRequestDetail {
   readonly viewerAccess: GitHubViewerAccess & GitHubRepositoryAccess;
   readonly comparison: GitHubBaseComparison | null;
   readonly checksTruncated: boolean;
+  /** Actions runs on the head, which the provider turns into pending checks while they run. */
+  readonly workflowSuites?: ReadonlyArray<GitHubWorkflowSuite>;
 }
 
 export function decodePullRequestCoreJson(
@@ -2320,6 +2336,7 @@ export function decodePullRequestCoreJson(
             viewerCanUpdate: pr.viewerCanUpdateBranch,
           },
     checksTruncated: contexts?.pageInfo.hasNextPage === true,
+    workflowSuites: toWorkflowSuites(pr.commits.nodes[0]?.commit.checkSuites),
   });
 }
 

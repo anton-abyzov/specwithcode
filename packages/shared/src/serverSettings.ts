@@ -16,6 +16,11 @@ import {
 } from "@specweave-studio/contracts";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import {
+  applySharedModelSetupPatch,
+  blockedSetupKeys,
+  followedSetupValues,
+} from "./sharedModelSetupPatch.ts";
 import { deepMerge } from "./Struct.ts";
 import { fromLenientJson } from "./schemaJson.ts";
 import { createModelSelection } from "./model.ts";
@@ -285,6 +290,10 @@ export function simplifyProjectSettingsOverrides(
   const next: Record<string, unknown> = { ...settings };
   const live = new Set(liveProjectIds);
   for (const key of PROJECT_SCOPED_SERVER_SETTING_KEYS) {
+    // Deliberately explicit per project since 1653: never dropped as redundant
+    // nor promoted to the machine tier, or a later default flip would move
+    // projects between tracks and one model.
+    if (key === "threadModelMode") continue;
     const owners = Object.keys(entries).filter((id) => Object.hasOwn(entries[id]!, key));
     if (owners.length === 0) continue;
     const first = entries[owners[0]!]![key];
@@ -370,11 +379,45 @@ function translateLegacyProjectOverridePatch(
   } as ServerSettingsPatch;
 }
 
+/**
+ * `patch` without the owner's Persi switch (1448 AC-15). The key is not part
+ * of `ServerSettingsPatch`, so a decoded request never carries it; a patch
+ * built another way (an agent's tool, a peer's settings, an untyped caller)
+ * loses it here, before any merge. Only the server's own
+ * `setPersonalAssistantShared` writes that setting.
+ */
+export function withoutOwnerOnlySettings(patch: ServerSettingsPatch): ServerSettingsPatch {
+  if (!Object.hasOwn(patch, "personalAssistantShared")) return patch;
+  const { personalAssistantShared: _ownerOnly, ...rest } = patch as ServerSettingsPatch & {
+    readonly personalAssistantShared?: unknown;
+  };
+  return rest;
+}
+
+/**
+ * `patch` without the model settings whose shared section it fails to update,
+ * and with the stored shared values for a section that follows again (1711).
+ */
+function withoutBlockedSetupKeys(
+  current: ServerSettings,
+  patch: ServerSettingsPatch,
+): ServerSettingsPatch {
+  const blocked = blockedSetupKeys(current.sharedModelSetup, patch.sharedModelSetup);
+  const followed = followedSetupValues(current.sharedModelSetup, patch.sharedModelSetup);
+  if (blocked.length === 0 && Object.keys(followed).length === 0) return patch;
+  const next: Record<string, unknown> = { ...patch };
+  for (const key of blocked) delete next[key];
+  return { ...next, ...followed } as ServerSettingsPatch;
+}
+
 export function applyServerSettingsPatch(
   current: ServerSettings,
   rawPatch: ServerSettingsPatch,
 ): ServerSettings {
-  const patch = translateLegacyProjectOverridePatch(current, rawPatch);
+  const patch = translateLegacyProjectOverridePatch(
+    current,
+    withoutBlockedSetupKeys(current, withoutOwnerOnlySettings(rawPatch)),
+  );
   const selectionPatch = patch.textGenerationModelSelection;
   const {
     automaticGitFetchInterval,
@@ -525,6 +568,18 @@ export function applyServerSettingsPatch(
     // Policy replacement: deepMerge would keep a cleared class tier or exclusion.
     ...(patch.taskRouting !== undefined ? { taskRouting: patch.taskRouting } : {}),
     ...(patch.modelLanes !== undefined ? { modelLanes: patch.modelLanes } : {}),
+    ...(patch.sharedModelSetup !== undefined
+      ? {
+          sharedModelSetup: applySharedModelSetupPatch(
+            current.sharedModelSetup,
+            patch.sharedModelSetup,
+          ),
+        }
+      : {}),
+    // Model replacement: deepMerge would keep the old model's options on the new one.
+    ...(patch.advisor?.model !== undefined
+      ? { advisor: { ...next.advisor, model: patch.advisor.model } }
+      : {}),
     ...(patch.modelTiers !== undefined ? { modelTiers: patch.modelTiers } : {}),
     ...(patch.learnedModelPreferences !== undefined
       ? { learnedModelPreferences: patch.learnedModelPreferences }

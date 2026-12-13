@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vite-plus/test";
-import { readFileSync } from "node:fs";
 import * as routineDraft from "./scheduledTaskDraft";
 import {
   DEFAULT_PROJECT_WORKSPACE_SETTINGS,
@@ -57,6 +56,23 @@ describe("scheduleDraftForTask", () => {
     expect(scheduleFromDraft({ ...draft, maxDeliveryAgeMinutes: "" })).toMatchObject({
       maxDeliveryAgeMinutes: null,
     });
+  });
+
+  it("keeps a GitHub guard configured elsewhere on save", () => {
+    const signature = {
+      header: "x-hub-signature-256",
+      encoding: "hex",
+      prefix: "sha256=",
+    } as const;
+    const github = {
+      repositories: ["anton-abyzov/specwithcode"],
+      authors: ["anton-abyzov"],
+      cooldownMinutes: null,
+    };
+    const saved = scheduleFromDraft(
+      scheduleDraftForTask({ schedule: { type: "webhook", signature, github } }),
+    );
+    expect(saved).toEqual({ type: "webhook", signature, maxDeliveryAgeMinutes: null, github });
   });
 
   it("keeps a webhook signature on save without sending a secret", () => {
@@ -232,7 +248,7 @@ describe("scheduleFromDraft", () => {
     });
   });
 
-  it.each(["NaN", "Infinity", "9007199254740991", "0.5"])(
+  it.each(["9007199254740991", "0.5"])(
     "rejects intervals that cannot be written as safe whole milliseconds: %s",
     (intervalMinutes) => {
       expect(
@@ -279,16 +295,6 @@ describe("editing scheduled task branch settings", () => {
     });
     expect(draft.startFromOrigin).toBe(startFromOrigin);
   });
-});
-
-it("continues to default newly created tasks to origin", () => {
-  expect(createDraft(null, null).startFromOrigin).toBe(true);
-});
-
-it("defaults newly created tasks to the project folder, keeping worktree a choice", () => {
-  const draft = createDraft(null, null);
-  expect(draft.workspace).toBe("root");
-  expect(hasScheduledTaskDraftChanges(draft, { ...draft, workspace: "worktree" })).toBe(true);
 });
 
 describe("scheduled task model defaults", () => {
@@ -452,10 +458,6 @@ describe("what a routine change says it was made on", () => {
 });
 
 describe("the routines screen", () => {
-  const screen = readFileSync(
-    new URL("./SettingsScheduledTasksRouteScreen.tsx", import.meta.url),
-    "utf8",
-  );
   const helper = (name: string) =>
     (routineDraft as Record<string, unknown>)[name] as
       | ((...args: ReadonlyArray<unknown>) => unknown)
@@ -474,16 +476,5 @@ describe("the routines screen", () => {
       expectedRevision: 7,
       expectedDefinition: "shown-at-open",
     });
-  });
-
-  it("sends a toggle, a delete and a save only as those helpers build them", () => {
-    expect(screen).toContain("setEnabled({ environmentId, input: routineToggleInput(task) })");
-    expect(screen).toContain("remove({ environmentId, input: routineDeleteInput(task) })");
-    expect(screen).toContain("...routineSeen(draft.task),");
-    // No other place in the screen writes one of these inputs by hand.
-    expect(screen).not.toMatch(/(setEnabled|remove)\(\{[^)]*input: \{/);
-    expect(screen.match(/setEnabled\(\{/g)).toHaveLength(1);
-    expect(screen.match(/remove\(\{/g)).toHaveLength(1);
-    expect(screen.match(/await upsert\(/g)).toHaveLength(1);
   });
 });

@@ -10,6 +10,7 @@ import {
   OrchestratorMcpFailure,
   type LearnedModelPreference,
   type OrchestratorMcpModelPreferenceInput,
+  type Project as ProjectRecord,
   type ProjectId,
   type ProjectRepository,
   type ProjectUpdatePayload,
@@ -24,6 +25,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
+import * as ManagedProjectFolders from "../../../project/ManagedProjectFolders.ts";
 import * as Project from "../../../project/ProjectService.ts";
 import {
   describeModelSelection,
@@ -32,10 +34,25 @@ import {
   sameModelSelection,
   savedProjectModel,
 } from "../../../project/projectModelChange.ts";
+import { withoutChatContext } from "../../../project/scratchProject.ts";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../../../serverSettings.ts";
+import {
+  assertAssistantMayReadId,
+  refuseAssistantChangingOtherProject,
+  refuseNarrowConversationRouting,
+  refuseNarrowProjectScriptsChange,
+  refuseNarrowProjectWorktreeChange,
+} from "../../../project/assistantAccess.ts";
 import { newCommandId, readCaller, resolveProjectId, unavailable } from "../../threadAccess.ts";
 import { assertAccountInGrant, assertProjectReadable } from "../../workGrantAccess.ts";
+
+/** A project as an agent may read it: "No project" shows no goal or instructions. */
+export const chatSafe = <P extends ProjectRecord>(project: P) =>
+  Effect.gen(function* () {
+    const folders = yield* ManagedProjectFolders.ManagedProjectFolders;
+    return (yield* folders.isScratch(project.id)) ? withoutChatContext(project) : project;
+  });
 
 /** A project service failure as the tool failure an agent reads. */
 export function projectFailure(error: Project.ProjectServiceError) {
@@ -55,12 +72,24 @@ export const updateProject = (input: { readonly projectId: ProjectId } & Project
     const projects = yield* Project.ProjectService;
     // Another machine's work changes only projects its grant covers, and never
     // the scripts this machine runs when it prepares a worktree.
-    const work = yield* assertProjectReadable(yield* readCaller(), input.projectId);
+    const caller = yield* readCaller();
+    // The assistant's route trusts a project's title and settings as the person's (1687).
+    yield* refuseAssistantChangingOtherProject(caller.caller?.projectId, input.projectId);
+    const work = yield* assertProjectReadable(caller, input.projectId);
     if (work !== undefined && input.scripts !== undefined)
       return yield* new OrchestratorMcpFailure({
         code: "outside_grant_scope",
         message: `Project scripts run on this machine, so only its user changes them; ${work.coordinatorLabel}'s work cannot. Ask the user here to change them in project settings.`,
       });
+    // A narrow project's setup scripts run on this machine's shell at the next
+    // launch, which would hand a no-shell conversation a shell (1687 AC-05).
+    yield* refuseNarrowProjectScriptsChange(input.projectId, input.scripts !== undefined);
+    // Switching a narrow project's threads into worktrees would hand later
+    // launches a rebindable folder and run its setup scripts (1687 AC-05).
+    yield* refuseNarrowProjectWorktreeChange(
+      input.projectId,
+      input.defaultThreadEnvMode !== undefined,
+    );
     // Pause, archive and auto-resume are the user's lifecycle controls; an agent must not lift them.
     const lifecycle = input.workspaceSettings;
     if (input.workspaceRoot !== undefined)
@@ -88,6 +117,19 @@ export const updateProject = (input: { readonly projectId: ProjectId } & Project
         code: "invalid_request",
         message:
           "Whether a project is listed under Automated is the user's to change from its sidebar menu. Pass origin when you create a check's project instead.",
+      });
+    // Whether the personal assistant may read and send work to a project is the
+    // person's switch (1687): an agent that could flip it would grant itself the project.
+    if (
+      lifecycle?.assistantAccess !== undefined ||
+      lifecycle?.sharedOrWork !== undefined ||
+      lifecycle?.narrowConversations !== undefined ||
+      lifecycle?.reach !== undefined
+    )
+      return yield* new OrchestratorMcpFailure({
+        code: "invalid_request",
+        message:
+          "Whether the personal assistant can read and send work to a project, whether it is a shared or work project, the assistant's narrow-conversation mode, and how far it reaches are the user's to change in settings.",
       });
     // The context labels these the user's own instructions, ranked above agent memory;
     // an agent that could rewrite them could raise its own text to that rank.
@@ -133,6 +175,9 @@ export const updateProject = (input: { readonly projectId: ProjectId } & Project
     // where none is saved; replacing or clearing a saved one is theirs to approve.
     const coordinatorModel = lifecycle?.coordinatorModelSelection;
     if (input.defaultModelSelection !== undefined || coordinatorModel !== undefined) {
+      // A saved default moves a narrow project's later conversations between
+      // providers without naming one on any launch (1687 AC-05).
+      yield* refuseNarrowConversationRouting(input.projectId, true);
       const project = Option.getOrUndefined(
         yield* projects.getById(input.projectId).pipe(Effect.mapError(unavailable)),
       );
@@ -181,7 +226,7 @@ export const updateProject = (input: { readonly projectId: ProjectId } & Project
     }
     return yield* projects
       .update({ ...input, commandId: yield* newCommandId() })
-      .pipe(Effect.mapError(projectFailure));
+      .pipe(Effect.mapError(projectFailure), Effect.flatMap(chatSafe));
   });
 
 /** studio_model_preference: list, delete or record the project's learned model rules. */
@@ -189,6 +234,12 @@ export const modelPreference = (input: OrchestratorMcpModelPreferenceInput) =>
   Effect.gen(function* () {
     const context = yield* readCaller();
     const projectId = yield* resolveProjectId(context, input.projectId);
+    yield* input.action === "list"
+      ? assertAssistantMayReadId(context.caller?.projectId, projectId)
+      : refuseAssistantChangingOtherProject(context.caller?.projectId, projectId);
+    // A recorded preference steers which provider a narrow project's later
+    // conversations resolve to (1687 AC-05); reading the list stays allowed.
+    yield* refuseNarrowConversationRouting(projectId, input.action !== "list");
     const settingsService = yield* ServerSettings.ServerSettingsService;
     const settings = yield* settingsService.getSettings.pipe(Effect.mapError(unavailable));
     const projectOverrides = settings.projectSettingsOverrides[projectId] ?? {};

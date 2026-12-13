@@ -9,7 +9,6 @@ import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServer from "effect/http/HttpServer";
 import * as HttpApi from "effect/http-api/HttpApi";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
-import * as OpenApi from "effect/http-api/OpenApi";
 import { beforeEach, vi } from "vite-plus/test";
 
 import * as PhoneRemovals from "../agentActivity/PhoneRemovals.ts";
@@ -271,12 +270,6 @@ describe("who may change a Connect account", () => {
       }),
     ),
   );
-
-  it("the public API description does not list the action routes", () => {
-    const described = JSON.stringify(OpenApi.fromApi(RelayApi));
-    expect(described).not.toContain("/v1/admin");
-    expect(described).not.toContain("Owner-only");
-  });
 });
 
 describe("changing one account's machine limit", () => {

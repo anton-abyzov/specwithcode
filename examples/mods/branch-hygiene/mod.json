@@ -1,0 +1,7 @@
+{
+  "name": "branch-hygiene",
+  "version": "1.0.0",
+  "description": "Projects whose branch is behind, ahead or holding uncommitted changes",
+  "main": "./register.js",
+  "permissions": ["git:read"]
+}

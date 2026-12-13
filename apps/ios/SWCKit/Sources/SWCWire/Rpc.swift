@@ -4,6 +4,9 @@ import Foundation
 public enum RpcMethod: String, Sendable, CaseIterable {
   /// `EmptyInput` -> the machine's archived threads.
   case orchestrationGetArchivedShellSnapshot = "orchestration.getArchivedShellSnapshot"
+  /// `{ query, limit? }` -> `{ matches: [{ threadId, projectId, source, snippet, messageCreatedAt }] }`:
+  /// threads whose finished messages match, on that machine only.
+  case orchestrationSearchThreads = "orchestration.searchThreads"
   /// `EmptyInput` -> `{}`.
   case serverProbe = "server.probe"
   /// `EmptyInput` -> `ServerConfig`.

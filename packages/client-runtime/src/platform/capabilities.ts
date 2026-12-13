@@ -44,6 +44,13 @@ export class ClientPresentation extends Context.Service<
   ClientPresentation,
   {
     readonly metadata: AuthClientPresentationMetadata;
+    /**
+     * Completes once `metadata` says what this client can say about itself, or
+     * after a short wait the platform bounds. Awaited before a Connect sign-in
+     * sends it: a machine keeps the name it is first told. Absent where the
+     * metadata is whole from the start.
+     */
+    readonly ready?: Effect.Effect<void>;
   }
 >()("@specweave-studio/client-runtime/platform/capabilities/ClientPresentation") {}
 

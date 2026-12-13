@@ -1,5 +1,5 @@
 /**
- * The scan, propose, rescan and review steps Settings > Design systems runs,
+ * The scan, propose, rescan and review steps Settings > Projects > Design systems runs,
  * for pages outside Settings: the design system page (Rescan) and a project's
  * board (New design system). Only a confirmed review writes a system.
  */

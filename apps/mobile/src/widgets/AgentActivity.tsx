@@ -255,6 +255,16 @@ export function AgentActivity(
       <Image assetName="StudioMark" modifiers={[resizable()]} />
     </HStack>
   );
+  // The lock-screen banner is not a system-tinted surface, so it shows the
+  // two-tone Persi mark with its gold planet (PersiMark: original rendering,
+  // a light and a dark appearance). The Dynamic Island and the small card,
+  // which the watch Smart Stack and CarPlay may draw in one colour, keep the
+  // tinted template above.
+  const renderBrandLogo = (height: number) => (
+    <HStack modifiers={[frame({ width: height * 1.5, height })]}>
+      <Image assetName="PersiMark" modifiers={[resizable()]} />
+    </HStack>
+  );
 
   return {
     banner: (
@@ -273,7 +283,7 @@ export function AgentActivity(
             overflow beyond the visible rows is inferable from the count. */}
         <ZStack>
           <HStack spacing={0} alignment="center">
-            {renderLogo(13, primaryForeground)}
+            {renderBrandLogo(13)}
             <Spacer minLength={0} />
           </HStack>
           <HStack spacing={6} alignment="center">

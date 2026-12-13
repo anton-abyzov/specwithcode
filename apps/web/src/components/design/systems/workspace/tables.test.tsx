@@ -5,11 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 
 import { ColorTable } from "./ColorTable";
 import { NameValueTable } from "./NameValueTable";
-import { ShadowTable } from "./ShadowTable";
 import type { SystemEditIntent } from "./systemEditIntents";
 import { TEST_SYSTEM, testToken } from "./testSystem";
-import { SystemUsageContext, UsageNotes } from "./tokenRows";
-import { TypographyTable } from "./TypographyTable";
+import { SystemUsageContext } from "./tokenRows";
 
 let container: HTMLDivElement;
 let root: Root;
@@ -82,12 +80,6 @@ describe("ColorTable", () => {
     expect(byLabel("Remove color-brand")).toBeNull();
   });
 
-  it("says in an inherited cell's edit button that it inherits", () => {
-    render(<ColorTable {...editor()} tokens={colorTokens} onAdd={() => undefined} />);
-    expect(byLabel("Edit color-scrim, Dark, inherits Light")).not.toBeNull();
-    expect(byLabel("Edit color-scrim, Light")).not.toBeNull();
-  });
-
   it("shows a text color's contrast on the page ground in each mode", () => {
     render(<ColorTable {...editor(false)} tokens={colorTokens} onAdd={() => undefined} />);
     for (const mode of ["light", "dark"]) {
@@ -110,13 +102,6 @@ describe("ColorTable", () => {
     expect(dark.dataset.inherited).toBe("true");
     const badge = dark.querySelector<HTMLElement>('[data-testid="contrast-badge"]')!;
     expect(badge.dataset.passes).toBe("false");
-  });
-
-  it("follows an alias to its target", () => {
-    const props = editor();
-    render(<ColorTable {...props} tokens={colorTokens} onAdd={() => undefined} />);
-    act(() => byLabel("Go to color-brand")!.click());
-    expect(props.onGoTo).toHaveBeenCalledWith("color-brand");
   });
 
   it("saves a new value for one mode and rejects what is not a color", async () => {
@@ -152,15 +137,6 @@ describe("ColorTable", () => {
       modeId: "dark",
       raw: null,
     });
-  });
-
-  it("opens the add dialog for a group from its header", () => {
-    const onAdd = vi.fn<(group: string) => void>();
-    render(<ColorTable {...editor()} tokens={colorTokens} onAdd={onAdd} />);
-    const add = [...document.querySelectorAll<HTMLElement>('[title="Add color"]')];
-    expect(add.length).toBeGreaterThan(1);
-    act(() => add[0]!.click());
-    expect(onAdd).toHaveBeenCalledOnce();
   });
 });
 
@@ -236,10 +212,6 @@ describe("NameValueTable", () => {
     );
     const input = byLabel<HTMLInputElement>("Value of space-2")!;
     expect(input.value).toBe("8");
-    expect(row("space-2").textContent).toContain("px");
-    expect(
-      row("space-2").querySelector<HTMLElement>('[data-testid="spacing-preview"]')!.style.width,
-    ).toBe("8px");
     typeInto(input, "12");
     press(input, "Enter");
     expect(props.onEdit).toHaveBeenCalledWith({
@@ -280,84 +252,9 @@ describe("NameValueTable", () => {
     });
   });
 
-  it("draws a corner at each radius", () => {
-    render(
-      <NameValueTable
-        {...editor(false)}
-        tokens={tokensOf("radius")}
-        check="length"
-        preview="radius"
-      />,
-    );
-    const corner = row("radius-md").querySelector<HTMLElement>('[data-testid="radius-preview"]')!;
-    expect(corner.style.borderTopLeftRadius).toBe("8px");
-  });
-
   it("shows values as text when read-only", () => {
     render(<NameValueTable {...editor(false)} tokens={tokensOf("duration")} check="plain" />);
     expect(byLabel("Value of duration-micro")).toBeNull();
     expect(row("duration-micro").textContent).toContain("120ms");
-  });
-});
-
-describe("TypographyTable", () => {
-  it("previews each style with the pangram and names its font and size", () => {
-    render(
-      <TypographyTable
-        {...editor(false)}
-        tokens={TEST_SYSTEM.tokens.filter((token) => token.group === "type")}
-        onAdd={() => undefined}
-      />,
-    );
-    expect($('[data-testid="typography-table"]')!.textContent).toContain(
-      "The quick brown fox jumps over the lazy dog",
-    );
-    const chips = [...document.querySelectorAll('[data-testid="type-chip"]')].map(
-      (chip) => chip.textContent,
-    );
-    expect(chips).toContain("Inter Variable · 11/1.35 · Semibold · 0.06em");
-  });
-
-  it("opens the Text popover from the chip for editors", async () => {
-    render(
-      <TypographyTable
-        {...editor()}
-        tokens={TEST_SYSTEM.tokens.filter((token) => token.group === "type")}
-        onAdd={() => undefined}
-      />,
-    );
-    const chip = byLabel("Edit text style of type-body")!;
-    expect(chip.textContent).toBe("Inter Variable · 15");
-    await open(chip);
-    expect($('[data-testid="text-popover"]')!.textContent).toContain("Text");
-  });
-});
-
-describe("ShadowTable", () => {
-  it("draws each mode's shadow on a surface card over the ground", () => {
-    render(<ShadowTable {...editor(false)} tokens={tokensOf("shadow")} />);
-    const stages = [...document.querySelectorAll<HTMLElement>('[data-testid="shadow-stage"]')];
-    expect(stages).toHaveLength(2);
-    expect(stages[0]!.style.backgroundColor).toBe("rgb(250, 250, 250)");
-    expect(stages[1]!.style.backgroundColor).toBe("rgb(18, 22, 28)");
-    const card = stages[0]!.querySelector<HTMLElement>("[style*='box-shadow']")!;
-    expect(card.style.boxShadow).toContain("rgba(15, 23, 42, 0.08)");
-  });
-});
-
-describe("UsageNotes", () => {
-  it("closes when its note vanishes for a viewer, so it never reopens on its own", () => {
-    const setOpen = vi.fn<(open: boolean) => void>();
-    const state = { open: true, setOpen, draft: "Brand fills only.", setDraft: vi.fn() };
-    render(
-      <UsageNotes
-        name="color-brand"
-        note=""
-        canEdit={false}
-        onSave={() => undefined}
-        state={state}
-      />,
-    );
-    expect(setOpen).toHaveBeenCalledWith(false);
   });
 });

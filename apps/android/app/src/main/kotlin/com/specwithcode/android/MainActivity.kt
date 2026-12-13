@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -16,6 +17,8 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.specwithcode.android.app.AppSessionHolder
 import com.specwithcode.android.app.AppViewModel
+import com.specwithcode.android.app.DeviceLabel
+import com.specwithcode.android.app.SettingsHandoffJournal
 import com.specwithcode.android.app.ConnectSignIn
 import com.specwithcode.android.app.ConnectivityWatcher
 import com.specwithcode.android.app.EngineConnectSignIn
@@ -26,12 +29,18 @@ import com.specwithcode.android.app.secure.KeystoreCredentialStore
 import com.specwithcode.android.app.secure.KeystoreDpopKeyStore
 import com.specwithcode.android.app.secure.KeystoreSecretBox
 import com.specwithcode.android.app.secure.SecureValues
+import com.specwithcode.android.push.AgentAlerts
+import com.specwithcode.android.push.FirebasePush
+import com.specwithcode.android.push.ForegroundThread
+import com.specwithcode.sync.ConnectDevice
 import com.specwithcode.sync.ConnectRuntime
+import com.specwithcode.sync.ConnectSubjectStore
 import com.specwithcode.sync.LiveEngine
 import com.specwithcode.transport.ConnectConfig
 import com.specwithcode.transport.CredentialStore
 import com.specwithcode.transport.MachineHttp
 import com.specwithcode.transport.MachineRegistry
+import com.specwithcode.transport.phoneIdentityHint
 import java.io.File
 import java.util.UUID
 import com.specwithcode.android.app.EngineMode
@@ -39,6 +48,8 @@ import com.specwithcode.android.app.SharedPreferencesSettingsStore
 import com.specwithcode.android.app.SettingsStore
 import com.specwithcode.android.ui.theme.WeaveTheme
 import com.specwithcode.sync.FixtureScenario
+import com.specwithcode.sync.FixtureLinkedState
+import com.specwithcode.sync.FleetCache
 
 /** App-wide objects: secure storage, the live engine, Connect sign-in and the session holder. */
 class AppGraph(context: Context) {
@@ -62,7 +73,8 @@ class AppGraph(context: Context) {
         BuildConfig.CONNECT_OAUTH_PROVIDERS,
     )
 
-    private val clientLabel: String = Build.MODEL?.takeIf { it.isNotBlank() } ?: "Android phone"
+    /** The name computers list this phone by: the one chosen in Settings, else the model. */
+    private val clientLabel: String = DeviceLabel.resolve(settings.deviceName, Build.MODEL)
 
     val account = ClerkConnectAccount(
         config = connectConfig,
@@ -80,6 +92,8 @@ class AppGraph(context: Context) {
             credentials = credentials,
             clientLabel = clientLabel,
             http = http,
+            fleetCache = FleetCache(File(appContext.noBackupFilesDir, "fleet")),
+            handoffJournal = SettingsHandoffJournal(settings),
             connect = ConnectRuntime(
                 config = connectConfig,
                 account = account,
@@ -88,6 +102,18 @@ class AppGraph(context: Context) {
                 http = http,
                 deviceId = deviceId(appContext),
                 clientLabel = clientLabel,
+                device = ConnectDevice(
+                    label = clientLabel,
+                    androidApiLevel = Build.VERSION.SDK_INT,
+                    appVersion = BuildConfig.VERSION_NAME,
+                    bundleId = BuildConfig.APPLICATION_ID,
+                    model = listOfNotNull(Build.MANUFACTURER?.replaceFirstChar { it.uppercase() }, Build.MODEL)
+                        .filter { it.isNotBlank() }.distinct().joinToString(" ").ifBlank { null },
+                    canReceivePushes = FirebasePush.configured,
+                    phoneIdentity = phoneIdentity(appContext),
+                ),
+                subjects = PrefsSubjectStore(appContext),
+                onSignedOut = { AgentAlerts.clearAll(appContext) },
             ),
         )
     }
@@ -98,6 +124,13 @@ class AppGraph(context: Context) {
     /** Retries dropped connections when the network changes. */
     val network = ConnectivityWatcher(appContext) { sessions.current.model.engine.networkChanged() }
 
+    /** The signed-in account's id, in the `connect` preferences that stay out of backups. */
+    private class PrefsSubjectStore(context: Context) : ConnectSubjectStore {
+        private val prefs = context.getSharedPreferences("connect", Context.MODE_PRIVATE)
+        override fun read(): String? = prefs.getString("account_subject", null)
+        override fun write(subject: String?) = prefs.edit { if (subject == null) remove("account_subject") else putString("account_subject", subject) }
+    }
+
     private companion object {
         /** A random id for this install, so Connect can tell phones apart. Not a secret; kept out of backups. */
         fun deviceId(context: Context): String {
@@ -106,6 +139,15 @@ class AppGraph(context: Context) {
                 prefs.edit { putString("device_id", it) }
             }
         }
+
+        /**
+         * A hint shared by every install of this signed build on this phone, so "Your phones" shows a
+         * reinstall as the same phone. Hashed from ANDROID_ID, which is scoped to the signing key,
+         * user and device; null when it is unavailable. The deviceId above stays random.
+         */
+        fun phoneIdentity(context: Context): String? = phoneIdentityHint(
+            runCatching { Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID) }.getOrNull(),
+        )
     }
 }
 
@@ -118,6 +160,10 @@ class SpecWithCodeApp : Application() {
         graph = AppGraph(this)
         graph.warmUp()
         graph.network.start()
+        AgentAlerts.ensureChannel(this)
+        // Also when the system starts the app for a push: the engine learns the current token
+        // (or that notifications are off) without waiting for a screen.
+        if (FirebasePush.configured) FirebasePush.refresh(this, graph.liveEngine)
     }
 }
 
@@ -137,14 +183,15 @@ class MainActivity : ComponentActivity() {
         // Debug builds only: any app can start this exported activity with extras.
         if (BuildConfig.DEBUG) {
             intent.getStringExtra(EXTRA_FIXTURE)?.let { raw ->
-                graph.sessions.switchTo(EngineMode.Sample(FixtureScenario.fromRaw(raw)), persist = false)
+                val linked = FixtureLinkedState.fromRaw(intent.getStringExtra(EXTRA_LINKED))
+                graph.sessions.switchTo(EngineMode.Sample(FixtureScenario.fromRaw(raw), linked), persist = false)
             }
         }
         if (savedInstanceState == null) app.handleDeepLink(intent.dataString)
         setContent {
             val prefs by app.prefs.collectAsStateWithLifecycle()
             WeaveTheme(appearance = prefs.appearance, dynamicColor = prefs.dynamicColor) {
-                AppNavHost(app, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE)
+                AppNavHost(app, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE, onPushPermission = ::refreshPush)
             }
         }
     }
@@ -163,6 +210,18 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         ConnectAuthFlow.appResumed()
+        ForegroundThread.resumed = true
+        // Notifications may have been switched on or off in system settings meanwhile.
+        refreshPush()
+    }
+
+    override fun onPause() {
+        ForegroundThread.resumed = false
+        super.onPause()
+    }
+
+    private fun refreshPush() {
+        if (FirebasePush.configured) FirebasePush.refresh(this, graph.liveEngine)
     }
 
     override fun onStop() {
@@ -173,5 +232,8 @@ class MainActivity : ComponentActivity() {
     companion object {
         /** Starts the app on a sample scenario: `default`, `empty`, `running` or `long`. */
         const val EXTRA_FIXTURE = "fixture"
+
+        /** With [EXTRA_FIXTURE]: how the sample linked project's machines look (`live`, `coordinator-away`, `auto-takeover`, `switched-off`). */
+        const val EXTRA_LINKED = "linked"
     }
 }

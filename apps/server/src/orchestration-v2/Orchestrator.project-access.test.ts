@@ -5,6 +5,7 @@ import { DispatchModeLimit } from "./DispatchModeLimit.ts";
 import { fixtureProjectDatabase } from "../project/ProjectWorkspace.testkit.ts";
 import { assert, it } from "@effect/vitest";
 import {
+  type CardAnswerProvenance,
   CommandId,
   EventId,
   MessageId,
@@ -71,6 +72,53 @@ it.effect("new project chats use the saved project mode over a stale creation dr
     const projection = yield* orchestrator.getThreadProjection(threadId);
     assert.equal(projection.thread.runtimeMode, "full-access");
     assert.deepEqual(projection.thread.modelSelection, modelSelection);
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("a system launch keeps its clamped mode instead of taking the project default", () =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const threadId = ThreadId.make("thread:system-clamped");
+    yield* orchestrator.dispatch({
+      type: "thread.create",
+      commandId: CommandId.make("create-system-clamped"),
+      threadId,
+      projectId,
+      title: "Handoff arrival",
+      modelSelection,
+      runtimeMode: "auto",
+      interactionMode: "default",
+      branch: null,
+      worktreePath: null,
+      createdBy: "system",
+      creationSource: "server",
+    });
+    const projection = yield* orchestrator.getThreadProjection(threadId);
+    assert.equal(projection.thread.runtimeMode, "auto");
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("an automatic system adversarial review still takes the project default", () =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const threadId = ThreadId.make("thread:system-review");
+    yield* orchestrator.dispatch({
+      type: "thread.create",
+      commandId: CommandId.make("create-system-review"),
+      threadId,
+      projectId,
+      title: "Adversarial review",
+      modelSelection,
+      runtimeMode: "auto",
+      interactionMode: "default",
+      branch: null,
+      worktreePath: null,
+      createdBy: "system",
+      creationSource: "server",
+      reviewOf: { threadId: ThreadId.make("thread:source"), incrementId: null },
+    });
+    const projection = yield* orchestrator.getThreadProjection(threadId);
+    assert.equal(projection.thread.runtimeMode, "full-access");
   }).pipe(Effect.provide(layerTest)),
 );
 
@@ -498,9 +546,11 @@ it.effect(
       const access = yield* ProjectRuntimeAccess.make.pipe(
         Effect.provide(Layer.mock(ProjectStore.ProjectStoreV2)({ list: () => Effect.succeed([]) })),
       );
-      yield* access.updateSettings({
-        projectSettingsOverrides: { [projectId]: { defaultRuntimeMode: "full-access" } },
-      });
+      // The person in this machine's own app raises it (1550 AC-10).
+      yield* access.updateSettings(
+        { projectSettingsOverrides: { [projectId]: { defaultRuntimeMode: "full-access" } } },
+        Effect.succeed<CardAnswerProvenance>({ presence: "person", route: "own-app" }),
+      );
       for (const id of ["active-access", "archived-access"]) {
         assert.equal(
           (yield* orchestrator.getThreadProjection(ThreadId.make(id))).thread.runtimeMode,

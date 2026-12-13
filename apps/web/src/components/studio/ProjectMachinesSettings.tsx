@@ -53,7 +53,7 @@ const formatTime = (value: string) =>
   });
 
 /**
- * Settings > Project > Machines: every machine's copy of this project, what it
+ * Settings > Projects > Project > Machines: every machine's copy of this project, what it
  * does, and the link and unlink actions. Copies of a shared project are listed by
  * their identity; a project without one has only itself until it is linked.
  */

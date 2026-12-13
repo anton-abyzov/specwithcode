@@ -148,6 +148,8 @@ export class EnvironmentConnector extends Context.Service<
       readonly environmentId: string;
       readonly clientProofKeyThumbprint: string;
       readonly deviceId?: string;
+      /** A voice-only credential (1690) instead of a full one. */
+      readonly scope?: "voice:converse";
     }) => Effect.Effect<RelayEnvironmentConnectResponse, EnvironmentConnectorError>;
     readonly status: (input: {
       readonly userId: string;
@@ -646,7 +648,7 @@ const make = Effect.gen(function* () {
         cnf: { jkt: input.clientProofKeyThumbprint },
         ...(input.deviceId ? { deviceId: input.deviceId } : {}),
         nonce,
-        scope: ["environment:connect"],
+        scope: [input.scope ?? "environment:connect"],
       } satisfies RelayCloudMintCredentialProofPayload;
       const proof = yield* signRelayJwt({
         privateKey: Redacted.value(settings.cloudMintPrivateKey),

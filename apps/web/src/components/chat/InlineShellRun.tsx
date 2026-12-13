@@ -625,7 +625,7 @@ function InlineShellRunConfirm({ run }: { run: InlineShellRun }) {
         {run.promptAvailable ? (
           <span className="block">
             {tx(
-              "A local password dialog on {host} will authenticate sudo. SpecWithCode's app, server, and logs never see it.",
+              "A local password dialog on {host} will authenticate sudo. Persi's app, server, and logs never see it.",
               { host },
             )}
           </span>
@@ -691,7 +691,7 @@ function elevationNote(
     case "terminal-app":
       return {
         text: tx(
-          "Opened in Terminal on {host}. The output stays there. Terminal has its own Full Disk Access switch, separate from SpecWithCode's.",
+          "Opened in Terminal on {host}. The output stays there. Terminal has its own Full Disk Access switch, separate from Persi's.",
           { host },
         ),
         failed: false,
@@ -718,7 +718,7 @@ function ProtectedFileNote({ run }: { run: InlineShellRun & { environmentId: Env
         {notAllowed
           ? tx(
               "macOS blocked a protected file. {app} does not have Full Disk Access on {host}. Turning it on may not unlock this file.",
-              { app: access?.agentHost?.name ?? "SpecWithCode", host },
+              { app: access?.agentHost?.name ?? "Persi", host },
             )
           : access?.fullDiskAccess === "allowed" && run.elevation?.administrator
             ? tx(

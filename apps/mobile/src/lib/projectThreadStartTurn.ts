@@ -16,7 +16,8 @@ import type { UploadedMobileAttachment } from "./attachmentUpload";
 
 export interface ProjectThreadStartTurnSpec {
   readonly projectId: ProjectId;
-  readonly projectCwd: string;
+  /** Null for a project without a folder: it has no worktree and always starts locally. */
+  readonly projectCwd: string | null;
   readonly threadId: string;
   readonly commandId: string;
   readonly messageId: string;
@@ -43,7 +44,8 @@ export interface ProjectThreadStartTurnSpec {
  */
 export function buildProjectThreadStartTurnInput(spec: ProjectThreadStartTurnSpec) {
   const title = deriveThreadTitleSeed({ text: spec.text, attachments: spec.uploadedAttachments });
-  const isWorktree = spec.workspaceMode === "worktree";
+  const projectCwd = spec.projectCwd;
+  const isWorktree = spec.workspaceMode === "worktree" && projectCwd !== null;
   return {
     commandId: CommandId.make(spec.commandId),
     creationSource: "mobile" as const,
@@ -73,7 +75,7 @@ export function buildProjectThreadStartTurnInput(spec: ProjectThreadStartTurnSpe
       ...(isWorktree
         ? {
             prepareWorktree: {
-              projectCwd: spec.projectCwd,
+              projectCwd,
               baseBranch: spec.branch!,
               branch: spec.worktreeBranchName,
               ...(spec.startFromOrigin ? { startFromOrigin: true } : {}),

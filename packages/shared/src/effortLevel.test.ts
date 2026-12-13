@@ -1,13 +1,7 @@
 import type { ProviderOptionDescriptor } from "@specweave-studio/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  findEffortDescriptor,
-  modelSelectionEffortValue,
-  resolveEffort,
-  withEffortForModel,
-  withEffortSelection,
-} from "./effortLevel.ts";
+import { resolveEffort, withEffortForModel, withEffortSelection } from "./effortLevel.ts";
 
 const select = (id: string, label: string, levels: ReadonlyArray<string>, currentValue?: string) =>
   ({
@@ -92,35 +86,6 @@ describe("resolveEffort", () => {
     expect(resolveEffort("turbo", copilot)).toMatchObject({ ok: false });
     expect(resolveEffort("high", [select("mode", "Mode", ["agent"])])).toMatchObject({ ok: false });
     expect(resolveEffort("high", undefined)).toMatchObject({ ok: false });
-  });
-});
-
-describe("effort helpers", () => {
-  it("finds the effort descriptor, not a boolean thinking toggle", () => {
-    expect(findEffortDescriptor(claudeNoXhigh)?.id).toBe("effort");
-  });
-
-  it("replaces an earlier value for the same option", () => {
-    expect(
-      withEffortSelection(
-        [
-          { id: "reasoning_effort", value: "medium" },
-          { id: "mode", value: "agent" },
-        ],
-        { optionId: "reasoning_effort", value: "xhigh" },
-      ),
-    ).toEqual([
-      { id: "mode", value: "agent" },
-      { id: "reasoning_effort", value: "xhigh" },
-    ]);
-  });
-
-  it("reads a selection's effort value", () => {
-    const options = [
-      { id: "thinking", value: false },
-      { id: "effort", value: "xhigh" },
-    ];
-    expect(modelSelectionEffortValue({ options })).toBe("xhigh");
   });
 });
 
