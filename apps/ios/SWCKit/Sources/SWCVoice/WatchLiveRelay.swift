@@ -92,6 +92,9 @@ public final class WatchLiveRelay {
   /// Why a locked session ended, for the login's release.
   private var lockedProblem: LiveUnavailable?
   private var channel: (any LiveRelayChannel)?
+  // A new number acknowledges the preceding batch. A lost response
+  // permits only an empty poll with the same number, never another send.
+  private var retained: (number: Int, batch: [LiveDownlink])?
   private var pending: [LiveDownlink] = []
   private var expiry: Task<Void, Never>?
   private var quietUntil = ContinuousClock.now
@@ -127,7 +130,7 @@ public final class WatchLiveRelay {
 
   /// `arrived` is when the packet reached the iPhone, before any wait its
   /// caller made; the start's one deadline counts from there.
-  public func handle(_ packet: WatchLivePacket, arrived: ContinuousClock.Instant = .now, canRun: Bool = true) async -> WatchLiveAnswer {
+  public func handle(_ packet: WatchLivePacket, arrived: ContinuousClock.Instant = .now, canRun: Bool = true, number: Int? = nil) async -> WatchLiveAnswer {
     defer { report() }
     // UIKit can deny execution on a cold wake or between packets. End is
     // always safe. No audio, machine selection or login starts without time.
@@ -252,10 +255,22 @@ public final class WatchLiveRelay {
           end(.phoneLocked)
           return .failed(.unreachable)
         }
+        // Do not redeliver an unlocked reply across a change of login.
+        // Keep its number so the Watch can advance with an empty answer.
+        retained?.batch = []
         beginHandover(id)
       }
       // Talk while locked turned off during a locked session: it ends now.
       if activeIsLocked, !routes.lockedEnabled() { end(.phoneLocked); return .failed(.lockedDisabled) }
+      // Always evaluate lock and grant policy before returning retained audio.
+      if let number {
+        if let retained, retained.number == number {
+          guard messages.isEmpty else { return .failed(.unreachable) }
+          armExpiry(silenceLimit)
+          return .messages(retained.batch)
+        }
+        guard number == (retained?.number ?? -1) + 1 else { return .failed(.unreachable) }
+      } else if retained != nil { return .failed(.unreachable) }
       armExpiry(silenceLimit)
       for message in messages {
         if case .interrupt = message {
@@ -266,6 +281,7 @@ public final class WatchLiveRelay {
       }
       let batch = Array(pending.prefix(6))
       pending.removeFirst(batch.count)
+      if let number { retained = (number, batch) }
       for event in batch {
         guard case let .ended(reason) = event else { continue }
         lockedProblem = LiveUnavailable.ended(reason)
@@ -485,6 +501,7 @@ public final class WatchLiveRelay {
     activeMachine = nil
     handover = nil
     held = []
+    retained = nil
     pending.removeAll()
     quietUntil = .now
     if let ended, activeIsLocked {

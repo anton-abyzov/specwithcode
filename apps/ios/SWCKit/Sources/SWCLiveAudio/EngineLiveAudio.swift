@@ -39,6 +39,16 @@ public final class EngineLiveAudio: LiveMicrophone, LivePlayback {
     engine.connect(player, to: engine.mainMixerNode, format: playFormat)
   }
 
+  public var echoCancelled: Bool { engine.inputNode.isVoiceProcessingEnabled }
+
+  /// The local Watch check needs output only. Never install a microphone tap.
+  public func startPlaybackOnly() throws {
+    engine.prepare()
+    try engine.start()
+    player.play()
+    watch()
+  }
+
   public var isPlaying: Bool { queued > 0 }
 
   // MARK: Microphone

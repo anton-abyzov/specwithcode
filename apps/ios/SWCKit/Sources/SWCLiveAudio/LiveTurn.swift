@@ -25,6 +25,8 @@ public final class LiveTurn {
   private let bargeIn: BargeInFlush
   private var framer = PCMFramer()
   private var running = false
+  public var allowLevelInterrupt = true
+  public var onInterrupt: ((_ local: Bool) -> Void)?
 
   /// What the service heard, in order.
   public private(set) var heard: [String] = []
@@ -68,7 +70,11 @@ public final class LiveTurn {
   private func microphoneSamples(_ samples: [Int16]) {
     guard running else { return }
     for frame in framer.push(samples) {
-      bargeIn.microphone(frame, duration: PCMFramer.frameDuration)
+      if allowLevelInterrupt {
+        let previous = bargeIn.lastFlush
+        bargeIn.microphone(frame, duration: PCMFramer.frameDuration)
+        if previous != bargeIn.lastFlush { onInterrupt?(true) }
+      }
       transport.send(PCMFramer.data(frame))
     }
   }
@@ -76,7 +82,9 @@ public final class LiveTurn {
   private func receive(_ event: LiveEvent) {
     switch event {
     case let .outputAudio(pcm): if running { playback.play(pcm) }
-    case .inputSpeechStarted: bargeIn.serviceHeardSpeech()
+    case .inputSpeechStarted:
+      if playback.isPlaying { onInterrupt?(false) }
+      bargeIn.serviceHeardSpeech()
     case let .heard(text): heard.append(text)
     case let .ended(problem): finish(problem, closeTransport: false)
     }

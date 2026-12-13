@@ -24,6 +24,7 @@ struct SettingsView: View {
           }
           .accessibilityIdentifier("watch-voice")
         }
+        NavigationLink("Sound check") { WatchSoundCheck() }
         NavigationLink("Record a memo") { MemoView() }
         Section("Talk to") {
           if store.snapshot.coordinators.isEmpty {

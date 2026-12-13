@@ -826,3 +826,45 @@ import SWCWire
     #expect(world.activity == [true, false])
   }
 }
+
+extension WatchLiveRelayTests {
+  @Test func missingReplyIsRetainedOnlyUntilAcknowledgedAndLockStillApplies() async throws {
+    let (relay, world) = make()
+    let id = UUID()
+    _ = await relay.handle(.start(id, locale: "en"))
+    let mac = try #require(world.opened.first)
+    let reply = LiveDownlink.audio(pcm: Data([1, 0]))
+    mac.onMessage?(reply)
+    let input = LiveUplink.audio(seq: 0, pcm: Data([2, 0]))
+    _ = await relay.handle(.exchange(id, [input]), number: 0)
+    #expect(failed(await relay.handle(.exchange(id, [input]), number: 0)) == .unreachable)
+    guard case let .messages(retry) = await relay.handle(.exchange(id, []), number: 0),
+          case let .messages(next) = await relay.handle(.exchange(id, []), number: 1)
+    else { Issue.record("lost answer"); return }
+    #expect(retry == [reply] && next.isEmpty && mac.sent == [input])
+    #expect(failed(await relay.handle(.exchange(id, []), number: 0)) == .unreachable)
+    mac.onMessage?(reply)
+    _ = await relay.handle(.exchange(id, []), number: 2)
+    world.locked = true
+    world.enabled = false
+    #expect(failed(await relay.handle(.exchange(id, []), number: 2)) == .lockedDisabled)
+    #expect(!relay.isActive)
+  }
+}
+
+extension WatchLiveRelayTests {
+  @Test func anUnlockedReplyCannotBeRecoveredDuringALoginChange() async throws {
+    let (relay, world) = make()
+    let id = UUID()
+    _ = await relay.handle(.start(id, locale: "en"))
+    let mac = try #require(world.opened.first)
+    mac.onMessage?(.audio(pcm: Data([7, 0])))
+    _ = await relay.handle(.exchange(id, []), number: 0)
+    world.locked = true
+    guard case let .messages(retry) = await relay.handle(.exchange(id, []), number: 0) else {
+      Issue.record("missing acknowledgement"); return
+    }
+    #expect(retry.isEmpty)
+    relay.end()
+  }
+}

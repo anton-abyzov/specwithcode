@@ -1,6 +1,7 @@
 // Compiled only into the build that carries the watch app (project-watch.yml).
 #if SWC_WATCH
 import Foundation
+import OSLog
 import SWCFeatures
 import SWCSync
 import SWCVoice
@@ -14,6 +15,7 @@ import WatchConnectivity
 final class WatchLink: NSObject {
   static let shared = WatchLink()
 
+  private var deferredRefresh = false
   private var live: WatchLiveBridge?
   /// Persi's chat while this iPhone is locked, over the voice-only login (1702 AC-07).
   private var locked: LockedWatchPersi?
@@ -49,6 +51,11 @@ final class WatchLink: NSObject {
                                                    unlocked: { !VoiceTalk.shared.isLocked() })
     }
     self.live = WatchLiveBridge(model: model)
+    live?.onIdle = { [weak self] in
+      guard let self, self.deferredRefresh else { return }
+      self.deferredRefresh = false
+      self.sendEverything()
+    }
     // Locking: the watch's engine holds go before the full session's
     // logins become unreadable, and are not taken again until unlocked (1795 AC-04).
     lockWatch = [
@@ -88,6 +95,12 @@ final class WatchLink: NSObject {
   private func push(_ push: WatchPush) {
     let session = WCSession.default
     guard session.activationState == .activated, session.isPaired else { return }
+    if live?.isActive == true {
+      switch push {
+      case .snapshot, .conversation: deferredRefresh = true; return
+      case .closed: break
+      }
+    }
     let data = WatchCoding.encode(push)
     // The lists also wait in the context for a watch app that is not running.
     if case .snapshot = push { try? session.updateApplicationContext([WatchCoding.contextKey: data]) }
@@ -102,14 +115,17 @@ final class WatchLink: NSObject {
       keepEngineUpInBackground()
       return await bridge.replyAudio(packet, unlocked: { !VoiceTalk.shared.isLocked() })
     }
-    if let live, data.starts(with: Data("bplist".utf8)), let packet = try? PropertyListDecoder().decode(WatchLivePacket.self, from: data) {
+    if WatchSoundPacket.valid(data) { return data }
+    if let live, let (packet, number) = try? WatchLiveWire.read(data) {
       // The Watch acknowledges a pause with End. Never open a new window for it.
       switch packet {
       case .end: break
       case .start, .exchange: keepEngineUpInBackground()
       }
-      let canRun = UIApplication.shared.applicationState != .background || backgroundTask != .invalid
-      return (try? PropertyListEncoder().encode(await live.handle(packet, canRun: canRun))) ?? Data()
+      let app = UIApplication.shared
+      let canRun = app.applicationState != .background || (backgroundTask != .invalid && app.backgroundTimeRemaining > 1)
+      let answer = await live.handle(packet, canRun: canRun, number: number)
+      return (try? WatchLiveWire.reply(answer, number: number)) ?? Data()
     }
     guard let command = WatchCoding.decode(WatchCommand.self, from: data) else {
       return WatchCoding.encode(WatchReply.refused("Update Persi on your iPhone."))
@@ -172,6 +188,18 @@ private nonisolated struct ReplyHandler: @unchecked Sendable {
 }
 
 extension WatchLink: WCSessionDelegate {
+  nonisolated func session(_ session: WCSession, didReceiveApplicationContext context: [String: Any]) {
+    guard let data = context["watchLiveTrace"] as? Data, data.count < 32768,
+          let trace = try? JSONDecoder().decode(WatchLiveTrace.self, from: data),
+          trace.events.count <= 192, let clean = try? JSONEncoder().encode(trace) else { return }
+    UserDefaults.standard.set(clean, forKey: "lastWatchLiveTrace")
+    let log = Logger(subsystem: "com.specwithcode.live", category: "watch-trace")
+    for group in stride(from: 0, to: trace.events.count, by: 12) {
+      let line = trace.events.dropFirst(group).prefix(12).map { "\($0.ms) \($0.kind.rawValue) \($0.value)" }.joined(separator: ", ")
+      log.notice("Watch trace \(group, privacy: .public) \(line, privacy: .public)")
+    }
+  }
+
   nonisolated func session(_ session: WCSession, didReceive file: WCSessionFile) {
     guard file.metadata?["persiMemo"] as? Bool == true,
           let size = try? file.fileURL.resourceValues(forKeys: [.fileSizeKey]).fileSize,

@@ -360,7 +360,11 @@ private enum CaseKey: String, CodingKey { case audio, interrupt, close, speechSt
 private enum FieldKey: String, CodingKey { case seq, pcm, text, reason }
 private struct Empty: Codable {}
 
-private func pcm(_ c: KeyedDecodingContainer<FieldKey>) throws -> Data {
+/// Only negotiated Watch property lists opt in. RPC and older peers use base64.
+public let watchBinaryPCM = CodingUserInfoKey(rawValue: "watchBinaryPCM")!
+
+private func pcm(_ decoder: any Decoder, _ c: KeyedDecodingContainer<FieldKey>) throws -> Data {
+  if decoder.userInfo[watchBinaryPCM] as? Bool == true { return try c.decode(Data.self, forKey: .pcm) }
   let text = try c.decode(String.self, forKey: .pcm)
   guard let data = Data(base64Encoded: text) else {
     throw DecodingError.dataCorruptedError(forKey: .pcm, in: c, debugDescription: "pcm is not base64")
@@ -381,7 +385,7 @@ extension LiveUplink: Codable {
     switch try onlyCase(c) {
     case .audio:
       let f = try c.nestedContainer(keyedBy: FieldKey.self, forKey: .audio)
-      self = .audio(seq: try f.decode(Int.self, forKey: .seq), pcm: try pcm(f))
+      self = .audio(seq: try f.decode(Int.self, forKey: .seq), pcm: try pcm(decoder, f))
     case .interrupt: self = .interrupt
     case .close: self = .close
     default: throw DecodingError.dataCorrupted(.init(codingPath: c.codingPath, debugDescription: "not an uplink message"))
@@ -394,7 +398,8 @@ extension LiveUplink: Codable {
     case let .audio(seq, data):
       var f = c.nestedContainer(keyedBy: FieldKey.self, forKey: .audio)
       try f.encode(seq, forKey: .seq)
-      try f.encode(data.base64EncodedString(), forKey: .pcm)
+      if encoder.userInfo[watchBinaryPCM] as? Bool == true { try f.encode(data, forKey: .pcm) }
+      else { try f.encode(data.base64EncodedString(), forKey: .pcm) }
     case .interrupt: try c.encode(Empty(), forKey: .interrupt)
     case .close: try c.encode(Empty(), forKey: .close)
     }
@@ -405,7 +410,7 @@ extension LiveDownlink: Codable {
   public init(from decoder: any Decoder) throws {
     let c = try decoder.container(keyedBy: CaseKey.self)
     switch try onlyCase(c) {
-    case .audio: self = .audio(pcm: try pcm(try c.nestedContainer(keyedBy: FieldKey.self, forKey: .audio)))
+    case .audio: self = .audio(pcm: try pcm(decoder, try c.nestedContainer(keyedBy: FieldKey.self, forKey: .audio)))
     case .speechStarted: self = .speechStarted
     case .heard: self = .heard(text: try c.nestedContainer(keyedBy: FieldKey.self, forKey: .heard).decode(String.self, forKey: .text))
     case .ended: self = .ended(reason: try c.nestedContainer(keyedBy: FieldKey.self, forKey: .ended).decodeIfPresent(String.self, forKey: .reason))
@@ -418,7 +423,8 @@ extension LiveDownlink: Codable {
     switch self {
     case let .audio(data):
       var f = c.nestedContainer(keyedBy: FieldKey.self, forKey: .audio)
-      try f.encode(data.base64EncodedString(), forKey: .pcm)
+      if encoder.userInfo[watchBinaryPCM] as? Bool == true { try f.encode(data, forKey: .pcm) }
+      else { try f.encode(data.base64EncodedString(), forKey: .pcm) }
     case .speechStarted: try c.encode(Empty(), forKey: .speechStarted)
     case let .heard(text):
       var f = c.nestedContainer(keyedBy: FieldKey.self, forKey: .heard)
