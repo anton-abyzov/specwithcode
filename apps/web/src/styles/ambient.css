@@ -15,6 +15,12 @@
         --ambient-rail: color-mix(in srgb, var(--sidebar) 60%, var(--primary-foreground));
       }
 
+      /* The chrome sync writes its previous sample inline. The body fallback
+         must follow the current palette even when switching light to dark. */
+      & body {
+        background-color: var(--app-chrome-background) !important;
+      }
+
       --ambient-top: 8px;
       /* Electron and overlay title bars center native buttons at their own
          coordinates. Leave the top row flush in those windows. */
@@ -78,7 +84,15 @@
         margin: var(--ambient-top) 8px 8px 4px;
         height: auto;
         align-self: stretch;
-        background-color: color-mix(in srgb, var(--ambient-paper) 81%, transparent);
+        /* Chrome samples background-color. Leave it transparent so it falls
+           back to the opaque body, and paint the tint beneath the grain. */
+        --ambient-pane: color-mix(in srgb, var(--ambient-paper) 81%, transparent);
+        background-color: transparent;
+        background-image:
+          var(--surface-grain, none), linear-gradient(var(--ambient-pane), var(--ambient-pane));
+        background-size:
+          var(--surface-grain-size, auto),
+          100% 100%;
       }
 
       & [data-slot="sidebar"][data-state="collapsed"] ~ [data-slot="sidebar-inset"] {
@@ -139,6 +153,16 @@
           min-width: 24px;
           min-height: 24px;
         }
+      }
+
+      /* The tab and its individual controls must fit even at 12px scale.
+         Short labels otherwise shrink below the hit area via min-w-0. */
+      & [data-right-panel-tabbar] [data-active-tab] {
+        min-height: 24px;
+      }
+
+      & :is([data-right-panel-tabbar] [data-active-tab], [data-chat-header]) button.min-w-0 {
+        min-width: 24px;
       }
 
       & [data-app-sidebar] [data-sidebar="footer"] [data-sidebar="menu-button"] {
