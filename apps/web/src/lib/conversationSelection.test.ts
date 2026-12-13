@@ -23,6 +23,7 @@ afterEach(() => {
 });
 
 it("clips a backwards drag before copy even when selectionchange is still queued", () => {
+  right.dispatchEvent(new Event("pointerdown"));
   selection.setBaseAndExtent(right.firstChild!, 3, left.firstChild!, 1);
   right.dispatchEvent(new Event("copy", { bubbles: true }));
   expect(selection.anchorNode).toBe(right.firstChild);
@@ -33,6 +34,7 @@ it("clips a backwards drag before copy even when selectionchange is still queued
 });
 
 it("keeps the native anchor while dragging across a streaming sibling", () => {
+  left.dispatchEvent(new Event("pointerdown"));
   selection.setBaseAndExtent(left.firstChild!, 2, right.firstChild!, 4);
   right.textContent = "Updated";
   document.dispatchEvent(new Event("selectionchange"));
@@ -60,4 +62,28 @@ it("bounds menu selection after a pane switch and forgets the pane on editor foc
   selection.selectAllChildren(document.body);
   document.dispatchEvent(new Event("selectionchange"));
   expect(selection.toString()).toBe("");
+});
+
+it("uses the clicked pane when Chromium starts Select All in the first pane", () => {
+  right.dispatchEvent(new Event("pointerdown"));
+  selection.setBaseAndExtent(left.firstChild!, 0, document.body.lastChild!, 1);
+  document.dispatchEvent(new Event("selectionchange"));
+  expect(selection.toString()).toBe("Bravo");
+});
+
+it("preserves a triple-click on a heading ending at the next pane", () => {
+  selection.setBaseAndExtent(document.body.firstChild!.firstChild!, 0, left.firstChild!, 0);
+  document.dispatchEvent(new Event("selectionchange"));
+  expect(selection.toString()).toBe("Sidebar");
+  expect(left.contains(selection.focusNode)).toBe(false);
+});
+
+it.each(["hidden", "sheet"])("does not select a %s-covered pane", (mode) => {
+  left.dispatchEvent(new Event("pointerdown"));
+  if (mode === "hidden") left.hidden = true;
+  else document.body.appendChild(document.createElement("div")).setAttribute("data-app-sheet", "");
+  document.dispatchEvent(
+    new KeyboardEvent("keydown", { key: "a", ctrlKey: true, cancelable: true }),
+  );
+  expect(selection.rangeCount).toBe(0);
 });

@@ -1,5 +1,7 @@
 import { FIND_SCOPE_ATTRIBUTE } from "../components/find/conversationFind.logic";
 
+import { isAppSheetOpen } from "../components/ui/appSheetState";
+
 const selector = `[${FIND_SCOPE_ATTRIBUTE}]`;
 
 function conversation(node: Node | null) {
@@ -18,9 +20,19 @@ export function installConversationSelection(doc: Document) {
     active = conversation(event.target as Node);
   };
 
-  const selectAll = (event: KeyboardEvent) => {
+  const currentPane = () => {
     if (
       !active?.isConnected ||
+      active.checkVisibility?.({ visibilityProperty: true }) === false ||
+      active.closest("[inert], [hidden]") ||
+      isAppSheetOpen(doc)
+    )
+      active = null;
+    return active;
+  };
+
+  const selectAll = (event: KeyboardEvent) => {
+    if (
       event.defaultPrevented ||
       event.isComposing ||
       !(event.metaKey || event.ctrlKey) ||
@@ -35,8 +47,10 @@ export function installConversationSelection(doc: Document) {
       (target.isContentEditable || target.closest("input, textarea, select, [role=textbox]"))
     )
       return;
+    const pane = currentPane();
+    if (!pane) return;
     event.preventDefault();
-    doc.getSelection()?.selectAllChildren(active);
+    doc.getSelection()?.selectAllChildren(pane);
   };
 
   const constrain = () => {
@@ -49,23 +63,29 @@ export function installConversationSelection(doc: Document) {
     // scan the entire app on every pointer move in those surfaces.
     if (!(ancestor instanceof Element || ancestor instanceof Document)) return;
 
-    // A drag has an anchor. Native Select All replaces both endpoints, so use
-    // the pane last clicked or focused only if the new range actually spans it.
-    const scope =
-      conversation(selection.anchorNode) ??
-      (active?.isConnected && range.intersectsNode(active) ? active : null);
-    if (!scope) {
-      // Never guess a destination for a window-wide selection after focus left.
-      for (const pane of ancestor.querySelectorAll(selector)) {
-        if (range.intersectsNode(pane)) {
-          selection.removeAllRanges();
-          break;
-        }
+    // Chromium can canonicalize Select All to the first selectable character
+    // in the window, even when the command came from a different pane.
+    const scope = currentPane();
+    const backwards =
+      selection.anchorNode === range.endContainer && selection.anchorOffset === range.endOffset;
+    if (!scope || !range.intersectsNode(scope)) {
+      const panes = Array.from(ancestor.querySelectorAll(selector));
+      const boundary = (backwards ? panes.reverse() : panes).find((pane) =>
+        range.intersectsNode(pane),
+      );
+      if (!boundary) return;
+      if (!conversation(selection.anchorNode) && conversation(selection.focusNode)) {
+        // A triple-click on a heading often ends at offset zero in the next
+        // paragraph. Keep the heading and the drag anchor outside the pane.
+        const edge = doc.createRange();
+        edge.selectNode(boundary);
+        edge.collapse(!backwards);
+        selection.extend(edge.startContainer, edge.startOffset);
+      } else {
+        selection.removeAllRanges();
       }
       return;
     }
-    const backwards =
-      selection.anchorNode === range.endContainer && selection.anchorOffset === range.endOffset;
     const clipped = range.cloneRange();
     if (!scope.contains(range.startContainer)) clipped.setStart(scope, 0);
     if (!scope.contains(range.endContainer)) clipped.setEnd(scope, scope.childNodes.length);
