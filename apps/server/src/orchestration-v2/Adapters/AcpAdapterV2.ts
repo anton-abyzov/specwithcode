@@ -7307,9 +7307,20 @@ export function makeAcpAdapterV2(
             threadId: context.input.threadId,
             providerTurn: turn,
           });
+          // Until the handoff completes, the candidate is only a routing
+          // target for live frames. Never persist it as resumable on failure.
+          const replaced =
+            context.nativeThreadId !== context.input.providerThread.nativeThreadRef?.nativeId;
+          const failedReplacement = replaced && settledStatus !== "completed";
+          if (failedReplacement) {
+            yield* Ref.update(poisonedNativeSessionIds, (ids) =>
+              new Set(ids).add(context.nativeThreadId),
+            );
+            yield* Ref.set(runtimeRestartRequired, true);
+          }
           const updatedProviderThread: OrchestrationV2ProviderThread = {
             ...context.input.providerThread,
-            ...(context.nativeThreadId === context.input.providerThread.nativeThreadRef?.nativeId
+            ...(!replaced || settledStatus !== "completed"
               ? {}
               : {
                   nativeThreadRef: {
@@ -7324,12 +7335,19 @@ export function makeAcpAdapterV2(
             lastRunOrdinal: context.input.runOrdinal,
             firstRunOrdinal:
               context.input.providerThread.firstRunOrdinal ?? context.input.runOrdinal,
-            contextUsage: context.contextUsage,
-            nativeMetadata: context.nativeMetadata,
+            contextUsage: failedReplacement
+              ? context.input.providerThread.contextUsage
+              : context.contextUsage,
+            nativeMetadata: failedReplacement
+              ? context.input.providerThread.nativeMetadata
+              : context.nativeMetadata,
             updatedAt: now,
           };
           yield* Ref.update(providerThreadByNativeSessionId, (current) =>
-            new Map(current).set(context.nativeThreadId, updatedProviderThread),
+            new Map(current).set(
+              updatedProviderThread.nativeThreadRef?.nativeId ?? context.nativeThreadId,
+              updatedProviderThread,
+            ),
           );
           yield* emitProviderEvent({
             type: "provider_thread.updated",
@@ -7672,7 +7690,7 @@ export function makeAcpAdapterV2(
                 return wasRequested;
               }),
             );
-            const promptParts = isContinuationTurn
+            let promptParts = isContinuationTurn
               ? null
               : yield* resolvePromptParts(turnInput, requestedSessionId);
             const startedAt = yield* DateTime.now;
@@ -7865,7 +7883,7 @@ export function makeAcpAdapterV2(
                 ? undefined
                 : { projectAdditionalDirectories };
             const promptRuntime = runtime;
-            const promptSessionId = (yield* Ref.get(activeSessionId)) ?? requestedSessionId;
+            let promptSessionId = (yield* Ref.get(activeSessionId)) ?? requestedSessionId;
             const sessionTotals = (() => {
               if (flavor.promptUsageIsSessionTotal !== true) return undefined;
               let sessions = sessionUsageTotals.get(promptRuntime);
@@ -7891,6 +7909,8 @@ export function makeAcpAdapterV2(
                   const error = Cause.squash(cause);
                   const message = unknownRecord(error)?.errorMessage;
                   if (
+                    context.interrupted ||
+                    context.finalized ||
                     !turnInput.runtimePolicy.isCoordinator ||
                     Cause.hasInterrupts(cause) ||
                     flavor.promptFailureIsTyped?.(error) ||
@@ -7901,7 +7921,9 @@ export function makeAcpAdapterV2(
                   ) {
                     return yield* Effect.failCause(cause);
                   }
-                  const retry = yield* runtimeTransitionPermit.withPermit(
+                  // Stop owns this permit while awaiting the terminal event.
+                  // Never queue the very fiber responsible for that event.
+                  const retry = yield* runtimeTransitionPermit.withPermitsIfAvailable(1)(
                     Effect.gen(function* () {
                       if (
                         context.finalized ||
@@ -7968,12 +7990,28 @@ export function makeAcpAdapterV2(
                           history +
                           "\nEnd of prior conversation.\n",
                       });
-                      return parts;
-                    }),
+                      promptParts = parts;
+                      promptSessionId = fresh.sessionId;
+                      // Release the transition only after cancel can target this
+                      // prompt. A dispatch error must also release the waiter.
+                      const dispatched = yield* Deferred.make<void>();
+                      const response = yield* runtime
+                        .prompt({ prompt: parts.prompt }, { ...promptOptions, dispatched })
+                        .pipe(
+                          Effect.ensuring(Deferred.succeed(dispatched, undefined)),
+                          Effect.forkChild,
+                        );
+                      yield* Deferred.await(dispatched);
+                      return response;
+                    }).pipe(
+                      // A startup/configuration failure must still trigger the
+                      // original invalid-history handoff on the next turn.
+                      Effect.catchCause(() => Effect.failCause(cause)),
+                    ),
                   );
-                  if (!retry || context.interrupted || context.finalized)
+                  if (Option.isNone(retry) || retry.value === null)
                     return yield* Effect.failCause(cause);
-                  return yield* runtime.prompt({ prompt: retry.prompt }, promptOptions);
+                  return yield* Fiber.join(retry.value);
                 }),
               ),
               Effect.tap(() =>
@@ -8125,9 +8163,7 @@ export function makeAcpAdapterV2(
                     // the runtime so the next turn starts fresh with a
                     // context handoff.
                     const historyOrigin = {
-                      restored: !(yield* Ref.get(freshNativeSessionIds)).has(
-                        context.nativeThreadId,
-                      ),
+                      restored: !(yield* Ref.get(freshNativeSessionIds)).has(promptSessionId),
                     };
                     const historyError =
                       failure.class === "provider_error" && !typedFailure
@@ -8136,7 +8172,7 @@ export function makeAcpAdapterV2(
                         : null;
                     if (historyError !== null) {
                       yield* Ref.update(poisonedNativeSessionIds, (current) =>
-                        new Set(current).add(context.nativeThreadId),
+                        new Set(current).add(promptSessionId),
                       );
                       yield* Ref.set(runtimeRestartRequired, true);
                     }

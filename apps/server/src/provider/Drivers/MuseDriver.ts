@@ -337,10 +337,11 @@ export const MuseDriver: ProviderDriver<MuseSettings, MuseDriverEnv> = {
           return failed;
         }
         const { usage, version } = probed.success;
-        const apiKey = Boolean(environment.META_API_KEY?.trim());
+        const apiKey = Boolean(metaApiKey(environment));
         // An API key is its own route: the subscription's sign-in says nothing about it.
         const account = apiKey ? undefined : yield* readCliAccount;
-        const limits = account?.noPlan ? undefined : (museUsage(usage) ?? account?.limits);
+        const limits =
+          apiKey || account?.noPlan ? undefined : (museUsage(usage) ?? account?.limits);
         // A cached catalog can outlive a plan. Do not launch or fetch a new
         // catalog for a signed-in account that reports no subscription.
         const listed = (catalog: unknown) =>

@@ -95,27 +95,29 @@ const fakeMuse = Effect.gen(function* () {
 });
 
 it.layer(layerTest)("MuseDriver account", (it) => {
-  it.effect("warms an empty API catalog without a CLI login or subscription models", () =>
-    Effect.gen(function* () {
-      if (process.platform === "win32") return;
-      const muse = yield* fakeMuse;
-      const instance = yield* MuseDriver.create({
-        instanceId: ProviderInstanceId.make("muse"),
-        displayName: undefined,
-        enabled: true,
-        environment: [
-          ...muse.environment,
-          { name: "META_API_KEY", value: "fixture", sensitive: true },
-        ],
-        config: { ...MuseDriver.defaultConfig(), binaryPath: muse.binary },
-      });
-      const first = yield* instance.snapshot.refresh;
-      expect(first.models.map((model) => model.slug)).toContain("muse-wonder-1.0");
-      expect(first.models.map((model) => model.slug)).not.toContain("muse-wonder-full");
-      yield* muse.dropCatalog;
-      yield* instance.snapshot.refresh;
-      expect(yield* muse.runs).toHaveLength(1);
-    }).pipe(Effect.scoped),
+  it.effect.each(["META_API_KEY", "MODEL_API_KEY"])(
+    "warms an empty API catalog for %s without a CLI login or subscription models",
+    (name) =>
+      Effect.gen(function* () {
+        if (process.platform === "win32") return;
+        const muse = yield* fakeMuse;
+        const instance = yield* MuseDriver.create({
+          instanceId: ProviderInstanceId.make("muse"),
+          displayName: undefined,
+          enabled: true,
+          environment: [...muse.environment, { name, value: "fixture", sensitive: true }],
+          config: { ...MuseDriver.defaultConfig(), binaryPath: muse.binary },
+        });
+        const first = yield* instance.snapshot.refresh;
+        expect(first.auth.type).toBe("api_key");
+        expect(first.usageLimits).toBeUndefined();
+        expect(first.models.every((model) => model.billing === "api")).toBe(true);
+        expect(first.models.map((model) => model.slug)).toContain("muse-wonder-1.0");
+        expect(first.models.map((model) => model.slug)).not.toContain("muse-wonder-full");
+        yield* muse.dropCatalog;
+        yield* instance.snapshot.refresh;
+        expect(yield* muse.runs).toHaveLength(1);
+      }).pipe(Effect.scoped),
   );
 
   it.effect("is signed in with its plan and models on a machine with no model list yet", () =>

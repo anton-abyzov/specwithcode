@@ -2377,7 +2377,14 @@ describe("AcpAdapterV2", () => {
     }).pipe(Effect.provide(layerTest), Effect.scoped),
   );
 
-  for (const scenario of ["worker", "coordinator", "repeat"] as const) {
+  for (const scenario of [
+    "worker",
+    "coordinator",
+    "repeat",
+    "startup",
+    "transient",
+    "stop",
+  ] as const) {
     it.live("recovers a rejected native history: " + scenario, () =>
       Effect.gen(function* () {
         const childProcessSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;
@@ -2391,6 +2398,8 @@ describe("AcpAdapterV2", () => {
         );
         const instanceId = ProviderInstanceId.make("acp-test-poisoned-history");
         const log = yield* fileSystem.makeTempFileScoped({});
+        const rejected = yield* Deferred.make<void>();
+        const stopped = yield* Deferred.make<void>();
         const adapter = makeAcpAdapterV2({
           crypto: yield* Crypto.Crypto,
           instanceId,
@@ -2400,9 +2409,36 @@ describe("AcpAdapterV2", () => {
             makeRuntime: makeMockRuntime({
               childProcessSpawner,
               mockAgentPath,
-              environment: {
+              wrapRuntime: (runtime, ordinal) =>
+                scenario === "stop"
+                  ? {
+                      ...runtime,
+                      prompt: (...args) =>
+                        runtime
+                          .prompt(...args)
+                          .pipe(
+                            Effect.tapError(() =>
+                              Deferred.succeed(rejected, undefined).pipe(
+                                Effect.andThen(Deferred.await(stopped)),
+                              ),
+                            ),
+                          ),
+                      cancel: Deferred.succeed(stopped, undefined).pipe(
+                        Effect.andThen(runtime.cancel),
+                      ),
+                    }
+                  : scenario === "startup" && ordinal === 2
+                    ? { ...runtime, start: () => Effect.die("fixture startup failure") }
+                    : runtime,
+              environment: (ordinal) => ({
                 STUDIO_ACP_REQUEST_LOG_PATH: log,
                 STUDIO_ACP_FAIL_PROMPT_ON_LOADED_SESSION: "1",
+                ...(scenario === "transient" && ordinal === 2
+                  ? {
+                      STUDIO_ACP_FAIL_PROMPT: "1",
+                      STUDIO_ACP_FAIL_PROMPT_MESSAGE: "transient provider error",
+                    }
+                  : {}),
                 ...(scenario === "repeat"
                   ? {
                       STUDIO_ACP_FAIL_PROMPT: "1",
@@ -2410,7 +2446,7 @@ describe("AcpAdapterV2", () => {
                         "Function call is missing a thought_signature",
                     }
                   : {}),
-              },
+              }),
             }),
           },
           fileSystem,
@@ -2451,6 +2487,20 @@ describe("AcpAdapterV2", () => {
             ordinal: 1,
           }),
         );
+        if (scenario === "stop") {
+          yield* Deferred.await(rejected);
+          const started = Option.getOrThrow(
+            yield* runtime.events.pipe(
+              Stream.filter((event) => event.type === "provider_turn.updated"),
+              Stream.runHead,
+            ),
+          );
+          if (started.type !== "provider_turn.updated")
+            return yield* Effect.die("Missing provider turn");
+          yield* runtime
+            .interruptTurn({ providerThread, providerTurnId: started.providerTurn.id })
+            .pipe(Effect.timeout("3 seconds"));
+        }
         const events = Array.from(
           yield* runtime.events.pipe(
             Stream.takeUntil((event) => event.type === "turn.terminal"),
@@ -2464,6 +2514,16 @@ describe("AcpAdapterV2", () => {
             .split("\n")
             .map((line) => JSON.parse(line))
             .filter((request) => request.method === "session/prompt");
+          if (scenario === "stop") {
+            assert.equal(firstTerminal?.status, "interrupted");
+            assert.lengthOf(prompts, 1);
+            return;
+          }
+          if (scenario === "startup") {
+            assert.lengthOf(prompts, 1);
+            assert.equal(firstTerminal?.failure?.code, "native_history_invalid");
+            return;
+          }
           assert.lengthOf(prompts, 2);
           assert.notEqual(prompts[1].params.sessionId, "poisoned-session");
           assert.include(JSON.stringify(prompts[1].params.prompt), "user: replay");
@@ -2471,12 +2531,13 @@ describe("AcpAdapterV2", () => {
           assert.equal(
             events.filter((event) => event.type === "provider_thread.updated").at(-1)
               ?.providerThread.nativeThreadRef?.nativeId,
-            prompts[1].params.sessionId,
+            scenario === "coordinator" ? prompts[1].params.sessionId : "poisoned-session",
           );
           if (scenario === "coordinator") {
             assert.equal(firstTerminal?.status, "completed");
           } else {
             assert.equal(firstTerminal?.status, "failed");
+            if (scenario === "transient") return;
             assert.equal(firstTerminal?.failure?.code, "native_history_invalid");
             assert.include(firstTerminal?.failure?.message ?? "", "Send the message again");
           }
