@@ -265,6 +265,8 @@ it.layer(NodeServices.layer)("Claude capability probe SDK boundary", (it) => {
         ),
       );
 
+      const usageObservedAt = "2026-07-18T11:39:00.000Z";
+      yield* TestClock.setTime(Date.parse(usageObservedAt));
       const capabilities = yield* probeClaudeCapabilities(
         decodeClaudeSettings({ binaryPath: executablePath }),
         {
@@ -289,6 +291,7 @@ it.layer(NodeServices.layer)("Claude capability probe SDK boundary", (it) => {
             input: { hint: "[path]" },
           },
         ],
+        usageObservedAt,
         usage: {
           rate_limits_available: true,
           rate_limits: { five_hour: { utilization: 12, resets_at: "2026-07-18T14:39:00Z" } },
@@ -350,6 +353,7 @@ it.effect("preserves initialized capabilities when optional usage times out", ()
       { name: "review", description: "Review changes", input: { hint: "[path]" } },
     ]);
     assert.equal(capabilities?.usage, undefined);
+    assert.equal(capabilities?.usageObservedAt, undefined);
     assert.equal(abortSignal?.aborted, true);
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
