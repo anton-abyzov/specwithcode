@@ -197,7 +197,14 @@ describe("copied repositories", () => {
       NodePath.join(gitDir, "modules/lib/config"),
       "[core]\n\tbare = false\n\tworktree = ../../../lib\n\tfsmonitor = evil-fsmonitor\n",
     );
+    for (const file of ["config.worktree", "modules/lib/config"]) {
+      const configFile = NodePath.join(gitDir, file);
+      NodeFS.appendFileSync(configFile, "[include]\n path = private.conf\n");
+      write(NodePath.join(NodePath.dirname(configFile), "private.conf"), "[user]\n name = local\n");
+    }
     await sanitizeCopiedGitDir(gitDir, main);
+    expect(NodeFS.existsSync(NodePath.join(gitDir, "private.conf"))).toBe(false);
+    expect(NodeFS.existsSync(NodePath.join(gitDir, "modules/lib/private.conf"))).toBe(false);
     const config = NodeFS.readFileSync(NodePath.join(gitDir, "config"), "utf8");
     for (const [, value] of UNSAFE) expect(config).not.toContain(value);
     expect(config).not.toContain("never-transfer");
@@ -220,6 +227,28 @@ describe("copied repositories", () => {
     const lib = NodeFS.readFileSync(NodePath.join(gitDir, "modules/lib/config"), "utf8");
     expect(lib).toContain("../../../lib");
     expect(lib).not.toContain("evil");
+  });
+
+  it("omits nested local includes from the snapshot without touching the source", async () => {
+    const root = tempRoot();
+    const main = repository(root);
+    const dir = NodePath.join(main, ".git");
+    const privateFile = NodePath.join(dir, "settings/private.conf");
+    write(privateFile, "[include]\n path = ../nested.conf\n");
+    write(NodePath.join(dir, "nested.conf"), "[user]\n name = local-only\n");
+    write(NodePath.join(dir, "conditional.conf"), "[user]\n name = conditional\n");
+    git(main, "config", "include.path", "settings/private.conf");
+    git(main, "config", "includeIf.onbranch:other.path", NodePath.join(dir, "conditional.conf"));
+    NodeFS.unlinkSync(NodePath.join(main, ".env"));
+    const scan = await scanFolder(main);
+    expect(summarize(scan).secretHints?.filter((hint) => hint.path === ".env")).toHaveLength(1);
+    const overlay = NodePath.join(root, "overlay");
+    const prepared = await preparePortableGit(scan, overlay);
+    for (const name of ["settings/private.conf", "nested.conf", "conditional.conf"]) {
+      expect(NodeFS.existsSync(NodePath.join(overlay, ".git", name))).toBe(false);
+      expect(prepared.entries.some((entry) => entry.path === `.git/${name}`)).toBe(false);
+      expect(NodeFS.existsSync(NodePath.join(dir, name))).toBe(true);
+    }
   });
 
   it("prepares a main repository without hooks or unsafe settings, and names tracked secrets", async () => {

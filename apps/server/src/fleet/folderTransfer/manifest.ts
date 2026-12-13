@@ -9,6 +9,7 @@ import { canonicalOrigin } from "../handoffGitTypes.ts";
 import { type ContentBudget, refineClassByContent } from "./secretContent.ts";
 import {
   classifyFile,
+  isSecretPath,
   FILE_CLASSES,
   isRebuildableDirectoryName,
   type FileClass,
@@ -120,6 +121,8 @@ export interface FolderScan {
   readonly notices?: Array<string>;
   /** What the scan left out to stay fast. */
   readonly skipped?: FolderScanSkipped;
+  /** Review only. Git can carry indexed files even when absent on disk. */
+  readonly indexedSecretPaths?: ReadonlySet<string>;
   /** Files classified by reading their content; a captured copy checks them again. In memory only. */
   readonly contentProbed?: ReadonlySet<string>;
   /** The scanned folder's device and inode as the scan began; a capture pins the same folder. */
@@ -587,6 +590,7 @@ export async function scanFolder(root: string, options: ScanOptions = {}): Promi
   let rebuildableFolders = 0;
   const contentBudget: ContentBudget = { probes: 0 };
   const contentProbed = new Set<string>();
+  const indexedSecretPaths = new Set<string>();
   let files = 0;
   let bytes = 0;
   let lastReport = Date.now();
@@ -682,6 +686,10 @@ export async function scanFolder(root: string, options: ScanOptions = {}): Promi
               notices.push(
                 `${read.info.path}: ${outside.length} worktree(s) outside this folder are not copied: ${namesPreview(outside.map((tree) => tree.name))}. Their committed branches come along with the repository; copy a working folder separately only to keep its uncommitted changes.`,
               );
+            for (const inner of read.context.tracked) {
+              const path = read.info.path === "." ? inner : `${read.info.path}/${inner}`;
+              if (isSecretPath(path, options.secretPattern)) indexedSecretPaths.add(path);
+            }
             scope = [...repos, read.context];
           }
         } catch (cause) {
@@ -836,6 +844,7 @@ export async function scanFolder(root: string, options: ScanOptions = {}): Promi
     warnings,
     notices,
     contentProbed,
+    indexedSecretPaths,
     rootIdentity,
     skipped: {
       rebuildableFolders,

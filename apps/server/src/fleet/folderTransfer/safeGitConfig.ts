@@ -237,21 +237,24 @@ export async function worktreeInside(check: WorktreeCheck, value: string): Promi
   return real === lexical;
 }
 
+async function readConfig(file: string, signal?: AbortSignal) {
+  const listed = await runGit(
+    NodeOS.tmpdir(),
+    ["config", "--file", file, "--no-includes", "--null", "--list"],
+    signal ? { signal } : {},
+  );
+  return parseNullConfigList(listed.stdout);
+}
+
 /** Writes `target` holding only the safe entries of `source`, read without following includes. */
 async function writeSafeGitConfig(
   source: string,
   target: string,
   options: { readonly worktree?: WorktreeCheck; readonly signal?: AbortSignal },
-): Promise<void> {
-  // Outside any repository, so Git reads no other config while it lists and writes this one.
+) {
   const cwd = NodeOS.tmpdir();
   const signal = options.signal ? { signal: options.signal } : {};
-  const listed = await runGit(
-    cwd,
-    ["config", "--file", source, "--no-includes", "--null", "--list"],
-    signal,
-  );
-  const entries = parseNullConfigList(listed.stdout);
+  const entries = await readConfig(source, options.signal);
   const allowed = new Set<string>();
   if (options.worktree !== undefined)
     for (const [key, value] of entries)
@@ -265,6 +268,7 @@ async function writeSafeGitConfig(
   await NodeFSP.writeFile(target, "", { mode: 0o600 });
   for (const [key, value] of kept)
     await runGit(cwd, ["config", "--file", target, "--add", key, value], signal);
+  return entries;
 }
 
 /**
@@ -274,12 +278,13 @@ async function writeSafeGitConfig(
 export async function rewriteCopiedGitConfig(
   file: string,
   options: { readonly worktree?: WorktreeCheck; readonly signal?: AbortSignal } = {},
-): Promise<void> {
+) {
   const exists = await NodeFSP.lstat(file).catch(() => null);
-  if (!exists?.isFile()) return;
+  if (!exists?.isFile()) return [];
   const fresh = `${file}.safe`;
-  await writeSafeGitConfig(file, fresh, options);
+  const entries = await writeSafeGitConfig(file, fresh, options);
   await NodeFSP.rename(fresh, file);
+  return entries;
 }
 
 /**
@@ -524,6 +529,56 @@ export function refuseObjectInfoAlias(path: string, name: string): void {
   if (canonical !== undefined) throw new GitNameAliasError(path, canonical);
 }
 
+/** Follow include names only inside the frozen Git metadata. Never ask Git to
+ * resolve them on the live machine, even for conditional or nested includes. */
+function includedConfigs(gitDir: string, sourceGit: string) {
+  const pending = new Set<string>();
+  const rewritten = new Set<string>();
+  const collect = (file: string, entries: ReadonlyArray<readonly [string, string]>) => {
+    for (const [key, value] of entries) {
+      if (!/^include(?:if\..*)?\.path$/i.test(key) || !value) continue;
+      const expanded = value.startsWith("~/")
+        ? NodePath.join(NodeOS.homedir(), value.slice(2))
+        : value;
+      const from = NodePath.join(sourceGit, NodePath.relative(gitDir, file));
+      const target = NodePath.resolve(NodePath.dirname(from), expanded);
+      const relative = NodePath.relative(sourceGit, target);
+      if (
+        !relative ||
+        relative === ".." ||
+        relative.startsWith(".." + NodePath.sep) ||
+        NodePath.isAbsolute(relative)
+      )
+        continue;
+      pending.add(NodePath.join(gitDir, relative));
+    }
+  };
+  return {
+    record(file: string, entries: ReadonlyArray<readonly [string, string]>) {
+      rewritten.add(file);
+      collect(file, entries);
+    },
+    async remove(signal?: AbortSignal) {
+      // Set iteration visits newly discovered paths and terminates on cycles.
+      for (const file of pending) {
+        if (rewritten.has(file)) continue;
+        const stat = await NodeFSP.lstat(file).catch((error: NodeJS.ErrnoException) => {
+          if (error.code === "ENOENT" || error.code === "ENOTDIR") return null;
+          throw error;
+        });
+        if (!stat?.isFile()) continue;
+        // copyGitTree refuses links. Check the actual parent too before removing anything.
+        const real = await NodeFSP.realpath(file);
+        if (!real.startsWith((await NodeFSP.realpath(gitDir)) + NodePath.sep))
+          throw new Error("A copied Git include points outside the snapshot.");
+        if (rewritten.has(real)) continue;
+        collect(file, await readConfig(file, signal));
+        await NodeFSP.unlink(file);
+      }
+    },
+  };
+}
+
 /**
  * Makes a copied Git folder safe to carry (1328): in every Git directory it
  * holds, configs keep only safe entries, and the parts that run commands or
@@ -544,6 +599,8 @@ export async function sanitizeCopiedGitDir(
 ): Promise<void> {
   // A Git directory is found under any spelling of HEAD and objects, so a
   // folder that is one only on a case-insensitive disk is refused here too.
+  const sourceGit = NodePath.join(options.sourceRoot ?? root, NodePath.relative(root, gitDir));
+  const includes = includedConfigs(gitDir, sourceGit);
   const { dirs: found, inRefs } = await classifyGitDirectories(gitDir);
   for (const dir of inRefs) await refuseActiveLookalike(dir, root);
   for (const dir of found) await refuseAliasesIn(dir, root);
@@ -551,15 +608,18 @@ export async function sanitizeCopiedGitDir(
     await refuseCommandTodo(dir);
     for (const name of ["hooks", "commondir", "remotes", "branches"])
       await NodeFSP.rm(NodePath.join(dir, name), { recursive: true, force: true });
-    for (const file of await gitConfigFilesOf(dir))
-      await rewriteCopiedGitConfig(file, {
+    for (const file of await gitConfigFilesOf(dir)) {
+      const entries = await rewriteCopiedGitConfig(file, {
         ...(options.signal ? { signal: options.signal } : {}),
         // Only a submodule's own config names its working folder; the main one never needs to.
         ...(dir === gitDir
           ? {}
           : { worktree: { file, root, sourceRoot: options.sourceRoot ?? root } }),
       });
+      includes.record(file, entries);
+    }
   }
+  await includes.remove(options.signal);
 }
 
 /** Git directory parts not copied at all: the main hooks folder (removed again by sanitizing). */
