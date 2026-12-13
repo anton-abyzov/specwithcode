@@ -30,6 +30,35 @@ import SWCWire
     #expect(ShellSummaries.activity(thread) == .idle)
   }
 
+  @Test func aToolCallIsNotAnApprovalAndDoesNotHideAPlan() throws {
+    var thread = try TestData.thread()
+    thread.pendingRuntimeRequest = PendingRuntimeRequestSummary(id: "call", kind: .dynamicToolCall, createdAt: Date())
+    #expect(ShellSummaries.activity(thread) == .idle)
+    thread.hasActionableProposedPlan = true
+    #expect(ShellSummaries.activity(thread) == .needsYou)
+    #expect(ShellSummaries.preview(thread) == "Plan ready")
+  }
+
+  @Test func usageStopsRespectTheExecutingMachineParentAndResolution() throws {
+    var thread = try TestData.thread()
+    thread.status = .failed
+    thread.lastErrorClass = .usageLimit
+    thread.executionMachineId = "here"
+    func row(_ machine: String) -> ThreadSummary {
+      ShellSummaries.threadSummary(thread, environmentId: machine, projectTitle: nil, machineLabel: machine, machineOnline: true)
+    }
+    #expect(!row("elsewhere").waitsOnUser)
+    thread.settledOverride = .settled
+    thread.settledAt = Date(timeIntervalSince1970: 20)
+    thread.latestRunCompletedAt = Date(timeIntervalSince1970: 10)
+    #expect(!row("here").waitsOnUser)
+    thread.latestRunCompletedAt = Date(timeIntervalSince1970: 30)
+    #expect(row("here").waitsOnUser)
+    #expect(!row("here").isResolved)
+    thread.lineage = ThreadLineage(parentThreadId: "lead", relationshipToParent: .subagent, rootThreadId: "lead")
+    #expect(!row("here").waitsOnUser)
+  }
+
   @Test func failedStatus() throws {
     var thread = try TestData.thread()
     thread.status = .failed

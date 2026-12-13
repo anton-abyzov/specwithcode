@@ -90,14 +90,37 @@ enum ThreadAttention {
     thread.status.isWorking || thread.activityRunStatus?.isWorking == true
   }
 
-  /// The ask lives only in the thread's last message; a resumed turn supersedes it.
+  /// The same requests the desktop's threadAwaitingPerson leaves to the reader.
+  static func personRequest(_ thread: ThreadShell) -> PendingRuntimeRequestSummary? {
+    guard let request = thread.pendingRuntimeRequest else { return nil }
+    switch request.kind.known {
+    case .command, .fileRead, .fileChange, .permission, .mcpElicitation, .userInput, .authRefresh:
+      return request
+    case .dynamicToolCall, nil:
+      return nil
+    }
+  }
+
+  /// Only the executing copy can raise a usage stop. A newer stop can reopen
+  /// a resolved thread, just as in the desktop's classifyProjectActions.
+  static func usageLimitStop(_ thread: ThreadShell, environmentId: String) -> Bool {
+    guard thread.status == .failed, thread.lastErrorClass == .usageLimit,
+          thread.executionState != .fenced,
+          thread.executionMachineId == nil || thread.executionMachineId == environmentId,
+          !reportsToParentAgent(thread) else { return false }
+    guard thread.isSettled else { return true }
+    guard let settled = thread.settledAt, let stopped = thread.latestRunCompletedAt else { return false }
+    return stopped > settled
+  }
+
+  /// A carried decision counts while the thread is quiet.
   static func needsReply(_ thread: ThreadShell) -> Bool {
     var reasons = Reasons()
     return needsReply(thread, &reasons)
   }
 
   private static func needsReply(_ thread: ThreadShell, _ reasons: inout Reasons) -> Bool {
-    guard !thread.isSettled, thread.pendingRuntimeRequest == nil, !isActive(thread),
+    guard !thread.isSettled, personRequest(thread) == nil, !isActive(thread),
           let blocker = thread.reportedBlocker?.trimmingCharacters(in: .whitespacesAndNewlines), !blocker.isEmpty
     else { return false }
     return !reportsToParentAgent(thread) && reasons(blocker) == nil
@@ -123,7 +146,7 @@ enum ThreadAttention {
   /// - Parameter needsReply: `needsReply(thread)` when the caller has it;
   ///   nil reads it here, only when the thread has background work.
   private static func dependencyWait(_ thread: ThreadShell, needsReply known: Bool?, _ reasons: inout Reasons) -> String? {
-    // A failed run waits on nothing; here it needs the person, whatever its last report said.
+    // A failed run no longer waits on a dependency.
     if thread.isSettled || thread.archivedAt != nil || thread.status == .failed { return nil }
     if !thread.pendingBackgroundTasks.isEmpty, let background = backgroundWait(thread, needsReply: known ?? needsReply(thread, &reasons)) { return background }
     if thread.isSubagent, [ThreadStatus.completed, .cancelled, .failed, .interrupted].contains(thread.status) { return nil }

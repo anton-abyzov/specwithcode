@@ -119,9 +119,9 @@ struct LogicTests {
       thread("idle-new", .idle, minutesAgo: 5),
       thread("done", .idle, minutesAgo: 3, resolved: true),
     ])
-    #expect(groups.needsYou.map(\.ref.threadId) == ["needs", "failed"])
+    #expect(groups.needsYou.map(\.ref.threadId) == ["needs"])
     #expect(groups.working.map(\.ref.threadId) == ["working"])
-    #expect(groups.idle.map(\.ref.threadId) == ["idle-pinned", "idle-new", "idle-old"])
+    #expect(groups.idle.map(\.ref.threadId) == ["idle-pinned", "idle-new", "failed", "idle-old"])
     #expect(groups.resolved.map(\.ref.threadId) == ["done"])
     #expect(!groups.isEmpty)
     #expect(ThreadGroups([]).isEmpty)

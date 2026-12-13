@@ -26,7 +26,19 @@ import SWCSync
     let label: String?
   }
   struct Title: Decodable { let title: String; let markup: Bool }
+  struct AttentionCase: Decodable {
+    let name: String
+    let status: String
+    let error: String?
+    let held: Int?
+    let blocker: String?
+    let plan: Bool?
+    let resolved: Bool?
+    let fenced: Bool?
+    let group: String
+  }
   struct File: Decodable {
+    let attention: [AttentionCase]
     let environmentId: String
     let projectId: String
     let providers: [Provider]
@@ -104,6 +116,21 @@ import SWCSync
       // A quiet thread on one machine: its title and who runs it, nothing more.
       #expect(ProjectOverviewView.note(row, showsMachine: false) == nil, "\(thread.name)")
     }
+  }
+
+  @Test(arguments: ThreadListCasesTests.file.attention)
+  func groupsAttentionAsTheDesktopDoes(_ input: AttentionCase) throws {
+    let base = try #require(Self.file.threads.first { $0.id == "thr_login" })
+    var thread = try Self.shell(base)
+    thread.status = ThreadStatus(rawValue: input.status)
+    thread.lastErrorClass = input.error.map { ProviderFailureClass(rawValue: $0) }
+    thread.heldQueuedCount = input.held
+    thread.reportedBlocker = input.blocker
+    thread.hasActionableProposedPlan = input.plan ?? false
+    if input.resolved == true { thread.settledOverride = .settled }
+    thread.executionState = input.fenced == true ? .fenced : .running
+    let row = ShellSummaries.threadSummary(thread, environmentId: Self.file.environmentId, projectTitle: nil, machineLabel: "Mac", machineOnline: true)
+    #expect(Self.group(of: thread.id, in: ThreadGroups([row])) == input.group, "\(input.name)")
   }
 
   @Test func neverPrintsHarnessMarkupAsATitle() {

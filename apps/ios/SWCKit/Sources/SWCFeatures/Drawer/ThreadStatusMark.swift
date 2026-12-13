@@ -62,7 +62,7 @@ struct ThreadStatusMark: View {
     switch thread.activity {
     case .needsYou: return .needsYou
     case .working: return .working
-    case .failed: return .failed
+    case .failed: return thread.waitsOnUser ? .needsYou : .failed
     case .idle:
       if thread.waitsOnUser { return .needsYou }
       if thread.waitReason != nil { return .working }
