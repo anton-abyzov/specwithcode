@@ -100,7 +100,7 @@ import SWCSync
     return named.first { $0.1.contains { $0.ref.threadId == id } }?.0
   }
 
-  @Test func listsGroupsAndLabelsEachThreadAsTheDesktopDoes() throws {
+  @MainActor @Test func listsGroupsAndLabelsEachThreadAsTheDesktopDoes() throws {
     let file = Self.file
     let shells = try file.threads.map(Self.shell)
     let coordinatorIds: Set<String> = ["project-coordinator:\(file.projectId)"]
@@ -118,7 +118,7 @@ import SWCSync
     }
   }
 
-  @Test(arguments: ThreadListCasesTests.file.attention)
+  @MainActor @Test(arguments: ThreadListCasesTests.file.attention)
   func groupsAttentionAsTheDesktopDoes(_ input: AttentionCase) throws {
     let base = try #require(Self.file.threads.first { $0.id == "thr_login" })
     var thread = try Self.shell(base)
@@ -131,6 +131,15 @@ import SWCSync
     thread.executionState = input.fenced == true ? .fenced : .running
     let row = ShellSummaries.threadSummary(thread, environmentId: Self.file.environmentId, projectTitle: nil, machineLabel: "Mac", machineOnline: true)
     #expect(Self.group(of: thread.id, in: ThreadGroups([row])) == input.group, "\(input.name)")
+    let needsYou = input.group == "Needs you"
+    #expect(row.needsAttention == needsYou)
+    #expect((ThreadStatusMark.state(of: row) == .needsYou) == needsYou)
+    #expect(ProjectOverviewView.spoken(row).hasPrefix("Needs you,") == needsYou)
+    #expect(RecentThreadGlyph.spoken(row).hasPrefix("Needs you,") == needsYou)
+    if needsYou {
+      #expect(ProjectOverviewView.note(row, showsMachine: false) == row.preview)
+      #expect(RecentThreadGlyph.symbol(for: row) == "hand.raised")
+    }
   }
 
   @Test func neverPrintsHarnessMarkupAsATitle() {

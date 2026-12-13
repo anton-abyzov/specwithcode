@@ -30,6 +30,31 @@ import SWCWire
     #expect(ShellSummaries.activity(thread) == .idle)
   }
 
+  @Test func onlyFreshRequestsReopenResolvedRows() throws {
+    var thread = try TestData.thread()
+    let at = Date(timeIntervalSince1970: 20)
+    thread.settledOverride = .settled
+    thread.settledAt = at
+    func row() -> ThreadSummary {
+      ShellSummaries.threadSummary(thread, environmentId: "env", projectTitle: nil, machineLabel: "Mac", machineOnline: true)
+    }
+    thread.pendingRuntimeRequest = PendingRuntimeRequestSummary(id: "old", kind: .userInput, createdAt: at)
+    #expect(row().isResolved)
+    #expect(!row().needsAttention)
+    thread.pendingRuntimeRequest = PendingRuntimeRequestSummary(id: "new", kind: .userInput, createdAt: at.addingTimeInterval(1))
+    #expect(!row().isResolved)
+    #expect(row().needsAttention)
+    // A server update may restore a card long after the question was asked.
+    let json = #"{"id":"update-reopen:1","kind":"user_input","createdAt":"1970-01-01T00:00:31.000Z","reopenedFromAskedAt":"1970-01-01T00:00:10.000Z"}"#
+    thread.pendingRuntimeRequest = try WireCoding.decoder.decode(PendingRuntimeRequestSummary.self, from: Data(json.utf8))
+    #expect(thread.pendingRuntimeRequest?.reopenedFromAskedAt == Date(timeIntervalSince1970: 10))
+    #expect(!row().needsAttention)
+    thread.pendingRuntimeRequest?.reopenedFromAskedAt = nil
+    #expect(!row().needsAttention)
+    thread.pendingRuntimeRequest?.reopenedFromAskedAt = at.addingTimeInterval(1)
+    #expect(row().needsAttention)
+  }
+
   @Test func aToolCallIsNotAnApprovalAndDoesNotHideAPlan() throws {
     var thread = try TestData.thread()
     thread.pendingRuntimeRequest = PendingRuntimeRequestSummary(id: "call", kind: .dynamicToolCall, createdAt: Date())
@@ -48,6 +73,8 @@ import SWCWire
       ShellSummaries.threadSummary(thread, environmentId: machine, projectTitle: nil, machineLabel: machine, machineOnline: true)
     }
     #expect(!row("elsewhere").waitsOnUser)
+    thread.lastError = "   "
+    #expect(row("here").preview == "Usage limit reached")
     thread.settledOverride = .settled
     thread.settledAt = Date(timeIntervalSince1970: 20)
     thread.latestRunCompletedAt = Date(timeIntervalSince1970: 10)

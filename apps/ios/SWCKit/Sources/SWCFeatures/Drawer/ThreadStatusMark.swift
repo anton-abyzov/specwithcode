@@ -59,12 +59,11 @@ struct ThreadStatusMark: View {
     // One still on its first attempt shows the saved state until it answers.
     if thread.showsMachineOffline { return .offline }
     if thread.isUnknown { return .unknown }
-    switch thread.activity {
+    switch thread.displayActivity {
     case .needsYou: return .needsYou
     case .working: return .working
-    case .failed: return thread.waitsOnUser ? .needsYou : .failed
+    case .failed: return .failed
     case .idle:
-      if thread.waitsOnUser { return .needsYou }
       if thread.waitReason != nil { return .working }
       return thread.isDone ? .done : .idle
     }

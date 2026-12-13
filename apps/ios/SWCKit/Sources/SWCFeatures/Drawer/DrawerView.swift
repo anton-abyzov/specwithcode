@@ -438,8 +438,8 @@ struct RecentThreadGlyph: View {
 
   var body: some View {
     HStack(spacing: WeaveSpacing.s2) {
-      if thread.isUnread, thread.activity == .idle || thread.isUnknown { UnreadDot() }
-      switch thread.isUnknown ? .idle : thread.activity {
+      if thread.isUnread, thread.displayActivity == .idle { UnreadDot() }
+      switch thread.displayActivity {
       case .needsYou where thread.asksForAccess:
         Image(systemName: "hand.raised")
           .font(.system(size: 14, weight: .medium))
@@ -459,7 +459,7 @@ struct RecentThreadGlyph: View {
 
   static func symbol(for thread: ThreadSummary) -> String {
     if thread.isUnknown { return "questionmark.circle" }
-    return switch thread.activity {
+    return switch thread.displayActivity {
     case .needsYou: "hand.raised"
     case .working: "ellipsis.bubble"
     case .failed: "exclamationmark.bubble"
@@ -468,11 +468,11 @@ struct RecentThreadGlyph: View {
   }
 
   static func tint(for thread: ThreadSummary) -> Color? {
-    thread.activity == .idle || thread.isUnknown ? Color.weave.muted : Color.weave.ink
+    thread.displayActivity == .idle ? Color.weave.muted : Color.weave.ink
   }
 
   static func spoken(_ thread: ThreadSummary) -> String {
-    var parts = [thread.isUnknown ? "Unknown" : thread.activity.label]
+    var parts = [thread.isResolved ? "Resolved" : thread.isUnknown ? "Unknown" : thread.displayActivity.label]
     if let wait = thread.accessWaitLine { parts.append(wait) }
     parts.append(ProjectOverviewView.spokenPlacement(thread.placement))
     if let project = thread.projectTitle { parts.append(project) }

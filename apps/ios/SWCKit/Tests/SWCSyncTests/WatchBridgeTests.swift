@@ -35,6 +35,21 @@ import SWCWatchCore
     #expect(snapshot.emptyReason == nil)
   }
 
+  @Test func unavailableRowsDoNotAskForAttentionOnWatch() async {
+    let (model, bridge, _) = await make()
+    func row(_ id: String, online: Bool) -> ThreadSummary {
+      ThreadSummary(ref: ThreadRef(environmentId: "home", threadId: id), title: id,
+                    activity: .needsYou, updatedAt: Date(), machineLabel: "Mac", machineOnline: online)
+    }
+    var unknown = row("unknown", online: true)
+    unknown.placement = ThreadPlacement(owner: "Mac", unknown: .init(machine: "Mac", lastSeenAt: Date()))
+    model.recentThreads = [row("offline", online: false), unknown, row("live", online: true)]
+    model.threadsByProject = [:]
+    let snapshot = bridge.snapshot()
+    #expect(snapshot.needsYou.map(\.target.itemId) == ["live"])
+    #expect(snapshot.recent.allSatisfy { !$0.needsYou })
+  }
+
   @Test func oneCurrentRowPerThreadAndSearchBeyondTheHomeLimit() async throws {
     let (model, bridge, _) = await make()
     let now = Date()

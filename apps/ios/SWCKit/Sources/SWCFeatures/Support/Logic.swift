@@ -53,9 +53,8 @@ nonisolated struct ThreadGroups: Equatable {
       else if thread.isUnknown {
         if thread.isResolved { resolved.append(thread) } else { idle.append(thread) }
       }
-      else if thread.activity == .needsYou { needsYou.append(thread) }
+      else if thread.needsAttention { needsYou.append(thread) }
       else if thread.activity == .working { working.append(thread) }
-      else if thread.waitsOnUser { needsYou.append(thread) }
       else if thread.isResolved { resolved.append(thread) }
       else if thread.waitReason != nil { working.append(thread) }
       // Ordinary failures keep their error and retry action in Idle.

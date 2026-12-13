@@ -2,6 +2,20 @@ import Foundation
 import Synchronization
 import SWCWire
 
+extension ThreadSummary {
+  /// The same attention rule for lists, counts, toolbar buttons and Watch rows.
+  public var needsAttention: Bool {
+    !isResolved && !showsMachineOffline && !isUnknown &&
+      (activity == .needsYou || (activity != .working && waitsOnUser))
+  }
+
+  /// An actionable decision takes precedence over an underlying error in a row.
+  public var displayActivity: ThreadActivity {
+    if isResolved || showsMachineOffline || isUnknown { return .idle }
+    return needsAttention ? .needsYou : activity
+  }
+}
+
 /// "1 needs you", "2 need you": the one way a count of attention is said.
 public func needsYouLabel(_ count: Int) -> String {
   "\(count) \(count == 1 ? "needs" : "need") you"
@@ -93,6 +107,11 @@ enum ThreadAttention {
   /// The same requests the desktop's threadAwaitingPerson leaves to the reader.
   static func personRequest(_ thread: ThreadShell) -> PendingRuntimeRequestSummary? {
     guard let request = thread.pendingRuntimeRequest else { return nil }
+    if thread.isSettled {
+      // Restoring a question after an update does not make it a new one.
+      let asked = request.id.hasPrefix("update-reopen") ? request.reopenedFromAskedAt : request.createdAt
+      guard let settled = thread.settledAt, let asked, asked > settled else { return nil }
+    }
     switch request.kind.known {
     case .command, .fileRead, .fileChange, .permission, .mcpElicitation, .userInput, .authRefresh:
       return request

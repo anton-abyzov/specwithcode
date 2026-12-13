@@ -600,7 +600,8 @@ public enum ShellSummaries {
       if let work = thread.activeWork { return work.phrase }
     case .failed:
       if attention.needsReply { return "Reply needed" }
-      if let error = thread.lastError, !error.isEmpty { return oneLine(error) }
+      if let error = thread.lastError.map({ oneLine($0) }), !error.isEmpty { return error }
+      if thread.lastErrorClass == .usageLimit { return "Usage limit reached" }
     case .idle:
       if attention.needsReply { return "Reply needed" }
       if (thread.heldQueuedCount ?? 0) > 0 { return "Queue held" }
@@ -626,7 +627,7 @@ public enum ShellSummaries {
       updatedAt: thread.updatedAt,
       workStartedAt: working ? (thread.activityRunStartedAt ?? thread.latestRunStartedAt) : nil,
       isPinned: thread.isPinned,
-      isResolved: thread.isSettled && !limitStop,
+      isResolved: thread.isSettled && activity != .needsYou && !limitStop,
       isUnread: thread.isUnread,
       machineLabel: machineLabel,
       machineOnline: machineOnline,
@@ -639,7 +640,7 @@ public enum ShellSummaries {
     if activity == .working, attention.dependencyWait == nil { summary.stepStartedAt = thread.activeWork?.startedAt }
     summary.isDone = thread.status == .completed
     summary.waitReason = attention.dependencyWait
-    summary.asksForAccess = thread.pendingRuntimeRequest?.isAccessRequest == true
+    summary.asksForAccess = ThreadAttention.personRequest(thread)?.isAccessRequest == true
     summary.traits = traits(thread.modelSelection, providers: providers)
     summary.modelChoices = ModelChoice.available(providers: providers, current: thread.modelSelection)
     summary.modelSelection = thread.modelSelection
