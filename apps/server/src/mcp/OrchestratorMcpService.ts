@@ -261,6 +261,8 @@ export interface WorkerRoutingOptions {
 }
 
 interface ResolvedTarget {
+  /** The caller's top-level effort resolved to the separate Ultracode switch. */
+  readonly ultracodeFromEffort?: boolean;
   readonly modelSelection: ModelSelection;
   /** The model an inheriting worker stands in for, because its parent stands in for it. */
   readonly launchFallbackFrom?: ModelSelection | null;
@@ -2311,6 +2313,7 @@ const make = Effect.gen(function* () {
       const sameModelAsParent =
         instanceId === inheritedSelection.instanceId && model === inheritedSelection.model;
       let options = requestedOptions;
+      let ultracodeFromEffort = false;
       const requestedEffort = input.target?.effort;
       if (requestedEffort !== undefined) {
         const resolved = resolveEffort(requestedEffort, descriptors);
@@ -2320,6 +2323,7 @@ const make = Effect.gen(function* () {
             `Model ${model} on provider ${instanceId} cannot run at effort "${requestedEffort}": ${resolved.message}`,
           );
         }
+        ultracodeFromEffort = resolved.ultracode === true;
         // The effort the caller names wins over an inherited or default value.
         options = withEffortSelection(
           requestedOptions ?? (sameModelAsParent ? inheritedSelection.options : undefined),
@@ -2345,6 +2349,7 @@ const make = Effect.gen(function* () {
           : { instanceId, model, ...(options === undefined ? {} : { options }) };
       return {
         modelSelection: fitCodexSpeed(selection, input.providers),
+        ...(ultracodeFromEffort ? { ultracodeFromEffort } : {}),
         ...(parentStandsInFor === null ? {} : { launchFallbackFrom: parentStandsInFor }),
       };
     });
@@ -2568,6 +2573,7 @@ const make = Effect.gen(function* () {
           input.baseline.modelSelection,
           tracks &&
             input.appPicked &&
+            !input.baseline.ultracodeFromEffort &&
             !input.requested?.options?.some(
               (option) =>
                 option.id === "ultracode" ||
