@@ -161,7 +161,11 @@ function cellFor(
   const row = availability.row;
   if (row && row.providers.length > 0) {
     const versions = [
-      ...new Set(row.providers.map((presence) => presence.fileVersion).filter(Boolean)),
+      ...new Set(
+        row.providers
+          .map((presence) => presence.pluginVersion ?? presence.fileVersion)
+          .filter(Boolean),
+      ),
     ];
     const version = versions.length === 1 ? versions[0]! : (row.lock?.version ?? null);
     const single = versions.length <= 1 ? version : versions.join(" / ");

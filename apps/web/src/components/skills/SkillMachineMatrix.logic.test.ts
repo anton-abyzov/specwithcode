@@ -63,6 +63,14 @@ const cellsOf = (matrix: ReturnType<typeof buildSkillMatrix>, name: string) =>
   matrix.rows.find((entry) => entry.name === name)?.cells.map((cell) => cell.kind);
 
 describe("buildSkillMatrix", () => {
+  it("displays plugin versions when the file has no version", () => {
+    const plugin = row("plugin", {}, { pluginVersion: "2.1.0" });
+    const matrix = buildSkillMatrix([
+      machine("desk", { current: true, snapshot: snapshot([plugin]) }),
+    ]);
+    expect(matrix.rows[0]?.cells[0]).toMatchObject({ kind: "installed", version: "2.1.0" });
+  });
+
   it("includes lower-priority scopes without counting another installation", () => {
     const notes = row(
       "notes",

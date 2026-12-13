@@ -50,7 +50,8 @@ function RemoteMachineRead({
     userLevel,
   });
   const linked = projectId !== null;
-  const { error, isPending, isSuccess, data } = query;
+  const { isPending, isSuccess, data } = query;
+  const error = query.error ?? (query.isFailure ? "Connection interrupted" : null);
   useEffect(() => {
     onRead(machine.id, {
       linked,

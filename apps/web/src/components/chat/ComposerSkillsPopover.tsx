@@ -31,6 +31,7 @@ import {
   buildComposerSkillGroups,
   composerSkillCatalog,
   collectSessionSkillUses,
+  composerInventoryRead,
   COMPOSER_SKILLS_SEARCH_THRESHOLD,
   composerSkillsDiscoveryError,
   composerSkillsFailureReason,
@@ -210,8 +211,12 @@ function ComposerSkillsPanel(
         })
       : null,
   );
-  // A failed refresh may still expose the previous successful query data.
-  const snapshot = query.error === null ? query.data : null;
+  const [awaitingSince, setAwaitingSince] = useState<number | null>(null);
+  const { snapshot, snapshotPending, awaitingServer } = composerInventoryRead(
+    query,
+    awaitingSince,
+    props.projectId !== null,
+  );
   useEffect(() => {
     props.onSnapshot(snapshot ?? null);
   }, [snapshot, props.onSnapshot]);
@@ -247,16 +252,15 @@ function ComposerSkillsPanel(
   const [refreshing, setRefreshing] = useState(false);
   // A repeat Rescan revalidates a key that already has data, which the query
   // may not report as pending; stay busy until an answer newer than the click.
-  const [awaitingSince, setAwaitingSince] = useState<number | null>(null);
-  const awaitingServer =
-    awaitingSince !== null && query.error === null && query.dataUpdatedAt < awaitingSince;
+  useEffect(() => {
+    if (query.isFailure) setAwaitingSince(null);
+  }, [query.isFailure]);
   const failureReason = composerSkillsFailureReason(query.failure);
 
   const instanceId = props.provider?.instanceId ?? null;
   const agent = props.provider?.displayName ?? "Agent";
   const uses = props.uses ?? EMPTY_USES;
-  // No project, or a failed read: the inventory will not answer, so nothing is "checking".
-  const snapshotPending = props.projectId !== null && query.error === null;
+
   // Search every skill first; the page is cut from what matched.
   const allGroups = useMemo(
     () =>
@@ -352,7 +356,7 @@ function ComposerSkillsPanel(
           {` · ${enabled} enabled${total > enabled ? ` · ${total - enabled} off` : ""}`}
           {usedCount > 0 ? ` · ${usedCount} used` : ""}
         </div>
-        {total > 0 ? (
+        {sourceLine ? (
           <div
             className="text-2xs text-muted-foreground text-pretty"
             data-testid="composer-skills-source"
