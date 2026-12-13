@@ -101,6 +101,25 @@ async function partText(bytes: Uint8Array, name: string): Promise<string | null>
 }
 
 describe("docx writer", () => {
+  it("reuses list definitions across saves and keeps foreign numbering intact", async () => {
+    const zip = await JSZip.loadAsync(await buildDocx(SAMPLE));
+    const part = "word/numbering.xml";
+    const foreign = (await zip.file(part)!.async("string")).replace(/<!--persi-lists .*?-->/, "");
+    zip.file(part, foreign);
+    let base = await buildDocx(SAMPLE, { base: await zip.generateAsync({ type: "uint8array" }) });
+    const first = await partText(base, part);
+    expect(first).toContain('<w:num w:numId="1">');
+    for (let i = 0; i < 3; i++) base = await buildDocx(SAMPLE, { base });
+    expect(await partText(base, part)).toBe(first);
+    const more = {
+      blocks: [...SAMPLE.blocks, ...SAMPLE.blocks.filter((block) => block.type === "list")],
+    };
+    const grown = await partText(await buildDocx(more, { base }), part);
+    expect(grown?.match(/<w:abstractNum /g)).toEqual(first?.match(/<w:abstractNum /g));
+    expect(grown?.match(/<w:num /g)).toHaveLength(first!.match(/<w:num /g)!.length + 1);
+    expect(withoutAssets((await openDocxForEditing(base)).document)).toEqual(SAMPLE);
+  });
+
   it("round-trips the editor model: model -> docx -> model", async () => {
     const bytes = await buildDocx(SAMPLE, { title: "Quarterly plan" });
     const reopened = await openDocxForEditing(bytes);

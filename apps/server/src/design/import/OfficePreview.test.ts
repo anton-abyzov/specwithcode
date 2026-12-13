@@ -382,7 +382,7 @@ describe("xlsx workbook preview", () => {
         `<?xml version="1.0" encoding="UTF-8"?>
 <workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
   <workbookPr date1904="1"/>
-  <sheets><sheet name="Edge" sheetId="1" r:id="rId1"/></sheets>
+  <sheets><sheet name="Edge" state="veryHidden" sheetId="1" r:id="rId1"/></sheets>
 </workbook>`,
       ],
       [
@@ -414,6 +414,7 @@ describe("xlsx workbook preview", () => {
     <row r="1">
       <c r="A1" t="inlineStr"><is><t>=notAFormula</t></is></c>
       <c r="B1" s="1"><v>0</v></c>
+      <c r="C1" s="1"><v>365.9999</v></c>
       <c r="AAA1"><v>99</v></c>
     </row>
     <row r="2">
@@ -432,6 +433,10 @@ describe("xlsx workbook preview", () => {
     const tab = parsed.document.tabs[0]!;
     expect(tab.cells.A1).toBe("'=notAFormula");
     expect(tab.cells.B1).toBe("1904-01-01");
+    expect(tab.cells.C1).toBe("1905-01-01 00:00");
+    expect(result.unsupportedFeatures).toEqual(
+      expect.arrayContaining(["1904 date system", "Hidden sheets", "Date cells (saved as text)"]),
+    );
     expect(tab.cells.AAA1).toBeUndefined();
     expect(tab.cells.A2).toBe("kept-after-out-of-grid");
   });

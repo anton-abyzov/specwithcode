@@ -41,6 +41,8 @@ export type SheetSaveHandler = (
  */
 export function useSheetDraft(props: {
   readonly text: string;
+  /** The workbook changed on disk after a rejected save, even if its sheet JSON did not. */
+  readonly workbookRefreshed?: boolean | undefined;
   readonly onSave?: SheetSaveHandler | undefined;
   readonly onReload?: (() => void | Promise<void>) | undefined;
   /** Message shown when a write fails. */
@@ -69,6 +71,8 @@ export function useSheetDraft(props: {
     incomingRevision !== draft.savedRevision &&
     !draft.own.includes(incomingRevision);
   const hasExternalConflict = draft !== undefined && (serverConflict || textConflict);
+  const waitingForRevision =
+    incomingRevision === draft?.baseRevision && !(serverConflict && props.workbookRefreshed);
   const document = parsed.ok ? (draft !== undefined ? draft.document : parsed.document) : null;
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -116,9 +120,9 @@ export function useSheetDraft(props: {
     }
     if (options?.force) {
       // "Keep my edits" never joins a queue, and never sends an unfenced
-      // overwrite: it waits until a newer revision has arrived in props.text.
+      // overwrite: it waits until a newer file revision has arrived.
       if (!idle) return Promise.resolve(false);
-      if (incomingRevision === queue.base) {
+      if (waitingForRevision) {
         setSaveError(tx("Waiting for the latest revision before overwriting."));
         void props.onReload?.();
         return Promise.resolve(false);
@@ -228,6 +232,7 @@ export function useSheetDraft(props: {
     draft,
     incomingRevision,
     hasExternalConflict,
+    waitingForRevision,
     saving,
     saveError,
     setSaveError,

@@ -56,7 +56,11 @@ export function HostWorkbookEditor(props: {
   // The sheet on screen and the file revision a save is checked against. A
   // re-read of a file this view wrote keeps the text it sent, so the editor
   // does not mistake its own save for a change from elsewhere.
-  const [shown, setShown] = useState({ text: props.preview.sheetJson, revision: props.preview.revision });
+  const [shown, setShown] = useState({
+    text: props.preview.sheetJson,
+    revision: props.preview.revision,
+  });
+  const [rejectedRevision, setRejectedRevision] = useState<string>();
   const [seenPreview, setSeenPreview] = useState(props.preview.revision);
   const [written, setWritten] = useState<ReadonlyArray<string>>([]);
   if (props.preview.revision !== seenPreview) {
@@ -73,7 +77,10 @@ export function HostWorkbookEditor(props: {
   }, [shown.revision]);
 
   const editable =
-    capabilities?.officeWorkbookEdit === true && canWrite && canSave && (lossy.length === 0 || acceptedLoss);
+    capabilities?.officeWorkbookEdit === true &&
+    canWrite &&
+    canSave &&
+    (lossy.length === 0 || acceptedLoss);
 
   const save = async (contents: string): Promise<boolean | "conflict"> => {
     const expectedRevision = revision.current;
@@ -85,6 +92,7 @@ export function HostWorkbookEditor(props: {
     if (result._tag !== "Success") {
       const error = squashAtomCommandFailure(result) as Partial<DesignError> | null;
       if (error?._tag === "DesignError" && error.code === "conflict") {
+        setRejectedRevision(expectedRevision);
         props.onReload();
         return "conflict";
       }
@@ -100,6 +108,7 @@ export function HostWorkbookEditor(props: {
       );
       return false;
     }
+    setRejectedRevision(undefined);
     setWritten((current) => [...current.slice(-19), result.value.revision]);
     revision.current = result.value.revision;
     setShown({ text: contents, revision: result.value.revision });
@@ -114,7 +123,9 @@ export function HostWorkbookEditor(props: {
       status = (
         <>
           <span>
-            {tx("Saving here rewrites the file without: {features}.", { features: lossy.join(", ") })}
+            {tx("Saving here rewrites the file without: {features}.", {
+              features: lossy.join(", "),
+            })}
           </span>
           <Button
             type="button"
@@ -134,7 +145,11 @@ export function HostWorkbookEditor(props: {
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col" data-xlsx-preview={props.name} data-xlsx-editable={editable || undefined}>
+    <div
+      className="flex min-h-0 flex-1 flex-col"
+      data-xlsx-preview={props.name}
+      data-xlsx-editable={editable || undefined}
+    >
       <div
         className="flex shrink-0 items-center border-b bg-muted/30 px-4 py-1.5 text-muted-foreground text-xs"
         role="status"
@@ -144,6 +159,11 @@ export function HostWorkbookEditor(props: {
       <div className="min-h-0 flex-1">
         <SheetView
           text={shown.text}
+          workbookRefreshed={
+            shown.revision !== undefined &&
+            rejectedRevision !== undefined &&
+            shown.revision !== rejectedRevision
+          }
           mode={props.mode}
           onReload={props.onReload}
           onSave={editable ? save : undefined}
