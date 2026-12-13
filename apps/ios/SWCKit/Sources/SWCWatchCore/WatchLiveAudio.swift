@@ -16,7 +16,10 @@ public struct WatchLiveTrace: Codable, Sendable {
   public init() {}
   public mutating func add(_ kind: Kind, _ value: Int, at ms: Int) {
     // Keep the initial build, route and processing mode alongside recent history.
-    if events.count >= 192 { events.remove(at: 6) }
+    if events.count >= 192 {
+      let index = events.firstIndex { ![.build, .check, .processing, .route].contains($0.kind) }
+      events.remove(at: index ?? 0)
+    }
     events.append(Event(ms: ms, kind: kind, value: value))
   }
   public static func milliseconds(_ duration: Duration) -> Int {
@@ -50,6 +53,7 @@ public final class WatchBufferedPlayback: LivePlayback {
       // A short tail cannot wait forever for another packet.
       timer = Task { [weak self, target] in
         do { try await Task.sleep(for: .milliseconds(target)) } catch { return }
+        guard !Task.isCancelled else { return }
         self?.drain()
       }
     }

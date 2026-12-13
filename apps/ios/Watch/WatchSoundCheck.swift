@@ -59,7 +59,8 @@ struct WatchSoundCheck: View {
       let code: Int = value == .active ? 1 : (value == .background ? 0 : 2)
       trace?.add(.scene, code)
     }
-    .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification).receive(on: DispatchQueue.main)) { _ in
+    .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification).receive(on: DispatchQueue.main)) { note in
+      guard note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt == AVAudioSession.InterruptionType.began.rawValue else { return }
       finish("Audio interrupted.")
     }
   }
@@ -68,6 +69,7 @@ struct WatchSoundCheck: View {
     guard job != nil else { return }
     job?.cancel()
     job = nil
+    player?.onStopped = nil
     player?.stop()
     player = nil
     trace?.finish()
@@ -82,6 +84,10 @@ struct WatchSoundCheck: View {
     trace = recorder
     let audio = EngineLiveAudio()
     player = audio
+    audio.onStopped = { [weak audio] message in
+      guard let audio, player === audio else { return }
+      finish(message)
+    }
     do {
       let session = AVAudioSession.sharedInstance()
       try session.setCategory(.playback)

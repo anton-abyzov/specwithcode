@@ -868,3 +868,36 @@ extension WatchLiveRelayTests {
     relay.end()
   }
 }
+
+extension WatchLiveRelayTests {
+  @Test func interruptProbeIsIdempotentAndFinalReasonSurvivesLoss() async throws {
+    let (relay, world) = make()
+    let id = UUID()
+    _ = await relay.handle(.start(id, locale: "en"))
+    let mac = try #require(world.opened.first)
+    let tail = LiveDownlink.audio(pcm: Data([1, 0]))
+    mac.onMessage?(tail)
+    mac.onMessage?(.ended(reason: "sessionLimit"))
+    _ = await relay.handle(.exchange(id, []), number: 0)
+    guard case let .messages(audio) = await relay.handle(.exchange(id, []), number: 0) else {
+      Issue.record("missing tail"); return
+    }
+    #expect(audio == [tail])
+    _ = await relay.handle(.exchange(id, []), number: 1)
+    #expect(!relay.isActive)
+    guard case let .messages(reason) = await relay.handle(.exchange(id, []), number: 1) else {
+      Issue.record("missing reason"); return
+    }
+    #expect(reason == [.ended(reason: "sessionLimit")])
+    _ = await relay.handle(.end(id))
+    #expect(failed(await relay.handle(.exchange(id, []), number: 1)) == .unreachable)
+    let fresh = UUID()
+    _ = await relay.handle(.start(fresh, locale: "en"))
+    _ = await relay.handle(.exchange(fresh, [.interrupt, .audio(seq: 1, pcm: Data([0, 0]))]), number: 0)
+    guard case .messages = await relay.handle(.exchange(fresh, [.interrupt]), number: 0) else {
+      Issue.record("interrupt probe refused"); return
+    }
+    #expect(world.opened.last?.sent == [.interrupt, .audio(seq: 1, pcm: Data([0, 0]))])
+    relay.end()
+  }
+}

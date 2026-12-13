@@ -93,8 +93,11 @@ public final class WatchLiveRelay {
   private var lockedProblem: LiveUnavailable?
   private var channel: (any LiveRelayChannel)?
   // A new number acknowledges the preceding batch. A lost response
-  // permits only an empty poll with the same number, never another send.
-  private var retained: (number: Int, batch: [LiveDownlink])?
+  // permits an empty poll or the same interrupt, never repeated speech.
+  private var retained: (number: Int, batch: [LiveDownlink], interrupted: Bool)?
+  // Only a terminal control survives teardown. No sound or transcript
+  // survives a change of login, Stop, suspension or a new conversation.
+  private var terminal: (id: UUID, number: Int, event: LiveDownlink, deadline: ContinuousClock.Instant)?
   private var pending: [LiveDownlink] = []
   private var expiry: Task<Void, Never>?
   private var quietUntil = ContinuousClock.now
@@ -152,6 +155,7 @@ public final class WatchLiveRelay {
       // One session at a time, reserved before any wait, so a second start,
       // an end or iOS suspending during a cold wake never opens a stray one.
       guard active == nil, starting == nil else { return refuse(.unreachable, "another session is open") }
+      terminal = nil
       suspended = nil
       lapsed = nil
       handoverRefused = nil
@@ -236,6 +240,10 @@ public final class WatchLiveRelay {
         return refuse(takeSuspended(id) ? .phoneSuspended : problem, timedOut ? "the Mac did not answer in \(startLimit.components.seconds) s" : "the Mac refused or was unreachable")
       }
     case let .exchange(id, messages):
+      if let terminal, terminal.id == id, terminal.number == number,
+         messages.isEmpty || messages == [.interrupt], ContinuousClock.now < terminal.deadline {
+        return .messages([terminal.event])
+      }
       // iOS ended background time under this session: say so, so the watch
       // can start a fresh one rather than report a lost Mac.
       if id == suspended { suspended = nil; return .failed(.phoneSuspended) }
@@ -265,7 +273,7 @@ public final class WatchLiveRelay {
       // Always evaluate lock and grant policy before returning retained audio.
       if let number {
         if let retained, retained.number == number {
-          guard messages.isEmpty else { return .failed(.unreachable) }
+          guard messages.isEmpty || (messages == [.interrupt] && retained.interrupted) else { return .failed(.unreachable) }
           armExpiry(silenceLimit)
           return .messages(retained.batch)
         }
@@ -279,17 +287,24 @@ public final class WatchLiveRelay {
         }
         if handover == id { hold(message) } else { channel?.send(message) }
       }
-      let batch = Array(pending.prefix(6))
+      // Give the final audio its own acknowledgement before teardown.
+      // A missed terminal reply can then be recovered without caching PCM.
+      var batch = Array(pending.prefix(6))
+      if number != nil, let index = batch.firstIndex(where: { if case .ended = $0 { true } else { false } }), index > 0 {
+        batch.removeSubrange(index...)
+      }
       pending.removeFirst(batch.count)
-      if let number { retained = (number, batch) }
+      if let number { retained = (number, batch, messages.contains(.interrupt)) }
       for event in batch {
         guard case let .ended(reason) = event else { continue }
         lockedProblem = LiveUnavailable.ended(reason)
         end(LiveEndCause(ended: lockedProblem))
+        if let number { terminal = (id, number, event, .now + silenceLimit) }
         break
       }
       return .messages(batch)
     case let .end(id):
+      if terminal?.id == id { terminal = nil }
       if active == id { end(.user) }
       if starting == id { starting = nil }
       return .messages([])
@@ -394,6 +409,7 @@ public final class WatchLiveRelay {
   /// cleanly and tell the watch on its next exchange (1702 T-08). Never
   /// extends background time.
   public func suspend() {
+    terminal = nil
     defer { report() }
     if let id = starting {
       starting = nil
@@ -501,6 +517,7 @@ public final class WatchLiveRelay {
     activeMachine = nil
     handover = nil
     held = []
+    terminal = nil
     retained = nil
     pending.removeAll()
     quietUntil = .now

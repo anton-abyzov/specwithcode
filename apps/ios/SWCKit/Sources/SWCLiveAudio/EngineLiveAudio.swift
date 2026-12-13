@@ -104,13 +104,13 @@ public final class EngineLiveAudio: LiveMicrophone, LivePlayback {
   /// either would leave the screen on "Listening" with nothing running.
   private func watch() {
     watching.append(Self.observe(.AVAudioEngineConfigurationChange, object: engine) { [weak self] in
-      guard let self, self.tapped, !self.engine.isRunning else { return }
+      guard let self, !self.watching.isEmpty, !self.engine.isRunning else { return }
       Self.log.error("audio engine stopped after a configuration change")
       self.onStopped?("The audio route changed and live audio stopped.")
     })
     #if !os(macOS)
     watching.append(Self.observe(AVAudioSession.mediaServicesWereResetNotification, object: nil) { [weak self] in
-      guard let self, self.tapped else { return }
+      guard let self, !self.watching.isEmpty else { return }
       Self.log.error("media services were reset")
       self.onStopped?("The system restarted audio and live audio stopped.")
     })

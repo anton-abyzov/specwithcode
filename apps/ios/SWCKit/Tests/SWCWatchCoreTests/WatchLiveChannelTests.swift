@@ -322,3 +322,31 @@ extension WatchLiveChannelTests {
     #expect(recoveries == 4)
   }
 }
+
+private actor InterruptedPhone {
+  var polls: [[LiveUplink]] = []
+  func exchange(_ packet: WatchLivePacket) async throws -> WatchLiveAnswer {
+    guard case let .exchange(_, frames) = packet else { return .started(.init(sessionId: "interrupt", secondsLeft: 60)) }
+    polls.append(frames)
+    if polls.count == 1 { throw WatchLiveStall.link(domain: "WCErrorDomain", code: 7007) }
+    if polls.count == 2 { return .messages([.audio(pcm: Data([1, 0]))]) }
+    return .messages([.ended(reason: nil)])
+  }
+}
+
+extension WatchLiveChannelTests {
+  @Test func losingAnInterruptRetriesOnlyTheControlAndDiscardsStaleSound() async throws {
+    let phone = InterruptedPhone()
+    let channel = WatchLiveChannel(exchange: phone.exchange)
+    var heard: [LiveDownlink] = []
+    _ = try await channel.open(.init(turnId: "interrupt", surface: .watch)) { heard.append($0) }
+    let frame = LiveUplink.audio(seq: 1, pcm: Data([1, 0]))
+    channel.send(.interrupt)
+    channel.send(frame)
+    let deadline = ContinuousClock.now + .seconds(3)
+    while heard.isEmpty, ContinuousClock.now < deadline { await Task.yield() }
+    #expect(await phone.polls == [[.interrupt, frame], [.interrupt], []])
+    #expect(heard == [.ended(reason: nil)])
+    channel.cancel()
+  }
+}

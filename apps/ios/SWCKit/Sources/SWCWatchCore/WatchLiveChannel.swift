@@ -154,6 +154,10 @@ public final class WatchLiveChannel: LiveRelayChannel {
       // A lost reply says nothing about whether the phone processed the
       // batch. Never resend it or forward speech queued during the outage.
       record?(.lost, Self.code(error))
+      // Repeat only the stop-output control, never speech. Numbered peers
+      // deduplicate it. Discard stale audio even on an older companion.
+      let interrupt = batch.contains(.interrupt)
+      if interrupt { generation += 1 }
       recovering = true
       // An interrupt still in the queue was never sent. Preserve it so
       // later audio from that answer cannot restart after the empty poll.
@@ -170,7 +174,7 @@ public final class WatchLiveChannel: LiveRelayChannel {
         let remaining = deadline - ContinuousClock.now
         guard !closed, remaining > .zero else { break }
         do {
-          let answer = try await bounded(.exchange(id, []), limit: min(remaining, .milliseconds(1500)))
+          let answer = try await bounded(.exchange(id, interrupt ? [.interrupt] : []), limit: min(remaining, .milliseconds(1500)))
           guard !closed, ContinuousClock.now < deadline else { break }
           if case .messages = answer {
             record?(.recovered, 1)
