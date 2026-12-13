@@ -163,7 +163,8 @@ export function useStarOnGitHubNotice(
     for (const listener of openedThreadListeners) listener(threadKey);
     const onOpened = (openedKey: string) => {
       if (openedKey === threadKey) return;
-      visibleNotice.current = null;
+      // Invalidate a pending read, but let this pane check again on focus.
+      if (visibleNotice.current) visibleNotice.current = { ...visibleNotice.current };
       setHeld(null);
     };
     openedThreadListeners.add(onOpened);

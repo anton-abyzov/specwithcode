@@ -298,16 +298,35 @@ describe("useStarOnGitHubNotice", () => {
     expect(isShown()).toBe(false);
   });
 
-  it("ends when another thread opens beside it", async () => {
-    await render();
+  async function openBeside() {
     const beside = createRoot(document.createElement("div"));
     function Beside() {
       useStarOnGitHubNotice(NONE, input({ threadKey: "machine:thread-2" }));
       return null;
     }
     await act(async () => beside.render(<Beside />));
+    return beside;
+  }
+
+  it("ends when another thread opens beside it", async () => {
+    await render();
+    const beside = await openBeside();
     expect(isShown()).toBe(false);
     await act(async () => beside.unmount());
+  });
+
+  it("rechecks an unseen notice on focus after a sibling pane opens", async () => {
+    const pending = await pendingVisibilityRead();
+    const beside = await openBeside();
+    try {
+      await act(async () => pending.resolve(false));
+      expect(mocks.stored).toBe(false);
+      mocks.stored = true;
+      await act(async () => window.dispatchEvent(new Event("focus")));
+      expect(isShown()).toBe(false);
+    } finally {
+      await act(async () => beside.unmount());
+    }
   });
 
   it("stays away after a reload", async () => {
