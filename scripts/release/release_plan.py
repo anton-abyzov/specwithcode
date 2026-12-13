@@ -5,7 +5,7 @@ release-macos.yml runs this first, on a hosted runner, inside the workflow's con
 one run at a time reads the repository and decides. Any number of sessions may dispatch the
 workflow; none of them picks the version:
 
-  no version      release what main holds: the next patch after the highest v1.x.y tag. A run that
+  no version      release what main holds: a patch by default, or one reviewed minor. A run that
                   finds main already released ends green without touching the release Mac. A run
                   that finds the newest release published but not merged finishes that one first.
   version         a deliberate version: refused when it is tagged or not above the highest tag.
@@ -93,6 +93,51 @@ def decide(requested, resume, tags, main_tree, latest_tree, latest_merged, confl
                     f'main is already released as v{latest}; nothing to cut')
     return plan('release', next_patch(latest), False, 'request', latest,
                 f'main has changes since v{latest}')
+
+
+def automatic_plan(result, repo, branch, main_sha, run):
+    """Only a new automatic cut on main can consume a reviewed minor request.
+
+    After scope approval, a separate PR replaces {} with the exact latest tag (without v)
+    in "from" and the full merged commit in "board_sha". No target number is accepted.
+    A newer tag consumes the request, including a patch that won the race. Reapprove
+    against that patch if the minor is still wanted. Read the same snapshot in dry runs.
+    """
+    if branch != 'main' or result['action'] != 'release' or result['mode'] != 'request':
+        return result
+    latest = result['latest']
+
+    def refuse(reason):
+        return plan('refuse', latest=latest, reason=reason)
+
+    try:
+        raw = run('api', '-H', 'Accept: application/vnd.github.raw+json',
+                  f'repos/{repo}/contents/scripts/release/minor-request.json?ref={main_sha}')
+        request = json.loads(raw)
+        if request == {}:
+            return result
+        if (not isinstance(request, dict) or set(request) != {'from', 'board_sha'}
+                or not isinstance(request['from'], str) or not VERSION_RE.fullmatch(request['from'])
+                or not isinstance(request['board_sha'], str)
+                or not re.fullmatch('[0-9a-f]{40}', request['board_sha'])):
+            return refuse('invalid minor request')
+        if key(request['from']) < key(latest):
+            return result
+        if request['from'] != latest:
+            return refuse('minor request does not match the latest tag')
+        anchor = request['board_sha']
+        status = run('api', f'repos/{repo}/compare/{anchor}...{main_sha}', '--jq', '.status').strip()
+        if status not in ('identical', 'ahead'):
+            return refuse('approved board commit is missing from main')
+        patch = result['version']
+        refs = run('api', f'repos/{repo}/git/matching-refs/heads/release/{patch}', '--jq', '.[].ref')
+        if f'refs/heads/release/{patch}' in refs.splitlines():
+            return result
+    except (ValueError, RuntimeError, OSError):
+        return refuse('could not verify the minor request against main')
+    major, minor, _ = key(latest)
+    return plan('release', f'{major}.{minor + 1}.0', False, 'minor', latest,
+                f'approved board commit {anchor} on main since v{latest}')
 
 
 def gh(*args):
@@ -190,7 +235,7 @@ def git(build, *args):
     return done.stdout.strip()
 
 
-def attempt(version, resume, staging_root, trees, url, branch='main', run=git):
+def attempt(version, resume, staging_root, trees, url, branch='main', run=git, minor_base=''):
     """('resume' | 'fresh' | 'refuse', why) for the planned version on this Mac.
 
     A staging folder with release.json is an attempt that did not finish. It is continued when
@@ -201,6 +246,13 @@ def attempt(version, resume, staging_root, trees, url, branch='main', run=git):
     purpose (stop_after) and a candidate that keeps failing unchanged are refused: both need a
     person or session to decide, with resume."""
     stage = pathlib.Path(staging_root) / version
+    if minor_base:
+        # An interrupted patch may exist only on the Mac, before its branch was pushed.
+        if not VERSION_RE.fullmatch(minor_base):
+            return 'refuse', 'invalid minor base'
+        patch = next_patch(minor_base)
+        if (pathlib.Path(staging_root) / patch / 'release.json').exists():
+            return 'refuse', f'previous patch {patch} still has a staged attempt'
     held = stage / HELD
     started = (stage / 'release.json').is_file()
     if resume and not started:
@@ -373,6 +425,7 @@ def main(argv=None):
         facts = gather(args.repo, args.branch, requested)
         result = decide(requested, args.resume, facts['tags'], facts['main_tree'],
                         facts['latest_tree'], facts['latest_merged'], facts['conflict'])
+        result = automatic_plan(result, args.repo, args.branch, facts['main_sha'], gh)
         emit(result, facts['main_sha'])
         return 1 if result['action'] == 'refuse' else 0
     if not VERSION_RE.match(requested):
@@ -382,7 +435,8 @@ def main(argv=None):
         hold(requested, args.after, default_staging(), args.note)
         return 0
     how, why = attempt(requested, args.resume, default_staging(), default_trees(),
-                       f'https://github.com/{args.repo}.git', args.branch)
+                       f'https://github.com/{args.repo}.git', args.branch,
+                       minor_base=os.environ.get('PLAN_MINOR_BASE', ''))
     write_output([('resumed', 'true' if how == 'resume' else 'false')])
     announce(f'Release macOS {requested}: {why}.' if how != 'refuse' else f'Release macOS refused: {why}',
              how == 'refuse')
