@@ -504,6 +504,7 @@ function classifyFailure(error: unknown): FailureKind {
       (message === "fetch failed" || terminatedByTransport || unreadableStack);
     if (
       code === "ERR_ASSERTION" ||
+      code === "ERR_INTERNAL_ASSERTION" ||
       code === "ERR_INVALID_ARG_TYPE" ||
       code === "ERR_INVALID_ARG_VALUE" ||
       code === "ERR_OUT_OF_RANGE" ||
