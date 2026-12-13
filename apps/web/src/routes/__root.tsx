@@ -31,6 +31,7 @@ import { AppSidebarLayout } from "../components/AppSidebarLayout";
 import { CommandPalette } from "../components/CommandPalette";
 import { GuidedTourHost } from "../components/studio/guidedTour/GuidedTour";
 import { ConversationFindBar } from "../components/find/ConversationFindBar";
+import { installConversationSelection } from "../lib/conversationSelection";
 import { ModsHost } from "../mods/ModsHost";
 import { CustomSnoozeDialogHost } from "../components/CustomSnoozeDialog";
 import { ThreadMoveDialogHost } from "../components/ThreadMoveDialog";
@@ -208,6 +209,7 @@ function RootRouteNotFoundView() {
 }
 
 function RootRouteView() {
+  useEffect(() => installConversationSelection(document), []);
   useEffect(() => installDesktopPasteAsText(window.desktopBridge, window), []);
   const pathname = useLocation({ select: (location) => location.pathname });
   const { authGateState } = Route.useRouteContext();
