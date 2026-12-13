@@ -254,7 +254,18 @@ const requireAppAccess = (
     if (missing.length === 0) return names;
 
     const subjects: Array<AccessRequestSubject> = [];
-    for (const name of missing) subjects.push(yield* AccessGate.appSubject(name));
+    for (const name of missing) {
+      const subject = yield* AccessGate.appSubject(name);
+      // A bundle filename can resolve to a different localized name from the
+      // window owner. Do not ask for one app and dispatch to the other.
+      if (action.kind !== "open" && subject.key !== AccessGate.appGrantKey(name)) {
+        return yield* new ComputerUseToolError({
+          reason:
+            "The installed app and the window owner have different names. Use the exact window owner name and take a fresh screenshot.",
+        });
+      }
+      subjects.push(subject);
+    }
     const title = AccessGate.accessTitle(subjects);
     const labels = title.replace(/^Use /, "");
     const verb =
@@ -348,6 +359,20 @@ const run = (action: ComputerUseAction) =>
     const initialCaptureVersion = captureContextVersionByThread.get(threadId) ?? 0;
     const capturedApp = capturedApplicationByThread.get(threadId);
     const hasWindowCapture = windowCaptureThreads.has(threadId);
+    if (
+      hasWindowCapture &&
+      (action.kind === "click" ||
+        action.kind === "move" ||
+        action.kind === "scroll" ||
+        action.kind === "drag") &&
+      (capturedApp === undefined ||
+        (action.application !== undefined && !sameAppName(action.application, capturedApp)))
+    ) {
+      return yield* new ComputerUseToolError({
+        reason:
+          "The target does not match the captured window. Take a fresh computer_screenshot of the target app or display first.",
+      });
+    }
     const names = yield* requireAppAccess(action, scope, broker);
     if (
       (action.kind === "click" ||
@@ -365,17 +390,6 @@ const run = (action: ComputerUseAction) =>
     }
     const selectedInputApp = selectedInputApplicationByThread.get(threadId);
     const hasSelectedInputField = selectedInputFieldThreads.has(threadId);
-    if (
-      action.kind === "move" &&
-      hasWindowCapture &&
-      capturedApp === undefined &&
-      action.application === undefined
-    ) {
-      return yield* new ComputerUseToolError({
-        reason:
-          "The captured window context for this thread expired. Take a fresh computer_screenshot first.",
-      });
-    }
     const withApp: ComputerUseAction = (() => {
       if (action.kind === "click" || action.kind === "scroll" || action.kind === "drag") {
         if (action.application === undefined && capturedApp !== undefined) {
@@ -383,8 +397,8 @@ const run = (action: ComputerUseAction) =>
         }
         if (
           action.application !== undefined &&
-          ((capturedApp !== undefined && sameAppName(action.application, capturedApp)) ||
-            (hasWindowCapture && capturedApp === undefined))
+          capturedApp !== undefined &&
+          sameAppName(action.application, capturedApp)
         ) {
           return { ...action, coordinateSpace: "window" };
         }
@@ -406,8 +420,8 @@ const run = (action: ComputerUseAction) =>
         }
         if (
           action.application !== undefined &&
-          ((capturedApp !== undefined && sameAppName(action.application, capturedApp)) ||
-            (hasWindowCapture && capturedApp === undefined))
+          capturedApp !== undefined &&
+          sameAppName(action.application, capturedApp)
         ) {
           return { ...action, coordinateSpace: "window" };
         }

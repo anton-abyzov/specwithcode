@@ -12,6 +12,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Random from "effect/Random";
 import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
 
 import * as DesktopEnvironment from "../../app/DesktopEnvironment.ts";
 import * as DesktopLifecycle from "../../app/DesktopLifecycle.ts";
@@ -163,6 +164,15 @@ export const makeIphoneMirroringMethods = (
   }),
 });
 
+// Renderer hosts can disconnect while a native operation is still running.
+// Keep the permit in the main process until the native promise settles.
+export const makeDesktopActionGate = () => {
+  const turn = Semaphore.makeUnsafe(1);
+  return <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    turn.withPermits(1)(Effect.uninterruptible(effect));
+};
+const desktopActionGate = makeDesktopActionGate();
+
 /**
  * Runs agents' computer-use actions in the app's main process: macOS grants
  * Screen Recording and Accessibility to the app, so its child processes may
@@ -204,6 +214,7 @@ export const installComputerUse = Effect.fn("desktop.ipc.installComputerUse")(fu
               reason: error instanceof Error ? error.message : String(error),
             }),
         }).pipe(
+          desktopActionGate,
           Effect.map((result) => ({ ok: true as const, result })),
           Effect.catch((error) =>
             Effect.gen(function* () {
