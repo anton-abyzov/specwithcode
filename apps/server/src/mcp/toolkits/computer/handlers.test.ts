@@ -69,6 +69,7 @@ const harness = (input: {
   readonly allowed: ReadonlyArray<string>;
   readonly answer: "allowed" | "denied";
   readonly frontmost?: ReadonlyArray<string>;
+  readonly resolvedName?: string;
   readonly appAt?: (x: number, y: number, frontmost: string) => string | undefined | "fail";
   readonly onAppAt?: () => Effect.Effect<void>;
   readonly onScreenshot?: () => Effect.Effect<void>;
@@ -101,7 +102,10 @@ const harness = (input: {
                 : { backgroundFieldSelected: input.backgroundFieldSelected }),
             };
             if (action.kind === "appInfo") {
-              return Effect.succeed({ ...front, application: { name: action.application } });
+              return Effect.succeed({
+                ...front,
+                application: { name: input.resolvedName ?? action.application },
+              });
             }
             if (action.kind === "appAt") {
               return Effect.gen(function* () {
@@ -844,3 +848,40 @@ it.effect(
       }).pipe(Effect.scoped, Effect.provide(layer));
     }),
 );
+
+it.effect("refuses an installed bundle alias that differs from the window owner", () => {
+  const { layer, call, actions, asked } = harness({
+    allowed: [],
+    answer: "allowed",
+    resolvedName: "Other Editor",
+  });
+  return Effect.gen(function* () {
+    for (const [tool, args] of [
+      ["computer_screenshot", { application: "Editor" }],
+      ["computer_click", { application: "Editor", x: 2, y: 3 }],
+    ] as const) {
+      const result = yield* call(tool, args);
+      expect(result.isError).toBe(true);
+      expect(text(result)).toContain("different names");
+    }
+    expect(asked).toHaveLength(0);
+    expect(actions.every((action) => action.kind === "appInfo")).toBe(true);
+  }).pipe(Effect.scoped, Effect.provide(layer));
+});
+it.effect("requires a fresh screenshot before switching app coordinate systems", () => {
+  const { layer, call, actions } = harness({
+    allowed: ["app:notes", "app:safari"],
+    answer: "allowed",
+  });
+  return Effect.gen(function* () {
+    yield* call("computer_screenshot", { application: "Notes" });
+    const result = yield* call("computer_click", { application: "Safari", x: 2, y: 3 });
+    expect(result.isError).toBe(true);
+    expect(text(result)).toContain("fresh computer_screenshot");
+    expect(actions.some((a) => a.kind === "click")).toBe(false);
+    yield* call("computer_screenshot", { application: "Safari" });
+    expect((yield* call("computer_click", { application: "Safari", x: 2, y: 3 })).isError).toBe(
+      false,
+    );
+  }).pipe(Effect.scoped, Effect.provide(layer));
+});

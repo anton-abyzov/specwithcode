@@ -4,6 +4,24 @@ import { describe, expect, it } from "vite-plus/test";
 import { JXA_AX_ACTION_SCRIPT, JXA_INPUT_SCRIPT } from "./computerUseJxaScripts.ts";
 import type { InputStep } from "./computerUseSteps.ts";
 
+// The AX bridge writes a CFRange into the caller's 16-byte buffer.
+const rangeBridge = {
+  NSMutableData: {
+    dataWithLength(size: number) {
+      const bytes = Buffer.alloc(size);
+      return {
+        mutableBytes: bytes,
+        base64EncodedStringWithOptions: () => ({ js: bytes.toString("base64") }),
+      };
+    },
+  },
+  AXValueGetValue: (range: { length: number }, type: number, bytes: Buffer) => {
+    if (type !== 4) return false;
+    bytes.writeUInt32LE(range.length, 8);
+    return true;
+  },
+};
+
 describe("JXA_INPUT_SCRIPT safety invariants", () => {
   it("latches pre-down source PID so replacement window never receives Escape or global mouse-up", () => {
     let originReplaced = false;
@@ -750,6 +768,8 @@ describe("JXA_AX_ACTION_SCRIPT and JXA_WINDOWS_SCRIPT window disambiguation", ()
       selectedTextSettable: boolean;
       frontPid: number;
       selectedText?: string;
+      missingText?: boolean;
+      rangeLength?: number | null;
       setSelectedTextErr?: number;
     }) => {
       const setCalls: Array<{ attr: string; value: string }> = [];
@@ -765,6 +785,7 @@ describe("JXA_AX_ACTION_SCRIPT and JXA_WINDOWS_SCRIPT window disambiguation", ()
         },
         Ref: () => [null],
         $: Object.assign((s: string) => s, {
+          ...rangeBridge,
           NSWorkspace: {
             sharedWorkspace: {
               frontmostApplication: {
@@ -803,7 +824,13 @@ describe("JXA_AX_ACTION_SCRIPT and JXA_WINDOWS_SCRIPT window disambiguation", ()
               ref[0] = "body-editor";
               return 0;
             }
+            if (attr === "AXSelectedTextRange") {
+              if (opts.rangeLength === null) return -25212;
+              ref[0] = { length: opts.rangeLength ?? 0 };
+              return 0;
+            }
             if (attr === "AXSelectedText") {
+              if (opts.missingText) return -25212;
               ref[0] = currentSelection;
               return 0;
             }
@@ -877,6 +904,19 @@ describe("JXA_AX_ACTION_SCRIPT and JXA_WINDOWS_SCRIPT window disambiguation", ()
     expect(selectionRefused.setCalls).toHaveLength(0);
     expect(selectionRefused.fieldValue).toBe("Draft ");
 
+    for (const rangeLength of [null, 6]) {
+      const refused = runAxType({
+        selectedTextSettable: true,
+        frontPid: 999,
+        selectedText: "Draft ",
+        missingText: true,
+        rangeLength,
+      });
+      expect(refused.result.ok).toBe(false);
+      expect(refused.setCalls).toEqual([]);
+      expect(refused.fieldValue).toBe("Draft ");
+    }
+
     // Case 3: Target app is frontmost -> refuses background AX write
     const frontmostRefused = runAxType({ selectedTextSettable: true, frontPid: 100 });
     expect(frontmostRefused.result).toMatchObject({ ok: false, reason: "ax-target-frontmost" });
@@ -917,6 +957,7 @@ describe("JXA_AX_ACTION_SCRIPT and JXA_WINDOWS_SCRIPT window disambiguation", ()
       },
       Ref: () => [null],
       $: Object.assign((s: string) => s, {
+        ...rangeBridge,
         NSWorkspace: {
           sharedWorkspace: {
             get frontmostApplication() {
@@ -963,6 +1004,10 @@ describe("JXA_AX_ACTION_SCRIPT and JXA_WINDOWS_SCRIPT window disambiguation", ()
           }
           if (attr === "AXValue") {
             out[0] = value;
+            return 0;
+          }
+          if (attr === "AXSelectedTextRange") {
+            out[0] = { length: 0 };
             return 0;
           }
           if (attr === "AXSelectedText") {
@@ -1205,6 +1250,7 @@ describe("JXA_AX_ACTION_SCRIPT and JXA_WINDOWS_SCRIPT window disambiguation", ()
         },
         Ref: () => [null],
         $: Object.assign((s: unknown) => s, {
+          ...rangeBridge,
           NSWorkspace: {
             sharedWorkspace: {
               frontmostApplication: {
@@ -1261,6 +1307,10 @@ describe("JXA_AX_ACTION_SCRIPT and JXA_WINDOWS_SCRIPT window disambiguation", ()
             if (attr === "AXValue") {
               if (readValueErr !== 0) return readValueErr;
               out[0] = currentValue;
+              return 0;
+            }
+            if (attr === "AXSelectedTextRange") {
+              out[0] = { length: 0 };
               return 0;
             }
             if (attr === "AXSelectedText") {

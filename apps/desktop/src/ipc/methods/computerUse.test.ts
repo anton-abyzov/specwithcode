@@ -1,5 +1,7 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
+import * as Deferred from "effect/Deferred";
+import * as Fiber from "effect/Fiber";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
@@ -11,6 +13,7 @@ import {
   IPHONE_MIRRORING_APP,
   iphoneMirroringFact,
   makeIphoneMirroringMethods,
+  makeDesktopActionGate,
   FIRST_RUN_RESUME_MAX_AGE_MS,
   takeFirstRunResume,
   writeFirstRunResume,
@@ -138,3 +141,27 @@ describe("iPhone Mirroring", () => {
     }),
   );
 });
+
+it.effect("holds the desktop turn across caller cancellation until native completion", () =>
+  Effect.gen(function* () {
+    const gate = makeDesktopActionGate();
+    const started = yield* Deferred.make<void>();
+    const done = yield* Deferred.make<void>();
+    const order: string[] = [];
+    const first = yield* gate(
+      Effect.gen(function* () {
+        yield* Deferred.succeed(started, undefined);
+        yield* Deferred.await(done);
+        order.push("finished");
+      }),
+    ).pipe(Effect.forkChild);
+    yield* Deferred.await(started);
+    const cancel = yield* Fiber.interrupt(first).pipe(Effect.forkChild);
+    const second = yield* gate(Effect.sync(() => order.push("second"))).pipe(Effect.forkChild);
+    yield* Effect.yieldNow;
+    yield* Deferred.succeed(done, undefined);
+    yield* Fiber.join(cancel);
+    yield* Fiber.join(second);
+    assert.deepStrictEqual(order, ["finished", "second"]);
+  }),
+);
