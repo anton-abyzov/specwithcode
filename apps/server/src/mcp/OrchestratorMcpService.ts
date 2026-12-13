@@ -1518,14 +1518,18 @@ const make = Effect.gen(function* () {
     });
 
   /** The project's tier models, for a worker whose caller names a provider but no model. */
-  const projectModelTiers = (project: Effect.Success<ReturnType<typeof requireProject>>) =>
+  const projectLaunchOptions = (
+    project: Effect.Success<ReturnType<typeof requireProject>>,
+    requested: OrchestratorMcpTarget | undefined,
+  ) =>
     Option.isNone(serverSettings)
-      ? Effect.succeed(undefined)
+      ? Effect.succeed({})
       : serverSettings.value.getSettings.pipe(
-          Effect.map(
-            (settings) => resolveProjectSettings(settings, project.id, project).settings.modelTiers,
-          ),
-          Effect.orElseSucceed(() => undefined),
+          Effect.map((settings) => ({
+            modelTiers: resolveProjectSettings(settings, project.id, project).settings.modelTiers,
+            fitTrackSwitch: !targetPinsModel(requested) && projectUsesTracks(settings, project),
+          })),
+          Effect.orElseSucceed(() => ({})),
         );
 
   /**
@@ -2138,6 +2142,8 @@ const make = Effect.gen(function* () {
       Partial<Pick<OrchestrationV2ThreadProjection, "messages" | "runs">>;
     readonly target: OrchestratorMcpTarget | undefined;
     readonly providers: ReadonlyArray<ServerProvider>;
+    /** An unnamed launch may resolve against a different model after routing. */
+    readonly fitTrackSwitch?: boolean;
     /** Picks the tier when a provider is named without a model: complex means frontier. */
     readonly taskLane?: ModelLane | undefined;
     readonly modelTiers?: ProviderModelTiers | undefined;
@@ -2251,10 +2257,19 @@ const make = Effect.gen(function* () {
           : (upgradeLegacyUltracodeEffort(descriptors, input.target.options) ?? undefined);
       // Standard runs on every Codex model; where the catalog offers no speed
       // choice an explicit Standard is simply dropped, never refused (1570).
-      const requestedOptions =
+      const speedOptions =
         provider.driver === "codex"
           ? withoutUnlistedCodexStandard(upgradedOptions, descriptors)
           : upgradedOptions;
+      // The original request goes to routedTarget again. An intermediate model
+      // without the switch must not reject it before the track can choose.
+      const requestedOptions =
+        input.fitTrackSwitch &&
+        !descriptors?.some((item) => item.id === "ultracode" && item.type === "boolean")
+          ? speedOptions?.filter(
+              (item) => item.id !== "ultracode" || typeof item.value !== "boolean",
+            )
+          : speedOptions;
       const unsupportedSpeed =
         provider.driver === "codex"
           ? requestedCodexSpeedUnavailable(requestedOptions, descriptors)
@@ -2548,6 +2563,7 @@ const make = Effect.gen(function* () {
       const moved = yield* resolveTarget({
         parent: input.parent,
         target: routedTarget(decision, input.requested),
+        fitTrackSwitch: tracks,
         providers: input.providers,
       }).pipe(Effect.option);
       if (Option.isNone(moved)) {
@@ -4074,7 +4090,7 @@ const make = Effect.gen(function* () {
                   target: delegationTarget,
                   providers,
                   taskLane: input.taskLane,
-                  modelTiers: yield* projectModelTiers(project),
+                  ...(yield* projectLaunchOptions(project, input.target)),
                 }),
               });
         const target = withStartEffort(chosenTarget, providers, reviewTask);
@@ -4685,7 +4701,7 @@ const make = Effect.gen(function* () {
                   target: delegationTarget,
                   providers: routingProviders,
                   taskLane: request.taskLane,
-                  modelTiers: yield* projectModelTiers(latest),
+                  ...(yield* projectLaunchOptions(latest, request.target)),
                 }),
               });
               const target = withStartEffort(

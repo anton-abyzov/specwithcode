@@ -14,6 +14,7 @@ import {
   type ThreadEnvMode,
 } from "@specweave-studio/contracts";
 import { launchTier, launchTierModel } from "../../launchTier.ts";
+import { withRunnableTrackUltracode } from "@specweave-studio/shared/modelTracks";
 import { sameRunModel } from "@specweave-studio/shared/threadModelIdentity";
 import { resolveProjectSettings } from "@specweave-studio/shared/projectSettings";
 import * as DateTime from "effect/DateTime";
@@ -968,7 +969,7 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
           );
         // A provider named without a model gets its tier model; an explicit one wins, with its
         // Tracks row's Ultracode (a launch sent from elsewhere has the sender's); else picks below.
-        const namedSelection = yield* namedLaunchOnTrackRow({
+        const requestedSelection = yield* namedLaunchOnTrackRow({
           project: input.delegation === undefined ? project : undefined,
           taskClass: input.taskClass,
           selection:
@@ -982,6 +983,15 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
                   taskLane: input.taskLane,
                 })),
         });
+        // A remote machine can advertise the same slug without this switch.
+        // Only the destination can check its actual option descriptors.
+        const namedSelection =
+          input.delegation !== undefined && requestedSelection
+            ? withRunnableTrackUltracode(
+                requestedSelection,
+                yield* (yield* ProviderRegistry.ProviderRegistry).getProviders,
+              )
+            : requestedSelection;
         // No model named: the project's own model, whoever launches it, else for a coordinator
         // this host's default worker model, moved off a source with no room (workerLaunchWithRoom).
         const ownProjectModel =
@@ -994,10 +1004,20 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
           isCoordinator,
           work?.grant.accounts,
         );
+        const tracks =
+          namedSelection === undefined &&
+          project !== undefined &&
+          (yield* projectUsesTracksOf(project));
+        const needsBaseline =
+          tracks &&
+          caller?.modelSelection === undefined &&
+          project?.defaultModelSelection == null &&
+          !projectKeepsConversationsNarrow(project) &&
+          (work === undefined || work.grant.accounts.kind === "all");
         const appPicks =
           namedSelection === undefined &&
           project !== undefined &&
-          (isCoordinator || projectModel !== null);
+          (isCoordinator || projectModel !== null || needsBaseline);
         const workerProviders = appPicks
           ? yield* (yield* ProviderRegistry.ProviderRegistry).getProviders
           : [];
@@ -1049,7 +1069,7 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
           autoRoutingApplies({
             // A project's own model is not moved by lanes or Auto.
             pinned: namedSelection !== undefined || projectModel !== null,
-            tracks: namedSelection === undefined && (yield* projectUsesTracksOf(project)),
+            tracks,
             isCoordinator,
             taskClass: input.taskClass,
             taskLane: input.taskLane,

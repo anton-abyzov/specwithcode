@@ -184,6 +184,10 @@ it.effect("starts a thread the track moves with the row's Ultracode", () =>
     assert.strictEqual(result.modelSelection.model, "claude-opus-5-5");
     assert.isTrue(result.routing?.moved);
     assert.strictEqual(isOn(result.modelSelection), true);
+    const off = yield* ultracodeLaunch({ ...shown, options: [{ id: "ultracode", value: false }] });
+    assert.isTrue(off.routing?.moved);
+    assert.strictEqual(isOn(off.modelSelection), false);
+    assert.strictEqual(isOn(off.routing!.selection), false);
   }),
 );
 
