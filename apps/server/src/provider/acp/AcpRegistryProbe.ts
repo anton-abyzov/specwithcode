@@ -479,11 +479,18 @@ export function acpRegistryProbeFailure(
   error: EffectAcpErrors.AcpError,
   authMethods: ReadonlyArray<AcpRegistryProbeAuthMethod> = [],
   authAction?: AcpRegistryUrlAuthAction,
+  agentId?: string,
 ): AcpRegistryOperationError {
   const detail = error._tag === "AcpTransportError" && error.detail ? error.detail : error.message;
   // Signed in, then refused by the provider: still not usable, but signing in
   // again cannot fix it, so it carries its own refusal and message.
-  const refusal = providerAccountRefusal(error) ?? providerAccountRefusal(detail);
+  // A bare UNSUPPORTED_CLIENT is only meaningful for the Gemini agent.
+  const refusal =
+    providerAccountRefusal(error) ??
+    providerAccountRefusal(detail) ??
+    (agentId === "gemini" && error._tag === "AcpRequestError"
+      ? providerAccountRefusal({ message: "Gemini", data: error.data })
+      : undefined);
   if (refusal !== undefined)
     return new AcpRegistryOperationError({
       reason: "authentication_failed",
@@ -635,6 +642,7 @@ export const probeAcpRegistryConfiguration = Effect.fn("AcpRegistryProbe.probeCo
           startResult.failure,
           yield* Ref.get(authMethodsRef),
           yield* Ref.get(authActionRef),
+          input.settings.source === "local" ? undefined : input.settings.agentId,
         );
       }
       const started = startResult.success;

@@ -751,6 +751,15 @@ describe("ACP Registry probe", () => {
         } as never),
       ).refusal,
     ).toBe("personal_account_unsupported");
+    const structured = new EffectAcpErrors.AcpRequestError({
+      code: 403,
+      errorMessage: "Access refused",
+      data: { reason: "UNSUPPORTED_CLIENT" },
+    } as never);
+    expect(acpRegistryProbeFailure(structured, [], undefined, "gemini").refusal).toBe(
+      "personal_account_unsupported",
+    );
+    expect(acpRegistryProbeFailure(structured, [], undefined, "other").refusal).toBeUndefined();
     const plain = acpRegistryProbeFailure(
       new EffectAcpErrors.AcpRequestError({ code: -32000, errorMessage: "login required" }),
     );

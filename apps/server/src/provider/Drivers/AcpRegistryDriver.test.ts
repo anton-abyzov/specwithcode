@@ -216,10 +216,18 @@ describe("acpRegistrySnapshotReadiness", () => {
     });
     expect(placeholder.status).toBe("ready");
     expect(placeholder.auth.status).toBe("unknown");
-    expect(withLastProbedSignOut(placeholder, "unauthenticated").auth.status).toBe(
+    expect(withLastProbedSignOut(placeholder, { status: "unauthenticated" }).auth.status).toBe(
       "unauthenticated",
     );
-    for (const probed of [null, "unknown", "authenticated"] as const)
+    for (const refusal of ["personal_account_unsupported", "project_suspended"] as const) {
+      const previous = {
+        status: "unauthenticated",
+        refusal,
+        ...(refusal === "project_suspended" ? { suspendedProject: "123…789" } : {}),
+      } as const;
+      expect(withLastProbedSignOut(placeholder, previous).auth).toMatchObject(previous);
+    }
+    for (const probed of [null, { status: "unknown" }, { status: "authenticated" }] as const)
       expect(withLastProbedSignOut(placeholder, probed)).toBe(placeholder);
   });
 
@@ -241,7 +249,7 @@ describe("acpRegistrySnapshotReadiness", () => {
     expect(withCopilotLogin(signedIn, "octocat")).toBe(signedIn);
     expect(withCopilotLogin(placeholder, undefined)).toBe(placeholder);
 
-    const signedOut = withLastProbedSignOut(signedIn, "unauthenticated");
+    const signedOut = withLastProbedSignOut(signedIn, { status: "unauthenticated" });
     expect(withCopilotLogin(signedOut, "octocat").auth.login).toBeUndefined();
     expect(withCopilotLogin(signedIn, undefined).auth.login).toBeUndefined();
   });
