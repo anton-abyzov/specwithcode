@@ -806,6 +806,17 @@ export function teamRulesArrivingCarried(
   return carried?.from === environmentId ? undefined : carried;
 }
 
+/** Name the sender only when its limit is tighter. A worker can carry a limit without team rules. */
+export function carriedModeLimitLabel(
+  state: TeamRulesState,
+  carried: TeamRulesCarried | undefined,
+  mode: RuntimeMode,
+): string | undefined {
+  const local = teamRulesClampMode(state, mode);
+  if (!carried || teamRulesClampToCarried(local, carried) === local) return undefined;
+  return `Limited to ${teamRulesModeLabel(carried.ceiling)} by ${carried.owner} on the sending machine`;
+}
+
 /** Whether this thread's next mode fits; the same answer a menu needs. */
 export function teamRulesThreadModeAllowed(
   state: TeamRulesState,

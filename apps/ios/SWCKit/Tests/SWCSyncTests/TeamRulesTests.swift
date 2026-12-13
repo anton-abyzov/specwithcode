@@ -67,6 +67,7 @@ import SWCWire
   @Test func aCarriedCeilingAppliesWithNoRulesHere() throws {
     let carried = TeamRulesCarried(ceiling: .approvalRequired, owner: "Globex")
     let notice = try #require(ChatTeamRulesNotice.make(rules: nil, carried: carried, mode: .auto, thread: ref))
+    #expect(notice.title == "Sending machine limits access to Ask before changes")
     #expect(notice.message == "Set by Globex, on the machine this work came from. This thread uses Auto.")
     #expect(notice.switchTo == .approvalRequired)
     #expect(ChatTeamRulesNotice.make(rules: nil, carried: carried, mode: .approvalRequired, thread: ref) == nil)

@@ -112,7 +112,7 @@ describe("permission pickers", () => {
       undefined,
       "Set by Acme IT",
     ]);
-    expect(choices[3]?.description).toBe("Set by Acme IT. Above your team's limit.");
+    expect(choices[3]?.description).toBe("Set by Acme IT.");
     expect(choices[0]?.description).toBe(RUNTIME_MODE_CHOICES[0]?.description);
   });
 
@@ -120,7 +120,7 @@ describe("permission pickers", () => {
     expect(threadCarriedCeiling(carriedThread)?.owner).toBe("Globex");
     const lock = threadRuntimeModeLock({}, carriedThread);
     expect(lock?.("auto-accept-edits")).toBeNull();
-    expect(lock?.("auto")).toBe("Set by Globex");
+    expect(lock?.("auto")).toBe("Limited to Auto-accept edits by Globex on the sending machine");
   });
 
   it("uses the stricter of the machine's ceiling and the carried one", () => {

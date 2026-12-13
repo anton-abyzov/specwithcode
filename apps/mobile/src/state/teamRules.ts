@@ -8,7 +8,7 @@ import type {
 } from "@specweave-studio/contracts";
 import {
   TEAM_RULES_NONE,
-  teamRulesCarriedRefusal,
+  carriedModeLimitLabel,
   teamRulesCeiling,
   teamRulesClampRoutineMode,
   teamRulesMachines,
@@ -49,7 +49,9 @@ export function threadRuntimeModeLock(
   const carried = threadCarriedCeiling(thread);
   if (teamRulesCeiling(state) === undefined && carried === undefined) return undefined;
   return (mode) => {
-    const refused = teamRulesModeRefusal(state, mode) ?? teamRulesCarriedRefusal(carried, mode);
+    const label = carriedModeLimitLabel(state, carried, mode);
+    if (label !== undefined) return label;
+    const refused = teamRulesModeRefusal(state, mode);
     return refused === null ? null : teamRulesSetByLabel(refused.owner);
   };
 }

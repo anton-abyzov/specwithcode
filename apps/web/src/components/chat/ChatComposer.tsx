@@ -295,7 +295,7 @@ import {
 } from "~/state/pullRequests";
 import { useEnvironmentQuery } from "~/state/query";
 import { teamRulesThreadModeAllowed } from "@specweave-studio/shared/teamRules";
-import { TEAM_RULES_ABOVE_LIMIT, teamRulesFromSummary } from "~/teamRules/teamRulesView";
+import { threadModeLimitLabel, teamRulesFromSummary } from "~/teamRules/teamRulesView";
 import { useDebouncedValue } from "~/state/queries";
 import { ProviderModelPicker } from "./ProviderModelPicker";
 import { ModelChipFitContext, type ModelChipFit } from "./modelChipFit";
@@ -1320,6 +1320,7 @@ function useRestingComposerControlsLayout(host: HTMLDivElement | null, useContro
 type RuntimeModeOption = {
   mode: RuntimeMode;
   aboveTeamLimit?: boolean;
+  limitLabel?: string | undefined;
 } & (typeof runtimeModeConfig)[RuntimeMode];
 const runtimeModeOptions = runtimeModes.map((mode) => ({ mode, ...runtimeModeConfig[mode] }));
 const supervisedRuntimeModeOption = {
@@ -1435,7 +1436,7 @@ const ComposerFooterModeControls = memo(function ComposerFooterModeControls(prop
                       {option.label}
                     </span>
                     <span className="text-muted-foreground text-xs leading-4">
-                      {option.aboveTeamLimit === true ? TEAM_RULES_ABOVE_LIMIT : option.description}
+                      {option.limitLabel ?? option.description}
                     </span>
                   </div>
                 </div>
@@ -2330,10 +2331,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const carriedTeamRules = props.activeThreadShell?.source?.origin?.carried;
   const runtimeModeMenuOptions = useMemo(
     () =>
-      compatibleRuntimeModeOptions.map((option) => ({
-        ...option,
-        aboveTeamLimit: !teamRulesThreadModeAllowed(teamRules.state, carriedTeamRules, option.mode),
-      })),
+      compatibleRuntimeModeOptions.map((option) => {
+        const limitLabel = threadModeLimitLabel(teamRules.state, carriedTeamRules, option.mode);
+        return { ...option, limitLabel, aboveTeamLimit: limitLabel !== undefined };
+      }),
     [carriedTeamRules, compatibleRuntimeModeOptions, teamRules.state],
   );
   const accessRecommendation = composerAccessRecommendationFor(

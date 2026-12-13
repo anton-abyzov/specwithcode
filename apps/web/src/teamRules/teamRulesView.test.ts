@@ -13,6 +13,8 @@ import {
   teamRulesReachLock,
   teamRulesRows,
   teamRulesThreadNotice,
+  threadModeLimitLabel,
+  teamRulesFromSummary,
   teamRulesToolLock,
 } from "./teamRulesView";
 
@@ -162,6 +164,21 @@ describe("team rules view", () => {
     expect(teamRulesRows({ status: "active", reach: { machines: "any" } })).toEqual([]);
   });
 
+  it("names the sending limit only when it binds, even if the owner could be a team", () => {
+    const carried = { ceiling: "approval-required", owner: "Persi" } as const;
+    const local = teamRulesFromSummary(undefined).state;
+    const limit = { ...carried, from: "env-a" as never };
+    expect(threadModeLimitLabel(local, undefined, "full-access")).toBeUndefined();
+    expect(threadModeLimitLabel(local, limit, "approval-required")).toBeUndefined();
+    for (const mode of ["auto-accept-edits", "auto", "full-access"] as const) {
+      expect(threadModeLimitLabel(local, limit, mode)).toBe(
+        "Limited to Supervised by Persi on the sending machine",
+      );
+    }
+    const tied = teamRulesFromSummary({ status: "active", ...carried }).state;
+    expect(threadModeLimitLabel(tied, limit, "full-access")).toBe(TEAM_RULES_ABOVE_LIMIT);
+  });
+
   it("applies a carried ceiling to a chat, even with no rules here", () => {
     const carried = { ceiling: "approval-required", owner: "Acme" } as never;
     const notice = teamRulesThreadNotice(undefined, "full-access", carried);
@@ -182,6 +199,8 @@ describe("team rules view", () => {
       ceiling: "auto-accept-edits",
     };
     expect(teamRulesThreadNotice(local, "full-access", carried)).toMatchObject({
+      title: "Limited to Supervised by Acme on the sending machine",
+      description: expect.stringContaining("Acme"),
       switchTo: "approval-required",
     });
   });
