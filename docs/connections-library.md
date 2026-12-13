@@ -1,6 +1,6 @@
 # Connections library
 
-Open **Settings → Integrations → MCP servers** and pick the machine at the top of the page. The tab opens on a plain list, one row per server with the tools that have it; **Turn off**, **Turn on** and **Remove** there reach every tool that has the server, with one review and an Undo per tool. Above the list, **Built into SpecWithCode** names the tools that are part of the app (Chrome, computer use, the in-app browser, simulators) and are never added as servers. **Compare by AI tool** opens the matrix. Each AI tool keeps its own MCP list, so the matrix compares one row per server across Codex, Claude Code and every other tool whose configuration exists on the machine. **Refresh configurations** reads the selected machine again.
+Open **Settings → Integrations → MCP servers** and pick the machine at the top of the page. The tab opens on a plain list, one row per server with the tools that have it; **Turn off**, **Turn on** and **Remove** there reach every tool that has the server, with one review and an Undo per tool. Above the list, **Built into Persi** names the tools that are part of the app (Chrome, computer use, the in-app browser, simulators) and are never added as servers. **Compare by AI tool** opens the matrix. Each AI tool keeps its own MCP list, so the matrix compares one row per server across Codex, Claude Code and every other tool whose configuration exists on the machine. **Refresh configurations** reads the selected machine again.
 
 ## Finding a server
 
@@ -12,7 +12,7 @@ Open **Settings → Integrations → MCP servers** and pick the machine at the t
 
 Select a status for that tool's source, transport, other declarations, access owner and actions; select a server name for the row's details, including the computer-use permission note. **Copy location** copies the file and key (for example `~/.codex/config.toml [mcp_servers.posthog]`), never the command, URL or secrets, which the machine does not send to the browser.
 
-Open a project's **Environment** to include its registered checkout's configuration. User declarations are shared across projects; project and private-project declarations can override them. Existing **SpecWithCode-managed connections** retain their own per-project tool grants.
+Open a project's **Environment** to include its registered checkout's configuration. User declarations are shared across projects; project and private-project declarations can override them. Existing **Persi-managed connections** retain their own per-project tool grants.
 
 ## What the states mean
 
@@ -27,7 +27,7 @@ Offline, denied, loading and failed scans are shown separately from an empty inv
 
 The execution host reads Codex's `$CODEX_HOME/config.toml` (default `~/.codex/config.toml`) and Claude's user `.claude.json` (respecting `CLAUDE_CONFIG_DIR`). It also reads the MCP servers of enabled plugins: Codex plugins listed under `[plugins]` (the newest cached version under `$CODEX_HOME/plugins/cache`, its `.mcp.json` and `.app.json` connectors), and Claude Code plugins enabled in `settings.json` and installed under `~/.claude/plugins`. Outside project context every Claude Code local-scope entry (`projects.<folder>.mcpServers` in `.claude.json`) is listed with the folder's base name only; Claude Code loads such an entry only when it runs in that folder. In project context it reads the registered root's `.codex/config.toml`, `.mcp.json`, the exact folder entry in Claude's user file, and Claude user/project/local settings for explicit disables.
 
-Rows are grouped as your connections, servers that come with plugins, and servers Claude Code loads only in one folder ("Only in one folder (Claude Code)", each row reading "Claude Code, only in <folder>"). Folder entries carry the folder's base name, the server name and the transport, never headers, environment values, arguments or full paths. Reading another machine's inventory needs `filesystem:read` on that machine; agents' connection tools list only SpecWithCode project connections and never these entries. Other AI tools get a column once their user file exists: Claude Desktop, Gemini CLI, Copilot CLI (`~/.copilot/mcp-config.json`), Cursor, OpenCode and Windsurf.
+Rows are grouped as your connections, servers that come with plugins, and servers Claude Code loads only in one folder ("Only in one folder (Claude Code)", each row reading "Claude Code, only in <folder>"). Folder entries carry the folder's base name, the server name and the transport, never headers, environment values, arguments or full paths. Reading another machine's inventory needs `filesystem:read` on that machine; agents' connection tools list only Persi project connections and never these entries. Other AI tools get a column once their user file exists: Claude Desktop, Gemini CLI, Copilot CLI (`~/.copilot/mcp-config.json`), Cursor, OpenCode and Windsurf.
 
 ## Managing servers
 
@@ -36,10 +36,10 @@ The library edits user files only, on the selected machine; plugin bundles, proj
 - **Add a server**, under the list, is the guided add. Paste what the server's setup page gives you (a web address, a command such as `npx …`, a `claude mcp add …` or `codex mcp add …` line, or a JSON or TOML settings block) or pick one under **Popular servers**. The catalog ships with the app and uses no network; each entry records the vendor page it was checked against and the date in `apps/web/src/components/connections/serverCatalog.ts`. The summary shows the name, the kind (**Web address** or **Program on this machine**) and any secret value as a masked field. SSE servers, options and keys that only one tool understands, shell features and blocks with several servers are refused with the reason, naming the option or key. A server that duplicates a built-in tool shows **This overlaps with something built in** first, with **Add anyway**.
 - **Which AI tools get it** lists the tools on that machine with every tool that can take that kind of server ticked: Codex, Claude Code, Gemini CLI, Copilot CLI, Cursor, OpenCode, Windsurf and Antigravity (`~/.gemini/antigravity/mcp_config.json`) for web addresses, and Claude Desktop too for programs. A thread sees the server when the tool it runs on is ticked; Grok threads read Claude Code's list.
 - **Also add on** lists your other machines, all unticked for every new add. A machine that is offline, runs a version that cannot preview, or is closed to this sign-in is listed with its reason and is never sent a preview or a write. **Review** shows each ticked machine's own files, or why that machine cannot take the server (for example a taken name); **Save** writes machine by machine, and each machine then has its own result and its own **Undo**. Nothing is queued for a machine that was offline.
-- After a web-address server is saved the row reads **Added**. SpecWithCode cannot see whether a tool is signed in, so the last step shows the command per tool and machine with **Copy** (`claude mcp login <name>`, `codex mcp login <name>`), to run in a terminal on that machine.
-- A machine on a version without previews gets no add box: the tab says **Update SpecWithCode on <machine> to add servers from here.**
+- After a web-address server is saved the row reads **Added**. Persi cannot see whether a tool is signed in, so the last step shows the command per tool and machine with **Copy** (`claude mcp login <name>`, `codex mcp login <name>`), to run in a terminal on that machine.
+- A machine on a version without previews gets no add box: the tab says **Update Persi on <machine> to add servers from here.**
 - **Enter details by hand** writes a command or URL server to each ticked tool in that tool's format (Codex TOML, `mcpServers`, OpenCode `mcp`, Gemini `httpUrl`, Windsurf and Antigravity `serverUrl`, Copilot `tools: ["*"]`). A taken name is refused. Claude Desktop takes command servers only.
-- **Turn off / Turn on**: Codex gets `enabled = false` and OpenCode `enabled: false`. Tools without an off switch have the entry moved to SpecWithCode's state folder (`<state>/connections/parked.json`, owner-only) and listed as Disabled; Turn on writes it back unchanged.
+- **Turn off / Turn on**: Codex gets `enabled = false` and OpenCode `enabled: false`. Tools without an off switch have the entry moved to Persi's state folder (`<state>/connections/parked.json`, owner-only) and listed as Disabled; Turn on writes it back unchanged.
 - **Remove** deletes one tool's entry (a Codex table with its sub-tables). **Add to all tools** copies a portable entry to every installed tool that lacks the name and can run it.
 - **Plugins** lists installed Codex and Claude Code plugins; the toggle flips `[plugins."<key>"] enabled` or `enabledPlugins` in Claude's user `settings.json`.
 
@@ -49,7 +49,7 @@ Codex project tables inherit unspecified fields from same-named user entries. Cl
 
 The protected `connections.nativeRead` RPC requires filesystem read permission on the destination environment. It accepts an optional registered project ID, never a browser-supplied filesystem path. Each file is limited to 2 MiB and 200 declarations, and at most 200 plugins and projects are inspected. Returned metadata excludes command text, arguments, URLs, headers, environment values and credentials. Discovery launches no server, performs no network probe and changes no native configuration; only an explicit apply writes.
 
-SpecWithCode grants control SpecWithCode-managed calls only. This release does not import native connections into those grants or enforce native-client access through SpecWithCode toggles.
+Persi grants control Persi-managed calls only. This release does not import native connections into those grants or enforce native-client access through Persi toggles.
 
 ## Connectors from your claude.ai account
 
@@ -58,12 +58,12 @@ Claude Code also gets MCP servers from the claude.ai account it is signed in to.
 - Each connector has its name, the scheme and host of its address (a path, query or credentials can carry a key and are dropped), and **Connected**, **Needs sign-in**, **Not responding** or **Not checked**. Only the name, that address and the state leave the machine; the tool's output is never shown or logged.
 - The rows are folded under a count line ("Connectors: 4. Need sign-in: 1."). The source line says which machine reported it and when. An answer under a minute old is reused; **Check again** always reads again.
 - A connector that needs sign-in shows **Sign in once** with `claude mcp login "claude.ai <name>" --no-browser` and **Copy**. Run it in a terminal on that machine. A name that cannot be quoted safely gets the instruction to run `/mcp` in Claude Code there instead.
-- The group is read-only. Add or remove a connector at claude.ai > Settings > Connectors.
+- The group is read-only. Add or remove a connector in Settings > Connectors on claude.ai.
 - The read makes Claude Code contact every server it has on that machine, so the `mcpSignIn.accountConnectors` RPC needs the same settings permission as the sign-in check, not a read permission. A sign-in without it sees "Your sign-in cannot read the tools on <machine>." and nothing is run.
 - Only Claude Code threads on that machine use these connectors. Another machine can be signed in to another account and has its own group. A machine whose app is too old says so; one where Claude Code is missing or does not answer says "did not answer"; one not signed in to claude.ai says so.
 
 ## Verification
 
-Focused tests exercise filesystem parsing, project isolation, precedence, redaction, bounds, missing and malformed sources, service routing, RPC permission rejection and matrix states. The headless fixture mounts the actual settings library, panel and matrix with synthetic machine/query state; it verifies switching machines and projects, errors, narrow layout and production CSS. It is not proof of a native session or installed-app acceptance.
+Focused tests exercise filesystem parsing, project isolation, precedence, redaction, bounds, missing and malformed sources, service routing, RPC permission rejection and matrix states.
 
-Use Node 22.20.0. Build the fixture with `node node_modules/vite-plus/bin/vp build --config apps/web/tests/connections-library/vite.config.ts`, then run `node scripts/studio-verify/connections-library.mjs`. Evidence is written to `reports/connections-library/`. Production builds remain required for web and server.
+Use Node 22.20.0. Production builds remain required for web and server.

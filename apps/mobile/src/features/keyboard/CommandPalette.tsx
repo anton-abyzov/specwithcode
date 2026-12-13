@@ -321,7 +321,11 @@ export function CommandPalette(props: {
       kind: "project",
       title: project.title,
       detail: `New thread · ${savedConnectionsById[project.environmentId]?.environmentLabel ?? project.environmentId}`,
-      searchTerms: [project.workspaceRoot, "new thread", "project"],
+      searchTerms: [
+        ...(project.workspaceRoot ? [project.workspaceRoot] : []),
+        "new thread",
+        "project",
+      ],
       run: () =>
         navigation.navigate("NewTaskSheet", {
           screen: "NewTaskDraft",

@@ -17,6 +17,7 @@ import {
 } from "@specweave-studio/contracts";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { machineHandoff } from "../../studio/machineHandoff";
+import type { FolderProject } from "../../studio/sendToMachine";
 import {
   copySettled,
   copyDestinationKey,
@@ -135,7 +136,7 @@ export function HandoffFolderCopy({
   onCloseLockChange,
   onOpenProject,
 }: {
-  readonly project: EnvironmentProject;
+  readonly project: FolderProject;
   readonly coordinatorId: ThreadId | null;
   readonly workspaceContext?: HandoffWorkspaceContext;
   readonly sourceLabel: string;
@@ -237,6 +238,7 @@ export function HandoffFolderCopy({
   const knownProject = (environmentId: EnvironmentId, targetFolder: string) => {
     const known = latestSavedProject.current?.(environmentId, targetFolder);
     return known &&
+      known.workspaceRoot !== null &&
       copyDestinationKey(known.environmentId, known.workspaceRoot) ===
         copyDestinationKey(environmentId, targetFolder)
       ? known

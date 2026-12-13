@@ -136,234 +136,33 @@ export const OpenCodeLogo: Icon = (props) => {
 
 export const AntigravityLogo: Icon = (props) => {
   const uid = useId().replaceAll(":", "");
+  const clipId = `${uid}-antigravity-clip`;
   return (
     <svg viewBox="0 0 24 24" aria-hidden="true" data-provider-logo="antigravity" {...props}>
-      <mask
-        height="23"
-        id={`${uid}-antigravity-0`}
-        maskUnits="userSpaceOnUse"
-        width="24"
-        x="0"
-        y="1"
-      >
-        <path
-          d="M21.751 22.607c1.34 1.005 3.35.335 1.508-1.508C17.73 15.74 18.904 1 12.037 1 5.17 1 6.342 15.74.815 21.1c-2.01 2.009.167 2.511 1.507 1.506 5.192-3.517 4.857-9.714 9.715-9.714 4.857 0 4.522 6.197 9.714 9.715z"
-          fill="#fff"
-        />
-      </mask>
-      <g mask={`url(#${uid}-antigravity-0)`}>
-        <g filter={`url(#${uid}-antigravity-1)`}>
-          <path
-            d="M-1.018-3.992c-.408 3.591 2.686 6.89 6.91 7.37 4.225.48 7.98-2.043 8.387-5.633.408-3.59-2.686-6.89-6.91-7.37-4.225-.479-7.98 2.043-8.387 5.633z"
-            fill="#FFE432"
-          />
-        </g>
-        <g filter={`url(#${uid}-antigravity-2)`}>
-          <path
-            d="M15.269 7.747c1.058 4.557 5.691 7.374 10.348 6.293 4.657-1.082 7.575-5.653 6.516-10.21-1.058-4.556-5.691-7.374-10.348-6.292-4.657 1.082-7.575 5.653-6.516 10.21z"
-            fill="#FC413D"
-          />
-        </g>
-        <g filter={`url(#${uid}-antigravity-3)`}>
-          <path
-            d="M-12.443 10.804c1.338 4.703 7.36 7.11 13.453 5.378 6.092-1.733 9.947-6.95 8.61-11.652C8.282-.173 2.26-2.58-3.833-.848-9.925.884-13.78 6.1-12.443 10.804z"
-            fill="#00B95C"
-          />
-        </g>
-        <g filter={`url(#${uid}-antigravity-4)`}>
-          <path
-            d="M-12.443 10.804c1.338 4.703 7.36 7.11 13.453 5.378 6.092-1.733 9.947-6.95 8.61-11.652C8.282-.173 2.26-2.58-3.833-.848-9.925.884-13.78 6.1-12.443 10.804z"
-            fill="#00B95C"
-          />
-        </g>
-        <g filter={`url(#${uid}-antigravity-5)`}>
-          <path
-            d="M-7.608 14.703c3.352 3.424 9.126 3.208 12.896-.483 3.77-3.69 4.108-9.459.756-12.883C2.69-2.087-3.083-1.871-6.853 1.82c-3.77 3.69-4.108 9.458-.755 12.883z"
-            fill="#00B95C"
-          />
-        </g>
-        <g filter={`url(#${uid}-antigravity-6)`}>
-          <path
-            d="M9.932 27.617c1.04 4.482 5.384 7.303 9.7 6.3 4.316-1.002 6.971-5.448 5.93-9.93-1.04-4.483-5.384-7.304-9.7-6.301-4.316 1.002-6.971 5.448-5.93 9.93z"
-            fill="#3186FF"
-          />
-        </g>
-        <g filter={`url(#${uid}-antigravity-7)`}>
-          <path
-            d="M2.572-8.185C.392-3.329 2.778 2.472 7.9 4.771c5.122 2.3 11.042.227 13.222-4.63 2.18-4.855-.205-10.656-5.327-12.955-5.122-2.3-11.042-.227-13.222 4.63z"
-            fill="#FBBC04"
-          />
-        </g>
-        <g filter={`url(#${uid}-antigravity-8)`}>
-          <path
-            d="M-3.267 38.686c-5.277-2.072 3.742-19.117 5.984-24.83 2.243-5.712 8.34-8.664 13.616-6.592 5.278 2.071 11.533 13.482 9.29 19.195-2.242 5.713-23.613 14.298-28.89 12.227z"
-            fill="#3186FF"
-          />
-        </g>
-        <g filter={`url(#${uid}-antigravity-9)`}>
-          <path
-            d="M28.71 17.471c-1.413 1.649-5.1.808-8.236-1.878-3.135-2.687-4.531-6.201-3.118-7.85 1.412-1.649 5.1-.808 8.235 1.878s4.532 6.2 3.119 7.85z"
-            fill="#749BFF"
-          />
-        </g>
-        <g filter={`url(#${uid}-antigravity-10)`}>
-          <path
-            d="M18.163 9.077c5.81 3.93 12.502 4.19 14.946.577 2.443-3.612-.287-9.727-6.098-13.658-5.81-3.931-12.502-4.19-14.946-.577-2.443 3.612.287 9.727 6.098 13.658z"
-            fill="#FC413D"
-          />
-        </g>
-        <g filter={`url(#${uid}-antigravity-11)`}>
-          <path
-            d="M-.915 2.684c-1.44 3.473-.97 6.967 1.05 7.804 2.02.837 4.824-1.3 6.264-4.772 1.44-3.473.97-6.967-1.05-7.804-2.02-.837-4.824 1.3-6.264 4.772z"
-            fill="#FFEE48"
-          />
-        </g>
-      </g>
       <defs>
-        <filter
-          colorInterpolationFilters="sRGB"
-          filterUnits="userSpaceOnUse"
-          height="17.587"
-          id={`${uid}-antigravity-1`}
-          width="19.838"
-          x="-3.288"
-          y="-11.917"
-        >
-          <feFlood floodOpacity="0" result="BackgroundImageFix" />
-          <feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape" />
-          <feGaussianBlur result="effect1_foregroundBlur_977_115" stdDeviation="1.117" />
-        </filter>
-        <filter
-          colorInterpolationFilters="sRGB"
-          filterUnits="userSpaceOnUse"
-          height="38.565"
-          id={`${uid}-antigravity-2`}
-          width="38.9"
-          x="4.251"
-          y="-13.493"
-        >
-          <feFlood floodOpacity="0" result="BackgroundImageFix" />
-          <feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape" />
-          <feGaussianBlur result="effect1_foregroundBlur_977_115" stdDeviation="5.4" />
-        </filter>
-        <filter
-          colorInterpolationFilters="sRGB"
-          filterUnits="userSpaceOnUse"
-          height="36.517"
-          id={`${uid}-antigravity-3`}
-          width="40.955"
-          x="-21.889"
-          y="-10.592"
-        >
-          <feFlood floodOpacity="0" result="BackgroundImageFix" />
-          <feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape" />
-          <feGaussianBlur result="effect1_foregroundBlur_977_115" stdDeviation="4.591" />
-        </filter>
-        <filter
-          colorInterpolationFilters="sRGB"
-          filterUnits="userSpaceOnUse"
-          height="36.517"
-          id={`${uid}-antigravity-4`}
-          width="40.955"
-          x="-21.889"
-          y="-10.592"
-        >
-          <feFlood floodOpacity="0" result="BackgroundImageFix" />
-          <feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape" />
-          <feGaussianBlur result="effect1_foregroundBlur_977_115" stdDeviation="4.591" />
-        </filter>
-        <filter
-          colorInterpolationFilters="sRGB"
-          filterUnits="userSpaceOnUse"
-          height="36.595"
-          id={`${uid}-antigravity-5`}
-          width="36.632"
-          x="-19.099"
-          y="-10.278"
-        >
-          <feFlood floodOpacity="0" result="BackgroundImageFix" />
-          <feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape" />
-          <feGaussianBlur result="effect1_foregroundBlur_977_115" stdDeviation="4.591" />
-        </filter>
-        <filter
-          colorInterpolationFilters="sRGB"
-          filterUnits="userSpaceOnUse"
-          height="34.087"
-          id={`${uid}-antigravity-6`}
-          width="33.533"
-          x=".981"
-          y="8.758"
-        >
-          <feFlood floodOpacity="0" result="BackgroundImageFix" />
-          <feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape" />
-          <feGaussianBlur result="effect1_foregroundBlur_977_115" stdDeviation="4.363" />
-        </filter>
-        <filter
-          colorInterpolationFilters="sRGB"
-          filterUnits="userSpaceOnUse"
-          height="35.276"
-          id={`${uid}-antigravity-7`}
-          width="35.978"
-          x="-6.143"
-          y="-21.659"
-        >
-          <feFlood floodOpacity="0" result="BackgroundImageFix" />
-          <feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape" />
-          <feGaussianBlur result="effect1_foregroundBlur_977_115" stdDeviation="3.954" />
-        </filter>
-        <filter
-          colorInterpolationFilters="sRGB"
-          filterUnits="userSpaceOnUse"
-          height="46.523"
-          id={`${uid}-antigravity-8`}
-          width="45.114"
-          x="-11.96"
-          y="-.46"
-        >
-          <feFlood floodOpacity="0" result="BackgroundImageFix" />
-          <feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape" />
-          <feGaussianBlur result="effect1_foregroundBlur_977_115" stdDeviation="3.531" />
-        </filter>
-        <filter
-          colorInterpolationFilters="sRGB"
-          filterUnits="userSpaceOnUse"
-          height="24.054"
-          id={`${uid}-antigravity-9`}
-          width="25.094"
-          x="10.485"
-          y=".58"
-        >
-          <feFlood floodOpacity="0" result="BackgroundImageFix" />
-          <feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape" />
-          <feGaussianBlur result="effect1_foregroundBlur_977_115" stdDeviation="3.159" />
-        </filter>
-        <filter
-          colorInterpolationFilters="sRGB"
-          filterUnits="userSpaceOnUse"
-          height="30.007"
-          id={`${uid}-antigravity-10`}
-          width="33.508"
-          x="5.833"
-          y="-12.467"
-        >
-          <feFlood floodOpacity="0" result="BackgroundImageFix" />
-          <feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape" />
-          <feGaussianBlur result="effect1_foregroundBlur_977_115" stdDeviation="2.669" />
-        </filter>
-        <filter
-          colorInterpolationFilters="sRGB"
-          filterUnits="userSpaceOnUse"
-          height="26.151"
-          id={`${uid}-antigravity-11`}
-          width="22.194"
-          x="-8.355"
-          y="-8.876"
-        >
-          <feFlood floodOpacity="0" result="BackgroundImageFix" />
-          <feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape" />
-          <feGaussianBlur result="effect1_foregroundBlur_977_115" stdDeviation="3.303" />
-        </filter>
+        <clipPath id={clipId}>
+          <path d="M21.751 22.607c1.34 1.005 3.35.335 1.508-1.508C17.73 15.74 18.904 1 12.037 1 5.17 1 6.342 15.74.815 21.1c-2.01 2.009.167 2.511 1.507 1.506 5.192-3.517 4.857-9.714 9.715-9.714 4.857 0 4.522 6.197 9.714 9.715z" />
+        </clipPath>
+        <radialGradient id={`${uid}-ag-green`} cx="12%" cy="52%" r="58%">
+          <stop offset="0%" stopColor="#00B95C" />
+          <stop offset="100%" stopColor="#00B95C" stopOpacity="0" />
+        </radialGradient>
+        <radialGradient id={`${uid}-ag-yellow`} cx="34%" cy="14%" r="54%">
+          <stop offset="0%" stopColor="#FFE432" />
+          <stop offset="55%" stopColor="#FBBC04" stopOpacity="0.85" />
+          <stop offset="100%" stopColor="#FBBC04" stopOpacity="0" />
+        </radialGradient>
+        <radialGradient id={`${uid}-ag-red`} cx="82%" cy="22%" r="58%">
+          <stop offset="0%" stopColor="#FC413D" />
+          <stop offset="100%" stopColor="#FC413D" stopOpacity="0" />
+        </radialGradient>
       </defs>
+      <g clipPath={`url(#${clipId})`}>
+        <rect x="0" y="0" width="24" height="24" fill="#3186FF" />
+        <rect x="0" y="0" width="24" height="24" fill={`url(#${uid}-ag-green)`} />
+        <rect x="0" y="0" width="24" height="24" fill={`url(#${uid}-ag-yellow)`} />
+        <rect x="0" y="0" width="24" height="24" fill={`url(#${uid}-ag-red)`} />
+      </g>
     </svg>
   );
 };
@@ -587,20 +386,26 @@ export const OllamaLogo: Icon = (props) => {
   );
 };
 
+// Qwen: the vendor's current mark, packages/desktop/bootstrap/qwen-code-logo.svg in QwenLM/qwen-code, the same
+// mark as on https://qwen.ai/qwencode (read December 11, 2026). Blue on light, white on dark, as the site draws it.
 export const QwenLogo: Icon = (props) => {
-  const uid = useId().replaceAll(":", "");
+  const blades = [
+    "M130.06,43.66h-33.37c0-1.42-.37-2.84-1.1-4.11l-4.47-7.74c-1.47-2.54-4.18-4.11-7.12-4.11h-8.93c-2.94,0-5.65,1.57-7.12,4.11l-13.68,23.69c-1.47,2.54-1.47,5.67,0,8.22l4.47,7.74c1.47,2.54,4.18,4.11,7.12,4.11h64.19c2.94,0,5.65-1.57,7.12-4.11l4.47-7.74c1.47-2.54,1.47-5.67,0-8.22l-4.47-7.74c-1.47-2.54-4.18-4.11-7.12-4.11Z",
+    "M19.75,83.66l16.68,28.9c-1.23.71-2.27,1.74-3.01,3.01l-4.47,7.74c-1.47,2.54-1.47,5.67,0,8.22l4.47,7.74c1.47,2.54,4.18,4.11,7.12,4.11h27.35c2.94,0,5.65-1.57,7.12-4.11l4.47-7.74c1.47-2.54,1.47-5.67,0-8.22l-32.1-55.59c-1.47-2.54-4.18-4.11-7.12-4.11h-8.93c-2.94,0-5.65,1.57-7.12,4.11l-4.47,7.74c-1.47,2.54-1.47,5.67,0,8.22Z",
+    "M109.55,159.19l16.68-28.9c1.23.71,2.64,1.1,4.11,1.1h8.93c2.94,0,5.65-1.57,7.12-4.11l4.47-7.74c1.47-2.54,1.47-5.67,0-8.22l-13.68-23.69c-1.47-2.54-4.18-4.11-7.12-4.11h-8.93c-2.94,0-5.65,1.57-7.12,4.11l-32.1,55.59c-1.47,2.54-1.47,5.67,0,8.22l4.47,7.74c1.47,2.54,4.18,4.11,7.12,4.11h8.93c2.94,0,5.65-1.57,7.12-4.11Z",
+  ];
   return (
-    <svg viewBox="0 0 24 24" aria-hidden="true" data-provider-logo="qwen" {...props}>
-      <path
-        d="M12.604 1.34c.393.69.784 1.382 1.174 2.075a.18.18 0 00.157.091h5.552c.174 0 .322.11.446.327l1.454 2.57c.19.337.24.478.024.837-.26.43-.513.864-.76 1.3l-.367.658c-.106.196-.223.28-.04.512l2.652 4.637c.172.301.111.494-.043.77-.437.785-.882 1.564-1.335 2.34-.159.272-.352.375-.68.37-.777-.016-1.552-.01-2.327.016a.099.099 0 00-.081.05 575.097 575.097 0 01-2.705 4.74c-.169.293-.38.363-.725.364-.997.003-2.002.004-3.017.002a.537.537 0 01-.465-.271l-1.335-2.323a.09.09 0 00-.083-.049H4.982c-.285.03-.553-.001-.805-.092l-1.603-2.77a.543.543 0 01-.002-.54l1.207-2.12a.198.198 0 000-.197 550.951 550.951 0 01-1.875-3.272l-.79-1.395c-.16-.31-.173-.496.095-.965.465-.813.927-1.625 1.387-2.436.132-.234.304-.334.584-.335a338.3 338.3 0 012.589-.001.124.124 0 00.107-.063l2.806-4.895a.488.488 0 01.422-.246c.524-.001 1.053 0 1.583-.006L11.704 1c.341-.003.724.032.9.34zm-3.432.403a.06.06 0 00-.052.03L6.254 6.788a.157.157 0 01-.135.078H3.253c-.056 0-.07.025-.041.074l5.81 10.156c.025.042.013.062-.034.063l-2.795.015a.218.218 0 00-.2.116l-1.32 2.31c-.044.078-.021.118.068.118l5.716.008c.046 0 .08.02.104.061l1.403 2.454c.046.081.092.082.139 0l5.006-8.76.783-1.382a.055.055 0 01.096 0l1.424 2.53a.122.122 0 00.107.062l2.763-.02a.04.04 0 00.035-.02.041.041 0 000-.04l-2.9-5.086a.108.108 0 010-.113l.293-.507 1.12-1.977c.024-.041.012-.062-.035-.062H9.2c-.059 0-.073-.026-.043-.077l1.434-2.505a.107.107 0 000-.114L9.225 1.774a.06.06 0 00-.053-.031zm6.29 8.02c.046 0 .058.02.034.06l-.832 1.465-2.613 4.585a.056.056 0 01-.05.029.058.058 0 01-.05-.029L8.498 9.841c-.02-.034-.01-.052.028-.054l.216-.012 6.722-.012z"
-        fill={`url(#${uid}-qwen-0)`}
-      />
-      <defs>
-        <linearGradient id={`${uid}-qwen-0`} x1="0%" x2="100%" y1="0%" y2="0%">
-          <stop offset="0%" stopColor="#6336E7" stopOpacity=".84" />
-          <stop offset="100%" stopColor="#6F69F7" stopOpacity=".84" />
-        </linearGradient>
-      </defs>
+    <svg viewBox="17.5 27.7 135.6 135.6" aria-hidden="true" data-provider-logo="qwen" {...props}>
+      <g className="dark:hidden" fill="#082DFF">
+        {blades.map((d) => (
+          <path key={d} d={d} />
+        ))}
+      </g>
+      <g className="hidden dark:block" fill="#FFFFFF">
+        {blades.map((d) => (
+          <path key={d} d={d} />
+        ))}
+      </g>
     </svg>
   );
 };

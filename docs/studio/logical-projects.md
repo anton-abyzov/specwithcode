@@ -175,21 +175,7 @@ Out of focus, only the elected app posts the system notification and plays the s
 
 ## Verification
 
-Focused contract, admission, handoff, grouping, scoped-thread, federation, and request-provenance tests cover the domain behavior. `scripts/studio-logical-projects/verify.mjs` starts three isolated servers with synthetic project history and disabled providers, then verifies the built UI using headless Chrome. It writes screenshots and a receipt, and stops only its own process IDs. This verifies real application transport/rendering with fixtures; it is not a live-provider or physical-machine acceptance claim.
-
-With the project's Node 22 dependencies and coverage provider available:
-
-```sh
-node scripts/studio-logical-projects/check.mjs /tmp/logical-project-coverage
-# Build apps/web, then apps/server before this UI check.
-PWDEBUG=0 PLAYWRIGHT_HTML_OPEN=never node scripts/studio-logical-projects/verify.mjs /tmp/logical-project-browser
-```
-
-`scripts/studio-logical-projects/two-orchestrators.mjs` starts two isolated servers (M4 and a Minis fixture) with one linked project, an active coordinator on each and providers off, then checks in headless Chrome: a replicated plan claim, a memory conflict copy, the three switcher actions, a message typed in Minis's view running on Minis, pull requests from both machines, Minis going offline while viewed (last synced, read-only, sends refused by name), a stale claim after the partition, `Unknown` for a machine never synced, and reconnecting to a live view. Workers use `link-launch-agent.mjs --echo`; a prompt line `MCP-CALL {"name","arguments"}` makes that one MCP call with the thread's own credential, so the script can claim a plan task as a thread. Build apps/web and apps/server first.
-
-```sh
-STUDIO_TEST_CHROMIUM=<chrome-headless-shell> PWDEBUG=0 PLAYWRIGHT_HTML_OPEN=never node scripts/studio-logical-projects/two-orchestrators.mjs /tmp/two-orchestrators
-```
+Focused contract, admission, handoff, grouping, scoped-thread, federation, and request-provenance tests cover the domain behavior.
 
 `scripts/studio-logical-projects/notify-active.mjs` starts two isolated servers with providers off and two apps, each holding a socket to both servers and reporting activity as a desktop window does. For one question it checks that exactly one app pops up and which ones count it: the own-machine app before anyone interacts, the app touched last, a focused window, and the other app once the first machine's lease ends. Build apps/server first; it opens no browser.
 

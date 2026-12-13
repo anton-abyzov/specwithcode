@@ -5,3 +5,5 @@ DerivedData/
 SWCKit/.build/
 App/Info.plist
 App/Generated/
+WatchWidgets/Info.plist
+Watch/Info.plist

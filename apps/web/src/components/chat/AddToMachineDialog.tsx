@@ -46,6 +46,7 @@ import {
   useCopyCommands,
 } from "~/studio/addToMachineCopy";
 import { useMachineNicknames } from "~/studio/machineNickname";
+import { hasProjectFolder } from "~/studio/sendToMachine";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import { HandoffSecretsStep } from "../studio/HandoffSecretsStep";
 import { receivableSecretFiles } from "../studio/handoffCopySecrets";
@@ -109,8 +110,14 @@ export function AddToMachineDialog(props: AddToMachineDialogProps) {
   return (
     <Dialog open={props.open} onOpenChange={change}>
       <DialogPopup className="max-w-lg" data-testid="add-to-machine-dialog">
-        {props.open && (
-          <AddToMachineBody {...props} setGuard={setGuard} close={() => change(false)} />
+        {/* Adding copies the project's folder; a project with no folder is never offered it. */}
+        {props.open && hasProjectFolder(props.source) && (
+          <AddToMachineBody
+            {...props}
+            source={props.source}
+            setGuard={setGuard}
+            close={() => change(false)}
+          />
         )}
       </DialogPopup>
     </Dialog>
@@ -151,7 +158,8 @@ function AddToMachineBody({
   onAdded,
   setGuard,
   close,
-}: AddToMachineDialogProps & {
+}: Omit<AddToMachineDialogProps, "source"> & {
+  readonly source: EnvironmentProject & { readonly workspaceRoot: string };
   readonly setGuard: (patch: Partial<CloseGuard>) => void;
   readonly close: () => void;
 }) {
@@ -315,7 +323,7 @@ function AddToMachineBody({
   const blocker = !connected
     ? `${destName} is not connected. Connect it, then try again.`
     : !checksSupported
-      ? `${destName} needs a newer SpecWithCode to add projects. Update SpecWithCode on ${destName}, then try again.`
+      ? `${destName} needs a newer Persi to add projects. Update Persi on ${destName}, then try again.`
       : !urls
         ? tx(
             "This project has no Git remote, so {machine} has nothing to clone from. Copy its folder there instead: the machine menu > Add to another machine… > Copy the whole folder.",
@@ -740,7 +748,7 @@ function SetupFields(props: {
           <p className="text-muted-foreground text-xs" data-slot="add-consolidate">
             {props.linkSupported
               ? `That folder is already a checkout of this repository. Link and consolidate brings your changes from ${props.sourceName} into it, shows you a preview first, and can be undone.`
-              : `That folder is already a checkout of this repository, but linking needs a newer SpecWithCode on both machines.`}
+              : `That folder is already a checkout of this repository, but linking needs a newer Persi on both machines.`}
           </p>
         )}
       </div>

@@ -72,12 +72,12 @@ export const ProviderAdapterV2RuntimePolicy = Schema.Struct({
   /** Absent means concise, the default response style. */
   responseStyle: Schema.optional(ResponseStyle),
   /**
-   * Prefer the paired SpecWithCode Browser over a provider's own built-in
+   * Prefer the paired Persi Browser over a provider's own built-in
    * Chrome tools (Claude in Chrome). Absent means the default, on.
    */
   preferSpecWithCodeBrowser: Schema.optional(Schema.Boolean),
   /**
-   * The thread works in the project's own checkout rather than a SpecWithCode
+   * The thread works in the project's own checkout rather than a Persi
    * worktree, so its agents get a git that refuses to add worktrees (see
    * ManualWorktreeGuard.ts). A string is the project folder of a thread that
    * has its own folder: its agents get a git that refuses commits and branch
@@ -101,6 +101,13 @@ export const ProviderAdapterV2RuntimePolicy = Schema.Struct({
   claudeAdvisor: Schema.optional(ProviderAdapterV2ClaudeAdvisor),
   /** The thread is its project's coordinator: it routes work instead of doing it. */
   isCoordinator: Schema.optional(Schema.Boolean),
+  /**
+   * A narrow personal-assistant conversation (1687 AC-05): the session runs
+   * with no shell tool, and file writes are denied outside `writableRoot`
+   * (the assistant's own folder), in every permission mode. Set only for
+   * providers that can enforce it (`providerEnforcesNoShell`).
+   */
+  noShell: Schema.optional(Schema.Struct({ writableRoot: Schema.String })),
 });
 export type ProviderAdapterV2RuntimePolicy = typeof ProviderAdapterV2RuntimePolicy.Type;
 
@@ -624,6 +631,15 @@ export interface ProviderAdapterV2SessionRuntime {
    * unrelated root subscription open.
    */
   readonly hasPendingBackgroundWorkForThread?: (
+    providerThread: OrchestrationV2ProviderThread,
+  ) => Effect.Effect<boolean>;
+  /**
+   * Whether this provider thread's native session holds output no turn has
+   * delivered yet (for example a Claude background task that finished while
+   * the thread was idle, waiting for its wake turn). Replacing the native
+   * session before it is delivered would drop it.
+   */
+  readonly hasUndeliveredWakeOutputForThread?: (
     providerThread: OrchestrationV2ProviderThread,
   ) => Effect.Effect<boolean>;
   /**

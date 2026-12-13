@@ -1,4 +1,5 @@
 import {
+  Fragment,
   useCallback,
   useEffect,
   useMemo,
@@ -10,10 +11,14 @@ import {
 import {
   ArchiveIcon,
   BlocksIcon,
-  BotIcon,
+  ChartColumnIcon,
+  PlugIcon,
+  ScrollTextIcon,
+  SlidersHorizontalIcon,
   createLucideIcon,
   CalendarClockIcon,
   GitBranchIcon,
+  GraduationCapIcon,
   HardDriveIcon,
   PanelsTopLeftIcon,
   KeyboardIcon,
@@ -23,28 +28,35 @@ import {
   ChromeIcon,
   MailIcon,
   MessageCircleIcon,
+  MessagesSquareIcon,
   PaletteIcon,
   PuzzleIcon,
+  RefreshCwIcon,
   SearchIcon,
   Settings2Icon,
   ShieldCheckIcon,
-  SparklesIcon,
   SwatchBookIcon,
   UsersIcon,
   XIcon,
+  ZapIcon,
 } from "lucide-react";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 
 import { useIsConnectAdmin } from "~/cloud/connectAdminState";
 import { cn } from "~/lib/utils";
+import { readLocalApi } from "~/localApi";
 import { Button } from "../ui/button";
 import { Kbd } from "../ui/kbd";
+import { PersiGlyph } from "../PersiGlyph";
 import {
   SidebarContent,
   SidebarGroup,
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
+  SidebarMenuSub,
+  SidebarMenuSubButton,
+  SidebarMenuSubItem,
   SidebarInput,
 } from "../ui/sidebar";
 import { scrollToSettingsTarget } from "./settingsLayout";
@@ -53,7 +65,6 @@ import {
   isSettingsOverviewVisible,
   settingsSearchDestination,
   SETTINGS_NAV_GROUPS,
-  SETTINGS_OWNER_ONLY_PATHS,
   SETTINGS_SECTION_LABELS,
   type SettingsPath,
   type SettingsSearchResult,
@@ -61,6 +72,17 @@ import {
 import { useAvailableSettingsSearchItems } from "./useAvailableSettingsSearchItems";
 import { validateSettingsScopeSearch } from "./settingsScope";
 import { useTx } from "../../i18n";
+import { Badge } from "../ui/badge";
+import { usePendingChromePeerCount } from "../chromePeerCount";
+import {
+  settingsAreaEntry,
+  settingsAreaForPath,
+  settingsAreaTabs,
+  settingsSearchablePages,
+  settingsTabForPath,
+  type SettingsArea,
+  type SettingsNavVisibility,
+} from "./settingsAreas";
 
 const SnapShotIcon = createLucideIcon("snap-shot", [
   [
@@ -74,20 +96,29 @@ const SnapShotIcon = createLucideIcon("snap-shot", [
   ["circle", { cx: "12", cy: "12", r: "1.5", key: "lens" }],
 ]);
 
+// Persi is a single-colour icon here so it takes the nav's icon colour like its neighbours.
+const PersiGlyphMono = (props: { className?: string }) => <PersiGlyph tone="mono" {...props} />;
+
 const SETTINGS_SECTION_ICONS: Readonly<
   Record<SettingsPath, ComponentType<{ className?: string }>>
 > = {
+  "/settings/percy": PersiGlyphMono,
+  "/settings/threads": MessagesSquareIcon,
+  "/settings/updates": RefreshCwIcon,
   "/settings/general": Settings2Icon,
   "/settings/privacy": ShieldCheckIcon,
-  "/settings/agents": BotIcon,
+  "/settings/agents": ScrollTextIcon,
   "/settings/appearance": PaletteIcon,
   "/settings/design-systems": SwatchBookIcon,
   "/settings/projects": PanelsTopLeftIcon,
-  "/settings/skills": SparklesIcon,
+  "/settings/skills": GraduationCapIcon,
   "/settings/keybindings": KeyboardIcon,
   "/settings/snap-shot": SnapShotIcon,
-  "/settings/providers": BotIcon,
+  "/settings/quick-ask": ZapIcon,
+  "/settings/providers": PlugIcon,
   "/settings/models": LayersIcon,
+  "/settings/model-defaults": SlidersHorizontalIcon,
+  "/settings/model-usage": ChartColumnIcon,
   "/settings/integrations": BlocksIcon,
   "/settings/scheduled-tasks": CalendarClockIcon,
   "/settings/source-control": GitBranchIcon,
@@ -102,56 +133,67 @@ const SETTINGS_SECTION_ICONS: Readonly<
   "/settings/archived": ArchiveIcon,
 };
 
-const SETTINGS_NAV_ITEMS: ReadonlyArray<{
-  group: string;
-  label: string;
-  to: SettingsPath;
-  icon: ComponentType<{ className?: string }>;
-}> = SETTINGS_NAV_GROUPS.flatMap((group) =>
-  group.paths.map((to) => ({
-    group: group.label,
-    to,
-    label: SETTINGS_SECTION_LABELS[to],
-    icon: SETTINGS_SECTION_ICONS[to],
-  })),
-);
-
-export function groupSettingsNavItems<Item extends { to: SettingsPath }>(items: readonly Item[]) {
-  const grouped = SETTINGS_NAV_GROUPS.map((group) => ({
-    label: group.label,
-    items: group.paths.flatMap((path) => items.filter((item) => item.to === path)),
-  }));
-  const placed = new Set(SETTINGS_NAV_GROUPS.flatMap((group) => group.paths));
-  const rest = items.filter((item) => !placed.has(item.to));
-  if (rest.length > 0) grouped[0] = { ...grouped[0]!, items: [...grouped[0]!.items, ...rest] };
-  return grouped.filter((group) => group.items.length > 0);
-}
+const SETTINGS_AREA_ICONS: Readonly<Record<string, ComponentType<{ className?: string }>>> = {
+  Persi: PersiGlyphMono,
+  Machines: LaptopIcon,
+  Models: LayersIcon,
+  Providers: PlugIcon,
+  Instructions: ScrollTextIcon,
+  Integrations: BlocksIcon,
+  Skills: GraduationCapIcon,
+  Mods: PuzzleIcon,
+  Projects: PanelsTopLeftIcon,
+  App: Settings2Icon,
+};
 
 /**
- * Whether the sidebar lists a section. Connections opens from Machines.
- * Skills also has a machine-wide view, so it shows without a project; the
- * Project page does not. An owner-only page shows only once SpecWithCode
- * Connect confirmed that this account is an owner.
+ * The open area's pages, listed under its sidebar entry on wide windows: the
+ * same pages as the tab row above the page, which shows only on narrow ones
+ * (1709).
  */
-export function isSettingsNavItemShown(
-  to: SettingsPath,
-  state: { readonly isConnectAdmin: boolean; readonly overviewVisible: boolean },
-) {
-  if (to === "/settings/connections") return false;
-  if (SETTINGS_OWNER_ONLY_PATHS.has(to)) return state.isConnectAdmin;
-  return to !== "/settings/projects" || state.overviewVisible;
+function SettingsAreaSideTabs(props: {
+  readonly area: SettingsArea;
+  readonly pathname: string;
+  readonly visibility: SettingsNavVisibility;
+  readonly onOpen: (to: SettingsPath) => void;
+  readonly pendingChromePeers: number;
+}) {
+  const tx = useTx();
+  const tabs = settingsAreaTabs(props.area, props.visibility);
+  if (tabs.length < 2) return null;
+  const current = settingsTabForPath(props.pathname);
+  return (
+    <SidebarMenuSub className="max-md:hidden" data-settings-area-side-tabs={props.area.label}>
+      {tabs.map((to) => (
+        <SidebarMenuSubItem key={to}>
+          <SidebarMenuSubButton
+            render={<button type="button" />}
+            isActive={to === current}
+            aria-current={to === current ? "page" : undefined}
+            data-settings-nav-item={to}
+            onClick={() => props.onOpen(to)}
+          >
+            <span>{tx(SETTINGS_SECTION_LABELS[to])}</span>
+            {to === "/settings/chrome" && props.pendingChromePeers > 0 ? (
+              <Badge
+                variant="warning"
+                className="ms-auto shrink-0"
+                aria-label={`${props.pendingChromePeers} Chrome access requests need an answer`}
+              >
+                {props.pendingChromePeers}
+              </Badge>
+            ) : null}
+          </SidebarMenuSubButton>
+        </SidebarMenuSubItem>
+      ))}
+    </SidebarMenuSub>
+  );
 }
 
-/** The clicked section wins until navigation settles, then the location decides. */
-export function isSettingsNavItemActive(
-  to: SettingsPath,
-  pathname: string,
-  pendingSection: SettingsPath | null,
-) {
-  if (pendingSection !== null) return pendingSection === to;
-  if (to === "/settings/general" && pathname === "/settings/open-source-licenses") return true;
-  if (to === "/settings/machines" && pathname === "/settings/connections") return true;
-  return pathname === to || pathname.startsWith(`${to}/`);
+/** The clicked area wins until navigation settles, then the location decides. */
+export function isSettingsAreaActive(label: string, pathname: string, pendingArea: string | null) {
+  if (pendingArea !== null) return pendingArea === label;
+  return settingsAreaForPath(pathname)?.label === label;
 }
 
 function SettingsSectionIcon({ to }: { to: SettingsPath }) {
@@ -161,25 +203,21 @@ function SettingsSectionIcon({ to }: { to: SettingsPath }) {
 
 export function SettingsSidebarNav({ pathname }: { pathname: string }) {
   const tx = useTx();
+  const pendingChromePeers = usePendingChromePeerCount();
   const navigate = useNavigate();
   const currentHash = useLocation({ select: (location) => location.hash });
   const currentSearch = useLocation({ select: (location) => location.search });
   const scopeSearch = useMemo(() => validateSettingsScopeSearch(currentSearch), [currentSearch]);
   const isConnectAdmin = useIsConnectAdmin();
-  const navItems = SETTINGS_NAV_ITEMS.filter((item) =>
-    isSettingsNavItemShown(item.to, {
-      isConnectAdmin,
-      overviewVisible: isSettingsOverviewVisible(scopeSearch),
-    }),
+  const visibility = useMemo(
+    () => ({ isConnectAdmin, overviewVisible: isSettingsOverviewVisible(scopeSearch) }),
+    [isConnectAdmin, scopeSearch],
   );
   const searchInputRef = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
   const [activeResultIndex, setActiveResultIndex] = useState(0);
   const searchableItems = useAvailableSettingsSearchItems(scopeSearch);
-  const navSections = useMemo(
-    () => [...navItems.map((item) => item.to), "/settings/connections" as const],
-    [navItems],
-  );
+  const navSections = useMemo(() => settingsSearchablePages(visibility), [visibility]);
   const results = useMemo(
     () => searchSettingsBySection(query, searchableItems, navSections, tx),
     [navSections, query, searchableItems, tx],
@@ -228,18 +266,18 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
 
   // A lazily loaded section updates the location only once its chunk arrives;
   // mark the clicked item selected right away so the highlight never lags.
-  const [pendingSection, setPendingSection] = useState<SettingsPath | null>(null);
-  useEffect(() => setPendingSection(null), [pathname]);
+  const [pendingArea, setPendingArea] = useState<string | null>(null);
+  useEffect(() => setPendingArea(null), [pathname]);
   const handleSectionClick = useCallback(
     (to: SettingsPath) => {
-      setPendingSection(to);
+      setPendingArea(settingsAreaForPath(to)?.label ?? null);
       // A blocked or failed navigation must not leave the wrong item selected.
       void navigate({
         to,
         hash: "",
         replace: true,
         hashScrollIntoView: false,
-      }).finally(() => setPendingSection(null));
+      }).finally(() => setPendingArea(null));
     },
     [navigate],
   );
@@ -255,6 +293,10 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
         return;
       }
       const item = result.row;
+      if (item.systemSettingsPane !== undefined) {
+        void readLocalApi()?.shell.openSystemSettings(item.systemSettingsPane);
+        return;
+      }
       const targetId = item.targetId ?? item.id;
       const to = settingsSearchDestination(item, scopeSearch);
       if (pathname === to && currentHash.replace(/^#/, "") === targetId) {
@@ -395,37 +437,65 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                 ))}
               </SidebarMenu>
             ) : (
-              <nav aria-label={tx("Settings sections")} className="flex flex-col gap-4">
-                {groupSettingsNavItems(navItems).map((group) => (
-                  <div
-                    key={group.label}
-                    data-settings-nav-group={group.label}
-                    className="flex flex-col gap-1"
-                  >
-                    <div className="px-2 text-xs font-medium text-sidebar-muted-foreground">
-                      {tx(group.label)}
-                    </div>
-                    <SidebarMenu>
-                      {group.items.map((item) => {
-                        const Icon = item.icon;
-                        const isActive = isSettingsNavItemActive(item.to, pathname, pendingSection);
-                        return (
-                          <SidebarMenuItem key={item.to}>
-                            <SidebarMenuButton
-                              isActive={isActive}
-                              data-settings-nav-item={item.to}
-                              aria-current={isActive ? "page" : undefined}
-                              onClick={() => handleSectionClick(item.to)}
-                            >
-                              <Icon />
-                              <span className="truncate">{tx(item.label)}</span>
-                            </SidebarMenuButton>
-                          </SidebarMenuItem>
-                        );
-                      })}
-                    </SidebarMenu>
-                  </div>
-                ))}
+              <nav aria-label={tx("Settings sections")} className="flex flex-col gap-1">
+                <SidebarMenu>
+                  {SETTINGS_NAV_GROUPS.map((area, index) => {
+                    const Icon = SETTINGS_AREA_ICONS[area.label] ?? Settings2Icon;
+                    const isActive = isSettingsAreaActive(area.label, pathname, pendingArea);
+                    const previous = SETTINGS_NAV_GROUPS[index - 1]?.heading;
+                    // A single-page area is the page itself; one with pages lists them under it.
+                    const onePage = settingsAreaTabs(area, visibility).length < 2;
+                    return (
+                      <Fragment key={area.label}>
+                        {area.heading !== undefined && previous !== area.heading ? (
+                          <li
+                            data-settings-nav-heading={area.heading}
+                            className="px-2 pt-3 pb-1 text-xs font-medium text-muted-foreground"
+                          >
+                            {tx(area.heading)}
+                          </li>
+                        ) : null}
+                        {area.heading === undefined && previous !== undefined ? (
+                          <li role="presentation" aria-hidden="true" className="h-2" />
+                        ) : null}
+                        <SidebarMenuItem data-settings-nav-group={area.label}>
+                          <SidebarMenuButton
+                            isActive={isActive}
+                            data-settings-nav-area={area.label}
+                            // A one-page area is that page's entry, so tour and tests find it the same way.
+                            {...(onePage
+                              ? { "data-settings-nav-item": settingsAreaEntry(area, visibility) }
+                              : {})}
+                            // With pages under it, the open page is the "page" and the area the current one.
+                            aria-current={isActive ? (onePage ? "page" : "true") : undefined}
+                            onClick={() => handleSectionClick(settingsAreaEntry(area, visibility))}
+                          >
+                            <Icon />
+                            <span className="truncate">{tx(area.label)}</span>
+                            {area.paths.includes("/settings/chrome") && pendingChromePeers > 0 ? (
+                              <Badge
+                                variant="warning"
+                                className="ms-auto shrink-0"
+                                aria-label={`${pendingChromePeers} Chrome access requests need an answer`}
+                              >
+                                {pendingChromePeers}
+                              </Badge>
+                            ) : null}
+                          </SidebarMenuButton>
+                          {isActive ? (
+                            <SettingsAreaSideTabs
+                              area={area}
+                              pathname={pathname}
+                              visibility={visibility}
+                              onOpen={handleSectionClick}
+                              pendingChromePeers={pendingChromePeers}
+                            />
+                          ) : null}
+                        </SidebarMenuItem>
+                      </Fragment>
+                    );
+                  })}
+                </SidebarMenu>
               </nav>
             )}
           </div>

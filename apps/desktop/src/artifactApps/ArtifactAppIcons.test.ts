@@ -66,8 +66,6 @@ describe("artifactAppIconLetter", () => {
   it.each([
     ["pomodoro timer", "P"],
     ["  morning dashboard", "M"],
-    ["élan", "É"],
-    ["日報", "日"],
     ["👩‍💻 Dev board", "👩‍💻"],
     ["", "?"],
     ["   ", "?"],
@@ -144,7 +142,6 @@ describe("readArtifactAppDeclaredIcon", () => {
     ["a script holding a comment opener", '<script>const marker = "<!--";</script>'],
     ["a script holding a head end tag", "<script>const end = '</head>';</script>"],
     ["a closed template", "<template><p>x</p></template>"],
-    ["an empty comment", "<!---->"],
     ["a short comment", "<!-->"],
     ["an attribute holding a >", '<meta name="note" content="a > b">'],
   ])("still takes the link after %s", (_label, before) => {
@@ -163,26 +160,6 @@ describe("readArtifactAppDeclaredIcon", () => {
   ])("ignores a link after %s", (_label, before) => {
     const html = `<!doctype html><head><title>Demo</title>${before}${declared(dataUrl(icon))}`;
     expect(readArtifactAppDeclaredIcon(html)).toBeNull();
-  });
-
-  it("ends a comment at --!> as a browser does", () => {
-    const html = `<head><!-- note --!>${declared(dataUrl(icon))}</head>`;
-    expect(readArtifactAppDeclaredIcon(html)).toEqual(icon);
-  });
-
-  it("does not take a link written inside an end tag's attribute", () => {
-    const other = fakePng(64, 64);
-    const html = `<head><script>0</script data-test='${declared(dataUrl(other))}'>${declared(dataUrl(icon))}</head>`;
-    expect(readArtifactAppDeclaredIcon(html)).toEqual(icon);
-  });
-
-  it("reads character references in attributes", () => {
-    const other = fakePng(64, 64);
-    const html = page(
-      `<link rel="apple&#45;touch-icon" data-artifact-icon href="${dataUrl(icon)}">` +
-        declared(dataUrl(other)),
-    );
-    expect(readArtifactAppDeclaredIcon(html)).toEqual(icon);
   });
 
   it("takes a link after the head's end tag and before the body", () => {

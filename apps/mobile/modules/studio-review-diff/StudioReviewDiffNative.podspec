@@ -5,7 +5,7 @@ package = JSON.parse(File.read(File.join(__dir__, 'package.json')))
 Pod::Spec.new do |s|
   s.name = 'StudioReviewDiffNative'
   s.version = package['version']
-  s.summary = 'Native review diff debug surface for SpecWithCode mobile.'
+  s.summary = 'Native review diff debug surface for Persi mobile.'
   s.description = 'Native iOS review diff renderer used to prototype fast mobile review scrolling.'
   s.homepage = 'https://studio.invalid'
   s.license = { :type => 'MIT' }

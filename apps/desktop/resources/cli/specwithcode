@@ -1,6 +1,6 @@
 #!/bin/sh
 # specwithcode-desktop-shim 1
-# The specwithcode command inside the SpecWithCode app. It runs this app's own
+# The specwithcode command inside the Persi app. It runs this app's own
 # command-line tool, so the command and the app are always the same version.
 # Settings > Machines > Command line links it into ~/.local/bin.
 set -eu
@@ -21,14 +21,14 @@ done
 resources=$(cd "$(dirname "$self")/.." && pwd -P)
 root=$(dirname "$resources")
 exe=''
-for candidate in "$root/MacOS/SpecWithCode" "$root/MacOS/SpecWithCode (Nightly)" "$root/specweave-studio-desktop"; do
+for candidate in "$root/MacOS/Persi" "$root/MacOS/Persi (Nightly)" "$root/MacOS/SpecWithCode" "$root/MacOS/SpecWithCode (Nightly)" "$root/specweave-studio-desktop"; do
   if [ -f "$candidate" ] && [ -x "$candidate" ]; then
     exe=$candidate
     break
   fi
 done
 if [ -z "$exe" ]; then
-  echo "specwithcode: the SpecWithCode app at $root is incomplete; reinstall it, then open it once." >&2
+  echo "specwithcode: the Persi app at $root is incomplete; reinstall it, then open it once." >&2
   exit 127
 fi
 # An AppImage carries some libraries in usr/lib, which its AppRun would put on the path.

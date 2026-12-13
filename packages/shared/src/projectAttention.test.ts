@@ -50,6 +50,4 @@ describe("current user actions", () => {
     expect(classifyProjectActions(held)).toHaveLength(1);
     expect(classifyProjectActions({ ...held, active: true })).toHaveLength(0);
   });
-  it("does not infer actions from operational state", () =>
-    expect(classifyProjectActions({ ...base, requests: [] })).toEqual([]));
 });

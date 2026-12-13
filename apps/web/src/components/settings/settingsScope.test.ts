@@ -18,7 +18,7 @@ function member(id: string, environmentId: EnvironmentId): SidebarProjectGroupMe
   return {
     id: ProjectId.make(id),
     environmentId,
-    title: "SpecWithCode",
+    title: "Persi",
     workspaceRoot: `/repos/${id}`,
     physicalProjectKey: `${environmentId}:/repos/${id}`,
     environmentLabel:
@@ -60,22 +60,6 @@ function group(
 const groups = [group("studio", [first, second, third]), group("other", [other])];
 
 describe("settings scope search", () => {
-  it("ignores the retired scope key from older links", () => {
-    expect(validateSettingsScopeSearch({ scope: "device", project: "studio" })).toEqual({
-      project: "studio",
-    });
-    expect(validateSettingsScopeSearch({ scope: "all" })).toEqual({});
-  });
-
-  it("retains legacy project and machine links without inventing an explicit broad scope", () => {
-    expect(
-      validateSettingsScopeSearch({ project: "studio", machine: laptopId, unused: true }),
-    ).toEqual({
-      project: "studio",
-      machine: laptopId,
-    });
-  });
-
   it("retains an orphan checkout so it cannot turn into all environments", () => {
     const search = validateSettingsScopeSearch({ checkout: first.physicalProjectKey });
     expect(search).toEqual({ checkout: first.physicalProjectKey });

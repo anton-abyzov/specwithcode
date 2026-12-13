@@ -293,26 +293,6 @@ describe("crash reports", () => {
       expect(harness.spanAttribute("relay.crash.rate_limiter_failed_open")).toBe(true);
     }),
   );
-
-  it.effect("answers a CORS preflight from the marketing site", () =>
-    Effect.gen(function* () {
-      const harness = makeHarness();
-      const response = yield* harness.send(
-        new Request("https://relay.test/v1/crash-reports", {
-          method: "OPTIONS",
-          headers: {
-            origin: "https://specwithcode.com",
-            "access-control-request-method": "POST",
-            "access-control-request-headers": "content-type",
-          },
-        }),
-      );
-      expect(response.status).toBeLessThan(300);
-      expect(response.headers["access-control-allow-origin"]).toBe("*");
-      expect(response.headers["access-control-allow-methods"]).toContain("POST");
-      expect(response.headers["access-control-allow-headers"]).toContain("content-type");
-    }),
-  );
 });
 
 describe("site events", () => {
@@ -367,7 +347,9 @@ describe("site events", () => {
         ),
       );
       expect(response.status).toBe(202);
-      const line = harness.logs.find((entry) => entry.message[0] === Reports.SITE_EVENT_LOG_MESSAGE);
+      const line = harness.logs.find(
+        (entry) => entry.message[0] === Reports.SITE_EVENT_LOG_MESSAGE,
+      );
       expect(line?.message[1]).toEqual({
         log: "site_event",
         event: "referral_landing",

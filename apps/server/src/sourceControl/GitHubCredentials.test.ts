@@ -121,6 +121,8 @@ describe("GitHubCredentials", () => {
       const credentials = yield* GitHubCredentials.GitHubCredentials;
       const credential = yield* credentials.get("github.com");
       expect(Redacted.value(credential.token)).toBe("token-for-work");
+      // The login is known, so a refusal can name it.
+      expect(credential.login).toBe("work");
       expect(calls).toEqual([["auth", "token", "--hostname", "github.com", "--user", "work"]]);
     }).pipe(Effect.provide(layer));
   });
@@ -132,7 +134,7 @@ describe("GitHubCredentials", () => {
       const error = yield* Effect.flip(credentials.get("github.com"));
       expect(error._tag).toBe("GitHubHostDisabledError");
       expect(error.message).toBe(
-        "GitHub host github.com is turned off in Settings → Source Control.",
+        "GitHub host github.com is turned off in Settings → Projects → Source Control.",
       );
       expect(calls).toEqual([]);
     }).pipe(Effect.provide(layer));
@@ -146,6 +148,8 @@ describe("GitHubCredentials", () => {
       const credential = yield* credentials.get("github.com");
       expect(Redacted.value(credential.token)).toBe("from-env");
       expect(credential.source).toBe("env");
+      expect(credential.environmentVariable).toBe("GH_TOKEN");
+      expect(credential.login).toBeUndefined();
       expect(calls).toEqual([]);
     }).pipe(Effect.provide(layer));
   });
@@ -178,7 +182,10 @@ describe("GitHubCredentials", () => {
     const { layer, calls } = harness({ "github.com": { account: "gone" } }, ["gone"]);
     return Effect.gen(function* () {
       const credentials = yield* GitHubCredentials.GitHubCredentials;
-      expect(Redacted.value((yield* credentials.get("github.com")).token)).toBe("active-token");
+      const credential = yield* credentials.get("github.com");
+      expect(Redacted.value(credential.token)).toBe("active-token");
+      // The active login's name is not known here; the pinned one must not be claimed.
+      expect(credential.login).toBeUndefined();
       expect(calls).toEqual([
         ["auth", "token", "--hostname", "github.com", "--user", "gone"],
         ["auth", "token", "--hostname", "github.com"],
@@ -299,7 +306,10 @@ describe("GitHubCredentials", () => {
     });
 
     it.effect("never replaces a token saved in Settings", () => {
-      const { layer, calls } = harness({}, [], { "github.com": "saved-token" }, undefined, ["other", "acme"]);
+      const { layer, calls } = harness({}, [], { "github.com": "saved-token" }, undefined, [
+        "other",
+        "acme",
+      ]);
       return Effect.gen(function* () {
         const credentials = yield* GitHubCredentials.GitHubCredentials;
         const credential = yield* credentials.get("github.com", { owner: "acme" });
@@ -339,6 +349,21 @@ describe("GitHubCredentials", () => {
         yield* credentials.invalidate("github.com");
         yield* credentials.get("github.com", { owner: "acme" });
         expect(calls).toEqual([STATUS, tokenOf("acme"), STATUS, tokenOf("acme")]);
+      }).pipe(Effect.provide(layer));
+    });
+
+    it.effect("asks for the owner's token again after a fresh login read", () => {
+      const signedOut = ["acme"];
+      const { layer } = harness({}, signedOut, {}, undefined, ["other", "acme"]);
+      return Effect.gen(function* () {
+        const credentials = yield* GitHubCredentials.GitHubCredentials;
+        const first = yield* credentials.get("github.com", { owner: "acme" });
+        expect(Redacted.value(first.token)).toBe("active-token");
+        // gh can hand the owner's token now; a fresh read must not keep the failed answer.
+        signedOut.length = 0;
+        yield* credentials.logins("github.com", { fresh: true });
+        const second = yield* credentials.get("github.com", { owner: "acme" });
+        expect(Redacted.value(second.token)).toBe("token-for-acme");
       }).pipe(Effect.provide(layer));
     });
 

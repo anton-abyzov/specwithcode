@@ -1,11 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  limitRunOutWarning,
-  runOutWarningApplies,
-  runOutWarningText,
-  type RunOutWindow,
-} from "./usageRunOut.ts";
+import { limitRunOutWarning, runOutWarningApplies, type RunOutWindow } from "./usageRunOut.ts";
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
@@ -119,23 +114,6 @@ describe("runOutWarningApplies", () => {
     for (const driver of ["codex", "acpRegistry", "cursor", "grok", "opencode", "pi"]) {
       expect(runOutWarningApplies(driver)).toBe(false);
     }
-  });
-});
-
-describe("runOutWarningText", () => {
-  it("phrases a pace warning and a reached limit", () => {
-    expect(
-      runOutWarningText(
-        { kind: "pace", name: "5-hour", resetsAt: now, runsOutAt: now },
-        "at 3:40 PM",
-        "1h 20m",
-      ),
-    ).toBe(
-      "Heads up. At this pace you'll hit your 5-hour limit in 1h 20m, before it resets at 3:40 PM.",
-    );
-    expect(
-      runOutWarningText({ kind: "reached", name: "5-hour", resetsAt: now }, "at 3:40 PM", ""),
-    ).toBe("5-hour limit reached. It resets at 3:40 PM.");
   });
 });
 

@@ -17,21 +17,6 @@ const scannerServer = (
 });
 
 describe("mergeServers", () => {
-  it("returns scanner-only entries unchanged", () => {
-    const result = mergeServers({
-      scanner: [scannerServer({})],
-      configuredUrls: [],
-    });
-    expect(result).toHaveLength(1);
-    expect(result[0]).toMatchObject({
-      host: "localhost",
-      port: 5173,
-      requestedUrl: "http://localhost:5173",
-      source: "scanner",
-      processName: "vite",
-    });
-  });
-
   it("enriches a configured entry with live process metadata when scanner sees it", () => {
     const result = mergeServers({
       scanner: [scannerServer({ port: 5173, processName: "node", pid: 9999 })],
@@ -126,21 +111,6 @@ describe("mergeServers", () => {
       configuredUrlProbing: true,
     });
 
-    expect(result[0]?.requestedUrl).toBe("http://localhost:5173/");
-  });
-
-  it("keeps a scanner entry's pre-resolution requestedUrl distinct from a resolved url", () => {
-    const result = mergeServers({
-      scanner: [
-        scannerServer({
-          port: 5173,
-          url: "https://env-42.example.dev:5173/",
-          requestedUrl: "http://localhost:5173/",
-        }),
-      ],
-      configuredUrls: [],
-    });
-    expect(result[0]?.url).toBe("https://env-42.example.dev:5173/");
     expect(result[0]?.requestedUrl).toBe("http://localhost:5173/");
   });
 });

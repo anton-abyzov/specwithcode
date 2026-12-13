@@ -90,6 +90,7 @@ export type EnvironmentSubscriptionRpcTag =
   | typeof WS_METHODS.terminalAttach
   | typeof WS_METHODS.terminalObserve
   | typeof WS_METHODS.designWatch
+  | typeof WS_METHODS.projectsWatchFile
   | typeof DOCUMENT_SESSION_RPC_METHODS.documentSessionOpen;
 
 export type EnvironmentStreamCommandRpcTag =

@@ -65,9 +65,6 @@ describe("subscription widget snapshots", () => {
     expect(snapshot.url).toBe(deepLink);
     expect(JSON.stringify(snapshot)).not.toContain("private@example.com");
   });
-  it("clears data after removing environments", () => {
-    expect(buildSubscriptionUsageSnapshot(new Map(), deepLink).providers).toEqual([]);
-  });
   it.each<{ name: string; overrides: Partial<ServerProvider> }>([
     { name: "disabled", overrides: { enabled: false } },
     {

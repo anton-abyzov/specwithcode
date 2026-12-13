@@ -18,9 +18,9 @@ import {
 import { threadStatusWord, threadTone } from "./shellModel";
 
 const access: OrchestrationV2PendingAccessRequest = {
-  accessTitle: "Use SpecWithCode",
+  accessTitle: "Use Persi",
   reason: "Capture a few clean screenshots of the app for the showcase.",
-  subjects: [{ kind: "app", label: "SpecWithCode" }],
+  subjects: [{ kind: "app", label: "Persi" }],
 };
 
 function waiting(

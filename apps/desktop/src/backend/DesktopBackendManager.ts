@@ -25,6 +25,7 @@
 
 import * as Brand from "effect/Brand";
 import * as Cause from "effect/Cause";
+import * as Clock from "effect/Clock";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -47,8 +48,19 @@ import {
   PRIMARY_LOCAL_ENVIRONMENT_ID,
   DesktopTelemetryControlMessage,
   type DesktopTelemetryControlMessage as DesktopTelemetryControlMessageValue,
+  SERVER_HOLD_MARKER_FILE,
 } from "@specweave-studio/contracts";
 import { waitForHttpReady as waitForHttpReadyShared } from "@specweave-studio/shared/httpReadiness";
+
+import {
+  backendHoldApplies,
+  backendLivenessFromEnv,
+  type BackendLivenessSettings,
+  type BackendUnresponsive,
+  describeBackendUnresponsive,
+  probeBackendOnce,
+  watchBackendLiveness,
+} from "./backendLiveness.ts";
 
 import * as DesktopObservability from "../app/DesktopObservability.ts";
 import * as DesktopCrashReporter from "../telemetry/DesktopCrashReporter.ts";
@@ -237,6 +249,18 @@ interface RunBackendProcessOptions extends DesktopBackendStartConfig {
   readonly onExitObserved?: () => Effect.Effect<void>;
   readonly onReady?: () => Effect.Effect<void>;
   readonly onReadinessFailure?: (error: BackendReadinessTimeoutError) => Effect.Effect<void>;
+  /**
+   * Once the backend is ready, keep checking that it answers and end it when
+   * it stops (see `backendLiveness.ts`). Omitted: no check.
+   */
+  readonly liveness?: BackendLivenessSettings | undefined;
+  /** Whether the backend with this pid says it blocks on purpose right now. */
+  readonly isBackendHeld?: (pid: number) => Effect.Effect<boolean>;
+  /**
+   * Runs when a ready backend stopped answering. `ending` says whether it is
+   * being ended for it, or only reported.
+   */
+  readonly onUnresponsive?: (info: BackendUnresponsive, ending: boolean) => Effect.Effect<void>;
   readonly onOutput?: (
     streamName: BackendProcessOutputStream,
     chunk: Uint8Array,
@@ -301,6 +325,8 @@ export interface BackendInstanceSpec {
   // between "fired onReady" and "currentConfig already advanced".
   readonly onReady?: (httpBaseUrl: URL) => Effect.Effect<void>;
   readonly onShutdown?: () => Effect.Effect<void>;
+  /** Where the liveness setting is read from; the app's own environment when left out. */
+  readonly livenessEnv?: Readonly<Record<string, string | undefined>>;
   // Fired once when a fatal or bounded preflight failure has exhausted its
   // retries. Returns true when the callback changed configuration and the
   // manager should resolve once more; false stops the failed instance.
@@ -631,7 +657,47 @@ export const runBackendProcess = Effect.fn("runBackendProcess")(function* (
     ),
   );
 
-  yield* probeReadiness().pipe(Effect.repeat({ while: (ready) => !ready }), Effect.forkScoped);
+  // A backend that was ready and stops answering never exits by itself, so
+  // nothing below would notice. It is reported, and with the restart setting
+  // ended too; the exit path then reports and the instance restarts it like
+  // any other unexpected exit.
+  let unresponsive: BackendUnresponsive | undefined;
+  const liveness = options.liveness;
+  const watchLiveness =
+    liveness === undefined
+      ? Effect.void
+      : Effect.gen(function* () {
+          const check = probeBackendOnce(
+            new URL(BACKEND_READINESS_PATH, options.httpBaseUrl),
+            liveness.requestTimeout,
+          );
+          while (true) {
+            const info = yield* watchBackendLiveness({
+              settings: liveness,
+              check,
+              isHeld: options.isBackendHeld?.(Number(handle.pid)),
+            });
+            yield* options.onUnresponsive?.(info, liveness.restart) ?? Effect.void;
+            if (liveness.restart) {
+              unresponsive = info;
+              yield* handle
+                .kill({ killSignal: "SIGTERM", forceKillAfter: DEFAULT_BACKEND_TERMINATE_GRACE })
+                .pipe(Effect.ignore);
+              return;
+            }
+            // Reported once per outage: watching starts again when the backend answers.
+            yield* check.pipe(
+              Effect.delay(liveness.interval),
+              Effect.repeat({ while: (answered) => !answered }),
+            );
+          }
+        });
+
+  yield* probeReadiness().pipe(
+    Effect.repeat({ while: (ready) => !ready }),
+    Effect.andThen(watchLiveness),
+    Effect.forkScoped,
+  );
 
   const exit = yield* handle.exitCode.pipe(
     Effect.mapError(
@@ -655,6 +721,13 @@ export const runBackendProcess = Effect.fn("runBackendProcess")(function* (
     Effect.timeout(options.outputDrainTimeout ?? DEFAULT_BACKEND_OUTPUT_DRAIN_TIMEOUT),
     Effect.ignore,
   );
+  if (unresponsive !== undefined) {
+    // A signalled process has no exit code to read; say why it was ended instead.
+    return {
+      code: Option.none(),
+      reason: describeBackendUnresponsive(unresponsive),
+    } satisfies BackendProcessExit;
+  }
   if (Exit.isFailure(exit)) {
     return yield* Effect.failCause(exit.cause);
   }
@@ -702,6 +775,24 @@ export const makeBackendInstance = Effect.fn("makeBackendInstance")(function* (
 
   const updateActiveRun = (runId: number, f: (run: ActiveBackendRun) => ActiveBackendRun) =>
     Ref.update(state, withActiveRun(runId, f));
+
+  // The backend leaves a marker while it blocks its event loop on purpose (a
+  // heap snapshot write). Without a home folder (a WSL backend) there is none.
+  const isBackendHeld = (studioHome: string | undefined, pid: number): Effect.Effect<boolean> => {
+    if (studioHome === undefined) return Effect.succeed(false);
+    // Read through the Node file API, which takes `/` on every platform.
+    const marker = `${studioHome}/runtime/${SERVER_HOLD_MARKER_FILE}`;
+    return Effect.gen(function* () {
+      const info = yield* fileSystem.stat(marker);
+      const markerText = yield* fileSystem.readFileString(marker);
+      return backendHoldApplies({
+        markerText,
+        markerWrittenAt: Option.getOrUndefined(info.mtime)?.getTime(),
+        pid,
+        now: yield* Clock.currentTimeMillis,
+      });
+    }).pipe(Effect.orElseSucceed(() => false));
+  };
 
   const snapshot = Ref.get(state).pipe(
     Effect.map((current): DesktopBackendSnapshot => ({
@@ -1013,6 +1104,15 @@ export const makeBackendInstance = Effect.fn("makeBackendInstance")(function* (
               });
             },
           ),
+          liveness: backendLivenessFromEnv(spec.livenessEnv ?? process.env),
+          isBackendHeld: (pid) => isBackendHeld(config.value.bootstrap.studioHome, pid),
+          onUnresponsive: (info, ending) =>
+            logInstanceError(
+              ending
+                ? "backend stopped answering; ending it so it restarts"
+                : "backend stopped answering; left running (STUDIO_BACKEND_LIVENESS=restart ends and restarts it)",
+              { misses: info.misses, silentMs: info.silentMs },
+            ),
           onOutput: (streamName, chunk) => backendOutputLog.writeOutputChunk(streamName, chunk),
         }).pipe(
           Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),

@@ -129,6 +129,18 @@ class MigrateHomeTest(unittest.TestCase):
         self.assertEqual(list(self.home.glob('.specwithcode/backups/*/*.sqlite*')), [], 'the database is never copied')
         self.assertEqual(journal['countsBeforeStart']['m4'], journal['counts']['m4'])
 
+    def test_an_owned_persi_launcher_moves_with_the_home_and_another_persi_stays(self):
+        import launcher
+        legacy, release = self.home / '.specweave-studio/m4', self.home / '.local/share/specweave-studio/releases' / ARCHIVE
+        prefix = ['/usr/bin/env', '-i', 'HOME=%s' % self.home, 'STUDIO_HOME=%s' % legacy, '/usr/bin/node', str(release / 'bin.mjs')]
+        ours, foreign = self.home / '.local/bin/persi', self.home / '.local/bin/persi-tool'
+        ours.write_text(launcher.render_cli(prefix))
+        foreign.write_text('#!/bin/sh\nexec %s/bin.mjs "$@"\n' % legacy)
+        self.assertEqual(self.migration().run()['phase'], 'verified')
+        self.assertNotIn('.specweave-studio', ours.read_text())
+        self.assertIn(str(self.home / '.specwithcode/m4'), ours.read_text())
+        self.assertEqual(foreign.read_text(), '#!/bin/sh\nexec %s/bin.mjs "$@"\n' % legacy)
+
     def test_a_process_holding_the_database_blocks_the_move(self):
         held = open(str(self.home / '.specweave-studio/m4/userdata/statev2.sqlite'), 'rb')
         try:

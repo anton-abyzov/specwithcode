@@ -64,7 +64,7 @@ export async function sendNotificationTest(): Promise<boolean> {
     // The test brings the window forward; the coordinator does not navigate this reserved target.
     return bridge.showThreadNotification({
       tag: NOTIFICATION_TEST_TAG,
-      title: "SpecWithCode notifications",
+      title: "Persi notifications",
       body: "Notifications are connected on this device.",
       target: {
         environmentId: "notification-test",
@@ -74,7 +74,7 @@ export async function sendNotificationTest(): Promise<boolean> {
   }
   if (notificationAvailability() !== "granted") return false;
   browserTest?.close();
-  browserTest = new Notification("SpecWithCode notifications", {
+  browserTest = new Notification("Persi notifications", {
     body: "Notifications are connected in this browser.",
     tag: NOTIFICATION_TEST_TAG,
     silent: true,

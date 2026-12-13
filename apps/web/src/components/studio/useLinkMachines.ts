@@ -10,6 +10,8 @@ import { useEnvironments } from "../../state/environments";
 import { useEnvironmentsWithScope } from "../../state/session";
 import { useMachineNicknames } from "../../studio/machineNickname";
 import {
+  FOLDERLESS_LINK_UPDATE,
+  folderlessLinkProblem,
   linkMachineProblem,
   linkMachineState,
   type LinkMachineState,
@@ -25,6 +27,8 @@ export interface LinkMachines {
   readonly takeoverReady: (environmentId: EnvironmentId) => boolean;
   /** Ready to link, and new enough to run a coordinator next to the others' (0969). */
   readonly startReady: (environmentId: EnvironmentId) => boolean;
+  /** Why this machine cannot link a project with no folder, or null when it can (1647). */
+  readonly folderlessProblem: (environmentId: EnvironmentId) => string | null;
 }
 
 /** Readiness of every connected machine for linking and unlinking projects. */
@@ -62,6 +66,14 @@ export function useLinkMachines(): LinkMachines {
         state(environmentId) === "ready" &&
         byId.get(environmentId)?.serverConfig?.environment.capabilities.coordinatorTakeover ===
           true,
+      folderlessProblem: (environmentId) =>
+        folderlessLinkProblem({
+          folderless: true,
+          supportsOptionalProjectFolder:
+            byId.get(environmentId)?.serverConfig?.environment.capabilities.optionalProjectFolder,
+        }) === null
+          ? null
+          : FOLDERLESS_LINK_UPDATE.replace("{machine}", label(environmentId)),
       startReady: (environmentId) =>
         state(environmentId) === "ready" &&
         byId.get(environmentId)?.serverConfig?.environment.capabilities.coordinatorPerMachine ===

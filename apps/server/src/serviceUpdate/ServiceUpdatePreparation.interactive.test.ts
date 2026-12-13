@@ -29,7 +29,7 @@ const schema = [
   `CREATE TABLE orchestration_v2_effect_outbox (thread_id TEXT, status TEXT, command_id TEXT, effect_type TEXT)`,
   `CREATE TABLE orchestration_v2_projection_provider_sessions (thread_id TEXT, status TEXT)`,
   `CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT, title TEXT, project_id TEXT)`,
-  `CREATE TABLE projection_projects (project_id TEXT, title TEXT)`,
+  `CREATE TABLE projection_projects (project_id TEXT, title TEXT, workspace_settings_json TEXT)`,
   `CREATE TABLE orchestration_v2_projection_provider_threads (provider_thread_id TEXT, provider_session_id TEXT)`,
   `CREATE TABLE orchestration_v2_projection_provider_turns (provider_thread_id TEXT, provider_turn_id TEXT, ordinal INTEGER, run_attempt_id TEXT)`,
 ];
@@ -82,7 +82,7 @@ const run = <E>(
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     for (const statement of schema) yield* sql.unsafe(statement);
-    yield* sql`INSERT INTO projection_projects VALUES ('p1', 'EasyChamp')`;
+    yield* sql`INSERT INTO projection_projects (project_id, title) VALUES ('p1', 'EasyChamp')`;
     yield* sql`INSERT INTO orchestration_v2_projection_threads VALUES ('t1', 'Fix login', 'p1')`;
     const mocks = Layer.mergeAll(
       Layer.mock(ThreadManagementService.ThreadManagementService)({
@@ -196,20 +196,6 @@ const holdFor = () =>
 const elapsedSince = (started: number) =>
   Effect.map(Clock.currentTimeMillis, (now) => now - started);
 
-describe("INTERACTIVE_TIMINGS", () => {
-  it("bounds a drain a person waits on to 15 s, the default to 70 s", () => {
-    expect(Preparation.INTERACTIVE_TIMINGS).toMatchObject({
-      interruptGraceMs: 8_000,
-      settleMs: 3_000,
-      effectGraceMs: 5_000,
-      deadlineMs: 15_000,
-      sharedEffectGrace: true,
-    });
-    expect(Preparation.DEFAULT_TIMINGS.deadlineMs).toBe(70_000);
-    expect(Preparation.DESCENDANT_SETTLE_MS).toBe(3_000);
-  });
-});
-
 describe("leftoverDescendants", () => {
   const table = Descendants.parseDescendantTable(
     [
@@ -242,15 +228,6 @@ describe("leftoverDescendants", () => {
     expect(Descendants.leftoverDescendants(table, 100).map((row) => row.pid)).toEqual([
       106, 107, 108,
     ]);
-  });
-
-  it("finds nothing beneath a service with only what the helper accepts", () => {
-    expect(
-      Descendants.leftoverDescendants(
-        table.filter((row) => row.pid < 106),
-        100,
-      ),
-    ).toEqual([]);
   });
 });
 

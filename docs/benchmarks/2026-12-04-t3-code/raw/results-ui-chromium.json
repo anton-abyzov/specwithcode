@@ -1,0 +1,879 @@
+{
+  "meta": {
+    "timestamp": "2026-12-04T14:59:40.910Z",
+    "browser": "Playwright chromium_headless_shell-1255 (strictly headless)",
+    "viewport": "1440x900",
+    "loadAvg": [
+      17.19775390625,
+      23.48583984375,
+      27.2177734375
+    ],
+    "note": "Headless Chromium software-composited measurements report main-thread cost, long tasks (>50ms), DOM node counts, and click-to-paint latency — not 120 Hz native GPU frame drops."
+  },
+  "benchmarks": {
+    "B2a_web_cold_load_empty_db": {
+      "specwithcode": {
+        "dclMs": {
+          "n": 10,
+          "min": 8.75,
+          "median": 12.52,
+          "mean": 12.99,
+          "p95": 20.8,
+          "max": 20.8,
+          "samples": [
+            8.75,
+            9.49,
+            9.62,
+            12.3,
+            12.49,
+            12.56,
+            12.71,
+            12.9,
+            18.28,
+            20.8
+          ]
+        },
+        "fcpMs": {
+          "n": 10,
+          "min": 16,
+          "median": 26,
+          "mean": 28,
+          "p95": 44,
+          "max": 44,
+          "samples": [
+            16,
+            20,
+            20,
+            24,
+            24,
+            28,
+            28,
+            36,
+            40,
+            44
+          ]
+        },
+        "readyMs": {
+          "n": 10,
+          "min": 601.3,
+          "median": 928.56,
+          "mean": 863.44,
+          "p95": 1023.55,
+          "max": 1023.55,
+          "samples": [
+            601.3,
+            623.68,
+            688.23,
+            857.2,
+            894.11,
+            963.02,
+            966.6,
+            1004.52,
+            1012.21,
+            1023.55
+          ]
+        },
+        "httpBytesMedian": 5885501,
+        "wsBytesMedian": 239390,
+        "totalWireBytesMedian": 6124891,
+        "domNodesMedian": 347,
+        "tbtMs": {
+          "n": 10,
+          "min": 117,
+          "median": 216,
+          "mean": 196.4,
+          "p95": 253,
+          "max": 253,
+          "samples": [
+            117,
+            120,
+            131,
+            207,
+            214,
+            218,
+            223,
+            238,
+            243,
+            253
+          ]
+        },
+        "jsHeapMbMedian": 54.05
+      },
+      "t3code": {
+        "dclMs": {
+          "n": 10,
+          "min": 15.41,
+          "median": 23.9,
+          "mean": 21.99,
+          "p95": 29.42,
+          "max": 29.42,
+          "samples": [
+            15.41,
+            15.62,
+            16.24,
+            20.98,
+            23.52,
+            24.28,
+            24.38,
+            24.78,
+            25.28,
+            29.42
+          ]
+        },
+        "fcpMs": {
+          "n": 10,
+          "min": 20,
+          "median": 28,
+          "mean": 28,
+          "p95": 36,
+          "max": 36,
+          "samples": [
+            20,
+            24,
+            24,
+            28,
+            28,
+            28,
+            28,
+            32,
+            32,
+            36
+          ]
+        },
+        "readyMs": {
+          "n": 10,
+          "min": 386.39,
+          "median": 601.08,
+          "mean": 566.53,
+          "p95": 784.12,
+          "max": 784.12,
+          "samples": [
+            386.39,
+            401.19,
+            466.68,
+            481.85,
+            601.05,
+            601.11,
+            606.07,
+            621.24,
+            715.65,
+            784.12
+          ]
+        },
+        "httpBytesMedian": 3515180,
+        "wsBytesMedian": 219074,
+        "totalWireBytesMedian": 3734254,
+        "domNodesMedian": 679,
+        "tbtMs": {
+          "n": 10,
+          "min": 74,
+          "median": 160.5,
+          "mean": 136,
+          "p95": 183,
+          "max": 183,
+          "samples": [
+            74,
+            82,
+            95,
+            97,
+            159,
+            162,
+            167,
+            168,
+            173,
+            183
+          ]
+        },
+        "jsHeapMbMedian": 36.31
+      }
+    },
+    "B2b_web_cold_load_500thread_db": {
+      "specwithcode": {
+        "dclMs": {
+          "n": 10,
+          "min": 11.25,
+          "median": 12.74,
+          "mean": 13.48,
+          "p95": 16.25,
+          "max": 16.25,
+          "samples": [
+            11.25,
+            11.49,
+            11.5,
+            12.22,
+            12.51,
+            12.97,
+            15.31,
+            15.42,
+            15.86,
+            16.25
+          ]
+        },
+        "fcpMs": {
+          "n": 10,
+          "min": 20,
+          "median": 32,
+          "mean": 33.2,
+          "p95": 44,
+          "max": 44,
+          "samples": [
+            20,
+            24,
+            24,
+            28,
+            32,
+            32,
+            40,
+            44,
+            44,
+            44
+          ]
+        },
+        "readyMs": {
+          "n": 10,
+          "min": 845.27,
+          "median": 1049.49,
+          "mean": 1057.68,
+          "p95": 1302.75,
+          "max": 1302.75,
+          "samples": [
+            845.27,
+            881.54,
+            909.19,
+            945.67,
+            1028.33,
+            1070.66,
+            1074.69,
+            1234.63,
+            1284.07,
+            1302.75
+          ]
+        },
+        "httpBytesMedian": 5830296.5,
+        "wsBytesMedian": 272001,
+        "totalWireBytesMedian": 6097362,
+        "domNodesMedian": 774,
+        "tbtMs": {
+          "n": 10,
+          "min": 215,
+          "median": 265,
+          "mean": 270.9,
+          "p95": 350,
+          "max": 350,
+          "samples": [
+            215,
+            225,
+            253,
+            257,
+            262,
+            268,
+            269,
+            304,
+            306,
+            350
+          ]
+        },
+        "jsHeapMbMedian": 58.78
+      },
+      "t3code": {
+        "dclMs": {
+          "n": 10,
+          "min": 17.33,
+          "median": 24.22,
+          "mean": 25.17,
+          "p95": 34.73,
+          "max": 34.73,
+          "samples": [
+            17.33,
+            21.94,
+            22.81,
+            23.04,
+            23.71,
+            24.73,
+            25.72,
+            26.23,
+            31.42,
+            34.73
+          ]
+        },
+        "fcpMs": {
+          "n": 10,
+          "min": 20,
+          "median": 30,
+          "mean": 28.8,
+          "p95": 32,
+          "max": 32,
+          "samples": [
+            20,
+            24,
+            28,
+            28,
+            28,
+            32,
+            32,
+            32,
+            32,
+            32
+          ]
+        },
+        "readyMs": {
+          "n": 10,
+          "min": 1340.04,
+          "median": 1758.82,
+          "mean": 1730.16,
+          "p95": 2053.59,
+          "max": 2053.59,
+          "samples": [
+            1340.04,
+            1494.5,
+            1541.59,
+            1586.57,
+            1682.13,
+            1835.51,
+            1890.44,
+            1932.51,
+            1944.72,
+            2053.59
+          ]
+        },
+        "httpBytesMedian": 3420518.5,
+        "wsBytesMedian": 270358.5,
+        "totalWireBytesMedian": 3690876.5,
+        "domNodesMedian": 15947,
+        "tbtMs": {
+          "n": 10,
+          "min": 741,
+          "median": 980,
+          "mean": 961.8,
+          "p95": 1168,
+          "max": 1168,
+          "samples": [
+            741,
+            812,
+            853,
+            870,
+            938,
+            1022,
+            1027,
+            1033,
+            1154,
+            1168
+          ]
+        },
+        "jsHeapMbMedian": 219.3
+      }
+    },
+    "B7b_sidebar_scroll": {
+      "specwithcode": {
+        "showMoreClicked": "Show more",
+        "domInfo": {
+          "allNodes": 1162,
+          "threadNodes": 120,
+          "sidebarFound": true,
+          "sidebarScrollHeight": 2100,
+          "sidebarClientHeight": 816
+        },
+        "scrollFrameDeltaMs": {
+          "n": 30,
+          "min": 18.7,
+          "median": 33.35,
+          "mean": 32.82,
+          "p95": 34.3,
+          "max": 34.6,
+          "samples": [
+            18.7,
+            31.8,
+            32.5,
+            32.5,
+            32.6,
+            32.7,
+            32.8,
+            32.8,
+            33,
+            33,
+            33.1,
+            33.2,
+            33.2,
+            33.3,
+            33.3,
+            33.4,
+            33.4,
+            33.4,
+            33.4,
+            33.4,
+            33.5,
+            33.5,
+            33.6,
+            33.8,
+            33.8,
+            33.9,
+            34,
+            34.1,
+            34.3,
+            34.6
+          ]
+        },
+        "scrollMaxRangePx": 1284,
+        "scrollRequestedMaxPx": 3750,
+        "scrollClampedSteps": 19,
+        "scrollLongTasks": 0,
+        "scrollTbtMs": 0
+      },
+      "t3code": {
+        "showMoreClicked": null,
+        "domInfo": {
+          "allNodes": 15947,
+          "threadNodes": 998,
+          "sidebarFound": true,
+          "sidebarScrollHeight": 41540,
+          "sidebarClientHeight": 756
+        },
+        "scrollFrameDeltaMs": {
+          "n": 30,
+          "min": 6.6,
+          "median": 33.3,
+          "mean": 32.26,
+          "p95": 34,
+          "max": 34.2,
+          "samples": [
+            6.6,
+            28.5,
+            32.5,
+            32.5,
+            32.6,
+            32.7,
+            32.7,
+            32.8,
+            32.8,
+            32.8,
+            32.8,
+            32.8,
+            33.1,
+            33.2,
+            33.3,
+            33.3,
+            33.4,
+            33.4,
+            33.4,
+            33.5,
+            33.5,
+            33.8,
+            33.9,
+            33.9,
+            33.9,
+            33.9,
+            33.9,
+            34,
+            34,
+            34.2
+          ]
+        },
+        "scrollMaxRangePx": 40784,
+        "scrollRequestedMaxPx": 3750,
+        "scrollClampedSteps": 0,
+        "scrollLongTasks": 0,
+        "scrollTbtMs": 0
+      }
+    },
+    "B8_interleaved_thread_switch": {
+      "targetCount": 20,
+      "interleaved": true,
+      "specwithcode": {
+        "verifiedCount": 20,
+        "failedCount": 0,
+        "clickToPaintMs": {
+          "n": 20,
+          "min": 121.38,
+          "median": 130.97,
+          "mean": 144.13,
+          "p95": 155.34,
+          "max": 327.51,
+          "samples": [
+            121.38,
+            121.95,
+            122.71,
+            124.67,
+            125.13,
+            125.42,
+            125.68,
+            126.15,
+            127.3,
+            129.77,
+            132.16,
+            139.56,
+            140.64,
+            143.16,
+            143.53,
+            143.65,
+            151.83,
+            155.05,
+            155.34,
+            327.51
+          ]
+        },
+        "totalLongTasks": 1,
+        "totalTbtMs": 87,
+        "samples": [
+          {
+            "title": "Workspace Thread #499",
+            "ms": 327.51,
+            "verified": true,
+            "error": null,
+            "longTasks": 1,
+            "tbtMs": 87
+          },
+          {
+            "title": "Workspace Thread #498",
+            "ms": 129.77,
+            "verified": true,
+            "error": null,
+            "longTasks": 0,
+            "tbtMs": 0
+          },
+          {
+            "title": "Workspace Thread #497",
+            "ms": 155.34,
+            "verified": true,
+            "error": null,
+            "longTasks": 0,
+            "tbtMs": 0
+          },
+          {
+            "title": "Workspace Thread #496",
+            "ms": 127.3,
+            "verified": true,
+            "error": null,
+            "longTasks": 0,
+            "tbtMs": 0
+          },
+          {
+            "title": "Workspace Thread #495",
+            "ms": 155.05,
+            "verified": true,
+            "error": null,
+            "longTasks": 0,
+            "tbtMs": 0
+          },
+          {
+            "title": "Workspace Thread #494",
+            "ms": 121.38,
+            "verified": true,
+            "error": null,
+            "longTasks": 0,
+            "tbtMs": 0
+          },
+          {
+            "title": "Workspace Thread #493",
+            "ms": 151.83,
+            "verified": true,
+            "error": null,
+            "longTasks": 0,
+            "tbtMs": 0
+          },
+          {
+            "title": "Workspace Thread #492",
+            "ms": 126.15,
+            "verified": true,
+            "error": null,
+            "longTasks": 0,
+            "tbtMs": 0
+          },
+          {
+            "title": "Workspace Thread #491",
+            "ms": 143.53,
+            "verified": true,
+            "error": null,
+            "longTasks": 0,
+            "tbtMs": 0
+          },
+          {
+            "title": "Workspace Thread #490",
+            "ms": 125.42,
+            "verified": true,
+            "error": null,
+            "longTasks": 0,
+            "tbtMs": 0
+          },
+          {
+            "title": "Workspace Thread #489",
+            "ms": 143.16,
+            "verified": true,
+            "error": null,
+            "longTasks": 0,
+            "tbtMs": 0
+          },
+          {
+            "title": "Workspace Thread #488",
+            "ms": 121.95,
+            "verified": true,
+            "error": null,
+            "longTasks": 0,
+            "tbtMs": 0
+          },
+          {
+            "title": "Workspace Thread #487",
+            "ms": 143.65,
+            "verified": true,
+            "error": null,
+            "longTasks": 0,
+            "tbtMs": 0
+          },
+          {
+            "title": "Workspace Thread #486",
+            "ms": 122.71,
+            "verified": true,
+            "error": null,
+            "longTasks": 0,
+            "tbtMs": 0
+          },
+          {
+            "title": "Workspace Thread #485",
+            "ms": 139.56,
+            "verified": true,
+            "error": null,
+            "longTasks": 0,
+            "tbtMs": 0
+          },
+          {
+            "title": "Workspace Thread #484",
+            "ms": 125.68,
+            "verified": true,
+            "error": null,
+            "longTasks": 0,
+            "tbtMs": 0
+          },
+          {
+            "title": "Workspace Thread #483",
+            "ms": 132.16,
+            "verified": true,
+            "error": null,
+            "longTasks": 0,
+            "tbtMs": 0
+          },
+          {
+            "title": "Workspace Thread #482",
+            "ms": 125.13,
+            "verified": true,
+            "error": null,
+            "longTasks": 0,
+            "tbtMs": 0
+          },
+          {
+            "title": "Workspace Thread #481",
+            "ms": 140.64,
+            "verified": true,
+            "error": null,
+            "longTasks": 0,
+            "tbtMs": 0
+          },
+          {
+            "title": "Workspace Thread #480",
+            "ms": 124.67,
+            "verified": true,
+            "error": null,
+            "longTasks": 0,
+            "tbtMs": 0
+          }
+        ]
+      },
+      "t3code": {
+        "verifiedCount": 20,
+        "failedCount": 0,
+        "clickToPaintMs": {
+          "n": 20,
+          "min": 209.46,
+          "median": 262.2,
+          "mean": 268.39,
+          "p95": 345.89,
+          "max": 381.95,
+          "samples": [
+            209.46,
+            211.39,
+            221.14,
+            223.84,
+            230.17,
+            233.04,
+            235.05,
+            238.22,
+            238.3,
+            243.62,
+            280.78,
+            281.62,
+            282.75,
+            296.29,
+            296.36,
+            299.06,
+            305.37,
+            313.54,
+            345.89,
+            381.95
+          ]
+        },
+        "totalLongTasks": 31,
+        "totalTbtMs": 1044,
+        "samples": [
+          {
+            "title": "Workspace Thread #499",
+            "ms": 381.95,
+            "verified": true,
+            "error": null,
+            "longTasks": 2,
+            "tbtMs": 84
+          },
+          {
+            "title": "Workspace Thread #498",
+            "ms": 230.17,
+            "verified": true,
+            "error": null,
+            "longTasks": 1,
+            "tbtMs": 51
+          },
+          {
+            "title": "Workspace Thread #497",
+            "ms": 305.37,
+            "verified": true,
+            "error": null,
+            "longTasks": 2,
+            "tbtMs": 65
+          },
+          {
+            "title": "Workspace Thread #496",
+            "ms": 233.04,
+            "verified": true,
+            "error": null,
+            "longTasks": 1,
+            "tbtMs": 43
+          },
+          {
+            "title": "Workspace Thread #495",
+            "ms": 238.3,
+            "verified": true,
+            "error": null,
+            "longTasks": 1,
+            "tbtMs": 42
+          },
+          {
+            "title": "Workspace Thread #494",
+            "ms": 296.29,
+            "verified": true,
+            "error": null,
+            "longTasks": 2,
+            "tbtMs": 58
+          },
+          {
+            "title": "Workspace Thread #493",
+            "ms": 280.78,
+            "verified": true,
+            "error": null,
+            "longTasks": 2,
+            "tbtMs": 49
+          },
+          {
+            "title": "Workspace Thread #492",
+            "ms": 221.14,
+            "verified": true,
+            "error": null,
+            "longTasks": 1,
+            "tbtMs": 34
+          },
+          {
+            "title": "Workspace Thread #491",
+            "ms": 223.84,
+            "verified": true,
+            "error": null,
+            "longTasks": 1,
+            "tbtMs": 63
+          },
+          {
+            "title": "Workspace Thread #490",
+            "ms": 299.06,
+            "verified": true,
+            "error": null,
+            "longTasks": 2,
+            "tbtMs": 55
+          },
+          {
+            "title": "Workspace Thread #489",
+            "ms": 243.62,
+            "verified": true,
+            "error": null,
+            "longTasks": 1,
+            "tbtMs": 43
+          },
+          {
+            "title": "Workspace Thread #488",
+            "ms": 282.75,
+            "verified": true,
+            "error": null,
+            "longTasks": 2,
+            "tbtMs": 52
+          },
+          {
+            "title": "Workspace Thread #487",
+            "ms": 211.39,
+            "verified": true,
+            "error": null,
+            "longTasks": 1,
+            "tbtMs": 42
+          },
+          {
+            "title": "Workspace Thread #486",
+            "ms": 345.89,
+            "verified": true,
+            "error": null,
+            "longTasks": 3,
+            "tbtMs": 65
+          },
+          {
+            "title": "Workspace Thread #485",
+            "ms": 235.05,
+            "verified": true,
+            "error": null,
+            "longTasks": 1,
+            "tbtMs": 42
+          },
+          {
+            "title": "Workspace Thread #484",
+            "ms": 296.36,
+            "verified": true,
+            "error": null,
+            "longTasks": 2,
+            "tbtMs": 56
+          },
+          {
+            "title": "Workspace Thread #483",
+            "ms": 313.54,
+            "verified": true,
+            "error": null,
+            "longTasks": 2,
+            "tbtMs": 65
+          },
+          {
+            "title": "Workspace Thread #482",
+            "ms": 238.22,
+            "verified": true,
+            "error": null,
+            "longTasks": 1,
+            "tbtMs": 45
+          },
+          {
+            "title": "Workspace Thread #481",
+            "ms": 209.46,
+            "verified": true,
+            "error": null,
+            "longTasks": 1,
+            "tbtMs": 39
+          },
+          {
+            "title": "Workspace Thread #480",
+            "ms": 281.62,
+            "verified": true,
+            "error": null,
+            "longTasks": 2,
+            "tbtMs": 51
+          }
+        ]
+      }
+    }
+  }
+}

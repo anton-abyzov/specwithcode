@@ -270,7 +270,7 @@ export class DesktopLocalServicePairingError extends Schema.TaggedError<DesktopL
   { reason: Schema.String, cause: Schema.optional(Schema.Defect()) },
 ) {
   override get message(): string {
-    return `Could not pair with the running SpecWithCode service: ${this.reason}`;
+    return `Could not pair with the running Persi service: ${this.reason}`;
   }
 }
 
@@ -279,7 +279,7 @@ export class DesktopLocalServiceNotAttachedError extends Schema.TaggedError<Desk
   {},
 ) {
   override get message(): string {
-    return "The desktop app is not attached to a running SpecWithCode service.";
+    return "The desktop app is not attached to a running Persi service.";
   }
 }
 

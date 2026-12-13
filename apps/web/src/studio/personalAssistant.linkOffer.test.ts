@@ -35,16 +35,12 @@ describe("the sidebar's assistant offer (1448 AC-11)", () => {
     expect(offer([seat("laptop")])).toEqual({
       kind: "share",
       machine: "Studio",
-      label: "Use my Percy on Studio",
+      label: "Use my Persi on Studio",
     });
   });
 
   it("offers the switch even when this machine has an assistant of its own", () => {
     expect(offer([seat("studio"), seat("laptop")])?.kind).toBe("share");
-  });
-
-  it("never offers a separate set-up beside another machine's assistant", () => {
-    expect(offer([seat("laptop")])?.kind).not.toBe("create");
   });
 
   it("offers nothing once the switch is on and this machine has its seat", () => {

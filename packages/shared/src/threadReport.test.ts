@@ -10,8 +10,6 @@ import {
   reportSummary,
   reportThreadKey,
   reportTitle,
-  reportWordCount,
-  squashedTextMessage,
 } from "./threadReport.ts";
 
 describe("thread report helpers", () => {
@@ -48,10 +46,6 @@ describe("thread report helpers", () => {
     ].join("\n");
     expect(reportSummary(text)).toBe("No critical findings; see the PR.");
     expect(reportSummary(`${"a".repeat(400)}`, 20)).toHaveLength(20);
-  });
-
-  it("counts words", () => {
-    expect(reportWordCount("# Hi there\n\n- one, two | 3")).toBe(5);
   });
 
   it("finds increment candidates in the title, branch and named folders", () => {
@@ -241,12 +235,5 @@ describe("findSquashedText", () => {
       ),
     ).toBeNull();
     expect(findSquashedText("Doneallteststpassed")).toBeNull();
-  });
-
-  it("tells the sender what to fix, quoting what it wrote", () => {
-    const message = squashedTextMessage(findSquashedText(REPORT)!);
-    expect(message).toContain('"Owneranswersresolvedidentity"');
-    expect(message).toContain("a space between every word");
-    expect(message).toContain("put it in a file and send its path");
   });
 });

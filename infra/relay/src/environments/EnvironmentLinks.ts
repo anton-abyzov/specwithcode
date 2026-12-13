@@ -121,6 +121,8 @@ export class EnvironmentLinks extends Context.Service<
       readonly endpoint: RelayManagedEndpoint;
       /** Account-salted hardware identity; kept as stored when absent. */
       readonly hardwareIdentity?: string | undefined;
+      /** The peppered install hash (1649); kept as stored when absent. */
+      readonly installHash?: string | undefined;
       /** Carries the webhook-hold opt-in over from a replaced link of the same machine. */
       readonly inheritHoldWebhooksWhileOffline?: boolean | undefined;
     }) => Effect.Effect<void, EnvironmentLinkUpsertPersistenceError | EnvironmentLinkKeyConflict>;
@@ -265,6 +267,7 @@ const make = Effect.gen(function* () {
           managedTunnelsEnabled: request.managedTunnelsEnabled,
           createdByDeviceId: request.deviceId ?? null,
           hardwareIdentity: input.hardwareIdentity ?? null,
+          installHash: input.installHash ?? null,
           revokedAt: null,
           createdAt: now,
           updatedAt: now,
@@ -287,6 +290,7 @@ const make = Effect.gen(function* () {
             ...(input.hardwareIdentity === undefined
               ? {}
               : { hardwareIdentity: input.hardwareIdentity }),
+            ...(input.installHash === undefined ? {} : { installHash: input.installHash }),
           },
           // The linker checked the stored key before provisioning, but two
           // links can race past that read. The write keeps the check: an

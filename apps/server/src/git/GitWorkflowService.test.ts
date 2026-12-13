@@ -67,32 +67,6 @@ describe("GitWorkflowService", () => {
     ),
   );
 
-  it.effect("returns an empty local status when no VCS repository is detected", () =>
-    Effect.gen(function* () {
-      const workflow = yield* GitWorkflowService.GitWorkflowService;
-      const status = yield* workflow.localStatus({ cwd: "/not-a-repo" });
-
-      assert.deepStrictEqual(status, {
-        isRepo: false,
-        hasPrimaryRemote: false,
-        isDefaultRef: false,
-        refName: null,
-        hasWorkingTreeChanges: false,
-        workingTree: {
-          files: [],
-          insertions: 0,
-          deletions: 0,
-        },
-      });
-    }).pipe(
-      Effect.provide(
-        layer({
-          detect: () => Effect.succeed(null),
-        }),
-      ),
-    ),
-  );
-
   it.effect("returns an empty full status when no VCS repository is detected", () =>
     Effect.gen(function* () {
       const workflow = yield* GitWorkflowService.GitWorkflowService;

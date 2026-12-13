@@ -339,7 +339,7 @@ async function fakeSpecweave(version: string) {
 }
 
 describe.runIf(posix)("machine readiness", () => {
-  it("reports SpecWeave's version from its package and marks one older than SpecWithCode needs", async () => {
+  it("reports SpecWeave's version from its package and marks one older than Persi needs", async () => {
     const home = await tempDir("machine-tools-home");
     const bin = await fakeSpecweave("3.0.4");
     const check = await checkMachineTools(context(hostWith({ path: bin }).host, home), "present");

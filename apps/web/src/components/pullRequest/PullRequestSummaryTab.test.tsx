@@ -105,24 +105,6 @@ function click(title: string) {
   );
 }
 
-it("lists checks in the rail and resets collapsed sections for another pull request", () => {
-  act(() => {
-    renderer = create(render());
-  });
-  const rail = renderer.root
-    .findAllByType("aside")
-    .find((node) => node.props["data-pull-request-rail"] !== undefined)!;
-  expect(rail.findAllByType("span").some((span) => span.children.includes("Unit tests"))).toBe(
-    true,
-  );
-  click("Description");
-  expect(heading("Description").props["aria-expanded"]).toBe(false);
-  act(() =>
-    renderer.update(render({ ...detail, url: "https://github.com/owner/repo/pull/2", number: 2 })),
-  );
-  expect(heading("Description").props["aria-expanded"]).toBe(true);
-});
-
 it("keeps an unsaved description when collapsed and reopened", () => {
   act(() => {
     renderer = create(render());
@@ -139,72 +121,4 @@ it("keeps an unsaved description when collapsed and reopened", () => {
   expect(heading("Description").props["aria-expanded"]).toBe(false);
   click("Description");
   expect(renderer.root.findByType("textarea").props.value).toBe("Unsaved description");
-});
-
-it("opens bot reports in pages without hiding human comments", () => {
-  const value: PullRequestDetailView = {
-    ...detail,
-    commentCount: 13,
-    comments: Array.from({ length: 13 }, (_, index) => ({
-      id: `comment-${index}`,
-      kind: "issue-comment",
-      author: {
-        login: index === 12 ? "human" : "review-app",
-        name: null,
-        avatarUrl: null,
-        isBot: index !== 12,
-      },
-      body: index === 12 ? "Human comment" : `Bot report ${index}`,
-      createdAt: `2026-09-01T00:00:${String(index).padStart(2, "0")}Z`,
-      url: null,
-      path: null,
-      reviewState: null,
-    })),
-  };
-  act(() => {
-    renderer = create(render(value));
-  });
-  expect(renderer.root.findAllByType("p").map((p) => p.children.join(""))).toContain(
-    "Human comment",
-  );
-  expect(
-    renderer.root.findAllByType("p").some((p) => p.children.join("").startsWith("Bot report")),
-  ).toBe(false);
-  const group = renderer.root
-    .findAllByType("button")
-    .find((button) => button.props["aria-label"] === "12 bot comments")!;
-  act(() => group.props.onClick({ nativeEvent: {}, preventDefault() {}, stopPropagation() {} }));
-  expect(
-    renderer.root.findAllByType("p").filter((p) => p.children.join("").startsWith("Bot report")),
-  ).toHaveLength(10);
-  expect(renderer.root.findAllByType("p").map((p) => p.children.join(""))).not.toContain(
-    "Bot report 0",
-  );
-  act(() =>
-    renderer.root
-      .findAllByType("button")
-      .find((button) => button.children.includes(" older bot comment"))!
-      .props.onClick(),
-  );
-  expect(
-    renderer.root.findAllByType("p").filter((p) => p.children.join("").startsWith("Bot report")),
-  ).toHaveLength(12);
-  act(() => group.props.onClick({ nativeEvent: {}, preventDefault() {}, stopPropagation() {} }));
-  act(() => group.props.onClick({ nativeEvent: {}, preventDefault() {}, stopPropagation() {} }));
-  expect(renderer.root.findAllByType("p").map((p) => p.children.join(""))).toContain(
-    "Bot report 0",
-  );
-  act(() =>
-    renderer.root
-      .findAllByType("button")
-      .find((button) => button.children.includes(" recent bot comments"))!
-      .props.onClick(),
-  );
-  expect(
-    renderer.root.findAllByType("p").filter((p) => p.children.join("").startsWith("Bot report")),
-  ).toHaveLength(10);
-  act(() => renderer.update(render({ ...value, url: `${value.url}0`, number: 10 })));
-  expect(
-    renderer.root.findAllByType("p").some((p) => p.children.join("").startsWith("Bot report")),
-  ).toBe(false);
 });

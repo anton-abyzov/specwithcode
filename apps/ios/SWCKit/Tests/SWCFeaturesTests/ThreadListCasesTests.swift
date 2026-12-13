@@ -26,7 +26,19 @@ import SWCSync
     let label: String?
   }
   struct Title: Decodable { let title: String; let markup: Bool }
+  struct AttentionCase: Decodable {
+    let name: String
+    let status: String
+    let error: String?
+    let held: Int?
+    let blocker: String?
+    let plan: Bool?
+    let resolved: Bool?
+    let fenced: Bool?
+    let group: String
+  }
   struct File: Decodable {
+    let attention: [AttentionCase]
     let environmentId: String
     let projectId: String
     let providers: [Provider]
@@ -88,7 +100,7 @@ import SWCSync
     return named.first { $0.1.contains { $0.ref.threadId == id } }?.0
   }
 
-  @Test func listsGroupsAndLabelsEachThreadAsTheDesktopDoes() throws {
+  @MainActor @Test func listsGroupsAndLabelsEachThreadAsTheDesktopDoes() throws {
     let file = Self.file
     let shells = try file.threads.map(Self.shell)
     let coordinatorIds: Set<String> = ["project-coordinator:\(file.projectId)"]
@@ -103,6 +115,30 @@ import SWCSync
       #expect(row.identity.label == thread.label, "\(thread.name)")
       // A quiet thread on one machine: its title and who runs it, nothing more.
       #expect(ProjectOverviewView.note(row, showsMachine: false) == nil, "\(thread.name)")
+    }
+  }
+
+  @MainActor @Test(arguments: ThreadListCasesTests.file.attention)
+  func groupsAttentionAsTheDesktopDoes(_ input: AttentionCase) throws {
+    let base = try #require(Self.file.threads.first { $0.id == "thr_login" })
+    var thread = try Self.shell(base)
+    thread.status = ThreadStatus(rawValue: input.status)
+    thread.lastErrorClass = input.error.map { ProviderFailureClass(rawValue: $0) }
+    thread.heldQueuedCount = input.held
+    thread.reportedBlocker = input.blocker
+    thread.hasActionableProposedPlan = input.plan ?? false
+    if input.resolved == true { thread.settledOverride = .settled }
+    thread.executionState = input.fenced == true ? .fenced : .running
+    let row = ShellSummaries.threadSummary(thread, environmentId: Self.file.environmentId, projectTitle: nil, machineLabel: "Mac", machineOnline: true)
+    #expect(Self.group(of: thread.id, in: ThreadGroups([row])) == input.group, "\(input.name)")
+    let needsYou = input.group == "Needs you"
+    #expect(row.needsAttention == needsYou)
+    #expect((ThreadStatusMark.state(of: row) == .needsYou) == needsYou)
+    #expect(ProjectOverviewView.spoken(row).hasPrefix("Needs you,") == needsYou)
+    #expect(RecentThreadGlyph.spoken(row).hasPrefix("Needs you,") == needsYou)
+    if needsYou {
+      #expect(ProjectOverviewView.note(row, showsMachine: false) == row.preview)
+      #expect(RecentThreadGlyph.symbol(for: row) == "hand.raised")
     }
   }
 

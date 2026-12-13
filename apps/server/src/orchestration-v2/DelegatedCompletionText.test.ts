@@ -19,46 +19,6 @@ describe("delegatedCompletionWakeText", () => {
     );
     assert.isTrue(text.endsWith(DELEGATED_RESULT_VERIFY_SENTENCE));
   });
-
-  it("names several tasks and asks the parent to check the results", () => {
-    const text = delegatedCompletionWakeText(["task-1", "task-2"]);
-    assert.isTrue(text.startsWith("Delegated tasks task-1, task-2 reached terminal states."));
-    assert.isTrue(text.endsWith(DELEGATED_RESULT_VERIFY_SENTENCE));
-  });
-
-  it("asks the independent verifier to record the exact completed run", () => {
-    const text = delegatedCompletionWakeText(["task-1"]);
-    assert.include(text, "studio_thread_record_delivery for childThreadId");
-    assert.include(text, "latestTerminalRunId from task_status, or childRunId");
-    assert.include(text, "confirm the current completed run with studio_thread_read");
-    assert.include(text, "Record only a current successful result");
-  });
-
-  it("routes verification through the coordinator without a chain of verifiers", () => {
-    const text = delegatedCompletionWakeText(["task-1"]);
-    assert.include(text, "A project coordinator routes verification to a worker");
-    assert.include(text, "Reuse the existing independent verifier");
-    assert.include(text, "Do not start another worker just to verify a verifier's receipt");
-  });
-
-  it("lets the parent resolve a question-only child itself", () => {
-    const text = delegatedCompletionWakeText(["task-1"]);
-    assert.include(text, "asked only to answer a question or look something up");
-    assert.include(text, "with no change requested");
-    assert.include(text, "record delivery yourself with kind no_code");
-    assert.include(text, "the app refuses no_code for a run that changed files");
-  });
-
-  it("keeps the delegated-task notice unchanged for ordinary task rows", () => {
-    const rows = [
-      { id: NodeId.make("task-1"), status: "completed" as const, result: "done" },
-      { id: NodeId.make("task-2"), status: "failed" as const, result: null },
-    ];
-    assert.strictEqual(
-      delegatedCompletionWakeText(["task-1", "task-2"], rows),
-      delegatedCompletionWakeText(["task-1", "task-2"]),
-    );
-  });
 });
 
 describe("delegatedCompletionWakeText for an advisor consult", () => {

@@ -12,9 +12,7 @@ import {
   allocateNoteName,
   keepBothNoteName,
   NOTE_NAME_ALLOCATION_TRIES,
-  ProjectLinkError,
   ProjectLinkNoteWrite,
-  ProjectUnlinkInput,
 } from "./projectLink.ts";
 import { ProjectMemoryName } from "./projectWorkspace.ts";
 import { WS_METHODS } from "./rpc.ts";
@@ -109,22 +107,5 @@ describe("project link contracts", () => {
     expect(decode(write)).toEqual(write);
     expect(decode({ ...write, createOnly: true }).createOnly).toBe(true);
     expect(() => decode({ ...write, createOnly: false })).toThrow();
-  });
-  it("tells the two unlink sides apart", () => {
-    const decode = Schema.decodeUnknownSync(ProjectUnlinkInput);
-    const operationId = "11111111-1111-4111-8111-111111111111";
-    expect(decode({ side: "member", operationId, projectId: "p", notes: [] }).side).toBe("member");
-    expect(() => decode({ side: "coordinator", operationId, projectId: "p", notes: [] })).toThrow();
-  });
-  it("names the fix in every refusal", () => {
-    expect(new ProjectLinkError({ code: "already_shared" }).message).toContain(
-      "Unlink it there first",
-    );
-    expect(
-      new ProjectLinkError({
-        code: "repository_mismatch",
-        detail: "This copy holds a; the other holds b.",
-      }).message,
-    ).toMatch(/same project\. This copy holds a/u);
   });
 });

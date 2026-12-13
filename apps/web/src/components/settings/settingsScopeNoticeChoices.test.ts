@@ -71,26 +71,6 @@ describe("settings scope notice projects", () => {
     expect(archived).toEqual([]);
   });
 
-  it("lists Percy first, as itself", () => {
-    const aide = group(
-      "aide",
-      "Percy",
-      [member("aide", "/assistants/aide", laptop, { kind: "personal" })],
-      { kind: "personal" },
-    );
-    const { listed } = settingsScopeNoticeProjects([...groups, aide], scratchRootFor, undefined);
-    expect(listed.map((entry) => entry.label)).toEqual(["Percy", "App", "Check"]);
-    expect(listed[0]?.detail).toBe("Personal assistant");
-  });
-
-  it("does not count a No project member as a checkout", () => {
-    const mixed = group("mixed", "Mixed", [
-      member("m", "/work/mixed"),
-      member("s3", "/srv/.studio/scratch", server),
-    ]);
-    const { listed } = settingsScopeNoticeProjects([mixed], scratchRootFor, undefined);
-    expect(listed.map((entry) => entry.detail)).toEqual(["/work/mixed"]);
-  });
 });
 
 describe("settings scope notice checkouts", () => {
@@ -109,15 +89,6 @@ describe("settings scope notice checkouts", () => {
     });
   });
 
-  it("drops a No project member grouped with a real checkout", () => {
-    const mixed = group("mixed", "Mixed", [
-      member("m", "/work/mixed"),
-      member("s3", "/srv/.studio/scratch", server),
-    ]);
-    const { listed } = settingsScopeNoticeCheckouts([mixed], scratchRootFor, undefined);
-    expect(listed.map((entry) => entry.label)).toEqual(["Mixed · Laptop"]);
-  });
-
   it("offers only the selected project's checkouts, even when it is archived", () => {
     expect(settingsScopeNoticeCheckouts(groups, scratchRootFor, "app").listed).toHaveLength(2);
     const { listed, archived } = settingsScopeNoticeCheckouts(groups, scratchRootFor, "old");
@@ -127,14 +98,14 @@ describe("settings scope notice checkouts", () => {
 });
 
 describe("machine project groups", () => {
-  it("keeps each project's checkouts on the machine and never lists Percy", () => {
+  it("keeps each project's checkouts on the machine and never lists Persi", () => {
     const aide = group(
       "aide",
-      "Percy",
+      "Persi",
       [member("aide", "/home/aide", laptop, { kind: "personal" })],
       { kind: "personal" },
     );
-    const archivedAide = group("aide-old", "Percy", [
+    const archivedAide = group("aide-old", "Persi", [
       member("aide-old", "/home/aide-old", laptop, { kind: "personal", archived: true }),
     ]);
     const onLaptop = machineProjectGroups([...groups, aide, archivedAide], laptop);

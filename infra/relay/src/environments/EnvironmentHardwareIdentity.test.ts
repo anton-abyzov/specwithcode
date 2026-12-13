@@ -26,6 +26,7 @@ import { layerSqliteRelayDb } from "../testing/sqliteD1.ts";
 import * as ConnectAccounts from "./ConnectAccounts.ts";
 import * as EnvironmentCredentials from "./EnvironmentCredentials.ts";
 import * as EnvironmentLinker from "./EnvironmentLinker.ts";
+import * as LinkEligibility from "./LinkEligibility.ts";
 import * as EnvironmentLinks from "./EnvironmentLinks.ts";
 import { recordEnvironmentHardwareIdentity } from "./EnvironmentUnlink.ts";
 import * as ManagedEndpointProvider from "./ManagedEndpointProvider.ts";
@@ -145,6 +146,7 @@ const activeIds = (userId: string) =>
 
 const layer = (deprovisioned: Array<string> = []) =>
   EnvironmentLinker.layer.pipe(
+    Layer.provide(LinkEligibility.layerAllowAll),
     Layer.provideMerge(RelayTokens.layer),
     Layer.provideMerge(
       Layer.mergeAll(

@@ -21,6 +21,7 @@ import type { OrchestratorV2Error } from "../orchestration-v2/Orchestrator.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as OrchestrationMcp from "./OrchestratorMcpService.ts";
 import * as HandoffMode from "../handoff/HandoffMode.ts";
+import { assertAssistantMayRead } from "../project/assistantAccess.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import {
   afterStop,
@@ -197,7 +198,7 @@ export const resolveProjectId = (context: Caller, projectId: ProjectId | undefin
       : Effect.fail(
           new OrchestratorMcpFailure({
             code: "target_required",
-            message: "Pass projectId: this MCP client is not running inside a SpecWithCode thread.",
+            message: "Pass projectId: this MCP client is not running inside a Persi thread.",
           }),
         );
 
@@ -210,7 +211,7 @@ const resolveThreadId = (context: Caller, threadId: ThreadId | undefined) =>
       : Effect.fail(
           new OrchestratorMcpFailure({
             code: "target_required",
-            message: "Pass threadId: this MCP client is not running inside a SpecWithCode thread.",
+            message: "Pass threadId: this MCP client is not running inside a Persi thread.",
           }),
         );
 
@@ -277,6 +278,9 @@ export const assertPersonalThreadReadable = Effect.fn("mcp.assertPersonalThreadR
           Effect.map(Option.getOrUndefined),
           Effect.orElseSucceed(() => null),
         );
+    // A project switched off for the personal assistant is closed to its threads (1687).
+    if (target !== null && !isRemoteCoordinator)
+      yield* assertAssistantMayRead(callerProjectId, target);
     if (target === null || (target !== undefined && isPersonalAssistantProject(target))) {
       return yield* new OrchestratorMcpFailure({
         code: isRemoteCoordinator ? "outside_grant_scope" : "capability_denied",

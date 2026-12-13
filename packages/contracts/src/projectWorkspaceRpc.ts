@@ -23,6 +23,11 @@ import {
   ProjectCoordinatorMessagesInput,
   ProjectCoordinatorMessagesSnapshot,
 } from "./coordinatorMessage.ts";
+import {
+  ThreadSkillUsesError,
+  ThreadSkillUsesInput,
+  ThreadSkillUsesSnapshot,
+} from "./threadSkillUses.ts";
 import { Rpc } from "effect/rpc";
 import * as Schema from "effect/Schema";
 import { EnvironmentAuthorizationError } from "./auth.ts";
@@ -57,6 +62,8 @@ import {
   ProjectWorkspaceReadInput,
   ProjectWorkspaceReadResult,
   ProjectWorkspaceError,
+  ProjectAssistantReachProposeInput,
+  ProjectAssistantReachProposeResult,
   ProjectSpecweaveSetUpInput,
   ProjectSpecweaveSetUpResult,
   ProjectSpecweaveSetUpError,
@@ -94,6 +101,8 @@ import {
   ProjectBoardIncrementInput,
   ProjectBoardIncrementResult,
   ProjectBoardInput,
+  ProjectBoardMoveInput,
+  ProjectBoardMoveResult,
   ProjectBoardResult,
 } from "./projectBoard.ts";
 import {
@@ -195,11 +204,14 @@ export const PROJECT_WORKSPACE_RPC_METHODS = {
   projectsThreadReportsRead: "projects.threadReportsRead",
   projectsThreadReportSave: "projects.threadReportSave",
   projectsThreadIncrementProgressRead: "projects.threadIncrementProgressRead",
+  projectsThreadSkillUsesRead: "projects.threadSkillUsesRead",
   projectsIncrementsList: "projects.incrementsList",
   projectsBoard: "projects.board",
   projectsBoardIncrement: "projects.boardIncrement",
+  projectsBoardMove: "projects.boardMove",
   projectsThreadIncrementLink: "projects.threadIncrementLink",
   projectsCoordinatorMessages: "projects.coordinatorMessages",
+  projectsAssistantReachPropose: "projects.assistantReachPropose",
 } as const;
 const error = Schema.Union([ProjectWorkspaceError, EnvironmentAuthorizationError]);
 const planError = Schema.Union([ProjectPlanError, EnvironmentAuthorizationError]);
@@ -216,6 +228,15 @@ export const ProjectCoordinatorMessagesRpc = Rpc.make(
   {
     payload: ProjectCoordinatorMessagesInput,
     success: ProjectCoordinatorMessagesSnapshot,
+    error,
+  },
+);
+/** Kept out of `projectWorkspaceRpcs` for the same instantiation-limit reason. */
+export const ProjectAssistantReachProposeRpc = Rpc.make(
+  PROJECT_WORKSPACE_RPC_METHODS.projectsAssistantReachPropose,
+  {
+    payload: ProjectAssistantReachProposeInput,
+    success: ProjectAssistantReachProposeResult,
     error,
   },
 );
@@ -430,6 +451,12 @@ export const projectPlanningRpcs = [
     success: ThreadIncrementProgressSnapshot,
     error,
   }),
+  // The skills a thread and its subagents and workers used (1781).
+  Rpc.make(PROJECT_WORKSPACE_RPC_METHODS.projectsThreadSkillUsesRead, {
+    payload: ThreadSkillUsesInput,
+    success: ThreadSkillUsesSnapshot,
+    error: Schema.Union([ThreadSkillUsesError, EnvironmentAuthorizationError]),
+  }),
   Rpc.make(PROJECT_WORKSPACE_RPC_METHODS.projectsIncrementsList, {
     payload: ProjectIncrementsListInput,
     success: ProjectIncrementsListResult,
@@ -443,6 +470,11 @@ export const projectPlanningRpcs = [
   Rpc.make(PROJECT_WORKSPACE_RPC_METHODS.projectsBoardIncrement, {
     payload: ProjectBoardIncrementInput,
     success: ProjectBoardIncrementResult,
+    error,
+  }),
+  Rpc.make(PROJECT_WORKSPACE_RPC_METHODS.projectsBoardMove, {
+    payload: ProjectBoardMoveInput,
+    success: ProjectBoardMoveResult,
     error,
   }),
   Rpc.make(PROJECT_WORKSPACE_RPC_METHODS.projectsThreadIncrementLink, {

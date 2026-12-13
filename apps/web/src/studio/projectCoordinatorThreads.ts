@@ -68,8 +68,13 @@ export interface CoordinatorAttention {
   readonly reason: "approval" | "input" | "plan" | "held" | "failed";
   /** What the page says about it. */
   readonly message: string;
-  /** The button that opens the coordinator's own page. */
-  readonly action: string;
+  /**
+   * The button that opens the coordinator's own page; null while there is
+   * nothing behind it to open (a question that has not loaded yet).
+   */
+  readonly action: string | null;
+  /** `reload`: the button reloads the thread's detail instead of opening the requests list. */
+  readonly opens?: "reload";
 }
 
 const ACTIVE_RUNTIME_STATUSES: ReadonlySet<string> = new Set([
@@ -83,6 +88,14 @@ export function coordinatorAttention(
   coordinator: {
     readonly hasPendingApprovals: boolean;
     readonly hasPendingUserInput: boolean;
+    /**
+     * Set while the thread's summary reports a question whose card this page
+     * does not hold, so a button to the requests list would open nothing:
+     * `loading` while the detail catches up, `unreachable` while its machine
+     * is not connected, `missing` when current detail has the request without
+     * its card (reloading the thread fetches it).
+     */
+    readonly questionCard?: "loading" | "unreachable" | "missing";
     readonly hasActionableProposedPlan: boolean;
     readonly runtime: { readonly status: string } | null;
     /** Messages waiting in the coordinator's held queue; absent when none. */
@@ -95,6 +108,25 @@ export function coordinatorAttention(
       reason: "approval",
       message: "The coordinator is waiting for your approval.",
       action: "Review the request",
+    };
+  if (coordinator.hasPendingUserInput && coordinator.questionCard === "loading")
+    return {
+      reason: "input",
+      message: "The coordinator asked you a question. Loading it…",
+      action: null,
+    };
+  if (coordinator.hasPendingUserInput && coordinator.questionCard === "unreachable")
+    return {
+      reason: "input",
+      message: "The coordinator asked you a question. It shows here once its machine is connected.",
+      action: null,
+    };
+  if (coordinator.hasPendingUserInput && coordinator.questionCard === "missing")
+    return {
+      reason: "input",
+      message: "The coordinator asked you a question, but it did not load here.",
+      action: "Load the question",
+      opens: "reload",
     };
   if (coordinator.hasPendingUserInput)
     return {

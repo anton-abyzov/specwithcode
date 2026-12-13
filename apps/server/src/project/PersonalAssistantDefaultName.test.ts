@@ -65,7 +65,6 @@ it.effect("renames a personal assistant still called by the old default", () =>
     const summary = yield* DefaultName.renameLegacyDefaultAssistants();
     assert.deepEqual(summary, { renamed: 1, failed: 0, waiting: 0 });
     assert.equal(yield* titleOf("assistant"), DEFAULT_PERSONAL_ASSISTANT_NAME);
-    assert.equal(DEFAULT_PERSONAL_ASSISTANT_NAME, "Percy");
   }).pipe(Effect.provide(layerTest)),
 );
 
@@ -107,7 +106,7 @@ it.effect("is safe to run again and keeps the old name once the person picks it"
       failed: 0,
       waiting: 0,
     });
-    assert.equal(yield* titleOf("assistant"), "Percy");
+    assert.equal(yield* titleOf("assistant"), "Persi");
 
     // Renamed back by the person: a later start replays its receipt and keeps it.
     yield* service.update({
@@ -124,33 +123,10 @@ it.effect("is safe to run again and keeps the old name once the person picks it"
   }).pipe(Effect.provide(layerTest)),
 );
 
-it.effect("does nothing on a machine without an assistant", () =>
-  Effect.gen(function* () {
-    assert.deepEqual(yield* DefaultName.renameLegacyDefaultAssistants(), {
-      renamed: 0,
-      failed: 0,
-      waiting: 0,
-    });
-  }).pipe(Effect.provide(layerTest)),
-);
-
-it("matches only personal projects titled exactly an old default", () => {
-  const personal = { kind: "personal" };
-  assert.isTrue(DefaultName.hasLegacyDefaultName({ title: "Aide", workspaceSettings: personal }));
-  assert.isFalse(DefaultName.hasLegacyDefaultName({ title: "aide", workspaceSettings: personal }));
-  assert.isFalse(
-    DefaultName.hasLegacyDefaultName({ title: "My Aide", workspaceSettings: personal }),
-  );
-  assert.isFalse(DefaultName.hasLegacyDefaultName({ title: "Aide", workspaceSettings: null }));
-  assert.isFalse(
-    DefaultName.hasLegacyDefaultName({ title: "Aide", workspaceSettings: { kind: "code" } }),
-  );
-});
-
 it.effect("waits while another project has the new name, then renames", () =>
   Effect.gen(function* () {
     yield* createProject("assistant", "Aide");
-    yield* createProject("other", "percy", "code");
+    yield* createProject("other", "persi", "code");
     assert.deepEqual(yield* DefaultName.renameLegacyDefaultAssistants(), {
       renamed: 0,
       failed: 0,

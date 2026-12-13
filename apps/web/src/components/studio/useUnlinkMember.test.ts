@@ -191,7 +191,7 @@ describe("runUnlink", () => {
           ? Object.assign(new Error("not linked"), { code: "not_linked" })
           : null,
     });
-    await expect(runUnlink(run(side))).rejects.toThrow("Update SpecWithCode on M5 to unlink it.");
+    await expect(runUnlink(run(side))).rejects.toThrow("Update Persi on M5 to unlink it.");
     // The coordinator's machine is never asked to drop it.
     expect(calls.filter((call) => call.tag === "unlink").map((call) => call.environmentId)).toEqual(
       ["m5"],

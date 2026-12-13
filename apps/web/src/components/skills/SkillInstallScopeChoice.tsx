@@ -1,7 +1,7 @@
 /**
  * "Install for" above this machine's install buttons (1440): You, in every
  * project, or This project, chosen before Install is pressed. It starts on
- * the remembered default (project, then Percy, then the machine) and can make
+ * the remembered default (project, then Persi, then the machine) and can make
  * the current choice that default. The machine view sets the machine default.
  */
 import {
@@ -133,7 +133,7 @@ export function SkillInstallScopeChoice({
           </RadioGroup>
         </div>
         <p className="text-muted-foreground">
-          {tx("A project can choose its own in its Skills view. Percy installs for you.")}
+          {tx("A project can choose its own in its Skills view. Persi installs for you.")}
         </p>
       </section>
     );

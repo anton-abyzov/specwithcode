@@ -14,7 +14,7 @@ import {
   screenShareKnockHolds,
   startScreenShareTarget,
 } from "@specweave-studio/shared/screenShareChannel";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import {
   ScreenViewerSession,
@@ -52,6 +52,7 @@ async function rig(options?: {
   /** A machine key saved on this device before: this machine's own, or some other. */
   readonly pin?: "own" | "another";
   readonly deviceKey?: boolean;
+  readonly inboundMaxBytes?: number;
 }) {
   const device = await makeDeviceKey();
   const machineKey = newScreenShareMachineKey();
@@ -60,6 +61,13 @@ async function rig(options?: {
   const models: Array<ScreenViewerModel> = [];
   const drawn: Array<number> = [];
   const order: Array<string> = [];
+  /** Frames whose drawing began, and who waits for one to begin. */
+  const begun = new Set<number>();
+  const beginWaiters = new Map<number, () => void>();
+  const drawBegan = (seq: number) =>
+    begun.has(seq)
+      ? Promise.resolve()
+      : new Promise<void>((resolve) => void beginWaiters.set(seq, resolve));
   const pins = new Map<string, string>(
     options?.pin === undefined
       ? []
@@ -70,11 +78,20 @@ async function rig(options?: {
           ],
         ],
   );
-  const state = { closed: false, ticks: null as (() => void) | null };
+  const state = {
+    closed: false,
+    ticks: null as (() => void) | null,
+    /** While set, drawing a frame waits on it. */
+    hold: null as Promise<void> | null,
+    /** The socket does not take what is sent (it is closing). */
+    decline: false,
+  };
   const socket: ScreenViewerSocket = {
     send: (bytes) => {
+      if (state.decline) return false;
       order.push(`send:${bytes[0]}`);
       sent.push(bytes);
+      return true;
     },
     close: () => {
       state.closed = true;
@@ -97,12 +114,16 @@ async function rig(options?: {
     },
     onModel: (model) => void models.push(model),
     draw: async (header) => {
+      begun.add(header.seq);
+      beginWaiters.get(header.seq)?.();
       // Drawing takes a moment; the confirmation must wait for it.
       await Promise.resolve();
+      if (state.hold !== null) await state.hold;
       order.push(`draw:${header.seq}`);
       drawn.push(header.seq);
     },
     clear: () => void order.push("clear"),
+    ...(options?.inboundMaxBytes === undefined ? {} : { inboundMaxBytes: options.inboundMaxBytes }),
   });
   session.start();
   await session.idle();
@@ -157,14 +178,28 @@ async function rig(options?: {
     const sealer = makeScreenShareSealer(accepted.keys.toViewer, SID);
     const opener = makeScreenShareOpener(accepted.keys.toTarget, SID);
     let read = 2;
-    const say = async (type: number, data: Uint8Array) => {
+    /** Hands a record to the view without waiting for it to be read. */
+    const arrive = async (type: number, data: Uint8Array) => {
       const record = await sealer.seal(type, data);
       socket.onBinary?.(new Uint8Array([SCREEN_SHARE_WIRE.sealed, ...record]));
+    };
+    const say = async (type: number, data: Uint8Array) => {
+      await arrive(type, data);
       await session.idle();
     };
     return {
       code: accepted.code,
       knowsMachine: start.hello.knowsMachine,
+      say: (type: number, value: unknown) => say(type, encoder.encode(JSON.stringify(value))),
+      arrive: (type: number, value: unknown) => arrive(type, encoder.encode(JSON.stringify(value))),
+      frameArrives: (seq: number) =>
+        arrive(
+          SCREEN_SHARE_RECORD.frame,
+          encodeScreenShareFrame(
+            { seq, displayId: "1", width: 640, height: 400 },
+            new Uint8Array([0xff, 0xd8, seq]),
+          ),
+        ),
       state: (value: ScreenShareSessionState) =>
         say(SCREEN_SHARE_RECORD.state, encoder.encode(JSON.stringify(value))),
       frame: (seq: number) =>
@@ -200,6 +235,7 @@ async function rig(options?: {
     sent,
     models,
     drawn,
+    drawBegan,
     order,
     pins,
     state,
@@ -271,7 +307,10 @@ describe("ScreenViewerSession", () => {
     const dropped: Array<number> = [];
     // Viewing, not controlling: the record is not sent, and the caller hears so.
     r.session.sendInput("1", [{ t: "key", code: "KeyA", down: true }], 7, () => dropped.push(7));
+    // Handed over and not through the queue yet: the sender holds the next record.
+    expect(r.session.inputBusy).toBe(true);
     await r.session.idle();
+    expect(r.session.inputBusy).toBe(false);
     expect(dropped).toEqual([7]);
     expect(await machine.heard()).toEqual([]);
   });
@@ -449,5 +488,238 @@ describe("telling the machine which of the owner's machines this window is on", 
     release();
     await closing.session.idle();
     expect(closing.order).toEqual(["announce"]);
+  });
+});
+
+/** 1519 `text`: a view controlling a machine whose helper posts text. */
+async function typing() {
+  const r = await rig({ pin: "own" });
+  const machine = (await r.machine())!;
+  await machine.state({ ...r.live, features: ["viewport", "control", "text"] });
+  r.session.requestControl();
+  await r.session.idle();
+  await machine.say(SCREEN_SHARE_RECORD.control, { mode: "controlling", text: true });
+  await machine.heard();
+  const outcomes: Array<string> = [];
+  const send = (run: number, seq: number, text = "hello") =>
+    r.session.typeText("1", [{ t: "text", text }], undefined, { run, seq }, (outcome) =>
+      outcomes.push(`${run}:${seq}:${outcome}`),
+    );
+  const inputs = async () =>
+    (await machine.heard()).filter((record) => record.type === SCREEN_SHARE_RECORD.input);
+  return { r, machine, outcomes, send, inputs };
+}
+
+describe("Type text through the view's session (1519 text)", () => {
+  it("counts a record only once the machine says it was typed, and stops a run it refused", async () => {
+    const { r, machine, outcomes, send, inputs } = await typing();
+    const run = r.session.startTyping();
+    send(run, 0);
+    await r.session.idle();
+    expect((await inputs()).map((record) => record.body.typing)).toEqual([{ run, seq: 0 }]);
+    expect(outcomes).toEqual([]);
+    await machine.say(SCREEN_SHARE_RECORD.typed, { run, seq: 0, ok: true });
+    send(run, 1);
+    await r.session.idle();
+    await machine.say(SCREEN_SHARE_RECORD.typed, { run, seq: 1, ok: false });
+    // Refused: nothing more of that run goes.
+    send(run, 2);
+    await r.session.idle();
+    expect(outcomes).toEqual([`${run}:0:typed`, `${run}:1:refused`, `${run}:2:unsent`]);
+    expect(await inputs()).toHaveLength(1);
+  });
+
+  it("falls behind by frames only: a frame a newer one replaced is confirmed undrawn, every other record is read in order", async () => {
+    const r = await rig({ pin: "own" });
+    const machine = (await r.machine())!;
+    await machine.state(r.live);
+    await machine.heard();
+    let release: () => void = () => {};
+    r.state.hold = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await machine.frameArrives(1);
+    // Frame 1 is being drawn (and held) before anything else arrives.
+    await r.drawBegan(1);
+    await machine.frameArrives(2);
+    await machine.frameArrives(3);
+    await machine.arrive(SCREEN_SHARE_RECORD.state, { ...r.live, endsAt: r.live.endsAt + 60_000 });
+    await machine.frameArrives(4);
+    await machine.frameArrives(5);
+    r.state.hold = null;
+    release();
+    await r.session.idle();
+    // 2 was replaced by 3 before anything else came; 3 is drawn before the state that followed
+    // it; 4 was replaced by 5.
+    expect(r.drawn).toEqual([1, 3, 5]);
+    expect(r.session.model.phase).toMatchObject({ kind: "live", endsAt: r.live.endsAt + 60_000 });
+    expect(
+      (await machine.heard())
+        .filter((record) => record.type === SCREEN_SHARE_RECORD.frameReceived)
+        .map((record) => record.body.seq),
+    ).toEqual([1, 2, 3, 4, 5]);
+  });
+
+  it("ends the view, instead of growing or dropping a record, when too much waits to be read", async () => {
+    const r = await rig({ pin: "own", inboundMaxBytes: 4096 });
+    const machine = (await r.machine())!;
+    await machine.state(r.live);
+    let release: () => void = () => {};
+    r.state.hold = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await machine.frameArrives(1);
+    await r.drawBegan(1);
+    for (let index = 0; index < 8; index += 1)
+      await machine.arrive(SCREEN_SHARE_RECORD.apps, { apps: [], pad: "x".repeat(1024) });
+    expect(r.state.closed).toBe(true);
+    // Ended while the picture is still being drawn (the draw never settles here).
+    await Promise.resolve();
+    expect(r.session.model.phase).toEqual({ kind: "ended", end: { kind: "connection_lost" } });
+    expect(r.state.ticks).toBeNull();
+    const before = r.sent.length;
+    r.state.hold = null;
+    release();
+    r.socket.onClose?.(1006, "");
+    await r.session.idle();
+    // The draw already under way finishes; it confirms nothing, and nothing else is drawn.
+    expect(r.sent.length).toBe(before);
+    expect(r.drawn).toEqual([1]);
+    expect(r.session.model.phase).toEqual({ kind: "ended", end: { kind: "connection_lost" } });
+  });
+
+  it("Stop cancels a record still waiting behind a picture being drawn", async () => {
+    const { r, machine, outcomes, send, inputs } = await typing();
+    let release: () => void = () => {};
+    r.state.hold = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await machine.frameArrives(1);
+    await r.drawBegan(1);
+    const run = r.session.startTyping();
+    send(run, 0);
+    expect(r.session.inputBusy).toBe(true);
+    r.session.stopTyping(run);
+    r.state.hold = null;
+    release();
+    await r.session.idle();
+    expect(outcomes).toEqual([`${run}:0:unsent`]);
+    expect(await inputs()).toEqual([]);
+  });
+
+  it("Stop while a record is being sealed takes it back: a ping goes in its place, in order", async () => {
+    const { r, machine, outcomes, send } = await typing();
+    const realEncrypt = crypto.subtle.encrypt.bind(crypto.subtle);
+    let started: () => void = () => {};
+    const sealing = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    let finish: () => void = () => {};
+    const held = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    const spy = vi.spyOn(crypto.subtle, "encrypt").mockImplementationOnce(async (...args) => {
+      started();
+      await held;
+      return realEncrypt(...args);
+    });
+    try {
+      const run = r.session.startTyping();
+      send(run, 0, "after Stop");
+      await sealing;
+      // Nothing is on the socket yet when Stop is clicked.
+      const before = r.sent.length;
+      r.session.stopTyping(run);
+      expect(r.sent.length).toBe(before);
+      finish();
+      await r.session.idle();
+      // A record after it still opens: the order holds.
+      r.session.stopControl();
+      await r.session.idle();
+      const heard = await machine.heard();
+      expect(heard).toEqual([
+        { type: SCREEN_SHARE_RECORD.input, body: { displayId: "1", events: [] } },
+        { type: SCREEN_SHARE_RECORD.controlEnd, body: {} },
+      ]);
+      expect(outcomes).toEqual([`${run}:0:unsent`]);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("counts what the machine posted of a record it refused", async () => {
+    const { r, machine } = await typing();
+    const posted: Array<number | undefined> = [];
+    const run = r.session.startTyping();
+    r.session.typeText("1", [{ t: "text", text: "ab" }], undefined, { run, seq: 0 }, (_o, n) =>
+      posted.push(n),
+    );
+    await r.session.idle();
+    await machine.say(SCREEN_SHARE_RECORD.typed, { run, seq: 0, ok: false, posted: 1 });
+    expect(posted).toEqual([1]);
+  });
+
+  it("stops the run as the Mac locks, before a record queued behind it, and after the unlock too", async () => {
+    const { r, machine, outcomes, send, inputs } = await typing();
+    let release: () => void = () => {};
+    r.state.hold = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await machine.frameArrives(1);
+    await r.drawBegan(1);
+    // The helper says locked while the picture still shows the screen; the record was handed
+    // over before the dialog could hear of it.
+    await machine.arrive(SCREEN_SHARE_RECORD.control, {
+      mode: "controlling",
+      blocked: "locked",
+      text: true,
+    });
+    const run = r.session.startTyping();
+    send(run, 0);
+    r.state.hold = null;
+    release();
+    await r.session.idle();
+    await machine.say(SCREEN_SHARE_RECORD.control, { mode: "controlling", text: true });
+    send(run, 1);
+    await r.session.idle();
+    expect(outcomes).toEqual([`${run}:0:unsent`, `${run}:1:unsent`]);
+    expect(await inputs()).toEqual([]);
+    // A new run, after the unlock, types.
+    const next = r.session.startTyping();
+    send(next, 0);
+    await r.session.idle();
+    expect(await inputs()).toHaveLength(1);
+  });
+
+  it("says unsent when the socket did not take the record, or control ended before an answer", async () => {
+    const { r, machine, outcomes, send } = await typing();
+    const run = r.session.startTyping();
+    r.state.decline = true;
+    send(run, 0);
+    await r.session.idle();
+    r.state.decline = false;
+    const next = r.session.startTyping();
+    send(next, 0);
+    await r.session.idle();
+    await machine.say(SCREEN_SHARE_RECORD.control, { mode: "viewing" });
+    expect(outcomes).toEqual([`${run}:0:unsent`, `${next}:0:unsent`]);
+  });
+
+  it("sends no text while the machine's helper predates it", async () => {
+    const r = await rig({ pin: "own" });
+    const machine = (await r.machine())!;
+    await machine.state({ ...r.live, features: ["viewport", "control", "text"] });
+    r.session.requestControl();
+    await r.session.idle();
+    await machine.say(SCREEN_SHARE_RECORD.control, { mode: "controlling" });
+    await machine.heard();
+    const outcomes: Array<string> = [];
+    const run = r.session.startTyping();
+    r.session.typeText("1", [{ t: "text", text: "hi" }], undefined, { run, seq: 0 }, (outcome) =>
+      outcomes.push(outcome),
+    );
+    await r.session.idle();
+    expect(outcomes).toEqual(["unsent"]);
+    expect(await machine.heard()).toEqual([]);
   });
 });

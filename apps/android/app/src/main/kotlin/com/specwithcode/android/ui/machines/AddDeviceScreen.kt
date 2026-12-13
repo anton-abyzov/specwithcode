@@ -55,7 +55,7 @@ object AddDeviceCopy {
             "Your machines show up on the phone by themselves.",
         )
         AddDeviceKind.Computer -> listOf(
-            "Open specwithcode.com/download and install SpecWithCode.",
+            "Open specwithcode.com/download and install Persi.",
             "Sign in as $account.",
             "Pick your main machine and press Allow there. It shows up here by itself.",
         )
@@ -66,7 +66,7 @@ object AddDeviceCopy {
     fun fallbackFooter(signedIn: Boolean): String = if (signedIn) {
         "Cannot use Connect? Pair over your own network with the code from Settings > Machines on the computer."
     } else {
-        "Sign in to SpecWithCode Connect in Settings to add devices with your account, or pair a machine with the code from Settings > Machines on the computer."
+        "Sign in to Persi Connect in Settings to add devices with your account, or pair a machine with the code from Settings > Machines on the computer."
     }
 }
 
@@ -107,7 +107,7 @@ fun AddDeviceScreen(signedIn: Boolean, account: String?, onBack: () -> Unit, onP
             if (signedIn) {
                 Column(verticalArrangement = Arrangement.spacedBy(WeaveSpacing.s2)) {
                     GroupedCard(title = AddDeviceCopy.label(kind)) {
-                        AddDeviceCopy.steps(kind, account ?: "your SpecWithCode Connect account").forEachIndexed { index, step ->
+                        AddDeviceCopy.steps(kind, account ?: "your Persi Connect account").forEachIndexed { index, step ->
                             if (index > 0) RowDivider()
                             DetailRow("${index + 1}. $step", tag = "addDevice.step.$index")
                         }

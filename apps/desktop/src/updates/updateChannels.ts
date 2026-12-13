@@ -16,3 +16,17 @@ export function isNightlyDesktopVersion(version: string): boolean {
 export function resolveDefaultDesktopUpdateChannel(appVersion: string): DesktopUpdateChannel {
   return NIGHTLY_VERSION_PATTERN.test(appVersion) ? "nightly" : "latest";
 }
+
+/**
+ * The channel a build may run on. There is one release channel: a plain X.Y.Z build is always on
+ * `latest`, so an Insiders choice saved before the track was retired (`nightly`) reads as Stable.
+ * Only a `-nightly` developer build can still be on `nightly`.
+ */
+export function resolveDesktopUpdateChannel(
+  appVersion: string,
+  requested: DesktopUpdateChannel,
+): DesktopUpdateChannel {
+  return requested === "nightly" && resolveDefaultDesktopUpdateChannel(appVersion) === "nightly"
+    ? "nightly"
+    : "latest";
+}

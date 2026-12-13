@@ -4,10 +4,12 @@
  * stop it), Set up… or Change…. A stopped or ended row says what happened above its button.
  * Set up…, Change… and the first-time Allow… open Connection details and move focus to
  * the step there, so a press always lands somewhere, even with the panel already open.
+ * The first-time Allow… also presses that step's Allow, so its confirmation opens at once;
+ * a step that cannot run only takes the focus and says why.
  *
  * @module MachineCardDirections
  */
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { AuthAccessWriteScope, type EnvironmentId } from "@specweave-studio/contracts";
 import type {
   StudioWorkGrantDuration,
@@ -51,6 +53,13 @@ export function useWorkGrantChanges(
   const [notice, setNotice] = useState<string | null>(null);
   /** The machine the last notice or error is about, so its card row shows it too. */
   const [about, setAbout] = useState<EnvironmentId | null>(null);
+  useEffect(() => {
+    if (about === null) return;
+    const current = snapshot?.grants.find(
+      (candidate) => candidate.coordinatorEnvironmentId === about,
+    );
+    if (current?.status === "active") setNotice(null);
+  }, [about, snapshot]);
   async function change(next: GrantChange) {
     if (pending || !canManage || environmentId === null) return;
     const before = snapshot?.grants.find(
@@ -74,7 +83,7 @@ export function useWorkGrantChanges(
       const changed = await changeMachineWorkGrant(environmentId, next);
       const label =
         before?.machineLabel ?? workGrantMachineLabel(changed, (id) => machineNickname(id));
-      if (next.action === "revoke")
+      if (next.action === "revoke" && changed.status === "revoked")
         setNotice(
           changed.runningThreads > 0 && changed.interruptAt
             ? `${label} can no longer start work here. Its ${changed.runningThreads} running thread${changed.runningThreads === 1 ? "" : "s"} stop at ${formatTime(changed.interruptAt)}.`
@@ -218,7 +227,7 @@ export function IncomingButton({
   coordinatorEnvironmentId: EnvironmentId;
   durations: boolean;
   changes: WorkGrantChanges | null;
-  /** Opens Connection details and moves focus to the first-time setup there. */
+  /** Opens Connection details, moves focus to the first-time setup there and asks to allow. */
   onSetUp: () => void;
   /** The Connection details panel Allow… opens, for assistive technology. */
   details: DetailsPanel;

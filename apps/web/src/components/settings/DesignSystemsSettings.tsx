@@ -1,7 +1,7 @@
 import { renderRich } from "../../i18n/rich";
 import { useTx } from "../../i18n";
 /**
- * Settings > Design systems: wires this machine's design-system RPCs into
+ * Settings > Projects > Design systems: wires this machine's design-system RPCs into
  * the list, the proposals waiting for review, the new-system flows and the
  * review dialog. Only a confirmed review writes a system.
  */

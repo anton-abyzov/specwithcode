@@ -402,20 +402,6 @@ const live = <A, E>(effect: Effect.Effect<A, E, Scope.Scope>) =>
   Effect.scoped(effect).pipe(Effect.provide(NodeServices.layer));
 
 describe("the host socket", () => {
-  it.live("attaches this machine's app once its hello carries the host proof", () =>
-    live(
-      Effect.gen(function* () {
-        const device = yield* makeDevice;
-        const server = yield* startServer(device.thumbprint);
-        const host = yield* attachedHost(server);
-        assert.deepStrictEqual(
-          host.heard.filter((message) => typeof message === "string"),
-          [JSON.stringify({ t: "attached" })],
-        );
-      }),
-    ),
-  );
-
   it.live("refuses the bootstrap token the app's window holds, and anything that is no hello", () =>
     live(
       Effect.gen(function* () {

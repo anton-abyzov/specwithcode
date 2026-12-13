@@ -1,6 +1,6 @@
 {
   "name": "increment-standup",
-  "version": "0.3.0",
+  "version": "1.0.0",
   "description": "A standup from the SpecWeave ledger: what got done, what is in progress and what is blocked",
   "main": "./register.js",
   "permissions": ["specweave:read"]

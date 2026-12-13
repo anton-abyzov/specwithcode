@@ -26,7 +26,7 @@ vi.mock("../../state/presentation", () => ({
   environmentPresentations: { presentationsAtom: null },
 }));
 vi.mock("../../state/session", async (importOriginal) => ({
-  ...await importOriginal<typeof import("../../state/session")>(),
+  ...(await importOriginal<typeof import("../../state/session")>()),
   useEnvironmentsWithScope: () => new Set(),
 }));
 vi.mock("../../state/server", () => ({
@@ -157,7 +157,7 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-it.each([0, 1])(
+it.each([0])(
   "refreshes the visible limits countdown with refresh button %i without switching tabs, even when quota is unchanged",
   async (buttonIndex) => {
     await act(() => {

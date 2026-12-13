@@ -28,6 +28,11 @@ const managedCodexLaunchArgs = [
   'model_providers.openai_token_sharing.base_url="https://api.openai.com/v1"',
   'model_providers.openai_token_sharing.model_catalog_url="https://api.openai.com/v1/models"',
   "features.api_key_model_discovery=true",
+  // Native multi-agent v2 sends agent_message items. Subscription sharing rejects
+  // those items and can strand the parent as well as its children.
+  // agents.enabled prevents the model catalog from selecting v2 on its own.
+  "features.multi_agent_v2=false",
+  "agents.enabled=false",
   'model_providers.openai_token_sharing.env_key="ACCESS_TOKEN"',
   'model_providers.openai_token_sharing.wire_api="responses"',
   "model_providers.openai_token_sharing.requires_openai_auth=false",

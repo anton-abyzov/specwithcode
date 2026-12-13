@@ -1,0 +1,6 @@
+{
+  "_tag": "VoiceConverseError",
+  "reason": "no-live-key",
+  "message": "Live voice needs an OpenAI key saved on this machine.",
+  "fallback": "builtin"
+}

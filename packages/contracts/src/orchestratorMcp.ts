@@ -1,5 +1,10 @@
 import { TeamRulesCarried } from "./teamRules.ts";
 import { ExecutionEnvironmentPlatformArch, ExecutionEnvironmentPlatformOs } from "./environment.ts";
+import {
+  OrchestratorMcpMachineHardware,
+  OrchestratorMcpMachineLoad,
+  OrchestratorMcpMachineLoadSample,
+} from "./studioFleet.ts";
 import { LifecycleGoal } from "./threadLifecycleEvidence.ts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -75,8 +80,9 @@ const OrchestratorMcpTitle = TrimmedNonEmptyString.check(Schema.isMaxLength(512)
  */
 export const THREAD_TITLE_RULE =
   "3-6 words naming the lasting goal the thread owns, not the wording of the first ask: no deadlines, time windows, dates, version, PR or run numbers, review rounds, or status words such as done or finished.";
+const ORCHESTRATOR_MCP_THREAD_TITLE_DESCRIPTION = `The thread's name: ${THREAD_TITLE_RULE} Omit it only when no short name fits; the thread is then named from its task.`;
 const OrchestratorMcpThreadTitle = TrimmedNonEmptyString.check(Schema.isMaxLength(512)).annotate({
-  description: `The thread's name: ${THREAD_TITLE_RULE} Omit it only when no short name fits; the thread is then named from its task.`,
+  description: ORCHESTRATOR_MCP_THREAD_TITLE_DESCRIPTION,
 });
 const OrchestratorMcpClientRequestId = TrimmedNonEmptyString.check(
   Schema.isMaxLength(256),
@@ -117,6 +123,12 @@ export const OrchestratorMcpMachinePlatform = Schema.Struct({
 });
 export type OrchestratorMcpMachinePlatform = typeof OrchestratorMcpMachinePlatform.Type;
 
+export {
+  OrchestratorMcpMachineHardware,
+  OrchestratorMcpMachineLoad,
+  OrchestratorMcpMachineLoadSample,
+};
+
 /**
  * What a thread's work needs from the machine it runs on: "ios_simulator" is
  * macOS that can run iOS Simulators, "macos" is any Mac, best one with full Xcode.
@@ -130,7 +142,7 @@ export const ORCHESTRATOR_MCP_DELEGATION_MAX_PATH = 16;
 /**
  * Which machines a remote launch came through, oldest first, ending with the
  * machine that sends it, and how many machine hops it has made. Set by
- * SpecWithCode itself on launches between machines; the receiving machine
+ * Persi itself on launches between machines; the receiving machine
  * refuses a launch whose path already names it or whose hops exceed what it
  * allows the sender.
  */
@@ -140,11 +152,12 @@ export const OrchestratorMcpDelegation = Schema.Struct({
     Schema.isMaxLength(ORCHESTRATOR_MCP_DELEGATION_MAX_PATH),
   ),
   hops: PositiveInt.check(Schema.isLessThanOrEqualTo(ORCHESTRATOR_MCP_DELEGATION_MAX_PATH)),
+  singleHop: Schema.optionalKey(Schema.Literal(true)),
   /** The ceiling the work carries. An older machine ignores it, so the sender checks first. */
   carried: Schema.optional(TeamRulesCarried),
 }).annotate({
   description:
-    "Set by SpecWithCode between machines; agents never pass it. The machines this launch came through and its hop count.",
+    "Set by Persi between machines; agents never pass it. The machines this launch came through and its hop count.",
 });
 export type OrchestratorMcpDelegation = typeof OrchestratorMcpDelegation.Type;
 
@@ -161,7 +174,7 @@ export const OrchestratorMcpOriginHint = Schema.Struct({
   projectLabel: Schema.optional(Schema.String.check(Schema.isMaxLength(200))),
 }).annotate({
   description:
-    "Set by SpecWithCode between machines; agents never pass it. Who on the sending machine started this launch, shown on the new thread.",
+    "Set by Persi between machines; agents never pass it. Who on the sending machine started this launch, shown on the new thread.",
 });
 export type OrchestratorMcpOriginHint = typeof OrchestratorMcpOriginHint.Type;
 
@@ -247,12 +260,10 @@ const OrchestratorMcpTargetFields = {
       description: "Model option selections advertised by orchestrator_capabilities.",
     }),
   ),
-  effort: Schema.optional(
-    TrimmedNonEmptyString.annotate({
-      description:
-        "Reasoning effort the user asked for, e.g. 'low', 'medium', 'high', 'xhigh' (extra high) or 'max'. Mapped to the model's own effort option; when the model lacks that level the nearest one it offers is used, and a model without an effort setting is rejected.",
-    }),
-  ),
+  effort: Schema.optional(TrimmedNonEmptyString).annotate({
+    description:
+      "Reasoning effort the user asked for, e.g. 'low', 'medium', 'high', 'xhigh' (extra high) or 'max'. Mapped to the model's own effort option; when the model lacks that level the nearest one it offers is used, and a model without an effort setting is rejected.",
+  }),
   tier: Schema.optional(OrchestratorMcpTierHint),
 };
 // An unknown key (for example `reasoningEffort`) must fail the call instead
@@ -314,12 +325,17 @@ export const OrchestratorMcpTaskClassHint = TaskClass.annotate({
     "Optional kind of work, used only when Auto model routing is on and no model is named: translation, transcript (speech or transcript processing; audio is transcribed by a speech-to-text tool first, never by the text model), summary, research, animation-draft, animation-final, code, review, design or general. A named model always wins.",
 });
 
+/**
+ * Shown on the increment parameter of delegate_task and create_threads. A
+ * description on the refined string does not reach the published JSON Schema,
+ * so those fields annotate the optional key with it as well (1757).
+ */
+export const ORCHESTRATOR_MCP_INCREMENT_REF_DESCRIPTION =
+  'SpecWeave increment for this work: an open increment number (NNNN) or full folder name, "new" when it must be planned first (anything past a small fix), or "none" for a question, a review or a small fix. Omitted, a worker inherits the increment its caller is bound to. A ref that does not resolve, or names a closed increment, launches nothing. In a project without SpecWeave, "new" starts nothing and returns launched false with needs "specweave"; call request_specweave_setup instead, and never run `specweave create-increment` there. Post the returned spec as [NNNN](<specPath>).';
+
 export const OrchestratorMcpIncrementRef = TrimmedNonEmptyString.check(
   Schema.isMaxLength(120),
-).annotate({
-  description:
-    'SpecWeave increment for this work: an open increment number (NNNN) or full folder name, "new" when it must be planned first, or "none" for work that needs none. Omitted, a worker inherits the increment its caller is bound to. A ref that does not resolve, or names a closed increment, launches nothing.',
-});
+).annotate({ description: ORCHESTRATOR_MCP_INCREMENT_REF_DESCRIPTION });
 
 export const OrchestratorMcpLaunchIncrement = Schema.Struct({
   incrementId: Schema.String,
@@ -352,7 +368,10 @@ export const OrchestratorMcpDelegateTaskInput = Schema.Struct({
   target: Schema.optional(OrchestratorMcpTarget),
   taskClass: Schema.optional(OrchestratorMcpTaskClassHint),
   taskLane: Schema.optional(OrchestratorMcpTaskLaneHint),
-  title: Schema.optional(OrchestratorMcpThreadTitle),
+  // The refined string's description does not reach the JSON Schema; the key carries it (1757).
+  title: Schema.optional(OrchestratorMcpThreadTitle).annotate({
+    description: ORCHESTRATOR_MCP_THREAD_TITLE_DESCRIPTION,
+  }),
   role: Schema.optional(
     OrchestratorMcpTaskRole.annotate({
       description:
@@ -378,7 +397,9 @@ export const OrchestratorMcpDelegateTaskInput = Schema.Struct({
         "Only 'local' is accepted: delegated children always run on this machine. Start work on another machine with studio_thread_launch and machine.",
     }),
   ),
-  increment: Schema.optional(OrchestratorMcpIncrementRef),
+  increment: Schema.optional(OrchestratorMcpIncrementRef).annotate({
+    description: ORCHESTRATOR_MCP_INCREMENT_REF_DESCRIPTION,
+  }),
 });
 export type OrchestratorMcpDelegateTaskInput = typeof OrchestratorMcpDelegateTaskInput.Type;
 
@@ -404,7 +425,7 @@ export const OrchestratorMcpDelegateReview = Schema.Struct({
   crossFamily: Schema.Boolean,
   chosenBy: Schema.Literals(["review-order", "caller"]).annotate({
     description:
-      "review-order: picked from the project's reviewer order (Settings > Adversarial review) and the increment's review policy; caller: the model named in target.",
+      "review-order: picked from the project's reviewer order (Settings > Models > Tracks > Adversarial review) and the increment's review policy; caller: the model named in target.",
   }),
   policy: Schema.optional(
     Schema.String.annotate({ description: "The increment's spec.md `## Review` policy." }),
@@ -476,6 +497,12 @@ export const OrchestratorMcpDelegateTaskResult = Schema.Struct({
   }),
   increment: Schema.optional(OrchestratorMcpLaunchIncrement),
   warning: Schema.optional(OrchestratorMcpLaunchWarning),
+  loadNote: Schema.optional(
+    Schema.String.annotate({
+      description:
+        "Set when this machine was busy as the task started: why, and which other machines allow workers and are free. Start further independent work there with studio_thread_launch {machine}.",
+    }),
+  ),
   review: Schema.optional(
     OrchestratorMcpDelegateReview.annotate({
       description:
@@ -505,13 +532,18 @@ export type OrchestratorMcpTaskCancelResult = typeof OrchestratorMcpTaskCancelRe
 
 export const OrchestratorMcpCreateThreadRequest = Schema.Struct({
   prompt: Schema.optional(OrchestratorMcpPrompt),
-  title: Schema.optional(OrchestratorMcpThreadTitle),
+  // The refined string's description does not reach the JSON Schema; the key carries it (1757).
+  title: Schema.optional(OrchestratorMcpThreadTitle).annotate({
+    description: ORCHESTRATOR_MCP_THREAD_TITLE_DESCRIPTION,
+  }),
   target: Schema.optional(OrchestratorMcpTarget),
   taskClass: Schema.optional(OrchestratorMcpTaskClassHint),
   taskLane: Schema.optional(OrchestratorMcpTaskLaneHint),
   runtimeMode: Schema.optional(OrchestratorMcpRuntimeMode),
   interactionMode: Schema.optional(OrchestratorMcpInteractionMode),
-  increment: Schema.optional(OrchestratorMcpIncrementRef),
+  increment: Schema.optional(OrchestratorMcpIncrementRef).annotate({
+    description: ORCHESTRATOR_MCP_INCREMENT_REF_DESCRIPTION,
+  }),
 });
 export type OrchestratorMcpCreateThreadRequest = typeof OrchestratorMcpCreateThreadRequest.Type;
 
@@ -568,7 +600,7 @@ export type OrchestratorMcpThreadStatus = typeof OrchestratorMcpThreadStatus.Typ
 const OrchestratorMcpProjectTarget = Schema.optional(
   ProjectId.annotate({
     description:
-      "Project to act on. Omit for the calling thread's project; required when the caller is not a SpecWithCode thread.",
+      "Project to act on. Omit for the calling thread's project; required when the caller is not a Persi thread.",
   }),
 );
 
@@ -852,6 +884,12 @@ export const OrchestratorMcpThreadSendResult = Schema.Struct({
         "Questions the target still shows to the user after this send; each counts as waiting on the user until answered. If your message already answered one, answer it with studio_pending_request_respond so the card closes, and next time pass answersRequestIds with the message. Leave a question open only when it is still the user's to answer. Omitted when none are open.",
     }),
   ),
+  waitingOnUser: Schema.optional(
+    Schema.String.annotate({
+      description:
+        "The decision the target's last Blockers report asked the user for, still open after this send. Your message does not answer it: it stays open until the target's own report restates it or says none, or the user dismisses it in the thread. Tell the user it still waits on them unless your message carried their answer. Omitted when nothing is open.",
+    }),
+  ),
   notice: Schema.optional(Schema.String),
 });
 export type OrchestratorMcpThreadSendResult = typeof OrchestratorMcpThreadSendResult.Type;
@@ -1043,6 +1081,22 @@ export const OrchestratorMcpProviderUsage = Schema.Struct({
   observedAt: Schema.NullOr(IsoDateTime),
   /** The provider refused ordinary use after that read. */
   limited: Schema.optional(Schema.Boolean),
+  /**
+   * Limits that cap only some models (an Antigravity quota group, a Claude
+   * model weekly): the fullest live window of each scope. `usedPercent`
+   * above counts only account-wide windows, so it is null for a provider
+   * whose every limit is scoped.
+   */
+  scopedUsage: Schema.optional(
+    Schema.Array(
+      Schema.Struct({
+        scope: Schema.String,
+        modelIds: Schema.optional(Schema.Array(Schema.String)),
+        usedPercent: Schema.Number.check(Schema.isBetween({ minimum: 0, maximum: 100 })),
+        resetsAt: Schema.NullOr(IsoDateTime),
+      }),
+    ),
+  ),
 });
 export type OrchestratorMcpProviderUsage = typeof OrchestratorMcpProviderUsage.Type;
 
@@ -1102,6 +1156,10 @@ export const OrchestratorMcpCapabilitiesResult = Schema.Struct({
   providers: Schema.Array(OrchestratorMcpProviderCapability),
   /** This machine's operating system and whether it can run iOS Simulators. Older machines omit it. */
   platform: Schema.optional(OrchestratorMcpMachinePlatform),
+  /** Static hardware profile of this machine. Older machines omit it. */
+  hardware: Schema.optionalKey(OrchestratorMcpMachineHardware),
+  /** Raw live resource utilization sample on this machine. Older machines omit it. */
+  load: Schema.optionalKey(OrchestratorMcpMachineLoadSample),
   /** For another machine's work: which of this machine's projects its grant here covers. */
   grantProjects: Schema.optional(Schema.Literals(["all", "linked", "listed"])),
   features: Schema.Struct({
@@ -1203,6 +1261,10 @@ export const OrchestratorMcpMachine = Schema.Struct({
   handoffReviewLock: Schema.optional(Schema.Boolean),
   /** Its operating system and iOS Simulator support, when it answered and reported them. */
   platform: Schema.optional(OrchestratorMcpMachinePlatform),
+  /** Static hardware profile from the capability probe or persisted peer cache. */
+  hardware: Schema.optionalKey(OrchestratorMcpMachineHardware),
+  /** Receiver-evaluated live load from a fresh capability probe. */
+  load: Schema.optionalKey(OrchestratorMcpMachineLoad),
 });
 export type OrchestratorMcpMachine = typeof OrchestratorMcpMachine.Type;
 
@@ -1231,6 +1293,8 @@ export const OrchestratorMcpMachineListResult = Schema.Struct({
     label: Schema.String,
     environmentId: EnvironmentId,
     platform: Schema.optional(OrchestratorMcpMachinePlatform),
+    hardware: Schema.optionalKey(OrchestratorMcpMachineHardware),
+    load: Schema.optionalKey(OrchestratorMcpMachineLoad),
   }),
   machines: Schema.Array(OrchestratorMcpMachine),
   /** The first other machine this project's coordinator starts workers on, or null for this one. */
@@ -1305,7 +1369,7 @@ export const OrchestratorMcpScheduledTask = Schema.Struct({
   /** For webhook tasks: the public Studio Connect URL. Absent when this environment has no managed tunnel. */
   webhookUrl: Schema.optional(Schema.String).annotate({
     description:
-      "Public URL to give the sender. Absent when this environment has no SpecWithCode Connect managed tunnel; the user must enable SpecWithCode Connect remote access first.",
+      "Public URL to give the sender. Absent when this environment has no Persi Connect managed tunnel; the user must enable Persi Connect remote access first.",
   }),
   webhookSignature: Schema.optional(Schema.Literals(["none", "set"])).annotate({
     description: "Whether requests must carry a valid signature.",
@@ -1329,7 +1393,7 @@ export const OrchestratorMcpListScheduledTasksInput = Schema.Struct({
   projectId: Schema.optional(
     ProjectId.annotate({
       description:
-        "Only list this project's tasks. Omit for the calling thread's project, or for every project when the caller is not a SpecWithCode thread.",
+        "Only list this project's tasks. Omit for the calling thread's project, or for every project when the caller is not a Persi thread.",
     }),
   ),
 });
@@ -1492,7 +1556,7 @@ const OrchestratorMcpAskUserQuestion = Schema.Struct({
   }),
   options: Schema.Array(OrchestratorMcpAskUserOption).check(Schema.isMaxLength(9)).annotate({
     description:
-      "Two to five distinct choices. Leave empty for a free-text answer; the user can always reply in chat instead.",
+      "Up to nine distinct choices; two to five read best. Leave empty for a free-text answer; the user can always reply in chat instead.",
   }),
   multiSelect: Schema.optional(Schema.Boolean).annotate({
     description: "Let the user pick more than one option.",

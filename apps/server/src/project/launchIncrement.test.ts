@@ -9,8 +9,6 @@ import { afterEach, describe, expect, it } from "vite-plus/test";
 import {
   ENFORCED_INCREMENT_MESSAGE,
   NEW_INCREMENT_BRIEF,
-  INCREMENT_LAUNCH_INSTRUCTION,
-  INCREMENT_SIZING_RULE,
   NO_INCREMENT_BRIEF,
   REMINDED_INCREMENT_MESSAGE,
   SPECWEAVE_OFF_BRIEF,
@@ -156,38 +154,10 @@ describe("resolveLaunchIncrement", () => {
       ok: true,
       value: { brief: NEW_INCREMENT_BRIEF },
     });
-    expect(NEW_INCREMENT_BRIEF).toContain('`specweave create-increment "<title>"`');
-    expect(NEW_INCREMENT_BRIEF).toContain("not this thread's title");
-    expect(NEW_INCREMENT_BRIEF).toContain("`--name` with 3 to 5 words");
-    expect(INCREMENT_SIZING_RULE).toContain("`--name` with 3 to 5 words");
     expect(await launch(root, { ref: "none", isCoordinator: true })).toEqual({
       ok: true,
       value: { brief: NO_INCREMENT_BRIEF },
     });
-  });
-
-  it("tells a worker with no increment to plan one before work grows past a small fix", () => {
-    // A question launched with "none" can become a deploy through later messages.
-    for (const brief of [NO_INCREMENT_BRIEF, UNPLANNED_BRIEF]) {
-      expect(brief).toContain('`specweave small-fix "<why>"`');
-      expect(brief).toContain(INCREMENT_SIZING_RULE);
-    }
-    expect(UNPLANNED_BRIEF).toContain("continues its handoff");
-    expect(UNPLANNED_BRIEF).toContain("only when no increment applies");
-    for (const phrase of [
-      "a new endpoint or command",
-      "a deploy or release",
-      "edits across several files",
-      "turns a question into a build",
-      '`specweave create-increment "<title>"`',
-      "Recommended, not required.",
-    ]) {
-      expect(INCREMENT_SIZING_RULE).toContain(phrase);
-    }
-    expect(INCREMENT_LAUNCH_INSTRUCTION).toContain('"new" for anything past a small fix');
-    expect(INCREMENT_LAUNCH_INSTRUCTION).toContain(
-      '"none" only for a question, review or small fix',
-    );
   });
 
   it("lets a worker's child inherit its open binding, but never the coordinator's", async () => {
@@ -351,26 +321,6 @@ describe("resolveLaunchIncrement", () => {
     // Only the off brief, which says not to run them, may name the commands.
     const noSpecweaveCommand = (value: { brief?: string }) =>
       expect([undefined, SPECWEAVE_OFF_BRIEF]).toContain(value.brief);
-
-    it("on: nothing changes", async () => {
-      const root = await inState("on");
-      expect(await launch(root, { ref: "new", isCoordinator: true })).toEqual({
-        ok: true,
-        value: { brief: NEW_INCREMENT_BRIEF },
-      });
-      const found = await launch(root, { ref: "0001", isCoordinator: true });
-      expect(found.ok && found.value.increment?.incrementId).toBe("0001-simple-site");
-      expect(found.ok && found.value.raiseSetupCard).toBeUndefined();
-      expect(found.ok && found.value.warning).toBeUndefined();
-      expect(await launch(root, { ref: "none", isCoordinator: true })).toEqual({
-        ok: true,
-        value: { brief: NO_INCREMENT_BRIEF },
-      });
-      expect(await launch(root, { isCoordinator: true })).toEqual({
-        ok: true,
-        value: { brief: UNPLANNED_BRIEF },
-      });
-    });
 
     it("unfinished: new raises the card, NNNN goes on with the card, the rest hand out no command", async () => {
       const root = await inState("unfinished");

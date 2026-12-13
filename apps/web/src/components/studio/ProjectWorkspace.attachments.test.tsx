@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act } from "react";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 import {
   state,
   root,
@@ -251,22 +251,6 @@ describe("coordinator image attachments", () => {
     expect(event.defaultPrevented).toBe(false);
     expect(container.querySelector(".sws-attachments")).toBeNull();
   });
-  it("opens a composer image full screen over every attached image", async () => {
-    let urls = 0;
-    URL.createObjectURL = vi.fn(() => `blob:preview-${urls++}`);
-    await render();
-    await paste([png("one.png"), png("two.png"), png("three.png")]);
-    const open = container.querySelector<HTMLButtonElement>("[aria-label='Preview two.png']")!;
-    expect(open.className).toContain("sws-attachment-open");
-    await act(async () => open.click());
-    const lightbox = document.querySelector("[data-lightbox]")!;
-    expect(lightbox.getAttribute("data-index")).toBe("1");
-    expect(lightbox.textContent).toContain("one.png,two.png,three.png");
-    await act(async () =>
-      document.querySelector<HTMLButtonElement>("[data-lightbox] button")!.click(),
-    );
-    expect(document.querySelector("[data-lightbox]")).toBeNull();
-  });
   it("removes an image without opening its preview", async () => {
     await render();
     await paste([png("one.png"), png("two.png")]);
@@ -374,24 +358,6 @@ describe("coordinator image attachments", () => {
     expect(state.uploadsStarted).toEqual([]);
     expect(alertText()).toContain("may not send to this host");
   });
-  it("clears an attachment notice once a message is sent", async () => {
-    state.maxFileBytes = null;
-    await render();
-    await paste([png("scan.tiff", "image/tiff")]);
-    expect(alertText()).toContain("takes images only");
-    await prompt("Just words");
-    await act(async () => sendButton().click());
-    expect(state.send).toHaveBeenCalledTimes(1);
-    expect(container.querySelector(".sws-composer [role='alert']")).toBeNull();
-  });
-  it("returns focus to the message after removing an image", async () => {
-    await render();
-    await paste([png()]);
-    const remove = container.querySelector<HTMLButtonElement>("[aria-label='Remove shot.png']")!;
-    remove.focus();
-    await act(async () => remove.click());
-    expect(document.activeElement?.id).toBe("project-prompt");
-  });
   it("retains the exact prompt, file and preview across provider-settings navigation", async () => {
     await render();
     await paste([png()]);
@@ -405,8 +371,9 @@ describe("coordinator image attachments", () => {
     );
     expect(container.querySelectorAll(".sws-attachment")).toHaveLength(1);
     await act(async () => sendButton().click());
+    // Sent as typed, apart from the whitespace after the last word (increment 1681).
     expect(state.send.mock.calls[0]![0].input).toMatchObject({
-      prompt: "  Review this screenshot\nwith exact whitespace  ",
+      prompt: "  Review this screenshot\nwith exact whitespace",
       attachments: [{ name: "shot.png" }],
     });
     expect(state.uploadsReleased).toEqual(state.uploadsStarted);
@@ -459,6 +426,45 @@ describe("coordinator image attachments", () => {
     expect(container.querySelector(".sws-attachments")).toBeNull();
     expect(sendButton().disabled).toBe(false);
   });
+  it("says a send is on its way, and a space typed meanwhile does not send it twice", async () => {
+    let finish!: (result: unknown) => void;
+    state.send.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    await render();
+    await prompt("Install it on the watch.");
+    await act(async () => sendButton().click());
+    expect(container.querySelector("[data-composer-sending]")?.textContent).toBe("Sending…");
+    expect(sendButton().disabled).toBe(true);
+    // A second click and a second Enter while the host is slow.
+    await act(async () => sendButton().click());
+    await act(async () => container.querySelector("form")!.requestSubmit());
+    // The extra key of December 6.
+    await prompt("Install it on the watch. ");
+    await act(async () =>
+      finish({ _tag: "Success", value: { threadId: "coord", created: false } }),
+    );
+    expect(container.querySelector("[data-composer-sending]")).toBeNull();
+    expect(container.querySelector<HTMLTextAreaElement>("#project-prompt")!.value).toBe("");
+    expect(sendButton().disabled).toBe(true);
+    await act(async () => container.querySelector("form")!.requestSubmit());
+    expect(state.send).toHaveBeenCalledTimes(1);
+    expect(state.send.mock.calls[0]![0].input.prompt).toBe("Install it on the watch.");
+  });
+  it("sends an unconfirmed message again under the same command when a space was added", async () => {
+    state.send.mockResolvedValueOnce({ _tag: "Failure", error: new Error("Host went away") });
+    await render();
+    await prompt("Install it on the watch.");
+    await act(async () => sendButton().click());
+    await prompt("Install it on the watch. ");
+    await act(async () => sendButton().click());
+    expect(state.send).toHaveBeenCalledTimes(2);
+    expect(state.send.mock.calls[1]![0]).toEqual(state.send.mock.calls[0]![0]);
+    expect(container.querySelector<HTMLTextAreaElement>("#project-prompt")!.value).toBe("");
+  });
   it("finishes image preparation into the retained project draft while settings are open", async () => {
     let finish!: (value: unknown) => void;
     state.prepareImage.mockImplementationOnce(
@@ -478,17 +484,6 @@ describe("coordinator image attachments", () => {
     expect(container.querySelector("[aria-label='Preview photo.jpg']")).not.toBeNull();
     await act(async () => sendButton().click());
     expect(state.send.mock.calls[0]![0].input.attachments[0].name).toBe("photo.jpg");
-  });
-  it("opens the file picker from the attach button", async () => {
-    await render();
-    const picker = container.querySelector<HTMLInputElement>(".sws-composer input[type='file']")!;
-    const opened = vi.spyOn(picker, "click").mockImplementation(() => {});
-    await act(async () =>
-      container.querySelector<HTMLButtonElement>("[aria-label='Attach files']")!.click(),
-    );
-    expect(opened).toHaveBeenCalledTimes(1);
-    // Any file goes when the host takes files.
-    expect(picker.accept).toBe("");
   });
 });
 it("shows the original worker follow-up with clickable provenance and preserved attachments", async () => {

@@ -69,6 +69,8 @@ export interface ServerDerivedPaths {
   readonly attachmentsDir: string;
   /** Screenshots the agent asks the collaborative browser to keep for the user. */
   readonly browserArtifactsDir: string;
+  /** Artifact snapshots, one folder per snapshot, outside every project (1747). */
+  readonly artifactSnapshotsDir: string;
   readonly logsDir: string;
   readonly serverTracePath: string;
   readonly providerLogsDir: string;
@@ -184,6 +186,7 @@ export const deriveServerPaths = Effect.fn(function* (
     worktreesDir: join(baseDir, "worktrees"),
     attachmentsDir,
     browserArtifactsDir: join(stateDir, "browser-artifacts"),
+    artifactSnapshotsDir: join(stateDir, "artifact-snapshots"),
     logsDir,
     serverTracePath: join(logsDir, "server.trace.ndjson"),
     providerLogsDir,

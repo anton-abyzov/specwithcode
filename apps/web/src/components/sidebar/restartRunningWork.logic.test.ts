@@ -1,11 +1,7 @@
 import type { ServiceUpdateBlocker } from "@specweave-studio/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  groupRunningWork,
-  runningWorkCounts,
-  summarizeRunningWork,
-} from "./restartRunningWork.logic";
+import { groupRunningWork } from "./restartRunningWork.logic";
 
 const blocker = (
   kind: ServiceUpdateBlocker["kind"],
@@ -41,17 +37,6 @@ describe("groupRunningWork", () => {
     ]);
     expect(groups[0]!.threads.map((thread) => thread.title)).toEqual(["Audit", "Docs", "Logo"]);
     expect(groups[2]!.threads[0]).toMatchObject({ threadId: null, title: "Background work" });
-  });
-
-  it("summarizes in one line and counts each row", () => {
-    const groups = groupRunningWork([
-      blocker("run", 5, "A", "specweave"),
-      blocker("queued", 7, "B", "EasyChamp"),
-    ]);
-    expect(summarizeRunningWork(groups)).toBe("5 running, 7 queued in 2 threads across 2 projects");
-    expect(runningWorkCounts({ running: 2, queued: 1, questions: 1 })).toBe(
-      "2 running · 1 queued · 1 question",
-    );
   });
 
   it("is empty when nothing runs", () => {

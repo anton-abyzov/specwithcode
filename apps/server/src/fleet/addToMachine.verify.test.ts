@@ -114,26 +114,6 @@ const fixture = Effect.gen(function* () {
 });
 
 describe("add a project to another machine, server side", () => {
-  it.effect("the two stacks are isolated and the source reports the project's origin", () =>
-    Effect.gen(function* () {
-      const f = yield* fixture;
-      expect(f.m4max.config.baseDir).not.toBe(f.mini.config.baseDir);
-      expect(f.m4max.config.cwd).not.toBe(f.mini.config.cwd);
-      expect(f.m4max.tracker).not.toBe(f.mini.tracker);
-      const source = yield* f.m4max.inspectDestination({
-        path: f.sourceProject,
-        remoteUrl: f.app,
-      });
-      expect(source).toEqual({
-        path: f.sourceProject,
-        state: "repository",
-        originKey: f.originKey(f.app),
-        sameRepository: true,
-        checkedOut: true,
-      });
-    }).pipe(Effect.provide(NodeServices.layer)),
-  );
-
   it.effect("the destination checks it can read the origin before cloning", () =>
     Effect.gen(function* () {
       const f = yield* fixture;

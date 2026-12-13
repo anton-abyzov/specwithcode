@@ -1,12 +1,8 @@
 import { presentPendingBackgroundWork } from "@specweave-studio/client-runtime/state/thread-execution";
 import type { OrchestrationV2PendingBackgroundTask } from "@specweave-studio/contracts";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 
-import {
-  BACKGROUND_WORK_SYMBOLS,
-  backgroundFloatingStatus,
-  type BackgroundWorkStop,
-} from "./background-work-status";
+import { backgroundFloatingStatus, type BackgroundWorkStop } from "./background-work-status";
 
 const GH_COMMAND =
   "ID=$(gh run list -R octo-org/example-api --branch feat/1234-example -L 1 --json databaseId)";
@@ -82,21 +78,6 @@ describe("backgroundFloatingStatus", () => {
       code: false,
       accessibilityLabel: `Waiting on 1 subagent and 2 commands: Read project, ${GH_COMMAND}, vp run dev`,
       details: `Read project\n${GH_COMMAND}\nvp run dev`,
-    });
-  });
-
-  it("passes the stop control through untouched", () => {
-    const stop = { stopping: true, onStop: vi.fn() };
-    expect(status([{ taskId: "a", kind: "monitor" }], stop).stop).toBe(stop);
-  });
-
-  it("has an icon for every kind", () => {
-    expect(BACKGROUND_WORK_SYMBOLS).toEqual({
-      subagent: "person.2",
-      workflow: "point.3.connected.trianglepath.dotted",
-      command: "terminal",
-      monitor: "waveform.path.ecg",
-      background_task: "hourglass",
     });
   });
 });

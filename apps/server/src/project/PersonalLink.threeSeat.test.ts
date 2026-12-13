@@ -82,7 +82,7 @@ const makeSeat = (name: string, label: string, copiedFrom?: string) =>
     const self = memberOf(name, copiedFrom);
     let project: Project = {
       id: self.projectId,
-      title: "Percy",
+      title: "Persi",
       workspaceRoot: `/tmp/${self.projectId}`,
       defaultModelSelection: null,
       scripts: [],
@@ -194,7 +194,7 @@ const makeSeat = (name: string, label: string, copiedFrom?: string) =>
           type: "project.created",
           payload: {
             projectId: self.projectId,
-            title: "Percy",
+            title: "Persi",
             workspaceRoot: `/tmp/${self.projectId}`,
             defaultModelSelection: null,
             scripts: [],
@@ -503,7 +503,7 @@ describe("three linked personal assistant seats", () => {
 
         // C edits; A and B each pull it from C.
         yield* c.edit(
-          { title: "Percy", instructions: "Keep replies short." },
+          { title: "Persi", instructions: "Keep replies short." },
           "2026-11-23T12:00:00.000Z",
         );
         yield* tick(a, seats);
@@ -514,7 +514,7 @@ describe("three linked personal assistant seats", () => {
           assert.deepStrictEqual(
             shared(seat),
             {
-              title: "Percy",
+              title: "Persi",
               instructions: "Keep replies short.",
               stamp: "2026-11-23T12:00:00.000Z",
             },
@@ -541,7 +541,7 @@ describe("three linked personal assistant seats", () => {
           logicalProjectId: TRIO,
           members,
           operationId: "op-source",
-          canonicalName: "Percy",
+          canonicalName: "Persi",
           sharedSettingsSource: true,
         });
         for (const seat of [b, c])
@@ -549,7 +549,7 @@ describe("three linked personal assistant seats", () => {
             logicalProjectId: TRIO,
             members,
             operationId: "op-source",
-            canonicalName: "Percy",
+            canonicalName: "Persi",
             sharedSettingsSource: false,
           });
         yield* TestClock.adjust("1 minute");
@@ -560,7 +560,7 @@ describe("three linked personal assistant seats", () => {
             "From A.",
             `instructions on ${seat.label}`,
           );
-          assert.strictEqual(seat.current().title, "Percy");
+          assert.strictEqual(seat.current().title, "Persi");
         }
       }),
     ),
@@ -619,7 +619,7 @@ describe("three linked personal assistant seats", () => {
         const pair = [a.self, b.self];
         yield* a.join({
           logicalProjectId: PAIR,
-          canonicalName: "Percy",
+          canonicalName: "Persi",
           members: pair,
           operationId: "op-pair",
         });
@@ -642,8 +642,8 @@ describe("three linked personal assistant seats", () => {
           assert.strictEqual(result.logicalProject.members.length, 3);
         }
         // Extending the link keeps its name on the seats already on it.
-        assert.strictEqual(a.identity()?.title, "Percy");
-        assert.strictEqual(a.current().title, "Percy");
+        assert.strictEqual(a.identity()?.title, "Persi");
+        assert.strictEqual(a.current().title, "Persi");
         yield* TestClock.adjust("1 minute");
 
         yield* passes(seats, 3);

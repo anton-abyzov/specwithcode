@@ -367,7 +367,7 @@ export function machine(environment: string) {
       updatedAt: "2026-10-01T00:00:00.000Z",
       deletedAt: null,
       workspaceSettings: { ...DEFAULT_PROJECT_WORKSPACE_SETTINGS, ...settings },
-    } as Project;
+    } as Project & { readonly workspaceRoot: string };
     projects.set(id, project);
     return project;
   };

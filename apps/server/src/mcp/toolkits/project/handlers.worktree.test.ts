@@ -218,6 +218,10 @@ it.effect("a launch binds only an existing checkout that is one of the project's
       `${gitLocked.toUpperCase()}/.git\n`,
       // Outside Windows a `\\` is part of a folder name, not a separator.
       ...(process.platform === "win32" ? [] : [`${root}/odd\\name/../locked/.git\n`]),
+      // Windows-only spellings no drive check can place: share, device, rooted.
+      ...(process.platform === "win32"
+        ? [`//?/${gitLocked}/.git\n`, `\\\\?\\${gitLocked}\\.git\n`, `/locked/.git\n`]
+        : []),
     ]) {
       yield* fileSystem.writeFileString(path.join(twin, "gitdir"), spelling);
       expect((yield* launchInto(locked)).at(-1)?.result).toMatchObject({

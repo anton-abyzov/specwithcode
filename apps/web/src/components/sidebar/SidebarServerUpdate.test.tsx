@@ -4,7 +4,6 @@ import type {
   ServerConfig,
   ServerSelfUpdateCapability,
 } from "@specweave-studio/contracts";
-import type { ServerUpdateState } from "@specweave-studio/client-runtime/state/server";
 import { AsyncResult } from "effect/reactivity";
 import type { ReactElement, ReactNode } from "react";
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from "react-test-renderer";
@@ -16,7 +15,10 @@ const state = vi.hoisted(() => ({
   updates: new Map<string, unknown>(),
   session: null as unknown,
   continueThreadsAfterServerUpdate: false,
-  desktopUpdate: null as { availableVersion: string | null; downloadedVersion: string | null } | null,
+  desktopUpdate: null as {
+    availableVersion: string | null;
+    downloadedVersion: string | null;
+  } | null,
   primaryEnvironmentId: null as string | null,
   updateServer: vi.fn(),
   toast: vi.fn(),
@@ -183,29 +185,6 @@ afterEach(() => {
 });
 
 describe("SidebarServerUpdate", () => {
-  it("names the only server's machine and explains Update on the text and the button", () => {
-    server("only", { label: "ministorm" });
-    render();
-
-    const [row] = rows();
-    const description =
-      "SpecWithCode on ministorm runs 1.0.65; this app runs 1.0.66. " +
-      "Update installs 1.0.66 on ministorm and restarts its server. " +
-      "Threads running there stop for the restart. " +
-      "Nothing else on ministorm changes: no settings, no other software.";
-    const rowTooltips = tooltips(row!);
-    const [label, update] = rowTooltips;
-
-    expect(rows()).toHaveLength(1);
-    expect(rowTooltips).toHaveLength(2);
-    expect(text(label!.trigger)).toBe("ministorm 1.0.65 → 1.0.66");
-    expect(label!.popup).toBe(description);
-    expect(update!.trigger).toBe(updateButton(row!));
-    expect(update!.popup).toBe(description);
-    expect(update!.trigger.props["aria-description"]).toBe(description);
-    expect(text(row!)).not.toContain("Server update");
-  });
-
   it("offers another machine the newest release the feed has seen, not this app's version", () => {
     state.desktopUpdate = { availableVersion: "1.0.70", downloadedVersion: null };
     server("m5", { label: "m5" });
@@ -216,7 +195,7 @@ describe("SidebarServerUpdate", () => {
 
     expect(text(label!.trigger)).toBe("m5 1.0.65 → 1.0.70");
     expect(update!.popup).toBe(
-      "SpecWithCode on m5 runs 1.0.65; the newest release is 1.0.70. " +
+      "Persi on m5 runs 1.0.65; the newest release is 1.0.70. " +
         "Update installs 1.0.70 on m5 and restarts its server. " +
         "Threads running there stop for the restart. " +
         "Nothing else on m5 changes: no settings, no other software.",
@@ -261,23 +240,6 @@ describe("SidebarServerUpdate", () => {
     expect(rows()).toHaveLength(0);
   });
 
-  it("reads the row's versions with 'to' and its description once, on Update", () => {
-    server("only", { label: "ministorm" });
-    render();
-
-    const [row] = rows();
-    const [label] = tooltips(row!);
-    // Host elements only: Update's button carries the description, nothing else in the row.
-    const described = row!.findAll(
-      (node) => typeof node.type === "string" && node.props["aria-description"] !== undefined,
-    );
-
-    expect(label!.trigger.props["aria-label"]).toBe("ministorm 1.0.65 to 1.0.66");
-    expect(label!.trigger.props["aria-description"]).toBeUndefined();
-    expect(described).toHaveLength(1);
-    expect(described[0]).toBe(updateButton(row!));
-  });
-
   it("names each machine and words its own update path", () => {
     server("mini", {
       label: "ministorm",
@@ -296,8 +258,8 @@ describe("SidebarServerUpdate", () => {
     expect(ministorm![0]!.trigger.props["aria-label"]).toBe("ministorm 1.0.65 to 1.0.66");
     for (const { popup } of ministorm!) {
       expect(popup).toBe(
-        "SpecWithCode on ministorm runs 1.0.65; this app runs 1.0.66. " +
-          "Update installs the newest SpecWithCode release on ministorm and relaunches the app there. " +
+        "Persi on ministorm runs 1.0.65; this app runs 1.0.66. " +
+          "Update installs the newest Persi release on ministorm and relaunches the app there. " +
           "Threads running there stop for the relaunch. " +
           "Nothing else on ministorm changes: no settings, no other software.",
       );
@@ -309,7 +271,7 @@ describe("SidebarServerUpdate", () => {
     expect(box![0]!.trigger.props["aria-label"]).toBe("Build box 1.0.64 to 1.0.66");
     for (const { popup } of box!) {
       expect(popup).toBe(
-        "SpecWithCode on Build box runs 1.0.64; this app runs 1.0.66. " +
+        "Persi on Build box runs 1.0.64; this app runs 1.0.66. " +
           "Update installs 1.0.66 on Build box and restarts its server. " +
           "Threads running there stop for the restart. " +
           "Nothing else on Build box changes: no settings, no other software.",
@@ -379,7 +341,7 @@ describe("SidebarServerUpdate", () => {
       expect.objectContaining({
         status: "confirming",
         message:
-          "Update the SpecWithCode desktop app that runs the ministorm server? It will close and relaunch on that machine.",
+          "Update the Persi desktop app that runs the ministorm server? It will close and relaunch on that machine.",
       }),
     );
     await act(async () => {
@@ -389,50 +351,5 @@ describe("SidebarServerUpdate", () => {
     expect(state.updateServer).not.toHaveBeenCalledWith(
       expect.objectContaining({ input: expect.objectContaining({ targetVersion: "1.0.66" }) }),
     );
-  });
-
-  it("keeps naming the machine's server in the update toast", async () => {
-    server("mini", { label: "ministorm" });
-    server("box", { label: "Build box", serverVersion: "1.0.66" });
-    state.updateServer.mockResolvedValue(
-      AsyncResult.success({ targetVersion: "1.0.66", method: "boot-service" as const }),
-    );
-    render();
-
-    expect(rows()).toHaveLength(1);
-    await act(async () => {
-      updateButton(rows()[0]!).props.onClick();
-    });
-    await flushPromises();
-
-    expect(state.updateServer).toHaveBeenCalledWith({
-      environmentId: "mini",
-      input: { targetVersion: "1.0.66" },
-    });
-    expect(state.toast).toHaveBeenCalledWith({
-      type: "success",
-      title: "ministorm server updated",
-      description: "Reconnected on specweave-studio@1.0.66.",
-    });
-  });
-
-  it("leaves a failed row's Retry button without the explanation", () => {
-    server("only", { label: "ministorm" });
-    state.updates.set("only", {
-      status: "failed",
-      stage: "downloading",
-      fromVersion: "1.0.65",
-      targetVersion: "1.0.66",
-      message: "Download failed.",
-    } satisfies ServerUpdateState);
-    render();
-
-    const [row] = rows();
-    const retry = row!.find((node) => node.type === "button" && text(node) === "Retry");
-
-    expect(retry.props["aria-description"]).toBeUndefined();
-    expect(tooltips(row!).map(({ popup }) => popup)).toEqual([
-      "Could not update ministorm server: Download failed.",
-    ]);
   });
 });

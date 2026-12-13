@@ -26,12 +26,21 @@ import {
   type ServerProviderState,
 } from "@specweave-studio/contracts";
 import {
+  isDefaultProviderInstance,
+  isProviderInstanceAmbiguous,
   normalizeProviderAccentColor,
+  providerInstanceAccountLabel,
   resolveProviderInstanceDisplayName,
   shouldShowInstanceBadge,
 } from "@specweave-studio/client-runtime/state/provider-instance-display";
 
-export { normalizeProviderAccentColor, shouldShowInstanceBadge };
+export {
+  isDefaultProviderInstance,
+  isProviderInstanceAmbiguous,
+  normalizeProviderAccentColor,
+  providerInstanceAccountLabel,
+  shouldShowInstanceBadge,
+};
 
 /**
  * Local-only placeholder used while a draft has no provider it can safely
@@ -291,7 +300,7 @@ export function groupBySharedKey<T>(
 }
 const ACP_SOURCE_QUALIFIERS = {
   local: { label: "your install", present: /\b(?:your|local|install(?:ed)?)\b/iu },
-  registry: { label: "SpecWithCode-managed", present: /\bmanaged\b/iu },
+  registry: { label: "Persi-managed", present: /\bmanaged\b/iu },
 } as const;
 
 /**

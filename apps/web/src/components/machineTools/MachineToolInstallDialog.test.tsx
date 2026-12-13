@@ -150,13 +150,4 @@ describe("the install dialog where a tool turned out missing", () => {
     expect(host.textContent).toContain("sudo apt install git");
     expect(buttonNamed("Install Git")).toBeUndefined();
   });
-
-  it("explains an older machine that cannot answer", async () => {
-    state.check.mockResolvedValue({ _tag: "Failure", cause: new Error("unknown method") });
-    await mount();
-    await act(async () =>
-      requestMachineToolInstall({ environmentId: ENV, tool: "git", machineLabel: null }),
-    );
-    expect(host.textContent).toContain("older SpecWithCode");
-  });
 });

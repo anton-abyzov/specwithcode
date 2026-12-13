@@ -106,6 +106,7 @@ export function folderCopyTargets(input: {
           project.environmentId === machine.environmentId &&
           project.workspaceSettings?.kind !== "personal" &&
           !isArchivedMember(project) &&
+          project.workspaceRoot !== null &&
           isProjectFolder(project.workspaceRoot, project.id),
       )
       .map((project) => {

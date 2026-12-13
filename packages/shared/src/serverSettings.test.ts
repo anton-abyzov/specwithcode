@@ -59,7 +59,7 @@ describe("serverSettings helpers", () => {
       worktreeUnchanged: false,
       browserArtifactsAfterDays: null,
       logsAfterDays: 30,
-      scratchAfterDays: null,
+      scratchAfterDays: 14,
       removeMergedClones: true,
       removeResolvedWorktrees: true,
       homeSizeWarningGb: 50,

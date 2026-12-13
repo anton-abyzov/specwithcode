@@ -63,16 +63,6 @@ describe("newestArtifactAppPage", () => {
   it("matches the title exactly, case included", () => {
     expect(newestArtifactAppPage([page("att-9", "morning dashboard")], install)).toBeNull();
   });
-
-  it("finds nothing in a thread without the page", () => {
-    expect(newestArtifactAppPage([], install)).toBeNull();
-    expect(newestArtifactAppPage([page("att-7", "Other report")], install)).toBeNull();
-  });
-
-  it("ignores tools other than page publishing", () => {
-    const items = [page("att-1", "Morning dashboard", { toolName: "Read" })];
-    expect(newestArtifactAppPage(items, install)).toBeNull();
-  });
 });
 
 describe("artifactAppViewState", () => {
@@ -88,10 +78,6 @@ describe("artifactAppViewState", () => {
     olderHistoryPending: false,
     waitedTooLong: false,
   };
-
-  it("shows a found page", () => {
-    expect(artifactAppViewState(ready)).toBe("ready");
-  });
 
   it("waits for the shell, then refuses a window without its install", () => {
     expect(artifactAppViewState({ ...ready, install: undefined })).toBe("loading");

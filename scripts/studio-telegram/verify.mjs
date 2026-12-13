@@ -2,7 +2,7 @@
 //
 // Runs the real server in a new private home with STUDIO_TELEGRAM_API_URL
 // pointed at a local fake Bot API, creates a Personal project, connects the
-// bot from Settings > Messaging, pairs a fake chat with the code the page
+// bot from Settings > Persi > Messaging, pairs a fake chat with the code the page
 // shows, and checks what the bot answers. No real Telegram, provider turn or
 // personal browser is involved.
 //

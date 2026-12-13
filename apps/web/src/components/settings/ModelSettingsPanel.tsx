@@ -1,7 +1,15 @@
-import { AuthSettingsWriteScope, type EnvironmentId } from "@specweave-studio/contracts";
+import {
+  AuthProvidersManageScope,
+  AuthSettingsWriteScope,
+  type EnvironmentId,
+} from "@specweave-studio/contracts";
+import { useState } from "react";
 
 import { useEnvironmentScope, useEnvironmentSessionState } from "../../state/session";
 import { resolveRemoteOperateAccess } from "./ProviderSettingsPanel.logic";
+import { useTx } from "../../i18n";
+import { Button } from "../ui/button";
+import { AddOpenModelDialog } from "./AddOpenModelDialog";
 import { AdversarialReviewSettings } from "./AdversarialReviewSettings";
 import { AdvisorSettings } from "./AdvisorSettings";
 import { DecisionModelSettings } from "./DecisionModelSettings";
@@ -9,13 +17,15 @@ import { FoldedSettingsSection } from "./FoldedSettingsSection";
 import { ModelLanesSettings } from "./ModelLanesSettings";
 import { ModelTracksSettings } from "./ModelTracksSettings";
 import { ReplaceModelControls } from "./ReplaceModelDialog";
+import { SharedModelSetupCard } from "./SharedModelSetupCard";
 import { ProviderLimitSettings } from "./ProviderLimitSettings";
 import { ProviderModelTiersSettings } from "./ProviderModelTiersSettings";
 import { SettingsGroup } from "./SettingsGroup";
 import { searchableSetting } from "./settingsSearch";
 import { TaskRoutingSettings } from "./TaskRoutingSettings";
 import { useScopedSettings } from "./useScopedSettings";
-import { SettingsPageContainer, SettingsSection } from "./settingsLayout";
+import { SettingsPageContainer, SettingsSearchTarget, SettingsSection } from "./settingsLayout";
+import { ModelProviderStrip } from "./ModelProviderStrip";
 import { settingsScopeEnvironmentLabel } from "./settingsScopeAxis";
 import { useNamedEnvironments } from "./useNamedEnvironments";
 import type { EnvironmentPresentation } from "../../state/environments";
@@ -32,6 +42,9 @@ export function ModelSettingsPanel(props: { readonly environment: EnvironmentPre
   const { environments } = useNamedEnvironments();
   const environmentLabel = settingsScopeEnvironmentLabel(environment, environments);
   const canWriteSettings = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
+  const canManageProviders = useEnvironmentScope(environmentId, AuthProvidersManageScope);
+  const [addingOpenModel, setAddingOpenModel] = useState(false);
+  const tx = useTx();
   // A remote session without operate access reads these, as it does on Providers.
   const sessionState = useEnvironmentSessionState(environmentId);
   const operateDenied =
@@ -49,7 +62,15 @@ export function ModelSettingsPanel(props: { readonly environment: EnvironmentPre
         title="Models"
         reach={{ kind: "machine", name: environmentLabel }}
         variant="plain"
+        headerAction={
+          canManageProviders ? (
+            <Button size="xs" variant="outline" onClick={() => setAddingOpenModel(true)}>
+              {tx("Add open model")}
+            </Button>
+          ) : null
+        }
       >
+        <ModelProviderStrip environment={environment} />
         {canWriteSettings ? (
           <ReplaceModelControls
             environmentId={environmentId}
@@ -58,7 +79,18 @@ export function ModelSettingsPanel(props: { readonly environment: EnvironmentPre
           />
         ) : null}
         <ModelTracksSettings />
+        {/* Project settings > Models links here when the machines' global setups differ (1733). */}
+        <SettingsSearchTarget id="shared-model-setup" className="[&:not(:empty)]:mt-4">
+          <SharedModelSetupCard environmentId={environmentId} />
+        </SettingsSearchTarget>
       </SettingsSection>
+      {canManageProviders ? (
+        <AddOpenModelDialog
+          open={addingOpenModel}
+          onOpenChange={setAddingOpenModel}
+          environmentId={environmentId}
+        />
+      ) : null}
 
       <AdvisorSettings
         id={searchableSetting("advisor").id}

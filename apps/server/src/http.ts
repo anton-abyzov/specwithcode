@@ -4,6 +4,8 @@ import {
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   EnvironmentHttpApi,
+  LOOSE_FILE_GRANT_PATH,
+  SLACK_OAUTH_CALLBACK_PATH,
 } from "@specweave-studio/contracts";
 import { isDevProxiedPath } from "@specweave-studio/shared/devProxy";
 import { decodeOtlpTraceRecords } from "@specweave-studio/shared/observability";
@@ -29,7 +31,10 @@ import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import { OtlpTracer, OtlpSerialization } from "effect/observability";
 
 import * as ServerConfig from "./config.ts";
-import { GOOGLE_CALLBACK_PATH } from "./integrations/google/googleAccountLogic.ts";
+import {
+  GOOGLE_CALLBACK_PATH,
+  GOOGLE_DRIVE_PICKER_PATH,
+} from "./integrations/google/googleAccountLogic.ts";
 import {
   ASSET_ROUTE_PREFIX,
   issueLocalReferenceUrls,
@@ -184,20 +189,41 @@ function assetByteRange(header: string, size: bigint) {
   };
 }
 
-/**
- * A host HTML file with the pictures it names by path swapped for signed URLs,
- * or null to serve the bytes unchanged (too large, not UTF-8, unreadable).
- */
-const hostHtmlWithLocalReferences = (filePath: string, file: OpenMediaFile) =>
+/** A host HTML file's text from its open handle, or null (too large, not UTF-8, unreadable). */
+const readHostHtml = (filePath: string, file: OpenMediaFile) =>
   Effect.gen(function* () {
     const info = yield* statMediaFile(filePath, file);
     if (info.size > BigInt(HTML_LOCAL_REFERENCE_MAX_BYTES)) return null;
     const bytes = yield* Effect.tryPromise(() =>
       file.handle.read(Buffer.alloc(Number(info.size)), 0, Number(info.size), 0),
     );
-    const html = yield* Effect.try(() =>
+    return yield* Effect.try(() =>
       new TextDecoder("utf-8", { fatal: true }).decode(bytes.buffer.subarray(0, bytes.bytesRead)),
     );
+  }).pipe(Effect.orElseSucceed(() => null));
+
+/** A workspace HTML file's text, or null (too large, not UTF-8, unreadable). */
+const readWorkspaceHtml = (filePath: string) =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const info = yield* fileSystem.stat(filePath).pipe(Effect.orElseSucceed(() => null));
+    if (info === null || info.type !== "File" || info.size > BigInt(HTML_LOCAL_REFERENCE_MAX_BYTES))
+      return null;
+    const bytes = yield* fileSystem.readFile(filePath).pipe(Effect.orElseSucceed(() => null));
+    if (bytes === null) return null;
+    return yield* Effect.try(() => new TextDecoder("utf-8", { fatal: true }).decode(bytes)).pipe(
+      Effect.orElseSucceed(() => null),
+    );
+  });
+
+/**
+ * The page with the media it names by path swapped for signed URLs. A
+ * relative `../out/clip.mp4` cannot resolve against a signed asset URL, so
+ * every file page, workspace or host, is rewritten; what may be signed is
+ * `issueLocalReferenceUrls`'s scope. On any failure the page is served as written.
+ */
+const withLocalReferences = (html: string, filePath: string) =>
+  Effect.gen(function* () {
     const paths = htmlLocalReferencePaths(html, filePath);
     if (paths.length === 0) return html;
     return rewriteHtmlLocalReferences(
@@ -207,38 +233,26 @@ const hostHtmlWithLocalReferences = (filePath: string, file: OpenMediaFile) =>
     );
   }).pipe(
     Effect.tapError((cause) =>
-      Effect.logWarning("Serving host HTML without rewriting its local references.", {
+      Effect.logWarning("Serving HTML without rewriting its local references.", {
         filePath,
         cause,
       }),
     ),
-    Effect.orElseSucceed(() => null),
+    Effect.orElseSucceed(() => html),
   );
 
 /**
- * UTF-8 HTML for a file preview, with host picture paths rewritten, or null
+ * UTF-8 HTML for a file preview, with local media paths rewritten, or null
  * when the file is over the rewrite limit or not UTF-8. Those bytes are
  * served unchanged.
  */
-const readHtmlFilePreview = (asset: Extract<ResolvedAsset, { readonly kind: "file" }>) =>
+export const readHtmlFilePreview = (asset: Extract<ResolvedAsset, { readonly kind: "file" }>) =>
   Effect.gen(function* () {
-    if (asset.rewritesLocalReferences && asset.file) {
-      return yield* hostHtmlWithLocalReferences(asset.path, asset.file);
-    }
-    const fileSystem = yield* FileSystem.FileSystem;
-    const info = yield* fileSystem.stat(asset.path).pipe(Effect.orElseSucceed(() => null));
-    if (
-      info === null ||
-      info.type !== "File" ||
-      info.size > BigInt(HTML_LOCAL_REFERENCE_MAX_BYTES)
-    ) {
-      return null;
-    }
-    const bytes = yield* fileSystem.readFile(asset.path).pipe(Effect.orElseSucceed(() => null));
-    if (bytes === null) return null;
-    return yield* Effect.try(() => new TextDecoder("utf-8", { fatal: true }).decode(bytes)).pipe(
-      Effect.orElseSucceed(() => null),
-    );
+    const html =
+      asset.rewritesLocalReferences && asset.file
+        ? yield* readHostHtml(asset.path, asset.file)
+        : yield* readWorkspaceHtml(asset.path);
+    return html === null ? null : yield* withLocalReferences(html, asset.path);
   });
 
 export const assetFileResponse = Effect.fn("assetFileResponse")(function* (
@@ -339,8 +353,12 @@ const routeMatcher = (paths: ReadonlyArray<`/${string}`>) => {
   };
 };
 
-/** The MCP transport's path; McpHttpServer serves it. */
-const isMcpRequest = routeMatcher(["/mcp"]);
+/**
+ * Paths no page may call: the MCP transport (McpHttpServer) and the loose-file grant route,
+ * which only the desktop app's own process uses.
+ */
+const isMcpRequest = routeMatcher(["/mcp", LOOSE_FILE_GRANT_PATH]);
+const isSnapshotRequest = routeMatcher(["/api/snapshots/*"]);
 
 export const layerHttpCompression = HttpRouter.middleware(HttpMiddleware.compression(), {
   global: true,
@@ -368,13 +386,13 @@ export const layerBrowserApiCors = Layer.unwrap(
       allowedHeaders: browserApiCorsAllowedHeaders,
       maxAge: 600,
     });
-    // `/mcp` refuses every browser origin (McpHttpServer), so no CORS answer or
-    // preflight may invite a page to call it.
+    // These paths refuse every browser origin, so no CORS answer or preflight may invite
+    // a page to call them.
     return HttpRouter.middleware(
       (httpEffect) => {
         const withCors = cors(httpEffect);
         return Effect.flatMap(HttpServerRequest.HttpServerRequest, (request) =>
-          isMcpRequest(request) ? httpEffect : withCors,
+          isMcpRequest(request) || isSnapshotRequest(request) ? httpEffect : withCors,
         );
       },
       { global: true },
@@ -494,11 +512,12 @@ export const layerOtlpTracesProxyRoute = HttpRouter.add(
   ),
 );
 
-// The Google sign-in callback carries a one-time authorization code in its query,
+// The Google and Slack sign-in callbacks carry a one-time authorization code in their query,
 // and the socket upgrade a connection ticket.
 // Signed URLs (webhooks, assets, attachment uploads) carry bearer tokens in
 // the path itself, where query redaction cannot reach them.
 const SIGNED_URL_ROUTES = [
+  "/api/snapshots/*",
   `${WEBHOOK_ROUTE_PREFIX}/*`,
   `${ASSET_ROUTE_PREFIX}/*`,
   `${ATTACHMENT_UPLOAD_ROUTE_PREFIX}/*`,
@@ -513,6 +532,8 @@ const isSignedUrlRequest = routeMatcher(SIGNED_URL_ROUTES);
 const isUntracedRequest = routeMatcher([
   OTLP_TRACES_PROXY_PATH,
   GOOGLE_CALLBACK_PATH,
+  GOOGLE_DRIVE_PICKER_PATH,
+  SLACK_OAUTH_CALLBACK_PATH,
   "/ws",
   ...SIGNED_URL_ROUTES,
 ]);
@@ -645,6 +666,10 @@ export const layerAttachmentUploadRoute = HttpRouter.add(
     // Keep the request stream in the route scope until the response is sent.
     const bodyPull = yield* Stream.toPull(request.stream);
     const stored = yield* storeAttachmentUpload(claims, Stream.fromPull(Effect.succeed(bodyPull)));
+    if (stored.ok && "answer" in stored)
+      return HttpServerResponse.jsonUnsafe(stored.answer, {
+        headers: { "cache-control": "no-store" },
+      });
     return stored.ok
       ? HttpServerResponse.empty({ status: 204 })
       : HttpServerResponse.text(stored.detail, { status: stored.status });

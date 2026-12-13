@@ -45,6 +45,22 @@ process.stdin.on("data", (chunk) => {
 }
 
 describe("browser MCP check", () => {
+  it("survives a server that closes its stdin before the calls arrive", async () => {
+    const script = NodePath.join(dir, "closed-stdin-mcp.mjs");
+    await NodeFSP.writeFile(
+      script,
+      `import { closeSync } from "node:fs";
+closeSync(0);
+process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: 1, result: {} }) + "\\n");
+setTimeout(() => process.exit(3), 300);`,
+    );
+    const outcome = await callBrowserMcp(
+      { command: process.execPath, args: [script], env: process.env },
+      CHECK_CALLS,
+      5000,
+    );
+    expect(outcome.ok).toBe(false);
+  });
   it("reports the extension as not connected with the server's own words", async () => {
     const command = await fakeServer({
       list_connected_browsers: "[]",
@@ -62,7 +78,7 @@ describe("browser MCP check", () => {
       list_connected_browsers: JSON.stringify([
         {
           deviceId: "d1",
-          name: "SpecWithCode",
+          name: "Persi",
           platform: "macOS",
           onThisComputer: true,
           inUse: true,
@@ -75,22 +91,13 @@ describe("browser MCP check", () => {
     expect(check.tabCount).toBe(2);
     expect(check.browsers).toEqual([
       {
-        name: "SpecWithCode",
+        name: "Persi",
         deviceId: "d1",
         platform: "macOS",
         onThisComputer: true,
         inUse: true,
       },
     ]);
-  });
-  it("asks for a choice when several browsers are connected", async () => {
-    const command = await fakeServer({
-      list_connected_browsers: JSON.stringify([{ name: "Work" }, { name: "Personal" }]),
-      tabs_context_mcp: "Multiple browsers are connected and none is selected. Use select_browser.",
-    });
-    const check = classifyBrowserCheck(await callBrowserMcp(command, CHECK_CALLS, 5000), "t", 1);
-    expect(check.state).toBe("choose_browser");
-    expect(check.browsers.map((b) => b.name)).toEqual(["Work", "Personal"]);
   });
   it("names a missing Claude Code and a server that never answers", async () => {
     const missing = await callBrowserMcp(

@@ -1,11 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  actionMachineAt,
-  actionMachineFor,
-  onMachineText,
-  threadActionMachineId,
-} from "./actionMachine";
+import { actionMachineAt, actionMachineFor, threadActionMachineId } from "./actionMachine";
 
 describe("threadActionMachineId (1427 AC-07)", () => {
   it("is where the thread was handed off to, else where it lives", () => {
@@ -23,13 +18,6 @@ describe("actionMachineFor", () => {
     expect(actionMachineFor(m5, "m5")).toBeNull();
     expect(actionMachineFor(m5, null)).toBeNull();
     expect(actionMachineFor(null, "m4")).toBeNull();
-  });
-});
-
-describe("onMachineText", () => {
-  it("ends an alert with the machine it acts on", () => {
-    expect(onMachineText("Sign in to continue", "M5")).toBe("Sign in to continue on M5");
-    expect(onMachineText("Sign in to continue", null)).toBe("Sign in to continue");
   });
 });
 
@@ -59,13 +47,23 @@ describe("actionMachineAt", () => {
 
   it("falls back to the selected machine's own label, never another's", () => {
     expect(
-      actionMachineAt({ dispatchEnvironmentId: "b", windowEnvironmentId: "a", identityOf, labelOf }),
+      actionMachineAt({
+        dispatchEnvironmentId: "b",
+        windowEnvironmentId: "a",
+        identityOf,
+        labelOf,
+      }),
     ).toEqual({ name: "build-box", color: "teal" });
   });
 
   it("names nothing when the dispatched machine is the window's own", () => {
     expect(
-      actionMachineAt({ dispatchEnvironmentId: "a", windowEnvironmentId: "a", identityOf, labelOf }),
+      actionMachineAt({
+        dispatchEnvironmentId: "a",
+        windowEnvironmentId: "a",
+        identityOf,
+        labelOf,
+      }),
     ).toBeNull();
   });
 });

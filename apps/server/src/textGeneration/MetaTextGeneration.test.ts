@@ -48,8 +48,9 @@ describe("Meta Model API text generation", () => {
   });
 
   it("refuses Wonder Full on the API and reports HTTP failures without leaking detail", async () => {
-    const textGeneration = makeMetaTextGeneration({ META_API_KEY: "test-key" }, async () =>
-      new Response("upstream detail", { status: 500 }),
+    const textGeneration = makeMetaTextGeneration(
+      { META_API_KEY: "test-key" },
+      async () => new Response("upstream detail", { status: 500 }),
     );
     await expect(
       Effect.runPromise(textGeneration.generateCommitMessage(commitInput("muse-wonder-full-1.0"))),

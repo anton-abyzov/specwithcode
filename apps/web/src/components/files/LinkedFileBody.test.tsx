@@ -143,17 +143,6 @@ it("uses a host file url for a page outside the project", async () => {
   expect(minted[0]?._tag).toBe("media-file");
 });
 
-it("plays a video and shows an image and a pdf", async () => {
-  await renderBody({ name: "clip.mp4", absolutePath: "/tmp/clip.mp4" });
-  expect(container.querySelector("video")?.getAttribute("src")).toContain("/tmp/clip.mp4");
-  await renderBody({ name: "shot.png", absolutePath: "/repo/shot.png", cwd: "/repo" });
-  expect(container.querySelector("[data-viewer-image-stage]")?.getAttribute("src")).toContain(
-    "workspace-file",
-  );
-  await renderBody({ name: "notes.pdf", absolutePath: "/tmp/notes.pdf" });
-  expect(container.querySelector("iframe")?.getAttribute("data-pdf")).toBe("true");
-});
-
 it("tells a file with no thread to be opened from one", async () => {
   await renderBody({
     name: "page.html",

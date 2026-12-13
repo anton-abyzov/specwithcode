@@ -85,9 +85,7 @@ describe("closedReset", () => {
   });
 
   it("closes nothing when a whole window passed unread", () => {
-    expect(
-      closedReset(read(t0, 100, null), read(t0 + WEEK + DAY, 100, null), WEEK),
-    ).toBeNull();
+    expect(closedReset(read(t0, 100, null), read(t0 + WEEK + DAY, 100, null), WEEK)).toBeNull();
     expect(
       closedReset(read(t0, 30, reset1), read(t0 + 2 * WEEK, 10, reset1 + 2 * WEEK), WEEK),
     ).toBeNull();

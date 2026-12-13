@@ -292,6 +292,24 @@ class ApplyRecoveryTests(updater_base.ApplyRecovery):
   result=json.loads(self.output.read_text());self.assertEqual(result['phase'],'restart-requested');self.assertEqual(result['rollback'],'held-for-safe-review');self.assertEqual(len(self.restart_calls),1)
   self.assertEqual(json.loads((self.own/'installation.json').read_text())['archiveSha256'],self.sha);self.assertTrue(pathlib.Path(result['backup']).is_dir());self.assertIn('expectedNewHashes',result)
   self.assertEqual(result['helperPid'],os.getpid())  # The desktop waits while this process lives.
+ def failure_receipt_at_death(self,*patches):
+  # A helper killed after a failed check (in its progress write or its cleanup) must leave a
+  # failure, never a bare restart-requested receipt the agent reads as a landed install
+  # (update_agent_recovery.landed_unproven).
+  self.scenario='postrestart-active';seen=[]
+  def die(*args,**kwargs):
+   seen.append(json.loads(self.output.read_text()));raise SystemExit('killed after the failed check')
+  with contextlib.ExitStack() as stack:
+   for target,name,wrap in patches:stack.enter_context(patch.object(target,name,wrap(die)))
+   with self.assertRaises(SystemExit):self.execute()
+  self.assertEqual(len(seen),1);self.assertEqual(seen[0]['phase'],'restart-requested')
+  self.assertEqual((seen[0]['result'],seen[0]['rollback'],seen[0]['pointers']),('update-failed','held-for-safe-review','new-release'))
+ def test_a_failure_receipt_is_written_before_the_cleanup_that_may_outlive_the_helper(self):
+  self.failure_receipt_at_death((update.after_proof,'abandon',lambda die:die))
+ def test_a_failure_receipt_is_written_before_the_failure_progress_write(self):
+  def on_failure_lap(real):
+   return lambda die:(lambda writer,ended,timings:die() if ended=='untilFailure' else real(writer,ended,timings))
+  self.failure_receipt_at_death(*[(cls,'lap',on_failure_lap(cls.lap)) for cls in (install_progress.ProgressWriter,install_progress.Unwritten)])
  def test_rejected_restart_with_exact_old_process_restores_pointers_without_second_restart(self):
   self.scenario='restart-failed'
   with self.assertRaises(AssertionError):self.execute()
@@ -370,7 +388,7 @@ class ApplyRecoveryTests(updater_base.ApplyRecovery):
   result=json.loads(self.output.read_text())
   self.assertEqual(result['phase'],'verified');self.assertEqual(result['cliAlias'],'changed-outside-left-untouched')
   self.assertEqual(alias.read_text(),'#!/bin/sh\necho another tool\n')
-  self.assertEqual(sorted(path.name for path in alias.parent.iterdir()),['specweave-studio','specwithcode'])
+  self.assertEqual(sorted(path.name for path in alias.parent.iterdir()),['persi','specweave-studio','specwithcode'])
  def test_a_link_replacing_an_owned_launcher_after_the_check_is_never_overwritten(self):
   alias=self.home/'.local/bin/specwithcode';alias.write_bytes(self.original[self.wrapper]);alias.chmod(0o700)
   target=self.home/'other-tool';target.write_text('another tool')

@@ -22,7 +22,7 @@ import java.util.logging.Level
 import kotlin.coroutines.cancellation.CancellationException
 
 /**
- * The signed-in SpecWithCode Connect account. The app implements it with the hosted sign-in;
+ * The signed-in Persi Connect account. The app implements it with the hosted sign-in;
  * tests use a fake. [sessionToken] returns the short-lived relay JWT (template `studio-relay`).
  */
 interface ConnectAccount {
@@ -82,7 +82,7 @@ class ConnectRuntime(
 
 /** Signs in to Connect, then lists the account's machines and connects to them. */
 suspend fun LiveEngine.connectSignIn() {
-    val runtime = connect ?: throw SyncError.SendBlocked("SpecWithCode Connect is not set up in this build.")
+    val runtime = connect ?: throw SyncError.SendBlocked("Persi Connect is not set up in this build.")
     runtime.account.signIn()
     // Reading the account touches encrypted storage: never on the caller's (main) thread.
     withContext(Dispatchers.IO) {

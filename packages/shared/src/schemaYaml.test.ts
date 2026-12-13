@@ -1,7 +1,7 @@
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 
-import { fromYaml, fromYamlString } from "./schemaYaml.ts";
+import { fromYaml } from "./schemaYaml.ts";
 
 const ProjectConfig = Schema.Struct({
   name: Schema.String,
@@ -41,13 +41,6 @@ enabled: true
 tags:
   - codex
 `);
-  });
-
-  it("can be used as a schema transformation directly", () => {
-    const schema = Schema.String.pipe(Schema.decodeTo(Schema.Unknown, fromYamlString));
-    const decodeYaml = Schema.decodeUnknownSync(schema);
-
-    expect(decodeYaml("answer: 42\n")).toEqual({ answer: 42 });
   });
 
   it("reports malformed YAML with safe structural diagnostics", () => {

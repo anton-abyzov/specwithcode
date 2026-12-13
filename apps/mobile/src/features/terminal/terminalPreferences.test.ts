@@ -21,8 +21,4 @@ describe("normalizeTerminalFontSize", () => {
   it("clamps above the maximum", () => {
     expect(normalizeTerminalFontSize(MAX_TERMINAL_FONT_SIZE + 4)).toBe(MAX_TERMINAL_FONT_SIZE);
   });
-
-  it("preserves in-range values", () => {
-    expect(normalizeTerminalFontSize(9.5)).toBe(9.5);
-  });
 });

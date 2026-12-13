@@ -49,6 +49,7 @@ export function ChatCanvas({
     setPreview((current) =>
       current?.key === next.key &&
       current.width === next.width &&
+      current.chrome === next.chrome &&
       current.lastInteraction === next.lastInteraction &&
       current.position?.x === next.position?.x &&
       current.position?.y === next.position?.y &&

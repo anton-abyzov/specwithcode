@@ -43,6 +43,7 @@ import {
 import { openLiveDatabaseReadOnly } from "../persistence/liveDatabaseSnapshot.ts";
 import { baseDirFlag } from "./config.ts";
 import { CliDatabaseError, resolveDatabasePath } from "./db.ts";
+import { worktreeCreateCommand, worktreeListCommand } from "./worktreeCreate.ts";
 
 const failure = (cause: unknown) =>
   new CliDatabaseError({ reason: cause instanceof Error ? cause.message : String(cause) });
@@ -175,7 +176,7 @@ const ownersCommand = Command.make("owners", {
 
 export const worktreeCommand = Command.make("worktree").pipe(
   Command.withDescription(
-    "Check which threads use a folder before removing it. Reads the live database safely.",
+    "Create a worktree the app owns, list a thread's branches and folders, and check which threads use a folder before removing it.",
   ),
-  Command.withSubcommands([ownersCommand]),
+  Command.withSubcommands([worktreeCreateCommand, worktreeListCommand, ownersCommand]),
 );

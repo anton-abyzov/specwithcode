@@ -51,7 +51,7 @@ async function mount(decision: ConnectAtSignIn, turnOn: () => Promise<boolean>, 
   };
 }
 
-describe("turning SpecWithCode Connect on at sign-in", () => {
+describe("turning Persi Connect on at sign-in", () => {
   it("does nothing until a sign-in is named", async () => {
     const turnOn = vi.fn(async () => true);
     const view = await mount("turn-on", turnOn);

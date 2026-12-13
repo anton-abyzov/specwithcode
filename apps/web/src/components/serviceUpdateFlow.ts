@@ -949,7 +949,7 @@ export async function startServiceUpdateNow(
       const question =
         listed && checked !== null
           ? describeListedRestart({
-              title: `Restart to install SpecWithCode ${wanted ?? target ?? "the update"}?`,
+              title: `Restart to install Persi ${wanted ?? target ?? "the update"}?`,
               continues: working.every((blocker) => blocker.continuesAfterRestart === true),
               folderCopies: checked.folderCopies ?? 0,
               openTerminals: checked.openTerminals ?? 0,
@@ -1060,7 +1060,7 @@ function cancelledTooLate(): void {
     stackedThreadToast({
       type: "warning",
       title: "Could not cancel the update",
-      description: `SpecWithCode had already started installing the service update; it cannot be cancelled.${appFollowed ? " The app will not restart." : ""}`,
+      description: `Persi had already started installing the service update; it cannot be cancelled.${appFollowed ? " The app will not restart." : ""}`,
     }),
   );
 }

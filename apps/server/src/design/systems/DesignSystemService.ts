@@ -351,7 +351,7 @@ export const makeDesignSystemService = (options: DesignSystemServiceOptions = {}
         else if (proposals.size >= MAX_PROPOSALS) {
           return yield* failure(
             "invalid",
-            "Too many design-system proposals are waiting for review. Confirm or discard some in Settings > Design systems.",
+            "Too many design-system proposals are waiting for review. Confirm or discard some in Settings > Projects > Design systems.",
           );
         }
         proposals.set(proposal.id, proposal);
@@ -836,7 +836,7 @@ export const makeDesignSystemService = (options: DesignSystemServiceOptions = {}
           if (caller.actor.kind !== "user") {
             return yield* failure(
               "forbidden",
-              "Only the user confirms a design-system import, in Settings > Design systems.",
+              "Only the user confirms a design-system import, in Settings > Projects > Design systems.",
             );
           }
           const proposal = yield* getProposal(caller, input.proposalId);

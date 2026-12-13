@@ -88,6 +88,15 @@ export class EnvironmentThemeService extends Context.Service<
   }
 >()("specweave-studio/environmentTheme/EnvironmentThemeService") {}
 
+/** Whether a path is itself a link, whatever it points at. A path that cannot be read is not. */
+export const isSymbolicLink = (target: string): boolean => {
+  try {
+    return NodeFS.lstatSync(target).isSymbolicLink();
+  } catch {
+    return false;
+  }
+};
+
 /**
  * Reads a theme file through one opened handle, so every check binds to the
  * file actually read rather than to a path that may have been swapped since:

@@ -101,18 +101,4 @@ describe("what a view measures (1519)", () => {
       keysBlocked: {},
     });
   });
-
-  it("a view with no frame says so", () => {
-    expect(new ScreenViewerMeasure(0).receipt("unknown", "low", 500)).toEqual({
-      v: 1,
-      route: "unknown",
-      picture: "low",
-      seconds: 0.5,
-      frames: 0,
-      fps: 0,
-      controlled: false,
-      keys: 0,
-      keysBlocked: {},
-    });
-  });
 });

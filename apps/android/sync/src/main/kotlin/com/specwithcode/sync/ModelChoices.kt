@@ -59,9 +59,12 @@ data class ModelChoice(
             return if (open < 0) slug else slug.substring(0, open)
         }
 
-        /** The harness that runs a thread, by its driver, as the desktop names it. */
+        /**
+         * The harness that runs a thread, by its driver, as the desktop names it. Cursor became
+         * Grok Build; its Cursor-account connection keeps a qualifier so the list tells the two apart.
+         */
         private val harnessNames = mapOf(
-            "claudeAgent" to "Claude Code", "codex" to "Codex", "cursor" to "Cursor", "grok" to "Grok", "muse" to "Muse Code",
+            "claudeAgent" to "Claude Code", "codex" to "Codex", "cursor" to "Grok Build (Cursor account)", "grok" to "Grok Build", "muse" to "Muse Code",
             "pi" to "Pi", "opencode" to "OpenCode", "antigravity" to "Antigravity",
         )
         private val otherNames = mapOf("githubCopilot" to "GitHub Copilot", "copilot" to "GitHub Copilot", "gemini" to "Gemini CLI")
@@ -85,6 +88,9 @@ data class ModelChoice(
         /** "Claude Code · Claude Opus 5.5" says Claude twice: the model drops the maker its harness names. */
         internal fun withoutMaker(model: String, harness: String): String {
             val maker = maker(harness)
+            // A model named exactly like its harness ("Grok Build" on Grok Build) reads "Default".
+            val bare = model.trim()
+            if (bare.isNotEmpty() && (bare.equals(maker, ignoreCase = true) || bare.equals(harness, ignoreCase = true))) return "Default"
             if (maker.isEmpty() || model.length <= maker.length + 1) return model
             if (!model.substring(0, maker.length).equals(maker, ignoreCase = true) || model[maker.length] != ' ') return model
             val rest = model.substring(maker.length + 1).trim()

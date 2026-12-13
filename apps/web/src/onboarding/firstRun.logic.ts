@@ -21,7 +21,7 @@ interface FirstRunWorkspaceInput {
   readonly projects: ReadonlyArray<{
     readonly id: string;
     readonly environmentId: string;
-    readonly workspaceRoot: string;
+    readonly workspaceRoot: string | null;
   }>;
   readonly threads: ReadonlyArray<{
     readonly id: string;
@@ -98,6 +98,7 @@ export function isFreshFirstRunWorkspace(input: FirstRunWorkspaceInput): boolean
       input.bootstrapProjectId !== bootstrapProject.id ||
       input.serverCwd === null ||
       bootstrapProject.environmentId !== input.primaryEnvironmentId ||
+      bootstrapProject.workspaceRoot === null ||
       normalizeProjectPathForComparison(bootstrapProject.workspaceRoot) !==
         normalizeProjectPathForComparison(input.serverCwd)
     ) {

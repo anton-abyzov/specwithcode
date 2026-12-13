@@ -1,7 +1,7 @@
 import Foundation
 import SWCTransport
 
-/// A way to sign in to SpecWithCode Connect. A store build always offers Sign in
+/// A way to sign in to Persi Connect. A store build always offers Sign in
 /// with Apple beside any other (App Store guideline 4.8): it carries the entitlement.
 public enum ConnectSignInMethod: String, Sendable, Hashable, CaseIterable, Identifiable {
   case apple, google, github
@@ -37,7 +37,7 @@ public struct ConnectUser: Sendable, Hashable {
   }
 }
 
-/// The account behind SpecWithCode Connect. The app implements it with the
+/// The account behind Persi Connect. The app implements it with the
 /// Clerk SDK; tests use a fake.
 @MainActor
 public protocol ConnectAccount: AnyObject, Sendable {
@@ -55,7 +55,7 @@ public protocol ConnectAccount: AnyObject, Sendable {
   func confirmSessionEnded() async -> Bool
 }
 
-/// What the app shows about SpecWithCode Connect. Nil on `AppModel` when the
+/// What the app shows about Persi Connect. Nil on `AppModel` when the
 /// build has no Connect configuration.
 public struct ConnectState: Sendable, Hashable {
   public var methods: [ConnectSignInMethod]
@@ -82,7 +82,7 @@ public struct ConnectState: Sendable, Hashable {
   public var isSignedIn: Bool { user != nil }
 
   /// Shown while the relay refuses a sign-in Clerk still holds.
-  public static let relayRefusedMessage = "SpecWithCode Connect couldn't check your sign-in. Retrying."
+  public static let relayRefusedMessage = "Persi Connect couldn't check your sign-in. Retrying."
 
   /// The Connect row on a machine's screen. Someone signed in is not told to sign in.
   public var machineRowSubtitle: String {

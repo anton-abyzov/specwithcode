@@ -93,7 +93,6 @@ describe("defaultDestinationFolder", () => {
 
   it.each([
     ["/Users/x/a/b", "~/a/b"],
-    ["/home/x/a", "~/a"],
     ["C:\\Users\\x\\a", "~/a"],
     ["/opt/a", "~/a"],
     ["/Users/x/a/", "~/a"],

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 
 vi.mock("electron", () => ({ systemPreferences: {}, screen: {} }));
-vi.mock("../computerUse/MacComputerUse.ts", () => ({ currentPermissions: vi.fn() }));
+vi.mock("../permissions/currentPermissions.ts", () => ({ currentPermissions: vi.fn() }));
 
 const { screenControlStatusReader } = await import("./ScreenControlDeps.ts");
 

@@ -10,7 +10,7 @@ turn costs more than a second opinion.
 
 ## When a thread consults
 
-The thread decides. With the advisor on, SpecWithCode adds a short paragraph to the thread's
+The thread decides. With the advisor on, Persi adds a short paragraph to the thread's
 instructions that tells it to ask:
 
 - once it has looked around and understands the task, before the real work starts;
@@ -37,7 +37,7 @@ and it reads the whole conversation ([Claude Code advisor][cc-advisor],
 
 The app picks the advisor model from your settings and passes it to that Claude session. It
 switches Claude's own advisor off when the thread's advisor is off by the thread's own choice,
-when the thread uses the SpecWithCode route, and in every advisor thread. With the app and
+when the thread uses the Persi route, and in every advisor thread. With the app and
 project setting off and no choice on the thread, the app passes nothing, and whatever your Claude
 Code settings say still applies. Those consults are titled with the model that answered and "from
 Claude's settings", and the composer's **Advisor** row names that model.
@@ -45,7 +45,7 @@ Claude's settings", and the composer's **Advisor** row names that model.
 The studio-code `advisor` tool stays available on these threads too, so a thread whose built-in
 consult fails still has an advisor.
 
-### The SpecWithCode route
+### The Persi route
 
 Every other pair uses the studio-code `advisor` tool: a Codex thread advised by Fable, a Claude
 thread advised by GPT-6.1 Sol, or a Claude thread whose context has passed the limit. The thread
@@ -106,14 +106,14 @@ and can override any of them for one project, field by field: changing one row o
 field alone, only that row says **Overridden for this project**, and the others keep following
 the machine. A row's reset removes just its own field from the project's override.
 
-| Row                                | Default                          | Range               |
-| ---------------------------------- | -------------------------------- | ------------------- |
-| Let threads ask a stronger model   | Off                              |                     |
-| Advisor model                      | The Complex track                |                     |
-| Claude's own advisor               | On                               |                     |
-| Context limit for Claude's advisor | 200,000 tokens                   | 50,000 to 1,000,000 |
-| Consults per run                   | 3                                | 1 to 10             |
-| Brief size                         | 24,000 tokens                    | 4,000 to 64,000     |
+| Row                                | Default           | Range               |
+| ---------------------------------- | ----------------- | ------------------- |
+| Let threads ask a stronger model   | Off               |                     |
+| Advisor model                      | The Complex track |                     |
+| Claude's own advisor               | On                |                     |
+| Context limit for Claude's advisor | 200,000 tokens    | 50,000 to 1,000,000 |
+| Consults per run                   | 3                 | 1 to 10             |
+| Brief size                         | 24,000 tokens     | 4,000 to 64,000     |
 
 **Per thread:** the composer's options menu has an **Advisor** row with **Follow project**, **On**
 and **Off**. Follow project shows whether the project has it on. The choice is stored on the
@@ -135,12 +135,12 @@ cannot read. A collapsed group of tool calls counts only consults that gave advi
   a project or a thread.
 - **Consults per run.** A run gets at most this many consults; the next call is refused and
   starts nothing.
-- **Brief size.** The SpecWithCode route never sends more than this. One byte counts as one
+- **Brief size.** The Persi route never sends more than this. One byte counts as one
   token, so the real token count is usually lower.
 - **Context limit for Claude's advisor.** Claude's own advisor reads the whole conversation again
   on every consult, and that read is not cached ([Claude Code advisor, prompt
   caching][cc-advisor]). A long thread would pay for its full context at the advisor's price each
-  time. Above the limit the thread uses the SpecWithCode route and its budgeted brief; it moves
+  time. Above the limit the thread uses the Persi route and its budgeted brief; it moves
   back only when its context falls under half the limit, so it does not flip at the edge.
 
 A Fable advisor on Claude's own route is billed to Claude usage credits, as the settings row

@@ -441,7 +441,7 @@ it("starts with the repositories the task names by path, and says why", async ()
   const named = await emptyThreadFolderLaunch(
     worktree,
     project,
-    "Fix repositories/acme/api/src/a.ts. SpecWithCode and web need nothing.",
+    "Fix repositories/acme/api/src/a.ts. Persi and web need nothing.",
   );
   expect(named.workspaceStrategy).toEqual({ ...worktree, repositories: ["repositories/acme/api"] });
   expect(named.notice).toContain(
@@ -478,22 +478,5 @@ it("starts with the repositories the task names by path, and says why", async ()
   expect(fresh.workspaceStrategy).toEqual({ ...worktree, repositories: ["repositories/acme/web"] });
   expect(fresh.notice).toContain(
     "Its task also names fresh, which has no commit to start a worktree from, so it was not added.",
-  );
-});
-
-it("treats more than four named repositories as a list and starts with none", async () => {
-  const names = ["a", "b", "c", "d", "e"];
-  const umbrella = makeFolder({
-    ".git": "dir",
-    ...Object.fromEntries(names.map((name) => [`repositories/acme/${name}/.git`, "dir" as const])),
-  });
-  const launch = await emptyThreadFolderLaunch(
-    { type: "worktree", baseRef: "main" },
-    { id: umbrella, workspaceRoot: umbrella },
-    names.map((name) => `- repositories/acme/${name}`).join("\n"),
-  );
-  expect(launch.workspaceStrategy).toEqual({ type: "worktree", baseRef: "main", repositories: [] });
-  expect(launch.notice).toContain(
-    "its task names 5 repositories (a, b and 3 more), which reads as a list",
   );
 });

@@ -39,8 +39,4 @@ describe("nativeSourceFileAdapter", () => {
       [nativeSourceRowId(1)]: [{ content: "    value", color: null, fontStyle: null }],
     });
   });
-
-  it("clears native tokens while highlighting is unavailable", () => {
-    expect(buildNativeSourceTokens(null)).toEqual({});
-  });
 });

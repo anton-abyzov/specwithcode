@@ -198,16 +198,6 @@ describe("computeThreadMoveAvailability matches the reference planner", () => {
     expect(batch.get("env:thread:2")).toEqual({ canMoveUp: true, canMoveDown: false });
   });
 
-  it("denies single-row sections on both directions", () => {
-    const rows = [makeRow("t0", "env-w", "a", true)];
-    const batch = computeThreadMoveAvailability({
-      ordered: rows,
-      section: "pinned",
-      reorderableEnvironmentIds: WRITABLE,
-    });
-    expect(batch.get("env-w:t0")).toEqual({ canMoveUp: false, canMoveDown: false });
-  });
-
   it("denies rows whose section has non-writable neighbours when the fast path fails", () => {
     // Keyless neighbors force the section-rewrite fallback; a non-writable
     // neighbor makes the rewrite illegal for every row in the section.

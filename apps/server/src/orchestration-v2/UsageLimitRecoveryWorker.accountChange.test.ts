@@ -44,7 +44,10 @@ const claudeRead = (
           kind: "session",
           label: "Session",
           usedPercent: options.usedPercent ?? 14,
-          resetsAt: iso(at + 4 * HOUR),
+          // Not the stop's reset: the window that stopped the thread is not in
+          // this read, so only an account change can resume early (1664 resumes
+          // the same account when that window reads room again).
+          resetsAt: iso(at + 3 * HOUR),
         },
       ],
       ...(fullReadAt === null ? {} : { nativeAllowanceObservedAt: iso(fullReadAt) }),

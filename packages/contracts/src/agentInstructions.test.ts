@@ -32,7 +32,7 @@ describe("shared agent instructions", () => {
     expect(resolveAgentInstructions({})).toBe("");
   });
 
-  it("starts Settings > Agents empty and treats the retired default as nothing written", () => {
+  it("starts Settings > Instructions empty and treats the retired default as nothing written", () => {
     expect(DEFAULT_AGENT_INSTRUCTIONS).toBe("");
     expect(
       resolveAgentInstructions({

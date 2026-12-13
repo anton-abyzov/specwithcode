@@ -39,7 +39,7 @@ export const deviceStepsZh: PhraseCatalog = {
   "Point the developer tools at Xcode": "将开发者工具指向 Xcode",
   "Press Check again to see what this machine has.": "点按“再次检查”，查看这台电脑上有什么。",
   "Some Android SDK tools are missing.": "缺少部分 Android SDK 工具。",
-  "Tell SpecWithCode where the Android SDK is": "告诉 SpecWithCode Android SDK 的位置",
+  "Tell Persi where the Android SDK is": "告诉 Persi Android SDK 的位置",
   "The Android SDK was not found in the usual place.": "未在常用位置找到 Android SDK。",
   "The command line tools are selected instead of Xcode. Run this in Terminal:":
     "当前选中的是命令行工具，而不是 Xcode。请在 Terminal 中运行：",
@@ -51,8 +51,8 @@ export const deviceStepsZh: PhraseCatalog = {
   "The folder was not saved on {machine}.": "文件夹未保存到 {machine}。",
   "The iOS Simulator comes with Xcode, a free download from the App Store.":
     "iOS 模拟器随 Xcode 提供，可从 App Store 免费下载。",
-  "This machine did not say which step is next. Update SpecWithCode there, or open Details.":
-    "这台电脑没有说明下一步是什么。请在那台电脑上更新 SpecWithCode，或打开“详细信息”。",
+  "This machine did not say which step is next. Update Persi there, or open Details.":
+    "这台电脑没有说明下一步是什么。请在那台电脑上更新 Persi，或打开“详细信息”。",
   "Turn on Device hub first": "请先打开 Device hub",
   "Turn on Device hub to set up simulators.": "打开 Device hub 以设置模拟器。",
   "Turning this on installs its tools": "打开后会安装所需工具",

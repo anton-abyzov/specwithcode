@@ -8,6 +8,7 @@ describe("resolveClerkSignInProps", () => {
     expect(resolveClerkSignInProps(href, false)).toEqual({
       forceRedirectUrl: href,
       signUpForceRedirectUrl: href,
+      withSignUp: true,
     });
   });
 
@@ -20,6 +21,7 @@ describe("resolveClerkSignInProps", () => {
     ).toEqual({
       forceRedirectUrl: "studio://app/#/settings/connections",
       signUpForceRedirectUrl: "studio://app/#/settings/connections",
+      withSignUp: true,
     });
   });
 
@@ -27,6 +29,7 @@ describe("resolveClerkSignInProps", () => {
     expect(resolveClerkSignInProps("studio-dev://app/#/settings/general", true)).toEqual({
       forceRedirectUrl: "studio-dev://app/#/settings/general",
       signUpForceRedirectUrl: "studio-dev://app/#/settings/general",
+      withSignUp: true,
     });
   });
 });

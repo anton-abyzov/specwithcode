@@ -121,7 +121,7 @@ try {
   const harnessRows = await tableRows("Tokens by harness");
   assert.deepEqual(
     harnessRows.map((row) => row.split("\n")[0]),
-    ["Claude", "Codex", "Copilot", "Grok"],
+    ["Claude", "Codex", "Copilot", "Grok Build"],
   );
   assert(!usageText.includes("acpRegistry"), "ACP agents are named by harness");
   const modelRows = (await tableRows("Tokens by model")).map((row) => row.split("\n")[0]);

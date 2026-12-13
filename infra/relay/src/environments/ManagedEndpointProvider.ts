@@ -180,7 +180,11 @@ export class ManagedEndpointProvider extends Context.Service<
       readonly userId: string;
       readonly environmentId: string;
       readonly target?: ManagedEndpointDeprovisionTarget | null;
-      /** Drop a live host's connectors instead of leaving its tunnel; only for deleted accounts. */
+      /**
+       * Kept for callers; every teardown now drops a live host's connectors and
+       * deletes the tunnel, because a tunnel left alive still counts against
+       * Cloudflare's tunnel limit.
+       */
       readonly forceDisconnect?: boolean;
     }) => Effect.Effect<boolean, ManagedEndpointDeprovisioningFailed>;
     /**
@@ -772,18 +776,13 @@ export const make = Effect.gen(function* () {
         }
         if (tunnelId !== null) {
           // The machine being removed is often still online, and Cloudflare
-          // refuses to delete a tunnel while its connector is attached. That
-          // is not a failed removal: the link is revoked and the DNS record is
-          // gone, so the address is dead. Keep the allocation, which still
-          // names the tunnel: another unlink can finish the teardown, and so
-          // can the tunnel cleanup sweep where its legacy mode is enabled (a
-          // revoked link makes the tunnel a legacy one there). Until then the
-          // tunnel stays in Cloudflare with no address. Forget the deleted
-          // DNS record, though, or the row would hold one of the global slots
-          // for as long as it exists.
-          // A deleted account's host gets no say: its connectors are dropped
-          // (secret rotated, connections cleaned up) and the delete retried.
-          const disconnect = input.forceDisconnect === true ? tunnels.disconnect : undefined;
+          // refuses to delete a tunnel while its connector is attached. Every
+          // tunnel that exists counts against Cloudflare's tunnel limit, so a
+          // live host's connectors are dropped (secret rotated, connections
+          // cleaned up) and the delete retried. If the tunnel still cannot be
+          // deleted, the allocation keeps naming it and keeps holding its
+          // slots until another unlink or the cleanup sweep finishes it.
+          const disconnect = tunnels.disconnect;
           const tunnelDeleted = yield* ignoreNotFound(tunnels.delete(tunnelId)).pipe(
             Effect.as(true),
             Effect.catchIf(isManagedEndpointTunnelInUse, () =>
@@ -825,7 +824,7 @@ export const make = Effect.gen(function* () {
                   ),
                 );
             }
-            yield* Effect.logWarning("Managed tunnel still has a connector; left for later", {
+            yield* Effect.logWarning("Managed tunnel could not be deleted yet; it keeps its slot", {
               environmentId: input.environmentId,
               tunnelId,
             });
@@ -931,6 +930,21 @@ export const make = Effect.gen(function* () {
       if (claimedGeneration === null) {
         return false;
       }
+      // Best effort; until it lands the slot stays held, which errs safe.
+      const recordTunnelDeleted = allocations
+        .markTunnelDeleted({
+          userId: input.userId,
+          environmentId: input.environmentId,
+          tunnelId,
+        })
+        .pipe(
+          Effect.catch((error) =>
+            Effect.logWarning("Could not record a deleted managed tunnel", {
+              environmentId: input.environmentId,
+              errorTag: error._tag,
+            }),
+          ),
+        );
       // After a failed delete: succeed if the tunnel is gone, since the delete
       // then took effect and only its response was lost; otherwise keep the
       // delete's error.
@@ -975,6 +989,8 @@ export const make = Effect.gen(function* () {
           }),
         );
         if (Option.isNone(currentTunnel)) {
+          // Already gone in Cloudflare: free its slot too.
+          yield* recordTunnelDeleted;
           return true;
         }
         const inactiveAt =
@@ -1037,7 +1053,7 @@ export const make = Effect.gen(function* () {
             // tunnel is gone, the delete happened and the claim, including any
             // released marker, must commit, since no later sweep can find
             // this tunnel again to retry.
-            return yield* deleteTunnel.pipe(
+            const deleted = yield* deleteTunnel.pipe(
               Effect.as(true),
               Effect.catchIf(
                 (error) => isManagedEndpointTunnelInUse(error.cause),
@@ -1048,6 +1064,11 @@ export const make = Effect.gen(function* () {
                   confirmTunnelGone(failure).pipe(Effect.as(true)),
               }),
             );
+            if (deleted) {
+              // Cloudflare confirmed it: the tunnel no longer holds a slot.
+              yield* recordTunnelDeleted;
+            }
+            return deleted;
           }),
         )
         .pipe(
@@ -1137,7 +1158,12 @@ export const make = Effect.gen(function* () {
           tunnelName: requestedTunnelName,
           capacity: {
             maxTunnels: limit.maxTunnels,
+            ...(limit.freeTunnels === undefined ? {} : { freeTunnels: limit.freeTunnels }),
+            // An override is the owner's grant; extra links otherwise come from entitlements.
+            extraPool: limit.source === "override" ? "granted" : "paid",
             globalCap: config.globalManagedTunnelCap,
+            freePoolCap: config.freeManagedTunnelCap,
+            linksDisabled: config.managedLinksDisabled === true,
           },
         })
         .pipe(

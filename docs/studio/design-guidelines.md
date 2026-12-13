@@ -1,6 +1,6 @@
 # Design guidelines
 
-SpecWithCode has one set of design tokens for the web app and the desktop window that wraps it. They live in `apps/web/src/styles/base.css` (typefaces, type scale, corner scale, shadows) and `apps/web/src/index.css` (colors, per theme). Every stylesheet and component reads those tokens. Nothing defines its own font stack, size, corner or status color.
+Persi has one set of design tokens for the web app and the desktop window that wraps it. They live in `apps/web/src/styles/base.css` (typefaces, type scale, corner scale, shadows) and `apps/web/src/index.css` (colors, per theme). Every stylesheet and component reads those tokens. Nothing defines its own font stack, size, corner or status color.
 
 `apps/web/src/designTokens.guard.test.ts` fails when a stylesheet or component goes around the tokens. Run it with `node ../../node_modules/vite-plus/bin/vp test run src/designTokens.guard.test.ts` from `apps/web`.
 
@@ -14,11 +14,11 @@ SpecWithCode has one set of design tokens for the web app and the desktop window
 
 - Interface headings are sans. A model name, a provider name, a page title and an empty-state heading are interface text.
 - A count, a badge or a stat is sans with `tabular-nums` when digits must line up. Mono is not a style for small labels.
-- Settings > Appearance overrides `--font-sans` and `--font-mono` at runtime. A font stack written anywhere else ignores that setting, which is why stacks live only in the token sheet. `appearanceFonts.ts` mirrors the default sans and mono stacks; change both together.
+- Settings > App > Appearance overrides `--font-sans` and `--font-mono` at runtime. A font stack written anywhere else ignores that setting, which is why stacks live only in the token sheet. `appearanceFonts.ts` mirrors the default sans and mono stacks; change both together.
 
 ## Type scale
 
-Sizes are in rem, so Settings > Appearance > interface size scales all of them.
+Sizes are in rem, so Settings > App > Appearance > interface size scales all of them.
 
 | Token            | Class          | Size at 16px | Use it for                                        |
 | ---------------- | -------------- | ------------ | ------------------------------------------------- |
@@ -57,18 +57,22 @@ Every step follows `--radius`, which is smaller on Windows and Linux so corners 
 
 Colors come from the semantic tokens in `index.css`, which every theme and both light and dark modes redefine.
 
-| Meaning              | Text                      | Fill or dot      |
-| -------------------- | ------------------------- | ---------------- |
-| Default text         | `text-foreground`         |                  |
-| Secondary text       | `text-muted-foreground`   | `bg-muted`       |
-| Lines                | `border-border`           |                  |
-| Accent, selection    | `text-primary`            | `bg-primary`     |
-| Done, healthy        | `text-success-foreground` | `bg-success`     |
-| Waiting, caution     | `text-warning-foreground` | `bg-warning`     |
-| Failed               | `text-error-foreground`   | `bg-error`       |
-| Destructive action   | `text-destructive`        | `bg-destructive` |
-| Information, running | `text-info-foreground`    | `bg-info`        |
-| New, update, merged  | `text-update-foreground`  | `bg-update`      |
+| Meaning              | Text                        | Fill or dot      |
+| -------------------- | --------------------------- | ---------------- |
+| Default text         | `text-foreground`           |                  |
+| Secondary text       | `text-muted-foreground`     | `bg-muted`       |
+| Lines                | `border-border`             |                  |
+| Actions, links       | `text-primary`              | `bg-primary`     |
+| Done, healthy        | `text-success-foreground`   | `bg-success`     |
+| Waiting, caution     | `text-warning-foreground`   | `bg-warning`     |
+| Failed               | `text-error-foreground`     | `bg-error`       |
+| Destructive action   | `text-destructive`          | `bg-destructive` |
+| Information, running | `text-info-foreground`      | `bg-info`        |
+| New, update, merged  | `text-update-foreground`    | `bg-update`      |
+| Active, selected     | `text-gold`                 | `bg-gold`        |
+| Gold badge           | `text-gold-fill-foreground` | `bg-gold-fill`   |
+
+- Iris (`--primary`) is for actions, links and focus. Gold (`--gold`, Weave's `wv-accent`) is for active, selected and highlighted states, badges and markers; never a button, a link or a status. A selected row may sit on `bg-gold-surface` with `text-foreground`, and a gold label on it uses `text-gold-strong`. In light mode `--gold-fill` is only a badge ground under `text-gold-fill-foreground`: it is under 3:1 on light surfaces, so markers and text use `--gold`.
 
 - No raw palette classes (`text-emerald-600`, `bg-amber-500`) and no hex for a status or a tone. A token already switches between light and dark, so no `dark:` pair is needed.
 - A wash is the token with alpha: `bg-success/12`, or `color-mix(in oklab, var(--primary) 8%, transparent)` in CSS.
@@ -84,13 +88,13 @@ A floating list (popover, menu, select, combobox) uses `shadow-popup dark:shadow
 
 Menus, popovers, selects, comboboxes, dialogs, sheets and toasts follow one standard. The primitives in `apps/web/src/components/ui/` apply it by default, so a call site that passes no width already complies.
 
-| Kind | Width | Inset |
-| --- | --- | --- |
-| Menu (`MenuPopup width`) | sizes to its rows, 10rem minimum; cap `sm` 16rem, `md` 20rem (default), `lg` 24rem, `xl` 32rem | 4px frame, rows `px-2`, 28px rows (40px touch) |
-| Popover (`PopoverPopup width`) | `auto` sizes to content up to 32rem; fixed `sm` 16rem, `md` 20rem, `lg` 24rem, `xl` 32rem | 16px, `compact` 12px |
-| Select, combobox, autocomplete | the trigger's width; long rows widen it only up to 24rem, never past a trigger that is wider | 4px frame |
-| Dialog | `max-w-lg` (32rem) by default; larger only for viewers and workspaces, listed in `EXEMPT` in `apps/web/tests/popup-standard/inventory.mjs`; below 640px a bottom sheet | 24px |
-| Toast | 24rem stack | 12px |
+| Kind                           | Width                                                                                             | Inset                                          |
+| ------------------------------ | ------------------------------------------------------------------------------------------------- | ---------------------------------------------- |
+| Menu (`MenuPopup width`)       | sizes to its rows, 10rem minimum; cap `sm` 16rem, `md` 20rem (default), `lg` 24rem, `xl` 32rem    | 4px frame, rows `px-2`, 28px rows (40px touch) |
+| Popover (`PopoverPopup width`) | `auto` sizes to content up to 32rem; fixed `sm` 16rem, `md` 20rem, `lg` 24rem, `xl` 32rem         | 16px, `compact` 12px                           |
+| Select, combobox, autocomplete | the trigger's width; long rows widen it only up to 24rem, never past a trigger that is wider      | 4px frame                                      |
+| Dialog                         | `max-w-lg` (32rem) by default; larger only for viewers and workspaces; below 640px a bottom sheet | 24px                                           |
+| Toast                          | 24rem stack                                                                                       | 12px                                           |
 
 - Every popup is also capped at the window width minus 2rem and keeps 8px from the window's edges (`collisionPadding`), flipping or shifting to stay inside and scrolling inside itself when taller than the window.
 - Section headers are `MenuGroupLabel`: one style, `text-xs` medium, muted. Separators only between groups.
@@ -98,8 +102,6 @@ Menus, popovers, selects, comboboxes, dialogs, sheets and toasts follow one stan
 - Helper text is one short line (`MenuHint`, about 60 characters) that wraps inside the cap and never sets the width. Anything longer goes behind an info button on the group's label (`MenuInfoGroup`). It is a menu item, so arrow keys, Enter and a tap reach it, and it shows the text in place without closing the menu. It follows the group's rows in focus order, so a menu still opens on its first real row. Its target is 40 by 32px on phones and touch screens. A hover-only tooltip is never the only place an explanation lives.
 - Keyboard: a menu opens with focus on its first real row; arrow keys, Home and End move through it; Escape closes it and returns focus to the trigger, also when the pointer rests on a row. Dialogs keep focus inside and return it on close.
 - Light and dark both meet WCAG AA text contrast. Solid destructive buttons use `--destructive-solid`, the error color with its lightness capped, under white text; that passes AA on the built-in and generated palettes, while a very light custom error hue (cyan, mint) can fall just short.
-
-Check a change with the headless fixture: `node node_modules/vite-plus/bin/vp build --config apps/web/tests/popup-standard/vite.config.ts`, then `node apps/web/tests/popup-standard/verify.mjs /absolute/owned/report-dir` (390, 840 and 2000px, light and dark, widths, margins, keyboard and axe). `node apps/web/tests/popup-standard/inventory.mjs --check-overrides` lists every popup call site and fails on a width class past the call site's own token (a menu's `width`, default `md`) or the kind's cap, and on one it cannot size (vw units, CSS variables), unless the call site is listed as exempt.
 
 ## Spacing
 

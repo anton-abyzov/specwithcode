@@ -74,7 +74,7 @@ function installTestBrowser(url: string) {
   };
 
   vi.stubGlobal("window", testWindow);
-  vi.stubGlobal("document", { title: "SpecWithCode" });
+  vi.stubGlobal("document", { title: "Persi" });
 
   return testWindow;
 }
@@ -255,7 +255,7 @@ describe("resolveInitialServerAuthGateState", () => {
   });
 
   it("shows the server's one-time device reapproval reason", async () => {
-    const message = "Approve this device again in SpecWithCode.";
+    const message = "Approve this device again in Persi.";
     await installAuthApi({
       session: () => ({
         ...unauthenticatedSession(LOOPBACK_AUTH),

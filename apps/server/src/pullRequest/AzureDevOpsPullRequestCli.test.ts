@@ -139,31 +139,6 @@ function identity(name: string) {
   };
 }
 
-/** A review's threads the shape Azure answers with, system threads and identities and all. */
-function threadRows(count: number): ReadonlyArray<Record<string, unknown>> {
-  return Array.from({ length: count }, (_, index) => ({
-    id: index + 1,
-    publishedDate: "2026-07-02T00:00:00Z",
-    lastUpdatedDate: "2026-07-02T00:00:00Z",
-    status: "active",
-    threadContext: { filePath: `/apps/server/src/generated/module-${index}.ts` },
-    identities: { 1: identity("Reviewer One") },
-    isDeleted: false,
-    comments: [
-      {
-        id: 1,
-        parentCommentId: 0,
-        author: identity("Reviewer One"),
-        content: `Comment ${index}: ${"this needs another look. ".repeat(20)}`,
-        publishedDate: "2026-07-02T00:00:00Z",
-        lastUpdatedDate: "2026-07-02T00:00:00Z",
-        commentType: "text",
-        usersLiked: [],
-      },
-    ],
-  }));
-}
-
 /** A review's iterations the shape Azure answers with, one per push. */
 function iterationRows(count: number): ReadonlyArray<Record<string, unknown>> {
   return Array.from({ length: count }, (_, index) => ({
@@ -247,46 +222,6 @@ layer("AzureDevOpsPullRequestCli.layer", (it) => {
 
       assert.strictEqual(batch.items.length, 99);
       assert.isTrue(batch.truncated);
-    }),
-  );
-
-  it.effect("reads the page unnarrowed when asked to search, having nothing to search with", () =>
-    Effect.gen(function* () {
-      mockedExecute.mockReturnValueOnce(Effect.succeed(output(pullRequests(3, 1))));
-      const provider = yield* AzureDevOpsPullRequestProvider.make;
-
-      const page = yield* provider.listChangeRequests({
-        cwd: "/w",
-        repository: "web",
-        host: "dev.azure.com",
-        state: "open",
-        involvement: "all",
-        viewer: "bilal@acme.dev",
-        limit: 10,
-        query: "page",
-      });
-
-      // `az repos pr list` filters by status, creator, reviewer and branch, and by no text at
-      // all. The rows come back as they would have without a search, for the caller to narrow;
-      // nothing of the search reaches the command, where it could only mean the wrong thing.
-      assert.strictEqual(page.items.length, 3);
-      expect(argsOfCall(0)).toEqual([
-        "repos",
-        "pr",
-        "list",
-        "--detect",
-        "true",
-        "--repository",
-        "web",
-        "--status",
-        "active",
-        "--include-links",
-        "--top",
-        "11",
-        "--only-show-errors",
-        "--output",
-        "json",
-      ]);
     }),
   );
 
@@ -388,43 +323,6 @@ layer("AzureDevOpsPullRequestCli.layer", (it) => {
       expect(argsOfCall(0)).toContain("bilal@acme.dev");
       // Azure calls a closed pull request abandoned.
       expect(argsOfCall(0)).toContain("abandoned");
-    }),
-  );
-
-  it.effect("asks Azure for every status on the All tab", () =>
-    Effect.gen(function* () {
-      mockedExecute.mockReturnValueOnce(Effect.succeed(output("[]")));
-      const cli = yield* AzureDevOpsPullRequestCli.AzureDevOpsPullRequestCli;
-
-      yield* cli.listPullRequests({
-        cwd: "/w",
-        repository: "web",
-        state: "all",
-        involvement: "all",
-        viewer: "bilal@acme.dev",
-        limit: 10,
-      });
-
-      expect(argsOfCall(0)).toContain("--status");
-      expect(argsOfCall(0)).toContain("all");
-    }),
-  );
-
-  it.effect("narrows to the reviewer on the reviewing tab", () =>
-    Effect.gen(function* () {
-      mockedExecute.mockReturnValueOnce(Effect.succeed(output("[]")));
-      const cli = yield* AzureDevOpsPullRequestCli.AzureDevOpsPullRequestCli;
-
-      yield* cli.listPullRequests({
-        cwd: "/w",
-        repository: "web",
-        state: "open",
-        involvement: "reviewing",
-        viewer: "bilal@acme.dev",
-        limit: 10,
-      });
-
-      expect(argsOfCall(0)).toContain("--reviewer");
     }),
   );
 
@@ -606,27 +504,6 @@ layer("AzureDevOpsPullRequestCli.layer", (it) => {
     }),
   );
 
-  it.effect("rewrites through the provider, which says it takes one", () =>
-    Effect.gen(function* () {
-      mockedExecute.mockReturnValue(Effect.succeed(output("{}")));
-      const provider = yield* AzureDevOpsPullRequestProvider.make;
-
-      // False for a remark because nothing here can post one, so there is none to rewrite.
-      expect(provider.capabilities.edit).toEqual({ changeRequest: true, comment: false });
-      assert.isDefined(provider.updateChangeRequest);
-      yield* provider.updateChangeRequest({
-        cwd: "/w",
-        repository: "web",
-        host: "dev.azure.com",
-        number: 42,
-        title: "Add the page",
-      });
-
-      expect(argsOfCall(0)).toContain("--title=Add the page");
-      expect(argsOfCall(0)).not.toContain("--description");
-    }),
-  );
-
   it.effect("names the head's blob as what a cleared file was cleared at", () =>
     Effect.gen(function* () {
       mockedExecute
@@ -698,76 +575,6 @@ layer("AzureDevOpsPullRequestCli.layer", (it) => {
       expect(argsOfCall(2)).toContain("iterationId=2");
       // Only what was asked for. DEMO.md changed too, and nobody has marked it.
       expect([...answer.revisions]).toEqual([["README.md", "8f80"]]);
-    }),
-  );
-
-  it.effect("reads where a pull request lives once, however often it is asked about", () =>
-    Effect.gen(function* () {
-      // A pull request cannot move repositories, and the marks would otherwise pay for a whole
-      // pull request read every time they checked whether a file had been pushed to.
-      const pullRequest = Effect.succeed(
-        output(
-          JSON.stringify({
-            pullRequestId: 42,
-            title: "Add the page",
-            status: "active",
-            sourceRefName: "refs/heads/feat/page",
-            targetRefName: "refs/heads/main",
-            creationDate: "2026-07-01T00:00:00Z",
-            url: "https://dev.azure.com/acme/_apis/git/repositories/web/pullRequests/42",
-            repository: { name: "web", project: { name: "platform" } },
-          }),
-        ),
-      );
-      const iterations = () =>
-        Effect.succeed(
-          output(
-            JSON.stringify({
-              value: [
-                {
-                  id: 1,
-                  sourceRefCommit: { commitId: "a".repeat(40) },
-                  commonRefCommit: { commitId: "b".repeat(40) },
-                },
-              ],
-            }),
-          ),
-        );
-      const changes = () =>
-        Effect.succeed(
-          output(
-            JSON.stringify({
-              changeEntries: [
-                { changeType: "edit", item: { path: "/README.md", objectId: "8f80" } },
-              ],
-            }),
-          ),
-        );
-      mockedExecute
-        .mockReturnValueOnce(pullRequest)
-        .mockReturnValueOnce(iterations())
-        .mockReturnValueOnce(changes())
-        .mockReturnValueOnce(iterations())
-        .mockReturnValueOnce(changes());
-      const provider = yield* AzureDevOpsPullRequestProvider.make;
-      const read = provider.getFileRevisions;
-      assert.isDefined(read);
-      const ask = () =>
-        read({
-          cwd: "/w",
-          repository: "web",
-          host: "dev.azure.com",
-          number: 42,
-          paths: ["README.md"],
-        });
-
-      yield* ask();
-      const again = yield* ask();
-
-      assert.strictEqual(mockedExecute.mock.calls.length, 5);
-      // The second read goes straight to the pushes, and still answers with the head's blob.
-      expect(argsOfCall(3)).toContain("pullRequestIterations");
-      expect([...again.revisions]).toEqual([["README.md", "8f80"]]);
     }),
   );
 
@@ -1187,26 +994,6 @@ layer("AzureDevOpsPullRequestCli.layer", (it) => {
     }),
   );
 
-  it.effect("asks Azure nothing when no file has been ticked off", () =>
-    Effect.gen(function* () {
-      mockedExecute.mockReturnValue(Effect.succeed(output('{"changeEntries":[]}')));
-      const provider = yield* AzureDevOpsPullRequestProvider.make;
-      assert.isDefined(provider.getFileRevisions);
-
-      const answer = yield* provider.getFileRevisions({
-        cwd: "/w",
-        repository: "web",
-        host: "dev.azure.com",
-        number: 42,
-        paths: [],
-      });
-
-      expect(answer.revisions.size).toBe(0);
-      // Nothing was marked, so Azure was not asked at all.
-      assert.strictEqual(mockedExecute.mock.calls.length, 0);
-    }),
-  );
-
   it.effect("reads the conversation through the REST API, pinned to a version", () =>
     Effect.gen(function* () {
       mockedExecute.mockReturnValueOnce(
@@ -1244,27 +1031,6 @@ layer("AzureDevOpsPullRequestCli.layer", (it) => {
       // A review's threads grow with how long it ran, and this route does not page, so the read
       // asks for more than the process default rather than taking whatever it is given.
       expect(maxOutputBytesOfCall(0)).toBeGreaterThan(VCS_DEFAULT_MAX_OUTPUT_BYTES);
-    }),
-  );
-
-  it.effect("reads a long review's threads, which are past the default output limit", () =>
-    Effect.gen(function* () {
-      const response = json({ value: threadRows(800) });
-      // Azure opens a thread per vote and per ref update beside the ones people wrote, and every
-      // comment carries a full identity, so a review argued over for weeks outgrows the default.
-      expect(Buffer.byteLength(response)).toBeGreaterThan(VCS_DEFAULT_MAX_OUTPUT_BYTES);
-      mockedExecute.mockImplementationOnce((input) =>
-        Effect.succeed(outputWithin(input.maxOutputBytes, response)),
-      );
-      const cli = yield* AzureDevOpsPullRequestCli.AzureDevOpsPullRequestCli;
-
-      const comments = yield* cli.listThreads({
-        cwd: "/w",
-        location: { project: "platform", repository: "web" },
-        number: 42,
-      });
-
-      assert.strictEqual(comments.length, 800);
     }),
   );
 

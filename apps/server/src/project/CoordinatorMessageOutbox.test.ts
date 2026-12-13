@@ -1,7 +1,9 @@
 import { describe, expect, it } from "@effect/vitest";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as TestClock from "effect/testing/TestClock";
-import { outgoing, PROJECT } from "./CoordinatorMessageReceiver.testkit.ts";
+import { BUILD_HOST, LINUX, outgoing, PROJECT } from "./CoordinatorMessageReceiver.testkit.ts";
 import {
   CoordinatorMessageStore,
   coordinatorMessageRowId,
@@ -14,7 +16,184 @@ import {
 } from "./CoordinatorMessageOutbox.ts";
 import { HandoffPeerError } from "../handoff/handoffPeers.ts";
 
+/** Rows for a machine that never answers: three delivered (receipt due) and one queued. */
+const slowMachineRows = [
+  ...["one", "two", "three"].map((name) =>
+    outgoing(`message-slow-${name}`, "finding", { peerEnvironmentId: LINUX }),
+  ),
+  (() => {
+    const row = outgoing("message-slow-queued", "finding", {
+      peerEnvironmentId: LINUX,
+      state: "queued",
+    });
+    return { ...row, id: coordinatorMessageRowId(row) };
+  })(),
+];
+const fastRow = (() => {
+  const row = outgoing("message-fast", "finding", {
+    peerEnvironmentId: BUILD_HOST,
+    state: "queued",
+  });
+  return { ...row, id: coordinatorMessageRowId(row) };
+})();
+
 describe("coordinator message outbox", () => {
+  it.effect("delivers to a machine that answers while another never does", () =>
+    Effect.gen(function* () {
+      const store = yield* CoordinatorMessageStore;
+      const delivered = yield* Deferred.make<void>();
+      const asked: string[] = [];
+      const box = yield* makeOutbox({
+        store,
+        authorize: () => Effect.succeed(true),
+        receiverProject: () => Effect.succeed(PROJECT),
+        deliver: (row, request) =>
+          row.peerEnvironmentId === LINUX
+            ? Effect.never
+            : Deferred.succeed(delivered, undefined).pipe(
+                Effect.as({
+                  capabilities: ["coordinator-message.v1"],
+                  outcome: "merged" as const,
+                  messageId: request.messageId,
+                  count: 1,
+                }),
+              ),
+        receipt: (row) => {
+          asked.push(row.externalId);
+          return Effect.never;
+        },
+      });
+      // The slow machine's rows come first in the store, as they would after a morning of work.
+      yield* box.flush.pipe(Effect.forkChild);
+      // No clock moves: the fast machine's row goes out while the slow machine's call hangs.
+      yield* Deferred.await(delivered);
+      // The state is written just after the answer; wait for the write, not for a turn count.
+      while ((yield* store.all).find((row) => row.id === fastRow.id)!.state !== "delivered")
+        yield* Effect.yieldNow;
+      const rows = yield* store.all;
+      expect(rows.find((row) => row.id === fastRow.id)!.state).toBe("delivered");
+      expect(rows.filter((row) => row.peerEnvironmentId === LINUX).map((row) => row.state)).toEqual(
+        ["delivered", "delivered", "delivered", "queued"],
+      );
+      // One call at a time to the slow machine: its second row waits for its first.
+      expect(asked).toEqual(["message-slow-one"]);
+    }).pipe(Effect.provide(layerMemory([...slowMachineRows, fastRow]))),
+  );
+
+  it.effect("a sender's own pass does not wait for a pass stuck on another machine", () =>
+    Effect.gen(function* () {
+      const store = yield* CoordinatorMessageStore;
+      const stuck = yield* Deferred.make<void>();
+      const sends: string[] = [];
+      const box = yield* makeOutbox({
+        store,
+        authorize: () => Effect.succeed(true),
+        receiverProject: () => Effect.succeed(PROJECT),
+        deliver: (row, request) => {
+          sends.push(row.externalId);
+          return row.peerEnvironmentId === LINUX
+            ? Effect.never
+            : Effect.succeed({
+                capabilities: ["coordinator-message.v1"],
+                outcome: "merged" as const,
+                messageId: request.messageId,
+                count: 1,
+              });
+        },
+        receipt: (row) =>
+          row.peerEnvironmentId === LINUX
+            ? Deferred.succeed(stuck, undefined).pipe(Effect.andThen(Effect.never))
+            : Effect.succeed(undefined),
+      });
+      yield* box.flushPeer(LINUX).pipe(Effect.forkChild);
+      // The other machine's pass is inside its call and holds that machine's lock.
+      yield* Deferred.await(stuck);
+      yield* box.flushPeer(BUILD_HOST);
+      // A timed pass leaves the stuck machine to the pass it already has, and returns.
+      yield* box.flush;
+      expect(sends).toEqual(["message-fast"]);
+      expect((yield* store.all).find((row) => row.id === fastRow.id)!.state).toBe("delivered");
+    }).pipe(Effect.provide(layerMemory([...slowMachineRows, fastRow]))),
+  );
+
+  it.effect("asks nothing of a machine whose messages are all settled", () =>
+    Effect.gen(function* () {
+      const store = yield* CoordinatorMessageStore;
+      let reads = 0;
+      const box = yield* makeOutbox({
+        store: {
+          ...store,
+          all: Effect.suspend(() => {
+            reads++;
+            return store.all;
+          }),
+        },
+        authorize: () => Effect.die("settled rows need no check"),
+        receiverProject: () => Effect.die("settled rows need no project"),
+        deliver: () => Effect.die("settled rows are not sent"),
+        receipt: () => Effect.die("settled rows need no receipt"),
+      });
+      yield* box.flush;
+      // One read to see there is nothing to do; no pass per machine.
+      expect(reads).toBe(1);
+    }).pipe(
+      Effect.provide(
+        layerMemory([
+          outgoing("message-settled-read", "finding", { peerEnvironmentId: LINUX, state: "read" }),
+          outgoing("message-settled-quiet", "finding", {
+            peerEnvironmentId: BUILD_HOST,
+            receiptStopped: true,
+          }),
+        ]),
+      ),
+    ),
+  );
+
+  it.effect("keeps one machine's messages in order across concurrent passes", () =>
+    Effect.gen(function* () {
+      const store = yield* CoordinatorMessageStore;
+      const gate = yield* Deferred.make<void>();
+      const sends: string[] = [];
+      const box = yield* makeOutbox({
+        store,
+        authorize: () => Effect.succeed(true),
+        receiverProject: () => Effect.succeed(PROJECT),
+        deliver: (row, request) =>
+          Effect.gen(function* () {
+            sends.push(row.externalId);
+            yield* Deferred.await(gate);
+            return {
+              capabilities: ["coordinator-message.v1"],
+              outcome: "merged" as const,
+              messageId: request.messageId,
+              count: 1,
+            };
+          }),
+      });
+      const first = yield* box.flush.pipe(Effect.forkChild);
+      const second = yield* box.flushPeer(BUILD_HOST).pipe(Effect.forkChild);
+      yield* Effect.yieldNow;
+      // The second pass waits for the first: nothing is sent twice at the same time.
+      expect(sends).toEqual(["message-queued-a"]);
+      yield* Deferred.succeed(gate, undefined);
+      yield* Fiber.join(first);
+      yield* Fiber.join(second);
+      expect(sends).toEqual(["message-queued-a", "message-queued-b"]);
+    }).pipe(
+      Effect.provide(
+        layerMemory(
+          ["a", "b"].map((name) => {
+            const row = outgoing(`message-queued-${name}`, "finding", {
+              peerEnvironmentId: BUILD_HOST,
+              state: "queued",
+            });
+            return { ...row, id: coordinatorMessageRowId(row) };
+          }),
+        ),
+      ),
+    ),
+  );
+
   it.effect("keeps a lost-response retry stable and persists before sending", () =>
     Effect.gen(function* () {
       const store = yield* CoordinatorMessageStore;

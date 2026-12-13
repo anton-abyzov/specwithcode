@@ -8,7 +8,9 @@
  */
 import {
   CursorSettings,
+  GROK_BUILD_CURSOR_ACCOUNT_NAME,
   ProviderDriverKind,
+  savedProviderDisplayName,
   ProviderSetupError,
 } from "@specweave-studio/contracts";
 import * as Effect from "effect/Effect";
@@ -88,13 +90,15 @@ export type CursorDriverEnv =
 export const CursorDriver: ProviderDriver<CursorSettings, CursorDriverEnv> = {
   driverKind: DRIVER_KIND,
   metadata: {
-    displayName: "Cursor",
+    displayName: GROK_BUILD_CURSOR_ACCOUNT_NAME,
     supportsMultipleInstances: true,
   },
   configSchema: CursorSettings,
   defaultConfig: (): CursorSettings => decodeCursorSettings({}),
-  create: ({ instanceId, displayName, accentColor, environment, enabled, config }) =>
+  create: ({ instanceId, displayName: savedName, accentColor, environment, enabled, config }) =>
     Effect.gen(function* () {
+      // "Cursor" saved by an older Add provider dialog is the former default, not a chosen name.
+      const displayName = savedProviderDisplayName(DRIVER_KIND, savedName);
       const serverSettings = yield* ServerSettings.ServerSettingsService;
       const fileSystem = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
@@ -108,7 +112,7 @@ export const CursorDriver: ProviderDriver<CursorSettings, CursorDriverEnv> = {
       const stampIdentity = withInstanceIdentity({
         instanceId,
         driverKind: DRIVER_KIND,
-        displayName: displayName ?? "Cursor",
+        displayName: displayName ?? GROK_BUILD_CURSOR_ACCOUNT_NAME,
         accentColor,
         continuationGroupKey: continuationIdentity.continuationKey,
       });
@@ -134,7 +138,7 @@ export const CursorDriver: ProviderDriver<CursorSettings, CursorDriverEnv> = {
       );
       const auth = yield* makeCursorAuth({
         instanceId,
-        displayName: displayName ?? "Cursor",
+        displayName: displayName ?? GROK_BUILD_CURSOR_ACCOUNT_NAME,
         enabled,
         ...(processEnv.CURSOR_API_KEY ? { apiKey: processEnv.CURSOR_API_KEY } : {}),
         store: credentials.store,

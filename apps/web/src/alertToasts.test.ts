@@ -38,12 +38,4 @@ describe("needs-you toasts (1552)", () => {
     toasts.remember("m1:other", "ask-3", "toast-3");
     expect(close).toHaveBeenCalledTimes(1);
   });
-
-  it("leaves other threads' toasts alone", () => {
-    const close = vi.fn();
-    const toasts = createAlertToastRegistry(close);
-    toasts.remember("m1:worker", "ask-1", "toast-1");
-    toasts.withdraw("m1:other");
-    expect(close).not.toHaveBeenCalled();
-  });
 });

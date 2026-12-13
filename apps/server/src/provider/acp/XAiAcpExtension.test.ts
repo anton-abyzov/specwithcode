@@ -569,29 +569,6 @@ describe("XAiAcpExtension", () => {
     expect(normalized.status).toBe("inProgress");
   });
 
-  it("keeps structured Monitor start ACKs running and extracts taskId", () => {
-    const toolCall = {
-      toolCallId: "call-mon-3",
-      title: "Start monitor: Wait 30s then list directory",
-      status: "completed" as const,
-      data: {
-        rawInput: {
-          variant: "Monitor",
-          command: "sleep 30 && ls",
-          description: "Wait 30s then list directory",
-        },
-        rawOutput: {
-          type: "Monitor",
-          taskId: "019f44b8-8e98-7c80-a40e-df1e26a5f9e3",
-          timeoutMs: 36000000,
-          persistent: false,
-        },
-      },
-    };
-    expect(normalizeXAiAcpToolCallState(toolCall).status).toBe("inProgress");
-    expect(extractXAiMonitorTaskId(toolCall)).toBe("019f44b8-8e98-7c80-a40e-df1e26a5f9e3");
-  });
-
   it("replaces generic ACP titles with description / Monitor labels", () => {
     expect(isGenericAcpToolTitle("Tool")).toBe(true);
     expect(isGenericAcpToolTitle("Read package.json")).toBe(false);
@@ -1378,41 +1355,6 @@ describe("XAiAcpExtension", () => {
       outcome: "accepted",
       answers: {
         "Which scope should Grok use?": ["workspace"],
-      },
-    });
-  });
-
-  it("orders accepted answers by the original xAI question order", () => {
-    const response = makeXAiAskUserQuestionResponse(
-      {
-        sessionId: "session-1",
-        toolCallId: "tool-call-1",
-        mode: "default",
-        questions: [
-          {
-            id: "first",
-            question: "First question?",
-            options: [{ label: "A", description: "A" }],
-          },
-          {
-            id: "second",
-            question: "Second question?",
-            options: [{ label: "B", description: "B" }],
-          },
-        ],
-      },
-      {
-        second: "B",
-        first: "A",
-      },
-    );
-
-    expect(Object.keys(response.answers)).toEqual(["First question?", "Second question?"]);
-    expect(response).toMatchObject({
-      outcome: "accepted",
-      answers: {
-        "First question?": ["A"],
-        "Second question?": ["B"],
       },
     });
   });

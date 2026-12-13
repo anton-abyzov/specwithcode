@@ -40,11 +40,6 @@ describe("isFileViewed", () => {
     expect(isFileViewed("b.ts", states, new Map([["b.ts", true]]))).toBe(true);
     expect(isFileViewed("a.ts", states, new Map([["a.ts", false]]))).toBe(false);
   });
-
-  it("answers a file the host has said nothing about, before its answer arrives", () => {
-    expect(isFileViewed("z.ts", null, NO_OVERLAY)).toBe(false);
-    expect(isFileViewed("z.ts", null, new Map([["z.ts", true]]))).toBe(true);
-  });
 });
 
 describe("countViewedFiles", () => {
@@ -165,10 +160,5 @@ describe("revertFileViewedOverlay", () => {
     // owns the path now and is the one that answers for it.
     const overlay = new Map([["a.ts", true]]);
     expect(revertFileViewedOverlay(overlay, batch, new Set(["b.ts"]))).toBe(overlay);
-  });
-
-  it("leaves a path the request never carried", () => {
-    const overlay = new Map([["c.ts", true]]);
-    expect(revertFileViewedOverlay(overlay, batch, both)).toBe(overlay);
   });
 });

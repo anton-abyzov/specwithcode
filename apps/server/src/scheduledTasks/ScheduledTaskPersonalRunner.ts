@@ -122,7 +122,11 @@ export const makePersonalRoutineHold =
       // A routine that lives only here runs here (the coordinator gate would rest it on
       // routineOwner false, and no other seat holds it). On a copied project every
       // routine may also sit on the runner under the same id, so the runner alone fires.
+      // Auto-created `aide-briefing:*` routines exist independently on every Google-connected
+      // linked Persi seat, so resting seats must hold them too to prevent duplicate briefings.
+      const isAutoBriefing = task.id?.startsWith("scheduled-task:aide-briefing:") === true;
       if (
+        !isAutoBriefing &&
         !copiedUserdata(row.value.workspaceSettings, task.projectId) &&
         (task.id === undefined || !(yield* deps.restedCopy(task.id)))
       )

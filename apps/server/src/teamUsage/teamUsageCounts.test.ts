@@ -7,21 +7,21 @@ import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
-import { readTeamUsageCounts, utcDayBounds } from "./teamUsageCounts.ts";
+import { readTeamUsageCounts } from "./teamUsageCounts.ts";
 
 const NOW = Date.parse("2026-11-19T15:00:00.000Z");
-
-it("utc day bounds", () => {
-  expect(utcDayBounds(NOW)).toEqual({
-    start: "2026-11-19T00:00:00.000Z",
-    end: "2026-11-20T00:00:00.000Z",
-  });
-});
 
 it.effect("counts today's limit stops, limit switches and limit handoffs per instance", () =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
-    const run = (id: string, thread: string, ordinal: number, instance: string, status: string, at: string) =>
+    const run = (
+      id: string,
+      thread: string,
+      ordinal: number,
+      instance: string,
+      status: string,
+      at: string,
+    ) =>
       sql`INSERT INTO orchestration_v2_projection_runs
         (run_id, thread_id, ordinal, provider, provider_thread_id, status, requested_at, completed_at, payload_json)
         VALUES (${id}, ${thread}, ${ordinal}, 'claudeAgent', NULL, ${status}, ${at}, ${at},

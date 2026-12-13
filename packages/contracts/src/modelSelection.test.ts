@@ -35,16 +35,6 @@ it.effect("ModelSelection migrates legacy `provider` field to `instanceId`", () 
   }),
 );
 
-it.effect("ModelSelection accepts an explicit instanceId routing key", () =>
-  Effect.gen(function* () {
-    const parsed = yield* decodeModelSelection({
-      instanceId: "codex_personal",
-      model: "gpt-5-codex",
-    });
-    assert.strictEqual(parsed.instanceId, ProviderInstanceId.make("codex_personal"));
-  }),
-);
-
 it.effect("ModelSelection prefers explicit instanceId over legacy provider", () =>
   Effect.gen(function* () {
     const parsed = yield* decodeModelSelection({

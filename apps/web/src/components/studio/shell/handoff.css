@@ -46,23 +46,31 @@
 /* A row with its own action keeps Resolve after it, in the row's flow, as its icon, so
    hovering slides nothing: the action never moves and the age stays visible. The row's
    text keeps its width either way. */
-.sws-thread-row.sws-thread-row:has(> :is(.sws-thread-handoff-action, .sws-thread-design-action))
+.sws-thread-row.sws-thread-row:has(
+    > :is(.sws-thread-handoff-action, .sws-thread-design-action, .sws-thread-pin-action)
+  )
   > .sws-thread-action {
   position: static;
   translate: none;
   align-self: center;
   margin-right: 6px;
 }
-.sws-thread-row.sws-thread-row:has(> :is(.sws-thread-handoff-action, .sws-thread-design-action))
+.sws-thread-row.sws-thread-row:has(
+    > :is(.sws-thread-handoff-action, .sws-thread-design-action, .sws-thread-pin-action)
+  )
   > .sws-thread-action
   span {
   display: none;
 }
-.sws-thread-row.sws-thread-row:has(> :is(.sws-thread-handoff-action, .sws-thread-design-action))
+.sws-thread-row.sws-thread-row:has(
+    > :is(.sws-thread-handoff-action, .sws-thread-design-action, .sws-thread-pin-action)
+  )
   .sws-thread-age {
   visibility: visible;
 }
-.sws-thread-row.sws-thread-row:has(> :is(.sws-thread-handoff-action, .sws-thread-design-action))
+.sws-thread-row.sws-thread-row:has(
+    > :is(.sws-thread-handoff-action, .sws-thread-design-action, .sws-thread-pin-action)
+  )
   .sws-thread-text {
   --sws-row-action-reserve: 0px;
 }
@@ -94,4 +102,32 @@
 .sws-thread-design-action svg {
   width: 12px;
   height: 12px;
+}
+/* A pinned topic keeps its pin in the row: it says so, and one click unpins. */
+.sws-thread-pin-action {
+  flex: none;
+  align-self: center;
+  margin-right: 8px;
+  width: 24px;
+  height: 24px;
+  display: inline-grid;
+  place-items: center;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  color: var(--muted-foreground);
+  cursor: pointer;
+}
+.sws-thread-pin-action:hover:not(:disabled) {
+  border-color: var(--input);
+  background: var(--card);
+  color: var(--foreground);
+}
+.sws-thread-pin-action:disabled {
+  opacity: var(--disabled-opacity);
+  cursor: not-allowed;
+}
+.sws-thread-pin-action svg {
+  width: 13px;
+  height: 13px;
+  fill: currentColor;
 }

@@ -251,6 +251,10 @@ class Migration:
         if bin_dir.is_dir():
             files += [path for path in sorted(bin_dir.iterdir())
                       if path.name.startswith(('specweave-studio', 'specwithcode')) and path.is_file() and not path.is_symlink()]
+            # `persi` is a common name: only a launcher of ours is backed up and rewritten.
+            files += [path for path in sorted(bin_dir.iterdir())
+                      if path.name.startswith('persi') and path.is_file() and not path.is_symlink()
+                      and is_cli_launcher(path)]
         files += self.studio_plists()
         return [path for path in files if path.is_file() and not path.is_symlink()]
 
@@ -505,6 +509,21 @@ class Migration:
         self.start([plist for plist in self.studio_plists() if plist.stem in labels])
         self.record('rolled-back')
         return self.journal
+
+
+def is_cli_launcher(path):
+    """The shape of the launchers launcher.py and install.sh write (as install.sh's wrapper_kind
+    reads them): their three-line head, then `exec /usr/bin/env -i ...` on a release's bin.mjs.
+    Checked here without importing launcher.py, which this helper does not ship with."""
+    try:
+        if path.stat().st_size > 64 * 1024:
+            return False
+        lines = path.read_text().split('\n')
+    except (OSError, UnicodeDecodeError):
+        return False
+    last = lines[-2] if len(lines) >= 5 and lines[-1] == '' else ''
+    return lines[:3] == ['#!/bin/sh', 'set -eu', 'umask 077'] and last.startswith('exec /usr/bin/env -i ') \
+        and last.endswith(('/bin.mjs "$@"', "/bin.mjs' \"$@\""))
 
 
 class UpdateLock:

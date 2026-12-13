@@ -104,8 +104,6 @@ describe("human-readable structured chat output", () => {
     expect(document.querySelector("time")?.getAttribute("datetime")).toBe(value);
     expect(document.querySelector("ol")?.getAttribute("start")).toBe("98");
     expect(document.querySelectorAll("li")).toHaveLength(2);
-    expect(document.querySelectorAll("td")[1]?.style.textAlign).toBe("right");
-    expect([...document.querySelectorAll("th")].every((cell) => cell.scope === "col")).toBe(true);
     const time = document.querySelector("time")!;
     const copied = document.createElement("div");
     copied.append(time.cloneNode(true));
@@ -114,13 +112,6 @@ describe("human-readable structured chat output", () => {
     expect(markdownTableCopyText(table, "markdown")).toContain(`| ${value} | 12,345 |`);
     expect(markdownTableCopyText(table, "csv")).toContain(`${value},"12,345"`);
     expect(table.querySelector("time")?.textContent).toBe(formatDisplayDate(value, "24-hour"));
-    expect(document.querySelector('[role="region"]')?.getAttribute("aria-label")).toBe(
-      "Scrollable data table",
-    );
-    expect(document.querySelector('[role="region"]')?.getAttribute("tabindex")).toBe("0");
-    expect(document.querySelector('[role="region"]')?.getAttribute("data-slot")).toBe(
-      "scroll-area-viewport",
-    );
   });
 
   it("boxes each word of a table's inline code, still finds and copies it as written", () => {

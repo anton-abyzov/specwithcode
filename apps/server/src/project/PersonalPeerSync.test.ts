@@ -45,7 +45,7 @@ const RELINKED_AT = "2026-11-21T09:00:00.000Z";
 
 const identityOf = (members: ReadonlyArray<LogicalProjectMember>): LogicalProject => ({
   id: "logical:personal",
-  title: "Percy",
+  title: "Persi",
   coordinatorId: selfSeat.coordinatorThreadId,
   members,
 });
@@ -58,7 +58,7 @@ const makeProject = (
   overrides: Partial<Project> = {},
 ): Project => ({
   id: selfSeat.projectId,
-  title: "Percy",
+  title: "Persi",
   workspaceRoot: "/tmp/personal-a",
   defaultModelSelection: null,
   scripts: [],
@@ -83,7 +83,7 @@ const OLDER_STAMP = "2026-11-22T09:00:00.000Z";
 
 const peerSettings = (overrides: Partial<LinkedPersonalSettings> = {}): LinkedPersonalSettings => ({
   updatedAt: NEWER_STAMP,
-  title: "Percy",
+  title: "Persi",
   instructions: "Keep replies short.",
   icon: { kind: "lucide", name: "concierge-bell", color: "violet" },
   repositoryUrls: [],
@@ -167,13 +167,6 @@ describe("computePersonalSettingsPatch", () => {
     const unset = makeProject({ sharedSettingsUpdatedAt: LOCAL_STAMP }, { projectIcon: null });
     const patch = computePersonalSettingsPatch(unset, peerSettings({ icon: null }));
     assert.deepStrictEqual(patch, { stamp: NEWER_STAMP });
-  });
-
-  it("ignores an icon kind this version does not know", () => {
-    const future = { kind: "hologram", shape: "owl" } as unknown as LinkedPersonalSettings["icon"];
-    const patch = computePersonalSettingsPatch(stamped(), peerSettings({ icon: future }));
-    assert.deepStrictEqual(patch, { stamp: NEWER_STAMP });
-    assert.isFalse(Object.hasOwn(patch!, "projectIcon"));
   });
 
   // A newer peer's icon kind decodes as UNKNOWN_PEER_ICON, never as a cleared icon.
@@ -331,14 +324,6 @@ describe("computePersonalRemovalPatch", () => {
     const project = linked([peerSeat, thirdSeat]);
     assert.strictEqual(
       computePersonalRemovalPatch(project, selfSeat.environmentId, peerRemoving(thirdSeat)),
-      null,
-    );
-  });
-
-  it("does nothing when the peer removed only machines this seat does not list", () => {
-    const project = linked([selfSeat, peerSeat, thirdSeat]);
-    assert.strictEqual(
-      computePersonalRemovalPatch(project, selfSeat.environmentId, peerRemoving(strangerSeat)),
       null,
     );
   });

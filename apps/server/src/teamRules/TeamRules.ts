@@ -172,7 +172,7 @@ export const teamRulesForThread = <E, R>(
   projects: {
     readonly get: (
       projectId: ProjectId,
-    ) => Effect.Effect<Option.Option<{ readonly workspaceRoot: string }>, E, R>;
+    ) => Effect.Effect<Option.Option<{ readonly workspaceRoot: string | null }>, E, R>;
   },
   thread: { readonly projectId: ProjectId; readonly worktreePath?: string | null | undefined },
 ): Effect.Effect<TeamRulesState, never, R> =>

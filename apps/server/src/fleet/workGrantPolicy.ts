@@ -35,6 +35,7 @@ export const coordinatorOfPrincipal = (principal: AuthPrincipal | undefined) =>
 
 /** Where a thread's work came from: the machines its launch came through. */
 export interface WorkOrigin {
+  readonly singleHop?: true;
   readonly coordinatorEnvironmentId: EnvironmentId;
   readonly path: ReadonlyArray<EnvironmentId>;
   readonly hops: number;
@@ -144,11 +145,18 @@ export function checkIncomingDelegation(input: {
   const hops = Math.max(input.delegation?.hops ?? 1, path.length);
   if (path.includes(input.ownEnvironmentId))
     return { ok: false, code: "delegation_cycle", path, hops, limit: input.hopLimit };
+  if (input.delegation?.singleHop && hops > 1)
+    return { ok: false, code: "delegation_limit", path, hops, limit: 1 };
   if (hops > input.hopLimit)
     return { ok: false, code: "delegation_limit", path, hops, limit: input.hopLimit };
   return {
     ok: true,
-    origin: { coordinatorEnvironmentId: input.coordinatorEnvironmentId, path, hops },
+    origin: {
+      coordinatorEnvironmentId: input.coordinatorEnvironmentId,
+      path,
+      hops,
+      ...(input.delegation?.singleHop ? { singleHop: true } : {}),
+    },
   };
 }
 
@@ -178,6 +186,7 @@ export function outgoingDelegation(input: {
     input.returnToOrigin === true && input.origin?.path.at(-1) === input.targetEnvironmentId;
   const path = [...(returning ? [] : (input.origin?.path ?? [])), input.localEnvironmentId];
   const hops = (input.origin?.hops ?? 0) + 1;
+  if (input.origin?.singleHop) return { ok: false, code: "delegation_limit", path };
   if (path.includes(input.targetEnvironmentId))
     return { ok: false, code: "delegation_cycle", path: [...path, input.targetEnvironmentId] };
   if (
@@ -197,7 +206,9 @@ export function outgoingDelegation(input: {
  * owner's own machine, only work that machine started itself (one hop, so
  * neither another person's work relayed through it nor work that already came
  * back qualifies), and only through the grant the user gave this machine
- * there, which the call itself must present.
+ * there, which the call itself must present. Work that must stay on this machine
+ * (`singleHop`) reaches no other machine, the one that sent it included: its
+ * result goes back as its reply.
  */
 export const mayReturnToOrigin = (input: {
   readonly grant: Pick<EffectiveWorkGrant, "owner" | "revoked">;
@@ -206,6 +217,7 @@ export const mayReturnToOrigin = (input: {
 }) =>
   input.grant.owner === "self" &&
   !input.grant.revoked &&
+  input.origin?.singleHop !== true &&
   input.origin?.hops === 1 &&
   input.origin.path?.length === 1 &&
   input.origin.path[0] === input.targetEnvironmentId;
@@ -227,9 +239,19 @@ export function delegationRefusal(
       : [...refusal.path, ownEnvironmentId],
     labels,
   );
-  return refusal.code === "delegation_cycle"
-    ? `Refused: this launch would loop back to a machine it came from (${path}). Run the work on a machine not on that path, or here.`
-    : `Refused: this launch came through ${path}, ${refusal.hops ?? "too many"} machine hops; this machine allows ${refusal.limit ?? "fewer"} for that sender. Start the work closer to where it began.`;
+  if (refusal.code === "delegation_cycle")
+    return `Refused: this launch would loop back to a machine it came from (${path}). Run the work on a machine not on that path, or here.`;
+  if (refusal.hops === undefined || refusal.limit === undefined)
+    return `Refused: this thread cannot delegate further (${path}). Start a new local thread on a machine with direct access to the destination.`;
+
+  // The receiver is appended for display. Each sender in the checked path
+  // represents one transfer. Returning to the sender can reset only the path.
+  const earlier = refusal.hops - refusal.path.length;
+  const history =
+    earlier > 0
+      ? ` This route omits ${earlier} earlier ${earlier === 1 ? "hop" : "hops"}. Returning to a sender keeps the total.`
+      : "";
+  return `Refused: ${path}. This launch would take ${refusal.hops} hops in total. The limit for this launch is ${refusal.limit}.${history} Start a new local thread on a machine with direct access to the destination.`;
 }
 
 /**

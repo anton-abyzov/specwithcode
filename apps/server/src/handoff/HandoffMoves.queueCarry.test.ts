@@ -8,12 +8,7 @@ import { describe, expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 
-import {
-  carryQueuedMessages,
-  type QueuedMessage,
-  queuedCarryText,
-  queuedMessagesFrom,
-} from "./HandoffMoves.ts";
+import { carryQueuedMessages, type QueuedMessage, queuedMessagesFrom } from "./HandoffMoves.ts";
 
 const message = (id: string, text: string, attachments = 0): QueuedMessage => ({
   runId: id as RunId,
@@ -113,11 +108,4 @@ describe("carryQueuedMessages", () => {
       expect(text).toBe("Its queued message stays here; send it again on the other machine.");
     }),
   );
-});
-
-describe("queuedCarryText", () => {
-  it("says nothing without a queue", () => {
-    expect(queuedCarryText(0, 0)).toBe("");
-    expect(queuedCarryText(1, 1)).toBe("Its queued message went too.");
-  });
 });

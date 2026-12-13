@@ -1,4 +1,4 @@
-# Coding harnesses in SpecWithCode
+# Coding harnesses in Persi
 
 A harness runs the agent loop, executes tools and owns native conversation state. A model supplies responses. A vendor supplies that model. The configured account or endpoint determines billing. An adapter translates the harness protocol into the app's sessions, events, approvals and continuation operations.
 
@@ -6,21 +6,21 @@ For example, Claude through Copilot uses the Copilot harness and account. Claude
 
 ## Implemented integration paths
 
-| Harness                | Adapter path                                                | What must be verified on the destination machine                                            |
-| ---------------------- | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| Codex                  | Native app-server                                           | Configured executable, account, model and session access                                    |
-| Claude Code            | Agent SDK                                                   | Configured CLI/SDK environment and account or API billing                                   |
-| Copilot and Gemini CLI | ACP registry instances                                      | Exact agent command/registry identity, sign-in and advertised capabilities                  |
-| Grok                   | ACP                                                         | Compatible executable and account                                                           |
-| Cursor                 | Cursor SDK                                                  | Executable, account and compatible SDK                                                      |
-| OpenCode               | Native HTTP API and event stream, separate 1.x/2.x adapters | Local CLI or configured external server, detected API generation, connected model endpoints |
-| Pi                     | Native JSONL RPC plus the app's extension bridge            | Compatible CLI, successful RPC discovery, model endpoint access and extension support       |
+| Harness                     | Adapter path                                                | What must be verified on the destination machine                                            |
+| --------------------------- | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| Codex                       | Native app-server                                           | Configured executable, account, model and session access                                    |
+| Claude Code                 | Agent SDK                                                   | Configured CLI/SDK environment and account or API billing                                   |
+| Copilot and Gemini CLI      | ACP registry instances                                      | Exact agent command/registry identity, sign-in and advertised capabilities                  |
+| Grok Build (CLI)            | ACP                                                         | Compatible executable and account                                                           |
+| Grok Build (Cursor account) | Cursor SDK                                                  | Executable, account and compatible SDK                                                      |
+| OpenCode                    | Native HTTP API and event stream, separate 1.x/2.x adapters | Local CLI or configured external server, detected API generation, connected model endpoints |
+| Pi                          | Native JSONL RPC plus the app's extension bridge            | Compatible CLI, successful RPC discovery, model endpoint access and extension support       |
 
 An ACP registry entry advertises an integration candidate. It does not prove installation, authentication or support for every native feature. The app does not add DeepAgents or another Pi ACP entry merely because another product lists them.
 
 ## OpenCode
 
-OpenCode is both a standalone alternative workbench and an integration runtime. SpecWithCode adds its cross-harness project/session orchestration around the existing OpenCode agent. This is a difference in scope, not a claim that one is universally better.
+OpenCode is both a standalone alternative workbench and an integration runtime. Persi adds its cross-harness project/session orchestration around the existing OpenCode agent. This is a difference in scope, not a claim that one is universally better.
 
 The driver probes the configured server when a server URL is set, otherwise the configured executable. It selects the matching HTTP adapter for 1.x or 2.x. The existing 1.x integration requires at least `1.14.19`. Do not force an upgrade between major versions: their protocols and storage differ. Keep native session IDs for continuation.
 

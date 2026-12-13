@@ -72,14 +72,14 @@ function joinSshAskpassPath(
 }
 
 const ASKPASS_POSIX_SCRIPT = `#!/bin/sh
-# Invoked by ssh via SSH_ASKPASS when SpecWithCode re-runs ssh with a cached password
+# Invoked by ssh via SSH_ASKPASS when Persi re-runs ssh with a cached password
 # from the renderer's in-app prompt. We never expose a native dialog here - if
 # STUDIO_SSH_AUTH_SECRET is missing, that's a caller bug and we fail loudly.
 if [ "\${STUDIO_SSH_AUTH_SECRET+x}" = "x" ]; then
   printf "%s\\n" "$STUDIO_SSH_AUTH_SECRET"
   exit 0
 fi
-printf 'SpecWithCode ssh-askpass invoked without STUDIO_SSH_AUTH_SECRET.\\n' >&2
+printf 'Persi ssh-askpass invoked without STUDIO_SSH_AUTH_SECRET.\\n' >&2
 exit 1
 `;
 
@@ -87,7 +87,7 @@ const ASKPASS_WINDOWS_LAUNCHER_SCRIPT = `@echo off\r
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0ssh-askpass.ps1" %*\r
 `;
 
-const ASKPASS_WINDOWS_SCRIPT = `# Invoked by ssh via SSH_ASKPASS (through ssh-askpass.cmd) when SpecWithCode re-runs\r
+const ASKPASS_WINDOWS_SCRIPT = `# Invoked by ssh via SSH_ASKPASS (through ssh-askpass.cmd) when Persi re-runs\r
 # ssh with a cached password from the renderer's in-app prompt. We never expose\r
 # a native dialog here - if STUDIO_SSH_AUTH_SECRET is missing, that's a caller bug\r
 # and we fail loudly.\r
@@ -95,7 +95,7 @@ if ($null -ne $env:STUDIO_SSH_AUTH_SECRET) {\r
   [Console]::Out.WriteLine($env:STUDIO_SSH_AUTH_SECRET)\r
   exit 0\r
 }\r
-[Console]::Error.WriteLine("SpecWithCode ssh-askpass invoked without STUDIO_SSH_AUTH_SECRET.")\r
+[Console]::Error.WriteLine("Persi ssh-askpass invoked without STUDIO_SSH_AUTH_SECRET.")\r
 exit 1\r
 `;
 

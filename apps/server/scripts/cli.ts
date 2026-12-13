@@ -128,7 +128,7 @@ const buildCmd = Command.make(
           yield* fs.copyFile(mermaidSource, path.join(artifactLibsDir, "mermaid.min.js"));
           yield* Effect.log("[cli] Bundled offline artifact-libs/mermaid.min.js");
         }
-        // Pages name SpecWithCode's own libraries as specwithcode:<name>; publishing inlines them.
+        // Pages name Persi's own libraries as specwithcode:<name>; publishing inlines them.
         const ownLibsDir = path.join(clientTarget, "artifact-libs");
         yield* fs.makeDirectory(ownLibsDir, { recursive: true });
         // The deck's source parts and its font, joined into the one script pages name.

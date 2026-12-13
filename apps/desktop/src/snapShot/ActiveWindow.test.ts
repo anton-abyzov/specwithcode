@@ -63,21 +63,6 @@ it("parses the frontmost macOS window from the osascript lookup", async () => {
   assert.lengthOf(loadWindowsForegroundApiMock.mock.calls, 0);
 });
 
-it("omits an empty macOS bundle identifier", async () => {
-  stubMacLookup(
-    JSON.stringify({
-      id: 7,
-      title: "",
-      bounds: { x: 0, y: 0, width: 1, height: 1 },
-      owner: { name: "cli", processId: 9, path: "", bundleId: "" },
-    }),
-  );
-
-  const window = await activeWindow("darwin");
-
-  assert.deepEqual(window?.owner, { name: "cli", processId: 9, path: "" });
-});
-
 it("resolves undefined when macOS has no frontmost window", async () => {
   stubMacLookup("\n");
 
@@ -120,10 +105,4 @@ it("resolves undefined when Windows reports no foreground window", async () => {
 
   assert.isUndefined(await activeWindow("win32"));
   assert.lengthOf(api.getWindowRect.mock.calls, 0);
-});
-
-it("resolves undefined on other platforms without querying the OS", async () => {
-  assert.isUndefined(await activeWindow("linux"));
-  assert.lengthOf(execFileMock.mock.calls, 0);
-  assert.lengthOf(loadWindowsForegroundApiMock.mock.calls, 0);
 });

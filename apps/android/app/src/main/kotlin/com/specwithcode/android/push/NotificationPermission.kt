@@ -11,7 +11,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.edit
 
 /**
- * Asks once for Android 13's notification permission, after the person signed in to SpecWithCode
+ * Asks once for Android 13's notification permission, after the person signed in to Persi
  * Connect on live data: never on sample data, the welcome screen, or builds without push.
  * [onResult] runs after the answer so the token can be handed over or withdrawn.
  */

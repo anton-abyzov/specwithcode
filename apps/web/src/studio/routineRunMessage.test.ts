@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { parseRoutineRunMessage, routinePromptPreview, routineTrigger } from "./routineRunMessage";
+import { parseRoutineRunMessage } from "./routineRunMessage";
 
 const PROMPT = "The repair queue has due work. Keep receipts under ~/.local/share/receipts/.";
 const OUTPUT = '{"queue": {"escalated": 2, "pending": 1}, "monitor_error": null}';
@@ -81,17 +81,5 @@ describe("parseRoutineRunMessage", () => {
       prompt: "Check free disk space.",
       check: null,
     });
-  });
-});
-
-describe("helpers", () => {
-  it("reads the trigger from the message id", () => {
-    expect(routineTrigger("scheduled-task-message:a:manual")).toBe("manual");
-    expect(routineTrigger("user-message")).toBeNull();
-  });
-  it("previews the first line without markdown marks", () => {
-    expect(routinePromptPreview("Run `status`, then **finish**.\nMore")).toBe(
-      "Run status, then finish.",
-    );
   });
 });

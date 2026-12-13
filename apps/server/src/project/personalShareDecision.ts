@@ -1,5 +1,5 @@
 /**
- * The decisions two machines make about one Percy (1448 D-13 to D-15), pure
+ * The decisions two machines make about one Persi (1448 D-13 to D-15), pure
  * so both sides of a pair reach them from the same facts and every branch is
  * tested. `LinkedPeerSync`, the `personal-share` peer path and the reconciler
  * call these; nothing here reads or writes anything.
@@ -19,7 +19,7 @@ import type { StudioFleetWorkers } from "@specweave-studio/contracts/studioFleet
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 
-/** Why a machine does not share Percy with a peer; the only thing a refused peer learns. */
+/** Why a machine does not share Persi with a peer; the only thing a refused peer learns. */
 export type PersonalShareRefusalReason =
   | "switch_off"
   | "not_confirmed"
@@ -32,7 +32,7 @@ export type PersonalShareRefusalReason =
 export type ShareGrantKind = "own" | "legacy" | "team" | "none";
 
 /**
- * The one grant rule for Percy: an `own` grant (the owner's, from a machine
+ * The one grant rule for Persi: an `own` grant (the owner's, from a machine
  * that manages this one) that is not legacy and not revoked. A legacy grant
  * can compute as `own`, so the legacy check is part of it.
  */
@@ -84,7 +84,7 @@ export interface ShareGrantFacts {
 
 /**
  * Whether a worker grant this machine holds on the peer counts toward
- * sharing Percy with it (D-13), read from `FleetWorkerGrants.status`.
+ * sharing Persi with it (D-13), read from `FleetWorkerGrants.status`.
  *
  * The kind of a held grant is the peer's to decide (`grantKindOf`: `own`
  * only while the holder manages the peer and the peer's owner did not mark
@@ -98,7 +98,7 @@ export interface ShareGrantFacts {
  * marking the holder another person's, only the peer sees; it refuses then.
  *
  * The owner's own tick widens it (decided November 26, 2026): a grant this
- * machine holds on a peer the owner confirmed for Percy here counts while it
+ * machine holds on a peer the owner confirmed for Persi here counts while it
  * is still in date, even when this machine cannot renew it (a grant minted
  * over Connect from the other machine's side, say). The peer still checks the
  * grant on every call and refuses one it does not hold as its owner's
@@ -351,12 +351,12 @@ export const decideShareStep = (self: ShareSeatView, peer: ShareSeatView): Share
   return { kind: "join", startIgnored };
 };
 
-/** The default name of the one Percy when the seats' names differ and the owner gave none. */
-export const DEFAULT_SHARED_PERCY_NAME = "Percy";
+/** The default name of the one Persi when the seats' names differ and the owner gave none. */
+export const DEFAULT_SHARED_PERCY_NAME = "Persi";
 
 /**
  * The link's name, from the starter (D-15): the name on its switch, else its
- * assistant's name when the other seat's is the same, else "Percy".
+ * assistant's name when the other seat's is the same, else "Persi".
  */
 export const sharedLinkName = (
   starter: { readonly name: string | undefined; readonly assistantName: string },
@@ -373,11 +373,11 @@ export const sharedLinkName = (
 export const waitDetailText = (detail: ShareWaitDetail, startIgnored: boolean): string => {
   const base = {
     no_starter:
-      "Neither machine starts the link. Choose the machine Percy starts from: run `specwithcode percy on --start` there.",
-    peer_joins: "Waiting for the other machine to join this machine's Percy.",
+      "Neither machine starts the link. Choose the machine Persi starts from: run `specwithcode percy on --start` there.",
+    peer_joins: "Waiting for the other machine to join this machine's Persi.",
     peer_admits: "Waiting for the other machine to list this one; it does so on its next sync.",
     two_links:
-      "Two separate links of your Percy exist. Turn Percy off and on again on the machine with fewer members to join them.",
+      "Two separate links of your Persi exist. Turn Persi off and on again on the machine with fewer members to join them.",
   }[detail];
   return startIgnored
     ? `${base} Both machines were set to start the link; this machine's setting was ignored.`

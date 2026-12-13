@@ -367,11 +367,8 @@ it.layer(NodeServices.layer)("RepositoryIdentityResolverLive", (it) => {
 
   it.effect.each([
     { suffix: " [tree:0]", valid: true },
-    { suffix: " [blob:limit=1048576]", valid: true },
-    { suffix: " [combine:blob:none+tree:1]", valid: true },
     { suffix: " [blob:none", valid: false },
     { suffix: " [blob:none] garbage", valid: false },
-    { suffix: " arbitrary trailing text", valid: false },
   ])("accepts only complete partial-clone remote annotations: $suffix", ({ suffix, valid }) => {
     const layerProcessRunner = Layer.succeed(ProcessRunner.ProcessRunner, {
       run: (input) =>

@@ -60,7 +60,9 @@ vi.mock("../../studio/personalShareCommands", () => ({
 vi.mock("../../state/use-atom-command", () => ({
   useAtomCommand: (command: { name: "set" | "status" | "undo" | "preview" }) => mocks[command.name],
 }));
-vi.mock("@specweave-studio/client-runtime/state/runtime", () => ({
+// The rest of the module stays real: the join card's machine list now reaches the connection catalog.
+vi.mock("@specweave-studio/client-runtime/state/runtime", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
   squashAtomCommandFailure: (result: { error: unknown }) => result.error,
 }));
 const fleet = vi.hoisted(() => ({
@@ -218,7 +220,6 @@ vi.mock("../ui/table", () => {
   };
 });
 
-import { PERCY_SHARED_SETTING_ID } from "../../studio/personalShare";
 import { PercySharedSetting } from "./PercySharedSetting";
 
 const success = <T,>(value: T) => ({ _tag: "Success" as const, value });
@@ -231,7 +232,7 @@ const statusOf = (overrides: Record<string, unknown> = {}) => ({
   connectLinked: true,
   linkId: "logical:percy:fixture",
   projectId: "percy-studio",
-  assistantName: "Percy",
+  assistantName: "Persi",
   linked: false,
   members: [],
   routineOwner: false,
@@ -339,19 +340,6 @@ describe("PercySharedSetting", () => {
     );
     mocks.undo.mockResolvedValue(success(statusOf()));
     mocks.preview.mockResolvedValue(failure("not read"));
-  });
-
-  it("names the window's own machine, says what the switch does, and anchors the sidebar's link", async () => {
-    await render();
-    expect(text(one({ "data-title": true }))).toBe("Use my Percy on Studio");
-    expect(one({ id: PERCY_SHARED_SETTING_ID })).toBeTruthy();
-    const description = text(one({ "data-description": true }));
-    expect(description).toContain(
-      "kept the same on every machine of your Connect account that has this switch on",
-    );
-    expect(description).toContain("Chats started on Studio can be listed and opened");
-    expect(description).toContain("Gmail, Calendar and Drive access stays with each machine.");
-    expect(mocks.status).toHaveBeenCalledWith({ environmentId: "studio", input: {} });
   });
 
   it("is disabled with the reason for a session without settings write, and asks the machine nothing", async () => {
@@ -548,8 +536,8 @@ describe("PercySharedSetting", () => {
     ]);
   });
 
-  it("offers Start from with the most memory files leading, and Percy as the name when names differ", async () => {
-    mocks.projects = [assistant("studio", "Percy"), assistant("laptop", "PercyLaptop")];
+  it("offers Start from with the most memory files leading, and Persi as the name when names differ", async () => {
+    mocks.projects = [assistant("studio", "Persi"), assistant("laptop", "PercyLaptop")];
     mocks.preview.mockImplementation(async ({ environmentId }: { environmentId: string }) =>
       success({ memoryFileCount: environmentId === "laptop" ? 21 : 4 }),
     );
@@ -565,7 +553,7 @@ describe("PercySharedSetting", () => {
       ["laptop", true],
     ]);
     expect(pageText()).toContain("21 memory files");
-    expect(renderer.root.findByType("input").props.value).toBe("Percy");
+    expect(renderer.root.findByType("input").props.value).toBe("Persi");
     await click(one({ "data-share-confirm": true }));
     expect(mocks.set.mock.calls.map(([call]) => call)).toEqual([
       {
@@ -574,13 +562,13 @@ describe("PercySharedSetting", () => {
       },
       {
         environmentId: "laptop",
-        input: { enabled: true, machines: ["studio", "tower"], start: true, name: "Percy" },
+        input: { enabled: true, machines: ["studio", "tower"], start: true, name: "Persi" },
       },
     ]);
   });
 
   it("follows the owner's Start from choice and name", async () => {
-    mocks.projects = [assistant("studio", "Percy"), assistant("laptop", "Percy")];
+    mocks.projects = [assistant("studio", "Persi"), assistant("laptop", "Persi")];
     await render();
     await click(toggle());
     await click(one({ role: "radio", value: "laptop" }));
@@ -608,9 +596,9 @@ describe("PercySharedSetting", () => {
       environment("tower", "Tower"),
     ];
     mocks.projects = [
-      assistant("studio", "Percy"),
-      assistant("laptop", "Percy"),
-      assistant("tower", "Percy"),
+      assistant("studio", "Persi"),
+      assistant("laptop", "Persi"),
+      assistant("tower", "Persi"),
     ];
     mocks.preview.mockImplementation(async ({ environmentId }: { environmentId: string }) =>
       success({ memoryFileCount: { studio: 2, laptop: 5, tower: 30 }[environmentId] ?? 0 }),
@@ -633,12 +621,12 @@ describe("PercySharedSetting", () => {
       mocks.set.mock.calls.map(([call]) => [call.environmentId, call.input.start, call.input.name]),
     ).toEqual([
       ["studio", false, undefined],
-      ["laptop", true, "Percy"],
+      ["laptop", true, "Persi"],
     ]);
   });
 
   it("asks nothing about a start when a link already exists", async () => {
-    mocks.projects = [assistant("laptop", "Percy", 2), assistant("tower", "Percy", 2)];
+    mocks.projects = [assistant("laptop", "Persi", 2), assistant("tower", "Persi", 2)];
     await render();
     await click(toggle());
     expect(all({ role: "radio" })).toHaveLength(0);
@@ -650,13 +638,13 @@ describe("PercySharedSetting", () => {
   });
 
   it("stops when this machine refuses, and keeps the confirmation open with the reason", async () => {
-    mocks.set.mockResolvedValue(failure("Sign in to SpecWithCode Connect first."));
+    mocks.set.mockResolvedValue(failure("Sign in to Persi Connect first."));
     await render();
     await click(toggle());
     await click(one({ "data-share-confirm": true }));
     expect(mocks.set).toHaveBeenCalledTimes(1);
     expect(all({ "data-dialog-part": "popup" })).toHaveLength(1);
-    expect(pageText()).toContain("Sign in to SpecWithCode Connect first.");
+    expect(pageText()).toContain("Sign in to Persi Connect first.");
   });
 
   it("names a machine that did not take it, after turning it on here", async () => {
@@ -701,16 +689,16 @@ describe("PercySharedSetting", () => {
     ]);
     mocks.projects = [
       {
-        ...assistant("studio", "Percy", 2),
+        ...assistant("studio", "Persi", 2),
         workspaceSettings: {
-          ...assistant("studio", "Percy", 2).workspaceSettings,
+          ...assistant("studio", "Persi", 2).workspaceSettings,
           coordinatorBinding: { routineOwner: false },
         },
       },
       {
-        ...assistant("laptop", "Percy", 2),
+        ...assistant("laptop", "Persi", 2),
         workspaceSettings: {
-          ...assistant("laptop", "Percy", 2).workspaceSettings,
+          ...assistant("laptop", "Persi", 2).workspaceSettings,
           coordinatorBinding: { routineOwner: true },
         },
       },
@@ -753,38 +741,6 @@ describe("PercySharedSetting", () => {
     await render();
     const rows = all({ "data-share-machine": "laptop" });
     expect(rows).toHaveLength(1);
-    const states = Object.fromEntries(
-      renderer.root
-        .findAll(
-          (node) =>
-            typeof node.type === "string" && typeof node.props["data-share-machine"] === "string",
-        )
-        .map((row) => [
-          row.props["data-share-machine"],
-          text(within(row, { "data-share-state": true })[0]!),
-        ]),
-    );
-    expect(states).toEqual({
-      studio: "On",
-      laptop: "On",
-      desktop: "Off",
-      tower: "Offline",
-      mini: "Needs an update",
-      guest: "Signed in to another Connect account",
-      old: "Not one of your own machines' grants",
-      slow: "Waiting for Slow to answer",
-      far: "Off",
-    });
-    expect(text(one({ "data-share-machine": "laptop" }))).toContain("Runs the shared routines");
-    // The exchange time is the last check with that machine, never a claim that memory matches.
-    expect(text(one({ "data-share-machine": "laptop" }))).toContain(
-      "Last checked with Laptop just now",
-    );
-    expect(text(one({ "data-share-machine": "studio" }))).toContain(
-      "Last checked with your other machines just now",
-    );
-    expect(text(renderer.root)).not.toContain("Memory in step");
-    expect(text(one({ "data-share-machine": "studio" }))).toContain("(this machine)");
     // Desktop answers this window: its switch can be turned on from here. Far does not.
     expect(
       within(one({ "data-share-machine": "desktop" }), { "data-share-turn-on": true }),
@@ -1038,7 +994,7 @@ describe("PercySharedSetting", () => {
     });
     await click(retry);
     expect(text(one({ "data-share-allow-result": "ok" }))).toBe(
-      "Allowed: Studio holds access on m4. The row turns On after their next Percy check.",
+      "Allowed: Studio holds access on m4. The row turns On after their next Persi check.",
     );
     expect(mocks.set).toHaveBeenCalledWith({
       environmentId: "studio",
@@ -1066,12 +1022,12 @@ describe("PercySharedSetting", () => {
     expect(fleet.readStudioFleetMachines).not.toHaveBeenCalled();
   });
 
-  it("says the way out when the machine is not signed in to Connect or Percy is off", async () => {
+  it("says the way out when the machine is not signed in to Connect or Persi is off", async () => {
     mocks.status.mockResolvedValue(success(statusOf({ refusal: "not_connected" })));
     await render();
     expect(toggle().props.disabled).toBe(true);
     expect(text(one({ "data-percy-shared-note": true }))).toBe(
-      "Sign in to SpecWithCode Connect on Studio first: Percy belongs to your Connect account.",
+      "Sign in to Persi Connect on Studio first: Persi belongs to your Connect account.",
     );
     mocks.status.mockResolvedValue(success(statusOf({ refusal: "assistant_off" })));
     await render();

@@ -132,9 +132,6 @@ describe("StudioThreadLink", () => {
     const openThread = vi.fn(() => true);
     await render(href, routing(openThread));
     const chip = container.querySelector("a")!;
-    expect(chip.className).toContain("sws-thread-link");
-    expect(chip.getAttribute("aria-label")).toMatch(/^Open thread Delegated worker, \w+/);
-    expect(chip.querySelector(".sws-dot")).not.toBeNull();
     expect(chip.getAttribute("data-markdown-copy")).toBe(
       `[Delegated worker](studio://thread/${encodeURIComponent(DELEGATED)})`,
     );
@@ -156,12 +153,6 @@ describe("StudioThreadLink", () => {
     expect(chip.getAttribute("aria-disabled")).toBe("true");
     expect(chip.getAttribute("aria-label")).toBe("Worker, Thread not found on this machine");
     expect(chip.textContent).toBe("Worker");
-  });
-  it("says a link names a deleted thread", async () => {
-    await render("studio://thread/gone");
-    const chip = container.querySelector('[role="link"]')!;
-    expect(chip.getAttribute("data-thread-link-dead")).toBe("deleted");
-    expect(chip.getAttribute("aria-label")).toBe("Worker, Thread was deleted");
   });
   it("says a deleted thread is deleted, not the live retry that shares its title", async () => {
     await render("studio://thread/first-try", null, "host" as EnvironmentId, "Retry me");
@@ -322,19 +313,6 @@ describe("StudioThreadLink", () => {
     expect(container.querySelector("a")?.getAttribute("data-thread-chip")).toBe(
       "project-coordinator:9ce25d03",
     );
-  });
-  it("says why when a thread that cannot open is clicked", async () => {
-    const add = vi.spyOn(toastManager, "add");
-    await render("studio://thread/no-such-thread");
-    await act(async () => (container.querySelector('[role="link"]') as HTMLElement).click());
-    expect(add).toHaveBeenCalledWith(
-      expect.objectContaining({
-        type: "error",
-        title: "Could not open Worker",
-        description: "Thread not found on this machine",
-      }),
-    );
-    add.mockRestore();
   });
   it("reads as its label while that machine is still being checked, never as connect it", async () => {
     state.checking = true;

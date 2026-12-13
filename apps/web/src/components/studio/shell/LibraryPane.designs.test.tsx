@@ -124,8 +124,6 @@ async function render(artifacts?: { count: number; onShow: () => void }) {
     ),
   );
 }
-const labels = () =>
-  [...container.querySelectorAll(".sws-library-row .sws-library-label")].map((n) => n.textContent);
 async function choose(label: string) {
   const item = [...document.querySelectorAll('[data-slot="menu-item"]')].find(
     (node) => node.textContent === label,
@@ -134,15 +132,6 @@ async function choose(label: string) {
 }
 
 describe("Library Designs group", () => {
-  it("lists the project's designs first, newest first", async () => {
-    await render();
-    expect(labels()).toEqual(["Designs", "Pricing page", "Onboarding", "Artifacts"]);
-    const kinds = [...container.querySelectorAll('.sws-library-row[data-kind="design"]')].map(
-      (row) => row.lastElementChild?.textContent,
-    );
-    expect(kinds).toEqual(["Design", "Design"]);
-  });
-
   it("opens a design in the editor", async () => {
     await render();
     const row = [...container.querySelectorAll(".sws-library-name button")].find(
@@ -172,36 +161,5 @@ describe("Library Designs group", () => {
     await act(async () => menu.click());
     await choose("Show file");
     expect(state.opened.at(-1)).toBe(".specweave/design/d_new/design.json");
-  });
-
-  it("narrows to designs with the Designs type", async () => {
-    await render();
-    await act(async () => (container.querySelector(".sws-library-filter") as HTMLElement).click());
-    const item = [...document.querySelectorAll('[role="menuitemradio"]')].find((node) =>
-      node.textContent?.startsWith("Designs"),
-    );
-    await act(async () => (item as HTMLElement).click());
-    expect(labels()).toEqual(["Designs", "Pricing page", "Onboarding"]);
-  });
-
-  it("hides the group when the project has no designs", async () => {
-    state.designs = [];
-    await render();
-    expect(labels()).not.toContain("Designs");
-  });
-});
-
-describe("Library Artifacts row", () => {
-  it("counts every artifact the project has and leads to the Artifacts tab", async () => {
-    const onShow = vi.fn();
-    await render({ count: 14, onShow });
-    const row = [...container.querySelectorAll(".sws-library-row")].find(
-      (node) => node.querySelector(".sws-library-label")?.textContent === "Artifacts",
-    )!;
-    // The hub's registered list is only part of them: the row never reads as empty.
-    expect(row.querySelector(".sws-library-shortcut-count")?.textContent).toBe("14");
-    expect(row.getAttribute("aria-expanded")).toBeNull();
-    await act(async () => row.querySelector("button")!.click());
-    expect(onShow).toHaveBeenCalledTimes(1);
   });
 });

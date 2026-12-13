@@ -135,3 +135,33 @@ describe("new thread on an existing branch", () => {
     },
   );
 });
+
+describe("project without a folder", () => {
+  it("starts locally and never asks the server to prepare a worktree", () => {
+    const input = buildProjectThreadStartTurnInput({
+      projectId: ProjectId.make("folderless"),
+      projectCwd: null,
+      threadId: "folderless-thread",
+      commandId: "command",
+      messageId: "message",
+      createdAt: "2026-12-05T00:00:00Z",
+      text: "Plan the launch",
+      uploadedAttachments: [],
+      modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.6-sol" },
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      workspaceMode: "worktree",
+      branch: null,
+      worktreePath: null,
+      startFromOrigin: false,
+      worktreeBranchName: "unused",
+    });
+
+    expect(input.bootstrap.createThread).toMatchObject({
+      projectId: "folderless",
+      worktreePath: null,
+    });
+    expect(input.bootstrap).not.toHaveProperty("prepareWorktree");
+    expect(input.bootstrap).not.toHaveProperty("runSetupScript");
+  });
+});

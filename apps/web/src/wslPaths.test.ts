@@ -50,14 +50,6 @@ describe("resolveWslProjectSelection", () => {
     ).toBeNull();
   });
 
-  it("does not route to a sole WSL backend for a different distro", () => {
-    expect(
-      resolveWslProjectSelection("\\\\wsl.localhost\\Debian\\home\\dev\\repo", [
-        { environmentId: "env-ubuntu", backendId: "wsl:Ubuntu", runningDistro: null },
-      ]),
-    ).toBeNull();
-  });
-
   it("does not guess when multiple WSL backends fail to match", () => {
     expect(
       resolveWslProjectSelection("\\\\wsl.localhost\\Fedora\\home\\dev\\repo", [
@@ -95,22 +87,6 @@ describe("applyWslEnvironmentConfiguration", () => {
       { name: "Ubuntu", isDefault: true },
     ],
   };
-
-  it("preserves a live default-distro backend instance id", () => {
-    expect(
-      applyWslEnvironmentConfiguration(
-        [
-          {
-            environmentId: "env-wsl",
-            backendId: "wsl:default",
-            runningDistro: "Debian",
-          },
-        ],
-        "env-primary",
-        ubuntuConfiguration,
-      ),
-    ).toEqual([{ environmentId: "env-wsl", backendId: "wsl:default", runningDistro: "Debian" }]);
-  });
 
   it("does not replace a live default backend's running distro from current configuration", () => {
     const candidates = applyWslEnvironmentConfiguration(

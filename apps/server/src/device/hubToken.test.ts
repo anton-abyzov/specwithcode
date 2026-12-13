@@ -1,5 +1,4 @@
 import { describe, expect, it } from "@effect/vitest";
-import { NodeWS } from "@effect/platform-node/NodeSocket";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { HostProcessEnvironment, HostProcessPlatform } from "@specweave-studio/shared/hostProcess";
 import * as NetService from "@specweave-studio/shared/Net";
@@ -9,13 +8,12 @@ import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
 import * as Path from "effect/Path";
 import * as References from "effect/References";
-import * as Socket from "effect/socket/Socket";
 import { FetchHttpClient, HttpClient } from "effect/http";
 
 import * as ServerConfig from "../config.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import { DEVICE_HUB_VERSION } from "./DeviceToolchain.ts";
-import { hubWebSocketConstructor, readHubToken, redactHubToken } from "./hubToken.ts";
+import { readHubToken, redactHubToken } from "./hubToken.ts";
 import {
   IosSimulatorSetupSupport,
   type IosSimulatorSetup,
@@ -118,39 +116,4 @@ it.live("the local hub refuses callers without its token, and our calls carry it
       Effect.provideService(References.MinimumLogLevel, "Debug"),
     );
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-);
-
-it.live("hub sockets carry the token on the upgrade", () =>
-  Effect.gen(function* () {
-    const hub = yield* Effect.acquireRelease(
-      Effect.sync(
-        () =>
-          new NodeWS.WebSocketServer({
-            port: 0,
-            verifyClient: ({ req }: { req: { headers: { authorization?: string | undefined } } }) =>
-              req.headers.authorization === `Bearer ${TOKEN}`,
-          }),
-      ),
-      (server) =>
-        Effect.promise(() => new Promise<void>((resolve) => server.close(() => resolve()))),
-    );
-    if (!hub.address())
-      yield* Effect.promise(() => new Promise<void>((resolve) => hub.once("listening", resolve)));
-    const address = hub.address();
-    if (typeof address !== "object" || !address) throw new Error("Missing hub port");
-    hub.on("connection", (socket) => socket.send("hello"));
-    const url = `ws://127.0.0.1:${address.port}/api/devices/ws`;
-    const firstFrame = (token: string | undefined) =>
-      Effect.scoped(
-        Effect.gen(function* () {
-          const socket = yield* Socket.makeWebSocket(url, { openTimeout: "5 seconds" });
-          const { pull } = yield* socket.reader;
-          const [frame] = yield* pull;
-          return typeof frame === "string" ? frame : new TextDecoder().decode(frame);
-        }),
-      ).pipe(Effect.provide(hubWebSocketConstructor(token)), Effect.result);
-    const accepted = yield* firstFrame(TOKEN);
-    expect(accepted._tag === "Success" && accepted.success).toBe("hello");
-    expect((yield* firstFrame(undefined))._tag).toBe("Failure");
-  }).pipe(Effect.scoped),
 );

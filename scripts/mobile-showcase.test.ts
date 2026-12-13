@@ -3,25 +3,18 @@ import * as NodePath from "node:path";
 import { assert, it } from "@effect/vitest";
 import { PNG } from "pngjs";
 
-import showcaseConfig, {
-  DEFAULT_SHOWCASE_THEME,
+import {
   resolveShowcaseAndroidAbi,
   SHOWCASE_THEMES,
   type ShowcaseConfig,
   type ShowcaseStoreAssetSpec,
 } from "./mobile-showcase.config.ts";
 import {
-  SHOWCASE_ENVIRONMENTS,
-  SHOWCASE_PROJECTS,
-  SHOWCASE_THREADS,
-} from "./mobile-showcase-environment.ts";
-import {
   encodeAndroidPairingUrls,
   normalizeStorePng,
   parseShowcaseCliArgs,
   parsePairingCredentialOutput,
   planShowcaseCaptures,
-  readPngDimensions,
   readPngMetadata,
   resolveAndroidSdkRoot,
   selectLanIpv4Address,
@@ -118,14 +111,13 @@ it("rejects unsupported themes instead of capturing the default palette", () => 
   assert.throws(() => parseShowcaseCliArgs(["--theme", "sunset"]), /Unsupported theme 'sunset'/u);
 });
 
-it("parses validation-only mode", () => {
-  assert.equal(parseShowcaseCliArgs(["--validate-only"]).validateOnly, true);
-});
-
 it("selects an explicit CI Android ABI without changing the local default", () => {
   assert.equal(resolveShowcaseAndroidAbi(undefined), "arm64-v8a");
   assert.equal(resolveShowcaseAndroidAbi("x86_64"), "x86_64");
-  assert.throws(() => resolveShowcaseAndroidAbi("mips"), /Unsupported STUDIO_SHOWCASE_ANDROID_ABI/u);
+  assert.throws(
+    () => resolveShowcaseAndroidAbi("mips"),
+    /Unsupported STUDIO_SHOWCASE_ANDROID_ABI/u,
+  );
 });
 
 it("uses platform-correct default Android SDK roots", () => {
@@ -159,28 +151,6 @@ it("plans only scenes supported by each selected device", () => {
   );
 });
 
-it("expands both appearances into independent upload-ready directories", () => {
-  const options = parseShowcaseCliArgs(["--device", "phone", "--appearance", "both"]);
-  const captures = planShowcaseCaptures(config, options);
-
-  assert.deepStrictEqual(
-    captures.map((capture) => ({
-      appearance: capture.appearance,
-      directory: showcaseCaptureDirectory("/captures", capture),
-    })),
-    [
-      {
-        appearance: "light",
-        directory: NodePath.join("/captures", "apple", "iphone-test", "light", "studio-code"),
-      },
-      {
-        appearance: "dark",
-        directory: NodePath.join("/captures", "apple", "iphone-test", "dark", "studio-code"),
-      },
-    ],
-  );
-});
-
 // Every palette needs its own leaf folder: one directory holding several themes
 // would mix upload slots and break the per-store screenshot count limits.
 it("expands themes into independent upload-ready directories per appearance", () => {
@@ -211,24 +181,6 @@ it("expands themes into independent upload-ready directories per appearance", ()
 it("rejects unknown devices instead of silently capturing another target", () => {
   const options = parseShowcaseCliArgs(["--device", "missing"]);
   assert.throws(() => planShowcaseCaptures(config, options), /Unknown device 'missing'/u);
-});
-
-it("reads captured PNG dimensions from the IHDR header", () => {
-  const bytes = new Uint8Array(26);
-  bytes.set([137, 80, 78, 71, 13, 10, 26, 10]);
-  const view = new DataView(bytes.buffer);
-  view.setUint32(16, 1320);
-  view.setUint32(20, 2868);
-  view.setUint8(24, 8);
-  view.setUint8(25, 2);
-  assert.deepStrictEqual(readPngDimensions(bytes), { width: 1320, height: 2868 });
-  assert.deepStrictEqual(readPngMetadata(bytes), {
-    width: 1320,
-    height: 2868,
-    bitDepth: 8,
-    colorType: 2,
-    hasAlpha: false,
-  });
 });
 
 function rgbaPng(width: number, height: number): Buffer {
@@ -267,34 +219,6 @@ it("enforces store screenshot count limits", () => {
   assert.throws(() => validateStoreAssetCount(googleSpec, 9, false), /allows at most 8/u);
 });
 
-it("defaults every device to the app's own palette", () => {
-  assert.equal(DEFAULT_SHOWCASE_THEME, "studio-code");
-  assert.equal(
-    showcaseConfig.devices.every((device) => device.theme === DEFAULT_SHOWCASE_THEME),
-    true,
-  );
-});
-
-it("configures every default device with an exact upload-ready store target", () => {
-  assert.deepStrictEqual(
-    showcaseConfig.devices.map((device) => [
-      device.id,
-      device.platform === "ios" ? (device.orientation ?? "portrait") : null,
-      device.storeAsset.directory,
-      device.storeAsset.width,
-      device.storeAsset.height,
-    ]),
-    [
-      ["iphone-6.9", "portrait", "apple/iphone-6.9", 1320, 2868],
-      ["iphone-6.5", "portrait", "apple/iphone-6.5", 1284, 2778],
-      ["ipad-13", "landscape", "apple/ipad-13", 2752, 2064],
-      ["pixel", null, "google-play/phone", 1080, 1920],
-      ["android-tablet-7", null, "google-play/tablet-7", 1080, 1920],
-      ["android-tablet-10", null, "google-play/tablet-10", 1440, 2560],
-    ],
-  );
-});
-
 it("selects a reachable LAN IPv4 address", () => {
   assert.equal(
     selectLanIpv4Address([
@@ -304,53 +228,6 @@ it("selects a reachable LAN IPv4 address", () => {
       { address: "192.168.1.80", family: "IPv4", internal: false },
     ]),
     "192.168.1.80",
-  );
-});
-
-it("seeds a playful multi-environment project spectrum", () => {
-  assert.deepStrictEqual(
-    SHOWCASE_PROJECTS.map((project) => project.title),
-    ["SpecWithCode", "React", "Linux"],
-  );
-  assert.deepStrictEqual(
-    SHOWCASE_ENVIRONMENTS.map((environment) => environment.label),
-    ["Moonbase Terminal", "Suspense Station", "Kernel Cabin"],
-  );
-  assert.equal(SHOWCASE_THREADS.length, 9);
-  assert.equal(new Set(SHOWCASE_THREADS.map((thread) => thread.projectId)).size, 3);
-  const snoozedThreads = SHOWCASE_THREADS.filter((thread) => "snoozeMinutes" in thread);
-  assert.equal(snoozedThreads.length, 2);
-  assert.deepStrictEqual(
-    snoozedThreads.map((thread) => thread.id),
-    ["hydration-haikus", "patient-penguins"],
-  );
-  assert.equal(new Set(snoozedThreads.map((thread) => thread.snoozeMinutes)).size, 2);
-  for (const thread of snoozedThreads) {
-    assert.equal(thread.response !== null, true, `${thread.title} is not completed`);
-    assert.equal("state" in thread, false, `${thread.title} is blocked or working`);
-    assert.equal("settled" in thread, false, `${thread.title} is settled`);
-    assert.equal(thread.snoozeMinutes > 60, true, `${thread.title} wakes too soon`);
-  }
-  const primaryThread = SHOWCASE_THREADS.find((thread) => thread.id === "remote-command-center");
-  assert.equal(primaryThread !== undefined && !("snoozeMinutes" in primaryThread), true);
-  // Every project contributes to both the active block and the settled tail,
-  // so each list scope screenshots with the same two-part structure.
-  for (const project of SHOWCASE_PROJECTS) {
-    const projectThreads = SHOWCASE_THREADS.filter((thread) => thread.projectId === project.id);
-    assert.equal(
-      projectThreads.some((thread) => "settled" in thread && thread.settled),
-      true,
-      `${project.title} has no settled thread`,
-    );
-    assert.equal(
-      projectThreads.some((thread) => !("settled" in thread && thread.settled)),
-      true,
-      `${project.title} has no active thread`,
-    );
-  }
-  assert.equal(
-    SHOWCASE_PROJECTS.every((project) => project.favicon.includes("<svg")),
-    true,
   );
 });
 

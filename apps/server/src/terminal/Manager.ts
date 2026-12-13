@@ -99,7 +99,11 @@ import {
   recoverElevatedRun,
 } from "./elevatedRun.ts";
 import * as PtyAdapter from "./PtyAdapter.ts";
-import { windowsPowerShellPath, windowsSystem32Path } from "../process/windowsSystemTools.ts";
+import {
+  windowsPowerShellPath,
+  windowsPwshPath,
+  windowsSystem32Path,
+} from "../process/windowsSystemTools.ts";
 
 export {
   TerminalCwdError,
@@ -602,7 +606,7 @@ function enqueueProcessEvent(
 
 function defaultShellResolver(platform: NodeJS.Platform, env: NodeJS.ProcessEnv): string {
   if (platform === "win32") {
-    return "pwsh.exe";
+    return windowsPwshPath(env);
   }
   // A service started by launchd has no SHELL; the account's login shell
   // (zsh on macOS) is what the user's own terminal would open.
@@ -669,12 +673,6 @@ export function shellCandidateArgs(
   return [...(candidate.args ?? []), "-c", command];
 }
 
-/** A value only when it is a full drive path; a bare or relative one is read from the working folder. */
-function windowsDrivePath(value: string | undefined): string | null {
-  const trimmed = value?.trim() ?? "";
-  return /^[A-Za-z]:[\\/]/u.test(trimmed) ? trimmed : null;
-}
-
 function windowsCmdPath(env: NodeJS.ProcessEnv): string {
   return windowsSystem32Path("cmd.exe", env);
 }
@@ -709,12 +707,12 @@ function resolveShellCandidates(
 
   if (platform === "win32") {
     // PowerShell and cmd only from System32: a bare name is looked up in the
-    // terminal's folder first. pwsh lives outside System32 and comes from PATH.
+    // terminal's folder first. pwsh comes from its fixed install folder, and
+    // ComSpec is not trusted: the System32 cmd is the only cmd.
     return uniqueShellCandidates([
       requested,
-      shellCandidateFromCommand("pwsh.exe", platform),
+      shellCandidateFromCommand(windowsPwshPath(env), platform),
       shellCandidateFromCommand(windowsPowerShellPath(env), platform),
-      shellCandidateFromCommand(windowsDrivePath(env.ComSpec), platform),
       shellCandidateFromCommand(windowsCmdPath(env), platform),
     ]);
   }

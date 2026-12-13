@@ -295,20 +295,4 @@ describe("Gemini CLI on Vertex AI", () => {
     });
     expect(isPerTokenProvider(cursorKey)).toBe(false);
   });
-
-  it("is skipped by the any-ready step while the API-billed default takes the thread home", () => {
-    const stop = (over = {}) =>
-      resolveProviderFallback({
-        providers: [claudeApi, copilotManaged, vertex as ServerProvider],
-        currentInstanceId: copilotManaged.instanceId,
-        currentModel: "claude-opus-5.5",
-        rule: { ...rule, defaultModelSelection: null },
-        nowMs: now,
-        anyReady: true,
-        limitedInstanceIds: new Set([copilotManaged.instanceId]),
-        ...over,
-      });
-    expect(stop()).toBeNull();
-    expect(stop({ rule })).toEqual(home);
-  });
 });

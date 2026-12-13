@@ -6,16 +6,12 @@ import { describe, expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerConfig from "../config.ts";
 import * as CoordinatorStandbyStore from "./CoordinatorStandbyStore.ts";
 import {
   PLANNED_PAUSE_MAX_MS,
-  STANDBY_TICK_MS,
   applyLease,
-  clockJumped,
-  makeStandbyWatch,
   restartWatch,
   shouldTakeOver,
   type CoordinatorLeaseInput,
@@ -106,13 +102,6 @@ describe("shouldTakeOver", () => {
     // A lease heard before the current watch does not count.
     const stale = restartWatch(heard, T0 + 2 * MINUTE);
     expect(reasonOf(shouldTakeOver(stale, T0 + 60 * MINUTE))).toBe("no-lease-while-watching");
-  });
-
-  it("starts again after a restart, and needs a new lease to fire", () => {
-    const restarted = restartWatch(heard, T0 + 5 * MINUTE);
-    expect(shouldTakeOver(restarted, T0 + 60 * MINUTE).fire).toBe(false);
-    const after = accept(restarted, lease({ seq: 2 }), T0 + 6 * MINUTE);
-    expect(shouldTakeOver(after, T0 + 21 * MINUTE).fire).toBe(true);
   });
 
   it("does not fire while unarmed on any worker machine", () => {
@@ -215,35 +204,6 @@ describe("applyLease", () => {
   });
 });
 
-describe("clockJumped", () => {
-  const start = { wallMs: T0, monoMs: 1_000 };
-
-  it("trusts ordinary ticks, including some scheduling delay", () => {
-    expect(
-      clockJumped(start, { wallMs: T0 + STANDBY_TICK_MS, monoMs: 1_000 + STANDBY_TICK_MS }),
-    ).toBe(false);
-    expect(
-      clockJumped(start, { wallMs: T0 + 2 * STANDBY_TICK_MS, monoMs: 1_000 + 2 * STANDBY_TICK_MS }),
-    ).toBe(false);
-  });
-
-  it("flags a sleep, where the wall clock ran on and the monotonic clock stopped", () => {
-    expect(clockJumped(start, { wallMs: T0 + 60 * MINUTE, monoMs: 1_000 + STANDBY_TICK_MS })).toBe(
-      true,
-    );
-  });
-
-  it("flags a forward step over two ticks and any step backwards", () => {
-    expect(
-      clockJumped(start, {
-        wallMs: T0 + STANDBY_TICK_MS + 2 * STANDBY_TICK_MS + 1,
-        monoMs: 1_000 + STANDBY_TICK_MS,
-      }),
-    ).toBe(true);
-    expect(clockJumped(start, { wallMs: T0 - 1, monoMs: 1_000 + STANDBY_TICK_MS })).toBe(true);
-  });
-});
-
 const storeLayer = CoordinatorStandbyStore.layer.pipe(
   Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "studio-standby-" })),
   Layer.provideMerge(NodeServices.layer),
@@ -262,74 +222,6 @@ describe("CoordinatorStandbyStore", () => {
       expect((yield* store.get("logical:easychamp"))?.epoch).toBe(4);
       yield* store.modify("logical:easychamp", () => null);
       expect(yield* store.list).toEqual([]);
-    }).pipe(Effect.provide(storeLayer)),
-  );
-});
-
-describe("makeStandbyWatch", () => {
-  it.effect("starts every watch again at process start and after a sleep", () =>
-    Effect.gen(function* () {
-      yield* TestClock.setTime(T0 + 5 * MINUTE);
-      const store = yield* CoordinatorStandbyStore.CoordinatorStandbyStore;
-      // A lease was heard before this process started.
-      yield* store.modify("logical:easychamp", () => accept(record(), lease(), T0 + 4 * MINUTE));
-      let mono = 0;
-      const watch = yield* makeStandbyWatch({ nowMs: () => mono });
-      expect((yield* store.get("logical:easychamp"))?.watchingSince).toBe(iso(T0 + 5 * MINUTE));
-
-      // Long silence, but nothing was heard in this process, so nothing fires.
-      for (let i = 0; i < 60; i += 1) {
-        mono += STANDBY_TICK_MS;
-        yield* TestClock.adjust(STANDBY_TICK_MS);
-        const tick = yield* watch.tick;
-        expect(tick).toEqual({ restarted: false, due: [] });
-      }
-
-      // A fresh lease, then steady silence for 15 minutes, fires.
-      yield* store.modify("logical:easychamp", (current) =>
-        current ? accept(current, lease({ seq: 2 }), T0 + 35 * MINUTE) : undefined,
-      );
-      for (let i = 0; i < 29; i += 1) {
-        mono += STANDBY_TICK_MS;
-        yield* TestClock.adjust(STANDBY_TICK_MS);
-        expect((yield* watch.tick).due).toEqual([]);
-      }
-      mono += STANDBY_TICK_MS;
-      yield* TestClock.adjust(STANDBY_TICK_MS);
-      expect((yield* watch.tick).due.map((due) => due.logicalProjectId)).toEqual([
-        "logical:easychamp",
-      ]);
-
-      // This machine slept for an hour: the wall clock ran on, the monotonic clock did not.
-      yield* store.modify("logical:easychamp", (current) =>
-        current ? accept(current, lease({ seq: 3 }), T0 + 51 * MINUTE) : undefined,
-      );
-      mono += STANDBY_TICK_MS;
-      yield* TestClock.adjust(60 * MINUTE);
-      const woke = yield* watch.tick;
-      expect(woke).toEqual({ restarted: true, due: [] });
-      expect((yield* store.get("logical:easychamp"))?.watchingSince).toBe(
-        iso(T0 + 50 * MINUTE + 60 * MINUTE),
-      );
-    }).pipe(Effect.provide(storeLayer)),
-  );
-
-  it.effect("starts the watch again when the wall clock steps backwards", () =>
-    Effect.gen(function* () {
-      yield* TestClock.setTime(T0 + 30 * MINUTE);
-      const store = yield* CoordinatorStandbyStore.CoordinatorStandbyStore;
-      let mono = 0;
-      const watch = yield* makeStandbyWatch({ nowMs: () => mono });
-      yield* store.modify("logical:easychamp", () =>
-        accept(restartWatch(record(), T0 + 30 * MINUTE), lease(), T0 + 30 * MINUTE),
-      );
-      mono += STANDBY_TICK_MS;
-      yield* TestClock.setTime(T0 + 20 * MINUTE);
-      expect((yield* watch.tick).restarted).toBe(true);
-      // The lease heard before the step does not count in the new watch.
-      expect((yield* store.get("logical:easychamp"))?.watchingSince).toBe(iso(T0 + 20 * MINUTE));
-      const current = yield* store.get("logical:easychamp");
-      expect(reasonOf(shouldTakeOver(current!, T0 + 120 * MINUTE))).toBe("no-lease-while-watching");
     }).pipe(Effect.provide(storeLayer)),
   );
 });

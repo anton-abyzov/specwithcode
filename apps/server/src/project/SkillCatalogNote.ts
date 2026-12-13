@@ -10,7 +10,11 @@
  *
  * @module project/SkillCatalogNote
  */
-import { SKILL_CATALOG_MARKER, SKILL_CATALOG_NOTE_PATH } from "@specweave-studio/contracts";
+import {
+  LEGACY_SKILL_CATALOG_MARKERS,
+  SKILL_CATALOG_MARKER,
+  SKILL_CATALOG_NOTE_PATH,
+} from "@specweave-studio/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -65,6 +69,8 @@ export function renderSkillCatalog(input: {
     "---",
     "",
     `> ${SKILL_CATALOG_MARKER}`,
+    // Releases up to 1.1.x own a note only by their marker; without it they stop regenerating it.
+    ...LEGACY_SKILL_CATALOG_MARKERS.map((marker) => `<!-- ${marker} -->`),
     "",
     "# Skills catalog",
     "",
@@ -97,7 +103,10 @@ export const writeSkillCatalog = (
       if (existing.value.type !== "File" || existing.value.size > BigInt(MAX_NOTE_BYTES))
         return "kept" as const;
       const text = yield* fs.readFileString(file);
-      if (!text.includes(SKILL_CATALOG_MARKER)) return "kept" as const;
+      const generated = [SKILL_CATALOG_MARKER, ...LEGACY_SKILL_CATALOG_MARKERS].some((marker) =>
+        text.includes(marker),
+      );
+      if (!generated) return "kept" as const;
       if (text === note) return "written" as const;
     }
     yield* fs.makeDirectory(path.dirname(file), { recursive: true });

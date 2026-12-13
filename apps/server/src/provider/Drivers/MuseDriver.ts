@@ -35,11 +35,21 @@ import {
   museControl,
   museFailure,
   type MuseFailure,
+  type MuseLaunchSettings,
 } from "../muse/MuseConnection.ts";
 import { museCatalogDownloadArgs, museCliAccount, museReadiness } from "../muse/MuseAccount.ts";
-import { museModels, museUsage, museFullEntitled } from "../muse/MuseDiscovery.ts";
+import { museModels, museUsage } from "../muse/MuseDiscovery.ts";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { makeMuseRuntime } from "../muse/MuseRuntime.ts";
+import {
+  listMuseSkills,
+  MUSE_SKILLS_MAX_OUTPUT_BYTES,
+  museMachineSkills,
+  museSkillsHome,
+  withMuseWorkspaceSkills,
+} from "../muse/MuseSkills.ts";
+import { museWorkspaceTrusted } from "../muse/MuseWorkspaceTrust.ts";
+import { collectUint8StreamText } from "../../stream/collectUint8StreamText.ts";
 import { findMuseTurnFailure, museTurnProviderFailure } from "../muse/museTurnFailure.ts";
 import { makeMuseTextGeneration } from "../../textGeneration/MuseTextGeneration.ts";
 import { makeMetaTextGeneration, metaApiKey } from "../../textGeneration/MetaTextGeneration.ts";
@@ -49,9 +59,9 @@ import { withGitHubSpawnEnvironment } from "../../sourceControl/gitHubSpawnEnvir
 
 const driver = ProviderDriverKind.make("muse");
 
-/** How SpecWithCode threads drive Muse; the driver and its adapter tests share it. */
+/** How Persi threads drive Muse; the driver and its adapter tests share it. */
 export const museAdapterFlavor = (
-  settings: MuseSettings,
+  settings: MuseLaunchSettings,
   environment: NodeJS.ProcessEnv,
 ): AcpAdapterV2Flavor => ({
   driver,
@@ -221,6 +231,44 @@ export const MuseDriver: ProviderDriver<MuseSettings, MuseDriverEnv> = {
         Effect.map(Option.getOrElse(() => undefined)),
         Effect.orElseSucceed(() => undefined),
       );
+      // `muse skills list --workspace <folder> --json` (see `MuseSkills.ts`), stdout bounded.
+      const runMuseSkillsCommand = (args: ReadonlyArray<string>) =>
+        Effect.gen(function* () {
+          const child = yield* spawner.spawn(
+            ChildProcess.make(settings.binaryPath || "muse", [...args], {
+              env: environment,
+              extendEnv: true,
+              stdin: "ignore",
+            }),
+          );
+          const [stdout, , exitCode] = yield* Effect.all(
+            [
+              collectUint8StreamText({
+                stream: child.stdout,
+                maxBytes: MUSE_SKILLS_MAX_OUTPUT_BYTES,
+              }),
+              child.stderr.pipe(Stream.runDrain),
+              child.exitCode,
+            ],
+            { concurrency: "unbounded" },
+          );
+          return { exitCode: Number(exitCode), stdout: stdout.text, truncated: stdout.truncated };
+        }).pipe(Effect.scoped);
+      // The machine-wide list (the check) never trusts its folder; a thread
+      // folder is trusted only when it is under "Folders Muse may trust".
+      const listSkills = (cwd: string, trusted = false) =>
+        listMuseSkills({ cwd, environment, run: runMuseSkillsCommand, trusted }).pipe(
+          Effect.provideService(Path.Path, path),
+        );
+      const folderTrusted = (cwd: string) =>
+        Effect.promise(() =>
+          museWorkspaceTrusted(
+            cwd,
+            settings.trustedWorkspaceRoots,
+            (folder) => Effect.runPromise(fileSystem.realPath(folder)),
+            museSkillsHome(environment),
+          ),
+        );
       // Asked once per server run, and again when a person chooses Check again
       // or the login changes: each ask leaves one empty session in Muse Code's
       // own list, so it is never repeated on a timer.
@@ -292,9 +340,11 @@ export const MuseDriver: ProviderDriver<MuseSettings, MuseDriverEnv> = {
         const apiKey = Boolean(environment.META_API_KEY?.trim());
         // An API key is its own route: the subscription's sign-in says nothing about it.
         const account = apiKey ? undefined : yield* readCliAccount;
-        const limits = museUsage(usage) ?? account?.limits;
+        const limits = account?.noPlan ? undefined : (museUsage(usage) ?? account?.limits);
+        // A cached catalog can outlive a plan. Do not launch or fetch a new
+        // catalog for a signed-in account that reports no subscription.
         const listed = (catalog: unknown) =>
-          museModels(catalog, limits !== undefined || museFullEntitled(usage, apiKey), apiKey);
+          account?.noPlan ? [] : museModels(catalog, Boolean(limits || account?.plan), apiKey);
         let models = listed(probed.success.catalog);
         // Signed in and no list: the host has no catalog on disk yet. A host
         // reads the catalog when it starts, so a new one is asked afterwards.
@@ -303,7 +353,7 @@ export const MuseDriver: ProviderDriver<MuseSettings, MuseDriverEnv> = {
           // the row then says to choose Check again. A list left on disk by an
           // account that is signed out says nothing about the next sign-in.
           if (account?.signedIn !== false) modelListAsked = true;
-        } else if (account?.signedIn === true && !modelListAsked) {
+        } else if (account?.signedIn === true && !account.noPlan && !modelListAsked) {
           modelListAsked = true;
           yield* downloadModelList;
           const again = yield* probe;
@@ -315,6 +365,7 @@ export const MuseDriver: ProviderDriver<MuseSettings, MuseDriverEnv> = {
           version,
           ...museReadiness({ models, limits, account, apiKey }),
           models,
+          skills: museMachineSkills(yield* listSkills(serverConfig.cwd)),
           ...(limits ? { usageLimits: limits } : {}),
         };
         return ready;
@@ -392,6 +443,16 @@ export const MuseDriver: ProviderDriver<MuseSettings, MuseDriverEnv> = {
         displayName: input.displayName,
         enabled: input.enabled,
         snapshot,
+        // Muse lists its own skills per folder, and says when the folder is untrusted.
+        snapshotForCwd: (cwd: string) =>
+          !input.enabled
+            ? snapshot.getSnapshot
+            : Effect.all([
+                snapshot.getSnapshot,
+                folderTrusted(cwd).pipe(Effect.flatMap((trusted) => listSkills(cwd, trusted))),
+              ]).pipe(
+                Effect.map(([machine, listing]) => withMuseWorkspaceSkills(machine, listing)),
+              ),
         // Check again asks for the model list once more.
         invalidateCaches: Effect.sync(() => {
           modelListAsked = false;

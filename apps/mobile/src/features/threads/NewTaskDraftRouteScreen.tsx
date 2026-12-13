@@ -58,7 +58,7 @@ export function NewTaskDraftRouteScreen({ route }: StaticScreenProps<NewTaskDraf
   const [preparation, setPreparation] = useState<{
     request: typeof initialProjectRef;
     result: Awaited<ReturnType<typeof checkoutNewTaskBranch>>;
-    workspaceRoot: string | undefined;
+    workspaceRoot: string | null | undefined;
   } | null>(null);
   const project = projects.find(
     (candidate) =>

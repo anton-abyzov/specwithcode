@@ -105,16 +105,16 @@ export function secretsBlockedText(
   destination: string,
   route: FolderCopySecretsRoute | null,
 ): string {
-  const there = `start this copy in the SpecWithCode window on ${source}`;
+  const there = `start this copy in the Persi window on ${source}`;
   switch (route?.reason) {
     case "update_needed":
-      return `This window can send secrets once SpecWithCode is updated on ${destination}. Update it there, or ${there}.`;
+      return `This window can send secrets once Persi is updated on ${destination}. Update it there, or ${there}.`;
     case "not_allowed":
       return `${destination} takes secrets from ${source} only while ${source} has full access there as your own machine. Allow that on ${destination}, or ${there}.`;
     case "not_linked":
     case "unreachable":
       return `${source} can't reach ${destination} right now, so this window can't send secrets. To include them, ${there}.`;
     default:
-      return `Only SpecWithCode on ${source} can send secrets. To include them, ${there}.`;
+      return `Only Persi on ${source} can send secrets. To include them, ${there}.`;
   }
 }

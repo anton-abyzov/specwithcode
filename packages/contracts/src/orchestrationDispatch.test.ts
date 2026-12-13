@@ -17,15 +17,3 @@ it.effect("decodes a dispatch error after its bootstrap thread was deleted", () 
     assert.strictEqual(error.bootstrapThreadDisposition, "deleted");
   }),
 );
-
-it.effect("decodes a dispatch error before its bootstrap thread was created", () =>
-  Effect.gen(function* () {
-    const error = yield* decodeDispatchCommandError({
-      _tag: "OrchestrationDispatchCommandError",
-      message: "A separate worktree requires a base commit.",
-      bootstrapThreadDisposition: "not-created",
-    });
-
-    assert.strictEqual(error.bootstrapThreadDisposition, "not-created");
-  }),
-);

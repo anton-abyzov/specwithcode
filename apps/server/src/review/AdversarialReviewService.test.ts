@@ -96,12 +96,23 @@ const sourceThread = {
   },
 };
 
+interface RefreshSpy {
+  /** The list a usage refresh leaves; a function reads the clock when the refresh ends. */
+  after?: ReadonlyArray<ServerProvider> | ((nowMs: number) => ReadonlyArray<ServerProvider>);
+  /** How long the refresh takes. */
+  takes?: string;
+  readonly asked: string[];
+}
+
 const services = (
   providers: ReadonlyArray<ServerProvider>,
   launches: Array<ThreadLaunchInput>,
   thread: Partial<typeof sourceThread>,
-) =>
-  Layer.mergeAll(
+  /** The list a usage refresh leaves, and the accounts it was asked for. */
+  refresh: RefreshSpy = { asked: [] },
+) => {
+  let current = providers;
+  return Layer.mergeAll(
     Layer.succeed(ThreadManagementService.ThreadManagementService, {
       getThreadRecords: (threadId: ThreadId) =>
         Effect.succeed({ thread: { ...sourceThread, ...thread, id: threadId } }),
@@ -135,17 +146,28 @@ const services = (
         ),
     } as never),
     Layer.succeed(ProviderRegistry.ProviderRegistry, {
-      getProviders: Effect.succeed(providers),
+      getProviders: Effect.sync(() => current),
+      refreshInstance: (instanceId: string) =>
+        Effect.gen(function* () {
+          refresh.asked.push(instanceId);
+          if (refresh.takes !== undefined) yield* TestClock.adjust(refresh.takes as never);
+          const at = DateTime.toEpochMillis(yield* DateTime.now);
+          const after = refresh.after;
+          current = typeof after === "function" ? after(at) : (after ?? current);
+          return current;
+        }),
     } as never),
     Layer.succeed(ServerSettings.ServerSettingsService, {
       getSettings: Effect.succeed(DEFAULT_SERVER_SETTINGS),
     } as never),
   );
+};
 
 const start = (
   providers: ReadonlyArray<ServerProvider>,
   input: Partial<AdversarialReviewService.AdversarialReviewStartInput> = {},
   thread: Partial<typeof sourceThread> = {},
+  refresh: RefreshSpy = { asked: [] },
 ) => {
   const launches: Array<ThreadLaunchInput> = [];
   return Effect.gen(function* () {
@@ -160,7 +182,9 @@ const start = (
     return { result, launches };
   }).pipe(
     Effect.provide(
-      AdversarialReviewService.layer.pipe(Layer.provide(services(providers, launches, thread))),
+      AdversarialReviewService.layer.pipe(
+        Layer.provide(services(providers, launches, thread, refresh)),
+      ),
     ),
   );
 };
@@ -201,6 +225,14 @@ describe("AdversarialReviewService", () => {
       expect(text).toContain("Claude · Opus 5.5");
       expect(text).toContain("0042-passkeys");
       expect(text).toContain("https://github.com/acme/app/pull/42");
+      // The mark, not the title, is what tells the review thread apart.
+      expect(launch.reviewOf).toEqual({ threadId: "thread:source", incrementId: "0042-passkeys" });
+      expect(
+        AdversarialReviewService.isAdversarialReviewThread({
+          title: "Renamed by its reader",
+          reviewOf: launch.reviewOf,
+        }),
+      ).toBe(true);
       expect(AdversarialReviewService.isAdversarialReviewThread({ title: launch.title })).toBe(
         true,
       );
@@ -253,6 +285,206 @@ describe("AdversarialReviewService", () => {
       const text = launches[0]?.initialMessage?.text ?? "";
       expect(text).toContain("git diff origin/main...feat/login");
       expect(text).toContain("Do not check out the branch");
+    }),
+  );
+
+  it.effect("reads a reviewer's stale usage again before picking", () =>
+    Effect.gen(function* () {
+      const old = DateTime.formatIso(DateTime.makeUnsafe(now - 6 * 60_000));
+      const full = (checkedAt: string, usedPercent: number) => ({
+        usageLimits: {
+          checkedAt,
+          windows: [
+            {
+              id: "seven_day",
+              kind: "weekly" as const,
+              label: "Weekly",
+              usedPercent,
+              resetsAt: "2026-11-06T00:00:00.000Z",
+            },
+          ],
+        },
+      });
+      const sol = [{ slug: "gpt-6.1-sol", name: "GPT-6.1 Sol" }];
+      // Six minutes ago Codex was near full; a fresh reading shows room.
+      const staleCodex = provider("codex", "codex", "Codex", sol, full(old, 95));
+      const freshCodex = provider("codex", "codex", "Codex", sol, full(fresh, 30));
+      const refresh = { after: [claude, freshCodex], asked: [] as string[] };
+      const { result, launches } = yield* start([claude, staleCodex], {}, {}, refresh);
+      expect(refresh.asked).toEqual(["codex"]);
+      expect(result.status).toBe("started");
+      expect(launches[0]?.modelSelection.instanceId).toBe("codex");
+
+      // With every reading fresh nothing is read again.
+      const quiet = { asked: [] as string[] };
+      yield* start([claude, codex], {}, {}, quiet);
+      expect(quiet.asked).toEqual([]);
+    }),
+  );
+
+  it.effect("counts a reading the refresh took as fresh, though it is newer than the start", () =>
+    Effect.gen(function* () {
+      const sol = [{ slug: "gpt-6.1-sol", name: "GPT-6.1 Sol" }];
+      const reading = (atMs: number, usedPercent: number) => ({
+        usageLimits: {
+          checkedAt: DateTime.formatIso(DateTime.makeUnsafe(atMs)),
+          windows: [
+            {
+              id: "seven_day",
+              kind: "weekly" as const,
+              label: "Weekly",
+              usedPercent,
+              resetsAt: "2026-11-06T00:00:00.000Z",
+            },
+          ],
+        },
+      });
+      // A real read takes time, so its reading is stamped after the review began.
+      const refresh: RefreshSpy = {
+        takes: "2 seconds",
+        after: (at) => [claude, provider("codex", "codex", "Codex", sol, reading(at, 30))],
+        asked: [],
+      };
+      const stale = provider("codex", "codex", "Codex", sol, reading(now - 6 * 60_000, 95));
+      const { result } = yield* start([claude, stale], {}, {}, refresh);
+      expect(refresh.asked).toEqual(["codex"]);
+      expect(result.status).toBe("started");
+      expect(result.skipped).toEqual([]);
+    }),
+  );
+});
+
+describe("isAdversarialReviewThread", () => {
+  it("knows a review by its stored mark, whatever it is renamed to", () => {
+    const renamed = { title: "Passkeys, second look" };
+    expect(AdversarialReviewService.isAdversarialReviewThread(renamed)).toBe(false);
+    expect(
+      AdversarialReviewService.isAdversarialReviewThread({
+        ...renamed,
+        reviewOf: { threadId: "thread:source" as never, incrementId: "0042-passkeys" },
+      }),
+    ).toBe(true);
+    // A review handed out with delegate_task carries the reviewer lock.
+    expect(
+      AdversarialReviewService.isAdversarialReviewThread({
+        ...renamed,
+        routing: { reviewFamily: "google" } as never,
+      }),
+    ).toBe(true);
+    // A person's own thread that Auto classed as review work is not a review of other work.
+    expect(
+      AdversarialReviewService.isAdversarialReviewThread({
+        ...renamed,
+        routing: { taskClass: "review" } as never,
+      }),
+    ).toBe(false);
+    // A delegated review whose reviewer has no known family carries only the task class.
+    expect(
+      AdversarialReviewService.isAdversarialReviewThread({
+        ...renamed,
+        lineage: { relationshipToParent: "subagent" } as never,
+        routing: { taskClass: "review" } as never,
+      }),
+    ).toBe(true);
+  });
+});
+
+describe("crossFamilyReviewOfHeads", () => {
+  const reviewed = {
+    head: "a".repeat(40),
+    repo: null,
+    verdict: "ship" as const,
+    reportPath: "/reports/reviews/review-1.md",
+    family: "google",
+    model: "gemini-4-neon",
+    author: null,
+  };
+  const own = { ...reviewed, family: "claude", model: null, reportPath: "/reports/own.md" };
+  const of = AdversarialReviewService.crossFamilyReviewOfHeads;
+
+  it("counts a recorded review of the head by another family", () => {
+    expect(of([[reviewed]], "claude")).toBe(reviewed);
+    expect(of([[{ ...reviewed, author: "claude" }]], "google")).toEqual({
+      ...reviewed,
+      author: "claude",
+    });
+    // The author's own family recorded later does not hide it.
+    expect(of([[own, reviewed]], "claude")).toBe(reviewed);
+  });
+
+  it("does not count the author's own family, an unknown reviewer or no record", () => {
+    expect(of([[reviewed]], "google")).toBeNull();
+    expect(of([[{ ...reviewed, author: "google" }]], "claude")).toBeNull();
+    expect(of([[{ ...reviewed, family: "unknown", model: null }]], "claude")).toBeNull();
+    expect(of([[]], "claude")).toBeNull();
+    expect(of([], "claude")).toBeNull();
+    expect(of(null, "claude")).toBeNull();
+  });
+
+  it("needs another family's review in every repository under review", () => {
+    expect(of([[own], [reviewed]], "claude")).toBeNull();
+    expect(of([[reviewed], []], "claude")).toBeNull();
+    expect(of([[reviewed], [own, reviewed]], "claude")).toBe(reviewed);
+  });
+});
+
+describe("standing", () => {
+  const reviewTask = { origin: "app_owned", status: "running", routing: { taskClass: "review" } };
+  const read = (subagents: ReadonlyArray<object>, peers: ReadonlyArray<object> = []) =>
+    Effect.gen(function* () {
+      const service = yield* AdversarialReviewService.AdversarialReviewService;
+      return yield* service.standing(sourceId);
+    }).pipe(
+      Effect.provide(
+        AdversarialReviewService.layer.pipe(
+          Layer.provide(
+            Layer.mergeAll(
+              services([claude, codex], [], {}),
+              Layer.succeed(ThreadManagementService.ThreadManagementService, {
+                listProjectThreads: () => Effect.succeed(peers),
+                getThreadRecords: (threadId: ThreadId) =>
+                  Effect.succeed({ thread: { ...sourceThread, id: threadId }, subagents }),
+              } as never),
+            ),
+          ),
+        ),
+      ),
+    );
+
+  it.effect("recognizes only live sibling reviews of the same increment", () =>
+    Effect.gen(function* () {
+      const sibling = {
+        reviewOf: { threadId: "other", incrementId: "0042-passkeys" },
+        activeRunId: "active",
+        deletedAt: null,
+        archivedAt: null,
+      };
+      expect(yield* read([], [sibling])).toEqual({ kind: "running" });
+      expect(
+        yield* read(
+          [],
+          [
+            { ...sibling, activeRunId: null },
+            { ...sibling, archivedAt: 1 },
+            { ...sibling, reviewOf: { incrementId: "another" } },
+          ],
+        ),
+      ).toBeNull();
+    }),
+  );
+
+  it.effect("says a review the thread handed out is still running", () =>
+    Effect.gen(function* () {
+      expect(yield* read([reviewTask])).toEqual({ kind: "running" });
+    }),
+  );
+
+  it.effect("is nothing for a finished review, other work, or no record of the head", () =>
+    Effect.gen(function* () {
+      expect(yield* read([{ ...reviewTask, status: "completed" }])).toBeNull();
+      expect(yield* read([{ ...reviewTask, routing: { taskClass: "code" } }])).toBeNull();
+      expect(yield* read([{ ...reviewTask, purpose: "advisor" }])).toBeNull();
+      expect(yield* read([])).toBeNull();
     }),
   );
 });

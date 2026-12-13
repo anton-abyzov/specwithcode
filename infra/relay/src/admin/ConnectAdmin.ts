@@ -5,6 +5,7 @@
 import { RelayApi } from "@specweave-studio/contracts/relay";
 import {
   RELAY_ADMIN_ACCOUNTS_PAGE_SIZE,
+  parseRelayAdminAccountsFilter,
   type RelayAdminAccount,
   RelayAdminAccountNotFoundError,
   RelayAdminAuth,
@@ -229,12 +230,17 @@ export const layerApi = HttpApiBuilder.group(
         "listAccounts",
         Effect.fn("relay.api.admin.listAccounts")(function* ({ query }) {
           const listed = yield* queries
-            .listAccounts({ limit: RELAY_ADMIN_ACCOUNTS_PAGE_SIZE, cursor: query.cursor })
+            .listAccounts({
+              limit: RELAY_ADMIN_ACCOUNTS_PAGE_SIZE,
+              cursor: query.cursor,
+              filter: parseRelayAdminAccountsFilter(query),
+            })
             .pipe(Effect.catch(() => unavailable("persistence_failed")));
           return {
             ...(yield* identify(listed.accounts)),
             nextCursor: listed.nextCursor,
             searchTruncated: false,
+            total: listed.total,
           };
         }),
       )
@@ -253,12 +259,17 @@ export const layerApi = HttpApiBuilder.group(
                     .pipe(Effect.catch(() => unavailable("identity_lookup_failed")));
           // A search reads at most one page of people, so its result is one page.
           const listed = yield* queries
-            .listAccounts({ limit: RELAY_ADMIN_ACCOUNTS_PAGE_SIZE, userIds: found.userIds })
+            .listAccounts({
+              limit: RELAY_ADMIN_ACCOUNTS_PAGE_SIZE,
+              userIds: found.userIds,
+              filter: parseRelayAdminAccountsFilter(payload.filter),
+            })
             .pipe(Effect.catch(() => unavailable("persistence_failed")));
           return {
             ...(yield* identify(listed.accounts)),
             nextCursor: null,
             searchTruncated: found.truncated,
+            total: listed.total,
           };
         }),
       )

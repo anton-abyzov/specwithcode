@@ -1,7 +1,7 @@
 import type { DesignSystem, DesignToken } from "@specweave-studio/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { buildTokensCss, buildTokensJson, customProperty, generatedFiles } from "./generatedFiles";
+import { buildTokensCss, buildTokensJson, customProperty } from "./generatedFiles";
 
 const provenance = { source: "user" as const, location: "editor", extractor: "editor@1" };
 const value = (raw: string, resolved: string | null = raw) => ({ raw, resolved, provenance });
@@ -38,13 +38,6 @@ const SYSTEM = {
 describe("tokens.css", () => {
   const css = buildTokensCss(SYSTEM);
 
-  it("starts with a comment saying it is generated", () => {
-    expect(css.split("\n")[0]).toBe(
-      '/* Generated from the design system "Acme * / brand" (revision 4). */',
-    );
-    expect(css).toContain("Do not edit");
-  });
-
   it("puts the first mode on :root and each other mode under its data-theme", () => {
     expect(css).toContain(
       [
@@ -80,16 +73,5 @@ describe("tokens.json", () => {
       resolved: { light: "#2f6bff" },
     });
     expect(json.tokens["space-2"].group).toBe("spacing");
-  });
-});
-
-describe("generated files", () => {
-  it("lists tokens.css and tokens.json as generated files with their size", () => {
-    const files = generatedFiles(SYSTEM);
-    expect(files.map((file) => [file.path, file.origin, file.mimeType])).toEqual([
-      ["tokens.css", "generated", "text/css"],
-      ["tokens.json", "generated", "application/json"],
-    ]);
-    expect(files[0]!.bytes).toBe(new TextEncoder().encode(files[0]!.text).length);
   });
 });

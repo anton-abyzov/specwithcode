@@ -11,7 +11,7 @@ import * as Logger from "effect/Logger";
 
 import { OrchestratorDispatchError } from "../orchestration-v2/Orchestrator.ts";
 import { ServiceUpdateInProgressError } from "../serviceUpdate/ServiceUpdateHold.ts";
-import { findUpdateRefusal, mapProjectFailure } from "./ProjectWorkspaceFailure.ts";
+import { mapProjectFailure } from "./ProjectWorkspaceFailure.ts";
 
 const projectId = ProjectId.make("project-1");
 
@@ -94,14 +94,4 @@ describe("mapProjectFailure", () => {
       ]);
     }),
   );
-});
-
-describe("findUpdateRefusal", () => {
-  it("follows nested causes and stops at plain values", () => {
-    const refusal = new ServiceUpdateInProgressError({ action: "thread.create" });
-    assert.strictEqual(findUpdateRefusal({ cause: { cause: refusal } }), refusal);
-    assert.isNull(findUpdateRefusal(new Error("other")));
-    assert.isNull(findUpdateRefusal(null));
-    assert.isNull(findUpdateRefusal("text"));
-  });
 });

@@ -55,7 +55,7 @@ data class MachineRecord(
     val enabled: Boolean = true,
     /** Last shell sequence applied, for `subscribeShell{afterSequence}` on resume. */
     val lastShellSequence: Int? = null,
-    /** The machine's SpecWithCode Connect tunnel, when it came from the signed-in account. */
+    /** The machine's Persi Connect tunnel, when it came from the signed-in account. */
     val connectRoute: MachineRoute? = null,
     /**
      * Removed by the person: kept only as a mark, with no routes, so the removal and any later

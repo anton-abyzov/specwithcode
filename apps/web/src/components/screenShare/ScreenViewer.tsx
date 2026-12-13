@@ -3,8 +3,7 @@
  * machine offers control and this device asked for it and was allowed (1519):
  * then the pointer, wheel and keys over the picture reach that machine.
  *
- * `ScreenViewerView` takes plain props, so the app and the fixture under
- * tests/screen-share render the same thing. `ViewScreenButton.tsx` adds the
+ * `ScreenViewerView` takes plain props. `ViewScreenButton.tsx` adds the
  * session and the overlay.
  */
 import type {
@@ -19,7 +18,7 @@ import {
   MousePointerClickIcon,
   ShieldAlertIcon,
 } from "lucide-react";
-import { type FormEvent, type RefObject, useState } from "react";
+import { type FormEvent, type RefObject, useEffect, useState } from "react";
 
 import { useTx } from "../../i18n";
 import { Badge } from "../ui/badge";
@@ -27,9 +26,12 @@ import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Spinner } from "../ui/spinner";
 import { ScreenViewerActions } from "./ScreenViewerActions";
+import { ScreenViewerTypeText } from "./ScreenViewerTypeText";
+import type { ScreenViewerKeysMode, TypeTextLink } from "./screenViewerText.logic";
 import {
   screenShareCodeDigits,
   screenViewerCanRequestControl,
+  screenViewerTextReady,
   screenViewerControlBlockWords,
   screenViewerControlListName,
   screenViewerShowsControl,
@@ -161,6 +163,16 @@ export interface ScreenViewerViewProps {
   areaRef?: RefObject<HTMLDivElement | null>;
   /** While controlling: keys go to the machine because the picture area has focus. */
   keyboardHere?: boolean;
+  macShortcuts?:
+    | {
+        captured: boolean;
+        needsAccess: boolean;
+        send: boolean;
+        toggle: () => void;
+        /** 1519: keys go as characters, so the capture is off and the switch says why. */
+        asCharacters?: boolean;
+      }
+    | undefined;
   /** While controlling: a key the machine cannot take was just pressed. */
   unsentKey?: boolean;
   /** Control was given, and this window's menu shortcuts are not yet aside: no input goes yet. */
@@ -177,6 +189,15 @@ export interface ScreenViewerViewProps {
   onStopControl?: () => void;
   /** 1519 `actions`: a Keys bar button, menu item or app was clicked. */
   onAction?: (action: ScreenShareAction) => void;
+  /** 1519 `text`: how keys go, and the choice. */
+  keysMode?: ScreenViewerKeysMode;
+  onKeysMode?: (mode: ScreenViewerKeysMode) => void;
+  /** What this device's layout types on the sampled keys; null when it cannot be read. */
+  ownLayout?: ReadonlyArray<string> | null;
+  /** 1519 `text`: the session "Type text…" sends through; absent where it is not offered. */
+  typeText?: TypeTextLink;
+  /** "Type text…" opened or closed: the window's own shortcuts come back while it is open. */
+  onTypeTextOpen?: (open: boolean) => void;
   onTypedCode: (code: string) => void;
   onChooseDisplay: (displayId: string) => void;
   /** Ends the view; the surface stays to say so. */
@@ -194,6 +215,7 @@ export function ScreenViewerView({
   canvasRef,
   areaRef,
   keyboardHere = false,
+  macShortcuts,
   unsentKey = false,
   controlStarting = false,
   shortcutsHere = false,
@@ -204,6 +226,11 @@ export function ScreenViewerView({
   onRequestControl,
   onStopControl,
   onAction,
+  keysMode,
+  onKeysMode,
+  ownLayout,
+  typeText,
+  onTypeTextOpen,
   onTypedCode,
   onChooseDisplay,
   onEnd,
@@ -213,6 +240,7 @@ export function ScreenViewerView({
 }: ScreenViewerViewProps) {
   const tx = useTx();
   const { phase } = model;
+  const [typeTextOpen, setTypeTextOpen] = useState(false);
   const live = phase.kind === "live";
   const showPicture = live && !phase.locked && model.hasPicture;
   const words = screenViewerPhaseWords(phase);
@@ -348,8 +376,62 @@ export function ScreenViewerView({
         )}
       </header>
 
+      {controlling && macShortcuts ? (
+        <button
+          type="button"
+          className="self-start rounded border px-2 py-1 text-xs"
+          aria-pressed={macShortcuts.send}
+          disabled={macShortcuts.asCharacters === true}
+          data-screen-mac-shortcuts=""
+          title={tx("Toggle Mac shortcut capture")}
+          onClick={() => {
+            macShortcuts.toggle();
+            areaRef?.current?.focus();
+          }}
+        >
+          {macShortcuts.asCharacters === true
+            ? tx("Mac system shortcuts stay on this Mac while keys go as characters")
+            : macShortcuts.captured && keyboardHere
+              ? tx("Mac shortcuts go to {machine}, including ⌘Tab", { machine })
+              : tx("Mac system shortcuts stay on this Mac")}
+        </button>
+      ) : null}
+      {controlling &&
+      macShortcuts?.needsAccess &&
+      window.desktopBridge?.requestComputerUsePermission ? (
+        <button
+          type="button"
+          className="self-start px-2 py-1 text-xs underline"
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={() =>
+            void window.desktopBridge
+              ?.requestComputerUsePermission?.("accessibility")
+              .catch(() => {})
+          }
+        >
+          {tx("Allow Persi in Accessibility to send Mac shortcuts")}
+        </button>
+      ) : null}
       {controlling && onAction !== undefined ? (
-        <ScreenViewerActions machine={machine} model={model} onAction={onAction} />
+        <ScreenViewerActions
+          machine={machine}
+          model={model}
+          onAction={onAction}
+          {...(keysMode === undefined ? {} : { keysMode })}
+          {...(onKeysMode === undefined ? {} : { onKeysMode })}
+          {...(ownLayout === undefined ? {} : { ownLayout })}
+          {...(typeText === undefined ? {} : { onTypeText: () => setTypeTextOpen(true) })}
+        />
+      ) : null}
+      {typeText !== undefined ? (
+        <TypeTextWhileControlling
+          machine={machine}
+          open={typeTextOpen}
+          onOpenChange={setTypeTextOpen}
+          ready={screenViewerTextReady(model) && control.blocked !== "locked"}
+          link={typeText}
+          {...(onTypeTextOpen === undefined ? {} : { onOpen: onTypeTextOpen })}
+        />
       ) : null}
       {controlWords !== null ? (
         <p
@@ -453,4 +535,16 @@ export function ScreenViewerView({
       </div>
     </div>
   );
+}
+
+/** The "Type text…" dialog, telling the window when it opens and closes. */
+function TypeTextWhileControlling({
+  onOpen,
+  ...props
+}: Parameters<typeof ScreenViewerTypeText>[0] & { onOpen?: (open: boolean) => void }) {
+  const { open } = props;
+  useEffect(() => {
+    onOpen?.(open);
+  }, [open, onOpen]);
+  return <ScreenViewerTypeText {...props} />;
 }

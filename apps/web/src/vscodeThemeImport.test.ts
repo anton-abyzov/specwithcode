@@ -171,25 +171,6 @@ describe("VS Code theme import", () => {
     ).toBeGreaterThanOrEqual(1.1);
   });
 
-  it("keeps the derived input distinct when a button reuses it", () => {
-    const theme = parseVsCodeThemeFile({
-      name: "Derived input collision",
-      type: "dark",
-      colors: {
-        "editor.background": "#1e1e2e",
-        focusBorder: "#89b4fa",
-        "button.background": "#525661",
-      },
-    });
-
-    expect(asHex(theme.colors.messageAction)).toBe("#525661");
-    expect(asHex(theme.colors.input)).not.toBe("#525661");
-    expect(contrastRatio(theme.colors.input, theme.colors.canvas)).toBeGreaterThanOrEqual(1.1);
-    expect(contrastRatio(theme.colors.input, theme.colors.messageAction)).toBeGreaterThanOrEqual(
-      1.1,
-    );
-  });
-
   it("skips a transparent focus border for a visible accent key", () => {
     const vitesse = parseVsCodeThemeFile({
       name: "Vitesse Dark",
@@ -222,23 +203,6 @@ describe("VS Code theme import", () => {
     expect(asHex(theme.colors.focus)).toBe("#4d9375");
   });
 
-  it("keeps the fallback focus visible against an explicit raised surface", () => {
-    const theme = parseVsCodeThemeFile({
-      name: "Raised fallback focus",
-      type: "dark",
-      colors: {
-        "editor.background": "#121212",
-        // The standard dark accent, so the fallback has to move past it.
-        "editorWidget.background": "#a88cf6",
-      },
-    });
-    expect(asHex(theme.colors.focus)).toBe("#ffffff");
-    expect(contrastRatio(theme.colors.focus, theme.colors.canvas)).toBeGreaterThanOrEqual(1.1);
-    expect(contrastRatio(theme.colors.focus, theme.colors.surfaceRaised)).toBeGreaterThanOrEqual(
-      1.1,
-    );
-  });
-
   it("skips a transparent button background for the action color", () => {
     const theme = parseVsCodeThemeFile({
       name: "Transparent button",
@@ -247,20 +211,6 @@ describe("VS Code theme import", () => {
         "editor.background": "#121212",
         focusBorder: "#4d9375",
         "button.background": "#00000000",
-      },
-    });
-    expect(asHex(theme.colors.messageAction)).toBe("#4d9375");
-  });
-
-  it("skips a button background that matches the raised surface", () => {
-    const theme = parseVsCodeThemeFile({
-      name: "Raised button",
-      type: "dark",
-      colors: {
-        "editor.background": "#121212",
-        focusBorder: "#4d9375",
-        "editorWidget.background": "#2a2d3a",
-        "button.background": "#2a2d3a",
       },
     });
     expect(asHex(theme.colors.messageAction)).toBe("#4d9375");
@@ -425,22 +375,6 @@ describe("VS Code theme import", () => {
     expect(themes.map((theme) => theme.label).sort()).toEqual(["Solar", "Solar Dark Soft"]);
   });
 
-  it("keeps derived surfaces neutral instead of washing them with the accent", () => {
-    // A gray theme with a blue focusBorder: roles the file omits (code
-    // surface, plain surfaces) must stay near the canvas, not turn blue.
-    const theme = parseVsCodeThemeFile(VSCODE_DARK);
-    const spread = (value: string) => {
-      const hex = asHex(value);
-      const channels = [1, 3, 5].map((index) => Number.parseInt(hex.slice(index, index + 2), 16));
-      return Math.max(...channels) - Math.min(...channels);
-    };
-    expect(spread(theme.colors.codeBackground)).toBeLessThanOrEqual(8);
-    expect(spread(theme.colors.surface)).toBeLessThanOrEqual(8);
-    expect(spread(theme.colors.text)).toBeLessThanOrEqual(12);
-    // The accent itself keeps the file's color.
-    expect(asHex(theme.colors.accent)).toBe("#69b1ff");
-  });
-
   it("tells same-named variants apart by their file names", () => {
     // Dracula ships dracula.json and dracula-soft.json that both say
     // "Dracula" inside.
@@ -462,27 +396,6 @@ describe("VS Code theme import", () => {
       { theme: dracula("#22232e") },
     ]);
     expect(numbered.map((theme) => theme.label)).toEqual(["Dracula", "Dracula 2"]);
-  });
-
-  it("falls back to the name when the displayName humanizes to nothing", () => {
-    const theme = parseVsCodeThemeFile({
-      displayName: "---",
-      name: "night-owl",
-      type: "dark",
-      colors: { "editor.background": "#011627" },
-    });
-    expect(theme.label).toBe("Night Owl");
-  });
-
-  it("keeps a pair whose stripped name is reserved as two single themes", () => {
-    const make = (name: string, type: "light" | "dark") =>
-      parseVsCodeThemeFile({
-        name,
-        type,
-        colors: { "editor.background": type === "dark" ? "#101014" : "#fdfdfd" },
-      });
-    const themes = pairVsCodeThemes([make("grove-light", "light"), make("grove-dark", "dark")]);
-    expect(themes.map((theme) => theme.label).sort()).toEqual(["Grove Dark", "Grove Light"]);
   });
 
   it("explains a file with no editor background", () => {

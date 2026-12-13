@@ -2,12 +2,7 @@ import { EnvironmentId, type PersonalDataAccessStatus } from "@specweave-studio/
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  PERSONAL_DATA_LOG_PREVIEW,
-  PersonalDataAccessView,
-  pendingPersonalDataRequests,
-  personalDataSummary,
-} from "./PersonalDataAccessSection";
+import { PersonalDataAccessView, pendingPersonalDataRequests } from "./PersonalDataAccessSection";
 
 const at = new Date(Date.now() - 5 * 60 * 1000).toISOString();
 const machine = (
@@ -80,22 +75,15 @@ describe("personal data access", () => {
     ).toEqual(["Dana's MacBook:gmail"]);
   });
 
-  it("says in one line what each machine's work may read", () => {
-    expect(personalDataSummary(status.machines[0]!)).toBe(
-      "Your own machine. Its work reads what you can.",
-    );
-    expect(personalDataSummary(status.machines[1]!)).toBe("Reads Calendar.");
-    expect(personalDataSummary(status.machines[2]!)).toBe("Reads none of your personal data.");
-  });
-
   it("shows a switch per source for other machines and none for the owner's own", () => {
     const html = render(status);
     expect(html).toContain("Gmail for work from Dana&#x27;s MacBook");
     expect(html).toContain("Calendar for work from Dana&#x27;s MacBook");
     expect(html).toContain("Drive for work from Build box");
+    expect(html).toContain("Slack for work from Build box");
     expect(html).not.toContain("for work from m1");
-    // Three sources for each of the two machines that are not the owner's.
-    expect(html.match(/role="switch"/g)).toHaveLength(6);
+    // Four sources (Gmail, Calendar, Drive, Slack) for each of the two machines that are not the owner's.
+    expect(html.match(/role="switch"/g)).toHaveLength(8);
     expect(html.match(/aria-checked="true"/g)).toHaveLength(1);
   });
 
@@ -107,30 +95,15 @@ describe("personal data access", () => {
     expect(html).toContain("Dana&#x27;s MacBook asked for Gmail and was refused");
     expect(html).toContain("Dana&#x27;s MacBook read Calendar");
     expect(html).toContain("You allowed Dana&#x27;s MacBook to read Calendar");
-    expect(html).toContain("Percy&#x27;s chats, memory and routines are never shared.");
+    expect(html).toContain("peer access is always read-only");
+    expect(html).toContain(
+      "Turning on a peer source never shares Persi&#x27;s chats or routines; Persi&#x27;s saved memory only syncs between your own joined machines when Persi sharing is enabled.",
+    );
   });
 
   it("locks every control for a connection that cannot change settings", () => {
     const html = render(status, { canWrite: false });
-    expect(html.match(/role="switch"/g)).toHaveLength(6);
-    expect(html.match(/data-disabled/g)?.length).toBeGreaterThanOrEqual(6);
-  });
-
-  it("previews the newest log lines until Show all", () => {
-    const long: PersonalDataAccessStatus = {
-      machines: status.machines,
-      log: Array.from({ length: PERSONAL_DATA_LOG_PREVIEW + 4 }, () => status.log[1]!),
-    };
-    expect(render(long).match(/read Calendar/g)).toHaveLength(PERSONAL_DATA_LOG_PREVIEW);
-    expect(render(long)).toContain(`Show all ${PERSONAL_DATA_LOG_PREVIEW + 4}`);
-    expect(render(long, { showAllLog: true }).match(/read Calendar/g)).toHaveLength(
-      PERSONAL_DATA_LOG_PREVIEW + 4,
-    );
-  });
-
-  it("says so when no other machine may run work here", () => {
-    expect(render({ machines: [], log: [] })).toContain(
-      "No other machine may run work here, so nothing else can ask.",
-    );
+    expect(html.match(/role="switch"/g)).toHaveLength(8);
+    expect(html.match(/data-disabled/g)?.length).toBeGreaterThanOrEqual(8);
   });
 });

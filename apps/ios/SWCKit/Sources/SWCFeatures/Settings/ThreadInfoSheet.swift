@@ -57,7 +57,7 @@ struct ThreadInfoSheet: View {
         if let preview = summary?.preview {
           VStack(alignment: .leading, spacing: WeaveSpacing.s2) {
             FieldLabel("Latest")
-            Text(preview)
+            Text(summary?.stepStartedAt.map { "\(preview) · \(Elapsed.short(since: $0))" } ?? preview)
               .weaveFont(.body)
               .foregroundStyle(Color.weave.ink)
               .textSelection(.enabled)

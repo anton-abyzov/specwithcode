@@ -59,6 +59,9 @@ export function providerName(provider: {
 export const NOT_LINKED_HERE =
   "this project is not linked here. Link its copy here (the project's sidebar menu > Link…), or put it here with Add to another machine (agents: studio_project_add_to_machine)";
 
+/** The project here has no folder attached, so nothing can be copied or handed off into it. */
+export const NO_FOLDER_HERE = "This project has no folder. Attach a folder first.";
+
 /** A file the work needs that ignored-file rules kept on the source, and how to send it. */
 export const missingFileMessage = (path: string) =>
   `no ${path}. Send it with studio_file_transfer, or tick it in Sync`;

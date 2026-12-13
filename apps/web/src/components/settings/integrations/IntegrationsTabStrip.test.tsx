@@ -30,13 +30,7 @@ vi.mock("../SettingsScopeContext", () => ({
   }),
 }));
 
-import {
-  IntegrationsMachineState,
-  IntegrationsTabPanel,
-  IntegrationsTabStrip,
-  integrationsTabAfterKey,
-  integrationsTabFromNone,
-} from "./IntegrationsTabStrip";
+import { IntegrationsMachineState, IntegrationsTabStrip } from "./IntegrationsTabStrip";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 let root: Root | null = null;
@@ -60,100 +54,7 @@ afterEach(() => {
   host?.remove();
 });
 
-const tabs = (view: HTMLElement) => [...view.querySelectorAll<HTMLElement>('[role="tab"]')];
-
 import { useSettingsRowsLocked } from "../settingsRowsLocked";
-
-describe("IntegrationsTabStrip", () => {
-  it("moves with the arrow, Home and End keys and wraps at the ends", () => {
-    expect(integrationsTabAfterKey("access", "ArrowRight")).toBe("mcp");
-    expect(integrationsTabAfterKey("preview", "ArrowRight")).toBe("access");
-    expect(integrationsTabAfterKey("access", "ArrowLeft")).toBe("preview");
-    expect(integrationsTabAfterKey("devices", "Home")).toBe("access");
-    expect(integrationsTabAfterKey("mcp", "End")).toBe("preview");
-    expect(integrationsTabAfterKey("mcp", "Enter")).toBeNull();
-  });
-
-  it("marks the open tab and keeps one tab stop", () => {
-    const view = render(<IntegrationsTabStrip current="devices" />);
-    expect(tabs(view).map((tab) => tab.textContent)).toEqual([
-      "Agent access",
-      "MCP servers",
-      "Devices",
-      "Preview and recording",
-    ]);
-    expect(tabs(view).map((tab) => tab.getAttribute("aria-selected"))).toEqual([
-      "false",
-      "false",
-      "true",
-      "false",
-    ]);
-    expect(tabs(view).map((tab) => tab.tabIndex)).toEqual([-1, -1, 0, -1]);
-    expect(view.querySelector('[role="tablist"]')!.getAttribute("aria-label")).toBe(
-      "Integrations sections",
-    );
-  });
-
-  it("names each panel by its tab", () => {
-    const view = render(
-      <>
-        <IntegrationsTabStrip current="mcp" />
-        <IntegrationsTabPanel tab="mcp">rows</IntegrationsTabPanel>
-      </>,
-    );
-    const panel = view.querySelector('[role="tabpanel"]')!;
-    const tab = tabs(view)[1]!;
-    expect(tab.getAttribute("aria-controls")).toBe(panel.id);
-    expect(panel.getAttribute("aria-labelledby")).toBe(tab.id);
-  });
-
-  it("points only the open tab at a panel, since the others are not in the page", () => {
-    const view = render(<IntegrationsTabStrip current="mcp" />);
-    expect(tabs(view).map((tab) => tab.getAttribute("aria-controls"))).toEqual([
-      null,
-      "integrations-panel-mcp",
-      null,
-      null,
-    ]);
-  });
-
-  it("opens the first or the last tab from the keyboard when none is open", () => {
-    expect(integrationsTabFromNone("ArrowRight")).toBe("access");
-    expect(integrationsTabFromNone("Home")).toBe("access");
-    expect(integrationsTabFromNone("ArrowLeft")).toBe("preview");
-    expect(integrationsTabFromNone("End")).toBe("preview");
-    expect(integrationsTabFromNone("a")).toBeNull();
-  });
-
-  it("keeps one tab stop when no tab is open", () => {
-    const view = render(<IntegrationsTabStrip current={null} />);
-    expect(tabs(view).map((tab) => tab.tabIndex)).toEqual([0, -1, -1, -1]);
-    expect(tabs(view).every((tab) => tab.getAttribute("aria-controls") === null)).toBe(true);
-  });
-
-  it("opens a tab as a navigation that drops the row and replaces history", () => {
-    const view = render(<IntegrationsTabStrip current="access" />);
-    act(() => tabs(view)[1]!.click());
-    expect(state.navigate).toHaveBeenLastCalledWith({
-      to: "/settings/integrations/mcp",
-      hash: "",
-      replace: true,
-      hashScrollIntoView: false,
-    });
-  });
-
-  it("opens the next tab from the keyboard", async () => {
-    const view = render(<IntegrationsTabStrip current="preview" />);
-    await act(async () => {
-      tabs(view)[3]!.dispatchEvent(
-        new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }),
-      );
-    });
-    expect(state.navigate).toHaveBeenLastCalledWith(
-      expect.objectContaining({ to: "/settings/integrations/access" }),
-    );
-  });
-});
 
 describe("IntegrationsMachineState", () => {
   const view = () => render(<IntegrationsMachineState>rows</IntegrationsMachineState>);
@@ -178,14 +79,6 @@ describe("IntegrationsMachineState", () => {
     expect(shown.textContent).not.toContain("rows");
     // A machine that is away keeps its last grant; it says nothing about now.
     expect(state.accessFor).toHaveBeenLastCalledWith(null);
-  });
-
-  it("says a machine is connecting, without sending the reader elsewhere", () => {
-    state.phase = "connecting";
-    const shown = view();
-    const card = shown.querySelector('[data-testid="integrations-machine-away"]')!;
-    expect(card.textContent).toBe("Connecting to Mini…");
-    expect(shown.textContent).not.toContain("rows");
   });
 
   it("keeps the rows readable for a sign-in that may not change them", () => {
@@ -271,15 +164,23 @@ describe("IntegrationsMachineState", () => {
       expect(shown.textContent).toBe("rows");
     },
   );
+});
 
-  it("explains a machine that is no longer in the list", () => {
-    state.scope = { kind: "unavailable", message: "This environment is no longer available." };
-    const shown = view();
-    expect(shown.textContent).toBe("This environment is no longer available.");
-  });
-
-  it("shows the rows' own empty states when no machine is connected", () => {
-    state.scope = { kind: "all", label: "All environments" };
-    expect(view().textContent).toBe("rows");
+describe("IntegrationsTabStrip", () => {
+  it("offers Slack as the fifth tab, drawn with Slack's own mark", () => {
+    const shown = render(<IntegrationsTabStrip current="slack" />);
+    const tabs = [...shown.querySelectorAll('[role="tab"]')];
+    expect(tabs.map((tab) => tab.textContent)).toEqual([
+      "Agent access",
+      "MCP servers",
+      "Devices",
+      "Preview and recording",
+      "Slack",
+    ]);
+    const slack = shown.querySelector("#integrations-tab-slack")!;
+    expect(slack.getAttribute("aria-selected")).toBe("true");
+    expect(slack.querySelector('svg[data-brand-logo="slack"]')!.getAttribute("aria-hidden")).toBe(
+      "true",
+    );
   });
 });

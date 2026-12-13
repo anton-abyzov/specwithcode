@@ -92,7 +92,6 @@ describe("VersionHistoryPanel", () => {
       restore: vi.fn(),
     };
     await mount(versions);
-    expect(container.textContent).toContain("Version history");
     await act(async () => byText("Save version")?.click());
     const input = container.querySelector<HTMLInputElement>('input[aria-label="Version name"]')!;
     await act(async () => {

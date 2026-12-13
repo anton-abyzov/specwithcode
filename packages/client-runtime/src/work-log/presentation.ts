@@ -573,7 +573,7 @@ function computeWorkEntryFailureKind(entry: WorkLogPresentationEntry): WorkEntry
   return detail.length > 0 && toolOutputIndicatesFailure(detail) ? "possible" : null;
 }
 
-/** Claude in Chrome's message, and the SpecWithCode Browser extension's (`noProfileHint`). */
+/** Claude in Chrome's message, and the Persi Browser extension's (`noProfileHint`). */
 const CHROME_DISCONNECTED = /browser extension is not connected|no chrome profile is connected/i;
 
 /** True when a browser tool failed because Chrome's extension is unreachable on the run's machine. */
@@ -604,7 +604,7 @@ export function workEntryReportsWorktreesOff(
   return WORKTREES_OFF.test(text.slice(0, 16_384));
 }
 
-/** The macOS permission a failed `computer_*` tool says SpecWithCode is missing, if any. */
+/** The macOS permission a failed `computer_*` tool says Persi is missing, if any. */
 export function workEntryComputerUsePermission(
   entry: Pick<WorkLogPresentationEntry, "detail" | "toolData" | "structuredPayload">,
 ): ComputerUsePermission | undefined {
@@ -869,7 +869,7 @@ function summaryActionPriority(action: ToolGroupAction | StudioMcpToolSummaryAct
  * (docs/studio/naming.md); people read the product name.
  */
 export function displayToolSourceName(name: string): string {
-  return /^specweave[\s_-]*studio$/i.test(name.trim()) ? "SpecWithCode" : name;
+  return /^specweave[\s_-]*studio$/i.test(name.trim()) ? "Persi" : name;
 }
 
 export interface ToolGroupSummary {
@@ -1040,7 +1040,7 @@ function compactActionNoun(
       if (action.startsWith("queue-")) return ["queue update", "queue updates"];
       if (action.startsWith("schedule-")) return ["schedule update", "schedule updates"];
       if (action.startsWith("project-")) return ["project update", "project updates"];
-      return ["SpecWithCode action", "SpecWithCode actions"];
+      return ["Persi action", "Persi actions"];
   }
 }
 

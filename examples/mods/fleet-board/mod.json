@@ -1,0 +1,7 @@
+{
+  "name": "fleet-board",
+  "version": "1.0.0",
+  "description": "Your sessions as a board you read: working, waiting on you and idle, grouped by project",
+  "main": "./register.js",
+  "permissions": ["threads:read", "threads:open"]
+}

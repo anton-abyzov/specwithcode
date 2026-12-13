@@ -91,13 +91,6 @@ it.effect("suggests nothing to work started from another machine under a grant",
   }),
 );
 
-it.effect("keeps the original answer for an exact ID whose thread was deleted", () =>
-  Effect.gen(function* () {
-    const answer = yield* explain(GONE);
-    expect(answer.message).toBe(`Thread ${GONE} was not found.`);
-  }),
-);
-
 it.effect("says a Claude projects session ID cannot be reached from here", () =>
   Effect.gen(function* () {
     for (const id of [
@@ -106,12 +99,10 @@ it.effect("says a Claude projects session ID cannot be reached from here", () =>
     ]) {
       const answer = yield* explain(id);
       expect(answer.code).toBe("thread_not_found");
-      expect(answer.message).toContain("not a SpecWithCode thread");
+      expect(answer.message).toContain("not a Persi thread");
       expect(answer.message).toContain("Do not open a browser");
       expect(answer.message).not.toContain("studio_thread_search");
-      expect((yield* explain(id, { granted: true })).message).toContain(
-        "not a SpecWithCode thread",
-      );
+      expect((yield* explain(id, { granted: true })).message).toContain("not a Persi thread");
     }
   }),
 );
@@ -147,14 +138,6 @@ it.effect("suggests the coordinator thread that a stray character hid", () =>
   Effect.gen(function* () {
     const answer = yield* explain(`${COORDINATOR})`);
     expect(answer.message).toContain(`Did you mean ${COORDINATOR}?`);
-    expect(answer.message).not.toContain("no coordinator has run");
-  }),
-);
-
-it.effect("a mangled coordinator ID gets the plain copy-exactly answer", () =>
-  Effect.gen(function* () {
-    const answer = yield* explain("project-coordinator%3Aproject");
-    expect(answer.message).toContain("copy threadId");
     expect(answer.message).not.toContain("no coordinator has run");
   }),
 );

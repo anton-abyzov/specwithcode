@@ -1,8 +1,10 @@
 import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import type * as Path from "effect/Path";
+import * as TestClock from "effect/testing/TestClock";
 import { vi } from "vite-plus/test";
 
 vi.mock("electron", () => ({}));
@@ -79,6 +81,35 @@ describe("ArtifactAppInstaller with app shims", () => {
         assert.equal(h.calls.openedApps.length, 2);
         assert.isTrue(yield* h.installer.launch(result.app.installId));
         assert.equal(h.calls.openedApps.length, 3);
+
+        // macOS refusing to open it is not a success.
+        h.calls.opensFail = true;
+        assert.deepEqual(yield* h.installer.install(input), {
+          status: "failed",
+          message: ArtifactAppInstaller.artifactAppNotOpenedFailure("Morning dashboard"),
+        });
+        assert.isFalse(yield* h.installer.launch(result.app.installId));
+        h.calls.opensFail = false;
+        h.calls.openedApps.splice(3);
+
+        // Nor is an app that started and was turned away without a window.
+        h.calls.windowRefused = true;
+        const refused = yield* Effect.forkChild(h.installer.install(input));
+        // Its own file reads are real, so the clock moves on until it has given its answer.
+        const clock = yield* Effect.forkChild(
+          Effect.forever(
+            Effect.promise(() => new Promise<void>((resolve) => setImmediate(resolve))).pipe(
+              Effect.andThen(TestClock.adjust("1 second")),
+            ),
+          ),
+        );
+        assert.deepEqual(yield* Fiber.join(refused), {
+          status: "failed",
+          message: ArtifactAppInstaller.artifactAppNotOpenedFailure("Morning dashboard"),
+        });
+        yield* Fiber.interrupt(clock);
+        h.calls.windowRefused = false;
+        h.calls.openedApps.splice(3);
 
         // A changed executable is never started, though its plist still matches.
         h.calls.tampered.add(hostPath(bundle));

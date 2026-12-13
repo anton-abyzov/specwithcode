@@ -162,7 +162,7 @@ export function planLedgerCall(input: {
     return {
       kind: "refuse",
       code: "capability_denied",
-      message: `${task.id} is ${describeHold(task)}, this thread's agent id, but other threads work in this checkout under the same id (${input.owner.names.join(", ")}) and SpecWithCode cannot tell which of them took it. If it is this thread's, run \`specweave task ${input.action} ${task.id}\` in your shell; otherwise pick another task.`,
+      message: `${task.id} is ${describeHold(task)}, this thread's agent id, but other threads work in this checkout under the same id (${input.owner.names.join(", ")}) and Persi cannot tell which of them took it. If it is this thread's, run \`specweave task ${input.action} ${task.id}\` in your shell; otherwise pick another task.`,
     };
   }
   if (action === "claim" && mine && task.status === "claimed") return { kind: "unchanged" };
@@ -316,7 +316,7 @@ const callerContext = Effect.gen(function* () {
   if (scope.thread === undefined) {
     return yield* failure(
       "capability_denied",
-      "SpecWeave write tools change a SpecWithCode thread's own increment; this caller is not a thread.",
+      "SpecWeave write tools change a Persi thread's own increment; this caller is not a thread.",
     );
   }
   const threads = yield* ThreadManagement.ThreadManagementService;
@@ -344,7 +344,7 @@ const callerContext = Effect.gen(function* () {
     return yield* failure(
       "capability_denied",
       mode === null
-        ? "SpecWithCode cannot tell which mode this thread's running turn was started in, so SpecWeave write tools will not run. Try again on the next turn, or use `specweave task claim|release|block` in your shell."
+        ? "Persi cannot tell which mode this thread's running turn was started in, so SpecWeave write tools will not run. Try again on the next turn, or use `specweave task claim|release|block` in your shell."
         : `SpecWeave write tools run only for threads in full-access mode, and this thread's turn runs in ${mode} mode. Use \`specweave task claim|release|block\` in your shell instead, under this thread's own permissions.`,
     );
   }
@@ -361,7 +361,7 @@ const callerContext = Effect.gen(function* () {
   if (tool === null) {
     return yield* failure(
       "capability_denied",
-      `SpecWithCode does not know which SpecWeave agent this thread's provider (${scope.thread.providerInstanceId}) writes as, so it will not write for it. Use \`specweave task claim|release|block\` in your shell instead.`,
+      `Persi does not know which SpecWeave agent this thread's provider (${scope.thread.providerInstanceId}) writes as, so it will not write for it. Use \`specweave task claim|release|block\` in your shell instead.`,
     );
   }
   return {
@@ -394,7 +394,7 @@ const siblingThreadsOf = (input: {
         Effect.mapError(() =>
           failure(
             "capability_denied",
-            "SpecWithCode could not list the other threads in this checkout, so it cannot tell whose hold is whose. Try again, or use `specweave task claim|release|block` in your shell.",
+            "Persi could not list the other threads in this checkout, so it cannot tell whose hold is whose. Try again, or use `specweave task claim|release|block` in your shell.",
           ),
         ),
       );

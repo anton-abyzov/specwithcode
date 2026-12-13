@@ -27,14 +27,18 @@ import { usageLimitReplyFailure } from "./Adapters/acpLimitReply.ts";
 import {
   LIMIT_FALLBACK_MESSAGE_PREFIX,
   makeSweep,
+  providerLimitStep,
   ProviderFallbackEnv,
   unreportedLimitStops,
 } from "./ProviderFallbackWorker.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import { fallbackPolicyTestLayer } from "./providerFallbackPolicyTestHelpers.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
-import { usageLimitHeldInstances } from "./UnopenableHolds.ts";
-import { resolveProviderFallback } from "@specweave-studio/shared/providerFallback";
+import { heldLimitSources, usageLimitHeldInstances } from "./UnopenableHolds.ts";
+import {
+  fallbackSelectionKey,
+  resolveProviderFallback,
+} from "@specweave-studio/shared/providerFallback";
 
 /**
  * The 2026-10-21 incident: the specweave coordinator stopped on Codex's
@@ -124,12 +128,17 @@ function harness(
   records?: (
     filter: { readonly turnItemRunIds?: ReadonlyArray<string | null> | undefined } | undefined,
   ) => unknown,
+  settings: Parameters<typeof fallbackPolicyTestLayer>[0] = {
+    ...DEFAULT_SERVER_SETTINGS,
+    threadModelMode: "model",
+    providerLimitAction: "switch",
+  },
 ) {
   let threads: ReadonlyArray<Thread> = [];
   const dispatched: OrchestrationV2ServerCommand[] = [];
   const deps = Layer.mergeAll(
     Layer.mock(Projects.ProjectService)({ getById: () => Effect.succeed(Option.some(project)) }),
-    fallbackPolicyTestLayer({ ...DEFAULT_SERVER_SETTINGS, providerLimitAction: "switch" }),
+    fallbackPolicyTestLayer(settings),
     Layer.mock(Providers.ProviderRegistry)({
       getProviders: Effect.succeed(providers),
       refreshInstance: () => Effect.succeed([]),
@@ -185,6 +194,203 @@ function harness(
 }
 
 describe("a Copilot quota reply in the fallback chain", () => {
+  it.effect("keeps a Google review on the Review source order after a monthly refusal", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(now);
+      const neon = "gemini-4-neon";
+      const source = withWindow(
+        {
+          ...provider("acpRegistry_github_copilot_2", "acpRegistry", now),
+          iconUrl: copilot.iconUrl!,
+        },
+        neon,
+        1,
+      );
+      const agy = withWindow(provider("antigravity", "antigravity", now), neon, 7);
+      const grok = withWindow(provider("grok", "grok", now), neon, 16);
+      const paid = withWindow(provider("acpRegistry_gemini_cli", "acpRegistry", now), neon, 0);
+      const selection = { instanceId: source.instanceId, model: neon };
+      const other = { instanceId: agy.instanceId, model: neon };
+      const author = { instanceId: claudeId, model: "claude-opus-5-5" };
+      const astra = { instanceId: codexId, model: "gpt-6.3-astra" };
+      const failure = usageLimitReplyFailure(COPILOT_QUOTA_REPLY, now)!;
+      const thread = {
+        ...stopped(workerId, source.instanceId, "review", failure.resetAt ?? null, failure.message),
+        modelSelection: selection,
+        routing: {
+          taskClass: "review",
+          confidence: "high",
+          moved: false,
+          tier: null,
+          selection,
+          baseline: author,
+          escalation: null,
+          billing: "unknown",
+          reason: "Independent review",
+          signals: [],
+          reviewFamily: "google",
+          decidedAt: source.checkedAt,
+        } as const,
+      };
+      const rule = {
+        ...DEFAULT_SERVER_SETTINGS,
+        threadModelMode: "tracks" as const,
+        providerLimitAction: "switch" as const,
+        adversarialReview: {
+          ...DEFAULT_SERVER_SETTINGS.adversarialReview,
+          reviewers: [selection, author, astra],
+        },
+      };
+      const options = { resetAttempted: false };
+      const outsideFamily = [
+        withWindow(claudeReady, author.model, 20),
+        withWindow(codexSpent, astra.model, 10),
+      ];
+      const providers = [source, paid, grok, agy, ...outsideFamily];
+      const continuation = (instanceId: string) => ({
+        type: "switch",
+        command: {
+          manualContinuationOfRunId: "review",
+          modelSelection: { instanceId, model: neon },
+        },
+      });
+      const { sweep, setThreads, dispatched } = yield* harness(providers, undefined, rule);
+      setThreads([thread]);
+      yield* sweep();
+      expect(dispatched).toMatchObject([continuation("antigravity").command]);
+      // Built-in rows are expanded from the catalog, even with no saved rows.
+      const withReviewers = (reviewers: typeof rule.adversarialReview.reviewers) => ({
+        ...rule,
+        adversarialReview: { ...rule.adversarialReview, reviewers },
+      });
+      expect(providerLimitStep(thread, providers, withReviewers([]), now, options)).toMatchObject(
+        continuation("antigravity"),
+      );
+      // An earlier row has recovered, but an alternate for the running model
+      // still comes first. This review excludes only the author's family.
+      const { reviewFamily: _lock, ...routing } = thread.routing;
+      const unlocked = {
+        ...thread,
+        routing: { ...routing, baseline: astra, reviewAuthorFamily: "openai" as const },
+      };
+      expect(
+        providerLimitStep(unlocked, providers, withReviewers([author, selection]), now, options),
+      ).toMatchObject(continuation("antigravity"));
+      expect(
+        providerLimitStep(
+          unlocked,
+          [source, ...outsideFamily],
+          withReviewers([author, selection]),
+          now,
+          options,
+        ),
+      ).toMatchObject({ command: { modelSelection: author } });
+      expect((yield* heldLimitSources(now)).has(fallbackSelectionKey(selection))).toBe(true);
+      expect((yield* usageLimitHeldInstances(now)).has(source.instanceId)).toBe(false);
+      expect(
+        providerLimitStep(
+          thread,
+          [source, paid, { ...agy, usageLimits: undefined }, grok],
+          rule,
+          now,
+          options,
+        ),
+      ).toMatchObject(continuation("antigravity"));
+      expect(
+        providerLimitStep(
+          thread,
+          [source, paid, agy],
+          {
+            ...rule,
+            adversarialReview: {
+              ...rule.adversarialReview,
+              reviewers: [{ instanceId: claudeId, model: "claude-opus-5-5" }],
+            },
+          },
+          now,
+          options,
+        ),
+      ).toMatchObject(continuation("antigravity"));
+      expect(
+        providerLimitStep(thread, providers, rule, now, { ...options, parked: true }),
+      ).toBeNull();
+      expect(
+        providerLimitStep(thread, providers, rule, now, {
+          ...options,
+          stoppedRun: {
+            providerInstanceId: agy.instanceId,
+            modelSelection: { ...selection, instanceId: agy.instanceId },
+          },
+        }),
+      ).toBeNull();
+      expect(
+        providerLimitStep(
+          thread,
+          providers,
+          { ...rule, defaultModelProviders: [grok.instanceId] },
+          now,
+          options,
+        ),
+      ).toMatchObject(continuation("grok"));
+      expect(
+        providerLimitStep(thread, providers, rule, now, {
+          ...options,
+          failedTargets: new Set([
+            fallbackSelectionKey({ instanceId: agy.instanceId, model: neon }),
+          ]),
+        }),
+      ).toMatchObject(continuation("grok"));
+      // Both later Review rows have room but the Google lock excludes them.
+      // Naming a source cannot override a hold, an exclusion or paid billing.
+      const named = {
+        ...rule,
+        adversarialReview: {
+          ...rule.adversarialReview,
+          reviewers: [
+            selection,
+            other,
+            { instanceId: paid.instanceId, model: neon },
+            { instanceId: grok.instanceId, model: neon },
+            author,
+            astra,
+          ],
+        },
+      };
+      const locked = [
+        source,
+        paid,
+        agy,
+        { ...grok, auth: { status: "authenticated" as const, type: "apiKey" } },
+        ...outsideFamily,
+      ];
+      expect(
+        providerLimitStep(thread, locked, named, now, {
+          ...options,
+          failedTargets: new Set([fallbackSelectionKey(other)]),
+        }),
+      ).toBeNull();
+      expect(
+        providerLimitStep(
+          thread,
+          locked,
+          { ...named, providerLimitExcludedModels: [other] },
+          now,
+          options,
+        ),
+      ).toBeNull();
+      expect(
+        providerLimitStep(thread, locked, named, now, {
+          ...options,
+          limited: new Set([agy.instanceId]),
+        }),
+      ).toBeNull();
+      for (const providerLimitAction of ["ask", "wait"] as const)
+        expect(
+          providerLimitStep(thread, providers, { ...rule, providerLimitAction }, now, options),
+        ).toBeNull();
+    }),
+  );
+
   it.effect("moves on from Copilot to a third provider and keeps others off it", () =>
     Effect.gen(function* () {
       yield* TestClock.setTime(now);

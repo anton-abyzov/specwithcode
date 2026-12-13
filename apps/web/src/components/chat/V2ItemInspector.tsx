@@ -431,7 +431,7 @@ function usePagedWindow(source: PagedSource, reader: PageReader | null) {
 }
 
 const OLDER_SERVER_CUT_NOTICE =
-  "Cut for transport. This machine's SpecWithCode cannot send the rest; Copy copies what arrived.";
+  "Cut for transport. This machine's Persi cannot send the rest; Copy copies what arrived.";
 
 function PagedCodePanel(props: {
   readonly label: string;
@@ -624,7 +624,7 @@ interface ToolOutputState {
   readonly anchor: "start" | "end";
   readonly reader: PageReader | null;
   readonly format: (whole: string, structured: boolean) => string;
-  /** SpecWithCode's own ingestion kept only the output's tail. */
+  /** Persi's own ingestion kept only the output's tail. */
   readonly notice: string | null;
   /** Why a running command shows no output yet. */
   readonly waiting: string | null;

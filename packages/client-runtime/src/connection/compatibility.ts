@@ -22,7 +22,7 @@ export function orchestrationProtocolCompatibilityError(
       })
     : new ConnectionBlockedError({
         reason: "unsupported",
-        detail: `This client requires a newer server. Update SpecWithCode on ${descriptor.label} to connect.`,
+        detail: `This client requires a newer server. Update Persi on ${descriptor.label} to connect.`,
         machineLabel: descriptor.label,
         ...(canSelfUpdate(descriptor) ? { serverUpdateRequired: true } : {}),
       });

@@ -15,12 +15,22 @@ import {
 } from "./codexFileChanges.ts";
 import { makeCodexFileChangeApprovalGuard } from "./codexFileChangeApprovalGuard.ts";
 import { residentCreditPermission } from "./codexManualCredits.ts";
+import { CodexTurnPlans } from "./codexTurnPlans.ts";
+import {
+  CODEX_BINARY_UPDATED_REASON,
+  codexBinaryReplacement,
+  readCodexBinaryFingerprint,
+} from "./codexBinaryFingerprint.ts";
 import * as Clock from "effect/Clock";
 import {
   subscriptionChangedSince,
   type SubscriptionRead,
 } from "../../provider/subscriptionIdentity.ts";
-import { revertCodexThread } from "../../provider/CodexThreadRevert.ts";
+import { type CodexRevertBoundary, revertCodexThread } from "../../provider/CodexThreadRevert.ts";
+import {
+  repairSharedSubscriptionHistory,
+  type SharedHistoryRepairPending,
+} from "../../provider/CodexSharedHistoryRepair.ts";
 import { ProviderProcessSupervisor } from "../../process/ProviderProcessSupervisor.ts";
 import { historyResponseItems } from "../ContextHandoffBudget.ts";
 import { makeProviderTextDeltaCoalescer } from "./ProviderTextDeltaCoalescer.ts";
@@ -1050,6 +1060,35 @@ const countTerminalTurnsAfterBoundary = (
   ).length;
 };
 
+/**
+ * Native ids of the terminal turns a rollback to `target` removes, oldest
+ * first: every turn for a restore to the start, else the turns after the
+ * target turn (1570).
+ */
+export const nativeTurnIdsAfterTarget = (
+  providerTurns: ReadonlyArray<OrchestrationV2ProviderTurn>,
+  target: ProviderAdapterV2RollbackThreadInput["target"],
+): ReadonlyArray<string> =>
+  nativeTurnIdsAfterOrdinal(
+    providerTurns,
+    target.type === "thread_start"
+      ? null
+      : (providerTurns.find((turn) => turn.id === target.providerTurn.id)?.ordinal ??
+          target.providerTurn.ordinal),
+  );
+
+const nativeTurnIdsAfterOrdinal = (
+  providerTurns: ReadonlyArray<OrchestrationV2ProviderTurn>,
+  boundaryOrdinal: number | null,
+): ReadonlyArray<string> =>
+  providerTurns.flatMap((turn) =>
+    isTerminalProviderTurn(turn) &&
+    (boundaryOrdinal === null || turn.ordinal > boundaryOrdinal) &&
+    typeof turn.nativeTurnRef?.nativeId === "string"
+      ? [turn.nativeTurnRef.nativeId]
+      : [],
+  );
+
 const resolveCodexForkRollbackTurnCount = Effect.fn("CodexAdapterV2.resolveForkRollbackTurnCount")(
   function* (input: ProviderAdapterV2ForkThreadInput) {
     if (input.providerTurnId === undefined || input.sourceProviderTurns === undefined) {
@@ -1200,8 +1239,8 @@ function codexErrorInfoCode(value: unknown): string | null {
 const CODEX_AUTH_CHANGED_PATTERN = /logged out or signed in to another account/iu;
 export const CODEX_AUTH_CHANGED_FAILURE_CODE = "codex_auth_changed";
 export const CODEX_AUTH_CHANGED_RESTART_REASON =
-  "Codex was signed in to another account outside SpecWithCode, and its running process still holds the old sign-in.";
-export const CODEX_AUTH_CHANGED_FAILURE_MESSAGE = `${CODEX_AUTH_CHANGED_RESTART_REASON} SpecWithCode restarts Codex for the next message, so send this one again. If it fails again, sign in to Codex again.`;
+  "Codex was signed in to another account outside Persi, and its running process still holds the old sign-in.";
+export const CODEX_AUTH_CHANGED_FAILURE_MESSAGE = `${CODEX_AUTH_CHANGED_RESTART_REASON} Persi restarts Codex for the next message, so send this one again. If it fails again, sign in to Codex again.`;
 
 export type CodexSubscriptionRead = SubscriptionRead;
 
@@ -1220,7 +1259,7 @@ export function codexSubscriptionReplacement(
 }
 
 export const CODEX_SUBSCRIPTION_CHANGED_REASON =
-  "Codex was signed in to another subscription outside SpecWithCode; its process is replaced before the next turn.";
+  "Codex was signed in to another subscription outside Persi; its process is replaced before the next turn.";
 
 export function isCodexAuthChangedMessage(message: string | null | undefined): boolean {
   return message != null && CODEX_AUTH_CHANGED_PATTERN.test(message);
@@ -1246,11 +1285,12 @@ const CODEX_SIGN_IN_EXPIRED_PATTERN =
 export const CODEX_SIGN_IN_EXPIRED_RESTART_REASON =
   "Codex's sign-in expired while its process was running.";
 /** Names the machine to sign in again on: a coordinator elsewhere quotes it exactly. */
-export const codexSignInExpiredMessage = (machine: string | undefined) =>
-  `Codex's sign-in expired. SpecWithCode restarts Codex with a renewed sign-in for the next message, so press Continue once. If it fails again, sign in to Codex again in Settings > Providers on ${machine ?? "this machine"}.`;
+const codexSignInExpiredMessage = (machine: string | undefined) =>
+  `Codex's sign-in expired. Persi restarts Codex with a renewed sign-in for the next message, so press Continue once. If it fails again, sign in to Codex again in Settings > Providers on ${machine ?? "this machine"}.`;
 export const CODEX_SIGN_IN_EXPIRED_FAILURE_MESSAGE = codexSignInExpiredMessage(undefined);
 /** Renew a managed sign-in this long before it expires, so no turn starts on a dying token. */
 export const CODEX_ACCESS_RENEW_BEFORE_MS = 10 * 60_000;
+export { CODEX_BINARY_UPDATED_REASON };
 export const CODEX_ACCESS_EXPIRING_REASON =
   "Codex's sign-in is about to expire; its process is replaced with a renewed one before the next turn.";
 
@@ -2008,13 +2048,21 @@ export function makeCodexAdapterV2(adapterOptions: CodexAdapterV2Options): Provi
                     }),
                 ),
               );
+        const effectiveSettings = resolvedRuntime?.config ?? adapterOptions.settings;
+        const effectiveEnvironment = resolvedRuntime?.environment ?? adapterOptions.environment;
+        const binaryCommand = effectiveSettings.binaryPath || "codex";
+        const openedBinaryFingerprint = yield* readCodexBinaryFingerprint(
+          fileSystem,
+          binaryCommand,
+          effectiveEnvironment,
+        );
         const client = yield* clientFactory.open({
           instanceId: adapterOptions.instanceId,
           threadId: input.threadId,
           providerSessionId: input.providerSessionId,
           runtimePolicy: input.runtimePolicy,
-          settings: resolvedRuntime?.config ?? adapterOptions.settings,
-          environment: resolvedRuntime?.environment ?? adapterOptions.environment,
+          settings: effectiveSettings,
+          environment: effectiveEnvironment,
         });
         const additionalContextByThread = yield* Ref.make(
           new Map<
@@ -2301,6 +2349,22 @@ export function makeCodexAdapterV2(adapterOptions: CodexAdapterV2Options): Provi
         );
         const activeTurns = yield* Ref.make(new Map<string, ActiveCodexTurnContext>());
         const turnTokenUsageByThread = new Map<string, CodexTurnTokenUsageState>();
+        // A recap of turns reverted for a managed sign-in, until a turn carries it (1570).
+        const pendingSharedHistoryRecaps = new Map<string, SharedHistoryRepairPending>();
+        // Paginated history stays paginated, so that answer is read once (1570).
+        // Codex can migrate a legacy thread while running, so other answers are read again.
+        const paginatedThreads = new Set<string>();
+        const cachedHistoryMode = (threadId: string) =>
+          paginatedThreads.has(threadId)
+            ? Effect.succeed<string | undefined>("paginated")
+            : readCodexThreadHistoryMetadata(client.raw, threadId).pipe(
+                Effect.map(({ historyMode }) => historyMode),
+                Effect.tap((mode) =>
+                  Effect.sync(() => {
+                    if (mode === "paginated") paginatedThreads.add(threadId);
+                  }),
+                ),
+              );
         const usageStateForThread = (nativeThreadId: string) => {
           let state = turnTokenUsageByThread.get(nativeThreadId);
           if (!state) {
@@ -2360,6 +2424,7 @@ export function makeCodexAdapterV2(adapterOptions: CodexAdapterV2Options): Provi
         // Native turns Codex reported ended, even after a local finalizer forgot them: a
         // Stop that Codex never confirmed holds the folder change until its turn is here.
         const nativelyEndedTurns = new Set<string>();
+        const turnPlans = new CodexTurnPlans();
         // Turns whose MCP cards are closing: a card registered after the sweep closes at once (1520).
         const closingCardTurns = new Set<string>();
         // The folder-change holds of such Stops, by native turn: its completion releases them.
@@ -4721,6 +4786,7 @@ export function makeCodexAdapterV2(adapterOptions: CodexAdapterV2Options): Provi
               ...(explanation === undefined ? {} : { explanation }),
               steps,
             });
+            turnPlans.remember(payload.turnId, artifacts);
             yield* emitProviderEvent({
               type: "node.updated",
               driver: CODEX_PROVIDER,
@@ -6511,6 +6577,7 @@ export function makeCodexAdapterV2(adapterOptions: CodexAdapterV2Options): Provi
               for (const [key, part] of reasoningParts) {
                 if (part.turnId === input.nativeTurnId) reasoningParts.delete(key);
               }
+              for (const event of turnPlans.close(input)) yield* emitProviderEvent(event);
               const nativeThreadId = input.context.providerThread.nativeThreadRef?.nativeId;
               // Codex continues an active goal with another turn, so the run stays
               // open and this turn reads as running until that turn starts.
@@ -7021,19 +7088,64 @@ export function makeCodexAdapterV2(adapterOptions: CodexAdapterV2Options): Provi
             }
             if (turnInput.projectContext)
               projectContextByNativeThread.set(threadId, turnInput.projectContext);
+            // A managed sign-in cannot replay native subagent messages; a thread
+            // poisoned by them is reverted to before them, with a recap (1570).
+            // The recap is kept until Codex accepts a turn: Codex can commit a
+            // revert and still answer with an error, and a failed start must
+            // not lose it either.
+            const sharedHistoryRecap =
+              adapterOptions.resolveRuntime === undefined
+                ? null
+                : yield* repairSharedSubscriptionHistory({
+                    client,
+                    threadId,
+                    pending: pendingSharedHistoryRecaps.get(threadId),
+                    historyMode: cachedHistoryMode(threadId),
+                    keepPending: (pending) => {
+                      if (pending === undefined) pendingSharedHistoryRecaps.delete(threadId);
+                      else pendingSharedHistoryRecaps.set(threadId, pending);
+                    },
+                    revert: (beforeTurnId) =>
+                      onLoadedNativeThread(
+                        threadId,
+                        turnInput.providerThread.appThreadId ?? null,
+                        client.request("thread/revert", { threadId, beforeTurnId }),
+                        turnInput,
+                      ).pipe(
+                        Effect.tap(() =>
+                          Effect.sync(() => turnTokenUsageByThread.delete(threadId)),
+                        ),
+                        Effect.tapError((cause) =>
+                          Effect.logWarning("orchestration-v2.codex.shared-history-revert-failed", {
+                            threadId,
+                            cause: normalizeCodexCause(cause),
+                          }),
+                        ),
+                      ),
+                  }).pipe(
+                    Effect.tapError((cause) =>
+                      Effect.logWarning("orchestration-v2.codex.shared-history-repair-failed", {
+                        threadId,
+                        cause: normalizeCodexCause(cause),
+                      }),
+                    ),
+                    Effect.orElseSucceed(() => null),
+                  );
             const mcpSession = McpProviderSession.readMcpProviderSession(turnInput.threadId);
             const baseTurnStartParams = yield* buildCodexTurnStartParams({
               nativeThreadId: threadId,
               ...(turnInput.projectAdditionalDirectories === undefined
                 ? {}
                 : { projectAdditionalDirectories: turnInput.projectAdditionalDirectories }),
-              codexInput,
+              codexInput:
+                sharedHistoryRecap === null
+                  ? codexInput
+                  : [{ type: "text" as const, text: sharedHistoryRecap }, ...codexInput],
               runtimePolicy: turnInput.runtimePolicy,
               modelSelection: turnInput.modelSelection,
               hasStudioMcp: mcpSession !== undefined,
               browserToolsAvailable: mcpSession?.browserToolsAvailable ?? true,
               deviceToolsAvailable: mcpSession?.capabilities?.has("device") ?? false,
-              omitServiceTier: adapterOptions.resolveRuntime !== undefined,
               ...(turnInput.manualCodexCreditIntent === undefined
                 ? {}
                 : { manualCodexCreditIntent: turnInput.manualCodexCreditIntent }),
@@ -7069,6 +7181,7 @@ export function makeCodexAdapterV2(adapterOptions: CodexAdapterV2Options): Provi
               client.request("turn/start", turnStartParams),
               turnInput,
             );
+            if (sharedHistoryRecap !== null) pendingSharedHistoryRecaps.delete(threadId);
             if (
               (codexInput.length > 0 || commandContext) &&
               turnInput.projectContext &&
@@ -7265,10 +7378,25 @@ export function makeCodexAdapterV2(adapterOptions: CodexAdapterV2Options): Provi
                 : null,
           ),
           ...((adapterOptions.subscriptionKey === undefined || openedSubscription === undefined) &&
-          resolvedRuntime?.accessExpiresAt == null
+          resolvedRuntime?.accessExpiresAt == null &&
+          openedBinaryFingerprint === null
             ? {}
             : {
                 replaceWhenIdle: Effect.gen(function* () {
+                  if (openedBinaryFingerprint !== null) {
+                    const currentBinaryFingerprint = yield* readCodexBinaryFingerprint(
+                      fileSystem,
+                      binaryCommand,
+                      effectiveEnvironment,
+                    );
+                    const binaryUpdated = codexBinaryReplacement(
+                      openedBinaryFingerprint,
+                      currentBinaryFingerprint,
+                    );
+                    if (binaryUpdated !== null) {
+                      return binaryUpdated;
+                    }
+                  }
                   const processExpiresAt = resolvedRuntime?.accessExpiresAt ?? null;
                   const expiring = codexAccessExpiryReplacement(
                     processExpiresAt,
@@ -8433,24 +8561,46 @@ export function makeCodexAdapterV2(adapterOptions: CodexAdapterV2Options): Provi
                 threadInput.target.type === "provider_turn"
                   ? threadInput.target.providerTurn.nativeTurnRef
                   : null;
-              if (numTurns === 0) {
-                return {
-                  providerThread: {
-                    ...threadInput.providerThread,
-                    nativeConversationHeadRef,
-                    status: "idle" as const,
-                  },
-                  providerTurns: [],
-                  messages: [],
-                  runtimeRequests: [],
-                };
-              }
+              const unchanged = {
+                providerThread: {
+                  ...threadInput.providerThread,
+                  nativeConversationHeadRef,
+                  status: "idle" as const,
+                },
+                providerTurns: [],
+                messages: [],
+                runtimeRequests: [],
+              };
+              // On a managed sign-in the app's turn count can include turns a
+              // history repair removed from Codex (1570), so the target is
+              // found in native history itself, even when the count is zero.
+              // A restore to the start names the thread's own turns instead, so
+              // a fork's inherited turns are never cut.
+              const managed = adapterOptions.resolveRuntime !== undefined;
+              const keepTurnId = managed
+                ? (nativeConversationHeadRef?.nativeId ?? undefined)
+                : undefined;
+              // Any other target (the start, or a turn with no native id such as
+              // `/goal`) names the turns after it by native id: counting could
+              // cut past turns a repair already removed.
+              const boundary: CodexRevertBoundary | undefined = !managed
+                ? undefined
+                : keepTurnId !== undefined
+                  ? { keepTurnId, required: true }
+                  : {
+                      removeTurnIds: nativeTurnIdsAfterTarget(
+                        threadInput.providerThreadTurns,
+                        threadInput.target,
+                      ),
+                    };
+              if (numTurns === 0 && keepTurnId === undefined) return unchanged;
               // Codex 0.156 can revert paginated history at a turn boundary.
               // Legacy history no longer has a rollback endpoint.
               const { historyMode, loaded } = yield* ensureInitialized.pipe(
                 Effect.andThen(readCodexThreadHistoryMetadata(client.raw, threadId)),
               );
               if (historyMode !== "paginated") {
+                if (numTurns === 0) return unchanged;
                 return yield* new ProviderAdapterRollbackThreadError({
                   driver: CODEX_PROVIDER,
                   providerThreadId: threadInput.providerThread.id,
@@ -8473,9 +8623,10 @@ export function makeCodexAdapterV2(adapterOptions: CodexAdapterV2Options): Provi
                 });
               }
               const response = yield* ensureInitialized.pipe(
-                Effect.andThen(revertCodexThread(client, threadId, numTurns)),
+                Effect.andThen(revertCodexThread(client, threadId, numTurns, boundary)),
               );
               turnTokenUsageByThread.delete(threadId);
+              pendingSharedHistoryRecaps.delete(threadId);
               return {
                 providerThread: {
                   ...threadInput.providerThread,
@@ -8550,9 +8701,33 @@ export function makeCodexAdapterV2(adapterOptions: CodexAdapterV2Options): Provi
                     cause: `Cannot fork Codex thread ${threadId} at provider turn ${threadInput.providerTurnId}: the source turn has no native Codex turn reference, and the forked thread uses legacy history which Codex 0.156 cannot revert.`,
                   });
                 }
+                // On a managed sign-in a history repair can have removed source
+                // turns, so the turns after the boundary are named by id (1570).
+                const sourceTurns =
+                  threadInput.sourceProviderTurns === undefined
+                    ? []
+                    : providerTurnsForThread(
+                        threadInput.sourceProviderTurns,
+                        threadInput.sourceProviderThread,
+                      );
+                const boundaryOrdinal = sourceTurns.find(
+                  (turn) => turn.id === threadInput.providerTurnId,
+                )?.ordinal;
+                const forkBoundary: CodexRevertBoundary | undefined =
+                  adapterOptions.resolveRuntime === undefined || boundaryOrdinal === undefined
+                    ? undefined
+                    : {
+                        removeTurnIds: nativeTurnIdsAfterOrdinal(sourceTurns, boundaryOrdinal),
+                        requireAny: true,
+                      };
                 forkedThread = (yield* ensureInitialized.pipe(
                   Effect.andThen(
-                    revertCodexThread(client, response.thread.id, boundary.rollbackTurnCount),
+                    revertCodexThread(
+                      client,
+                      response.thread.id,
+                      boundary.rollbackTurnCount,
+                      forkBoundary,
+                    ),
                   ),
                   Effect.mapError(
                     (cause) =>

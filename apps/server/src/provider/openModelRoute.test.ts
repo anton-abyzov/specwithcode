@@ -31,7 +31,10 @@ const preset = (id: string) => {
   return found;
 };
 
-const routeFor = (id: string, input: { key?: string; baseUrl?: string; model?: string } = {}) => {
+const routeFor = (
+  id: string,
+  input: { key?: string; baseUrl?: string; models?: ReadonlyArray<string> } = {},
+) => {
   const environment = buildOpenModelEnvironment({
     preset: preset(id),
     key: "sk-test-open-model",
@@ -96,7 +99,7 @@ describe("openModelRouteOf", () => {
       lmstudio: "local",
     };
     for (const each of OPEN_MODEL_PRESETS) {
-      const { route } = routeFor(each.id, { model: "test-model" });
+      const { route } = routeFor(each.id, { models: ["test-model"] });
       expect(route.billing).toBe(expected[each.id]);
       expect(route.billing).not.toBe("subscription");
     }
@@ -110,7 +113,7 @@ describe("openModelRouteOf", () => {
 
   it("lists the preset's ids, or the model the person chose", () => {
     expect(routeFor("zai").route.modelIds).toEqual(["glm-5.4", "glm-5.3-flash"]);
-    expect(routeFor("openrouter", { model: "vendor/model-a" }).route.modelIds).toEqual([
+    expect(routeFor("openrouter", { models: ["vendor/model-a"] }).route.modelIds).toEqual([
       "vendor/model-a",
     ]);
     expect(routeFor("ollama").route.modelIds).toEqual([]);
@@ -120,7 +123,7 @@ describe("openModelRouteOf", () => {
 describe("stampOpenModelSnapshot", () => {
   it("lists only the vendor's models, billed per the route, with the route's label", () => {
     for (const each of OPEN_MODEL_PRESETS.filter((entry) => entry.kind === "key")) {
-      const { route } = routeFor(each.id, { model: "vendor/model-a" });
+      const { route } = routeFor(each.id, { models: ["vendor/model-a"] });
       const stamped = stampOpenModelSnapshot(claudeSnapshot(), route);
       expect(stamped.openModelPreset).toBe(each.id);
       expect(stamped.auth).toEqual({
@@ -164,6 +167,14 @@ describe("stampOpenModelSnapshot", () => {
     ).toBe("Update Claude Code.");
   });
 
+  it("keeps the person's chosen default first when it is also a custom model", () => {
+    const { route } = routeFor("ollama", { models: ["my-custom"] });
+    const found = stampOpenModelSnapshot(claudeSnapshot(), route, ["qwen3-coder", "my-custom"]);
+    expect(found.models.filter((model) => model.isDefault).map((model) => model.slug)).toEqual([
+      "my-custom",
+    ]);
+  });
+
   it("reads the preset's token sign-in as your key or local, never a subscription", () => {
     // What Claude Code 2.1.331 reports under a preset's environment:
     // authMethod oauth_token, which the probe maps to an unverified subscription.
@@ -183,7 +194,7 @@ describe("stampOpenModelSnapshot", () => {
 
     const router = stampOpenModelSnapshot(
       probed,
-      routeFor("openrouter", { model: "vendor/model-a" }).route,
+      routeFor("openrouter", { models: ["vendor/model-a"] }).route,
     );
     expect(billingOf(router, router.models[0])).toBe("paid-router");
 

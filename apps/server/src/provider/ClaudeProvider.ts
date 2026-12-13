@@ -706,7 +706,7 @@ export const checkClaudeProviderStatus = Effect.fn("checkClaudeProviderStatus")(
         version: null,
         status: "warning",
         auth: { status: "unknown" },
-        message: "Claude is disabled in SpecWithCode settings.",
+        message: "Claude is disabled in Persi settings.",
       },
     });
   }
@@ -1052,7 +1052,7 @@ export const makePendingClaudeProvider = (
           version: null,
           status: "warning",
           auth: { status: "unknown" },
-          message: "Claude is disabled in SpecWithCode settings.",
+          message: "Claude is disabled in Persi settings.",
         },
       });
     }

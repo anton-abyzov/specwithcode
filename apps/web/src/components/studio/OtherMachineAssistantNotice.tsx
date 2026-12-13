@@ -3,9 +3,9 @@ import { useTx } from "../../i18n";
 import { PERSONAL_ASSISTANT_SHARED_LINE } from "../../studio/personalAssistant";
 
 /**
- * On another machine's assistant that is not joined to the linked Percy: where it
+ * On another machine's assistant that is not joined to the linked Persi: where it
  * lives, the one rule, and the way to this machine's own. A linked seat shows none
- * of this: its chats are in Percy's one list (1448 AC-20).
+ * of this: its chats are in Persi's one list (1448 AC-20).
  */
 export function OtherMachineAssistantNotice(props: { readonly machineName: string }) {
   const tx = useTx();

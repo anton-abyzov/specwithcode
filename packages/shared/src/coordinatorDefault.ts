@@ -229,7 +229,7 @@ export function providersSettled(providers: ReadonlyArray<ServerProvider>): bool
  * The model a project's coordinator runs on, in one order everywhere: the
  * saved choice, then the model its coordinator thread already runs on, then
  * the project's default worker model, then the default model of Settings >
- * Defaults for that project, then this host's default. Without providers
+ * Models > Defaults for that project, then this host's default. Without providers
  * (still loading, or the caller is not ready to use them) there is no host
  * default, and `null` means nothing names a model yet.
  */

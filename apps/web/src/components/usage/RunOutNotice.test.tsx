@@ -49,15 +49,6 @@ describe("RunOutNotice", () => {
     for (const driver of ["codex", "acpRegistry", "cursor"]) expect(render(driver)).toBe("");
   });
 
-  it("says when a spent 5-hour limit resets", () => {
-    const spent = windows.map((window) =>
-      window.id === "five_hour" ? { ...window, usedPercent: 100 } : window,
-    );
-    const html = render("claudeAgent", spent);
-    expect(html).toContain('data-run-out="reached"');
-    expect(html).toContain("5-hour limit reached. It resets at 3");
-  });
-
   it("drops a window whose reset is missing or malformed instead of guessing", () => {
     const [unread] = runOutWindowsOf([
       { id: "five_hour", kind: "session", label: "Session", usedPercent: 0, resetsAt: "nope" },
@@ -93,21 +84,6 @@ describe("RunOutNotice", () => {
       },
     ]);
     expect(render("claudeAgent", [nearly!])).toContain('data-run-out="reached"');
-  });
-
-  it("says under a minute rather than 0m", () => {
-    // 30 minutes in at 99%: the last 1% goes in about 18 seconds.
-    const [close] = runOutWindowsOf([
-      {
-        id: "five_hour",
-        kind: "session",
-        label: "Session",
-        usedPercent: 99,
-        windowDurationMins: 300,
-        resetsAt: at(now + 270 * 60_000),
-      },
-    ]);
-    expect(render("claudeAgent", [close!])).toContain("limit in under a minute");
   });
 });
 

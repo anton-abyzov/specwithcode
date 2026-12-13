@@ -37,6 +37,8 @@ export function useProjectPaneSelection(input: {
   readonly selected: ThreadId | null;
   readonly selectedEnvironmentId?: string | null;
   readonly restoringThread?: boolean;
+  /** The URL also asks for a whiteboard here, which a thread it names never takes away. */
+  readonly whiteboardRequested?: boolean;
   readonly setSelected: SelectProjectThread;
   readonly setOverviewOpen: (open: boolean) => void;
   /** Where to hand the keyboard back when the opened thread is left. */
@@ -190,10 +192,24 @@ export function useProjectPaneSelection(input: {
     if (selected === null) shownInPane.current = null;
     else if (decision?.kind === "pane") shownInPane.current = selected;
   }, [decision?.kind, selected]);
+  // A whiteboard opens over this page, and any later change of the page's thread closes it. So a
+  // thread that comes with the request and is not on screen yet goes first, the request after.
+  const selectionSettled =
+    selected === null ||
+    (selectedThread?.id === selected &&
+      correction.kind === "none" &&
+      !(input.restoringThread && selectedThread.archivedAt));
+  const dropForWhiteboard =
+    input.whiteboardRequested === true && !selectionSettled && subagentHostId === null;
   const closeReason = decision?.kind === "deleted" ? "deleted" : "missing";
   const restoring = input.restoringThread === true;
   useEffect(() => {
-    if (selected === null || correction.kind === "none") return;
+    if (selected === null) return;
+    if (dropForWhiteboard && correction.kind !== "coordinator" && correction.kind !== "close") {
+      setSelected(null, { replace: true });
+      return;
+    }
+    if (correction.kind === "none") return;
     if (correction.kind === "coordinator") {
       setSelected(null, { replace: true });
       latest.current.onShowCoordinator();
@@ -220,13 +236,14 @@ export function useProjectPaneSelection(input: {
     closeReason,
     correction.kind,
     correctionEnvironment,
+    dropForWhiteboard,
     navigate,
     restoring,
     selected,
     setSelected,
   ]);
 
-  return { selectedThread, openThreadInPane, openThread };
+  return { selectedThread, selectionSettled, openThreadInPane, openThread };
 }
 
 /** The coordinators a project's panel knows: their workers are threads, not subagents. */

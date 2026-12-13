@@ -143,7 +143,9 @@ function makeWindow(
  * A complete current Claude read can permit a manual retry, never automatic
  * usage. Only the account-wide session and weekly must have room: a spent
  * model weekly (Fable) blocks that model alone, so it cannot hold an
- * account-wide denial open, though its reading must still be valid.
+ * account-wide denial open, though its reading must still be valid. Plans
+ * without a 5-hour limit (Ultra) send only the weekly: that read is complete
+ * too, else no read could ever clear a denial on them before its reset.
  */
 export function completeClaudeUsageWindows(
   windows: ReadonlyArray<ServerProviderUsageWindow>,
@@ -153,7 +155,7 @@ export function completeClaudeUsageWindows(
   return (
     Number.isFinite(now) &&
     ids.size === windows.length &&
-    windows.some((entry) => entry.id === "five_hour" && entry.kind === "session") &&
+    windows.every((entry) => entry.id !== "five_hour" || entry.kind === "session") &&
     windows.some((entry) => entry.id === "seven_day" && entry.kind === "weekly") &&
     windows.every(
       (entry) =>
@@ -231,6 +233,10 @@ function readUnifiedWindows(
 const validFraction = (value: unknown): value is number =>
   typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 1;
 
+/** A finite reading past the whole window, which only a rejection may report. */
+const overshoot = (value: unknown): value is number =>
+  typeof value === "number" && Number.isFinite(value) && value > 1;
+
 /** undefined when absent, null when supplied but unusable, else the ISO reset. */
 function eventReset(value: unknown): string | null | undefined {
   if (value === undefined) return undefined;
@@ -291,7 +297,9 @@ export function claudeRateLimitEventToUpdate(
     const own = unified[type];
     const utilization = info.utilization !== undefined ? info.utilization : own?.utilization;
     resetsAt = eventReset(info.resetsAt !== undefined ? info.resetsAt : own?.resetsAt);
-    // A supplied but malformed reading is not normalized into evidence.
+    // A supplied but malformed reading is not normalized into evidence. A
+    // rejected window can report past its limit (1.02 on the Fable weekly of
+    // December 9 2026): that is a spent window, not a malformed one.
     const fraction =
       utilization === undefined
         ? rejected
@@ -299,7 +307,9 @@ export function claudeRateLimitEventToUpdate(
           : undefined
         : validFraction(utilization)
           ? utilization
-          : undefined;
+          : rejected && overshoot(utilization)
+            ? 1
+            : undefined;
     const window =
       fraction === undefined || resetsAt === null
         ? undefined

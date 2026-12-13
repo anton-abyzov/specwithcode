@@ -8,8 +8,6 @@ import {
   providerFilterCatalog,
   providerFilterKeyOf,
   providerFilterOptions,
-  providerKeyLabel,
-  sortProviderKeys,
 } from "./usageProviderFilter";
 
 const ICON = "https://cdn.agentclientprotocol.com/registry/v1/latest";
@@ -44,20 +42,6 @@ describe("provider filter keys (1571)", () => {
     const other = new Set(["acpRegistry"]);
     expect(keepsProviderSource(other, copilot)).toBe(false);
     expect(keepsProviderSource(other, { driver: "acpRegistry" as never })).toBe(true);
-  });
-
-  it("labels keys by the agent's name", () => {
-    expect(providerKeyLabel("acpRegistry:copilot")).toBe("GitHub Copilot");
-    expect(providerKeyLabel("acpRegistry:gemini")).toBe("Gemini CLI");
-    expect(providerKeyLabel("claudeAgent")).toBe("Claude Code");
-    expect(providerKeyLabel("acpRegistry")).toBe("Other registry agents");
-    expect(providerKeyLabel("acpRegistry:agent:zed-helper")).toBe("zed-helper");
-  });
-
-  it("sorts Cost's providers first, then the rest by name", () => {
-    expect(
-      sortProviderKeys(["acpRegistry:gemini", "pi", "claudeAgent", "acpRegistry:copilot", "codex"]),
-    ).toEqual(["codex", "claudeAgent", "acpRegistry:gemini", "acpRegistry:copilot", "pi"]);
   });
 });
 

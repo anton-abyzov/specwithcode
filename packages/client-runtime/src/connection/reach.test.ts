@@ -60,7 +60,7 @@ describe("connectionLossCause", () => {
   it("reads a machine that waits to approve this device as awaiting approval", () => {
     const waiting = new ConnectionTransientError({
       reason: "remote-unavailable",
-      detail: "Open SpecWithCode on m4 and type this code: K7QX2M",
+      detail: "Open Persi on m4 and type this code: K7QX2M",
       deviceApprovalCode: "K7QX2M",
     });
     expect(connectionLossCause(waiting, "online")).toBe("awaiting-approval");

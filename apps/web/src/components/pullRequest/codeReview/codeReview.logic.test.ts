@@ -26,19 +26,6 @@ describe("buildFixCheckPrompt", () => {
     expect(prompt).toContain("last lines only");
     expect(prompt).toContain("push to the pull request's branch");
   });
-
-  it("says how to read the log when the host returned none", () => {
-    const prompt = buildFixCheckPrompt({
-      ...pr,
-      checkName: "lint",
-      checkUrl: null,
-      log: null,
-      logTruncated: false,
-      logSource: null,
-    });
-    expect(prompt).toContain("gh run view <run-id> --log-failed");
-    expect(prompt).not.toContain("```");
-  });
 });
 
 describe("buildReviewPullRequestPrompt", () => {

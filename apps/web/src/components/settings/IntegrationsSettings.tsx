@@ -6,7 +6,7 @@ import { SettingsPageContainer } from "./settingsLayout";
 
 /**
  * Settings > Integrations: what agents may reach on a machine and the tools
- * SpecWithCode embeds rather than owns. The page is four tabs, each a route
+ * Persi embeds rather than owns. The page is four tabs, each a route
  * under this one, so the tab strip and the scope line stay in place while the
  * rows change.
  *

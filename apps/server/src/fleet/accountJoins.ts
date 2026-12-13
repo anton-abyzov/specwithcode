@@ -9,7 +9,7 @@ import * as DateTime from "effect/DateTime";
 import { join } from "../nodePath.ts";
 
 /**
- * Machines that joined this one through the owner's SpecWithCode Connect
+ * Machines that joined this one through the owner's Persi Connect
  * account, newest last. Kept beside the fleet file and never inside it: older
  * builds read every key of a fleet entry strictly, and this is only a notice.
  */

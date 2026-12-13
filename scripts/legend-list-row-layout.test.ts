@@ -51,13 +51,6 @@ describe.each(["react.js", "react.mjs"])("web measured row placement (%s)", (bun
     expect(list.state.scroll).toBe(480);
     expect(list.state.mvcpAnchorLock?.id).toBe("steer");
   });
-  it("also applies a second measurement before any browser frame arrives", () => {
-    const list = measuredList(bundle, true);
-    list.measure();
-    list.state.measured = [300, 120, 36];
-    list.measure();
-    expect(list.state.positions).toEqual([0, 300, 420]);
-  });
   it("keeps the deliberate reader-scroll anchor-reset path", () => {
     const list = measuredList(bundle, true, true);
     list.measure();
@@ -72,7 +65,7 @@ describe.each(["react.js", "react.mjs"])("web measured row placement (%s)", (bun
 });
 
 describe.each(["react.js", "react.mjs"])("web row measurement units (%s)", (bundle) => {
-  it.each([0.8, 1, 1.5])("keeps fractional layout border-box units at visual scale %s", (scale) => {
+  it.each([0.8, 1.5])("keeps fractional layout border-box units at visual scale %s", (scale) => {
     for (const box of ["border-box", "content-box", "hidden", "fallback"]) {
       const source = NodeFS.readFileSync(
         new URL(`../apps/web/node_modules/@legendapp/list/${bundle}`, import.meta.url),

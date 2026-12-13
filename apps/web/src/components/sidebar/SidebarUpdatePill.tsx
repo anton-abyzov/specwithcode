@@ -120,7 +120,7 @@ function showManualUpdateCheckResult(state: DesktopUpdateState): boolean {
       stackedThreadToast({
         type: "success",
         title: "No newer update available",
-        description: `SpecWithCode ${state.currentVersion} is installed.`,
+        description: `Persi ${state.currentVersion} is installed.`,
       }),
     );
   } else if (
@@ -247,7 +247,7 @@ function SidebarUpdateControl() {
         stackedThreadToast({
           type: "info",
           title: "Update in progress",
-          description: "SpecWithCode is updating; this window follows it.",
+          description: "Persi is updating; this window follows it.",
         }),
       );
       return;
@@ -259,7 +259,7 @@ function SidebarUpdateControl() {
           stackedThreadToast({
             type: "info",
             title: "Update downloaded",
-            description: "Quit and reopen SpecWithCode to install it.",
+            description: "Quit and reopen Persi to install it.",
           }),
         );
       }

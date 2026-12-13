@@ -505,17 +505,19 @@ it.layer(NodeServices.layer)("AntigravityTextGeneration", (it) => {
     }).pipe(Effect.scoped),
   );
 
-  it.effect("uses the native default without sending Studio's default selection as a model ID", () =>
-    Effect.gen(function* () {
-      const fixture = yield* makeFixture();
-      const result = yield* fixture.textGeneration.generateThreadTitle({
-        ...fixture.titleInput,
-        modelSelection: { ...modelSelection, model: ANTIGRAVITY_DEFAULT_MODEL },
-      });
-      expect(result).toEqual({ title: "Repair login" });
-      expect(fixture.state.selectedModels).toEqual([]);
-      yield* fixture.assertCleaned;
-    }).pipe(Effect.scoped),
+  it.effect(
+    "uses the native default without sending Studio's default selection as a model ID",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* makeFixture();
+        const result = yield* fixture.textGeneration.generateThreadTitle({
+          ...fixture.titleInput,
+          modelSelection: { ...modelSelection, model: ANTIGRAVITY_DEFAULT_MODEL },
+        });
+        expect(result).toEqual({ title: "Repair login" });
+        expect(fixture.state.selectedModels).toEqual([]);
+        yield* fixture.assertCleaned;
+      }).pipe(Effect.scoped),
   );
 
   it.effect.each([
@@ -534,6 +536,8 @@ it.layer(NodeServices.layer)("AntigravityTextGeneration", (it) => {
     { name: "hooks.json", value: "{}", available: true },
     { name: "hooks.json", value: '{"hooks":{}}', available: true },
     { name: "mcp_config.json", value: '{"mcpServers":{}}', available: true },
+    // The Antigravity CLI creates an empty mcp_config.json in its --gemini-dir.
+    { name: "mcp_config.json", value: "", available: true },
   ])("checks $name before starting a helper, available=$available", ({ name, value, available }) =>
     Effect.gen(function* () {
       const fixture = yield* makeFixture();
@@ -641,6 +645,49 @@ it.layer(NodeServices.layer)("AntigravityTextGeneration", (it) => {
         "keep this session",
       );
       expect(yield* fixture.fs.readFileString(`${fixture.sessionBase}.meta`)).toBe(metadata);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("removes CLI helper session files only when they name the helper workspace", () =>
+    Effect.gen(function* () {
+      const fixture = yield* makeFixture();
+      const { fs, path } = fixture;
+      const cliDirectory = path.join(fixture.profileDirectory, "antigravity-cli");
+      const conversations = path.join(cliDirectory, "conversations");
+      const base = path.join(conversations, SESSION_ID);
+      const brain = path.join(cliDirectory, "brain", SESSION_ID);
+      const userSession = path.join(conversations, "user-session.db");
+      const cwd = path.join(fixture.profileDirectory, "..", "studio-antigravity-text-Ab12Cd");
+      yield* fs.makeDirectory(path.join(brain, "scratch"), { recursive: true });
+      yield* fs.makeDirectory(conversations, { recursive: true });
+      yield* fs.writeFileString(userSession, "keep native history");
+      // The CLI keeps the workspace as a file URL inside a protobuf blob.
+      yield* fs.writeFile(
+        `${base}.db`,
+        new Uint8Array([0, 0x62, ...new TextEncoder().encode(`file://${cwd}`), 0x7a, 0xff]),
+      );
+
+      yield* removeAntigravitySessionFiles({
+        profileDirectory: fixture.profileDirectory,
+        sessionId: SESSION_ID,
+        cwd: path.join(fixture.profileDirectory, "studio-antigravity-text-Other1"),
+      });
+      expect(yield* fs.exists(`${base}.db`)).toBe(true);
+      expect(yield* fs.exists(brain)).toBe(true);
+
+      yield* fs.writeFileString(`${base}.db-wal`, "journal");
+      yield* fs.writeFileString(`${base}.db-shm`, "shared memory");
+      yield* removeAntigravitySessionFiles({
+        profileDirectory: fixture.profileDirectory,
+        sessionId: SESSION_ID,
+        cwd,
+      });
+      for (const suffix of [".db", ".db-wal", ".db-shm"]) {
+        expect(yield* fs.exists(`${base}${suffix}`)).toBe(false);
+      }
+      expect(yield* fs.exists(brain)).toBe(false);
+      expect(yield* fs.readFileString(userSession)).toBe("keep native history");
+      expect(yield* fs.exists(path.join(cliDirectory, "brain"))).toBe(true);
     }).pipe(Effect.scoped),
   );
 });

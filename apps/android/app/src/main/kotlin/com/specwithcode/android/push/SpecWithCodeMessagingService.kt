@@ -21,6 +21,11 @@ class SpecWithCodeMessagingService : FirebaseMessagingService() {
         // across restarts; no one signed in means no alert.
         val connect = engine.connect ?: return
         val account = runBlocking { engine.connectAlertAccount() } ?: return
-        AgentAlerts.handle(this, message.data, connect.deviceId, account.userId, stillCurrent = { engine.connectAlertStillCurrent(account) })
+        val stillCurrent = { engine.connectAlertStillCurrent(account) }
+        AgentAlerts.handle(this, message.data, connect.deviceId, account.userId, stillCurrent = stillCurrent)
+        // The same push carries the ongoing activity card, whether or not it had an alert to show.
+        if (AgentActivityRules.isForThisPhone(message.data, connect.deviceId, account.userId, System.currentTimeMillis())) {
+            AgentActivity.handle(this, message.data, stillCurrent = stillCurrent)
+        }
     }
 }

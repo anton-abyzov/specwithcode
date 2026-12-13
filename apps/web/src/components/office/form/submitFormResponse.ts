@@ -56,7 +56,7 @@ export async function submitFormResponse(input: {
         return {
           ok: false,
           error:
-            "The responses Sheet could not be made. Update SpecWithCode on the machine that holds this project, then try again.",
+            "The responses Sheet could not be made. Update Persi on the machine that holds this project, then try again.",
         };
       }
       creates += 1;

@@ -207,7 +207,7 @@ server.listen(0, "127.0.0.1", () => {
             const stop = yield* spawner.spawn(
               ChildProcess.make("/bin/sh", ["-s"], {
                 cwd: fixture,
-                // The script resolves the SpecWithCode root from HOME; keep it in the fixture.
+                // The script resolves the Persi root from HOME; keep it in the fixture.
                 env: { STUDIO_TEST_STATE_DIR: fixture, HOME: fixture },
                 stdin: Stream.make(new TextEncoder().encode(isolatedScript)),
               }),

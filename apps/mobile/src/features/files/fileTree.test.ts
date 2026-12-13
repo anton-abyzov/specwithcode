@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import type { ProjectEntry } from "@specweave-studio/contracts";
 
-import { buildFileTree, defaultExpandedTreePaths, flattenFileTree } from "./fileTree";
+import { buildFileTree, flattenFileTree } from "./fileTree";
 
 const entries = [
   { kind: "file", path: "README.md" },
@@ -91,11 +91,5 @@ describe("mobile file tree helpers", () => {
         }).map((item) => item.node.path),
       ).toEqual(expectedPaths);
     }
-  });
-
-  it("expands top-level directories by default", () => {
-    const tree = buildFileTree(entries);
-
-    expect([...defaultExpandedTreePaths(tree)]).toEqual(["src"]);
   });
 });

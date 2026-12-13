@@ -326,7 +326,7 @@ object TranscriptMapper {
 
 /**
  * Human-facing activity titles. The tool's name stays in the detail, including for unknown
- * tools: a SpecWithCode tool by its own name, any other by the exact provider name. A failure's
+ * tools: a Persi tool by its own name, any other by the exact provider name. A failure's
  * reason comes first, so a row that is not opened shows the reason. Success is never inferred
  * from text.
  */

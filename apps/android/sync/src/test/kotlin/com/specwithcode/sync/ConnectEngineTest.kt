@@ -247,6 +247,28 @@ class ConnectEngineTest {
     }
 
     @Test
+    fun theActivityCardIsAskedForWithATokenAndTheSwitchRegistersAgain() = runBlocking {
+        val (live, _) = start()
+        val first = eventually { registrations().firstOrNull() }
+        // No token, no card.
+        assertEquals("false", first.getValue("preferences").jsonObject.text("liveActivitiesEnabled"))
+        live.setPushToken("fcm-token-1")
+        val second = eventually { registrations().getOrNull(1) }
+        assertEquals("true", second.getValue("preferences").jsonObject.text("liveActivitiesEnabled"))
+
+        live.connectSetActivityEnabled(false)
+        val third = eventually { registrations().getOrNull(2) }
+        assertEquals("false", third.getValue("preferences").jsonObject.text("liveActivitiesEnabled"))
+        // Alerts stay on.
+        assertEquals("true", third.getValue("preferences").jsonObject.text("notificationsEnabled"))
+        assertEquals("fcm-token-1", third.text("pushToken"))
+        // The same choice again sends nothing.
+        live.connectSetActivityEnabled(false)
+        live.connectRegisterThisPhone()
+        assertEquals(3, registrations().size)
+    }
+
+    @Test
     fun aBuildWithoutPushRegistersWithoutAToken() = runBlocking {
         val (live, _) = start(canReceivePushes = false)
         eventually { registrations().firstOrNull() }

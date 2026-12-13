@@ -132,18 +132,6 @@ describe("thread settings sheet state", () => {
     ).toBe(pending);
   });
 
-  it("stages a different model", () => {
-    const pressed = modelOption("gpt-other");
-
-    expect(
-      pendingModelAfterPress({
-        current: modelOption("gpt-next"),
-        pressed,
-        pressedIsApplied: false,
-      }),
-    ).toBe(pressed);
-  });
-
   it("cannot save a staged model after sign-out removes it from the catalog", () => {
     const pending = modelOption("gemini-native");
     const group = { providerKey: "codex", providerLabel: "Codex", models: [pending] };

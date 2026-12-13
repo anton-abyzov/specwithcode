@@ -1,6 +1,10 @@
 import { ChatGptUsageSummary } from "./ChatGptUsageSummary";
 import { ScreenScrollView as ScrollView } from "../../components/ScreenScrollView";
-import { AuthSettingsWriteScope, EnvironmentId, USAGE_CONTRACT_VERSION } from "@specweave-studio/contracts";
+import {
+  AuthSettingsWriteScope,
+  EnvironmentId,
+  USAGE_CONTRACT_VERSION,
+} from "@specweave-studio/contracts";
 import { type RouteProp, useIsFocused, useNavigation, useRoute } from "@react-navigation/native";
 import { cursorKeychainAccessEnvironments } from "@specweave-studio/client-runtime/state/usage";
 import {
@@ -33,7 +37,11 @@ import { cn } from "../../lib/cn";
 import { SettingsScreen } from "../settings/components/SettingsScreen";
 import { useUsage, type EnvironmentUsageStatus } from "../../state/usage";
 import { serverEnvironment } from "../../state/server";
-import { readEnvironmentScope, useEnvironmentScope, useEnvironmentsWithScope } from "../../state/session";
+import {
+  readEnvironmentScope,
+  useEnvironmentScope,
+  useEnvironmentsWithScope,
+} from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { SettingsSection } from "../settings/components/SettingsSection";
 import { UsageDailyChart } from "./UsageDailyChart";
@@ -508,7 +516,8 @@ function CursorEnableRow({
       <View className="min-w-0 flex-1 flex-row items-center gap-2">
         <View className="size-2.5 rounded-full" style={{ backgroundColor: colors.cursor }} />
         <Text className="shrink text-lg text-foreground">
-          Cursor{showEnvironment ? ` · ${label}` : ""}
+          {PROVIDER_LABEL.cursor}
+          {showEnvironment ? ` · ${label}` : ""}
         </Text>
       </View>
       <CursorEnableAction environmentId={environmentId} label={label} onEnabled={onEnabled} />
@@ -527,7 +536,9 @@ function CursorEnableLimits({
     <View className="gap-3">
       <View className="flex-row items-center gap-2 px-1">
         <ProviderIcon provider="cursor" size={18} />
-        <Text className="text-base font-studio-medium text-foreground">Cursor</Text>
+        <Text className="text-base font-studio-medium text-foreground">
+          {PROVIDER_LABEL.cursor}
+        </Text>
       </View>
       <View className="items-start gap-3 rounded-[24px] border-continuous bg-grouped-card p-4">
         <Text className="text-xs text-foreground-muted">{CURSOR_USAGE_COPY}</Text>

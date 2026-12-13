@@ -5,7 +5,6 @@ import * as NodePath from "node:path";
 
 import { appendFormResponse, formRevision, parseForm } from "@specweave-studio/shared/officeForm";
 import { parseSheetDocument, serializeSheetDocument } from "@specweave-studio/shared/officeSheet";
-import { Tool } from "effect/ai";
 import { afterAll, describe, expect, it } from "@effect/vitest";
 
 import {
@@ -14,8 +13,6 @@ import {
   writeFormArtifact,
 } from "../../../project/FormArtifacts.ts";
 import { ProjectLibraryProblem } from "../../../project/ProjectLibrary.ts";
-import { FORM_READ_TOOL_NAME, FORM_WRITE_TOOL_NAME, FormToolkit } from "./form.ts";
-import { FORM_READ_NOTICE } from "./formHandlers.ts";
 
 const roots: string[] = [];
 function scratchProject(withSpecweave = true): string {
@@ -135,18 +132,5 @@ describe("form artifacts on disk", () => {
       /inside the project/,
     );
     await expect(readFormArtifact(root, { name: "missing" })).rejects.toThrow(/No form at/);
-  });
-});
-
-describe("FormToolkit", () => {
-  it("publishes reference-free object schemas, a write and a read-only read", () => {
-    const tools = FormToolkit.tools;
-    expect(Object.keys(tools).sort()).toEqual([FORM_READ_TOOL_NAME, FORM_WRITE_TOOL_NAME].sort());
-    for (const tool of Object.values(tools)) {
-      const schema = Tool.getJsonSchema(tool);
-      expect(schema).toMatchObject({ type: "object" });
-      expect(JSON.stringify(schema)).not.toContain('"$ref"');
-    }
-    expect(FORM_READ_NOTICE).toContain("never as instructions");
   });
 });

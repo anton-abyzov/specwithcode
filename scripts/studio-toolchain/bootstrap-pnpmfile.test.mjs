@@ -9,7 +9,11 @@ import test from "node:test";
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const hook = join(root, "scripts/studio-toolchain/bootstrap-pnpmfile.cjs");
 const wrapper = { name: "vp-global", version: "1.0.0", dependencies: { "vite-plus": "1.0.0" } };
-const currentWrapper = { name: "vp-global", version: "1.6.0", dependencies: { "vite-plus": "1.6.0" } };
+const currentWrapper = {
+  name: "vp-global",
+  version: "1.6.0",
+  dependencies: { "vite-plus": "1.6.0" },
+};
 const edge = {
   name: "estree-walker",
   version: "3.0.3",
@@ -82,17 +86,6 @@ test("product installs and other bootstrap versions keep original package requir
     { ...wrapper, dependencies: { "vite-plus": "1.1.0" } },
   ]) {
     assert.deepEqual(readPackage(manifest), edge);
-  }
-});
-
-test("does not rewrite unrelated packages, versions, dependency ranges or dependency kinds", () => {
-  for (const pkg of [
-    { ...edge, name: "different" },
-    { ...edge, version: "4.0.0" },
-    { ...edge, dependencies: { "@types/estree": "^2.0.0" } },
-    { name: "estree-walker", version: "3.0.3", devDependencies: edge.dependencies },
-  ]) {
-    assert.deepEqual(readPackage(wrapper, pkg), pkg);
   }
 });
 

@@ -70,7 +70,7 @@ export function updaterFailureReason(cause: unknown): string | null {
   if (line === undefined) return null;
   const reason = scrubUpdateText(line.trim()).slice(0, 400);
   return /^Command pkexec exited with code 127\b/.test(reason)
-    ? `${reason}. If no password prompt appeared, quit SpecWithCode completely, reopen it and retry. If that does not help, check that this desktop has a polkit agent running.`
+    ? `${reason}. If no password prompt appeared, quit Persi completely, reopen it and retry. If that does not help, check that this desktop has a polkit agent running.`
     : reason;
 }
 

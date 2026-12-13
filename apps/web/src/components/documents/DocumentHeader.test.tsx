@@ -49,53 +49,9 @@ const header = (access: "edit" | "view", presence = PRESENCE) =>
   );
 
 describe("the shared document header", () => {
-  it("carries the kind, the title, presence, Comments, Versions and Share, in that order", () => {
-    const html = header("edit");
-    const order = [
-      'data-testid="document-kind"',
-      'data-testid="document-title"',
-      'data-testid="document-presence"',
-      'data-testid="document-comments"',
-      'data-testid="document-versions"',
-      'data-testid="document-share"',
-    ].map((part) => html.indexOf(part));
-    expect(order.every((at) => at >= 0)).toBe(true);
-    expect(order).toEqual([...order].sort((a, b) => a - b));
-    expect(html).toContain(">Sheet<");
-    expect(html).toContain(">Budget<");
-    expect(html).toContain('aria-label="Version history"');
-    expect(html).toContain('aria-label="Share"');
-  });
-
-  it("draws everyone on the document in their colour, agents as agents", () => {
-    const html = header("edit");
-    expect(html.match(/class="document-presence-dot"/g)).toHaveLength(3);
-    expect(html).toContain('data-presence-id="a1"');
-    expect(html).toContain('data-presence-kind="agent"');
-    expect(html).toContain('data-presence-color="2"');
-    expect(html).toContain('aria-label="Window 2"');
-  });
-
-  it("counts the participants it has no room for", () => {
-    const many = Array.from({ length: 8 }, (_, index) => ({
-      ...PRESENCE[1]!,
-      id: `w${index}`,
-      name: `Window ${index}`,
-    }));
-    const html = header("edit", many);
-    expect(html.match(/class="document-presence-dot"/g)).toHaveLength(5);
-    expect(html).toContain("+3");
-  });
-
   it("says when this window can only view", () => {
     expect(header("view")).toContain('data-testid="document-view-only"');
     expect(header("edit")).not.toContain('data-testid="document-view-only"');
-  });
-
-  it("keeps Comments off where the kind has none yet", () => {
-    expect(header("edit")).toMatch(
-      /data-testid="document-comments"[^>]*disabled|disabled[^>]*data-testid="document-comments"/,
-    );
   });
 });
 
@@ -133,12 +89,6 @@ describe("version history", () => {
     expect(html).toContain("Window 2");
     expect(html).toContain("made an edit that a change at the same time replaced");
     expect(html).not.toContain("changed the layout");
-  });
-
-  it("says so when nothing has changed", () => {
-    expect(renderToStaticMarkup(<DocumentActivityList activity={[]} presence={[]} />)).toContain(
-      "No changes since this document was opened.",
-    );
   });
 });
 

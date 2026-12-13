@@ -5,16 +5,20 @@ import * as Crypto from "effect/Crypto";
 import * as Effect from "effect/Effect";
 import * as Hex from "effect/encoding/Hex";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as PlatformError from "effect/PlatformError";
 import * as Schema from "effect/Schema";
 import * as SynchronizedRef from "effect/SynchronizedRef";
 
+import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import {
   consentPromptMessage,
   isConsentPreviewPermission,
   makePreviewPermissionConsent,
   type AskPermission,
 } from "./PreviewPermissionConsent.ts";
+import { makePreviewEgressProxy } from "@specweave-studio/shared/previewEgressProxy";
+import { guardPreviewDestinations } from "./PreviewDestinationGuard.ts";
 
 const PREVIEW_PARTITION_PREFIX = "persist:studio-preview-";
 /**
@@ -180,25 +184,39 @@ const previewHostWindow = (requester: unknown): BrowserWindow | null => {
   }
 };
 
-const askWithDialog: AskPermission = async (requester, permission, origin) => {
-  const options = {
-    type: "question" as const,
-    buttons: ["Allow", "Block"],
-    defaultId: 1,
-    cancelId: 1,
-    noLink: true,
-    message: consentPromptMessage(permission, origin),
+// Untitled, Windows and Linux would title the box with Electron's legacy app name.
+const askWithDialog =
+  (title: string | undefined): AskPermission =>
+  async (requester, permission, origin) => {
+    const options = {
+      ...(title === undefined ? {} : { title }),
+      type: "question" as const,
+      buttons: ["Allow", "Block"],
+      defaultId: 1,
+      cancelId: 1,
+      noLink: true,
+      message: consentPromptMessage(permission, origin),
+    };
+    const owner = previewHostWindow(requester);
+    const { response } = owner
+      ? await dialog.showMessageBox(owner, options)
+      : await dialog.showMessageBox(options);
+    return response === 0;
   };
-  const owner = previewHostWindow(requester);
-  const { response } = owner
-    ? await dialog.showMessageBox(owner, options)
-    : await dialog.showMessageBox(options);
-  return response === 0;
-};
 
 /** @public Service construction is part of the canonical Effect module API. */
 export const make = Effect.gen(function* BrowserSessionMake() {
   const crypto = yield* Crypto.Crypto;
+  const dialogTitle = Option.getOrUndefined(
+    Option.map(
+      yield* Effect.serviceOption(DesktopEnvironment.DesktopEnvironment),
+      (environment) => environment.displayName,
+    ),
+  );
+  const egressProxy = yield* Effect.acquireRelease(
+    Effect.sync(() => makePreviewEgressProxy()),
+    (proxy) => Effect.promise(() => proxy.close()).pipe(Effect.ignore),
+  );
   const sessionsRef = yield* SynchronizedRef.make<ReadonlyMap<string, Session>>(new Map());
 
   const getPartition = Effect.fn("BrowserSession.getPartition")(function* (
@@ -231,16 +249,17 @@ export const make = Effect.gen(function* BrowserSessionMake() {
     return yield* SynchronizedRef.modifyEffect(sessionsRef, (sessions) => {
       const existing = sessions.get(partition);
       if (existing) return Effect.succeed([existing, sessions] as const);
-      return Effect.try({
-        try: () => {
+      return Effect.tryPromise({
+        try: async () => {
           const browserSession = session.fromPartition(partition);
+          await guardPreviewDestinations(browserSession, egressProxy);
           // The guest keeps Electron's native User-Agent. Rewriting it in any
           // form — even variants that keep the Electron token — makes Cloudflare
           // Turnstile fail its integrity check with error 600010 and recreate
           // the challenge every few seconds, so logins behind it never complete
           // (#5002). Re-setting the unchanged native string is harmless, so it
           // is the rewritten string itself that trips the check.
-          const consent = makePreviewPermissionConsent(askWithDialog);
+          const consent = makePreviewPermissionConsent(askWithDialog(dialogTitle));
           browserSession.setPermissionRequestHandler(
             (webContents, permission, callback, details) => {
               if (isConsentPreviewPermission(permission)) {

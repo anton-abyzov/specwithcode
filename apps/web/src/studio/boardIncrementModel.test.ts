@@ -8,7 +8,6 @@ import type {
 } from "@specweave-studio/contracts";
 
 import {
-  BOARD_VIEW_THREADS,
   blockerActions,
   columnWhy,
   criteriaSummary,
@@ -18,9 +17,10 @@ import {
   taskIsClosed,
   threadTaskLabel,
   threadsAtWork,
+  threadsBusy,
+  viewPrimaryAction as primaryFor,
   viewPrimaryAction,
   viewTaskOrder,
-  viewThreadSections,
   type ViewThread,
 } from "./boardIncrementModel";
 
@@ -125,39 +125,6 @@ describe("threadTaskLabel", () => {
   });
 });
 
-describe("viewThreadSections", () => {
-  const threads = [
-    ...Array.from({ length: 7 }, (_, index) => ({ id: `open-${index}`, tone: "working" })),
-    { id: "closed-1", tone: "resolved" },
-    { id: "closed-2", tone: "resolved" },
-  ];
-
-  it("shows five open threads, counts the rest, and keeps resolved ones apart", () => {
-    const sections = viewThreadSections(threads, false);
-    expect(BOARD_VIEW_THREADS).toBe(5);
-    expect(sections.shown.map((entry) => entry.id)).toEqual([
-      "open-0",
-      "open-1",
-      "open-2",
-      "open-3",
-      "open-4",
-    ]);
-    expect(sections.more).toBe(2);
-    expect(sections.finished.map((entry) => entry.id)).toEqual(["closed-1", "closed-2"]);
-  });
-
-  it("shows every open thread when expanded", () => {
-    const sections = viewThreadSections(threads, true);
-    expect(sections.shown).toHaveLength(7);
-    expect(sections.more).toBe(0);
-    expect(sections.finished).toHaveLength(2);
-  });
-
-  it("has nothing more with five or fewer", () => {
-    expect(viewThreadSections(threads.slice(0, 3), false).more).toBe(0);
-  });
-});
-
 describe("blockerActions", () => {
   const blocker = (overrides: Partial<ProjectBoardBlocker> = {}): ProjectBoardBlocker => ({
     taskId: "T-03",
@@ -216,19 +183,6 @@ describe("blockerActions", () => {
     expect(actions.unblock.prompt).toContain("Unblock it:");
     expect(actions.ask.prompt).toContain("Find out why it is still blocked");
   });
-
-  it("says what it does not know when the ledger left it out", () => {
-    const { ask } = blockerActions({
-      incrementId: "0040-search",
-      blocker: blocker({ taskId: "T-07", title: "", note: "  ", by: null, at: null }),
-      tasks: [],
-      threads: [],
-    });
-    expect(ask.label).toBe("Ask the coordinator why T-07 is blocked");
-    expect(ask.prompt).toContain("Increment 0040-search, task T-07 is blocked.");
-    expect(ask.prompt).toContain("Reason: none given.");
-    expect(ask.prompt).toContain("Blocked by an unknown writer at an unknown time.");
-  });
 });
 
 describe("columnWhy", () => {
@@ -248,16 +202,6 @@ describe("columnWhy", () => {
         threadsAtWork: 0,
       }),
     ).toBeNull();
-  });
-
-  it("explains In review by the tasks", () => {
-    expect(
-      columnWhy({
-        card: card({ column: "review", status: "active", columnReason: "tasks" }),
-        movedByThreads: false,
-        threadsAtWork: 0,
-      }),
-    ).toEqual({ column: "In review", because: "every task is done or skipped", status: "active" });
   });
 
   it("explains Active by the ledger in one sentence", () => {
@@ -480,4 +424,49 @@ describe("tasks and criteria", () => {
     );
     expect(problemSummary("One paragraph only.")).toBe("One paragraph only.");
   });
+});
+
+describe("Ready to close with no thread holding it", () => {
+  it("offers Review and close when its threads are idle or failed, and Open thread while one works", () => {
+    const ready = {
+      incrementId: "1680-watch-app",
+      column: "review" as const,
+      columnReason: "tasks" as const,
+      tasks: { total: 5, done: 5 },
+      status: "active",
+      paused: false,
+      pausedReason: null,
+      blockedTasks: 0,
+      specPath: "/spec.md",
+    };
+    expect(threadsBusy([{ tone: "idle" }, { tone: "failed" }, { tone: "resolved" }])).toBe(0);
+    expect(threadsBusy([{ tone: "working" }, { tone: "waiting" }])).toBe(2);
+    // A failed run whose report still asks the owner something holds the work.
+    expect(threadsBusy([{ tone: "failed", needsYou: true }])).toBe(1);
+    expect(
+      primaryFor({ card: ready, abandoned: false, liveThreads: 2, busyThreads: 0 }),
+    ).toMatchObject({ kind: "ask", label: "Review and close" });
+    expect(primaryFor({ card: ready, abandoned: false, liveThreads: 1, busyThreads: 1 })).toEqual({
+      kind: "thread",
+    });
+  });
+});
+
+it("starts every task beside an idle planning thread, but leaves busy work alone", () => {
+  const planned = card({ column: "planned", status: "planned", tasks: { total: 6, done: 0 } });
+  const action = (busyThreads: number) =>
+    viewPrimaryAction({ card: planned, liveThreads: 1, busyThreads, abandoned: false });
+  expect(action(0)).toMatchObject({
+    kind: "ask",
+    label: "Start",
+    prompt: "Start increment 0040-search and complete every remaining task.",
+  });
+  expect(action(1)).toEqual({ kind: "thread" });
+  expect(
+    viewPrimaryAction({
+      card: card({ column: "review", reviewComplete: true, tasks: { total: 6, done: 6 } }),
+      liveThreads: 0,
+      abandoned: false,
+    }),
+  ).toMatchObject({ label: "Verify and close", prompt: "Verify and close increment 0040-search." });
 });

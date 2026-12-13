@@ -1,3 +1,4 @@
+import { accountMaskNumbers } from "@specweave-studio/shared/maskEmail";
 /**
  * Subscription limits per machine. Every host runs its own CLIs with its own
  * sign-ins, so Claude on m4 and Claude on M3 can be different accounts with
@@ -63,6 +64,7 @@ export interface HostProviderRow {
   readonly iconUrl: string | undefined;
   /** Who is signed in: the email when reported, otherwise the instance name. */
   readonly identity: string | null;
+  readonly maskNumber?: number | undefined;
   readonly plan: string | null;
   /** Labels of the other hosts signed in to this same account. */
   readonly sharedWith: readonly string[];
@@ -383,6 +385,9 @@ export function collectHostLimitBlocks(
       providers,
     });
   }
+  const numbers = accountMaskNumbers(
+    blocks.flatMap((block) => block.providers.map((row) => row.identity)),
+  );
   const hostsByAccount = new Map<string, Set<string>>();
   for (const block of blocks) {
     for (const row of block.providers) {
@@ -398,6 +403,7 @@ export function collectHostLimitBlocks(
       ...block,
       providers: block.providers.map((row) => ({
         ...row,
+        maskNumber: numbers.get(row.identity?.trim().toLowerCase() ?? ""),
         sharedWith: [...(hostsByAccount.get(row.key) ?? [])]
           .filter((label) => label !== block.label)
           .sort(),

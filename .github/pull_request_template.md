@@ -32,8 +32,16 @@ There is no line-count or file-count cutoff. -->
 for the changed behavior. State anything you could not check. "Tests pass" alone
 is insufficient; broad repo-wide checks are not required.
 
+Proof of a fix is not a permanent test. A repro command and its output, a
+temporary test you ran and removed, or before/after captures all count as
+proof. Commit a test only when it clears the keep bar in
+docs/internals/testing.md, then list it under "Tests kept"; "Tests kept: none"
+is a normal answer for a narrow fix.
+
 For UI changes, include clear before/after screenshots. Include a short recording
 when motion, timing, transitions, or interaction details are needed to demonstrate
 the change. Upload evidence to GitHub and embed or link it here. Never commit PR-only assets. -->
+
+Tests kept:
 
 <!-- If you used an agent, end with the model and harness that did the work. -->

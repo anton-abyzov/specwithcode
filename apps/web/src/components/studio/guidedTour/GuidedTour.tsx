@@ -42,12 +42,22 @@ type Resolution =
   | { readonly kind: "none" }
   | { readonly kind: "missing" };
 
+/** Below this width the sidebars are closed sheets, so no target is required (Tailwind md). */
+const DESKTOP_MIN_WIDTH = 768;
+
+/** Beside the window, like a collapsed sidebar: scrolling never brings it in. */
+function besideWindow(element: Element): boolean {
+  const { left, right, width } = element.getBoundingClientRect();
+  return width > 0 && (right <= 0 || left >= window.innerWidth);
+}
+
 function findTarget(step: GuidedTourStep): { element: Element; match: number } | null {
   for (const [match, selector] of step.targets.entries()) {
     const element = document.querySelector(selector);
     // Inside a collapsed section an element still has a box but is not drawn.
     const collapsed = element?.parentElement?.closest("details:not([open])");
-    if (element && !collapsed && element.getClientRects().length > 0) return { element, match };
+    if (element && !collapsed && element.getClientRects().length > 0 && !besideWindow(element))
+      return { element, match };
   }
   return null;
 }
@@ -96,9 +106,22 @@ const needsScroll = (rect: TourRect) => {
  * target run in the order they were added).
  */
 let activeKeyHandler: ((event: KeyboardEvent) => void) | null = null;
+/** The key that ended the tour, until that key is let go: its repeats must not reach the app. */
+let heldKey: string | null = null;
 if (typeof window !== "undefined") {
   for (const type of ["keydown", "keyup", "keypress"] as const)
-    window.addEventListener(type, (event) => activeKeyHandler?.(event), true);
+    window.addEventListener(
+      type,
+      (event) => {
+        if (activeKeyHandler) return activeKeyHandler(event);
+        if (event.key !== heldKey) return;
+        if (event.type === "keydown" && event.repeat) {
+          event.preventDefault();
+          event.stopImmediatePropagation();
+        } else heldKey = null;
+      },
+      true,
+    );
 }
 
 export function GuidedTourHost() {
@@ -123,6 +146,7 @@ function GuidedTourOverlay({ index }: { readonly index: number }) {
     width: window.innerWidth,
     height: window.innerHeight,
   }));
+  const wide = viewport.width >= DESKTOP_MIN_WIDTH;
   const cardRef = useRef<HTMLDivElement>(null);
   const nextRef = useRef<HTMLButtonElement>(null);
 
@@ -179,7 +203,8 @@ function GuidedTourOverlay({ index }: { readonly index: number }) {
   }, [finish, index, total]);
   const goBack = useCallback(() => showGuidedTourStep(backStepIndex(index)), [index]);
 
-  // Open the step's page, then wait for its target.
+  // Open the step's page, then wait for its target. Crossing the desktop width shows or hides
+  // the sidebars, so the step looks for its target again.
   useEffect(() => {
     setResolution({ kind: "waiting" });
     setRect(null);
@@ -207,14 +232,16 @@ function GuidedTourOverlay({ index }: { readonly index: number }) {
       }
       const now = Date.now();
       if ((started !== null && now - started >= TARGET_WAIT_MS) || now >= deadline) {
-        if (best === null) setResolution({ kind: step.required ? "missing" : "none" });
+        if (best === null) {
+          setResolution({ kind: step.required && wide ? "missing" : "none" });
+        }
         return;
       }
       timer = window.setTimeout(poll, POLL_MS);
     };
     poll();
     return () => window.clearTimeout(timer);
-  }, [navigate, step]);
+  }, [navigate, step, wide]);
 
   // Browser Back or Forward means the person left the tour, even to an entry with the same
   // path: the tour's own pages only replace entries, which never fires popstate.
@@ -232,15 +259,24 @@ function GuidedTourOverlay({ index }: { readonly index: number }) {
     return () => window.clearInterval(check);
   }, [resolution.kind, step.route]);
 
+  // The card stays inside the window on every step, also on one with no target.
+  useEffect(() => {
+    const resized = () => setViewport({ width: window.innerWidth, height: window.innerHeight });
+    resized();
+    window.addEventListener("resize", resized);
+    return () => window.removeEventListener("resize", resized);
+  }, []);
+
   // Follow the target while the page scrolls, resizes or redraws.
   useEffect(() => {
     if (resolution.kind !== "found") return;
     let frame = 0;
     let lastScroll = -Infinity;
     const tick = () => {
-      const element = resolution.element.isConnected
-        ? resolution.element
-        : (findTarget(step)?.element ?? null);
+      const element =
+        resolution.element.isConnected && !besideWindow(resolution.element)
+          ? resolution.element
+          : (findTarget(step)?.element ?? null);
       const next = element ? rectOf(element) : null;
       // A page that grows after the target drew can push it off screen; bring it back.
       // The dim layer takes the wheel, so this never fights the person's own scrolling.
@@ -249,11 +285,6 @@ function GuidedTourOverlay({ index }: { readonly index: number }) {
         element.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" });
       }
       setRect((current) => (sameRect(current, next) ? current : next));
-      setViewport((current) =>
-        current.width === window.innerWidth && current.height === window.innerHeight
-          ? current
-          : { width: window.innerWidth, height: window.innerHeight },
-      );
       frame = window.requestAnimationFrame(tick);
     };
     tick();
@@ -269,10 +300,22 @@ function GuidedTourOverlay({ index }: { readonly index: number }) {
     );
   });
 
-  // Focus Next once the step has settled.
+  // Focus Next on every step, also between two steps on one page, where the next target is
+  // found at once and the kind never changes.
   useEffect(() => {
     if (resolution.kind !== "waiting") nextRef.current?.focus({ preventScroll: true });
-  }, [resolution.kind]);
+  }, [index, resolution.kind]);
+
+  // Settings gives focus back to what opened it when the tour leaves its page, a few frames
+  // later. Focus under the dim layer would be lost, so it comes back to Next.
+  useEffect(() => {
+    const keepFocus = (event: FocusEvent) => {
+      if (event.target instanceof Node && container.contains(event.target)) return;
+      nextRef.current?.focus({ preventScroll: true });
+    };
+    document.addEventListener("focusin", keepFocus);
+    return () => document.removeEventListener("focusin", keepFocus);
+  }, [container]);
 
   // While the tour is open every key belongs to it: app shortcuts, the command palette and
   // dialogs under it never see one, so looking around changes nothing (AC-04). Enter and
@@ -311,7 +354,11 @@ function GuidedTourOverlay({ index }: { readonly index: number }) {
               : null;
       if (action) {
         event.preventDefault();
-        if (!event.repeat || event.key !== "Escape") action();
+        // A held arrow walks the steps but never ends the tour.
+        const ends = action === finish || (action === goNext && last);
+        if (ends && event.repeat) return;
+        if (ends) heldKey = event.key;
+        action();
         return;
       }
       // Typing reaches nothing under the tour; Enter and Space only press a tour button.
@@ -321,7 +368,7 @@ function GuidedTourOverlay({ index }: { readonly index: number }) {
     return () => {
       activeKeyHandler = null;
     };
-  }, [finish, goBack, goNext]);
+  }, [finish, goBack, goNext, last]);
 
   const spotlit = resolution.kind === "found" ? rect : null;
   const placement = placeCard(spotlit, cardSize, viewport);
@@ -349,13 +396,13 @@ function GuidedTourOverlay({ index }: { readonly index: number }) {
           aria-hidden="true"
           data-guided-tour-decor=""
           data-guided-tour-spotlight=""
-          className="pointer-events-none absolute rounded-xl ring-2 ring-primary motion-safe:transition-[top,left,width,height] motion-safe:duration-200"
+          className="pointer-events-none absolute rounded-xl motion-safe:transition-[top,left,width,height] motion-safe:duration-200"
           style={{
             top: spotlit.top,
             left: spotlit.left,
             width: spotlit.width,
             height: spotlit.height,
-            boxShadow: "0 0 0 9999px rgb(0 0 0 / 0.55)",
+            boxShadow: "0 0 0 2px var(--color-primary), 0 0 0 9999px rgb(0 0 0 / 0.55)",
           }}
         />
       ) : null}
@@ -366,6 +413,7 @@ function GuidedTourOverlay({ index }: { readonly index: number }) {
         aria-labelledby={titleId}
         aria-describedby={bodyId}
         data-guided-tour-card=""
+        data-tour-target={resolution.kind}
         data-side={placement.side}
         className="absolute flex w-[min(22.5rem,calc(100vw-1.5rem))] flex-col gap-3 rounded-xl border border-border bg-popover p-4 text-popover-foreground shadow-lg"
         style={{ top: placement.top, left: placement.left }}

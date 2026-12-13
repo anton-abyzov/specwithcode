@@ -117,7 +117,7 @@ export interface DestinationRecord {
   readonly operationId: string;
   /** The source's remaining address: its Tailscale one when both are offered (the fallback), or its only address. */
   readonly sourceUrl: string;
-  /** The source's SpecWithCode Connect address, pulled from first when present. */
+  /** The source's Persi Connect address, pulled from first when present. */
   readonly sourceConnectUrl?: string;
   readonly token: string;
   readonly sourceEnvironmentId: string;
@@ -416,7 +416,7 @@ export class DestinationCopies {
     once?: { readonly timeoutMs: number },
     connectOnly = false,
   ) {
-    // SpecWithCode Connect is the primary route; the tailnet is the fallback.
+    // Persi Connect is the primary route; the tailnet is the fallback.
     const options: SourceClientOptions = {
       baseUrl: record.sourceConnectUrl ?? record.sourceUrl,
       ...(record.sourceConnectUrl !== undefined
@@ -1743,7 +1743,7 @@ export function toCopyError(cause: unknown, record?: DestinationRecord): CopyErr
       unsupported_url: "The source address is not a private tailnet address.",
       unreachable: "The source machine stopped answering.",
       outdated_source:
-        "The source machine runs an older SpecWithCode without folder copy. Update it first.",
+        "The source machine runs an older Persi without folder copy. Update it first.",
       unauthorized: "The source no longer accepts this copy. Start it again.",
       wrong_machine: "The source address answered for a different machine.",
       refused: cause.message,

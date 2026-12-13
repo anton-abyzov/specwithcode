@@ -6,7 +6,8 @@ import { isScratchProject } from "./projects.ts";
 export interface PickerProject {
   readonly environmentId: EnvironmentId;
   readonly id: ProjectId;
-  readonly workspaceRoot?: string | undefined;
+  readonly workspaceRoot?: string | null | undefined;
+  readonly scratch?: boolean | undefined;
   readonly workspaceSettings?:
     | {
         readonly archived?: boolean | undefined;
@@ -35,14 +36,15 @@ export function projectChoiceIneligibleReason(
   scratchRootFor: ScratchRootLookup,
   purpose: ProjectPickerPurpose = "work",
 ): IneligibleProjectReason | null {
-  if (project.workspaceRoot !== undefined) {
+  if (project.workspaceRoot != null) {
     const scratchRoot = scratchRootFor(project.environmentId);
     // Without the machine's scratch path (not arrived, or not readable with this
     // session's scopes), the app's scratch folder is still "No project", never automated.
     if (
-      scratchRoot == null
+      project.scratch === true ||
+      (scratchRoot == null
         ? isAppScratchFolder(project.workspaceRoot)
-        : isScratchProject({ workspaceRoot: project.workspaceRoot }, scratchRoot)
+        : isScratchProject({ workspaceRoot: project.workspaceRoot }, scratchRoot))
     )
       return "scratch";
   }

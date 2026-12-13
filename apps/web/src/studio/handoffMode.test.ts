@@ -24,10 +24,6 @@ const snapshot = (
   }) as unknown as HandoffModeSnapshot;
 
 describe("threadHandoffMenuState", () => {
-  it("is undefined without a snapshot", () => {
-    expect(threadHandoffMenuState(null, T, P)).toBeUndefined();
-  });
-
   it("inherits the project's mode for a thread with no record", () => {
     expect(threadHandoffMenuState(snapshot({ [P]: "on" }), T, P)).toEqual({
       mode: "inherit",

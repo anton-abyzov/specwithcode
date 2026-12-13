@@ -190,7 +190,10 @@ export const resolveModes = (
       const members = [...stack.slice(cycleStart)];
       // `--x: var(--x)` re-exports a variable another layer defines (Tailwind v4 `@theme`
       // reading `:root`); it is unresolved here, not a cycle.
-      if (members.length === 1 && isSelfReExport(declared(name, mode)?.raw, name, options.references))
+      if (
+        members.length === 1 &&
+        isSelfReExport(declared(name, mode)?.raw, name, options.references)
+      )
         return null;
       const signature = `${mode}:${[...members].sort(compareText).join(",")}`;
       if (!reportedCycles.has(signature)) {

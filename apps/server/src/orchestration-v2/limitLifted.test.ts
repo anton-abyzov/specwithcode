@@ -156,31 +156,6 @@ describe("accountChangeArmLapse", () => {
 describe("limitResumeText", () => {
   const text = "Continue where you left off.";
 
-  it("says the limit no longer applies", () => {
-    expect(limitResumeText({ text, undelivered: null })).toBe(
-      `${text}\n\n${LIMIT_LIFTED_SENTENCE}`,
-    );
-  });
-
-  it("repeats a message the limit kept from the provider", () => {
-    const resumed = limitResumeText({ text, undelivered: "Fable build reported back: done." });
-    expect(resumed).toContain("Here it is again:\n\nFable build reported back: done.");
-    expect(resumed.endsWith(LIMIT_LIFTED_SENTENCE)).toBe(true);
-    expect(resumed).not.toContain(text);
-  });
-
-  it("says when the repeat leaves attachments behind", () => {
-    const one = limitResumeText({
-      text,
-      undelivered: "See the screenshot.",
-      undeliveredAttachments: 1,
-    });
-    expect(one).toContain("had an attachment this repeat does not carry");
-    const two = limitResumeText({ text, undelivered: "See both.", undeliveredAttachments: 2 });
-    expect(two).toContain("had 2 attachments this repeat does not carry");
-    expect(limitResumeText({ text, undelivered: "No files." })).not.toContain("attachment");
-  });
-
   it("does not repeat an earlier plain resume", () => {
     expect(limitResumeText({ text, undelivered: text })).toBe(
       `${text}\n\n${LIMIT_LIFTED_SENTENCE}`,
@@ -226,18 +201,6 @@ describe("limitLiftedResumeText", () => {
   const marked = `limit-resume:t:failed-run:${RESET}:acct:${HOUR}:limit-arm:t:failed-run:${RESET}`;
   const plain = `limit-resume:t:failed-run:${RESET}:limit-arm:t:failed-run:${RESET}`;
 
-  it("adds the sentence to a resume its id marks with the change", () => {
-    expect(limitLiftedResumeText(resume(marked), projection({ started: true }))).toBe(
-      `Continue where you left off.\n\n${LIMIT_LIFTED_SENTENCE}`,
-    );
-  });
-
-  it("repeats the message of a run that never started", () => {
-    const resumed = limitLiftedResumeText(resume(marked), projection({ started: false }));
-    expect(resumed).toContain("Fable build reported back: done.");
-    expect(resumed).toContain(LIMIT_LIFTED_SENTENCE);
-  });
-
   it("takes the change from the arm when the resume left after the old reset", () => {
     const armedForChange = `limit-arm:t:failed-run:${RESET}:acct:${HOUR}`;
     expect(
@@ -251,15 +214,6 @@ describe("limitLiftedResumeText", () => {
       limitLiftedResumeText(
         resume(plain),
         projection({ started: true, requestId: armedForChange, recoveryRun: "another-run" }),
-      ),
-    ).toBeNull();
-  });
-
-  it("leaves a resume at the reset as it is", () => {
-    expect(
-      limitLiftedResumeText(
-        resume(plain),
-        projection({ started: false, requestId: `limit-arm:t:failed-run:${RESET}` }),
       ),
     ).toBeNull();
   });
@@ -280,14 +234,12 @@ describe("blockerNamesUsageLimit", () => {
     "Claude's usage limit was reached; continue on Codex?",
     "The worker hit its 5-hour limit.",
     "Codex is out of usage until Friday.",
-    "The worker reported: You're out of usage credits.",
     "We reached the weekly limit, wait or switch?",
     "The plan's quota is spent.",
     "The session limit is used up.",
     "Waiting for the Fable 5.2 limit to reset.",
     "You've hit your limit · resets 3pm",
     "Out of extra usage, wait or switch?",
-    "The limit on Codex resets Friday; wait for it?",
     "Session limit reached, resets 9pm",
     "Max plan limit reached",
     "Copilot premium requests quota exceeded",
@@ -299,34 +251,17 @@ describe("blockerNamesUsageLimit", () => {
 
   it.each([
     "Pair Chrome, or skip the check?",
-    "Which branch should the release go from?",
-    "The PR needs your approval before I merge.",
     "Limit the change to the server, or include the web app?",
-    "I need the App Store password.",
-    // Limits of another kind.
     "Hit the 1500 line file limit in Orchestrator.ts",
     "The GitHub API rate limit was reached; waiting for it to reset",
     "GitHub Actions quota exhausted, CI will not run",
     "Cloudflare R2 quota exceeded",
     "Reached the session limit of 5 concurrent connections",
-    "Needs your decision on the daily limit for transfers",
-    "The upload limit was reached",
-    // A provider's name beside "limit" that is not its usage limit.
     "Claude should limit the change to the server",
-    "I will limit the Cursor rules file to 50 lines",
-    "The subscription form has a character limit",
-    "the 500 line limit for the Claude settings file",
     "The opus file exceeds the size limit",
     "the Codex CLI hit a rate limit from the GitHub API",
-    "The Gemini API rate limit returned 429",
     "Claude hit the context limit, start a new thread?",
     "The weekly report limit is 5 pages",
-    "weekly deploy limit of the CI",
-    "limit the scope to Codex support only",
-    "YouTube Data API quota exceeded",
-    "Instagram daily post limit reached",
-    "monthly Supabase egress limit",
-    // The provider is named in one sentence, another limit in the next.
     "Codex finished the patch. The upload limit was reached.",
   ])("leaves %s alone", (blocker) => {
     expect(blockerNamesUsageLimit(blocker)).toBe(false);

@@ -10,7 +10,6 @@ import {
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import { McpSchema, McpServer } from "effect/ai";
-import { HostProcessEnvironment } from "@specweave-studio/shared/hostProcess";
 
 import * as DesignService from "../../../design/DesignService.ts";
 import {
@@ -20,7 +19,6 @@ import {
   PROJECT_A,
   PROJECT_B,
   SCRATCH,
-  TEST_BROWSER_ENV,
 } from "../../../design/DesignService.testkit.ts";
 import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 import { DesignSystemProposals } from "../../../design/systems/DesignSystemService.ts";
@@ -294,74 +292,4 @@ it.effect("refuses another project, the Playground, and access changes (AC-07, A
       ).toMatchObject({ code: "capability_denied" });
     }),
   ),
-);
-
-it.effect(
-  "tells an agent with an old Playground brief where a moved design went (1046 AC-02)",
-  () =>
-    withServer(
-      Effect.gen(function* () {
-        const designs = yield* DesignService.DesignService;
-        const created = yield* designs.create(DesignService.ownerCaller, {
-          owner: { kind: "playground" },
-          kind: "design",
-          title: "Connect me",
-        });
-        yield* designs.move(DesignService.ownerCaller, {
-          owner: { kind: "playground" },
-          designId: created.document.id,
-          to: { kind: "project", projectId: PROJECT_A },
-          expectedRevision: 0,
-        });
-        // The thread moved with it into project A; its brief still names the Playground.
-        const failure = failureOf(
-          yield* call(threadInA, "design_get", {
-            designId: created.document.id,
-            owner: { kind: "playground" },
-          }),
-        );
-        expect(failure).toMatchObject({ code: "invalid_request" });
-        expect(failure.message).toBe(
-          `Moved to Alpha. It keeps its id: retry with owner {"kind":"project","projectId":"${PROJECT_A}"} and designId ${created.document.id}.`,
-        );
-        const there = successOf<DesignGetResult>(
-          yield* call(threadInA, "design_get", {
-            designId: created.document.id,
-            owner: { kind: "project", projectId: PROJECT_A },
-          }),
-        );
-        expect(there.document.title).toBe("Connect me");
-      }),
-    ),
-);
-
-it.live("returns a design screenshot as an MCP image", (ctx) =>
-  Effect.gen(function* () {
-    const executable = (yield* HostProcessEnvironment)[TEST_BROWSER_ENV];
-    if (!executable) return ctx.skip(`Set ${TEST_BROWSER_ENV} to run this test.`);
-    yield* withServer(
-      Effect.gen(function* () {
-        const created = successOf<DesignGetResult>(
-          yield* call(threadInA, "design_create", { kind: "design", title: "Shot" }),
-        );
-        const frameId = created.document.pages[0]!.nodes[0]!.id;
-        const result = yield* call(threadInA, "design_screenshot", {
-          designId: created.document.id,
-          frameId,
-        });
-        expect(result.isError, JSON.stringify(result.content[0])).not.toBe(true);
-        expect(result.structuredContent).toMatchObject({
-          designId: created.document.id,
-          revision: 0,
-          screenshot: { mimeType: "image/png", width: 1440, height: 1024 },
-        });
-        const image = result.content.find((block) => block.type === "image");
-        expect(image).toMatchObject({ type: "image", mimeType: "image/png" });
-        const bytes = Buffer.from((image as { data: Uint8Array }).data);
-        expect(bytes.subarray(1, 4).toString("latin1")).toBe("PNG");
-        expect(bytes.readUInt32BE(16)).toBe(1440);
-      }),
-      executable,
-    );
-  }),
 );

@@ -1,6 +1,6 @@
 // @effect-diagnostics anyUnknownInErrorContext:off -- the seat kit stubs services with loosely typed fakes.
 /**
- * The reconciler that links the one Percy on the linked-sync tick (1448
+ * The reconciler that links the one Persi on the linked-sync tick (1448
  * T-14, AC-17, AC-18): seats link within two ticks, a one-way grant has one
  * driver, a pair with no grant shows `no_grant`, and a pair whose sides both
  * think the other drives still links.
@@ -55,7 +55,7 @@ describe("PersonalShareReconciler", () => {
         // One before-link point each, and the starter's name everywhere.
         assert.lengthOf(desktop.points, 1);
         assert.lengthOf(laptop.points, 1);
-        assert.strictEqual(desktop.current().title, "Percy");
+        assert.strictEqual(desktop.current().title, "Persi");
       }),
     );
 

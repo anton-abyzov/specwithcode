@@ -91,7 +91,7 @@ const TOKEN_SHAPES: ReadonlyArray<RegExp> = [
   /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/u,
   /\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})/u,
   /\bglpat-[A-Za-z0-9_-]{20}/u,
-  /\bxox[abposr]-[A-Za-z0-9-]{10,}/u,
+  /\bxox[abposre]-[A-Za-z0-9-]{10,}/u,
   /\bsk-[A-Za-z0-9_-]{16,}/u,
   /\b[sr]k_(?:live|test)_[A-Za-z0-9]{16,}/u,
   /\b(?:A3T[A-Z0-9]|AKIA|ASIA|ABIA|ACCA)[A-Z2-7]{16}\b/u,
@@ -143,7 +143,7 @@ export function parseProjectCredentialsManifest(value: unknown): ProjectCredenti
     for (const key of Object.keys(raw))
       if (!ENTRY_KEYS.has(key)) return fail(`${at} has a key that is not id, skip or note.`);
     if (typeof raw.id !== "string" || !ID_SET.has(raw.id))
-      return fail(`${at}: id is not a credential SpecWithCode knows.`);
+      return fail(`${at}: id is not a credential Persi knows.`);
     if (seen.has(raw.id)) return fail(`${at}: id is listed twice.`);
     seen.add(raw.id);
     if (raw.skip !== undefined && typeof raw.skip !== "boolean")
@@ -343,7 +343,7 @@ const command = bounded(4700);
 
 /**
  * Where this machine has the credential's command-line tool. `terminal`: a new Terminal
- * window finds it. `app`: only SpecWithCode's own folders hold it, so its commands name the
+ * window finds it. `app`: only Persi's own folders hold it, so its commands name the
  * full path. `project`: the project's own copy, run through npx in `folder`. `missing`.
  */
 export const ProjectCredentialToolState = Schema.Literals([

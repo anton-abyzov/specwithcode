@@ -3,7 +3,7 @@ import { Atom } from "effect/reactivity";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 
 /**
- * This window's SpecWithCode Connect account as Clerk last settled it (1417).
+ * This window's Persi Connect account as Clerk last settled it (1417).
  * It stays "unknown" until Clerk loads, and always in a build without
  * Connect, so a relay refusal during startup is never read as a sign-out.
  */

@@ -1,18 +1,16 @@
 import { DEFAULT_RESOLVED_KEYBINDINGS } from "@specweave-studio/shared/keybindings";
+import type { SidebarProjectGroupMember } from "../../../sidebarProjectGrouping";
 import { describe, expect, it } from "vite-plus/test";
 
-import { resolveShortcutCommand, shortcutLabelForCommand } from "../../../keybindings";
-import { reduceCommandPaletteUiState } from "../../CommandPalette.logic";
-import { artifactMatchesType, artifactSubfolder } from "../../../studio/projectArtifacts";
+import { resolveShortcutCommand } from "../../../keybindings";
 import { parseProjectWorkspaceSearch } from "../../../studio/projectPaneThreads";
-import { isWhiteboardEditorKey } from "./bridge";
+import { whiteboardEditorKey } from "./bridge";
 import {
-  asksForWhiteboard,
+  newWhiteboardDestination,
   openWhiteboardDestination,
-  whiteboardSearchTerms,
   whiteboardsInLibrary,
 } from "./quickWhiteboard";
-import { limitGroupItems, whiteboardBoardItems } from "./whiteboardPalette";
+import { whiteboardCheckout } from "./whiteboardCheckout";
 
 const press = (overrides: Record<string, unknown>) => ({
   key: "w",
@@ -63,29 +61,6 @@ describe("whiteboard.new shortcut", () => {
       ),
     ).not.toBe("whiteboard.new");
   });
-
-  it("has a label for the palette and Settings", () => {
-    expect(shortcutLabelForCommand(DEFAULT_RESOLVED_KEYBINDINGS, "whiteboard.new", "Win32")).toBe(
-      "Ctrl+Alt+W",
-    );
-  });
-});
-
-describe("New whiteboard in the palette", () => {
-  it("lists every project's entry only when the query asks for a whiteboard", () => {
-    for (const query of ["whiteboard", "new white", "excalidraw", "> draw", "New diagram"])
-      expect(asksForWhiteboard(query)).toBe(true);
-    for (const query of ["", "d", "board", "settings", "atlas web", "add project"])
-      expect(asksForWhiteboard(query)).toBe(false);
-  });
-});
-
-describe("?new=whiteboard", () => {
-  it("is kept on a project page, and nothing else is", () => {
-    expect(parseProjectWorkspaceSearch({ new: "whiteboard" })).toEqual({ new: "whiteboard" });
-    expect(parseProjectWorkspaceSearch({ new: "sheet" })).toEqual({});
-    expect(parseProjectWorkspaceSearch({ new: ["whiteboard"] })).toEqual({});
-  });
 });
 
 describe("?open=<path>", () => {
@@ -110,11 +85,82 @@ describe("?open=<path>", () => {
   });
 
   it("drops a pending new-board request when it asks to open one", () => {
-    const destination = openWhiteboardDestination("p1", ".specweave/artifacts/a.excalidraw");
+    const destination = openWhiteboardDestination(
+      { projectKey: "p1", samePage: true, checkout: null },
+      ".specweave/artifacts/a.excalidraw",
+    );
     expect(destination.search({ new: "whiteboard", pane: "library" })).toEqual({
       pane: "library",
       open: ".specweave/artifacts/a.excalidraw",
     });
+  });
+});
+
+describe("whiteboard destinations", () => {
+  const previous = { checkout: "m1:a", thread: "t1", pane: "library", open: "x.excalidraw" };
+
+  it("carry nothing from another project's page", () => {
+    const other = { projectKey: "b", samePage: false, checkout: null };
+    expect(newWhiteboardDestination(other).search(previous)).toEqual({ new: "whiteboard" });
+    expect(openWhiteboardDestination(other, "a.excalidraw").search(previous)).toEqual({
+      open: "a.excalidraw",
+    });
+  });
+
+  it("keep the project's own page and name the copy the row came from", () => {
+    const own = { projectKey: "a", samePage: true, checkout: "m4:a" };
+    expect(openWhiteboardDestination(own, "a.excalidraw").search(previous)).toEqual({
+      checkout: "m4:a",
+      thread: "t1",
+      pane: "library",
+      open: "a.excalidraw",
+    });
+  });
+});
+
+describe("whiteboardCheckout", () => {
+  const member = (environmentId: string, id: string) =>
+    ({ environmentId, id, workspaceSettings: null }) as never as SidebarProjectGroupMember;
+  const members = [member("m1", "a1"), member("m4", "a4")];
+  const base = {
+    members,
+    page: null,
+    thread: null,
+    lastViewed: undefined,
+    primaryEnvironmentId: "m1",
+    unreachable: new Set<string>(),
+  };
+
+  it("is the copy the project's page shows", () => {
+    expect(whiteboardCheckout({ ...base, page: { checkout: "m4:a4" } })?.id).toBe("a4");
+    expect(whiteboardCheckout({ ...base, page: { checkout: null } })?.id).toBe("a1");
+    expect(whiteboardCheckout({ ...base, page: { checkout: null }, lastViewed: "m4:a4" })?.id).toBe(
+      "a4",
+    );
+    // A checkout this device cannot read leaves the page empty, never another copy's boards.
+    expect(whiteboardCheckout({ ...base, page: { checkout: "m5:a5" } })).toBeUndefined();
+    const linked = [
+      {
+        ...members[0]!,
+        workspaceSettings: {
+          logicalProject: { members: [{ environmentId: "m5", projectId: "a5" }] },
+        },
+      } as never as SidebarProjectGroupMember,
+    ];
+    expect(
+      whiteboardCheckout({
+        ...base,
+        members: linked,
+        page: { checkout: null },
+        lastViewed: "m5:a5",
+      }),
+    ).toBeUndefined();
+  });
+
+  it("is the open thread's copy away from the page", () => {
+    const thread = { environmentId: "m4", projectId: "a4" };
+    expect(whiteboardCheckout({ ...base, thread })?.id).toBe("a4");
+    expect(whiteboardCheckout({ ...base, thread, page: { checkout: "m1:a1" } })?.id).toBe("a1");
   });
 });
 
@@ -146,77 +192,48 @@ describe("the project's whiteboards", () => {
     expect(whiteboardsInLibrary({} as never)).toEqual([]);
     expect(whiteboardsInLibrary(null)).toEqual([]);
   });
-
-  it("are found by words of their name and folder", () => {
-    const [board] = whiteboardsInLibrary(library);
-    const terms = whiteboardSearchTerms(board!).join(" ");
-    for (const word of ["checkout architecture", "team q4", "whiteboard", "excalidraw"]) {
-      expect(terms).toContain(word);
-    }
-  });
-
-  it("become palette rows that open the board, named without the extension", async () => {
-    const opened: string[] = [];
-    const items = whiteboardBoardItems({
-      projectKey: "p1",
-      projectName: "Atlas web",
-      boards: whiteboardsInLibrary(library),
-      icon: null,
-      openBoard: async (path) => {
-        opened.push(path);
-      },
-    });
-    expect(items.map((item) => [item.title, item.description])).toEqual([
-      ["checkout-architecture", "team/q4 · Atlas web"],
-      ["flow", "docs · Atlas web"],
-      ["old", "Atlas web"],
-    ]);
-    await items[0]!.run();
-    expect(opened).toEqual([".specweave/artifacts/team/q4/checkout-architecture.excalidraw"]);
-    expect(
-      limitGroupItems([{ value: "w", label: "W", items }], "w", 2)[0]!.items.map(
-        (item) => item.title,
-      ),
-    ).toEqual(["checkout-architecture", "flow"]);
-  });
-
-  it("have their own Type filter in the Library", () => {
-    const board = { kind: "whiteboard" } as never;
-    expect(artifactMatchesType("whiteboards", board)).toBe(true);
-    expect(artifactMatchesType("documents", board)).toBe(false);
-  });
-
-  it("open the palette on the Whiteboards picker", () => {
-    expect(
-      reduceCommandPaletteUiState(
-        { open: false, mode: "command", openIntent: null },
-        { _tag: "OpenWhiteboards" },
-      ),
-    ).toEqual({ open: true, mode: "command", openIntent: { kind: "whiteboards" } });
-  });
 });
 
 describe("keys handed to the editor from outside its frame", () => {
+  const editorKey = (event: ReturnType<typeof press>) => whiteboardEditorKey(event, "Win32");
   it("are undo, redo and select all, with Cmd on a Mac or Ctrl elsewhere", () => {
     for (const mod of [{ metaKey: true }, { ctrlKey: true }]) {
-      expect(isWhiteboardEditorKey(press({ ...mod, key: "z" }))).toBe(true);
-      expect(isWhiteboardEditorKey(press({ ...mod, key: "Z", shiftKey: true }))).toBe(true);
-      expect(isWhiteboardEditorKey(press({ ...mod, key: "y" }))).toBe(true);
-      expect(isWhiteboardEditorKey(press({ ...mod, key: "a" }))).toBe(true);
-      expect(isWhiteboardEditorKey(press({ ...mod, key: "w" }))).toBe(false);
-      expect(isWhiteboardEditorKey(press({ ...mod, altKey: true, key: "z" }))).toBe(false);
+      expect(editorKey(press({ ...mod, key: "z" }))).not.toBeNull();
+      expect(editorKey(press({ ...mod, key: "Z", shiftKey: true }))).not.toBeNull();
+      expect(editorKey(press({ ...mod, key: "y" }))).not.toBeNull();
+      expect(editorKey(press({ ...mod, key: "a" }))).not.toBeNull();
+      expect(editorKey(press({ ...mod, key: "w" }))).toBeNull();
+      expect(editorKey(press({ ...mod, altKey: true, key: "z" }))).toBeNull();
     }
-    expect(isWhiteboardEditorKey(press({ key: "z" }))).toBe(false);
+    expect(editorKey(press({ key: "z" }))).toBeNull();
   });
-});
 
-describe("artifactSubfolder", () => {
-  it("names the folder below the artifacts folder", () => {
-    expect(artifactSubfolder({ path: ".specweave/artifacts/team/q4/flow.excalidraw" })).toBe(
-      "team/q4",
-    );
-    expect(artifactSubfolder({ path: ".specweave/artifacts/flow.excalidraw" })).toBeNull();
-    expect(artifactSubfolder({ path: ".specweave/reports/run/flow.excalidraw" })).toBeNull();
-    expect(artifactSubfolder({ path: null })).toBeNull();
+  it("carry the modifier the editor reads on the platform", () => {
+    for (const mod of [{ metaKey: true }, { ctrlKey: true }]) {
+      const redo = press({ ...mod, key: "y", code: "KeyY" });
+      expect(whiteboardEditorKey(redo, "MacIntel")).toMatchObject({
+        key: "y",
+        metaKey: true,
+        ctrlKey: false,
+      });
+      expect(whiteboardEditorKey(redo, "Win32")).toMatchObject({
+        key: "y",
+        metaKey: false,
+        ctrlKey: true,
+      });
+    }
+  });
+
+  it("come from the physical key on a layout without Latin letters, as Latin keys", () => {
+    const russian = (key: string, code: string, shiftKey = false) =>
+      editorKey(press({ ctrlKey: true, key, code, shiftKey }));
+    expect(russian("я", "KeyZ")).toMatchObject({ key: "z", code: "KeyZ", ctrlKey: true });
+    expect(russian("Я", "KeyZ", true)).toMatchObject({ key: "Z", shiftKey: true });
+    expect(russian("ф", "KeyA")).toMatchObject({ key: "a" });
+    expect(russian("н", "KeyY")).toMatchObject({ key: "y" });
+    expect(russian("ц", "KeyW")).toBeNull();
+    // A Latin layout decides by its own letter, not by the position.
+    expect(editorKey(press({ ctrlKey: true, key: "q", code: "KeyA" }))).toBeNull();
+    expect(editorKey(press({ ctrlKey: true, key: "a", code: "KeyQ" }))).not.toBeNull();
   });
 });

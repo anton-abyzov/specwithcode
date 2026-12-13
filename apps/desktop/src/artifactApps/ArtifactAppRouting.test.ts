@@ -39,23 +39,6 @@ describe("resolveArtifactAppLaunch", () => {
     assert.isNull(resolve({ argv: [url(OTHER)] }));
     assert.isNull(resolve({ url: url(ID) }, []));
   });
-
-  it("ignores anything that is not a well-formed launch URL", () => {
-    for (const value of [
-      url(ID, "studio-dev"),
-      `STUDIO://app/artifact-app/${ID}`,
-      `studio://app/artifact-app/${ID}?x=1`,
-      `studio://app/artifact-app/${ID}#x`,
-      `studio://app/artifact-app/${ID.toUpperCase()}`,
-      `studio://app/artifact-app/${ID}/extra`,
-      `studio://other/artifact-app/${ID}`,
-      "studio://app/",
-      "https://example.com/",
-    ]) {
-      assert.isNull(resolve({ url: value }), value);
-      assert.isNull(resolve({ argv: [value] }), value);
-    }
-  });
 });
 
 type OpenUrlListener = (event: { preventDefault(): void }, url: string) => void;

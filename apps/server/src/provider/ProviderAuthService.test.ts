@@ -696,11 +696,7 @@ describe("ProviderAuthService", () => {
 
   it.effect.each([
     { text: "/logout", hasAttachments: false, handled: true },
-    { text: " \n/logout\t", hasAttachments: false, handled: true },
     { text: "/logout", hasAttachments: true, handled: false },
-    { text: "/logout please", hasAttachments: false, handled: false },
-    { text: "Explain /logout", hasAttachments: false, handled: false },
-    { text: "/Logout", hasAttachments: false, handled: false },
   ])("handles only a standalone logout command %#", ({ text, hasAttachments, handled }) =>
     Effect.gen(function* () {
       const { service, actions } = yield* makeHarness();

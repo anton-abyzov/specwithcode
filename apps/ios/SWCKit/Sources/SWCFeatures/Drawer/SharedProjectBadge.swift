@@ -57,7 +57,7 @@ struct SharedProjectGlyph: View {
   var body: some View {
     Image(systemName: badge.symbol)
       .font(.system(size: 12, weight: .semibold))
-      .foregroundStyle(Color.weave.iris)
+      .foregroundStyle(Color.weave.gold)
       .accessibilityHidden(true)
   }
 }

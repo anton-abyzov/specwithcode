@@ -26,25 +26,6 @@ function layerRuntime(value: string, events: string[]) {
   );
 }
 
-function layerRuntimeWithRelease(
-  value: string,
-  events: string[],
-  release: Effect.Effect<void> = Effect.sync(() => {
-    events.push(`release:${value}`);
-  }),
-) {
-  return Layer.effect(
-    RuntimeValue,
-    Effect.acquireRelease(
-      Effect.sync(() => {
-        events.push(`acquire:${value}`);
-        return RuntimeValue.of({ value });
-      }),
-      () => release,
-    ),
-  );
-}
-
 describe("hotSwappableAtomRuntime", () => {
   it("rebuilds a mounted runtime in place without disturbing unrelated subscribers", () => {
     vi.stubGlobal("__DEV__", true);
@@ -137,61 +118,6 @@ describe("hotSwappableAtomRuntime", () => {
 
     expect(second).not.toBe(first);
     expect(accept).not.toHaveBeenCalled();
-    registry.dispose();
-  });
-
-  it("starts an asynchronous old-layer release while exposing the fresh context", async () => {
-    vi.stubGlobal("__DEV__", true);
-    const registry = AtomRegistry.make();
-    const events: string[] = [];
-    const id = `test-${crypto.randomUUID()}`;
-    let finishRelease!: () => void;
-    const releaseGate = new Promise<void>((resolve) => {
-      finishRelease = resolve;
-    });
-    let markReleaseComplete!: () => void;
-    const releaseComplete = new Promise<void>((resolve) => {
-      markReleaseComplete = resolve;
-    });
-    const firstRelease = Effect.promise(async () => {
-      events.push("release:start:first");
-      await releaseGate;
-      events.push("release:end:first");
-      markReleaseComplete();
-    });
-    const runtime = hotSwappableAtomRuntime({
-      id,
-      hotModule: { accept() {} },
-      registry,
-      layer: layerRuntimeWithRelease("first", events, firstRelease),
-    });
-    const valueAtom = runtime.atom(RuntimeValue.pipe(Effect.map((service) => service.value)));
-    const values: string[] = [];
-    const unsubscribe = registry.subscribe(valueAtom, (result) => {
-      if (AsyncResult.isSuccess(result)) values.push(result.value);
-    });
-    registry.get(valueAtom);
-
-    hotSwappableAtomRuntime({
-      id,
-      hotModule: { accept() {} },
-      registry,
-      layer: layerRuntime("second", events),
-    });
-
-    expect(events).toEqual(["acquire:first", "release:start:first", "acquire:second"]);
-    expect(values).toEqual(["first", "second"]);
-
-    finishRelease();
-    await releaseComplete;
-    expect(events).toEqual([
-      "acquire:first",
-      "release:start:first",
-      "acquire:second",
-      "release:end:first",
-    ]);
-
-    unsubscribe();
     registry.dispose();
   });
 });

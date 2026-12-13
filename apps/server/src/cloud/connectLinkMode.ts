@@ -1,6 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off - read before any server or Effect layer runs (provisioning).
 /**
- * How this machine is linked to SpecWithCode Connect, read straight from the
+ * How this machine is linked to Persi Connect, read straight from the
  * server's secret files (`<secretsDir>/<name>.bin`, raw bytes) without the
  * ServerSecretStore layer, so provisioning can ask before any server runs.
  *

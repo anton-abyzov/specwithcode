@@ -28,9 +28,9 @@ export function htmlPanelSourcePath(
 }
 
 export const PROTECTED_FILE_READ_MESSAGE =
-  "This file is protected from viewing inside SpecWithCode. Use another editor to open it.";
+  "This file is protected from viewing inside Persi. Use another editor to open it.";
 export const PROTECTED_FILE_SAVE_MESSAGE =
-  "This file is protected from edits inside SpecWithCode. Use another editor to change it.";
+  "This file is protected from edits inside Persi. Use another editor to change it.";
 
 /** A file request the server refused because the file holds credentials or app state. */
 const isProtectedFileError = (error: unknown): boolean =>

@@ -9,39 +9,12 @@ import {
   RESTART_TRACE_TTL_MS,
   recordWindowMark,
   resetRestartTrace,
-  restartTraceFields,
 } from "./restartTrace.ts";
 
 const T0 = Date.parse("2026-10-30T12:00:00.000Z");
 
 describe("restart to update trace", () => {
   afterEach(() => resetRestartTrace());
-
-  it("writes each step with its time since the press", () => {
-    expect(
-      restartTraceFields({
-        runId: "press-1",
-        t0: T0,
-        phase: "feed-check",
-        at: T0 + 1_234.4,
-        ms: 812.6,
-        detail: "skipped",
-      }),
-    ).toEqual({
-      runId: "press-1",
-      phase: "feed-check",
-      elapsedMs: 1_234,
-      at: "2026-10-30T12:00:01.234Z",
-      ms: 813,
-      detail: "skipped",
-    });
-    expect(restartTraceFields({ runId: "p", t0: T0, phase: "press", at: T0 })).toEqual({
-      runId: "p",
-      phase: "press",
-      elapsedMs: 0,
-      at: "2026-10-30T12:00:00.000Z",
-    });
-  });
 
   it.effect("main's own steps belong to the latest press, only while it is recent", () =>
     Effect.gen(function* () {

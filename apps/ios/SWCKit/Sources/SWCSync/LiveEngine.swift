@@ -94,6 +94,9 @@ public final class LiveEngine: AppEngine {
   /// Pairing order, for the machines list.
   var machineOrder: [String] = []
   var controllers: [ChatTarget: SessionController] = [:]
+  /// Utterances already handed to a machine once. Said again, one shows no second
+  /// "sending" row: the machine may hold the first, and its chat will show it.
+  var attemptedUtterances: Set<String> = []
   /// Thread state of recently closed conversations, so reopening one resumes
   /// with `afterSequence` instead of downloading the snapshot again.
   var retainedThreads: [ChatTarget: RetainedThread] = [:]
@@ -104,7 +107,7 @@ public final class LiveEngine: AppEngine {
   var lastResync: ContinuousClock.Instant?
   var started = false
   var loadingDeadlinePassed = false
-  /// SpecWithCode Connect, when the build is configured for it.
+  /// Persi Connect, when the build is configured for it.
   let connect: ConnectRuntime?
   /// Thread lists and last-seen times kept for unreachable machines.
   let fleetCache: FleetCache?
@@ -119,10 +122,15 @@ public final class LiveEngine: AppEngine {
   let summaryCache = ShellSummaries.Cache()
   /// The user's machine nicknames, merged from every machine's settings.
   var fleetNicknames: [String: String] {
-    MachineNickname.merge(machineOrder.compactMap { machines[$0]?.settings?.machineNicknames })
+    fleetNicknameEntries.mapValues(\.name)
+  }
+  var fleetNicknameEntries: [String: MachineNicknameEntry] {
+    MachineNickname.mergeEntries(machineOrder.compactMap { machines[$0] }.compactMap { $0.settings?.machineNicknames ?? $0.cachedNicknames })
   }
   var fleetLinking = false
   var connectionChanges: Set<String> = []
+  /// Voice-only connections for a locked phone, by machine (1690 AC-02).
+  var voiceConnections: [String: MachineConnection] = [:]
   private var publishTask: Task<Void, Never>?
   /// Publishes again when the earliest connecting grace runs out.
   private var graceTask: Task<Void, Never>?
@@ -155,7 +163,7 @@ public final class LiveEngine: AppEngine {
   }
 
   /// Like `init(clientLabel:)`, asking for the device name at each pairing.
-  /// With `account`, the person can sign in to SpecWithCode Connect.
+  /// With `account`, the person can sign in to Persi Connect.
   public convenience init(clientLabel: @escaping @Sendable @MainActor () -> String, account: (any ConnectAccount)? = nil) {
     let url = (try? MachineRegistry.defaultFileURL()) ?? FileManager.default.temporaryDirectory.appendingPathComponent("machines.json")
     let credentials = KeychainCredentialStore()
@@ -193,9 +201,13 @@ public final class LiveEngine: AppEngine {
   }
 
   func bootstrap() async {
-    for record in await registry.all() where machines[record.environmentId] == nil {
+    for record in await registry.all() {
+      // Read before the machine connects: its first answer builds on these.
+      let nicknames = await fleetCache?.cached(record.environmentId).nicknames
+      guard machines[record.environmentId] == nil else { continue }
       adoptLegacyCredential(record)
       addMachine(record, credential: credentials.bestCredential(for: record))
+      machines[record.environmentId]?.cachedNicknames = nicknames
     }
     await loadFleetCache()
     publishNow()
@@ -371,6 +383,7 @@ public final class LiveEngine: AppEngine {
       return
     }
     entry.socket = socket
+    entry.settingsAreLive = false
     entry.configTask?.cancel()
     entry.shellTask?.cancel()
     entry.settingsTask?.cancel()
@@ -389,10 +402,7 @@ public final class LiveEngine: AppEngine {
       guard machines[entry.environmentId] === entry else { return }
       entry.config = config
       teamRulesChanged(entry, config.teamRules)
-      if let settings = config.settings {
-        entry.settings = settings
-        rememberAide(entry)
-      }
+      if let settings = config.settings, entry.socket === socket { adopt(settings, for: entry) }
       rename(entry, config.environment.label)
       learnRoutes(entry, socket, config.directEndpoints.map(\.httpBaseUrl))
       schedulePublish()
@@ -471,6 +481,7 @@ public final class LiveEngine: AppEngine {
     entry.snapshot = update.snapshot
     if update.snapshot != nil { entry.cachedSnapshot = nil }
     entry.isSynchronized = update.isSynchronized
+    if update.caughtUp { entry.caughtUpAt = Date() }
     if update.isSynchronized { saveShellIfDue(entry) }
     if update.snapshot != nil || update.isSynchronized { entry.answered = true }
     if first { pumpSessions(on: entry.environmentId) }
@@ -532,13 +543,20 @@ public final class LiveEngine: AppEngine {
   func publish() {
     guard let model else { return }
     let entries = machineOrder.compactMap { machines[$0] }
-    let nicknames = fleetNicknames
+    let nicknameEntries = fleetNicknameEntries
+    let nicknames = nicknameEntries.mapValues(\.name)
+    let colors = MachineNickname.colors(of: machineOrder + fleetNames.keys, entries: nicknameEntries)
     let now = options.now()
-    assign(model, \.machines, entries.map { summary($0, nicknames: nicknames, now: now) })
+    assign(model, \.machines, entries.map { entry in
+      var machine = summary(entry, nicknames: nicknames, now: now)
+      machine.color = colors[entry.environmentId]
+      return machine
+    })
+    assign(model, \.machineColors, colors)
     // The name machines list for this phone: Connect's, frozen when it started.
     assign(model, \.thisPhoneName, connect?.clientLabel ?? options.clientLabel())
     assign(model, \.thisPhoneShortID, connect?.shortID)
-    // Percy is a switch in the desktop's settings; any machine saying so shows it.
+    // Persi is a switch in the desktop's settings; any machine saying so shows it.
     let aideEnabled = AideSetting.visible(entries.map { aideMachine($0, nicknames: nicknames) }, previous: model.aideEnabled)
     assign(model, \.aideEnabled, aideEnabled)
     assign(model, \.replyStyles, entries.reduce(into: [:]) { styles, entry in
@@ -548,7 +566,7 @@ public final class LiveEngine: AppEngine {
     let output = ShellSummaries.build(entries.map { entry in
       // A live list replaces the saved one wholesale, so a reconnect never doubles rows.
       ShellSummaries.Machine(environmentId: entry.environmentId, label: entry.label, online: entry.isOnline, canOperate: entry.canOperate, settling: entry.isSettling(at: now), snapshot: entry.snapshot ?? entry.cachedSnapshot, projectOrder: entry.settings?.sidebarProjectOrder, scratchWorkspaceRoot: entry.config?.scratchWorkspaceRoot, lastSeenAt: entry.lastSeenAt, providers: entry.config?.providers ?? [])
-    }, names: fleetNames, nicknames: nicknames, home: fleetHome, includeAide: aideEnabled, cache: summaryCache)
+    }, names: fleetNames, nicknames: nicknames, colors: colors, home: fleetHome, includeAide: aideEnabled, cache: summaryCache)
     assign(model, \.aide, output.aide)
     assign(model, \.aideSeats, output.aideSeats)
     assign(model, \.projects, output.projects)
@@ -625,6 +643,7 @@ public final class LiveEngine: AppEngine {
     )
     result.isDisconnected = !entry.record.enabled
     result.isSettling = settling
+    result.caughtUpAt = entry.isOnline ? entry.caughtUpAt : nil
     if case .http(status: 429, code: _)? = entry.status.lastError { result.isRefusingSignIns = true }
     if case let .teamRules(message)? = entry.status.lastError { result.teamRulesRefusal = message }
     result.deviceApprovalCode = entry.approvalCode
@@ -685,6 +704,8 @@ final class MachineEntry {
   var status = MachineConnection.Status(state: .offline)
   var config: ServerConfig?
   var settings: ServerSettings?
+  /// `settings` came over the current socket.
+  var settingsAreLive = false
   /// Last known Team rules: `config`'s, then whatever the settings stream says.
   var teamRules: TeamRulesSummary?
   var snapshot: ShellSnapshot?
@@ -692,10 +713,15 @@ final class MachineEntry {
   var cachedSnapshot: ShellSnapshot?
   /// The machine's `aideEnabled` saved on the phone, used until `settings` arrive.
   var cachedAideEnabled: Bool?
+  /// The names and colors saved on the phone, used until `settings` arrive.
+  var cachedNicknames: [String: MachineNicknameEntry]?
   /// When the phone last had this machine connected.
   var lastSeenAt: Date?
   var shellSavedAt: ContinuousClock.Instant?
   var isSynchronized = false
+  /// When a shell subscription last finished catching up (a foreground resync
+  /// included), so the phone knows its thread list is current since then.
+  var caughtUpAt: Date?
   /// The machine answered once, or failed; `isLoading` waits for this.
   var answered = false
   /// Until then the machine, not connected yet, reads "Connecting" while its

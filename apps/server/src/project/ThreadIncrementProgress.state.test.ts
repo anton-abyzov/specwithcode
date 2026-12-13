@@ -8,7 +8,6 @@ import { afterEach, describe, expect, it } from "vite-plus/test";
 import {
   isSpecweaveProject,
   specweaveState,
-  unfinishedIncrements,
   type SpecweaveState,
 } from "./ThreadIncrementProgress.ts";
 
@@ -126,17 +125,5 @@ describe("specweaveState (1396 AC-01)", () => {
     if (entry.personal !== true) {
       expect(await isSpecweaveProject(root)).toBe(entry.state === "on");
     }
-  });
-
-  it("counts an unfinished folder's increments and names the first three, newest first", async () => {
-    const root = await temp("state-titles-");
-    await increment(root, "0001-first", "First");
-    await increment(root, "0002-second", "Second");
-    await increment(root, "0003-third");
-    await increment(root, "0004-fourth", "Fourth");
-    expect(await unfinishedIncrements(root)).toEqual({
-      count: 4,
-      titles: ["Fourth", "0003-third", "Second"],
-    });
   });
 });

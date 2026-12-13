@@ -5,32 +5,41 @@
 #   ssh <worker> 'V=1.0.68 SHA=<sha256> /bin/bash -s' < scripts/studio-fleet/desktop_app_update_remote.sh
 #   ssh <worker> 'DRY_RUN=1 V=1.0.68 SHA=<sha256> /bin/bash -s' < scripts/studio-fleet/desktop_app_update_remote.sh
 #
-# SHA is the zip's line in the release's SHA256SUMS. The zip comes from the public mirror's release
-# (REPO, default anton-abyzov/specwithcode), which publish-public fills before fleet-workers runs.
+# SHA is the zip's line in the release's SHA256SUMS, and ZIP_NAME the name on that line: Persi-$V-arm64.zip
+# from the rename on, SpecWithCode-$V-arm64.zip before it (the default). The zip comes from the public
+# mirror's release (REPO, default anton-abyzov/specwithcode), which publish-public fills before
+# fleet-workers runs.
+# The installed app is found by name and bundle id (com.specweave.studio) among Persi.app,
+# SpecWithCode.app and SpecWeave Studio (Alpha).app; its executable is Persi or SpecWithCode, also
+# Persi inside SpecWithCode.app when the app's own updater installed a Persi release and it has not
+# opened since. The new app goes in under the name of the bundle in the zip, and no other copy with
+# the bundle id stays beside it. The Nightly app shares the id but has its own names: never touched.
 # The order is release.sh's desktop stage (PR #900): the Mac is never left without a working app,
 # and the previous app goes to the Trash, never rm.
 #   1. Repair a run cut short: an unpack folder left behind is removed; a previous app left at
-#      SpecWithCode.app.release-old goes back when nothing took its place, else to the Trash.
+#      <app>.release-old goes back when nothing took its place, else to the Trash.
 #   2. Wait while the app's own update runs (its Squirrel ShipIt, or an unsigned build's swap). While
 #      the app runs, its ShipIt only waits for it to quit: step 6 lets it install then.
 #   3. Done when the installed app is $V and passes the checks of step 5. A previous app that could
 #      not go to the Trash stops the run here, before anything is downloaded or quit.
-#   4. Download SpecWithCode-$V-arm64.zip and check its sha256; nothing changes until it matches.
-#   5. Unpack it beside the app (/Applications/.SpecWithCode.app-$V-unpack: same volume, hidden
-#      from Launch Services) and check that copy: version, codesign, the release's designated
+#   4. Download $ZIP_NAME and check its sha256; nothing changes until it matches.
+#   5. Unpack it beside the app (/Applications/.<app>-$V-unpack: same volume, hidden from Launch
+#      Services) and check the one app in it: version, codesign, the release's designated
 #      requirement, Gatekeeper. A copy that fails is removed and the installed app stays as it was.
-#   6. Quit the app (TERM to the exact /Applications/SpecWithCode.app process, then wait) and let
-#      its own updater (ShipIt) install on quit; when that put $V in, keep it.
-#   7. Otherwise rename the installed app to SpecWithCode.app.release-old, rename the checked copy
-#      in, check it there (a failure puts the previous app back), then move the previous app to
-#      the Trash.
-#   8. Reopen the app only if it was running.
+#   6. Quit the app (TERM to the exact process of an app bundle in /Applications, then wait) and let
+#      its own updater (ShipIt) install on quit; when that put $V in, keep it, renamed to the zip's
+#      bundle name when it is still under the old one and that name is free.
+#   7. Otherwise rename the installed app to <app>.release-old, rename the checked copy in under its
+#      own name, check it there (a failure puts the previous app back), then move the previous app
+#      to the Trash.
+#   8. Move any other copy of the app (the same bundle id under another of the names) to the Trash.
+#   9. Reopen the app only if it was running.
 #
 # DRY_RUN=1 only reads and reports: nothing is downloaded, quit, renamed, trashed or opened.
 # Success ends with "RESULT before=<v> after=<v> how=<already-current|updater-on-quit|swapped|dry-run>
 # relaunched=<yes|no|failed>" and exit 0. A failure ends with "FAIL <reason>" and exit 2 for a bad
 # value or missing tool, 3 for the download or its sha256, 4 when another run, the app, its own
-# updater or a previous app left at SpecWithCode.app.release-old is in the way, 5 for no room or a
+# updater or a previous app left at <app>.release-old is in the way, 5 for no room or a
 # copy that cannot be unpacked or fails a check (after the rename too: the previous app is then back),
 # and 6 when a rename failed (the reason says where each app is). The update cache or its lock that
 # mkdir refuses for another reason than no room (a permission, a file in the way) ends with exit 1 and
@@ -82,16 +91,17 @@ signals() {
 
 init() {
   APP_DIR="${SWC_APP_DIR:-/Applications}"
-  APP="$APP_DIR/SpecWithCode.app"
-  EXE="$APP/Contents/MacOS/SpecWithCode"
-  SHIPIT="$APP/Contents/Frameworks/Squirrel.framework/Resources/ShipIt"
-  OLD="$APP.release-old"
-  UNPACK="$APP_DIR/.SpecWithCode.app-$V-unpack"
-  FRESH="$UNPACK/SpecWithCode.app"
+  # The app's bundle names, newest first, and its executable names; every one carries BUNDLE_ID.
+  NAMES=("Persi.app" "SpecWithCode.app" "SpecWeave Studio (Alpha).app")
+  EXECUTABLES=("Persi" "SpecWithCode")
+  BUNDLE_ID=com.specweave.studio
+  # Set by locate once repair has run; the new app's name and path by unpack.
+  APP="$APP_DIR/${NAMES[0]}" OLD="" UNPACK="" FRESH="" TARGET=""
   CACHE="${SWC_CACHE_DIR:-$HOME/.specwithcode/backups/desktop-app-updates}"
   LOCK="$CACHE/.lock"
-  ZIP="$CACHE/SpecWithCode-$V-arm64.zip"
-  URL="https://github.com/$REPO/releases/download/v$V/SpecWithCode-$V-arm64.zip"
+  ZIP_NAME="${ZIP_NAME:-SpecWithCode-$V-arm64.zip}"
+  ZIP="$CACHE/$ZIP_NAME"
+  URL="https://github.com/$REPO/releases/download/v$V/$ZIP_NAME"
   REQUIREMENT="${SWC_REQUIREMENT:-$RELEASE_REQUIREMENT}"
   POLL="${SWC_POLL:-1}"
   QUIT_WAIT="${SWC_QUIT_WAIT:-60}"
@@ -128,7 +138,8 @@ finish() {
     # The app was running and this run quit it: open whichever app is in place again, once the app has gone
     # (a run stopped while it quits waits for that, until the quit's own deadline), unless the app's own updater
     # runs: it installs on the quit, as settle waits for.
-    if [ "$QUIT" = 1 ] && [ "$LEAVE_CLOSED" != 1 ] && [ -d "$APP" ]; then
+    if [ "$QUIT" = 1 ] && [ "$LEAVE_CLOSED" != 1 ] && [ -n "$(installed)" ]; then
+      relocate
       while [ -n "$QUIT_BY" ] && [ "$SECONDS" -lt "$QUIT_BY" ] && [ -n "$(running_pids)" ]; do sleep "$POLL"; done
       if [ -z "$(running_pids)" ]; then
         busy="$(own_update)"
@@ -159,37 +170,102 @@ app_version() { # app_version BUNDLE: its CFBundleShortVersionString, or nothing
   "$PLISTBUDDY" -c 'Print :CFBundleShortVersionString' "$1/Contents/Info.plist" 2> /dev/null || true
 }
 
+bundle_id() { # bundle_id BUNDLE: its CFBundleIdentifier, or nothing
+  "$PLISTBUDDY" -c 'Print :CFBundleIdentifier' "$1/Contents/Info.plist" 2> /dev/null || true
+}
+
+# ours BUNDLE: a folder whose bundle id is the app's, or that has none to read (an install cut short).
+ours() {
+  [ -d "$1" ] || return 1
+  case "$(bundle_id "$1")" in '' | "$BUNDLE_ID") return 0 ;; esac
+  return 1
+}
+
+# The installed app: the first of NAMES in APP_DIR that is ours, or nothing.
+installed() {
+  local name
+  for name in "${NAMES[@]}"; do
+    if ours "$APP_DIR/$name"; then
+      printf '%s\n' "$APP_DIR/$name"
+      return 0
+    fi
+  done
+  return 0
+}
+
+# Sets APP (the installed app, else where the newest name would go) and OLD; found again after the
+# app's own update, since a Persi build it opened renames SpecWithCode.app to Persi.app as it starts.
+relocate() {
+  APP="$(installed)"
+  [ -n "$APP" ] || APP="$APP_DIR/${NAMES[0]}"
+  OLD="$APP.release-old"
+}
+
+# relocate, and UNPACK beside that app.
+locate() {
+  relocate
+  UNPACK="$APP_DIR/.${APP##*/}-$V-unpack"
+}
+
+# Another copy under the zip's name beside the installed app: which one is in use is not known.
+target_free() {
+  if [ "$TARGET" = "$APP" ] || [ ! -e "$TARGET" ]; then return 0; fi
+  if ours "$TARGET"; then
+    die 4 "both $APP and $TARGET are installed; move the one not in use to the Trash and run this again"
+  fi
+  die 4 "$TARGET is another program, so the update cannot be installed under that name; move or rename it and run this again"
+}
+
+# own_command PATH: the main executable of one of the app's bundles in APP_DIR, under either name.
+own_command() {
+  local name exe
+  for name in "${NAMES[@]}"; do
+    for exe in "${EXECUTABLES[@]}"; do
+      if [ "$1" = "$APP_DIR/$name/Contents/MacOS/$exe" ] && ours "$APP_DIR/$name"; then return 0; fi
+    done
+  done
+  return 1
+}
+
 sha_of() { "$SHASUM" -a 256 "$1" 2> /dev/null | cut -d' ' -f1 || true; }
 
 signed() { "$CODESIGN" --verify --deep --strict "$1" > /dev/null 2>&1; }
 
-# The pids of processes named SpecWithCode that run this app's own executable, matched as
-# release.sh's quit-desktop stage does; a helper or another copy of the app is never one of them.
+# The pids of processes named Persi or SpecWithCode that run the executable of one of the app's
+# bundles in APP_DIR, matched as release.sh's quit-desktop stage does; a helper or a copy of the app
+# elsewhere is never one of them.
 running_pids() {
-  local pid
-  for pid in $("$PGREP" -x SpecWithCode 2> /dev/null || true); do
-    if [ "$("$PS" -o comm= -p "$pid" 2> /dev/null || true)" = "$EXE" ]; then printf '%s\n' "$pid"; fi
+  local pid exe
+  for exe in "${EXECUTABLES[@]}"; do
+    for pid in $("$PGREP" -x "$exe" 2> /dev/null || true); do
+      if own_command "$("$PS" -o comm= -p "$pid" 2> /dev/null || true)"; then printf '%s\n' "$pid"; fi
+    done
   done
   return 0
 }
 
 # What says the app's own update is still under way, or nothing: an unsigned build's swap.sh keeps
-# SpecWithCode.app.studio-update-old until it is done; a signed build's Squirrel.Mac runs the ShipIt
-# from this app's own Squirrel.framework. Squirrel.Mac starts that ShipIt as soon as the app has
+# <app>.studio-update-old until it is done; a signed build's Squirrel.Mac runs the ShipIt from the
+# Squirrel.framework of one of the app's bundles. Squirrel.Mac starts that ShipIt as soon as the app has
 # staged an update, and it changes nothing until the app quits: with "swap-only" (the app runs, not
 # quit by this run), only the swap counts.
 own_update() { # own_update [swap-only]
-  local pid
-  if [ -e "$APP.studio-update-old" ]; then
-    printf 'its own update swap (%s exists)\n' "$APP.studio-update-old"
-    return 0
-  fi
-  if [ "${1:-}" = swap-only ]; then return 0; fi
-  for pid in $("$PGREP" -x ShipIt 2> /dev/null || true); do
-    if [ "$("$PS" -o comm= -p "$pid" 2> /dev/null || true)" = "$SHIPIT" ]; then
-      printf 'its own updater (ShipIt, pid %s)\n' "$pid"
+  local pid name command
+  for name in "${NAMES[@]}"; do
+    if [ -e "$APP_DIR/$name.studio-update-old" ]; then
+      printf 'its own update swap (%s exists)\n' "$APP_DIR/$name.studio-update-old"
       return 0
     fi
+  done
+  if [ "${1:-}" = swap-only ]; then return 0; fi
+  for pid in $("$PGREP" -x ShipIt 2> /dev/null || true); do
+    command="$("$PS" -o comm= -p "$pid" 2> /dev/null || true)"
+    for name in "${NAMES[@]}"; do
+      if [ "$command" = "$APP_DIR/$name/Contents/Frameworks/Squirrel.framework/Resources/ShipIt" ]; then
+        printf 'its own updater (ShipIt, pid %s)\n' "$pid"
+        return 0
+      fi
+    done
   done
   return 0
 }
@@ -324,48 +400,75 @@ take_lock() {
   rm -rf "$CACHE"/.lock-gone-* 2> /dev/null || true
 }
 
-trash_old() {
-  if [ ! -e "$OLD" ]; then return 0; fi
+trash_path() { # trash_path PATH WHAT: moves PATH, described as WHAT, to the Trash
+  if [ ! -e "$1" ]; then return 0; fi
   if dry; then
-    say "would move $OLD to the Trash"
+    say "would move $1 to the Trash"
     return 0
   fi
   # /usr/bin/trash (macOS 15) needs no Finder and no Apple events; Finder is the older route.
-  if [ -x "$TRASH" ] && run_limited 60 "$TRASH" "$OLD" && [ ! -e "$OLD" ]; then
-    say "moved the previous app to the Trash"
-  elif run_limited 60 "$OSASCRIPT" -e "tell application \"Finder\" to delete POSIX file \"$OLD\"" &&
-    [ ! -e "$OLD" ]; then
-    say "moved the previous app to the Trash (Finder)"
+  if [ -x "$TRASH" ] && run_limited 60 "$TRASH" "$1" && [ ! -e "$1" ]; then
+    say "moved $2 to the Trash"
+  elif run_limited 60 "$OSASCRIPT" -e "tell application \"Finder\" to delete POSIX file \"$1\"" &&
+    [ ! -e "$1" ]; then
+    say "moved $2 to the Trash (Finder)"
   else
-    say "WARNING: could not move $OLD to the Trash; it stays there, and the next run tries again"
+    say "WARNING: could not move $1 to the Trash; it stays there, and the next run tries again"
   fi
+}
+
+trash_old() { trash_path "$OLD" "the previous app"; }
+
+# No second copy of the app stays beside the installed one: another of NAMES with the bundle id
+# (SpecWithCode.app beside Persi.app) goes to the Trash, unless it runs.
+trash_others() {
+  local name path pid running
+  for name in "${NAMES[@]}"; do
+    path="$APP_DIR/$name"
+    if [ "$path" = "$APP" ] || ! ours "$path"; then continue; fi
+    running=""
+    for pid in $(running_pids); do
+      case "$("$PS" -o comm= -p "$pid" 2> /dev/null || true)" in "$path"/*) running="$pid" ;; esac
+    done
+    if [ -n "$running" ]; then
+      say "WARNING: $path, another copy of the app, runs (pid $running); quit it and move it to the Trash"
+      continue
+    fi
+    trash_path "$path" "$path, another copy of the app"
+  done
 }
 
 # An earlier run cut short leaves a partial copy in its hidden unpack folder, or stopped between
 # its two renames: the previous app goes back when nothing took its place, or to the Trash it was
 # headed for when the new one made it in.
 repair() {
-  local stale
-  for stale in "$APP_DIR"/.SpecWithCode.app-*-unpack; do
-    if [ ! -d "$stale" ]; then continue; fi
-    if dry; then
-      say "would remove $stale, an unpack folder an earlier run left"
+  local stale name old back
+  for name in "${NAMES[@]}"; do
+    for stale in "$APP_DIR/.$name"-*-unpack; do
+      if [ ! -d "$stale" ]; then continue; fi
+      if dry; then
+        say "would remove $stale, an unpack folder an earlier run left"
+      else
+        rm -rf "$stale"
+        say "removed $stale, an unpack folder an earlier run left"
+      fi
+    done
+  done
+  for name in "${NAMES[@]}"; do
+    old="$APP_DIR/$name.release-old"
+    back="$APP_DIR/$name"
+    if [ ! -d "$old" ]; then continue; fi
+    if [ -z "$(installed)" ] && [ ! -e "$back" ]; then
+      if dry; then
+        say "would put the previous app back from $old (an earlier run stopped between its renames)"
+      else
+        mv "$old" "$back" || die 6 "could not put the previous app back from $old to $back"
+        say "put the previous app back from $old: an earlier run stopped between its renames"
+      fi
     else
-      rm -rf "$stale"
-      say "removed $stale, an unpack folder an earlier run left"
+      trash_path "$old" "the previous app"
     fi
   done
-  if [ ! -d "$OLD" ]; then return 0; fi
-  if [ ! -e "$APP" ]; then
-    if dry; then
-      say "would put the previous app back from $OLD (an earlier run stopped between its renames)"
-    else
-      mv "$OLD" "$APP" || die 6 "could not put the previous app back from $OLD to $APP"
-      say "put the previous app back from $OLD: an earlier run stopped between its renames"
-    fi
-  else
-    trash_old
-  fi
 }
 
 # Waits while the app's own update runs (with swap-only, only its swap: see own_update); after a
@@ -451,6 +554,21 @@ check_app() { # check_app BUNDLE LABEL: sets PROBLEM to the first check BUNDLE f
   return 0
 }
 
+# FRESH: the one app in UNPACK when it carries one of NAMES, else nothing.
+fresh_app() {
+  local path name found=""
+  FRESH=""
+  for path in "$UNPACK"/*.app; do
+    [ -d "$path" ] || continue
+    [ -z "$found" ] || return 0
+    found="$path"
+  done
+  for name in "${NAMES[@]}"; do
+    if [ "${found##*/}" = "$name" ]; then FRESH="$found"; fi
+  done
+  return 0
+}
+
 unpack() {
   check_space
   rm -rf "$UNPACK"
@@ -458,7 +576,9 @@ unpack() {
   UNPACK_MADE=1
   "$DITTO" -x -k "$ZIP" "$UNPACK" ||
     die 5 "could not unpack $ZIP into $UNPACK (is the disk full?); the installed app was left as it was"
-  [ -d "$FRESH" ] || die 5 "the release zip holds no SpecWithCode.app; the installed app was left as it was"
+  fresh_app
+  [ -n "$FRESH" ] || die 5 "the release zip holds no single ${NAMES[0]} or ${NAMES[1]}; the installed app was left as it was"
+  TARGET="$APP_DIR/${FRESH##*/}"
   check_app "$FRESH" "the unpacked $V" || die 5 "$PROBLEM; the installed app was left as it was"
   say "unpacked $V beside the app and checked it: signature, designated requirement, Gatekeeper"
 }
@@ -502,24 +622,26 @@ swap() {
   local moved=0
   old_in_the_way
   [ -z "$(running_pids)" ] || die 4 "the app started again during the update; nothing was changed"
+  target_free
   # The two renames run to the end once the first one starts.
   trap '' HUP INT TERM
   if [ -e "$APP" ]; then
     mv "$APP" "$OLD" || die 6 "could not rename $APP to $OLD; nothing was changed"
     moved=1
   fi
-  mv "$FRESH" "$APP" || undo_swap "$moved" 6 "could not rename the new app into $APP"
-  if ! check_app "$APP" "the installed $V"; then
-    mv "$APP" "$FRESH" || true
+  mv "$FRESH" "$TARGET" || undo_swap "$moved" 6 "could not rename the new app into $TARGET"
+  if ! check_app "$TARGET" "the installed $V"; then
+    mv "$TARGET" "$FRESH" || true
     undo_swap "$moved" 5 "$PROBLEM after the rename"
   fi
   signals
-  say "swapped $V into $APP"
+  say "swapped $V into $TARGET"
   trash_old
+  APP="$TARGET"
 }
 
 # After a failed swap (MOVED: the installed app went to $OLD): the previous app goes back when
-# nothing is at $APP, and the reason says where each app is. CODE is the failure's own (6 for a
+# nothing is at $APP, and the reason says where each app is (the new one is at $TARGET or $FRESH). CODE is the failure's own (6 for a
 # rename, 5 for a check); a rename that fails here makes it 6.
 undo_swap() { # undo_swap MOVED CODE REASON
   if [ "$1" = 1 ] && [ ! -e "$APP" ]; then mv "$OLD" "$APP" || true; fi
@@ -527,9 +649,9 @@ undo_swap() { # undo_swap MOVED CODE REASON
     die "$2" "$3; nothing was changed"
   elif [ ! -e "$OLD" ]; then
     die "$2" "$3; the previous app is back in place"
-  elif [ -e "$APP" ]; then
+  elif [ -e "$TARGET" ]; then
     LEAVE_CLOSED=1
-    die 6 "$3; it could not be moved aside, and the previous app is at $OLD: move $APP to the Trash and rename $OLD back"
+    die 6 "$3; it could not be moved aside, and the previous app is at $OLD: move $TARGET to the Trash and rename $OLD to $APP"
   else
     die 6 "$3, and the previous app could not be renamed back from $OLD; the next run puts it back"
   fi
@@ -572,9 +694,14 @@ reopen() {
 }
 
 finish_ok() {
-  local after
-  after="$(app_version "$APP")"
-  if ! dry; then rm -f "$CACHE"/SpecWithCode-*-arm64.zip "$CACHE"/SpecWithCode-*-arm64.zip.part; fi
+  local after now
+  # Found again: an app reopened under the old name renames itself to the new one as it starts.
+  now="$(installed)"
+  after="$(app_version "${now:-$APP}")"
+  if ! dry; then
+    rm -f "$CACHE"/SpecWithCode-*-arm64.zip "$CACHE"/SpecWithCode-*-arm64.zip.part \
+      "$CACHE"/Persi-*-arm64.zip "$CACHE"/Persi-*-arm64.zip.part
+  fi
   say "RESULT before=${BEFORE:-none} after=${after:-none} how=$HOW relaunched=$RELAUNCHED"
 }
 
@@ -598,6 +725,10 @@ main() {
     die 2 "REPO must be owner/name"
   fi
   case "$DRY_RUN" in 0 | 1) ;; *) die 2 "DRY_RUN must be 0 or 1" ;; esac
+  case "$ZIP_NAME" in
+    "Persi-$V-arm64.zip" | "SpecWithCode-$V-arm64.zip") ;;
+    *) die 2 "ZIP_NAME must be Persi-$V-arm64.zip or SpecWithCode-$V-arm64.zip" ;;
+  esac
   for tool in "$PLISTBUDDY" "$CODESIGN" "$SPCTL" "$PGREP" "$PS"; do
     [ -x "$tool" ] || die 2 "$tool is missing"
   done
@@ -605,6 +736,7 @@ main() {
 
   take_lock
   repair
+  locate
   if [ -n "$(running_pids)" ]; then
     # Its ShipIt, if one runs, waits for the app to quit: waiting for it here would wait for this
     # run's own quit below, which lets it install, and settle waits for it there.
@@ -620,6 +752,7 @@ main() {
     if check_app "$APP" "the installed $V"; then
       say "already $V, signed with the release's requirement; nothing to do"
       HOW=already-current
+      trash_others
       if dry; then HOW=dry-run; fi
       finish_ok
       return 0
@@ -636,13 +769,25 @@ main() {
     return 0
   fi
   unpack
+  target_free # Before the app is quit.
   quit_app
   # An update the app began while it ran is waited for before anything is renamed, also when the
   # app quit by itself in the meantime.
   if [ "$QUIT" = 1 ]; then settle "$SHIPIT_GRACE"; else settle 0; fi
+  relocate
   if [ "$(app_version "$APP")" = "$V" ] && check_app "$APP" "the $V its own updater installed"; then
     say "the app's own updater installed $V as it quit"
     HOW=updater-on-quit
+    # It installs at the old bundle's path: the app renames itself on its next start, and here it
+    # takes the zip's name now when that is free and the app has not started again.
+    if [ "$TARGET" != "$APP" ] && [ ! -e "$TARGET" ] && [ -z "$(running_pids)" ]; then
+      if mv "$APP" "$TARGET"; then
+        say "renamed $APP to $TARGET, the name of $V's bundle"
+        APP="$TARGET"
+      else
+        say "WARNING: could not rename $APP to $TARGET; the app renames itself when it opens"
+      fi
+    fi
     rm -rf "$UNPACK"
     UNPACK_MADE=""
   else
@@ -652,6 +797,7 @@ main() {
     UNPACK_MADE=""
     HOW=swapped
   fi
+  trash_others
   if [ "$WAS_RUNNING" = 1 ]; then reopen; else say "the app was not running before; left closed"; fi
   finish_ok
 }

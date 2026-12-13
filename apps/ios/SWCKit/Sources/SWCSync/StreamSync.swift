@@ -8,6 +8,8 @@ actor ShellSync {
   struct Update: Sendable {
     var snapshot: ShellSnapshot?
     var isSynchronized: Bool
+    /// This chunk finished a subscription's catch-up: the list is now current.
+    var caughtUp = false
   }
 
   private var state = ShellState()
@@ -21,6 +23,7 @@ actor ShellSync {
 
   /// Applies a chunk's values. Returns the new state when anything changed.
   func apply(_ values: [JSONValue]) -> Update? {
+    let wasSynchronized = state.isSynchronized
     var changed = false
     for value in values {
       do {
@@ -29,7 +32,7 @@ actor ShellSync {
         Self.log.error("Skipping unreadable shell item: \(String(describing: error), privacy: .public)")
       }
     }
-    return changed ? Update(snapshot: state.snapshot, isSynchronized: state.isSynchronized) : nil
+    return changed ? Update(snapshot: state.snapshot, isSynchronized: state.isSynchronized, caughtUp: !wasSynchronized && state.isSynchronized) : nil
   }
 }
 

@@ -599,33 +599,6 @@ describe("ManagedRelayClient", () => {
     }).pipe(Effect.provide(layerManagedRelayTest(fetchFn)));
   });
 
-  it.effect("preserves typed relay trace IDs on client errors", () => {
-    const fetchFn = (() =>
-      Promise.resolve(
-        Response.json(
-          {
-            _tag: "RelayAuthInvalidError",
-            code: "auth_invalid",
-            reason: "invalid_bearer",
-            traceId: "trace-managed-relay",
-          },
-          { status: 401 },
-        ),
-      )) satisfies typeof globalThis.fetch;
-
-    return Effect.gen(function* () {
-      const relayClient = yield* ManagedRelay.ManagedRelayClient;
-      const error = yield* relayClient
-        .listEnvironments({ clerkToken: "clerk-token" })
-        .pipe(Effect.flip);
-
-      expect(error).toMatchObject({
-        _tag: "ManagedRelayRequestFailedError",
-        traceId: "trace-managed-relay",
-      });
-    }).pipe(Effect.provide(layerManagedRelayTest(fetchFn)));
-  });
-
   it.effect("accepts generic DPoP errors from relays without the optional reason", () => {
     const fetchFn = (() =>
       Promise.resolve(

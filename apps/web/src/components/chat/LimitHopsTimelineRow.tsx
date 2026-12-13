@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 
 import { MorphIcon } from "~/components/MorphIcon";
 import { useLocale, useTx } from "../../i18n";
-import { modelLabel } from "../../studio/shellModel";
+import { providerListLabel } from "../../studio/shellModel";
 import { useProviderEntries } from "../studio/shell/ModelBadge";
 import { limitHopsSummary, type LimitHopsRow } from "./limitHopGroups";
 import { WorkLogButton } from "./WorkLog";
@@ -26,8 +26,9 @@ export function LimitHopsTimelineRow(props: {
   const tx = useTx();
   const locale = useLocale();
   const providers = useProviderEntries(props.environmentId);
-  const providerName = (instanceId: string, model = "") =>
-    modelLabel(providers.get(instanceId) ?? null, instanceId, model).provider || instanceId;
+  // A hop can run between Grok Build's two connections, so each keeps its list name.
+  const providerName = (instanceId: string) =>
+    providerListLabel(providers.get(instanceId) ?? null, instanceId) || instanceId;
   // One index per render, not one scan of the runs per hop.
   const runsById =
     row.sourceInstanceIds.length > 0 ? null : new Map(props.runs.map((run) => [run.id, run]));
@@ -36,7 +37,7 @@ export function LimitHopsTimelineRow(props: {
       ? row.sourceInstanceIds.map((instanceId) => providerName(instanceId))
       : row.runIds.flatMap((runId) => {
           const selection = runsById.get(runId)?.modelSelection;
-          return selection ? [providerName(selection.instanceId, selection.model)] : [];
+          return selection ? [providerName(selection.instanceId)] : [];
         });
   const list = new Intl.ListFormat(locale, { style: "long", type: "conjunction" });
   const summary = limitHopsSummary(row.hopCount, sources, tx, (names) => list.format(names));

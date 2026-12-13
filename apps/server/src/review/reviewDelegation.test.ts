@@ -7,7 +7,13 @@ import {
 } from "@specweave-studio/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { reviewDelegationBrief, reviewDelegationTarget } from "./reviewDelegation.ts";
+import {
+  reviewDelegationBrief,
+  reviewDelegationOrder,
+  reviewDelegationTarget,
+} from "./reviewDelegation.ts";
+import { fallbackSelectionKey } from "@specweave-studio/shared/providerFallback";
+import { staleReviewerInstances } from "./reviewerUsageRefresh.ts";
 
 const now = Date.parse("2026-11-13T21:00:00.000Z");
 const fresh = DateTime.formatIso(DateTime.makeUnsafe(now));
@@ -69,6 +75,26 @@ const base = {
 };
 
 describe("reviewDelegationTarget", () => {
+  it("skips only the refused reviewer source despite a healthy account reading", () => {
+    const model = "gemini-4-neon";
+    const first = sel("copilot_work", model);
+    const other = sel("antigravity", model);
+    const input = {
+      ...base,
+      providers: [
+        claude,
+        provider("copilot_work", "acpRegistry", [model], 3),
+        provider("antigravity", "antigravity", [model], 7),
+      ],
+      reviewers: [first],
+      policy: null,
+    };
+    expect(reviewDelegationTarget(input)).toMatchObject({ selection: first });
+    expect(
+      reviewDelegationTarget({ ...input, heldSelections: new Set([fallbackSelectionKey(first)]) }),
+    ).toMatchObject({ selection: other, skipped: [{ reason: "at its usage limit" }] });
+  });
+
   it("picks another family from the reviewer order, never the author's", () => {
     const decision = reviewDelegationTarget({
       ...base,
@@ -185,5 +211,43 @@ describe("reviewDelegationTarget", () => {
     expect(brief).toContain(
       `specweave review --record <report.md> --model ${decision.selection.model}`,
     );
+  });
+});
+
+describe("reviewDelegationOrder", () => {
+  it("is the order the pick walks, so a policy's reviewer is read behind a fresh other one", () => {
+    const old = DateTime.formatIso(DateTime.makeUnsafe(now - 6 * 60_000));
+    const staleCodex = { ...codexRoom, usageLimits: { ...codexRoom.usageLimits!, checkedAt: old } };
+    const input = {
+      providers: [claude, grok, staleCodex],
+      // Grok is first and fresh; the increment's policy asks for OpenAI.
+      reviewers: [sel("grok", "grok-4.7"), sel("codex", "gpt-6.1-sol")],
+      tier: "regular" as const,
+      policy: { family: "openai" as const, required: true },
+    };
+    const order = reviewDelegationOrder(input);
+    expect(order.map((entry) => entry.instanceId)).toEqual(["codex"]);
+    expect(
+      staleReviewerInstances({ providers: input.providers, candidates: order, author, nowMs: now }),
+    ).toEqual(["codex"]);
+    const candidates = reviewDelegationOrder({ ...input, policy: null });
+    expect(
+      staleReviewerInstances({
+        providers: input.providers,
+        candidates,
+        author,
+        nowMs: now,
+        heldSelections: new Set([fallbackSelectionKey(candidates[0]!)]),
+      }),
+    ).toEqual(["codex"]);
+    // Without a policy the fresh first reviewer ends the pick: nothing is read.
+    expect(
+      staleReviewerInstances({
+        providers: input.providers,
+        candidates: reviewDelegationOrder({ ...input, policy: null }),
+        author,
+        nowMs: now,
+      }),
+    ).toEqual([]);
   });
 });

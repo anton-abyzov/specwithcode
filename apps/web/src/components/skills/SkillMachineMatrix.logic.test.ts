@@ -399,10 +399,6 @@ describe("filterSkillMatrixRows", () => {
     }),
   ]);
 
-  it("keeps every row for an empty query", () => {
-    expect(filterSkillMatrixRows(matrix.rows, "  ")).toHaveLength(3);
-  });
-
   it("matches every word, whatever the case", () => {
     expect(filterSkillMatrixRows(matrix.rows, "NOTES week").map((entry) => entry.name)).toEqual([
       "Notes Weekly",

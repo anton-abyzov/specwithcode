@@ -20,7 +20,7 @@ export class FleetConfigReadError extends Schema.TaggedError<FleetConfigReadErro
 /**
  * The other machines this server may reach, and how it reaches them. In
  * production they come only from the owner's `studio-fleet.json` (private
- * Tailscale HTTPS origins or SpecWithCode Connect addresses, with a pinned
+ * Tailscale HTTPS origins or Persi Connect addresses, with a pinned
  * environment id); requests can only name a configured machine. Tests supply
  * their own targets and fetch here.
  */

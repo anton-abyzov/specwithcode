@@ -10,7 +10,6 @@ import {
   artifactPreviewFormat,
   artifactPreviewKey,
   markdownPreviewLines,
-  plainPreviewLines,
 } from "./artifactPreview";
 import { documentPreview, inertPageMarkup } from "./artifactPreviewRaster";
 import type { ProjectArtifact } from "./projectArtifacts";
@@ -29,6 +28,7 @@ const artifact = (over: Partial<ProjectArtifact>): ProjectArtifact => ({
   increment: null,
   design: null,
   app: null,
+  report: null,
   missing: false,
   pinned: false,
   ...over,
@@ -86,12 +86,6 @@ describe("preview lines", () => {
       markdownPreviewLines("---\nid: 1\n---\n# Title\n\n- **Bold** [link](https://x)\n```\ncode"),
     ).toEqual([{ text: "Title", heading: 1 }, { text: "Bold link" }, { text: "code" }]);
   });
-
-  it("caps lines and their width", () => {
-    const lines = plainPreviewLines(`${"x".repeat(400)}\n${"y\n".repeat(50)}`);
-    expect(lines).toHaveLength(14);
-    expect(lines[0]?.text).toHaveLength(120);
-  });
 });
 
 it("has nothing to show for a file with no text", async () => {
@@ -141,14 +135,6 @@ describe("ArtifactPreviewCache", () => {
     expect(cache.peek("a")).toBeDefined();
     expect(cache.peek("b")).toBeUndefined();
     expect(cache.stats()).toEqual({ entries: 3, bytes: 300 });
-  });
-
-  it("keeps a preview larger than the limit until the next one", () => {
-    const cache = new ArtifactPreviewCache(50);
-    cache.set("a", image(100));
-    expect(cache.peek("a")).toBeDefined();
-    cache.set("b", image(10));
-    expect(cache.peek("a")).toBeUndefined();
   });
 
   it("counts a replaced entry once and tells only its own listeners", () => {

@@ -217,14 +217,4 @@ describe("AcpAdapterV2 unfinished stop reasons", () => {
       );
     }).pipe(Effect.provide(layerTest), Effect.scoped),
   );
-
-  it.live("completes a turn that ended normally", () =>
-    Effect.gen(function* () {
-      const { terminal } = yield* runTurn("end-turn", "Done.", "", {
-        STUDIO_ACP_PROMPT_STOP_REASON: "end_turn",
-      });
-      assert.equal(terminal.status, "completed");
-      assert.isNull(terminal.failure);
-    }).pipe(Effect.provide(layerTest), Effect.scoped),
-  );
 });

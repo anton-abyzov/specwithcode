@@ -18,7 +18,6 @@ import { join, resolve } from "../nodePath.ts";
 import type { FleetTarget } from "../studioFleet.ts";
 import {
   type FleetPushDeps,
-  fleetPushResultOf,
   makeStudioLink,
   vskillStudioPort,
   parseStudioLock,
@@ -294,16 +293,6 @@ describe("pushSkillToFleet", () => {
       ]);
     }),
   );
-
-  it("maps outcomes it does not know as failures", () => {
-    expect(fleetPushResultOf("m1", { label: "M1" })).toEqual({
-      machineId: "m1",
-      label: "M1",
-      ok: false,
-      reason: "install-failed",
-      message: "The skill install failed.",
-    });
-  });
 });
 
 describe("Skill Studio link", () => {

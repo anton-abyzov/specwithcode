@@ -8,7 +8,6 @@ import {
   missingFolderProjects,
   problemIsAbout,
   otherSystemProblems,
-  problemKey,
   problemShownBeyondItsBoard,
   problemsInScope,
   withMissingFolders,
@@ -150,11 +149,6 @@ describe("problems with an exact owner", () => {
     expect(problemsInScope([gone], { kind: "project", projectId: clone.id }, "app")).toEqual([
       gone,
     ]);
-  });
-
-  it("keys problems by project id, so same-titled clones never collide", () => {
-    const twin = { ...gone, owner: { kind: "project" as const, projectId: app.id } };
-    expect(problemKey(gone)).not.toBe(problemKey(twin));
   });
 
   it("falls back to the title for servers that send only the label", () => {

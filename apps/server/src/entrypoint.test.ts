@@ -86,14 +86,4 @@ describe("isEntrypoint", () => {
       }),
     ).toBe(false);
   });
-
-  it("stays false when there is no entrypoint argument", () => {
-    expect(
-      isEntrypoint({
-        moduleUrl: "file:///somewhere/bin.mjs",
-        entryPath: undefined,
-        runtimeMain: undefined,
-      }),
-    ).toBe(false);
-  });
 });

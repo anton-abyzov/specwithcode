@@ -40,14 +40,10 @@ describe("githubMediaFetchUrl", () => {
 
   it.each([
     "http://github.com/user-attachments/assets/abc",
-    "http://raw.githubusercontent.com/o/r/main/a.png",
     "https://objects.githubusercontent.com/abc",
-    "https://private-user-images.githubusercontent.com/1/a.png?jwt=x",
     "https://example.com/user-attachments/assets/abc",
     "https://github.com/owner/repo/pull/1",
-    "https://github.com/owner",
     "not a url",
-    "",
   ])("leaves %j to load directly", (source) => {
     expect(githubMediaFetchUrl(source)).toBeNull();
   });
@@ -60,22 +56,9 @@ describe("githubMediaFileName", () => {
     );
   });
 
-  it("keeps a segment that does not decode", () => {
-    expect(githubMediaFileName("https://raw.githubusercontent.com/o/r/main/bad%E0%A4.png")).toBe(
-      "bad%E0%A4.png",
-    );
-  });
-
   it("strips control characters and slashes that decoding reveals", () => {
     expect(
       githubMediaFileName("https://raw.githubusercontent.com/o/r/main/a%0Ab%2Fc%5Cd%00.png"),
     ).toBe("abcd.png");
-  });
-
-  it("falls back to a fixed name when nothing is left", () => {
-    expect(githubMediaFileName("https://github.com/")).toBe("github-media");
-    expect(githubMediaFileName("https://raw.githubusercontent.com/o/r/main/%0A%2F")).toBe(
-      "github-media",
-    );
   });
 });

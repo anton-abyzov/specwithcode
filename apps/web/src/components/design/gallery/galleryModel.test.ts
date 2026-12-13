@@ -3,15 +3,14 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   availableCreationKinds,
-  editedAgo,
   filterDesigns,
   gallerySearchFor,
   groupByOwner,
   newDesignPresetFromSearch,
+  newDesignWaitsForOwner,
   ownerChips,
   parseDesignGallerySearch,
   resolveScope,
-  scopeLabel,
   searchForScope,
   showsSections,
   withoutNewDesignSearch,
@@ -53,10 +52,6 @@ const ALL: GalleryScope = { kind: "all" };
 const ids = (list: readonly DesignSummary[]) => list.map((design) => design.ref.designId);
 
 describe("filterDesigns", () => {
-  it("lists every owner newest first on All", () => {
-    expect(ids(filterDesigns(designs, { scope: ALL, query: "" }))).toEqual(["d2", "d1", "d3"]);
-  });
-
   it("scopes to the Playground, every project, or one project", () => {
     expect(ids(filterDesigns(designs, { scope: { kind: "playground" }, query: "" }))).toEqual([
       "d2",
@@ -120,25 +115,6 @@ describe("owner chips and sections", () => {
     expect(showsSections(ALL, "recent", 3)).toBe(false);
     expect(showsSections({ kind: "playground" }, "project", 3)).toBe(false);
   });
-
-  it("names the scope from the window's projects, then the server's label", () => {
-    expect(scopeLabel({ kind: "project", projectId: "web" as never }, projects)).toBe("Web app");
-    expect(scopeLabel({ kind: "project", projectId: "gone" as never }, projects, designs)).toBe(
-      "Project",
-    );
-    expect(scopeLabel({ kind: "playground" }, projects)).toBe("Playground");
-  });
-});
-
-describe("editedAgo", () => {
-  it("reads like a person says it", () => {
-    expect(editedAgo(ago(0.2), NOW)).toBe("Edited just now");
-    expect(editedAgo(ago(4), NOW)).toBe("Edited 4 min ago");
-    expect(editedAgo(ago(180), NOW)).toBe("Edited 3 h ago");
-    expect(editedAgo(ago(60 * 30), NOW)).toBe("Edited yesterday");
-    expect(editedAgo(ago(60 * 24 * 3), NOW)).toBe("Edited 3 days ago");
-    expect(editedAgo("not a date", NOW)).toBe("Edited");
-  });
 });
 
 describe("availableCreationKinds", () => {
@@ -192,11 +168,6 @@ describe("the /design URL filter", () => {
     ).toEqual({});
   });
 
-  it("keeps a grouping choice", () => {
-    expect(parseDesignGallerySearch({ group: "recent" })).toEqual({ group: "recent" });
-    expect(parseDesignGallerySearch({ group: "owner" })).toEqual({});
-  });
-
   it("?project= names one project on any tab, so old links still work", () => {
     const easy = { kind: "project", projectId: "api" };
     expect(resolveScope({ project: "api" as never })).toEqual(easy);
@@ -241,6 +212,18 @@ describe("the /design URL filter", () => {
     });
     expect(newDesignPresetFromSearch({ owner: "api" }, projects)).toBeNull();
     expect(withoutNewDesignSearch(search as never)).toEqual({ tab: "projects" });
+  });
+
+  it("waits for an unlisted owner only until the project list is in (1502)", () => {
+    const gone = { new: "slides", owner: "gone" } as const;
+    expect(newDesignWaitsForOwner(gone as never, [], false)).toBe(true);
+    expect(newDesignWaitsForOwner(gone as never, [], true)).toBe(false);
+    expect(newDesignWaitsForOwner(gone as never, projects, true)).toBe(false);
+    expect(newDesignWaitsForOwner({ new: "design", owner: "api" } as never, projects, false)).toBe(
+      false,
+    );
+    expect(newDesignWaitsForOwner({ new: "design", owner: "playground" }, [], false)).toBe(false);
+    expect(newDesignWaitsForOwner({ new: "design" }, [], false)).toBe(false);
   });
 
   it("?new=slides opens New slides for the owner, and other values open nothing", () => {

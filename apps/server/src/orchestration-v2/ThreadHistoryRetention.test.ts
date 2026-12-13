@@ -1132,5 +1132,47 @@ describe("thread history retention", () => {
         }),
       ),
     );
+
+    it.effect(
+      "does not re-fold a folded active thread when a backdated event sits at the tail",
+      () =>
+        fresh(
+          Effect.gen(function* () {
+            const sink = yield* EventSink.EventSinkV2;
+            const active = ThreadId.make("thread:retention:folded-active");
+            const oldThread = ThreadId.make("thread:retention:backdated-tail");
+            yield* writeLongThread(active);
+            const first = yield* ThreadHistoryRetention.runThreadHistoryRetention({
+              policy: HORIZON,
+              nowMs: NOW_MS,
+            });
+            assert.equal(first.foldedThreadCount, 1);
+            // Append a backdated event on another thread at the tail (like leaked-node settlement).
+            const [createdOld] = threadHistory(oldThread, 1, "active", TEN_DAYS_AGO);
+            yield* sink.write({ events: [createdOld!] });
+            yield* sink.write({
+              events: [
+                {
+                  ...createdOld!,
+                  id: EventId.make("event:retention:backdated-tail:2"),
+                  type: "thread.metadata-updated",
+                  occurredAt: TEN_DAYS_AGO,
+                  payload: {
+                    ...(createdOld!.payload as Record<string, unknown>),
+                    title: "Backdated",
+                  },
+                } as never,
+              ],
+            });
+            // Active thread's remaining events are all recent (TWO_DAYS_AGO), so it must not refold.
+            const second = yield* ThreadHistoryRetention.runThreadHistoryRetention({
+              policy: HORIZON,
+              nowMs: NOW_MS,
+            });
+            assert.equal(second.foldedThreadCount, 0);
+            assert.equal(second.deletedEventCount, 0);
+          }),
+        ),
+    );
   });
 });

@@ -636,9 +636,9 @@ export function auditPreservedPayloads(root, upstream) {
     const current = readFileSync(join(root, currentPath), "utf8");
     if (ownedVectors.has(currentPath)) {
       assert.doesNotMatch(current, /base64,|M33\.4509/);
-      // The current mark of assets/brand/specwithcode-mark.svg.
+      // The Persi mark of assets/brand/persi-mark-dark.svg (scripts/brand/persi-mark.mjs).
       const mark = /<path[^>]*\sd="([^"]+)"/.exec(
-        readFileSync(join(root, "assets/brand/specwithcode-mark.svg"), "utf8"),
+        readFileSync(join(root, "assets/brand/persi-mark-dark.svg"), "utf8"),
       )?.[1];
       assert.ok(mark && current.includes(mark), `Owned vector lost the brand mark: ${currentPath}`);
       continue;

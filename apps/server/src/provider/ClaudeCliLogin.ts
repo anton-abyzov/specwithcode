@@ -411,3 +411,30 @@ export const makeClaudeCliAuth = Effect.fn("ClaudeCliLogin.makeAuth")(function* 
     ),
   });
 });
+
+/**
+ * What the account row may promise for a Claude instance. Sign out runs
+ * `claude auth logout`. Change account runs `claude auth login` again, which
+ * may finish with the account the browser is already signed in to, so no
+ * fresh choice is promised. An API key or an open-model route lives in the
+ * environment, which the app does not own.
+ */
+export function withClaudeSignInCapabilities(
+  provider: ServerProvider,
+  input: { readonly configDir: string; readonly shared: boolean; readonly external: boolean },
+): ServerProvider {
+  if (input.external) return { ...provider, auth: { ...provider.auth, signOut: "external" } };
+  return {
+    ...provider,
+    auth: {
+      ...provider.auth,
+      signOut: "app",
+      ...(input.shared
+        ? { sharedCredentialWarning: claudeSharedLoginWarning(input.configDir) }
+        : {}),
+    },
+  };
+}
+
+export const claudeSharedLoginWarning = (configDir: string) =>
+  `Claude Code keeps this sign-in in ${configDir}, shared with Claude Code in a terminal and every other Claude provider on that folder. Signing out signs all of them out.`;

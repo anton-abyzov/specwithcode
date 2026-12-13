@@ -66,7 +66,7 @@ export const RUN_EXPIRED_MESSAGE =
 export const RUN_CANCELLED_MESSAGE = "Update cancelled";
 export const RUN_ABANDONED_MESSAGE =
   "The window that started the update closed before it asked for the install. Try again.";
-export const runReachedMessage = (version: string) => `The service runs SpecWithCode ${version}.`;
+export const runReachedMessage = (version: string) => `The service runs Persi ${version}.`;
 
 /** The config change that withdraws a request: it never installs later on its own. */
 const withdrawRequest = (at: string): ServiceAgentConfigChange => ({

@@ -56,12 +56,12 @@ export function addDevicePlan(input: {
       ? {
           text:
             phones === 1
-              ? "{machine} is on SpecWithCode Connect as {account}. 1 phone linked."
-              : "{machine} is on SpecWithCode Connect as {account}. {count} phones linked.",
+              ? "{machine} is on Persi Connect as {account}. 1 phone linked."
+              : "{machine} is on Persi Connect as {account}. {count} phones linked.",
           values: { machine, account: account ?? "", count: phones },
         }
       : {
-          text: "{machine} is on SpecWithCode Connect as {account}.",
+          text: "{machine} is on Persi Connect as {account}.",
           values: { machine, account: account ?? "" },
         };
   const signIn: MachinePhrase =
@@ -96,7 +96,7 @@ export function addDevicePlan(input: {
     url: DESKTOP_APP_URL,
     shownUrl: "specwithcode.com/download",
     steps: [
-      { text: "On the new computer, open specwithcode.com/download and install SpecWithCode." },
+      { text: "On the new computer, open specwithcode.com/download and install Persi." },
       signIn,
       {
         text: "Pick {machine} as the main machine and press Allow there. It shows up here by itself.",

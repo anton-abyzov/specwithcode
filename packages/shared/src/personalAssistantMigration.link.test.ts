@@ -17,7 +17,7 @@ const seat = (
   environmentId: environmentId as EnvironmentId,
   machineLabel: environmentId.toUpperCase(),
   projectId: `percy-${environmentId}` as ProjectId,
-  title: "Percy",
+  title: "Persi",
   createdAt: "2026-01-01T00:00:00.000Z",
   supportsPersonalLink: true,
   existingLogicalProjectId: null,

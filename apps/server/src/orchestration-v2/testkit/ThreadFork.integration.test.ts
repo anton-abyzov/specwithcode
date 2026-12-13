@@ -93,7 +93,7 @@ const makeCheckpointWorkspace = Effect.gen(function* () {
   const path = yield* Path.Path;
   const cwd = yield* fs.makeTempDirectory({ prefix: "studio-orchestrator-v2-thread-fork-" });
   yield* runGit(cwd, ["init"]);
-  yield* runGit(cwd, ["config", "user.name", "SpecWithCode Test"]);
+  yield* runGit(cwd, ["config", "user.name", "Persi Test"]);
   yield* runGit(cwd, ["config", "user.email", "studio-test@example.com"]);
   yield* fs.writeFileString(path.join(cwd, "README.md"), "# thread fork\n");
   yield* runGit(cwd, ["add", "README.md"]);

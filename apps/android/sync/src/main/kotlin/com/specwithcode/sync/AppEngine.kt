@@ -88,7 +88,7 @@ interface AppEngine {
      * change. Fails with a readable reason when the machine cannot take it; never a silent no-op.
      */
     suspend fun setReplyStyle(style: ReplyStyle, project: ProjectRef): Unit =
-        throw SyncError.SendBlocked("Change how agents reply in SpecWithCode on your computer.")
+        throw SyncError.SendBlocked("Change how agents reply in Persi on your computer.")
 
     /**
      * Sends a message that also switches the thread to [modelSelection] (another model, or the
@@ -135,7 +135,19 @@ interface AppEngine {
      */
     suspend fun threadLinkMachines(): List<ThreadLinkResolver.Machine>? = null
 
-    // SpecWithCode Connect account, phone approval and push. Engines without Connect keep the defaults.
+    /**
+     * Each online machine's archived threads, read only when a link names a thread the live lists
+     * do not hold. A machine that cannot answer is left out.
+     */
+    suspend fun archivedThreadLinkMachines(): List<ThreadLinkResolver.Machine> = emptyList()
+
+    /**
+     * Asks the machine for the open chat's next older page of history, when [ChatState.hasMoreHistory]
+     * says it has one. Engines that hold the whole thread do nothing.
+     */
+    fun loadEarlier(session: ChatSession) {}
+
+    // Persi Connect account, phone approval and push. Engines without Connect keep the defaults.
 
     /** The phones on the signed-in Connect account, this phone first. */
     suspend fun connectPhones(): List<ConnectPhone> = emptyList()
@@ -144,13 +156,20 @@ interface AppEngine {
     suspend fun connectRemovePhone(phoneId: String) {}
 
     /** Deletes the Connect account, then signs out and forgets the machines reached through it. */
-    suspend fun connectDeleteAccount(): Unit = throw SyncError.SendBlocked("SpecWithCode Connect is not set up in this build.")
+    suspend fun connectDeleteAccount(): Unit = throw SyncError.SendBlocked("Persi Connect is not set up in this build.")
 
     /** Devices waiting for [machineId] to approve them, when this phone may approve there. */
     suspend fun allowDeviceListing(machineId: String): AllowDeviceListing = AllowDeviceListing.Unavailable
 
     /** Approves the device showing [code] on [machineId]. The code is never logged or kept. */
     suspend fun allowDevice(code: String, machineId: String): AllowDeviceOutcome = AllowDeviceOutcome.NoLongerAllowed
+
+    /**
+     * A fresh ticket and hub address for the device viewer, for a device on [hostId] of
+     * [machineId]. Throws with a readable message when the machine cannot show devices.
+     */
+    suspend fun deviceHubAccess(machineId: String, hostId: String): DeviceHubAccess =
+        throw SyncError.SendBlocked("Devices can't be shown from this connection.")
 
     /**
      * The push token, once the system handed one over and notifications are allowed; null when
@@ -160,5 +179,5 @@ interface AppEngine {
 
     // Not ported yet from iOS (each keeps its iOS name so the port is a fill-in):
     // archivedThreadLinkMachines, connectSignIn / connectSignOut / connectPhones and the rest of
-    // SpecWithCode Connect, deviceHubAccess.
+    // Persi Connect.
 }

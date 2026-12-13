@@ -37,11 +37,11 @@ const failureText = (result: { _tag: string }, fallback: string) => {
 };
 
 /**
- * A machine's GitHub access and the ways to give it one, for SpecWithCode's GitHub
+ * A machine's GitHub access and the ways to give it one, for Persi's GitHub
  * features there. It shows what the machine already has and never changes it on its
  * own: a working login stays, and copying the sign-in of the machine this app runs on
  * is then only a secondary choice. A copy is stored in that machine's secret store and
- * used by SpecWithCode alone; gh, git config and credential helpers there stay as they
+ * used by Persi alone; gh, git config and credential helpers there stay as they
  * are. With no login yet, the copy is the default when the source machine's setting
  * says so, and a one-time code is the other way (or the only one, on older servers).
  */
@@ -228,7 +228,7 @@ export function GitHubCredentialCard({
       {state.ghAccounts.length > 0 && inUse?.source !== "gh" ? (
         <p className="text-muted-foreground wrap-anywhere">
           {renderRich(
-            tx("gh on {environmentLabel}: {value}. SpecWithCode never switches or removes it."),
+            tx("gh on {environmentLabel}: {value}. Persi never switches or removes it."),
             {
               environmentLabel: environmentLabel,
               value: state.ghAccounts
@@ -245,7 +245,7 @@ export function GitHubCredentialCard({
         <p className="text-muted-foreground">
           {renderRich(
             tx(
-              "SpecWithCode's pull requests and reviews on {environmentLabel}, and the agents, terminals and git it starts there, use the copied sign-in for github.com over HTTPS; it wins over GH_TOKEN and gh there. {environmentLabel2}'s gh logins, git config and credential helpers stay as they were, and SSH remotes keep using SSH keys.",
+              "Persi's pull requests and reviews on {environmentLabel}, and the agents, terminals and git it starts there, use the copied sign-in for github.com over HTTPS; it wins over GH_TOKEN and gh there. {environmentLabel2}'s gh logins, git config and credential helpers stay as they were, and SSH remotes keep using SSH keys.",
             ),
             { environmentLabel: environmentLabel, environmentLabel2: environmentLabel },
           )}
@@ -348,7 +348,7 @@ export function GitHubCredentialCard({
           </Button>
           {plan.otherGhLogin ? (
             <Button size="xs" variant="outline" disabled={busy} onClick={() => void remove()}>
-              {renderRich(tx("Use gh's {otherGhLogin} for SpecWithCode instead"), {
+              {renderRich(tx("Use gh's {otherGhLogin} for Persi instead"), {
                 otherGhLogin: plan.otherGhLogin,
               })}
             </Button>

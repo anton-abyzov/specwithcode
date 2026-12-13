@@ -269,6 +269,8 @@ it.layer(layerTest)("the resume after a subscription change", (it) => {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
       const events = yield* EventSink.EventSinkV2;
       const threadId = ThreadId.make(`limit-lifted:blocked:${scenario}`);
+      // Reports from December 10, 2026 keep their blocker across later messages.
+      yield* TestClock.setTime(Date.parse("2026-12-11T09:00:00.000Z"));
       yield* orchestrator.dispatch({
         type: "thread.create",
         commandId: CommandId.make(`limit-lifted:create:blocked:${scenario}`),
@@ -370,12 +372,43 @@ it.layer(layerTest)("the resume after a subscription change", (it) => {
         yield* blockedReport("open");
       yield* orchestrator.dispatch(message);
       const after = yield* shell;
-      // A server-written message with the user role is newer than the report.
+      // The send closes the blocker it answers; the message alone would not.
       assert.isNull(after.reportedBlocker ?? null);
       const runs = (yield* orchestrator.getThreadProjection(threadId)).runs;
       assert.lengthOf(runs, 2);
       assert.equal(runs[1]?.userMessageId, message.messageId);
       assert.isFalse(isLimitBlockedThread(after, changedMs, nowMs));
+    }),
+  );
+
+  it.effect("an ordinary message leaves the reported blocker open", () =>
+    Effect.gen(function* () {
+      const { orchestrator, shell, threadId, blocked } = yield* blockedReport("side-question");
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make("limit-lifted:side-question"),
+        threadId,
+        messageId: MessageId.make("limit-lifted:side-question"),
+        text: "Answer only: what is the level called?",
+        attachments: [],
+        dispatchMode: { type: "defer_start" },
+        createdBy: "agent",
+        creationSource: "mcp",
+      });
+      assert.equal((yield* shell).reportedBlocker, blocked.reportedBlocker);
+    }),
+  );
+
+  it.effect("the person's dismissal closes the reported blocker", () =>
+    Effect.gen(function* () {
+      const { orchestrator, shell, threadId } = yield* blockedReport("dismissed");
+      yield* orchestrator.dispatch({
+        type: "thread.metadata.update",
+        commandId: CommandId.make("limit-lifted:dismiss"),
+        threadId,
+        dismissReportBlocker: true,
+      });
+      assert.isNull((yield* shell).reportedBlocker ?? null);
     }),
   );
 });

@@ -149,7 +149,11 @@ describe("subscriptionRows", () => {
     );
     expect(rows[0]?.renewal).toEqual({ at: now + 18 * DAY, source: "provider", vendor: "OpenAI" });
     expect(rows[0]?.plan).toBe("Business");
-    expect(rows[1]?.renewal).toEqual({ at: new Date(2026, 10, 17).getTime(), source: "set", day: 17 });
+    expect(rows[1]?.renewal).toEqual({
+      at: new Date(2026, 10, 17).getTime(),
+      source: "set",
+      day: 17,
+    });
     expect(rows[2]?.renewal).toBeNull();
   });
 
@@ -169,7 +173,11 @@ describe("subscriptionRows", () => {
       {},
       now,
     );
-    expect(rows[0]?.credits).toEqual({ count: 2, nextExpiresAt: now + 7 * DAY });
+    expect(rows[0]?.credits).toEqual({
+      count: 2,
+      nextExpiresAt: now + 7 * DAY,
+      checkedAt: now - 5 * 60_000,
+    });
     expect(rows[1]?.credits).toBeNull();
   });
 
@@ -240,20 +248,30 @@ describe("renewal", () => {
   it("lets the day the person set win over a reported date, and ignores a reported date that has passed", () => {
     const rows = subscriptionRows(
       [
-        account("a", codex, "a@x.dev", "m4", { windows: [weekly(10, DAY)], renewsAt: iso(now + 18 * DAY) }),
-        account("b", codex, "b@x.dev", "m4", { windows: [weekly(10, 2 * DAY)], renewsAt: iso(now - DAY) }),
+        account("a", codex, "a@x.dev", "m4", {
+          windows: [weekly(10, DAY)],
+          renewsAt: iso(now + 18 * DAY),
+        }),
+        account("b", codex, "b@x.dev", "m4", {
+          windows: [weekly(10, 2 * DAY)],
+          renewsAt: iso(now - DAY),
+        }),
       ],
       [],
       { "codex:a@x.dev": 3 },
       now,
     );
-    expect(rows[0]?.renewal).toEqual({ at: new Date(2026, 11, 3).getTime(), source: "set", day: 3 });
+    expect(rows[0]?.renewal).toEqual({
+      at: new Date(2026, 11, 3).getTime(),
+      source: "set",
+      day: 3,
+    });
     expect(rows[1]?.renewal).toBeNull();
   });
 
   it("keys Copilot's day by its subscription and finds it after a sign-out, a sign-in and a new reading", () => {
     const [first] = subscriptionRows([copilot(now - DAY, 10)], [], {}, now);
-    expect(first?.accountKey).toBeNull();
+    expect(first?.accountKey).toBe(`acpRegistry:subscription:${copilotKey}`);
     expect(first?.renewalKey).toBe(`acpRegistry:subscription:${copilotKey}`);
     const saved = { [first!.renewalKey!]: 9 };
     // Signed out: no reading, so no row; the saved day stays in settings.
@@ -300,7 +318,9 @@ describe("subscriptionsSummary", () => {
 
   it("counts a spent account window as a limit, and names when the spent window frees it", () => {
     const list = rows([
-      account("a", codex, "a@x.dev", "m4", { windows: [session(100, 2 * HOUR), weekly(40, 3 * DAY)] }),
+      account("a", codex, "a@x.dev", "m4", {
+        windows: [session(100, 2 * HOUR), weekly(40, 3 * DAY)],
+      }),
       account("b", claude, "b@x.dev", "m4", { windows: [session(10, HOUR)] }),
     ]);
     expect(list.map((row) => [row.key, row.atLimit])).toEqual([
@@ -319,7 +339,11 @@ describe("subscriptionsSummary", () => {
   });
 
   it("does not count Copilot at a limit when spent premium requests still run", () => {
-    const monthly = { ...weekly(100, 9 * DAY), id: "premium_interactions", kind: "monthly" as const };
+    const monthly = {
+      ...weekly(100, 9 * DAY),
+      id: "premium_interactions",
+      kind: "monthly" as const,
+    };
     const [row] = rows([
       account("c", ProviderDriverKind.make("acpRegistry"), undefined, "m4", {
         windows: [monthly],
@@ -335,10 +359,16 @@ describe("subscriptionsSummary", () => {
         windows: [weekly(20, 4 * DAY)],
         ordinaryUsageAllowed: false,
       }),
-      account("e", codex, "e@x.dev", "m4", { windows: [weekly(5, DAY)], spendControlReached: true }),
+      account("e", codex, "e@x.dev", "m4", {
+        windows: [weekly(5, DAY)],
+        spendControlReached: true,
+      }),
       account("f", codex, "f@x.dev", "m4", { windows: [weekly(5, HOUR)] }),
     ]);
-    expect(subscriptionsSummary(list, 0, now)).toMatchObject({ atLimit: 2, nextResetAt: now + DAY });
+    expect(subscriptionsSummary(list, 0, now)).toMatchObject({
+      atLimit: 2,
+      nextResetAt: now + DAY,
+    });
   });
 
   it("names no reset for a row whose spent window has no reset time, not a shorter window's", () => {
@@ -353,10 +383,19 @@ describe("subscriptionsSummary", () => {
   it("ignores scoped windows and Cursor's Overall, and leaves the reset out when none is known", () => {
     const list = rows([
       account("g", claude, "g@x.dev", "m4", {
-        windows: [{ ...weekly(100, HOUR), id: "seven_day_fable", label: "Weekly · Fable", modelScope: "Fable" }],
+        windows: [
+          {
+            ...weekly(100, HOUR),
+            id: "seven_day_fable",
+            label: "Weekly · Fable",
+            modelScope: "Fable",
+          },
+        ],
       }),
       account("h", ProviderDriverKind.make("cursor"), "h@x.dev", "m4", {
-        windows: [{ ...weekly(100, HOUR), id: "totalPercentUsed", kind: "monthly", label: "Overall" }],
+        windows: [
+          { ...weekly(100, HOUR), id: "totalPercentUsed", kind: "monthly", label: "Overall" },
+        ],
       }),
     ]);
     const summary = subscriptionsSummary(list, 0, now);
@@ -366,29 +405,9 @@ describe("subscriptionsSummary", () => {
 });
 
 describe("window notes", () => {
-  const acp = ProviderDriverKind.make("acpRegistry");
   const cursor = ProviderDriverKind.make("cursor");
-  const noteOf = (accounts: LimitAccount[]) => subscriptionRows(accounts, [], {}, now)[0]?.note?.note ?? null;
-
-  it("notes Copilot from its reading, with the vendor page and the day it was read", () => {
-    const [row] = subscriptionRows(
-      [
-        account("c", acp, undefined, "m4", {
-          subscriptionKey: `copilot:sha256:${"a".repeat(64)}`,
-          windows: [{ ...weekly(10, 9 * DAY), id: "premium_interactions", kind: "monthly" }],
-        }),
-      ],
-      [],
-      {},
-      now,
-    );
-    expect(row?.note).toEqual({
-      id: "copilot-monthly",
-      note: "Monthly allowance. Resets on the first of the month at 00:00 UTC, whatever your billing day.",
-      source: "https://docs.github.com/en/copilot/concepts/billing/billing-for-individuals",
-      readOn: "2026-11-18",
-    });
-  });
+  const noteOf = (accounts: LimitAccount[]) =>
+    subscriptionRows(accounts, [], {}, now)[0]?.note?.note ?? null;
 
   it("notes Cursor's weekly pool, a Codex Pro plan with no 5-hour window, and nothing for Claude", () => {
     expect(noteOf([account("u", cursor, "u@x.dev", "m4", { windows: [weekly(10, DAY)] })])).toBe(
@@ -396,17 +415,39 @@ describe("window notes", () => {
     );
     expect(
       noteOf([
-        account("p", codex, "p@x.dev", "m4", { windows: [weekly(10, DAY)] }, { plan: "ChatGPT Pro 20x Subscription" }),
+        account(
+          "p",
+          codex,
+          "p@x.dev",
+          "m4",
+          { windows: [weekly(10, DAY)] },
+          { plan: "ChatGPT Pro 20x Subscription" },
+        ),
       ]),
     ).toBe("No 5-hour window reported for this plan.");
-    expect(noteOf([account("q", claude, "q@x.dev", "m4", { windows: [weekly(10, DAY)] })])).toBeNull();
+    expect(
+      noteOf([account("q", claude, "q@x.dev", "m4", { windows: [weekly(10, DAY)] })]),
+    ).toBeNull();
   });
 
   it("does not say a Codex Pro plan lacks a 5-hour window when its session just reset", () => {
-    const passed = { ...weekly(30, -HOUR), id: "primary", kind: "session" as const, label: "5-hour", windowDurationMins: 300 };
+    const passed = {
+      ...weekly(30, -HOUR),
+      id: "primary",
+      kind: "session" as const,
+      label: "5-hour",
+      windowDurationMins: 300,
+    };
     expect(
       noteOf([
-        account("p", codex, "p@x.dev", "m4", { windows: [weekly(10, DAY), passed] }, { plan: "ChatGPT Pro 20x Subscription" }),
+        account(
+          "p",
+          codex,
+          "p@x.dev",
+          "m4",
+          { windows: [weekly(10, DAY), passed] },
+          { plan: "ChatGPT Pro 20x Subscription" },
+        ),
       ]),
     ).toBeNull();
   });

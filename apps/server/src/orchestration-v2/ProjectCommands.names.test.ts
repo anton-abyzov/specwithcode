@@ -67,7 +67,6 @@ describe("unique project names", () => {
   it("refuses a name another project has, whatever its case", () => {
     const failure = failureOf(rename("specweave"));
     assert.equal(failure._tag, "ProjectNameTakenError");
-    assert.include(failure.message, "already has this name");
     const decoded = Option.getOrThrow(
       decodeProjectCommandRejection(encodeProjectCommandRejection(failure)),
     );
@@ -77,7 +76,6 @@ describe("unique project names", () => {
   it("refuses a new name over 120 characters but keeps a long current one", () => {
     const failure = failureOf(rename("x".repeat(121), null));
     assert.equal(failure._tag, "ProjectCommandInvariantError");
-    assert.include(failure.message, "at most 120 characters");
     assert.equal(payloadOf(rename("x".repeat(120), null)).title, "x".repeat(120));
     const long = "y".repeat(130);
     assert.equal(

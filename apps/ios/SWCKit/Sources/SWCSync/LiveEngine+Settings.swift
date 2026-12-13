@@ -119,15 +119,15 @@ extension LiveEngine {
     if enabled { await entry.connection.reconnect() }
   }
 
-  // MARK: - Percy
+  // MARK: - Persi
 
-  /// Creates Percy only once every paired machine is online with its projects
-  /// listed: a machine that has not answered may already hold Percy, and a
-  /// second one would split the conversation. Every client looks for Percy on
+  /// Creates Persi only once every paired machine is online with its projects
+  /// listed: a machine that has not answered may already hold Persi, and a
+  /// second one would split the conversation. Every client looks for Persi on
   /// the lowest environment id first, so that is where it goes.
-  /// While Percy is turned off it is never created, even by an old route.
+  /// While Persi is turned off it is never created, even by an old route.
   /// Machines can disagree on the switch, so it goes to the lowest id whose
-  /// own setting has Percy on; a machine whose settings have not arrived yet
+  /// own setting has Persi on; a machine whose settings have not arrived yet
   /// makes this wait rather than refuse.
   public func setupAide() async throws -> ProjectRef {
     if model?.aideEnabled == true, let aide = model?.aide { return aide.ref }
@@ -139,7 +139,7 @@ extension LiveEngine {
     let nicknames = fleetNicknames
     let targetId = try AideSetting.target(enabled.map { aideMachine($0, nicknames: nicknames) }, readOnlyReason: Self.readOnlyReason)
     guard let entry = machines[targetId] else { throw SyncError.unknownMachine }
-    let input = CreateNewProjectInput(name: "Percy", kind: .personal)
+    let input = CreateNewProjectInput(name: "Persi", kind: .personal)
     let result = try await withRetry(entry.environmentId) { socket in
       try await Self.decode(CreateNewProjectResult.self, from: socket.call(tag: RpcMethod.createNewProject.rawValue, payload: JSONValue.from(input)))
     }
@@ -300,9 +300,26 @@ extension LiveEngine {
 
   func settingsChanged(_ entry: MachineEntry, _ settings: ServerSettings) {
     guard machines[entry.environmentId] === entry else { return }
-    entry.settings = settings
-    rememberAide(entry)
+    adopt(settings, for: entry)
     schedulePublish()
+  }
+
+  /// Takes the machine's settings from this socket. `getConfig`, the settings
+  /// stream and its first snapshot can arrive out of order, so machine names
+  /// and colors each keep their newest by their own stamps. The first answer on
+  /// a socket replaces what an earlier one or the last launch left, except a
+  /// newer color of a machine it still names.
+  func adopt(_ settings: ServerSettings, for entry: MachineEntry) {
+    var settings = settings
+    if entry.settingsAreLive, let current = entry.settings {
+      settings.machineNicknames = MachineNickname.mergeEntries([current.machineNicknames, settings.machineNicknames])
+    } else {
+      let known = entry.settings?.machineNicknames ?? entry.cachedNicknames ?? [:]
+      settings.machineNicknames = MachineNickname.keepingColors(of: known, in: settings.machineNicknames)
+    }
+    entry.settings = settings
+    entry.settingsAreLive = true
+    rememberSettings(entry)
   }
 
   func teamRulesChanged(_ entry: MachineEntry, _ rules: TeamRulesSummary?) {

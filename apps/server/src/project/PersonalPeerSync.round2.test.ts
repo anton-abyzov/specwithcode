@@ -49,14 +49,14 @@ const SELF = selfSeat.environmentId;
 
 const identityOf = (members: ReadonlyArray<LogicalProjectMember>): LogicalProject => ({
   id: "logical:personal",
-  title: "Percy",
+  title: "Persi",
   coordinatorId: selfSeat.coordinatorThreadId,
   members,
 });
 
 const makeProject = (settings: Partial<ProjectWorkspaceSettings> = {}): Project => ({
   id: selfSeat.projectId,
-  title: "Percy",
+  title: "Persi",
   workspaceRoot: "/tmp/personal-a",
   defaultModelSelection: null,
   scripts: [],
@@ -85,7 +85,7 @@ const linked = (
 
 const peerSettings = (overrides: Partial<LinkedPersonalSettings> = {}): LinkedPersonalSettings => ({
   updatedAt: "2026-11-22T11:00:00.000Z",
-  title: "Percy",
+  title: "Persi",
   instructions: "Keep replies short.",
   icon: { kind: "lucide", name: "concierge-bell", color: "violet" },
   repositoryUrls: [],

@@ -378,17 +378,6 @@ it.effect("ends a hold nobody releases when its time runs out", () =>
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
-it.effect("defaults to a fifteen minute hold", () =>
-  Effect.gen(function* () {
-    const hold = yield* holdAt(missingStatePath);
-    yield* hold.acquire();
-    yield* TestClock.adjust(Duration.millis(Hold.HOLD_TTL_MS - 1));
-    assert.isTrue(yield* hold.isHeld);
-    yield* TestClock.adjust("1 millis");
-    assert.isFalse(yield* hold.isHeld);
-  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-);
-
 it.effect("wakes waiters on release and on expiry", () =>
   Effect.gen(function* () {
     const hold = yield* holdAt(missingStatePath);

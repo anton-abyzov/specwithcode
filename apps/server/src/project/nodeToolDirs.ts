@@ -82,6 +82,27 @@ export function orderNvmVersions(
   }
 }
 
+/** SpecWeave needs Node.js 20.12 or newer. */
+const runsSpecweave = (major: number, minor: number) => major > 20 || (major === 20 && minor >= 12);
+
+/**
+ * PATH's folders without nvm's versions, except those a login shell put ahead of
+ * the system's own folders that can run SpecWeave. The server adds the others
+ * itself, newest first (fixPath's known folders): they are searched last, in
+ * nvm's order.
+ */
+export function dropNvmFallbacks(
+  dirs: ReadonlyArray<string>,
+  managerDirs: ReadonlyArray<string>,
+): ReadonlyArray<string> {
+  const managed = new Set(managerDirs);
+  const system = dirs.findIndex((dir) => /^(?:\/usr)?\/bin\/*$/.test(dir));
+  return dirs.filter((dir, index) => {
+    const nvm = managed.has(dir) ? /[\\/]versions[\\/]node[\\/](?:v(\d+)\.(\d+))?/.exec(dir) : null;
+    return nvm === null || (index < system && runsSpecweave(Number(nvm[1]), Number(nvm[2])));
+  });
+}
+
 const NVM_ALIAS_HOPS = 4;
 /** An alias that names another alias file, such as `lts/*` or `lts/jod`. */
 const NVM_ALIAS_NAME = /^[\w*-]+(\/[\w*-]+)?$/;

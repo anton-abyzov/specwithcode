@@ -130,7 +130,7 @@ export const makeSkillsToggles = (deps: ProjectSkillsActionsDeps, run: RunCli) =
           return yield* actionError(
             ctx.projectId,
             "agent_unavailable",
-            `${presence.label} is not running in SpecWithCode on this machine.`,
+            `${presence.label} is not running in Persi on this machine.`,
           );
         return control;
       });

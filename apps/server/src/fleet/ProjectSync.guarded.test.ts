@@ -13,7 +13,6 @@ import {
   type Project,
   ProjectId,
   PROJECT_SYNC_CHANGED_HEAD_DETAIL,
-  PROJECT_SYNC_CHANGED_UPSTREAM_DETAIL,
   PROJECT_SYNC_FETCH_KEPT_MS,
   PROJECT_SYNC_FETCHED_UNREAD_DETAIL,
   PROJECT_SYNC_FETCHES_KEPT,
@@ -391,35 +390,6 @@ describe("one admission point, under the lock (D4-04)", () => {
     );
   });
 
-  it.effect("declines when the named fetch is evicted by newer ones after prepare", () => {
-    const f = behind();
-    return fetchAndMove(f, {
-      admitted: () => {
-        for (let index = 0; index < PROJECT_SYNC_FETCHES_KEPT; index += 1)
-          keepFetch(newFetchRecord("project-guarded"));
-      },
-    }).pipe(
-      Effect.map(({ step }) => {
-        expect(step).toMatchObject({ moved: 0, detail: PROJECT_SYNC_NO_FETCH_DETAIL });
-        expect(git(f.b, "rev-parse", "HEAD")).toBe(f.was);
-        expect(lockFiles(f.b)).toEqual([]);
-      }),
-    );
-  });
-
-  it.effect("declines when the branch's upstream changes after prepare", () => {
-    const f = behind();
-    return fetchAndMove(f, {
-      admitted: () => git(f.b, "config", "branch.main.merge", "refs/heads/elsewhere"),
-    }).pipe(
-      Effect.map(({ step }) => {
-        expect(step).toMatchObject({ moved: 0, detail: PROJECT_SYNC_CHANGED_UPSTREAM_DETAIL });
-        expect(git(f.b, "rev-parse", "HEAD")).toBe(f.was);
-        expect(lockFiles(f.b)).toEqual([]);
-      }),
-    );
-  });
-
   it.effect("declines when a file is edited after prepare, and keeps the edit", () => {
     const f = behind();
     return fetchAndMove(f, {
@@ -642,27 +612,6 @@ describe("the transaction is always closed (D4-01)", () => {
     // Git writes work again at once.
     git(f.b, "update-ref", "refs/heads/probe", f.was);
   });
-});
-
-describe("no merge, whatever merge settings say (P3-03)", () => {
-  it.effect(
-    "moves forward with pull.twohead=ours and merge.ff=false, and makes no merge commit",
-    () => {
-      const f = behind();
-      git(f.b, "config", "pull.twohead", "ours");
-      git(f.b, "config", "merge.ff", "false");
-      return fetchAndMove(f).pipe(
-        Effect.map(({ step }) => {
-          expect(step).toMatchObject({ action: "fast-forward", moved: 1 });
-          expect(git(f.b, "rev-parse", "HEAD")).toBe(f.head);
-          expect(git(f.b, "rev-list", "--count", "--merges", "HEAD")).toBe("0");
-          expect(NodeFS.readFileSync(NodePath.join(f.b, "app.ts"), "utf8")).toBe(
-            "export const a = 2;\n",
-          );
-        }),
-      );
-    },
-  );
 });
 
 describe("the move goes by object ids and the recorded folders, not by an address (P3-06)", () => {

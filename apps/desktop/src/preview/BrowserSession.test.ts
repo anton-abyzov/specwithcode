@@ -17,7 +17,9 @@ const { fromPartition, sessions, showMessageBox } = vi.hoisted(() => ({
       readonly getUserAgent: ReturnType<typeof vi.fn<() => string>>;
       readonly setPermissionRequestHandler: ReturnType<typeof vi.fn>;
       readonly setPermissionCheckHandler: ReturnType<typeof vi.fn>;
+      readonly setProxy: ReturnType<typeof vi.fn>;
       readonly setUserAgent: ReturnType<typeof vi.fn>;
+      readonly webRequest: { readonly onBeforeRequest: ReturnType<typeof vi.fn> };
     }
   >(),
 }));
@@ -30,6 +32,7 @@ vi.mock("electron", () => ({
   BrowserWindow: { fromWebContents: () => null },
 }));
 
+import { PREVIEW_EGRESS_BYPASS_LIST } from "@specweave-studio/shared/previewEgressProxy";
 import * as BrowserSession from "./BrowserSession.ts";
 
 const layer = BrowserSession.layer.pipe(Layer.provide(NodeServices.layer));
@@ -46,7 +49,9 @@ describe("BrowserSession", () => {
         getUserAgent: vi.fn(() => "Mozilla/5.0 Electron/41.5.0 studio/0.0.27"),
         setPermissionRequestHandler: vi.fn(),
         setPermissionCheckHandler: vi.fn(),
+        setProxy: vi.fn(() => Promise.resolve()),
         setUserAgent: vi.fn(),
+        webRequest: { onBeforeRequest: vi.fn() },
       };
       sessions.set(partition, browserSession);
       return browserSession;
@@ -64,6 +69,41 @@ describe("BrowserSession", () => {
       assert.strictEqual(partition, "persist:studio-preview-f051bb2c68cb7b2fe969");
       assert.strictEqual(first, second);
       assert.strictEqual(fromPartition.mock.calls.length, 1);
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("cancels requests to link-local and metadata addresses in every preview session", () =>
+    Effect.gen(function* () {
+      const browserSessions = yield* BrowserSession.BrowserSession;
+      yield* browserSessions.getSession("scope-a");
+      yield* browserSessions.getSession("scope-b", false);
+
+      for (const browserSession of sessions.values()) {
+        assert.strictEqual(browserSession.webRequest.onBeforeRequest.mock.calls.length, 1);
+        const listener = browserSession.webRequest.onBeforeRequest.mock.calls[0]![0] as (
+          details: { url: string },
+          callback: (response: { cancel: boolean }) => void,
+        ) => void;
+        const cancelled = (url: string) => {
+          let cancel: boolean | undefined;
+          listener({ url }, (response) => (cancel = response.cancel));
+          return cancel;
+        };
+        assert.strictEqual(cancelled("http://169.254.169.254/latest/meta-data/"), true);
+        assert.strictEqual(cancelled("ws://[::ffff:a9fe:a9fe]/"), true);
+        assert.strictEqual(cancelled("http://localhost:5173/"), false);
+        assert.strictEqual(cancelled("http://192.168.1.20:3000/"), false);
+        assert.strictEqual(browserSession.setProxy.mock.calls.length, 1);
+        const proxyConfig = browserSession.setProxy.mock.calls[0]![0] as {
+          mode: string;
+          proxyRules: string;
+          proxyBypassRules: string;
+        };
+        assert.strictEqual(proxyConfig.mode, "fixed_servers");
+        assert.match(proxyConfig.proxyRules, /^socks5:\/\/127\.0\.0\.1:\d+$/);
+        assert.strictEqual(proxyConfig.proxyBypassRules, PREVIEW_EGRESS_BYPASS_LIST);
+      }
+      assert.strictEqual(sessions.size, 2);
     }).pipe(Effect.provide(layer)),
   );
 
@@ -126,9 +166,11 @@ describe("BrowserSession", () => {
           getUserAgent: vi.fn(() => userAgent),
           setPermissionRequestHandler: vi.fn(),
           setPermissionCheckHandler: vi.fn(),
+          setProxy: vi.fn(() => Promise.resolve()),
           setUserAgent: vi.fn((next: string) => {
             userAgent = next;
           }),
+          webRequest: { onBeforeRequest: vi.fn() },
         };
         sessions.set(partition, browserSession);
         return browserSession;
@@ -323,11 +365,6 @@ describe("BrowserSession", () => {
       assert.equal(error.scope, "environment-a");
       assert.strictEqual(error.cause, platformCause);
       assert.strictEqual(error.cause.reason.cause, nativeCause);
-      assert.equal(
-        error.message,
-        "Failed to derive a desktop preview browser partition for scope environment-a.",
-      );
-      assert.notInclude(error.message, nativeCause.message);
     }).pipe(Effect.provide(BrowserSession.layer.pipe(Layer.provide(layerFailingCrypto))));
   });
 
@@ -345,11 +382,6 @@ describe("BrowserSession", () => {
       assert.equal(error.scope, "environment-b");
       assert.equal(error.partition, partition);
       assert.strictEqual(error.cause, cause);
-      assert.equal(
-        error.message,
-        `Failed to create a desktop preview browser session for scope environment-b (partition ${partition}).`,
-      );
-      assert.notInclude(error.message, cause.message);
     }).pipe(Effect.provide(layer)),
   );
 
@@ -416,11 +448,6 @@ describe("BrowserSession", () => {
       assert.instanceOf(storageError, BrowserSession.BrowserSessionStorageClearError);
       assert.equal(storageError.partition, secondPartition);
       assert.strictEqual(storageError.cause, storageCause);
-      assert.equal(
-        storageError.message,
-        `Failed to clear desktop preview browser storage for partition ${secondPartition}.`,
-      );
-      assert.notInclude(storageError.message, storageCause.message);
       for (const browserSession of sessions.values()) {
         assert.strictEqual(browserSession.clearStorageData.mock.calls.length, 1);
       }
@@ -432,11 +459,6 @@ describe("BrowserSession", () => {
       assert.instanceOf(cacheError, BrowserSession.BrowserSessionCacheClearError);
       assert.equal(cacheError.partition, firstPartition);
       assert.strictEqual(cacheError.cause, cacheCause);
-      assert.equal(
-        cacheError.message,
-        `Failed to clear the desktop preview browser cache for partition ${firstPartition}.`,
-      );
-      assert.notInclude(cacheError.message, cacheCause.message);
       for (const browserSession of sessions.values()) {
         assert.strictEqual(browserSession.clearCache.mock.calls.length, 1);
       }

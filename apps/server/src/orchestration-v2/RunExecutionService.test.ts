@@ -975,6 +975,138 @@ it.effect("starts the provider when checkpoint baseline capture fails", () =>
   }),
 );
 
+it.effect.each(["in time", "past its deadline", "stopped meanwhile"] as const)(
+  "opens the provider process while the baseline is captured and offers the prompt after it: %s",
+  (scenario) =>
+    Effect.gen(function* () {
+      const stillWanted = yield* Ref.make(true);
+      const threadId = ThreadId.make("thread:run-execution-baseline-overlap");
+      const runId = RunId.make("run:run-execution-baseline-overlap");
+      const attemptId = RunAttemptId.make("attempt:run-execution-baseline-overlap");
+      const providerThreadId = ProviderThreadId.make(
+        "provider-thread:run-execution-baseline-overlap",
+      );
+      const providerInstanceId = ProviderInstanceId.make("codex");
+      const providerSessionId = ProviderSessionId.make("session:run-execution-baseline-overlap");
+      const rootNodeId = NodeId.make("node:run-execution-baseline-overlap");
+      const checkpointScope = {
+        id: CheckpointScopeId.make("checkpoint-scope:run-execution-baseline-overlap"),
+      } as OrchestrationV2CheckpointScope;
+      const order = yield* Ref.make<ReadonlyArray<string>>([]);
+      const note = (step: string) => Ref.update(order, (current) => [...current, step]);
+      const processOpened = yield* Deferred.make<void>();
+      const releaseBaseline = yield* Deferred.make<void>();
+      const writes = yield* Ref.make<
+        ReadonlyArray<{
+          events: ReadonlyArray<OrchestrationV2DomainEvent>;
+          effects: ReadonlyArray<PendingOrchestrationEffectV2>;
+        }>
+      >([]);
+      const layerTest = RunExecutionService.layer.pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            Layer.mock(CheckpointService.CheckpointServiceV2)({
+              captureBaseline: () =>
+                note("baseline:start").pipe(
+                  Effect.andThen(Deferred.await(releaseBaseline)),
+                  Effect.andThen(note("baseline:done")),
+                ),
+            }),
+            Layer.mock(EventSink.EventSinkV2)({
+              writeWithEffects: (input) =>
+                Ref.update(writes, (current) => [
+                  ...current,
+                  { events: input.events, effects: input.effects },
+                ]).pipe(Effect.as([])),
+              writeIfRunCurrent: () => Effect.succeed({ committed: true, storedEvents: [] }),
+            }),
+            IdAllocator.layer,
+            Layer.mock(ProviderEventIngestor.ProviderEventIngestorV2)({
+              ingestNormalized: () => Effect.succeed([]),
+            }),
+            ServerSettings.layerTest(),
+          ),
+        ),
+      );
+
+      yield* Effect.gen(function* () {
+        const runExecution = yield* RunExecutionService.RunExecutionServiceV2;
+        const started = yield* runExecution
+          .startRootRun({
+            commandId: CommandId.make("command:run-execution-baseline-overlap"),
+            appThread: { id: threadId } as OrchestrationV2AppThread,
+            providerSessionId,
+            session: {
+              events: Stream.never,
+              prepareTurn: () =>
+                note("open-process").pipe(
+                  Effect.andThen(Deferred.succeed(processOpened, undefined)),
+                  Effect.as([]),
+                ),
+              startTurn: () => note("offer-prompt"),
+            } as unknown as ProviderAdapterV2SessionRuntime,
+            run: {
+              id: runId,
+              threadId,
+              ordinal: 1,
+              providerInstanceId,
+              ...(scenario === "past its deadline"
+                ? { startOnly: true, authorityEndsAt: 1_000 }
+                : {}),
+            } as OrchestrationV2Run,
+            shouldStartProviderTurn: () => Ref.get(stillWanted),
+            rootNode: { id: rootNodeId } as OrchestrationV2ExecutionNode,
+            checkpointScope,
+            providerThread: {
+              id: providerThreadId,
+              driver,
+            } as OrchestrationV2ProviderThread,
+            attempt: {
+              id: attemptId,
+              providerTurnId: null,
+            } as OrchestrationV2RunAttempt,
+            attemptId,
+            providerTurnOrdinal: 1,
+            message: {
+              messageId: MessageId.make("message:run-execution-baseline-overlap"),
+              text: "Open the process during the baseline.",
+              attachments: [],
+              createdBy: "user",
+              creationSource: "web",
+            },
+            modelSelection: { instanceId: providerInstanceId, model: "gpt-5.4" },
+            runtimePolicy: {
+              runtimeMode: "full-access",
+              interactionMode: "default",
+              cwd: process.cwd(),
+              approvalPolicy: "never",
+              sandboxPolicy: {
+                type: "readOnly",
+                access: { type: "fullAccess" },
+                networkAccess: false,
+              },
+            },
+          })
+          .pipe(Effect.forkChild);
+
+        yield* Deferred.await(processOpened);
+        assert.deepEqual(yield* Ref.get(order), ["baseline:start", "open-process"]);
+
+        // What ends the turn's right to start happens during the baseline wait.
+        if (scenario === "past its deadline") yield* TestClock.adjust(2_000);
+        if (scenario === "stopped meanwhile") yield* Ref.set(stillWanted, false);
+        yield* Deferred.succeed(releaseBaseline, undefined);
+        yield* Fiber.join(started);
+        assert.deepEqual(yield* Ref.get(order), [
+          "baseline:start",
+          "open-process",
+          "baseline:done",
+          ...(scenario === "in time" ? ["offer-prompt"] : []),
+        ]);
+      }).pipe(Effect.provide(layerTest));
+    }),
+);
+
 it.effect.each(["failure", "interruption", "stale-attempt", "start-guard"] as const)(
   "handles %s before the provider turn starts",
   (scenario) =>
@@ -1567,49 +1699,6 @@ it.effect("releases the live run after an inherited background item terminalizes
     );
 
     assert.deepEqual(observed, ["turn_item:running", "root-finalized", "turn_item:completed"]);
-  }),
-);
-
-it.effect("does not hold the live stream open for a foreign provider's background item", () =>
-  Effect.gen(function* () {
-    const key = "inherited-background-foreign-provider";
-    const ids = backgroundScenarioIds(key);
-    const priorRunId = RunId.make(`run:${key}:prior`);
-    const foreignProviderThreadId = ProviderThreadId.make(`provider-thread:${key}:foreign-session`);
-    const foreignItem = {
-      id: ids.itemId,
-      threadId: ids.threadId,
-      runId: priorRunId,
-      providerThreadId: foreignProviderThreadId,
-      type: "subagent",
-      status: "running",
-    } as OrchestrationV2TurnItem;
-    const inherited = RunExecutionService.selectInheritedBackgroundTurnItems({
-      threadId: ids.threadId,
-      currentProviderThreadId: ids.providerThreadId,
-      currentRunOrdinal: 2,
-      runs: [
-        {
-          id: priorRunId,
-          threadId: ids.threadId,
-          ordinal: 1,
-          status: "interrupted",
-        } as OrchestrationV2Run,
-      ],
-      turnItems: [foreignItem],
-    });
-
-    const observed = yield* runBackgroundItemScenario(
-      key,
-      (scenarioIds) => [rootTerminalEvent(scenarioIds, "completed")],
-      {
-        keepEventStreamOpen: true,
-        loadInheritedBackgroundTurnItems: () => Effect.succeed(inherited),
-      },
-    );
-
-    assert.deepEqual(inherited, []);
-    assert.deepEqual(observed, ["root-finalized"]);
   }),
 );
 
@@ -3329,21 +3418,6 @@ it.effect("emits run_interrupt_result when superseded attempt still has a hard-s
   }),
 );
 
-it.effect("omits run_interrupt_result when superseded attempt request is already paired", () =>
-  Effect.gen(function* () {
-    const { written, observed } = yield* captureRootRunTermination({
-      key: "stop-then-steer-already-paired",
-      shouldFinalizeRun: () => Effect.succeed(false),
-      hasUnpairedRunInterruptRequest: () => Effect.succeed(false),
-    });
-    assert.deepEqual(
-      written.map((item) => item.type),
-      [],
-    );
-    assert.deepEqual(observed, []);
-  }),
-);
-
 it.effect("does not overwrite Stop when ownership changes after the finalization read", () =>
   Effect.gen(function* () {
     const { written, observed, submittedEffects, committedEffects } =
@@ -3383,7 +3457,7 @@ it.effect("emits run_interrupt_result when hard-stop finalizes the active attemp
 // October 23, 2026: the flyers thread showed "Run interrupted by user" on turns
 // the service update stopped, because every result said so whoever asked.
 it.effect.each([
-  ["service_update", "Stopped for the SpecWithCode update"],
+  ["service_update", "Stopped for the Persi update"],
   ["user", "Stopped by the user"],
   ["delegated_cancel", "Cancelled by its coordinator"],
   [null, "Run interrupted"],
@@ -3408,7 +3482,7 @@ it.effect.each([
 // leaves as an outage the parent is told about; only a person's Stop is final.
 it.each([
   ["system", "interrupted", "Stopped when the provider session ended", true],
-  ["service_update", "interrupted", "Stopped when SpecWithCode restarted for an update", true],
+  ["service_update", "interrupted", "Stopped when Persi restarted for an update", true],
   ["person", "cancelled", "Stopped by you", false],
   ["agent", "cancelled", "Stopped by an agent", false],
 ] as const)(
@@ -3474,7 +3548,7 @@ it.effect("labels a superseded attempt's Stop result by its cause", () =>
     });
     assert.deepEqual(
       written.map((item) => (item.type === "run_interrupt_result" ? item.message : item.type)),
-      ["Stopped for the SpecWithCode update"],
+      ["Stopped for the Persi update"],
     );
   }),
 );

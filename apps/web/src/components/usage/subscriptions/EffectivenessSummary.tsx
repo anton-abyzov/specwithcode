@@ -184,7 +184,7 @@ export function EffectivenessSummaryView({
                 />
                 <div className="min-w-0">
                   <div className="truncate text-xs font-medium text-foreground">{name}</div>
-                  <div className="truncate text-2xs text-muted-foreground">
+                  <div className="text-2xs text-pretty text-muted-foreground">
                     {subline(provider, now)}
                   </div>
                 </div>

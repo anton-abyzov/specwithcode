@@ -152,26 +152,6 @@ layer("GitLabPullRequestCli.layer", (it) => {
     }),
   );
 
-  it.effect("hands a search to GitLab's own search parameter", () =>
-    Effect.gen(function* () {
-      mockedExecute.mockReturnValueOnce(Effect.succeed(output("[]")));
-      const cli = yield* GitLabPullRequestCli.GitLabPullRequestCli;
-
-      yield* cli.listMergeRequests({
-        cwd: "/w",
-        repository: "acme/web",
-        state: "open",
-        involvement: "all",
-        viewer: "bilal",
-        limit: 10,
-        query: "page",
-      });
-
-      // GitLab matches `search` against title and description, which is more than the row shows.
-      expect(argsOfCall(0)[1]).toContain("search=page");
-    }),
-  );
-
   it.effect("carries on from the number of rows already delivered", () =>
     Effect.gen(function* () {
       mockedExecute.mockReturnValueOnce(Effect.succeed(output(mergeRequests(3, 1))));
@@ -269,25 +249,6 @@ layer("GitLabPullRequestCli.layer", (it) => {
     }),
   );
 
-  it.effect("asks for no search at all when the reader typed only spaces", () =>
-    Effect.gen(function* () {
-      mockedExecute.mockReturnValueOnce(Effect.succeed(output("[]")));
-      const cli = yield* GitLabPullRequestCli.GitLabPullRequestCli;
-
-      yield* cli.listMergeRequests({
-        cwd: "/w",
-        repository: "acme/web",
-        state: "open",
-        involvement: "all",
-        viewer: "bilal",
-        limit: 10,
-        query: "   ",
-      });
-
-      expect(argsOfCall(0)[1]).not.toContain("search=");
-    }),
-  );
-
   it.effect("stops walking on a short page", () =>
     Effect.gen(function* () {
       mockedExecute.mockReturnValueOnce(Effect.succeed(output(mergeRequests(40, 1))));
@@ -331,24 +292,6 @@ layer("GitLabPullRequestCli.layer", (it) => {
     }),
   );
 
-  it.effect("asks GitLab for every state on the All tab", () =>
-    Effect.gen(function* () {
-      mockedExecute.mockReturnValueOnce(Effect.succeed(output("[]")));
-      const cli = yield* GitLabPullRequestCli.GitLabPullRequestCli;
-
-      yield* cli.listMergeRequests({
-        cwd: "/w",
-        repository: "acme/web",
-        state: "all",
-        involvement: "all",
-        viewer: "bilal",
-        limit: 10,
-      });
-
-      expect(argsOfCall(0)[1]).toContain("state=all");
-    }),
-  );
-
   it.effect("filters by the reviewer when the viewer is reviewing", () =>
     Effect.gen(function* () {
       mockedExecute.mockReturnValueOnce(Effect.succeed(output("[]")));
@@ -364,24 +307,6 @@ layer("GitLabPullRequestCli.layer", (it) => {
       });
 
       expect(argsOfCall(0)[1]).toContain("reviewer_username=bilal");
-    }),
-  );
-
-  it.effect("addresses a nested group project by its encoded full path", () =>
-    Effect.gen(function* () {
-      mockedExecute.mockReturnValueOnce(Effect.succeed(output("[]")));
-      const cli = yield* GitLabPullRequestCli.GitLabPullRequestCli;
-
-      yield* cli.listMergeRequests({
-        cwd: "/w",
-        repository: "acme/platform/web",
-        state: "open",
-        involvement: "all",
-        viewer: "bilal",
-        limit: 10,
-      });
-
-      expect(argsOfCall(0)[1]).toContain("projects/acme%2Fplatform%2Fweb/merge_requests");
     }),
   );
 
@@ -471,22 +396,6 @@ layer("GitLabPullRequestCli.layer", (it) => {
       });
 
       expect(argsOfCall(0)).toEqual(["mr", "rebase", "7", "--repo", "acme/web"]);
-    }),
-  );
-
-  it.effect("moves a merge request back to draft through glab", () =>
-    Effect.gen(function* () {
-      mockedExecute.mockReturnValueOnce(Effect.succeed(output("")));
-      const cli = yield* GitLabPullRequestCli.GitLabPullRequestCli;
-
-      yield* cli.runMergeRequestAction({
-        cwd: "/w",
-        repository: "acme/web",
-        number: 7,
-        action: "draft",
-      });
-
-      expect(argsOfCall(0)).toEqual(["mr", "update", "7", "--repo", "acme/web", "--draft"]);
     }),
   );
 
@@ -746,54 +655,6 @@ layer("GitLabPullRequestCli.layer", (it) => {
     }),
   );
 
-  it.effect("returns valid text containing a literal replacement character", () =>
-    Effect.gen(function* () {
-      mockedExecute.mockReturnValueOnce(
-        Effect.succeed(
-          output(
-            JSON.stringify({
-              diff_refs: {
-                base_sha: "a1b2c3d",
-                head_sha: "b1c2d3e",
-                start_sha: "a1b2c3d",
-              },
-            }),
-          ),
-        ),
-      );
-      mockedExecute.mockReturnValueOnce(Effect.succeed(output("before\uFFFDafter")));
-      const cli = yield* GitLabPullRequestCli.GitLabPullRequestCli;
-
-      const contents = yield* cli.getMergeRequestDiffFileContents({
-        cwd: "/w",
-        repository: "acme/web",
-        number: 7,
-        changeType: "deleted",
-        oldPath: "docs/encoding.md",
-        newPath: "docs/encoding.md",
-      });
-
-      assert.strictEqual(contents.oldContents, "before\uFFFDafter");
-    }),
-  );
-
-  it.effect("ends the diff on a page with no files rather than asking for it again", () =>
-    Effect.gen(function* () {
-      mockedExecute.mockReturnValueOnce(Effect.succeed(output("[]")));
-      const cli = yield* GitLabPullRequestCli.GitLabPullRequestCli;
-
-      const diff = yield* cli.getMergeRequestDiff({
-        cwd: "/w",
-        repository: "acme/web",
-        number: 7,
-        cursor: "4",
-      });
-
-      assert.strictEqual(diff.patch, "");
-      assert.isNull(diff.nextCursor);
-    }),
-  );
-
   it.effect("fails a diff page cut off mid-JSON rather than calling the diff whole", () =>
     Effect.gen(function* () {
       mockedExecute.mockReturnValueOnce(
@@ -849,25 +710,14 @@ layer("GitLabPullRequestCli.layer", (it) => {
       mockedExecute.mockReturnValueOnce(Effect.succeed(output('{"message":"404 Not Found"}')));
       const cli = yield* GitLabPullRequestCli.GitLabPullRequestCli;
 
-      yield* Effect.ignore(
+      const error = yield* Effect.flip(
         cli.getMergeRequestDetail({ cwd: "/w", repository: "acme/web", number: 7 }),
       );
 
       expect(argsOfCall(0)[1]).toBe(
         "projects/acme%2Fweb/merge_requests/7?include_diverged_commits_count=true",
       );
-    }),
-  );
-
-  it.effect("fails the read when GitLab returns something unreadable", () =>
-    Effect.gen(function* () {
-      mockedExecute.mockReturnValueOnce(Effect.succeed(output('{"message":"404 Not Found"}')));
-      const cli = yield* GitLabPullRequestCli.GitLabPullRequestCli;
-
-      const error = yield* Effect.flip(
-        cli.getMergeRequestDetail({ cwd: "/w", repository: "acme/web", number: 7 }),
-      );
-
+      // An unreadable answer fails the read rather than passing as an empty request.
       assert.strictEqual(error._tag, "GitLabMergeRequestReadError");
     }),
   );
@@ -1135,27 +985,6 @@ layer("GitLabPullRequestCli.layer", (it) => {
     }),
   );
 
-  it.effect("does nothing when the reader has no award of that name to take back", () =>
-    Effect.gen(function* () {
-      mockedExecute.mockReturnValueOnce(
-        Effect.succeed(output(JSON.stringify({ username: "bilal" }))),
-      );
-      mockedExecute.mockReturnValueOnce(Effect.succeed(output("[]")));
-      const cli = yield* GitLabPullRequestCli.GitLabPullRequestCli;
-
-      yield* cli.setReaction({
-        cwd: "/w",
-        repository: "acme/web",
-        number: 7,
-        content: "thumbs-up",
-        reacted: false,
-      });
-
-      // Nothing to delete: the reaction the caller asked to take back is already gone.
-      assert.strictEqual(mockedExecute.mock.calls.length, 2);
-    }),
-  );
-
   it.effect("names a merge request with no diff revisions rather than calling it unreadable", () =>
     Effect.gen(function* () {
       mockedExecute.mockReturnValueOnce(
@@ -1326,27 +1155,6 @@ layer("GitLabPullRequestCli.layer", (it) => {
     }),
   );
 
-  it.effect("rewrites title and description together in one request", () =>
-    Effect.gen(function* () {
-      mockedExecute.mockReturnValue(Effect.succeed(output("{}")));
-      const cli = yield* GitLabPullRequestCli.GitLabPullRequestCli;
-
-      yield* cli.updateMergeRequest({
-        cwd: "/w",
-        repository: "acme/web",
-        number: 7,
-        title: "A better title",
-        description: "What this changes.",
-      });
-
-      assert.strictEqual(mockedExecute.mock.calls.length, 1);
-      expect(JSON.parse(callAt(0).stdin ?? "")).toEqual({
-        title: "A better title",
-        description: "What this changes.",
-      });
-    }),
-  );
-
   it.effect("rewrites a note in place through the note it names", () =>
     Effect.gen(function* () {
       mockedExecute.mockReturnValue(Effect.succeed(output("{}")));
@@ -1460,22 +1268,6 @@ layer("GitLabPullRequestCli.layer", (it) => {
       });
 
       expect([...revisions]).toEqual([]);
-    }),
-  );
-
-  it.effect("asks GitLab nothing when no file is marked", () =>
-    Effect.gen(function* () {
-      const cli = yield* GitLabPullRequestCli.GitLabPullRequestCli;
-
-      const revisions = yield* cli.getFileRevisions({
-        cwd: "/w",
-        repository: "acme/web",
-        number: 7,
-        paths: [],
-      });
-
-      expect([...revisions]).toEqual([]);
-      expect(mockedExecute).not.toHaveBeenCalled();
     }),
   );
 

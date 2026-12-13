@@ -6,7 +6,6 @@ import type { ShareCell, ShareMachineInput, ShareReport } from "./usageMachineSh
 import {
   buildSubscriptionViews,
   dayBefore,
-  niceCeiling,
   reportRange,
   zonedDay,
   zonedDayStart,
@@ -55,16 +54,6 @@ describe("days in the viewer's zone", () => {
     expect(
       reportRange({ kind: "custom", sinceDay: "2025-01-01", untilDay: "2026-09-30" }, now, "UTC"),
     ).toEqual({ sinceDay: "2026-07-01", untilDay: "2026-09-30" });
-  });
-});
-
-describe("niceCeiling", () => {
-  it("rounds up to a round axis top", () => {
-    expect(niceCeiling(0)).toBe(1);
-    expect(niceCeiling(377)).toBe(500);
-    expect(niceCeiling(12)).toBe(20);
-    expect(niceCeiling(2.3)).toBe(2.5);
-    expect(niceCeiling(100)).toBe(100);
   });
 });
 
@@ -140,7 +129,7 @@ describe("buildSubscriptionViews", () => {
     const [view] = buildSubscriptionViews({ ...base, period: { kind: "days", days: 7 } });
     expect(view).toMatchObject({
       provider: "Claude",
-      account: "al••••rs@example.com",
+      account: "al••••rs@ex••••le.com",
       sinceReset: false,
       period: { sinceDay: "2026-11-14", untilDay: "2026-11-20" },
     });

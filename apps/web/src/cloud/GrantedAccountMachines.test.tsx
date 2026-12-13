@@ -182,7 +182,7 @@ describe("GrantedAccountMachines", () => {
     await act(async () => renderer.update(<Subject />));
     expect(accountAutoConnectStates().get("m5")).toEqual({
       phase: "failed",
-      reason: "Could not connect over SpecWithCode Connect.",
+      reason: "Could not connect over Persi Connect.",
       detail: "Relay refused",
     });
     await act(async () => renderer.unmount());

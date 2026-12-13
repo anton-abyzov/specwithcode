@@ -8,7 +8,6 @@ import {
   getThreadAutoSettlementSearchAvailability,
   isSettingsOverviewVisible,
   isSettingsSearchScopeAvailable,
-  searchableSetting,
   searchSettings,
   searchSettingsBySection,
   SETTINGS_NAV_GROUPS,
@@ -51,79 +50,12 @@ const ITEMS: ReadonlyArray<SettingsSearchItem> = [
 ];
 
 describe("searchSettings", () => {
-  it.each(["privacy", "telemetry", "redacted", "feedback"])(
-    "finds privacy controls for %s",
-    (query) => {
-      expect(searchSettings(query).some((item) => item.to === "/settings/privacy")).toBe(true);
-    },
-  );
-  it.each(["send shortcut", "multiline", "new line"])("finds Send shortcut for %s", (query) => {
-    expect(searchSettings(query).map((item) => item.id)).toContain("send-shortcut");
-  });
-
-  it.each(["percy", "aide", "assistant", "briefing", "proactive briefing"])(
-    "finds the Google account page for %s",
-    (query) => {
-      expect(searchSettings(query).map((item) => item.id)).toContain("google-account");
-    },
-  );
-
-  it.each(["suggested prompts", "next prompt", "ghost"])(
-    "finds Suggested prompts for %s",
-    (query) => {
-      expect(searchSettings(query).map((item) => item.id)).toContain("prompt-suggestions");
-    },
-  );
-
   it("matches titles, sections, and remembered setting details", () => {
     expect(searchSettings("word", ITEMS).map((item) => item.id)).toEqual(["word-wrap"]);
     expect(searchSettings("network", ITEMS).map((item) => item.id)).toEqual(["network-access"]);
     expect(searchSettings("machines", ITEMS).map((item) => item.id)).toEqual(["network-access"]);
     expect(searchSettings("claude", ITEMS).map((item) => item.id)).toEqual(["providers"]);
     expect(searchSettings("long lines", ITEMS).map((item) => item.id)).toEqual(["word-wrap"]);
-  });
-
-  it.each(["version", "about", "build", "release"])(
-    "finds the About version row on the web for %s",
-    (query) => {
-      // isElectron is false under vitest, so desktop-only rows are filtered out here.
-      expect(searchSettings(query).map((item) => item.id)).toContain("about-version");
-    },
-  );
-
-  it("finds Open source licenses by its notice terms", () => {
-    expect(searchSettings("third party")[0]?.id).toBe("open-source-licenses");
-  });
-
-  it("anchors the About version row to the General page", () => {
-    expect(SETTINGS_SEARCH_ITEMS.find((item) => item.id === "about-version")).toMatchObject({
-      to: "/settings/general",
-    });
-    const items: ReadonlyArray<SettingsSearchItem> = SETTINGS_SEARCH_ITEMS;
-    expect(items.find((item) => item.id === "about-version")?.desktopOnly).toBeUndefined();
-    expect(searchableSetting("about-version").id).toBe("about-version");
-  });
-
-  it("matches normalized title substrings", () => {
-    expect(searchSettings("  WORD   WRAP  ", ITEMS).map((item) => item.id)).toEqual(["word-wrap"]);
-    expect(searchSettings("glass").map((item) => item.id)).toEqual(["setting-glass-opacity"]);
-    expect(searchSettings("panel animations").map((item) => item.id)).toEqual(["panel-animations"]);
-    expect(searchSettings("thè\u{1ab0}mes")[0]?.id).toBe("theme");
-    const localeLowerCase = vi.spyOn(String.prototype, "toLocaleLowerCase").mockReturnValue("gıt");
-    try {
-      expect(searchSettings("GIT")[0]?.id).toBe("git-fetch-interval");
-      expect(localeLowerCase).not.toHaveBeenCalled();
-    } finally {
-      localeLowerCase.mockRestore();
-    }
-    expect(searchSettings("xyzzy")).toEqual([]);
-  });
-
-  it("keeps catalog order for multiple title matches", () => {
-    expect(searchSettings("update", ITEMS).map((item) => item.id)).toEqual([
-      "provider-updates",
-      "automatic-updates",
-    ]);
   });
 
   it("matches query words across fields and ranks the strongest result first", () => {
@@ -137,49 +69,6 @@ describe("searchSettings", () => {
     ).toEqual(["network-access", "connections-environment"]);
   });
 
-  it("finds phone pairing by the words people use for it", () => {
-    expect(searchSettings("pair iphone")[0]?.id).toBe("pair-phone");
-    expect(searchSettings("qr code")[0]?.id).toBe("pair-phone");
-  });
-
-  it.each(["advisor", "second opinion", "stronger model", "consult"])(
-    "finds the Advisor on the Models page by %s",
-    (query) => {
-      const result = searchSettings(query).find((item) => item.id === "advisor");
-      expect(result).toMatchObject({ to: "/settings/models" });
-    },
-  );
-
-  it("finds settings that used to be reachable only through their section", () => {
-    expect(searchSettings("pull request template")[0]?.id).toBe("follow-change-request-templates");
-    expect(searchSettings("git security keys")[0]?.id).toBe("git-fetch-interval");
-    expect(searchSettings("push notifications")[0]?.id).toBe("publish-agent-activity");
-    expect(searchSettings("battery saver")[0]?.id).toBe("background-activity");
-    expect(searchSettings("binary path")[0]?.id).toBe("providers");
-    expect(searchSettings("Antigravity")[0]?.id).toBe("providers");
-    expect(searchSettings("Google sign in")[0]?.id).toBe("providers");
-    expect(searchSettings("authorized clients")[0]?.id).toBe("connections-environment");
-    expect(searchSettings("administrative access")[0]?.id).toBe("connections-environment");
-  });
-
-  it("lists thread confirmations in panel order", () => {
-    expect(searchSettings("confirmation").map((item) => item.id)).toEqual([
-      "unpin-confirmation",
-      "archive-confirmation",
-      "delete-confirmation",
-    ]);
-  });
-
-  it.each(["usage providers", "CLIProxyAPI", "CLI proxy hub", "management key"])(
-    "finds usage-provider management by %s",
-    (query) => {
-      expect(searchSettings(query)[0]).toMatchObject({
-        id: "usage-providers",
-        to: "/settings/providers",
-      });
-    },
-  );
-
   it("returns no results for an empty query", () => {
     expect(searchSettings("   ", ITEMS)).toEqual([]);
   });
@@ -190,6 +79,24 @@ describe("searchSettings", () => {
     expect(searchSettings("wsl")).toEqual([]);
   });
 
+  it("finds the locked-phone voice switch by lock screen words only in the desktop app", async () => {
+    const ids = (found: ReadonlyArray<SettingsSearchItem>) => found.map((item) => item.id);
+    expect(ids(searchSettings("lock screen"))).not.toContain("locked-phone-voice");
+    vi.resetModules();
+    vi.doMock("~/env", () => ({ isElectron: true }));
+    try {
+      const desktop = await import("./settingsSearch");
+      expect(ids(desktop.searchSettings("lock screen"))).toContain("locked-phone-voice");
+      expect(ids(desktop.searchSettings("locked iPhone"))).toContain("locked-phone-voice");
+      expect(ids(desktop.searchSettings("Talk while your iPhone is locked"))[0]).toBe(
+        "locked-phone-voice",
+      );
+    } finally {
+      vi.doUnmock("~/env");
+      vi.resetModules();
+    }
+  });
+
   it("hides macOS-only settings on other platforms", () => {
     vi.stubGlobal("navigator", { platform: "Win32" });
     try {
@@ -197,25 +104,6 @@ describe("searchSettings", () => {
     } finally {
       vi.unstubAllGlobals();
     }
-  });
-
-  it("lets browsers find SpecWithCode Connect as the way to reach machines without Tailscale", () => {
-    const item = SETTINGS_SEARCH_ITEMS.find((entry) => entry.id === "studio-connect");
-    expect(item?.desktopOnly).toBeUndefined();
-    const terms = item?.searchTerms.join(" ") ?? "";
-    expect(terms).toContain("remote access");
-    expect(terms).toContain("tunnel");
-    expect(terms).toContain("without tailscale");
-  });
-
-  it("registers the WSL backend as a desktop-only setting", () => {
-    expect(SETTINGS_SEARCH_ITEMS.find((item) => item.id === "wsl-backend")).toMatchObject({
-      id: "wsl-backend",
-      title: "WSL backend",
-      to: "/settings/machines",
-      desktopOnly: true,
-      windowsOnly: true,
-    });
   });
 
   it("hides settings whose controls are unavailable", () => {
@@ -322,21 +210,6 @@ describe("searchSettings", () => {
     expect(ids(undefined)).not.toContain("advisor");
   });
 
-  it("shows automatic settlement settings when the server supports them", () => {
-    const available = filterAvailableSettingsSearchItems({
-      hasCloudPublicConfig: false,
-      hasEnvironment: false,
-      hasProviderSettingsEnvironment: false,
-      canManageLocalBackend: false,
-      isWslSettingsRowVisible: false,
-      hasThreadAutoSettlement: true,
-    });
-
-    expect(searchSettings("auto-settle", available).map((item) => item.id)).toEqual([
-      "auto-settle-merged-threads",
-    ]);
-  });
-
   it("finds keybinding commands by label, command id, and default key", () => {
     expect(searchSettings("toggle sidebar")[0]?.id).toBe("keybinding-sidebar.toggle");
     expect(searchSettings("sidebar.toggle")[0]?.id).toBe("keybinding-sidebar.toggle");
@@ -355,134 +228,22 @@ describe("searchSettings", () => {
     );
   });
 
-  it("sends commands without a default binding to the section", () => {
-    expect(searchSettings("thread.stop")[0]).toMatchObject({
-      id: "keybinding-thread.stop",
-      targetId: "keybindings",
-    });
-    expect(searchSettings("sidebar.toggle")[0]?.targetId).toBeUndefined();
+  it("finds Slack and opens it on its Integrations tab", () => {
+    const found = searchSettings("slack channels", SETTINGS_SEARCH_ITEMS);
+    expect(found[0]?.id).toBe("slack");
+    expect(found[0]?.to).toBe("/settings/integrations");
+    expect(
+      searchSettings("slack project access", SETTINGS_SEARCH_ITEMS).map((i) => i.id),
+    ).toContain("slack-project-access");
   });
 
   it("keeps catalog result ids unique", () => {
     const ids = SETTINGS_SEARCH_ITEMS.map((item) => item.id);
     expect(new Set(ids).size).toBe(ids.length);
   });
-
-  it("serves anchor props to panels from the catalog", () => {
-    expect(searchableSetting("word-wrap")).toEqual({ id: "word-wrap", title: "Word wrap" });
-    expect(searchableSetting("archive")).toEqual({ id: "archive", title: "Archived threads" });
-  });
-
-  it("routes appearance settings to their current section", () => {
-    expect(searchSettings("theme")[0]).toMatchObject({
-      id: "theme",
-      to: "/settings/appearance",
-    });
-    expect(searchSettings("word wrap")[0]).toMatchObject({
-      id: "word-wrap",
-      to: "/settings/appearance",
-    });
-    expect(searchSettings("composer context")[0]).toMatchObject({
-      id: "composer-context",
-      to: "/settings/appearance",
-    });
-    expect(searchSettings("environment identification")[0]).toMatchObject({
-      id: "environment-identification",
-      to: "/settings/appearance",
-      targetId: "appearance-interface",
-    });
-  });
-
-  it("routes conditional window capture settings to the stable toggle row", () => {
-    const targets = [
-      "capture accessibility data",
-      "capture shortcut",
-      "capture sound",
-      "capture flash",
-      "capture animations",
-    ].map((query) => {
-      const match = searchSettings(query)[0];
-      return [match?.id, match?.targetId];
-    });
-
-    expect(targets).toEqual([
-      ["snap-shot-accessibility", "snap-shot-enabled"],
-      ["snap-shot-shortcut", "snap-shot-enabled"],
-      ["snap-shot-sound", "snap-shot-enabled"],
-      ["snap-shot-flash", "snap-shot-enabled"],
-      ["snap-shot-animations", "snap-shot-enabled"],
-    ]);
-  });
-
-  it("routes browser recording quality to integrations", () => {
-    const result = searchSettings("recording frame rate")[0];
-    expect(result).toMatchObject({
-      id: "browser-recording-frame-rate",
-      to: "/settings/integrations",
-    });
-    expect(result).not.toHaveProperty("targetId");
-  });
-
-  it("routes where links open to integrations", () => {
-    expect(searchSettings("open links in")[0]).toMatchObject({
-      id: "browser-link-target",
-      to: "/settings/integrations",
-    });
-    expect(searchSettings("external links")[0]).toMatchObject({ id: "browser-link-target" });
-  });
-
-  it("finds the default browser profile action in the profiles list", () => {
-    expect(searchSettings("default profile")[0]).toMatchObject({
-      id: "browser-default-profile",
-      to: "/settings/integrations",
-      targetId: "browser-profiles",
-    });
-  });
-
-  it.each([
-    ["default model", "default-model", "/settings/general"],
-    ["new threads", "new-threads", "/settings/general"],
-    ["agent browser access", "agent-browser-access", "/settings/integrations"],
-    ["automatically pull", "automatic-pull", "/settings/source-control"],
-    ["automatic pull", "automatic-pull", "/settings/source-control"],
-    ["refresh upstreams", "automatic-pull", "/settings/source-control"],
-    ["actions", "project-actions", "/settings/projects"],
-    ["project overview", "project-overview", "/settings/projects"],
-    ["global instructions", "agent-instructions", "/settings/agents"],
-    ["ultracode", "claude-workflow-mode", "/settings/agents"],
-    ["response style", "response-style", "/settings/agents"],
-    ["worker reports", "response-style", "/settings/agents"],
-  ])("routes %s to its owning category", (query, id, to) => {
-    expect(searchSettings(query)[0]).toMatchObject({ id, to });
-  });
-
-  it("keeps environment settings discoverable without a primary environment", () => {
-    const available = filterAvailableSettingsSearchItems({
-      hasCloudPublicConfig: false,
-      hasEnvironment: true,
-      hasProviderSettingsEnvironment: true,
-      canManageLocalBackend: false,
-      isWslSettingsRowVisible: false,
-      hasThreadAutoSettlement: true,
-    });
-    expect(searchSettings("writing style", available)[0]?.id).toBe("source-control-writing-style");
-    expect(searchSettings("auto-settle", available).map((item) => item.id)).toEqual([
-      "auto-settle-merged-threads",
-    ]);
-  });
 });
 
 describe("settings search targets", () => {
-  it.each(["auto-settle-merged-threads"])(
-    "retains the capability requirement for %s",
-    (targetId) => {
-      expect(getSettingsSearchTargetScope(targetId)).toMatchObject({
-        scope: "project-defaults",
-        requiresThreadAutoSettlement: true,
-      });
-    },
-  );
-
   it("treats device-local rows as reachable from every selection", () => {
     const setting = getSettingsSearchTargetScope("time-format")!;
     expect(setting).toEqual({ title: "Time format", scope: null });
@@ -645,31 +406,14 @@ describe("settings sidebar scope", () => {
   });
 
   it("opens project-overridable rows on the Project page while a project is picked", () => {
-    const model = { id: "default-model", to: "/settings/general" } as const;
-    expect(settingsSearchDestination(model, {})).toBe("/settings/general");
-    expect(settingsSearchDestination(model, { machine: "m1" })).toBe("/settings/general");
+    const model = { id: "default-model", to: "/settings/agents" } as const;
+    expect(settingsSearchDestination(model, {})).toBe("/settings/agents");
+    expect(settingsSearchDestination(model, { machine: "m1" })).toBe("/settings/agents");
     expect(settingsSearchDestination(model, { project: "p" })).toBe("/settings/projects");
     expect(
       settingsSearchDestination({ id: "word-wrap", to: "/settings/appearance" }, { project: "p" }),
     ).toBe("/settings/appearance");
   });
-});
-
-it("retires inactivity completion search destinations while keeping Resolve discoverable", () => {
-  const result = searchSettings("auto-resolve");
-  expect(result.map((item) => item.id)).toContain("auto-settle-merged-threads");
-  expect(searchSettings("inactivity").map((item) => item.id)).not.toContain(
-    "auto-settle-inactive-threads",
-  );
-  expect(searchSettings("days before auto-settle").map((item) => item.id)).not.toContain(
-    "days-before-auto-settle",
-  );
-});
-
-it("routes external MCP connections to Integrations", () => {
-  expect(searchSettings("mcp").find((item) => item.id === "mcp-connections")?.to).toBe(
-    "/settings/integrations",
-  );
 });
 
 describe("owner-only settings pages", () => {

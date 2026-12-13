@@ -5,11 +5,7 @@ import { useEnvironments } from "../../state/environments";
 import { useProjects } from "../../state/entities";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { logicalCoordinator } from "../../studio/projectDomain";
-import {
-  linkMemberOf,
-  projectLink,
-  replicaMembers,
-} from "../../studio/projectLink";
+import { linkMemberOf, projectLink, replicaMembers } from "../../studio/projectLink";
 import { membersSyncRequests } from "../../studio/linkedMembersSync";
 import { drivenPairs } from "../../studio/serverLinkedSync";
 import { useLinkMachines } from "./useLinkMachines";

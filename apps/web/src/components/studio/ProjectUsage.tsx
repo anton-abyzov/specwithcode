@@ -286,9 +286,9 @@ export function ProjectUsage({
         </button>
       </div>
       <p className="project-muted">
-        Tokens recorded by this project&apos;s SpecWithCode threads, plus CLI sessions (Claude Code,
-        Codex, Copilot, Grok) run in its folder. Token usage and equivalent API cost are separate
-        from subscription limits or money paid.
+        Tokens recorded by this project&apos;s Persi threads, plus CLI sessions (Claude Code, Codex,
+        Copilot, Grok) run in its folder. Token usage and equivalent API cost are separate from
+        subscription limits or money paid.
       </p>
       {query.error && <p role="alert">{query.error}</p>}
       {!data ? (
@@ -556,8 +556,8 @@ export function ProjectUsage({
               </div>
               {threadRows.length === 0 ? (
                 <p className="project-muted">
-                  No SpecWithCode threads in this project yet. Start one from the coordinator to
-                  record its turns here.
+                  No Persi threads in this project yet. Start one from the coordinator to record its
+                  turns here.
                 </p>
               ) : null}
               <div className="project-table-scroll" hidden={visibleThreads.length === 0}>

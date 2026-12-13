@@ -13,17 +13,47 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as NodeOS from "node:os";
 
+import {
+  takeLoginShellPathPrefetch,
+  type LoginShellPathOutcome,
+} from "./loginShellPathPrefetch.ts";
+
 function logPathHydrationWarning(message: string, error?: unknown): void {
   process.stderr.write(
     `[server] ${message} ${error instanceof Error ? error.message : (error ?? "")}\n`,
   );
 }
 
-function hydratePosixPath(env: NodeJS.ProcessEnv, platform: NodeJS.Platform): void {
+/** What the prefetch started with the process learned from one login shell. */
+export interface PrefetchedLoginShellPath {
+  readonly shell: string;
+  readonly outcome: LoginShellPathOutcome;
+}
+
+export function hydratePosixPath(
+  env: NodeJS.ProcessEnv,
+  platform: NodeJS.Platform,
+  prefetched?: PrefetchedLoginShellPath,
+  readPath: (shell: string) => string | undefined = readPathFromLoginShell,
+): void {
   let shellPath: string | undefined;
   for (const shell of listLoginShellCandidates(platform, env.SHELL)) {
+    // The prefetch already ran this shell: take its answer and never run it a
+    // second time, so a shell that timed out costs one wait, not two.
+    if (prefetched?.shell === shell) {
+      if (prefetched.outcome.status === "failed") {
+        logPathHydrationWarning(
+          `Failed to read PATH from login shell ${shell}.`,
+          prefetched.outcome.error,
+        );
+      } else {
+        shellPath = prefetched.outcome.path;
+      }
+      if (shellPath) break;
+      continue;
+    }
     try {
-      shellPath = readPathFromLoginShell(shell);
+      shellPath = readPath(shell);
     } catch (error) {
       logPathHydrationWarning(`Failed to read PATH from login shell ${shell}.`, error);
     }
@@ -90,7 +120,13 @@ export const fixPath = Effect.fn("fixPath")(function* (): Effect.fn.Return<
       }),
     ),
   );
-  yield* Effect.sync(() => hydratePosixPath(env, platform)).pipe(
+  const prefetch = takeLoginShellPathPrefetch();
+  // Waited for only when it asked the shell this read would ask first.
+  const prefetched =
+    prefetch === undefined || listLoginShellCandidates(platform, env.SHELL)[0] !== prefetch.shell
+      ? undefined
+      : { shell: prefetch.shell, outcome: yield* Effect.promise(() => prefetch.outcome) };
+  yield* Effect.sync(() => hydratePosixPath(env, platform, prefetched)).pipe(
     Effect.catchDefect((defect) =>
       Effect.sync(() => {
         logPathHydrationWarning("Failed to hydrate PATH from the user environment.", defect);

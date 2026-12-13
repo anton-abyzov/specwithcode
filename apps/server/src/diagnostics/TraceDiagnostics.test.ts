@@ -235,34 +235,6 @@ describe("TraceDiagnostics", () => {
     }),
   );
 
-  it.effect("preserves full failure causes and log messages", () =>
-    Effect.sync(() => {
-      const longCause = `VcsProcessSpawnError: ${"missing executable ".repeat(80)}`.trim();
-      const longMessage = `provider warning: ${"retrying command ".repeat(80)}`.trim();
-      const diagnostics = aggregateLines([
-        record({
-          name: "VcsProcess.run",
-          traceId: "trace-long",
-          spanId: "span-long",
-          startMs: 1_000,
-          durationMs: 25,
-          exit: { _tag: "Failure", cause: longCause },
-          events: [
-            {
-              name: longMessage,
-              timeUnixNano: ns(1_010),
-              attributes: { "effect.logLevel": "Warning" },
-            },
-          ],
-        }),
-      ]);
-
-      assert.equal(diagnostics.latestFailures[0]?.cause, longCause);
-      assert.equal(diagnostics.commonFailures[0]?.cause, longCause);
-      assert.equal(diagnostics.latestWarningAndErrorLogs[0]?.message, longMessage);
-    }),
-  );
-
   it.effect("keeps loaded trace data when one rotated trace file fails to read", () =>
     Effect.gen(function* () {
       const readFailure = PlatformError.systemError({

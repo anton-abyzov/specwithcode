@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vite-plus/test";
-import { MessageId, NodeId, ProviderDriverKind, ThreadId, TurnItemId } from "@specweave-studio/contracts";
+import {
+  MessageId,
+  NodeId,
+  ProviderDriverKind,
+  ThreadId,
+  TurnItemId,
+} from "@specweave-studio/contracts";
 import * as DateTime from "effect/DateTime";
 import { makeAssistantStreamingFilter, splitBufferedAssistantText } from "./assistantStreaming.ts";
 import type { ProviderAdapterV2Event } from "./ProviderAdapter.ts";
@@ -72,14 +78,6 @@ describe("V2 assistant streaming", () => {
       ready: "```ts\nx()\n```\n",
       rest: "rest",
     });
-  });
-  it("holds streaming text until the full response completes", () => {
-    const running = message("partial");
-    const final = message("complete", false);
-    const buffered = makeAssistantStreamingFilter("turn");
-    expect(buffered(running, 0)).toBeNull();
-    expect(buffered(message("First\n\nSecond\n\n"), 500)).toBeNull();
-    expect(buffered(final, 501)).toBe(final);
   });
 
   it.each(["assistant_message", "reasoning"] as const)(

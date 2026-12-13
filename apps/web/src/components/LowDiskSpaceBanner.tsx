@@ -3,11 +3,12 @@ import { useNavigate } from "@tanstack/react-router";
 import { HardDriveIcon, XIcon } from "lucide-react";
 import { memo, useCallback, useEffect, useMemo, useState } from "react";
 
-import { formatStorageFreeSpace } from "@specweave-studio/contracts";
+import { formatStorageFreeSpace, type EnvironmentId } from "@specweave-studio/contracts";
 
 import { APP_BASE_NAME } from "../branding";
 import { isElectron } from "../env";
 import { useCleanOldAppVersions } from "../lib/oldAppVersions";
+import { storageReclaimLink } from "../lib/storageReclaim";
 import { useEnvironments, usePrimaryEnvironmentId } from "../state/environments";
 import { environmentStorageStatusesAtom } from "../state/server";
 import {
@@ -113,7 +114,7 @@ export const LowDiskSpaceNoticeCard = memo(function LowDiskSpaceNoticeCard({
  * The app shell's one place for a full disk: a single notice per machine
  * that is actually running low (see resolveLowDiskSpaceNotices), instead of
  * every thread and chat reporting its own timeout. Folder size alone shows
- * only in Settings > Storage.
+ * only in Settings > Machines > Storage.
  */
 export function LowDiskSpaceBanner() {
   const statuses = useAtomValue(environmentStorageStatusesAtom);
@@ -122,9 +123,13 @@ export function LowDiskSpaceBanner() {
   const [dismissed, setDismissed] = useState(readDismissed);
   const navigate = useNavigate();
   const oldAppVersions = useCleanOldAppVersions();
-  const reviewStorage = useCallback(() => {
-    void navigate({ to: "/settings/storage" });
-  }, [navigate]);
+  // Opens the Reclaim view of the machine the notice is about.
+  const reviewStorage = useCallback(
+    (environmentId: EnvironmentId) => {
+      void navigate(storageReclaimLink(environmentId));
+    },
+    [navigate],
+  );
 
   // Another window dismissed a notice, or forgot dismissals.
   useEffect(() => {
@@ -174,7 +179,7 @@ export function LowDiskSpaceBanner() {
           key={notice.key}
           notice={notice}
           onDismiss={() => dismiss(notice.key)}
-          onReviewStorage={reviewStorage}
+          onReviewStorage={() => reviewStorage(notice.environmentId)}
           onCleanOldAppVersions={() => void oldAppVersions.clean(notice.environmentId)}
           cleaning={oldAppVersions.isPending(notice.environmentId)}
         />

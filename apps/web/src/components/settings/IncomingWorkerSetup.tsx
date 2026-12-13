@@ -129,7 +129,7 @@ export function accountMachinesToOffer<
   return input.discovered.filter((record) => !skip.has(record.environmentId));
 }
 
-/** The join line could not be made because this machine is not linked to SpecWithCode Connect. */
+/** The join line could not be made because this machine is not linked to Persi Connect. */
 function isConnectOffHere(failure: unknown): boolean {
   return (
     typeof failure === "object" &&
@@ -139,7 +139,7 @@ function isConnectOffHere(failure: unknown): boolean {
 }
 
 function connectOffHereMessage(hereLabel: string, coordinatorLabel: string): string {
-  return `SpecWithCode Connect is off on ${hereLabel}, so ${coordinatorLabel} has no address to reach it. On ${hereLabel}, turn on the SpecWithCode Connect switch in Settings > Machines, then choose Allow again.`;
+  return `Persi Connect is off on ${hereLabel}, so ${coordinatorLabel} has no address to reach it. On ${hereLabel}, turn on the Persi Connect switch in Settings > Machines, then choose Allow again.`;
 }
 
 /** `failure`, or the switch that fixes it when this machine has no Connect address to hand over. */
@@ -222,7 +222,7 @@ export interface IncomingWorkerAllowInput {
   coordinatorFleetId?: string | undefined;
   /**
    * The coordinator takes this machine's line from a sign-in through its own
-   * SpecWithCode Connect account (`fleetAccountJoinWorkers`). With neither a
+   * Persi Connect account (`fleetAccountJoinWorkers`). With neither a
    * sign-in that manages access there nor a fleet line, this app hands the
    * line over through its Connect sign-in.
    */
@@ -242,6 +242,8 @@ export interface IncomingWorkerAllowInput {
     expiresAt: string | null;
     renewable: boolean;
   }) => void;
+  /** Told the same message the step shows under its button, for a caller that also says it elsewhere. */
+  onFailed?: ((message: string) => void) | undefined;
 }
 
 /**
@@ -262,6 +264,7 @@ export function useIncomingWorkerAllow({
   onAccessChange,
   onPendingChange,
   onGranted,
+  onFailed,
 }: IncomingWorkerAllowInput) {
   const tx = useTx();
   const manageHere = useEnvironmentScope(here, AuthAccessWriteScope);
@@ -281,13 +284,13 @@ export function useIncomingWorkerAllow({
   const [error, setError] = useState<string | null>(null);
   // Without a sign-in there, this machine's server asks the coordinator itself.
   const fromHere = !manageThere && coordinatorFleetId !== undefined;
-  // With neither, the two machines' shared SpecWithCode Connect account carries the line.
+  // With neither, the two machines' shared Persi Connect account carries the line.
   const accountRoute = accountJoin === true && operateThere;
   const throughAccount = !manageThere && coordinatorFleetId === undefined && accountRoute;
   const unavailable = !isElectron
     ? tx("Open the installed desktop app to set this up.")
     : !connected && approvalCode !== undefined
-      ? tx("Open SpecWithCode on {machine} and type this code:", { machine: coordinatorLabel })
+      ? tx("Open Persi on {machine} and type this code:", { machine: coordinatorLabel })
       : !connected
         ? tx("Connect to {coordinatorLabel} first.", { coordinatorLabel })
         : !manageHere
@@ -359,11 +362,12 @@ export function useIncomingWorkerAllow({
         renewable: result.workers.renewable,
       });
     } catch (failure) {
-      setError(
+      const message =
         failure instanceof Error
           ? failure.message
-          : "Could not allow this machine. Refresh and retry.",
-      );
+          : "Could not allow this machine. Refresh and retry.";
+      setError(message);
+      onFailed?.(message);
     } finally {
       setPending(false);
     }

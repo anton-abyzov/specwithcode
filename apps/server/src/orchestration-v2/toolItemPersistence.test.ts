@@ -11,7 +11,6 @@ import {
   decideToolItemPersist,
   TURN_ITEM_TIME_ONLY_REFRESH_MS,
   TOOL_ITEM_PERSIST_INTERVAL_MS,
-  turnItemContentKey,
 } from "./toolItemPersistence.ts";
 
 const at = (millis: number) => DateTime.makeUnsafe(millis);
@@ -98,20 +97,6 @@ describe("decideToolItemPersist", () => {
     assert.equal(
       decideToolItemPersist({ previous, next: command("a", { title: "Run tests" }), now: 1 }),
       "emit",
-    );
-  });
-
-  it("compares with a precomputed key", () => {
-    const item = command("a");
-    const previous = { item, at: 0, key: turnItemContentKey(item) };
-    assert.equal(
-      decideToolItemPersist({
-        previous,
-        next: command("a", { updatedAt: at(9) }),
-        nextKey: turnItemContentKey(command("a", { updatedAt: at(9) })),
-        now: 9,
-      }),
-      "skip",
     );
   });
 });

@@ -131,20 +131,24 @@ export function mergeClaudeWorkflowSettings(
 /**
  * What reaches Claude Code for ultracode: Disabled always wins (the CLI needs
  * workflows for it), then the thread's toggle, then the launch alias or mode.
+ * Automatic turns it on only for a model that offers Ultracode; unknown
+ * (`offersUltracode` undefined) keeps the mode's answer.
  */
 export function resolveClaudeUltracode(
   mode: ClaudeWorkflowMode | undefined,
   toggle: boolean | undefined,
   launchUltracode = false,
+  offersUltracode?: boolean,
 ): boolean {
   const effective = mode ?? "on-request";
-  return effective !== "disabled" && (toggle ?? (launchUltracode || effective === "automatic"));
+  const automatic = effective === "automatic" && offersUltracode !== false;
+  return effective !== "disabled" && (toggle ?? (launchUltracode || automatic));
 }
 
 /**
  * Tools that publish a document to a provider's site instead of the project:
  * Claude Code's native Artifact tool and the write tools of the claude.ai Docs
- * connector. A SpecWithCode report is a file in the project that opens in the
+ * connector. A Persi report is a file in the project that opens in the
  * app's viewer for every provider and machine; a claude.ai page opens only for
  * the account that made it. Exact names, so the connector's read tools (read,
  * query, export, guide) stay available to import a document another tool made.
@@ -185,6 +189,8 @@ export function compileClaudeWorkflowPolicy(input: {
   readonly coordinator?: boolean | undefined;
   /** The thread's Ultracode toggle; unset follows the mode. */
   readonly ultracode?: boolean | undefined;
+  /** Whether the model offers Ultracode; false keeps Automatic from turning it on. */
+  readonly offersUltracode?: boolean | undefined;
   readonly agentInstructions?: string | undefined;
   readonly responseStyle?: ResponseStyle | undefined;
   /**
@@ -242,7 +248,12 @@ export function compileClaudeWorkflowPolicy(input: {
   const openModelEnv = openModelSettingsEnvironment(input.environment);
   const settings = {
     enableWorkflows: mode !== "disabled",
-    ultracode: resolveClaudeUltracode(mode, input.ultracode, launchUltracode),
+    ultracode: resolveClaudeUltracode(
+      mode,
+      input.ultracode,
+      launchUltracode,
+      input.offersUltracode,
+    ),
     ...(openModelEnv === undefined ? {} : { env: openModelEnv }),
   } satisfies ClaudeSdkSettings;
   const environment = { ...input.environment };

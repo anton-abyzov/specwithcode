@@ -26,6 +26,7 @@ import * as Path from "effect/Path";
 import type * as Scope from "effect/Scope";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerConfig from "./config.ts";
 import * as GitManager from "./git/GitManager.ts";
@@ -41,6 +42,7 @@ import {
   makeWorktreeCleanupSweep,
   WorktreeSweepProcessCwds,
   type WorktreeSweepMode,
+  type WorktreeSweepOptions,
 } from "./worktreeCleanupSweep.ts";
 
 export const NOW_MS = Date.parse("2026-06-10T12:00:00.000Z");
@@ -366,11 +368,11 @@ export const sweepFixture = Effect.gen(function* () {
       },
     );
   /** One sweep from a new instance, as each test needs it. */
-  const sweep = (mode: WorktreeSweepMode) =>
+  const sweep = (mode: WorktreeSweepMode, options: WorktreeSweepOptions = {}) =>
     withSweepServices(
       Effect.gen(function* () {
         const run = yield* makeWorktreeCleanupSweep({ liveTerminals: () => hooks.terminals });
-        return yield* run(mode, hooks.settings, yield* Clock.currentTimeMillis);
+        return yield* run(mode, hooks.settings, yield* Clock.currentTimeMillis, options);
       }),
     );
   /** One instance for several sweeps, as the service keeps it. */
@@ -420,4 +422,10 @@ export const sweepFixture = Effect.gen(function* () {
 export const sweepTest = <A, E>(
   name: string,
   test: () => Effect.Effect<A, E, Layer.Success<typeof testLayer> | Scope.Scope>,
-) => it.effect(name, () => test().pipe(Effect.provide(testLayer)));
+) =>
+  it.effect(name, () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(NOW_MS);
+      return yield* test();
+    }).pipe(Effect.provide(testLayer)),
+  );

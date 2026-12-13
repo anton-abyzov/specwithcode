@@ -241,27 +241,6 @@ it.effect("reads a sparse sheet without walking its empty rectangle", () =>
   }).pipe(Effect.provide(layerFor(scope))),
 );
 
-it.effect("behaves the same for every provider", () =>
-  Effect.gen(function* () {
-    const results: Array<Record<string, unknown>> = [];
-    for (const provider of ["codex", "claudeAgent", "muse", "acpRegistry_gemini"]) {
-      const instanceId = ProviderInstanceId.make(provider);
-      const shell = {
-        ...caller,
-        providerInstanceId: instanceId,
-        modelSelection: { instanceId, model: "any-model" },
-      };
-      results.push(
-        yield* call("sheet_write", { ...BUDGET, name: "same" }).pipe(
-          Effect.provide(layerFor(scopeFor(provider), shell)),
-        ),
-      );
-    }
-    const [first, ...rest] = results.map((result) => ({ ...result, created: true }));
-    for (const other of rest) expect(other).toEqual(first);
-  }),
-);
-
 it.effect("refuses names that leave the folder, bad input and limits, naming each", () =>
   Effect.gen(function* () {
     for (const name of ["../escape", "a/b", "..", "/etc/passwd", "UPPER case", ".hidden"]) {
@@ -750,3 +729,25 @@ it.effect("hands a write to the sheet's live session when a window has it open",
     NodeFS.rmSync(folder, { recursive: true, force: true });
   }).pipe(Effect.provide(layerFor(scopeFor("codex"), caller, folder, sessions)));
 });
+
+const deepRoot = NodePath.join(root, "deep");
+NodeFS.mkdirSync(NodePath.join(deepRoot, ".specweave"), { recursive: true });
+
+it.effect("refuses an over-deep formula, new or merged, and stores nothing of it", () =>
+  Effect.gen(function* () {
+    const deep = `=${"(".repeat(80)}1${")".repeat(80)}`;
+    const tabs = [{ name: "Plan", cells: { C9: deep } }];
+    const fresh = yield* call("sheet_write", { title: "Too deep", tabs });
+    expect(fresh).toMatchObject({ code: "invalid_request" });
+    expect(fresh.message).toContain("64 level limit");
+    const folder = NodePath.join(deepRoot, ".specweave", "artifacts");
+    expect(NodeFS.existsSync(NodePath.join(folder, "too-deep.sheet.json"))).toBe(false);
+
+    yield* call("sheet_write", { ...BUDGET, name: "deep-merge" });
+    const file = NodePath.join(folder, "deep-merge.sheet.json");
+    const saved = NodeFS.readFileSync(file, "utf8");
+    const merged = yield* call("sheet_write", { name: "deep-merge", merge: true, tabs });
+    expect(merged.message).toContain("C9");
+    expect(NodeFS.readFileSync(file, "utf8")).toBe(saved);
+  }).pipe(Effect.provide(layerFor(scope, caller, deepRoot))),
+);

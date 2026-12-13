@@ -99,6 +99,34 @@ describe("ServerBrowserContexts", () => {
     for (const context of browser.contexts) expect(context.close).toHaveBeenCalled();
   });
 
+  it("launches every browser through the egress guard and launches none without it", async () => {
+    const browser = makeBrowser();
+    launches.launch.mockResolvedValue(browser as unknown as Browser);
+    launches.persistent.mockResolvedValue(makeContext() as unknown as BrowserContext);
+    const egressProxy = {
+      port: vi
+        .fn<() => Promise<number>>()
+        .mockRejectedValueOnce(new Error("listen failed"))
+        .mockResolvedValue(4321),
+      close: vi.fn(async () => {}),
+    };
+    const pool = new ServerBrowserContexts({ ...options(), egressProxy });
+    await expect(pool.contextFor("default", "agent")).rejects.toThrow("listen failed");
+    expect(launches.launch).not.toHaveBeenCalled();
+    await pool.contextFor("default", "agent");
+    await pool.contextFor("work/team");
+    const guarded = expect.objectContaining({
+      args: expect.arrayContaining([
+        "--proxy-server=socks5://127.0.0.1:4321",
+        expect.stringMatching(/^--proxy-bypass-list=<-loopback>,/),
+      ]),
+    });
+    expect(launches.launch).toHaveBeenCalledExactlyOnceWith(guarded);
+    expect(launches.persistent).toHaveBeenCalledExactlyOnceWith(workTeamProfile, guarded);
+    await pool.close();
+    expect(egressProxy.close).toHaveBeenCalledTimes(1);
+  });
+
   it("keeps human profiles persistent without sharing their storage with agents", async () => {
     const human = makeContext();
     const browser = makeBrowser();

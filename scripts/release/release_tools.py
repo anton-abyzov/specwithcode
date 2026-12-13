@@ -264,6 +264,10 @@ def notes(repo, to, release, base=None):
     for subject in subjects:
         if subject.startswith('Prepare SpecWithCode ') or not subject.strip():
             continue
+        # A subject the public notes check would refuse stays out of the draft: a release cut by a
+        # workflow has nobody to edit notes.md, and the commit keeps its own subject in the log.
+        if PUBLIC_UPSTREAM_NAME.search(subject):
+            continue
         lines.append('- ' + re.sub(r'\s*\(#\d+\)$', '', subject.strip()))
     return '\n'.join(lines + [''] + VERIFY_NOTES) + '\n'
 
@@ -273,8 +277,8 @@ def notes(repo, to, release, base=None):
 VERIFY_NOTES = [
     '### Verify your download',
     '',
-    '- macOS: signed with an Apple Developer ID and notarized (`spctl -a -vv /Applications/SpecWithCode.app`).',
-    '- Windows: signed by EasyChamp, Inc. with Azure Trusted Signing (`Get-AuthenticodeSignature .\\SpecWithCode-<version>-x64.exe`).',
+    '- macOS: signed with an Apple Developer ID and notarized (`spctl -a -vv /Applications/Persi.app`).',
+    '- Windows: signed by EasyChamp, Inc. with Azure Trusted Signing (`Get-AuthenticodeSignature .\\Persi-<version>-x64.exe`).',
     '- Linux: each AppImage and .deb has a GPG signature (`.asc`) by `specwithcode-release-key.asc`.',
     '- Every file: SHA-256 in `SHA256SUMS` (macOS, CLI) and `SHA256SUMS-windows-linux` (signed, `.asc`), and a build provenance attestation (`gh attestation verify <file> --repo anton-abyzov/specwithcode`).',
     '',

@@ -1,0 +1,7 @@
+{
+  "name": "project-pulse",
+  "version": "1.0.0",
+  "description": "One row per project: branch, changed files, open pull requests, live sessions and task progress",
+  "main": "./register.js",
+  "permissions": ["threads:read", "git:read", "specweave:read"]
+}

@@ -21,8 +21,13 @@ export function boundProjectContext(value: string, limit: number): string {
   return /[\uD800-\uDBFF]$/.test(cut) ? cut.slice(0, -1) : cut;
 }
 
-/** MEMORY.md keeps at least this much of the context budget, even with long goal and instructions. */
+/** Memory keeps at least this much of the context budget, even with long goal and instructions. */
 export const MEMORY_INDEX_FLOOR = 2_048;
+/** A project sends one of the two: CORE.md's standing rules, or its older MEMORY.md index. */
+export const MEMORY_SECTION_FLOORS: Readonly<Record<string, number>> = {
+  memory_core: MEMORY_INDEX_FLOOR,
+  memory_index: MEMORY_INDEX_FLOOR,
+};
 
 /**
  * Sections keep their priority order, but a later section may reserve a floor
@@ -35,7 +40,7 @@ export function projectContextSnapshot(
    * section changed.
    */
   sections: ReadonlyArray<readonly [string, string] | readonly [string, string, string]>,
-  floors: Readonly<Record<string, number>> = { memory_index: MEMORY_INDEX_FLOOR },
+  floors: Readonly<Record<string, number>> = MEMORY_SECTION_FLOORS,
 ): ProjectContextSnapshot {
   let remaining = PROJECT_CONTEXT_CHARACTER_LIMIT - 1500;
   return sections.map(([name, content, revisionInput], index) => {
@@ -62,7 +67,7 @@ export function projectContextSnapshot(
 }
 
 /** Long sections whose edits usually touch a few lines; a delta sends those lines. */
-const LINE_DIFF_SECTIONS = new Set(["memory_index", "memory_inventory"]);
+const LINE_DIFF_SECTIONS = new Set(["memory_core", "memory_index"]);
 /** A diff is used only when it is at most this share of the section's full text. */
 const LINE_DIFF_MAX_SHARE = 0.6;
 
@@ -74,10 +79,7 @@ function changedSectionText(
   if (!section.value) return previous?.value ? "(empty; previous content removed)" : "(empty)";
   if (previous?.value && LINE_DIFF_SECTIONS.has(section.name)) {
     const diff = projectContextLineDiff(previous.value, section.value);
-    if (diff === "")
-      return section.name === "memory_inventory"
-        ? "(list unchanged; a memory file beyond this list changed: studio_project_memory_list shows every revision)"
-        : section.value;
+    if (diff === "") return section.value;
     if (diff.length <= section.value.length * LINE_DIFF_MAX_SHARE)
       return `(line changes to the previous [${section.name}]; every other line is unchanged)\n${diff}`;
   }

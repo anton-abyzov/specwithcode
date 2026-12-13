@@ -3,13 +3,16 @@ import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
 import {
+  SCREEN_SHARE_ACTION_NAMES,
   SCREEN_SHARE_INPUT_MAX_EVENTS,
   SCREEN_SHARE_INPUT_PER_SECOND,
 } from "@specweave-studio/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  ACTION_CHORD_KEYS,
   CONTROL_KEY_CODES,
+  HelperRescue,
   HeldInput,
   parseHelperLine,
   keysLetGoWithCommand,
@@ -24,6 +27,53 @@ const helperSource = NodeFS.readFileSync(
   "utf8",
 );
 
+const actionsSource = NodeFS.readFileSync(
+  NodePath.join(import.meta.dirname, "../../../../native/screen-control/Actions.swift"),
+  "utf8",
+);
+
+describe("1519 security review: rescue targets until the helper acknowledges", () => {
+  it("knows exactly the shortcut each action presses, as the helper's table lists it", () => {
+    const table = actionsSource.slice(
+      actionsSource.indexOf("func actionChord"),
+      actionsSource.indexOf("func actionApps"),
+    );
+    const swift = Object.fromEntries(
+      [...table.matchAll(/case "([a-z_]+)": return \[([^\]]*)\]/g)].map((match) => [
+        match[1],
+        [...match[2]!.matchAll(/"([A-Za-z0-9]+)"/g)].map((key) => key[1]),
+      ]),
+    );
+    expect(swift).toEqual(ACTION_CHORD_KEYS);
+  });
+
+  it("an up written but not handled is still a target; handled, it is not", () => {
+    const rescue = new HelperRescue();
+    const down = rescue.input([{ t: "key", code: "KeyA", down: true }]);
+    rescue.handled(down);
+    const up = rescue.input([{ t: "key", code: "KeyA", down: false }]);
+    expect(rescue.targets()).toEqual({ keys: ["KeyA"], buttons: [] });
+    rescue.handled(up);
+    expect(rescue.targets()).toEqual({ keys: [], buttons: [] });
+  });
+
+  it("a key-up line the helper's queue dropped (a later line answered first) stays a target", () => {
+    const rescue = new HelperRescue();
+    rescue.handled(rescue.input([{ t: "key", code: "KeyA", down: true }]));
+    rescue.input([{ t: "key", code: "KeyA", down: false }]);
+    rescue.handled(rescue.input([{ t: "key", code: "KeyB", down: true }]));
+    expect(rescue.targets()).toEqual({ keys: ["KeyA", "KeyB"], buttons: [] });
+  });
+
+  it("an answered release clears what it names", () => {
+    const rescue = new HelperRescue();
+    rescue.handled(rescue.input([{ t: "button", button: "left", down: true, x: 1, y: 1 }]));
+    rescue.handled(rescue.input([{ t: "key", code: "ShiftLeft", down: true }]));
+    rescue.handled(rescue.release({ keys: ["ShiftLeft"], buttons: [] }));
+    expect(rescue.targets()).toEqual({ keys: [], buttons: ["left"] });
+  });
+});
+
 describe("screen control rules", () => {
   it("knows exactly the keys the helper can press", () => {
     const table = helperSource.slice(
@@ -34,6 +84,18 @@ describe("screen control rules", () => {
       [...table.matchAll(/"([A-Za-z0-9]+)":\s*0x/g)].map((match) => match[1]),
     );
     expect([...swiftKeys].sort()).toEqual([...CONTROL_KEY_CODES].sort());
+  });
+
+  it("knows exactly the actions the helper runs (AC-50)", () => {
+    const actions = NodeFS.readFileSync(
+      NodePath.join(import.meta.dirname, "../../../../native/screen-control/Actions.swift"),
+      "utf8",
+    );
+    const start = actions.indexOf("let actionNames: Set<String> = [");
+    const table = actions.slice(start, actions.indexOf("]", start));
+    const swiftNames = [...table.matchAll(/"([a-z_]+)"/g)].map((match) => match[1]);
+    expect(start).toBeGreaterThan(-1);
+    expect([...swiftNames].sort()).toEqual([...SCREEN_SHARE_ACTION_NAMES].sort());
   });
 
   it("reads trackpad phases, wheel steps and pinch, and keeps their fractions", () => {
@@ -89,7 +151,9 @@ describe("screen control rules", () => {
       { displayId: "1", events: [{ t: "button", button: "back", down: true, x: 0, y: 0 }] },
       { displayId: "1", events: [{ t: "scroll", dx: 1e9, dy: 0, x: 0, y: 0 }] },
       { displayId: "1", events: [{ t: "key", code: "Power", down: true }] },
-      { displayId: "1", events: [{ t: "text", text: "hello" }] },
+      // 1519 `text`: text is read now, but never with a key code or over its limit.
+      { displayId: "1", events: [{ t: "text", text: "hello", code: "KeyH" }] },
+      { displayId: "1", events: [{ t: "text", text: "x".repeat(21) }] },
       {
         displayId: "1",
         events: Array.from({ length: SCREEN_SHARE_INPUT_MAX_EVENTS + 1 }, () => ({
@@ -168,9 +232,37 @@ describe("screen control rules", () => {
     ]);
     expect(keys([{ t: "key", code: "KeyA", down: true, repeat: false }])).toBeNull();
     expect(keys([{ t: "key", code: "KeyA", down: true, caps: "on" }])).toBeNull();
-    expect(keys([{ t: "key", code: "Fn", down: true }])).toBeNull();
+    expect(keys([{ t: "key", code: "MediaPlayPause", down: true }])).toBeNull();
     // A ping: no events, only word that the viewer is still there.
     expect(keys([])).toEqual({ displayId: "1", events: [] });
+  });
+
+  it("reads keepPressed only on a Command key-up (held_keys)", () => {
+    const keys = (events: ReadonlyArray<unknown>) => parseInputRecord({ displayId: "1", events });
+    expect(
+      keys([
+        { t: "key", code: "MetaLeft", down: false, keepPressed: true },
+        { t: "key", code: "MetaRight", down: false, keepPressed: true },
+        // Anywhere else it means nothing, and nothing is passed on.
+        { t: "key", code: "KeyC", down: false, keepPressed: true },
+        { t: "key", code: "MetaLeft", down: true, keepPressed: true },
+      ])?.events,
+    ).toEqual([
+      { t: "key", code: "MetaLeft", down: false, keepPressed: true },
+      { t: "key", code: "MetaRight", down: false, keepPressed: true },
+      { t: "key", code: "KeyC", down: false },
+      { t: "key", code: "MetaLeft", down: true },
+    ]);
+    expect(keys([{ t: "key", code: "MetaLeft", down: false, keepPressed: false }])).toBeNull();
+    expect(keys([{ t: "key", code: "MetaLeft", down: false, keepPressed: "yes" }])).toBeNull();
+  });
+
+  it("reads Fn (fn) and holds it like a modifier: letting go of Command keeps it", () => {
+    const keys = (events: ReadonlyArray<unknown>) => parseInputRecord({ displayId: "1", events });
+    expect(keys([{ t: "key", code: "Fn", down: true }])?.events).toEqual([
+      { t: "key", code: "Fn", down: true },
+    ]);
+    expect(keysLetGoWithCommand("MetaLeft", ["Fn", "KeyE"])).toEqual(["KeyE"]);
   });
 
   it("lets go of keys pressed with Command when Command is let go (keys2)", () => {

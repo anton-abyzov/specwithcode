@@ -10,7 +10,7 @@
  * Module scripts (`type="module"`), non-allowlisted URLs, and environments
  * without a local bundle are left untouched.
  *
- * SpecWithCode's own libraries are named with the `specwithcode:` scheme
+ * Persi's own libraries are named with the `specwithcode:` scheme
  * (`<script src="specwithcode:three"></script>`) and are always inlined, so a
  * stored page runs offline, in installed apps and as a downloaded file. An
  * unknown name, or a library this build does not carry, is reported so the
@@ -190,7 +190,7 @@ export function joinMotionDeck(dir: string): string {
   return `${parts.join("\n")}\n${fontPart}`;
 }
 
-/** The inline source of a SpecWithCode library: the build's copy first, then the dev checkout. */
+/** The inline source of a Persi library: the build's copy first, then the dev checkout. */
 export function loadSpecWithCodeLibrary(
   name: SpecWithCodeArtifactLibrary,
   staticDir: string | undefined,
@@ -260,9 +260,9 @@ export interface LocalArtifactLibOptions {
 
 export interface ArtifactLibrariesResult {
   readonly html: string;
-  /** `specwithcode:` names that are not SpecWithCode libraries. */
+  /** `specwithcode:` names that are not Persi libraries. */
   readonly unknown: ReadonlyArray<string>;
-  /** SpecWithCode libraries this build could not read. */
+  /** Persi libraries this build could not read. */
   readonly unavailable: ReadonlyArray<SpecWithCodeArtifactLibrary>;
   /** The inlined page would pass `maxPageBytes`; `html` is the page as given. */
   readonly tooLarge: boolean;
@@ -484,7 +484,7 @@ export function inlineArtifactLibraries(
       }
       if (safeSource !== null) {
         rewrittenCount += 1;
-        // Mermaid keeps its own count: a SpecWithCode library before it must not stand in for it.
+        // Mermaid keeps its own count: a Persi library before it must not stand in for it.
         mermaidCount += 1;
         if (mermaidCount > 1) {
           out.push("<!-- mermaid@11 already inlined locally -->");

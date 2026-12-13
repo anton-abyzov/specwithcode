@@ -6,7 +6,7 @@ import { createHash } from "node:crypto";
  * Claude Code (2.1.322 and later) opens every session file with a line
  * `{"type":"session-owner","accountUuid":…,"sessionId":…}`. That names the
  * account of every record in the session at any age, where sign-in spans and
- * limit readings only reach back to when SpecWithCode started watching.
+ * limit readings only reach back to when Persi started watching.
  *
  * The owner is an opaque account id. Which account key it is gets learned two
  * ways: from the `oauthAccount` of the signed-in home (`.claude.json`), when

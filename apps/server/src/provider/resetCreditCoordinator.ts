@@ -19,7 +19,8 @@ import * as Semaphore from "effect/Semaphore";
 
 interface AccountRedemptionState {
   readonly lock: Semaphore.Semaphore;
-  readonly pendingKey: Ref.Ref<string | null>;
+  /** Attempts a timeout left open, by the credit each named ("" for the provider's pick). */
+  readonly pendingKeys: Ref.Ref<ReadonlyMap<string, string>>;
 }
 
 export class ResetCreditCoordinator extends Context.Service<
@@ -30,12 +31,14 @@ export class ResetCreditCoordinator extends Context.Service<
      * The key is cleared when the provider reports an outcome, or when
      * `isSettled` says a failure was a final answer (such as a cooldown).
      * Any other failure (timeout included) keeps it so the next attempt is
-     * the same attempt.
+     * the same attempt, but only when it names the same credit (`target`):
+     * a key is one logical attempt, so another credit gets a new key.
      */
     readonly redeem: <E, R>(
       accountKey: string,
       consume: (idempotencyKey: string) => Effect.Effect<ProviderConsumeResetCreditOutcome, E, R>,
       isSettled?: (error: E) => boolean,
+      target?: string,
     ) => Effect.Effect<ProviderConsumeResetCreditOutcome, E | PlatformError.PlatformError, R>;
   }
 >()("specweave-studio/provider/resetCreditCoordinator") {}
@@ -52,7 +55,7 @@ export const make = Effect.gen(function* () {
     if (existing) return existing;
     const candidate = {
       lock: yield* Semaphore.make(1),
-      pendingKey: yield* Ref.make<string | null>(null),
+      pendingKeys: yield* Ref.make<ReadonlyMap<string, string>>(new Map()),
     };
     return yield* Ref.modify(statesRef, (states) => {
       const current = states.get(accountKey);
@@ -63,20 +66,28 @@ export const make = Effect.gen(function* () {
     });
   });
 
-  const redeem: ResetCreditCoordinator["Service"]["redeem"] = (accountKey, consume, isSettled) =>
+  const redeem: ResetCreditCoordinator["Service"]["redeem"] = (
+    accountKey,
+    consume,
+    isSettled,
+    target = "",
+  ) =>
     Effect.gen(function* () {
       const state = yield* stateFor(accountKey);
       return yield* state.lock.withPermits(1)(
         Effect.gen(function* () {
-          const existing = yield* Ref.get(state.pendingKey);
-          const idempotencyKey = existing ?? (yield* crypto.randomUUIDv4);
-          yield* Ref.set(state.pendingKey, idempotencyKey);
+          const clear = Ref.update(state.pendingKeys, (keys) => {
+            const next = new Map(keys);
+            next.delete(target);
+            return next;
+          });
+          const idempotencyKey =
+            (yield* Ref.get(state.pendingKeys)).get(target) ?? (yield* crypto.randomUUIDv4);
+          yield* Ref.update(state.pendingKeys, (keys) => new Map(keys).set(target, idempotencyKey));
           const outcome = yield* consume(idempotencyKey).pipe(
-            Effect.tapError((error) =>
-              isSettled?.(error) ? Ref.set(state.pendingKey, null) : Effect.void,
-            ),
+            Effect.tapError((error) => (isSettled?.(error) ? clear : Effect.void)),
           );
-          yield* Ref.set(state.pendingKey, null);
+          yield* clear;
           return outcome;
         }),
       );

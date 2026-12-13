@@ -5,8 +5,6 @@ import { renderRich } from "../../i18n/rich";
 import { useTx } from "../../i18n";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 
-import { Radio as RadioPrimitive } from "@base-ui/react/radio";
-import { CheckIcon } from "lucide-react";
 import { useMemo, useState } from "react";
 import { squashAtomCommandFailure } from "@specweave-studio/client-runtime/state/runtime";
 import {
@@ -32,9 +30,7 @@ import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
 import { Button, InlineButton } from "../ui/button";
 import { ChatGptConnectionButton } from "./ChatGptConnectionButton";
 import { Dialog } from "../ui/dialog";
-import { Badge } from "../ui/badge";
 import { Input } from "../ui/input";
-import { RadioGroup } from "../ui/radio-group";
 import { toastManager } from "../ui/toast";
 import { DRIVER_OPTION_BY_VALUE, DRIVER_OPTIONS } from "./providerDriverMeta";
 import { ProviderAccentColorPicker } from "./ProviderAccentColorPicker";
@@ -63,6 +59,8 @@ import { ProviderWizardAuthenticationStep } from "./ProviderWizardAuthentication
 import { resolveOfficialAcpRegistryIconUrl } from "./AcpRegistryIcon";
 import { AddManagedCodexAccountDialog } from "./CodexSetupSection";
 import { AddClaudeAccountDialog } from "./AddClaudeAccountDialog";
+import { ProviderDirectory } from "./ProviderDirectory";
+import type { OpenModelPresetId } from "@specweave-studio/shared/openModelPresets";
 import { AddOpenModelDialog } from "./AddOpenModelDialog";
 import { ClaudeAI } from "../Icons";
 import { ProviderEnvironmentSection } from "./ProviderInstanceCard";
@@ -89,6 +87,9 @@ function deriveInstanceId(driver: ProviderDriverKind, label: string): string {
 }
 
 const INSTANCE_ID_PATTERN = /^[a-zA-Z][a-zA-Z0-9_-]*$/;
+function hasConnectionChoice(driver: ProviderDriverKind) {
+  return ["codex", "claudeAgent", "grok", "acpRegistry"].includes(driver);
+}
 const DEFAULT_DRIVER_KIND = ProviderDriverKind.make("codex");
 const ACP_REGISTRY_DRIVER_KIND = ProviderDriverKind.make("acpRegistry");
 const DEFAULT_DRIVER_OPTION = DRIVER_OPTIONS[0]!;
@@ -131,7 +132,9 @@ export function AddProviderInstanceDialog({
   const [wizardStep, setWizardStep] = useState(0);
   const [addingChatGptAccount, setAddingChatGptAccount] = useState(false);
   const [addingClaudeAccount, setAddingClaudeAccount] = useState(false);
-  const [addingOpenModel, setAddingOpenModel] = useState(false);
+  const [addingOpenModel, setAddingOpenModel] = useState<OpenModelPresetId | null>(null);
+  const [query, setQuery] = useState("");
+  const [showDirectory, setShowDirectory] = useState(true);
   const [driver, setDriver] = useState<ProviderDriverKind>(DEFAULT_DRIVER_KIND);
   const [identityByDriver, setIdentityByDriver] = useState<Record<string, ProviderIdentityDraft>>(
     {},
@@ -193,6 +196,8 @@ export function AddProviderInstanceDialog({
   const instanceIdError = validateInstanceId(instanceId, existingIds);
   const showInstanceIdError = hasAttemptedSubmit && instanceIdError !== null;
   const identityStep = 1;
+  const skipConfig = driver === "cursor" && driverSettingsFields.length === 0;
+  const setupSteps = skipConfig ? ADD_PROVIDER_WIZARD_STEPS.slice(0, 2) : ADD_PROVIDER_WIZARD_STEPS;
   const previewLabel = label.trim() || `${driverOption.label} Workspace`;
 
   const configDraft = configByDriver[driver] ?? EMPTY_CONFIG_DRAFT;
@@ -241,6 +246,7 @@ export function AddProviderInstanceDialog({
       void handleSave();
       return;
     }
+    if (navigation.step === 0 && !hasConnectionChoice(driver)) setShowDirectory(true);
     setWizardStep(navigation.step);
   };
 
@@ -256,7 +262,7 @@ export function AddProviderInstanceDialog({
               instanceIdError,
               selectionError: acpSelectionError,
             })
-        : resolveWizardNavigation(wizardStep, requestedStep, ADD_PROVIDER_WIZARD_STEPS.length, {
+        : resolveWizardNavigation(wizardStep, requestedStep, setupSteps.length, {
             instanceIdError,
           }),
     );
@@ -399,7 +405,7 @@ export function AddProviderInstanceDialog({
     }
     toastManager.add({
       type: "success",
-      title: "Provider instance added",
+      title: driver === "cursor" ? tx("Cursor added") : "Provider instance added",
       description: `${driverOption.label} instance '${instanceId}' was added.`,
     });
     onOpenChange(false);
@@ -418,6 +424,8 @@ export function AddProviderInstanceDialog({
   if (addingOpenModel) {
     return (
       <AddOpenModelDialog
+        initialPresetId={addingOpenModel}
+        onBack={() => setAddingOpenModel(null)}
         open={open}
         environmentId={environmentId}
         onOpenChange={(next) => {
@@ -437,11 +445,45 @@ export function AddProviderInstanceDialog({
     );
   }
 
+  if (showDirectory) {
+    return (
+      <Dialog open={open} onOpenChange={onOpenChange}>
+        <WizardPopup size="wide">
+          <WizardHeader
+            title={tx("Add provider")}
+            description={renderRich(tx("Choose a provider for {environmentLabel}."), {
+              environmentLabel,
+            })}
+          />
+          <ProviderDirectory
+            query={query}
+            onQuery={setQuery}
+            onPreset={setAddingOpenModel}
+            onDriver={(picked) => {
+              setDriver(picked);
+              setSelectedAcp(null);
+              setIsAdditionalCopilotAccount(false);
+              setIsManualAcpConfiguration(false);
+              setHasAttemptedSubmit(false);
+              setShowDirectory(false);
+              setWizardStep(hasConnectionChoice(picked) ? 0 : 1);
+            }}
+          />
+          <WizardFooter>
+            <Button size="sm" variant="outline" onClick={() => onOpenChange(false)}>
+              {tx("Cancel")}
+            </Button>
+          </WizardFooter>
+        </WizardPopup>
+      </Dialog>
+    );
+  }
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <WizardPopup size="wide">
         <WizardHeader
-          title={tx("Add provider")}
+          title={driver === "cursor" ? tx("Add Cursor") : driverOption.label}
           description={
             <>
               {renderRich(tx("Add an account or configure a provider on {environmentLabel}."), {
@@ -466,6 +508,7 @@ export function AddProviderInstanceDialog({
               currentStep={wizardStep}
               summaries={wizardStepSummaries}
               instanceIdError={instanceIdError}
+              steps={setupSteps}
               disabled={isSaving || isPreparingRegistryAgent}
               onNavigation={applyWizardNavigation}
             />
@@ -485,82 +528,31 @@ export function AddProviderInstanceDialog({
               className={cn(isAcpRegistry && wizardStep === identityStep && "min-h-72")}
               holdHeight={wizardStep === 0 && !isManualAcpConfiguration && isRegistryLoading}
             >
-              <div className={cn("grid gap-2", wizardStep !== 0 && "hidden")}>
-                <div id="add-instance-driver-label" className="text-sm font-medium text-foreground">
-                  {tx("Built-in providers")}
-                </div>
-                <RadioGroup
-                  disabled={isPreparingRegistryAgent}
-                  value={driver}
-                  onValueChange={(value) => {
-                    setDriver(ProviderDriverKind.make(value));
-                    setIsManualAcpConfiguration(false);
-                    setHasAttemptedSubmit(false);
-                  }}
-                  aria-labelledby="add-instance-driver-label"
-                  className="grid grid-cols-1 sm:grid-cols-2"
-                >
-                  {DRIVER_OPTIONS.filter((option) => option.value !== ACP_REGISTRY_DRIVER_KIND).map(
-                    (option) => {
-                      return (
-                        <RadioPrimitive.Root
-                          key={option.value}
-                          value={option.value}
-                          className="relative flex cursor-pointer items-center gap-3 rounded-lg bg-card px-3 py-3 text-left text-muted-foreground outline-none ring-1 ring-black/5 hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring data-checked:bg-primary/8 data-checked:text-foreground data-checked:ring-2 data-checked:ring-primary data-checked:hover:bg-primary/8 dark:bg-white/3 dark:ring-white/5 dark:hover:bg-white/5 dark:data-checked:bg-primary/15 dark:data-checked:ring-primary dark:data-checked:hover:bg-primary/15"
-                        >
-                          <ProviderInstanceIcon
-                            driverKind={option.value}
-                            displayName={option.label}
-                            iconClassName="size-4"
-                          />
-                          <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">
-                            {option.label}
-                          </span>
-                          <RadioPrimitive.Indicator
-                            className="grid size-5 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground"
-                            aria-hidden
-                          >
-                            <CheckIcon className="size-3.5 shrink-0" />
-                          </RadioPrimitive.Indicator>
-                          {option.badgeLabel ? (
-                            <Badge variant="warning" size="sm">
-                              {option.badgeLabel}
-                            </Badge>
-                          ) : null}
-                        </RadioPrimitive.Root>
-                      );
-                    },
+              {driver === "cursor" && (
+                <p className="text-sm text-muted-foreground">
+                  {tx(
+                    "After adding Cursor, sign in or enter your Cursor API key in Providers. Choose this account in the chat model picker. Usage reporting is optional.",
                   )}
-                </RadioGroup>
-                {driver === "grok" ? (
-                  <p className="text-xs text-muted-foreground">
-                    {renderRich(
-                      tx(
-                        "Grok runs the grok CLI already on {environmentLabel}. No CLI there? Add Grok Build below instead; it installs Grok as its own registry agent.",
-                      ),
-                      { environmentLabel: environmentLabel },
-                    )}
-                  </p>
-                ) : null}
-                <div className="flex items-center justify-between gap-3 rounded-lg px-3 py-2 ring-1 ring-black/5 dark:ring-white/5">
-                  <p className="min-w-0 text-xs text-muted-foreground">
-                    {tx(
-                      "DeepSeek, Kimi, Z.ai GLM or OpenRouter with your own key, or Ollama and LM Studio on this machine.",
-                    )}
-                  </p>
-                  <Button
-                    size="xs"
-                    variant="outline"
-                    disabled={isPreparingRegistryAgent}
-                    onClick={() => setAddingOpenModel(true)}
-                  >
-                    {tx("Add an open model")}
-                  </Button>
+                </p>
+              )}
+              {wizardStep === 0 && !isAcpRegistry && (
+                <div className="flex items-center gap-3 text-sm">
+                  <ProviderInstanceIcon
+                    driverKind={driver}
+                    displayName={driverOption.label}
+                    iconClassName="size-6"
+                  />
+                  {driver === "grok"
+                    ? tx(
+                        "Choose Next to use the installed Grok Build CLI, or install the registry agent below.",
+                      )
+                    : driver === "codex"
+                      ? tx("Connect ChatGPT or configure an existing Codex CLI.")
+                      : tx("Add a Claude account or configure Claude Code manually.")}
                 </div>
-              </div>
-
-              {wizardStep === 0 ? (
-                <div className="mt-5 border-t border-border/70 pt-5">
+              )}
+              {wizardStep === 0 && (isAcpRegistry || driver === "grok") ? (
+                <div>
                   {isAcpRegistry && isManualAcpConfiguration ? (
                     <div className="grid gap-4">
                       <div className="flex items-start justify-between gap-3">
@@ -769,14 +761,14 @@ export function AddProviderInstanceDialog({
                 size="sm"
                 disabled={isSaving || isPreparingRegistryAgent}
                 onClick={() => {
-                  if (wizardStep === 0) {
-                    onOpenChange(false);
+                  if (wizardStep === 0 || (wizardStep === 1 && !hasConnectionChoice(driver))) {
+                    setShowDirectory(true);
                     return;
                   }
                   setWizardStep((step) => Math.max(0, step - 1));
                 }}
               >
-                {wizardStep === 0 ? tx("Cancel") : tx("Back")}
+                {tx("Back")}
               </Button>
               {wizardStep === 0 && driver === "codex" ? (
                 <>
@@ -799,7 +791,10 @@ export function AddProviderInstanceDialog({
                     })}
                   </Button>
                 </>
-              ) : wizardStep < (isAcpRegistry ? 1 : 2) ? (
+              ) : wizardStep === 0 &&
+                isAcpRegistry &&
+                !isManualAcpConfiguration ? null : wizardStep <
+                (isAcpRegistry || skipConfig ? 1 : 2) ? (
                 <Button
                   size="sm"
                   disabled={isPreparingRegistryAgent}
@@ -817,7 +812,9 @@ export function AddProviderInstanceDialog({
                     ? "Adding..."
                     : isAcpRegistry && !isLocalAcp
                       ? tx("Continue to sign-in")
-                      : tx("Add instance")}
+                      : driver === "cursor"
+                        ? tx("Add Cursor")
+                        : tx("Add instance")}
                 </Button>
               )}
             </WizardFooter>

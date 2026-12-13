@@ -5,7 +5,7 @@ import {
   projectContextDelta,
   projectContextSnapshot,
 } from "./ProjectContextSnapshot.ts";
-import { memoryIndexSection, memoryInventoryLines } from "./ProjectWorkspaceService.ts";
+import { memoryCoreSection, memoryIndexSection } from "./ProjectWorkspaceService.ts";
 
 const maximumSections = (index: string) =>
   [
@@ -13,7 +13,6 @@ const maximumSections = (index: string) =>
     ["goal", "g".repeat(8_000)],
     ["instructions", "i".repeat(16_000)],
     ["environment", "e".repeat(4_200)],
-    ["memory_inventory", "v".repeat(2_000)],
     ["memory_index", memoryIndexSection(index)],
   ] as const;
 
@@ -53,28 +52,45 @@ it("fences agent-written memory so it cannot close its fence or pose as user tex
   assert.strictEqual(memoryIndexSection(undefined), "");
 });
 
-it("lists whole memory file names and counts the ones that do not fit", () => {
-  const files = Array.from({ length: 128 }, (_, index) => ({
-    name: `${"x".repeat(100)}-${index}.md`,
-    revision: index + 1,
-  }));
-  const lines = memoryInventoryLines(files).split("\n");
-  const hidden = lines.at(-1)!;
-  assert.match(hidden, /^\[\+\d+ more memory files/);
-  for (const line of lines.slice(0, -1)) assert.match(line, /^x{100}-\d+\.md \(revision \d+\)$/);
-  assert.strictEqual(lines.length - 1 + Number(hidden.match(/\d+/)![0]), files.length);
-  assert.strictEqual(memoryInventoryLines(files.slice(0, 2)).split("\n").length, 2);
+it("sends a short MEMORY.md unchanged and a long one as whole lines with how to read the rest", () => {
+  const short = "- [Rules](process-rules.md) - how we work\n";
+  assert.include(memoryIndexSection(short), `<project_memory>\n${short}\n</project_memory>`);
+  assert.notInclude(memoryIndexSection(short), "continues past this point");
+
+  const long = Array.from({ length: 400 }, (_, n) => `- [Topic ${n}](topic_${n}.md) - note`).join(
+    "\n",
+  );
+  const section = memoryIndexSection(long);
+  const body = section.split("<project_memory>\n")[1]!.split("\n</project_memory>")[0]!;
+  assert.isAtMost(body.length, 4_500);
+  assert.isAbove(body.length, 4_400);
+  // Whole lines only: the last one is an entry of the file, complete.
+  assert.match(body.split("\n").at(-1)!, /^- \[Topic \d+\]\(topic_\d+\.md\) - note$/);
+  assert.include(section, "MEMORY.md continues past this point");
+  assert.include(section, "studio_project_knowledge_search");
 });
 
-it("puts a memory file with a merge clash first and says to resolve it", () => {
-  const lines = memoryInventoryLines(
-    [
-      { name: "a.md", revision: 1 },
-      { name: "b.md", revision: 2 },
-    ],
-    undefined,
-    new Set(["b.md"]),
-  ).split("\n");
-  assert.match(lines[0]!, /^b\.md \(revision 2; holds conflict markers/);
-  assert.strictEqual(lines[1], "a.md (revision 1)");
+it("sends CORE.md whole within its limit and cuts a longer one with a note", () => {
+  const core = "- Never force an update on a busy machine.\n";
+  const section = memoryCoreSection(core);
+  assert.include(section, "standing rules");
+  assert.include(section, `<project_memory>\n${core}\n</project_memory>`);
+  assert.notInclude(section, "over its 4,500-character limit");
+  assert.strictEqual(section.match(/<\/project_memory>/g)?.length, 1);
+  assert.strictEqual(memoryCoreSection(undefined), "");
+
+  const grown = memoryCoreSection("- rule that repeats\n".repeat(400));
+  const body = grown.split("<project_memory>\n")[1]!.split("\n</project_memory>")[0]!;
+  assert.isAtMost(body.length, 4_500);
+  assert.include(grown, "over its 4,500-character limit");
+});
+
+it("names memory files that hold two machines' unmerged edits", () => {
+  const clashes = new Set(["b.md", "a.md"]);
+  for (const section of [memoryCoreSection("rule", clashes), memoryIndexSection("line", clashes)])
+    assert.match(section, /conflict markers from two machines' edits[^\n]*: a\.md, b\.md\.$/);
+  // Still said when the project has neither file.
+  assert.match(memoryIndexSection(undefined, clashes), /^Memory files holding conflict markers/);
+  const many = new Set(Array.from({ length: 60 }, (_, n) => `${"x".repeat(40)}-${n}.md`));
+  assert.match(memoryCoreSection("rule", many), /\(\+\d+ more\)\.$/);
 });

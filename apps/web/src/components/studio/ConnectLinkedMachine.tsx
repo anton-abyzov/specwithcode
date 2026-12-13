@@ -16,7 +16,7 @@ import { reopenJoinCodes } from "../devices/closedJoinCodes";
 import { Button } from "../ui/button";
 
 /**
- * Saves a machine this app's SpecWithCode Connect account lists, with a
+ * Saves a machine this app's Persi Connect account lists, with a
  * Connect route: the one click of a linked machine this device never saved.
  * Resolves to null when it was saved, else the reason it was not.
  */
@@ -55,7 +55,7 @@ export function useConnectLinkedMachine(): (
 
 /**
  * The way to a linked machine this device has never saved. When this app's
- * SpecWithCode Connect account lists the machine, one click saves it with a
+ * Persi Connect account lists the machine, one click saves it with a
  * Connect route; otherwise it says what is missing.
  */
 export function ConnectLinkedMachine({
@@ -76,8 +76,8 @@ export function ConnectLinkedMachine({
     return (
       <p className="mt-2 max-w-prose text-sm text-muted-foreground" data-linked-machine-missing="">
         {discovery.refreshing
-          ? `Looking for ${label} in your SpecWithCode Connect machines...`
-          : `This app does not reach ${label}. Sign it in to SpecWithCode Connect with the account ${label} is linked to, or add ${label} in `}
+          ? `Looking for ${label} in your Persi Connect machines...`
+          : `This app does not reach ${label}. Sign it in to Persi Connect with the account ${label} is linked to, or add ${label} in `}
         {discovery.refreshing ? null : (
           <>
             <Link to="/settings/connections" className="underline underline-offset-2">
@@ -96,9 +96,7 @@ export function ConnectLinkedMachine({
   return (
     <div className="mt-2" data-linked-machine-connect={environmentId}>
       <Button size="sm" disabled={state.busy} onClick={() => void connect()}>
-        {state.busy
-          ? `Connecting to ${label}...`
-          : `Connect to ${label} through SpecWithCode Connect`}
+        {state.busy ? `Connecting to ${label}...` : `Connect to ${label} through Persi Connect`}
       </Button>
       {state.error ? (
         <p className="mt-2 text-sm text-destructive-foreground" role="alert">

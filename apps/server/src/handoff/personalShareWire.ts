@@ -1,6 +1,6 @@
 /**
  * The `personal-share` peer path (1448 D-13 to D-15): two machines of one
- * SpecWithCode Connect account find out whether they share one Percy, and
+ * Persi Connect account find out whether they share one Persi, and
  * link it, without a window open. Same authentication as the linked sync
  * paths: the caller's work grant here names it.
  *

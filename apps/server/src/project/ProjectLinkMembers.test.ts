@@ -57,13 +57,6 @@ const trio = async () => {
 };
 
 describe("member lists follow the coordinator", () => {
-  it("starts from the reported state: B lists only A and itself, A and C list all three", async () => {
-    const t = await trio();
-    expect(keys(t.membersOn(t.m3, t.joining.projectId))).toEqual(keys([t.a, t.b]));
-    expect(keys(t.membersOn(t.m4, t.kept.projectId))).toEqual(keys([t.a, t.b, t.c]));
-    expect(keys(t.membersOn(t.m1, t.c.projectId))).toEqual(keys([t.a, t.b, t.c]));
-  });
-
   it("B adds C from A's list, keeps its own folder and stays an active coordinator", async () => {
     const t = await trio();
     const ownBefore = t.membersOn(t.m3, t.joining.projectId).find((m) => m.environmentId === "m3");

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 import * as Schema from "effect/Schema";
 
 import { ProviderAuthResponse, ProviderAuthState } from "./providerSetup.ts";
+import { ServerProviderAuth } from "./server.ts";
 
 const decodeResponse = Schema.decodeUnknownSync(ProviderAuthResponse);
 const decodeState = Schema.decodeUnknownSync(ProviderAuthState);
@@ -148,5 +149,37 @@ describe("provider auth state", () => {
     };
     expect(() => encodeState(deviceCode)).not.toThrow();
     expect(decodeState(encodeState(deviceCode))).toEqual({ ...state, authorizationUrl: null });
+  });
+});
+
+describe("fresh sign-in, sign-out and account target", () => {
+  const decodeAuth = Schema.decodeUnknownSync(ServerProviderAuth);
+
+  it("decodes the Vertex target, quota project and sign-out capability", () => {
+    const auth = {
+      status: "authenticated",
+      label: "Vertex AI",
+      vertexTarget: {
+        project: "example-project",
+        projectSource: "instance",
+        location: "global",
+        locationSource: "machine",
+      },
+      quotaProject: "example-quota",
+      freshSignIn: true,
+      signOut: "app",
+      sharedCredentialWarning: "Also signs Gemini CLI out in the terminal.",
+    };
+    expect(decodeAuth(auth)).toEqual(auth);
+  });
+
+  it("keeps the state from a newer server whose refusal or sign-out value it does not know", () => {
+    expect(decodeAuth({ status: "unauthenticated", refusal: "project_suspended" })).toEqual({
+      status: "unauthenticated",
+      refusal: "project_suspended",
+    });
+    expect(
+      decodeAuth({ status: "authenticated", refusal: "future_refusal", signOut: "later" }),
+    ).toEqual({ status: "authenticated" });
   });
 });

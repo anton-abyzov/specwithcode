@@ -6,6 +6,7 @@ import { RotateCcwIcon } from "lucide-react";
 import { Button } from "../components/ui/button";
 import { useSettingsRestore } from "../components/settings/SettingsPanels";
 
+import { SettingsAreaTabs } from "../components/settings/SettingsAreaTabs";
 import { SettingsBreadcrumb } from "../components/settings/SettingsBreadcrumb";
 import { SettingsDialog } from "../components/settings/SettingsDialog";
 import { SettingsSidebarNav } from "../components/settings/SettingsSidebarNav";
@@ -155,13 +156,17 @@ function SettingsContentLayout() {
           </>
         }
       >
-        <div
-          key={`${JSON.stringify(search)}:${restoreSignal}`}
-          className="min-h-0 flex flex-1 flex-col"
-        >
-          <SettingsScopeBoundary pathname={location.pathname}>
-            <Outlet />
-          </SettingsScopeBoundary>
+        <div className="min-h-0 flex flex-1 flex-col">
+          {/* Outside the keyed page so a tab change keeps the tab row and its focus. */}
+          <SettingsAreaTabs pathname={location.pathname} />
+          <div
+            key={`${JSON.stringify(search)}:${restoreSignal}`}
+            className="min-h-0 flex flex-1 flex-col"
+          >
+            <SettingsScopeBoundary pathname={location.pathname}>
+              <Outlet />
+            </SettingsScopeBoundary>
+          </div>
         </div>
       </SettingsDialog>
     </>

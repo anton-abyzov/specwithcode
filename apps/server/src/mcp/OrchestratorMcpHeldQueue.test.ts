@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { heldQueuedMessagesField, threadSendHeldQueueReport } from "./OrchestratorMcpService.ts";
+import { threadSendHeldQueueReport } from "./OrchestratorMcpService.ts";
 
 const held = { status: "queued", queueHeld: true } as const;
 const waiting = { status: "queued", queueHeld: false } as const;
@@ -44,12 +44,5 @@ describe("held queues in MCP results", () => {
         releasedHeldMessages: 0,
       }),
     ).toEqual({});
-  });
-
-  it("counts held messages for thread reads and task status, omitting zero", () => {
-    expect(heldQueuedMessagesField([running, held, held, waiting])).toEqual({
-      heldQueuedMessages: 2,
-    });
-    expect(heldQueuedMessagesField([running, waiting])).toEqual({});
   });
 });

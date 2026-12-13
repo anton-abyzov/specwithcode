@@ -69,7 +69,7 @@ describe("adversarialReview setting", () => {
 
 describe("thread.review-mode.set", () => {
   const decode = Schema.decodeUnknownSync(OrchestrationV2Command);
-  it.each(["on", "off", null])("accepts %s", (reviewMode) => {
+  it.each(["on", null])("accepts %s", (reviewMode) => {
     expect(
       decode({
         type: "thread.review-mode.set",

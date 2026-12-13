@@ -1,8 +1,8 @@
 /**
- * The two names the Studio CLI answers to (docs/studio/naming.md). Both run the same
- * entry; output such as `--version` uses the one the user typed.
+ * The names the Studio CLI answers to (docs/studio/naming.md). All run the same entry;
+ * output such as `--version` uses the one the user typed.
  */
-export const STUDIO_CLI_NAMES = ["specweave-studio", "specwithcode"] as const;
+export const STUDIO_CLI_NAMES = ["specweave-studio", "specwithcode", "persi"] as const;
 export type StudioCliName = (typeof STUDIO_CLI_NAMES)[number];
 
 const isStudioCliName = (value: string | undefined): value is StudioCliName =>
@@ -25,3 +25,11 @@ export const invokedCliName = (input: {
     ?.replace(/\.(?:[cm]?js|exe|cmd)$/i, "");
   return isStudioCliName(base) ? base : "specweave-studio";
 };
+
+/**
+ * The name to print in a command meant for another machine. That machine may run a release
+ * from before `persi` existed, so a line typed as `persi` names `specwithcode` there; the two
+ * older names exist on every release.
+ */
+export const crossMachineCliName = (name: string): string =>
+  name === "persi" ? "specwithcode" : name;

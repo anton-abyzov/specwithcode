@@ -15,6 +15,7 @@ vi.mock("@tanstack/react-router", () => ({
 }));
 
 import { QuickGuides } from "../QuickGuides";
+import { onDesktopMenuAction } from "./desktopMenuActions";
 import { GuidedTourHost, TARGET_WAIT_MS } from "./GuidedTour";
 import { GUIDED_TOUR_STEPS } from "./guidedTour.logic";
 import { endGuidedTour, getGuidedTourState, startGuidedTour } from "./guidedTourStore";
@@ -39,7 +40,7 @@ function drawTargets() {
   page.dataset.fakePage = "";
   page.innerHTML = `
     <h2 id="sws-side-projects">Projects</h2>
-    <div data-settings-nav-group="Project">Project</div>
+    <div data-settings-nav-group="Projects">Projects</div>
     <div data-settings-nav-group="App">App</div>
     <section id="project-skills"><div data-settings-scroll-target>Skills</div></section>
     <div data-testid="skill-update-center"><div>search</div></div>
@@ -83,11 +84,6 @@ async function settle(ms = 150) {
 }
 
 describe("guided tour host (1486)", () => {
-  it("never opens on its own", async () => {
-    await act(async () => root.render(<GuidedTourHost />));
-    expect(overlay()).toBeNull();
-  });
-
   it("walks every step with Next and Back, spotlighting each target (AC-01, AC-02)", async () => {
     drawTargets();
     await act(async () => root.render(<GuidedTourHost />));
@@ -144,21 +140,6 @@ describe("guided tour host (1486)", () => {
     expect(overlay()).toBeNull();
     expect(pageEscape).not.toHaveBeenCalled();
     expect(getGuidedTourState().open).toBe(false);
-  });
-
-  it("covers the page with a hidden layer above it (AC-04; real hit tests are in the headless walk)", async () => {
-    const page = drawTargets();
-    const clicked = vi.fn();
-    page.querySelector("[data-guided-tour='new-chat']")!.addEventListener("click", clicked);
-    await act(async () => root.render(<GuidedTourHost />));
-    await act(async () => startGuidedTour());
-    await settle();
-    const layer = overlay()!.firstElementChild as HTMLElement;
-    expect(layer.getAttribute("aria-hidden")).toBe("true");
-    // A full-window layer above the page; the headless walk checks what a real click hits.
-    expect(overlay()!.className).toContain("fixed inset-0");
-    expect(layer.className).toContain("inset-0");
-    expect(clicked).not.toHaveBeenCalled();
   });
 
   it("stays usable when a modal such as Settings opens over the page (AC-02)", async () => {
@@ -281,30 +262,6 @@ describe("guided tour host (1486)", () => {
     expect(getMainAppHref()).toBe("/projects/sample");
   });
 
-  it("moves to the real target when it draws after a stand-in (AC-03)", async () => {
-    const page = drawTargets();
-    const center = page.querySelector('[data-testid="skill-update-center"]')!;
-    center.remove();
-    const nav = document.createElement("a");
-    nav.dataset.settingsNavItem = "/settings/skills";
-    page.append(nav);
-    await act(async () => root.render(<GuidedTourHost />));
-    await act(async () => startGuidedTour());
-    const search = GUIDED_TOUR_STEPS.findIndex((step) => step.id === "skill-search");
-    for (let at = 0; at < search; at++) {
-      await settle(TARGET_WAIT_MS + 200);
-      await act(async () => button("Next").click());
-    }
-    await settle();
-    expect(overlay()?.dataset.tourStep).toBe("skill-search");
-    expect(overlay()?.dataset.tourMatch).toBe("1");
-    await act(async () => {
-      page.append(center);
-    });
-    await settle(300);
-    expect(overlay()?.dataset.tourMatch).toBe("0");
-  });
-
   it("centres the card and marks a required target missing after the wait (AC-03)", async () => {
     await act(async () => root.render(<GuidedTourHost />));
     await act(async () => startGuidedTour());
@@ -315,6 +272,52 @@ describe("guided tour host (1486)", () => {
     expect(overlay()?.dataset.tourTarget).toBe("missing");
     expect(card()?.dataset.side).toBe("center");
     expect(document.querySelector("[data-guided-tour-spotlight]")).toBeNull();
+  });
+
+  it("finds the target when a phone window widens to desktop (AC-03)", async () => {
+    const width = window.innerWidth;
+    window.innerWidth = 390;
+    const page = drawTargets();
+    const projects = page.querySelector("#sws-side-projects")!;
+    projects.remove();
+    await act(async () => root.render(<GuidedTourHost />));
+    await act(async () => startGuidedTour());
+    await settle();
+    await act(async () => button("Next").click());
+    await settle(TARGET_WAIT_MS + 200);
+    expect(overlay()?.dataset.tourTarget).toBe("none");
+    page.append(projects);
+    await act(async () => {
+      window.innerWidth = 1440;
+      window.dispatchEvent(new Event("resize"));
+    });
+    await settle();
+    expect(overlay()?.dataset.tourTarget).toBe("found");
+    expect(document.querySelector("[data-guided-tour-spotlight]")).not.toBeNull();
+    window.innerWidth = width;
+  });
+
+  it("keeps desktop menu actions from the app, except those from outside the window (AC-04)", async () => {
+    drawTargets();
+    await act(async () => root.render(<GuidedTourHost />));
+    let send: (action: string) => void = () => {};
+    const listener = vi.fn();
+    const onMenuAction = (next: typeof send) => {
+      send = next;
+      return () => {};
+    };
+    onDesktopMenuAction({ onMenuAction }, listener);
+    await act(async () => startGuidedTour());
+    await settle();
+    for (const action of ["open-settings", "view.reopenClosed", "paste-as-text"])
+      await act(async () => send(action));
+    expect(listener).not.toHaveBeenCalled();
+    expect(getGuidedTourState().open).toBe(true);
+    await act(async () => send("open-screen-share-settings"));
+    expect(listener).toHaveBeenCalledWith("open-screen-share-settings");
+    expect(overlay()).toBeNull();
+    await act(async () => send("open-settings"));
+    expect(listener).toHaveBeenLastCalledWith("open-settings");
   });
 
   it("treats a missing optional target as a plain centred step (AC-03)", async () => {

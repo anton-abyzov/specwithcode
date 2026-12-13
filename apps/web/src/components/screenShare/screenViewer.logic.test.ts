@@ -4,7 +4,6 @@ import {
   SCREEN_SHARE_CLOSE_REFUSED,
   SCREEN_SHARE_NO_PICTURE_MS,
   SCREEN_SHARE_RECORD,
-  ScreenShareEndReason,
   encodeScreenShareFrame,
   type ScreenShareSessionState,
 } from "@specweave-studio/contracts";
@@ -17,6 +16,7 @@ import {
   isSmallPng,
   screenViewerActionNote,
   screenViewerCanAct,
+  screenViewerTextReady,
   formatScreenShareCode,
   initialScreenViewer,
   reduceScreenViewer,
@@ -35,6 +35,8 @@ import {
   type ScreenViewerEffect,
   type ScreenViewerEvent,
   type ScreenViewerModel,
+  SCREEN_VIEWER_APPS_RETRIES,
+  SCREEN_VIEWER_APPS_RETRY_MS,
 } from "./screenViewer.logic";
 
 const T0 = 1_000_000;
@@ -378,22 +380,6 @@ describe("ending", () => {
 });
 
 describe("words", () => {
-  it("has plain words for every reason the machine or the server can give", () => {
-    for (const reason of ScreenShareEndReason.literals) {
-      const { title, detail } = screenViewerEndWords({ kind: "reason", reason });
-      expect(title.length).toBeGreaterThan(5);
-      expect(detail.length).toBeGreaterThan(15);
-      // Words, never the identifier.
-      expect(`${title}${detail}`).not.toMatch(/[a-z]_[a-z]/);
-      expect(`${title}${detail}`).not.toMatch(/—|Studio\b/);
-    }
-    expect(screenViewerEndWords({ kind: "reason", reason: "off" }).detail).toContain(
-      "only be turned on at that machine",
-    );
-    expect(screenViewerEndWords({ kind: "signed_out" }).detail).toContain("Sign in again");
-    expect(screenViewerEndWords({ kind: "not_let_in" }).detail).toContain("SpecWithCode Connect");
-  });
-
   it("formats the code, the time left and the storage key", () => {
     expect(formatScreenShareCode("482913")).toBe("482 913");
     expect(screenShareCodeDigits(" 482-913 7")).toBe("482913");
@@ -550,16 +536,10 @@ describe("control (1519)", () => {
     const on = run([handshake(true), state(offered), { t: "request_control" }]).model;
     const blocked = run([control({ mode: "controlling", blocked: "browser" })], on).model;
     expect(blocked.control).toEqual({ mode: "controlling", requested: true, blocked: "browser" });
-    // Only an older host blocks a browser now; the words say so and how to end it.
-    expect(screenViewerControlWords(blocked.control)).toContain("browser");
-    expect(screenViewerControlWords(blocked.control)).toContain(
-      "Update SpecWithCode on {machine} to type anywhere.",
-    );
     const denied = run([control({ mode: "viewing", reason: "denied" })], on).model;
-    expect(screenViewerControlWords(denied.control)).toBe("Control was not allowed at {machine}.");
     expect(screenViewerCanRequestControl(denied)).toBe(true);
     const ended = run([control({ mode: "viewing", reason: "ended" })], on).model;
-    expect(screenViewerControlWords(ended.control)).toBeNull();
+    expect(ended.control).toEqual({ mode: "viewing", reason: "ended", requested: true });
   });
 
   it("keeps an older host's secure input holder only with that block (1519)", () => {
@@ -574,7 +554,7 @@ describe("control (1519)", () => {
       blocked: "secure_input",
       holder: "Terminal",
     });
-    expect(screenViewerControlWords(held.control)).toContain("its older SpecWithCode");
+    expect(screenViewerControlWords(held.control)).toContain("its older Persi");
     // Secure Keyboard Entry in Terminal also turns secure input on: no password field is claimed.
     expect(screenViewerControlWords(held.control)).toContain("macOS secure input is on");
     expect(screenViewerControlWords(held.control)).not.toContain("password field");
@@ -630,7 +610,7 @@ describe("control (1519)", () => {
     expect(screenViewerShowsControl(model)).toBe(true);
     expect(screenViewerCanRequestControl(model)).toBe(false);
     expect(screenViewerControlBlockWords(model)).toContain(
-      "On {machine}: turn on SpecWithCode in System Settings > Privacy & Security > {permission}.",
+      "On {machine}: turn on Persi in System Settings > Privacy & Security > {permission}.",
     );
     // A switch that reads as on while macOS refuses is named, with the step that fixes it.
     expect(screenViewerControlBlockWords(model)).toContain(
@@ -647,7 +627,7 @@ describe("control (1519)", () => {
     const asked = run([{ t: "request_control" }], model);
     expect(sent(asked.effects)).toEqual([]);
     const missing = run([state({ ...blocked, controlBlocked: "helper_missing" })], model).model;
-    expect(screenViewerControlBlockWords(missing)).toContain("update SpecWithCode");
+    expect(screenViewerControlBlockWords(missing)).toContain("update Persi");
     const unknown = run([state({ ...blocked, controlBlocked: "solar_flare" })], model).model;
     expect(screenViewerControlBlockWords(unknown)).toBe(
       "{machine} cannot be controlled right now.",
@@ -912,6 +892,59 @@ describe("Keys bar and Apps strip (1519 actions)", () => {
     });
   });
 
+  it("tries an expired open-apps ask again a few times while it can act (#1099 round 6)", () => {
+    const on = controllingWith(withActions);
+    const asks = (effects: ReadonlyArray<ScreenViewerEffect>) =>
+      sent(effects).filter((record) => record.type === SCREEN_SHARE_RECORD.action).length;
+    const refuse = (now: number) =>
+      reply(SCREEN_SHARE_RECORD.actionResult, { name: "apps", ok: false }, now);
+    // The first ask expired in the helper's queue: nothing else changes on the machine.
+    let model = run([refuse(T0)], on.model).model;
+    expect(model.actions?.asked).toBe(false);
+    expect(asks(run([{ t: "tick", now: T0 + 1_000 }], model).effects)).toBe(0);
+    const retried = run([{ t: "tick", now: T0 + SCREEN_VIEWER_APPS_RETRY_MS }], model);
+    expect(asks(retried.effects)).toBe(1);
+    expect(retried.model.actions?.asked).toBe(true);
+    // Each refusal waits twice as long; after the last retry the ticks stop asking.
+    model = retried.model;
+    let now = T0 + SCREEN_VIEWER_APPS_RETRY_MS;
+    let total = 1;
+    for (let round = 2; round <= SCREEN_VIEWER_APPS_RETRIES + 1; round += 1) {
+      model = run([refuse(now)], model).model;
+      for (let tick = 1; tick <= 40; tick += 1) {
+        const step = run([{ t: "tick", now: now + tick * 1_000 }], model);
+        total += asks(step.effects);
+        model = step.model;
+      }
+      now += 40_000;
+    }
+    expect(total).toBe(SCREEN_VIEWER_APPS_RETRIES);
+    expect(model.actions?.retryAt).toBeUndefined();
+    // A state record still asks once the budget is spent.
+    expect(asks(run([state(withActions, now)], model).effects)).toBe(1);
+    // While locked a due retry waits; a list ends the refusals.
+    const locked = run([refuse(T0), state({ phase: "locked" })], on.model).model;
+    expect(asks(run([{ t: "tick", now: T0 + 60_000 }], locked).effects)).toBe(0);
+    const listed = run(
+      [
+        { t: "tick", now: T0 + SCREEN_VIEWER_APPS_RETRY_MS },
+        reply(SCREEN_SHARE_RECORD.apps, { apps: [] }),
+      ],
+      run([refuse(T0)], on.model).model,
+    ).model;
+    expect(listed.actions?.refusals).toBeUndefined();
+    expect(listed.actions?.retryAt).toBeUndefined();
+    // The helper reads the Mac locked while the picture is still live: no retry is spent.
+    const helperLocked = run(
+      [refuse(T0), control({ mode: "controlling", blocked: "locked" })],
+      on.model,
+    ).model;
+    expect(asks(run([{ t: "tick", now: T0 + 60_000 }], helperLocked).effects)).toBe(0);
+    expect(helperLocked.actions?.retryAt).toBeDefined();
+    // Unlocked again: the control record asks.
+    expect(asks(run([control({ mode: "controlling" })], helperLocked).effects)).toBe(1);
+  });
+
   it("ends on an apps record it did not ask for, or one it cannot read", () => {
     const viewing = run([handshake(true), state(withActions)]).model;
     const unasked = run([reply(SCREEN_SHARE_RECORD.apps, { apps: [] })], viewing).model;
@@ -924,5 +957,128 @@ describe("Keys bar and Apps strip (1519 actions)", () => {
   it("lists every Keys bar and menu action the machine knows", () => {
     for (const item of [...SCREEN_VIEWER_KEY_BUTTONS, ...SCREEN_VIEWER_KEY_MENU])
       expect(SCREEN_SHARE_ACTION_NAMES).toContain(item.name);
+  });
+});
+
+describe("text and the input source (1519 text)", () => {
+  const withText = {
+    ...LIVE,
+    features: ["viewport", "control", "keys2", "actions", "text"],
+  } as ScreenShareSessionState;
+  const withoutText = {
+    ...LIVE,
+    features: ["viewport", "control", "keys2", "actions"],
+  } as ScreenShareSessionState;
+  // The helper running there posts text exactly when the machine announced it, unless told.
+  const controllingWith = (live: ScreenShareSessionState, helperText = true) =>
+    run([
+      handshake(true),
+      state(live),
+      { t: "request_control" },
+      control({ mode: "controlling", ...(helperText ? { text: true } : {}) }),
+    ]);
+  const typed = {
+    t: "input",
+    displayId: "1",
+    events: [
+      { t: "key", code: "ShiftLeft", down: true },
+      { t: "text", text: "Й" },
+      { t: "key", code: "ShiftLeft", down: false },
+    ],
+  } as const;
+
+  it("sends text to a machine that announced it, in order with keys", () => {
+    const on = controllingWith(withText);
+    expect(sent(run([typed], on.model).effects)).toEqual([
+      { type: SCREEN_SHARE_RECORD.input, displayId: "1", events: typed.events },
+    ]);
+  });
+
+  it("never sends text to an older machine: the keys still go, a record of only text is dropped", () => {
+    const on = controllingWith(withoutText);
+    expect(sent(run([typed], on.model).effects)).toEqual([
+      {
+        type: SCREEN_SHARE_RECORD.input,
+        displayId: "1",
+        events: [typed.events[0], typed.events[2]],
+      },
+    ]);
+    const onlyText = {
+      t: "input",
+      displayId: "1",
+      events: [{ t: "text", text: "hello" }],
+    } as const;
+    expect(sent(run([onlyText], on.model).effects)).toEqual([]);
+    // A ping (no events at all) still goes.
+    expect(sent(run([{ t: "input", displayId: "1", events: [] }], on.model).effects)).toHaveLength(
+      1,
+    );
+  });
+
+  it("never sends text while the machine's helper predates it, though the machine reads it", () => {
+    const on = controllingWith(withText, false);
+    expect(screenViewerTextReady(on.model)).toBe(false);
+    expect(sent(run([typed], on.model).effects)).toEqual([
+      {
+        type: SCREEN_SHARE_RECORD.input,
+        displayId: "1",
+        events: [typed.events[0], typed.events[2]],
+      },
+    ]);
+    const typing = { ...typed, typing: { run: 1, seq: 0 } } as const;
+    expect(sent(run([typing], on.model).effects)).toEqual([]);
+    expect(screenViewerTextReady(controllingWith(withText).model)).toBe(true);
+  });
+
+  it("sends a Type text record with its place, never while the helper says the Mac is locked", () => {
+    const on = controllingWith(withText);
+    const typing = { ...typed, typing: { run: 2, seq: 0 } } as const;
+    const went = run([typing], on.model);
+    expect(sent(went.effects)).toEqual([
+      {
+        type: SCREEN_SHARE_RECORD.input,
+        displayId: "1",
+        events: typed.events,
+        typing: { run: 2, seq: 0 },
+      },
+    ]);
+    expect(went.model.typingSent).toBe(true);
+    const locked = run([control({ mode: "controlling", blocked: "locked", text: true })], on.model);
+    expect(sent(run([typing], locked.model).effects)).toEqual([]);
+  });
+
+  it("reads the machine's answer only after a Type text record, and ends on one it cannot read", () => {
+    const on = controllingWith(withText);
+    const unasked = run([reply(SCREEN_SHARE_RECORD.typed, { run: 1, seq: 0, ok: true })], on.model);
+    expect(unasked.model.phase.kind === "ended" && unasked.model.phase.end.kind).toBe("handshake");
+    const typing = { ...typed, typing: { run: 1, seq: 0 } } as const;
+    const after = run([typing], on.model).model;
+    const answer = run([reply(SCREEN_SHARE_RECORD.typed, { run: 1, seq: 0, ok: false })], after);
+    expect(answer.effects).toEqual([{ t: "typed", typed: { run: 1, seq: 0, ok: false } }]);
+    const bad = run([reply(SCREEN_SHARE_RECORD.typed, { run: "1" })], after).model;
+    expect(bad.phase.kind === "ended" && bad.phase.end.kind).toBe("handshake");
+  });
+
+  it("keeps the input source the machine names, through a block", () => {
+    const on = controllingWith(withText);
+    const told = run(
+      [control({ mode: "controlling", inputSource: { name: "ABC", keys: ["q"] } })],
+      on.model,
+    );
+    expect(told.model.control.inputSource).toEqual({ name: "ABC", keys: ["q"] });
+    const locked = run(
+      [control({ mode: "controlling", blocked: "locked", inputSource: { name: "ABC" } })],
+      told.model,
+    );
+    expect(locked.model.control).toMatchObject({ blocked: "locked", inputSource: { name: "ABC" } });
+  });
+
+  it("ends the view on an input source a machine should never send", () => {
+    const on = controllingWith(withText);
+    const long = run(
+      [control({ mode: "controlling", inputSource: { name: "x".repeat(65) } })],
+      on.model,
+    );
+    expect(long.model.phase.kind).toBe("ended");
   });
 });

@@ -3,15 +3,15 @@ import type { PhraseCatalog } from "../../phrases";
 /** The claude.ai connectors group of Settings > Integrations (1559). */
 export const accountConnectorsZh: PhraseCatalog = {
   "From your claude.ai account ({machine})": "来自你的 claude.ai 账户（{machine}）",
-  "Claude Code on {machine} gets these from the claude.ai account it is signed in to. Add or remove them at claude.ai > Settings > Connectors. Only Claude Code threads on {machine} use them; another machine can be signed in to another account.":
+  "Claude Code on {machine} gets these from the claude.ai account it is signed in to. Add or remove them in Claude's Settings > Connectors on claude.ai. Only Claude Code threads on {machine} use them; another machine can be signed in to another account.":
     "{machine} 上的 Claude Code 从它登录的 claude.ai 账户获取这些服务器。请在 claude.ai > 设置 > 连接器中添加或移除。只有 {machine} 上的 Claude Code 线程会使用它们；另一台机器可能登录的是另一个账户。",
   "Not responding": "无响应",
   "Checking {machine}…": "正在检查 {machine}…",
   "Claude Code on {machine} did not answer.": "{machine} 上的 Claude Code 没有响应。",
   "Claude Code on {machine} is not signed in to claude.ai.":
     "{machine} 上的 Claude Code 未登录 claude.ai。",
-  "Update SpecWithCode on {machine} to see its claude.ai connectors.":
-    "请更新 {machine} 上的 SpecWithCode 以查看其 claude.ai 连接器。",
+  "Update Persi on {machine} to see its claude.ai connectors.":
+    "请更新 {machine} 上的 Persi 以查看其 claude.ai 连接器。",
   "This claude.ai account has no connectors.": "此 claude.ai 账户没有连接器。",
   "As reported by Claude Code on {machine}, {time}": "由 {machine} 上的 Claude Code 报告，{time}",
   "Sign in once": "登录一次",

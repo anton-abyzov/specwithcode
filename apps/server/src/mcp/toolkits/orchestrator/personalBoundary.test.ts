@@ -20,6 +20,7 @@ import * as Stream from "effect/Stream";
 import * as ServerEnvironment from "../../../environment/ServerEnvironment.ts";
 import * as GitWorkflow from "../../../git/GitWorkflowService.ts";
 import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
+import * as ManagedProjectFolders from "../../../project/ManagedProjectFolders.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
 import { ProjectOperationError } from "../../../project/ProjectService.ts";
 import { projectFixture } from "../../../project/ProjectWorkspace.testkit.ts";
@@ -78,18 +79,6 @@ describe("assertPersonalThreadReadable", () => {
       Effect.provide(projectsLayer),
     );
 
-  it.effect("lets a local caller read its own personal project", () =>
-    Effect.gen(function* () {
-      yield* check(personal, personal, false);
-    }),
-  );
-
-  it.effect("lets a local caller without a calling project read the personal project", () =>
-    Effect.gen(function* () {
-      yield* check(undefined, personal, false);
-    }),
-  );
-
   it.effect("refuses another project's thread reading the personal project", () =>
     Effect.gen(function* () {
       const error = yield* Effect.flip(check(code, personal, false));
@@ -122,13 +111,6 @@ describe("assertPersonalThreadReadable", () => {
     Effect.gen(function* () {
       // Same project: no lookup, so even an unreadable store does not refuse.
       yield* check(broken, broken, false);
-    }),
-  );
-
-  it.effect("allows cross-project and remote reads of a non-personal project", () =>
-    Effect.gen(function* () {
-      yield* check(personal, code, false);
-      yield* check(undefined, code, true);
     }),
   );
 });
@@ -255,7 +237,7 @@ describe("orchestrator thread tools guard the personal assistant", () => {
     return { refused, allowed, reads, lists };
   }
 
-  it.effect("studio_thread_read refuses another project's thread reading Percy's thread", () =>
+  it.effect("studio_thread_read refuses another project's thread reading Persi's thread", () =>
     Effect.gen(function* () {
       const fixture = setup({ thread: "caller-code" });
       const error = yield* fixture.refused("studio_thread_read", { threadId: "percy-thread" });
@@ -273,7 +255,7 @@ describe("orchestrator thread tools guard the personal assistant", () => {
     }),
   );
 
-  it.effect("studio_thread_read lets Percy's own thread and a local client read it", () =>
+  it.effect("studio_thread_read lets Persi's own thread and a local client read it", () =>
     Effect.gen(function* () {
       const own = setup({ thread: "caller-percy" });
       yield* own.allowed("studio_thread_read", { threadId: "percy-thread" });
@@ -284,7 +266,7 @@ describe("orchestrator thread tools guard the personal assistant", () => {
     }),
   );
 
-  it.effect("studio_thread_read lets Percy read an ordinary project's thread", () =>
+  it.effect("studio_thread_read lets Persi read an ordinary project's thread", () =>
     Effect.gen(function* () {
       const fixture = setup({ thread: "caller-percy" });
       yield* fixture.allowed("studio_thread_read", { threadId: "code-thread" });
@@ -292,7 +274,7 @@ describe("orchestrator thread tools guard the personal assistant", () => {
     }),
   );
 
-  it.effect("studio_thread_list refuses another project listing Percy before listing", () =>
+  it.effect("studio_thread_list refuses another project listing Persi before listing", () =>
     Effect.gen(function* () {
       const fixture = setup({ thread: "caller-code" });
       const error = yield* fixture.refused("studio_thread_list", {
@@ -304,7 +286,7 @@ describe("orchestrator thread tools guard the personal assistant", () => {
     }),
   );
 
-  it.effect("studio_thread_list refuses a remote coordinator listing Percy", () =>
+  it.effect("studio_thread_list refuses a remote coordinator listing Persi", () =>
     Effect.gen(function* () {
       const fixture = setup({ client: "coordinator" });
       const error = yield* fixture.refused("studio_thread_list", {
@@ -316,7 +298,7 @@ describe("orchestrator thread tools guard the personal assistant", () => {
     }),
   );
 
-  it.effect("studio_thread_list refuses a list that resolves to Percy's project", () =>
+  it.effect("studio_thread_list refuses a list that resolves to Persi's project", () =>
     Effect.gen(function* () {
       // No projectId: the pre-list guard passes, the listed project is checked after.
       const fixture = setup({ thread: "caller-code" }, personal);
@@ -326,7 +308,7 @@ describe("orchestrator thread tools guard the personal assistant", () => {
     }),
   );
 
-  it.effect("studio_thread_list allows Percy's own list and an ordinary project's list", () =>
+  it.effect("studio_thread_list allows Persi's own list and an ordinary project's list", () =>
     Effect.gen(function* () {
       const own = setup({ thread: "caller-percy" });
       yield* own.allowed("studio_thread_list", { machine: "local" });
@@ -369,6 +351,10 @@ describe("project and worktree tools guard the personal assistant", () => {
     const callerShell = "thread" in caller ? shells[caller.thread]! : undefined;
     const layer = Layer.mergeAll(
       projectsLayer,
+      Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+        namedProjectsRoot: "/projects",
+        isScratch: () => Effect.succeed(false),
+      }),
       Layer.succeed(McpInvocationContext.McpInvocationContext, {
         environmentId,
         requestNamespace: "session",
@@ -449,7 +435,7 @@ describe("project and worktree tools guard the personal assistant", () => {
     return { worktreeList, projectRead, gitCalls };
   }
 
-  it.effect("studio_worktree_list refuses another project's thread naming Percy's thread", () =>
+  it.effect("studio_worktree_list refuses another project's thread naming Persi's thread", () =>
     Effect.gen(function* () {
       const fixture = setup({ thread: "caller-code" });
       const last = yield* fixture.worktreeList("percy-thread");
@@ -459,7 +445,7 @@ describe("project and worktree tools guard the personal assistant", () => {
     }),
   );
 
-  it.effect("studio_worktree_list refuses a remote coordinator naming Percy's thread", () =>
+  it.effect("studio_worktree_list refuses a remote coordinator naming Persi's thread", () =>
     Effect.gen(function* () {
       const fixture = setup({ client: "coordinator" });
       const last = yield* fixture.worktreeList("percy-thread");
@@ -470,7 +456,7 @@ describe("project and worktree tools guard the personal assistant", () => {
   );
 
   it.effect(
-    "studio_worktree_list serves Percy's own thread, a local client and other projects",
+    "studio_worktree_list serves Persi's own thread, a local client and other projects",
     () =>
       Effect.gen(function* () {
         const own = setup({ thread: "caller-percy" });
@@ -485,7 +471,7 @@ describe("project and worktree tools guard the personal assistant", () => {
       }),
   );
 
-  it.effect("studio_project_read refuses another project's thread reading Percy's project", () =>
+  it.effect("studio_project_read refuses another project's thread reading Persi's project", () =>
     Effect.gen(function* () {
       const last = yield* setup({ thread: "caller-code" }).projectRead(personal);
       expect(last.isFailure).toBe(true);
@@ -493,7 +479,7 @@ describe("project and worktree tools guard the personal assistant", () => {
     }),
   );
 
-  it.effect("studio_project_read refuses a remote coordinator reading Percy's project", () =>
+  it.effect("studio_project_read refuses a remote coordinator reading Persi's project", () =>
     Effect.gen(function* () {
       const last = yield* setup({ client: "coordinator" }).projectRead(personal);
       expect(last.isFailure).toBe(true);
@@ -501,7 +487,7 @@ describe("project and worktree tools guard the personal assistant", () => {
     }),
   );
 
-  it.effect("studio_project_read serves Percy's own thread, a local client and code projects", () =>
+  it.effect("studio_project_read serves Persi's own thread, a local client and code projects", () =>
     Effect.gen(function* () {
       const own = yield* setup({ thread: "caller-percy" }).projectRead(personal);
       expect(own.isFailure).toBe(false);

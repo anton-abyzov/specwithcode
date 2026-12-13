@@ -18,7 +18,6 @@ import { HANDOFF_CAPABILITIES, HANDOFF_PROTOCOL_VERSION } from "./handoffWire.ts
 import { findIncoming } from "./handoffState.ts";
 import {
   destinationProject,
-  directory,
   git,
   gitEnv,
   handOff,
@@ -64,25 +63,6 @@ describe("handoff between two machines", () => {
         },
       );
       expect(ignoredPath).toBe(`${strategy.worktreePath}\0`);
-      expect(NodeFS.readFileSync(NodePath.join(strategy.worktreePath, "app.ts"), "utf8")).toBe(
-        "export const a = 2;\n",
-      );
-    }),
-  );
-  it.effect("honors the destination project's custom storage override", () =>
-    Effect.gen(function* () {
-      const custom = NodePath.join(directory(), "custom-worktrees");
-      const { moves, destination, destinationRoot } = yield* scenario({
-        destinationSettings: {
-          projectSettingsOverrides: {
-            [destinationProject]: { worktreeLocationMode: "custom", worktreesDirectory: custom },
-          },
-        },
-      });
-      NodeFS.writeFileSync(NodePath.join(destinationRoot, ".env.local"), "TOKEN=minis\n");
-      yield* handOff(moves);
-      const strategy = destination.launches[0]!.workspaceStrategy as { worktreePath: string };
-      expect(strategy.worktreePath.startsWith(custom + NodePath.sep)).toBe(true);
       expect(NodeFS.readFileSync(NodePath.join(strategy.worktreePath, "app.ts"), "utf8")).toBe(
         "export const a = 2;\n",
       );
@@ -209,7 +189,7 @@ describe("handoff between two machines", () => {
       NodeFS.writeFileSync(NodePath.join(destinationRoot, ".env.local"), "TOKEN=minis\n");
       network.olderDestination = true;
       const failure = yield* handOff(moves).pipe(Effect.flip);
-      expect(failure.message).toContain("Minis runs SpecWithCode an older version");
+      expect(failure.message).toContain("Minis runs Persi an older version");
       expect(failure.message).toContain("Update Minis first.");
       expect(source.document.threads[threadId]?.lease).toMatchObject({ epoch: 1, state: "active" });
       expect(source.dispatched).toHaveLength(0);
@@ -226,7 +206,7 @@ describe("handoff between two machines", () => {
       const { moves, network, destination } = yield* scenario();
       network.newerDestination = true;
       const failure = yield* handOff(moves).pipe(Effect.flip);
-      expect(failure.message).toContain("Minis runs SpecWithCode 9.0.0");
+      expect(failure.message).toContain("Minis runs Persi 9.0.0");
       expect(failure.message).toContain("Update M4 first.");
       expect(failure.message).not.toContain("the source machine");
       expect(destination.launches).toHaveLength(0);

@@ -106,33 +106,6 @@ it.effect("fires as before when the provider is unknown or awaiting its first ch
   }).pipe(Effect.provide(Sqlite.layerMemory)),
 );
 
-it.effect(
-  "waits while the thread's latest run failed as provider_unavailable until a later check finds it ready",
-  () =>
-    Effect.gen(function* () {
-      yield* TestClock.setTime(START);
-      // The snapshot was taken before the failure and still reads ready.
-      const { state, run, fireNext, taskRow, failRunOnCopilot } = yield* harness([copilotReady]);
-      yield* failRunOnCopilot("2026-10-21T06:45:00.000Z");
-      yield* run((service) =>
-        Effect.gen(function* () {
-          yield* service.upsert(taskInput());
-          yield* fireNext;
-          assert.deepEqual(state.sent, []);
-          assert.equal(
-            (yield* taskRow).last_run_error,
-            `Deferred until 2026-10-21T07:05:01.000Z: GitHub Copilot cannot start on this machine: ${NOT_PREPARED}`,
-          );
-
-          state.providers = [{ ...copilotReady, checkedAt: "2026-10-21T07:30:00.000Z" }];
-          yield* fireNext;
-          assert.equal(state.sent.length, 1);
-          assert.equal((yield* taskRow).last_run_status, "succeeded");
-        }),
-      );
-    }).pipe(Effect.provide(Sqlite.layerMemory)),
-);
-
 it.effect("checks a pinned routine's own provider and, with no rule to move it, waits", () =>
   Effect.gen(function* () {
     yield* TestClock.setTime(START);
@@ -344,7 +317,7 @@ it.effect("moves a fire off a provider that cannot open under the switch rule", 
     yield* TestClock.setTime(START);
     const { state, run, fireNext, taskRow, failRunOnCopilot } = yield* harness(
       [copilotNotPrepared, codexWithModel],
-      DEFAULT_SERVER_SETTINGS,
+      { ...DEFAULT_SERVER_SETTINGS, threadModelMode: "model" },
     );
     yield* failRunOnCopilot("2026-10-21T06:45:00.000Z");
     yield* run((service) =>
@@ -987,10 +960,10 @@ it.effect(
 it.effect("moves only when a provider_open_failed repeats, never on one transient failure", () =>
   Effect.gen(function* () {
     yield* TestClock.setTime(START);
-    const { state, run, fireNext } = yield* harness(
-      [copilotReady, codexWithModel],
-      DEFAULT_SERVER_SETTINGS,
-    );
+    const { state, run, fireNext } = yield* harness([copilotReady, codexWithModel], {
+      ...DEFAULT_SERVER_SETTINGS,
+      threadModelMode: "model",
+    });
     const openFailed = {
       class: "provider_error",
       code: "provider_open_failed",
@@ -1176,10 +1149,10 @@ it.effect("keeps a routine set to a specific model on it in a Tracks project", (
 it.effect("leaves an unpinned routine on its model in a One model project", () =>
   Effect.gen(function* () {
     yield* TestClock.setTime(START);
-    const { state, run, fireNext } = yield* harness(
-      [claudePlan, codexPlan],
-      DEFAULT_SERVER_SETTINGS,
-    );
+    const { state, run, fireNext } = yield* harness([claudePlan, codexPlan], {
+      ...DEFAULT_SERVER_SETTINGS,
+      threadModelMode: "model",
+    });
     yield* run((service) =>
       Effect.gen(function* () {
         yield* service.upsert(

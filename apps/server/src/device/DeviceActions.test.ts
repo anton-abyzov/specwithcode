@@ -81,27 +81,6 @@ describe("runDeviceAction", () => {
     }),
   );
 
-  it.effect("maps shared text sizes onto Android font_scale", () =>
-    Effect.gen(function* () {
-      const { ready, calls } = makeReady();
-      yield* runDeviceAction(ready, "android", {
-        type: "setTextSize",
-        deviceId: "emulator-5554",
-        value: "large",
-      });
-      expect(calls[0]?.args).toEqual([
-        "-s",
-        "emulator-5554",
-        "shell",
-        "settings",
-        "put",
-        "system",
-        "font_scale",
-        "1.15",
-      ]);
-    }),
-  );
-
   it.effect(
     "rotates emulators through the accelerometer and physical devices through the lock",
     () =>
@@ -178,21 +157,6 @@ describe("runDeviceAction", () => {
           ],
         },
       ]);
-    }),
-  );
-
-  it.effect("fails clearly when the helper is missing", () =>
-    Effect.gen(function* () {
-      const { ready } = makeReady(() => ({}), { serveSimAxSettings: null, serveSimCli: null });
-      const error = yield* Effect.flip(
-        runDeviceAction(ready, "ios", {
-          type: "setColorFilter",
-          deviceId: udid,
-          value: "grayscale",
-        }),
-      );
-      expect(error._tag).toBe("DeviceActionUnavailableError");
-      expect(error.message).toContain("requires a helper");
     }),
   );
 

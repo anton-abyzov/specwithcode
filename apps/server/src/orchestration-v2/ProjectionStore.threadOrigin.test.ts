@@ -70,7 +70,7 @@ it.layer(layerTest)("thread origin projection", (it) => {
       const store = yield* ProjectionStore.ProjectionStoreV2;
       const fleet: OrchestrationV2ThreadOrigin = {
         kind: "fleet_machine",
-        label: "SpecWithCode",
+        label: "Persi",
         machineLabel: "m4-studio",
         environmentId: EnvironmentId.make("env-coordinator"),
       };

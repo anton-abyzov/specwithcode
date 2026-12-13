@@ -2,6 +2,7 @@ import type { EnvironmentProject } from "@specweave-studio/client-runtime/state/
 import { type EnvironmentId, ThreadId } from "@specweave-studio/contracts";
 import { useMemo } from "react";
 
+import { hasProjectFolder } from "../../studio/sendToMachine";
 import {
   type MachineHandoffOpenRequest,
   ProjectMachineHandoff,
@@ -28,6 +29,8 @@ export function DraftFolderCopy({
     () => ({ mode: "copy", seq, machine }),
     [seq, machine],
   );
+  // A project with no folder has nothing to copy.
+  if (!hasProjectFolder(project)) return null;
   return (
     <ProjectMachineHandoff
       project={project}

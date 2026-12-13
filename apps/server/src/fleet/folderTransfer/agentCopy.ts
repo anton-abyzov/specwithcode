@@ -59,7 +59,7 @@ export const AGENT_COPY_SELECTION = DEFAULT_SELECTION;
 
 const bounded = (max: number) => Schema.String.check(Schema.isMaxLength(max));
 
-/** Internal, between SpecWithCode machines: the destination half, one step per call. */
+/** Internal, between Persi machines: the destination half, one step per call. */
 export const AgentCopyReceiveInput = Schema.Struct({
   action: Schema.Literals([
     "check",
@@ -183,9 +183,7 @@ const emptyTarget = Effect.fn("fleet.agentCopy.emptyTarget")(function* (requeste
   const refused = (candidate: string) =>
     guard.isInsideDeniedFolder(candidate) || guard.isDenied(candidate, "write");
   if (real === null || refused(target) || refused(real))
-    return yield* invalid(
-      `SpecWithCode does not copy folders into ${target}. Pass another folder.`,
-    );
+    return yield* invalid(`Persi does not copy folders into ${target}. Pass another folder.`);
   const info = yield* fs.stat(target).pipe(Effect.option);
   if (info._tag === "None") return target;
   if (info.value.type !== "Directory")
@@ -448,7 +446,7 @@ export const runAgentCopy = Effect.fn("fleet.agentCopy.run")(function* (input: {
         error.code === "machine_unsupported"
           ? new OrchestratorMcpFailure({
               code: error.code,
-              message: `${machine.label} runs a SpecWithCode without folder copy for agents, so nothing was copied. Update SpecWithCode on ${machine.label}, then call studio_project_add_to_machine again.`,
+              message: `${machine.label} runs a Persi without folder copy for agents, so nothing was copied. Update Persi on ${machine.label}, then call studio_project_add_to_machine again.`,
             })
           : error,
       ),
@@ -567,7 +565,7 @@ const linkCopied = Effect.fn("fleet.agentCopy.link")(function* (input: {
   });
   // Asked before either machine changes anything (EC2-04).
   if (!(yield* input.equalPeer))
-    return unlinked(`Update SpecWithCode on ${input.machine.label} to link projects.`);
+    return unlinked(`Update Persi on ${input.machine.label} to link projects.`);
   const found = yield* Effect.serviceOption(ProjectLink.ProjectLink);
   if (found._tag === "None") return unlinked("This machine could not link the copy.");
   const link = found.value;

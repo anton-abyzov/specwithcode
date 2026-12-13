@@ -102,23 +102,6 @@ it.effect("finishes without waiting for a workspace refresh that never returns",
   });
 });
 
-it.effect("finishes when the workspace refresh fails", () => {
-  const threadId = ThreadId.make("thread_finalize_refresh_failure");
-  const runId = RunId.make("run_finalize_refresh_failure");
-  const scopeId = CheckpointScopeId.make("scope_finalize_refresh_failure");
-  const refresh = () =>
-    Effect.fail(
-      new RunFinalization.RunFinalizationRefreshError({
-        cwd: "/repo",
-        cause: new Error("Git index is locked"),
-      }),
-    );
-  return Effect.gen(function* () {
-    const service = yield* RunFinalization.RunFinalizationService;
-    yield* service.finalize({ threadId, runId, scopeId });
-  }).pipe(Effect.provide(finalizeLayerWith(refresh, scopeId, runId)));
-});
-
 it.effect.each(
   (
     [

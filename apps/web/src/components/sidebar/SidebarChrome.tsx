@@ -4,7 +4,8 @@ import { Link, useLocation } from "@tanstack/react-router";
 
 import { useEnvironmentIdentificationMode } from "../../hooks/useSettings";
 import { cn } from "../../lib/utils";
-import { StudioWordmark } from "../StudioWordmark";
+import { PersiMark } from "../PersiMark";
+import { PersiWordmark } from "../PersiWordmark";
 import {
   resolveEnvironmentIdentificationPillLabel,
   resolveSidebarStageBackdropVariant,
@@ -131,17 +132,22 @@ function SidebarBrand({ onBackdrop }: { onBackdrop: boolean }) {
   );
 }
 
-function SidebarBrandMark({ onBackdrop }: { onBackdrop: boolean }) {
+export function SidebarBrandMark({ onBackdrop }: { onBackdrop: boolean }) {
   return (
-    // An 18 px tile centred on the name. The name keeps its full 20 px line box, so
-    // `truncate`'s overflow clip leaves descenders such as the "p" whole.
-    <span className="inline-flex min-w-0 items-center gap-1.5 text-sm font-medium tracking-tight">
-      <StudioWordmark aria-label="SpecWithCode" className="size-[18px] shrink-0" />
-      <span
-        className={cn("truncate leading-5", onBackdrop ? "text-white/70" : "text-muted-foreground")}
-      >
-        SpecWithCode
-      </span>
+    // persi.dev's header lockup: the mark, then the wordmark, both 16 px tall in the 28 px link
+    // so the descender of the "p" is whole. The mark is decorative; the wordmark names Persi.
+    // The mark is the official two-tone one, its planet gold on every ground. On a backdrop its
+    // orbit and prompt and "per" are white (iris has no contrast on stage artwork) and the gold
+    // takes its dark-ground colour.
+    <span className="flex shrink-0 items-center gap-1.5" data-sidebar-brand-lockup="">
+      <PersiMark
+        className={cn("h-4 w-auto shrink-0", onBackdrop && "text-white")}
+        ground={onBackdrop ? "artwork" : "theme"}
+      />
+      <PersiWordmark
+        className={cn("h-4 w-auto shrink-0", onBackdrop ? "text-white" : "text-foreground")}
+        ground={onBackdrop ? "dark" : "theme"}
+      />
     </span>
   );
 }

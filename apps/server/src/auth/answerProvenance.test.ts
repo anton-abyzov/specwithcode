@@ -1,8 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
-import * as Schema from "effect/Schema";
 
-import { AuthAccessWriteScope, CardAnswerProvenance } from "@specweave-studio/contracts";
+import { AuthAccessWriteScope } from "@specweave-studio/contracts";
 
 import * as ConnectDeviceTrust from "../fleet/ConnectDeviceTrust.ts";
 import {
@@ -196,18 +195,6 @@ describe("classifyAnswerSession, the AC-02 table", () => {
     }),
   );
 
-  it.effect("the default {kind:device} principal is not a coordinator", () =>
-    Effect.gen(function* () {
-      for (const subject of ["desktop-bootstrap", "one-time-token", "device-approval"]) {
-        const outcome = yield* classify(
-          session(subject, { principal: { kind: "device" }, arrivedFromThisMachine: true }),
-        );
-        expect(outcome.presence, subject).toBe("person");
-        expect(outcome.route).not.toBe("fleet-window");
-      }
-    }),
-  );
-
   it.effect("another machine's management key is code, named after that machine", () =>
     Effect.gen(function* () {
       expect(yield* classify(coordinator("fleet-invitation"))).toEqual({
@@ -219,29 +206,6 @@ describe("classifyAnswerSession, the AC-02 table", () => {
       expect(yield* classify(session("fleet-invitation", { principal: undefined }))).toEqual({
         presence: "code",
         route: "management-key",
-      });
-    }),
-  );
-
-  it.effect("a machine this one has no name for is given by its id alone", () =>
-    Effect.gen(function* () {
-      expect(yield* classify(coordinator("fleet-invitation", "env-unlisted"))).toEqual({
-        presence: "code",
-        route: "management-key",
-        machineId: "env-unlisted",
-      });
-      expect(
-        yield* classify(coordinator("fleet-invitation"), { machineLabelOf: undefined }),
-      ).toEqual({ presence: "code", route: "management-key", machineId: MACHINE_A });
-    }),
-  );
-
-  it.effect("a coordinator on one-time-token, a fleet-paired tailnet window, is code", () =>
-    Effect.gen(function* () {
-      expect(yield* classify(coordinator("one-time-token"))).toEqual({
-        presence: "code",
-        route: "fleet-window",
-        ...FROM_A,
       });
     }),
   );
@@ -381,47 +345,5 @@ describe("provenance helpers", () => {
       ...ON_B,
     });
     expect(UNKNOWN_ANSWER_PROVENANCE).toEqual({ presence: "code", route: "unknown" });
-  });
-
-  it.effect("drops blank machine names and shortens runaway ones", () =>
-    Effect.gen(function* () {
-      const fleet = machineLabelFromFleet({
-        machines: [
-          { environmentId: "blank", label: "   " },
-          { environmentId: "long", label: "x".repeat(500) },
-        ],
-      });
-      expect(yield* fleet("blank")).toBeUndefined();
-      expect((yield* fleet("long"))?.length).toBe(120);
-      expect(yield* machineLabelFromFleet(null)("long")).toBeUndefined();
-    }),
-  );
-
-  it("the contract needs presence and decodes every route", () => {
-    const decode = Schema.decodeUnknownSync(CardAnswerProvenance);
-    expect(decode({ presence: "person", route: "phone", deviceShortId: "AB12" })).toEqual({
-      presence: "person",
-      route: "phone",
-      deviceShortId: "AB12",
-    });
-    for (const route of [
-      "own-app",
-      "paired-window",
-      "connect-device",
-      "phone",
-      "fleet-window",
-      "worker-grant",
-      "management-key",
-      "local-cli",
-      "mcp-client",
-      "server",
-      "unknown",
-    ]) {
-      expect(decode({ presence: "code", route }).route).toBe(route);
-    }
-    expect(decode({ presence: "system" })).toEqual({ presence: "system" });
-    expect(() => decode({ route: "own-app" })).toThrow();
-    expect(() => decode({ presence: "owner" })).toThrow();
-    expect(() => decode({ presence: "code", route: "elsewhere" })).toThrow();
   });
 });

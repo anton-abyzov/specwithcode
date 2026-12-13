@@ -217,13 +217,13 @@ export function isUnattendedClaudeTurn(input: ProviderAdapter.ProviderAdapterV2T
 }
 
 export const unreadableFormNotice = (serverName: string) =>
-  `${serverName} asked for input in a form SpecWithCode can't show yet; it was cancelled.`;
+  `${serverName} asked for input in a form Persi can't show yet; it was cancelled.`;
 export const unattendedTimeoutNotice = (serverName: string) =>
   `No one answered ${serverName}'s question in 5 minutes; it was cancelled.`;
 export const stoppedWaitingNotice = (serverName: string) =>
   `${serverName} stopped waiting for an answer.`;
 export const secretFieldNotice = (serverName: string, fieldTitle: string) =>
-  `${serverName} asked for a password or secret ("${fieldTitle}"). SpecWithCode doesn't send those through forms, so it was declined.`;
+  `${serverName} asked for a password or secret ("${fieldTitle}"). Persi doesn't send those through forms, so it was declined.`;
 export const undeliveredAnswerNotice = (serverName: string) =>
   `The answer to ${serverName}'s question didn't reach it in time; it was cancelled.`;
 export const invalidAnswerNotice = (serverName: string) =>

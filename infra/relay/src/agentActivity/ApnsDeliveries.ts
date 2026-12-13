@@ -38,6 +38,7 @@ import {
 } from "./apnsDeliveryJobs.ts";
 import * as AgentActivityRows from "./AgentActivityRows.ts";
 import { makeAggregateState } from "./agentActivityAggregate.ts";
+import { waitingCount } from "./notificationBadge.ts";
 import * as DeliveryAttempts from "./DeliveryAttempts.ts";
 import * as LiveActivities from "./LiveActivities.ts";
 import * as RelayConfiguration from "../Config.ts";
@@ -86,14 +87,6 @@ type ChosenLiveActivityDelivery =
       readonly aggregate: RelayAgentActivityAggregateState | null;
       readonly alert: ApnsLiveActivityAlert | null;
     };
-
-type ChosenPushNotificationDelivery = {
-  readonly kind: "push_notification";
-  readonly token: string;
-  readonly notification: ApnsNotificationPayload;
-};
-
-type ChosenDelivery = ChosenLiveActivityDelivery | ChosenPushNotificationDelivery;
 
 export type ApnsDeliveryError =
   | ApnsDeliveryQueue.ApnsDeliveryQueueError
@@ -207,7 +200,7 @@ function notificationForAggregate(input: {
   readonly aggregate: RelayAgentActivityAggregateState | null;
   readonly nowMs: number;
 }): ApnsNotificationPayload | null {
-  if (!input.target.push_token || input.aggregate === null) {
+  if (!input.target.push_token || input.aggregate?.activities.length !== 1) {
     return null;
   }
   const preferences = parsePreferences(input.target.preferences_json);
@@ -304,29 +297,6 @@ function chooseLiveActivityDelivery(input: {
             })),
       }
     : "suppressed";
-}
-
-function chooseDelivery(input: {
-  readonly target: LiveActivities.TargetRow;
-  readonly aggregate: RelayAgentActivityAggregateState | null;
-  readonly nowMs: number;
-  readonly replay?: boolean;
-}): ChosenDelivery | null {
-  const liveActivityDelivery = chooseLiveActivityDelivery(input);
-  if (liveActivityDelivery === "suppressed") {
-    return null;
-  }
-  if (liveActivityDelivery) {
-    return liveActivityDelivery;
-  }
-  const notification = input.replay ? null : notificationForAggregate(input);
-  return notification && input.target.push_token
-    ? {
-        kind: "push_notification",
-        token: input.target.push_token,
-        notification,
-      }
-    : null;
 }
 
 function deliveryEvent(kind: LiveActivityDeliveryKind): Apns.ApnsLiveActivityEvent {
@@ -521,14 +491,26 @@ export class ApnsDeliveries extends Context.Service<
   ApnsDeliveries,
   {
     readonly sendForTarget: (input: {
+      readonly fallbackAggregate?: RelayAgentActivityAggregateState | null;
+      readonly claim?: AgentActivityRows.ThreadAlertClaim;
       readonly target: LiveActivities.TargetRow;
       readonly aggregate: RelayAgentActivityAggregateState | null;
       readonly nowMs: number;
       readonly replay?: boolean;
     }) => Effect.Effect<RelayDeliveryResult | null, ApnsDeliveryError>;
     readonly sendPushNotificationForTarget: (input: {
+      readonly claim?: AgentActivityRows.ThreadAlertClaim;
       readonly target: LiveActivities.TargetRow;
       readonly aggregate: RelayAgentActivityAggregateState | null;
+    }) => Effect.Effect<RelayDeliveryResult | null, ApnsDeliveryError>;
+    /**
+     * Queues a push that only sets the app badge, after a thread started or
+     * stopped waiting on the person. Needs notifications on and a push token.
+     */
+    readonly sendBadgeForTarget: (input: {
+      readonly target: LiveActivities.TargetRow;
+      readonly environmentId: string;
+      readonly threadId: string;
     }) => Effect.Effect<RelayDeliveryResult | null, ApnsDeliveryError>;
     readonly sendLiveActivity: (
       input: SendLiveActivityDeliveryInput,
@@ -876,6 +858,21 @@ export const make = Effect.gen(function* () {
     };
   });
 
+  // Null when the rows cannot be read: an alert then leaves the badge alone
+  // rather than zero it, and a badge-only push is skipped.
+  const currentWaitingCount = Effect.fnUntraced(function* (userId: string) {
+    const now = yield* DateTime.now;
+    return yield* activityRows.listLinkedForUser({ userId }).pipe(
+      Effect.map((states): number | null => waitingCount(states, now.epochMilliseconds)),
+      Effect.catchCause((cause) =>
+        Effect.logWarning("waiting-count read failed; push goes without a badge", {
+          cause,
+          userId,
+        }).pipe(Effect.as(null)),
+      ),
+    );
+  });
+
   const sendPushNotification: ApnsDeliveries["Service"]["sendPushNotification"] = Effect.fn(
     "relay.apns_deliveries.send_push_notification",
   )(function* (input) {
@@ -901,10 +898,6 @@ export const make = Effect.gen(function* () {
     yield* Effect.annotateCurrentSpan({
       "relay.environment_id": notification.environmentId,
       "relay.thread_id": notification.threadId,
-    });
-    const request = apns.makePushNotificationRequest({
-      token: input.token,
-      notification,
     });
     const recoverTransportError = (cause: Apns.ApnsError) =>
       recoverApnsDeliveryTransportError(
@@ -984,6 +977,23 @@ export const make = Effect.gen(function* () {
         return staleJobResult({ deviceId: input.target.device_id, kind: "push_notification" });
       }
     }
+    // The badge is read when the push goes out, not when it was queued, so a
+    // batch of jobs never sets an older count over a newer one.
+    const badge = yield* currentWaitingCount(input.target.user_id);
+    if (notification.badgeOnly === true && badge === null) {
+      if (input.sourceJobId) {
+        yield* attempts.completeSourceJob({
+          sourceJobId: input.sourceJobId,
+          apnsReason: "Waiting count unavailable; badge push skipped.",
+        });
+      }
+      return staleJobResult({ deviceId: input.target.device_id, kind: "push_notification" });
+    }
+    const request = apns.makePushNotificationRequest({
+      token: input.token,
+      notification,
+      badge,
+    });
     const result = yield* apns
       .sendPushNotificationRequest({
         credentials: credentialsForTarget(config.apns, deliveryTarget),
@@ -1123,6 +1133,23 @@ export const make = Effect.gen(function* () {
     }).pipe(withSpanAttributes({ "user.id": payload.target.userId }));
   });
 
+  const enqueueNotification = (
+    target: LiveActivities.TargetRow,
+    token: string,
+    notification: ApnsNotificationPayload,
+    claim?: AgentActivityRows.ThreadAlertClaim,
+  ) => {
+    const enqueue = deliveryQueue.enqueuePushNotification({
+      userId: target.user_id,
+      deviceId: target.device_id,
+      token,
+      bundleId: target.bundle_id,
+      apsEnvironment: target.aps_environment,
+      notification,
+    });
+    return claim ? claim(target, enqueue) : enqueue;
+  };
+
   return ApnsDeliveries.of({
     sendLiveActivity,
     sendPushNotification,
@@ -1137,45 +1164,52 @@ export const make = Effect.gen(function* () {
       });
       const token = input.target.push_token;
       return yield* notification && token
-        ? deliveryQueue.enqueuePushNotification({
-            userId: input.target.user_id,
-            deviceId: input.target.device_id,
-            token,
-            bundleId: input.target.bundle_id,
-            apsEnvironment: input.target.aps_environment,
-            notification,
-          })
+        ? enqueueNotification(input.target, token, notification, input.claim)
         : Effect.succeed(null);
+    }),
+    sendBadgeForTarget: Effect.fnUntraced(function* (input) {
+      if (!config.apns) return null;
+      const token = input.target.push_token;
+      const preferences = parsePreferences(input.target.preferences_json);
+      if (!token || preferences?.notificationsEnabled !== true) return null;
+      return yield* deliveryQueue.enqueuePushNotification({
+        userId: input.target.user_id,
+        deviceId: input.target.device_id,
+        token,
+        bundleId: input.target.bundle_id,
+        apsEnvironment: input.target.aps_environment,
+        notification: {
+          title: "",
+          body: "",
+          environmentId: input.environmentId,
+          threadId: input.threadId,
+          deepLink: "/",
+          badgeOnly: true,
+        },
+      });
     }),
     sendForTarget: Effect.fnUntraced(function* (input) {
       if (!config.apns) return null;
-      const delivery = chooseDelivery({
-        target: input.target,
-        aggregate: input.aggregate,
-        nowMs: input.nowMs,
-        replay: input.replay ?? false,
-      });
-      if (!delivery) {
-        return null;
-      }
-      if (delivery.kind === "push_notification") {
-        const result = yield* deliveryQueue.enqueuePushNotification({
-          userId: input.target.user_id,
-          deviceId: input.target.device_id,
-          token: delivery.token,
-          bundleId: input.target.bundle_id,
-          apsEnvironment: input.target.aps_environment,
-          notification: delivery.notification,
-        });
-        return result;
-      }
+      const delivery = chooseLiveActivityDelivery(input);
+      if (delivery === "suppressed") return null;
       const notification = input.replay
         ? null
         : notificationForAggregate({
             target: input.target,
-            aggregate: input.aggregate,
+            aggregate:
+              input.fallbackAggregate === undefined ? input.aggregate : input.fallbackAggregate,
             nowMs: input.nowMs,
           });
+      if (delivery === null) {
+        return notification && input.target.push_token
+          ? yield* enqueueNotification(
+              input.target,
+              input.target.push_token,
+              notification,
+              input.claim,
+            )
+          : null;
+      }
       // The end event doubles as the "task finished" moment. When a companion
       // push notification is about to ring the device (below), the activity end
       // stays silent; otherwise the end itself carries the alert so LA-only
@@ -1201,14 +1235,12 @@ export const make = Effect.gen(function* () {
         alert,
       });
       if (delivery.kind === "live_activity_end" && notification && input.target.push_token) {
-        yield* deliveryQueue.enqueuePushNotification({
-          userId: input.target.user_id,
-          deviceId: input.target.device_id,
-          token: input.target.push_token,
-          bundleId: input.target.bundle_id,
-          apsEnvironment: input.target.aps_environment,
+        yield* enqueueNotification(
+          input.target,
+          input.target.push_token,
           notification,
-        });
+          input.claim,
+        );
       }
       if (delivery.kind === "live_activity_start") {
         const now = yield* DateTime.now;

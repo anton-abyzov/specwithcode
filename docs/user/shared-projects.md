@@ -20,7 +20,7 @@ hover its row to see each machine and what its copy does, for example
 | Runs workers    | Ordinary threads and workers run here as before. This copy's own coordinator is kept as read-only history and takes no messages.                                                                                                                                            |
 | Handoff pending | A coordinator handoff has started and not finished. Reconnect both machines to finish it.                                                                                                                                                                                   |
 
-**Settings > Project > Machines** lists every copy with its machine, folder and
+**Settings > Projects > Project > Machines** lists every copy with its machine, folder and
 role.
 
 ## Link two copies
@@ -30,8 +30,8 @@ example an EasyChamp folder on the M4 and another on the M3.
 
 1. Connect both machines to the app you are using, with permission to change
    settings and run work (**Settings > Machines**). Both must run a version
-   of SpecWithCode that can link projects; an older one shows "Update
-   SpecWithCode on <machine> to link projects."
+   of Persi that can link projects; an older one shows "Update
+   Persi on <machine> to link projects."
 2. Start the link from any of these, on either machine:
    - **The sidebar.** A project that is the same repository as a project on
      another machine shows **Link** on its row. Point at it to read which
@@ -46,7 +46,7 @@ example an EasyChamp folder on the M4 and another on the M3.
      (its own goal and instructions are no longer used, and its own coordinator
      stops, with that conversation kept there as history). Linking never
      changes which machine is main.
-   - **Settings > Project > Machines**, opened from the project's settings:
+   - **Settings > Projects > Project > Machines**, opened from the project's settings:
      **Link…** next to **Link with a project on another machine**.
 3. Pick the other copy. Projects on your other machines are listed, the likely
    copies first, with how their repositories compare, for example "Same root
@@ -93,7 +93,7 @@ readable.
 | Message                                                        | What to do                                                                                       |
 | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
 | "Connect <machine> first."                                     | Connect that machine in **Settings > Machines**, then try again.                                 |
-| "Update SpecWithCode on <machine> to link projects."           | Update the app or server on that machine.                                                        |
+| "Update Persi on <machine> to link projects."                  | Update the app or server on that machine.                                                        |
 | "… needs permission to change settings and run work."          | Pair again with a link that grants those permissions.                                            |
 | "The copy on <machine> is already shared with other machines." | A copy can join only one shared project. Unlink it there first, or keep its coordinator instead. |
 | "These folders are not copies of one project."                 | The root repositories differ. Pick the right folder.                                             |
@@ -111,7 +111,7 @@ reuses the same operation.
 
 If the kept machine goes offline after the other copy joined, the other copy
 already defers to the kept coordinator and sending messages keeps working.
-**Settings > Project > Machines** then shows "Joined, but <machine> does not list
+**Settings > Projects > Project > Machines** then shows "Joined, but <machine> does not list
 it yet." with **Finish linking**, which completes the last step when that machine
 is back.
 
@@ -127,7 +127,7 @@ app never links or clones without your click.
 
 ## Unlink a copy
 
-In **Settings > Project > Machines**, choose **Unlink** next to a copy that runs
+In **Settings > Projects > Project > Machines**, choose **Unlink** next to a copy that runs
 workers. That copy becomes its own project again: it gets a new identity and an
 active coordinator, with a copy of the kept notes it lacks (and a second, named
 copy of any note whose text differs). Its own notes are never replaced. The
@@ -145,12 +145,12 @@ current coordinator. Project settings cannot clear that.
 ## Keeping copies in step
 
 The machines keep their copies in step on their own, about once a minute, even
-when no SpecWithCode window is open: the coordinator's notes, goal and
+when no Persi window is open: the coordinator's notes, goal and
 instructions, project memory, and task claims. One of the two machines does
 the work for each pair of copies; nothing is sent when nothing changed.
 
 This needs each machine to have added the other, so it can reach it. If a
-machine runs an older version of SpecWithCode, or has not added the other, the
+machine runs an older version of Persi, or has not added the other, the
 open app keeps the copies in step instead, as before, while it can reach both
 machines.
 
@@ -162,7 +162,7 @@ coordinator's notes, goal or instructions change while the two machines can
 reach each other.
 
 If the coordinator's machine has been unreachable for at least 10 minutes,
-**Settings > Project > Machines** shows **Take over coordinator here** next to
+**Settings > Projects > Project > Machines** shows **Take over coordinator here** next to
 each copy that runs workers. Before then it says how many minutes are left.
 Choose it and confirm once. That copy becomes the coordinator and starts from
 the notes, goal and instructions it last copied. A note of its own with
@@ -176,17 +176,17 @@ the two machines could not see each other are listed. Choose **Review turns**
 on its row to see them, and move any work that still matters to the new
 coordinator. Code stays in git on each machine; nothing is merged for you.
 
-The machine you take over on must run a version of SpecWithCode with takeover;
-an older one shows **Update SpecWithCode on <machine> to take over.**
+The machine you take over on must run a version of Persi with takeover;
+an older one shows **Update Persi on <machine> to take over.**
 
 ## Automatic takeover (off by default)
 
 You can choose one copy that takes over the coordinator on its own when the
 coordinator's machine goes quiet, for example while your laptop lid is closed.
-It is off until you turn it on, and only the SpecWithCode desktop app can turn
+It is off until you turn it on, and only the Persi desktop app can turn
 it on, with full access to every machine involved.
 
-In **Settings > Project > Machines**, under **If this Mac goes quiet**, pick the
+In **Settings > Projects > Project > Machines**, under **If this Mac goes quiet**, pick the
 copy in **Take over automatically on**, then pick **After**: 5 (the default), 15, 30 or 60
 minutes. The app then asks each machine that runs this project's workers to let
 that copy reach them. Each row shows **Ready** or **Not ready**, with the reason,
@@ -238,8 +238,8 @@ Turning it off, changing the standby, unlinking, archiving or a coordinator
 handoff first tells the standby to stand down. If it does not answer, the change
 waits for you to choose **Change anyway**.
 
-Automatic takeover needs both machines to run a version of SpecWithCode with it.
-The machines reach each other over Tailscale or over SpecWithCode Connect.
+Automatic takeover needs both machines to run a version of Persi with it.
+The machines reach each other over Tailscale or over Persi Connect.
 
 ## How remote workers find the project
 
@@ -270,7 +270,7 @@ clones them for you.
   machine already has, wherever it is, and clones one its task needs from the
   remote, wherever suits that machine. It does not need the coordinator's
   layout.
-- **Settings > Project > Machines** says, for every other copy, which
+- **Settings > Projects > Project > Machines** says, for every other copy, which
   repositories it holds, compared by remote and found anywhere in that copy's
   folder. **Clone from origin on <machine>** clones the missing ones there with
   that machine's own Git sign-in, only when you click it.

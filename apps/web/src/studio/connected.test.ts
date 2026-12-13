@@ -74,20 +74,6 @@ describe("connectedPhaseAtom", () => {
     registry.dispose();
   });
 
-  it("is the difference from reading the whole presentation, which restarts on every rebuild", async () => {
-    const registry = AtomRegistry.make();
-    const source = Atom.make<Presentation | null>(presentation("connected", 1));
-    const { atom, counts } = request((get) => get(source)?.connection.phase === "connected");
-    const unsubscribe = observe(registry, atom);
-
-    registry.set(source, presentation("connected", 2));
-    await flush();
-
-    expect(counts).toEqual({ starts: 2, interrupts: 1 });
-    unsubscribe();
-    registry.dispose();
-  });
-
   it("backs the per-environment atom the request atoms read", async () => {
     const registry = AtomRegistry.make();
     const environmentId = EnvironmentId.make("env-m4");

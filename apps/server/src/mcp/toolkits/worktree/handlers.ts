@@ -30,10 +30,14 @@ const handlers = {
           code: "invalid_request",
           message: "The project was not found.",
         });
+      const cwd = thread.worktreePath ?? project.value.workspaceRoot;
+      if (cwd === null)
+        return yield* new OrchestratorMcpFailure({
+          code: "invalid_request",
+          message: "This project has no folder. Attach a folder first.",
+        });
       const git = yield* GitWorkflow.GitWorkflowService;
-      return yield* git
-        .listRefs({ ...refs, cwd: thread.worktreePath ?? project.value.workspaceRoot })
-        .pipe(Effect.mapError(unavailable));
+      return yield* git.listRefs({ ...refs, cwd }).pipe(Effect.mapError(unavailable));
     }),
   ),
   studio_worktree_handoff: McpToolAccess.actsAsCaller((input) =>

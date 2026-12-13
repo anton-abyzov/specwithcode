@@ -1,12 +1,19 @@
 ; Keeps Windows shortcuts on the installed executable across renames and updates.
 ;
-; electron-builder names the Windows executable after productName, so builds
-; before 1.0 installed "SpecWeave Studio.exe" and nightly builds install
-; "SpecWithCode (Nightly).exe", all in the same %LOCALAPPDATA%\Programs\studio
-; folder under the same app id. An update that changes the name deletes the old
-; executable but leaves the shortcuts that point at it, so Windows reports the
-; shortcut target missing and offers to delete it. Every install and update
-; (silent ones included) points the product's shortcuts back at $appExe.
+; Builds before 1.0 installed "SpecWeave Studio.exe"; later builds install
+; "SpecWithCode.exe" and nightly builds "SpecWithCode (Nightly).exe", all in the
+; same %LOCALAPPDATA%\Programs\studio folder under the same app id. An update
+; that changes the executable name deletes the old one but leaves the shortcuts
+; that point at it, so Windows reports the shortcut target missing and offers to
+; delete it. Every install and update (silent ones included) points the
+; product's shortcuts back at $appExe.
+;
+; From Persi on, the shortcut name (SHORTCUT_NAME, from productName) is
+; "Persi" or "Persi (Nightly)" while the executable keeps its SpecWithCode
+; name. An update renames the shortcut electron-builder recorded (ShortcutName
+; in the registry) to the new name; these lists catch the rest: a desktop or
+; Start menu link under an older name beside the current one is removed, and a
+; taskbar pin under any name is repointed.
 
 !macro specwithcodeRetargetShortcut LINK
   CreateShortCut "${LINK}" "$appExe" "" "$appExe" 0 "" "" "${APP_DESCRIPTION}"
@@ -36,6 +43,8 @@
   !insertmacro specwithcodeRepairShortcut "${DIR}" "SpecWeave Studio (Nightly)" "${MAY_REMOVE}"
   !insertmacro specwithcodeRepairShortcut "${DIR}" "SpecWithCode" "${MAY_REMOVE}"
   !insertmacro specwithcodeRepairShortcut "${DIR}" "SpecWithCode (Nightly)" "${MAY_REMOVE}"
+  !insertmacro specwithcodeRepairShortcut "${DIR}" "Persi" "${MAY_REMOVE}"
+  !insertmacro specwithcodeRepairShortcut "${DIR}" "Persi (Nightly)" "${MAY_REMOVE}"
 !macroend
 
 !macro customInstall
@@ -52,6 +61,8 @@
   Delete "${DIR}\SpecWeave Studio (Nightly).lnk"
   Delete "${DIR}\SpecWithCode.lnk"
   Delete "${DIR}\SpecWithCode (Nightly).lnk"
+  Delete "${DIR}\Persi.lnk"
+  Delete "${DIR}\Persi (Nightly).lnk"
 !macroend
 
 !macro customUnInstall

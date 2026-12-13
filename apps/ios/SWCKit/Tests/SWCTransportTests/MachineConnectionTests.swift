@@ -115,7 +115,7 @@ import Testing
     await connection.setActive(false)
   }
 
-  private static let waitingForCode = #"{"code":"auth_invalid","reason":"invalid_credential","teamRulesMessage":"Open SpecWithCode on m4 and type this code: K7QX2M","refusal":"device_not_approved","approvalCode":"K7QX2M","traceId":"t"}"#
+  private static let waitingForCode = #"{"code":"auth_invalid","reason":"invalid_credential","teamRulesMessage":"Open Persi on m4 and type this code: K7QX2M","refusal":"device_not_approved","approvalCode":"K7QX2M","traceId":"t"}"#
 
   @Test func aPhoneWaitingForItsCodeKeepsAskingOnASteadyBeat() async throws {
     let fake = http(Server(ticket: { (401, Self.waitingForCode) }))
@@ -126,7 +126,7 @@ import Testing
     await connection.setActive(true)
     #expect(await eventually { fake.requests(path: "/api/auth/websocket-ticket").count >= 4 })
     #expect(await connection.status.state != .needsRepair)
-    #expect(await connection.status.lastError == .awaitingApproval(code: "K7QX2M", message: "Open SpecWithCode on m4 and type this code: K7QX2M"))
+    #expect(await connection.status.lastError == .awaitingApproval(code: "K7QX2M", message: "Open Persi on m4 and type this code: K7QX2M"))
     // No growing backoff while it waits for the owner.
     #expect(delays.values.allSatisfy { $0 == .milliseconds(7) })
     await connection.setActive(false)
@@ -139,7 +139,7 @@ import Testing
     var config = configuration()
     config.approvalRetry = .milliseconds(7)
     let connection = MachineConnection(record: record(), credentials: credentials(), http: MachineHTTP(transport: fake), connector: FakeConnector(), configuration: config)
-    let waiting = TransportError.awaitingApproval(code: "K7QX2M", message: "Open SpecWithCode on m4 and type this code: K7QX2M")
+    let waiting = TransportError.awaitingApproval(code: "K7QX2M", message: "Open Persi on m4 and type this code: K7QX2M")
     await connection.setActive(true)
     #expect(await eventually { await connection.status.lastError == waiting })
     await connection.setActive(false)

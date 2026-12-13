@@ -4,8 +4,10 @@
  *
  * Pointer places are fractions of the picture, so they mean the same on the
  * machine whatever size the picture is drawn here. Moves between two sends
- * are folded into the last one. Whatever is held here is let go when this
- * device stops controlling, loses focus or hides the view.
+ * are folded into the last one. A key or button never waits for the next
+ * send: it goes at once, in order, with the moves queued before it (1519).
+ * Whatever is held here is let go when this device stops controlling, loses
+ * focus or hides the view.
  *
  * Scrolling, for a machine that reads `gestures`: the page sees no trackpad
  * phases, so they are read from the wheel events themselves. A trackpad's
@@ -17,15 +19,24 @@
  * Fractions of a pixel are kept, not rounded away.
  */
 import {
+  isScreenShareText,
   SCREEN_SHARE_INPUT_MAX_EVENTS,
+  SCREEN_SHARE_INPUT_PER_SECOND,
   SCREEN_SHARE_KEY_CODES,
   SCREEN_SHARE_KEY_CODES_2,
+  SCREEN_SHARE_KEY_CODES_3,
   type ScreenShareGesturePhase,
   type ScreenShareInputEvent,
 } from "@specweave-studio/contracts";
 
-/** How often batched input is sent while controlling. */
+/** How often batched pointer and wheel input is sent while controlling. Keys and buttons go at once. */
 export const CONTROL_SEND_MS = 33;
+/**
+ * Records this viewer sends per second at most: below the machine's limit
+ * (`SCREEN_SHARE_INPUT_PER_SECOND`), which drops whole records past it, a key-up with them.
+ * Actions count against the machine's limit too, so some room is left for them.
+ */
+export const CONTROL_RECORDS_PER_SECOND = Math.floor(SCREEN_SHARE_INPUT_PER_SECOND * 0.8);
 const EDGE = 0.05;
 /** 1519: a push past the bottom edge goes at most this often (the machine posts each as three moves, 50 ms apart). */
 export const EDGE_PUSH_MS = 250;
@@ -64,9 +75,14 @@ export const wheelPixels = (delta: number, deltaMode: number): number => {
   return Number.isFinite(pixels) ? clamp(Math.round(pixels), -SCROLL_MAX, SCROLL_MAX) : 0;
 };
 
-/** Whether a key can go to the machine: `keys2` machines take a few more. */
-export const isControlKey = (code: string, keys2 = false): boolean =>
-  (keys2 ? SCREEN_SHARE_KEY_CODES_2 : SCREEN_SHARE_KEY_CODES).has(code);
+/** Whether a key can go to the machine: `keys2` machines take a few more, `fn` ones Fn too. */
+export const isControlKey = (code: string, keys2 = false, fn = false): boolean =>
+  (keys2 && fn
+    ? SCREEN_SHARE_KEY_CODES_3
+    : keys2
+      ? SCREEN_SHARE_KEY_CODES_2
+      : SCREEN_SHARE_KEY_CODES
+  ).has(code);
 
 /** With a key held and nothing else to send, a record this often keeps the machine holding it. */
 export const KEEP_HELD_MS = 2_000;
@@ -81,6 +97,7 @@ const MODIFIER_CODES: ReadonlySet<string> = new Set([
   "MetaLeft",
   "MetaRight",
   "CapsLock",
+  "Fn",
 ]);
 
 /** How a key event is told to `ControlInput.key`, as the browser gave it. */
@@ -91,6 +108,11 @@ export interface KeySample {
   readonly repeat?: boolean;
   /** Caps Lock is on here. */
   readonly caps?: boolean;
+  /**
+   * A Command key-up from the Mac shortcut capture: the keys this Mac's keyboard says are still
+   * down then. Absent from the browser and from an older helper.
+   */
+  readonly held?: ReadonlyArray<string>;
 }
 
 /** The modifier and button state the browser reports with each event. */
@@ -113,9 +135,52 @@ const FLAG_CODES: ReadonlyArray<
 ];
 const BUTTON_BITS = { left: 1, right: 2, middle: 4 } as const;
 
-/** Whether a record holds a key or button press: those are timed to the picture (1519). */
+/** A key or button pressed, or text typed: each is timed to the picture and never folded (1519). */
+const isPress = (event: ScreenShareInputEvent): boolean =>
+  event.t === "text" || ((event.t === "key" || event.t === "button") && event.down);
+
+/** Whether a record holds a key or button press, or text: those are timed to the picture (1519). */
 export const holdsPress = (events: ReadonlyArray<ScreenShareInputEvent>): boolean =>
-  events.some((event) => (event.t === "key" || event.t === "button") && event.down);
+  events.some(isPress);
+
+/** What a key event carries for typing as characters, as the browser gave it. */
+export interface CharacterSample {
+  readonly key: string;
+  readonly metaKey: boolean;
+  readonly ctrlKey: boolean;
+  /** This device's input method is composing: its keys are not characters yet. */
+  readonly isComposing?: boolean;
+}
+
+/**
+ * 1519 `text`: the character a key typed on this device's layout, to send as text when typing as
+ * characters; null when the key goes as a key. Anything with Command or Control held is a
+ * shortcut; Space, Return, Tab, arrows, Delete, Escape and F keys name no single character; a
+ * dead key (`Dead`) and keys this device's input method takes (`Process`) are not characters
+ * yet. An Option chord that types a character (Option+2 is ™ on a US layout) is that character.
+ */
+export const characterOf = (sample: CharacterSample): string | null => {
+  if (sample.metaKey || sample.ctrlKey || sample.isComposing === true) return null;
+  const { key } = sample;
+  // One character as a person sees it: a letter outside the BMP is two UTF-16 units, and a
+  // letter with marks the browser composed (U+1E0D U+0307) is several code points. A named key
+  // ("Enter", "F5", "Dead") is several characters, so it is never one.
+  if (key === " " || !isScreenShareText(key) || graphemeCount(key) !== 1) return null;
+  return key;
+};
+
+const graphemeSegmenter =
+  typeof Intl !== "undefined" && typeof Intl.Segmenter === "function"
+    ? new Intl.Segmenter(undefined, { granularity: "grapheme" })
+    : null;
+
+/** How many characters a person sees in `text`; code points where the browser cannot say. */
+const graphemeCount = (text: string): number => {
+  if (graphemeSegmenter === null) return [...text].length;
+  let count = 0;
+  for (const _part of graphemeSegmenter.segment(text)) count += 1;
+  return count;
+};
 
 /** A trackpad scroll or pinch with no wheel event for this long has ended. */
 export const GESTURE_QUIET_MS = 120;
@@ -198,6 +263,8 @@ export class ControlInput {
   constructor(
     private readonly options: {
       readonly keys2?: boolean;
+      /** The machine reads Fn (`fn`). */
+      readonly fn?: boolean;
       readonly chords?: boolean;
       /**
        * Each Caps Lock edge the browser gives is one lock change (a Mac: down turning it on, up
@@ -205,11 +272,26 @@ export class ControlInput {
        * Default on.
        */
       readonly capsEachEdge?: boolean;
+      /**
+       * `held_keys`: the machine reads `keepPressed` on a Command key-up. With keys from the capture,
+       * which reads this Mac's keyboard, a key still down when Command goes up stays held there.
+       */
+      readonly heldKeys?: boolean;
     } = {},
   ) {}
 
   /** The Option key whose Tab became Command+Tab, while it is held; null otherwise. */
   private chord: "AltLeft" | "AltRight" | null = null;
+  /** Keys come from the Mac shortcut capture: Command+Tab itself arrives, no chord needed. */
+  private captured = false;
+  /** The capture reads this Mac's keyboard (a helper from December 1, 2026 says so when armed). */
+  private sampling = false;
+  /**
+   * Command keys the browser said were up before the capture's own key-up for them came: each went
+   * up there already (`keepPressed`), and the keys pressed under Command wait for the last of
+   * those key-ups, which says which of them are still down.
+   */
+  private readonly lateCommands = new Set<string>();
   /** Physical Command keys held here during a chord: one still held takes over at its end. */
   private readonly chordMeta = new Set<string>();
   /** The other Option, held here during a chord: still held at its end, it goes down again there. */
@@ -323,7 +405,7 @@ export class ControlInput {
    */
   key(sample: KeySample, at?: number): void {
     const keys2 = this.options.keys2 === true;
-    if (!isControlKey(sample.code, keys2)) return;
+    if (!isControlKey(sample.code, keys2, this.options.fn === true)) return;
     const extra = {
       ...(keys2 && sample.down && sample.repeat === true ? { repeat: true as const } : {}),
       ...(keys2 && sample.caps !== undefined ? { caps: sample.caps } : {}),
@@ -346,22 +428,69 @@ export class ControlInput {
       this.commandHeld
     )
       this.underCommand.add(sample.code);
+    if (meta && sample.down) this.lateCommands.delete(sample.code);
+    // The capture's own key-up for a Command the browser already let go of: when it is the last
+    // of them, only the keys pressed under Command that are up go now.
+    if (!sample.down && meta && !this.keys.has(sample.code) && this.lateCommands.has(sample.code)) {
+      this.lateCommands.delete(sample.code);
+      if (this.lateCommands.size === 0 && !this.commandHeld)
+        this.letGoUnderCommand(extra, sample.held === undefined ? undefined : new Set(sample.held));
+      return;
+    }
     // The last Command let go: the keys pressed with it get no key-up of their own.
+    let keep = false;
     if (!sample.down && meta && this.keys.has(sample.code)) {
       const other = sample.code === "MetaLeft" ? "MetaRight" : "MetaLeft";
-      if (!this.keys.has(other)) this.letGoUnderCommand(extra);
+      if (!this.keys.has(other)) {
+        this.lateCommands.clear();
+        // The capture read this Mac's keyboard: only keys it says are up go up with Command,
+        // and one still down (Command let go before C) stays held until its own key-up.
+        keep = this.keepsPressed && sample.held !== undefined;
+        this.letGoUnderCommand(extra, keep ? new Set(sample.held) : undefined);
+      }
     }
-    this.push({ t: "key", code: sample.code, down: sample.down, ...extra }, at);
+    this.push(
+      {
+        t: "key",
+        code: sample.code,
+        down: sample.down,
+        ...extra,
+        ...(keep ? { keepPressed: true as const } : {}),
+      },
+      at,
+    );
+  }
+
+  /** Whether a Command other than `code` is held here. */
+  private commandHeldBut(code: string): boolean {
+    return code === "MetaLeft" ? this.keys.has("MetaRight") : this.keys.has("MetaLeft");
   }
 
   private get commandHeld(): boolean {
     return this.keys.has("MetaLeft") || this.keys.has("MetaRight");
   }
 
-  /** macOS gives no key-up for a key pressed with Command held: let go of those with Command. */
-  private letGoUnderCommand(extra: { readonly caps?: boolean } = {}): void {
-    for (const code of [...this.underCommand])
+  /**
+   * Whether Command is held on the machine now: a physical Command sent there, or the one an
+   * Option+Tab chord holds there in place of Option. A key typed then is a shortcut there (Q
+   * quits the app picked in the switcher), so it goes as a key, never as text (1519 `text`).
+   */
+  get commandThere(): boolean {
+    return this.chord !== null || this.commandHeld;
+  }
+
+  /**
+   * macOS gives no key-up for a key pressed with Command held: let go of those with Command,
+   * except the ones `stillDown` names.
+   */
+  private letGoUnderCommand(
+    extra: { readonly caps?: boolean } = {},
+    stillDown?: ReadonlySet<string>,
+  ): void {
+    for (const code of [...this.underCommand]) {
+      if (stillDown?.has(code)) continue;
       this.push({ t: "key", code, down: false, ...("caps" in extra ? { caps: extra.caps } : {}) });
+    }
   }
 
   /**
@@ -373,7 +502,7 @@ export class ControlInput {
    * taken here.
    */
   private chordKey(sample: KeySample, at?: number): boolean {
-    if (this.options.chords === false) return false;
+    if (this.options.chords === false || this.captured) return false;
     if (this.chord !== null && (sample.code === "MetaLeft" || sample.code === "MetaRight")) {
       if (sample.down) this.chordMeta.add(sample.code);
       else this.chordMeta.delete(sample.code);
@@ -421,10 +550,35 @@ export class ControlInput {
     for (const code of kept) this.push({ t: "key", code, down: true });
   }
 
+  /**
+   * 1519 `text`: a character typed on this device's layout, sent as text, not as a key. Nothing
+   * is held for it, so its key-up is never sent. The caller sends it only to a `text` machine.
+   */
+  text(text: string, at?: number): void {
+    if (isScreenShareText(text)) this.push({ t: "text", text }, at);
+  }
+
+  /**
+   * Whether keys come from the Mac shortcut capture. While they do, Option+Tab goes as typed:
+   * the real Command+Tab reaches the machine, so the fallback chord stands down.
+   */
+  setCaptured(on: boolean, sampling = false): void {
+    this.captured = on;
+    this.sampling = on && sampling;
+    this.lateCommands.clear();
+  }
+
+  /** Keys come from a capture that reads this Mac's keyboard, to a machine that reads `keepPressed`. */
+  private get keepsPressed(): boolean {
+    return this.captured && this.sampling && this.options.heldKeys === true;
+  }
+
   /** Queues one event; `at` is when it happened, kept for a press (1519). */
   push(event: ScreenShareInputEvent, at?: number): void {
-    if (event.t === "key") {
-      if (!isControlKey(event.code, this.options.keys2 === true)) return;
+    if (event.t === "text") {
+      this.pressTimes.push(at ?? Number.NaN);
+    } else if (event.t === "key") {
+      if (!isControlKey(event.code, this.options.keys2 === true, this.options.fn === true)) return;
       // A key let go that was never pressed here is not sent.
       if (!event.down && !this.keys.has(event.code)) return;
       if (event.down) this.keys.add(event.code);
@@ -503,6 +657,23 @@ export class ControlInput {
       this.chordKey({ code: this.chord, down: false });
     for (const [flag, codes] of FLAG_CODES) {
       if (flags[flag] || (flag === "metaKey" && this.chord !== null)) continue;
+      // Command found up before the capture's own key-up: it goes up there now, so the input that
+      // follows is not a Command shortcut, but the keys pressed under it wait for that key-up,
+      // which says whether each is still down (Command let go before C).
+      if (flag === "metaKey" && this.keepsPressed) {
+        for (const code of codes)
+          if (code !== except && this.keys.has(code)) {
+            this.push({
+              t: "key",
+              code,
+              down: false,
+              ...(this.commandHeldBut(code) ? {} : { keepPressed: true as const }),
+            });
+            this.lateCommands.add(code);
+          }
+        if (this.commandHeld || this.underCommand.size === 0) this.lateCommands.clear();
+        continue;
+      }
       for (const code of codes)
         if (code !== except && this.keys.has(code)) this.key({ code, down: false });
     }
@@ -521,6 +692,7 @@ export class ControlInput {
   /** Lets go of everything held here: queued as key and button ups, and gesture ends. */
   releaseAll(): void {
     this.chord = null;
+    this.lateCommands.clear();
     this.chordMeta.clear();
     this.chordAlt.clear();
     this.endScroll();
@@ -538,6 +710,21 @@ export class ControlInput {
     return this.keys.size > 0 || this.buttons.size > 0;
   }
 
+  /**
+   * Whether the queue holds a key or a button, pressed or let go: then it is sent now, not at the
+   * next tick, with the moves queued before it going first in the same record (1519).
+   */
+  get urgent(): boolean {
+    return this.queue.some(
+      (event) => event.t === "key" || event.t === "button" || event.t === "text",
+    );
+  }
+
+  /** Whether anything waits to be sent. */
+  get pending(): boolean {
+    return this.queue.length > 0;
+  }
+
   /** The next record's events, oldest first; the rest wait for the next send. */
   take(): Array<ScreenShareInputEvent> {
     return this.takeRecord().events;
@@ -547,10 +734,48 @@ export class ControlInput {
   takeRecord(): { readonly events: Array<ScreenShareInputEvent>; readonly pressedAt?: number } {
     const events = this.queue.slice(0, SCREEN_SHARE_INPUT_MAX_EVENTS);
     this.queue = this.queue.slice(SCREEN_SHARE_INPUT_MAX_EVENTS);
-    const presses = events.filter(
-      (event) => (event.t === "key" || event.t === "button") && event.down,
-    ).length;
+    // Counted as `push` counts them, so each record's first press keeps its own time.
+    const presses = events.filter(isPress).length;
     const first = this.pressTimes.splice(0, presses)[0];
     return first === undefined || Number.isNaN(first) ? { events } : { events, pressedAt: first };
   }
 }
+
+/**
+ * How many records may go now: at most `perSecond` in any second. A record that does not fit
+ * waits in the queue, in order, for the next tick; nothing is dropped here.
+ */
+export class ControlSendPacer {
+  private readonly times: Array<number> = [];
+  constructor(private readonly perSecond = CONTROL_RECORDS_PER_SECOND) {}
+
+  /** Whether one more record may go at `now`; it is counted when so. */
+  take(now: number): boolean {
+    while (this.times.length > 0 && now - this.times[0]! >= 1_000) this.times.shift();
+    if (this.times.length >= this.perSecond) return false;
+    this.times.push(now);
+    return true;
+  }
+}
+
+/**
+ * The records to send now, oldest first. `force` (control ends, the view goes away) sends all of
+ * them past the pacer: what lets go of a key is better tried than left for the machine's silence.
+ */
+export const drainControlInput = (
+  input: ControlInput,
+  pacer: ControlSendPacer,
+  now: number,
+  force = false,
+  busy = false,
+): Array<ReturnType<ControlInput["takeRecord"]>> => {
+  const records: Array<ReturnType<ControlInput["takeRecord"]>> = [];
+  // An earlier record is still on its way (`busy`): one at a time then, so records never pile
+  // up behind other work and reach the machine in a burst past its rate.
+  if (busy && !force) return records;
+  while (input.pending) {
+    if (!pacer.take(now) && !force) break;
+    records.push(input.takeRecord());
+  }
+  return records;
+};

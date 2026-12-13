@@ -11,7 +11,13 @@ export function resolveSelectedThreadShell(
   selected: EnvironmentThreadShell | null,
 ): EnvironmentThreadShell | null {
   if (live) return live;
-  if (!ref || !selected || selected.deletedAt !== null ||
-      ref.environmentId !== selected.environmentId || ref.threadId !== selected.id) return null;
+  if (
+    !ref ||
+    !selected ||
+    selected.deletedAt !== null ||
+    ref.environmentId !== selected.environmentId ||
+    ref.threadId !== selected.id
+  )
+    return null;
   return selected;
 }

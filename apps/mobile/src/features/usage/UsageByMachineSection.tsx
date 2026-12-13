@@ -171,7 +171,7 @@ function SubscriptionCard(props: {
                       ? `${amount(native)} outside the app`
                       : measureOf(machine.unsplit, measure) > 0
                         ? "Older version, not split"
-                        : "All in SpecWithCode"}
+                        : "All in Persi"}
                   {silent ? " · did not report the whole period" : ""}
                 </Text>
               </View>

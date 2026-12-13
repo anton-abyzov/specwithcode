@@ -46,12 +46,14 @@ const copilot: ServerProvider = {
   ...muse,
   instanceId: ProviderInstanceId.make("acpRegistry_copilot"),
   driver: ProviderDriverKind.make("acpRegistry"),
-  models: [{
-    slug: "gemini-4-neon",
-    name: "Gemini 4 Neon",
-    isCustom: false,
-    capabilities: levels(["low", "medium", "high"]),
-  }],
+  models: [
+    {
+      slug: "gemini-4-neon",
+      name: "Gemini 4 Neon",
+      isCustom: false,
+      capabilities: levels(["low", "medium", "high"]),
+    },
+  ],
 };
 const worker = (
   model: string,

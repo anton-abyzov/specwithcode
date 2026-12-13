@@ -34,6 +34,30 @@ describe("ResetCreditCoordinator", () => {
     }).pipe(Effect.provide(ResetCreditCoordinator.layerTest)),
   );
 
+  it.effect(
+    "gives a different credit a new key after a timeout, and the same credit the old one",
+    () =>
+      Effect.gen(function* () {
+        const { redeem } = yield* ResetCreditCoordinator.ResetCreditCoordinator;
+        const keys = yield* Ref.make<ReadonlyArray<string>>([]);
+        const consume = (key: string) =>
+          Ref.update(keys, (seen) => [...seen, key]).pipe(
+            Effect.andThen(Effect.fail("timed out" as const)),
+          );
+
+        yield* redeem("acct", consume, undefined, "c1").pipe(Effect.result);
+        yield* redeem("acct", consume, undefined, "c2").pipe(Effect.result);
+        yield* redeem("acct", consume, undefined, "c2").pipe(Effect.result);
+        yield* redeem("acct", consume, undefined, "c1").pipe(Effect.result);
+
+        const [c1, c2, c2Again, c1Again] = yield* Ref.get(keys);
+        assert.notStrictEqual(c1, c2);
+        assert.strictEqual(c2, c2Again);
+        // Another credit's attempt in between does not lose c1's open attempt.
+        assert.strictEqual(c1, c1Again);
+      }).pipe(Effect.provide(ResetCreditCoordinator.layerTest)),
+  );
+
   it.effect("starts a fresh attempt after a settled failure", () =>
     Effect.gen(function* () {
       const { redeem } = yield* ResetCreditCoordinator.ResetCreditCoordinator;

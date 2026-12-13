@@ -353,6 +353,13 @@ const PERSON_ONLY_CARDS = {
     accept: { answers: { approval: "Approve" } },
     decline: { answers: { approval: "Decline" } },
   },
+  "route confirm": {
+    kind: "user_input",
+    requestId: (name) => `project-route:v1:${name}:0123abcd`,
+    question: { id: "send", labels: ["Send", "Don't send"] },
+    accept: { answers: { send: "Send" } },
+    decline: { answers: { send: "Don't send" } },
+  },
 } satisfies Record<string, CardSpec>;
 type PersonOnlyCard = keyof typeof PERSON_ONLY_CARDS;
 const CARD_NAMES = Object.keys(PERSON_ONLY_CARDS) as ReadonlyArray<PersonOnlyCard>;

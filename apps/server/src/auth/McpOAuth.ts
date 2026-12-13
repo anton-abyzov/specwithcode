@@ -50,7 +50,7 @@ import {
 
 /**
  * The OAuth authorization server MCP clients (Claude Code, Codex, any agent
- * SpecWithCode did not launch) use to sign in to this environment's `/mcp`.
+ * Persi did not launch) use to sign in to this environment's `/mcp`.
  *
  * Every URL is derived from the request's own origin, so the same server
  * answers correctly over loopback, Tailscale Serve and a Studio Connect tunnel.
@@ -98,9 +98,9 @@ export const protectedResourceMetadata = (
   authorization_servers: [urls.issuer],
   scopes_supported: MCP_OAUTH_SCOPES,
   bearer_methods_supported: ["header"],
-  resource_name: "SpecWithCode",
+  resource_name: "Persi",
   // Another machine's fleet coordinator asks for a key-bound grant when it
-  // reaches this one over SpecWithCode Connect. Bearer grants still work.
+  // reaches this one over Persi Connect. Bearer grants still work.
   dpop_signing_alg_values_supported: ["ES256"],
   dpop_bound_access_tokens_required: false,
 });

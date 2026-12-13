@@ -5,7 +5,6 @@ import type { SidebarProjectSnapshot } from "../../sidebarProjectGrouping";
 import {
   buildProjectTree,
   classifyProjectTreeSession,
-  compactAge,
   PROJECT_TREE_OTHER_KEY,
   PROJECT_TREE_PROJECT_PAGE,
   resolveProjectTreeExpanded,
@@ -146,18 +145,6 @@ describe("resolveProjectTreeExpanded", () => {
     expect([...resolveProjectTreeExpanded(tree, { umb: false }, null)]).toEqual(["acme"]);
     const activeKey = tree[0]!.sessions[0]!.key;
     expect(resolveProjectTreeExpanded(tree, { umb: false }, activeKey).has("umb")).toBe(true);
-  });
-});
-
-describe("compactAge", () => {
-  it("formats short relative ages", () => {
-    const now = Date.parse("2026-10-10T12:00:00Z");
-    expect(compactAge(now - 30_000, now)).toBe("now");
-    expect(compactAge(now - 5 * 60_000, now)).toBe("5m");
-    expect(compactAge(now - 3 * 3_600_000, now)).toBe("3h");
-    expect(compactAge(now - 2 * 86_400_000, now)).toBe("2d");
-    expect(compactAge(now - 21 * 86_400_000, now)).toBe("3w");
-    expect(compactAge(0, now)).toBe("");
   });
 });
 

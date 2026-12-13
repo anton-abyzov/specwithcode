@@ -2,7 +2,7 @@
  * Usage reporting contract.
  *
  * Each environment scans native session files and databases, including work
- * driven outside SpecWithCode. Source status describes gaps in local coverage.
+ * driven outside Persi. Source status describes gaps in local coverage.
  *
  * Environments return pre-aggregated `(day, hourStart?, provider, model, sourcePath?)`
  * buckets. Raw transcript records never cross the wire.
@@ -38,6 +38,12 @@ export const UsageProviderKind = Schema.Literals([
   "cursor",
   "opencode",
   "antigravity",
+  "deepseek",
+  "copilot",
+  "gemini",
+  "devin",
+  "muse",
+  "other",
 ]);
 export type UsageProviderKind = typeof UsageProviderKind.Type;
 
@@ -180,6 +186,19 @@ export const UsageSource = Schema.Struct({
    * those overcounts; this is the figure clients should total.
    */
   distinctSessions: NonNegativeInt,
+  /** Per-instance history for recorded turns, never a subscription balance. */
+  recorded: Schema.optionalKey(
+    Schema.Struct({
+      name: TrimmedNonEmptyString,
+      driver: TrimmedNonEmptyString,
+      iconUrl: Schema.optionalKey(TrimmedNonEmptyString),
+      turns: NonNegativeInt,
+      partial: NonNegativeInt,
+      missing: NonNegativeInt,
+      unpriced: NonNegativeInt,
+      tokens: NonNegativeInt,
+    }),
+  ),
   message: Schema.NullOr(TrimmedNonEmptyString),
   /** An action the client can offer to make this source available. */
   action: Schema.optionalKey(Schema.Literal("enableCursorKeychain")),

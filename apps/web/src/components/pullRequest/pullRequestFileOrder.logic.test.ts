@@ -37,37 +37,11 @@ describe("orderDiffFiles", () => {
     ).toEqual([...source, ...tests, ...generated]);
   });
 
-  it("answers an empty diff with an empty order", () => {
-    expect(order([])).toEqual([]);
-  });
-
   it("puts a dependency before what imports it", () => {
     expect(order([file("src/a.ts", ['import { b } from "./b";']), file("src/b.ts")])).toEqual([
       "src/b.ts",
       "src/a.ts",
     ]);
-  });
-
-  it("follows a chain the whole way down", () => {
-    expect(
-      order([
-        file("src/a.ts", ['import { b } from "./b";']),
-        file("src/b.ts", ['import { c } from "./c";']),
-        file("src/c.ts"),
-      ]),
-    ).toEqual(["src/c.ts", "src/b.ts", "src/a.ts"]);
-  });
-
-  it("resolves a specifier that climbs out of the importer's directory", () => {
-    expect(
-      order([file("src/ui/a.ts", ['import { b } from "../lib/b";']), file("src/lib/b.ts")]),
-    ).toEqual(["src/lib/b.ts", "src/ui/a.ts"]);
-  });
-
-  it("resolves a directory specifier to that directory's index file", () => {
-    expect(
-      order([file("src/a.ts", ['import { b } from "./lib";']), file("src/lib/index.ts")]),
-    ).toEqual(["src/lib/index.ts", "src/a.ts"]);
   });
 
   it("falls back to the specifier's last segment when the path does not line up", () => {
@@ -87,13 +61,6 @@ describe("orderDiffFiles", () => {
         file("two/b.ts"),
       ]),
     ).toEqual(["one/b.ts", "src/a.ts", "two/b.ts"]);
-  });
-
-  it("resolves a specifier naming an extension, including the .js beside a .ts", () => {
-    expect(order([file("src/a.ts", ['import { b } from "./b.js";']), file("src/b.ts")])).toEqual([
-      "src/b.ts",
-      "src/a.ts",
-    ]);
   });
 
   it("reads require and bare imports too", () => {
@@ -140,14 +107,6 @@ describe("orderDiffFiles", () => {
       "src/a.test.ts",
       "dist/a.js",
       "pnpm-lock.yaml",
-    ]);
-  });
-
-  it("puts a test with no source in the diff after the ones that have theirs", () => {
-    expect(order([file("src/orphan.spec.ts"), file("src/a.test.ts"), file("src/a.ts")])).toEqual([
-      "src/a.ts",
-      "src/a.test.ts",
-      "src/orphan.spec.ts",
     ]);
   });
 

@@ -125,7 +125,7 @@ export async function runUnlink(run: UnlinkRun): Promise<string> {
     const cause = squashAtomCommandFailure(left);
     // An older app there refuses a running coordinator however it is asked.
     if (leaving && (cause as { code?: unknown }).code === "not_linked")
-      throw new Error(`Update SpecWithCode on ${memberLabel} to unlink it.`);
+      throw new Error(`Update Persi on ${memberLabel} to unlink it.`);
     throw cause;
   }
   if (!run.keptReady) {

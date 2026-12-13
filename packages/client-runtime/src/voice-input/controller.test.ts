@@ -407,18 +407,6 @@ describe("VoiceInputController", () => {
     expect(events).toEqual(["released", "transcribed"]);
   });
 
-  it("retries audio-session release during final cleanup", async () => {
-    const releaseRecording = vi
-      .fn<() => Promise<void>>()
-      .mockRejectedValueOnce(new Error("busy"))
-      .mockResolvedValueOnce(undefined);
-    const harness = createHarness({ releaseRecording });
-    await harness.controller.start();
-    await harness.controller.stop();
-
-    expect(releaseRecording).toHaveBeenCalledTimes(2);
-  });
-
   it("leaves transcription with an error when recorder finalization fails", async () => {
     const harness = createHarness();
     harness.recorder.stop.mockRejectedValueOnce(new Error("stop failed"));

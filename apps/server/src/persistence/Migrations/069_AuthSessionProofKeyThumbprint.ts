@@ -1,7 +1,7 @@
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
-// The DPoP key a session is bound to, so every session of one SpecWithCode
+// The DPoP key a session is bound to, so every session of one Persi
 // Connect phone can be ended together when that phone is removed. Nullable:
 // unbound sessions and rows from before this column have none. Older
 // proof-bound sessions last an hour, so they expire on their own.

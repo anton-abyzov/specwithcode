@@ -1,6 +1,6 @@
 # Security policy
 
-Report security vulnerabilities affecting SpecWithCode or infrastructure we operate to
+Report security vulnerabilities affecting Persi or infrastructure we operate to
 [anton.abyzov@gmail.com](mailto:anton.abyzov@gmail.com). Please do not disclose them publicly
 until we have had a reasonable opportunity to investigate and remediate them.
 

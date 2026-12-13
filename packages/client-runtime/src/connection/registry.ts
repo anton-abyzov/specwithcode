@@ -1,8 +1,10 @@
 import { EnvironmentId } from "@specweave-studio/contracts";
 import * as Context from "effect/Context";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
 import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
@@ -14,6 +16,7 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 
 import * as ClientCapabilities from "../platform/capabilities.ts";
 import {
+  type BearerConnectionRegistration,
   type ConnectionCatalogEntry,
   type ConnectionCredential,
   type ConnectionProfile,
@@ -246,6 +249,26 @@ interface EnvironmentServiceScope {
   readonly scope: Scope.Closeable;
 }
 
+const PLATFORM_RECONCILE_RETRY_DELAY = Duration.seconds(3);
+
+function isBlockedOnAuthentication(state: SupervisorConnectionState): boolean {
+  return (
+    state.phase === "blocked" &&
+    state.lastFailure?._tag === "ConnectionBlockedError" &&
+    state.lastFailure.reason === "authentication"
+  );
+}
+
+function platformRegistrationsEqual(
+  left: ReadonlyArray<PlatformConnectionRegistration>,
+  right: ReadonlyArray<PlatformConnectionRegistration>,
+): boolean {
+  return (
+    left.length === right.length &&
+    left.every((registration, index) => Equal.equals(registration, right[index]))
+  );
+}
+
 /** @public Service construction is part of the canonical Effect module API. */
 export const make = Effect.gen(function* () {
   const registryScope = yield* Scope.Scope;
@@ -318,6 +341,16 @@ export const make = Effect.gen(function* () {
     ReadonlyMap<EnvironmentId, EnvironmentServiceScope>
   >(new Map());
   const platformEnvironmentIds = yield* Ref.make<ReadonlySet<EnvironmentId>>(new Set());
+  const platformBearerRegistrations = yield* Ref.make<
+    ReadonlyMap<EnvironmentId, BearerConnectionRegistration>
+  >(new Map());
+  const desiredPlatformRegistrations =
+    yield* Ref.make<ReadonlyArray<PlatformConnectionRegistration> | null>(null);
+  const platformReconcileRetryFiber = yield* Ref.make<Fiber.Fiber<void, never> | null>(null);
+  const platformReconcileGeneration = yield* Ref.make(0);
+  const platformReconcileSemaphore = Semaphore.makeUnsafe(1);
+  const lastReconciledPlatformRegistrations =
+    yield* Ref.make<ReadonlyArray<PlatformConnectionRegistration> | null>(null);
   // Bumped by every removal of the Connect routes (a sign-out or an account
   // switch). A Connect route save that started before the bump is undone when
   // it finishes, so a late answer for the account that left is never kept.
@@ -416,6 +449,107 @@ export const make = Effect.gen(function* () {
     yield* Scope.close(lease.scope, Exit.void);
   });
 
+  const schedulePlatformReconcileRetryLocked = (generation: number): Effect.Effect<void> =>
+    Effect.gen(function* () {
+      const retryFiber = yield* Effect.sleep(PLATFORM_RECONCILE_RETRY_DELAY).pipe(
+        Effect.andThen(
+          Effect.gen(function* () {
+            const currentGen = yield* Ref.get(platformReconcileGeneration);
+            if (currentGen !== generation) return;
+            yield* Ref.set(platformReconcileRetryFiber, null);
+            const latest = yield* Ref.get(desiredPlatformRegistrations);
+            if (latest !== null) {
+              yield* reconcilePlatform(latest);
+            }
+          }),
+        ),
+        Effect.forkIn(registryScope),
+      );
+      yield* Ref.set(platformReconcileRetryFiber, retryFiber);
+    });
+
+  const schedulePlatformReconcileRetry = Effect.fn(
+    "EnvironmentRegistry.schedulePlatformReconcileRetry",
+  )(function* () {
+    yield* platformReconcileSemaphore.withPermits(1)(
+      Effect.gen(function* () {
+        const latest = yield* Ref.get(desiredPlatformRegistrations);
+        if (latest === null) return;
+        yield* Ref.set(lastReconciledPlatformRegistrations, null);
+        const pendingRetry = yield* Ref.get(platformReconcileRetryFiber);
+        if (pendingRetry !== null) return;
+        const generation = yield* Ref.updateAndGet(platformReconcileGeneration, (n) => n + 1);
+        yield* schedulePlatformReconcileRetryLocked(generation);
+      }),
+    );
+  });
+
+  const restoreMissingPlatformBearer = Effect.fn(
+    "EnvironmentRegistry.restoreMissingPlatformBearer",
+  )(function* (
+    environmentId: EnvironmentId,
+    options?: {
+      readonly includeDesired?: boolean;
+      readonly triggerRetry?: boolean;
+    },
+  ) {
+    const putFailed = yield* withLeaseLock(
+      environmentId,
+      Effect.gen(function* () {
+        let registration = (yield* Ref.get(platformBearerRegistrations)).get(environmentId);
+        if (registration === undefined && options?.includeDesired === true) {
+          const desired = yield* Ref.get(desiredPlatformRegistrations);
+          registration = desired?.find(
+            (candidate): candidate is BearerConnectionRegistration =>
+              candidate._tag === "BearerConnectionRegistration" &&
+              candidate.target.environmentId === environmentId,
+          );
+        }
+        if (registration === undefined) return false;
+        const stored = yield* credentials
+          .get(registration.target.connectionId)
+          .pipe(Effect.orElseSucceed(() => Option.none<ConnectionCredential>()));
+        // If the stored credential already matches the desired platform bearer,
+        // the auth failure came from the server rather than a missing catalog
+        // row — do not rewrite or loop retries.
+        if (Option.isSome(stored) && Equal.equals(stored.value, registration.credential)) {
+          return false;
+        }
+        const putSucceeded = yield* credentials
+          .put(registration.target.connectionId, registration.credential)
+          .pipe(
+            Effect.as(true),
+            Effect.catch((error) =>
+              Effect.logWarning("Could not restore the platform bearer credential.", {
+                environmentId,
+                error,
+              }).pipe(Effect.as(false)),
+            ),
+          );
+        if (!putSucceeded) return true;
+        const restoredRegistration = registration;
+        yield* Ref.update(platformBearerRegistrations, (current) => {
+          const next = new Map(current);
+          next.set(environmentId, restoredRegistration);
+          return next;
+        });
+        if (options?.triggerRetry !== false) {
+          const scope = (yield* SubscriptionRef.get(serviceScopes)).get(environmentId);
+          if (scope !== undefined) {
+            const state = yield* SubscriptionRef.get(scope.supervisor.state);
+            if (isBlockedOnAuthentication(state)) {
+              yield* scope.supervisor.retryNow;
+            }
+          }
+        }
+        return false;
+      }),
+    );
+    if (putFailed) {
+      yield* schedulePlatformReconcileRetry();
+    }
+  });
+
   const createServiceScope = Effect.fn("EnvironmentRegistry.createServiceScope")(
     (entry: ConnectionCatalogEntry) =>
       Effect.uninterruptible(
@@ -447,18 +581,25 @@ export const make = Effect.gen(function* () {
             return next;
           });
           yield* SubscriptionRef.changes(supervisor.state).pipe(
-            Stream.runForEach((state) =>
-              state.phase === "blocked" && state.lastFailure?.reason === "unsupported"
-                ? setCompatibility(environmentId, state.lastFailure).pipe(
-                    Effect.catch((error) =>
-                      Effect.logWarning("Could not disable an unsupported environment.", {
-                        environmentId,
-                        error,
-                      }),
-                    ),
-                  )
-                : Effect.void,
-            ),
+            Stream.runForEach((state) => {
+              if (state.phase === "blocked" && state.lastFailure?.reason === "unsupported") {
+                return setCompatibility(environmentId, state.lastFailure).pipe(
+                  Effect.catch((error) =>
+                    Effect.logWarning("Could not disable an unsupported environment.", {
+                      environmentId,
+                      error,
+                    }),
+                  ),
+                );
+              }
+              if (
+                entry.target._tag === "BearerConnectionTarget" &&
+                isBlockedOnAuthentication(state)
+              ) {
+                return restoreMissingPlatformBearer(environmentId);
+              }
+              return Effect.void;
+            }),
             Effect.forkIn(scope),
           );
           return supervisor;
@@ -922,7 +1063,7 @@ export const make = Effect.gen(function* () {
     function* (registration: PlatformConnectionRegistration) {
       const registered = connectionRegistrationCatalogEntry(registration);
       const target = registered.target;
-      yield* withLeaseLock(
+      return yield* withLeaseLock(
         target.environmentId,
         Effect.gen(function* () {
           const previous = (yield* SubscriptionRef.get(entries)).get(target.environmentId);
@@ -949,7 +1090,7 @@ export const make = Effect.gen(function* () {
               ),
               Effect.exit,
             );
-            if (Exit.isFailure(revoked)) return;
+            if (Exit.isFailure(revoked)) return false;
           }
           yield* Ref.update(platformEnvironmentIds, (current) => {
             const next = new Set(current);
@@ -962,27 +1103,47 @@ export const make = Effect.gen(function* () {
           // token instead of the primary's same-origin cookie. Stash it where
           // the resolver's bearer broker looks it up.
           let bearerReplaced = false;
+          let bearerRestored = false;
+          let bearerWriteFailed = false;
           if (registration._tag === "BearerConnectionRegistration") {
             const stored = yield* credentials
               .get(registration.target.connectionId)
               .pipe(Effect.orElseSucceed(() => Option.none<ConnectionCredential>()));
+            const missing = Option.isNone(stored);
             const changed =
               Option.isSome(stored) && !Equal.equals(stored.value, registration.credential);
             // Only a bearer that was actually stored can be retried with; a
             // failed write leaves the rejected one in place.
-            bearerReplaced = yield* credentials
+            const putSucceeded = yield* credentials
               .put(registration.target.connectionId, registration.credential)
               .pipe(
-                Effect.as(changed),
+                Effect.as(true),
                 Effect.catch((error) =>
                   Effect.logWarning("Could not store the platform bearer credential.", {
                     environmentId: target.environmentId,
                     error,
-                  }).pipe(Effect.as(false)),
+                  }).pipe(
+                    Effect.tap(() =>
+                      Effect.sync(() => {
+                        bearerWriteFailed = true;
+                      }),
+                    ),
+                    Effect.as(false),
+                  ),
                 ),
               );
+            if (putSucceeded) {
+              yield* Ref.update(platformBearerRegistrations, (current) => {
+                const next = new Map(current);
+                next.set(target.environmentId, registration);
+                return next;
+              });
+            }
+            bearerReplaced = putSucceeded && changed;
+            bearerRestored = putSucceeded && missing;
           }
 
+          let persistedRemoveFailed = false;
           if (persisted) {
             yield* registrations.remove(target.environmentId).pipe(
               Effect.tap(() =>
@@ -999,6 +1160,12 @@ export const make = Effect.gen(function* () {
                     environmentId: target.environmentId,
                     error,
                   },
+                ).pipe(
+                  Effect.tap(() =>
+                    Effect.sync(() => {
+                      persistedRemoveFailed = true;
+                    }),
+                  ),
                 ),
               ),
             );
@@ -1010,24 +1177,25 @@ export const make = Effect.gen(function* () {
           // the equivalent runtime. Anything not yet connected may be using the
           // old bearer: an attempt in flight would fail with it and then wait
           // blocked for a manual retry. Retry with the new one instead. A
+          // first-install retry or lost-bearer restore that writes a previously
+          // missing token also wakes an authentication-blocked supervisor. A
           // connected session does not keep its socket: when the rotation
           // revokes the old session, the server closes that socket with 4401
           // and the client reconnects with the new bearer.
-          if (bearerReplaced) {
+          if (bearerReplaced || bearerRestored) {
             const scope = (yield* SubscriptionRef.get(serviceScopes)).get(target.environmentId);
             if (scope !== undefined) {
               const state = yield* SubscriptionRef.get(scope.supervisor.state);
               if (
-                state.phase === "connecting" ||
-                state.phase === "backoff" ||
-                (state.phase === "blocked" &&
-                  state.lastFailure?._tag === "ConnectionBlockedError" &&
-                  state.lastFailure.reason === "authentication")
+                isBlockedOnAuthentication(state) ||
+                (bearerReplaced && (state.phase === "connecting" || state.phase === "backoff"))
               ) {
                 yield* scope.supervisor.retryNow;
               }
             }
           }
+
+          return !bearerWriteFailed && !persistedRemoveFailed;
         }),
       );
     },
@@ -1039,7 +1207,7 @@ export const make = Effect.gen(function* () {
   // bootstrap rather than removed by hand.
   const removePlatformEnvironment = Effect.fn("EnvironmentRegistry.removePlatformEnvironment")(
     function* (environmentId: EnvironmentId) {
-      yield* withLeaseLock(
+      return yield* withLeaseLock(
         environmentId,
         Effect.gen(function* () {
           const entry = (yield* SubscriptionRef.get(entries)).get(environmentId);
@@ -1055,9 +1223,15 @@ export const make = Effect.gen(function* () {
             ),
             Effect.exit,
           );
-          if (Exit.isFailure(revoked)) return;
+          if (Exit.isFailure(revoked)) return false;
           yield* Ref.update(platformEnvironmentIds, (current) => {
             const next = new Set(current);
+            next.delete(environmentId);
+            return next;
+          });
+          yield* Ref.update(platformBearerRegistrations, (current) => {
+            if (!current.has(environmentId)) return current;
+            const next = new Map(current);
             next.delete(environmentId);
             return next;
           });
@@ -1091,6 +1265,7 @@ export const make = Effect.gen(function* () {
             ],
             { concurrency: "unbounded", discard: true },
           );
+          return true;
         }),
       );
     },
@@ -1099,26 +1274,82 @@ export const make = Effect.gen(function* () {
   const registerPlatform = Effect.fn("EnvironmentRegistry.registerPlatform")(function* (
     registration: PrimaryConnectionRegistration,
   ) {
-    yield* installPlatformRegistration(registration);
+    yield* platformReconcileSemaphore.withPermits(1)(
+      Effect.gen(function* () {
+        yield* Ref.set(lastReconciledPlatformRegistrations, null);
+        yield* installPlatformRegistration(registration);
+      }),
+    );
   });
+
+  const hasMissingPlatformBearer = Effect.fn("EnvironmentRegistry.hasMissingPlatformBearer")(
+    function* (platformRegistrations: ReadonlyArray<PlatformConnectionRegistration>) {
+      for (const registration of platformRegistrations) {
+        if (registration._tag !== "BearerConnectionRegistration") continue;
+        const stored = yield* credentials
+          .get(registration.target.connectionId)
+          .pipe(Effect.orElseSucceed(() => Option.none<ConnectionCredential>()));
+        if (Option.isNone(stored) || !Equal.equals(stored.value, registration.credential)) {
+          return true;
+        }
+      }
+      return false;
+    },
+  );
 
   // Reconcile the full set of platform-managed environments against what the
   // host currently reports: add/refresh the desired ones and tear down any
   // platform environment that disappeared (WSL toggled off, distro switched).
-  const reconcilePlatform = Effect.fn("EnvironmentRegistry.reconcilePlatform")(function* (
+  // Skip redundant passes once the exact same registration set has already been
+  // reconciled cleanly and its bearer credentials are still present; any
+  // partial/transient failure clears the marker and schedules a retry so
+  // deduplicated platform streams still recover cleanly.
+  const reconcilePlatform: (
+    platformRegistrations: ReadonlyArray<PlatformConnectionRegistration>,
+  ) => Effect.Effect<void> = Effect.fn("EnvironmentRegistry.reconcilePlatform")(function* (
     platformRegistrations: ReadonlyArray<PlatformConnectionRegistration>,
   ) {
-    const desiredIds = new Set(
-      platformRegistrations.map((registration) => registration.target.environmentId),
+    yield* platformReconcileSemaphore.withPermits(1)(
+      Effect.gen(function* () {
+        yield* Ref.set(desiredPlatformRegistrations, platformRegistrations);
+        const generation = yield* Ref.updateAndGet(platformReconcileGeneration, (n) => n + 1);
+        const pendingRetry = yield* Ref.getAndSet(platformReconcileRetryFiber, null);
+        if (pendingRetry !== null) {
+          yield* Fiber.interrupt(pendingRetry).pipe(Effect.forkIn(registryScope));
+        }
+
+        const previous = yield* Ref.get(lastReconciledPlatformRegistrations);
+        if (
+          previous !== null &&
+          platformRegistrationsEqual(previous, platformRegistrations) &&
+          !(yield* hasMissingPlatformBearer(platformRegistrations))
+        ) {
+          return;
+        }
+        const desiredIds = new Set(
+          platformRegistrations.map((registration) => registration.target.environmentId),
+        );
+        const currentPlatformIds = yield* Ref.get(platformEnvironmentIds);
+        let allSucceeded = true;
+        for (const environmentId of currentPlatformIds) {
+          if (!desiredIds.has(environmentId)) {
+            const removed = yield* removePlatformEnvironment(environmentId);
+            if (!removed) allSucceeded = false;
+          }
+        }
+        for (const registration of platformRegistrations) {
+          const installed = yield* installPlatformRegistration(registration);
+          if (!installed) allSucceeded = false;
+        }
+        yield* Ref.set(
+          lastReconciledPlatformRegistrations,
+          allSucceeded ? platformRegistrations : null,
+        );
+        if (!allSucceeded) {
+          yield* schedulePlatformReconcileRetryLocked(generation);
+        }
+      }),
     );
-    const currentPlatformIds = yield* Ref.get(platformEnvironmentIds);
-    yield* Effect.forEach(
-      currentPlatformIds,
-      (environmentId) =>
-        desiredIds.has(environmentId) ? Effect.void : removePlatformEnvironment(environmentId),
-      { discard: true },
-    );
-    yield* Effect.forEach(platformRegistrations, installPlatformRegistration, { discard: true });
   });
 
   /** Forgets a user-saved environment. Callers hold its lease lock. */
@@ -1326,7 +1557,11 @@ export const make = Effect.gen(function* () {
   );
 
   const retryNow = (environmentId: EnvironmentId) =>
-    acquireSupervisor(environmentId).pipe(
+    restoreMissingPlatformBearer(environmentId, {
+      includeDesired: true,
+      triggerRetry: false,
+    }).pipe(
+      Effect.andThen(acquireSupervisor(environmentId)),
       Effect.flatMap((supervisor) => supervisor.retryNow),
       Effect.catchTags({ EnvironmentNotRegisteredError: () => Effect.void }),
       Effect.withSpan("EnvironmentRegistry.retryNow"),

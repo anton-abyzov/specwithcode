@@ -5,13 +5,7 @@
  */
 import * as Yauzl from "yauzl";
 
-import {
-  parseXml,
-  XML_LIMITS,
-  XmlRefused,
-  type XmlBudget,
-  type XmlElement,
-} from "./xml.ts";
+import { parseXml, XML_LIMITS, XmlRefused, type XmlBudget, type XmlElement } from "./xml.ts";
 
 export interface OoxmlZipLimits {
   readonly fileBytes: number;
@@ -95,7 +89,9 @@ export function openOoxmlArchive(
       { lazyEntries: true, decodeStrings: true, validateEntrySizes: true },
       (openErr, zipfile) => {
         if (openErr || !zipfile) {
-          reject(new OoxmlPreviewError("invalid", "The file is not a valid Office Open XML archive."));
+          reject(
+            new OoxmlPreviewError("invalid", "The file is not a valid Office Open XML archive."),
+          );
           return;
         }
         const entries = new Map<string, Uint8Array>();
@@ -131,7 +127,10 @@ export function openOoxmlArchive(
             const raw = entries.get(partPath);
             if (!raw) return null;
             if (raw.byteLength > limits.xmlPartBytes) {
-              throw new OoxmlPreviewError("too_large", "An XML part inside the document is too large.");
+              throw new OoxmlPreviewError(
+                "too_large",
+                "An XML part inside the document is too large.",
+              );
             }
             const text = decoder.decode(raw);
             try {
@@ -143,7 +142,10 @@ export function openOoxmlArchive(
                   error.message,
                 );
               }
-              throw new OoxmlPreviewError("invalid", "An XML part inside the document is malformed.");
+              throw new OoxmlPreviewError(
+                "invalid",
+                "An XML part inside the document is malformed.",
+              );
             }
           };
           resolve({
@@ -158,7 +160,9 @@ export function openOoxmlArchive(
           if (settled) return;
           entryCount += 1;
           if (entryCount > limits.entries) {
-            fail(new OoxmlPreviewError("too_large", "The archive has too many entries to preview."));
+            fail(
+              new OoxmlPreviewError("too_large", "The archive has too many entries to preview."),
+            );
             return;
           }
           if (entry.fileName.endsWith("/")) {
@@ -171,7 +175,9 @@ export function openOoxmlArchive(
             return;
           }
           if (entry.uncompressedSize > limits.unpackedBytes) {
-            fail(new OoxmlPreviewError("too_large", "The archive expands beyond the preview limit."));
+            fail(
+              new OoxmlPreviewError("too_large", "The archive expands beyond the preview limit."),
+            );
             return;
           }
           zipfile.openReadStream(entry, (streamErr, stream) => {
@@ -187,7 +193,10 @@ export function openOoxmlArchive(
               if (unpackedBytes > limits.unpackedBytes) {
                 stream.destroy();
                 fail(
-                  new OoxmlPreviewError("too_large", "The archive expands beyond the preview limit."),
+                  new OoxmlPreviewError(
+                    "too_large",
+                    "The archive expands beyond the preview limit.",
+                  ),
                 );
                 return;
               }

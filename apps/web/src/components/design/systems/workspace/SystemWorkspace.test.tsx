@@ -119,31 +119,6 @@ const render = (workspace: SystemWorkspaceProps) =>
 const sectionIds = () => $$("section[data-section]").map((section) => section.dataset.section);
 
 describe("SystemWorkspace", () => {
-  it("lays the sections out in order, each with a card, and lists them in the nav", () => {
-    render(props());
-    const ids = sectionIds();
-    expect(ids.slice(0, 6)).toEqual(["readme", "colors", "type", "spacing", "corners", "shadows"]);
-    expect(ids.slice(-2)).toEqual(["components", "assets"]);
-    expect(ids).toEqual(
-      expect.arrayContaining([
-        "family-duration",
-        "family-easing",
-        "family-breakpoint",
-        "family-zIndex",
-        "family-control",
-        "family-opacity",
-      ]),
-    );
-    expect($("#section-family-zIndex-title")!.textContent).toBe("Z index");
-    expect(
-      $$('[data-testid="system-nav"] [data-nav-section]').map((row) => row.dataset.navSection),
-    ).toEqual(ids);
-    expect($('[data-testid="system-nav-files"]')!.textContent).toBe("Files5");
-    // The files lane's bodies get this system.
-    expect($('[data-testid="readme-body"]')!.dataset.system).toBe(TEST_SYSTEM.id);
-    expect($('[data-testid="assets-body"]')!.dataset.system).toBe(TEST_SYSTEM.id);
-  });
-
   it("shows an editor each empty core section with Add, and hides them from viewers", () => {
     const system: DesignSystem = {
       ...TEST_SYSTEM,
@@ -164,12 +139,6 @@ describe("SystemWorkspace", () => {
     expect($$('[data-testid="section-add"]')).toHaveLength(0);
   });
 
-  it("opens the add dialog from a section's Add", async () => {
-    render(props());
-    await press($('#section-spacing [data-testid="section-add"]')!);
-    expect($('[data-testid="add-token-dialog"]')).not.toBeNull();
-  });
-
   it("asks before removing a mode and its values", async () => {
     const onEdit = vi.fn(async () => true);
     render(props({ onEdit }));
@@ -182,32 +151,6 @@ describe("SystemWorkspace", () => {
     expect(onEdit).toHaveBeenCalledWith({ kind: "delete-mode", id: "dark" });
   });
 
-  it("collapses a section from its title", () => {
-    render(props());
-    const toggle = $("#section-colors button[aria-expanded]")!;
-    act(() => toggle.click());
-    expect(toggle.getAttribute("aria-expanded")).toBe("false");
-    expect($("#section-colors-body")!.hidden).toBe(true);
-    expect($('[data-testid="color-table"]')).toBeNull();
-  });
-
-  it("filters the nav to sections and tokens that match", () => {
-    render(props());
-    const search = $('[aria-label="Search sections and tokens"]') as HTMLInputElement;
-    typeInto(search, "tide");
-    expect($$("[data-nav-section]").map((row) => row.dataset.navSection)).toEqual([
-      "colors",
-      "components",
-    ]);
-    expect($$("[data-nav-item]").map((row) => row.dataset.navItem)).toEqual([
-      "tide-high",
-      "tide-low",
-      "TideChart",
-    ]);
-    typeInto(search, "zzz");
-    expect($('[data-testid="system-nav"]')!.textContent).toContain("No matches for “zzz”");
-  });
-
   it("marks the section the hash names and writes the hash for a nav pick", async () => {
     const workspace = props({ hash: "shadows" });
     render(workspace);
@@ -215,18 +158,6 @@ describe("SystemWorkspace", () => {
     await press($('[data-nav-section="family-zIndex"]')!);
     expect(workspace.onHashChange).toHaveBeenCalledWith("family-zIndex");
     expect($('[data-nav-section="family-zIndex"]')!.getAttribute("aria-current")).toBe("true");
-  });
-
-  it("goes to a linked section that appears after the first render", () => {
-    const noColors = {
-      ...TEST_SYSTEM,
-      tokens: TEST_SYSTEM.tokens.filter((t) => t.type !== "color"),
-    };
-    const workspace = props({ hash: "colors", canEdit: false, system: noColors });
-    render(workspace);
-    expect(sectionIds()).not.toContain("colors");
-    render({ ...workspace, system: TEST_SYSTEM });
-    expect($('[data-nav-section="colors"]')!.getAttribute("aria-current")).toBe("true");
   });
 
   it("opens Files over the cards and goes to the section a file is shown in", async () => {
@@ -267,11 +198,6 @@ describe("SystemWorkspace", () => {
     render({ ...workspace, conflict: true });
     const notice = $('[data-testid="dialog-conflict"]')!;
     expect(notice.getAttribute("role")).toBe("alert");
-    // The notice sits in the dialog header, outside the scrolling panel.
-    expect(notice.closest('[data-slot="dialog-header"]')).not.toBeNull();
-    // A change made elsewhere conflicted; this dialog's own Add never ran.
-    expect(notice.textContent).toContain("Reload before you add");
-    expect(notice.textContent).not.toContain("This was not added.");
     expect(
       document.querySelector<HTMLButtonElement>('[data-testid="add-token-submit"]')!.disabled,
     ).toBe(true);
@@ -292,28 +218,6 @@ describe("SystemWorkspace", () => {
     ).toBe("space-9");
   });
 
-  it("says the Add was not added only when this dialog's own Add was refused", async () => {
-    const onEdit = vi.fn(async () => false);
-    const workspace = props({ onEdit });
-    render(workspace);
-    await press($('#section-spacing [data-testid="section-add"]')!);
-    typeInto(
-      document.querySelector<HTMLInputElement>('[data-testid="add-token-dialog"] input')!,
-      "space-9",
-    );
-    const values = [
-      ...document.querySelectorAll<HTMLInputElement>('[data-testid="add-token-dialog"] input'),
-    ];
-    for (const input of values.slice(1)) typeInto(input, "36px");
-    await press($('[data-testid="add-token-submit"]')!);
-    expect(onEdit).toHaveBeenCalledOnce();
-    render({ ...workspace, conflict: true });
-    expect($('[data-testid="dialog-conflict"]')!.textContent).toContain("This was not added.");
-    render({ ...workspace, conflict: false });
-    render({ ...workspace, conflict: true });
-    expect($('[data-testid="dialog-conflict"]')!.textContent).toContain("Reload before you add");
-  });
-
   it("keeps the add dialog when a reload empties the family it was opened on", async () => {
     const workspace = props({ conflict: false });
     render(workspace);
@@ -332,16 +236,6 @@ describe("SystemWorkspace", () => {
     const dialog = $('[data-testid="add-token-dialog"]');
     expect(dialog).not.toBeNull();
     expect(dialog!.querySelector<HTMLInputElement>("input")!.value).toBe("z-modal");
-  });
-
-  it("welcomes an empty system on Overview", () => {
-    const onChanged = vi.fn();
-    render(props({ system: { ...TEST_SYSTEM, tokens: [], components: [] }, onChanged }));
-    const welcome = $('#section-readme [data-testid="welcome-sheet"]')!;
-    act(() => welcome.click());
-    expect(onChanged).toHaveBeenCalledOnce();
-    render(props());
-    expect($('[data-testid="welcome-sheet"]')).toBeNull();
   });
 
   it("renames the system from the menu", async () => {

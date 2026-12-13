@@ -41,7 +41,7 @@ export const deviceStepsJa: PhraseCatalog = {
   "Press Check again to see what this machine has.":
     "「もう一度確認」を押すと、このマシンにあるものを確認できます。",
   "Some Android SDK tools are missing.": "Android SDKのツールが一部不足しています。",
-  "Tell SpecWithCode where the Android SDK is": "Android SDKの場所をSpecWithCodeに指定",
+  "Tell Persi where the Android SDK is": "Android SDKの場所をPersiに指定",
   "The Android SDK was not found in the usual place.":
     "Android SDKが通常の場所に見つかりませんでした。",
   "The command line tools are selected instead of Xcode. Run this in Terminal:":
@@ -55,8 +55,8 @@ export const deviceStepsJa: PhraseCatalog = {
   "The folder was not saved on {machine}.": "フォルダは{machine}に保存されませんでした。",
   "The iOS Simulator comes with Xcode, a free download from the App Store.":
     "iOSシミュレータはXcodeに含まれています。XcodeはApp Storeから無料でダウンロードできます。",
-  "This machine did not say which step is next. Update SpecWithCode there, or open Details.":
-    "このマシンから次の手順が返されませんでした。そのマシンでSpecWithCodeをアップデートするか、「詳細」を開いてください。",
+  "This machine did not say which step is next. Update Persi there, or open Details.":
+    "このマシンから次の手順が返されませんでした。そのマシンでPersiをアップデートするか、「詳細」を開いてください。",
   "Turn on Device hub first": "先にDevice hubをオンにしてください",
   "Turn on Device hub to set up simulators.":
     "シミュレータを設定するには、Device hubをオンにしてください。",

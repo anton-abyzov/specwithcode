@@ -52,7 +52,13 @@ import { HandoffFolderPicker } from "./HandoffFolderPicker";
 import { toastManager } from "../ui/toast";
 import { HandoffFolderCopy, folderCopyStorageKey } from "./HandoffFolderCopy";
 import { useRetiredMachineRecords } from "../settings/useReplacedMachineRecords";
-import { machineHoldings, otherProjectOf, pickedHolding } from "../../studio/sendToMachine";
+import {
+  machineHoldings,
+  otherProjectOf,
+  hasProjectFolder,
+  pickedHolding,
+  type FolderProject,
+} from "../../studio/sendToMachine";
 import { addToMachineRoute } from "../../studio/addToMachine";
 import { addableMachineIds, projectFoldersElsewhere } from "../../studio/addableMachines";
 import { useTx } from "../../i18n";
@@ -141,7 +147,8 @@ export function ProjectMachineHandoff({
   onRequestHandled,
   showTrigger = true,
 }: {
-  readonly project: EnvironmentProject;
+  /** Moving or copying sends the project's folder, so only a project with one comes here. */
+  readonly project: FolderProject;
   readonly coordinatorId: ThreadId | null;
   readonly onOpenChange?: (open: boolean) => void;
   readonly requestedTarget?: string | null;
@@ -158,6 +165,8 @@ export function ProjectMachineHandoff({
   const tx = useTx();
   const { environments, isReady: catalogReady } = useNamedEnvironments();
   const projects = useProjects();
+  // Copies land in folders: a project with no folder is never a copy or a destination.
+  const folderProjects = useMemo(() => projects.filter(hasProjectFolder), [projects]);
   const configs = useAtomValue(environmentServerConfigsAtom);
   const sourceThread = useThreadShell(
     coordinatorId ? { environmentId: project.environmentId, threadId: coordinatorId } : null,
@@ -933,7 +942,7 @@ export function ProjectMachineHandoff({
   const sendOther = otherProjectOf({
     source: project,
     copy: sendCopy?.kind === "copy" || sendCopy?.kind === "main" ? sendCopy.copy : null,
-    projects,
+    projects: folderProjects,
     retired,
   });
   const send =
@@ -1232,7 +1241,7 @@ export function ProjectMachineHandoff({
                 if (done && machine) rememberMachine(machine);
               }}
               savedProject={(environmentId, folder) =>
-                projects.find(
+                folderProjects.find(
                   (item) =>
                     copyDestinationKey(item.environmentId, item.workspaceRoot) ===
                     copyDestinationKey(environmentId, folder),
@@ -1261,7 +1270,7 @@ export function ProjectMachineHandoff({
               // Each opening, and each machine, starts from a fresh folder.
               key={`${open}:${gitMachine ?? ""}`}
               title={logicalProjectTitle(project)}
-              existingFolders={projects}
+              existingFolders={folderProjects}
               machines={machines}
               machine={gitMachine}
               sourceFolder={project.workspaceRoot}

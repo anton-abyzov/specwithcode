@@ -19,7 +19,7 @@ import { useEnvironmentQuery } from "../../state/query";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { cn } from "../../lib/utils";
 import { PathField } from "./PathField";
-import { cleanPastedPath, typedDirectory } from "./pathField.logic";
+import { cleanPastedPath, cleanTypedPath, typedDirectory } from "./pathField.logic";
 import { Button } from "../ui/button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import {
@@ -49,7 +49,7 @@ export interface FolderListing {
 }
 
 /** The error's own words; String() of an error object would prefix its class name. */
-function errorText(error: unknown): string {
+export function errorText(error: unknown): string {
   if (
     error instanceof Error ||
     (typeof error === "object" && error !== null && "message" in error)
@@ -444,7 +444,7 @@ export function FolderBrowser({
             onChange={setPathDraft}
             // Leaving an edited path keeps it; an untouched one turns back into the breadcrumb.
             onBlur={() => {
-              if (sameFolder(pathDraft.trim() || "/", currentPath ?? browsePath))
+              if (sameFolder(cleanTypedPath(pathDraft) || "/", currentPath ?? browsePath))
                 setPathDraft(null);
             }}
             onSubmit={(path) => open(path)}

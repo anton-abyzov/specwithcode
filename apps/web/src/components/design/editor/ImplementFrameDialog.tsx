@@ -1,6 +1,6 @@
 import type { DesignThreadBinding } from "@specweave-studio/contracts";
 import { SearchIcon } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Button } from "~/components/ui/button";
 import {
   Dialog,
@@ -14,6 +14,13 @@ import {
 import { InputGroup, InputGroupAddon, InputGroupInput } from "~/components/ui/input-group";
 import { Spinner } from "~/components/ui/spinner";
 import { cn } from "~/lib/utils";
+import {
+  FinderDictationButton,
+  FinderDictationStatus,
+  useFinderDictation,
+} from "~/components/FinderDictation";
+import { filterByFinderQuery } from "~/components/finderSearch";
+import { useThreadShells } from "~/state/entities";
 import type { DesignCodingThread } from "./backend";
 import type { ImplementTarget as Target } from "./handoff";
 
@@ -47,12 +54,33 @@ export function ImplementFrameDialog({
   const [query, setQuery] = useState("");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const findRef = useRef<HTMLInputElement>(null);
+  // Closing the dialog turns the microphone off.
+  const dictation = useFinderDictation({
+    inputRef: findRef,
+    onChange: setQuery,
+    open,
+    scope: "implement-frame-thread",
+  });
+  const shells = useThreadShells(open);
+  const shellByKey = useMemo(
+    () => new Map(shells.map((shell) => [`${shell.environmentId}:${shell.id}`, shell] as const)),
+    [shells],
+  );
   const shown = useMemo(
     () =>
-      threads
-        .filter((thread) => thread.title.toLowerCase().includes(query.toLowerCase()))
-        .slice(0, 50),
-    [threads, query],
+      filterByFinderQuery(threads, query, {
+        kind: "thread",
+        texts: (thread) => [thread.title],
+        // "yesterday": the project's threads active then, from the shells already loaded.
+        activity: (thread) => {
+          const shell = shellByKey.get(
+            `${thread.binding.environmentId}:${thread.binding.threadId}`,
+          );
+          return shell ? [shell.createdAt, shell.updatedAt, shell.latestUserMessageAt] : [];
+        },
+      }).slice(0, 50),
+    [threads, query, shellByKey],
   );
   const send = async () => {
     if (target === null) return;
@@ -99,14 +127,21 @@ export function ImplementFrameDialog({
                     <SearchIcon aria-hidden className="size-3" />
                   </InputGroupAddon>
                   <InputGroupInput
+                    ref={findRef}
                     size="compact"
                     placeholder="Find a thread"
                     aria-label="Find a thread"
                     value={query}
                     onChange={(event) => setQuery(event.currentTarget.value)}
                   />
+                  {dictation.available ? (
+                    <InputGroupAddon align="inline-end">
+                      <FinderDictationButton dictation={dictation} label="threads" />
+                    </InputGroupAddon>
+                  ) : null}
                 </InputGroup>
               )}
+              {threads.length > 6 && <FinderDictationStatus dictation={dictation} />}
               <div className="flex max-h-64 flex-col gap-1 overflow-y-auto">
                 {shown.map((thread) => (
                   <Option

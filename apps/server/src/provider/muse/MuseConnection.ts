@@ -2,11 +2,32 @@ import * as Data from "effect/Data";
 import * as Effect from "effect/Effect";
 import { spawnMspConnection, MuseClient, readSessionDurability } from "@muse-code/sdk";
 import type { MuseSettings } from "@specweave-studio/contracts";
-/** Own only the host this call spawns; never attach to or terminate an external session host. */
-export async function connectMuse(settings: MuseSettings, env: NodeJS.ProcessEnv, cwd: string) {
+/**
+ * The Muse settings a host launch reads. The trusted folders are optional so a
+ * caller that never trusts a folder (a check, text generation) can leave them out.
+ */
+export type MuseLaunchSettings = Omit<MuseSettings, "trustedWorkspaceRoots"> & {
+  readonly trustedWorkspaceRoots?: ReadonlyArray<string> | undefined;
+};
+
+/** `muse serve` arguments; `--trust-workspace` only for a folder the person listed. */
+export const museServeArgs = (trustWorkspace = false): ReadonlyArray<string> =>
+  trustWorkspace ? ["serve", "--trust-workspace"] : ["serve"];
+
+/**
+ * Own only the host this call spawns; never attach to or terminate an external
+ * session host. `trustWorkspace` is set only for a folder listed in "Folders
+ * Muse may trust"; checks and probes never set it.
+ */
+export async function connectMuse(
+  settings: MuseLaunchSettings,
+  env: NodeJS.ProcessEnv,
+  cwd: string,
+  options?: { readonly trustWorkspace?: boolean },
+) {
   const handshake = spawnMspConnection({
     command: settings.binaryPath || "muse",
-    args: ["serve"],
+    args: [...museServeArgs(options?.trustWorkspace === true)],
     cwd,
     env,
     shutdownTimeoutMs: 2_000,
@@ -29,7 +50,7 @@ export async function connectMuse(settings: MuseSettings, env: NodeJS.ProcessEnv
     if (!museProtocolSupported(host)) {
       await host.close();
       throw new Error(
-        `Muse Code ${host.initializeResult.serverInfo.version} speaks a protocol this SpecWithCode build does not support. Update SpecWithCode.`,
+        `Muse Code ${host.initializeResult.serverInfo.version} speaks a protocol this Persi build does not support. Update Persi.`,
       );
     }
     const client = new MuseClient(host.connection, {

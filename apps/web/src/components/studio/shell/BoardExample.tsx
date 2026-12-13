@@ -5,7 +5,7 @@
  * and carries the word "Example" on the board itself.
  *
  * It plays once, the first time it is seen in this app session: one card
- * moves from Planned to Active, to In review, to Done. It never loops, waits
+ * moves from Planned to Active, to Ready to close, to Done. It never loops, waits
  * while the tab is hidden, and is a still last frame under reduced motion and
  * whenever the board is stacked.
  */
@@ -15,6 +15,7 @@ import {
   BOARD_GROUPS,
   BOARD_GROUPS_WIDE,
   BOARD_GROUP_LABELS,
+  boardGroupIsShelf,
   boardGroups,
 } from "../../../studio/projectBoardModel";
 import { BOARD_EXAMPLE_LABEL } from "../specweaveSetup.logic";
@@ -114,7 +115,10 @@ export function BoardExample(props: {
 
   const sample = useMemo(() => boardExampleFrame(shownFrame), [shownFrame]);
   const groups = useMemo(() => boardGroups(sample.cards), [sample]);
-  const order = columns ? BOARD_GROUPS_WIDE : BOARD_GROUPS;
+  // The example shows the four columns; its sample holds nothing shelved.
+  const order = columns
+    ? BOARD_GROUPS_WIDE
+    : BOARD_GROUPS.filter((group) => !boardGroupIsShelf(group) && group !== "needsYou");
   const viewId = useId();
   return (
     <div
@@ -130,8 +134,6 @@ export function BoardExample(props: {
       <div className="sws-board-columns" data-layout={columns ? "columns" : "stack"}>
         {order.map((group) => {
           const cards = groups[group];
-          // No sample card is blocked, so no Blocked group shows.
-          if (group === "blocked" && cards.length === 0) return null;
           return (
             <BoardGroupSection
               key={group}

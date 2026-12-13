@@ -18,6 +18,7 @@ import {
   type ProviderRepositoryRef,
 } from "./PullRequestProvider.ts";
 import type { GitHubViewerAccess, GitHubWorkflowRunApproval } from "./gitHubPullRequestJson.ts";
+import { withPendingWorkflows } from "./gitHubWorkflowSuites.ts";
 
 const CAPABILITIES: PullRequestCapabilities = {
   diff: true,
@@ -246,8 +247,9 @@ export const make = Effect.gen(function* () {
           Effect.map((workflowApprovals) => ({
             ...pullRequest,
             author: withAvatar(pullRequest.author, new Map(), input.host),
+            // After the paged check read, which would otherwise replace the added rows.
             checks: withWorkflowApprovals(
-              pullRequest.checks,
+              withPendingWorkflows(pullRequest.checks, pullRequest.workflowSuites ?? []),
               workflowApprovals.runs,
               workflowApprovals.unavailable,
             ),

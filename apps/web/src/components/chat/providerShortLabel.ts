@@ -11,23 +11,27 @@ const words = (name: string) => withoutParenthetical(name).split(/\s+/u).filter(
 const upperFirst = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 /** Which product an instance is: two Copilot accounts share one, Claude and Codex do not. */
-function brandOf(entry: LabelEntry): string {
+export function providerBrand(
+  entry: Pick<LabelEntry, "instanceId" | "driverKind" | "displayName" | "acpRegistryAgentId">,
+): string {
   if (entry.driverKind !== "acpRegistry") return entry.driverKind;
   return entry.acpRegistryAgentId ?? words(entry.displayName)[0]?.toLowerCase() ?? entry.instanceId;
 }
 
 /**
- * The few words beside a provider's logo on a model row. The logo already says which
- * product it is, so the label only tells accounts apart: "Enterprise" and "Personal" when
- * the same product is there twice, otherwise the plan ("Claude Max") or the short name.
- * The full name, account and harness stay in the logo's tooltip.
+ * The few words beside a provider's logo on a model row, and in the picker's left
+ * column when a product is there twice. A provider is always named by its product
+ * ("Antigravity", "Claude"), never by its plan or sign-in method ("Agent Platform",
+ * "Claude Max Subscription"), so a row matches the left column. Two accounts of one
+ * product are told apart by the words that differ ("Copilot", "Copilot Enterprise").
+ * The plan, account and harness stay in the logo's tooltip and the group's pill.
  */
 export function providerShortLabels(
   entries: ReadonlyArray<LabelEntry>,
 ): ReadonlyMap<ProviderInstanceId, string> {
   const byBrand = new Map<string, LabelEntry[]>();
   for (const entry of entries) {
-    const brand = brandOf(entry);
+    const brand = providerBrand(entry);
     byBrand.set(brand, [...(byBrand.get(brand) ?? []), entry]);
   }
   const labels = new Map<ProviderInstanceId, string>();
@@ -57,11 +61,31 @@ export function providerShortLabels(
       continue;
     }
     const entry = group[0]!;
-    const auth = entry.snapshot.auth;
-    const plan = auth.status === "authenticated" ? auth.label?.trim() : undefined;
-    labels.set(entry.instanceId, plan || withoutParenthetical(entry.displayName));
+    labels.set(entry.instanceId, withoutParenthetical(entry.displayName) || entry.displayName);
   }
   return labels;
+}
+
+/**
+ * The left column's names: the label that tells accounts apart for a product that is
+ * there more than once ("GitHub Copilot" and "GitHub Copilot Enterprise" both truncate to
+ * "GitHub Cop…" there); every other provider keeps its own full name.
+ */
+export function providerColumnLabels(
+  entries: ReadonlyArray<LabelEntry>,
+): ReadonlyMap<ProviderInstanceId, string> {
+  const counts = new Map<string, number>();
+  for (const entry of entries)
+    counts.set(providerBrand(entry), (counts.get(providerBrand(entry)) ?? 0) + 1);
+  const short = providerShortLabels(entries);
+  return new Map(
+    entries.map((entry) => [
+      entry.instanceId,
+      (counts.get(providerBrand(entry)) ?? 0) > 1
+        ? (short.get(entry.instanceId) ?? entry.displayName)
+        : entry.displayName,
+    ]),
+  );
 }
 
 /**
@@ -78,8 +102,8 @@ export function chipAccountTag(
   );
   const entry = signedIn.find((candidate) => candidate.instanceId === instanceId);
   if (!entry) return null;
-  const brand = brandOf(entry);
-  const twins = signedIn.filter((candidate) => brandOf(candidate) === brand);
+  const brand = providerBrand(entry);
+  const twins = signedIn.filter((candidate) => providerBrand(candidate) === brand);
   if (twins.length < 2) return null;
   const tag = providerShortLabels(twins).get(instanceId) ?? null;
   // Names that read alike fall back to the whole name: too long for a chip.

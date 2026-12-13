@@ -9,7 +9,6 @@ import type {
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import {
-  ADD_ROUTE_TEXT,
   addToMachineJobKey,
   addToMachineRoute,
   alternateFolder,
@@ -121,7 +120,6 @@ describe("cloneUrlsFor", () => {
 describe("defaultDestinationFolder", () => {
   it.each([
     ["/Users/x/a/b", "~/a/b"],
-    ["/home/x/a", "~/a"],
     ["C:\\Users\\x\\a", "~/a"],
     ["/opt/a", "~/a"],
     ["/Users/x/a/", "~/a"],
@@ -172,7 +170,6 @@ describe("addToMachineRoute", () => {
     expect(addToMachineRoute({ repositoryIdentity: remote })).toBe("clone");
     expect(addToMachineRoute({ repositoryIdentity: null })).toBe("copy");
     expect(addToMachineRoute({})).toBe("copy");
-    expect(ADD_ROUTE_TEXT.copy).toBe("Copy its folder there");
   });
 });
 

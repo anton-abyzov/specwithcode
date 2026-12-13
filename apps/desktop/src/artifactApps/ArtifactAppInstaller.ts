@@ -32,7 +32,9 @@ import {
   macArtifactAppBundle,
   windowsArtifactAppShortcut,
   type LauncherFile,
+  artifactAppsFolderName,
 } from "./ArtifactAppLaunchers.ts";
+import { isSameArtifactAppInstall } from "./ArtifactAppSource.ts";
 import {
   foldArtifactAppName,
   resolveArtifactAppName,
@@ -193,14 +195,33 @@ export function artifactAppAlreadyInstalledChoice(name: string): Electron.Messag
 }
 
 const UNCONFIRMED_LAUNCHER_FAILURE =
-  "This page's app could not be confirmed as the one SpecWithCode installed, so it was not opened. Try again; if it keeps failing, uninstall it and install it again.";
+  "This page's app could not be confirmed as the one Persi installed, so it was not opened. Try again; if it keeps failing, uninstall it and install it again.";
 
 /** The app another page installed under this name could not be confirmed, so it was not opened. */
 export function artifactAppOtherUnconfirmedFailure(name: string): string {
-  return `${name} could not be confirmed as the app SpecWithCode installed, so it was not opened. Install this page again and choose Install another copy, or uninstall ${name} from its own window.`;
+  return `${name} could not be confirmed as the app Persi installed, so it was not opened. Install this page again and choose Install another copy, or uninstall ${name} from its own window.`;
 }
 
-const GENERIC_FAILURE = "SpecWithCode could not install this page as an app. Try again.";
+/** The app is installed and recorded, but the system or Electron did not open it. */
+export function artifactAppNotOpenedFailure(name: string): string {
+  return `${name} is installed, but it did not open. Open it from your other apps, or try again.`;
+}
+
+/** The Start menu shortcut is there; installing the page again adds the Desktop one. */
+export function artifactAppDesktopShortcutFailure(name: string): string {
+  return `${name} is installed in the Start menu, but its Desktop shortcut could not be created. Try again to add it.`;
+}
+
+// What every Windows shortcut file starts with: its header size and the ShellLink class id.
+const SHORTCUT_HEADER = [
+  0x4c, 0, 0, 0, 0x01, 0x14, 0x02, 0, 0, 0, 0, 0, 0xc0, 0, 0, 0, 0, 0, 0, 0x46,
+];
+
+// How long a started app gets to connect and open its window; a first start can be slow.
+const WINDOW_CHECK_INTERVAL = "100 millis";
+const WINDOW_CHECKS = 200;
+
+const GENERIC_FAILURE = "Persi could not install this page as an app. Try again.";
 
 const installedTime = (app: DesktopArtifactApp) => {
   const time = Date.parse(app.installedAt);
@@ -255,7 +276,13 @@ function pathRules(platform: NodeJS.Platform): NodePath.PlatformPath {
 function withoutVolatileLines(entry: string): string {
   return entry
     .split("\n")
-    .filter((line) => !line.startsWith("Icon=") && !line.startsWith("StartupWMClass="))
+    .filter(
+      (line) =>
+        !line.startsWith("Icon=") &&
+        !line.startsWith("StartupWMClass=") &&
+        // Names the app, which entries written before the Persi name call otherwise.
+        !line.startsWith("Comment="),
+    )
     .join("\n");
 }
 
@@ -285,7 +312,7 @@ const make = Effect.gen(function* () {
       homeDir: context.folders.home,
       appDataDir: context.folders.appData,
       desktopDir: context.folders.desktop,
-      displayName: host.displayName,
+      appsFolderName: host.appsFolderName,
     });
 
   // What a new macOS launcher is built for now: the running app's shim, when it has one.
@@ -466,12 +493,32 @@ const make = Effect.gen(function* () {
       }
       case "windows-shortcuts":
         // It must still start this app with this install's URL and identity.
-        return Option.match(yield* host.readShortcut(path), {
-          onNone: () => false,
+        return yield* Option.match(yield* host.readShortcut(path), {
+          // A file that is not a shortcut is someone else's. A shortcut Windows could not
+          // read just now may be this install's, so it fails instead of being forgotten.
+          onNone: () =>
+            fileSystem.stat(path).pipe(
+              Effect.flatMap((info) =>
+                info.type === "File" ? fileSystem.readFile(path) : Effect.succeed(null),
+              ),
+              readOrMissing(path),
+              Effect.flatMap((bytes) =>
+                bytes !== null && SHORTCUT_HEADER.every((byte, index) => bytes[index] === byte)
+                  ? Effect.fail(
+                      writeError(
+                        "read-launcher",
+                        path,
+                      )(new Error("The shortcut was not readable.")),
+                    )
+                  : Effect.succeed(false),
+              ),
+            ),
           onSome: (shortcut) =>
-            shortcut.target.toLowerCase() === location.options.target.toLowerCase() &&
-            shortcut.args === (location.options.args ?? "") &&
-            shortcut.appUserModelId === (location.options.appUserModelId ?? ""),
+            Effect.succeed(
+              shortcut.target.toLowerCase() === location.options.target.toLowerCase() &&
+                shortcut.args === (location.options.args ?? "") &&
+                shortcut.appUserModelId === (location.options.appUserModelId ?? ""),
+            ),
         });
       case "linux-entry": {
         // Exactly the entry this install wrote, so an Exec pointed elsewhere is
@@ -558,7 +605,7 @@ const make = Effect.gen(function* () {
 
   // A private staging folder beside the apps folder, so Finder never shows a half-written app.
   const stagingFolder = (location: { readonly folder: string }, installId: string) =>
-    rules.join(rules.dirname(location.folder), `.${host.displayName} Apps staging ${installId}`);
+    rules.join(rules.dirname(location.folder), `.${host.appsFolderName} staging ${installId}`);
 
   /**
    * Builds the bundle in `staging` and signs it. A shim bundle must be signed, and
@@ -629,7 +676,7 @@ const make = Effect.gen(function* () {
         .pipe(Effect.mapError(writeError("set-mode", directory)));
     }
     if (Option.isSome(location.shim)) {
-      // The hash covers the plist and the loader; SpecWithCode trusts only a process with it.
+      // The hash covers the plist and the loader; Persi trusts only a process with it.
       yield* host.codesign(stagedBundle);
       return { stagedBundle, cdHash: Option.some(yield* host.readCdHash(stagedBundle)) };
     }
@@ -681,14 +728,24 @@ const make = Effect.gen(function* () {
         cause: new Error("Windows did not create the shortcut."),
       });
     }
-    if (
-      location.desktopPath !== null &&
-      !(yield* host.writeShortcutLink(location.desktopPath, location.options))
-    ) {
-      // The Start menu shortcut is the launcher; the Desktop copy is a convenience.
-      yield* logWarning("installed page Desktop shortcut was not created");
-    }
   });
+
+  // Gives a Windows install its Desktop shortcut when there is none; false when Windows refused.
+  // The Start menu shortcut is the launcher, so the install stands without the Desktop one;
+  // the person is told, and installing the page again adds it.
+  const writeDesktopShortcut = (location: LauncherLocation) =>
+    Effect.gen(function* () {
+      if (location.kind !== "windows-shortcuts" || location.desktopPath === null) return true;
+      // Uninstall never reaches through a linked folder, so nothing is written through one.
+      if (yield* isSymbolicLink(rules.dirname(location.desktopPath))) {
+        yield* logWarning("installed page Desktop folder is a link; no shortcut was created");
+        return false;
+      }
+      if (yield* exists(location.desktopPath)) return true;
+      if (yield* host.writeShortcutLink(location.desktopPath, location.options)) return true;
+      yield* logWarning("installed page Desktop shortcut was not created");
+      return false;
+    });
 
   const refreshLinux = (directory: string) =>
     host.refreshLinuxApplications(directory).pipe(
@@ -815,9 +872,14 @@ const make = Effect.gen(function* () {
           return;
         }
         case "windows-shortcuts":
-          if (yield* owned(location.path)) yield* removeFile(location.path);
-          if (location.desktopPath !== null && (yield* owned(location.desktopPath))) {
-            yield* removeFile(location.desktopPath);
+          // Both are checked before either goes, so one that cannot be read stops the whole
+          // removal. The Start menu one is the launcher, so it goes last.
+          {
+            const ownsLauncher = yield* owned(location.path);
+            if (location.desktopPath !== null && (yield* owned(location.desktopPath))) {
+              yield* removeFile(location.desktopPath);
+            }
+            if (ownsLauncher) yield* removeFile(location.path);
           }
           return;
         case "linux-entry":
@@ -830,7 +892,7 @@ const make = Effect.gen(function* () {
     });
 
   // A shim install opens by starting its app, so its window is the app's; a window
-  // opened here instead would stay SpecWithCode's.
+  // opened here instead would stay Persi's.
   const openInstall = Effect.fn("desktop.artifactApps.openInstall")(function* (
     installId: string,
     location: LauncherLocation,
@@ -848,22 +910,46 @@ const make = Effect.gen(function* () {
         yield* logWarning("installed page app does not match its signed launcher; not opened", {
           installId,
         });
-        return false;
+        return "unconfirmed" as const;
       }
-      yield* host.openApp(location.path);
-      return true;
+      // The app connects back and gets its window from here, or is turned away (the window
+      // limit, say), so starting it is not yet success.
+      return (yield* host.openApp(location.path)) ? ("started" as const) : ("not-opened" as const);
     }
     const opened = yield* windows.open(installId);
     if (opened !== "opened" && opened !== "focused") {
       yield* logWarning("installed page window did not open", { installId, result: opened });
+      return "not-opened" as const;
     }
-    return true;
+    return "opened" as const;
+  });
+
+  // Whether the window of an app that was started appears in time.
+  const windowAppears = Effect.fn("desktop.artifactApps.windowAppears")(function* (
+    installId: string,
+  ) {
+    for (let check = 0; check < WINDOW_CHECKS; check += 1) {
+      // Its own window: one outside the app, opened by its URL, would not be the app's.
+      if ((yield* windows.shimInstallIds).includes(installId)) return true;
+      yield* Effect.sleep(WINDOW_CHECK_INTERVAL);
+    }
+    yield* logWarning("installed page app started without a window", { installId });
+    return false;
+  });
+
+  // The result to give once the app's window appeared. The wait happens after the install
+  // lock is released: launchers are rebuilt under it before an app may connect.
+  const whenOpened = (
+    opened: "opened" | "started",
+    app: DesktopArtifactApp,
+    result: DesktopArtifactAppInstallResult,
+  ) => ({
+    result,
+    waitFor: opened === "started" ? Option.some(app) : Option.none<DesktopArtifactApp>(),
   });
 
   const sameInstall = (app: DesktopArtifactApp, input: DesktopArtifactAppInstallInput) =>
-    app.environmentId === input.environmentId &&
-    app.threadId === input.threadId &&
-    app.title === input.title;
+    isSameArtifactAppInstall(app, input);
 
   // Titles compare as their app names do: sanitized, then folded for case and look-alikes.
   const titleKey = (title: string) => foldArtifactAppName(sanitizeArtifactAppName(title));
@@ -910,12 +996,27 @@ const make = Effect.gen(function* () {
         Option.isSome(location) &&
         (yield* launcherPathOwned(location.value, location.value.path, existing.installId))
       ) {
+        const desktopMissing =
+          location.value.kind === "windows-shortcuts" &&
+          location.value.desktopPath !== null &&
+          !(yield* exists(location.value.desktopPath));
+        const desktopWritten =
+          !desktopMissing ||
+          (yield* writeDesktopShortcut(
+            locateLauncher(
+              existing,
+              context,
+              Option.none(),
+              (yield* iconFiles.prepare(existing)).iconPath,
+            ),
+          ));
         // A launcher that cannot be verified, changed or the check timed out, is never
         // started; say so, with a retry first.
-        if (!(yield* openInstall(existing.installId, location.value))) {
-          return failed(UNCONFIRMED_LAUNCHER_FAILURE);
-        }
-        return { status: "already-installed", app: existing } as const;
+        const opened = yield* openInstall(existing.installId, location.value);
+        if (opened === "unconfirmed") return failed(UNCONFIRMED_LAUNCHER_FAILURE);
+        if (opened === "not-opened") return failed(artifactAppNotOpenedFailure(existing.name));
+        if (!desktopWritten) return failed(artifactAppDesktopShortcutFailure(existing.name));
+        return whenOpened(opened, existing, { status: "already-installed", app: existing });
       }
       // A removal a failed Trash left pending is finished first; when it cannot
       // be, the install fails and the record stays for uninstall to retry.
@@ -927,6 +1028,11 @@ const make = Effect.gen(function* () {
         if ((yield* pendingRemovals(location.value, existing.installId)).length > 0) {
           return failed("This page's earlier app is still being removed. Try again.");
         }
+      }
+      // A Desktop shortcut still there is this install's: it goes with the record, and when it
+      // cannot be read or removed the record stays.
+      if (Option.isSome(location) && location.value.kind === "windows-shortcuts") {
+        yield* removeLauncher(location.value, existing.installId);
       }
       // The launcher was deleted or replaced by hand: forget the stale record and install again.
       yield* logInfo("forgetting an install whose launcher is gone", {
@@ -947,10 +1053,10 @@ const make = Effect.gen(function* () {
         artifactAppAlreadyInstalledChoice(other.name),
       );
       if (answer === 0) {
-        if (!(yield* openInstall(other.installId, otherLocation))) {
-          return failed(artifactAppOtherUnconfirmedFailure(other.name));
-        }
-        return { status: "already-installed", app: other } as const;
+        const opened = yield* openInstall(other.installId, otherLocation);
+        if (opened === "unconfirmed") return failed(artifactAppOtherUnconfirmedFailure(other.name));
+        if (opened === "not-opened") return failed(artifactAppNotOpenedFailure(other.name));
+        return whenOpened(opened, other, { status: "already-installed", app: other });
       }
       if (answer !== 1) return { status: "cancelled" } as const;
       confirmed = true;
@@ -995,6 +1101,7 @@ const make = Effect.gen(function* () {
         attachmentId: input.attachmentId,
         title: input.title,
         installedAt: DateTime.formatIso(yield* DateTime.now),
+        ...(input.source === undefined ? {} : { source: input.source }),
       };
       // A launcher without a record opens nothing, so it is taken back when the record fails.
       yield* records
@@ -1023,8 +1130,14 @@ const make = Effect.gen(function* () {
       platform: host.platform,
       shim: location.kind === "mac-bundle" && Option.isSome(location.shim),
     });
-    yield* openInstall(installId, location);
-    return { status: "installed", app } as const;
+    const desktopWritten = yield* writeDesktopShortcut(location);
+    // The launcher and its record stay, so the app can be opened or installed again.
+    const opened = yield* openInstall(installId, location);
+    if (opened === "unconfirmed" || opened === "not-opened") {
+      return failed(artifactAppNotOpenedFailure(name));
+    }
+    if (!desktopWritten) return failed(artifactAppDesktopShortcutFailure(name));
+    return whenOpened(opened, app, { status: "installed", app });
   });
 
   const failed = (message: string) => ({ status: "failed", message }) as const;
@@ -1033,6 +1146,15 @@ const make = Effect.gen(function* () {
     installLock
       .withPermits(1)(installUnlocked(input, options?.owner ?? Option.none()))
       .pipe(
+        Effect.flatMap((outcome) =>
+          Effect.gen(function* () {
+            if (!("waitFor" in outcome)) return outcome;
+            const { result, waitFor } = outcome;
+            return Option.isNone(waitFor) || (yield* windowAppears(waitFor.value.installId))
+              ? result
+              : failed(artifactAppNotOpenedFailure(waitFor.value.name));
+          }),
+        ),
         Effect.catchTags({
           ArtifactAppInstallFolderUnsafeError: (error) =>
             logWarning("installed pages folder is not a plain folder", {
@@ -1040,7 +1162,7 @@ const make = Effect.gen(function* () {
             }).pipe(
               Effect.as(
                 failed(
-                  `The ${host.displayName} Apps folder is a link or a file, so the page was not installed.`,
+                  `The ${host.appsFolderName} folder is a link or a file, so the page was not installed.`,
                 ),
               ),
             ),
@@ -1150,7 +1272,8 @@ const make = Effect.gen(function* () {
     ) {
       return false;
     }
-    return yield* openInstall(installId, location.value);
+    const opened = yield* openInstall(installId, location.value);
+    return opened === "opened" || (opened === "started" && (yield* windowAppears(installId)));
   });
 
   const sameShim = (

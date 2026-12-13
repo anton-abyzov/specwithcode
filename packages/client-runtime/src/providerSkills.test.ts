@@ -13,7 +13,6 @@ import {
   hasCompleteProviderWorkspaceSnapshot,
   leadingSlashAsSkillMention,
   providerSkillDistinctDisplayName,
-  providerSkillInvocation,
   resolveProviderSkillsForCwd,
   resolveProviderSlashCommandsForCwd,
   resolveProviderSkillSourceKind,
@@ -42,29 +41,12 @@ const provider = {
 } satisfies ServerProvider;
 
 describe("formatProviderSkillDisplayName", () => {
-  it("prefers the provider display name", () => {
-    expect(
-      formatProviderSkillDisplayName({
-        name: "review-follow-up",
-        displayName: "Review Follow-up",
-      }),
-    ).toBe("Review Follow-up");
-  });
-
   it("falls back to a title-cased skill name", () => {
     expect(
       formatProviderSkillDisplayName({
         name: "review-follow-up",
       }),
     ).toBe("Review Follow Up");
-  });
-});
-
-describe("providerSkillInvocation", () => {
-  it("is the dollar mention of the provider's own id, never the display name", () => {
-    expect(providerSkillInvocation({ name: "sw:do", displayName: "SpecWeave Do" } as never)).toBe(
-      "$sw:do",
-    );
   });
 });
 

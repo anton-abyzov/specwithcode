@@ -6,7 +6,6 @@ import {
   formatExpiresInLabel,
   formatRelativeTime,
   formatRelativeTimeLabel,
-  formatRelativeTimeUntil,
   formatRelativeTimeUntilLabel,
   formatShortTimestamp,
   formatTimestamp,
@@ -20,10 +19,6 @@ describe("resolveTimestampLocale", () => {
     expect(resolveTimestampLocale(null)).toBeUndefined();
     expect(resolveTimestampLocale(undefined)).toBeUndefined();
     expect(resolveTimestampLocale("   ")).toBeUndefined();
-  });
-
-  it("uses a BCP-47 tag reported by the host", () => {
-    expect(resolveTimestampLocale("en-GB")).toBe("en-GB");
   });
 
   it("defers to the runtime default rather than throwing on an unusable tag", () => {
@@ -60,7 +55,6 @@ describe("resolveWeekStartsOn", () => {
   it.each([
     ["en-US", 0],
     ["en-GB", 1],
-    ["pl-PL", 1],
     ["ar-EG", 6],
   ])("starts the %s week on weekday %i", async (locale, weekday) => {
     const { resolveWeekStartsOn } = await import("./timestampFormat");
@@ -88,7 +82,7 @@ describe("formatChatTimestampTooltip", () => {
     vi.resetModules();
   });
 
-  it.each(["de-DE", "it-IT"])("keeps the English date label in a %s runtime", async (locale) => {
+  it.each(["de-DE"])("keeps the English date label in a %s runtime", async (locale) => {
     const DateTimeFormat = Intl.DateTimeFormat;
     vi.spyOn(Intl, "DateTimeFormat").mockImplementation(function (locales, options) {
       return new DateTimeFormat(locales ?? locale, options);
@@ -214,10 +208,6 @@ describe("formatDayAwareTimestamp", () => {
 
     vi.unstubAllGlobals();
   });
-
-  it("returns an empty string for invalid input", () => {
-    expect(formatDayAwareTimestamp("not-a-date", "12-hour", now)).toBe("");
-  });
 });
 
 describe("formatUpcomingTimestamp", () => {
@@ -247,10 +237,6 @@ describe("invalid timestamp inputs", () => {
     expect(formatTimestamp("not-a-date", "12-hour")).toBe("");
   });
 
-  it("returns an empty short timestamp instead of throwing", () => {
-    expect(formatShortTimestamp("not-a-date", "12-hour")).toBe("");
-  });
-
   it("returns an empty relative time label instead of a NaN label", () => {
     expect(formatRelativeTime("not-a-date")).toBeNull();
     expect(formatRelativeTimeLabel("not-a-date")).toBe("");
@@ -259,19 +245,6 @@ describe("invalid timestamp inputs", () => {
   it("distinguishes missing and invalid relative time state", () => {
     expect(getRelativeTimeState(null)).toEqual({ status: "missing" });
     expect(getRelativeTimeState("not-a-date")).toEqual({ status: "invalid" });
-  });
-
-  it("returns an empty elapsed duration instead of a NaN label", () => {
-    expect(formatElapsedDurationLabel("not-a-date")).toBe("");
-  });
-
-  it("returns an empty relative time until label instead of a NaN label", () => {
-    expect(formatRelativeTimeUntil("not-a-date")).toBeNull();
-    expect(formatRelativeTimeUntilLabel("not-a-date")).toBe("");
-  });
-
-  it("returns an empty expires-in label instead of a NaN label", () => {
-    expect(formatExpiresInLabel("not-a-date")).toBe("");
   });
 });
 

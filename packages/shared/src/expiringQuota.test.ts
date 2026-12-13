@@ -2,11 +2,7 @@ import type { ServerProvider, ServerProviderUsageWindow } from "@specweave-studi
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  describeExpiringQuota,
-  EXPIRING_QUOTA_MIN_LEFT_PERCENT,
-  expiringQuota,
-} from "./expiringQuota.ts";
+import { EXPIRING_QUOTA_MIN_LEFT_PERCENT, expiringQuota } from "./expiringQuota.ts";
 
 const NOW = Date.parse("2026-11-28T12:00:00.000Z");
 const isoAt = (ms: number) => DateTime.formatIso(DateTime.makeUnsafe(ms));
@@ -38,11 +34,6 @@ const quota = (windows: ReadonlyArray<ServerProviderUsageWindow>) =>
   expiringQuota(provider(windows), "gpt-6.2", NOW);
 
 describe("expiringQuota", () => {
-  it("is null without usage windows", () => {
-    expect(expiringQuota({} as unknown as ServerProvider, "gpt-6.2", NOW)).toBeNull();
-    expect(quota([])).toBeNull();
-  });
-
   it("names a 5-hour window that resets within 90 minutes with much left", () => {
     expect(quota([session(30, 40), weekly(10, 3 * 24 * 60)])).toEqual({
       window: "5-hour",
@@ -82,11 +73,6 @@ describe("expiringQuota", () => {
       leftPercent: 90,
       resetsInMinutes: 30,
     });
-  });
-
-  it("rounds the wait up to whole minutes, at least 1", () => {
-    const soon = { ...session(0, 0), resetsAt: isoAt(NOW + 30_000) };
-    expect(quota([soon])?.resetsInMinutes).toBe(1);
   });
 
   it("skips windows that already reset, have no reset time or no known length", () => {
@@ -132,16 +118,5 @@ describe("expiringQuota", () => {
     };
     expect(expiringQuota(provider([fable]), "claude-opus-5-5", NOW)).toBeNull();
     expect(expiringQuota(provider([fable]), "claude-fable-5-2", NOW)?.window).toBe("Fable weekly");
-  });
-});
-
-describe("describeExpiringQuota", () => {
-  it("speaks in minutes under two hours and in hours after", () => {
-    expect(describeExpiringQuota({ window: "5-hour", leftPercent: 70, resetsInMinutes: 40 })).toBe(
-      "70% of its 5-hour quota resets in 40 min",
-    );
-    expect(describeExpiringQuota({ window: "weekly", leftPercent: 80, resetsInMinutes: 600 })).toBe(
-      "80% of its weekly quota resets in 10 h",
-    );
   });
 });

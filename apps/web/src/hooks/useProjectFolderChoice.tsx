@@ -148,9 +148,12 @@ export function useProjectFolderChoice(
   const [generation, setGeneration] = useState(0);
   // What creating the project does in each machine's chosen folder.
   const [outcomes, setOutcomes] = useState<Record<string, FolderOutcome | null>>({});
+  // Why each machine cannot use its chosen folder, when it said so.
+  const [problems, setProblems] = useState<Record<string, string | null>>({});
   const reset = useCallback(() => {
     setChoices({});
     setOutcomes({});
+    setProblems({});
     setGeneration((value) => value + 1);
     setLastShown(remember ? readRemembered() : {});
     setRemembered(remember ? readRemembered() : {});
@@ -171,6 +174,8 @@ export function useProjectFolderChoice(
     path,
     /** "Creates" or "Uses" for the chosen folder, null while unknown. */
     outcome: environmentId === null || path === null ? null : (outcomes[environmentId] ?? null),
+    /** Why the machine cannot use the chosen folder; nothing can be created there while set. */
+    problem: environmentId === null || path === null ? null : (problems[environmentId] ?? null),
     reset,
     picker:
       environmentId === null ? null : (
@@ -189,6 +194,9 @@ export function useProjectFolderChoice(
           onSelect={(chosen) => select(environmentId, chosen)}
           onOutcome={(outcome) =>
             setOutcomes((previous) => ({ ...previous, [environmentId]: outcome }))
+          }
+          onProblem={(problem) =>
+            setProblems((previous) => ({ ...previous, [environmentId]: problem }))
           }
           {...(options.nativePicker ? { onPickNatively: options.nativePicker.pick } : {})}
         />

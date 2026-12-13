@@ -184,7 +184,7 @@ export interface LimitHandoffPortShape {
 }
 
 export const LIMIT_HANDOFF_UNAVAILABLE_MESSAGE =
-  "This SpecWithCode version can't hand threads to another machine yet.";
+  "This Persi version can't hand threads to another machine yet.";
 
 const unavailablePort: LimitHandoffPortShape = {
   available: false,
@@ -494,7 +494,7 @@ export const make = Effect.gen(function* () {
       // The list is the one for this thread's folder, which a zone or repository can narrow.
       const folderProject = yield* projects
         .getById(input.thread.projectId)
-        .pipe(Effect.orElseSucceed(() => Option.none<{ readonly workspaceRoot: string }>()));
+        .pipe(Effect.orElseSucceed(() => Option.none<{ readonly workspaceRoot: string | null }>()));
       const teamRules = yield* teamRulesForFolder(
         input.thread.worktreePath ?? Option.getOrUndefined(folderProject)?.workspaceRoot,
       );

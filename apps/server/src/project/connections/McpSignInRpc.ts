@@ -10,7 +10,11 @@
  * keeps its own MCP entries and sign-ins, which neither the matrix nor this
  * check shows.
  */
+import { runtimeRootOf } from "../ProjectRuntimeRoot.ts";
 import * as NodeChildProcess from "node:child_process";
+import { ServerConfig } from "../../config.ts";
+import { CanRetryCopilot } from "../../auth/RpcAuthorization.ts";
+import { copilotFailureTools } from "../../provider/acp/CopilotMcpSignInGuard.ts";
 import * as NodeOS from "node:os";
 
 import {
@@ -53,6 +57,8 @@ export class McpSignInTools extends Context.Service<
       servers: ReadonlyArray<{ readonly tool: McpSignInTool; readonly name: string }>,
       cwd: string,
     ) => Promise<McpSignInEntry[]>;
+    readonly copilotFailures: ReturnType<typeof copilotFailureTools>["copilotFailures"];
+    readonly clearCopilotFailure: ReturnType<typeof copilotFailureTools>["clearCopilotFailure"];
     readonly flow: McpSignInFlow;
     /** The claude.ai connectors Claude Code has on this machine. */
     readonly accountConnectors: AccountConnectorsReader["read"];
@@ -183,7 +189,14 @@ export const layerTools = Layer.effect(
           execTool(spawn.command, spawn.args, spawn.shell, NodeOS.tmpdir(), env),
         ),
     }));
-    return McpSignInTools.of({ check, flow, accountConnectors: connectors.read });
+    const { stateDir } = yield* ServerConfig;
+
+    return McpSignInTools.of({
+      check,
+      flow,
+      accountConnectors: connectors.read,
+      ...copilotFailureTools(stateDir),
+    });
   }),
 );
 
@@ -201,8 +214,15 @@ export const layerHandlers = WsMcpSignInRpcGroup.middleware(RpcInstrumentation).
       projectId === undefined
         ? Effect.succeed(NodeOS.homedir())
         : projects.get(projectId).pipe(
-            Effect.map((project) =>
-              Option.isSome(project) ? project.value.workspaceRoot : NodeOS.homedir(),
+            Effect.flatMap((project) =>
+              Option.isNone(project)
+                ? Effect.succeed(NodeOS.homedir())
+                : // A project with no folder checks from its app-managed folder. When that
+                  // cannot be made the check reads as for no project: only sign-ins, no agent.
+                  runtimeRootOf({
+                    id: project.value.projectId,
+                    workspaceRoot: project.value.workspaceRoot,
+                  }).pipe(Effect.map((root) => root ?? NodeOS.homedir())),
             ),
             Effect.orElseSucceed(() => NodeOS.homedir()),
           );
@@ -223,7 +243,24 @@ export const layerHandlers = WsMcpSignInRpcGroup.middleware(RpcInstrumentation).
             catch: refusal,
           });
         }),
-      [WS_METHODS.mcpSignInStatus]: () => Effect.sync(() => tools.flow.status()),
+      [WS_METHODS.mcpSignInStatus]: (input) =>
+        Effect.gen(function* () {
+          const status = tools.flow.status();
+          if (!input.includeCopilotFailures) return status;
+          // A missing Copilot snapshot must not interrupt another tool's active flow.
+          const rows = yield* Effect.promise(() => tools.copilotFailures().catch(() => undefined));
+          if (rows === undefined) return status;
+          return {
+            ...status,
+            copilotFailures: rows,
+            canRetryCopilot: yield* CanRetryCopilot,
+          };
+        }),
+      [WS_METHODS.clearCopilotSignInFailure]: ({ name, homeId }) =>
+        Effect.tryPromise({
+          try: () => tools.clearCopilotFailure(name, homeId),
+          catch: () => failure("Could not clear the Copilot sign-in record."),
+        }),
       [WS_METHODS.mcpSignInSubmit]: (input) =>
         Effect.try({
           try: () => tools.flow.submit(input.flowId, input.redirectUrl),

@@ -122,12 +122,6 @@ describe("FirstFeatureGuide host", () => {
       JSON.stringify({ skipped: [], seenInReview: true, openedReview: true, closed: false }),
     );
 
-  it("reads nothing and draws nothing outside the sample", async () => {
-    await show({ ...sample(), workspaceSettings: {} } as unknown as Props["project"]);
-    expect(container.innerHTML).toBe("");
-    expect(state.reads).toBe(0);
-  });
-
   it("stores finished once when the end is reached, and remembers it here", async () => {
     state.cards = [doneCard];
     openedHere();

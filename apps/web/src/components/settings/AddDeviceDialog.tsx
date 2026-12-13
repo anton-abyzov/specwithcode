@@ -152,12 +152,9 @@ function AddDeviceBody({
             <div data-add-device-step className={NEXT_STEP_FRAME_CLASS}>
               <MachineNextStepHead setup={setup} machineName={machine} />
               <p className="border-t border-border/60 px-3 py-2.5 text-xs text-muted-foreground sm:px-4">
-                {tx(
-                  "The code to add a device shows here once {machine} is on SpecWithCode Connect.",
-                  {
-                    machine,
-                  },
-                )}
+                {tx("The code to add a device shows here once {machine} is on Persi Connect.", {
+                  machine,
+                })}
               </p>
             </div>
           ) : (
@@ -175,7 +172,7 @@ function AddDeviceBody({
                     title={
                       choice === "phone"
                         ? tx("Code that opens the App Store or Google Play")
-                        : tx("Code that opens the SpecWithCode download page")
+                        : tx("Code that opens the Persi download page")
                     }
                   />
                 </div>

@@ -33,9 +33,9 @@ describe("folder copies before an update", () => {
       describeAppRestartWarning({ blockers: [], folderCopies: 1 }, { version: "1.0.126" }),
     ).toBe(
       [
-        "Restart to install SpecWithCode 1.0.126?",
+        "Restart to install Persi 1.0.126?",
         "1 folder copy to or from another machine is in progress. Restarting cuts it off, and it may need Retry.",
-        "Wait until quiet lets it finish first: SpecWithCode restarts once nothing runs, or after the wait set in Settings, and the stopped work continues after the restart.",
+        "Wait until quiet lets it finish first: Persi restarts once nothing runs, or after the wait set in Settings, and the stopped work continues after the restart.",
       ].join("\n"),
     );
     expect(
@@ -45,7 +45,7 @@ describe("folder copies before an update", () => {
       ),
     ).toBe(
       [
-        "Restart to install SpecWithCode 1.0.126?",
+        "Restart to install Persi 1.0.126?",
         "1 running in 1 thread. Restarting interrupts this work.",
         "2 folder copies to or from another machine are in progress. Restarting cuts them off, and they may need Retry.",
       ].join("\n"),

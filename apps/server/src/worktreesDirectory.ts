@@ -47,7 +47,7 @@ export function isFilesystemRoot(directory: string, path: Path.Path): boolean {
 }
 
 /**
- * `directory` as it was recorded before the SpecWithCode root moved: the same path under
+ * `directory` as it was recorded before the Persi root moved: the same path under
  * the legacy `~/.specweave-studio`, when that legacy root is now a link to the branded
  * one. Null otherwise, so a real legacy root beside a fresh profile is never claimed.
  */

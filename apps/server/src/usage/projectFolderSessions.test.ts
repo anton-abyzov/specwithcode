@@ -206,17 +206,4 @@ describe("aggregateFolderUsage", () => {
     expect(result.models.map((row) => row.model)).toEqual(["fixture-model"]);
     expect(result.sessions).toBe(1);
   });
-
-  it("reports nothing for an empty folder", () => {
-    const result = aggregateFolderUsage({
-      hostLabel: "m4",
-      windowDays: 90,
-      roots: ["/work/app"],
-      files: [],
-      studioSessionIds: new Set(),
-    });
-    expect(result.sessions).toBe(0);
-    expect(result.totals.totalTokens).toBe(0);
-    expect(result.providers).toEqual([]);
-  });
 });

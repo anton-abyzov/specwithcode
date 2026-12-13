@@ -31,7 +31,11 @@ const begin = (life: ReturnType<Stage["boot"]>) =>
 /** The thread arrived here by a takeover that said who waits for its result. */
 const arrivedWith = (
   s: Stage,
-  launcher: { readonly environmentId: string; readonly label: string; readonly reachable: ReadonlyArray<string> },
+  launcher: {
+    readonly environmentId: string;
+    readonly label: string;
+    readonly reachable: ReadonlyArray<string>;
+  },
 ) => {
   s.fixture.workerIs = "continuation";
   const record = s.documents.source.threads[worker];
@@ -95,7 +99,11 @@ describe("a handed-off worker that moves again", () => {
     "is not handed to a machine its launcher cannot ask: declined before the thread is held, with the reason",
     () => {
       const s = stage();
-      arrivedWith(s, { environmentId: "env-launcher", label: "Launcher", reachable: ["env-other"] });
+      arrivedWith(s, {
+        environmentId: "env-launcher",
+        label: "Launcher",
+        reachable: ["env-other"],
+      });
       const life = s.boot();
       return Effect.gen(function* () {
         const { handOff } = yield* begin(life);
@@ -105,7 +113,9 @@ describe("a handed-off worker that moves again", () => {
         expect(s.launches).toEqual([]);
         expect(outcome._tag).toBe("Failure");
         if (outcome._tag !== "Failure") return;
-        expect(outcome.failure.message).toContain("a thread on Launcher waits for this work's result");
+        expect(outcome.failure.message).toContain(
+          "a thread on Launcher waits for this work's result",
+        );
         expect(outcome.failure.message).toContain("back to Launcher");
         const record = s.documents.source.threads[worker];
         expect(record?.lease).toMatchObject({ state: "active", epoch: 1 });
@@ -162,7 +172,9 @@ describe("a handed-off worker that moves again", () => {
         const outcome = yield* Effect.result(handOffHere);
         expect(outcome._tag).toBe("Failure");
         if (outcome._tag !== "Failure") return;
-        expect(outcome.failure.message).toContain("a thread on Launcher waits for this work's result");
+        expect(outcome.failure.message).toContain(
+          "a thread on Launcher waits for this work's result",
+        );
         // Nothing about the thread changed: it is still this machine's, and never held.
         expect(s.network.takeovers).toEqual([]);
         expect(s.launches).toEqual([]);
@@ -176,7 +188,10 @@ describe("a handed-off worker that moves again", () => {
     LIVE,
   );
 
-  for (const route of ["to a machine its launcher can ask", "back to its launcher's machine"] as const) {
+  for (const route of [
+    "to a machine its launcher can ask",
+    "back to its launcher's machine",
+  ] as const) {
     it.live(
       `is handed ${route}, and the takeover passes on who waits`,
       () => {
@@ -184,7 +199,11 @@ describe("a handed-off worker that moves again", () => {
         const waits =
           route === "back to its launcher's machine"
             ? { environmentId: target.environmentId, label: "Target", reachable: [] }
-            : { environmentId: "env-launcher", label: "Launcher", reachable: [target.environmentId] };
+            : {
+                environmentId: "env-launcher",
+                label: "Launcher",
+                reachable: [target.environmentId],
+              };
         arrivedWith(s, waits);
         const life = s.boot();
         return Effect.gen(function* () {

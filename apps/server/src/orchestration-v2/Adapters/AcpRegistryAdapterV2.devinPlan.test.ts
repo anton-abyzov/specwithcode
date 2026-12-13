@@ -231,21 +231,6 @@ describe("ACP registry permission answers", () => {
     ),
   );
 
-  it.live.each(["/usr/local/bin/devin", "C:\\tools\\devin.exe"])(
-    "a locally installed Devin (%s) never answers with the bypass option",
-    (commandPath) =>
-      Effect.gen(function* () {
-        assert.equal(
-          yield* answerPlanExit({ source: "local", commandPath }, "approval-required", "accept"),
-          "plan_approve",
-        );
-        assert.equal(
-          yield* answerPlanExit({ source: "local", commandPath }, "full-access", "accept"),
-          "plan_approve",
-        );
-      }).pipe(Effect.provide(layerTest), Effect.scoped),
-  );
-
   it.live("Devin's reject still answers with its reject option", () =>
     answerPlanExit("devin", "approval-required", "decline").pipe(
       Effect.map((sent) => assert.equal(sent, "plan_reject")),

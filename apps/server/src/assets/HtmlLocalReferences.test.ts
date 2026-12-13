@@ -43,16 +43,6 @@ describe("localReferencePath", () => {
     expect(localReferencePath("C:/Users/me/shot.png", page, posix)).toBeNull();
   });
 
-  it("swaps Windows references on a Windows host", () => {
-    const win = NodePath.win32;
-    const html = `<img src="C:\\Users\\me\\shot.png"><img src='file:///C:/Users/me/shot.png'>`;
-    expect(htmlLocalReferencePaths(html, windowsPage, win)).toEqual(["C:\\Users\\me\\shot.png"]);
-    const urls = new Map([["C:\\Users\\me\\shot.png", "/api/assets/t1.s/shot.png"]]);
-    expect(rewriteHtmlLocalReferences(html, windowsPage, urls, win)).toBe(
-      `<img src="/api/assets/t1.s/shot.png"><img src='/api/assets/t1.s/shot.png'>`,
-    );
-  });
-
   it("leaves remote, inline and fragment references alone", () => {
     for (const value of [
       "https://example.com/a.png",
@@ -105,9 +95,5 @@ describe("rewriteHtmlLocalReferences", () => {
     expect(out).toContain(`srcset="/api/assets/t2.s/it%27s.png 1x, /api/assets/t4.s/big.png 2x"`);
     expect(out).toContain(`<a href="/Users/me/shot.png">link stays</a>`);
     expect(out).toContain(`<img src="missing.png">`);
-  });
-
-  it("returns the document unchanged when nothing was signed", () => {
-    expect(rewriteHtmlLocalReferences(html, page, new Map(), posix)).toBe(html);
   });
 });

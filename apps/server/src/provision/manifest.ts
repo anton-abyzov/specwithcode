@@ -57,10 +57,10 @@ export const nodeDownload = (
 /**
  * The SpecWeave CLI machine readiness installs into the app's folder with npm,
  * which checks the package against the registry's sha512 integrity.
- * SPECWEAVE_MIN_VERSION is the oldest one SpecWithCode works with; an older
+ * SPECWEAVE_MIN_VERSION is the oldest one Persi works with; an older
  * copy shows as too old.
  */
-export const SPECWEAVE_VERSION = "3.2.1";
+export const SPECWEAVE_VERSION = "3.2.8";
 export const SPECWEAVE_MIN_VERSION = "3.1.21";
 /** SpecWeave and Copilot CLI need Node.js 20 or newer. */
 export const NODE_MIN_MAJOR = 20;

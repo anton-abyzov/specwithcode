@@ -1,7 +1,13 @@
 import { parseJson, stringifyJson } from "../json.ts";
 import * as Schema from "effect/Schema";
 import * as DateTime from "effect/DateTime";
-import { ProjectWorkspaceError, type ProjectId, type ThreadId } from "@specweave-studio/contracts";
+import {
+  ProjectWorkspaceError,
+  type MessageId,
+  type ProjectId,
+  type RunId,
+  type ThreadId,
+} from "@specweave-studio/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -12,7 +18,9 @@ import {
   projectContextDelta,
   type ProjectContextSnapshot,
 } from "./ProjectContextSnapshot.ts";
+import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as Workspace from "./ProjectWorkspaceService.ts";
+import { ownerCheckWords } from "./workerFollowUp.ts";
 import * as ProjectKnowledge from "./knowledge/ProjectKnowledge.ts";
 import { isKnowledgeDocumentSection } from "./knowledge/knowledgeSections.ts";
 
@@ -54,6 +62,18 @@ export class ProjectContextDelivery extends Context.Service<
     readonly restore: (
       identity: ProjectContextIdentity,
     ) => Effect.Effect<string, ProjectWorkspaceError>;
+    /**
+     * The personal assistant coordinator's owner-check note for the words the
+     * person typed in the run's message, read as stored (1771); "" elsewhere.
+     * Outside the receipt: it is computed again for each message, so no
+     * section revision changes.
+     */
+    readonly ownerNote?: (input: {
+      readonly projectId: ProjectId;
+      readonly threadId: ThreadId;
+      readonly runId: RunId;
+      readonly messageId: MessageId;
+    }) => Effect.Effect<string>;
   }
 >()("specweave-studio/project/ProjectContextDelivery") {}
 
@@ -88,6 +108,28 @@ function receiptOf(snapshot: ProjectContextSnapshot): ProjectContextSnapshot {
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const workspace = yield* Workspace.ProjectWorkspaceService;
+  const projections = yield* ProjectionStore.ProjectionStoreV2;
+  /**
+   * The words the person typed in the message the run answers, from the stored
+   * message: the provider text can carry handoff history, child results and
+   * notes in front of it. A restart continuation repeats no typed words.
+   */
+  const typedWords = (threadId: ThreadId, runId: RunId, messageId: MessageId) =>
+    projections
+      .getThreadRecords(threadId, ["messages", "runs"], {
+        messageIds: [messageId],
+        runIds: [runId],
+      })
+      .pipe(
+        Effect.map(({ messages, runs }) => {
+          const run = runs.find((candidate) => candidate.id === runId);
+          if (run === undefined || run.restartContinuationOfRunId !== undefined) return null;
+          const stored = messages.find((candidate) => candidate.id === messageId);
+          if (stored === undefined || stored.role !== "user") return null;
+          return ownerCheckWords({ ...stored, messageId: stored.id });
+        }),
+        Effect.orElseSucceed(() => null),
+      );
   const knowledge = yield* Effect.serviceOption(ProjectKnowledge.ProjectKnowledge);
   /** Index work happens here, before the transaction; the snapshot only reads the result. */
   const knowledgeReady = (projectId: ProjectId) =>
@@ -112,22 +154,34 @@ const make = Effect.gen(function* () {
     );
   const prepare = (identity: ProjectContextIdentity) =>
     knowledgeReady(identity.projectId).pipe(
+      // Compute the memory/knowledge snapshot before opening the SQLite write
+      // transaction so disk reads do not hold the SQLite writer lock.
       Effect.andThen(
-        sql
-          .withTransaction(
-            Effect.gen(function* () {
-              const { projectId, threadId, nativeThreadId, runId } = identity;
-              const key = scopeKey(identity);
-              const next = yield* workspace.contextSnapshot(
-                projectId,
-                threadId,
-                false,
-                identity.inlineKnowledge ?? true,
-              );
-              const compactions =
-                nativeThreadId === null
-                  ? []
-                  : yield* sql<{ turn_item_id: string }>`
+        workspace.contextSnapshot(
+          identity.projectId,
+          identity.threadId,
+          false,
+          identity.inlineKnowledge ?? true,
+        ),
+      ),
+      Effect.flatMap((next) =>
+        sql.withTransaction(
+          Effect.gen(function* () {
+            const { projectId, threadId, nativeThreadId, runId } = identity;
+            // Re-check inside the transaction so a project deletion that committed
+            // after contextSnapshot cannot have its purged receipt recreated.
+            const liveProject = yield* sql<{ readonly project_id: string }>`
+      SELECT project_id FROM projection_projects
+      WHERE project_id = ${projectId} AND deleted_at IS NULL
+      LIMIT 1`;
+            if (liveProject.length === 0) {
+              return yield* new ProjectWorkspaceError({ projectId, code: "not_found" });
+            }
+            const key = scopeKey(identity);
+            const compactions =
+              nativeThreadId === null
+                ? []
+                : yield* sql<{ turn_item_id: string }>`
       SELECT item.turn_item_id FROM orchestration_v2_projection_turn_items item
       JOIN orchestration_v2_projection_runs run ON run.run_id = item.run_id
       WHERE item.thread_id = ${threadId}
@@ -137,46 +191,48 @@ const make = Effect.gen(function* () {
             AND attempt.provider = ${identity.driver} AND attempt.provider_instance_id = ${identity.providerInstanceId}
             AND json_extract(attempt.payload_json, '$.nativeThreadId') = ${nativeThreadId})
       ORDER BY run.ordinal DESC, item.ordinal DESC, item.turn_item_id DESC LIMIT 1`;
-              const epoch = compactions[0]?.turn_item_id ?? "initial";
-              const rows =
-                yield* sql<Row>`SELECT * FROM project_context_deliveries WHERE scope_key=${key}`;
-              const previous = rows[0];
-              // A retry of the same run reuses its immutable snapshot even if memory was edited meanwhile.
-              // A different real prompt after ambiguous acceptance restores the current full snapshot.
-              const pendingSameRun =
-                previous?.pending_run_id === runId &&
-                previous.pending_epoch === epoch &&
-                previous.pending_text !== null &&
-                decodeSnapshot(previous.pending_json) !== null;
-              const snapshotJson = pendingSameRun
-                ? previous.pending_json!
-                : stringifyJson(receiptOf(next));
-              const baseline =
-                previous?.accepted_json &&
-                previous.accepted_epoch === epoch &&
-                previous.pending_run_id === null
-                  ? decodeSnapshot(previous.accepted_json)
-                  : null;
-              const text = pendingSameRun
-                ? previous.pending_text!
-                : projectContextDelta(projectId, next, baseline);
-              yield* sql`INSERT INTO project_context_deliveries (scope_key,project_id,thread_id,accepted_json,accepted_epoch,pending_run_id,pending_json,pending_epoch,pending_text,updated_at)
+            const epoch = compactions[0]?.turn_item_id ?? "initial";
+            const rows =
+              yield* sql<Row>`SELECT * FROM project_context_deliveries WHERE scope_key=${key}`;
+            const previous = rows[0];
+            // A retry of the same run reuses its immutable snapshot even if memory was edited meanwhile.
+            // A different real prompt after ambiguous acceptance restores the current full snapshot.
+            const pendingSameRun =
+              previous?.pending_run_id === runId &&
+              previous.pending_epoch === epoch &&
+              previous.pending_text !== null &&
+              decodeSnapshot(previous.pending_json) !== null;
+            const snapshotJson = pendingSameRun
+              ? previous.pending_json!
+              : stringifyJson(receiptOf(next));
+            const baseline =
+              previous?.accepted_json &&
+              previous.accepted_epoch === epoch &&
+              previous.pending_run_id === null
+                ? decodeSnapshot(previous.accepted_json)
+                : null;
+            const text = pendingSameRun
+              ? previous.pending_text!
+              : projectContextDelta(projectId, next, baseline);
+            yield* sql`INSERT INTO project_context_deliveries (scope_key,project_id,thread_id,accepted_json,accepted_epoch,pending_run_id,pending_json,pending_epoch,pending_text,updated_at)
       VALUES (${key},${projectId},${threadId},${previous?.accepted_json ?? null},${previous?.accepted_epoch ?? null},${runId},${snapshotJson},${epoch},${text},${DateTime.formatIso(DateTime.nowUnsafe())})
       ON CONFLICT(scope_key) DO UPDATE SET pending_run_id=excluded.pending_run_id,pending_json=excluded.pending_json,pending_epoch=excluded.pending_epoch,pending_text=excluded.pending_text,updated_at=excluded.updated_at`;
-              const accepted =
-                sql`UPDATE project_context_deliveries SET accepted_json=pending_json,accepted_epoch=pending_epoch,pending_run_id=NULL,pending_json=NULL,pending_epoch=NULL,pending_text=NULL,updated_at=${DateTime.formatIso(DateTime.nowUnsafe())}
+            const accepted =
+              sql`UPDATE project_context_deliveries SET accepted_json=pending_json,accepted_epoch=pending_epoch,pending_run_id=NULL,pending_json=NULL,pending_epoch=NULL,pending_text=NULL,updated_at=${DateTime.formatIso(DateTime.nowUnsafe())}
       WHERE scope_key=${key} AND pending_run_id=${runId} AND pending_json=${snapshotJson} AND pending_epoch=${epoch}`.pipe(
-                  Effect.asVoid,
-                  failure(projectId),
-                );
-              return { text, accepted };
-            }),
-          )
-          .pipe(failure(identity.projectId)),
+                Effect.asVoid,
+                failure(projectId),
+              );
+            return { text, accepted };
+          }),
+        ),
       ),
+      failure(identity.projectId),
     );
   return ProjectContextDelivery.of({
     prepare,
+    ownerNote: ({ projectId, threadId, runId, messageId }) =>
+      workspace.assistantOwnerNote(projectId, threadId, typedWords(threadId, runId, messageId)),
     // Hook delivery is deliberately not an acceptance receipt. A crash/compaction race may
     // restore context once more on the next real prompt, but never replays user work.
     restore: ({ projectId, threadId, ...identity }) =>

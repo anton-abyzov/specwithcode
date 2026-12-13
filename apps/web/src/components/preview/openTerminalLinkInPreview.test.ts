@@ -113,22 +113,6 @@ describe("openTerminalLinkInPreview", () => {
     expect(openPreview).not.toHaveBeenCalled();
   });
 
-  it("opens public URLs in-app too, not only local servers", async () => {
-    const fallbackToBrowser = vi.fn();
-    const openPreview = vi.fn(async () => AsyncResult.success(snapshot));
-
-    await openTerminalLinkInPreview({
-      url: "https://example.com/docs",
-      threadRef,
-      openPreview,
-      fallbackToBrowser,
-      forceBrowser: false,
-    });
-
-    expect(openPreview).toHaveBeenCalledOnce();
-    expect(fallbackToBrowser).not.toHaveBeenCalled();
-  });
-
   it("waits for hydrated viewport and profile defaults before opening", async () => {
     let hydrate: ((defaults: typeof hydratedDefaults) => void) | undefined;
     browserDefaultsMocks.resolve.mockImplementationOnce(

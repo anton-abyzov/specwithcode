@@ -4,7 +4,7 @@
 /**
  * Whether a warning is Node's "SQLite is an experimental feature" notice.
  *
- * Node 22 and 23 print it the first time `node:sqlite` loads. SpecWithCode
+ * Node 22 and 23 print it the first time `node:sqlite` loads. Persi
  * checks the node:sqlite APIs it needs at startup (nodeSqliteClient.ts), so in
  * a terminal the notice is noise that reads like an error. Every other warning,
  * including other experimental features, still prints.

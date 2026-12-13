@@ -29,7 +29,9 @@ export function trackedSecretHints(
   return scan.entries
     .filter(
       (entry) =>
-        entry.class === "tracked" && entry.type === "file" && isSecretPath(entry.path, secretPattern),
+        entry.class === "tracked" &&
+        entry.type === "file" &&
+        isSecretPath(entry.path, secretPattern),
     )
     .slice(0, MAX_TRACKED_SECRET_HINTS)
     .map((entry) => ({

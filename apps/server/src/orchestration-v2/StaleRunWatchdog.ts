@@ -236,7 +236,7 @@ export const make = Effect.gen(function* () {
     if (DateTime.toEpochMillis(now) - startedMs < Duration.toMillis(QUIET_FLOOR)) return false;
     const projection = yield* projections.getThreadRecords(
       threadId,
-      ["runs", "runtimeRequests", "turnItems", "subagents", "providerThreads"],
+      ["runs", "runtimeRequests", "turnItems", "subagents", "providerThreads", "providerTurns"],
       { turnItemRunIds: [running.id] },
     );
     // Quiet is the run's own provider activity. Messages queued behind it

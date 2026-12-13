@@ -1,5 +1,5 @@
 /**
- * The linked Percy's chat list is one list over every joined machine (1448
+ * The linked Persi's chat list is one list over every joined machine (1448
  * AC-20). A machine this window cannot reach contributes no chats: it gets one
  * quiet line naming it, in place of a warning about an incomplete list.
  *

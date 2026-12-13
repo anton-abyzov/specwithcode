@@ -42,7 +42,7 @@ const member = (environmentId: EnvironmentId, projectId: ProjectId) => ({
 const copyOf = (kind: "personal" | "code"): Project =>
   ({
     id: SELF_SEAT,
-    title: "Percy",
+    title: "Persi",
     deletedAt: null,
     workspaceSettings: {
       kind,
@@ -115,7 +115,7 @@ const refusalOf = <A>(effect: Effect.Effect<A, HandoffRefusal>) =>
     Effect.map((refusal) => ({ code: refusal.code, message: refusal.message })),
   );
 
-describe("LinkedMemoryPeers: a linked Percy seat and the owner's switch", () => {
+describe("LinkedMemoryPeers: a linked Persi seat and the owner's switch", () => {
   it.effect("moves memory while the switch is on here", () =>
     Effect.gen(function* () {
       const { receiver, calls } = yield* laptop(true);

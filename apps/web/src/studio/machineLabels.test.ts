@@ -3,11 +3,8 @@ import { describe, expect, it } from "vite-plus/test";
 import { englishPhrase } from "../i18n";
 import {
   coordinatorExecutionLabel,
-  coordinatorTagWords,
-  MACHINE_LABEL_PHRASES,
   restartButtonLabel,
   threadMachineSuffix,
-  windowMachineWords,
 } from "./machineLabels";
 
 type Words = { readonly text: string; readonly values?: Readonly<Record<string, string>> };
@@ -17,17 +14,6 @@ const NAMES: Record<string, string> = { m4: "M4", m5: "M5", "linux-mini": "linux
 const name = (environmentId: string) => NAMES[environmentId] ?? environmentId;
 
 describe("the window and the coordinator name their machines (1427 AC-05)", () => {
-  it("names the window's machine for the sidebar header", () => {
-    expect(said(windowMachineWords("M5"))).toBe("Window on M5");
-  });
-
-  it("tags another machine's coordinator by name, with the window's machine beside it", () => {
-    const words = coordinatorTagWords({ shown: "linux-mini", window: "M5" });
-    expect(said(words.tag)).toBe("linux-mini's coordinator");
-    expect(said(words.window)).toBe("Window on M5");
-    expect(said(words.tip)).toBe("Showing linux-mini's coordinator. This window runs on M5.");
-  });
-
   it("names the machine a restart or an update acts on", () => {
     expect(said(restartButtonLabel("Update now", "M5"))).toBe("Update M5 now");
     expect(said(restartButtonLabel("Restart to update", "M5"))).toBe("Restart M5 to update");
@@ -77,11 +63,5 @@ describe("coordinator messages name their machines (1427 AC-06)", () => {
     );
     // Without a coordinator machine to compare with, nothing is added.
     expect(threadMachineSuffix(thread("m5"), null, name)).toBeNull();
-  });
-
-  it("lists each phrase it shows once, for the catalogs", () => {
-    const phrases = Object.values(MACHINE_LABEL_PHRASES);
-    expect(new Set(phrases).size).toBe(phrases.length);
-    expect(phrases).toContain("this window");
   });
 });

@@ -38,6 +38,7 @@ import { githubMediaFetchUrl, githubMediaFileName } from "@specweave-studio/shar
 import { VIDEO_FILE_EXTENSIONS } from "@specweave-studio/shared/video";
 import { PROJECT_FAVICON_FALLBACK_MARKER } from "@specweave-studio/shared/projectFavicon";
 import { toolOutputImages } from "@specweave-studio/shared/toolOutput";
+import { htmlFileLinkScope } from "@specweave-studio/shared/htmlFileLinks";
 import * as Clock from "effect/Clock";
 import * as Crypto from "effect/Crypto";
 import * as Effect from "effect/Effect";
@@ -136,7 +137,7 @@ const sameFileType = (target: string, requested: string) => {
   return extension !== "" && extension === fileExtension(requested);
 };
 const htmlFilePreview = (filePath: string) =>
-  /\.html?$/i.test(filePath) ? ({ htmlPreview: "file" as const }) : {};
+  /\.html?$/i.test(filePath) ? { htmlPreview: "file" as const } : {};
 
 /**
  * The approved device a URL was signed for (1327): it stops working when that
@@ -982,11 +983,13 @@ export const issueAssetUrl = Effect.fn("AssetAccess.issueAssetUrl")(function* (i
 
 /**
  * Signed URLs for the pictures a served HTML document names by host path.
- * Only media inside the document's own folder tree is signed, judged by where
- * each path really leads, so a page cannot reach the rest of the host through
- * its references (its scripts can read what it embeds). Each file follows the
- * absolute `media-file` rules (canonical, regular, not protected) and must be
- * image, video or audio by its real name; anything else stays as written.
+ * Only media inside the document's scope is signed (its own folder tree, or
+ * the increment `reports/` tree it sits in; see `htmlFileLinkScope`), judged
+ * by where each path really leads, so a page cannot reach the rest of the
+ * host through its references (its scripts can read what it embeds). Each
+ * file follows the absolute `media-file` rules (canonical, regular, not
+ * protected) and must be image, video or audio by its real name; anything
+ * else stays as written.
  */
 export const issueLocalReferenceUrls = Effect.fn("AssetAccess.issueLocalReferenceUrls")(function* (
   paths: ReadonlyArray<string>,
@@ -995,7 +998,7 @@ export const issueLocalReferenceUrls = Effect.fn("AssetAccess.issueLocalReferenc
   const path = yield* Path.Path;
   const isMedia = (file: string) =>
     /^(?:image|video|audio)\//.test(hostPreviewMimeTypeFromExtension(path.extname(file)) ?? "");
-  const folder = path.dirname(htmlFilePath);
+  const folder = htmlFileLinkScope(htmlFilePath);
   const insideFolder = (file: string) => {
     const relative = path.relative(folder, file);
     return relative !== "" && !relative.startsWith("..") && !path.isAbsolute(relative);

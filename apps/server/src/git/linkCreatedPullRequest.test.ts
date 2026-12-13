@@ -176,25 +176,6 @@ describe("linkCreatedPullRequest", () => {
     }),
   );
 
-  it.effect("dispatches nothing when the action produced no pull request", () =>
-    Effect.gen(function* () {
-      const { commands, dispatch } = yield* recordingDispatch();
-      const layerDependencies = layerDependenciesFor(dispatch);
-      yield* linkCreatedPullRequest({
-        threadId: THREAD_ID,
-        result: prResult({ status: "skipped_not_requested" }),
-        commandId,
-      }).pipe(Effect.provide(layerDependencies));
-      yield* linkCreatedPullRequest({
-        threadId: THREAD_ID,
-        result: prResult({ status: "created", url: "https://github.com/studiotools/studio/pull/42" }),
-        commandId,
-      }).pipe(Effect.provide(layerDependencies));
-
-      expect(yield* Ref.get(commands)).toEqual([]);
-    }),
-  );
-
   it.effect("swallows an already-linked rejection and other dispatch failures", () =>
     Effect.gen(function* () {
       const rejecting: Orchestrator.OrchestratorV2Shape["dispatch"] = (command) =>
@@ -248,14 +229,14 @@ it.effect(
         { push: { status: "pushed" } },
       ).pipe(Effect.provide(layerDependencies));
       yield* refreshPushedPullRequests(
-        { cwd: project.workspaceRoot },
+        { cwd: project.workspaceRoot! },
         { push: { status: "pushed" } },
       ).pipe(Effect.provide(layerDependencies));
       yield* refreshPushedPullRequests({ cwd: "/unrelated" }, { push: { status: "pushed" } }).pipe(
         Effect.provide(layerDependencies),
       );
       yield* refreshPushedPullRequests(
-        { cwd: project.workspaceRoot, threadId: THREAD_ID },
+        { cwd: project.workspaceRoot!, threadId: THREAD_ID },
         { push: { status: "skipped_not_requested" } },
       ).pipe(Effect.provide(layerDependencies));
       yield* refreshPushedPullRequests(

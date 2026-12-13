@@ -1,6 +1,7 @@
 import {
   ProjectWorkspaceError,
   PullRequestOperationError,
+  ThreadSkillUsesError,
   WS_METHODS,
   type WsRpcGroup,
 } from "@specweave-studio/contracts";
@@ -39,6 +40,10 @@ const projectReadFailed = (payload: { readonly projectId: ProjectWorkspaceError[
  */
 const RPC_DEADLINES: { readonly [Tag in WsRpcMethod]?: DeadlineAnswer<Tag> } = {
   [WS_METHODS.projectsThreadIncrementProgressRead]: projectReadFailed,
+  [WS_METHODS.projectsThreadSkillUsesRead]: () =>
+    Effect.fail(
+      new ThreadSkillUsesError({ detail: "Reading the skills used took too long. Try again." }),
+    ),
   [WS_METHODS.projectsWorkspaceRead]: projectReadFailed,
   [WS_METHODS.pullRequestsLinkedThreads]: () =>
     Effect.fail(

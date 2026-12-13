@@ -91,6 +91,20 @@ export function useEnvironmentScopeAccess(
   return environmentScopeAccess(result, scope, connection);
 }
 
+/**
+ * The session read ended in a failure and is not being read again. It tells a
+ * grant that is still on its way from one that will not arrive by itself:
+ * both read as `unknown`.
+ */
+export function useEnvironmentSessionReadFailed(environmentId: EnvironmentId | null): boolean {
+  const result = useAtomValue(
+    environmentId === null
+      ? EMPTY_SESSION_STATE_ATOM
+      : environmentSession.sessionStateAtom(environmentId),
+  );
+  return result._tag === "Failure" && !result.waiting;
+}
+
 export function readEnvironmentScopeAccess(
   environmentId: EnvironmentId,
   scope: AuthEnvironmentScope,

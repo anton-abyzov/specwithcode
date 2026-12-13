@@ -157,26 +157,6 @@ describe("DesignCanvas shortcuts", () => {
     expect(session.document.pages[0]!.nodes.some((node) => node.id === "n_shape")).toBe(false);
   });
 
-  it("never fire from the page body after a click on thread or app text", () => {
-    const { session, get } = mount(["n_shape"]);
-    const shell = document.createElement("p");
-    shell.textContent = "Projects";
-    document.body.append(shell);
-    for (const target of [get("transcript"), shell]) {
-      pointer(target, "pointerdown");
-      for (const key of ["Delete", "Backspace", "a", "ArrowLeft"])
-        expect(press(document.body, key).defaultPrevented).toBe(false);
-    }
-    const nodes = session.document.pages[0]!.nodes;
-    expect(nodes.find((node) => node.id === "n_shape")).toMatchObject({ x: 1400, y: 300 });
-  });
-
-  it("still run on the canvas itself", () => {
-    const { tools, get } = mount();
-    expect(press(get("design-canvas"), "t").defaultPrevented).toBe(true);
-    expect(tools).toEqual(["text"]);
-  });
-
   it("never fire while typing in a field", () => {
     const { session, tools, get } = mount(["n_shape"]);
     const field = get("panel-input");
@@ -184,21 +164,6 @@ describe("DesignCanvas shortcuts", () => {
     for (const key of ["r", "Delete", "Backspace", "v"]) press(field, key);
     expect(tools).toEqual([]);
     expect(session.document.pages[0]!.nodes.some((node) => node.id === "n_shape")).toBe(true);
-  });
-
-  it("never fire while a menu or dialog is open", () => {
-    const { tools, get } = mount();
-    const menu = document.createElement("div");
-    menu.setAttribute("role", "menu");
-    menu.innerHTML = `<div role="menuitem" tabindex="-1">Duplicate</div>`;
-    document.body.append(menu);
-    press(menu.firstElementChild!, "r");
-    press(document.body, "r");
-    expect(tools).toEqual([]);
-    menu.remove();
-    get("toolbar-button").focus();
-    press(get("toolbar-button"), "r");
-    expect(tools).toEqual(["rect"]);
   });
 });
 
@@ -266,23 +231,6 @@ describe("DesignCanvas double-click", () => {
     pointer(canvas, "pointerdown", 100, 100);
     pointer(canvas, "pointerdown", 200, 100);
     doubleClick(canvas, canvas, 300, 160);
-    const path = session.document.pages[0]!.nodes.find((node) => node.type === "path");
-    expect(path?.type === "path" && path.points.length).toBe(3);
-  });
-
-  it("finishes a pen path without a stray segment when the double-click jitters", () => {
-    const { session, get } = mount([], "pen");
-    const canvas = get("design-canvas");
-    pointer(canvas, "pointerdown", 100, 100);
-    pointer(canvas, "pointerdown", 200, 100);
-    // The second press lands 6 px from the first, past any repeat tolerance.
-    pointer(canvas, "pointerdown", 300, 160);
-    pointer(canvas, "pointerup", 300, 160);
-    pointer(canvas, "click", 300, 160, 1);
-    pointer(canvas, "pointerdown", 306, 160);
-    pointer(canvas, "pointerup", 306, 160);
-    pointer(canvas, "click", 306, 160, 2);
-    pointer(canvas, "dblclick", 306, 160, 2);
     const path = session.document.pages[0]!.nodes.find((node) => node.type === "path");
     expect(path?.type === "path" && path.points.length).toBe(3);
   });

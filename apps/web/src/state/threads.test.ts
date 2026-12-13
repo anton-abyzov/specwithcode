@@ -10,6 +10,7 @@ import {
   type OrchestrationV2ThreadShell,
 } from "@specweave-studio/contracts";
 import { makeThreadProjectionFixture } from "../test-fixtures";
+import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { describe, expect, it } from "vite-plus/test";
@@ -20,11 +21,12 @@ const LOCAL = EnvironmentId.make("local");
 const REMOTE = EnvironmentId.make("remote");
 
 type Status = "running" | "starting" | "idle";
-function shell(id: string, status: Status | null) {
-  return { id: ThreadId.make(id), status: status ?? "idle" } satisfies Pick<
-    OrchestrationV2ThreadShell,
-    "id" | "status"
-  >;
+function shell(id: string, status: Status | null, startedAtMs?: number) {
+  return {
+    id: ThreadId.make(id),
+    status: status ?? "idle",
+    latestRunStartedAt: startedAtMs === undefined ? null : DateTime.makeUnsafe(startedAtMs),
+  } satisfies Pick<OrchestrationV2ThreadShell, "id" | "status" | "latestRunStartedAt">;
 }
 function detail(id: string, status: Status, overrides: Partial<EnvironmentThreadState> = {}) {
   const projection = makeThreadProjectionFixture();
@@ -63,7 +65,7 @@ function detail(id: string, status: Status, overrides: Partial<EnvironmentThread
   });
 }
 
-function makeHarness() {
+function makeHarness(options: { readonly maxKept?: number } = {}) {
   // Registry cleanup runs only on `flush`, like the real deferred task.
   const tasks: Array<() => void> = [];
   const registry = AtomRegistry.make({
@@ -98,6 +100,7 @@ function makeHarness() {
     environmentIdsAtom: environmentIds,
     threadsAtom: threads,
     stateAtom,
+    ...(options.maxKept === undefined ? {} : { maxKept: options.maxKept }),
   });
   registry.mount(keepAlive);
   return {
@@ -174,5 +177,31 @@ describe("createRunningThreadKeepAliveAtom", () => {
     expect(h.openStreams()).toEqual(["remote:d"]);
     h.registry.set(h.environmentIds, [LOCAL]);
     expect(h.openStreams()).toEqual([]);
+  });
+
+  it("holds at most the limit, newest runs first, sharing slots across machines", () => {
+    const h = makeHarness({ maxKept: 3 });
+    h.registry.set(h.threads(LOCAL), [
+      shell("old", "running", 1_000),
+      shell("new", "running", 4_000),
+      shell("mid", "running", 3_000),
+      shell("unknown", "running"),
+    ]);
+    h.registry.set(h.threads(REMOTE), [shell("r1", "running", 2_000), shell("r2", "running", 500)]);
+    // Turns alternate: local newest, remote newest, local next.
+    expect(h.openStreams()).toEqual(["local:mid", "local:new", "remote:r1"]);
+
+    // A stopped thread still waiting for its own stop keeps its slot first.
+    h.registry.set(h.stateAtom(LOCAL, "new"), detail("new", "running"));
+    h.registry.set(h.threads(LOCAL), [
+      shell("old", "running", 1_000),
+      shell("new", "idle", 4_000),
+      shell("mid", "running", 3_000),
+    ]);
+    expect(h.openStreams()).toEqual(["local:mid", "local:new", "remote:r1"]);
+
+    // Once its detail shows the stop, the slot goes to the next newest run.
+    h.registry.set(h.stateAtom(LOCAL, "new"), detail("new", "idle"));
+    expect(h.openStreams()).toEqual(["local:mid", "local:old", "remote:r1"]);
   });
 });

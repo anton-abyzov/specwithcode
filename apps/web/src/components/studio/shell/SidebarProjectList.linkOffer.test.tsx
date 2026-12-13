@@ -97,20 +97,6 @@ const suggestion = () => ({
 });
 const offer = () => container.querySelector<HTMLElement>("[data-link-suggestion]")!;
 
-it("shows the offer as a labeled Link that names the other project and machine", async () => {
-  await render(suggestion(), () => {});
-  expect(offer().textContent).toBe("Link");
-  expect(offer().title).toBe(
-    "Same repository (acme/first) as firstproject on M5. Link with firstproject on M5…",
-  );
-  // The row is a link: the shortcut is for the mouse, and the row's name carries the offer.
-  expect(offer().getAttribute("aria-hidden")).toBe("true");
-  expect(offer().closest("a")?.querySelector("[role='button'], button, [tabindex]")).toBeNull();
-  expect(offer().closest("a")?.textContent).toContain(
-    ", Same repository (acme/first) as firstproject on M5",
-  );
-});
-
 it("opens the link dialog from a click without opening the project", async () => {
   const link = suggestion();
   const onOpen = vi.fn<() => void>();

@@ -4,7 +4,6 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   collectComposerContextReferences,
   formatComposerContextHref,
-  formatComposerContextProviderMarker,
   formatComposerContextReference,
   parseComposerContextHref,
   projectComposerContextForProvider,
@@ -79,11 +78,6 @@ describe("labels and reference links", () => {
     for (const occurrence of occurrences) {
       expect(text.slice(occurrence.start, occurrence.end)).toBe(occurrence.source);
     }
-  });
-
-  it("ignores links whose href does not parse", () => {
-    expect(collectComposerContextReferences("[x](studio-context://v1/image/ctx_1?y)")).toEqual([]);
-    expect(collectComposerContextReferences("[x](https://example.com)")).toEqual([]);
   });
 
   it("replaces occurrences in place", () => {
@@ -198,12 +192,6 @@ describe("provider projection", () => {
     expect(project("a\nb\n")).toContain("3 | a\n4 | b\n</context>");
     expect(project("a\nb\n")).not.toContain("5 |");
     expect(project("a\n")).toContain("3 | a\n4 | \n</context>");
-  });
-
-  it("formats markers with kind, label and ref", () => {
-    expect(formatComposerContextProviderMarker("review-comment", "File.ts L4", ctx("ctx_9"))).toBe(
-      "[Review comment: File.ts L4; ref=ctx_9]",
-    );
   });
 
   it("emits every marker in place and each payload once, escaped, in first-reference order", () => {

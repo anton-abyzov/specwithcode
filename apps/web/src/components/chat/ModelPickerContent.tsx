@@ -13,6 +13,7 @@ import { LegendList, type LegendListRef } from "@legendapp/list/react";
 import { memo, useMemo, useState, useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import { ChevronRightIcon } from "lucide-react";
 import { ModelListRow } from "./ModelListRow";
+import { isUnlistedCustomModel } from "./unlistedCustomModel";
 import { baseModelSlug } from "@specweave-studio/shared/threadModelIdentity";
 import type { ModelStateHeader } from "./fallbackStatus";
 import { fallbackRoleKey, fallbackRolesByKey } from "./fallbackRoles";
@@ -60,7 +61,7 @@ import { countModelSearchMatches } from "./modelPickerSearch";
 import { useCommandKeyHeld, useModelPickerSearch } from "./useModelPickerSearch";
 import { modelStatusIconsFor } from "./modelStatusIcons";
 import { ModelPickerLimitsStrip } from "./ModelPickerLimitsStrip";
-import { providerShortLabels } from "./providerShortLabel";
+import { providerColumnLabels, providerShortLabels } from "./providerShortLabel";
 import { removeModelSearchWord } from "@specweave-studio/shared/modelSearchIntents";
 import {
   ModelPickerTitle,
@@ -165,6 +166,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
   onRequestClose?: () => void;
   onOpenProviderSetup?: (instanceId: ProviderInstanceId) => void;
   onManageProviders?: () => void;
+  onAddOpenModel?: () => void;
   /** Open the settings where the fallback order is set. */
   onEditFallbackOrder?: () => void;
   /** One-click install here, and providers ready on the user's other machines. */
@@ -859,6 +861,11 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
   const effort = !onToggleModel && activeModelSlug ? (props.effort ?? null) : null;
   // The few words beside each provider's logo: only what tells two accounts apart.
   const shortLabels = useMemo(() => providerShortLabels(instanceEntries), [instanceEntries]);
+  // Only the accounts the column shows count as twins; a hidden one shortens nothing.
+  const columnLabels = useMemo(
+    () => providerColumnLabels(sidebarInstanceEntries),
+    [sidebarInstanceEntries],
+  );
   // ⌘N and the stars stay out of the way until the pointer, the focus or ⌘ asks for them.
   const metaHeld = useCommandKeyHeld();
   // Rows render from the list's closure: anything they show must be in its extra data.
@@ -1231,6 +1238,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
               >
                 {showChips ? (
                   <ModelPickerProviderChips
+                    columnLabels={columnLabels}
                     layout={providersColumn ? "column" : "wrap"}
                     selected={view}
                     onSelect={handleSelectInstance}
@@ -1258,6 +1266,8 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
                     ) : null}
                     {usage && selectedEntry && !isSearching && alternativesFor === null ? (
                       <ModelPickerUsageBand
+                        // One instance's refresh state never shows on another's band.
+                        key={selectedEntry.instanceId}
                         entry={selectedEntry}
                         usage={usage}
                         onSwitchAccount={
@@ -1420,6 +1430,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
                                 preferShortName={!isLocked}
                                 useTriggerLabel={false}
                                 unavailable={model.isUnavailable === true}
+                                handAdded={isUnlistedCustomModel(rowEntry, runtimeModel)}
                                 jumpLabel={modelJumpLabelByKey.get(modelKey) ?? null}
                                 disabledReason={disabledReason}
                                 warningReason={
@@ -1499,6 +1510,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
               <ModelPickerActions
                 onRequestClose={props.onRequestClose}
                 onManageProviders={props.onManageProviders}
+                onAddOpenModel={props.onAddOpenModel}
                 secondaryAction={props.secondaryAction}
                 onEditFallbackOrder={props.onEditFallbackOrder}
                 hints={<ModelPickerKeyHints effort={effort !== null} />}

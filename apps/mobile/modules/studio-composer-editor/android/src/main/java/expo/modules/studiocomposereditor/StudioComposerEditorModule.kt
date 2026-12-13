@@ -18,7 +18,7 @@ internal object StudioComposerClipboard {
     }
     val records = payload?.optJSONArray("records")
     if (payload == null || records == null) {
-      clipboard.setPrimaryClip(ClipData.newPlainText("SpecWithCode", text))
+      clipboard.setPrimaryClip(ClipData.newPlainText("Persi", text))
       return
     }
     val all = (0 until records.length()).map { records.getJSONObject(it) }
@@ -36,12 +36,12 @@ internal object StudioComposerClipboard {
     clipboard.setPrimaryClip(
       if (selected.isEmpty()) {
         ClipData.newPlainText(
-          "SpecWithCode",
+          "Persi",
           text
         )
       } else {
         ClipData.newHtmlText(
-          "SpecWithCode",
+          "Persi",
           text,
           "<pre data-studio-context-fragment=\"$encoded\">$escaped</pre>"
         )

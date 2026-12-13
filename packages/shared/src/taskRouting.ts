@@ -32,6 +32,7 @@ import * as DateTime from "effect/DateTime";
 
 import {
   canTakeTurn,
+  fallbackSelectionKey,
   isGeminiSpendProvider,
   isPerTokenProvider,
   providerUsedPercent,
@@ -202,7 +203,7 @@ export interface TaskClassification {
   readonly taskClass: TaskClass;
   readonly confidence: TaskRoutingConfidence;
   readonly signals: ReadonlyArray<string>;
-  /** Audio has to become text (speech-to-text) before any text model reads it. */
+  /** Generic file attachments need ASR. Consented memos reach Astra before routing and arrive here as reviewed text. */
   readonly needsTranscription: boolean;
   /** Spoken length named in the task or found in attachments, when known. */
   readonly audioMinutes: number | null;
@@ -372,6 +373,7 @@ export interface ResolveTaskRoutingInput {
   readonly nowMs: number;
   /** Usage at which a subscription counts as out of room (`providerLimitSwitchAtPercent`). */
   readonly switchAtPercent?: number | null | undefined;
+  readonly heldSelections?: ReadonlySet<string> | undefined;
   readonly limitedInstanceIds?: ReadonlySet<string> | undefined;
   /** Provider instances to prefer, in order (`defaultModelProviders`). */
   readonly preferredProviders?: ReadonlyArray<ProviderInstanceId> | undefined;
@@ -476,7 +478,7 @@ function routingPipeline(
   return [
     ...(classification.needsTranscription
       ? [
-          "Transcribe the audio with a speech-to-text (ASR) tool first; the text model never reads audio.",
+          "Transcribe the attached audio with a speech-to-text (ASR) tool first; the text model never reads audio.",
         ]
       : []),
     chunk,
@@ -590,6 +592,14 @@ export function resolveTaskRouting(input: ResolveTaskRoutingInput): TaskRoutingD
         continue;
       }
       for (const model of models) {
+        if (
+          input.heldSelections?.has(
+            fallbackSelectionKey({ instanceId: provider.instanceId, model: model.slug }),
+          )
+        ) {
+          skipped.push(`${label}: ${model.slug} at its usage limit`);
+          continue;
+        }
         // Billing is per model: OpenRouter and a local server can share one instance.
         const billing = billingOf(provider, model);
         const perToken = billing !== "subscription" && billing !== "local";
@@ -666,7 +676,7 @@ export function resolveTaskRouting(input: ResolveTaskRoutingInput): TaskRoutingD
 export function routingPromptNote(decision: TaskRoutingDecision): string | null {
   if (decision.pipeline === undefined || decision.pipeline.length === 0) return null;
   return [
-    "Processing plan (SpecWithCode Auto routing):",
+    "Processing plan (Persi Auto routing):",
     ...decision.pipeline.map((step, index) => `${index + 1}. ${step}`),
     ...(decision.pipeline[0]?.startsWith("Transcribe")
       ? [

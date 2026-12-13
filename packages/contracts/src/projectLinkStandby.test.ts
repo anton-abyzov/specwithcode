@@ -2,11 +2,9 @@ import { describe, expect, it } from "@effect/vitest";
 import * as Schema from "effect/Schema";
 
 import { NonNegativeInt, ProjectId } from "./baseSchemas.ts";
-import { ExecutionEnvironmentCapabilities } from "./environment.ts";
 import { CoordinatorStandbyAfterMinutes, LogicalProjectMember } from "./logicalProject.ts";
 import {
   ProjectAcceptStandbyInput,
-  ProjectAcceptStandbyResult,
   STANDBY_REARM_MEMBERS_MAX,
   StandbyRearmConsent,
 } from "./projectLinkStandby.ts";
@@ -65,16 +63,5 @@ describe("standby re-arm consent", () => {
     const many = Array.from({ length: STANDBY_REARM_MEMBERS_MAX + 1 }, (_, n) => member(`m${n}`));
     expect(decode({ ...consent, members: many })._tag).toBe("Failure");
     expect(decode({ ...consent, afterMinutes: 7 })._tag).toBe("Failure");
-  });
-
-  it("keeps the result and capability readable by older clients", () => {
-    const result = { standby: null, replayed: true, rearm: { chainId: consent.chainId } };
-    expect(Schema.decodeUnknownSync(ProjectAcceptStandbyResult)(result)).toEqual(result);
-    expect(
-      Schema.decodeUnknownSync(ProjectAcceptStandbyResult)({ standby: null, replayed: false }),
-    ).toEqual({ standby: null, replayed: false });
-    expect(
-      Schema.decodeUnknownSync(ExecutionEnvironmentCapabilities)({ coordinatorRearm: true }),
-    ).toMatchObject({ coordinatorRearm: true });
   });
 });

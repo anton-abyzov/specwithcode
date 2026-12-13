@@ -17,8 +17,8 @@ import {
   requiredScopesForServerSettingsPatch,
   type EnvironmentId,
   type ProviderInstanceMutation,
-  ServerSettings,
-  type ServerSettingsPatch,
+  type ServerSettings,
+  ServerSettingsPatch,
   sessionGrantsScope,
 } from "@specweave-studio/contracts";
 import {
@@ -204,13 +204,16 @@ const CLIENT_SETTINGS_LOCK = "specwithcode:client-settings";
  * them as stored, so a window or tab holding an older copy never puts back a
  * request another one queued or cancelled.
  */
-const STORED_OWNED_KEYS = ["pendingModelReplacements"] as const satisfies ReadonlyArray<
-  keyof ClientSettings
->;
+const STORED_OWNED_KEYS = [
+  "pendingModelReplacements",
+  "machineSetupSnapshots",
+] as const satisfies ReadonlyArray<keyof ClientSettings>;
 
 function storedOwned(stored: Partial<ClientSettings>): Partial<ClientSettings> {
   const owned: Record<string, unknown> = {};
   for (const key of STORED_OWNED_KEYS) if (stored[key] !== undefined) owned[key] = stored[key];
+  // Answered once for good: an older copy in another tab never asks again.
+  if (stored.starOnGitHubDismissed === true) owned.starOnGitHubDismissed = true;
   return owned as Partial<ClientSettings>;
 }
 
@@ -228,8 +231,10 @@ const defaultClientSettingsPersistence = (settings: ClientSettings): Promise<voi
     const current = getClientSettingsSnapshot();
     // By content: each storage read decodes new arrays, which would read as a change forever.
     if (
-      STORED_OWNED_KEYS.some(
-        (key) => key in owned && JSON.stringify(current[key]) !== JSON.stringify(owned[key]),
+      Object.keys(owned).some(
+        (key) =>
+          JSON.stringify(current[key as keyof ClientSettings]) !==
+          JSON.stringify(owned[key as keyof ClientSettings]),
       )
     )
       replaceClientSettingsSnapshot({ ...current, ...owned });
@@ -372,7 +377,9 @@ export function updateStoredClientSetting<K extends keyof ClientSettings>(
 
 // ── Key sets for routing patches ─────────────────────────────────────
 
-const SERVER_SETTINGS_KEYS = new Set<string>(Struct.keys(ServerSettings.fields));
+// The write schema includes operations such as projectSettingsOverrideChanges
+// that never appear in a settings snapshot.
+const SERVER_SETTINGS_KEYS = new Set<string>(Struct.keys(ServerSettingsPatch.fields));
 
 function splitPatch(patch: UnifiedSettingsPatch): {
   serverPatch: ServerSettingsPatch;
@@ -506,7 +513,7 @@ export function useEnvironmentIdentificationMode(): EnvironmentIdentificationMod
 }
 
 /**
- * Whether the legacy sidebar (Settings → General → Legacy features) replaces
+ * Whether the legacy sidebar (Settings → App → General → Legacy features) replaces
  * the default one.
  *
  * Held at the default sidebar until client settings hydrate: the pre-hydration
@@ -528,7 +535,7 @@ export function useInboxSidebarEnabled(): boolean {
 }
 
 /**
- * Whether the personal assistant (Percy) is shown (Settings → General → Personal
+ * Whether the personal assistant (Persi) is shown (Settings → Persi → Personal
  * assistant). Saved per machine on the primary server and on by default; while
  * off, its sidebar rows, setup offers and pages are hidden, and nothing is deleted.
  * Stays off until the primary's saved value arrives, and where primary settings

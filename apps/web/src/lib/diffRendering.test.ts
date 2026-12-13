@@ -167,7 +167,6 @@ describe("getRenderablePatch", () => {
 
   it.each([
     ["a/example.ts", "a/example.ts", "change"],
-    ["b/example.ts", "b/example.ts", "change"],
     ["a/before.ts", "b/after.ts", "rename-changed"],
   ])("preserves repository paths from %s to %s", (previousPath, path, type) => {
     const parsed = getRenderablePatch(

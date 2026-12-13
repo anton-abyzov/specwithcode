@@ -50,7 +50,7 @@ struct MarkdownDocumentTests {
     areas: [Mermaid, "Reports"]
     owners:
       - Ada
-      - 'Percy'
+      - 'Persi'
     verdict: ship once the PR Gate runs for real (undraft); no code fix required
     ---
 
@@ -61,7 +61,7 @@ struct MarkdownDocumentTests {
     #expect(document.title == "Review of PR 877, Suggestion clipboard fix")
     #expect(document.properties.map(\.label) == ["Thread title", "Saved at", "Head", "Areas", "Owners", "Verdict"])
     #expect(document.properties[3].value == .chips(["Mermaid", "Reports"]))
-    #expect(document.properties[4].value == .chips(["Ada", "Percy"]))
+    #expect(document.properties[4].value == .chips(["Ada", "Persi"]))
     // The opening heading differs from the title, so it stays in the body.
     #expect(document.body.hasPrefix("# PR 877 review at `afa86003`"))
   }

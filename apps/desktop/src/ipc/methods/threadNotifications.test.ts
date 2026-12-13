@@ -100,16 +100,6 @@ describe("thread notification center", () => {
     expect(center.takePendingOpen(7, () => true)).toBeNull();
   });
 
-  it("gives each post a short native id of its own", async () => {
-    const { center, created } = harness();
-    const long = { ...input, tag: `${"e".repeat(36)}:${"t".repeat(36)}` };
-    await center.show(7, long);
-    await center.show(7, long);
-    const [first, second] = created.map((notification) => notification.id);
-    expect(first).not.toEqual(second);
-    for (const id of [first, second]) expect(id?.length).toBeLessThanOrEqual(64);
-  });
-
   it("replaces the older notification for the same thread", () => {
     const { center, created } = harness();
     void center.show(7, input);

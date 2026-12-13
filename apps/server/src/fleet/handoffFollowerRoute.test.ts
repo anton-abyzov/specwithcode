@@ -31,7 +31,11 @@ const SHORT = { timeout: 8_000 };
 /** The row once its following ended, one way or the other. */
 const ended = (world: Parameters<typeof settled>[0]) =>
   Effect.map(
-    settled(world, rows, (current) => current[0]?.state === "idle" || current[0]?.state === "stopped"),
+    settled(
+      world,
+      rows,
+      (current) => current[0]?.state === "idle" || current[0]?.state === "stopped",
+    ),
     (current) => current[0],
   );
 
@@ -188,7 +192,9 @@ describe("a handed-off thread that moves again", () => {
       const { world, layer } = boot();
       return Effect.gen(function* () {
         yield* allow("auto", "onward");
-        yield* follow(handedOff({ handoff: { sourceThreadId: "thread-1", epoch: 1, awaiting: "run" } }));
+        yield* follow(
+          handedOff({ handoff: { sourceThreadId: "thread-1", epoch: 1, awaiting: "run" } }),
+        );
         const [between] = yield* settled(
           world,
           rows,

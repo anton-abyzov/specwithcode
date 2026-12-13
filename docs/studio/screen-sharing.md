@@ -1,6 +1,6 @@
 # Screen sharing
 
-See the screen of one of your own machines from another of your own devices, through SpecWithCode
+See the screen of one of your own machines from another of your own devices, through Persi
 Connect. The machine being viewed must be a Mac. A device that views it can also ask to control it
 (pointer, scroll and keys), which a person at the Mac allows separately. Windows and Linux machines
 and the phone viewer come in later versions.
@@ -12,7 +12,7 @@ Screen sharing is off on every machine until a person turns it on at that machin
 1. At the Mac you want to view, open Settings > Machines and find this Mac's card.
 2. Turn on "Screen sharing". macOS asks for Touch ID or your account password. That is the app
    checking that a person is at the machine; a click alone never turns it on.
-3. The first time, macOS also asks for Screen Recording for SpecWithCode
+3. The first time, macOS also asks for Screen Recording for Persi
    (System Settings > Privacy & Security > Screen & System Audio Recording). Without it there is
    nothing to show, and the card says so.
 
@@ -29,7 +29,7 @@ what is missing and ask that person, nothing more.
   control needs Device Control and Data Access on Mac Studio". Below it are the steps in the order
   they are done, each starting "On Mac Studio: ...". The line reads again every 30 seconds while the
   page is visible and when the window comes back to the front. A Mac whose app is older than this
-  reads "Update SpecWithCode on Mac Studio to see what screen sharing needs there".
+  reads "Update Persi on Mac Studio to see what screen sharing needs there".
 - **Ask Mac Studio to set up** puts one quiet notification on that Mac: "Work laptop wants to view
   or control this Mac". Clicking it opens Settings > Machines > Screen sharing there. The ask turns
   nothing on, grants nothing and starts no session. One device can ask a Mac at most once every 10
@@ -37,12 +37,16 @@ what is missing and ask that person, nothing more.
 - **At the Mac**, Settings > Machines > Screen sharing has one row per need: the switch, "Show this
   screen" (Screen Recording) and "Control from your devices". Each blocked row says Not allowed in
   macOS and has **Open System Settings**, which shows macOS's own prompt the first time and then
-  opens the pane. Screen Recording also has **Quit and reopen**, because macOS applies a new grant
+  opens the pane. For Screen Recording the app cannot read whether macOS has asked yet, so it asks
+  once (its own first capture attempt, which calls `CGRequestScreenCaptureAccess`), remembers that in a `screen-recording-asked` file in its
+  user data folder, and opens the pane on every later press; Reset clears the file. A Mac whose list
+  already held Persi before this change gets no prompt on the first press: press again for
+  the pane. Screen Recording also has **Quit and reopen**, because macOS applies a new grant
   only after the app restarts. The rows read again every 5 seconds and at once when you come back to
   the window.
-- **A switch that reads as on but does not work.** First turn SpecWithCode off and on again in the
-  list. For control, if it is still refused, use **Reset and ask again** or remove SpecWithCode with
-  the minus button and add it again. Do not remove SpecWithCode from Screen & System Audio Recording:
+- **A switch that reads as on but does not work.** First turn Persi off and on again in the
+  list. For control, if it is still refused, use **Reset and ask again** or remove Persi with
+  the minus button and add it again. Do not remove Persi from Screen & System Audio Recording:
   macOS may not ask again until the Mac restarts. Turn it off and on, then quit and reopen.
 - **After an update**, if control worked on the earlier version and macOS refuses it now, the Mac
   shows one notification for that version ("Screen control needs you again"), only while sharing is
@@ -55,7 +59,7 @@ else: no names, paths, devices or history. Only a person's approved device can r
 
 ## View a machine
 
-On another of your devices that is signed in to SpecWithCode Connect and on that machine's approved
+On another of your devices that is signed in to Persi Connect and on that machine's approved
 list, open Settings > Machines and press "View screen" on the machine's card.
 
 In the desktop app the screen opens in a window of its own, titled "Screen of <machine>". Each
@@ -92,7 +96,8 @@ is turned off, or when the app quits. One device views at a time.
 
 While the Mac is locked the viewer shows "This Mac is locked" and no picture. Unlocking it is done
 at the machine. A running screen saver counts as locked too, even one without a password, so it is
-woken at the machine as well.
+woken at the machine as well. The Mac's input helper counts the saver as running while macOS's
+screen saver app is open, whatever app reads as front.
 
 ## What the viewer gets
 
@@ -168,12 +173,12 @@ While a device controls the Mac:
   the viewer stops telling about is ended on the Mac after half a second, and with every let-go.
   A Mac older than this sends and reads pixels only.
 
-Control needs SpecWithCode turned on in the Mac's list of apps that may control it (System
-Settings > Privacy & Security > Device Control and Data Access on macOS 27; Accessibility on
+Control needs Persi turned on in the Mac's list of apps that may control it
+(System Settings > Privacy & Security > Device Control and Data Access on macOS 27; Accessibility on
 older macOS) and the input helper in the app. The Mac says which name its macOS uses, so the viewer
 names the list as that Mac shows it; a Mac older than this gets both names. While a view is live
 the Mac checks every 3 seconds whether control could work, and tells the viewer why not:
-**Request control** shows disabled with "On Mac Studio: turn on SpecWithCode in System Settings >
+**Request control** shows disabled with "On Mac Studio: turn on Persi in System Settings >
 Privacy & Security > Device Control and Data Access", or asks to update the app there, and turns on
 by itself once it can (within about 15 seconds: a grant this app does not see yet is checked in a
 new process at most every 10 seconds). Asking while it is blocked answers at once; nobody at the
@@ -182,11 +187,93 @@ Mac is asked.
 macOS ties the switch to the build of the app that first asked. A switch made for another build (a
 local development build, an older copy signed another way) can read as on while this app is still
 refused, so the viewer and Settings both say so and give the fix: turn it off and on again, then, if
-control is still refused, remove SpecWithCode from the list with the minus button and add it again
+control is still refused, remove Persi from the list with the minus button and add it again
 with the plus button. Settings > Machines > Screen sharing
 on the Mac has **Open System Settings** and **Reset and ask again**, which clears the app's own
 entry and asks macOS again. Keys are sent as physical keys
 and typed with the Mac's own keyboard layout.
+
+A key or a mouse button goes to the Mac at once, in the order it was pressed: it never waits for the
+next send and is never folded into another key. Pointer moves are sent about 30 times a second and
+folded between sends, and the moves waiting when a key or button comes go first, in the same record,
+so a click lands where the pointer was. The viewer sends at most 96 records a second, below the 120
+the Mac reads; past that a key waits for the next send, still in order, instead of being dropped at
+the Mac. While the picture area holds the keys, the viewing Mac's own input method (Japanese,
+Chinese, Korean, dead keys) has nothing to compose into: the area is not editable, the page's text
+selection is dropped when it takes focus (a text field focused earlier would otherwise keep it), and
+composition and text events stop there. The physical key goes, and the controlled Mac's input
+method composes. The headless fixture checks this with Chromium's own composition and text calls.
+
+### Typing as characters, and Type text…
+
+A Mac on the app from November 30, 2026 also announces `text`. Against such a Mac the **Keys** menu
+has a choice, kept per viewer: **As keys, with {machine}'s layout** (the default) or **As
+characters, with this device's layout**. As characters, a key that types one character on the
+viewing device's layout (one character as a person sees it, even when the browser composed it from
+several code points, such as U+1E0D U+0307), with no Command or Control held, goes as that text,
+and the Mac posts it
+with `CGEventKeyboardSetUnicodeString` as one key-down and key-up pair with no key code and no
+modifier flags, whatever its own layout. Everything else still goes as a key: shortcuts with
+Command or Control, Space, Return, Tab, Delete, Escape, arrows, F keys, and Option chords that type
+no character. While an Option+Tab chord holds Command on the Mac, keys go as keys under it, so Q
+quits the app picked in the switcher. If the Option release was missed (the window lost focus),
+the next key's own modifier flags end the chord first, so that key goes as its character. Shift and Option themselves go as keys, so Shift+arrow still
+selects. Characters come
+from the browser's `key` value, so the viewing device's dead keys work as the browser composes them
+(Option+E then E gives é where the browser reports é). The viewing device's own input method
+(Japanese, Chinese, Korean) cannot compose there: the picture area is not editable, so composed text
+is never available. For those, type as keys and let the Mac's input method compose.
+
+As characters, the desktop app's Mac shortcut capture stays off, and its switch says so: the
+capture tap sees physical keys only, so it would send this device's keys by position and type the
+Mac's layout instead. Command+Tab and Command+Space then act on the viewing Mac; send them with the
+**Keys** menu or Option+Tab, or switch back to keys.
+
+**Type text…** in the same menu opens a box. Text written or pasted there is typed on the Mac as
+characters when **Type** is clicked, as Jump Desktop's "Paste as keystrokes" does. It is not
+clipboard sharing: the clipboard is never read, and only what is in the box is sent. While the box
+is open the window's own shortcuts come back, so Command+V pastes into it, and no key goes to the
+Mac. Line breaks go as Return and tabs as Tab; other control characters are dropped. The text goes
+in records of at most 4 events, each text event at most 20 UTF-16 code units and never splitting a
+character. One record is out at a time: each carries its run and place (`typing`), the Mac answers
+each with `typed` once its helper typed it whole or refused it, and the next goes only after a
+typed answer, at least 50 ms after the last and never while other input waits in the viewer's
+queue. Progress counts only what the Mac confirmed, and the run is done only once it confirmed the
+last record. The Mac types a record whole or stops at its first refused event, so the text never
+has a hole: a record past its 120 records a second, out of order, after a lock seen during the run,
+or one its helper dropped for waiting over a second is refused out loud, never in silence. A
+refusal, a record the viewer could not send, or no answer within 5 seconds stops the run and says
+so. **Stop**, closing the box, the end of control or a lock stops the rest for good, including a
+record still waiting in the viewer's queue (behind a picture being drawn): it is not typed after
+an unlock. A record still being encrypted when Stop is clicked is taken back too: an empty input
+record goes in its place under the same record number, so the records after it still open in
+order, and the text never leaves the viewer. On the Mac, the helper drops every numbered record
+it holds once it reads the Mac locked, or once the app tells it the run stopped for a lock, so a
+record queued before a lock is never typed after the unlock. A record that waited through a lock
+is never answered as typed. A refusal says how many of the record's events were posted
+(`posted`), so the viewer reports the characters the Mac confirmed; when it does not say, the
+viewer says that part of the last few may have been typed. At most 10,000 code units are typed at once.
+
+Text is gated like a key press. The Mac refuses it while locked, reading the lock for each posted
+event (D-02), and drops it when it waited over a second. A `text` event holds 1 to 20 UTF-16 code
+units (`SCREEN_SHARE_TEXT_MAX`; macOS takes at most 20 in one key event), well formed, with no
+control character. Anything else ends the session, as any malformed record does. A viewer sends
+text only to a Mac that announced `text` and whose controlling state says `text`, which the Mac
+sets only while the helper running there said in its ready line that it posts text. It drops text
+from a record for any other: an older Mac ends the session on an event it does not know, and a
+helper built before `text` (a mixed development build) would lose it. Against an older Mac both menu items are disabled
+and the menu says to update Persi there. An older viewer never sends text and ignores the
+newer fields.
+
+The Mac's helper tells its input source when control starts and whenever it changes: the name its
+macOS shows (`TISCopyCurrentKeyboardInputSource`, in the Mac's own language) and what its keyboard
+layout types on 16 sampled keys with no modifier (`UCKeyTranslate`). Each controlling state carries
+both. The viewer reads its own layout for the same keys with `navigator.keyboard.getLayoutMap()`
+where the browser has it. While typing as keys, when the same keys type other characters on the two
+sides, a line under the Keys bar says so, for example "Mac Studio types with ABC: these keys type
+qwerty there and йцукен here.", with **Switch to characters**. Names are never compared: ABC and
+U.S. type the same and say nothing. When the viewing device's layout cannot be read, the line names
+only the Mac's input source.
 
 A Mac on the app from November 30, 2026 also takes the keys older ones lacked (Help, the numeric
 pad's Clear, F20, the Japanese and Korean input keys, the context menu key), keeps Caps Lock as it is
@@ -204,7 +291,30 @@ pointer, and of any modifier or button the browser reports as up on a key, point
 before that event's own input. A browser says nothing about whether a letter is still down, so a
 letter whose key-up the browser lost (focus staying on the picture) stays down on the Mac until
 that key is pressed again, the picture loses focus, or the keys are let go (a known limit; the Mac
-does not repeat it). If the viewer goes quiet for 5 seconds, the Mac lets go of everything. From
+does not repeat it).
+
+With the Mac shortcut capture on (the desktop app on a Mac, Accessibility granted, keys not as
+characters), the capture also reads the viewing Mac's own keyboard (`CGEventSourceKeyState`, the
+hardware state) for the keys it sent down. Every 250 ms while anything is held it looks, and a key
+two looks in a row find up goes up on the Mac: its key-up was missed (a quick tap included, since
+the press itself is the evidence). A key held stays held however long, and a sampled key-up never
+overtakes a key event the capture had already queued. While the capture is on, a Command the
+browser reports up on a pointer or wheel event goes up on the Mac at once, but the keys pressed
+under it wait for the capture's own Command key-up, which says which are still down. Shift,
+Control, Option and buttons the browser reports up go up before that event, as without capture.
+Pointer events and the capture's key events reach the viewer separately, so a click made in the
+few milliseconds before the capture's own events arrive is ordered by its flags, as before this
+change: Cmd+V followed at once by a click can send V without Command, and Cmd+Shift+Z can lose its
+Shift (a known limit; a common event order with the capture is a follow-up). At
+the last Command's key-up the capture says which other keys are still down: those stay held on the
+Mac (Command let go before C), and the rest pressed under Command go up as before. A Mac from
+December 1, 2026 names `held_keys` and reads `keepPressed` on that Command key-up, so its helper lets go of
+nothing more; an older Mac still lets go of every key pressed under Command, and the viewer does
+too. When the capture starts, Command, Shift, Control and Option still held on the viewing Mac go
+down on the Mac too, so a shortcut started before the picture had focus still has its modifier.
+Losing focus still lets go of everything: past that the viewer hears no key-up. Without the
+capture (characters, the switch off, no Accessibility, a browser), the browser rules above stay.
+If the viewer goes quiet for 5 seconds, the Mac lets go of everything. From
 asking for control until control ends, the viewer window's own menu shortcuts (Cmd+Q, Cmd+W,
 Cmd+H, Cmd+M) stand aside; control shows as started, and input is sent, only once the app confirmed
 it, so they reach the Mac instead of closing or quitting anything on the viewing device. If the app
@@ -212,6 +322,18 @@ could not set them aside, input is sent anyway and the viewer says Cmd+Q and Cmd
 it. The window gets them back when control ends, when the page reloads or goes to another page, or
 when its renderer crashes. A
 viewer sends the newer keys and fields only to a Mac that announces them (`keys2`).
+
+A Mac on the app from December 1, 2026 also takes the Fn (Globe) key (`fn`): it is held like a
+modifier, and keys pressed while it is held carry macOS's Fn flag. Whether a browser reports Fn at
+all depends on the browser and keyboard; with "Mac shortcuts here" captured, the Mac's own key tap
+reports it. When the Mac reads a modifier from its own keyboard, a keyboard that sets only the
+shared Shift (or Control, Option, Command) flag with no left or right bit counts as the left key.
+
+The viewer reads what the Mac sends in the order it came. When it falls behind (a picture still
+being drawn), a picture that a newer one already replaced is confirmed and not drawn; nothing
+else is skipped. If more than 64 MB waits to be read, the view ends instead of growing. A refused
+Apps list ask (it waited too long on the Mac) is asked again after 2, 4 and 8 seconds while control
+lasts.
 
 Command+Tab and Command+Space typed on a viewing Mac act on that Mac: macOS handles them before any
 window sees them. To reach the controlled Mac's switcher, hold Option and press Tab there (Option+Tab
@@ -262,7 +384,9 @@ display is added or removed on the Mac, the viewer's display list follows within
   drag, and blocks unless it reads an unlocked desktop: the session readable, not locked, on the
   console and logged in, and a front app that is read and is not the login window or a screen
   saver (`native/screen-control/Gate.swift`). It reads that for each command, the session last,
-  and refuses input from a host older than the one it ships with. A system prompt never stands in for that. Input that waited more than a second
+  and refuses input from a host older than the one it ships with. Every pointer move reads the lock
+  fresh, and when it first reads the Mac locked it lets go of any held button where the pointer
+  already is, so a drag never ends at a position sent after the lock. A system prompt never stands in for that. Input that waited more than a second
   is dropped, except what lets go of a key or button, and at most 256 lines wait at once. It exits
   when the pipe closes or after 2 minutes without a command, and the app kills it 2 seconds after
   the session ends at the latest.
@@ -301,8 +425,23 @@ display is added or removed on the Mac, the viewer's display list follows within
 
 ## Not verified yet
 
+- Text typed as characters on a real Mac: `CGEventKeyboardSetUnicodeString` into native apps,
+  browsers, terminals, password fields and system prompts. Measured only through the helper's
+  build, its gate tests and the headless fixture. An app that reads the key code instead of the
+  characters would see key code 0.
+- Dead keys and the viewing Mac's own input method in characters mode, and Command+V into the
+  Type text box in the desktop app (the fixture runs in a browser).
+- The input source read from the helper, which runs with no window, after the Mac switches
+  layouts during control. A start read from a helper with no window returned the name and all 16
+  keys.
 - Capture on an installed, signed release. The capture path was measured with a development
   build; the first real check is turning the switch on at a Mac with a released build.
+- The keyboard reading on a real viewing Mac: that `CGEventSourceKeyState` answers truthfully for
+  the capture under an Accessibility grant alone, for letters and for each side's modifiers, that
+  the capture's tap gets C's key-up after Command's (Command let go first), and a missed key-up
+  ending within about 250 to 500 ms. A key posted by software rather than typed (a text expander)
+  reads up on the keyboard, so if it is held longer than that it goes up early on the Mac. Measured with the gate tests (a fake keyboard), the viewer's tests and
+  the session tests only.
 - The banner's Stop on an installed build. It depends on a small file packaged beside the app's
   main code; the app checks the file is there and shows nothing without it, but that the packaged
   one loads is first seen on a released build.

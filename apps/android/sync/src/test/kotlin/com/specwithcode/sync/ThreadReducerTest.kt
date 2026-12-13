@@ -128,6 +128,26 @@ class ThreadReducerTest {
         assertEquals(listOf("ti_1", "ti_new"), state.projection?.visibleTurnItems?.map { it.sourceItemId })
     }
 
+    @Test fun boundedSnapshotKeepsAnOpenCardOfAnEarlierTurn() {
+        val snapshot = (TestData.threadSnapshot() as ThreadStreamItem.Snapshot).snapshot
+        val state = ThreadState()
+        state.apply(ThreadStreamItem.Snapshot(snapshot.copy(hasMoreHistory = true, latestLocalTurnOrdinal = 0)))
+
+        // A card an update closed is asked again on the turn that asked, older than the window.
+        val (sequence, event) = TestData.event(5)
+        val card = TestData.turnItem("ti_input").copy(threadId = "thr_1", runId = "run_1", ordinal = -5)
+        assertEquals(TurnItemStatus.Waiting, card.status)
+        assertTrue(state.apply(ThreadStreamItem.Event(sequence, event.copy(payload = DomainEvent.Payload.TurnItemPayload(card)))))
+        assertEquals(true, state.projection?.turnItems?.any { it.id == "ti_input" })
+        // The window still shows only its own turns.
+        assertEquals(listOf("ti_1"), state.projection?.visibleTurnItems?.map { it.sourceItemId })
+
+        // A settled card of an earlier turn is history like any other item.
+        val settled = card.copy(id = "ti_input_settled", status = TurnItemStatus.Completed)
+        assertFalse(state.apply(ThreadStreamItem.Event(sequence + 1, event.copy(payload = DomainEvent.Payload.TurnItemPayload(settled)))))
+        assertEquals(2, state.projection?.turnItems?.size)
+    }
+
     @Test fun completeBoundedSnapshotAppliesItemsBelowItsWatermark() {
         val snapshot = (TestData.threadSnapshot() as ThreadStreamItem.Snapshot).snapshot
         val state = ThreadState()

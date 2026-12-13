@@ -54,7 +54,7 @@ const memberLinux: LogicalProjectMember = {
 
 const makeProject = (overrides: Partial<Project> & { id: ProjectId }): Project => ({
   id: overrides.id,
-  title: overrides.title ?? "Percy",
+  title: overrides.title ?? "Persi",
   workspaceRoot: overrides.workspaceRoot ?? "/Users/sample/.specwithcode/personal",
   defaultModelSelection: null,
   scripts: [],
@@ -261,7 +261,7 @@ describe("PersonalLinkService", () => {
         }).pipe(Effect.provide(layer));
 
         assert.strictEqual(result.protocolVersion, PERSONAL_LINK_PROTOCOL_VERSION);
-        assert.strictEqual(result.assistantName, "Percy");
+        assert.strictEqual(result.assistantName, "Persi");
         assert.strictEqual(result.machineLabel, "M5");
         assert.strictEqual(result.memoryFileCount, 2);
         assert.deepStrictEqual(result.memoryFileNames, ["MEMORY.md", "user_prefs.md"]);
@@ -313,7 +313,7 @@ describe("PersonalLinkService", () => {
         const request = {
           projectId: projM5,
           logicalProjectId: "logical:percy-shared-1",
-          canonicalName: "Percy",
+          canonicalName: "Persi",
           members: [memberM5, memberM4],
           routineOwner: true,
           peerProtocolVersion: PERSONAL_LINK_PROTOCOL_VERSION,
@@ -345,7 +345,7 @@ describe("PersonalLinkService", () => {
         assert.match(events[0]!, /^snapshot:op-1@/);
         assert.strictEqual(events[1], "ownership:join-as-member");
         const saved = store.get(projM5)!;
-        assert.strictEqual(saved.title, "Percy");
+        assert.strictEqual(saved.title, "Persi");
         assert.deepStrictEqual(saved.projectIcon, { kind: "lucide", name: "bot", color: "blue" });
         assert.strictEqual(saved.workspaceSettings?.coordinatorBinding?.state, "active");
         assert.strictEqual(saved.workspaceSettings?.coordinatorBinding?.routineOwner, true);
@@ -497,7 +497,7 @@ describe("PersonalLinkService", () => {
       }).pipe(Effect.provide(layer), Effect.flip);
 
       assert.strictEqual(error.code, "version_skew");
-      assert.strictEqual(error.message, "Update M4 to link Percy.");
+      assert.strictEqual(error.message, "Update M4 to link Persi.");
     }),
   );
 
@@ -514,7 +514,7 @@ describe("PersonalLinkService", () => {
               revision: 3,
               logicalProject: {
                 id: "logical:percy-3way",
-                title: "Percy",
+                title: "Persi",
                 coordinatorId: memberM5.coordinatorThreadId,
                 members: [memberM5, memberM4, memberLinux],
               },
@@ -559,7 +559,7 @@ describe("PersonalLinkService", () => {
             revision: 2,
             logicalProject: {
               id: "logical:percy-ro",
-              title: "Percy",
+              title: "Persi",
               coordinatorId: memberM5.coordinatorThreadId,
               members: [memberM5, memberM4],
             },
@@ -592,7 +592,7 @@ describe("PersonalLinkService", () => {
     revision: 4,
     logicalProject: {
       id: "logical:percy-pair",
-      title: "Percy",
+      title: "Persi",
       coordinatorId: memberM5.coordinatorThreadId,
       members: [memberM5, memberM4],
     },
@@ -687,7 +687,7 @@ describe("PersonalLinkService", () => {
           workspaceSettings: linkedSettings({
             logicalProject: {
               id: "logical:own",
-              title: "Percy",
+              title: "Persi",
               coordinatorId: memberM5.coordinatorThreadId,
               members: [memberM5],
             },
@@ -755,8 +755,8 @@ describe("PersonalLinkService", () => {
         assert.include(events, `rename:user_prefs.md->${renamedAs("user_prefs.md")}`);
         assert.strictEqual(events.at(-1), "ownership:link-member");
         const saved = store.get(projM5)!;
-        assert.strictEqual(saved.title, "Percy");
-        assert.strictEqual(saved.workspaceSettings?.logicalProject?.title, "Percy");
+        assert.strictEqual(saved.title, "Persi");
+        assert.strictEqual(saved.workspaceSettings?.logicalProject?.title, "Persi");
         assert.strictEqual(saved.workspaceSettings?.logicalProject?.members.length, 3);
         const binding = saved.workspaceSettings?.coordinatorBinding;
         assert.isUndefined(binding?.removedMembers);
@@ -842,7 +842,7 @@ describe("PersonalLinkService", () => {
             revision: 1,
             logicalProject: {
               id: "logical:own",
-              title: "Percy",
+              title: "Persi",
               coordinatorId: memberM5.coordinatorThreadId,
               members: [memberM5],
             },
@@ -922,7 +922,7 @@ describe("ProjectWorkspaceService.renameMemory (1448 C3)", () => {
       type: "project.created",
       payload: {
         projectId: renameProject,
-        title: "Percy",
+        title: "Persi",
         workspaceRoot: "/tmp/rename-project",
         defaultModelSelection: null,
         scripts: [],

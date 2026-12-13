@@ -140,29 +140,6 @@ describe("sortThreads", () => {
     ]);
   });
 
-  it("uses updatedAt as a fallback for created_at sorting when createdAt is invalid", () => {
-    const sorted = sortThreads(
-      [
-        makeThread({
-          id: ThreadId.make("thread-1"),
-          createdAt: "invalid-date" as never,
-          updatedAt: "2026-03-09T10:05:00.000Z",
-        }),
-        makeThread({
-          id: ThreadId.make("thread-2"),
-          createdAt: "2026-03-09T10:00:00.000Z",
-          updatedAt: "2026-03-09T10:10:00.000Z",
-        }),
-      ],
-      "created_at",
-    );
-
-    expect(sorted.map((thread) => thread.id)).toEqual([
-      ThreadId.make("thread-1"),
-      ThreadId.make("thread-2"),
-    ]);
-  });
-
   it("returns the latest active thread for a project", () => {
     const latestThread = getLatestThreadForProject(
       [

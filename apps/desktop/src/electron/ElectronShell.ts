@@ -1,4 +1,4 @@
-import { MAC_PERMISSION_SETTINGS_URLS } from "../permissions/MacPermission.ts";
+import { SYSTEM_SETTINGS_PANE_URLS } from "@specweave-studio/shared/systemSettingsLinks";
 import {
   REMOTE_CAPABLE_EDITOR_IDS,
   remoteSchemeForEditor,
@@ -81,7 +81,7 @@ export const make = ElectronShell.of({
     }),
   openSystemSettings: (pane) =>
     Effect.promise(() =>
-      Electron.shell.openExternal(MAC_PERMISSION_SETTINGS_URLS[pane]).then(
+      Electron.shell.openExternal(SYSTEM_SETTINGS_PANE_URLS[pane]).then(
         () => true,
         () => false,
       ),

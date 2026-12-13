@@ -48,7 +48,7 @@ export const routeReasonOf = (code: OrchestratorMcpFailure["code"]): RouteReason
     case "capability_denied":
     case "outside_grant_scope":
       return "not_allowed";
-    // An older SpecWithCode there does not know the question, and answers it as a bad request.
+    // An older Persi there does not know the question, and answers it as a bad request.
     default:
       return "update_needed";
   }
@@ -154,7 +154,7 @@ const make = Effect.gen(function* () {
         const machine = yield* machineOf(destinationEnvironmentId);
         if (machine === null)
           return yield* refused(
-            "This machine has no link to the copy's destination, so it cannot send it secrets sealed. Start the copy in SpecWithCode on this machine to include them.",
+            "This machine has no link to the copy's destination, so it cannot send it secrets sealed. Start the copy in Persi on this machine to include them.",
           );
         const answer = yield* ask(
           machine,
@@ -164,13 +164,13 @@ const make = Effect.gen(function* () {
           Effect.mapError((error) =>
             refused(
               error.message ||
-                `${machine.label} did not give a key for the secret files. Update SpecWithCode there and copy again.`,
+                `${machine.label} did not give a key for the secret files. Update Persi there and copy again.`,
             ),
           ),
         );
         if (answer.secretsKey === undefined)
           return yield* refused(
-            `${machine.label} did not give a key for the secret files. Update SpecWithCode there and copy again.`,
+            `${machine.label} did not give a key for the secret files. Update Persi there and copy again.`,
           );
         return answer.secretsKey;
       }),

@@ -3,10 +3,10 @@
  "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
  "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
 <policyconfig>
-  <vendor>SpecWithCode</vendor>
+  <vendor>Persi</vendor>
   <action id="com.specwithcode.studio.update">
-    <description>Install a signed SpecWithCode update</description>
-    <message>Authentication is required to install a SpecWithCode update.</message>
+    <description>Install a signed Persi update</description>
+    <message>Authentication is required to install a Persi update.</message>
     <defaults>
       <allow_any>auth_admin</allow_any>
       <allow_inactive>auth_admin</allow_inactive>

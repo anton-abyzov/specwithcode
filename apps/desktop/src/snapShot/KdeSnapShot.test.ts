@@ -128,7 +128,7 @@ it("does not mistake installed files for KDE authorization, or fall back to a pi
     status: "error",
     message: expect.stringContaining("Reinstall"),
   });
-  await expect(captureKdeWindow(paths)).rejects.toThrow("Settings → SnapShots");
+  await expect(captureKdeWindow(paths)).rejects.toThrow("Settings → App → SnapShots");
   expect(execute.mock.calls.some(([, args]) => args[0] === "capture")).toBe(false);
 });
 
@@ -159,6 +159,18 @@ it("repairs the old semicolon permission entry without replacing unrelated regis
   expect((await setup.state()).status).toBe("ready");
   expect((await NodeFSP.readFile(desktop, "utf8")).split("\n")).toContain(permission);
   expect(await NodeFSP.readdir(NodePath.dirname(desktop))).toEqual([NodePath.basename(desktop)]);
+});
+
+it("keeps a helper installed under the old name ready, and installs new ones as Persi", async () => {
+  await setup.perform("install-kde-helper");
+  const { desktop } = kdeCapturePaths(paths);
+  const installed = await NodeFSP.readFile(desktop, "utf8");
+  expect(installed.split("\n")).toContain("Name=Persi SnapShots");
+  await NodeFSP.writeFile(
+    desktop,
+    installed.replace("Name=Persi SnapShots", "Name=SpecWithCode SnapShots"),
+  );
+  expect((await setup.state()).status).toBe("ready");
 });
 
 it("still verifies capture access when a systemd user manager is unavailable", async () => {

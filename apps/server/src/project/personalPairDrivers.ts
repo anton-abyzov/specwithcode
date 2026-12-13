@@ -58,7 +58,7 @@ export const personalPairRoles = (
  * move this seat's memory (1448 D-12): the owner's switch is still on here,
  * and the seat is still a member of that same link, and so is `peer`, the
  * seat the pass moves memory with. Read again after each outbound page and
- * before each send, so memory written after Percy was turned off, after the
+ * before each send, so memory written after Persi was turned off, after the
  * seat left, or after the peer was removed, never leaves this machine.
  */
 export const personalPassHolds = (

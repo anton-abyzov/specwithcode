@@ -32,7 +32,7 @@ export const setUpdateChannel = DesktopIpc.makeIpcMethod({
   handler: Effect.fn("desktop.ipc.updates.setChannel")(function* (channel) {
     const updates = yield* DesktopUpdates.DesktopUpdates;
     const state = yield* updates.setChannel(channel);
-    // The service follows the same track as the app.
+    // Keeps the service agent's settings current; it is always told `stable`.
     yield* syncServiceAgentConfig();
     return state;
   }),
@@ -72,7 +72,7 @@ export const checkForUpdate = DesktopIpc.makeIpcMethod({
   }),
 });
 
-/** Settings > General opened: check unless the last check is under a minute old. */
+/** Settings > App > General opened: check unless the last check is under a minute old. */
 export const checkForUpdateIfStale = DesktopIpc.makeIpcMethod({
   channel: IpcChannels.UPDATE_CHECK_IF_STALE_CHANNEL,
   payload: Schema.Void,

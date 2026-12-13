@@ -18,8 +18,10 @@ export const mcpSignInZh: PhraseCatalog = {
   "Each AI tool signs in to a web-address server on its own. Check asks Claude Code and Codex on {machine}; each sign-in stays in that tool.":
     "每个 AI 工具各自登录网址服务器。检查会询问 {machine} 上的 Claude Code 和 Codex；每次登录都保存在该工具中。",
   "No sign-in needed": "无需登录",
-  "Not checked. Sign in to this server from Copilot CLI itself.":
-    "未检查。请在 Copilot CLI 中登录此服务器。",
+  "In a terminal on {machine}: run copilot, then /mcp auth {name}. Keep it open until the browser says you are signed in.":
+    "在 {machine} 的终端中运行 copilot，然后输入 /mcp auth {name}。保持终端打开，直到浏览器提示已登录。",
+  "Sign-in did not finish": "登录未完成",
+  "Try again": "重试",
   "Not checked. Sign in from the tool: {command}": "未检查。请在该工具中登录：{command}",
   "Open link": "打开链接",
   "Open this page and approve. The sign-in is saved in {tool} on {machine} only.":
@@ -35,8 +37,8 @@ export const mcpSignInZh: PhraseCatalog = {
     "该工具发送其配置中的密钥，而不是登录。",
   "This address may imitate another site. Check {host} before you sign in.":
     "此地址可能在模仿其他网站。登录前请核对 {host}。",
-  "Update SpecWithCode on {machine} to check sign-in from here.":
-    "在 {machine} 上更新 SpecWithCode，才能在这里检查登录。",
+  "Update Persi on {machine} to check sign-in from here.":
+    "在 {machine} 上更新 Persi，才能在这里检查登录。",
   "Uses a key": "使用密钥",
   "{tool} on {machine} is signed in to {name}.": "{machine} 上的 {tool} 已登录 {name}。",
   "{tool} sign-in to {name}": "{tool} 登录 {name}",

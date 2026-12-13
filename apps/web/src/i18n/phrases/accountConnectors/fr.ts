@@ -3,15 +3,15 @@ import type { PhraseCatalog } from "../../phrases";
 /** The claude.ai connectors group of Settings > Integrations (1559). */
 export const accountConnectorsFr: PhraseCatalog = {
   "From your claude.ai account ({machine})": "Depuis votre compte claude.ai ({machine})",
-  "Claude Code on {machine} gets these from the claude.ai account it is signed in to. Add or remove them at claude.ai > Settings > Connectors. Only Claude Code threads on {machine} use them; another machine can be signed in to another account.":
+  "Claude Code on {machine} gets these from the claude.ai account it is signed in to. Add or remove them in Claude's Settings > Connectors on claude.ai. Only Claude Code threads on {machine} use them; another machine can be signed in to another account.":
     "Claude Code sur {machine} les reçoit du compte claude.ai auquel il est connecté. Ajoutez-les ou supprimez-les dans claude.ai > Paramètres > Connecteurs. Seuls les fils Claude Code sur {machine} les utilisent ; une autre machine peut être connectée à un autre compte.",
   "Not responding": "Ne répond pas",
   "Checking {machine}…": "Vérification de {machine}…",
   "Claude Code on {machine} did not answer.": "Claude Code sur {machine} n'a pas répondu.",
   "Claude Code on {machine} is not signed in to claude.ai.":
     "Claude Code sur {machine} n'est pas connecté à claude.ai.",
-  "Update SpecWithCode on {machine} to see its claude.ai connectors.":
-    "Mettez à jour SpecWithCode sur {machine} pour voir ses connecteurs claude.ai.",
+  "Update Persi on {machine} to see its claude.ai connectors.":
+    "Mettez à jour Persi sur {machine} pour voir ses connecteurs claude.ai.",
   "This claude.ai account has no connectors.": "Ce compte claude.ai n'a aucun connecteur.",
   "As reported by Claude Code on {machine}, {time}": "Selon Claude Code sur {machine}, {time}",
   "Sign in once": "Se connecter une fois",

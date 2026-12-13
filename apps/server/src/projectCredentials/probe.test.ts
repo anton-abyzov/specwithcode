@@ -225,12 +225,6 @@ describe("probeCredential", () => {
     expect(await status(ok, "hetzner-cloud")).toBe("ready");
   });
 
-  it("answers tool_missing without running anything", async () => {
-    const { machine, calls } = machineWith(() => ok);
-    expect(await probeCredential(machine, "azure")).toBe("tool_missing");
-    expect(calls).toEqual([]);
-  });
-
   it("has no check for Docker, or for SSH without a known Git host, and none on Windows", async () => {
     for (const name of ["docker", "ssh", "gh"]) await tool(tools, name);
     const { machine, calls } = machineWith(() => ok);

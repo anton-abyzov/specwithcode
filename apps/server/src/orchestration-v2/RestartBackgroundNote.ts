@@ -110,10 +110,19 @@ const MAX_NOTE_ENTRIES = 10;
 export function restartCancelledBackgroundWorkNote(work: ReadonlyArray<Work>): string {
   const omitted = work.length - MAX_NOTE_ENTRIES;
   return [
-    "Note: this background work was interrupted before it finished (a SpecWithCode server restart, a usage limit or a provider failure ended it). It will not report back. Rerun or finish it yourself if it is still needed:",
+    "Note: this background work was interrupted before it finished (a Persi server restart, a usage limit or a provider failure ended it). It will not report back. Rerun or finish it yourself if it is still needed:",
     ...work.slice(0, MAX_NOTE_ENTRIES).map((entry) => `- ${entry.kind}: ${entry.label}`),
     ...(omitted > 0 ? [`- and ${omitted} more`] : []),
   ].join("\n");
+}
+
+/**
+ * For a delegated thread woken after its parent's task row settled: the
+ * parent already took the earlier result, and a later turn here does not
+ * wake it, so the agent has to send the outcome itself.
+ */
+export function settledParentTaskNote(parentThreadId: string): string {
+  return `Your parent thread already received your earlier result and will not be woken by this turn. When this work is finished or blocked, send your final result to your parent thread (${parentThreadId}) with studio_thread_send.`;
 }
 
 type ProviderTurnState = Pick<

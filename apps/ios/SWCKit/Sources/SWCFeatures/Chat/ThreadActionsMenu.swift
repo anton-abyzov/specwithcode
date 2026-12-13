@@ -15,7 +15,7 @@ struct ThreadActionsMenu: View, Equatable {
   let thread: ThreadRef
   let isPinned: Bool
   let isResolved: Bool
-  /// Percy's own threads stay on their machine.
+  /// Persi's own threads stay on their machine.
   let offersHandoff: Bool
   let onAction: (ThreadMenuAction) -> Void
 

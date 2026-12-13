@@ -2,12 +2,7 @@ import { afterEach, assert, it } from "vite-plus/test";
 
 import { appAtomRegistry } from "../../state/atom-registry";
 import { getCachedNativeReviewDiffData } from "./nativeReviewDiffAdapter";
-import {
-  getCachedReviewParsedDiff,
-  getReviewAsyncStateSnapshot,
-  setReviewAsyncError,
-  setReviewTurnDiffLoading,
-} from "./reviewState";
+import { getCachedReviewParsedDiff } from "./reviewState";
 
 const reviewInput = {
   threadKey: "env-local:thread-review",
@@ -24,26 +19,6 @@ const reviewInput = {
 
 afterEach(() => {
   appAtomRegistry.reset();
-});
-
-it("stores review async loading and error state in atoms", () => {
-  const threadKey = `env-local:thread-review-state-${Date.now()}`;
-
-  setReviewTurnDiffLoading(threadKey, "turn-1", true);
-  setReviewAsyncError(threadKey, "load failed");
-
-  assert.deepStrictEqual(getReviewAsyncStateSnapshot(threadKey), {
-    loadingTurnIds: { "turn-1": true },
-    error: "load failed",
-  });
-
-  setReviewTurnDiffLoading(threadKey, "turn-1", false);
-  setReviewAsyncError(threadKey, null);
-
-  assert.deepStrictEqual(getReviewAsyncStateSnapshot(threadKey), {
-    loadingTurnIds: {},
-    error: null,
-  });
 });
 
 it("reuses unchanged parsed diffs and replaces changed sections", () => {

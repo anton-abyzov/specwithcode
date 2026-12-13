@@ -41,6 +41,7 @@ import { Badge } from "../ui/badge";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "../ui/empty";
 import { ArtifactAppPermissions } from "./ArtifactAppPermissions";
 import { ArtifactAppUninstallMenu } from "./ArtifactAppUninstall";
+import { ProjectFileAppWindow } from "./ProjectFileAppWindow";
 import {
   artifactAppPowerNotification,
   callArtifactAppPermissions,
@@ -86,6 +87,14 @@ export function ArtifactAppView({ routeInstallId }: { readonly routeInstallId: s
     };
   }, []);
   const known = install !== undefined && install !== null && install.installId === routeInstallId;
+  if (known && install.source !== undefined) {
+    const fileApp = { ...install, source: install.source };
+    return (
+      <ArtifactAppFrame name={install.name} installId={install.installId}>
+        <ProjectFileAppWindow app={fileApp} />
+      </ArtifactAppFrame>
+    );
+  }
   return known ? (
     <InstalledPageWindow app={install} />
   ) : (
@@ -110,7 +119,9 @@ function InstalledPageWindow({ app }: { readonly app: DesktopArtifactApp }) {
   const thread = useThreadProjection(threadRef);
   const threadStatus = useThreadStatus(threadRef);
   const unreachable = useUnreachableEnvironmentIds().has(threadRef.environmentId);
-  const turnItems = thread?.projection.turnItems;
+  // What the thread shows: in a fork that includes the pages it inherited.
+  const visibleItems = thread?.projection.visibleTurnItems;
+  const turnItems = useMemo(() => visibleItems?.map((visible) => visible.item), [visibleItems]);
   const page = useMemo(
     () =>
       newestArtifactAppPage(turnItems ?? [], {
@@ -445,7 +456,7 @@ function ArtifactAppMessage({ state }: { readonly state: ArtifactAppViewState })
         ? {
             title: tx("This page's thread is not available"),
             description: tx(
-              "Its machine may be offline, or the thread was deleted. Open SpecWithCode to check.",
+              "Its machine may be offline, or the thread was deleted. Open Persi to check.",
             ),
           }
         : state === "page-missing"

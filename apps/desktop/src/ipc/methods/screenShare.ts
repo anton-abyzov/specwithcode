@@ -26,10 +26,12 @@ import { currentScreenShareHostProof } from "@specweave-studio/shared/desktopBoo
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Electron from "electron";
 
 import * as DesktopEnvironment from "../../app/DesktopEnvironment.ts";
+import * as DesktopState from "../../app/DesktopState.ts";
 import * as DesktopBackendPool from "../../backend/DesktopBackendPool.ts";
 import * as DesktopLocalEnvironmentAuth from "../../backend/DesktopLocalEnvironmentAuth.ts";
 import * as DesktopLocalService from "../../backend/DesktopLocalService.ts";
@@ -42,10 +44,15 @@ import { DESKTOP_WINDOW_ROLE_ARGUMENT, getDesktopUrl } from "../../electron/Elec
 import * as ElectronSafeStorage from "../../electron/ElectronSafeStorage.ts";
 import * as ElectronShell from "../../electron/ElectronShell.ts";
 import * as ElectronWindow from "../../electron/ElectronWindow.ts";
-import { currentPermissions } from "../../computerUse/MacComputerUse.ts";
+import { currentPermissions } from "../../permissions/currentPermissions.ts";
 import { coalescedProbe } from "../../screenShare/coalescedProbe.ts";
 import { makeScreenCapture, screenRecordingGranted } from "../../screenShare/ScreenCapture.ts";
-import { makeScreenControlDeps } from "../../screenShare/ScreenControlDeps.ts";
+import { ScreenCaptureKeys } from "../../screenShare/ScreenCaptureKeys.ts";
+import { canCaptureKeys } from "../../screenShare/screenCaptureKeys.logic.ts";
+import {
+  makeScreenControlDeps,
+  screenControlHelperPath,
+} from "../../screenShare/ScreenControlDeps.ts";
 import { ScreenShareHost, type HostSocket } from "../../screenShare/ScreenShareHost.ts";
 import {
   parseReadinessNote,
@@ -59,11 +66,14 @@ import {
 import { ScreenShareSessions } from "../../screenShare/screenShareSession.logic.ts";
 import { ScreenShareStore } from "../../screenShare/ScreenShareStore.ts";
 import { appendReceipt, isKeptReceipt } from "../../screenShare/screenShareReceipt.ts";
+import { screenShareUpdateQuitGuard } from "../../screenShare/screenShareUpdateQuit.ts";
 import { ScreenShareWindows } from "../../screenShare/ScreenShareWindows.ts";
 import { ScreenViewerWindows } from "../../screenShare/ScreenViewerWindows.ts";
 import { screenViewing } from "../../screenShare/screenViewing.logic.ts";
 import { viewerMenuShortcuts } from "../../screenShare/screenViewerKeys.logic.ts";
 import {
+  SCREEN_SHARE_CAPTURE_CHANNEL,
+  SCREEN_SHARE_CAPTURE_EVENT,
   SCREEN_SHARE_GET_STATE_CHANNEL,
   SCREEN_SHARE_REMOVE_GRANT_CHANNEL,
   SCREEN_SHARE_SET_ENABLED_CHANNEL,
@@ -76,6 +86,9 @@ import {
 import * as DesktopWindow from "../../window/DesktopWindow.ts";
 import * as DesktopIpc from "../DesktopIpc.ts";
 
+/** How long the quit waits for a control helper to exit, and any rescue after it, before going on. */
+const QUIT_CONTROL_WAIT_MS = 8_000;
+
 export const SCREEN_SHARE_STORE_FILE = "screen-share.bin";
 export const SCREEN_VIEWER_PLACES_FILE = "screen-viewer-windows.json";
 /** The version on which this app last saw control allowed (1519): a hint at a stale switch. */
@@ -87,7 +100,7 @@ export const SCREEN_SHARE_CONTROLLED_REFUSAL =
   "Someone is controlling this Mac's screen from another of your devices right now, so computer use is paused here. It resumes when they stop.";
 
 export const SCREEN_SHARE_VIEWING_REFUSAL =
-  "SpecWithCode is showing another machine's screen on this Mac right now, so computer use is paused here. It resumes when that view is closed.";
+  "Persi is showing another machine's screen on this Mac right now, so computer use is paused here. It resumes when that view is closed.";
 
 const NOT_HERE: ScreenShareLocalState = {
   supported: false,
@@ -262,6 +275,98 @@ export const installScreenShare = Effect.fn("desktop.ipc.installScreenShare")(fu
           : Effect.promise(() => viewerWindows.open(input.environmentId, input.name)),
     }),
   );
+  let captureOwner: {
+    id: number;
+    focus: string;
+    token: string;
+    heartbeat: number;
+    helper: ScreenCaptureKeys;
+  } | null = null;
+  const endCapture = () => {
+    captureOwner?.helper.stop();
+    captureOwner = null;
+  };
+  yield* ipc.handle(
+    DesktopIpc.makeIpcMethod({
+      channel: SCREEN_SHARE_CAPTURE_CHANNEL,
+      payload: Schema.Struct({
+        token: Schema.String,
+        focus: Schema.String,
+        on: Schema.Boolean,
+        heartbeat: Schema.Number,
+      }),
+      result: Schema.Void,
+      // What this process can check, it checks: the caller is the main frame of a live app or
+      // page window (`DesktopIpc.ts` `isAppWindowSender`, before every handler), that window is
+      // a viewer window here, holds the view it names, has its shortcuts set aside (asked for
+      // control, reset on navigation, a crash or close), is focused, and keeps renewing a short
+      // lease. Whether the remote machine granted control and whether the picture has DOM focus
+      // are known only to the viewer's page: its sealed channel ends in the renderer
+      // (`apps/web/src/components/screenShare/screenShareClient.ts`), never here, so those two
+      // rest on a trusted renderer (1519 security review, minor). The native tap's own
+      // frontmost-process, secure-input and lease checks (`CaptureGate.swift`) are the fail-safe.
+      handler: (lease, event) =>
+        Effect.sync(() => {
+          const id = event?.sender.id;
+          if (id === undefined || environment.platform !== "darwin" || !viewerWindows.owns(id))
+            return;
+          const same =
+            captureOwner?.id === id &&
+            captureOwner.token === lease.token &&
+            captureOwner.focus === lease.focus;
+          if (!lease.on) {
+            if (same) endCapture();
+            return;
+          }
+          const contents = Electron.webContents.fromId(id);
+          const win = contents && Electron.BrowserWindow.fromWebContents(contents);
+          const eligible = (heartbeat: number) =>
+            canCaptureKeys(
+              {
+                // A view this window holds, with its shortcuts aside: set only once control was
+                // asked for, and reset on navigation, a crash or the window going away.
+                live: screenViewing.holds(id, lease.token) && viewerMenuShortcuts.keysAway(id),
+                keyWindow: !!win && !win.isDestroyed() && win.isFocused(),
+                pictureFocused: lease.on,
+                heartbeat,
+              },
+              Date.now(),
+            );
+          if (!contents || !win || !eligible(lease.heartbeat)) return;
+          if (same && captureOwner) {
+            captureOwner.heartbeat = lease.heartbeat;
+            return;
+          }
+          endCapture();
+          const deadline = () => {
+            const owner = captureOwner;
+            return owner?.focus === lease.focus && owner.id === id && eligible(owner.heartbeat)
+              ? owner.heartbeat + 1000
+              : null;
+          };
+          const helper = new ScreenCaptureKeys(
+            screenControlHelperPath(environment),
+            deadline,
+            (message) => {
+              if (!contents.isDestroyed())
+                contents.send(SCREEN_SHARE_CAPTURE_EVENT, lease.focus, message);
+              if (message.t === "disarmed" || message.t === "needsAccess")
+                win.removeListener("blur", blurred);
+            },
+          );
+          const blurred = () => helper.stop();
+          win.once("blur", blurred);
+          captureOwner = {
+            id,
+            token: lease.token,
+            focus: lease.focus,
+            heartbeat: lease.heartbeat,
+            helper,
+          };
+        }),
+    }),
+  );
+  yield* Effect.addFinalizer(() => Effect.sync(endCapture));
   yield* ipc.handle(
     DesktopIpc.makeIpcMethod({
       channel: SCREEN_SHARE_KEYS_TO_MACHINE_CHANNEL,
@@ -448,7 +553,12 @@ export const installScreenShare = Effect.fn("desktop.ipc.installScreenShare")(fu
         () => false,
       ),
     prompt: { show: (view) => windows.showPrompt(view), hide: () => windows.hidePrompt() },
-    banner: { show: (view) => windows.showBanner(view), hide: () => windows.hideBanner() },
+    banner: {
+      show: (view) => windows.showBanner(view),
+      hide: () => windows.hideBanner(),
+      ready: () => windows.ready(),
+      whenReady: () => windows.whenReady(),
+    },
     capture,
     changed: () => host.publishStatus(),
     control: controlDeps,
@@ -604,6 +714,25 @@ export const installScreenShare = Effect.fn("desktop.ipc.installScreenShare")(fu
     }),
   );
 
+  // 1519 security review: Electron's updater quits without this shutdown and waits on every
+  // window, and the banner is one only its owner closes. So the install first stops new sessions
+  // and waits for the control helper to be gone; the banner goes down only right before the quit.
+  // A live session is never ended for an update, and a helper whose exit is not confirmed keeps
+  // its banner: either leaves the install for later.
+  const updateQuitGuard = screenShareUpdateQuitGuard({
+    sessions,
+    hideBanner: () => windows.hideBanner(),
+    controlWaitMs: QUIT_CONTROL_WAIT_MS,
+  });
+  const desktopState = yield* DesktopState.DesktopState;
+  yield* Effect.acquireRelease(
+    Ref.update(desktopState.updateQuitGuards, (guards) => [...guards, updateQuitGuard]),
+    () =>
+      Ref.update(desktopState.updateQuitGuards, (guards) =>
+        guards.filter((guard) => guard !== updateQuitGuard),
+      ),
+  );
+
   yield* Effect.acquireRelease(
     Effect.sync(() => {
       readiness.start();
@@ -615,6 +744,13 @@ export const installScreenShare = Effect.fn("desktop.ipc.installScreenShare")(fu
         sessions.shutdown();
         // Long enough for the last word to reach the viewer, never a reason to hang the quit.
         await Promise.race([sessions.idle(), new Promise((resolve) => setTimeout(resolve, 500))]);
+        // The banner stays until a control helper is gone (the quit's `destroyAll` leaves it). A
+        // helper's exit is not waited on for ever: SIGKILL goes after a second, a rescue after an
+        // abnormal exit gets a few seconds, and the quit goes on after that.
+        await Promise.race([
+          sessions.controlGone(),
+          new Promise((resolve) => setTimeout(resolve, QUIT_CONTROL_WAIT_MS)),
+        ]);
         host.stop();
         windows.dispose();
         capture.dispose();

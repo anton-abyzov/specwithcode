@@ -7,6 +7,7 @@ import * as NodePath from "node:path";
 import type { Browser, BrowserContext } from "playwright-core";
 
 import { sandboxDisabled } from "./PreviewBrowserHost.ts";
+import { previewEgressArgs, type PreviewEgressProxy } from "./previewEgressProxy.ts";
 
 // Playwright needs its files on disk. createRequire also resolves it from a Node SEA executable.
 const requirePlaywright = NodeModule.createRequire(import.meta.url);
@@ -24,6 +25,11 @@ interface Options {
   readonly diagnose?: (executable: string, cause: unknown, sandboxOff: boolean) => Promise<unknown>;
   readonly env?: NodeJS.ProcessEnv;
   readonly onContextClose?: (context: BrowserContext) => void;
+  /**
+   * The guard every browser this pool launches connects through. A launch
+   * fails when the guard cannot start, so no browser runs without it.
+   */
+  readonly egressProxy?: PreviewEgressProxy;
   /** How long an idle close waits for the browser to exit before letting new work proceed. */
   readonly idleCloseTimeoutMs?: number;
 }
@@ -62,10 +68,15 @@ export class ServerBrowserContexts {
   private async launchOptions() {
     const executablePath = await this.options.executable();
     const env = this.options.env ?? process.env;
+    const egressPort = await this.options.egressProxy?.port();
     return {
       executablePath,
       env,
-      args: ["--disable-gpu", "--force-device-scale-factor=2"],
+      args: [
+        "--disable-gpu",
+        "--force-device-scale-factor=2",
+        ...(egressPort === undefined ? [] : previewEgressArgs(egressPort)),
+      ],
       headless: true,
       // Only an explicit operator opt-out disables sandboxing. Launch errors never do.
       chromiumSandbox: !sandboxDisabled(env),
@@ -314,5 +325,6 @@ export class ServerBrowserContexts {
     const browser = await this.browser?.catch(() => undefined);
     await browser?.close().catch(constVoid);
     this.contexts.clear();
+    await this.options.egressProxy?.close();
   }
 }

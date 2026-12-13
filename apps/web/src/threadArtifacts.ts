@@ -50,6 +50,8 @@ export interface ThreadLinkArtifact extends ThreadArtifactBase {
   readonly kind: "link";
   readonly url: string;
   readonly host: string;
+  /** True when the message gave the link a label; otherwise `name` is cut from the address. */
+  readonly labelled?: boolean;
 }
 
 /** A page the thread published with `html_render`, kept as an attachment. */
@@ -127,12 +129,14 @@ function linkArtifact(url: string, messageId: string, title?: string): ThreadLin
     if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return null;
     const path = parsed.pathname.replace(/\/+$/, "");
     const tail = path.split("/").filter(Boolean).slice(-2).join("/");
+    const label = title?.trim() ?? "";
     return {
       key: url,
       kind: "link",
       url,
       host: parsed.hostname.replace(/^www\./, ""),
-      name: title?.trim() || (tail.length > 0 ? tail : parsed.hostname),
+      name: label || (tail.length > 0 ? tail : parsed.hostname),
+      labelled: label.length > 0,
       messageId,
     };
   } catch {

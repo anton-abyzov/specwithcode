@@ -16,6 +16,7 @@ import {
   EnvironmentId,
 } from "@specweave-studio/contracts";
 import { parseFleetOrigin } from "./fleet/fleetOrigin.ts";
+import { deleteFleetMachineProfile } from "./fleet/fleetMachineProfiles.ts";
 import { loadOrCreateFleetProofKey, tokenProofThumbprint } from "./fleet/fleetProofKey.ts";
 import {
   type FleetLink,
@@ -104,7 +105,7 @@ export class FleetJoinError extends Error {
           "wrong-coordinator":
             "This line was made for a different main machine, so it no longer works. On that machine choose Join one of your machines again, paste this machine's environment ID (Settings > Machines) as the main machine environment ID, and add the new line here.",
           "coordinator-unknown":
-            "Start SpecWithCode on this machine first: adding this machine needs its environment ID.",
+            "Start Persi on this machine first: adding this machine needs its environment ID.",
           "own-machine":
             "This line came from this machine, so there is nothing to add here. On the machine you want to add, choose Join one of your machines in Settings > Machines, then paste its line here.",
         }[kind],
@@ -271,7 +272,7 @@ export interface FleetAddResult {
   readonly change: "added" | "updated";
   /** The machine was configured before at another address. */
   readonly previousUrl?: string;
-  /** The machine's SpecWithCode Connect address, when the invitation carried one. */
+  /** The machine's Persi Connect address, when the invitation carried one. */
   readonly connectUrl?: string;
   /**
    * The management session a v2 line was redeemed for on that machine, so a
@@ -537,6 +538,7 @@ async function redeemFleetInvitation(input: {
 /** Removes a configured machine by id or label. Workers allowed there stay until revoked there. */
 export async function removeFleetMachine(input: {
   readonly baseDir: string;
+  readonly stateDir?: string | undefined;
   readonly machine: string;
 }): Promise<{ readonly id: string; readonly label: string; readonly environmentId: string }> {
   const source = await readFleetConfigSource(input.baseDir);
@@ -555,6 +557,16 @@ export async function removeFleetMachine(input: {
     ...document,
     machines: document.machines.filter((machine) => machine !== found),
   });
+  const profileDirs = new Set<string>([
+    join(input.baseDir, "userdata"),
+    join(input.baseDir, "dev"),
+    ...(input.stateDir ? [input.stateDir] : []),
+  ]);
+  await Promise.all(
+    [...profileDirs].map((dir) =>
+      deleteFleetMachineProfile(dir, String(found.environmentId)).catch(() => undefined),
+    ),
+  );
   return {
     id: String(found.id),
     label: String(found.label),
@@ -611,6 +623,7 @@ export async function revokeManagementToken(
  */
 export async function removeFleetMachineEverywhere(input: {
   readonly baseDir: string;
+  readonly stateDir?: string | undefined;
   readonly machine: string;
   readonly fetcher: FleetLink | FleetFetch;
   readonly revokeWorkerAccess: (target: FleetTarget) => Promise<FleetRemoteRevoke>;
@@ -629,7 +642,11 @@ export async function removeFleetMachineEverywhere(input: {
   // Before the management token goes: it is what reaches the phone links there.
   await input.unlinkPhones?.(target).catch(() => undefined);
   const management = await revokeManagementToken(input.fetcher, target);
-  const removed = await removeFleetMachine({ baseDir: input.baseDir, machine: target.id });
+  const removed = await removeFleetMachine({
+    baseDir: input.baseDir,
+    ...(input.stateDir === undefined ? {} : { stateDir: input.stateDir }),
+    machine: target.id,
+  });
   return {
     ...removed,
     managementToken: management.result,

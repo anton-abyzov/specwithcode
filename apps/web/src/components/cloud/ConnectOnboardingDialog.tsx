@@ -66,7 +66,7 @@ type OnboardingStep = "publish" | "devices";
 
 /** Said in the wizard and its toast once a sign-in turned Connect on by itself. */
 const TURNED_ON_NOTICE =
-  "This machine is now reachable from your other devices on this account. Turn it off here or any time in Settings > Machines > SpecWithCode Connect.";
+  "This machine is now reachable from your other devices on this account. Turn it off here or any time in Settings > Machines > Persi Connect.";
 
 function phoneCardPending(): boolean {
   try {
@@ -173,7 +173,7 @@ function ConfiguredConnectOnboardingDialog() {
       setPublishAgentActivity(true);
       toastManager.add({
         type: "success",
-        title: "SpecWithCode Connect is on",
+        title: "Persi Connect is on",
         description: TURNED_ON_NOTICE,
       });
     },
@@ -336,16 +336,16 @@ function ConfiguredConnectOnboardingDialog() {
       exposeEnvironment || publishAgentActivity
         ? {
             type: "success",
-            title: "SpecWithCode Connect enabled",
+            title: "Persi Connect enabled",
             description: exposeEnvironment
-              ? "This environment is available to your other devices through SpecWithCode Connect."
+              ? "This environment is available to your other devices through Persi Connect."
               : "This environment publishes agent activity to your mobile clients.",
           }
         : {
             type: "success",
-            title: "SpecWithCode Connect turned off",
+            title: "Persi Connect turned off",
             description:
-              "This machine is no longer reachable through SpecWithCode Connect. Turn it on in Settings > Machines > SpecWithCode Connect.",
+              "This machine is no longer reachable through Persi Connect. Turn it on in Settings > Machines > Persi Connect.",
           },
     );
     setStep("devices");
@@ -362,7 +362,7 @@ function ConfiguredConnectOnboardingDialog() {
     >
       <WizardPopup>
         <WizardHeader
-          title="Set up SpecWithCode Connect"
+          title="Set up Persi Connect"
           description={
             <>
               Mesh your devices together — publish this environment and connect the rest, all in one
@@ -499,7 +499,7 @@ function PublishStep({
       <div className="rounded-lg border">
         <OnboardingToggleRow
           title="Publish this environment"
-          description="Make this environment available to your other devices through SpecWithCode Connect."
+          description="Make this environment available to your other devices through Persi Connect."
           checked={exposeEnvironment}
           disabled={disabled}
           onCheckedChange={onExposeEnvironmentChange}

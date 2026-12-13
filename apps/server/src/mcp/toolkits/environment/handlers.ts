@@ -74,18 +74,20 @@ const callerRepositories = Effect.gen(function* () {
     Effect.map(Option.getOrNull),
     Effect.orElseSucceed(() => null),
   );
-  if (project === null) return null;
+  // A project with no folder has no repositories to list.
+  if (project === null || project.workspaceRoot === null) return null;
+  const projectFolder = project.workspaceRoot;
   const discovery = yield* Effect.promise(() =>
     discoverProjectRepositories({
       projectId: project.id,
-      workspaceRoot: project.workspaceRoot,
+      workspaceRoot: projectFolder,
       saved: project.workspaceSettings?.environment?.repositories,
     }),
   );
   const found = availableRepositories(discovery);
   if (found.length === 0) return null;
   return {
-    projectFolder: project.workspaceRoot,
+    projectFolder,
     found: found.map(({ name, relativePath, origin, branch }) => ({
       name,
       relativePath,

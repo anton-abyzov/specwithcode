@@ -3,7 +3,7 @@ import { parseRoutedMessage, routedMessageText } from "./routedMessage.ts";
 
 describe("routed messages", () => {
   const origin = {
-    assistantTitle: "Percy",
+    assistantTitle: "Persi",
     threadId: "project-coordinator:aide",
     messageId: "m:1",
   };
@@ -26,9 +26,9 @@ describe("routed messages", () => {
 
   it("cannot be broken by quotes in the assistant's name", () => {
     const parsed = parseRoutedMessage(
-      routedMessageText({ ...origin, assistantTitle: 'My "Percy"' }, "w"),
+      routedMessageText({ ...origin, assistantTitle: 'My "Persi"' }, "w"),
     );
-    expect(parsed?.assistantTitle).toBe("My 'Percy'");
+    expect(parsed?.assistantTitle).toBe("My 'Persi'");
   });
 
   it("ignores text without the header, including a user quoting it mid-message", () => {

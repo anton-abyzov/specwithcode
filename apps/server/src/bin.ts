@@ -65,6 +65,12 @@ if (
     // the CLI without one. Never for the fast paths, whose stdin is a pipe.
     const { attachConsoleStdin } = await import("./cli/consoleStdin.ts");
     attachConsoleStdin();
+    // The login shell's PATH read runs beside the CLI graph load instead of after it.
+    const { startLoginShellPathPrefetch, startsServer } =
+      await import("./loginShellPathPrefetch.ts");
+    if (startsServer(process.argv.slice(2))) {
+      startLoginShellPathPrefetch(process.env, process.platform);
+    }
     const { runCli } = await import("./binCli.ts");
     runCli();
   }

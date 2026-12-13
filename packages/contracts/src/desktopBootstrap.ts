@@ -38,3 +38,9 @@ export type DesktopBackendBootstrap = typeof DesktopBackendBootstrap.Type;
     away, so a backend that sees a fresh marker at shutdown keeps its managed
     tunnel. */
 export const DESKTOP_UPDATE_RESTART_MARKER_FILE = "desktop-update-restart";
+
+/** Written by a backend to `<studioHome>/runtime` while it blocks its own
+    event loop on purpose (a heap snapshot write), and removed afterwards. It
+    holds the backend's pid. The desktop app does not count a backend as
+    unresponsive while a recent marker with its pid is there. */
+export const SERVER_HOLD_MARKER_FILE = "server-hold";

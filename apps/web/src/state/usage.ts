@@ -15,13 +15,20 @@ import {
   type UsageSummary,
   type UsageSummaryInput,
 } from "@specweave-studio/contracts";
-import { needsCursorKeychainAccess, refreshUsage } from "@specweave-studio/client-runtime/state/usage";
+import {
+  needsCursorKeychainAccess,
+  refreshUsage,
+} from "@specweave-studio/client-runtime/state/usage";
 import { resolveUsageAccess } from "@specweave-studio/client-runtime/state/usage-access";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useCallback, useMemo } from "react";
 
-import { mergeUsage, type EnvironmentUsage, type MergedUsage } from "@specweave-studio/shared/usageMerge";
+import {
+  mergeUsage,
+  type EnvironmentUsage,
+  type MergedUsage,
+} from "@specweave-studio/shared/usageMerge";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { environmentPresentations } from "./presentation";
 import { serverEnvironment } from "./server";

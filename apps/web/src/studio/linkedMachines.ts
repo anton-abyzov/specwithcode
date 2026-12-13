@@ -3,7 +3,7 @@
  * should connect to. A copy handed off to a worker lists the machine it came
  * from, which runs its coordinator. The fleet pairs machines only from the
  * primary over Tailscale, so a worker's app has no route back to that machine
- * until it saves one; with SpecWithCode Connect signed in, the account's
+ * until it saves one; with Persi Connect signed in, the account's
  * machine list offers it.
  *
  * @module linkedMachines

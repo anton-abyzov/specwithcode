@@ -41,7 +41,7 @@ class TeamRulesTest {
                 TeamRulesInfo.Row("Approved providers", "claudeAgent, codex"),
                 TeamRulesInfo.Row("Approved models", "None"),
                 TeamRulesInfo.Row("Provider launch", "Set by the rules"),
-                TeamRulesInfo.Row("SpecWithCode Connect", "Off"),
+                TeamRulesInfo.Row("Persi Connect", "Off"),
                 TeamRulesInfo.Row("Other machines", "Same rules only"),
                 TeamRulesInfo.Row("Agent use of Chrome", "Off"),
             ),

@@ -40,10 +40,6 @@ describe("personWaitThreads", () => {
     ];
     expect([...personWaitThreads(rows)]).toEqual([]);
   });
-
-  it("needs a request: a run alone is work", () => {
-    expect([...personWaitThreads([row("run", "t1"), row("session", "t1")])]).toEqual([]);
-  });
 });
 
 describe("summarizeBlockers", () => {

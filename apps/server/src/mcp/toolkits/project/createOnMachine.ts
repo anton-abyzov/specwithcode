@@ -11,6 +11,7 @@ import {
   OrchestratorMcpFailure,
   type OrchestratorMcpMachineRef,
   Project,
+  ProjectStruct,
   ProjectCreateToolResultFields,
 } from "@specweave-studio/contracts";
 import * as Effect from "effect/Effect";
@@ -27,7 +28,7 @@ import { ProjectCreateSpecweaveResult } from "./tools.ts";
 const CREATE_TIMEOUT_MS = 3 * 60 * 1_000;
 
 const CreatedThere = Schema.Struct({
-  ...Project.fields,
+  ...ProjectStruct.fields,
   ...ProjectCreateToolResultFields,
   ...ProjectCreateSpecweaveResult,
 });
@@ -41,14 +42,22 @@ const SupportsCreateSpecweave = Schema.Struct({
   features: Schema.Struct({ projectCreateSpecweave: Schema.Literal(true) }),
 });
 const decodeSpecweaveSupport = Schema.decodeUnknownOption(SupportsCreateSpecweave);
+const SupportsCreateNoFolder = Schema.Struct({
+  features: Schema.Struct({ projectCreateNoFolder: Schema.Literal(true) }),
+});
+const decodeNoFolderSupport = Schema.decodeUnknownOption(SupportsCreateNoFolder);
+
+/** A machine on a Persi from before `noFolder` would make a folder instead. */
+export const olderMachineNoFolderMessage = (label: string) =>
+  `${label} runs an older Persi that cannot create a project with no folder; it would make a folder and a Git repository instead. Update Persi on ${label}, or create the project there with a folder.`;
 
 /** Publishing uses that machine's own GitHub sign-in, which a work grant does not cover. */
 export const GRANT_GITHUB_MESSAGE =
   "Publishing to GitHub uses this machine's own GitHub sign-in, so only its user does it. Create the project without github, then ask the user on this machine to publish it.";
 
-/** The words for a machine whose SpecWithCode predates these options. */
+/** The words for a machine whose Persi predates these options. */
 export const olderMachineMessage = (label: string) =>
-  `${label} runs an older SpecWithCode that cannot create a project with a machine or parent folder. Update SpecWithCode on ${label}, then try again.`;
+  `${label} runs an older Persi that cannot create a project with a machine or parent folder. Update Persi on ${label}, then try again.`;
 
 /** What a press on the Board does, said wherever SpecWeave was left out (1396 AC-17). */
 const BOARD_PRESS =
@@ -57,9 +66,9 @@ const BOARD_PRESS =
 /** The result's word when SpecWeave was set up. */
 export const SPECWEAVE_SET_UP_NOTE = "SpecWeave set up.";
 
-/** A machine on a SpecWithCode from before `specweave`: the project is made without it. */
+/** A machine on a Persi from before `specweave`: the project is made without it. */
 export const olderMachineSpecweaveNote = (label: string) =>
-  `SpecWeave not set up: ${label} runs an older SpecWithCode that cannot set it up when it creates a project. Update SpecWithCode on ${label}; then the user can press Set up SpecWeave on the project's Board tab there.`;
+  `SpecWeave not set up: ${label} runs an older Persi that cannot set it up when it creates a project. Update Persi on ${label}; then the user can press Set up SpecWeave on the project's Board tab there.`;
 
 /**
  * What studio_project_create says about SpecWeave: "SpecWeave set up." or why
@@ -143,6 +152,11 @@ export const createProjectOnMachine = Effect.fn("mcp.createProjectOnMachine")(fu
       code: "machine_unsupported",
       message: olderMachineMessage(machine.label),
     });
+  if (input.arguments.noFolder === true && Option.isNone(decodeNoFolderSupport(capabilities)))
+    return yield* new OrchestratorMcpFailure({
+      code: "machine_unsupported",
+      message: olderMachineNoFolderMessage(machine.label),
+    });
   // One that predates `specweave` makes the project without it, and the result says so.
   const knowsSpecweave = Option.isSome(decodeSpecweaveSupport(capabilities));
   const { specweave: _specweave, ...withoutSpecweave } = input.arguments;
@@ -175,6 +189,7 @@ export const createProjectOnMachine = Effect.fn("mcp.createProjectOnMachine")(fu
   // Only where that machine would have set it up: a code project from a title, not declined.
   const wantedThere =
     input.arguments.kind !== "personal" &&
+    input.arguments.noFolder !== true &&
     input.arguments.specweave !== false &&
     input.arguments.workspaceRoot === undefined;
   // A folder used as it is gets none from a current machine either.

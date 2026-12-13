@@ -193,10 +193,7 @@ describe("a built-in track saved by an effort change", () => {
   it("reviews in the built-in order with only the changed reviewer's level different", () => {
     const providers = [claude, codex, copilot, muse];
     const { saved } = saveEffort("review", providers, "Gemini 4 Neon", "xhigh");
-    expect(saved.map((entry) => entry.model)).toEqual([
-      "gemini-4-neon",
-      "gpt-6.2-sol",
-    ]);
+    expect(saved.map((entry) => entry.model)).toEqual(["gemini-4-neon", "gpt-6.2-sol"]);
     const chain = (reviewers: ReadonlyArray<ModelSelection>) =>
       reviewerChain({ providers, reviewers, tier: "regular", trackOnly: true });
     const builtIn = chain([]);
@@ -235,5 +232,19 @@ describe("a built-in track saved by an effort change", () => {
       [codex],
     ).routine;
     expect(slugs(routine)).toEqual(["codex/gpt-6.1-sol"]);
+  });
+});
+
+describe("a built-in track saved by a new first source (1709)", () => {
+  it("moves only that row to the new source and keeps the others as built-in", () => {
+    const rows = describeTrack({ track: "daily", saved: [], providers: [claude, codex], nowMs });
+    const at = rows.findIndex((row) => row.selection !== null);
+    const moved = { instanceId: ProviderInstanceId.make("copilot"), model: "copilot-slug" };
+    const saved = savedBuiltInTrack({ rows, at, selection: moved, replaceSource: true });
+    const plain = savedBuiltInTrack({ rows, at, selection: rows[at]!.selection! });
+    expect(saved[at]).toEqual(moved);
+    expect(slugs(saved.filter((_, index) => index !== at))).toEqual(
+      slugs(plain.filter((_, index) => index !== at)),
+    );
   });
 });

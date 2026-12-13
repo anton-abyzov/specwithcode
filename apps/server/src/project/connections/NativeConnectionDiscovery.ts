@@ -47,7 +47,7 @@ export class NativeConnectionPaths extends Context.Service<
     readonly claudeSettings: string;
     /** Other AI tools' user files. */
     readonly otherTools: ReadonlyArray<OtherToolFile>;
-    /** SpecWithCode's state folder: turned-off entries and change backups. Absent, edits keep no backup. */
+    /** Persi's state folder: turned-off entries and change backups. Absent, edits keep no backup. */
     readonly stateDir?: string;
     /** Shown as `~` in change previews. */
     readonly home?: string;
@@ -482,7 +482,7 @@ const make = Effect.gen(function* () {
       const userCodex = add(codex.mcp_servers, "codex", "codex-user", "user", {}, codex);
       const claude = yield* file(paths.claudeFile, "claude-user", "claude", "user");
       add(claude.mcpServers, "claude", "claude-user", "user");
-      // Entries SpecWithCode turned off in tools without an off switch.
+      // Entries Persi turned off in tools without an off switch.
       const parked =
         paths.stateDir === undefined
           ? []

@@ -32,7 +32,7 @@ import { SettingsRow } from "./settingsLayout";
 interface AcpSessionProject {
   readonly id: ProjectId;
   readonly title: string;
-  readonly workspaceRoot: string;
+  readonly workspaceRoot: string | null;
 }
 
 function reportFailure(title: string, result: AtomCommandResult<unknown, unknown>) {
@@ -308,7 +308,7 @@ export function AcpSessionManagementSection(props: {
     <div className="grid gap-3">
       <SettingsRow
         title="Native sessions"
-        description="Resume agent-owned conversations as SpecWithCode threads."
+        description="Resume agent-owned conversations as Persi threads."
         status={
           canList && props.projects.length === 0
             ? "Add a project before importing sessions."

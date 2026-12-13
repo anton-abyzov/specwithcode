@@ -1,6 +1,13 @@
 {
-  "name": "SpecWithCode",
-  "tile": { "top": "#6E7DFF", "bottom": "#4A58E8" },
-  "darkTile": { "top": "#2A2F5C", "bottom": "#14172E" },
-  "smallMarkMaxPx": 32
+  "name": "Persi",
+  "tile": {
+    "top": "#6E7DFF",
+    "bottom": "#4A58E8"
+  },
+  "darkTile": {
+    "top": "#2A2F5C",
+    "bottom": "#14172E"
+  },
+  "smallMarkMaxPx": 32,
+  "generatorLock": "the production icons come from the Persi E-rise icon kit (increment 1751) and the dev and nightly kits from scripts/brand/persi-channel-icons.py (increment 1799), not from these earlier masters, and regenerating would draw the old mark over them. Change production icons by copying a new kit drop (see assets/README.md), then run the channel script. Remove generatorLock only after the generators draw the Persi masters."
 }

@@ -79,20 +79,6 @@ const click = (element: Element | null) =>
   act(() => (element as HTMLElement).dispatchEvent(new MouseEvent("click", { bubbles: true })));
 
 describe("DesignGalleryView", () => {
-  it("shows cards with owner and edited time, newest first", () => {
-    localStorage.setItem("design.gallery.grouping", JSON.stringify("recent"));
-    render();
-    expect(cards()).toEqual(["Moodboard", "Pricing page"]);
-    const owners = [...container.querySelectorAll('[data-testid="design-owner"]')].map(
-      (node) => node.textContent,
-    );
-    expect(owners).toEqual(["Playground", "Web app"]);
-    expect(container.querySelector('[data-testid="design-edited"]')?.textContent).toBe(
-      "Edited 1 min ago",
-    );
-    expect(container.innerHTML).not.toMatch(/lucide-lock/);
-  });
-
   it("scopes by owner chip and filters from a card's owner badge", () => {
     render();
     const chips = [...container.querySelectorAll('[data-testid="design-scope"]')].map((node) =>
@@ -160,13 +146,6 @@ describe("DesignGalleryView", () => {
     expect(cards()).toEqual(["Pricing page"]);
   });
 
-  it("folds the creation tiles into one row once the scope has designs", () => {
-    render();
-    expect(container.querySelector("#design-make-new")).toBeNull();
-    render({ designs: [] });
-    expect(container.querySelector("#design-make-new")).not.toBeNull();
-  });
-
   it("offers only the kinds that work", () => {
     const props = render();
     const kinds = [...container.querySelectorAll('[data-testid="design-create"]')].map(
@@ -201,13 +180,6 @@ describe("DesignGalleryView", () => {
     expect(props.onOpen).toHaveBeenCalledWith(designs[0]);
     click(container.querySelector('[aria-label="List view"]'));
     expect(container.querySelectorAll('[data-testid="design-row"]')).toHaveLength(2);
-  });
-
-  it("says what to do when there is nothing", () => {
-    render({ designs: [] });
-    expect(container.querySelector('[data-testid="design-empty"]')?.textContent).toMatch(
-      /No designs yet/,
-    );
   });
 });
 
@@ -344,7 +316,7 @@ describe("DesignThumbnail", () => {
     expect(container.querySelector('[data-testid="design-problem"]')).toBeNull();
   });
 
-  it("offers a way back to the project and describes the scoped design tile", () => {
+  it("offers a way back to the project", () => {
     const onOpenProjectPage = vi.fn();
     render({
       designs: [],
@@ -354,29 +326,5 @@ describe("DesignThumbnail", () => {
     });
     click(container.querySelector('[data-testid="design-open-project"]'));
     expect(onOpenProjectPage).toHaveBeenCalledWith("key-web");
-    expect(
-      container.querySelector('[data-testid="design-create"][data-kind="design"]')?.textContent,
-    ).toContain("A blank canvas saved in Web app");
-  });
-
-  it("says a finished move in the page, with its action and Dismiss", () => {
-    const onAction = vi.fn();
-    const onDismiss = vi.fn();
-    render({
-      notice: {
-        title: "Moved to Web app",
-        description: "Its files are now in the project's .specweave/design folder.",
-        actionLabel: "Open",
-        onAction,
-        onDismiss,
-      },
-    });
-    const notice = container.querySelector('[data-testid="design-notice"]');
-    expect(notice?.textContent).toContain("Moved to Web app");
-    const [open, dismiss] = [...notice!.querySelectorAll("button")];
-    click(open!);
-    click(dismiss!);
-    expect(onAction).toHaveBeenCalled();
-    expect(onDismiss).toHaveBeenCalled();
   });
 });

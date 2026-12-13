@@ -681,16 +681,28 @@ const resolveFileManagerRevealLaunch = Effect.fn("resolveFileManagerRevealLaunch
   return { editor: "file-manager", target, command, args: [path.dirname(target)] };
 });
 
-const launchAndUnref = Effect.fn("externalLauncher.launchAndUnref")(function* (
+const launchProcess = Effect.fn("externalLauncher.launchProcess")(function* (
   launch: ProcessLaunch,
   onError: (cause: unknown) => ExternalLauncherError,
+  waitForOpen = false,
 ): Effect.fn.Return<void, ExternalLauncherError, ChildProcessSpawner.ChildProcessSpawner> {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const command = ChildProcess.make(launch.command, launch.args, launch.options);
 
   yield* spawner.spawn(command).pipe(
     Effect.tap((handle) => Effect.sync(() => recordUserOpenedApp(Number(handle.pid)))),
-    Effect.flatMap((handle) => handle.unref),
+    // macOS open returns after Launch Services accepts or rejects the request.
+    // Editors themselves can stay running for hours and must remain detached.
+    Effect.flatMap((handle) =>
+      waitForOpen
+        ? handle.exitCode.pipe(
+            Effect.timeout("15 seconds"),
+            Effect.flatMap((code) =>
+              code === 0 ? Effect.void : Effect.fail({ _tag: "OpenExitError" as const, code }),
+            ),
+          )
+        : Effect.asVoid(handle.unref),
+    ),
     Effect.asVoid,
     Effect.scoped,
     Effect.mapError(onError),
@@ -701,7 +713,7 @@ const launchBrowser = Effect.fn("externalLauncher.launchBrowser")(function* (
   target: string,
 ): Effect.fn.Return<void, ExternalLauncherError, ChildProcessSpawner.ChildProcessSpawner> {
   const launch = yield* resolveBrowserLaunch(target);
-  return yield* launchAndUnref(
+  return yield* launchProcess(
     launch,
     (cause) =>
       new ExternalLauncherBrowserSpawnError({
@@ -729,12 +741,13 @@ const launchEditorProcess = Effect.fn("externalLauncher.launchEditorProcess")(fu
   }
 
   const spawnCommand = yield* resolveSpawnCommand(launch.command, launch.args, { env });
-  yield* launchAndUnref(
+  const waitForOpen = launch.editor === "file-manager" && launch.command === "open";
+  yield* launchProcess(
     {
       command: spawnCommand.command,
       args: spawnCommand.args,
       options: {
-        detached: true,
+        detached: !waitForOpen,
         shell: spawnCommand.shell,
         stdin: "ignore",
         stdout: "ignore",
@@ -749,6 +762,7 @@ const launchEditorProcess = Effect.fn("externalLauncher.launchEditorProcess")(fu
         args: spawnCommand.args,
         cause,
       }),
+    waitForOpen,
   );
 });
 

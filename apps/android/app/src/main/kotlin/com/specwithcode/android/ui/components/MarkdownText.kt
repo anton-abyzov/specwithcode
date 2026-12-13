@@ -73,12 +73,12 @@ const val COLLAPSE_THRESHOLD = 1_200
  * Where taps on links go. Web, mail and phone links open in the system; everything else needs a
  * handler here, or it stays plain text. Nothing in a reply can reach the app's pairing links.
  *
- * @param onOpenThread A `studio://thread/...` link, as written.
+ * @param onOpenThread A `studio://thread/...` link, as written, with the label the reader tapped.
  * @param onOpenFile An absolute path on the conversation's machine a reply links to. Null leaves
  *   such links as text, never handing the path to the system.
  */
 class MarkdownLinks(
-    val onOpenThread: ((String) -> Unit)? = null,
+    val onOpenThread: ((url: String, label: String?) -> Unit)? = null,
     val onOpenFile: ((String) -> Unit)? = null,
 ) {
     companion object {
@@ -230,7 +230,7 @@ fun CodeBlock(code: String, modifier: Modifier = Modifier, language: String? = n
 
 /**
  * Inline Markdown as styled text. Web, mail and phone links open in the system; thread links and
- * host files go to [links]; any other target, including the app's own `studio://`, `studio-dev://`
+ * host files (linked, or a backticked absolute path) go to [links]; any other target, including the app's own `studio://`, `studio-dev://`
  * and `specwithcode://` links, renders as plain text.
  */
 fun inlineString(text: String, colors: WeaveColors, links: MarkdownLinks = MarkdownLinks.None): AnnotatedString = buildAnnotatedString {
@@ -244,10 +244,18 @@ fun inlineString(text: String, colors: WeaveColors, links: MarkdownLinks = Markd
         )
         val url = span.url
         val annotation = when {
+            // A backticked absolute path to a viewable file is tappable too.
+            url == null && span.code -> links.onOpenFile?.let { open ->
+                HostFileLink.hostPath(span.text, decode = false)?.let { path -> LinkAnnotation.Clickable(path, linkStyle) { open(path) } }
+            }
             url == null -> null
             isSafeLink(url) -> LinkAnnotation.Url(url, linkStyle)
             else -> when (val target = linkTarget(url)) {
-                is LinkTarget.Thread -> links.onOpenThread?.let { open -> LinkAnnotation.Clickable(url, linkStyle) { open(target.url) } }
+                is LinkTarget.Thread -> links.onOpenThread?.let { open ->
+                    // The tapped link's own label is the last resort for a stale ID.
+                    val label = span.text.trim().takeIf { it.isNotEmpty() && it != url }
+                    LinkAnnotation.Clickable(url, linkStyle) { open(target.url, label) }
+                }
                 is LinkTarget.File -> links.onOpenFile?.let { open -> LinkAnnotation.Clickable(url, linkStyle) { open(target.path) } }
                 null -> null
             }

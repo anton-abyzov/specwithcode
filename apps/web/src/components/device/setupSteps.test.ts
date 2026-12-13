@@ -46,69 +46,6 @@ describe("device setup steps", () => {
     }
   });
 
-  it("matches the accepted table of titles and actions", () => {
-    const row = (code: DevicePlatformSetupCode, extra: Partial<Availability> = {}) => {
-      const platform = platformOf(code);
-      const step = localPlatformSetup(
-        stateOf(host("local", [{ platform, available: false, code, ...extra }])),
-        platform,
-      ).step!;
-      return [
-        step.title,
-        step.path ?? null,
-        step.actions.map((action) =>
-          action.kind === "open" ? `${action.label} -> ${action.target}` : action.kind,
-        ),
-      ];
-    };
-    expect(row("not_mac")).toEqual(["iOS Simulator needs a Mac", null, ["add-host"]]);
-    expect(row("xcode_missing")).toEqual([
-      "Install Xcode",
-      null,
-      ["Open App Store -> xcode_app_store"],
-    ]);
-    expect(row("xcode_not_selected")).toEqual([
-      "Point the developer tools at Xcode",
-      null,
-      ["copy"],
-    ]);
-    expect(row("xcode_setup_unfinished")).toEqual([
-      "Open Xcode once",
-      null,
-      ["Open Xcode -> xcode"],
-    ]);
-    expect(row("ios_runtime_missing")).toEqual([
-      "Add an iOS Simulator",
-      "Xcode > Settings > Components > iOS > Get",
-      ["Open Xcode -> xcode"],
-    ]);
-    expect(row("ios_simulator_missing")).toEqual([
-      "Create a simulator",
-      "Xcode > Window > Devices and Simulators > Simulators > +",
-      ["Open Xcode -> xcode"],
-    ]);
-    expect(row("android_studio_missing")).toEqual([
-      "Install Android Studio",
-      null,
-      ["Get Android Studio -> android_studio_download"],
-    ]);
-    expect(row("android_sdk_missing", { androidStudioFound: true })).toEqual([
-      "Tell SpecWithCode where the Android SDK is",
-      null,
-      ["sdk-folder"],
-    ]);
-    expect(row("android_tools_missing")).toEqual([
-      "Add the missing SDK tools",
-      "Android Studio > Settings > Languages & Frameworks > Android SDK > SDK Tools",
-      ["Open Android Studio -> android_studio", "sdk-folder"],
-    ]);
-    expect(row("android_avd_missing")).toEqual([
-      "Create a virtual device",
-      "Android Studio > More Actions > Virtual Device Manager > +",
-      ["Open Android Studio -> android_studio"],
-    ]);
-  });
-
   it("only opens targets on the fixed list", () => {
     for (const code of DEVICE_PLATFORM_SETUP_CODES) {
       const platform = platformOf(code);

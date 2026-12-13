@@ -74,12 +74,12 @@ const Responses = Schema.Struct({
 });
 
 /**
- * Forms belong to SpecWithCode whatever the provider: a `.form.json` file in the
+ * Forms belong to Persi whatever the provider: a `.form.json` file in the
  * project that opens in the app's form editor, with its answers in a Sheet.
  */
 const FormWriteTool = Tool.make(FORM_WRITE_TOOL_NAME, {
   description:
-    "Create or update a Form: questions saved in this project as .specweave/artifacts/<name>.form.json that open in SpecWithCode's form editor, where people fill it in. Each answer is added as a row of the form's responses Sheet (<name>-responses.sheet.json, made with the form): the time first, then one column per question, headed by its title. Read answers with sheet_read on that Sheet. Use it for surveys, intake checklists, feedback and sign-up forms. Question types match Google Forms: short, paragraph, choice, checkboxes, dropdown, scale, date, time, plus section and text for layout. Writing an existing name replaces the form and keeps its responses Sheet; keep question ids and titles stable so answers stay in their columns. Pass expectedRevision from the last read or write so a person's edits are never overwritten. Link the returned file in your reply.",
+    "Create or update a Form: questions saved in this project as .specweave/artifacts/<name>.form.json that open in Persi's form editor, where people fill it in. Each answer is added as a row of the form's responses Sheet (<name>-responses.sheet.json, made with the form): the time first, then one column per question, headed by its title. Read answers with sheet_read on that Sheet. Use it for surveys, intake checklists, feedback and sign-up forms. Question types match Google Forms: short, paragraph, choice, checkboxes, dropdown, scale, date, time, plus section and text for layout. Writing an existing name replaces the form and keeps its responses Sheet; keep question ids and titles stable so answers stay in their columns. Pass expectedRevision from the last read or write so a person's edits are never overwritten. Link the returned file in your reply.",
   parameters: Schema.Struct({
     form: Form,
     name: Schema.optional(

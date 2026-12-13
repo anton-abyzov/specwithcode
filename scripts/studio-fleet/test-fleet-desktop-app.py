@@ -48,12 +48,15 @@ REQUIREMENT = re.search(r"^RELEASE_REQUIREMENT='(.*)'$", SCRIPT.read_text(), re.
 NEWER = '1.0.42'
 REPO = 'anton-abyzov/specwithcode'
 
-# A call of a stub $FAKE/hold names waits until the test removes the file, and notes its pid in $FAKE/held first: the
-# test then holds the run in that command (test-fleet-desktop-app-stops.py signals it there).
+# A call of a stub $FAKE/hold names waits until the test removes the file, and notes its pid and the hold's generation
+# ($FAKE/hold.generation) in $FAKE/held first: the test then holds the run in that command
+# (test-fleet-desktop-app-stops.py signals it there). A call that found an earlier hold goes on once a new one is set,
+# and the test, waiting for a call under the new one, never takes it for that.
 HOLD = r'''
 if [ -f "$FAKE/hold" ] && grep -qxF "$(basename "$0")" "$FAKE/hold"; then
-  echo "$$" >> "$FAKE/held"
-  while [ -f "$FAKE/hold" ]; do sleep 0.01; done
+  generation="$(cat "$FAKE/hold.generation" 2> /dev/null)"
+  echo "$$ $generation" >> "$FAKE/held"
+  while [ -f "$FAKE/hold" ] && [ "$(cat "$FAKE/hold.generation" 2> /dev/null)" = "$generation" ]; do sleep 0.01; done
 fi
 '''
 
@@ -66,11 +69,12 @@ printf '%s\n' "${@: -1}" >> "$FAKE/curl.log"
 [ ! -e "$FAKE/curl.fail" ] || exit 22
 cp "$FAKE/served.zip" "$out"
 ''',
+    # PlistBuddy -c 'Print :KEY' PLIST: the string under KEY.
     'PlistBuddy': r'''
-plist="${@: -1}"
-version="$(sed -n '/<key>CFBundleShortVersionString<\/key>/{n;s/.*<string>\(.*\)<\/string>.*/\1/p;}' "$plist" 2> /dev/null)"
-[ -n "$version" ] || { echo 'Print: Entry, ":CFBundleShortVersionString", Does Not Exist' >&2; exit 1; }
-printf '%s\n' "$version"
+plist="${@: -1}"; key="${2#Print :}"
+value="$(sed -n "/<key>$key<\/key>/{n;s/.*<string>\(.*\)<\/string>.*/\1/p;}" "$plist" 2> /dev/null)"
+[ -n "$value" ] || { echo "Print: Entry, \":$key\", Does Not Exist" >&2; exit 1; }
+printf '%s\n' "$value"
 ''',
     # A fake bundle says how it is signed in Contents/_fake; a path listed in $FAKE/codesign-fails fails.
     'codesign': r'''
@@ -139,14 +143,16 @@ echo "/dev/fake 1000000 999000 1000 99% /"
 }
 
 
-def make_app(path, version, signature='ok', requirement=REQUIREMENT, gatekeeper='ok'):
-    """A fake SpecWithCode.app: a real Info.plist, and how it is signed in Contents/_fake for the stubs."""
+def make_app(path, version, signature='ok', requirement=REQUIREMENT, gatekeeper='ok', executable='SpecWithCode',
+             bundle_id='com.specweave.studio'):
+    """A fake app bundle: a real Info.plist, and how it is signed in Contents/_fake for the stubs."""
     contents = pathlib.Path(path) / 'Contents'
     (contents / 'MacOS').mkdir(parents=True)
     (contents / '_fake').mkdir()
     with open(str(contents / 'Info.plist'), 'wb') as handle:
-        plistlib.dump({'CFBundleIdentifier': 'com.specweave.studio', 'CFBundleShortVersionString': version}, handle)
-    (contents / 'MacOS' / 'SpecWithCode').write_text('binary ' + version)
+        plistlib.dump({'CFBundleIdentifier': bundle_id, 'CFBundleShortVersionString': version,
+                       'CFBundleExecutable': executable}, handle)
+    (contents / 'MacOS' / executable).write_text('binary ' + version)
     (contents / '_fake' / 'signature').write_text(signature)
     (contents / '_fake' / 'requirement').write_text(requirement)
     (contents / '_fake' / 'gatekeeper').write_text(gatekeeper)
@@ -633,7 +639,7 @@ class RemoteScript(Machine):
         self.serve(folder='Other.app')
         before = self.snapshot(self.apps)
         code, lines = self.run_script()
-        self.assertIn('the release zip holds no SpecWithCode.app', self.failure(code, lines))
+        self.assertIn('the release zip holds no single Persi.app or SpecWithCode.app', self.failure(code, lines))
         self.assertEqual(self.snapshot(self.apps), before)
         self.serve()
         code, lines = self.run_script(SWC_DF=str(self.bin / 'df-full'))
@@ -787,7 +793,12 @@ class Orchestrator(Machine):
     def test_the_preamble_carries_only_checked_values(self):
         desktop = desktop_app_rollout.DesktopApps(NEW, {}, repo=REPO, sums=lambda: ('a' * 64, 'test'))
         program = desktop.program('a' * 64)
-        self.assertTrue(program.startswith('V=%s\nSHA=%s\nREPO=%s\nDRY_RUN=0\n#!/bin/bash\n' % (NEW, 'a' * 64, REPO)))
+        self.assertTrue(program.startswith('V=%s\nSHA=%s\nREPO=%s\nDRY_RUN=0\nZIP_NAME=SpecWithCode-%s-arm64.zip\n#!/bin/bash\n'
+                                           % (NEW, 'a' * 64, REPO, NEW)))
+        self.assertIn('\nZIP_NAME=Persi-%s-arm64.zip\n' % NEW, desktop.program('a' * 64, 'Persi-%s-arm64.zip' % NEW))
+        for name in ('Persi-1.0.40-arm64.zip', 'x.zip', 'Persi-%s-arm64.zip;id' % NEW):
+            with self.assertRaises(desktop_app_rollout.DesktopAppError):
+                desktop.program('a' * 64, name)
         self.assertTrue(program.endswith('main "$@" < /dev/null\n'))
         for version in ('1.0.41;rm -rf ~', '1.0.٤١', '1.0', ' 1.0.41', '1.0.41\n', None):
             with self.subTest(version=version):
@@ -847,7 +858,7 @@ class ExpectedSha256(unittest.TestCase):
     def test_bad_or_missing_sums_are_refused(self):
         line = '%s  SpecWithCode-%s-arm64.zip\n' % ('e' * 64, NEW)
         for answer, words in (
-                ('%s  other.zip\n' % ('e' * 64), 'does not list SpecWithCode-%s-arm64.zip' % NEW),
+                ('%s  other.zip\n' % ('e' * 64), 'does not list Persi-%s-arm64.zip or SpecWithCode-%s-arm64.zip' % (NEW, NEW)),
                 (line + line, 'lists SpecWithCode-%s-arm64.zip twice' % NEW),
                 ('nonsense\n', 'has a malformed line'),
                 (b'\xff\xfe', 'is not UTF-8'),

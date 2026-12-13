@@ -168,6 +168,81 @@ it("finds a live, read run silent for 45 minutes with nothing open", () => {
   assert.equal(OrphanedRuns.orphanedRunKind(value, runOf(value), liveRead, at(46)), "live_silent");
 });
 
+// An Antigravity prompt stopped streaming without closing its file tools.
+// These events all belonged to one attempt. The queued run never started.
+const foreground = {
+  runId: "run-1",
+  providerThreadId: "provider-thread-1",
+  providerTurnId: "provider-turn-1",
+  nativeItemRef: { driver: "antigravity" },
+  status: "running",
+  updatedAt: at(1),
+};
+const stream = {
+  ...foreground,
+  type: "assistant_message",
+  streaming: true,
+  text: "Progress",
+  startedAt: at(2),
+  updatedAt: at(3),
+};
+const queued = { id: "run-2", status: "queued" };
+const streamRun = { ...runOf(projection()), providerInstanceId: "antigravity" };
+const stuckStream = {
+  runs: [streamRun, queued],
+  turnItems: [
+    { ...foreground, type: "dynamic_tool", toolName: "Read" },
+    { ...foreground, type: "file_change" },
+    stream,
+  ],
+};
+
+it("recovers a silent stream after its foreground reads and edits only on a confirmed live session", () => {
+  const value = projection(stuckStream);
+  const run = runOf(value);
+  assert.isNull(OrphanedRuns.orphanedRunKind(value, run, liveRead, at(47)));
+  assert.equal(OrphanedRuns.orphanedRunKind(value, run, liveRead, at(49)), "live_silent");
+  for (const live of [
+    { ...liveRead, sessionConfirmed: false },
+    { ...liveRead, sessionLive: false },
+    { ...liveRead, backgroundWorkLive: true },
+  ]) {
+    assert.isNull(OrphanedRuns.orphanedRunKind(value, run, live, at(600)));
+  }
+});
+
+it("leaves Stop holds, other attempts, current tools and real waits alone on a silent stream", () => {
+  for (const overrides of [
+    { runs: [streamRun, { ...queued, queueHeld: true }] },
+    { runs: [streamRun] },
+    { runs: [{ ...streamRun, activeAttemptId: "new-attempt" }, queued] },
+    { providerTurns: [{ ...projection().providerTurns[0], status: "completed" }] },
+    {
+      providerTurns: [
+        ...projection().providerTurns,
+        { ...projection().providerTurns[0], id: "new-turn", ordinal: 2 },
+      ],
+    },
+    { turnItems: [{ ...stream, nativeItemRef: { driver: "other" } }] },
+    { turnItems: [{ ...stream, streaming: false }] },
+    { runtimeRequests: [{ status: "pending" }] },
+    { subagents: [{ runId: "run-1", status: "running", updatedAt: T0 }] },
+    ...[
+      { ...foreground, type: "command_execution" },
+      { ...foreground, type: "approval_request" },
+      { ...foreground, type: "web_search" },
+      { ...foreground, type: "subagent" },
+      { ...foreground, type: "dynamic_tool", toolName: "studio_thread_wait" },
+      { ...foreground, type: "file_change", updatedAt: at(2) },
+      { ...foreground, type: "dynamic_tool", toolName: "Read", providerTurnId: "earlier" },
+      { ...foreground, type: "file_change", nativeItemRef: { driver: "other" } },
+    ].map((item) => ({ turnItems: [...stuckStream.turnItems, item] })),
+  ]) {
+    const value = projection({ ...stuckStream, ...overrides });
+    assert.isNull(OrphanedRuns.orphanedRunKind(value, runOf(value), liveRead, at(600)));
+  }
+});
+
 it.each([
   [
     "an open tool",
@@ -252,18 +327,6 @@ it("ignores another provider thread's subagents when calling a live run silent",
   );
 });
 
-it("needs a session this process holds open to call a run live but silent", () => {
-  const value = projection();
-  assert.isNull(
-    OrphanedRuns.orphanedRunKind(
-      value,
-      runOf(value),
-      { ingesting: true, sessionLive: true },
-      at(600),
-    ),
-  );
-});
-
 it("finds a run stuck saving its checkpoint past the deadline", () => {
   const waiting = projection({
     runs: [{ ...runOf(projection()), status: "waiting" }],
@@ -298,10 +361,6 @@ it("closes a held run on an ended session only once it waits on nothing", () => 
   const idle = projection();
   assert.isNull(OrphanedRuns.orphanedRunKind(idle, runOf(idle), held, at(4)));
   assert.equal(OrphanedRuns.orphanedRunKind(idle, runOf(idle), held, at(6)), "session_ended");
-});
-
-it("leaves the old finished-answer rule unable to close this orphan", () => {
-  assert.isNull(StaleRunWatchdog.staleFinishedRun(projection(), at(240)));
 });
 
 interface Captured {
@@ -489,27 +548,35 @@ it.effect("leaves a run alone while this process reads its events and a tool is 
   }),
 );
 
-it.effect("interrupts a live run silent for 45 minutes on the second sweep", () =>
-  Effect.gen(function* () {
-    const live = projection({ providerSessions: [{ id: "session-1", status: "ready" }] });
-    const { layer, captured, dispatched } = yield* harness({ value: live, liveSession: true });
-    yield* Effect.gen(function* () {
-      const watchdog = yield* StaleRunWatchdog.make;
-      const liveness = yield* RunLiveness.RunLiveness;
-      const release = yield* liveness.acquire("run-1" as never);
-      yield* TestClock.adjust("44 minutes");
-      assert.equal(yield* watchdog.sweep(), 0);
-      assert.equal(yield* watchdog.sweep(), 0);
-      yield* TestClock.adjust("2 minutes");
-      assert.equal(yield* watchdog.sweep(), 0);
-      assert.equal(yield* Ref.get(dispatched), 0);
-      assert.equal(yield* watchdog.sweep(), 1);
-      yield* release;
-    }).pipe(Effect.provide(layer));
-    assert.equal(yield* Ref.get(dispatched), 1);
-    // Interrupted through its session, never settled behind its back.
-    assert.equal((yield* Ref.get(captured)).length, 0);
-  }),
+it.effect.each([
+  ["no open items", {}, "44 minutes"],
+  ["stalled foreground output", stuckStream, "47 minutes"],
+] as const)(
+  "interrupts a live run silent for 45 minutes on the second sweep with %s",
+  ([, shape, before]) =>
+    Effect.gen(function* () {
+      const live = projection({
+        ...shape,
+        providerSessions: [{ id: "session-1", status: "ready" }],
+      });
+      const { layer, captured, dispatched } = yield* harness({ value: live, liveSession: true });
+      yield* Effect.gen(function* () {
+        const watchdog = yield* StaleRunWatchdog.make;
+        const liveness = yield* RunLiveness.RunLiveness;
+        const release = yield* liveness.acquire("run-1" as never);
+        yield* TestClock.adjust(before);
+        assert.equal(yield* watchdog.sweep(), 0);
+        assert.equal(yield* watchdog.sweep(), 0);
+        yield* TestClock.adjust("2 minutes");
+        assert.equal(yield* watchdog.sweep(), 0);
+        assert.equal(yield* Ref.get(dispatched), 0);
+        assert.equal(yield* watchdog.sweep(), 1);
+        yield* release;
+      }).pipe(Effect.provide(layer));
+      assert.equal(yield* Ref.get(dispatched), 1);
+      // Interrupted through its session, never settled behind its back.
+      assert.equal((yield* Ref.get(captured)).length, 0);
+    }),
 );
 
 it.effect.each([

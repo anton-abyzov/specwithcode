@@ -10,7 +10,7 @@ import { PROVIDER_RETRY_MESSAGE_PREFIX } from "./unopenableFallback.ts";
  * itself. On October 21, 2026 one thread failed 21 times in a row, 15 of them
  * routine fires, each paying for the next attempt and burying real errors.
  */
-export const FAILED_RUN_BREAKER_LIMIT = 3;
+const FAILED_RUN_BREAKER_LIMIT = 3;
 
 const FINISHED: ReadonlySet<OrchestrationV2Run["status"]> = new Set([
   "completed",

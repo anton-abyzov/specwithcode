@@ -4,6 +4,7 @@ import copy
 import datetime
 import importlib.util
 import json
+import os
 import pathlib
 import sys
 import unittest
@@ -794,6 +795,93 @@ class NewerReleaseRecovery(RecoveryCase):
 
 
 
+class LandedInterruptedRecovery(RecoveryCase):
+    """M4, November 30, 2026: a power-button reset during the readiness check of 1.1.4 killed its
+    helper after the restart. 1.1.4 ran after the boot, the receipt stopped at restart-requested,
+    and the agent held 1.1.9 ("did not install automatically") as a failure of 1.1.4."""
+
+    def landed_once(self, receipt=None):
+        self.fake.add_release()
+        self.config(quietMinutes=0)
+        self.pointers()
+        self.control(applyDieAfterSwitch=1, dieReceipt=receipt or {})
+        self.run_agent()
+        self.run_agent()
+        self.assertEqual(len(self.apply_calls()), 1)
+        state = self.state()
+        self.assertEqual(state['installedVersion'], '0.2.0')
+        self.assertEqual((state['lastInstall']['version'], state['lastInstall']['result']), ('0.2.0', 'failed'))
+        self.run_agent()
+        self.assertEqual(self.state()['message'], 'Updating to SpecWithCode 0.2.0 failed. See the update receipt.')
+
+    def offer_newer(self, fail=False):
+        self.fake.add_release('0.3.0', from_sources=(fixture.NEW_COMMIT,),
+                              plan_mutator=lambda plan: plan.update(sourceCommit=fixture.OTHER_COMMIT))
+        self.control(newVersion='0.3.0', newCommit=fixture.OTHER_COMMIT,
+                     **({'applyRolledBack': 2, 'applyDieAfterSwitch': 0} if fail else {}))
+        self.config(quietMinutes=0, checkRequestedAt=update_agent.iso(update_agent.utcnow()))
+        self.run_agent()
+        self.run_agent()
+
+    def test_a_newer_release_installs_after_an_install_that_landed_without_its_checks(self):
+        self.landed_once()
+        self.offer_newer()
+        self.assertEqual(len(self.apply_calls()), 2)
+        self.assertEqual(self.state()['status'], 'installed')
+        self.assertEqual(self.state()['installedVersion'], '0.3.0')
+
+    def test_a_newer_release_that_fails_too_is_held_after_one_attempt(self):
+        self.landed_once()
+        self.offer_newer(fail=True)
+        self.assertEqual(len(self.apply_calls()), 2)
+        self.assertEqual(self.state()['lastInstall']['version'], '0.3.0')
+        for _ in range(2):
+            self.offset += datetime.timedelta(minutes=30)
+            self.run_agent()
+        self.assertEqual(len(self.apply_calls()), 2)
+        self.assertIn('0.3.0 did not install automatically', self.state()['message'])
+
+    def test_an_unproven_or_live_helper_keeps_the_hold(self):
+        self.landed_once()
+        receipt = pathlib.Path(self.state()['lastInstall']['receipt'])
+        clean = json.loads(receipt.read_text())
+        self.fake.add_release('0.3.0', from_sources=(fixture.NEW_COMMIT,),
+                              plan_mutator=lambda plan: plan.update(sourceCommit=fixture.OTHER_COMMIT))
+        self.control(newVersion='0.3.0', newCommit=fixture.OTHER_COMMIT)
+        self.config(quietMinutes=0, checkRequestedAt=update_agent.iso(update_agent.utcnow()))
+        for change in ({'helperPid': os.getpid()}, {'helperPid': None}, {'helperPid': 1}, {'helperPid': True},
+                       {'result': 'update-failed'}, {'error': 'AssertionError: x'}, {'pointers': 'new-release'},
+                       {'rollback': 'held-for-safe-review'}, {'rollbackError': 'x'}, {'phase': 'pointers-written'},
+                       {'identity': 'm1'}, {'newArchiveSha256': 'e' * 64}, {'before': None},
+                       {'before': dict(clean['before'], artifactSourceCommit=fixture.OTHER_COMMIT)}):
+            with self.subTest(change=change):
+                receipt.write_text(json.dumps(dict(clean, **change)))
+                self.run_agent()
+                self.run_agent()
+                self.assertEqual(len(self.apply_calls()), 1)
+                self.assertIn('did not install automatically', self.state()['message'])
+        receipt.write_text(json.dumps(clean))
+        self.run_agent()
+        self.run_agent()
+        self.assertEqual(len(self.apply_calls()), 2)
+        self.assertEqual(self.state()['installedVersion'], '0.3.0')
+
+    def test_another_installed_commit_keeps_the_hold(self):
+        self.landed_once()
+        self.fake.add_release('0.3.0', from_sources=(fixture.NEW_COMMIT,))
+        agent = self.agent()
+        verified = {'version': '0.3.0', 'binding': {'installedSourceCommit': fixture.NEW_COMMIT}}
+        self.assertTrue(recovery.newer_release_after_rollback(agent, verified))
+        last = agent.state['lastInstall']
+        for change in ({'sourceCommit': fixture.OTHER_COMMIT}, {'version': '0.1.9'},
+                       {'previousSourceCommit': fixture.OTHER_COMMIT}):
+            with self.subTest(change=change):
+                agent.state['lastInstall'] = dict(last, **change)
+                self.assertFalse(recovery.newer_release_after_rollback(agent, verified))
+        agent.state['lastInstall'] = last
+        self.assertTrue(recovery.newer_release_after_rollback(agent, verified))
+
+
 class HeldRefusalRecovery(RecoveryCase):
     """M4, November 18, 2026: an automatic install of 1.0.344 was refused in preflight
     (`Guarded prestate changed: rows`, every pointer unchanged), a cancel two minutes later voided
@@ -883,7 +971,7 @@ class HeldRefusalRecovery(RecoveryCase):
         self.assertIn("did not install automatically; choose Install now to retry.'", (HERE / 'update_agent_recovery.py').read_text())
         self.assertIn('did not install automatically; choose Install now to retry\\.$/', logic)
         self.assertIn("did not install; SpecWithCode stayed on %s. See the update receipt.'", (HERE / 'update_agent.py').read_text())
-        self.assertIn('did not install; SpecWithCode stayed on \\S+\\. See the update receipt\\.$/', logic)
+        self.assertIn('did not install; (?:Persi|SpecWithCode) stayed on \\S+\\. See the update receipt\\.$/', logic)
 
 
 if __name__ == '__main__':

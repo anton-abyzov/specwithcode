@@ -3,9 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   awayItemLabel,
-  awaySessionHeadline,
   canBringBackSession,
-  runHereAnywayConfirmText,
   showAwayWakeCard,
   showRunHereAnyway,
   summarizeAwaySession,
@@ -83,21 +81,6 @@ describe("summarizeAwaySession", () => {
   });
 });
 
-describe("awayItemLabel and awaySessionHeadline", () => {
-  it("words each state", () => {
-    expect(awayItemLabel({ ...session.items[0]!, outcome: "failed" }, "Ministorm").label).toBe(
-      "Not moved",
-    );
-    expect(awaySessionHeadline(session, false)).toBe("3 items moved to Ministorm. 1 stayed here.");
-    expect(awaySessionHeadline({ ...session, finishedAt: null }, true)).toBe(
-      "Moving work to Ministorm…",
-    );
-    expect(awaySessionHeadline({ ...session, broughtBackAt: "x" }, false)).toBe(
-      "Your work is back from Ministorm.",
-    );
-  });
-});
-
 describe("showAwayWakeCard", () => {
   it("asks only for a finished session not back, with the prompt setting, until dismissed", () => {
     expect(showAwayWakeCard(snapshot(), null)).toBe(true);
@@ -161,9 +144,6 @@ describe("the wake card after a lid close (#4)", () => {
   it("waits while the wake check runs, and words it", () => {
     const pending: AwaySession = { ...sleepSession, stage: "pending-intent", finishedAt: null };
     expect(showAwayWakeCard(snapshot({ session: pending }), null)).toBe(false);
-    expect(awaySessionHeadline(pending, false)).toBe(
-      "Work goes to Ministorm if this machine stays asleep. Checking what moved…",
-    );
   });
 });
 
@@ -220,9 +200,6 @@ describe("the lid-close escape and Run here anyway (N2)", () => {
     expect(showRunHereAnyway(snap, at("2026-11-09T22:40:00.000Z"))).toBe(true);
     expect(showRunHereAnyway({ ...snap, running: true }, at("2026-11-09T22:50:00.000Z"))).toBe(
       false,
-    );
-    expect(runHereAnywayConfirmText("Ministorm")).toContain(
-      "If Ministorm already took over, both machines may run those coordinators and threads",
     );
   });
 });

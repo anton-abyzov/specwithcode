@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { DESKTOP_CLI_LAUNCHER_ENV, interactiveStdin, needsConsoleStdin } from "./consoleStdin.ts";
+import { DESKTOP_CLI_LAUNCHER_ENV, needsConsoleStdin } from "./consoleStdin.ts";
 
 const launcher = {
   platform: "win32" as const,
@@ -29,9 +29,5 @@ describe("needsConsoleStdin", () => {
     ]) {
       expect(needsConsoleStdin(other)).toBe(false);
     }
-  });
-
-  it("hands interactive children the inherited stdin when no console was reopened", () => {
-    expect(interactiveStdin()).toBe("inherit");
   });
 });

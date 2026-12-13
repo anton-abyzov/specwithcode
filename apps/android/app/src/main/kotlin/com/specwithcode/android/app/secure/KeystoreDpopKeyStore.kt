@@ -15,7 +15,7 @@ import java.security.interfaces.ECPublicKey
 import java.security.spec.ECGenParameterSpec
 
 /**
- * The device's DPoP key for SpecWithCode Connect: EC P-256 in the Android Keystore.
+ * The device's DPoP key for Persi Connect: EC P-256 in the Android Keystore.
  *
  * Only a missing alias creates a new key. Any other Keystore failure is thrown, so a
  * transient error never replaces the key the relay knows this phone by; the next call retries.

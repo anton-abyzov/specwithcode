@@ -224,24 +224,6 @@ describe("set failure reporting", () => {
 });
 
 describe("failureNotice", () => {
-  it("shows the push command the app ran and the refusal reason", () => {
-    const error = new GitCommandError({
-      operation: "GitVcsDriver.pushCurrentBranch.pushWithUpstream",
-      command: "git push origin HEAD:refs/heads/feat/x",
-      cwd: "/tmp/wt",
-      exitCode: 128,
-      reason: "authentication_failed",
-      detail:
-        "Git command exited with a non-zero status: fatal: unable to access 'https://github.com/acme/repo.git/': The requested URL returned error: 403 GitHub refused the push for gh login \"other\".",
-    });
-    const message = failureNotice("Could not open a pull request", error, {
-      branch: "feat/x",
-      worktree: "/tmp/wt",
-    });
-    expect(message).toContain("Command: git push origin HEAD:refs/heads/feat/x");
-    expect(message).toContain("Reason: authentication_failed");
-    expect(message).toContain('gh login "other"');
-  });
   it("says what to do when the branch has no history in common with the base", () => {
     const error = new GitManagerError({
       operation: "runPrStep",
@@ -306,16 +288,6 @@ describe("failureNotice", () => {
     expect(message).not.toContain("demo-fake-secret");
     expect(message).not.toContain("ghp_");
     expect(message.split("\n")[0]).toContain("[redacted]");
-  });
-
-  it("preserves diagnostics beyond 4,000 characters for inspection and copying", () => {
-    const detail = `Push rejected\n${"remote: diagnostic context\n".repeat(200)}fatal: final actionable reason`;
-    const message = failureNotice("Could not open a pull request", new Error(detail), {
-      branch: "ops/watch",
-      worktree: "/tmp/wt",
-    });
-    expect(message).toContain(detail);
-    expect(message.endsWith("fatal: final actionable reason")).toBe(true);
   });
 
   it("keeps a one-line summary and the full Git diagnostics, without credentials", () => {

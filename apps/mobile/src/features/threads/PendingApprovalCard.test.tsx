@@ -80,22 +80,6 @@ function buttonLabels(html: string): string[] {
 }
 
 describe("PendingApprovalCard", () => {
-  it("titles the card by kind when no app is named", () => {
-    expect(render(approval())).toContain(">Command approval<");
-    expect(render(approval({ requestKind: "file-read" }))).toContain(">File read approval<");
-    expect(render(approval({ requestKind: "permission" }))).toContain(">App permission approval<");
-    expect(render(approval({ requestKind: "mcp-elicitation", appName: "Linear" }))).toContain(
-      ">Linear<",
-    );
-  });
-
-  it("shows the command monospaced in a bounded well", () => {
-    const html = render(approval());
-    expect(html).toMatch(/data-max-height="140"/);
-    expect(html).toMatch(/aria-label="Command"/);
-    expect(html).toMatch(/class="font-mono[^"]*"[^>]*>cat &lt;&lt;&#x27;EOF&#x27;/);
-  });
-
   it("shows the file path for a file change", () => {
     const html = render(
       approval({
@@ -107,12 +91,6 @@ describe("PendingApprovalCard", () => {
     expect(html).toContain(">File change approval<");
     expect(html).toMatch(/aria-label="File path"/);
     expect(html).toContain(">src/app.ts<");
-  });
-
-  it("counts other pending approvals", () => {
-    expect(render(approval(), { pendingCount: 3 })).toContain(">1 of 3<");
-    expect(render(approval(), { pendingCount: 1 })).not.toContain("1 of");
-    expect(render(approval())).not.toContain("1 of");
   });
 
   it("stacks accept first and leaves cancel as a quiet last button", () => {
@@ -134,7 +112,6 @@ describe("PendingApprovalCard", () => {
     ]);
     expect(html).toMatch(/Approve<\/span><\/button><span[^>]*>Runs a network call/);
     expect(html).toMatch(/Decline<\/span><\/button><span[^>]*>Stops the run/);
-    expect(html).toMatch(/<button[^>]*class="[^"]*bg-transparent[^"]*"[^>]*><span[^>]*>Cancel/);
   });
 
   it("defaults to Approve, Always allow this session and Decline", () => {

@@ -1,6 +1,11 @@
 import type { DesktopBridge } from "@specweave-studio/contracts";
 
-import { isArtifactAppWindow, isProjectWindow, isScreenViewerWindow } from "./projectWindow";
+import {
+  isArtifactAppWindow,
+  isProjectWindow,
+  isScreenViewerWindow,
+  isQuickAskWindow,
+} from "./projectWindow";
 
 const SNAP_SHOT_FOCUS_EVENT = "studio:focus-composer";
 
@@ -30,7 +35,9 @@ export type DesktopSnapShotBridge = DesktopBridge & Required<Pick<DesktopBridge,
 export function getDesktopSnapShotBridge(): DesktopSnapShotBridge | undefined {
   // Captures are delivered by the main window only; the shell rejects snapshot
   // requests from a project window, so that window behaves as if it had none.
-  if (isProjectWindow() || isArtifactAppWindow() || isScreenViewerWindow()) return undefined;
+  if (isProjectWindow() || isArtifactAppWindow() || isScreenViewerWindow() || isQuickAskWindow()) {
+    return undefined;
+  }
   const bridge = typeof window === "undefined" ? undefined : window.desktopBridge;
   if (
     typeof bridge?.requestSnapShotPermissions !== "function" ||

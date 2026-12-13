@@ -64,6 +64,43 @@ export interface NamedViewer {
 export const viewerName = (viewer: Pick<NamedViewer, "label" | "machine">): string =>
   viewer.machine?.name ?? viewer.label;
 
+const comparable = (name: string) =>
+  name
+    .replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+
+/**
+ * A claim as the banner shows it: no quotes or parentheses, which could look like the banner's
+ * own quoting or the ID that follows. Undefined when nothing is left.
+ */
+export const bannerClaimText = (claimed: string | undefined): string | undefined => {
+  if (claimed === undefined) return undefined;
+  const cleaned = claimed.replace(/["\u2018\u2019\u201c\u201d()]/g, "");
+  return comparable(cleaned).length > 0 ? cleaned : undefined;
+};
+
+/**
+ * What an unlinked device calls itself, for the banner beside its approved name (1519 AC-52):
+ * only when it says something other than that name, compared as the banner would show it. A
+ * linked device is named by its machine, so its claim is not repeated there. The claim stays a
+ * claim: the banner labels it as one.
+ */
+export const bannerClaimOf = (viewer: {
+  readonly label: string;
+  readonly claimedLabel?: string | undefined;
+  readonly machine?: ScreenShareViewerMachine | undefined;
+}): string | undefined => {
+  if (viewer.machine !== undefined) return undefined;
+  const shown = bannerClaimText(viewer.claimedLabel);
+  if (shown === undefined) return undefined;
+  return comparable(shown) !==
+    comparable(viewer.label.replace(/["\u2018\u2019\u201c\u201d()]/g, ""))
+    ? viewer.claimedLabel
+    : undefined;
+};
+
 /** The name, the detail and the ID as separate parts, for a page that styles each. */
 export const viewerParts = (
   viewer: NamedViewer,

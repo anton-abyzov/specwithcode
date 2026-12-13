@@ -2,7 +2,9 @@
  * The account limits behind a mixed list (Favorites, search, alternatives) as one
  * strip of chips: the provider's logo, a ring or limit mark and a few words, the
  * worst first. Each chip's tooltip carries the full sentence. More than four fold
- * into "+N", which opens Limits by account.
+ * into "+N", which opens Limits by account. Two accounts of one product share a
+ * logo, so their chips lead with the account's name: without it, two Copilot
+ * accounts at the same limit read as one message printed twice.
  */
 import type { ProviderInstanceId } from "@specweave-studio/contracts";
 import { formatDuration } from "@specweave-studio/shared/usageLimits";
@@ -18,6 +20,7 @@ import {
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { MeterRing, type ModelPickerUsage } from "./ModelUsage";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
+import { providerBrand } from "./providerShortLabel";
 
 export const LIMITS_STRIP_MAX = 4;
 
@@ -51,12 +54,20 @@ export function limitsStripChips(input: {
 }): ReadonlyArray<LimitsStripChip> {
   const { usage } = input;
   const marker = usage.surface === "coordinator" ? "coordinator" : "this thread";
-  const chips = input.entries.flatMap((entry): LimitsStripChip[] => {
+  const stateOf = (entry: ProviderInstanceEntry) => {
     const state = usage.availability(entry.instanceId, null);
-    const phrase = accountLimitPhrase(state, {
-      nowMs: usage.nowMs,
-      short: usage.text(entry.instanceId, state).short,
-    });
+    const short = usage.text(entry.instanceId, state).short;
+    return { state, phrase: accountLimitPhrase(state, { nowMs: usage.nowMs, short }) };
+  };
+  // A logo names the product, not the account: count the chips behind each one.
+  const chipsByBrand = new Map<string, number>();
+  for (const entry of input.entries) {
+    if (stateOf(entry).phrase === null) continue;
+    const brand = providerBrand(entry);
+    chipsByBrand.set(brand, (chipsByBrand.get(brand) ?? 0) + 1);
+  }
+  const chips = input.entries.flatMap((entry): LimitsStripChip[] => {
+    const { state, phrase } = stateOf(entry);
     if (phrase === null) return [];
     const tone = isAvailabilityBlocking(state)
       ? "full"
@@ -64,9 +75,10 @@ export function limitsStripChips(input: {
         ? "warn"
         : "muted";
     const name = input.shortLabels.get(entry.instanceId) ?? entry.displayName;
+    const twin = (chipsByBrand.get(providerBrand(entry)) ?? 0) > 1 ? `${name} · ` : "";
     const text =
       state.kind === "room"
-        ? `${state.leftPercent}% ${state.binding.name}${until(state.binding.resetsAt, usage.nowMs)}`
+        ? `${twin}${state.leftPercent}% ${state.binding.name}${until(state.binding.resetsAt, usage.nowMs)}`
         : isAvailabilityBlocking(state)
           ? `${name}${until(
               state.kind === "exhausted"
@@ -76,7 +88,7 @@ export function limitsStripChips(input: {
                   : null,
               usage.nowMs,
             )}`
-          : phrase;
+          : `${twin}${phrase}`;
     return [
       {
         instanceId: entry.instanceId,

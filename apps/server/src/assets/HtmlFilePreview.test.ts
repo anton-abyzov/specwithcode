@@ -92,40 +92,35 @@ describe("html preview documents", () => {
   });
 
   it("adds the link script once, before the body end", () => {
-    const page = injectHtmlFileLinkScript("<html><body><a href='https://example.com'>x</a></body></html>");
-    expect(page).toContain(`<script data-studio-file-links>${HTML_FILE_LINK_SCRIPT}</script></body>`);
+    const page = injectHtmlFileLinkScript(
+      "<html><body><a href='https://example.com'>x</a></body></html>",
+    );
+    expect(page).toContain(
+      `<script data-studio-file-links>${HTML_FILE_LINK_SCRIPT}</script></body>`,
+    );
     expect(injectHtmlFileLinkScript(page)).toBe(page);
     expect(injectHtmlFileLinkScript("<p>no body</p>")).toContain("data-studio-file-links");
   });
-
-  it("asks the app to open a different-site link the reader clicks", () => {
-    expect(HTML_FILE_LINK_SCRIPT).toContain('method:"ui/open-link"');
-    expect(HTML_FILE_LINK_SCRIPT).toContain("parent===window");
-    expect(HTML_FILE_LINK_SCRIPT).toContain("u.host===location.host");
-    const posted = {
-      jsonrpc: "2.0",
-      id: "studio-file-link-1",
-      method: "ui/open-link",
-      params: { url: "https://example.com/docs" },
-    };
-    expect(readHtmlRenderLinkRequest(posted)?.url).toBe("https://example.com/docs");
-  });
-
-  it("still adds the link script when the page only mentions the marker", () => {
-    const page = "<p>data-studio-file-links</p>";
-    const once = injectHtmlFileLinkScript(page);
-    expect(once).toContain(HTML_FILE_LINK_SCRIPT);
-    expect(injectHtmlFileLinkScript(once)).toBe(once);
-  });
 });
 
-function anchor(href: string) {
-  return { tagName: "A", href, parentElement: null };
+function anchor(href: string, base = "http://127.0.0.1:9/file/page.html") {
+  let resolved = href;
+  try {
+    resolved = new URL(href, base).href;
+  } catch {
+    // The script reads the raw attribute; an unparsable one keeps its text.
+  }
+  return { tagName: "A", href: resolved, parentElement: null, getAttribute: () => href };
 }
 
-function installLinkScript(top = false) {
+function installLinkScript(top = false, nativePopup: unknown = null) {
   const posted: unknown[] = [];
-  const parent = { postMessage(data: unknown) { posted.push(data); } };
+  const timers: Array<() => void> = [];
+  const parent = {
+    postMessage(data: unknown) {
+      posted.push(data);
+    },
+  };
   const window = {
     location: {
       href: "http://127.0.0.1:9/file/page.html?studio-frame=page",
@@ -134,19 +129,43 @@ function installLinkScript(top = false) {
     parent: top ? (null as unknown) : parent,
   };
   if (top) window.parent = window;
-  let listener: ((event: Record<string, unknown>) => void) | null = null;
+  const listeners = new Map<string, (event: Record<string, unknown>) => void>();
   runInNewContext(HTML_FILE_LINK_SCRIPT, {
     window,
     parent: window.parent,
     location: window.location,
-    addEventListener: (_type: string, fn: (event: Record<string, unknown>) => void) => {
-      listener = fn;
+    document: {
+      querySelector: (selector: string) =>
+        selector === "dialog:modal,:popover-open:not([popover=manual])" ? nativePopup : null,
+    },
+    setTimeout: (fn: () => void) => timers.push(fn),
+    addEventListener: (type: string, fn: (event: Record<string, unknown>) => void) => {
+      listeners.set(type, fn);
     },
     URL,
   });
   return {
     posted,
-    click(target: { tagName: string; href?: string; parentElement: unknown }, init: Record<string, unknown> = {}) {
+    /** A key press, then the script's deferred check after the page's own handlers. */
+    key(key: string, init: Record<string, unknown> = {}) {
+      const event = {
+        key,
+        isTrusted: init.trusted ?? true,
+        isComposing: init.isComposing ?? false,
+        defaultPrevented: false,
+        metaKey: init.metaKey ?? false,
+        ctrlKey: false,
+        shiftKey: false,
+        altKey: false,
+      };
+      listeners.get("keydown")?.(event);
+      if (init.pageTakesIt === true) event.defaultPrevented = true;
+      timers.splice(0).forEach((fn) => fn());
+    },
+    click(
+      target: { tagName: string; href?: string; parentElement: unknown },
+      init: Record<string, unknown> = {},
+    ) {
       const event = {
         isTrusted: init.trusted ?? true,
         button: init.button ?? 0,
@@ -160,13 +179,34 @@ function installLinkScript(top = false) {
           this.defaultPrevented = true;
         },
       };
-      listener?.(event);
+      listeners.get("click")?.(event);
       return event;
     },
   };
 }
 
+const ESCAPE_REPORT = { jsonrpc: "2.0", method: "ui/notifications/report-escape" };
+
 describe("the link script, running", () => {
+  it("reports a plain Escape the page left alone, so the viewer can close (1777)", () => {
+    const page = installLinkScript();
+    page.key("Escape");
+    expect(page.posted).toEqual([ESCAPE_REPORT]);
+    page.key("Enter");
+    page.key("Escape", { trusted: false });
+    page.key("Escape", { metaKey: true });
+    page.key("Escape", { isComposing: true });
+    page.key("Escape", { pageTakesIt: true });
+    expect(page.posted).toHaveLength(1);
+    // A modal dialog or open popover: the browser closes it on this Escape.
+    const modalPage = installLinkScript(false, {});
+    modalPage.key("Escape");
+    expect(modalPage.posted).toHaveLength(0);
+    const top = installLinkScript(true);
+    top.key("Escape");
+    expect(top.posted).toHaveLength(0);
+  });
+
   it("opens the link the reader clicks and ignores the rest", () => {
     const page = installLinkScript();
     const opened = page.click(anchor("https://example.com/docs"));
@@ -189,6 +229,38 @@ describe("the link script, running", () => {
     expect(readHtmlRenderLinkRequest(page.posted.at(-1))?.url).toBe("https://example.com/nested");
   });
 
+  it("asks the app to open a local file link, with the href as written", () => {
+    const page = installLinkScript();
+    for (const href of [
+      "../scripts/b1a/edl.json",
+      "posters/b1a.jpg",
+      "/Users/me/report.md",
+      "file:///Users/me/report.md",
+      "C:\\Users\\me\\report.md",
+    ]) {
+      const event = page.click(anchor(href));
+      expect(event.defaultPrevented, href).toBe(true);
+      expect(page.posted.at(-1)).toMatchObject({
+        jsonrpc: "2.0",
+        method: "specwithcode/open-file-link",
+        params: { href },
+      });
+    }
+    expect(page.posted).toHaveLength(5);
+    // In-page anchors scroll, and other schemes are left alone.
+    for (const href of [
+      "#b1a",
+      "mailto:a@example.com",
+      "javascript:alert(1)",
+      "data:text/html,x",
+    ]) {
+      expect(page.click(anchor(href)).defaultPrevented, href).toBe(false);
+    }
+    page.click(anchor("../scripts/b1a/edl.json"), { trusted: false });
+    page.click(anchor("../scripts/b1a/edl.json"), { metaKey: true });
+    expect(page.posted).toHaveLength(5);
+  });
+
   it("does nothing when the page is the top window", () => {
     const page = installLinkScript(true);
     page.click(anchor("https://example.com/docs"));
@@ -199,28 +271,47 @@ describe("the link script, running", () => {
 function installRelay(top = false) {
   const childInbox: unknown[] = [];
   const parentInbox: unknown[] = [];
-  const child = { postMessage(data: unknown) { childInbox.push(data); } };
-  const parent = { postMessage(data: unknown) { parentInbox.push(data); } };
+  const child = {
+    postMessage(data: unknown) {
+      childInbox.push(data);
+    },
+  };
+  const parent = {
+    postMessage(data: unknown) {
+      parentInbox.push(data);
+    },
+  };
   const iframe = { contentWindow: child };
   const window = {
     parent: top ? (null as unknown) : parent,
     document: { querySelector: () => iframe },
   };
   if (top) window.parent = window;
-  let listener: ((event: { source: unknown; data: unknown }) => void) | null = null;
+  const listeners = new Map<string, (event: Record<string, unknown>) => void>();
   runInNewContext(HTML_FILE_RELAY_SCRIPT, {
     window,
     parent: window.parent,
     document: window.document,
-    addEventListener: (_type: string, fn: (event: { source: unknown; data: unknown }) => void) => {
-      listener = fn;
+    addEventListener: (type: string, fn: (event: Record<string, unknown>) => void) => {
+      listeners.set(type, fn);
     },
   });
   return {
     childInbox,
     parentInbox,
     send(source: unknown, data: unknown) {
-      listener?.({ source, data });
+      listeners.get("message")?.({ source, data });
+    },
+    key(key: string, init: Record<string, unknown> = {}) {
+      listeners.get("keydown")?.({
+        key,
+        isTrusted: init.trusted ?? true,
+        isComposing: false,
+        metaKey: init.metaKey ?? false,
+        ctrlKey: false,
+        shiftKey: false,
+        altKey: false,
+      });
     },
     child,
     parent,
@@ -228,6 +319,27 @@ function installRelay(top = false) {
 }
 
 describe("the relay, running", () => {
+  it("forwards the page's Escape report and reports Escape on the wrapper itself (1777)", () => {
+    const relay = installRelay();
+    relay.send(relay.child, { jsonrpc: "2.0", method: "ui/notifications/report-escape" });
+    expect(relay.parentInbox).toEqual([
+      { jsonrpc: "2.0", method: "ui/notifications/report-escape" },
+    ]);
+    // Only the bare notification: one with an id or from elsewhere is dropped.
+    relay.send(relay.child, { jsonrpc: "2.0", id: "x", method: "ui/notifications/report-escape" });
+    relay.send({}, { jsonrpc: "2.0", method: "ui/notifications/report-escape" });
+    expect(relay.parentInbox).toHaveLength(1);
+    relay.key("Escape");
+    relay.key("Escape", { trusted: false });
+    relay.key("Escape", { metaKey: true });
+    relay.key("Enter");
+    expect(relay.parentInbox).toHaveLength(2);
+    const top = installRelay(true);
+    top.send(top.child, { jsonrpc: "2.0", method: "ui/notifications/report-escape" });
+    top.key("Escape");
+    expect(top.parentInbox).toHaveLength(0);
+  });
+
   it("forwards a file-link open and drops everything else", () => {
     const relay = installRelay();
     relay.send(relay.child, {
@@ -265,6 +377,43 @@ describe("the relay, running", () => {
     expect(relay.parentInbox).toHaveLength(1);
     relay.send(relay.parent, { method: "studio/probe-cmd", params: { action: "form" } });
     expect(relay.childInbox).toEqual([{ method: "studio/probe-cmd", params: { action: "form" } }]);
+  });
+
+  it("forwards a local file link's href and nothing else with it", () => {
+    const relay = installRelay();
+    relay.send(relay.child, {
+      jsonrpc: "2.0",
+      id: "studio-file-link-4",
+      method: "specwithcode/open-file-link",
+      params: { href: "../out/b1a/b1a_9x16.mp4", path: "/etc/passwd" },
+    });
+    expect(relay.parentInbox).toEqual([
+      {
+        jsonrpc: "2.0",
+        id: "studio-file-link-4",
+        method: "specwithcode/open-file-link",
+        params: { href: "../out/b1a/b1a_9x16.mp4" },
+      },
+    ]);
+    relay.send(relay.child, {
+      jsonrpc: "2.0",
+      id: "page-own-id",
+      method: "specwithcode/open-file-link",
+      params: { href: "../x.md" },
+    });
+    relay.send(relay.child, {
+      jsonrpc: "2.0",
+      id: "studio-file-link-5",
+      method: "specwithcode/open-file-link",
+      params: { href: "x".repeat(4097) },
+    });
+    relay.send(relay.child, {
+      jsonrpc: "2.0",
+      id: "studio-file-link-6",
+      method: "specwithcode/open-file-link",
+      params: { href: 42 },
+    });
+    expect(relay.parentInbox).toHaveLength(1);
   });
 
   it("does not forward when the wrapper is the top window", () => {

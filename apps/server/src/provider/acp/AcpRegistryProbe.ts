@@ -1,3 +1,4 @@
+import { backgroundCopilotSpawn } from "./CopilotMcpSignInGuard.ts";
 import {
   AcpRegistryListProvidersResult,
   AcpRegistryOperationError,
@@ -142,7 +143,7 @@ const ACP_API_KEY_ENV_BY_PROVIDER: Readonly<Record<string, { env: string; label:
   google: { env: "GEMINI_API_KEY", label: "Gemini" },
 };
 
-/** The credential an ACP auth method takes through `_meta["api-key"]`, if SpecWithCode can store it. */
+/** The credential an ACP auth method takes through `_meta["api-key"]`, if Persi can store it. */
 export function acpApiKeyCredential(
   method: EffectAcpSchema.AuthMethod,
 ): { readonly provider: string; readonly env: string; readonly label: string } | undefined {
@@ -486,7 +487,7 @@ export function acpRegistryProbeFailure(
   if (refusal !== undefined)
     return new AcpRegistryOperationError({
       reason: "authentication_failed",
-      message: providerAccountRefusalMessage(refusal),
+      message: providerAccountRefusalMessage(refusal, detail),
       refusal,
       cause: error,
       ...(authMethods.length > 0 ? { authMethods } : {}),
@@ -553,7 +554,9 @@ export const probeAcpRegistryConfiguration = Effect.fn("AcpRegistryProbe.probeCo
       );
       const runtimeContext = yield* Layer.build(
         AcpSessionRuntime.layer({
-          spawn: resolved.spawn,
+          spawn: yield* Effect.promise(() =>
+            backgroundCopilotSpawn(input.settings, resolved, input.cwd, input.environment),
+          ),
           cwd: input.cwd,
           clientCapabilities: {
             auth: { terminal: Option.isSome(pty) },
@@ -686,7 +689,9 @@ const makeAcpRegistryManagementRuntime = Effect.fn("AcpRegistryProbe.makeManagem
       .pipe(Effect.mapError(AcpRegistrySupport.toAcpRegistryOperationError));
     const runtimeContext = yield* Layer.build(
       AcpSessionRuntime.layer({
-        spawn: resolved.spawn,
+        spawn: yield* Effect.promise(() =>
+          backgroundCopilotSpawn(input.settings, resolved, input.cwd, input.environment),
+        ),
         cwd: input.cwd,
         clientCapabilities: {
           auth: { terminal: false },

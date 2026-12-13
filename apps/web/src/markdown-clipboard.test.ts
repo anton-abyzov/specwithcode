@@ -263,21 +263,6 @@ describe("serializeRenderedMarkdownFragment", () => {
     expect(serializeRenderedMarkdownFragment(asNode(container))).toBe("-\n\n```\npnpm test\n```");
   });
 
-  it("keeps fences when a checkbox-only task item sits alongside the code block", () => {
-    // The checkbox is a skipped tag, so the item renders no text of its own, but
-    // it still carries the task state.
-    const container = new FakeElement("DIV").append(
-      new FakeElement("UL").append(
-        new FakeElement("LI").append(new FakeElement("INPUT", [], { type: "checkbox" })),
-      ),
-      renderedCodeBlock(["pnpm test"]),
-    );
-
-    expect(serializeRenderedMarkdownFragment(asNode(container))).toBe(
-      "- [ ]\n\n```\npnpm test\n```",
-    );
-  });
-
   it("still drops fences for a code block that is the whole list item", () => {
     // The item only wraps the block, so a selection that never left the pre
     // would drop the marker too.

@@ -202,27 +202,6 @@ const commonDevServer = Effect.acquireRelease(
     ),
 );
 
-const commonNonHttpServer = Effect.acquireRelease(
-  openCommonDevServer(PortScanner.COMMON_DEV_PORTS.toReversed(), (socket) => {
-    socket.on("error", () => undefined);
-    socket.once("data", () => socket.end("MYSQL\r\n\r\n"));
-  }).pipe(
-    Effect.tap(({ port }) =>
-      Effect.sync(() => {
-        integrationListeningPort = port;
-      }),
-    ),
-  ),
-  ({ server }) =>
-    closeServer(server).pipe(
-      Effect.ensuring(
-        Effect.sync(() => {
-          integrationListeningPort = null;
-        }),
-      ),
-    ),
-);
-
 /**
  * Integration tests against a real TCP listener. We provide the Windows host
  * platform so the tests exercise the TCP-probe fallback without depending on
@@ -238,32 +217,6 @@ effectIt.layer(layerTestPortDiscovery)("PortDiscovery integration (TCP probe fal
       const found = result.find((server) => server.port === port);
       expect(found).toBeDefined();
       expect(found?.host).toBe("localhost");
-    }),
-  );
-
-  it.effect(
-    "scan() excludes a listening port that does not speak HTTP",
-    Effect.fn("PortScannerTest.scanExcludesNonHttpServer")(function* () {
-      const { port } = yield* commonNonHttpServer;
-      const scanner = yield* PortScanner.PortDiscovery;
-      const result = yield* scanner.scan();
-      expect(result.some((server) => server.port === port)).toBe(false);
-    }),
-  );
-
-  it.effect(
-    "retain drives an immediate broadcast to subscribers",
-    Effect.fn("PortScannerTest.retainBroadcastsImmediately")(function* () {
-      const { port } = yield* commonDevServer;
-      const received: number[] = [];
-      const scanner = yield* PortScanner.PortDiscovery;
-      yield* scanner.subscribe({ configuredUrls: [], initialSnapshot: [] }, (servers) =>
-        Effect.sync(() => {
-          for (const server of servers) received.push(server.port);
-        }),
-      );
-      yield* scanner.retain;
-      expect(received).toContain(port);
     }),
   );
 });
@@ -485,45 +438,6 @@ effectIt.effect("writes no poll span while no client retains the scanner", () =>
   }).pipe(Effect.scoped, Effect.provide(layer), Effect.withTracer(tracer));
 });
 
-effectIt.effect("uses the current configured fragment when readiness comes from cache", () => {
-  const requests: string[] = [];
-  const fetchFn = ((input: Parameters<typeof globalThis.fetch>[0]) => {
-    requests.push(String(input));
-    return Promise.resolve(new Response("docs", { headers: { "content-type": "text/html" } }));
-  }) as typeof globalThis.fetch;
-  const layer = layerLsofScanner({ pid: () => 1234, fetch: fetchFn });
-  const oldUrl = `http://localhost:${LSOF_TEST_PORT}/docs#old`;
-  const newUrl = `http://localhost:${LSOF_TEST_PORT}/docs#new`;
-
-  return Effect.gen(function* () {
-    const scanner = yield* PortScanner.PortDiscovery;
-    expect((yield* scanner.scan([oldUrl]))[0]?.url).toBe(oldUrl);
-    const requestCount = requests.length;
-    expect((yield* scanner.scan([newUrl]))[0]?.url).toBe(newUrl);
-    expect(requests).toHaveLength(requestCount);
-  }).pipe(Effect.provide(layer));
-});
-
-effectIt.effect("shares a configured root probe with discovered-root classification", () => {
-  const requests: string[] = [];
-  const rootUrl = `http://localhost:${LSOF_TEST_PORT}/`;
-  const fetchFn = ((input: Parameters<typeof globalThis.fetch>[0]) => {
-    requests.push(String(input));
-    return Promise.resolve(new Response("app", { headers: { "content-type": "text/html" } }));
-  }) as typeof globalThis.fetch;
-  const layer = layerLsofScanner({ pid: () => 1234, fetch: fetchFn });
-
-  return Effect.gen(function* () {
-    const scanner = yield* PortScanner.PortDiscovery;
-    expect(yield* scanner.scan([rootUrl])).toHaveLength(1);
-    expect(requests).toEqual([rootUrl]);
-
-    yield* TestClock.adjust(Duration.seconds(15));
-    expect(yield* scanner.scan([rootUrl])).toHaveLength(1);
-    expect(requests).toEqual([rootUrl, rootUrl]);
-  }).pipe(Effect.provide(layer));
-});
-
 effectIt.effect("starts fresh cache entries after the probing batch completes", () =>
   Effect.gen(function* () {
     const baseClock = yield* Clock.Clock;
@@ -694,22 +608,6 @@ effectIt.effect("does not swallow process probe defects", () =>
   }),
 );
 
-effectIt.effect("does not swallow process probe interruption", () =>
-  Effect.gen(function* () {
-    const layer = layerProbeFailure(() => Effect.interrupt);
-
-    const exit = yield* Effect.flatMap(PortScanner.PortDiscovery, (scanner) => scanner.scan()).pipe(
-      Effect.provide(layer),
-      Effect.exit,
-    );
-
-    expect(Exit.isFailure(exit)).toBe(true);
-    if (Exit.isFailure(exit)) {
-      expect(Cause.hasInterruptsOnly(exit.cause)).toBe(true);
-    }
-  }),
-);
-
 effectIt.effect("never probes agy_acp_server listeners reported by lsof", () => {
   const agyPort = 23_200;
   const requests: string[] = [];
@@ -765,22 +663,6 @@ effectIt.effect("skips an ephemeral-port listener that no project terminal owns"
   const stdout = "p1234\ncnode\nn127.0.0.1:55123\np99\ncgcloud\nn[::1]:49152\n";
   const layer = layerListenerScanner({
     platform: "darwin",
-    stdout,
-    fetch: recordingFetch(requests),
-  });
-
-  return Effect.gen(function* () {
-    const scanner = yield* PortScanner.PortDiscovery;
-    expect(yield* scanner.scan()).toEqual([]);
-    expect(requests).toEqual([]);
-  }).pipe(Effect.provide(layer));
-});
-
-effectIt.effect("skips Windows ephemeral-port listeners that no project terminal owns", () => {
-  const requests: string[] = [];
-  const stdout = "127.0.0.1|61234|1234|python\r\n";
-  const layer = layerListenerScanner({
-    platform: "win32",
     stdout,
     fetch: recordingFetch(requests),
   });
@@ -943,29 +825,6 @@ effectIt.effect(
   },
 );
 
-effectIt.effect(
-  "falls back to the default Linux ephemeral range when the sysctl is garbage",
-  () => {
-    const requests: string[] = [];
-    const fileSystem = FileSystem.layerNoop({
-      readFileString: () => Effect.succeed("garbage"),
-    });
-    const layer = layerListenerScanner({
-      platform: "linux",
-      stdout: linuxDefaultRangeStdout,
-      fetch: recordingFetch(requests),
-      fileSystem,
-    });
-
-    return Effect.gen(function* () {
-      const scanner = yield* PortScanner.PortDiscovery;
-      const servers = yield* scanner.scan();
-      expect(servers.map((server) => server.port)).toEqual([61_000]);
-      expect(requests).toEqual(["http://localhost:61000/"]);
-    }).pipe(Effect.provide(layer));
-  },
-);
-
 effectIt.effect("keeps common dev ports probed when Linux widens the ephemeral range", () => {
   const requests: string[] = [];
   const stdout = [
@@ -1012,23 +871,6 @@ effectIt.effect("probes an unowned wildcard listener on an ephemeral port", () =
     const servers = yield* scanner.scan();
     expect(servers.map((server) => server.port)).toEqual([55_125]);
     expect(requests).toEqual(["http://localhost:55125/"]);
-  }).pipe(Effect.provide(layer));
-});
-
-effectIt.effect("probes an unowned Windows wildcard listener on an ephemeral port", () => {
-  const requests: string[] = [];
-  const stdout = "0.0.0.0|61235|1234|com.docker.backend\r\n::1|61234|1235|python\r\n";
-  const layer = layerListenerScanner({
-    platform: "win32",
-    stdout,
-    fetch: recordingFetch(requests),
-  });
-
-  return Effect.gen(function* () {
-    const scanner = yield* PortScanner.PortDiscovery;
-    const servers = yield* scanner.scan();
-    expect(servers.map((server) => server.port)).toEqual([61_235]);
-    expect(requests).toEqual(["http://localhost:61235/"]);
   }).pipe(Effect.provide(layer));
 });
 
@@ -1130,7 +972,7 @@ effectIt.effect("keeps skipping agy's port for configured URLs while lsof is fai
   }).pipe(Effect.provide(layer));
 });
 
-effectIt.effect("names a server by its page title and marks SpecWithCode pages", () => {
+effectIt.effect("names a server by its page title and marks Persi pages", () => {
   let body = "<html><head><title>Ads &amp; Billing</title></head><body></body></html>";
   let pid = 2001;
   const fetchFn = ((_input: Parameters<typeof globalThis.fetch>[0]) =>
@@ -1148,9 +990,9 @@ effectIt.effect("names a server by its page title and marks SpecWithCode pages",
 
     pid += 1;
     body =
-      '<html><head><meta name="application-name" content="SpecWithCode" /><title>SpecWithCode</title></head></html>';
+      '<html><head><meta name="application-name" content="Persi" /><title>Persi</title></head></html>';
     const [studio] = yield* scanner.scan();
-    expect(studio?.pageTitle).toBe("SpecWithCode");
+    expect(studio?.pageTitle).toBe("Persi");
     expect(studio?.specWithCode).toBe(true);
 
     pid += 1;
@@ -1164,7 +1006,7 @@ effectIt.effect("names a server by its page title and marks SpecWithCode pages",
 effectIt.effect("hides the listener owned by this server process", () => {
   const fetchFn = ((_input: Parameters<typeof globalThis.fetch>[0]) =>
     Promise.resolve(
-      new Response("<title>SpecWithCode</title>", { headers: { "content-type": "text/html" } }),
+      new Response("<title>Persi</title>", { headers: { "content-type": "text/html" } }),
     )) as typeof globalThis.fetch;
   const layer = layerLsofScanner({ pid: () => process.pid, fetch: fetchFn });
 

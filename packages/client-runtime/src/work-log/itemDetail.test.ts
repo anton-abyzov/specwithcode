@@ -177,17 +177,6 @@ describe("live detail refresh", () => {
     expect(row.fetches.length).toBe(beforeCompletion + 1);
   });
 
-  it("stops refetching when the row closes", () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(1_760_000_000_000);
-    const row = openRow(() => command, true);
-    vi.advanceTimersByTime(4_500);
-    const fetched = row.fetches.length;
-    row.close();
-    vi.advanceTimersByTime(20_000);
-    expect(row.fetches.length).toBe(fetched);
-  });
-
   it("fetches a running row of a non-streaming provider once until it ends", () => {
     vi.useFakeTimers();
     vi.setSystemTime(1_760_000_000_000);

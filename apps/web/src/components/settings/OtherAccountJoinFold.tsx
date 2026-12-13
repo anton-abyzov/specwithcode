@@ -5,7 +5,7 @@ import { scrollToSettingsTarget, useSettingsSearchTargetId } from "./settingsLay
 
 /**
  * "Another account, or no Connect" in Settings > Machines: the join line and
- * code paths, folded because machines on one SpecWithCode Connect account no
+ * code paths, folded because machines on one Persi Connect account no
  * longer need them. Everything inside stays mounted, so a settings-search jump
  * still finds it; an entry point that needs what is inside opens the fold.
  */
@@ -48,7 +48,7 @@ export function OtherAccountJoinFold({
           <span className="block text-sm">{tx("Another account, or no Connect")}</span>
           <span className="mt-0.5 block text-xs text-muted-foreground">
             {tx(
-              "A friend's machine, or one that cannot reach SpecWithCode Connect, joins with a code or a join line.",
+              "A friend's machine, or one that cannot reach Persi Connect, joins with a code or a join line.",
             )}
           </span>
         </span>

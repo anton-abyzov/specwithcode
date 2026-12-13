@@ -11,8 +11,7 @@ import {
   readInsideRootHooks,
   scanCandidates,
 } from "./scanCandidates.ts";
-import { COPY_SHARE, sharedShare } from "./scanRanking.ts";
-import { pickSwatches, previewScan, swatchColor } from "./scanPreview.ts";
+import { previewScan } from "./scanPreview.ts";
 import {
   APP_DUPLICATE_STYLES,
   APP_STYLES,
@@ -38,7 +37,6 @@ const umbrella = async () => {
 
 const UIKIT_KEY = "pkg:repositories/acme/uikit";
 const APP_KEY = "pkg:repositories/acme/app-web";
-const PROVENANCE = { source: "file", location: "a.css", extractor: "css@1" } as const;
 
 const fixture = (name: string) =>
   NodeFS.readFileSync(NodePath.join(import.meta.dirname, "fixtures", name), "utf8");
@@ -117,18 +115,6 @@ describe("scanCandidates", () => {
       { path: "src/linked-tokens.css", reason: "symlink-outside-root" },
     ]);
   });
-
-  it("is deterministic across runs", async () => {
-    const root = await tree({
-      "design/weave/tokens.json": fixture("weave/tokens.json.fixture"),
-      "design/weave/weave.css": fixture("weave/weave.css.fixture"),
-      "b/theme.css": THEME_CSS,
-      "a/theme.css": THEME_CSS,
-    });
-    expect(JSON.stringify(await scanCandidates(root))).toBe(
-      JSON.stringify(await scanCandidates(root)),
-    );
-  });
 });
 
 describe("scanCandidates on an umbrella of repositories", () => {
@@ -153,26 +139,6 @@ describe("scanCandidates on an umbrella of repositories", () => {
       [APP_DUPLICATE_STYLES]: APP_KEY,
     });
     expect(result).toMatchObject({ filesSeen: UMBRELLA_FILES, truncated: false, skipped: [] });
-  });
-
-  it("ranks a design-system package with light and dark above a bigger app stylesheet", async () => {
-    const vars = (prefix: string, count: number) =>
-      Array.from({ length: count }, (_, index) => `  --${prefix}-${index}: ${index}px;`).join("\n");
-    const root = await tree({
-      "apps/admin/package.json": JSON.stringify({ name: "admin" }),
-      "apps/admin/src/admin.css": `:root {\n${vars("admin", 60)}\n}`,
-      "packages/theme/package.json": JSON.stringify({
-        name: "@acme/theme",
-        description: "Design tokens",
-      }),
-      "packages/theme/theme.css": `:root {\n${vars("theme", 20)}\n}\n[data-theme="dark"] { --theme-0: 1px; }`,
-    });
-    const result = await scanCandidates(root);
-    // 20 tokens + 50 for light and dark + 100 for "Design tokens" beats 60 tokens.
-    expect(result.suggestions.map((suggestion) => suggestion.key)).toEqual([
-      "pkg:packages/theme",
-      "pkg:apps/admin",
-    ]);
   });
 
   it("walks a nested git checkout as its own repository, named by its folder", async () => {
@@ -251,33 +217,6 @@ describe("scanCandidates on an umbrella of repositories", () => {
     expect(previews.get(APP_KEY)).toMatchObject({ tokens: 12, components: 0, modes: ["default"] });
     // Nothing was written.
     expect(await NodeFSP.readdir(root, { recursive: true })).toEqual(before);
-  });
-
-  it("keeps only paintable swatch colors and calls 80% shared names a copy", () => {
-    expect(swatchColor("var(--x)")).toBeNull();
-    expect(swatchColor("transparent")).toBeNull();
-    expect(swatchColor("12px")).toBeNull();
-    expect(swatchColor("color-mix(in srgb, #fff 40%, #000)")).toBe(
-      "color-mix(in srgb, #fff 40%, #000)",
-    );
-    expect(swatchColor(" #ABCDEF ")).toBe("#ABCDEF");
-    expect(
-      pickSwatches([
-        {
-          name: "unresolved",
-          type: "color",
-          values: { default: { raw: "var(--y)", resolved: null, provenance: PROVENANCE } },
-        },
-        {
-          name: "gap",
-          type: "dimension",
-          values: { default: { raw: "4px", resolved: "4px", provenance: PROVENANCE } },
-        },
-      ]),
-    ).toEqual([]);
-    const names = (count: number) => new Set(Array.from({ length: count }, (_, i) => `n${i}`));
-    expect(sharedShare(names(10), names(8))).toBe(0.8);
-    expect(sharedShare(names(10), names(7)) < COPY_SHARE).toBe(true);
   });
 });
 

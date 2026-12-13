@@ -312,7 +312,7 @@ export function teamRulesRows(summary: TeamRulesSummary): readonly TeamRulesRow[
         ]
       : []),
     ...(summary.reach?.connect === false
-      ? [{ title: "SpecWithCode Connect", value: "Off. Nothing reaches this machine through it." }]
+      ? [{ title: "Persi Connect", value: "Off. Nothing reaches this machine through it." }]
       : []),
     ...(summary.reach?.machines === "none"
       ? [{ title: "Other machines", value: "Off. No work goes to or comes from other machines." }]
@@ -338,6 +338,9 @@ export function teamRulesRows(summary: TeamRulesSummary): readonly TeamRulesRow[
       : []),
     ...(summary.tools?.telegram === false
       ? [{ title: "Telegram", value: "Off. The channel stops listening; unpair stays." }]
+      : []),
+    ...(summary.tools?.slack === false
+      ? [{ title: "Slack", value: "Off. Signing in and agent access stop; disconnect stays." }]
       : []),
     ...(summary.connections === undefined
       ? []

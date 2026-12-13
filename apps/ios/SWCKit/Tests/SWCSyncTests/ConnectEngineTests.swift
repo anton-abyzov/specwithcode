@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 import SWCTransport
 import SWCWire
@@ -34,6 +35,30 @@ final class FakeAccount: ConnectAccount {
   }
 }
 
+struct FixedPhoneIdentity: PhoneIdentityStore {
+  let value: String?
+  func phoneIdentity() -> String? { value }
+}
+
+/// Has no hint until the given read, like a launch before first unlock.
+final class LatePhoneIdentity: PhoneIdentityStore {
+  let value: String
+  let availableFromRead: Int
+  private let reads = Mutex(0)
+  init(value: String, availableFromRead: Int) {
+    self.value = value
+    self.availableFromRead = availableFromRead
+  }
+  var readCount: Int { reads.withLock { $0 } }
+  func phoneIdentity() -> String? {
+    let read = reads.withLock { reads in
+      reads += 1
+      return reads
+    }
+    return read >= availableFromRead ? value : nil
+  }
+}
+
 final class TestKeyStore: DpopKeyStore {
   let key = SoftwareDpopKey()
   func loadOrCreate() throws -> any DpopKey { key }
@@ -56,7 +81,7 @@ final class TestKeyStore: DpopKeyStore {
     let registry: MachineRegistry
   }
 
-  func harness(signedIn: Bool = true, directlyPaired: Bool = false, online: Bool = true, device: ConnectDevice? = nil, accountDeletion: (Int, String) = (200, #"{"deleted":true,"environmentCount":1}"#)) async throws -> Harness {
+  func harness(signedIn: Bool = true, directlyPaired: Bool = false, online: Bool = true, device: ConnectDevice? = nil, accountDeletion: (Int, String) = (200, #"{"deleted":true,"environmentCount":1}"#), phoneIdentity: String? = nil, phoneIdentityStore: (any PhoneIdentityStore)? = nil) async throws -> Harness {
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent("swcconnect-\(UUID().uuidString)")
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     let registry = MachineRegistry(fileURL: directory.appendingPathComponent("machines.json"))
@@ -102,6 +127,7 @@ final class TestKeyStore: DpopKeyStore {
       keys: TestKeyStore(),
       transport: relay,
       http: http,
+      phoneIdentityStore: phoneIdentityStore ?? FixedPhoneIdentity(value: phoneIdentity),
       defaults: defaults
     )
     let engine = LiveEngine(
@@ -269,5 +295,48 @@ final class TestKeyStore: DpopKeyStore {
     #expect(LiveEngine.registrationKey(userId: "u", pushToken: nil) != LiveEngine.registrationKey(userId: "u", pushToken: "none"))
     #expect(ConnectDevice.apsEnvironment("production") == "production")
     #expect(ConnectDevice.apsEnvironment("$(SWC_APS_ENVIRONMENT)") == nil)
+  }
+
+  /// The phone hint rides along at registration and never replaces the
+  /// install's own deviceId (1790).
+  @Test func theRegistrationCarriesThePhoneIdentityWhenThereIsOne() async throws {
+    let identity = String(repeating: "ab", count: 32)
+    let h = try await harness(phoneIdentity: identity)
+    #expect(await until { h.relay.requests(path: "/v1/mobile/devices").count == 1 })
+    let body = try #require(h.relay.requests(path: "/v1/mobile/devices").first?.httpBody.flatMap { try JSONSerialization.jsonObject(with: $0) as? [String: Any] })
+    #expect(body["phoneIdentity"] as? String == identity)
+    #expect(body["deviceId"] as? String == Self.deviceId)
+    #expect(h.engine.connect?.deviceId == Self.deviceId)
+  }
+
+  /// A launch before first unlock reads no hint; the next registration reads
+  /// the Keychain again and sends it, then keeps it.
+  @Test func aLaterRegistrationSendsAPhoneIdentityTheFirstCouldNotRead() async throws {
+    let identity = String(repeating: "cd", count: 32)
+    let store = LatePhoneIdentity(value: identity, availableFromRead: 2)
+    let device = ConnectDevice(label: "Anton's iPhone", iosMajorVersion: 26, appVersion: "0.1.0", bundleId: "com.specwithcode.ios", apsEnvironment: ConnectDevice.apsEnvironment("development"))
+    let h = try await harness(device: device, phoneIdentityStore: store)
+    #expect(await until { h.relay.requests(path: "/v1/mobile/devices").count == 1 })
+    let first = try #require(h.relay.requests(path: "/v1/mobile/devices").first?.httpBody.flatMap { try JSONSerialization.jsonObject(with: $0) as? [String: Any] })
+    #expect(first.keys.contains("phoneIdentity") == false)
+
+    h.engine.connectSetPushToken(Data([0x0a, 0xff, 0x01]))
+    #expect(await until { h.relay.requests(path: "/v1/mobile/devices").count == 2 })
+    let second = try #require(h.relay.requests(path: "/v1/mobile/devices").last?.httpBody.flatMap { try JSONSerialization.jsonObject(with: $0) as? [String: Any] })
+    #expect(second["phoneIdentity"] as? String == identity)
+    #expect(store.readCount == 2)
+
+    // Once read, the hint is kept rather than read from the Keychain again.
+    h.engine.connectSetPushToken(Data([0x0b]))
+    #expect(await until { h.relay.requests(path: "/v1/mobile/devices").count == 3 })
+    #expect(store.readCount == 2)
+  }
+
+  @Test func theRegistrationOmitsThePhoneIdentityWithoutOne() async throws {
+    let h = try await harness(phoneIdentity: nil)
+    #expect(await until { h.relay.requests(path: "/v1/mobile/devices").count == 1 })
+    let body = try #require(h.relay.requests(path: "/v1/mobile/devices").first?.httpBody.flatMap { try JSONSerialization.jsonObject(with: $0) as? [String: Any] })
+    #expect(body.keys.contains("phoneIdentity") == false)
+    #expect(body["deviceId"] as? String == Self.deviceId)
   }
 }

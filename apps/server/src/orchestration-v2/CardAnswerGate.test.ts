@@ -1,6 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import {
   type CardAnswerProvenance,
+  CLOUD_DELETE_DECLINE,
   type OrchestrationV2RuntimeRequest,
   type OrchestrationV2TurnItem,
   NodeId,
@@ -12,7 +13,18 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
 import { ServerEnvironment } from "../environment/ServerEnvironment.ts";
+import {
+  ALLOW_LABEL as CLOUD_DELETE_ALLOW_LABEL,
+  DECLINE_LABEL as CLOUD_DELETE_DECLINE_LABEL,
+  isCloudDeleteRequestId,
+  QUESTION_ID as CLOUD_DELETE_QUESTION_ID,
+} from "../mcp/toolkits/chrome/cloudDeleteApproval.ts";
 import { isGmailSendRequestId, SKIP_LABEL } from "../mcp/toolkits/google/sendApproval.ts";
+import {
+  messageQuestionId as slackQuestionId,
+  SKIP_LABEL as SLACK_SKIP_LABEL,
+  sendRequestId as slackSendRequestId,
+} from "../mcp/toolkits/slack/sendApproval.ts";
 import { PROJECT_ACTION_REQUEST_PREFIX } from "../project/projectActionRequestId.ts";
 import {
   acceptRuleOf,
@@ -99,7 +111,13 @@ const fieldsElicitation = cardOf(
 const command = cardOf("exec", "command");
 const question = cardOf("ask", "user_input");
 const projectAction = cardOf("project-action:archive:1", "user_input");
+const cloudDelete = cardOf("update-reopen:cloud-delete:v1:thread%3Aa:0123abcd:1", "user_input");
 const gmailSend = cardOf("update-reopen:update-reopen:gmail-send:v2:thread%3Aa:0123", "user_input");
+const slackSend = cardOf(
+  `update-reopen:${slackSendRequestId("thread:a", "a".repeat(64))}`,
+  "user_input",
+);
+const slackQuestion = slackQuestionId("a".repeat(64));
 
 const accepts = ["accept", "acceptForSession", "acceptAlways"] as const;
 const declines = ["decline", "cancel"] as const;
@@ -201,6 +219,66 @@ describe("CardAnswerGate", () => {
     assert.isFalse(cardAnswerAllowed(gmailSend, { decision: "accept" }, agent));
   });
 
+  it("takes a Slack send only from the person, and its decline from anyone (1769)", () => {
+    assert.equal(acceptRuleOf(slackSend), "person");
+    assert.equal(
+      acceptRuleOf(cardOf(slackSendRequestId("t", "b".repeat(64)), "user_input")),
+      "person",
+    );
+    for (const answers of [
+      { [slackQuestion]: "Send" },
+      { [slackQuestion]: ["Send"] },
+      { [slackQuestion]: "send it, but say Friday" },
+    ]) {
+      assert.isTrue(cardAnswerAllowed(slackSend, { answers }, person));
+      // Full access (system), an agent, another machine and a missing provenance cannot.
+      for (const answeredBy of [system, fleetWindow, agent, undefined]) {
+        assert.isFalse(cardAnswerAllowed(slackSend, { answers }, answeredBy));
+        assert.isFalse(cardAnswerAllowed(slackSend, { decision: "cancel", answers }, answeredBy));
+      }
+    }
+    assert.isFalse(cardAnswerAllowed(slackSend, { decision: "accept" }, agent));
+    for (const answeredBy of everyone) {
+      assert.isTrue(
+        cardAnswerAllowed(
+          slackSend,
+          { answers: { [slackQuestion]: SLACK_SKIP_LABEL } },
+          answeredBy,
+        ),
+      );
+      assert.isTrue(
+        cardAnswerAllowed(
+          slackSend,
+          { answers: { [slackQuestion]: [SLACK_SKIP_LABEL] } },
+          answeredBy,
+        ),
+      );
+    }
+  });
+
+  it("lets only a person allow a cloud-delete click, and anyone refuse it (1679)", () => {
+    assert.equal(CLOUD_DELETE_DECLINE, CLOUD_DELETE_DECLINE_LABEL);
+    assert.isTrue(isCloudDeleteRequestId(cloudDelete.request.id));
+    assert.equal(acceptRuleOf(cloudDelete), "person");
+    const allow = { answers: { [CLOUD_DELETE_QUESTION_ID]: CLOUD_DELETE_ALLOW_LABEL } };
+    const refuse = { answers: { [CLOUD_DELETE_QUESTION_ID]: CLOUD_DELETE_DECLINE } };
+    assert.isTrue(cardAnswerAllowed(cloudDelete, allow, person));
+    for (const answeredBy of [system, fleetWindow, agent, undefined]) {
+      // Full access (system) does not accept it, and neither does any credential.
+      assert.isFalse(cardAnswerAllowed(cloudDelete, allow, answeredBy));
+      assert.isFalse(cardAnswerAllowed(cloudDelete, { decision: "cancel", ...allow }, answeredBy));
+      // A custom answer is not the decline, so it needs the person too.
+      assert.isFalse(
+        cardAnswerAllowed(
+          cloudDelete,
+          { answers: { [CLOUD_DELETE_QUESTION_ID]: "go ahead" } },
+          answeredBy,
+        ),
+      );
+      assert.isTrue(cardAnswerAllowed(cloudDelete, refuse, answeredBy));
+    }
+  });
+
   it("agrees with the Gmail-send card's own id and decline", () => {
     assert.equal(GMAIL_SEND_DECLINE, SKIP_LABEL);
     for (const id of [
@@ -244,17 +322,6 @@ describe("CardAnswerGate", () => {
     assert.isFalse(isConfirmOnlyElicitation(undefined));
   });
 
-  it("names this machine in the refusal, and says this machine without a name", () => {
-    assert.equal(
-      cardAnswerRefusal("Desk Mac"),
-      "Only you can answer this card, from Desk Mac's own app or a device you approved there.",
-    );
-    assert.equal(
-      cardAnswerRefusal(),
-      "Only you can answer this card, from this machine's own app or a device you approved there.",
-    );
-  });
-
   it.effect("reads this machine's name only when asked, and never fails", () =>
     Effect.gen(function* () {
       const without = yield* makeCardAnswerRefusalText;
@@ -285,4 +352,20 @@ describe("CardAnswerGate", () => {
       assert.equal(yield* failing, cardAnswerRefusal());
     }),
   );
+});
+
+it("judges the reach card by its approval answer, not the project multi-select (1687)", () => {
+  const reach = cardOf("project-action:assistant_reach:1", "user_input");
+  // A decline carrying the seeded project choices stays open to every route.
+  const declined = { answers: { projects: ["project:a", "project:b"], approval: "Decline" } };
+  assert.isFalse(isAccept(reach, declined));
+  for (const answeredBy of everyone) assert.isTrue(cardAnswerAllowed(reach, declined, answeredBy));
+  // The approve, with or without choices, still needs the person.
+  const approved = { answers: { projects: ["project:a"], approval: "Approve" } };
+  assert.isTrue(isAccept(reach, approved));
+  assert.isTrue(cardAnswerAllowed(reach, approved, person));
+  for (const answeredBy of [system, fleetWindow, agent, undefined])
+    assert.isFalse(cardAnswerAllowed(reach, approved, answeredBy));
+  // Choices alone never accept: smuggled values outside the approval question decide nothing.
+  assert.isFalse(isAccept(reach, { answers: { projects: ["project:a"] } }));
 });

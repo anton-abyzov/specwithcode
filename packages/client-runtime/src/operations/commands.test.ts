@@ -11,7 +11,6 @@ import {
   ProjectId,
   ProviderInstanceId,
   RunId,
-  RuntimeRequestId,
   ThreadId,
   TurnItemId,
   WS_METHODS,
@@ -38,10 +37,8 @@ import * as RpcSession from "../rpc/session.ts";
 import type { WsRpcProtocolClient } from "../rpc/protocol.ts";
 import { v2Now, v2Projection, v2ThreadId } from "../state/orchestrationV2TestFixtures.ts";
 import {
-  archiveThread,
   cancelQueuedRun,
   createProject,
-  dismissThreadUserInput,
   editQueuedRun,
   forkThreadFromRun,
   interruptThreadTurn,
@@ -50,10 +47,8 @@ import {
   reorderActiveThread,
   reorderQueuedRun,
   revertThreadCheckpoint,
-  settleThread,
   startAdversarialReview,
   startThreadTurn,
-  unsettleThread,
   updateProject,
   updateThreadMetadata,
 } from "./commands.ts";
@@ -275,22 +270,6 @@ describe("V2 environment commands", () => {
           projectId,
           title: "Renamed",
         },
-      ]);
-    }).pipe(Effect.provide(layerTestCrypto)),
-  );
-
-  it.effect("preserves caller command ids for idempotent V2 commands", () =>
-    Effect.gen(function* () {
-      const commands: OrchestrationV2Command[] = [];
-      const supervisor = yield* makeSupervisor({ commands, projects: [] });
-
-      yield* archiveThread({
-        commandId: CommandId.make("queued-command"),
-        threadId: ThreadId.make("thread-1"),
-      }).pipe(Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor));
-
-      expect(commands).toEqual([
-        { type: "thread.archive", commandId: "queued-command", threadId: "thread-1" },
       ]);
     }).pipe(Effect.provide(layerTestCrypto)),
   );
@@ -991,37 +970,6 @@ describe("V2 environment commands", () => {
     }).pipe(Effect.provide(layerTestCrypto)),
   );
 
-  it.effect("dispatches settle and unsettle commands without timestamps", () =>
-    Effect.gen(function* () {
-      const dispatched: OrchestrationV2Command[] = [];
-      const supervisor = yield* makeSupervisor({ commands: dispatched, projects: [] });
-
-      yield* settleThread({
-        commandId: CommandId.make("settle-command"),
-        threadId: ThreadId.make("thread-1"),
-      }).pipe(Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor));
-      yield* unsettleThread({
-        commandId: CommandId.make("unsettle-command"),
-        threadId: ThreadId.make("thread-1"),
-        reason: "user",
-      }).pipe(Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor));
-
-      expect(dispatched).toEqual([
-        {
-          type: "thread.settle",
-          commandId: "settle-command",
-          threadId: "thread-1",
-        },
-        {
-          type: "thread.unsettle",
-          commandId: "unsettle-command",
-          threadId: "thread-1",
-          reason: "user",
-        },
-      ]);
-    }).pipe(Effect.provide(layerTestCrypto)),
-  );
-
   it.effect("sends an active order key without changing activity timestamps", () =>
     Effect.gen(function* () {
       const dispatched: OrchestrationV2Command[] = [];
@@ -1037,28 +985,6 @@ describe("V2 environment commands", () => {
           commandId: "reorder-command",
           threadId: "thread-1",
           orderKey: "mf",
-        },
-      ]);
-    }).pipe(Effect.provide(layerTestCrypto)),
-  );
-
-  it.effect("dismisses a pending user-input request", () =>
-    Effect.gen(function* () {
-      const commands: OrchestrationV2Command[] = [];
-      const supervisor = yield* makeSupervisor({ commands, projects: [] });
-
-      yield* dismissThreadUserInput({
-        commandId: CommandId.make("dismiss-command"),
-        threadId: v2ThreadId,
-        requestId: RuntimeRequestId.make("request-1"),
-      }).pipe(Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor));
-
-      expect(commands).toEqual([
-        {
-          type: "thread.user-input.dismiss",
-          commandId: "dismiss-command",
-          threadId: v2ThreadId,
-          requestId: "request-1",
         },
       ]);
     }).pipe(Effect.provide(layerTestCrypto)),

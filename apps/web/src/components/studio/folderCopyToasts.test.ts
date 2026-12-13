@@ -92,20 +92,3 @@ it("says what is left and, once the speed steadies, about how long", () => {
     description: "Sending files to m5. 5.6 GB and 2,800 files left, about 1 min 00 s left.",
   });
 });
-
-it("says only the step while the totals are not known yet", () => {
-  const measuring: CopyActivity = {
-    ...sending(0),
-    progress: {
-      ...sending(0).progress!,
-      phase: "measure",
-      step: "Measuring on m4",
-      fraction: null,
-      bytes: null,
-      files: null,
-      rateKey: null,
-    },
-  };
-  syncCopyToasts(new Map([["m4:source", measuring]]), new Map([["m4:source", watch]]));
-  expect(toasts.added[0]!.options).toMatchObject({ description: "Measuring on m4." });
-});

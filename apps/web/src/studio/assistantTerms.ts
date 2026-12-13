@@ -5,10 +5,10 @@
 import type { EnvironmentThreadShell } from "@specweave-studio/client-runtime/state/shell";
 import type { ThreadPaneGroup } from "./shellModel";
 
-export const ASSISTANT_COMPOSER_PLACEHOLDER = "Ask Percy anything";
+export const ASSISTANT_COMPOSER_PLACEHOLDER = "Ask Persi anything";
 
 const REPLACEMENTS: ReadonlyArray<readonly [RegExp, string]> = [
-  [/\b[Tt]he coordinator\b/g, "Percy"],
+  [/\b[Tt]he coordinator\b/g, "Persi"],
   [/\bThreads\b/g, "Topics"],
   [/\bthreads\b/g, "topics"],
   [/\bThread\b/g, "Topic"],

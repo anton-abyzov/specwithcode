@@ -42,6 +42,14 @@ it.effect("isolates provider bindings and preserves opaque credentials", () =>
       a.binding.key,
       "provider-auth-db3cc9436c8272847fe0c152ba8b0d4695af90acd916f555649e17ba6efe6094",
     );
+    // The default Cursor instance: showing it as Grok Build never moves its sign-in (1639 AC-05).
+    const builtIn = yield* ProviderCredentialStore.make("cursor", "cursor").pipe(
+      Effect.provideService(ServerSecretStore.ServerSecretStore, secretStore),
+    );
+    assert.strictEqual(
+      builtIn.binding.key,
+      "provider-auth-02a8ae355046b982b21f46e0b092be604758b64fa8ae971800289f628c780a54",
+    );
     const long = yield* ProviderCredentialStore.make("a".repeat(64), "b".repeat(64)).pipe(
       Effect.provideService(ServerSecretStore.ServerSecretStore, secretStore),
     );

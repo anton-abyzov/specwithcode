@@ -1,6 +1,6 @@
 # Relay observability
 
-> For maintainers. Using SpecWithCode? See [docs/user](../user/).
+> For maintainers. Using Persi? See [docs/user](../user/).
 
 The relay Worker sends its logs to Cloudflare Workers Logs. The Worker sets
 `observability: { enabled: true, logs: { enabled: true, invocationLogs: true } }` in
@@ -39,7 +39,7 @@ managed endpoint, and with it the environment. On a forward, `relay.hook.upstrea
 `x-studio-hook-outcome` response header. A held request's delivery records the same on its
 `relay.inbox.deliver` span. The relay sends its own `traceparent` with each forward and drops any a
 sender supplied, and signs each forward (`x-studio-relay-delivery`) so the environment trusts the
-relay's delivery id, receive time and trace context only from the relay, so on environments that export to SpecWithCode Connect, the environment's
+relay's delivery id, receive time and trace context only from the relay, so on environments that export to Persi Connect, the environment's
 `ScheduledTaskService.triggerWebhook` span lands in the same trace. `relay.hook.rate_limit` says which
 budget ran out: `endpoint` or `hook`. `relay.hook.rate_limiter_failed_open` is set when the
 Cloudflare rate limiter was unavailable and the request went through unlimited.

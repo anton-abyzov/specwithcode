@@ -58,46 +58,46 @@ export interface CodexReleaseAsset {
 // Official complete packages retain the code-mode, search, and resource companions.
 const RELEASES: Readonly<Record<string, CodexReleaseAsset>> = {
   "darwin-arm64": {
-    version: "0.172.0",
+    version: "0.177.3",
     target: "aarch64-apple-darwin",
-    url: "https://github.com/openai/codex/releases/download/rust-v0.172.0/codex-package-aarch64-apple-darwin.tar.gz",
-    sha256: "0970016d48209a09c4039139629ed79b4a31c5e3d864e792c043419d98fa6466",
-    archiveBytes: 179280925,
+    url: "https://github.com/openai/codex/releases/download/rust-v0.177.3/codex-package-aarch64-apple-darwin.tar.gz",
+    sha256: "5cd7fc4752b7f9043fcbbf006ebe3bc733c7171ee5cdbf116fd43df1949b9736",
+    archiveBytes: 170640825,
   },
   "darwin-x64": {
-    version: "0.172.0",
+    version: "0.177.3",
     target: "x86_64-apple-darwin",
-    url: "https://github.com/openai/codex/releases/download/rust-v0.172.0/codex-package-x86_64-apple-darwin.tar.gz",
-    sha256: "b5e94828f45171f13d81de2b96cae05c0b7e6a7f2f7d3c9d4e748be3d3906c02",
-    archiveBytes: 194297241,
+    url: "https://github.com/openai/codex/releases/download/rust-v0.177.3/codex-package-x86_64-apple-darwin.tar.gz",
+    sha256: "40db519595fe38ed193029cbb00d49234d612f4a661cb53e6678db6d4e93a389",
+    archiveBytes: 184810192,
   },
   "linux-arm64": {
-    version: "0.172.0",
+    version: "0.177.3",
     target: "aarch64-unknown-linux-musl",
-    url: "https://github.com/openai/codex/releases/download/rust-v0.172.0/codex-package-aarch64-unknown-linux-musl.tar.gz",
-    sha256: "faf17b8071927f33346a805dc8cb45de4e08c0d75cf0e5e68cecddca28b8861e",
-    archiveBytes: 201917755,
+    url: "https://github.com/openai/codex/releases/download/rust-v0.177.3/codex-package-aarch64-unknown-linux-musl.tar.gz",
+    sha256: "a2cc80cb84f729216d0c52304acb358cde6f0899b15306bbc81e995ecee55002",
+    archiveBytes: 193788916,
   },
   "linux-x64": {
-    version: "0.172.0",
+    version: "0.177.3",
     target: "x86_64-unknown-linux-musl",
-    url: "https://github.com/openai/codex/releases/download/rust-v0.172.0/codex-package-x86_64-unknown-linux-musl.tar.gz",
-    sha256: "63e3b00065ed7f62166d0522e17f663cb866a31d80d03e63365482ed34a1d991",
-    archiveBytes: 200434347,
+    url: "https://github.com/openai/codex/releases/download/rust-v0.177.3/codex-package-x86_64-unknown-linux-musl.tar.gz",
+    sha256: "385ad23ba6e5c83fecd3dba8e01f03b1aa3f86d183e0828a0e7af8699f0db850",
+    archiveBytes: 191809423,
   },
   "win32-arm64": {
-    version: "0.172.0",
+    version: "0.177.3",
     target: "aarch64-pc-windows-msvc",
-    url: "https://github.com/openai/codex/releases/download/rust-v0.172.0/codex-package-aarch64-pc-windows-msvc.tar.gz",
-    sha256: "6aa686d9ac16cc171b8207273ac20eb9321bf3963f2801722045e906c00ea804",
-    archiveBytes: 201213323,
+    url: "https://github.com/openai/codex/releases/download/rust-v0.177.3/codex-package-aarch64-pc-windows-msvc.tar.gz",
+    sha256: "1c18df80213e31280a230e0e99025e48bc4036d7c26d1a25043cb8626855ba9c",
+    archiveBytes: 186413045,
   },
   "win32-x64": {
-    version: "0.172.0",
+    version: "0.177.3",
     target: "x86_64-pc-windows-msvc",
-    url: "https://github.com/openai/codex/releases/download/rust-v0.172.0/codex-package-x86_64-pc-windows-msvc.tar.gz",
-    sha256: "b723674d7caf26a3f55121a02d6cad8f3ac8ddf5860747a6edde1c904cf593af",
-    archiveBytes: 218274372,
+    url: "https://github.com/openai/codex/releases/download/rust-v0.177.3/codex-package-x86_64-pc-windows-msvc.tar.gz",
+    sha256: "e3998128143b607e284d83064d700ed927c6993615d0124207054b93928a64db",
+    archiveBytes: 201740225,
   },
 };
 export const resolveCodexReleaseAsset = (platform: NodeJS.Platform, arch: string) =>
@@ -295,7 +295,7 @@ export const makeCodexInstallation = Effect.fn("makeCodexInstallation")(function
       return executable;
     },
     Effect.mapError(
-      wrapFailure("resolve", "Codex is not installed in SpecWithCode. Install it to continue."),
+      wrapFailure("resolve", "Codex is not installed in Persi. Install it to continue."),
     ),
   );
   const acquire = Effect.fn("CodexInstallation.acquire")(function* () {
@@ -604,8 +604,7 @@ export const makeCodexInstallation = Effect.fn("makeCodexInstallation")(function
       Effect.onExit((exit) =>
         Exit.isFailure(exit)
           ? SubscriptionRef.update(state, (value) => {
-              if (value.operationId !== operationId || value.phase === "succeeded")
-                return value;
+              if (value.operationId !== operationId || value.phase === "succeeded") return value;
               const error = Cause.findErrorOption(exit.cause);
               const cancelled = Cause.hasInterruptsOnly(exit.cause);
               return {
@@ -734,7 +733,7 @@ export const makeCodexInstallation = Effect.fn("makeCodexInstallation")(function
     ),
   );
 
-  // A new SpecWithCode release can pin a newer Codex, and a signed-in account shows no
+  // A new Persi release can pin a newer Codex, and a signed-in account shows no
   // Update button. Install it in the background: the current runtime stays active until
   // the new one verifies, and running sessions keep the binary they started with.
   // A failed move (offline, a bad download) is retried with backoff while the app runs;

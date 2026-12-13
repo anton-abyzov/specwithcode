@@ -168,7 +168,7 @@ type Via = "this-machine" | "forwarded" | "tailnet" | "lan" | "connect";
 /**
  * A `/ws` upgrade as it reaches B: straight from B's own loopback, through a
  * proxy on B, over the tailnet (Tailscale serve adds forwarding headers), from
- * another host on the LAN, or over SpecWithCode Connect.
+ * another host on the LAN, or over Persi Connect.
  */
 const upgrade = (via: Via, authorization: string, dpop?: string) => {
   const headers: Record<string, string> = { authorization, ...(dpop ? { dpop } : {}) };

@@ -19,11 +19,16 @@
 //   {"t":"input","events":[{"t":"move","x":0,"y":0}, {"t":"button","button":"left","down":true,"x":0,"y":0},
 //                          {"t":"scroll","dx":0,"dy":-120,"x":0,"y":0}, {"t":"key","code":"KeyA","down":true}]}
 //     (x and y are global display points)
+//     A Command key-up may carry "keepPressed":true (`held_keys`): the viewer read its own keyboard and
+//     keeps a key still down under Command held, so that key-up lets go of nothing else.
 //     A scroll may carry "phase":"begin"|"change"|"end" (a trackpad: posted as one
 //     gesture, so apps rubber-band and swipe between pages as with a trackpad here)
 //     or "unit":"line" (a notched wheel: dx and dy in steps). Pixels keep their
 //     fractions: what is not a whole pixel yet is added to the next event.
 //     {"t":"zoom","phase":"begin"|"change"|"end","scale":0.05,"x":0,"y":0}  (a trackpad pinch)
+//     {"t":"text","text":"й"}  (1519 `text`: 1 to 20 UTF-16 units, no control character; posted
+//     as one key-down and key-up pair with the characters set and no key code, refused on a
+//     locked Mac like a key press, the lock read for each)
 //   {"t":"action","name":"show_dock"|"spotlight"|...,"bundleId":"com.apple.Notes"}  (1519 `actions`,
 //     names in Actions.swift; bundleId with "activate" only, and only an app now open)
 //     A move may carry "push":true: the pointer went past the bottom edge (posted as a push).
@@ -32,8 +37,12 @@
 //     Lets go of what this helper holds. With "rescue":true (a fresh helper started after
 //     another went away) it also lets go of the named keys and buttons.
 // Replies (helper to app):
-//   {"t":"ready","trusted":true,"gate":2,"actions":true}   (gate 2: only a lock stops input;
-//                                                          actions: runs named actions)
+//   {"t":"ready","trusted":true,"gate":2,"actions":true,"text":true}   (gate 2: only a lock stops
+//                                       input; actions: runs named actions; text: posts text;
+//                                       ack: answers a line carrying "a":N with "handled")
+//   {"t":"handled","a":7}   (line 7 and every line before it are done; not sent while stopping)
+//   {"t":"input_source","name":"ABC","keys":["q","w",...]}  (at start and when it changes: the
+//     input source's name as macOS shows it, and what the layout types on each sampled key)
 //   {"t":"gate","blocked":null|"locked"}  (when it changes)
 //   {"t":"released"}
 //   {"t":"action_done","name":"show_dock","ok":true,"bundleId":...}
@@ -42,6 +51,7 @@
 
 import AppKit
 import ApplicationServices
+import Carbon
 import Foundation
 
 let silenceSeconds: Double = 120
@@ -73,20 +83,13 @@ let keyCodes: [String: CGKeyCode] = [
   // keys2 (November 30, 2026): sent only by a viewer that heard this machine announce it.
   "NumpadClear": 0x47, "Help": 0x72, "F20": 0x5A, "IntlYen": 0x5D, "IntlRo": 0x5E,
   "Lang1": 0x68, "Lang2": 0x66, "ContextMenu": 0x6E,
+  // fn (December 1, 2026): sent only by a viewer that heard this machine announce it.
+  "Fn": 0x3F,
 ]
 
-// Each modifier's flag plus its left or right device bit (IOLLEvent.h NX_DEVICE*KEYMASK), as a
-// real keyboard sets them, so apps that tell Left from Right Shift or Option read it right.
-let modifierFlags: [String: CGEventFlags] = [
-  "ShiftLeft": [.maskShift, CGEventFlags(rawValue: 0x02)],
-  "ShiftRight": [.maskShift, CGEventFlags(rawValue: 0x04)],
-  "ControlLeft": [.maskControl, CGEventFlags(rawValue: 0x01)],
-  "ControlRight": [.maskControl, CGEventFlags(rawValue: 0x2000)],
-  "AltLeft": [.maskAlternate, CGEventFlags(rawValue: 0x20)],
-  "AltRight": [.maskAlternate, CGEventFlags(rawValue: 0x40)],
-  "MetaLeft": [.maskCommand, CGEventFlags(rawValue: 0x08)],
-  "MetaRight": [.maskCommand, CGEventFlags(rawValue: 0x10)],
-]
+// Each modifier's flag plus its left or right device bit, and Fn's flag (`modifierBits` in
+// Gate.swift), as a real keyboard sets them.
+let modifierFlags: [String: CGEventFlags] = modifierBits.mapValues { CGEventFlags(rawValue: $0) }
 
 
 var heldKeys: Set<String> = []
@@ -120,14 +123,17 @@ func say(_ object: [String: Any]) {
 /// D-17), and the session last: a lock that lands while the front app is read is still seen.
 func screenFacts() -> ScreenFacts {
   let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+  let saver = !NSRunningApplication.runningApplications(withBundleIdentifier: screenSaverEngine).isEmpty
   let session = CGSessionCopyCurrentDictionary() as? [String: Any]
-  return screenFactsFrom(session: session, front: front, secureInput: false, promptWindows: [])
+  return screenFactsFrom(
+    session: session, front: front, secureInput: false, promptWindows: [], saverRunning: saver)
 }
 
 /// What stops input right now, read fresh: "locked", or nil when nothing does.
 func currentBlock() -> String? { screenBlock(screenFacts()) }
 
-/// What the gate reads, fresh, or for a plain move the reading taken for the same command.
+/// What the gate reads, fresh (every pointer move too, since the v1.1.12 security review), or
+/// for a caller that asks for less the reading taken for the same command.
 /// Until the host says it runs D-17 (`config` with `gate` 2), every press and move is refused: an
 /// older host would offer control under consent words that no longer say what passes.
 func block(fresh: Bool) -> String? {
@@ -136,6 +142,19 @@ func block(fresh: Bool) -> String? {
   }
   let value = hostGate >= 2 ? currentBlock() : "locked"
   cachedBlock = (commandNumber, value)
+  // 1519 `text`: a lock seen takes back every "Type text…" command waiting here.
+  if value == "locked" && hostGate >= 2 {
+    queueLock.lock()
+    typedCutoff.lockSeen()
+    queueLock.unlock()
+  }
+  // Turning locked lets go of held buttons where the pointer already is: a drag never ends at a
+  // position chosen after the lock (the cleanup path; the viewer's own up then finds nothing held).
+  for button in buttonsToReleaseOnLock(
+    wasLocked: lastGate == "locked", nowLocked: value == "locked", held: heldButtons)
+  {
+    postButton(button, down: false, at: lastPoint)
+  }
   if value != lastGate {
     lastGate = value
     say(["t": "gate", "blocked": value.map { $0 as Any } ?? NSNull()])
@@ -143,13 +162,8 @@ func block(fresh: Bool) -> String? {
   return value
 }
 
-let ownKeyFlags: CGEventFlags = [.maskNumericPad, .maskSecondaryFn, .maskNonCoalesced]
-
 func flags() -> CGEventFlags {
-  var out = CGEventFlags()
-  for key in heldKeys { if let flag = modifierFlags[key] { out.insert(flag) } }
-  if capsOn { out.insert(.maskAlphaShift) }
-  return out
+  CGEventFlags(rawValue: heldFlagBits(held: heldKeys, capsOn: capsOn))
 }
 
 func mouseType(_ button: String, down: Bool) -> (CGEventType, CGMouseButton) {
@@ -191,12 +205,18 @@ func postMove(_ point: CGPoint, delta: CGPoint? = nil) {
 func postPush(_ point: CGPoint) {
   pushGeneration += 1
   let mine = pushGeneration
-  postMove(point, delta: CGPoint(x: 0, y: Double(pushDelta)))
-  for step in 1..<pushSteps {
-    DispatchQueue.main.asyncAfter(deadline: .now() + 0.05 * Double(step)) {
+  let moves = pushMoves(x: point.x, y: point.y)
+  let post = { (move: PushMove) in
+    postMove(
+      CGPoint(x: move.x, y: move.y), delta: CGPoint(x: Double(move.deltaX), y: Double(move.deltaY)))
+  }
+  guard let first = moves.first else { return }
+  post(first)
+  for move in moves.dropFirst() {
+    DispatchQueue.main.asyncAfter(deadline: .now() + move.after) {
       if stopping.value || !heldButtons.isEmpty || pushGeneration != mine { return }
       guard block(fresh: true) == nil else { return }
-      postMove(point, delta: CGPoint(x: 0, y: Double(pushDelta)))
+      post(move)
     }
   }
 }
@@ -349,7 +369,7 @@ func endQuietGestures() {
   if zoomOpen && Date().timeIntervalSince(lastZoomAt) > gestureQuietSeconds { endZoom() }
 }
 
-func postKey(_ code: String, down: Bool, repeating: Bool = false) {
+func postKey(_ code: String, down: Bool, repeating: Bool = false, keepPressed: Bool = false) {
   guard let virtual = keyCodes[code] else { return }
   if down {
     if !heldKeys.contains(code) && (heldKeys.contains("MetaLeft") || heldKeys.contains("MetaRight")) {
@@ -362,16 +382,77 @@ func postKey(_ code: String, down: Bool, repeating: Bool = false) {
   }
   guard let event = CGEvent(keyboardEventSource: nil, virtualKey: virtual, keyDown: down) else { return }
   // Only the key's own bits stay (numeric pad on arrows, Fn on F keys, non-coalesced); nothing
-  // else a fresh event may carry, so no state on this Mac leaks in. The held modifiers are added.
-  event.flags = event.flags.intersection(ownKeyFlags).union(flags())
-  if repeating { event.setIntegerValueField(.keyboardEventAutorepeat, value: 1) }
+  // else a fresh event may carry, so no state on this Mac leaks in. The held modifiers are added
+  // (Gate.swift `postedKeyFlags`).
+  event.flags = CGEventFlags(
+    rawValue: postedKeyFlags(code: code, fresh: event.flags.rawValue, held: heldKeys, capsOn: capsOn))
+  let autorepeat = keyAutorepeat(down: down, repeating: repeating)
+  if autorepeat != 0 { event.setIntegerValueField(.keyboardEventAutorepeat, value: autorepeat) }
   event.post(tap: .cghidEventTap)
-  // macOS sends no key-up for a key pressed with Command held: letting go of Command lets go of it.
+  // macOS sends no key-up for a key pressed with Command held: letting go of Command lets go of it,
+  // unless the viewer read its keyboard and keeps what is still down there (`keepPressed`).
   if !down {
-    for key in keysLetGoWithCommand(code, held: heldKeys, underCommand: underCommandKeys) {
+    for key in keysLetGoWithCommand(code, held: heldKeys, underCommand: underCommandKeys, keepPressed: keepPressed) {
       postKey(key, down: false)
     }
   }
+}
+
+/// Characters as typed text: one key-down and key-up pair with the characters set and no key code
+/// (as Chrome Remote Desktop posts text), so this Mac's keyboard layout does not change them. No
+/// modifier flags: the viewer's Shift or Option already made the characters.
+func postText(_ units: [UInt16]) {
+  for down in [true, false] {
+    guard let event = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: down) else { return }
+    units.withUnsafeBufferPointer {
+      event.keyboardSetUnicodeString(stringLength: $0.count, unicodeString: $0.baseAddress)
+    }
+    event.flags = []
+    event.post(tap: .cghidEventTap)
+  }
+}
+
+/// The input source this Mac types with, as macOS names it in its own language.
+func inputSourceName() -> String? {
+  guard let source = TISCopyCurrentKeyboardInputSource()?.takeRetainedValue(),
+    let raw = TISGetInputSourceProperty(source, kTISPropertyLocalizedName)
+  else { return nil }
+  return Unmanaged<CFString>.fromOpaque(raw).takeUnretainedValue() as String
+}
+
+/// What the keyboard layout in use types on each sampled key with no modifier (a dead key gives
+/// its own mark); nil for a key it could not read. An input method (Japanese, Pinyin) types with
+/// the layout under it.
+func layoutCharacters() -> [String?] {
+  guard let source = TISCopyCurrentKeyboardLayoutInputSource()?.takeRetainedValue(),
+    let raw = TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData)
+  else { return [] }
+  let data = Unmanaged<CFData>.fromOpaque(raw).takeUnretainedValue() as Data
+  return data.withUnsafeBytes { buffer -> [String?] in
+    guard let layout = buffer.baseAddress?.assumingMemoryBound(to: UCKeyboardLayout.self) else { return [] }
+    return layoutSampleCodes.map { code -> String? in
+      guard let virtual = keyCodes[code] else { return nil }
+      var dead: UInt32 = 0
+      var length = 0
+      var chars = [UniChar](repeating: 0, count: 4)
+      let status = UCKeyTranslate(
+        layout, virtual, UInt16(kUCKeyActionDisplay), 0, UInt32(LMGetKbdType()),
+        OptionBits(kUCKeyTranslateNoDeadKeysMask), &dead, chars.count, &length, &chars)
+      return status == noErr ? String(utf16CodeUnits: chars, count: length) : nil
+    }
+  }
+}
+
+var lastInputSource: String? = nil
+
+/// Tells the input source when it changed since last told (looked at every second).
+func tellInputSource() {
+  guard let report = inputSourceReport(name: inputSourceName(), keys: layoutCharacters()),
+    let data = try? JSONSerialization.data(withJSONObject: report, options: [.sortedKeys]),
+    let line = String(data: data, encoding: .utf8), line != lastInputSource
+  else { return }
+  lastInputSource = line
+  say(report)
 }
 
 func releaseAll() {
@@ -392,10 +473,20 @@ func number(_ value: Any?) -> Double? {
 /// Input that waited too long is not acted on: only what lets go of a key or button runs.
 let staleSeconds = 1.0
 
-func handleInput(_ events: [[String: Any]], stale: Bool) {
+/// The numbered command being handled ("Type text…"), if it is one.
+var typedCommand: TypedCommand? = nil
+
+func handleInput(_ events: [[String: Any]], stale: Bool, line: Int = 0) {
   // The gate decides (Gate.swift); what is read and posted stays here.
   func allows(_ event: GateEvent) -> Bool {
-    gateDecision(event, stale: stale, block: { fresh in block(fresh: fresh) }).allowed
+    let allowed = gateDecision(event, stale: stale, block: { fresh in block(fresh: fresh) }).allowed
+    guard typedCommand != nil else { return allowed }
+    // 1519 `text`: the cutoff is read again for each event; a `typing_stop` read while this
+    // command runs stops the rest of it.
+    queueLock.lock()
+    let takenBack = typedCutoff.refused(line)
+    queueLock.unlock()
+    return typedCommand!.take(event, allowed: allowed, takenBack: takenBack)
   }
   for event in events {
     if stopping.value { return }
@@ -413,8 +504,14 @@ func handleInput(_ events: [[String: Any]], stale: Bool) {
         let name = event["button"] as? String, ["left", "right", "middle"].contains(name),
         let down = event["down"] as? Bool
       else { continue }
+      // A release reads the lock first: a lock seen now lets go of held buttons in place (above),
+      // and this up then finds nothing held. Its position is the viewer's only while unlocked.
+      let locked = down ? false : block(fresh: true) == "locked"
       guard allows(down ? .buttonDown : .buttonUp(held: heldButtons.contains(name))) else { continue }
-      postButton(name, down: down, at: CGPoint(x: x, y: y))
+      let point = buttonReleasePoint(
+        requested: (Double(x), Double(y)), last: (Double(lastPoint.x), Double(lastPoint.y)),
+        locked: locked)
+      postButton(name, down: down, at: CGPoint(x: point.x, y: point.y))
     case "scroll":
       let phase = event["phase"] as? String
       // The end of a gesture is always posted, like a key let go: no app stays mid-scroll.
@@ -455,19 +552,35 @@ func handleInput(_ events: [[String: Any]], stale: Bool) {
     case "key":
       guard let code = event["code"] as? String, keyCodes[code] != nil,
         let down = event["down"] as? Bool
-      else { continue }
+      else {
+        typedCommand?.refuse()
+        continue
+      }
       guard allows(down ? .keyDown : .keyUp(held: heldKeys.contains(code))) else { continue }
       if let caps = event["caps"] as? Bool { capsOn = caps }
-      postKey(code, down: down, repeating: down && event["repeat"] as? Bool == true)
+      postKey(code, down: down, repeating: down && event["repeat"] as? Bool == true,
+              keepPressed: !down && event["keepPressed"] as? Bool == true)
+    case "text":
+      // Gated like a key press: the lock is read fresh for each text event, and stale text is dropped.
+      guard let units = textUnits(event["text"]) else {
+        typedCommand?.refuse()
+        continue
+      }
+      guard allows(.text) else { continue }
+      postText(units)
     default:
       continue
     }
   }
 }
 
-func handle(_ data: Data, stale: Bool) {
+func handle(_ data: Data, stale: Bool, line: Int = 0) {
   guard let command = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
   else { return }
+  // 1519 security review: a numbered line ("a") is acknowledged once handled, so the app keeps
+  // what it could have pressed as a rescue target until then. Not while stopping: `finish()` lets go.
+  let ack = command["a"] as? Int
+  defer { if let ack, !stopping.value { say(["t": "handled", "a": ack]) } }
   lastCommand = Date()
   commandNumber += 1
   switch command["t"] as? String {
@@ -476,9 +589,28 @@ func handle(_ data: Data, stale: Bool) {
     _ = block(fresh: true)
   case "input":
     pushGeneration += 1
+    // 1519 `text`: a numbered command is answered, typed whole or not; one that waited too long
+    // is refused like any other text, and the app hears so instead of nothing.
+    let number = command["k"] as? Int
+    typedCommand = number == nil ? nil : TypedCommand()
+    // Taken back by a lock seen since it arrived: refused whole, even on an unlocked Mac now.
+    queueLock.lock()
+    let takenBack = typedCutoff.refused(line)
+    queueLock.unlock()
+    if takenBack { typedCommand?.refuse() }
     if let events = command["events"] as? [[String: Any]] {
-      handleInput(Array(events.prefix(64)), stale: stale)
+      if number != nil && events.count > 64 { typedCommand?.refuse() }
+      handleInput(Array(events.prefix(64)), stale: stale, line: line)
+    } else {
+      typedCommand?.refuse()
     }
+    if let number = number {
+      say([
+        "t": "input_done", "k": number, "ok": typedCommand?.ok == true,
+        "posted": typedCommand?.posted ?? 0,
+      ])
+    }
+    typedCommand = nil
   case "action":
     pushGeneration += 1
     guard let name = command["name"] as? String, actionNames.contains(name) else { return }
@@ -511,36 +643,24 @@ func handle(_ data: Data, stale: Bool) {
 /// stays on every event. Each press reads the lock fresh: a Mac locked midway gets no more
 /// presses, and only the keys that went down are let go. Whether every key went down.
 func postChord(_ keys: [String]) -> Bool {
-  var flags = CGEventFlags()
-  var kept = CGEventFlags()
-  var pressed: [(virtual: CGKeyCode, flags: CGEventFlags, own: Bool)] = []
-  for key in keys {
-    guard let virtual = keyCodes[key] else { return false }
-    let own = !heldKeys.contains(key)
-    if let flag = modifierFlags[key] {
-      flags.insert(flag)
-      if !own { kept.insert(flag) }
-    }
-    pressed.append((virtual, flags, own))
+  guard keys.allSatisfy({ keyCodes[$0] != nil }) else { return false }
+  let plan = chordPlan(keys, held: heldKeys)
+  let post = { (code: String, down: Bool, flags: UInt64) -> Bool in
+    guard let event = CGEvent(keyboardEventSource: nil, virtualKey: keyCodes[code]!, keyDown: down)
+    else { return false }
+    event.flags = CGEventFlags(rawValue: (event.flags.rawValue & ownKeyBits) | flags)
+    event.post(tap: .cghidEventTap)
+    return true
   }
   var down = 0
-  for entry in pressed {
+  for step in plan {
     guard block(fresh: true) == nil else { break }
-    if entry.own {
-      guard let event = CGEvent(keyboardEventSource: nil, virtualKey: entry.virtual, keyDown: true) else { break }
-      event.flags = event.flags.intersection(ownKeyFlags).union(entry.flags)
-      event.post(tap: .cghidEventTap)
-    }
+    if step.own && !post(step.code, true, step.downFlags) { break }
     down += 1
   }
   // Let go in reverse, each modifier's flag gone as it goes up; a held key's flag stays.
-  for (index, entry) in pressed.prefix(down).enumerated().reversed() where entry.own {
-    let flags = (index > 0 ? pressed[index - 1].flags : CGEventFlags()).union(kept)
-    guard let event = CGEvent(keyboardEventSource: nil, virtualKey: entry.virtual, keyDown: false) else { continue }
-    event.flags = event.flags.intersection(ownKeyFlags).union(flags)
-    event.post(tap: .cghidEventTap)
-  }
-  return down == pressed.count
+  for step in chordReleases(plan, pressed: down) { _ = post(step.code, false, step.upFlags) }
+  return down == plan.count
 }
 
 func actionDone(_ name: String, ok: Bool, bundleId: String? = nil) {
@@ -551,8 +671,13 @@ func actionDone(_ name: String, ok: Bool, bundleId: String? = nil) {
 
 func runAction(_ name: String, bundleId: String?, stale: Bool) {
   // An action is gated like a key press: dropped when it waited too long or the Mac is locked.
-  guard gateDecision(.keyDown, stale: stale, block: { fresh in block(fresh: fresh) }).allowed else {
+  // Only letting go goes whatever the lock says (Actions.swift `actionAllowed`).
+  guard actionAllowed(name, stale: stale, block: { fresh in block(fresh: fresh) }) else {
     return actionDone(name, ok: false, bundleId: bundleId)
+  }
+  if name == "release_keys" {
+    releaseAll()
+    return actionDone(name, ok: true)
   }
   if name == "apps" {
     appsWanted = true
@@ -669,7 +794,9 @@ func finish() -> Never {
 let queueLimit = 256
 let letGoLimit = 1_024
 let queueLock = NSLock()
-var queued: [(at: Date, data: Data, input: Bool, action: Bool, keep: Bool)] = []
+var queued: [(at: Date, data: Data, input: Bool, action: Bool, keep: Bool, line: Int)] = []
+/// 1519 `text`: numbered commands a lock took back (under `queueLock`).
+var typedCutoff = TypedCutoff()
 var draining = false
 
 /// Named actions waiting at once, at most; a second request for the open apps is not queued.
@@ -680,6 +807,14 @@ func enqueue(_ data: Data) {
   let action = data.range(of: Data("\"t\":\"action\"".utf8)) != nil
   let keep = data.range(of: Data("\"t\":\"keep\"".utf8)) != nil
   queueLock.lock()
+  let line = typedCutoff.arrived()
+  // 1519 `text`: the app saw the Mac lock; everything that arrived before this line is taken
+  // back. Read here, as it arrives, so it is not queued behind the commands it takes back.
+  if data.range(of: Data("\"t\":\"typing_stop\"".utf8)) != nil {
+    typedCutoff.lockSeen()
+    queueLock.unlock()
+    return
+  }
   // One keep line waiting is enough: more would only take room a release needs.
   if keep && queued.contains(where: { $0.keep }) {
     queueLock.unlock()
@@ -706,7 +841,7 @@ func enqueue(_ data: Data) {
     queueLock.unlock()
     return
   }
-  queued.append((Date(), data, input, action, keep))
+  queued.append((Date(), data, input, action, keep, line))
   let start = !draining
   draining = true
   queueLock.unlock()
@@ -725,10 +860,12 @@ func drain() {
     }
     let next = queued.removeFirst()
     queueLock.unlock()
-    handle(next.data, stale: Date().timeIntervalSince(next.at) > staleSeconds)
+    handle(next.data, stale: Date().timeIntervalSince(next.at) > staleSeconds, line: next.line)
   }
   DispatchQueue.main.async { drain() }
 }
+
+if CommandLine.arguments.dropFirst().first == "--capture" { ViewerCapture().run() }
 
 signal(SIGTERM, SIG_IGN)
 let term = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .global())
@@ -743,8 +880,9 @@ let silence = DispatchSource.makeTimerSource(queue: .main)
 silence.schedule(deadline: .now() + 1, repeating: 1)
 silence.setEventHandler {
   if Date().timeIntervalSince(lastCommand) > silenceSeconds { finish() }
-  // The viewer learns why typing is off before it types.
+  // The viewer learns of a lock, the one thing that stops input (D-17), within a second.
   _ = block(fresh: true)
+  tellInputSource()
 }
 silence.resume()
 
@@ -793,5 +931,8 @@ Thread.detachNewThread {
 }
 
 // `gate: 2`: only a lock stops input here (D-17); an older helper also stopped typing itself.
-say(["t": "ready", "trusted": AXIsProcessTrusted(), "gate": 2, "actions": true])
+say([
+  "t": "ready", "trusted": AXIsProcessTrusted(), "gate": 2, "actions": true, "text": true, "ack": true,
+])
+tellInputSource()
 RunLoop.main.run()

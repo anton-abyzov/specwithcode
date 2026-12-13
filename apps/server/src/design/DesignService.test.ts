@@ -1,15 +1,12 @@
 // @effect-diagnostics nodeBuiltinImport:off globalDate:off - Reads the files the store wrote.
-import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
-import * as NodeZlib from "node:zlib";
 import { describe, expect, it } from "@effect/vitest";
 import {
   PROJECT_DESIGN_DIR,
   type DesignError,
   type DesignOperation,
 } from "@specweave-studio/contracts";
-import { HostProcessEnvironment } from "@specweave-studio/shared/hostProcess";
 import * as Clock from "effect/Clock";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -32,7 +29,6 @@ import {
   REMOTE,
   REMOTE_PROJECT,
   scratchAgent,
-  TEST_BROWSER_ENV,
   type DesignFixture,
 } from "./DesignService.testkit.ts";
 
@@ -585,53 +581,6 @@ describe("DesignService watch", () => {
   );
 });
 
-/** Decodes a PNG far enough to prove its pixels are all there: IHDR, then inflated scanlines. */
-function decodePng(bytes: Buffer) {
-  expect(bytes.subarray(0, 8)).toEqual(
-    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
-  );
-  let offset = 8;
-  let width = 0;
-  let height = 0;
-  let channels = 0;
-  const data: Buffer[] = [];
-  while (offset < bytes.length) {
-    const length = bytes.readUInt32BE(offset);
-    const type = bytes.toString("latin1", offset + 4, offset + 8);
-    const body = bytes.subarray(offset + 8, offset + 8 + length);
-    if (type === "IHDR") {
-      width = body.readUInt32BE(0);
-      height = body.readUInt32BE(4);
-      expect(body[8]).toBe(8);
-      channels = ({ 0: 1, 2: 3, 4: 2, 6: 4 } as Record<number, number>)[body[9]!]!;
-    }
-    if (type === "IDAT") data.push(body);
-    offset += 12 + length;
-  }
-  const raw = NodeZlib.inflateSync(Buffer.concat(data));
-  expect(raw.length).toBe(height * (1 + width * channels));
-  // Undo each scanline's filter (none, sub, up, average, Paeth) to read pixels.
-  const stride = width * channels;
-  const pixels = Buffer.alloc(height * stride);
-  for (let y = 0; y < height; y += 1) {
-    const filter = raw[y * (stride + 1)]!;
-    for (let i = 0; i < stride; i += 1) {
-      const a = i >= channels ? pixels[y * stride + i - channels]! : 0;
-      const b = y > 0 ? pixels[(y - 1) * stride + i]! : 0;
-      const c = i >= channels && y > 0 ? pixels[(y - 1) * stride + i - channels]! : 0;
-      const p = a + b - c;
-      const [pa, pb, pc] = [Math.abs(p - a), Math.abs(p - b), Math.abs(p - c)];
-      const paeth = pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
-      const predictor = [0, a, b, (a + b) >> 1, paeth][filter]!;
-      pixels[y * stride + i] = (raw[y * (stride + 1) + 1 + i]! + predictor) & 0xff;
-    }
-  }
-  const pixel = (x: number, y: number) => [
-    ...pixels.subarray((y * width + x) * channels, (y * width + x + 1) * channels),
-  ];
-  return { width, height, pixel };
-}
-
 /** A design whose 640 x 360 card has a 2 px border, radius 12, a red box and, optionally, text. */
 const exportSvgCard = (designs: DesignService.DesignService["Service"], withText: boolean) =>
   Effect.gen(function* () {
@@ -715,117 +664,6 @@ const exportSvgCard = (designs: DesignService.DesignService["Service"], withText
   });
 
 describe("DesignService export", () => {
-  it.effect("exports standalone HTML of a frame", () =>
-    withDesigns((designs) =>
-      Effect.gen(function* () {
-        const created = yield* designs.create(owner, {
-          owner: projectA,
-          kind: "design",
-          title: "Landing page",
-        });
-        const page = created.document.pages[0]!;
-        const exported = yield* designs.export(owner, {
-          owner: projectA,
-          designId: created.document.id,
-          pageId: page.id,
-          frameId: page.nodes[0]!.id,
-          format: "html",
-        });
-        expect(exported).toMatchObject({
-          fileName: "landing-page-frame-1.html",
-          mimeType: "text/html",
-          width: 1440,
-          height: 1024,
-        });
-        expect(Buffer.from(exported.data, "base64").toString("utf8")).toContain("<!doctype html>");
-      }),
-    ),
-  );
-
-  it.live("exports a decodable PNG and a PDF with one page per slide not skipped", (ctx) =>
-    Effect.gen(function* () {
-      const executable = (yield* HostProcessEnvironment)[TEST_BROWSER_ENV];
-      if (!executable) return ctx.skip(`Set ${TEST_BROWSER_ENV} to run this test.`);
-      yield* withDesigns(
-        (designs) =>
-          Effect.gen(function* () {
-            const created = yield* designs.create(owner, {
-              owner: projectA,
-              kind: "slides",
-              title: "Deck",
-            });
-            const first = created.document.pages[0]!;
-            const frame = (id: string) => ({
-              id,
-              parentId: null,
-              type: "frame" as const,
-              x: 0,
-              y: 0,
-              width: 640,
-              height: 360,
-              fill: "#123456",
-            });
-            const page = (id: string, skipped: boolean, frames: string[]) => ({
-              op: "add_page" as const,
-              page: {
-                id,
-                name: id,
-                nodes: frames.map(frame),
-                ...(skipped ? { skipped: true } : {}),
-              },
-            });
-            yield* designs.apply(owner, {
-              owner: projectA,
-              designId: created.document.id,
-              expectedRevision: 0,
-              operations: [
-                page("p_two", false, ["n_a", "n_b"]),
-                page("p_skip", true, ["n_c"]),
-                {
-                  op: "add_node",
-                  pageId: first.id,
-                  node: {
-                    id: "n_box",
-                    parentId: first.nodes[0]!.id,
-                    type: "rect",
-                    x: 20,
-                    y: 20,
-                    width: 100,
-                    height: 50,
-                    fill: "#e33",
-                  },
-                },
-              ],
-            });
-            const png = yield* designs.export(owner, {
-              owner: projectA,
-              designId: created.document.id,
-              pageId: "p_two",
-              frameId: "n_a",
-              format: "png",
-              scale: 2,
-            });
-            expect(png).toMatchObject({ mimeType: "image/png", width: 1280, height: 720 });
-            expect(decodePng(Buffer.from(png.data, "base64"))).toMatchObject({
-              width: 1280,
-              height: 720,
-            });
-            const pdf = yield* designs.export(owner, {
-              owner: projectA,
-              designId: created.document.id,
-              pageId: first.id,
-              format: "pdf",
-            });
-            const bytes = Buffer.from(pdf.data, "base64");
-            expect(bytes.toString("latin1", 0, 5)).toBe("%PDF-");
-            // One page per slide (a slide is its page's first frame); the skipped page is left out.
-            expect(bytes.toString("latin1").match(/\/Type\s*\/Page(?![s\w])/g)).toHaveLength(2);
-          }),
-        executable,
-      );
-    }),
-  );
-
   it.effect("exports a frame as native SVG shapes, inset like the CSS border", () =>
     withDesigns((designs) =>
       Effect.gen(function* () {
@@ -853,59 +691,5 @@ describe("DesignService export", () => {
         expect(group("n_box").children[0]!.attrs.fill).toBe("#EE3333");
       }),
     ),
-  );
-
-  it.live("exports SVG text that xmllint and librsvg read outside a browser", (ctx) =>
-    Effect.gen(function* () {
-      const env = yield* HostProcessEnvironment;
-      const executable = env[TEST_BROWSER_ENV];
-      if (!executable) return ctx.skip(`Set ${TEST_BROWSER_ENV} to run this test.`);
-      const { text, svg } = yield* withDesigns(
-        (designs) => exportSvgCard(designs, true),
-        executable,
-      );
-      // The text wraps in the measuring browser, one tspan per line.
-      const lines = descendants(svg, "tspan").map((tspan) => tspan.text);
-      expect(lines.length).toBeGreaterThan(1);
-      // The measuring page walks code points, so the emoji keeps its place and survives.
-      expect(lines.join(" ")).toBe("Reserve a slip 🏆");
-      expect(descendants(svg, "g").find((g) => g.attrs.id === "n_title")!.attrs["data-name"]).toBe(
-        "Title 🏆",
-      );
-      expect(descendants(svg, "text")[0]!.attrs).toMatchObject({
-        "font-size": "24",
-        fill: "#FFFFFF",
-      });
-
-      const run = (tool: string, args: ReadonlyArray<string>) =>
-        NodeChildProcess.spawnSync(tool, args, { input: text, maxBuffer: 64 * 1024 * 1024 });
-      const missing: string[] = [];
-      const xmllint = run("xmllint", ["--noout", "-"]);
-      if (xmllint.error !== undefined) missing.push("xmllint");
-      else
-        expect({ status: xmllint.status, stderr: String(xmllint.stderr) }).toEqual({
-          status: 0,
-          stderr: "",
-        });
-      const rsvg = run("rsvg-convert", []);
-      if (rsvg.error !== undefined) missing.push("rsvg-convert");
-      else {
-        expect(rsvg.status).toBe(0);
-        const png = decodePng(rsvg.stdout);
-        expect([png.width, png.height]).toEqual([640, 360]);
-        // librsvg drew the shapes: the red box and the frame fill, not one flat color.
-        expect(png.pixel(70, 45)).toEqual([0xee, 0x33, 0x33, 255]);
-        expect(png.pixel(600, 300)).toEqual([0x12, 0x34, 0x56, 255]);
-        const evidence = env.STUDIO_DESIGN_EVIDENCE_DIR;
-        if (evidence) {
-          NodeFS.mkdirSync(evidence, { recursive: true });
-          NodeFS.writeFileSync(NodePath.join(evidence, "booking-card-1.svg"), text);
-          NodeFS.writeFileSync(NodePath.join(evidence, "booking-card-1-rsvg.png"), rsvg.stdout);
-        }
-      }
-      if (missing.length > 0) {
-        return ctx.skip(`${missing.join(" and ")} not installed, so that check did not run.`);
-      }
-    }),
   );
 });

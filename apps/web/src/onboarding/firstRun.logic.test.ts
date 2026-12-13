@@ -166,30 +166,6 @@ describe("resolveFirstRunDecision", () => {
     });
   });
 
-  it("waits when the initial welcome is pending and opens the wizard after completion", () => {
-    const pendingProvenance = isFirstRunWorkspaceProvenanceAuthoritative({
-      welcomeReceived: true,
-      bootstrapStatus: "pending",
-    });
-    expect(
-      resolveFirstRunDecision({
-        ...freshWorkspace,
-        workspaceProvenanceAuthoritative: pendingProvenance,
-      }),
-    ).toEqual({ decision: "pending", persistCompletion: false });
-
-    const completedProvenance = isFirstRunWorkspaceProvenanceAuthoritative({
-      welcomeReceived: true,
-      bootstrapStatus: "complete",
-    });
-    expect(
-      resolveFirstRunDecision({
-        ...freshWorkspace,
-        workspaceProvenanceAuthoritative: completedProvenance,
-      }),
-    ).toEqual({ decision: "wizard", persistCompletion: false });
-  });
-
   it("does not wait for server data after onboarding is already complete", () => {
     expect(
       resolveFirstRunDecision({

@@ -78,7 +78,7 @@ type PairPhoneSettingsProps = {
 
 /**
  * Pairing a phone over the person's own network, the alternative to
- * SpecWithCode Connect: prepare the phone's route to this computer, then mint
+ * Persi Connect: prepare the phone's route to this computer, then mint
  * a short-lived pairing credential. Its dialog opens straight at those steps.
  */
 export const PairPhoneSettings = memo(function PairPhoneSettings({
@@ -189,7 +189,7 @@ export const PairPhoneSettings = memo(function PairPhoneSettings({
   };
 
   const cannotPair = tx(
-    "This window cannot create pairing codes. Quit and reopen SpecWithCode so it signs in with full access to this computer.",
+    "This window cannot create pairing codes. Quit and reopen Persi so it signs in with full access to this computer.",
   );
   const description = !canPair
     ? cannotPair
@@ -199,9 +199,9 @@ export const PairPhoneSettings = memo(function PairPhoneSettings({
             "To pair over your own network, your phone needs an address for this computer. Turn on Network access or Tailscale HTTPS first.",
           )
         : tx(
-            "To pair over your own network, open these settings in the SpecWithCode desktop app on this computer and turn on Network access or Tailscale HTTPS.",
+            "To pair over your own network, open these settings in the Persi desktop app on this computer and turn on Network access or Tailscale HTTPS.",
           )
-      : tx("Scan a one-time code with the SpecWithCode app on your phone. It connects to {url}.", {
+      : tx("Scan a one-time code with the Persi app on your phone. It connects to {url}.", {
           url: address.httpBaseUrl.replace(/\/$/u, ""),
         });
 

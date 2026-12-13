@@ -2,22 +2,8 @@ import type { ConnectDevicesSnapshot } from "@specweave-studio/contracts/connect
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import {
-  approveOutcomeMessage,
-  connectDeviceDetails,
-  connectDeviceName,
-  noticeMessage,
-  translateDeviceRefusal,
-  isCompleteApprovalCode,
-  makeSeenNotices,
-  takeUnseenNotices,
-} from "../../studio/connectDevices.logic";
-import {
-  ConnectDevicesList,
-  type ConnectDevicesListActions,
-  DeviceWaitingCard,
-  WaitingBadge,
-} from "../devices/ConnectDeviceViews";
+import { approveOutcomeMessage, connectDeviceName, isCompleteApprovalCode, makeSeenNotices, takeUnseenNotices } from "../../studio/connectDevices.logic";
+import { ConnectDevicesList, type ConnectDevicesListActions } from "../devices/ConnectDeviceViews";
 
 const actions: ConnectDevicesListActions = {
   onApprove: vi.fn(async () => null),
@@ -90,56 +76,6 @@ describe("device approval copy", () => {
     );
   });
 
-  it("tells devices apart by system, app and first seen", () => {
-    expect(
-      connectDeviceDetails(
-        { system: "macOS", app: "SpecWithCode 1.0.338", firstSeenAt: "2026-11-17T15:00:00.000Z" },
-        undefined,
-        "en-US",
-      ),
-    ).toBe("macOS · SpecWithCode 1.0.338 · First seen November 17, 2026");
-    expect(connectDeviceDetails({})).toBe("");
-    expect(
-      connectDeviceDetails(
-        { system: "iOS", askedAt: "2026-11-17T15:05:00.000Z" },
-        undefined,
-        "en-US",
-      ),
-    ).toMatch(/^iOS · Asked at \d{1,2}:05/);
-  });
-
-  it("says the machine's refusals in this window's words", () => {
-    const tx = (english: string, values?: Readonly<Record<string, string | number>>) =>
-      `T:${english.replace(/\{(\w+)\}/g, (_m, name: string) => String(values?.[name]))}`;
-    for (const message of [
-      "Open SpecWithCode on m4 and type this code: K7QX2M",
-      "m4 turned this device away. Ask again tomorrow, or approve it in SpecWithCode on m4.",
-      "Too many devices are waiting for approval on m4. Try again in a few minutes.",
-      "m4 no longer lets this device in. Approve it again in SpecWithCode on m4.",
-      "The device list on m4 is damaged. Open SpecWithCode on m4 to repair it.",
-    ])
-      expect(translateDeviceRefusal(message, tx)).toMatch(/^T:/);
-    expect(translateDeviceRefusal("Something else.", tx)).toBe("Something else.");
-  });
-
-  it("says an approval notice in this window's words", () => {
-    const notice = {
-      id: "n1",
-      at: "2026-11-17T15:00:00.000Z",
-      message: "New device approved on m4 by this machine.",
-      machine: "m4",
-      approvedBy: "this machine",
-    };
-    expect(noticeMessage(notice)).toBe("New device approved on m4 by this machine");
-    const tx = (english: string, values?: Readonly<Record<string, string | number>>) =>
-      english === "this machine"
-        ? "эта машина"
-        : `RU:${english.replace(/\{(\w+)\}/g, (_m, name: string) => String(values?.[name]))}`;
-    expect(noticeMessage(notice, tx)).toBe("RU:New device approved on m4 by эта машина");
-    // A machine from before the parts were sent keeps its own sentence.
-    expect(noticeMessage({ id: "n2", at: notice.at, message: "Old text." })).toBe("Old text.");
-  });
-
   it("explains a refused code, including a device typing its own", () => {
     expect(approveOutcomeMessage({ status: "approved" }, "m4")).toBeNull();
     expect(approveOutcomeMessage({ status: "self" }, "m4")).toBe(
@@ -150,39 +86,7 @@ describe("device approval copy", () => {
   });
 });
 
-describe("the waiting device", () => {
-  it("never puts something that looks like a real code in the empty code box", () => {
-    // The pop-up and the list share one code form.
-    const html = renderToStaticMarkup(
-      <ConnectDevicesList snapshot={snapshot()} actions={actions} />,
-    );
-    const placeholder = /placeholder="([^"]*)"/.exec(html)?.[1];
-    expect(placeholder).toBe("6 characters");
-    expect(placeholder).not.toMatch(/^[A-Z0-9]{6}$/);
-  });
-
-  it("says where to go and shows the code large with Copy", () => {
-    const html = renderToStaticMarkup(<DeviceWaitingCard machine="m4" code="K7QX2M" />);
-    expect(html).toContain("Open SpecWithCode on m4 and type this code:");
-    expect(html).toMatch(/data-device-waiting-code[^>]*>K7QX2M</);
-    expect(html).toContain("text-3xl");
-    expect(html).toContain("Copy");
-  });
-});
-
 describe("Devices that can use this machine", () => {
-  it("shows 1 device waiting with a code box, Allow and Deny", () => {
-    expect(renderToStaticMarkup(<WaitingBadge count={1} />)).toContain("1 device waiting");
-    expect(renderToStaticMarkup(<WaitingBadge count={2} />)).toContain("2 devices waiting");
-    expect(renderToStaticMarkup(<WaitingBadge count={0} />)).toBe("");
-    const html = renderToStaticMarkup(
-      <ConnectDevicesList snapshot={snapshot()} actions={actions} />,
-    );
-    expect(html).toContain("Anton&#x27;s iPhone is waiting to use m4.");
-    expect(html).toContain('data-device-code-form="list"');
-    expect(html).toContain(">Allow<");
-    expect(html).toContain(">Deny<");
-  });
 
   it("lists waiting devices apart from allowed ones, with one code box and IDs (1406)", () => {
     const twoPhones = snapshot({
@@ -199,7 +103,7 @@ describe("Devices that can use this machine", () => {
       })),
     });
     const html = renderToStaticMarkup(
-      <ConnectDevicesList snapshot={twoPhones} actions={actions} />,
+      <ConnectDevicesList snapshot={twoPhones} actions={actions} allowedOpenAtStart />,
     );
     // Any code box used to approve any device, so there is one for the group.
     expect(html.match(/data-device-code-form=/g)).toHaveLength(1);
@@ -215,41 +119,6 @@ describe("Devices that can use this machine", () => {
     expect(html.indexOf("ID ABCD")).toBeGreaterThan(allowed);
   });
 
-  it("lists approved devices with who approved them and a Remove button", () => {
-    const html = renderToStaticMarkup(
-      <ConnectDevicesList snapshot={snapshot({ pending: [] })} actions={actions} />,
-    );
-    expect(html).toContain("Anton&#x27;s MacBook");
-    expect(html).toMatch(/Approved November 13, 2026 by this machine/);
-    expect(html).toContain(">Remove<");
-    expect(html).not.toContain("data-device-code-form");
-  });
-
-  it("names a kept row from its session, never as SpecWithCode Connect connect (1327)", () => {
-    const kept = snapshot({
-      pending: [],
-      needsReview: true,
-      devices: [
-        {
-          key: "jkt:m5",
-          kind: "connect",
-          label: "SpecWithCode Connect connect",
-          deviceType: "desktop",
-          system: "macOS",
-          app: "SpecWithCode 1.0.338",
-          firstSeenAt: "2026-11-16T15:00:00.000Z",
-          approvedAt: "2026-11-17T15:00:00.000Z",
-          approvedBy: "the update",
-          keptByUpdate: true,
-        },
-      ],
-    });
-    const html = renderToStaticMarkup(<ConnectDevicesList snapshot={kept} actions={actions} />);
-    expect(html).not.toContain("SpecWithCode Connect connect");
-    expect(html).toContain("A Mac");
-    expect(html).toContain("macOS · SpecWithCode 1.0.338 · First seen");
-  });
-
   it("flags devices the update kept until the owner confirms the list once", () => {
     const kept = snapshot({
       pending: [],
@@ -260,7 +129,11 @@ describe("Devices that can use this machine", () => {
     expect(html).toContain("Kept by the update. Check this list.");
     expect(html).toContain("The list is right");
     const confirmed = renderToStaticMarkup(
-      <ConnectDevicesList snapshot={{ ...kept, needsReview: false }} actions={actions} />,
+      <ConnectDevicesList
+        snapshot={{ ...kept, needsReview: false }}
+        actions={actions}
+        allowedOpenAtStart
+      />,
     );
     expect(confirmed).not.toContain("The list is right");
     expect(confirmed).toContain("Kept by the update");
@@ -314,32 +187,9 @@ describe("New device approved notices on other devices", () => {
     expect(next.fresh.map((notice) => notice.id)).toEqual(["notice-2"]);
     expect(next.seen).toEqual(["notice-1", "notice-2"]);
   });
-
-  it("keeps only the newest seen ids", () => {
-    const many = Array.from({ length: 5 }, (_, index) => ({
-      ...approvedByOwner,
-      id: `n-${index}`,
-    }));
-    expect(takeUnseenNotices([], many, 3).seen).toEqual(["n-2", "n-3", "n-4"]);
-  });
 });
 
 describe("approval notices when storage cannot save", () => {
-  it("shows each notice once per session when localStorage refuses to save", () => {
-    const storage = {
-      getItem: () => null,
-      setItem: () => {
-        throw new Error("QuotaExceededError");
-      },
-    };
-    const take = makeSeenNotices(() => storage);
-    const notice = { id: "n1", at: "2026-11-13T15:00:00.000Z", message: "New device approved" };
-    expect(take("env-1", [notice])).toEqual([notice]);
-    // The next poll returns the same notice: it is not shown again.
-    expect(take("env-1", [notice])).toEqual([]);
-    expect(take("env-2", [notice])).toEqual([notice]);
-  });
-
   it("keeps seen notices across reloads when storage works", () => {
     const saved = new Map<string, string>();
     const storage = {

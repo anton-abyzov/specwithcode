@@ -289,7 +289,9 @@ export function DocxDocumentView(props: {
       </div>
       <article className="mx-auto w-full max-w-3xl px-8 py-6 text-foreground">
         {props.preview.blocks.length === 0 ? (
-          <p className="text-muted-foreground text-sm">This document has no readable text blocks.</p>
+          <p className="text-muted-foreground text-sm">
+            This document has no readable text blocks.
+          </p>
         ) : (
           props.preview.blocks.map((block, index) =>
             renderBlock(block, props.preview.images, index),
@@ -325,7 +327,7 @@ export function HostWorkbookPreview(props: {
   );
   if (!supported) {
     return card(
-      "This machine's SpecWithCode is too old to preview Excel workbooks. Update it to see sheets.",
+      "This machine's Persi is too old to preview Excel workbooks. Update it to see sheets.",
     );
   }
   if (workbook.data) {
@@ -377,7 +379,7 @@ export function HostDocumentPreview(props: {
   );
   if (!supported) {
     return card(
-      "This machine's SpecWithCode is too old to preview Word documents. Update it to read them here.",
+      "This machine's Persi is too old to preview Word documents. Update it to read them here.",
     );
   }
   if (editing) {

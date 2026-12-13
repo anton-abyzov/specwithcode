@@ -54,7 +54,7 @@ describe("refuseWhileServiceRuns", () => {
       const error = yield* refuseWhileServiceRuns(paths).pipe(Effect.flip);
       assert.instanceOf(error, LiveDatabaseOwnedError);
       assert.include(error.message, `pid ${String(process.pid)}`);
-      assert.include(error.message, "Do this in the SpecWithCode app instead");
+      assert.include(error.message, "Do this in the Persi app instead");
       assert.isFalse(NodeFS.existsSync(paths.dbPath));
     }).pipe(Effect.provide(NodeServices.layer)),
   );

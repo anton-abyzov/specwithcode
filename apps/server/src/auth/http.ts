@@ -51,6 +51,7 @@ import * as SessionStore from "./SessionStore.ts";
 import * as ServiceUpdateHold from "../serviceUpdate/ServiceUpdateHold.ts";
 import { traceAuthenticatedRelayRequest, traceRelayRequest } from "../cloud/traceRelayRequest.ts";
 import * as ConnectPhoneRevocation from "../cloud/ConnectPhoneRevocation.ts";
+import { isVoiceOnlyScopes } from "./EnvironmentAuthPolicy.ts";
 import { deriveAuthClientMetadata } from "./utils.ts";
 import { checkRequestDpopProof } from "./dpop.ts";
 import { deviceApprover, desktopOwnerProofOf } from "./deviceApprover.ts";
@@ -288,7 +289,8 @@ const SESSION_ENDED_CLOSE_GRACE = Duration.seconds(1);
 type WatchedSession = Pick<
   EnvironmentAuth.AuthenticatedSession,
   "sessionId" | "method" | "expiresAt" | "subject" | "principal" | "clientDeviceType"
->;
+> &
+  Partial<Pick<EnvironmentAuth.AuthenticatedSession, "scopes">>;
 
 /**
  * Sends the 4401 close frame, then drops the TCP connection if the peer has
@@ -494,6 +496,14 @@ export const layer = HttpApiBuilder.group(
             yield* annotateEnvironmentRequest(args.endpoint.name);
             const request = yield* HttpServerRequest.HttpServerRequest;
             const result = yield* serverAuth.getSessionState(request);
+            // A voice-only login (1690) talks and nothing else: no session details.
+            if (
+              result.authenticated &&
+              result.permissions !== undefined &&
+              isVoiceOnlyScopes(result.permissions)
+            ) {
+              return yield* failEnvironmentScopeRequired(AuthOrchestrationReadScope);
+            }
             const credential = EnvironmentAuth.selectRequestCredential(
               request,
               sessions.cookieName,
@@ -670,6 +680,11 @@ export const layer = HttpApiBuilder.group(
             yield* annotateEnvironmentRequest(args.endpoint.name);
             const session = yield* EnvironmentAuthenticatedPrincipal;
             yield* appendCredentialResponseHeaders;
+            // A ticket is a bearer credential the upgrade accepts without the phone's
+            // key. A voice-only login (1690) gets none: it opens /ws with DPoP itself.
+            if (isVoiceOnlyScopes([...session.scopes])) {
+              return yield* failEnvironmentScopeRequired(AuthOrchestrationReadScope);
+            }
             return yield* serverAuth.issueWebSocketTicket(session);
           },
           Effect.catchIf(EnvironmentAuth.isServerAuthInternalError, (error) =>
@@ -896,15 +911,21 @@ export const layer = HttpApiBuilder.group(
               args.payload.sessionId,
             );
             // A Connect phone is also removed from the account, or it would mint
-            // itself a new session through the relay. Never fails the revoke.
+            // itself a new session through the relay. The owner hears how far it
+            // reached: a removal the relay missed is kept on this machine and
+            // retried, and one that could not even be kept is an error (1690).
             if (connectProofKeyThumbprint !== null && Option.isSome(phoneRevocation)) {
-              yield* phoneRevocation.value.removeAtRelay(connectProofKeyThumbprint);
+              const accountWide =
+                yield* phoneRevocation.value.removeAtRelay(connectProofKeyThumbprint);
+              return { revoked, accountWide };
             }
             return { revoked };
           },
           Effect.catchTags({
             ServerAuthForbiddenOperationError: () =>
               failEnvironmentOperationForbidden("current_session_revoke_not_allowed"),
+            PhoneRemovalNotRecordedError: (error) =>
+              failEnvironmentInternal("phone_removal_not_recorded", error),
           }),
           Effect.catchIf(Schema.is(SessionStore.SessionCredentialInternalError), (error) =>
             failEnvironmentInternal("client_session_revoke_failed", error),

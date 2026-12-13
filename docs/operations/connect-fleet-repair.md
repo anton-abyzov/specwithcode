@@ -1,6 +1,6 @@
 # Connect fleet routes and account capacity
 
-SpecWithCode Connect is the primary configured fleet route. Tailscale remains a private fallback. Every route must answer as the pinned environment before a credential is sent. Connect accepts only a token bound to the coordinator's own DPoP key; legacy bearer credentials remain private-network only.
+Persi Connect is the primary configured fleet route. Tailscale remains a private fallback. Every route must answer as the pinned environment before a credential is sent. Connect accepts only a token bound to the coordinator's own DPoP key; legacy bearer credentials remain private-network only.
 
 ## Repair an existing machine
 

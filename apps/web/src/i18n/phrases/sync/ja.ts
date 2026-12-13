@@ -2,12 +2,12 @@ import type { PhraseCatalog } from "../../phrases";
 
 /** Sync between machines: the Sync dialog, its results and the sync fact on machine rows. */
 export const syncJa: PhraseCatalog = {
-  'Update SpecWithCode on {machine} to sync with Git. "Compare all files…" works now.':
-    "Git で同期するには {machine} の SpecWithCode を更新してください。「すべてのファイルを比較…」は今すぐ使えます。",
+  'Update Persi on {machine} to sync with Git. "Compare all files…" works now.':
+    "Git で同期するには {machine} の Persi を更新してください。「すべてのファイルを比較…」は今すぐ使えます。",
   "{machine} is offline. Sync needs both machines connected.":
     "{machine} はオフラインです。同期には両方のマシンの接続が必要です。",
-  "This window can only read {machine}, so it cannot sync it. Open SpecWithCode on {machine}, or connect to it with full access.":
-    "このウィンドウは {machine} を読み取ることしかできないため、同期できません。{machine} で SpecWithCode を開くか、フルアクセスで接続してください。",
+  "This window can only read {machine}, so it cannot sync it. Open Persi on {machine}, or connect to it with full access.":
+    "このウィンドウは {machine} を読み取ることしかできないため、同期できません。{machine} で Persi を開くか、フルアクセスで接続してください。",
   "{machine} does not have this project.": "{machine} にはこのプロジェクトがありません。",
   "A personal project is not synced between machines.":
     "個人プロジェクトはマシン間で同期されません。",
@@ -101,8 +101,8 @@ export const syncJa: PhraseCatalog = {
     "{source} に残ります: {reason}。「すべてのファイルを比較…」で持っていけます。",
   'Stays on {source}: it is over a size limit. "Compare all files…" can bring it.':
     "{source} に残ります: サイズの上限を超えています。「すべてのファイルを比較…」で持っていけます。",
-  "Stays on {source}: update SpecWithCode on {target} first.":
-    "{source} に残ります: 先に {target} の SpecWithCode を更新してください。",
+  "Stays on {source}: update Persi on {target} first.":
+    "{source} に残ります: 先に {target} の Persi を更新してください。",
   "Stays on {source}: {reason}.": "{source} に残ります: {reason}。",
   "Stays on {source}: it could not be sent.": "{source} に残ります: 送信できませんでした。",
   "Needs update · {version}": "要更新 · {version}",
@@ -216,8 +216,8 @@ export const syncJa: PhraseCatalog = {
     "同期は終わりましたが、移動または送信されなかったものがあります。理由は各リポジトリに表示されます。",
   'No answer came for this repository, and it may have moved. "Check again" shows where it stands':
     "このリポジトリについて応答がなく、移動された可能性があります。「もう一度確認」で現在の状態がわかります",
-  "{machine} answered in a way this version does not read. Update SpecWithCode on this machine, then check again.":
-    "{machine} の応答は、このバージョンでは読み取れない形式でした。このマシンの SpecWithCode を更新してから、もう一度確認してください。",
+  "{machine} answered in a way this version does not read. Update Persi on this machine, then check again.":
+    "{machine} の応答は、このバージョンでは読み取れない形式でした。このマシンの Persi を更新してから、もう一度確認してください。",
   "Nothing was moved or sent.": "何も移動も送信もしていません。",
   "The rest of the extras from {machine} were not sent.":
     "{machine} の残りの追加分は送信されませんでした。",
@@ -317,9 +317,9 @@ export const syncJa: PhraseCatalog = {
   "Could not compare: a repository could not be read":
     "比較できません: リポジトリを読み取れませんでした",
   "Over your local network": "ローカルネットワーク経由",
-  "Over SpecWithCode Connect": "SpecWithCode Connect 経由",
-  "Partly over your local network, the rest over SpecWithCode Connect":
-    "一部はローカルネットワーク経由、残りは SpecWithCode Connect 経由",
+  "Over Persi Connect": "Persi Connect 経由",
+  "Partly over your local network, the rest over Persi Connect":
+    "一部はローカルネットワーク経由、残りは Persi Connect 経由",
   "{machine}: fetching…": "{machine}: 取得中…",
   "{machine}: still fetching after {seconds} s…": "{machine}: {seconds} 秒経過、まだ取得中…",
   "{machine}: fetched": "{machine}: 取得済み",

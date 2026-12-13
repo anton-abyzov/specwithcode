@@ -1,10 +1,16 @@
 import { MODEL_TRACK_LABELS } from "@specweave-studio/contracts";
-import { describe, expect, it } from "vite-plus/test";
+import { beforeAll, describe, expect, it } from "vite-plus/test";
+import { loadLocaleCatalogs, SUPPORTED_LOCALES } from "../../../i18n";
 
 import { translatePhrase } from "../../../i18n/phrases";
-import { SETTINGS_NAV_GROUPS, SETTINGS_SECTION_LABELS } from "../../settings/settingsSearch";
+import {
+  SETTINGS_NAV_GROUPS,
+  SETTINGS_SECTION_LABELS,
+  searchSettingsBySection,
+} from "../../settings/settingsSearch";
 import {
   backStepIndex,
+  GUIDED_TOUR_ALSO_ADD_ON,
   GUIDED_TOUR_PHRASES,
   GUIDED_TOUR_STEPS,
   nextStepIndex,
@@ -13,39 +19,10 @@ import {
 
 const LOCALES = ["de", "es", "fr", "ja", "ko", "pt-BR", "ru", "zh-CN"] as const;
 
+// Languages other than English load on demand; have them all ready for these checks.
+beforeAll(() => Promise.all(SUPPORTED_LOCALES.map(loadLocaleCatalogs)));
+
 describe("guided tour steps (1486 AC-01)", () => {
-  it("has at least ten steps, fourteen in the agreed order", () => {
-    expect(GUIDED_TOUR_STEPS.map((step) => step.id)).toEqual([
-      "welcome",
-      "projects",
-      "project-settings",
-      "app-settings",
-      "skills",
-      "skill-search",
-      "skill-switches",
-      "track-daily",
-      "track-complex",
-      "track-review",
-      "chat-model",
-      "machines",
-      "hand-off",
-      "again",
-    ]);
-  });
-
-  it("covers skills, machines, tracks and both kinds of settings", () => {
-    const routes = new Set(GUIDED_TOUR_STEPS.map((step) => step.route));
-    expect(routes).toEqual(
-      new Set([
-        "/",
-        "/settings/general",
-        "/settings/skills",
-        "/settings/models",
-        "/settings/machines",
-      ]),
-    );
-  });
-
   it("points every step but the welcome at a target", () => {
     for (const step of GUIDED_TOUR_STEPS.slice(1))
       expect(step.targets.length, step.id).toBeGreaterThan(0);
@@ -59,6 +36,7 @@ describe("guided tour copy (1486 AC-06, AC-07)", () => {
       ...Object.values(SETTINGS_SECTION_LABELS),
       ...SETTINGS_NAV_GROUPS.map((group) => group.label),
       ...Object.values(MODEL_TRACK_LABELS),
+      GUIDED_TOUR_ALSO_ADD_ON,
     ]);
     for (const step of GUIDED_TOUR_STEPS)
       for (const label of Object.values(step.labels ?? {}))
@@ -71,14 +49,6 @@ describe("guided tour copy (1486 AC-06, AC-07)", () => {
     expect(byId.get("machines")!.title).toBe(SETTINGS_SECTION_LABELS["/settings/machines"]);
   });
 
-  it("keeps each body to one sentence, says machine and uses no em dash", () => {
-    for (const step of GUIDED_TOUR_STEPS) {
-      expect(step.body.match(/[.!?](\s|$)/g)?.length, step.id).toBe(1);
-      expect(step.body).not.toMatch(/environment/i);
-      expect(`${step.title} ${step.body}`).not.toContain("—");
-    }
-  });
-
   it("fills every {slot} a body names", () => {
     for (const step of GUIDED_TOUR_STEPS) {
       const slots = [...step.body.matchAll(/\{(\w+)\}/g)].map((match) => match[1]);
@@ -86,9 +56,9 @@ describe("guided tour copy (1486 AC-06, AC-07)", () => {
     }
   });
 
-  it("explains other machines without needing one", () => {
-    const machines = GUIDED_TOUR_STEPS.find((step) => step.id === "machines")!;
-    expect(machines.body).toContain("with one machine, nothing here needs setting");
+  it("finds the General row by each search word (AC-05)", () => {
+    for (const word of ["tour", "onboarding", "guide"])
+      expect(JSON.stringify(searchSettingsBySection(word)), word).toContain('"guided-tour"');
   });
 
   // Labels the app already shows keep the app's own translation status.

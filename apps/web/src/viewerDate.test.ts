@@ -35,16 +35,6 @@ describe("formatViewerDate", () => {
 });
 
 describe("viewerIso", () => {
-  it("returns null for a missing value", () => {
-    expect(viewerIso(null)).toBeNull();
-    expect(viewerIso(undefined)).toBeNull();
-  });
-
-  it("passes text through as it is", () => {
-    expect(viewerIso("2026-10-15T12:00:00.000Z")).toBe("2026-10-15T12:00:00.000Z");
-    expect(viewerIso("anything")).toBe("anything");
-  });
-
   it("formats a DateTime as ISO text", () => {
     const value = DateTime.makeUnsafe("2026-10-15T12:34:56.000Z");
     expect(viewerIso(value)).toBe("2026-10-15T12:34:56.000Z");

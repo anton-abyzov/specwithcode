@@ -17,7 +17,7 @@ function ChromeForAgentsRow() {
     <SettingsSection id="agent-chrome" title="Chrome">
       <SettingsRow
         title="Chrome for agents"
-        description="Agents use your signed-in Chrome through the SpecWithCode extension. It has its own settings page."
+        description="Agents use your signed-in Chrome through the Persi extension. It has its own settings page."
         control={
           <Button size="sm" variant="outline" render={<Link to="/settings/chrome" hash="" />}>
             {tx("Open Chrome settings")}

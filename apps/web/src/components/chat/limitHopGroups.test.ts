@@ -193,16 +193,6 @@ describe("limit hop groups (1460 AC-06)", () => {
     ]);
   });
 
-  it("takes a stopped run's refusal text into the group", () => {
-    const rows = pingPong(3, true).rows();
-    expect(shape(rows)).toEqual([
-      "user:prompt",
-      "assistant:answer",
-      "assistant-meta",
-      "limit-hops:3",
-    ]);
-  });
-
   it("keeps a stop that has not continued yet below the summary", () => {
     const rows = pingPong(3).limit("limit-4", "run-4").rows();
     expect(shape(rows).slice(-2)).toEqual(["limit-hops:3", "work:limit-4"]);
@@ -359,15 +349,4 @@ describe("limit hop groups (1460 AC-06)", () => {
     expect(verbose.filter((row) => row.withinToolActivity).length).toBeGreaterThan(8);
   });
 
-  it("names one source or none plainly", () => {
-    const tx = englishPhrase;
-    const join = (names: ReadonlyArray<string>) => names.join(" and ");
-    expect(limitHopsSummary(3, ["Copilot", "Copilot"], tx, join)).toBe(
-      "Usage limits · 3 stops on Copilot",
-    );
-    expect(limitHopsSummary(2, [], tx, join)).toBe("Usage limits · 2 stops");
-    expect(limitHopsSummary(4, ["Copilot", "Cursor", "Copilot"], tx, join)).toBe(
-      "Usage limits · switched 4 times between Copilot and Cursor",
-    );
-  });
 });

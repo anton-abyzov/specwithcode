@@ -156,7 +156,7 @@ export function ConnectionEnvironmentRow(props: {
         >
           {props.environment.isRelayManaged ? (
             <Text className="text-sm text-foreground-muted">
-              Managed by SpecWithCode Connect. Tunnel details update automatically.
+              Managed by Persi Connect. Tunnel details update automatically.
             </Text>
           ) : (
             <>

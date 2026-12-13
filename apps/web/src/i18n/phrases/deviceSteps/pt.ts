@@ -41,7 +41,7 @@ export const deviceStepsPt: PhraseCatalog = {
   "Press Check again to see what this machine has.":
     "Clique em “Verificar novamente” para ver o que esta máquina tem.",
   "Some Android SDK tools are missing.": "Faltam algumas ferramentas do Android SDK.",
-  "Tell SpecWithCode where the Android SDK is": "Informar ao SpecWithCode onde está o Android SDK",
+  "Tell Persi where the Android SDK is": "Informar ao Persi onde está o Android SDK",
   "The Android SDK was not found in the usual place.":
     "O Android SDK não foi encontrado no local habitual.",
   "The command line tools are selected instead of Xcode. Run this in Terminal:":
@@ -55,8 +55,8 @@ export const deviceStepsPt: PhraseCatalog = {
   "The folder was not saved on {machine}.": "A pasta não foi salva em {machine}.",
   "The iOS Simulator comes with Xcode, a free download from the App Store.":
     "O simulador do iOS vem com o Xcode, um download gratuito da App Store.",
-  "This machine did not say which step is next. Update SpecWithCode there, or open Details.":
-    "Esta máquina não informou qual é a próxima etapa. Atualize o SpecWithCode nela ou abra “Detalhes”.",
+  "This machine did not say which step is next. Update Persi there, or open Details.":
+    "Esta máquina não informou qual é a próxima etapa. Atualize o Persi nela ou abra “Detalhes”.",
   "Turn on Device hub first": "Ative o Device hub primeiro",
   "Turn on Device hub to set up simulators.": "Ative o Device hub para configurar simuladores.",
   "Turning this on installs its tools": "Ativar isto instala as ferramentas necessárias",

@@ -1,6 +1,6 @@
 /**
  * The one rule for which addresses fleet traffic may use between machines:
- * a private Tailscale HTTPS name (`*.ts.net`, any port) or a SpecWithCode
+ * a private Tailscale HTTPS name (`*.ts.net`, any port) or a Persi
  * Connect managed endpoint (exactly one `<slug>-<16 hex>` label directly above
  * the managed base domain, default port). Nothing else: no plain HTTP, no
  * credentials, query, fragment or path.

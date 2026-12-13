@@ -35,10 +35,13 @@ import {
   type ScreenShareAction,
   type ScreenShareApp,
   ScreenShareSessionState,
+  ScreenShareTyped,
+  type ScreenShareTyping,
   decodeScreenShareFrame,
   type ScreenShareControlReason,
   type ScreenShareDisplay,
   type ScreenShareInputEvent,
+  type ScreenShareInputSource,
   type ScreenShareTimes,
   type ScreenShareTypingBlock,
   type ScreenShareFrameHeader,
@@ -50,6 +53,13 @@ import * as Schema from "effect/Schema";
 
 /** How often the last "frame received" is repeated while nothing new arrives. */
 export const SCREEN_VIEWER_HEARTBEAT_MS = 20_000;
+
+/**
+ * The most bytes of records from the machine that wait here to be read. A machine paces its
+ * pictures (one waits for the last to be confirmed), so only a machine that ignores that, or a
+ * view that froze for long, gets near it; past it the view ends rather than drop a record.
+ */
+export const SCREEN_VIEWER_INBOUND_MAX_BYTES = 64 * 1024 * 1024;
 /** The server's close for a sign-in that ended. */
 export const SCREEN_VIEWER_CLOSE_SIGNED_OUT = 4401;
 
@@ -132,6 +142,8 @@ export interface ScreenViewerModel {
    * app, kept as they come once each) and how the last action went. Absent otherwise.
    */
   readonly actions?: ScreenViewerActions;
+  /** 1519 `text`: a "Type text…" record went, so the machine's answers are read. */
+  readonly typingSent?: true;
 }
 
 export interface ScreenViewerActions {
@@ -141,7 +153,22 @@ export interface ScreenViewerActions {
   readonly last?: ScreenShareActionResult;
   /** The open apps were asked for and the machine has not refused. */
   readonly asked: boolean;
+  /**
+   * The open apps were refused this many times in a row with no list since (an ask that waited
+   * too long in the helper, or a lock as control began).
+   */
+  readonly refusals?: number;
+  /** When a refused ask is tried again by the ticks, while this view can act. */
+  readonly retryAt?: number;
 }
+
+/**
+ * A refused open-apps ask is tried again after this long, then twice as long, up to
+ * `SCREEN_VIEWER_APPS_RETRIES` times (#1099 round 6): an ask that expired in the helper's queue
+ * does not leave the Apps strip empty. A state or control record still asks again past that.
+ */
+export const SCREEN_VIEWER_APPS_RETRY_MS = 2_000;
+export const SCREEN_VIEWER_APPS_RETRIES = 3;
 
 /** The largest app icon kept, in pixels a side (the machine sends 32). */
 export const SCREEN_VIEWER_ICON_MAX_PX = 64;
@@ -173,10 +200,17 @@ export interface ScreenViewerControl {
   readonly mode: "viewing" | "requesting" | "asking" | "controlling";
   /** This device asked at least once, so it reads the machine's control records. */
   readonly requested: boolean;
-  /** While controlling: why typing is off on the machine. */
+  /**
+   * While controlling: why the machine is not taking input now. Under D-17 that is its lock (keys
+   * and clicks both stop); the other reasons come only from a machine on an older Persi.
+   */
   readonly blocked?: ScreenShareTypingBlock;
   /** With `secure_input`: the app on the machine that turned it on, when it was named. */
   readonly holder?: string;
+  /** 1519 `text`: the input source the machine types with, once it said. */
+  readonly inputSource?: ScreenShareInputSource;
+  /** 1519 `text`: the helper running there posts text (its controlling state said `text`). */
+  readonly text?: true;
   /** Back to viewing: why. */
   readonly reason?: ScreenShareControlReason;
 }
@@ -201,8 +235,17 @@ export type ScreenViewerEvent =
     }
   | { readonly t: "handshake_failed"; readonly failure: string }
   | { readonly t: "no_device_key" }
-  /** A sealed record from the machine, opened. */
-  | { readonly t: "record"; readonly type: number; readonly data: Uint8Array; readonly now: number }
+  /**
+   * A sealed record from the machine, opened. `stale`: a frame with a newer frame already opened
+   * behind it (the viewer fell behind); it is checked and confirmed like any other, not drawn.
+   */
+  | {
+      readonly t: "record";
+      readonly type: number;
+      readonly data: Uint8Array;
+      readonly now: number;
+      readonly stale?: true;
+    }
   | { readonly t: "typed_code"; readonly text: string }
   | { readonly t: "choose_display"; readonly displayId: string }
   /** The picture area changed size, or the picture choice changed. */
@@ -216,6 +259,8 @@ export type ScreenViewerEvent =
       readonly events: ReadonlyArray<ScreenShareInputEvent>;
       /** 1519: the record's number in this view, for timing input to picture. */
       readonly n?: number;
+      /** 1519 `text`: a "Type text…" record: its run and place, answered by the machine. */
+      readonly typing?: ScreenShareTyping;
     }
   /** 1519 `actions`: a named action for the machine (Dock, Spotlight, an app to bring forward). */
   | { readonly t: "action"; readonly action: ScreenShareAction }
@@ -238,7 +283,9 @@ export type ScreenViewerEffect =
     }
   | { readonly t: "save_machine_key"; readonly machineKey: string }
   | { readonly t: "clear_picture" }
-  | { readonly t: "close" };
+  | { readonly t: "close" }
+  /** 1519 `text`: the machine said how a "Type text…" record went. */
+  | { readonly t: "typed"; readonly typed: ScreenShareTyped };
 
 export interface ScreenViewerStep {
   readonly model: ScreenViewerModel;
@@ -294,9 +341,9 @@ export const screenViewerControlBlockWords = (model: ScreenViewerModel): string 
     case null:
       return null;
     case "accessibility":
-      return "On {machine}: turn on SpecWithCode in System Settings > Privacy & Security > {permission}. If it already reads as on, turn it off and on again. If control is still refused, macOS is keeping that switch for an older copy: select SpecWithCode there, remove it with the minus button, then add it again with the plus button. Request control comes on by itself once it is allowed.";
+      return "On {machine}: turn on Persi in System Settings > Privacy & Security > {permission}. If it already reads as on, turn it off and on again. If control is still refused, macOS is keeping that switch for an older copy: select Persi there, remove it with the minus button, then add it again with the plus button. Request control comes on by itself once it is allowed.";
     case "helper_missing":
-      return "On {machine}: update SpecWithCode. This version cannot be controlled from another device.";
+      return "On {machine}: update Persi. This version cannot be controlled from another device.";
     default:
       return "{machine} cannot be controlled right now.";
   }
@@ -321,6 +368,18 @@ const decodeState = Schema.decodeUnknownSync(ScreenShareSessionState);
 const decodeControl = Schema.decodeUnknownSync(ScreenShareControlState);
 const decodeApps = Schema.decodeUnknownSync(ScreenShareApps);
 const decodeActionResult = Schema.decodeUnknownSync(ScreenShareActionResult);
+const decodeTyped = Schema.decodeUnknownSync(ScreenShareTyped);
+
+/**
+ * 1519 `text`: whether text can go now: live, not locked, controlling, and the helper running on
+ * the machine posts text. A machine whose helper predates `text` gets keys only.
+ */
+export const screenViewerTextReady = (model: ScreenViewerModel): boolean =>
+  model.phase.kind === "live" &&
+  !model.phase.locked &&
+  model.phase.features.includes(SCREEN_SHARE_FEATURES.text) &&
+  model.control.mode === "controlling" &&
+  model.control.text === true;
 
 /** Whether this view may send named actions now: live, not locked, controlling, and the machine reads them. */
 export const screenViewerCanAct = (model: ScreenViewerModel): boolean =>
@@ -345,8 +404,13 @@ const withoutActions = (model: ScreenViewerModel): ScreenViewerModel => {
   return rest;
 };
 
+/** Whether the open apps can be asked for: this view can act and the helper reads unlocked too. */
+const canAskApps = (model: ScreenViewerModel): boolean =>
+  screenViewerCanAct(model) &&
+  !(model.control.mode === "controlling" && model.control.blocked === "locked");
+
 const askApps = (model: ScreenViewerModel): ScreenViewerStep =>
-  screenViewerCanAct(model) && model.actions?.asked !== true
+  canAskApps(model) && model.actions?.asked !== true
     ? {
         model: { ...model, actions: { apps: [], icons: {}, ...model.actions, asked: true } },
         effects: [actionSend({ name: "apps" })],
@@ -484,6 +548,7 @@ function onRecord(
   type: number,
   data: Uint8Array,
   now: number,
+  stale = false,
 ): ScreenViewerStep {
   if (type === SCREEN_SHARE_RECORD.state) {
     let state: ScreenShareSessionState;
@@ -527,6 +592,8 @@ function onRecord(
               ...(state.blocked === "secure_input" && state.holder !== undefined
                 ? { holder: state.holder.slice(0, 80) }
                 : {}),
+              ...(state.inputSource === undefined ? {} : { inputSource: state.inputSource }),
+              ...(state.text === true ? { text: true as const } : {}),
             }
           : {
               mode: "viewing",
@@ -540,6 +607,19 @@ function onRecord(
     }
     return askApps(next);
   }
+  if (type === SCREEN_SHARE_RECORD.typed) {
+    // Only after this device typed text; one that crossed the end of control is dropped.
+    if (model.control.requested && model.control.mode !== "controlling") return stay(model);
+    if (model.typingSent !== true) return ended(model, { kind: "handshake" });
+    try {
+      return {
+        model,
+        effects: [{ t: "typed", typed: decodeTyped(JSON.parse(decoder.decode(data))) }],
+      };
+    } catch {
+      return ended(model, { kind: "handshake" });
+    }
+  }
   if (type === SCREEN_SHARE_RECORD.apps || type === SCREEN_SHARE_RECORD.actionResult) {
     // Only after this device sent an action, and only while it controls. One that crossed this
     // device's Stop on the way is dropped: the app list is gone with control.
@@ -550,9 +630,24 @@ function onRecord(
       const body: unknown = JSON.parse(decoder.decode(data));
       if (type === SCREEN_SHARE_RECORD.actionResult) {
         const last = decodeActionResult(body);
-        // The open apps were refused (locked as control began): asked again once it can act.
-        const asked = actions.asked && !(last.name === "apps" && !last.ok);
-        return stay({ ...model, actions: { ...actions, last, asked } });
+        if (last.name !== "apps" || last.ok)
+          return stay({ ...model, actions: { ...actions, last } });
+        // The open apps were refused (locked as control began, or the ask waited too long in the
+        // helper): asked again once it can act, and by the ticks a few times with a wait.
+        const refusals = (actions.refusals ?? 0) + 1;
+        const { retryAt: _old, ...rest } = actions;
+        return stay({
+          ...model,
+          actions: {
+            ...rest,
+            last,
+            asked: false,
+            refusals,
+            ...(refusals <= SCREEN_VIEWER_APPS_RETRIES
+              ? { retryAt: now + SCREEN_VIEWER_APPS_RETRY_MS * 2 ** (refusals - 1) }
+              : {}),
+          },
+        });
       }
       // One row per app: a second row with the same bundle id is not shown.
       const ids = new Set<string>();
@@ -567,9 +662,11 @@ function onRecord(
         const icon = app.icon ?? actions.icons[app.bundleId];
         if (icon !== undefined && isSmallPng(icon)) icons[app.bundleId] = icon;
       }
+      // A list came: the refusals in a row are over.
+      const { refusals: _refusals, retryAt: _retryAt, ...rest } = actions;
       return stay({
         ...model,
-        actions: { ...actions, icons, apps: apps.map(({ icon: _icon, ...app }) => app) },
+        actions: { ...rest, icons, apps: apps.map(({ icon: _icon, ...app }) => app) },
       });
     } catch {
       return ended(model, { kind: "handshake" });
@@ -588,8 +685,9 @@ function onRecord(
     const { header, jpeg } = frame;
     if (header.seq <= model.lastSeq || header.width <= 0 || header.height <= 0)
       return ended(model, { kind: "handshake" });
-    // A frame of the display just left: confirmed so the machine moves on, not drawn.
-    if (header.displayId !== phase.displayId)
+    // A frame of the display just left, or one a newer frame already replaced: confirmed so the
+    // machine moves on, not drawn.
+    if (header.displayId !== phase.displayId || stale)
       return {
         model: { ...model, lastSeq: header.seq, lastSaidAt: now },
         effects: [frameSeen(header.seq)],
@@ -654,7 +752,7 @@ export function reduceScreenViewer(
       // Sealed records mean the handshake finished; before that there is no session to read.
       return model.machineKey === null
         ? ended(model, { kind: "handshake" })
-        : onRecord(model, event.type, event.data, event.now);
+        : onRecord(model, event.type, event.data, event.now, event.stale === true);
     case "typed_code": {
       if (phase.kind !== "needs_code" || phase.sent || model.code === null) return stay(model);
       if (!screenShareCodeMatches(event.text, model.code)) {
@@ -708,7 +806,15 @@ export function reduceScreenViewer(
             effects: [{ t: "send", type: SCREEN_SHARE_RECORD.controlEnd, body: {} }],
           }
         : stay(model);
-    case "input":
+    case "input": {
+      // 1519 `text`: text goes only while the machine's running helper posts it; an older
+      // machine ends the session on it. A record that held only text is not sent at all.
+      const text = screenViewerTextReady(model);
+      const events = text ? event.events : event.events.filter((each) => each.t !== "text");
+      if (events.length === 0 && event.events.length > 0) return stay(model);
+      // "Type text…" goes whole or not at all: never once the helper says the Mac is locked.
+      const typing = event.typing;
+      if (typing !== undefined && (!text || model.control.blocked === "locked")) return stay(model);
       // Only while the machine says this device controls it, and only for the display shown. A
       // record with no events is a ping: a key is held and the machine keeps holding it.
       return phase.kind === "live" &&
@@ -716,20 +822,23 @@ export function reduceScreenViewer(
         model.control.mode === "controlling" &&
         event.displayId === phase.displayId
         ? {
-            model,
+            model:
+              typing === undefined || model.typingSent ? model : { ...model, typingSent: true },
             effects: [
               {
                 t: "send",
                 type: SCREEN_SHARE_RECORD.input,
                 body: {
                   displayId: event.displayId,
-                  events: event.events,
+                  events,
                   ...(event.n === undefined ? {} : { n: event.n }),
+                  ...(typing === undefined ? {} : { typing }),
                 },
               },
             ],
           }
         : stay(model);
+    }
     case "action":
       return screenViewerCanAct(model)
         ? {
@@ -749,6 +858,20 @@ export function reduceScreenViewer(
       return ended(model, screenViewerEndOfClose(event.code, event.reason, event.opened), []);
     case "tick": {
       if (phase.kind !== "live") return stay(model);
+      // A refused open-apps ask is tried again when its wait is over and this view can act; while
+      // it cannot (locked, not controlling) the wait does not count against it.
+      const retryAt = model.actions?.retryAt;
+      if (
+        retryAt !== undefined &&
+        model.actions?.asked === false &&
+        event.now >= retryAt &&
+        canAskApps(model)
+      ) {
+        const { retryAt: _due, ...actions } = model.actions;
+        const retried = askApps({ ...model, actions });
+        const rest = reduceScreenViewer(retried.model, event);
+        return { model: rest.model, effects: [...retried.effects, ...rest.effects] };
+      }
       const noPicture =
         !phase.locked &&
         !model.hasPicture &&
@@ -789,15 +912,14 @@ export const screenViewerTimeLeft = (endsAt: number, now: number): string => {
 };
 
 const REASON_WORDS: Readonly<Record<ScreenShareEndReason, string>> = {
-  off: "Screen sharing is off on {machine}. It can only be turned on at that machine, in SpecWithCode under Settings > Machines.",
+  off: "Screen sharing is off on {machine}. It can only be turned on at that machine, in Persi under Settings > Machines.",
   busy: "{machine} is already being viewed, or someone there is being asked. Try again in a moment.",
   cooldown: "{machine} was asked too often from this device. Wait 10 minutes, then try again.",
-  unsupported:
-    "{machine} cannot show its screen yet. Screen sharing needs the SpecWithCode app on a Mac.",
+  unsupported: "{machine} cannot show its screen yet. Screen sharing needs the Persi app on a Mac.",
   no_host:
-    "The SpecWithCode app is not open on {machine}. Its screen can be viewed only while the app runs there.",
+    "The Persi app is not open on {machine}. Its screen can be viewed only while the app runs there.",
   no_permission:
-    "SpecWithCode is not allowed to record the screen on {machine}. Allow it at that machine in System Settings > Privacy & Security > Screen & System Audio Recording.",
+    "Persi is not allowed to record the screen on {machine}. Allow it at that machine in System Settings > Privacy & Security > Screen & System Audio Recording.",
   denied: "The request was denied at {machine}.",
   prompt_timeout: "Nobody answered at {machine}. The request ran out after a minute.",
   stopped_at_machine: "Someone at {machine} pressed Stop.",
@@ -809,7 +931,7 @@ const REASON_WORDS: Readonly<Record<ScreenShareEndReason, string>> = {
   protocol_error: "Something unexpected arrived, so the view was ended to be safe.",
   banner_lost:
     "{machine} could not keep its notice that the screen is being viewed on screen, so it stopped showing it.",
-  app_quit: "The SpecWithCode app on {machine} was closed.",
+  app_quit: "The Persi app on {machine} was closed.",
   turned_off: "Screen sharing was turned off at {machine}.",
   wrong_code:
     "The code did not match three times. Start again and read the code from the screen of {machine}.",
@@ -860,7 +982,7 @@ export const screenViewerEndWords = (
       return {
         title: "The screen could not be opened",
         detail:
-          "{machine} did not let this device in, or cannot be reached. A device can view a screen when it is signed in to SpecWithCode Connect and is on that machine's list of devices that can use it.",
+          "{machine} did not let this device in, or cannot be reached. A device can view a screen when it is signed in to Persi Connect and is on that machine's list of devices that can use it.",
       };
     case "connection_lost":
       return {
@@ -871,7 +993,7 @@ export const screenViewerEndWords = (
       return {
         title: "This device is not set up for it",
         detail:
-          "This device has no device key. Sign in to SpecWithCode Connect here and approve this device on {machine} first.",
+          "This device has no device key. Sign in to Persi Connect here and approve this device on {machine} first.",
       };
     case "ended_here":
       return { title: "The view has ended", detail: "You ended the view." };
@@ -964,11 +1086,11 @@ export const screenViewerControlWords = (control: ScreenViewerControl): string |
       // then every key and click reaches the machine (1490 D-04 removed). Updating ends them.
       // Secure input is on for a password field or Secure Keyboard Entry; the holder is a hint.
       case "secure_input":
-        return "Typing is off: macOS secure input is on at {machine}, and its older SpecWithCode stops typing then. Update SpecWithCode on {machine} to type anywhere.";
+        return "Typing is off: macOS secure input is on at {machine}, and its older Persi stops typing then. Update Persi on {machine} to type anywhere.";
       case "system_prompt":
-        return "Typing and clicks are off: a system prompt is open on {machine}, and its older SpecWithCode stops input there. Update SpecWithCode on {machine} to answer it from here.";
+        return "Typing and clicks are off: a system prompt is open on {machine}, and its older Persi stops input there. Update Persi on {machine} to answer it from here.";
       case "browser":
-        return "Typing is off while a browser is in front on {machine}: its older SpecWithCode stops it. Update SpecWithCode on {machine} to type anywhere.";
+        return "Typing is off while a browser is in front on {machine}: its older Persi stops it. Update Persi on {machine} to type anywhere.";
       case "locked":
         return "{machine} is locked. Unlock it at the machine.";
       default:
@@ -980,7 +1102,7 @@ export const screenViewerControlWords = (control: ScreenViewerControl): string |
     case "prompt_timeout":
       return "Nobody answered at {machine}, so control was not allowed.";
     case "no_permission":
-      return "{machine} cannot be controlled yet: turn on SpecWithCode there, in System Settings > Privacy & Security > {permission}.";
+      return "{machine} cannot be controlled yet: turn on Persi there, in System Settings > Privacy & Security > {permission}.";
     case "unavailable":
       return "Control is not available on {machine} right now.";
     case "asked_too_often":

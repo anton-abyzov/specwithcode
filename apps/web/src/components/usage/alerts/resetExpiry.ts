@@ -1,3 +1,4 @@
+import { maskedAccountText } from "@specweave-studio/shared/accountIdentity";
 import type {
   EnvironmentId,
   ServerProviderResetCredits,
@@ -38,7 +39,7 @@ export function resetExpiryMessage(count: number, first: string) {
   const date = at.toLocaleDateString(undefined, { month: "short", day: "numeric" });
   const time = at.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
   return count === 1
-    ? `1 full reset expires ${date} at ${time}. Use it or lose it.`
+    ? `1 full reset expires ${date} at ${time}.`
     : `${count} full resets expire within 48 hours. The first expires ${date} at ${time}.`;
 }
 
@@ -75,7 +76,10 @@ export function resetExpiryAccounts(presentations: LimitPresentations, now: numb
         instanceId: provider.instanceId,
         credits: limits.resetCredits,
         checkedAt,
-        label: provider.auth.email ?? provider.displayName ?? host.entry.target.label,
+        label:
+          maskedAccountText(provider.auth.email) ??
+          maskedAccountText(provider.displayName) ??
+          host.entry.target.label,
         weekly: fullResetWeekly(limits.windows, now),
       });
     }
@@ -101,16 +105,33 @@ export function resetExpiryAccounts(presentations: LimitPresentations, now: numb
     const expiring = expiringFullResets(credits, now);
     const first = expiring[0];
     const target = pooled?.redeem;
+    const viaHub = Boolean(target && "sourceId" in target.input && first);
+    // An older host drops the id and lets Codex pick, so only a host that says
+    // it redeems the chosen credit gets one, and only then does the banner promise it.
+    const exact = viaHub || account.credits.redeemsChosenCredit === true;
     const redeem =
       target && "sourceId" in target.input && first
         ? { environmentId: target.environmentId, input: { ...target.input, creditId: first.id } }
-        : { environmentId: account.environmentId, input: { instanceId: account.instanceId } };
+        : {
+            environmentId: account.environmentId,
+            // Pinned to the reset the banner names, so the one spent is the one shown.
+            input: {
+              instanceId: account.instanceId,
+              ...(first && exact ? { creditId: first.id } : {}),
+            },
+          };
+    const expiringIds = new Set(expiring.map((credit) => credit.id));
+    const later = (credits.fullResetExpiries ?? [])
+      .filter((credit) => !expiringIds.has(credit.id) && Date.parse(credit.expiresAt) > now)
+      .map((credit) => Date.parse(credit.expiresAt))
+      .sort((a, b) => a - b);
     return {
       key,
       credits,
       expiring,
       redeem,
-      label: account.label,
+      exact,
+      label: maskedAccountText(pooled?.email, pooled?.maskNumber) ?? account.label,
       message: first
         ? withHint(
             resetExpiryMessage(expiring.length, first.expiresAt),
@@ -118,6 +139,7 @@ export function resetExpiryAccounts(presentations: LimitPresentations, now: numb
           )
         : null,
       weekly: account.weekly,
+      laterExpiresAt: later[0] ?? null,
       due: dueFullResetReminders(credits, now),
     };
   });
@@ -157,15 +179,23 @@ export function resetExpiryNotices(
 
 /** The original 24-hour alert still handles hosts that only send the aggregate. */
 export function replacesBankedNotice(
-  alert: { kind: string; accountKey: string; periodEnd: number },
+  alert: {
+    kind: string;
+    accountKey: string;
+    periodEnd: number;
+    mergedKeys?: ReadonlyArray<{ readonly accountKey: string; readonly periodEnd: number }>;
+  },
   warnings: ReadonlyArray<{ key: string; expiring: ReadonlyArray<{ expiresAt: string }> }>,
 ) {
   return (
     alert.kind === "bankedReset" &&
-    warnings.some(
-      (warning) =>
-        warning.key === alert.accountKey &&
-        warning.expiring.some((credit) => Date.parse(credit.expiresAt) === alert.periodEnd),
+    // A folded line speaks for each of its readings, each with its own expiry.
+    [alert, ...(alert.mergedKeys ?? [])].some((reading) =>
+      warnings.some(
+        (warning) =>
+          warning.key === reading.accountKey &&
+          warning.expiring.some((credit) => Date.parse(credit.expiresAt) === reading.periodEnd),
+      ),
     )
   );
 }

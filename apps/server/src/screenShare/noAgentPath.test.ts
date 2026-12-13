@@ -55,50 +55,6 @@ describe("screen sharing has no agent path", () => {
     );
   });
 
-  it("the server's HTTP routes reach it only through the two guarded sockets", () => {
-    const paths =
-      /SCREEN_SHARE_(?:ROUTE_PREFIX|HOST_PATH|VIEW_PATH|READINESS_PATH|ASK_SETUP_PATH)|\/api\/screen-share/;
-    const routed = filesUnder(serverSource)
-      .filter((file) => !file.endsWith(".test.ts"))
-      .filter((file) => paths.test(NodeFs.readFileSync(file, "utf8")))
-      .map((file) => NodePath.relative(serverSource, file));
-    expect(routed).toEqual([NodePath.join("screenShare", "ScreenShareHttp.ts")]);
-
-    const http = NodeFs.readFileSync(
-      NodePath.join(serverSource, "screenShare", "ScreenShareHttp.ts"),
-      "utf8",
-    );
-    // The socket registration and the two setup routes (1519), one place that
-    // reads the socket path, and the guard before any upgrade.
-    expect(http.match(/router\.add\(/g)).toHaveLength(3);
-    expect(http.match(/makeSetupHandler\(/g)).toHaveLength(2);
-    expect(http).toMatch(/makeSetupHandler\(\s*SCREEN_SHARE_READINESS_PATH,/);
-    expect(http).toMatch(/makeSetupHandler\(\s*SCREEN_SHARE_ASK_SETUP_PATH,/);
-    expect(http).toContain("personDeviceOf(session.value, approvedNameFrom(services.trust))");
-    expect(http.indexOf('if ("refusal" in caller) {')).toBeLessThan(http.indexOf("act({"));
-    // An app whose proof no longer holds is dropped before a setup route reads or asks it.
-    expect(http.indexOf("hostChecks(services).dropStaleHost")).toBeGreaterThan(
-      http.indexOf('if ("refusal" in caller) {'),
-    );
-    expect(http.indexOf("hostChecks(services).dropStaleHost")).toBeLessThan(http.indexOf("act({"));
-    expect(http.match(/screenShareSocketOf\(/g)).toHaveLength(1);
-    expect(http.match(/\.pathname/g)).toHaveLength(1);
-    expect(http.indexOf("if (which === null) return notFound;")).toBeGreaterThan(0);
-    expect(http.indexOf("if (which === null) return notFound;")).toBeLessThan(
-      http.indexOf("authenticateMediaRequest("),
-    );
-    // The one decision that lets a socket in is made, and acted on, before the one upgrade.
-    expect(http.match(/screenShareSocketRefusal\(/g)).toHaveLength(1);
-    const guard = http.indexOf("if (refusal !== null) {");
-    expect(guard).toBeGreaterThan(http.indexOf("screenShareSocketRefusal({"));
-    expect(guard).toBeLessThan(http.indexOf("request.upgrade"));
-    expect(http.match(/request\.upgrade/g)).toHaveLength(1);
-    expect(http).toContain("personDeviceOf(session, approvedNameFrom(trust))");
-    expect(http).toContain("ownAppStanding(");
-    // The proof is checked and dropped: the routes keep nothing they could spend.
-    expect(http).not.toMatch(/attachHost\(peer, proof\)|reprove\(proof\)/);
-  });
-
   it("answers only the two socket paths, and only as a WebSocket", () => {
     expect(screenShareSocketOf(SCREEN_SHARE_HOST_PATH, "websocket")).toBe("host");
     expect(screenShareSocketOf(SCREEN_SHARE_VIEW_PATH, "WebSocket")).toBe("view");

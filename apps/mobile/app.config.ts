@@ -76,7 +76,7 @@ const RELEASE_ASSETS = {
   iosIcon: fromRepoRoot(BRAND_ASSET_PATHS.productionIconComposerProject),
   splashIcon: fromRepoRoot(BRAND_ASSET_PATHS.productionIosIconPng),
   androidAdaptiveForeground,
-  androidAdaptiveBackgroundColor: "#5C6AF3",
+  androidAdaptiveBackgroundColor: "#5E3FB6",
   androidAdaptiveBackgroundImage: "./assets/android-icon-background-prod.png",
   androidSplashIcon: "./assets/android-splash-icon-prod.png",
   androidMonochromeIcon: "./assets/android-icon-mark.png",
@@ -157,7 +157,7 @@ const widgetsPlugin: NonNullable<ExpoConfig["plugins"]>[number] = [
       {
         name: "SubscriptionUsage",
         displayName: "Subscription usage",
-        description: "Subscription quotas from your connected SpecWithCode environments.",
+        description: "Subscription quotas from your connected Persi environments.",
         ios: {
           configuration: {
             title: "Subscription usage",
@@ -208,7 +208,7 @@ const widgetsPlugin: NonNullable<ExpoConfig["plugins"]>[number] = [
       {
         name: "AgentActivity",
         displayName: "Agent Activity",
-        description: "Shows the current state of active SpecWithCode agents.",
+        description: "Shows the current state of active Persi agents.",
         // Live Activity companion; there is no Android presentation for it.
         android: null,
         ios: { supportedFamilies: ["systemSmall", "systemMedium", "accessoryRectangular"] },
@@ -293,8 +293,8 @@ const config: ExpoConfig = {
         NSAllowsArbitraryLoads: true,
       },
       NSLocalNetworkUsageDescription:
-        "Allow SpecWithCode to connect to SpecWithCode servers on your local network or tailnet.",
-      NSPhotoLibraryAddUsageDescription: "Allow SpecWithCode to save images to your photo library.",
+        "Allow Persi to connect to Persi servers on your local network or tailnet.",
+      NSPhotoLibraryAddUsageDescription: "Allow Persi to save images to your photo library.",
       // "Audio, AirPlay, and Picture in Picture": the browser screen's system
       // picture in picture needs it to start and to stay up outside the app.
       UIBackgroundModes: ["audio"],
@@ -404,7 +404,7 @@ const config: ExpoConfig = {
     [
       "expo-audio",
       {
-        microphonePermission: "Allow SpecWithCode to use your microphone for voice input.",
+        microphonePermission: "Allow Persi to use your microphone for voice input.",
         recordAudioAndroid: false,
         enableBackgroundPlayback: false,
         enableBackgroundRecording: false,
@@ -413,8 +413,7 @@ const config: ExpoConfig = {
     [
       "expo-camera",
       {
-        cameraPermission:
-          "Allow SpecWithCode to access your camera so you can scan pairing QR codes.",
+        cameraPermission: "Allow Persi to access your camera so you can scan pairing QR codes.",
         microphonePermission: false,
         barcodeScannerEnabled: true,
         recordAudioAndroid: false,

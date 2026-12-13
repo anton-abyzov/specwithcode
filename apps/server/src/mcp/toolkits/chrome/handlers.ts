@@ -1,3 +1,5 @@
+import { checkPayment, PAYMENT_PROBE } from "../paymentApproval.ts";
+import { namedLinkCheck } from "../../../safety/linkForm.ts";
 import {
   BrowserExtensionToolError,
   ChromeClickInput,
@@ -24,6 +26,7 @@ import {
   OrchestratorMcpFailure,
   type OrchestratorMcpMachineRef,
 } from "@specweave-studio/contracts";
+import { parseHeldCloudClick } from "@specweave-studio/shared/destructiveCloudAction";
 import { teamRulesToolRefusal } from "@specweave-studio/shared/teamRules";
 import { currentTeamRules } from "../../../teamRules/TeamRules.ts";
 import * as Effect from "effect/Effect";
@@ -37,7 +40,9 @@ import * as RemoteWorkers from "../../../fleet/RemoteWorkers.ts";
 import { workerClientName } from "../../../fleet/workerGrantMint.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
+import * as WorkGrants from "../../../fleet/WorkGrants.ts";
 import { readCaller } from "../../threadAccess.ts";
+import { settleHeldCloudClick } from "./cloudDeleteApproval.ts";
 import { signInNeeded } from "./signInTool.ts";
 import { ChromeScreenshotToolkit, ChromeStandardToolkit, ChromeToolkit } from "./tools.ts";
 
@@ -124,7 +129,13 @@ const decodeInput = compiled((entry) => Schema.decodeUnknownEffect(entry.input))
 const decodeAnswer = compiled((entry) => Schema.decodeUnknownEffect(entry.success));
 const encodeAnswer = compiled((entry) => Schema.encodeUnknownEffect(entry.success));
 
-const perform = (tools: ChromeTools, threadId: string, action: ChromeToolName, input: never) => {
+const perform = (
+  tools: ChromeTools,
+  threadId: string,
+  action: ChromeToolName,
+  input: never,
+  approvedCloudAction: string | undefined,
+) => {
   switch (action) {
     case "chrome_profiles":
       return tools.profiles(threadId);
@@ -137,29 +148,34 @@ const perform = (tools: ChromeTools, threadId: string, action: ChromeToolName, i
     case "chrome_snapshot":
       return tools.snapshot(threadId, input);
     case "chrome_click":
-      return tools.click(threadId, input);
+      return tools.click(threadId, input, { approvedCloudAction });
     case "chrome_type":
-      return tools.type(threadId, input);
+      return tools.type(threadId, input, { approvedCloudAction });
     case "chrome_press":
-      return tools.press(threadId, input);
+      return tools.press(threadId, input, { approvedCloudAction });
     case "chrome_upload":
       return tools.upload(threadId, input);
     case "chrome_screenshot":
       return tools.screenshot(threadId, input);
     case "chrome_evaluate":
-      return tools.evaluateExpression(threadId, input);
+      return tools.evaluateExpression(threadId, input, { approvedCloudAction });
     case "chrome_close":
       return tools.close(threadId, input);
   }
 };
 
 /** One chrome_* action in this machine's Chrome, as the thread `threadId` names. */
-const runLocal = <N extends ChromeToolName>(threadId: string, action: N, input: unknown) =>
+const runLocal = <N extends ChromeToolName>(
+  threadId: string,
+  action: N,
+  input: unknown,
+  approvedCloudAction?: string | undefined,
+) =>
   Effect.gen(function* () {
     const extension = yield* BrowserExtension.BrowserExtension;
     const tools = toolsFor(extension.hub);
     return (yield* Effect.tryPromise({
-      try: async () => perform(tools, threadId, action, input as never),
+      try: async () => perform(tools, threadId, action, input as never, approvedCloudAction),
       catch: toToolError,
     })) as Answer<N>;
   });
@@ -185,19 +201,39 @@ const withoutMachine = (input: Record<string, unknown>) => {
   return rest;
 };
 
-/** Sends one chrome_* call to `machine` for the calling thread and checks the answer. */
-const forward = <N extends ChromeToolName>(
+/** Sends one chrome_* call to `machine` for the calling thread. Decode the reply at the caller. */
+const sendToPeer = <N extends ChromeToolName>(
   machine: OrchestratorMcpMachineRef,
   threadId: string,
   action: N,
   input: Record<string, unknown>,
   timeoutMs = REMOTE_TIMEOUT_MS,
+  approvedCloudAction?: string | undefined,
 ) =>
   Effect.gen(function* () {
     const workers = yield* RemoteWorkers.RemoteWorkers;
     const environment = yield* ServerEnvironment.ServerEnvironment;
     const descriptor = yield* environment.getDescriptor;
     const context = yield* readCaller().pipe(Effect.orElseSucceed(() => undefined));
+    // A single-hop worker stays on the machine it was started on: no other machine's Chrome.
+    const grants = yield* WorkGrants.WorkGrants;
+    const origin =
+      context?.caller === undefined || !grants.enabled
+        ? undefined
+        : yield* grants.originOf(context.caller).pipe(
+            Effect.mapError(
+              () =>
+                new OrchestratorMcpFailure({
+                  code: "orchestration_error",
+                  message: "This machine could not read where this thread's work came from.",
+                }),
+            ),
+          );
+    if (origin?.singleHop === true)
+      return yield* new OrchestratorMcpFailure({
+        code: "delegation_limit",
+        message: `This worker stays on this machine, so it cannot use Chrome on ${machine.label}. Use a Chrome profile paired here, or report back to the conversation that started this work.`,
+      });
     const caller: ChromePeerInput["caller"] = {
       environmentId: descriptor.environmentId,
       machine: descriptor.label.slice(0, 100),
@@ -208,7 +244,12 @@ const forward = <N extends ChromeToolName>(
       .proxy({
         machine,
         tool: "chrome_peer",
-        arguments: { action, input: withoutMachine(input), caller },
+        arguments: {
+          action,
+          input: withoutMachine(input),
+          caller,
+          ...(approvedCloudAction === undefined ? {} : { approvedCloudAction }),
+        },
         timeoutMs,
       })
       .pipe(
@@ -216,11 +257,40 @@ const forward = <N extends ChromeToolName>(
           error.code === "machine_unsupported"
             ? new OrchestratorMcpFailure({
                 code: "machine_unsupported",
-                message: `${machine.label} runs a SpecWithCode version that cannot lend its Chrome yet. Update SpecWithCode there.`,
+                message: `${machine.label} runs a Persi version that cannot lend its Chrome yet. Update Persi there.`,
               })
             : error,
         ),
       );
+    return answer;
+  });
+
+const forward = <N extends ChromeToolName>(
+  machine: OrchestratorMcpMachineRef,
+  threadId: string,
+  action: N,
+  input: Record<string, unknown>,
+  timeoutMs = REMOTE_TIMEOUT_MS,
+  approvedCloudAction?: string,
+) =>
+  Effect.gen(function* () {
+    const answer = yield* sendToPeer(
+      machine,
+      threadId,
+      action,
+      input,
+      timeoutMs,
+      approvedCloudAction,
+    );
+    return yield* readPeerAnswer(machine, action, answer);
+  });
+
+const readPeerAnswer = <N extends ChromeToolName>(
+  machine: OrchestratorMcpMachineRef,
+  action: N,
+  answer: unknown,
+) =>
+  Effect.gen(function* () {
     const decoded: unknown = yield* decodeAnswer[action](answer).pipe(
       Effect.mapError(
         () =>
@@ -347,7 +417,7 @@ const listProfiles = (threadId: string, named: string | undefined) =>
           profiles: result.profiles.map((profile) => ({ ...profile, machine: target.machine.id })),
           hint:
             result.profiles.length === 0
-              ? `No Chrome profile is paired on ${target.machine.label}. Call chrome_profiles without machine to see every machine, or ask the user to pair one in Settings › Chrome on ${target.machine.label}. ${OTHER_BROWSERS_LAST}`
+              ? `No Chrome profile is paired on ${target.machine.label}. Call chrome_profiles without machine to see every machine, or ask the user to pair one in Settings › Machines › Chrome on ${target.machine.label}. ${OTHER_BROWSERS_LAST}`
               : `These profiles are on ${target.machine.label}: pass machine "${target.machine.id}" to the other chrome_* tools, with profile when there are several. Without machine they use this machine's Chrome when one is paired here.`,
         };
       }
@@ -406,8 +476,40 @@ const uploadStaysLocal = new BrowserExtensionToolError({
     "chrome_upload works with this machine's Chrome only. Pair a Chrome profile here, or run the thread on the machine that has the Chrome.",
 });
 
+/**
+ * The actions the machine with the Chrome holds when they would delete or
+ * shut down a cloud project or account: a click, a key that presses the
+ * focused control, a typed submit and a script's click (1679).
+ */
+const HELD_ACTIONS: ReadonlySet<ChromeToolName> = new Set([
+  "chrome_click",
+  "chrome_press",
+  "chrome_type",
+  "chrome_evaluate",
+]);
+
+/**
+ * The held action an error names. Here only the guard's own refusal counts;
+ * another machine's answer is read from its text, which names a real action
+ * on its host or nothing (`parseHeldCloudClick`).
+ */
+const heldIn = (error: unknown) =>
+  isChromeFailure(error)
+    ? error.code === "needs_approval"
+      ? parseHeldCloudClick(error.reason)
+      : null
+    : isFleetFailure(error)
+      ? parseHeldCloudClick(error.message)
+      : null;
+
 /** Runs one chrome_* action as the calling thread, here or on the machine with the Chrome. */
-const run = <N extends ChromeToolName>(action: N, input: Record<string, unknown>) =>
+const run = <N extends ChromeToolName>(action: N, input: Record<string, unknown>) => {
+  const check =
+    action === "chrome_open" || action === "chrome_navigate" ? namedLinkCheck(input.url) : {};
+  return dispatchChrome(action, input).pipe(Effect.map((result) => ({ ...result, ...check })));
+};
+
+const dispatchChrome = <N extends ChromeToolName>(action: N, input: Record<string, unknown>) =>
   Effect.gen(function* () {
     const scope = yield* requireChromeAccess;
     const threadId = scope.thread.threadId;
@@ -424,6 +526,84 @@ const run = <N extends ChromeToolName>(action: N, input: Record<string, unknown>
       return yield* runLocal(threadId, action, input);
     }
     const target = yield* route(threadId, named);
+    if (HELD_ACTIONS.has(action)) {
+      // An action that would delete or shut down a cloud project or account is
+      // refused by the machine with the Chrome until the person allowed it on
+      // a card in this thread (1679). The approval is read here, from the
+      // thread's own cards, and never from the agent's arguments. One card
+      // covers the host and kind of resource, whichever tool asked.
+      const probeInput = { expression: PAYMENT_PROBE, tabId: input.tabId, profile: input.profile };
+      let releaseOnCloudHold: (() => void) | undefined;
+      const act = (approved?: string) =>
+        Effect.gen(function* () {
+          releaseOnCloudHold = undefined;
+          const page = yield* Effect.gen(function* () {
+            if (target.kind === "local")
+              return yield* runLocal(threadId, "chrome_evaluate", probeInput);
+            const answer = yield* sendToPeer(
+              target.machine,
+              threadId,
+              "chrome_evaluate",
+              probeInput,
+            );
+            if (answer.paymentProbeUnavailable === true) return null;
+            return yield* readPeerAnswer(target.machine, "chrome_evaluate", answer);
+          }).pipe(
+            Effect.catch((error) =>
+              isChromeFailure(error) && (error.code === "page_error" || error.code === "timeout")
+                ? Effect.succeed(null)
+                : Effect.fail(error),
+            ),
+          );
+          const pinned = { ...input, tabId: page?.tabId, profile: page?.profile };
+          releaseOnCloudHold = yield* checkPayment(
+            scope,
+            page?.value,
+            action,
+            target.kind === "local" ? "local" : target.machine.id,
+            pinned,
+          );
+          if (target.kind === "local") return yield* runLocal(threadId, action, pinned, approved);
+          return yield* forward(
+            target.machine,
+            threadId,
+            action,
+            pinned,
+            REMOTE_TIMEOUT_MS,
+            approved,
+          );
+        });
+      const approvedKeys: Array<string> = [];
+      const MAX_CLOUD_APPROVAL_ROUNDS = 5;
+      while (true) {
+        const result = yield* act(
+          approvedKeys.length === 0 ? undefined : approvedKeys.join("\n"),
+        ).pipe(
+          Effect.map((value) => ({ ok: true as const, value })),
+          Effect.catch((error) => {
+            const held = heldIn(error);
+            if (
+              held === null ||
+              approvedKeys.includes(held.key) ||
+              approvedKeys.length >= MAX_CLOUD_APPROVAL_ROUNDS
+            ) {
+              return Effect.fail(error);
+            }
+            return Effect.succeed({ ok: false as const, held });
+          }),
+        );
+        if (result.ok) return result.value;
+        // No click or key was dispatched. Recheck the same page and grant on
+        // retry, including when the cloud question needs a later turn.
+        releaseOnCloudHold?.();
+        yield* settleHeldCloudClick(
+          scope,
+          result.held,
+          target.kind === "remote" ? target.machine.label : undefined,
+        );
+        approvedKeys.push(result.held.key);
+      }
+    }
     if (target.kind === "local") return yield* runLocal(threadId, action, input);
     if (!target.remembered || !movable(action, input))
       return yield* forward(target.machine, threadId, action, input);
@@ -448,13 +628,13 @@ const run = <N extends ChromeToolName>(action: N, input: Record<string, unknown>
 const notForAgents = new BrowserExtensionToolError({
   code: "invalid_request",
   reason:
-    "chrome_peer is for other SpecWithCode machines in the owner's fleet. Agents use the chrome_* tools.",
+    "chrome_peer is for other Persi machines in the owner's fleet. Agents use the chrome_* tools.",
 });
 
 /**
  * Only another machine's worker grant may call chrome_peer: an MCP client
  * signed in under that machine's worker name, with more than read access,
- * and allowed by the owner in Settings › Chrome here. The name is the
+ * and allowed by the owner in Settings › Machines › Chrome here. The name is the
  * client's own choice, so the owner's answer for that one grant is what
  * lets it in.
  */
@@ -479,12 +659,13 @@ const requirePeer = (caller: ChromePeerInput["caller"]) =>
     });
     if (state === "allowed") return client;
     const here = extension.hub.machineName();
+    const where = `Settings \u203a Machines \u203a Chrome on ${here}`;
     return yield* new BrowserExtensionToolError({
       code: "needs_approval",
       reason:
         state === "declined"
-          ? `The owner declined Chrome on ${here} for this machine. They can allow it in Settings › Chrome on ${here}.`
-          : `Chrome on ${here} waits for the owner to allow this machine: ask them to click Allow in Settings › Chrome on ${here}, then try again.`,
+          ? `The owner declined Chrome on ${here} for this machine. It is not allowed yet; ask the owner to Allow it in ${where}, then retry.`
+          : `Waiting for approval: Chrome on ${here} ${WAITS_FOR_OWNER}. Choose Allow in the popup or in ${where}, then retry.`,
     });
   });
 
@@ -518,7 +699,19 @@ const peer = (payload: ChromePeerInput) =>
           await extension.hub.stopThreadsWithPrefix(`peer:${payload.caller.environmentId}:`);
       }),
     );
-    const result = yield* runLocal(key, payload.action, input).pipe(Effect.ensuring(stillAllowed));
+    // Preserve only the fixed probe's unreadable-page result before the
+    // fleet transport collapses Chrome error codes. Never classify by text.
+    const result = yield* runLocal(key, payload.action, input, payload.approvedCloudAction).pipe(
+      Effect.ensuring(stillAllowed),
+      Effect.catch((error) =>
+        payload.action === "chrome_evaluate" &&
+        payload.input.expression === PAYMENT_PROBE &&
+        (error.code === "page_error" || error.code === "timeout")
+          ? Effect.succeed(null)
+          : Effect.fail(error),
+      ),
+    );
+    if (result === null) return { paymentProbeUnavailable: true };
     if (
       payload.action === "chrome_screenshot" &&
       (result as Answer<"chrome_screenshot">).screenshot.data.length > MAX_PEER_SCREENSHOT_CHARS

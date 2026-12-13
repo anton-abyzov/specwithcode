@@ -128,11 +128,6 @@ describe("launchFallbackAfterMove", () => {
       launchFallbackAfterMove(sol, devinSol, { ...devinSol, model: "gpt-6.1-sol[1m]" }, false),
     ).toBe(sol);
   });
-  it("gives null or undefined back for a thread that stands in for nothing", () => {
-    expect(launchFallbackAfterMove(null, devinSol, opus, false)).toBeNull();
-    expect(launchFallbackAfterMove(null, devinSol, opus, true)).toBeNull();
-    expect(launchFallbackAfterMove(undefined, devinSol, opus, false)).toBeUndefined();
-  });
 });
 
 describe("sameRunModel", () => {

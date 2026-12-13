@@ -114,12 +114,6 @@ describe("a limit fallback onto another model", () => {
     ]);
   });
 
-  it("takes the nearest level the new model offers", () => {
-    expect(fallback([claude, museHighOnly])?.options).toEqual([
-      { id: "reasoningEffort", value: "high" },
-    ]);
-  });
-
   it("sends no effort to a model without one", () => {
     expect(fallback([claude, museNoEffort])).toEqual({
       instanceId: id("muse"),

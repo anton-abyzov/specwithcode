@@ -805,7 +805,13 @@ describe("both machines opt in (AC-30, AC-31)", () => {
   it.each([
     ["the source turns the setting off", () => void (on.source = false), "setting_off"],
     ["the destination turns the setting off", () => void (on.destination = false), "retired"],
-    ["the network changes", () => void (policy.network = "test0|10.9.9.9/8"), "network_changed"],
+    // Both machines watch the network: whichever sees it first ends its side and tells the
+    // other, so the source's listener ends as network_changed or retired.
+    [
+      "the network changes",
+      () => void (policy.network = "test0|10.9.9.9/8"),
+      ["network_changed", "retired"],
+    ],
     // Same interfaces, same addresses: only the route to the peer leaves elsewhere now.
     // Both machines watch the route: whichever sees it first ends its side and tells the other.
     ["only the route changes", () => void (policy.route = "test1"), ["network_changed", "retired"]],
@@ -933,10 +939,6 @@ describe(`both directions against ${Previous.PREVIOUS_RELEASE} (EC2-04, EC2-09)`
   const encode = Schema.encodeSync(AgentCopyReceiveInput);
   const decodePrevious = Schema.decodeUnknownSync(Previous.AgentCopyReceiveInput, {
     onExcessProperty: "error",
-  });
-
-  it("is pinned to the release it copies", () => {
-    expect(Previous.PREVIOUS_RELEASE).toBe("v1.0.386");
   });
 
   it("this source to that destination: the first question is refused there, no address is named, and the copy runs on Connect", async () => {

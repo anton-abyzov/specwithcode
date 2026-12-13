@@ -31,7 +31,6 @@ import * as Tracer from "effect/Tracer";
 import * as Etag from "effect/http/Etag";
 import * as HttpEffect from "effect/http/HttpEffect";
 import * as HttpRouter from "effect/http/HttpRouter";
-import * as HttpMiddleware from "effect/http/HttpMiddleware";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as HttpApi from "effect/http-api/HttpApi";
@@ -1446,38 +1445,6 @@ describe("relay request tracing", () => {
       }),
   );
 
-  it.effect("records one server span inside the worker's disabled HTTP tracer", () =>
-    Effect.gen(function* () {
-      const spans: Array<Tracer.NativeSpan> = [];
-      const tracer = Tracer.make({
-        span: (options) => {
-          const span = new Tracer.NativeSpan(options);
-          spans.push(span);
-          return span;
-        },
-      });
-      const request = HttpServerRequest.fromWeb(
-        new Request("https://relay.test/v1/mobile/devices", { method: "POST" }),
-      );
-
-      // As the worker runtime runs it: its own tracer around ours, turned off.
-      yield* HttpMiddleware.tracer(
-        traceRelayHttpRequestWith(
-          Effect.succeed(HttpServerResponse.empty({ status: 204 })),
-          Layer.empty,
-        ),
-      ).pipe(
-        Effect.provideService(HttpMiddleware.TracerDisabledWhen, () => true),
-        Effect.provideService(HttpServerRequest.HttpServerRequest, request),
-        Effect.withTracer(tracer),
-      );
-      yield* Effect.yieldNow;
-
-      expect(spans.filter((span) => span.kind === "server")).toHaveLength(1);
-      expect(spans[0]?.attributes.get("url.path")).toBe("/v1/mobile/devices");
-    }),
-  );
-
   // The probe of a machine's endpoint starts after the link lookup and proof
   // checks. If it may run as long as the request deadline, the deadline fires
   // first and a slow machine comes back as a bare 504 that clients read as the
@@ -1617,23 +1584,6 @@ describe("relay routing fallback", () => {
         })),
       );
       expect(verified.map((input) => input.threadId)).toEqual(threadIds);
-    }).pipe(Effect.scoped),
-  );
-
-  it.effect("redirects the relay root to the API docs", () =>
-    Effect.gen(function* () {
-      const httpEffect = yield* HttpRouter.toHttpEffect(
-        Layer.mergeAll(
-          RelayHttpApi.layerDocsRedirectRoute,
-          RelayHttpApi.layerNotFoundRoute,
-          RelayHttpApi.layerCors,
-        ),
-      );
-      const response = yield* sendRelayRequest(httpEffect, new Request("https://relay.test/"));
-
-      expect(response.status).toBe(302);
-      expect(response.headers.location).toBe("/docs");
-      expect(response.headers["access-control-allow-origin"]).toBe("*");
     }).pipe(Effect.scoped),
   );
 

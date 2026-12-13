@@ -26,7 +26,8 @@ const MAC_DIFFERENTIAL_BASE_FILE = "update.zip";
 
 // update-info.json holds {fileName, sha512, isAdminRightsRequired} and no
 // version: it is read from the download's name, which the build gives as
-// SpecWithCode-${version}-${arch}.${ext} (scripts/build-desktop-artifact.ts).
+// Persi-${version}-${arch}.${ext} (SpecWithCode- before the rename; any prefix (persi-rename-keep)
+// matches, scripts/desktop-naming.ts).
 const DOWNLOAD_NAME =
   /^.+?-(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+?)?)-(?:arm64|x64|x86_64|universal|ia32|armv7l|aarch64|amd64)\.[0-9A-Za-z]+$/;
 
@@ -88,6 +89,18 @@ export function isNewerRelease(version: string | null, runningVersion: string): 
     parseSemver(version) !== null &&
     parseSemver(runningVersion) !== null &&
     compareSemverVersions(version, runningVersion) > 0
+  );
+}
+
+/**
+ * True when a feed offers the running version or an older one. Nothing installs an older build:
+ * a machine that ran the retired Insiders track can be ahead of the Latest release.
+ */
+export function isDowngrade(version: string, runningVersion: string): boolean {
+  return (
+    parseSemver(version) !== null &&
+    parseSemver(runningVersion) !== null &&
+    compareSemverVersions(version, runningVersion) <= 0
   );
 }
 

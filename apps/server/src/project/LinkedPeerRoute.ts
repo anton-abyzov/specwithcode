@@ -233,9 +233,9 @@ export const linkedCopyFor = (
     return project;
   });
 
-/** What a peer is told while the owner's Percy switch is off on this machine (1448 D-12). */
+/** What a peer is told while the owner's Persi switch is off on this machine (1448 D-12). */
 export const PERSONAL_SWITCH_OFF_MESSAGE =
-  "Percy is off on this machine, so its personal assistant does not sync.";
+  "Persi is off on this machine, so its personal assistant does not sync.";
 
 /**
  * Refuses a linked personal seat on this machine while the owner's switch is

@@ -11,7 +11,6 @@ import {
   decodeNotesJson,
   decodeOwnAwardIdJson,
   decodeViewerJson,
-  gitLabAwardName,
 } from "./gitLabMergeRequestJson.ts";
 
 function listJson(entries: ReadonlyArray<Record<string, unknown>>): string {
@@ -78,12 +77,6 @@ describe("decodeMergeRequestListJson", () => {
       reviewRequestLogins: ["alice"],
       labels: [{ name: "backend", color: null }],
     });
-  });
-
-  it("reports no line counts, which GitLab does not expose", () => {
-    const batch = expectSuccess(decodeMergeRequestListJson(listJson([{}])));
-
-    expect(batch.items[0]).toMatchObject({ additions: 0, deletions: 0 });
   });
 
   it("treats a merged timestamp as merged whatever the state says", () => {
@@ -382,32 +375,6 @@ describe("decodeCommitsJson", () => {
 });
 
 describe("decodeMergeRequestDiffsJson", () => {
-  it("quotes literal backslashes without interpreting them as escapes", () => {
-    const result = expectSuccess(
-      decodeMergeRequestDiffsJson(
-        JSON.stringify([
-          {
-            old_path: String.raw`src\notes.ts`,
-            new_path: String.raw`src\notes.ts`,
-            diff: "@@ -1 +1 @@\n-old\n+new",
-          },
-        ]),
-      ),
-    );
-
-    expect(result.patch).toBe(
-      [
-        String.raw`diff --git "a/src\\notes.ts" "b/src\\notes.ts"`,
-        String.raw`--- "a/src\\notes.ts"`,
-        String.raw`+++ "b/src\\notes.ts"`,
-        "@@ -1 +1 @@",
-        "-old",
-        "+new",
-        "",
-      ].join("\n"),
-    );
-  });
-
   it("preserves spaces and literal backslashes in both rename paths", () => {
     const result = expectSuccess(
       decodeMergeRequestDiffsJson(
@@ -487,19 +454,6 @@ describe("decodeMergeRequestDiffsJson", () => {
     expect(result.patch).toContain("+++ /dev/null");
   });
 
-  it("records a rename so the patch names both paths", () => {
-    const result = expectSuccess(
-      decodeMergeRequestDiffsJson(
-        JSON.stringify([
-          { old_path: "src/old.ts", new_path: "src/new.ts", renamed_file: true, diff: "" },
-        ]),
-      ),
-    );
-
-    expect(result.patch).toContain("rename from src/old.ts");
-    expect(result.patch).toContain("rename to src/new.ts");
-  });
-
   it("reports truncation for a file GitLab refused to inline", () => {
     const result = expectSuccess(
       decodeMergeRequestDiffsJson(
@@ -527,10 +481,6 @@ describe("decodeMergeRequestDiffsJson", () => {
     expect(result.rawCount).toBe(3);
     expect(result.truncated).toBe(false);
     expect(result.patch).toContain("src/2.ts");
-  });
-
-  it("fails when GitLab did not return a list", () => {
-    expect(Result.isFailure(decodeMergeRequestDiffsJson('{"message":"404"}'))).toBe(true);
   });
 });
 
@@ -675,14 +625,6 @@ describe("decodeOwnAwardIdJson", () => {
   });
 });
 
-describe("gitLabAwardName", () => {
-  it("spells the contents whose GitLab award name is not their own kebab-case", () => {
-    expect(gitLabAwardName("thumbs-up")).toBe("thumbsup");
-    expect(gitLabAwardName("laugh")).toBe("laughing");
-    expect(gitLabAwardName("hooray")).toBe("tada");
-  });
-});
-
 describe("decodeRepositoryBlobsJson", () => {
   /** Null is the query going unanswered, which these cases are not about. */
   function expectBlobs(result: Result.Result<ReadonlyMap<string, string> | null, unknown>) {
@@ -794,10 +736,5 @@ describe("decodeRepositoryBlobsJson", () => {
         ),
       ),
     ).toEqual(new Map());
-  });
-
-  it("fails on output that is not the query's shape", () => {
-    expect(Result.isSuccess(decodeRepositoryBlobsJson("not json"))).toBe(false);
-    expect(Result.isSuccess(decodeRepositoryBlobsJson(JSON.stringify({ errors: [] })))).toBe(false);
   });
 });

@@ -13,7 +13,7 @@ import { applyServerSettingsPatch, withoutOwnerOnlySettings } from "./serverSett
 const desktop = EnvironmentId.make("env-desktop");
 const turnedOn: PersonalAssistantShared = { enabled: true, machines: [desktop], start: true };
 
-describe("the Percy switch is not a settings patch (1448 AC-15)", () => {
+describe("the Persi switch is not a settings patch (1448 AC-15)", () => {
   it("is off by default, with no machines confirmed", () => {
     expect(DEFAULT_SERVER_SETTINGS.personalAssistantShared).toEqual({
       enabled: false,
@@ -28,12 +28,12 @@ describe("the Percy switch is not a settings patch (1448 AC-15)", () => {
   it("survives a settings file written before and after it existed", () => {
     const stored = Schema.decodeUnknownSync(ServerSettings)({
       aideEnabled: true,
-      personalAssistantShared: { enabled: true, machines: ["env-desktop"], name: "Percy" },
+      personalAssistantShared: { enabled: true, machines: ["env-desktop"], name: "Persi" },
     });
     expect(stored.personalAssistantShared).toEqual({
       enabled: true,
       machines: [desktop],
-      name: "Percy",
+      name: "Persi",
     });
   });
 

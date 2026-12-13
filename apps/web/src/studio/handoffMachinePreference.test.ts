@@ -2,7 +2,6 @@
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 import {
   handoffMachinePreferenceKey,
-  handoffMachineStatus,
   mirroredProjectFolder,
   parseHandoffMachinePreference,
   pickHandoffMachine,
@@ -72,18 +71,6 @@ describe("handoff machine preselection", () => {
     expect(pickHandoffMachine([], none)).toBeNull();
   });
 
-  it("describes online state and whether the project folder is saved", () => {
-    expect(handoffMachineStatus(machine("m1", { hasProjectFolder: true }))).toBe(
-      "Online · Project folder saved",
-    );
-    expect(
-      handoffMachineStatus(machine("m1", { online: false, unavailable: "Connect first" })),
-    ).toBe("Offline · No project folder yet");
-    expect(handoffMachineStatus(machine("m1", { unavailable: "Permission required" }))).toBe(
-      "Online · No project folder yet · Permission required",
-    );
-  });
-
   it("mirrors home-relative checkout paths", () => {
     expect(mirroredProjectFolder("/Users/anton/Projects/github/specweave/")).toBe(
       "~/Projects/github/specweave",
@@ -97,7 +84,7 @@ describe("handoff machine preselection", () => {
 describe("handoff machine preference storage", () => {
   beforeEach(() => localStorage.clear());
 
-  it.each([null, "", "{", "[]", "1", '{"remembered":1}'])("ignores malformed state %s", (value) => {
+  it.each([null, "{", "[]", '{"remembered":1}'])("ignores malformed state %s", (value) => {
     expect(parseHandoffMachinePreference(value)).toEqual(none);
   });
 

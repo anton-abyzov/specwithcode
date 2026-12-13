@@ -5,8 +5,8 @@ package = JSON.parse(File.read(File.join(__dir__, 'package.json')))
 Pod::Spec.new do |s|
   s.name = 'StudioTerminalNative'
   s.version = package['version']
-  s.summary = 'Native terminal surface for SpecWithCode mobile.'
-  s.description = 'Native terminal surface bridge used by the SpecWithCode React Native app.'
+  s.summary = 'Native terminal surface for Persi mobile.'
+  s.description = 'Native terminal surface bridge used by the Persi React Native app.'
   s.homepage = 'https://studio.invalid'
   s.license = { :type => 'MIT' }
   s.author = { 'Studio Tools' => 'hello@studio.invalid' }

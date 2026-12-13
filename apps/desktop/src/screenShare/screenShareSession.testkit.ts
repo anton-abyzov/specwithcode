@@ -15,6 +15,8 @@ import {
   type ScreenShareDisplay,
   type ScreenShareActionResult,
   type ScreenShareApp,
+  type ScreenShareInputSource,
+  type ScreenShareTyped,
   type ScreenShareTypingBlock,
   type ScreenShareViewerDevice,
 } from "@specweave-studio/contracts";
@@ -33,6 +35,7 @@ import {
   type ScreenShareGrab,
   type ScreenShareLook,
   type ScreenSharePromptView,
+  type ScreenShareSessionDeps,
 } from "./screenShareSession.logic.ts";
 import { ScreenShareStore, type ScreenShareStoreIo } from "./ScreenShareStore.ts";
 
@@ -73,6 +76,13 @@ export function rig(options?: {
   readonly supported?: boolean;
   /** 1519: the machine can be controlled (helper here, Accessibility on). */
   readonly control?: boolean;
+  /**
+   * 1519: starts the helper another way, such as the real helper adapter with a fake process,
+   * in place of the fake link below.
+   */
+  readonly helper?: (
+    events: Parameters<NonNullable<ScreenShareSessionDeps["control"]>["start"]>[0],
+  ) => Promise<ScreenControlStart>;
 }) {
   let now = START;
   const timers: Array<{ at: number; run: () => void; live: boolean }> = [];
@@ -119,6 +129,12 @@ export function rig(options?: {
     awake: false,
     promptVisible: false,
     bannerVisible: false,
+    /** 1519 security review: the banner's page said it is drawn with a working Stop. */
+    bannerReady: true,
+    /** When set, also asked each time readiness is read (a test that flips it at a given read). */
+    readyHook: null as (() => boolean) | null,
+    /** When set, the next wait for a banner to be ready waits on this. */
+    heldBannerReady: null as Promise<boolean> | null,
     displays: [
       { id: "1", label: "Built-in display", primary: true },
       { id: "2", label: "Studio Display", primary: false },
@@ -145,6 +161,14 @@ export function rig(options?: {
       readonly buttons: ReadonlyArray<string>;
     }>,
     stops: 0,
+    /** The link has a fresh helper let go of what it could have left down (it hears acks). */
+    helperRescues: false,
+    /** A failed start's process is still on its way out until this settles. */
+    startExited: null as Promise<void> | null,
+    /** When set, the fresh helper letting go of an older helper's keys finishes on this. */
+    heldOrphanRelease: null as Promise<boolean> | null,
+    /** When set, the fake helper's exit after `stop` waits on this. */
+    heldExit: null as Promise<void> | null,
     onBlocked: null as ((blocked: ScreenShareTypingBlock | null) => void) | null,
     onExit: null as (() => void) | null,
     actions: [] as Array<ScreenShareAction>,
@@ -152,8 +176,19 @@ export function rig(options?: {
     helperActions: true,
     onApps: null as ((apps: ReadonlyArray<ScreenShareApp>) => void) | null,
     onActionDone: null as ((result: ScreenShareActionResult) => void) | null,
+    /** 1519 `text`: the helper tells its input source. */
+    onInputSource: null as ((source: ScreenShareInputSource) => void) | null,
+    /** 1519 `text`: the helper's ready line said it posts text (false: one built before it). */
+    helperText: true,
+    /** The numbers "Type text…" records went to the helper with, in order. */
+    typedIds: [] as Array<number>,
+    onInputDone: null as ((id: number, ok: boolean, posted?: number) => void) | null,
+    /** Times the session told the helper to drop the Type text records it still has. */
+    typingStops: 0,
   };
-  const sessions = new ScreenShareSessions({
+  /** Every busy flag the host would publish to the relay, in order (the relay keeps the last). */
+  const published: Array<boolean> = [];
+  const sessions: ScreenShareSessions = new ScreenShareSessions({
     store,
     platformSupported: options?.supported !== false,
     screenRecording: () => state.screenRecording,
@@ -197,6 +232,12 @@ export function rig(options?: {
       hide: () => {
         state.bannerVisible = false;
       },
+      ready: () => state.bannerVisible && state.bannerReady && (state.readyHook?.() ?? true),
+      whenReady: () => {
+        const held = state.heldBannerReady;
+        state.heldBannerReady = null;
+        return held ?? Promise.resolve(state.bannerReady);
+      },
     },
     capture: {
       displays: () => state.displays,
@@ -211,7 +252,9 @@ export function rig(options?: {
         state.awake = on;
       },
     },
-    changed: () => {},
+    changed: () => {
+      published.push(sessions.status().busy);
+    },
     ...(options?.control === undefined
       ? {}
       : {
@@ -227,28 +270,43 @@ export function rig(options?: {
               control.onExit = events.onExit;
               control.onApps = events.onApps ?? null;
               control.onActionDone = events.onActionDone ?? null;
+              control.onInputSource = events.onInputSource ?? null;
+              control.onInputDone = events.onInputDone ?? null;
+              if (options.helper !== undefined) return options.helper(events);
               if (control.heldStart !== null) await control.heldStart;
               if (control.startResult !== "ok")
-                return { kind: control.startResult } as ScreenControlStart;
+                return {
+                  kind: control.startResult,
+                  ...(control.startExited === null ? {} : { exited: control.startExited }),
+                } as ScreenControlStart;
               return {
                 kind: "ok",
                 link: {
-                  post: (posted) => {
+                  post: (posted, id) => {
                     control.posted.push([...posted]);
+                    if (id !== undefined) control.typedIds.push(id);
                   },
                   keep: () => {
                     control.keeps += 1;
                   },
                   release: (held) => {
                     control.releases.push(held);
-                    return Promise.resolve();
+                    return Promise.resolve(true);
                   },
                   action: (action) => {
                     control.actions.push(action);
                   },
                   actions: control.helperActions,
+                  rescues: control.helperRescues,
+                  text: control.helperText,
+                  stopTyping: () => {
+                    control.typingStops += 1;
+                  },
                   stop: () => {
                     control.stops += 1;
+                    const held = control.heldExit;
+                    control.heldExit = null;
+                    return held ?? Promise.resolve();
                   },
                 },
               };
@@ -261,6 +319,7 @@ export function rig(options?: {
                   : null,
             releaseOrphaned: (held) => {
               control.orphaned.push(held);
+              return control.heldOrphanRelease ?? Promise.resolve(true);
             },
             controlled: (on) => {
               control.controlled = on;
@@ -285,6 +344,7 @@ export function rig(options?: {
   };
   return {
     sessions,
+    published,
     store,
     file,
     state,
@@ -353,6 +413,8 @@ export async function connect(
   const frames: Array<ReturnType<typeof decodeScreenShareFrame>> = [];
   /** 1519 `actions`: apps and action results, as sent. */
   const replies: Array<{ readonly type: number; readonly body: unknown }> = [];
+  /** 1519 `text`: how each "Type text…" record went, as the machine said. */
+  const typed: Array<ScreenShareTyped> = [];
   /** Opens everything the machine sent since the last call. */
   const drain = async () => {
     await settle(r);
@@ -369,6 +431,8 @@ export async function connect(
         record.type === SCREEN_SHARE_RECORD.actionResult
       )
         replies.push({ type: record.type, body: JSON.parse(decoder.decode(record.data)) });
+      else if (record.type === SCREEN_SHARE_RECORD.typed)
+        typed.push(JSON.parse(decoder.decode(record.data)) as ScreenShareTyped);
       else throw new Error(`record ${record.type} a viewer does not read`);
     }
   };
@@ -378,7 +442,7 @@ export async function connect(
     await drain();
   };
   await drain();
-  return { code: answer.code, states, frames, controls, replies, drain, tell, sealer, sid };
+  return { code: answer.code, states, frames, controls, replies, typed, drain, tell, sealer, sid };
 }
 
 /** A viewer that already knows the machine, allowed once by a person who authenticated. */

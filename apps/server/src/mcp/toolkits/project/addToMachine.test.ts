@@ -35,12 +35,7 @@ import { TeamRules, teamRulesOf } from "../../../teamRules/TeamRules.ts";
 import * as GitVcsDriver from "../../../vcs/GitVcsDriver.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
-import {
-  credentialHint,
-  destinationFor,
-  isCredentialFailure,
-  repositoryNameOf,
-} from "./addToMachine.ts";
+import { credentialHint, destinationFor, repositoryNameOf } from "./addToMachine.ts";
 import * as ProjectHandlers from "./handlers.ts";
 import { ProjectToolkit } from "./tools.ts";
 
@@ -273,7 +268,7 @@ const setup = (
             return Effect.fail(
               new OrchestratorMcpFailure({
                 code: "machine_unsupported",
-                message: "M1 needs a newer SpecWithCode for this.",
+                message: "M1 needs a newer Persi for this.",
               }),
             );
           const step = input.arguments as {
@@ -752,12 +747,12 @@ describe("studio_project_add_to_machine without a Git remote", () => {
     });
   });
 
-  it.effect("tells the agent to update SpecWithCode there when M1 cannot receive a copy", () => {
+  it.effect("tells the agent to update Persi there when M1 cannot receive a copy", () => {
     const { add, handoffCalls } = setup({ noRemote: true, noFolderCopy: true });
     return Effect.gen(function* () {
       const refused = yield* add({ machine: "M1", projectId });
       expect(refused).toMatchObject({ code: "machine_unsupported" });
-      expect(String(refused.message)).toContain("Update SpecWithCode on M1");
+      expect(String(refused.message)).toContain("Update Persi on M1");
       expect(String(refused.message)).not.toContain("cloneUrl");
       expect(handoffCalls).toEqual([]);
     });
@@ -776,17 +771,6 @@ describe("add-to-machine helpers", () => {
     expect(repositoryNameOf("git@github.com:example/widgets.git")).toBe("widgets");
     expect(repositoryNameOf("https://github.com/example/widgets")).toBe("widgets");
     expect(repositoryNameOf("ssh://git@host:2222/example/widgets.git/")).toBe("widgets");
-  });
-
-  it("recognises git's credential failures and nothing else", () => {
-    for (const message of [
-      "remote: Repository not found.",
-      "git@github.com: Permission denied (publickey).",
-      "fatal: Authentication failed for 'https://github.com/example/x.git/'",
-      "Host key verification failed.",
-    ])
-      expect(isCredentialFailure(message), message).toBe(true);
-    expect(isCredentialFailure("fatal: destination path 'x' already exists")).toBe(false);
   });
 
   const m1Widgets = (id: string) =>

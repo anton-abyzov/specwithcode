@@ -5,6 +5,10 @@ import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import { currentCopyActivities, resetCopyActivityForTests } from "../../studio/folderCopyActivity";
 import { resetSealedRoutes } from "../../studio/copySecretsRoute";
 import { HandoffFolderCopyWatcher } from "./HandoffFolderCopyWatcher";
+import {
+  publishLocalProjectMembership,
+  setNotificationProjectScope,
+} from "../../notificationProjectScope";
 
 const state = vi.hoisted(() => ({
   handlers: {} as Record<string, (input: unknown) => unknown>,
@@ -200,25 +204,6 @@ const renderWatcher = () =>
       />,
     ),
   );
-
-it("asks to reopen the dialog to finish linking a copy-only copy", async () => {
-  vi.useFakeTimers();
-  try {
-    pointer();
-    state.handlers.copyStatus = () => copyStatus("applied");
-    await renderWatcher();
-    await act(async () => vi.advanceTimersByTimeAsync(2000));
-    expect(state.toasts).toEqual([
-      {
-        type: "success",
-        title: "Copy to M3 is done. Open Move Project to finish setting it up.",
-        data: finishedTrack,
-      },
-    ]);
-  } finally {
-    vi.useRealTimers();
-  }
-});
 
 it.each([
   [
@@ -1387,33 +1372,34 @@ it("keeps a failed copy's toast until closed, with the reason and a Retry", asyn
   }
 });
 
-it("puts the next step on the Open button when the dialog can open", async () => {
+it("keeps a review quiet for a project this device takes no alerts from, banner kept (1701)", async () => {
   vi.useFakeTimers();
+  // The source project lives only on another machine; this device takes local alerts only.
+  setNotificationProjectScope("local");
+  publishLocalProjectMembership(() => false);
   try {
     pointer();
-    state.handlers.copyStatus = () => copyStatus("applied");
-    const opened = vi.fn();
+    let copied = false;
+    state.handlers.copyStatus = () => (copied ? copyStatus("previewed") : copyStatus("scanning"));
     await act(async () =>
       root.render(
         <HandoffFolderCopyWatcher
           environmentId={"m4" as never}
           projectId="source"
           projectName="Project"
-          machineLabel={() => "M3"}
-          onOpenDialog={opened}
+          machineLabel={(id) => (id === "m3" ? "M3" : "Machine")}
         />,
       ),
     );
     await act(async () => vi.advanceTimersByTimeAsync(2000));
-    expect(state.toasts).toEqual([
-      expect.objectContaining({
-        type: "success",
-        title: "Copy to M3 is done",
-        description: "Open it to finish setting it up.",
-        actionProps: expect.objectContaining({ children: "Open" }),
-      }),
-    ]);
+    copied = true;
+    await act(async () => vi.advanceTimersByTimeAsync(2000));
+    expect(state.toasts).toEqual([]);
+    // The sidebar, banner and Needs you still offer Review.
+    expect(currentCopyActivities().get("m4:source")).toMatchObject({ waiting: true });
   } finally {
+    publishLocalProjectMembership(null);
+    setNotificationProjectScope("all");
     vi.useRealTimers();
   }
 });

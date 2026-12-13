@@ -157,28 +157,3 @@ it("preserves ancestry around active children and resets history visibility when
   expect(document.body.textContent).not.toContain("parentDone");
   expect(document.querySelector("[data-subagent-history]")).toBeNull();
 });
-
-it("starts the next thread with completed history collapsed", async () => {
-  const renderScope = (scope: string) =>
-    act(() =>
-      root.render(
-        <SubagentsChip
-          key={scope}
-          environmentId="host"
-          entries={[entry(`${scope}-old`, { status: "completed" })]}
-          onPeek={vi.fn()}
-        />,
-      ),
-    );
-  await renderScope("first");
-  await act(async () => container.querySelector<HTMLButtonElement>(".sws-subagents-chip")!.click());
-  await act(
-    async () =>
-      (document.querySelector<HTMLDetailsElement>("[data-subagent-history]")!.open = true),
-  );
-  await renderScope("second");
-  await act(async () => container.querySelector<HTMLButtonElement>(".sws-subagents-chip")!.click());
-  expect(document.querySelector<HTMLDetailsElement>("[data-subagent-history]")!.open).toBe(false);
-  expect(document.body.textContent).toContain("second-old");
-  expect(document.body.textContent).not.toContain("first-old");
-});

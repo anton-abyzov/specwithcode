@@ -193,10 +193,10 @@ class MarkdownRenderingTest {
             assertTrue(MermaidConfig.bootstrap.contains(needle), needle)
         }
         val vars = MermaidConfig.themeVariables(dark = false)
-        assertEquals("#4a56e2", vars["primaryBorderColor"])
-        assertEquals("#4a56e2", vars["pie1"])
+        assertEquals("#6d4fb5", vars["primaryBorderColor"])
+        assertEquals("#6d4fb5", vars["pie1"])
         assertEquals("transparent", vars["background"])
-        assertEquals("#8f9bff", MermaidConfig.themeVariables(dark = true)["nodeBorder"])
+        assertEquals("#a88cf6", MermaidConfig.themeVariables(dark = true)["nodeBorder"])
     }
 
     @Test fun mermaidResultsDecode() {

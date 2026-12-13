@@ -6,7 +6,12 @@
  * that has the project (`design.importWorkbook`), which stores nothing itself.
  */
 import { squashAtomCommandFailure } from "@specweave-studio/client-runtime/state/runtime";
-import { AuthFilesystemWriteScope, DESIGN_WORKBOOK_MAX_BYTES, type DesignError, type EnvironmentId } from "@specweave-studio/contracts";
+import {
+  AuthFilesystemWriteScope,
+  DESIGN_WORKBOOK_MAX_BYTES,
+  type DesignError,
+  type EnvironmentId,
+} from "@specweave-studio/contracts";
 import {
   SHEET_ARTIFACT_KIND,
   SHEET_ARTIFACT_SUFFIX,
@@ -53,7 +58,12 @@ export function newSheetPath(
 }
 
 export function blankSheet(title: string): SheetDocument {
-  return { v: SHEET_ARTIFACT_VERSION, kind: SHEET_ARTIFACT_KIND, title, tabs: [{ name: "Sheet1", cells: {} }] };
+  return {
+    v: SHEET_ARTIFACT_VERSION,
+    kind: SHEET_ARTIFACT_KIND,
+    title,
+    tabs: [{ name: "Sheet1", cells: {} }],
+  };
 }
 
 function base64Of(bytes: ArrayBuffer): string {
@@ -81,11 +91,15 @@ export function useNewSheetEntry(props: {
   if (!canWrite) return null;
 
   const fail = (description: string): null => {
-    toastManager.add(stackedThreadToast({ type: "error", title: tx("Could not make the sheet"), description }));
+    toastManager.add(
+      stackedThreadToast({ type: "error", title: tx("Could not make the sheet"), description }),
+    );
     return null;
   };
   const gaps = (description: string) =>
-    toastManager.add(stackedThreadToast({ type: "info", title: tx("Imported with gaps"), description }));
+    toastManager.add(
+      stackedThreadToast({ type: "info", title: tx("Imported with gaps"), description }),
+    );
 
   const save = async (document: SheetDocument): Promise<CreatedArtifact | null> => {
     const contents = serializeSheetDocument(document);
@@ -116,16 +130,21 @@ export function useNewSheetEntry(props: {
     const name = file.name.replace(/\.(xlsx|csv|tsv)$/i, "").trim() || tx("Imported sheet");
     if (/\.xlsx$/i.test(file.name)) {
       if (capabilities?.officeWorkbookEdit !== true) {
-        return fail(tx("This machine's SpecWithCode is too old to import Excel workbooks. Update it first."));
+        return fail(
+          tx("This machine's Persi is too old to import Excel workbooks. Update it first."),
+        );
       }
-      if (file.size > DESIGN_WORKBOOK_MAX_BYTES) return fail(tx("The workbook is larger than 25 MB, the import limit."));
+      if (file.size > DESIGN_WORKBOOK_MAX_BYTES)
+        return fail(tx("The workbook is larger than 25 MB, the import limit."));
       const result = await importWorkbook({
         environmentId: props.environmentId,
         input: { title: name.slice(0, 200), data: base64Of(await file.arrayBuffer()) },
       });
       if (result._tag !== "Success") {
         const error = squashAtomCommandFailure(result) as Partial<DesignError> | null;
-        return fail(typeof error?.detail === "string" ? error.detail : tx("The workbook could not be read."));
+        return fail(
+          typeof error?.detail === "string" ? error.detail : tx("The workbook could not be read."),
+        );
       }
       const parsed = parseSheetDocument(result.value.sheetJson);
       if (!parsed.ok) return fail(parsed.error);
@@ -138,7 +157,8 @@ export function useNewSheetEntry(props: {
       if (notes.length > 0) gaps(notes.join(" "));
       return save(parsed.document);
     }
-    if (file.size > SHEET_LIMITS.bytes) return fail(tx("The file is larger than a Sheet may hold."));
+    if (file.size > SHEET_LIMITS.bytes)
+      return fail(tx("The file is larger than a Sheet may hold."));
     const { document, truncated } = csvToSheetDocument(await file.text(), {
       title: name,
       ...(/\.tsv$/i.test(file.name) ? { delimiter: "\t" as const } : {}),

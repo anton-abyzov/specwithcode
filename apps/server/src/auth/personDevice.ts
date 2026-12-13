@@ -9,12 +9,14 @@
  * - it proved a key of its own (`jkt:`), and that key is on this machine's
  *   approved list (1327);
  * - it acts for no one else: no coordinator principal, no device binding from
- *   a credential another session minted, and it is not a bot.
+ *   a credential another session minted, and it is not a bot;
+ * - it is not a locked phone's voice:converse credential (1690): that is the
+ *   device, but not a person at it who may share a screen or answer a card.
  *
  * The app on this machine is told apart the other way round (`isOwnApp`): the
  * desktop proof, straight from this machine, never over Connect.
  */
-import { AuthAccessWriteScope } from "@specweave-studio/contracts";
+import { AuthAccessWriteScope, AuthVoiceConverseScope } from "@specweave-studio/contracts";
 import * as Effect from "effect/Effect";
 import type * as HttpServerRequest from "effect/http/HttpServerRequest";
 
@@ -33,6 +35,8 @@ import {
 export interface PersonDeviceSession extends ConnectDeviceTrust.DeviceSessionFacts {
   readonly principal?: { readonly kind: string } | undefined;
   readonly deviceKey?: string | undefined;
+  /** Required, so no caller can leave it out and pass a narrow session as a person. */
+  readonly scopes: ReadonlyArray<string> | ReadonlySet<string>;
 }
 
 export interface PersonDevice {
@@ -72,6 +76,7 @@ export type PersonDeviceRefusal =
   | "no_device_key"
   | "acts_for_another"
   | "bot"
+  | "voice_only"
   | "not_approved";
 
 const JKT_PREFIX = "jkt:";
@@ -88,6 +93,10 @@ export const personDeviceCandidate = (
   if (session.deviceKey !== undefined && session.deviceKey !== gated.key)
     return { refusal: "acts_for_another" };
   if (session.clientDeviceType === "bot") return { refusal: "bot" };
+  const scopes = session.scopes;
+  const voice =
+    "has" in scopes ? scopes.has(AuthVoiceConverseScope) : scopes.includes(AuthVoiceConverseScope);
+  if (voice) return { refusal: "voice_only" };
   return {
     device: {
       key: gated.key,

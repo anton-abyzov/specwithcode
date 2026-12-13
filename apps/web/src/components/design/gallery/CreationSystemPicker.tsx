@@ -143,7 +143,7 @@ export function FoundSystemCard({
         {verb === "create"
           ? // New designs import the chosen system (DesignGalleryPage, onCreateDesign).
             `Found in this repository. When you create, it is imported into ${project} as a design system, so the design keeps its tokens and you can pick it by name later.`
-          : "Found in this repository. The agent reads these files and reuses their tokens and components. Import it in Settings > Design systems to pick it by name later."}
+          : "Found in this repository. The agent reads these files and reuses their tokens and components. Import it in Settings > Projects > Design systems to pick it by name later."}
         {truncated ? " The repository is large, so the scan skipped some folders." : ""}
       </p>
     </div>

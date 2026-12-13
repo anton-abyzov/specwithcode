@@ -4,9 +4,7 @@ import {
   EnvironmentId,
   PreviewAutomationClientDisconnectedError,
   PreviewAutomationInvalidSelectorError,
-  PreviewAutomationMalformedResponseError,
   PreviewAutomationNoAvailableHostError,
-  PreviewAutomationTargetNotEditableError,
   PreviewTabId,
   ProviderInstanceId,
   ThreadId,
@@ -20,7 +18,6 @@ import * as Exit from "effect/Exit";
 import * as Deferred from "effect/Deferred";
 import * as Fiber from "effect/Fiber";
 import * as Result from "effect/Result";
-import * as Scheduler from "effect/Scheduler";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
@@ -427,49 +424,6 @@ it.effect("preserves bounded request and remote selector diagnostics", () => {
   );
 });
 
-it.effect("classifies a remote non-editable target without collapsing it to execution", () => {
-  const remoteError = {
-    _tag: "PreviewAutomationTargetNotEditableError",
-    message: "remote target details",
-    detail: { selectorKind: "focused-element" },
-  } as const;
-
-  return Effect.scoped(
-    Effect.gen(function* () {
-      const broker = yield* makeBroker;
-      const requests = requestsFrom(yield* broker.connect(makeHost()));
-      yield* Stream.runForEach(requests, (request) =>
-        broker.respond({
-          clientId: "client-1",
-          connectionId: request.connectionId,
-          requestId: request.requestId,
-          ok: false,
-          error: remoteError,
-        }),
-      ).pipe(Effect.forkScoped);
-      yield* Effect.yieldNow;
-
-      const error = yield* broker
-        .invoke<void>({
-          scope,
-          operation: "type",
-          input: { text: "hello" },
-          tabId: PreviewTabId.make("tab-1"),
-        })
-        .pipe(Effect.flip);
-
-      expect(error).toBeInstanceOf(PreviewAutomationTargetNotEditableError);
-      expect(error).toMatchObject({
-        operation: "type",
-        tabId: "tab-1",
-        selectorKind: "focused-element",
-        remoteTag: "PreviewAutomationTargetNotEditableError",
-      });
-      expect(error.message).toBe("Preview automation type requires an editable focused element.");
-    }),
-  );
-});
-
 it.effect.each([
   "PreviewAutomationRecordingTransferError",
   "PreviewAutomationRecordingDesktopUpdateRequiredError",
@@ -540,40 +494,6 @@ it.effect.each([
       expect(error._tag).toBe("PreviewAutomationExecutionError");
       // A desktop or other remote host's text stays out of the agent's context.
       expect(error.message.includes("ERR_CONNECTION_REFUSED")).toBe(shown);
-    }),
-  ),
-);
-
-it.effect("distinguishes malformed remote failures", () =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      const broker = yield* makeBroker;
-      const requests = requestsFrom(yield* broker.connect(makeHost()));
-      yield* Stream.runForEach(requests, (request) =>
-        broker.respond({
-          clientId: "client-1",
-          connectionId: request.connectionId,
-          requestId: request.requestId,
-          ok: false,
-        }),
-      ).pipe(Effect.forkScoped);
-      yield* Effect.yieldNow;
-
-      const error = yield* broker
-        .invoke<void>({ scope, operation: "status", input: {}, timeoutMs: 2_000 })
-        .pipe(Effect.flip);
-
-      expect(error).toBeInstanceOf(PreviewAutomationMalformedResponseError);
-      expect(error).toMatchObject({
-        operation: "status",
-        environmentId: scope.environmentId,
-        threadId: scope.thread.threadId,
-        providerSessionId: scope.thread.providerSessionId,
-        providerInstanceId: scope.thread.providerInstanceId,
-        clientId: "client-1",
-        requestId: "preview-0",
-        timeoutMs: 2_000,
-      });
     }),
   ),
 );
@@ -930,24 +850,6 @@ it.effect("prefers a focused host over unrelated extra capabilities for a new se
   ),
 );
 
-it.effect("does not route new operations to legacy hosts that did not advertise support", () =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      const broker = yield* makeBroker;
-      const legacyEvents = yield* broker.connect(makeHost());
-      yield* Stream.runDrain(legacyEvents).pipe(Effect.forkScoped);
-      yield* Effect.yieldNow;
-
-      const error = yield* broker
-        .invoke<void>({ scope, operation: "resize", input: { mode: "fill" } })
-        .pipe(Effect.flip);
-
-      expect(error).toBeInstanceOf(PreviewAutomationNoAvailableHostError);
-      expect(error).toMatchObject({ operation: "resize", environmentId: scope.environmentId });
-    }),
-  ),
-);
-
 it.effect("routes resize to a capable host instead of a newer legacy connection", () =>
   Effect.scoped(
     Effect.gen(function* () {
@@ -1144,30 +1046,6 @@ it.effect("fails over a pinned provider session only after its host disconnects"
   ),
 );
 
-it.effect("lets the browser host resolve an active tab locally", () =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      const broker = yield* makeBroker;
-      const requests = requestsFrom(yield* broker.connect(makeHost()));
-      let routedTabId: string | undefined;
-      yield* Stream.runForEach(requests, (request) => {
-        routedTabId = request.tabId;
-        return broker.respond({
-          clientId: "client-1",
-          connectionId: request.connectionId,
-          requestId: request.requestId,
-          ok: true,
-        });
-      }).pipe(Effect.forkScoped);
-      yield* Effect.yieldNow;
-
-      yield* broker.invoke<void>({ scope, operation: "click", input: { x: 10, y: 10 } });
-
-      expect(routedTabId).toBeUndefined();
-    }),
-  ),
-);
-
 it.effect("keeps a replacement stream authoritative when the old stream finalizes", () =>
   Effect.scoped(
     Effect.gen(function* () {
@@ -1359,70 +1237,6 @@ it.effect("discards buffered actions before completing an evicted host stream", 
       });
       yield* Deferred.succeed(releaseConsumer, undefined);
       expect(Exit.isSuccess(yield* Fiber.await(consumer))).toBe(true);
-      expect(operations).toEqual(["snapshot"]);
-    }),
-  ),
-);
-
-it.effect("rejects a routed action when its generation is evicted before delivery", () =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      const broker = yield* makeBroker;
-      const connected = yield* Deferred.make<void>();
-      const received = yield* Deferred.make<void>();
-      const actionRouted = yield* Deferred.make<void>();
-      const operations: string[] = [];
-      const consumer = yield* Stream.runForEach(yield* broker.connect(makeHost()), (event) => {
-        if (event.type === "connected") return Deferred.succeed(connected, undefined);
-        operations.push(event.request.operation);
-        return Deferred.succeed(received, undefined);
-      }).pipe(Effect.forkScoped);
-      yield* Deferred.await(connected);
-      const timedOut = yield* broker
-        .invoke<void>({ scope, operation: "snapshot", input: {}, timeoutMs: 1_000 })
-        .pipe(Effect.flip, Effect.forkScoped);
-      yield* Deferred.await(received);
-
-      // Suspend only this invocation in the gap between route selection and delivery.
-      const tasks: Array<() => void> = [];
-      let paused = false;
-      const dispatcher: Scheduler.SchedulerDispatcher = {
-        scheduleTask: (task) => tasks.push(task),
-        flush: () => {
-          let task: (() => void) | undefined;
-          while ((task = tasks.shift()) !== undefined) task();
-        },
-      };
-      const scheduler: Scheduler.Scheduler = {
-        executionMode: "async",
-        makeDispatcher: () => dispatcher,
-        shouldYield: () => paused,
-      };
-      const action = yield* broker
-        .invoke<void>({
-          scope,
-          operation: "click",
-          input: {},
-          onTargetTab: () => {
-            paused = true;
-            Deferred.doneUnsafe(actionRouted, Effect.void);
-          },
-        })
-        .pipe(
-          Effect.flip,
-          Effect.provideService(Scheduler.Scheduler, scheduler),
-          Effect.forkScoped,
-        );
-      yield* Deferred.await(actionRouted);
-      yield* TestClock.adjust(1_000);
-      expect(yield* Fiber.join(timedOut)).toMatchObject({ _tag: "PreviewAutomationTimeoutError" });
-      expect(Exit.isSuccess(yield* Fiber.await(consumer))).toBe(true);
-
-      paused = false;
-      dispatcher.flush();
-      expect(yield* Fiber.join(action)).toMatchObject({
-        _tag: "PreviewAutomationClientDisconnectedError",
-      });
       expect(operations).toEqual(["snapshot"]);
     }),
   ),

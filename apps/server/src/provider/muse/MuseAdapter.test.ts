@@ -152,7 +152,7 @@ const failedTurn = (scenario: string) =>
     return terminal.failure;
   });
 
-describe("Muse turns in SpecWithCode threads", () => {
+describe("Muse turns in Persi threads", () => {
   it.live("project the reply and the command, and wait for the person's approval", () =>
     Effect.gen(function* () {
       const runtime = yield* startMuseTurn("recorded");
@@ -169,7 +169,7 @@ describe("Muse turns in SpecWithCode threads", () => {
       ];
       const pending = Option.fromNullishOr(beforeApproval.at(-1));
       if (Option.isNone(pending) || pending.value.type !== "runtime_request.updated")
-        return yield* Effect.die("Muse approval never reached SpecWithCode");
+        return yield* Effect.die("Muse approval never reached Persi");
       // The command must not have run while the person has not answered.
       const ranEarly = beforeApproval.some(
         (event) =>

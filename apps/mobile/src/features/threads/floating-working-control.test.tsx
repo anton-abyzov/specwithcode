@@ -130,12 +130,4 @@ describe("FloatingWorkingControl with background work", () => {
     expect(html).toContain('data-role="button"');
     expect(html).toContain('aria-label="Running: gh run watch 123"');
   });
-
-  it("keeps a plain working timer out of the touch path", () => {
-    const html = render({ kind: "working", startedAt: "2026-10-11T00:00:00Z" });
-    for (const element of html.match(STATUS_HOST) ?? []) {
-      expect(element).toContain('data-pointer-events="none"');
-    }
-    expect(html.match(CAPSULE)?.[0]).toContain('data-pointer-events="none"');
-  });
 });

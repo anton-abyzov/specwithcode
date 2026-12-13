@@ -164,7 +164,7 @@ export interface CursorUsageReadOptions {
 }
 
 export const CURSOR_USAGE_OFF_MESSAGE =
-  "Turn on Cursor account usage in SpecWithCode to show its plan limits.";
+  "Turn on Cursor account usage in Persi to show its plan limits.";
 
 export const readCursorUsageLimits = Effect.fn("readCursorUsageLimits")(function* (
   settings: Pick<CursorSettings, "apiEndpoint">,

@@ -52,6 +52,12 @@ vi.mock("../state/entities", () => ({
 }));
 vi.mock("../state/server", () => ({ environmentServerConfigsAtom: {} }));
 vi.mock("../state/environments", () => ({ useEnvironments: () => ({ environments: [] }) }));
+// New chat's own reads (machine names, which machine is this one) are covered in
+// useScratchProject.newChat.test.ts; here they must not pull in the live connection.
+vi.mock("../studio/machineNickname", () => ({
+  machineNickname: (_id: string, label: string) => label,
+}));
+vi.mock("../connection/desktopLocal", () => ({ isThisMachineTarget: () => false }));
 vi.mock("../state/projects", () => ({
   projectEnvironment: { openScratch: "open-scratch", folderCheck: "folder-check" },
 }));

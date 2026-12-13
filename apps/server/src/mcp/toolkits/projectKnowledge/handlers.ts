@@ -44,7 +44,13 @@ export const layer = Access.toLayer(ProjectKnowledgeToolkit, {
     Effect.gen(function* () {
       const projectId = yield* boundProject(input.projectId);
       const workspace = yield* Workspace.ProjectWorkspaceService;
-      return yield* workspace.readKnowledge({ ...input, projectId }).pipe(Effect.mapError(failure));
+      const document = yield* workspace
+        .readKnowledge({ ...input, projectId })
+        .pipe(Effect.mapError(failure));
+      // Reading a memory file through knowledge counts as a read of it, as the memory tool's does.
+      if (document.kind === "memory" && (input.offset ?? 0) === 0)
+        yield* workspace.noteMemoryRead({ projectId, name: document.location });
+      return document;
     }),
   ),
 });

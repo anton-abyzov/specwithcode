@@ -44,13 +44,13 @@ import kotlin.coroutines.cancellation.CancellationException
 object ConnectAccountText {
     const val DELETE_TITLE = "Delete your account?"
     const val DELETE_MESSAGE =
-        "This permanently deletes your SpecWithCode account, unlinks your computers from it and signs you out on every device. " +
-            "SpecWithCode keeps running on your computers, and computers you paired with a link or QR code stay. This can't be undone."
+        "This permanently deletes your Persi account, unlinks your computers from it and signs you out on every device. " +
+            "Persi keeps running on your computers, and computers you paired with a link or QR code stay. This can't be undone."
     const val FOOTER = "Your computers signed in to this account appear on this phone."
 }
 
 /**
- * "Account" in Settings while signed in to SpecWithCode Connect: who is signed in and Delete
+ * "Account" in Settings while signed in to Persi Connect: who is signed in and Delete
  * account, which Google Play requires for apps with accounts. Sign out stays at the bottom of
  * Settings.
  */

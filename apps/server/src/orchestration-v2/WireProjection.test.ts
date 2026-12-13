@@ -157,6 +157,7 @@ describe("orchestration V2 wire projection", () => {
           id: MessageId.make("message-shell-budget"),
           role: "assistant",
           text: "x".repeat(1_000_000),
+          createdAt: now,
           updatedAt: now,
         },
       ],

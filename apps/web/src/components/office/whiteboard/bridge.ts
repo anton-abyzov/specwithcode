@@ -6,6 +6,8 @@
  * on the iframe element; the frame answers with its API.
  */
 
+import { isMacPlatform } from "@specweave-studio/shared/keybindings";
+
 export type WhiteboardTheme = "light" | "dark";
 
 export interface WhiteboardFrameApi {
@@ -33,16 +35,34 @@ export interface WhiteboardKey {
 }
 
 /**
+ * The letter a press means, as the app's own shortcuts read it: a layout without Latin letters
+ * (Russian, Greek, Hebrew) falls back to the physical key.
+ */
+function pressedLetter(event: WhiteboardKey): string {
+  const key = event.key.toLowerCase();
+  if (/^[a-z]$/.test(key)) return key;
+  return event.code.match(/^Key([A-Z])$/)?.[1]?.toLowerCase() ?? key;
+}
+
+/**
  * The editor keys that still reach the drawing when focus sits outside its
  * frame, such as on the view's own toolbar: Cmd/Ctrl+Z, Shift+Z, Y and A.
  * Without this they would run the app's own shortcut (Cmd+Z undoes the last
- * thread action) or select the page's text.
+ * thread action) or select the page's text. The key comes back as its Latin letter, which is
+ * what Excalidraw matches, under the modifier it reads on this platform (Ctrl+Y on a Mac is
+ * redo here too); null for any other press.
  */
-export function isWhiteboardEditorKey(event: WhiteboardKey): boolean {
-  if (!(event.metaKey || event.ctrlKey) || event.altKey) return false;
-  const key = event.key.toLowerCase();
-  if (key === "z" || key === "a") return true;
-  return key === "y" && !event.shiftKey;
+export function whiteboardEditorKey(
+  event: WhiteboardKey,
+  platform: string = navigator.platform,
+): WhiteboardKey | null {
+  const { code, metaKey, ctrlKey, shiftKey, altKey } = event;
+  if (!(metaKey || ctrlKey) || altKey) return null;
+  const letter = pressedLetter(event);
+  if (letter !== "z" && letter !== "a" && !(letter === "y" && !shiftKey)) return null;
+  const key = shiftKey ? letter.toUpperCase() : letter;
+  const mac = isMacPlatform(platform);
+  return { key, code, metaKey: mac, ctrlKey: !mac, shiftKey, altKey };
 }
 
 export interface WhiteboardFrameHost {

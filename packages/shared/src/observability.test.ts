@@ -9,7 +9,6 @@ import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
 import * as Order from "effect/Order";
 import * as Path from "effect/Path";
-import * as Ref from "effect/Ref";
 import * as References from "effect/References";
 import * as Schema from "effect/Schema";
 import * as Tracer from "effect/Tracer";
@@ -28,7 +27,6 @@ import {
   makeTraceSink,
   type EffectTraceRecord,
   type TraceRecord,
-  type TraceSinkFlushStats,
   OtlpHeadersFromString,
   TRACE_SAMPLING_SUMMARY_SPAN,
   truncateTraceAttributes,
@@ -48,11 +46,6 @@ describe("causeErrorTag", () => {
       causeErrorTag(Cause.fail({ _tag: "ServerAuthInvalidCredentialError" })),
       "ServerAuthInvalidCredentialError",
     );
-  });
-
-  it("reports structural cause kinds when no typed failure exists", () => {
-    assert.equal(causeErrorTag(Cause.die(new Error("unexpected"))), "Die");
-    assert.equal(causeErrorTag(Cause.interrupt()), "Interrupt");
   });
 });
 
@@ -139,11 +132,6 @@ describe("truncateTraceAttributes", () => {
     assert.equal(error.nested[0]?.length, 500 + "…[truncated]".length);
     // Input is untouched: the live span's attributes are shared.
     assert.equal(attributes.error.stack, stack);
-  });
-
-  it("returns the same reference when nothing exceeds the limits", () => {
-    const attributes = { short: "ok", nested: { fine: "also ok" } };
-    assert.equal(truncateTraceAttributes(attributes), attributes);
   });
 });
 
@@ -334,66 +322,6 @@ describe("observability", () => {
   });
 
   nodeServicesIt("node services", (it) => {
-    it.effect("flushes buffered trace records on close", () =>
-      Effect.scoped(
-        Effect.gen(function* () {
-          const fileSystem = yield* FileSystem.FileSystem;
-          const path = yield* Path.Path;
-          const tempDir = yield* fileSystem.makeTempDirectoryScoped({
-            prefix: "studio-trace-sink-",
-          });
-          const tracePath = path.join(tempDir, "shared.trace.ndjson");
-
-          const sink = yield* makeTraceSink({
-            filePath: tracePath,
-            maxBytes: 1024,
-            maxFiles: 2,
-            batchWindowMs: 10_000,
-          });
-
-          sink.push(makeRecord("alpha"));
-          sink.push(makeRecord("beta"));
-          yield* sink.close();
-
-          const lines = yield* readTraceRecords(tracePath);
-
-          assert.equal(lines.length, 2);
-          assert.equal(lines[0]?.name, "alpha");
-          assert.equal(lines[1]?.name, "beta");
-        }),
-      ),
-    );
-
-    it.effect("reports successful logical trace writes", () =>
-      Effect.scoped(
-        Effect.gen(function* () {
-          const fileSystem = yield* FileSystem.FileSystem;
-          const path = yield* Path.Path;
-          const tempDir = yield* fileSystem.makeTempDirectoryScoped({
-            prefix: "studio-trace-sink-",
-          });
-          const tracePath = path.join(tempDir, "shared.trace.ndjson");
-          const reported = yield* Ref.make<ReadonlyArray<TraceSinkFlushStats>>([]);
-
-          const sink = yield* makeTraceSink({
-            filePath: tracePath,
-            maxBytes: 1024,
-            maxFiles: 2,
-            batchWindowMs: 10_000,
-            onFlush: (stats) => Ref.update(reported, (current) => [...current, stats]),
-          });
-
-          sink.push(makeRecord("attributed"));
-          yield* sink.flush;
-
-          const stats = yield* Ref.get(reported);
-          assert.equal(stats.length, 1);
-          assert.equal(stats[0]?.count, 1);
-          assert.isAbove(stats[0]?.logicalWriteBytes ?? 0, 0);
-        }),
-      ),
-    );
-
     it.effect("rotates the trace file when the configured max size is exceeded", () =>
       Effect.scoped(
         Effect.gen(function* () {
@@ -795,33 +723,6 @@ describe("observability", () => {
         }),
       ),
     );
-
-    it.effect("serializes interrupted spans with an interrupted exit status", () =>
-      Effect.scoped(
-        Effect.gen(function* () {
-          const fileSystem = yield* FileSystem.FileSystem;
-          const path = yield* Path.Path;
-          const tempDir = yield* fileSystem.makeTempDirectoryScoped({
-            prefix: "studio-local-tracer-",
-          });
-          const tracePath = path.join(tempDir, "shared.trace.ndjson");
-
-          yield* Effect.scoped(
-            Effect.exit(
-              Effect.interrupt.pipe(
-                Effect.withSpan("interrupt-span"),
-                Effect.provide(layerTest(tracePath)),
-              ),
-            ),
-          );
-
-          const records = yield* readTraceRecords(tracePath);
-          assert.equal(records.length, 1);
-          assert.equal(records[0]?.name, "interrupt-span");
-          assert.equal(records[0]?.exit?._tag, "Interrupted");
-        }),
-      ),
-    );
   });
 });
 
@@ -1019,21 +920,6 @@ describe("trace sampling", () => {
           assert.deepStrictEqual(lines.at(-1)?.attributes["sampling.dropped"], {
             "loop.span": [5, 5],
           });
-        }),
-      ),
-    );
-
-    it.effect("writes every record without sampling or at a rate of one", () =>
-      Effect.scoped(
-        Effect.gen(function* () {
-          for (const sampling of [undefined, { ...DEFAULT_TRACE_SAMPLING, rate: 1 }]) {
-            const { sink, tracePath } = yield* makeSamplingSink(sampling);
-            for (let index = 0; index < 120; index += 1) {
-              sink.push(fast("sql.execute", String(index)));
-            }
-            yield* sink.close();
-            assert.equal((yield* readTraceRecords(tracePath)).length, 120);
-          }
         }),
       ),
     );

@@ -1,6 +1,6 @@
 // @effect-diagnostics anyUnknownInErrorContext:off -- the seat kit stubs services with loosely typed fakes.
 /**
- * A personal memory pass already under way when the owner turns Percy off
+ * A personal memory pass already under way when the owner turns Persi off
  * (1448 D-12): no memory read or saved after that leaves this machine, and
  * nothing more is sent. The pass checks the link it began on and the switch
  * after reading each outbound page and right before each send.
@@ -171,8 +171,8 @@ const linked = Effect.gen(function* () {
 const filesSent = (merges: ReadonlyArray<{ request: LinkedMemoryMergeInput }>) =>
   merges.flatMap((merge) => merge.request.export.files.map((file) => file.name));
 
-describe("LinkedPeerSync: a personal pass under way when Percy is turned off", () => {
-  it.effect("the owner turns Percy off and saves a note while the peer's digest is read", () =>
+describe("LinkedPeerSync: a personal pass under way when Persi is turned off", () => {
+  it.effect("the owner turns Persi off and saves a note while the peer's digest is read", () =>
     Effect.gen(function* () {
       const { desktop, laptop, all } = yield* linked;
       let fired = false;
@@ -184,7 +184,7 @@ describe("LinkedPeerSync: a personal pass under way when Percy is turned off", (
                 // As `PersonalShare.setShared(false)`: the switch first, then the seat leaves.
                 desktop.switchOff();
                 yield* desktop.unlink;
-                yield* desktop.write("private.md", "Written after Percy was turned off.\n");
+                yield* desktop.write("private.md", "Written after Persi was turned off.\n");
               })
             : Effect.void,
       });

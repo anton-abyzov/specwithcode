@@ -164,15 +164,10 @@ extension ChatTarget {
   }
 }
 
-extension ThreadSummary {
-  /// Needs an answer or a look: waiting for approval, or the last run failed.
-  var needsAttention: Bool { !isResolved && (activity == .needsYou || activity == .failed) }
-}
-
 extension AppModel {
-  /// Every paired machine is online and has answered, so a missing Percy really
-  /// is missing. An offline machine may hold Percy; until it is back, offering
-  /// to set Percy up could create a second one.
+  /// Every paired machine is online and has answered, so a missing Persi really
+  /// is missing. An offline machine may hold Persi; until it is back, offering
+  /// to set Persi up could create a second one.
   var allMachinesLoaded: Bool {
     !isLoading && allShellsLoaded && !machines.isEmpty && machines.allSatisfy { $0.status.isOnline }
   }
@@ -202,7 +197,7 @@ extension AppModel {
 extension ThreadSummary {
   /// "Asking to use apps on your computer" while the thread waits for access; nil otherwise.
   var accessWaitLine: String? {
-    asksForAccess && activity == .needsYou && !isUnknown && !isResolved ? preview : nil
+    asksForAccess && needsAttention ? preview : nil
   }
 }
 

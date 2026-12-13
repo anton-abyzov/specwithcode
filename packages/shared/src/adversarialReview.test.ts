@@ -8,12 +8,14 @@ import {
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  REVIEW_STALE_USAGE_MAX_AGE_MS,
+  REVIEW_STALE_USAGE_ROOM_PERCENT,
   defaultReviewerChain,
   describeReviewRule,
   resolveReviewer,
   reviewerChain,
   reviewerOrderGroups,
-  isAdversarialReviewThreadTitle,
+  staleUsageHadRoom,
   threadReviewState,
 } from "./adversarialReview.ts";
 import { newestOfFamily, tierModelFor } from "./modelTiers.ts";
@@ -79,15 +81,6 @@ const providers = [claude, codex, copilot, muse];
 const author = sel("claudeAgent", "claude-opus-5-5");
 
 describe("tierModelFor", () => {
-  it("uses the built-in regular and frontier models", () => {
-    expect(tierModelFor(claude, "regular")).toBe("claude-opus-5-5");
-    // The literal names Fable 5.2; a provider still on 5.1 keeps its newest Fable.
-    expect(tierModelFor(claude, "frontier")).toBe("claude-fable-5-1");
-    expect(tierModelFor(codex, "regular")).toBe("gpt-6.1-sol");
-    expect(tierModelFor(codex, "frontier")).toBe("gpt-6-astra");
-    expect(tierModelFor(muse, "frontier")).toBe("muse-wonder-full-1.0");
-  });
-
   it("keeps a borrowed tier off a newer release billed per use or unknown", () => {
     const reseller = (billing: "api" | "unknown") => {
       const base = provider("copilot", "acpRegistry", ["claude-fable-5-2", "claude-fable-6"], null);
@@ -142,10 +135,6 @@ describe("tierModelFor", () => {
     ).toBe("gpt-6-astra");
   });
 
-  it("borrows another driver's tier model on a provider without its own", () => {
-    expect(tierModelFor(copilot, "regular")).toBe("gpt-6.1-sol");
-  });
-
   it("falls back from frontier to regular and never returns an unlisted model", () => {
     const small = provider("codex-2", "codex", ["gpt-6.1-sol"], 0);
     expect(tierModelFor(small, "frontier")).toBe("gpt-6.1-sol");
@@ -165,28 +154,9 @@ describe("reviewerChain", () => {
       sel("muse", "muse-wonder-1.0"),
     ]);
   });
-
-  it("follows each named reviewer with the same model on other providers", () => {
-    expect(
-      reviewerChain({ providers, reviewers: [sel("codex", "gpt-6.1-sol")], tier: "regular" }),
-    ).toEqual([sel("codex", "gpt-6.1-sol"), sel("copilot", "gpt-6.1-sol")]);
-  });
 });
 
 describe("resolveReviewer", () => {
-  it("picks Gemini 4 Neon for work Claude did", () => {
-    const result = resolveReviewer({
-      providers,
-      author,
-      reviewers: [],
-      tier: "regular",
-      nowMs: now,
-    });
-    expect(result.reviewer).toEqual(sel("copilot", "gemini-4-neon"));
-    expect(result.authorFamily).toBe("claude");
-    expect(result.skipped).toEqual([]);
-  });
-
   it("keeps a saved first reviewer whose usage is unread ahead of a later one with room", () => {
     // Muse reports no percent; Sol on Codex has known room. The saved order wins.
     const unread: ServerProvider = {
@@ -208,30 +178,95 @@ describe("resolveReviewer", () => {
     expect(result.skipped).toEqual([]);
   });
 
-  it("lets a stale or denied reading yield to a later reviewer with room", () => {
-    const stale: ServerProvider = {
-      ...muse,
+  describe("a stale usage reading", () => {
+    const minutes = (n: number) => DateTime.formatIso(DateTime.makeUnsafe(now - n * 60_000));
+    const reading = (used: number, ageMinutes: number, over: object = {}): ServerProvider => ({
+      ...copilot,
       usageLimits: {
-        checkedAt: DateTime.formatIso(DateTime.makeUnsafe(now - 10 * 60_000)),
+        checkedAt: minutes(ageMinutes),
         windows: [
           {
             id: "seven_day",
             kind: "weekly",
             label: "Weekly",
-            usedPercent: 10,
-            resetsAt: "2026-11-06T00:00:00.000Z",
+            usedPercent: used,
+            resetsAt: "2026-12-01T00:00:00.000Z",
           },
         ],
+        ...over,
       },
-    };
-    const result = resolveReviewer({
-      providers: [claude, codex, stale],
-      author,
-      reviewers: [sel("muse", "muse-wonder-1.0"), sel("codex", "gpt-6.1-sol")],
-      tier: "regular",
-      nowMs: now,
     });
-    expect(result.reviewer).toEqual(sel("codex", "gpt-6.1-sol"));
+    const pick = (neon: ServerProvider) =>
+      resolveReviewer({
+        providers: [claude, codex, neon],
+        author,
+        reviewers: [sel("copilot", "gemini-4-neon"), sel("codex", "gpt-6.1-sol")],
+        tier: "regular",
+        nowMs: now,
+      });
+
+    it("keeps the first reviewer when the reading showed room", () => {
+      // Six minutes old: past the five-minute line, with most of the allowance left.
+      const result = pick(reading(42, 6));
+      expect(result.reviewer).toEqual(sel("copilot", "gemini-4-neon"));
+      expect(result.skipped).toEqual([]);
+      expect(staleUsageHadRoom(reading(42, 6), "gemini-4-neon", now)).toBe(true);
+    });
+
+    it("keeps it after a failed check that left the last bars", () => {
+      const failed = reading(42, 6, { unavailable: { reason: "probeFailed" } });
+      expect(pick(failed).reviewer).toEqual(sel("copilot", "gemini-4-neon"));
+    });
+
+    it("yields to a later reviewer when the reading was near full, old or overtaken by a refusal", () => {
+      for (const neon of [
+        reading(REVIEW_STALE_USAGE_ROOM_PERCENT, 6),
+        reading(10, REVIEW_STALE_USAGE_MAX_AGE_MS / 60_000 + 1),
+        reading(10, 6, { nativeDenialObservedAt: minutes(2) }),
+      ]) {
+        const result = pick(neon);
+        expect(result.reviewer).toEqual(sel("codex", "gpt-6.1-sol"));
+        expect(result.skipped).toEqual([
+          { selection: sel("copilot", "gemini-4-neon"), reason: "unverified" },
+        ]);
+        expect(staleUsageHadRoom(neon, "gemini-4-neon", now)).toBe(false);
+      }
+    });
+
+    it("does not take a spent window whose reset passed unread for room", () => {
+      // The session bar hit 100% and its reset passed with no reading since;
+      // the weekly bar alone would look like room.
+      const spent: ServerProvider = {
+        ...reading(30, 6),
+        usageLimits: {
+          checkedAt: minutes(6),
+          windows: [
+            {
+              id: "five_hour",
+              kind: "session",
+              label: "Session",
+              usedPercent: 100,
+              resetsAt: minutes(1),
+            },
+            {
+              id: "seven_day",
+              kind: "weekly",
+              label: "Weekly",
+              usedPercent: 30,
+              resetsAt: "2026-11-06T00:00:00.000Z",
+            },
+          ],
+        },
+      };
+      expect(staleUsageHadRoom(spent, "gemini-4-neon", now)).toBe(false);
+      expect(pick(spent).reviewer).toEqual(sel("codex", "gpt-6.1-sol"));
+    });
+
+    it("says nothing about a fresh reading or one with no bars", () => {
+      expect(staleUsageHadRoom(reading(10, 1), "gemini-4-neon", now)).toBe(false);
+      expect(staleUsageHadRoom(copilot, "gemini-4-neon", now)).toBe(false);
+      expect(staleUsageHadRoom(undefined, "gemini-4-neon", now)).toBe(false);
+    });
   });
 
   it("gives a reviewer's alternate on the same driver the entry's effort", () => {
@@ -251,6 +286,59 @@ describe("resolveReviewer", () => {
       { ...sel("codex2", "gpt-6.1-sol"), options: effortful.options },
       sel("copilot", "gpt-6.1-sol"),
     ]);
+  });
+
+  it("keeps a reviewer's Ultracode and speed only where the model that runs offers them", () => {
+    const listing = (
+      id: string,
+      driver: string,
+      slug: string,
+      optionDescriptors: ReadonlyArray<object>,
+    ) =>
+      provider(id, driver, [slug], 5, {
+        models: [{ slug, name: slug, isCustom: false, capabilities: { optionDescriptors } }],
+      } as Partial<ServerProvider>);
+    const effort = { id: "effort", label: "Effort", type: "select", options: [{ id: "high" }] };
+    const ultracode = { id: "ultracode", label: "Ultracode", type: "boolean" };
+    const speed = (ids: ReadonlyArray<string>) => ({
+      id: "serviceTier",
+      label: "Speed",
+      type: "select",
+      options: ids.map((id) => ({ id, label: id })),
+    });
+    // One Claude account lists Opus with Ultracode, the other without it.
+    const claude = listing("claudeAgent", "claudeAgent", "claude-opus-5-5", [effort, ultracode]);
+    const claude2 = listing("claudeAgent_2", "claudeAgent", "claude-opus-5-5", [effort]);
+    // One Codex account lists Ultrafast for Sol, the other only Standard.
+    const fast = listing("codex", "codex", "gpt-6.1-sol", [speed(["default", "ultrafast"])]);
+    const plain = listing("codex2", "codex", "gpt-6.1-sol", [speed(["default"])]);
+    const high = { id: "effort", value: "high" };
+    const opus = {
+      ...sel("claudeAgent", "claude-opus-5-5"),
+      options: [high, { id: "ultracode", value: true }],
+    };
+    const sol = {
+      ...sel("codex", "gpt-6.1-sol"),
+      options: [{ id: "serviceTier", value: "ultrafast" }],
+    };
+    const chain = reviewerChain({
+      providers: [claude, claude2, fast, plain],
+      reviewers: [opus, sol],
+      tier: "regular",
+    });
+    expect(chain).toContainEqual(opus);
+    expect(chain).toContainEqual({ ...sel("claudeAgent_2", "claude-opus-5-5"), options: [high] });
+    expect(chain).toContainEqual(sol);
+    const solOnPlain = chain.find((entry) => entry.instanceId === "codex2");
+    expect(solOnPlain?.options?.some((option) => option.id === "serviceTier") ?? false).toBe(false);
+    // A saved entry whose own account no longer offers Ultracode launches without it.
+    expect(
+      reviewerChain({
+        providers: [claude2],
+        reviewers: [{ ...opus, instanceId: claude2.instanceId }],
+        tier: "regular",
+      })[0]?.options,
+    ).toEqual([high]);
   });
 
   it("falls through to Sol on Copilot when Codex is limited", () => {
@@ -281,17 +369,6 @@ describe("resolveReviewer", () => {
       { selection: sel("copilot", "claude-opus-5.5"), reason: "same-family" },
       { selection: sel("claudeAgent", "claude-opus-5-5"), reason: "same-family" },
     ]);
-  });
-
-  it("reviews Codex work with Claude", () => {
-    const result = resolveReviewer({
-      providers: [claude, codex],
-      author: sel("codex", "gpt-6.1-sol"),
-      reviewers: [],
-      tier: "regular",
-      nowMs: now,
-    });
-    expect(result.reviewer).toEqual(sel("claudeAgent", "claude-opus-5-5"));
   });
 
   it("uses frontier models when asked and skips signed-out and excluded entries", () => {
@@ -440,18 +517,6 @@ describe("the family rule with a saved reviewer order", () => {
     ]);
     expect(lines[1]?.sameFamily).toEqual([]);
   });
-
-  it("says no reviewer can run when the order holds only the author's family", () => {
-    const [line] = describeReviewRule({
-      providers: [claude, copilot],
-      authors: [sel("claudeAgent", "claude-opus-5-5")],
-      reviewers: [sel("claudeAgent", "claude-opus-5-5")],
-      tier: "regular",
-      nowMs: now,
-    });
-    expect(line?.reviewer).toBe(null);
-    expect(line?.skipped.every((skip) => skip.reason === "same-family")).toBe(true);
-  });
 });
 
 describe("threadReviewState", () => {
@@ -477,12 +542,5 @@ describe("threadReviewState", () => {
       enabled: false,
       source: "thread",
     });
-  });
-});
-
-describe("isAdversarialReviewThreadTitle", () => {
-  it("tells a review thread by its title", () => {
-    expect(isAdversarialReviewThreadTitle("Adversarial review: Sign in")).toBe(true);
-    expect(isAdversarialReviewThreadTitle("Sign in with passkeys")).toBe(false);
   });
 });

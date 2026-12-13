@@ -19,7 +19,9 @@ import { CursorDriver, cursorUsageEnvironment } from "./CursorDriver.ts";
 import * as CursorAgentSdk from "../../orchestration-v2/Adapters/CursorAgentSdk.ts";
 import * as IdAllocator from "../../orchestration-v2/IdAllocator.ts";
 import { ProviderAdapterV2RuntimePolicy } from "../../orchestration-v2/ProviderAdapter.ts";
-import { Cursor } from "../cursorSdk.ts";
+import { cursorSdk } from "../cursorSdk.ts";
+
+const { Cursor } = cursorSdk();
 
 const layerTest = ServerSecretStore.layer.pipe(
   Layer.provideMerge(
@@ -72,7 +74,7 @@ it.layer(layerTest)("CursorDriver", (it) => {
           return { apiKey: "instance-browser-key", apiKeyExpiresAtMs: 4_000_000_000_000 };
         });
         const me = vi.spyOn(Cursor, "me").mockResolvedValue({
-          apiKeyName: "SpecWithCode",
+          apiKeyName: "Persi",
           createdAt: "2026-01-01T00:00:00.000Z",
           userEmail: "cursor@example.com",
         });

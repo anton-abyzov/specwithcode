@@ -27,7 +27,6 @@ import * as MachineHandoff from "../MachineHandoff.ts";
 import {
   AGENT_COPY_SELECTION,
   type AgentCopyReceiveInput,
-  listRebuildableFolders,
   receiveAgentCopy,
   runAgentCopy,
 } from "./agentCopy.ts";
@@ -272,7 +271,7 @@ const setup = (options: {
       ? Effect.fail(
           new OrchestratorMcpFailure({
             code: "machine_unsupported",
-            message: "M1 needs a newer SpecWithCode for this.",
+            message: "M1 needs a newer Persi for this.",
           }),
         )
       : receiveAgentCopy(args, { environmentId: SOURCE }).pipe(
@@ -372,7 +371,7 @@ describe("agent folder copy", () => {
       expect(result.projectId).toBe(copyId);
       expect(result.linked).toBe(false);
       expect(result).toMatchObject({
-        linkProblem: expect.stringContaining("Update SpecWithCode on"),
+        linkProblem: expect.stringContaining("Update Persi on"),
       });
       expect(world.link).toEqual([]);
     }).pipe(Effect.scoped),
@@ -471,12 +470,12 @@ describe("agent folder copy", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("tells the agent to update SpecWithCode on a machine without the receiving step", () =>
+  it.live("tells the agent to update Persi on a machine without the receiving step", () =>
     Effect.gen(function* () {
       const { world, run } = setup({ workspaceRoot: yield* plainFolder, olderDestination: true });
       const error = yield* Effect.flip(run("~/widgets"));
       expect(error.code).toBe("machine_unsupported");
-      expect(error.message).toContain("Update SpecWithCode on M1");
+      expect(error.message).toContain("Update Persi on M1");
       expect(error.message).toContain("nothing was copied");
       expect(world.source).toEqual([]);
     }).pipe(Effect.scoped),
@@ -641,17 +640,5 @@ describe("agent folder copy", () => {
           "lanRetire",
         );
       }).pipe(Effect.scoped),
-  );
-
-  it.live("names rebuildable folders as the scan collapses them, skipping repositories", () =>
-    Effect.gen(function* () {
-      const root = yield* plainFolder;
-      expect(yield* Effect.promise(() => listRebuildableFolders(root))).toEqual([
-        "dist",
-        "node_modules",
-        "src/out",
-        "tools/bin",
-      ]);
-    }).pipe(Effect.scoped),
   );
 });

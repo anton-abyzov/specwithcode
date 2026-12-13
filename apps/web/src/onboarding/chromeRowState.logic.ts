@@ -98,7 +98,7 @@ export function versionOlder(version: string, than: string): boolean {
 /**
  * A profile still called by a default name: "Chrome", the extension's old
  * default, or "Unnamed profile", the relay's label for a nameless one, numbered
- * by the relay when repeated. Settings > Chrome and the first-run row share it.
+ * by the relay when repeated. Settings > Machines > Chrome and the first-run row share it.
  */
 export function isDefaultProfileName(label: string): boolean {
   return /^(?:Chrome|Unnamed profile)(?: \(\d+\))?$/.test(label.trim());

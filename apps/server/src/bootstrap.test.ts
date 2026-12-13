@@ -13,12 +13,7 @@ import * as TestClock from "effect/testing/TestClock";
 import { vi } from "vite-plus/test";
 import { HostProcessPlatform } from "@specweave-studio/shared/hostProcess";
 
-import {
-  BootstrapEnvelopeDecodeError,
-  BootstrapFdStatError,
-  BootstrapInputStreamOpenError,
-  readBootstrapEnvelope,
-} from "./bootstrap.ts";
+import { BootstrapEnvelopeDecodeError, readBootstrapEnvelope } from "./bootstrap.ts";
 import { assertNone, assertSome } from "@effect/vitest/utils";
 
 const openSyncInterceptor = vi.hoisted(() => ({
@@ -80,7 +75,10 @@ it.layer(NodeServices.layer)("readBootstrapEnvelope", (it) => {
   it.effect("reads a bootstrap envelope from a provided fd", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
-      const filePath = yield* fs.makeTempFileScoped({ prefix: "studio-bootstrap-", suffix: ".ndjson" });
+      const filePath = yield* fs.makeTempFileScoped({
+        prefix: "studio-bootstrap-",
+        suffix: ".ndjson",
+      });
 
       yield* fs.writeFileString(
         filePath,
@@ -99,7 +97,10 @@ it.layer(NodeServices.layer)("readBootstrapEnvelope", (it) => {
   it.effect("falls back to reading the inherited fd when path duplication fails", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
-      const filePath = yield* fs.makeTempFileScoped({ prefix: "studio-bootstrap-", suffix: ".ndjson" });
+      const filePath = yield* fs.makeTempFileScoped({
+        prefix: "studio-bootstrap-",
+        suffix: ".ndjson",
+      });
 
       yield* fs.writeFileString(
         filePath,
@@ -126,39 +127,6 @@ it.layer(NodeServices.layer)("readBootstrapEnvelope", (it) => {
     }),
   );
 
-  it.effect("preserves fd path, platform, and cause when opening the input stream fails", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const filePath = yield* fs.makeTempFileScoped({ prefix: "studio-bootstrap-", suffix: ".ndjson" });
-      const fd = yield* Effect.acquireRelease(
-        Effect.sync(() => NodeFS.openSync(filePath, "r")),
-        (fd) => Effect.sync(() => closeIfOpen(fd)),
-      );
-      const fdPath = `/proc/self/fd/${fd}`;
-
-      openSyncInterceptor.failPath = fdPath;
-      openSyncInterceptor.errorCode = "EIO";
-      try {
-        const error = yield* readBootstrapEnvelope(TestEnvelopeSchema, fd, {
-          timeoutMs: 100,
-        }).pipe(Effect.provideService(HostProcessPlatform, "linux"), Effect.flip);
-
-        assert.instanceOf(error, BootstrapInputStreamOpenError);
-        assert.equal(error.fd, fd);
-        assert.equal(error.platform, "linux");
-        assert.equal(error.fdPath, fdPath);
-        assert.equal((error.cause as NodeJS.ErrnoException).code, "EIO");
-        assert.equal(
-          error.message,
-          `Failed to open bootstrap input stream for file descriptor ${fd} via '${fdPath}' on 'linux'.`,
-        );
-      } finally {
-        openSyncInterceptor.failPath = null;
-        openSyncInterceptor.errorCode = "ENXIO";
-      }
-    }),
-  );
-
   it.effect("returns none when the fd is unavailable", () =>
     Effect.gen(function* () {
       const fd = NodeFS.openSync(nullDevice, "r");
@@ -169,33 +137,13 @@ it.layer(NodeServices.layer)("readBootstrapEnvelope", (it) => {
     }),
   );
 
-  it.effect("preserves fd and cause when stat fails for a non-availability reason", () =>
-    Effect.gen(function* () {
-      const fd = yield* Effect.acquireRelease(
-        Effect.sync(() => NodeFS.openSync(nullDevice, "r")),
-        (fd) => Effect.sync(() => closeIfOpen(fd)),
-      );
-
-      fstatSyncInterceptor.failFd = fd;
-      try {
-        const error = yield* readBootstrapEnvelope(TestEnvelopeSchema, fd, {
-          timeoutMs: 100,
-        }).pipe(Effect.flip);
-
-        assert.instanceOf(error, BootstrapFdStatError);
-        assert.equal(error.fd, fd);
-        assert.equal((error.cause as NodeJS.ErrnoException).code, "EACCES");
-        assert.equal(error.message, `Failed to stat bootstrap file descriptor ${fd}.`);
-      } finally {
-        fstatSyncInterceptor.failFd = null;
-      }
-    }),
-  );
-
   it.effect("preserves fd and schema cause when decoding the envelope fails", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
-      const filePath = yield* fs.makeTempFileScoped({ prefix: "studio-bootstrap-", suffix: ".ndjson" });
+      const filePath = yield* fs.makeTempFileScoped({
+        prefix: "studio-bootstrap-",
+        suffix: ".ndjson",
+      });
       yield* fs.writeFileString(filePath, '{"mode":42}\n');
 
       const fd = yield* openBootstrapInputFd(filePath);

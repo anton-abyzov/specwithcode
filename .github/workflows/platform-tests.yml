@@ -165,24 +165,69 @@ jobs:
           sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 update
           sudo apt-get install -y --no-install-recommends build-essential libsecret-1-dev pkg-config
 
+      - name: Cache Windows pnpm store
+        if: runner.os == 'Windows'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}\pnpm-store
+          key: windows-pnpm-store-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            windows-pnpm-store-${{ runner.os }}-${{ runner.arch }}-
+
       - name: Setup Vite+
         env:
           npm_config_global_pnpmfile: ${{ github.workspace }}/scripts/studio-toolchain/bootstrap-pnpmfile.cjs
+          npm_config_store_dir: ${{ runner.os == 'Windows' && format('{0}\pnpm-store', runner.temp) || '' }}
         uses: voidzero-dev/setup-vp@cab1ab9eaff52d4857875f4f2c016e36af8f2c76 # v1.22.0
         with:
           node-version: 22.20.0
-          # setup-vp's cache restores a Linux-shaped store on Windows (#7975).
+          # setup-vp's cache restores a Linux-shaped store on Windows (#7975); Windows uses the
+          # OS-scoped cache step above instead.
           cache: ${{ runner.os != 'Windows' }}
           run-install: true
+
+      - name: Cache Electron runtime
+        if: matrix.suite == 'desktop'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/electron
+            ~/AppData/Local/electron/Cache
+          key: electron-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('apps/desktop/package.json') }}
 
       - name: Ensure Electron runtime is installed
         if: matrix.suite == 'desktop'
         run: vp run --filter @specweave-studio/desktop ensure:electron
 
       # Server browser tests drive Chromium's headless shell.
+      - name: Cache Playwright Chromium headless shell
+        if: matrix.suite == 'server' || matrix.suite == 'packages'
+        id: pw_cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/ms-playwright
+            ~/AppData/Local/ms-playwright
+          key: playwright-chromium-shell-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('apps/server/package.json') }}
+
       - name: Install Playwright Chromium headless shell
         if: matrix.suite == 'server' || matrix.suite == 'packages'
-        run: node apps/server/node_modules/playwright-core/cli.js install ${{ runner.os == 'Linux' && '--with-deps' || '' }} --only-shell chromium
+        shell: bash
+        env:
+          PW_CACHE_HIT: ${{ steps.pw_cache.outputs.cache-hit }}
+          RUNNER_OS_NAME: ${{ runner.os }}
+        run: |
+          if [ "$PW_CACHE_HIT" = true ]; then
+            if [ "$RUNNER_OS_NAME" = Linux ]; then
+              sudo node apps/server/node_modules/playwright-core/cli.js install-deps chromium
+            fi
+          else
+            if [ "$RUNNER_OS_NAME" = Linux ]; then
+              node apps/server/node_modules/playwright-core/cli.js install --with-deps --only-shell chromium
+            else
+              node apps/server/node_modules/playwright-core/cli.js install --only-shell chromium
+            fi
+          fi
 
       - name: Run ${{ matrix.suite }}
         shell: bash

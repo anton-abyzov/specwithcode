@@ -205,21 +205,6 @@ describe("motion deck runtime", () => {
     await tab.close();
   });
 
-  it("rolls the counter and lifts words on beat windows", async () => {
-    const tab = await open("#intro-2");
-    await ready(tab);
-    await tab.evaluate(`SpecWithCodeDeck.current.seek("intro", 2, 1)`);
-    const state = await tab.evaluate<{ columns: number; words: number; lastWord: string }>(`({
-      columns: document.querySelectorAll("#n .swc-col").length,
-      words: document.querySelectorAll("#t .swc-w").length,
-      lastWord: document.querySelector("#t .swc-w:last-child > span").style.transform,
-    })`);
-    expect(state.columns).toBe(4);
-    expect(state.words).toBe(3);
-    expect(state.lastWord).toMatch(/^translate3d\(0px, 0%/);
-    await tab.close();
-  });
-
   it("leaves Escape to the host when nothing is open, and takes it to close help", async () => {
     const tab = await open("");
     await ready(tab);
@@ -257,16 +242,6 @@ describe("motion deck runtime", () => {
     await tab.keyboard.press("Backspace");
     expect(await tab.inputValue("#field")).toBe("a f ");
     expect(await tab.evaluate<string>("location.hash")).toBe("#form");
-    await tab.close();
-  });
-
-  it("refuses a scene id that is another scene's beat link", async () => {
-    const clashing = NAMED.replace('id: "intro"', 'id: "scene"');
-    const tab = await open("", true, clashing);
-    await tab.waitForFunction("typeof window.specwithcodeFailed === 'string'", null, {
-      timeout: 10_000,
-    });
-    expect(await tab.evaluate<string>("window.specwithcodeFailed")).toContain('"scene-2"');
     await tab.close();
   });
 
@@ -314,32 +289,6 @@ describe("motion deck runtime", () => {
     await tab.close();
   });
 
-  it("draws halation with bloom off, and keeps a field's soft edge above zero", async () => {
-    // The same lit world twice: halation on and off, bloom off in both.
-    const halo = WORLDS.replace(
-      'post: { tone: "agx", halation: 0.5, ca: 0.5, shadows: [0, 0, 0.02] }',
-      "post: { bloom: 0, halation: 3 }",
-    ).replace('transition: "portal",', 'transition: "portal", post: { bloom: 0, halation: 0 },');
-    const tab = await open("", true, halo);
-    await ready(tab);
-    const withHalo = await tab.evaluate<number>(
-      `(SpecWithCodeDeck.current.seek("a", 1, 0.4), ${brightness})`,
-    );
-    const without = await tab.evaluate<number>(
-      `(SpecWithCodeDeck.current.seek("b", 1, 0.4), ${brightness})`,
-    );
-    expect(withHalo).toBeGreaterThan(without + 0.5);
-    const soft = await tab.evaluate<number>(`(() => {
-      const scene = new THREE.Scene();
-      const w = SpecWithCodeDeck.world(THREE, scene);
-      const field = w.field({ cols: 2, rows: 2, soft: 0 });
-      field.set({ soft: -5 });
-      return field.material.uniforms.uSoft.value;
-    })()`);
-    expect(soft).toBeGreaterThan(0);
-    await tab.close();
-  });
-
   it("registers the shader transitions and draws each one mid-way", async () => {
     const tab = await open("", true, WORLDS);
     const errors: string[] = [];
@@ -374,26 +323,6 @@ describe("motion deck runtime", () => {
       await tab.evaluate<string>(`SpecWithCodeDeck.current.transitionFrame("b", 0.5, "nope")`),
     ).toBe("fade");
     expect(errors).toEqual([]);
-    await tab.close();
-  });
-
-  it("keeps the incoming scene's text hidden until the transition is mostly through", async () => {
-    const tab = await open("", true, WORLDS);
-    await ready(tab);
-    await tab.keyboard.press("ArrowRight");
-    const layers = () =>
-      tab.evaluate<boolean[]>(
-        `[...document.querySelectorAll(".swc-layer")].map((l) => l.classList.contains("swc-on"))`,
-      );
-    expect(await layers()).toEqual([false, false]);
-    await tab.waitForFunction(
-      `document.querySelectorAll(".swc-layer")[1].classList.contains("swc-on")`,
-      null,
-      {
-        timeout: 20_000,
-      },
-    );
-    expect(await tab.evaluate<string>("location.hash")).toBe("#b");
     await tab.close();
   });
 

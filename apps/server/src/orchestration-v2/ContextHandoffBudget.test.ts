@@ -22,6 +22,7 @@ import {
   handoffBudget,
   historyCost,
   historyResponseItems,
+  latestNativeContextUsage,
   selectHistory,
   historicalMessage,
 } from "./ContextHandoffBudget.ts";
@@ -948,4 +949,76 @@ describe("pending handoff chronology", () => {
       );
     }),
   );
+});
+
+describe("latestNativeContextUsage", () => {
+  it("ignores rolled-back runs and returns the retained checkpoint measurement", () => {
+    const retainedModel = {
+      instanceId: ProviderInstanceId.make("claudeAgent"),
+      model: "claude-sonnet-4-6",
+    };
+    const rolledBackModel = {
+      instanceId: ProviderInstanceId.make("claudeAgent"),
+      model: "claude-opus-4-6",
+    };
+    const projection = {
+      runs: [
+        {
+          id: RunId.make("run:retained"),
+          status: "completed",
+          modelSelection: retainedModel,
+        },
+        {
+          id: RunId.make("run:rolled-back"),
+          status: "rolled_back",
+          modelSelection: rolledBackModel,
+        },
+      ],
+      attempts: [
+        {
+          id: "attempt:retained",
+          runId: RunId.make("run:retained"),
+          providerThreadId: providerThread.id,
+          nativeThreadId: providerThread.nativeThreadRef!.nativeId!,
+          rootNodeId: "node:retained",
+        },
+        {
+          id: "attempt:rolled-back",
+          runId: RunId.make("run:rolled-back"),
+          providerThreadId: providerThread.id,
+          nativeThreadId: providerThread.nativeThreadRef!.nativeId!,
+          rootNodeId: "node:rolled-back",
+        },
+      ],
+      providerTurns: [
+        {
+          providerThreadId: providerThread.id,
+          runAttemptId: "attempt:retained",
+          nodeId: "node:retained",
+          tokenUsage: {
+            usedTokens: 400,
+            maxTokens: 200_000,
+            updatedAt: "2026-09-17T00:01:00Z",
+          },
+        },
+        {
+          providerThreadId: providerThread.id,
+          runAttemptId: "attempt:rolled-back",
+          nodeId: "node:rolled-back",
+          tokenUsage: {
+            usedTokens: 1_500,
+            maxTokens: 200_000,
+            updatedAt: "2026-09-17T00:02:00Z",
+          },
+        },
+      ],
+    } as never;
+
+    const latest = latestNativeContextUsage(projection, providerThread);
+    assert.deepEqual(latest, {
+      usage: { usedTokens: 400, maxTokens: 200_000 },
+      modelSelection: retainedModel,
+      reportedAt: "2026-09-17T00:01:00Z",
+    });
+  });
 });

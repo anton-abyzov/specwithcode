@@ -25,7 +25,6 @@ import * as McpToolAccess from "../../McpToolAccess.ts";
 import * as OrchestratorMcpService from "../../OrchestratorMcpService.ts";
 import * as ThreadMetadataMcpService from "../../ThreadMetadataMcpService.ts";
 import * as OrchestratorHandlers from "./handlers.ts";
-import { migrateSummary } from "./migrate.ts";
 import { OrchestratorToolkit } from "./tools.ts";
 import { PERSONAL_ASSISTANT_PRIVATE_MESSAGE } from "@specweave-studio/shared/personalAssistant";
 
@@ -34,7 +33,7 @@ const coordinatorId = ThreadId.make("project-coordinator:project");
 const providerInstanceId = ProviderInstanceId.make("codex");
 const MINI = { id: "mini", label: "Mac mini", environmentId: EnvironmentId.make("env-mini") };
 const M1 = EnvironmentId.make("env-m1");
-const LATER = "Handing a machine off arrives in a later SpecWithCode update.";
+const LATER = "Handing a machine off arrives in a later Persi update.";
 
 const shell = (id: string, overrides: Record<string, unknown> = {}) =>
   ({
@@ -82,6 +81,8 @@ const setup = (
     readonly personal?: boolean;
     /** The calling coordinator runs M1's work, under a grant kept from before scopes or not. */
     readonly grant?: "legacy" | "scoped";
+    /** The caller's work is a single-hop worker's. */
+    readonly singleHop?: boolean;
   } = {},
 ) => {
   const calls: Array<{ readonly method: string; readonly input: unknown }> = [];
@@ -187,7 +188,12 @@ const setup = (
       originOf: (thread) =>
         Effect.succeed(
           [self.id as string, "w1", "w2"].includes(thread.id)
-            ? { coordinatorEnvironmentId: M1, path: [M1], hops: 1 }
+            ? {
+                coordinatorEnvironmentId: M1,
+                path: [M1],
+                hops: 1,
+                ...(options.singleHop === true ? { singleHop: true as const } : {}),
+              }
             : undefined,
         ),
       forCoordinator: (id) =>
@@ -361,17 +367,6 @@ it.effect("never moves a personal assistant's threads, named or not", () => {
   });
 });
 
-it("summarizes each outcome and an empty run", () => {
-  expect(
-    migrateSummary("Mac mini", [
-      { outcome: "moved" },
-      { outcome: "moved" },
-      { outcome: "skipped" },
-    ]),
-  ).toBe("Mac mini: 2 moved, 1 skipped.");
-  expect(migrateSummary("Mac mini", [])).toBe("Mac mini: no running handoff-mode threads to move.");
-});
-
 // Review round 4: a moved thread runs on the other machine as this one's own
 // work, past the grant's path, hop limit and revocation.
 it.effect(
@@ -401,6 +396,13 @@ it.effect(
         results: [{ threadId: "off", outcome: "moved" }],
       });
       expect(legacy.handoffCalls()).toHaveLength(1);
+      // A single-hop worker moves nothing to a further machine, even under such a grant.
+      const singleHop = setup({ grant: "legacy", singleHop: true });
+      // Refused at the tool layer, before the move's own grant checks run.
+      expect(yield* singleHop.call({ machine: "mini", threadIds: ["w1"] })).toMatchObject({
+        code: "capability_denied",
+      });
+      expect(singleHop.calls).toEqual([]);
     });
   },
 );

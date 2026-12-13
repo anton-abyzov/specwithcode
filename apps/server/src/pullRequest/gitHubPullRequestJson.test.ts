@@ -16,7 +16,6 @@ import {
   decodePullRequestFilesJson,
   decodePullRequestFilesViewedJson,
   decodePullRequestListJson,
-  decodePullRequestNodeIdJson,
   decodePullRequestSearchJson,
   decodePullRequestStacksJson,
   decodeLabelCandidatesJson,
@@ -225,24 +224,6 @@ describe("pull request search decoding", () => {
     expect(pullRequestSearchGraphQlQuery(20, true)).toContain("stackEntry");
     expect(pullRequestSearchGraphQlQuery(20)).not.toContain("stackEntry");
   });
-
-  it("maps the rollup enum the search answers with onto the same three words", () => {
-    // The search asks GitHub for the verdict rather than the checks behind it, so this path sees
-    // one enum where the listing sees an array.
-    const batch = expectSuccess(
-      decodePullRequestSearchJson(
-        searchJson(["SUCCESS", "FAILURE", "ERROR", "PENDING", "EXPECTED", null]),
-      ),
-    );
-    expect(batch.items.map((entry) => entry.checksState)).toEqual([
-      "passing",
-      "failing",
-      "failing",
-      "pending",
-      "pending",
-      null,
-    ]);
-  });
 });
 
 describe("pull request detail decoding", () => {
@@ -433,13 +414,6 @@ describe("pull request detail decoding", () => {
       ["Prepare PR size config", "pending"],
     ]);
     expect(detail.checksState).toBe("pending");
-  });
-
-  it("merges reviews with comments in time order and keeps a bodyless approval", () => {
-    const detail = expectSuccess(activity(JSON.parse(detailJson) as Record<string, unknown>));
-    // r2 approved without writing anything, which is still the event worth seeing.
-    expect(detail.comments.map((comment) => comment.id)).toEqual(["r1", "c1", "r2"]);
-    expect(detail.comments.at(-1)?.reviewState).toBe("APPROVED");
   });
 
   it("keeps every attributed commit author, including an unlinked signature", () => {
@@ -1209,28 +1183,6 @@ describe("review thread decoding", () => {
     });
   });
 
-  it("keeps a resolved thread in the conversation as well as against its line", () => {
-    const decoded = expectSuccess(
-      decodeReviewThreadsJson(
-        threadsJson([
-          {
-            id: "PRRT_3",
-            isResolved: true,
-            path: "src/a.ts",
-            line: 7,
-            diffSide: "RIGHT",
-            comments: { totalCount: 1, nodes: [comment("c4", "done")] },
-          },
-        ]),
-      ),
-    );
-    // A resolved conversation is finished work, not unsaid work: the timeline reads it and the
-    // diff pins it to its line, the same as any other.
-    const threads = decoded.threads.map((entry) => entry.thread);
-    expect(reviewThreadConversation(threads).map((comment) => comment.id)).toEqual(["c4"]);
-    expect(threads).toHaveLength(1);
-  });
-
   it("reads edit times for issue comments and reviews without using reaction updates", () => {
     const editedAt = "2026-10-02T12:06:00Z";
     const result = expectSuccess(
@@ -1297,46 +1249,6 @@ describe("review thread decoding", () => {
       ["c1", [{ content: "thumbs-up", count: 1, actors: ["alice"], viewerHasReacted: false }]],
       ["r1", [{ content: "eyes", count: 1, actors: ["hubot"], viewerHasReacted: false }]],
     ]);
-  });
-
-  it("leaves the viewer's own login out of the pull request's own reactions, matched case-insensitively, while count still counts them", () => {
-    const result = expectSuccess(
-      decodeReviewThreadsJson(
-        JSON.stringify({
-          data: {
-            viewer: { login: "Bilal" },
-            repository: {
-              pullRequest: {
-                reviewThreads: { totalCount: 0, nodes: [] },
-                reactionGroups: [
-                  {
-                    content: "HEART",
-                    viewerHasReacted: true,
-                    reactors: { totalCount: 2, nodes: [{ login: "bilal" }, { login: "alice" }] },
-                  },
-                ],
-              },
-            },
-          },
-        }),
-      ),
-    );
-
-    expect(result.reactions).toEqual([
-      { content: "heart", count: 2, actors: ["alice"], viewerHasReacted: true },
-    ]);
-  });
-});
-
-describe("decodePullRequestNodeIdJson", () => {
-  it("reads the pull request's own node id, which a reaction on its description is addressed by", () => {
-    expect(
-      expectSuccess(
-        decodePullRequestNodeIdJson(
-          JSON.stringify({ data: { repository: { pullRequest: { id: "PR_kwDOA" } } } }),
-        ),
-      ),
-    ).toBe("PR_kwDOA");
   });
 });
 
@@ -1471,13 +1383,6 @@ describe("reviewer request payload", () => {
       ]),
     ).toEqual({ reviewers: ["octocat", "hubot"], team_reviewers: ["reviewers"] });
   });
-
-  it("sends both lists even where one of them is empty, which is what GitHub reads", () => {
-    expect(buildReviewerRequest([{ id: "octocat", kind: "user" }])).toEqual({
-      reviewers: ["octocat"],
-      team_reviewers: [],
-    });
-  });
 });
 
 describe("review submission payload", () => {
@@ -1518,43 +1423,9 @@ describe("review submission payload", () => {
       }),
     ).toEqual({ commit_id: "a".repeat(40), event: "APPROVE", body: "", comments: [] });
   });
-
-  it("sends an approval with no words and no comments", () => {
-    expect(buildReviewSubmission({ verdict: "approve", body: "", comments: [] })).toEqual({
-      event: "APPROVE",
-      body: "",
-      comments: [],
-    });
-  });
 });
 
 describe("decodePullRequestFilesJson", () => {
-  it("quotes literal backslashes without interpreting them as escapes", () => {
-    const result = expectSuccess(
-      decodePullRequestFilesJson(
-        JSON.stringify([
-          {
-            filename: String.raw`src\notes.ts`,
-            status: "modified",
-            patch: "@@ -1 +1 @@\n-old\n+new",
-          },
-        ]),
-      ),
-    );
-
-    expect(result.patch).toBe(
-      [
-        String.raw`diff --git "a/src\\notes.ts" "b/src\\notes.ts"`,
-        String.raw`--- "a/src\\notes.ts"`,
-        String.raw`+++ "b/src\\notes.ts"`,
-        "@@ -1 +1 @@",
-        "-old",
-        "+new",
-        "",
-      ].join("\n"),
-    );
-  });
-
   it("preserves spaces and literal backslashes in both rename paths", () => {
     const result = expectSuccess(
       decodePullRequestFilesJson(

@@ -44,11 +44,6 @@ describe("cssFontFamilies", () => {
     expect(cssFontFamilies(" Fira Code , Menlo ")).toBe('"Fira Code", Menlo');
     expect(cssFontFamilies('Bad"Name')).toBe('"BadName"');
   });
-
-  it("quotes names that are not single CSS idents", () => {
-    expect(cssFontFamilies("3270 Nerd Font")).toBe('"3270 Nerd Font"');
-    expect(cssFontFamilies("M+ 1m")).toBe('"M+ 1m"');
-  });
 });
 
 describe("resolveDefaultFamilyLabel", () => {

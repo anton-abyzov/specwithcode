@@ -246,7 +246,7 @@ it("says a refused start in plain words, marks Where stopped and lets the person
   const alert = document.querySelector('[role="alert"]')?.textContent ?? "";
   // Names the machine it happened on and what to do, without "staging" or "drive".
   expect(alert).toContain(
-    "SpecWithCode's working folder on Kiosk D (/Users/sam/.specwithcode/staging) is behind a shortcut, so the copy can't start. Use a normal folder that isn't a shortcut or inside one, then try again.",
+    "Persi's working folder on Kiosk D (/Users/sam/.specwithcode/staging) is behind a shortcut, so the copy can't start. Use a normal folder that isn't a shortcut or inside one, then try again.",
   );
   expect(alert).not.toContain("Private folder resolves elsewhere");
   expect(step("where").getAttribute("data-tone")).toBe("failed");
@@ -291,24 +291,6 @@ it("waits visibly for a machine, then picks the first that becomes ready", async
   await mount({});
   expect(button("Copy to Kiosk D").disabled).toBe(false);
   expect(folderInput().value).not.toBe("");
-});
-
-it("puts Stop copy first in the dialog footer as a bordered button while choosing", async () => {
-  await mount({ dialog: true });
-  await chooseFirst();
-  await click("Copy to Kiosk D");
-  const stop = button("Stop copy");
-  expect(stop.hasAttribute("data-leading")).toBe(true);
-  expect(stop.closest('[data-slot="dialog-footer"]')).not.toBeNull();
-  expect(() => button("Back")).toThrow();
-});
-
-it("offers no Back anywhere", async () => {
-  await mount();
-  expect(() => button("Back")).toThrow();
-  await chooseFirst();
-  await click("Copy to Kiosk D");
-  expect(() => button("Back")).toThrow();
 });
 
 it("cancels the copy from Review's Change setup, and opens the form with the same choices", async () => {

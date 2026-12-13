@@ -122,23 +122,39 @@ it.effect.each(["sqlite", "memory"] as const)(
       }
       assert.deepEqual(yield* store.getRunMessage(threadId, runId), message);
       assert.isTrue(yield* store.canStartQueuedRun(threadId));
+      assert.equal(yield* store.countActiveOrRunnableThreads(), 1);
+      // A newer cancelled queued run must not hide an older runnable queued run.
+      const cancelledNewer = {
+        ...run,
+        id: RunId.make("cancelled-newer"),
+        ordinal: 2,
+        status: "cancelled" as const,
+      };
+      yield* putRun(cancelledNewer);
+      assert.isTrue(yield* store.canStartQueuedRun(threadId));
+      assert.equal(yield* store.countActiveOrRunnableThreads(), 1);
       yield* putRun({ ...run, queueHeld: true });
       assert.isFalse(yield* store.canStartQueuedRun(threadId));
+      assert.equal(yield* store.countActiveOrRunnableThreads(), 0);
       yield* putRun(run);
-      const blocker = { ...run, id: RunId.make("blocker"), ordinal: 2 };
+      const blocker = { ...run, id: RunId.make("blocker"), ordinal: 3 };
       for (const status of ["preparing", "starting", "running", "waiting"] as const) {
         yield* putRun({ ...blocker, status });
         assert.isFalse(yield* store.canStartQueuedRun(threadId));
+        assert.equal(yield* store.countActiveOrRunnableThreads(), status === "waiting" ? 0 : 1);
       }
       yield* putRun({ ...blocker, status: "completed" });
       assert.isTrue(yield* store.canStartQueuedRun(threadId));
+      assert.equal(yield* store.countActiveOrRunnableThreads(), 1);
       for (const barrier of ["archivedAt", "deletedAt"] as const) {
         yield* putThread({ ...thread, [barrier]: now });
         assert.isFalse(yield* store.canStartQueuedRun(threadId));
+        assert.equal(yield* store.countActiveOrRunnableThreads(), 0);
       }
       yield* putThread(thread);
       yield* putRun({ ...run, status: "completed" });
       assert.isFalse(yield* store.canStartQueuedRun(threadId));
+      assert.equal(yield* store.countActiveOrRunnableThreads(), 0);
       const otherId = ThreadId.make("thread:other");
       yield* putThread({ ...thread, id: otherId });
       assert.isUndefined(yield* store.getRunMessage(otherId, runId));

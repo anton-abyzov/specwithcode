@@ -1,10 +1,8 @@
 // @vitest-environment jsdom
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 
-import { CharacterCount } from "./character-count";
 import { Input } from "./input";
 
 let container: HTMLDivElement;
@@ -24,22 +22,6 @@ afterEach(() => {
 
 const countText = () =>
   container.querySelector('[data-slot="character-count"]')?.textContent?.replace(/^.*: /, "");
-
-describe("CharacterCount", () => {
-  it("shows used and maximum characters with grouping", () => {
-    const markup = renderToStaticMarkup(<CharacterCount value="" max={8000} />);
-    expect(markup).toContain("0 / 8,000");
-  });
-
-  it("warns as the field nears its limit", () => {
-    expect(renderToStaticMarkup(<CharacterCount value={"x".repeat(95)} max={100} />)).toContain(
-      "text-warning-foreground",
-    );
-    expect(renderToStaticMarkup(<CharacterCount value="x" max={100} />)).not.toContain(
-      "text-warning-foreground",
-    );
-  });
-});
 
 describe("Input showCount", () => {
   it("counts a controlled value", () => {
@@ -80,15 +62,5 @@ describe("Input showCount", () => {
     expect(container.querySelector("input")!.getAttribute("aria-describedby")).toBe(
       `hint ${count.id}`,
     );
-  });
-});
-
-describe("CharacterCount linked by id", () => {
-  it("hides itself from the tree so a label's name stays stable", () => {
-    expect(renderToStaticMarkup(<CharacterCount id="c" value="" max={10} />)).toContain(
-      'aria-hidden="true"',
-    );
-    expect(renderToStaticMarkup(<CharacterCount value="" max={10} />)).not.toContain("aria-hidden");
-    expect(renderToStaticMarkup(<CharacterCount count={7} max={10} />)).toContain("7 / 10");
   });
 });

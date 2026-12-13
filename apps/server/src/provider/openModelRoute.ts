@@ -75,11 +75,11 @@ export function openModelRouteOf(
     preset,
     baseUrl: rowValue(environment, "ANTHROPIC_BASE_URL") ?? preset.baseUrl,
     billing: openModelRouteBilling(preset, environment),
-    modelIds: openModelPresetModelIds(
-      preset,
+    modelIds: openModelPresetModelIds(preset, [
       rowValue(environment, "ANTHROPIC_DEFAULT_OPUS_MODEL") ??
-        rowValue(environment, "ANTHROPIC_DEFAULT_SONNET_MODEL"),
-    ),
+        rowValue(environment, "ANTHROPIC_DEFAULT_SONNET_MODEL") ??
+        "",
+    ]),
   };
 }
 
@@ -172,16 +172,23 @@ export function stampOpenModelSnapshot(
   const ids = [...new Set([...route.modelIds, ...(discovered ?? [])])].filter(
     (id) => !customSlugs.has(id),
   );
+  // The route's first id is the model the person chose as default, even when
+  // it is also one of their custom models.
+  const defaultSlug = route.modelIds[0] ?? ids[0];
   const models: ReadonlyArray<ServerProviderModel> = [
-    ...ids.map((slug, index) => ({
+    ...ids.map((slug) => ({
       slug,
       name: slug,
       isCustom: false,
-      ...(index === 0 ? { isDefault: true } : {}),
+      ...(slug === defaultSlug ? { isDefault: true } : {}),
       capabilities: createModelCapabilities({ optionDescriptors: [] }),
       billing: route.billing,
     })),
-    ...custom.map((model) => ({ ...model, billing: route.billing })),
+    ...custom.map((model) => ({
+      ...model,
+      ...(model.slug === defaultSlug ? { isDefault: true } : {}),
+      billing: route.billing,
+    })),
   ];
   const { usageLimits: _usageLimits, ...rest } = snapshot;
   const { apiKeyBilling: _apiKeyBilling, ...auth } = snapshot.auth;

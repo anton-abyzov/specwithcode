@@ -5,6 +5,7 @@ import com.specwithcode.wire.ProjectedTurnItem
 import com.specwithcode.wire.Run
 import com.specwithcode.wire.RunStatus
 import com.specwithcode.wire.ThreadProjection
+import com.specwithcode.wire.ThreadHistoryPage
 import com.specwithcode.wire.ThreadSnapshot
 import com.specwithcode.wire.ThreadStreamItem
 import com.specwithcode.wire.TurnItem
@@ -65,6 +66,7 @@ object ThreadReducer {
             is DomainEvent.Payload.TurnItemPayload -> {
                 val item = payload.item
                 if (partialTimeline && projection.turnItems.none { it.id == item.id } &&
+                    !isOpenRequestCard(projection, item) &&
                     shouldDropMissingPartialItem(projection, item, latestLocalTurnOrdinal)
                 ) {
                     return projection
@@ -113,6 +115,24 @@ object ThreadReducer {
 
     internal fun oldestLocalOrdinal(rows: List<ProjectedTurnItem>): Int? =
         rows.filter { it.visibility == TurnItemVisibility.Local }.minOfOrNull { it.item.ordinal }
+
+    /**
+     * A question or approval card that still waits on the person: its request says so, and a card
+     * that arrives before its request is judged by its own status. Such a card can be recorded on
+     * an earlier turn than the newest one (a card an update closed is asked again on the turn that
+     * asked), so a partial timeline must not take it for history outside its window.
+     */
+    internal fun isOpenRequestCard(projection: ThreadProjection, item: TurnItem): Boolean {
+        val requestId = when (val content = item.content) {
+            is TurnItem.Content.UserInputRequestContent -> content.value.requestId
+            is TurnItem.Content.ApprovalRequestContent -> content.value.requestId
+            else -> return false
+        }
+        val request = projection.runtimeRequests.firstOrNull { it.id == requestId }
+        return if (request != null) request.status.rawValue == "pending" else item.status.rawValue in OPEN_CARD_STATUSES
+    }
+
+    private val OPEN_CARD_STATUSES = setOf("idle", "pending", "running", "waiting")
 
     internal fun shouldDropMissingPartialItem(projection: ThreadProjection, item: TurnItem, latestLocalTurnOrdinal: Int?): Boolean {
         if (projection.visibleTurnItems.any { it.sourceItemId == item.id }) return false
@@ -209,7 +229,8 @@ class ThreadState {
      * is the thread as it is now, so it counts as synchronized at once.
      */
     fun seed(snapshot: ThreadSnapshot) {
-        projection = snapshot.projection
+        val (windowed, turnStartKey) = ThreadHistory.withWindowTurnStart(snapshot.projection, snapshot.windowTurnStart)
+        projection = windowed
         sequence = snapshot.snapshotSequence
         cursorValid = true
         isSynchronized = true
@@ -217,6 +238,61 @@ class ThreadState {
         // threads.ts); a complete window applies every item.
         partialTimeline = snapshot.hasMoreHistory == true || snapshot.historyCursor != null
         latestLocalTurnOrdinal = snapshot.latestLocalTurnOrdinal
+        // A new snapshot replaces any older pages, so its cursor starts over with it, and a page
+        // asked for before it is dropped even when the machine hands back the same cursor.
+        historyGeneration += 1
+        history = ThreadHistoryMeta(
+            historyCursor = snapshot.historyCursor,
+            hasMoreHistory = snapshot.hasMoreHistory == true && snapshot.historyCursor != null,
+            windowTurnStartKey = turnStartKey,
+        )
+    }
+
+    /** Older history paged from the machine: its cursor, and whether a page is on its way. */
+    var history: ThreadHistoryMeta = ThreadHistoryMeta.EMPTY
+        private set
+
+    /** Bumped by every snapshot, so a page asked for before it never lands on it. */
+    private var historyGeneration = 0
+
+    /**
+     * Marks a page request for [cursor]. Null when no page is due or one is already on its way;
+     * otherwise the request to hand back with its result.
+     */
+    fun beginHistoryPage(cursor: String): HistoryRequest? {
+        if (projection == null || history.loading || history.historyCursor != cursor) return null
+        history = history.copy(loading = true, error = null)
+        return HistoryRequest(cursor, historyGeneration)
+    }
+
+    private fun isCurrent(request: HistoryRequest): Boolean =
+        request.generation == historyGeneration && history.loading && history.historyCursor == request.cursor
+
+    /**
+     * Merges an older page asked for with [request]. A page a newer snapshot replaced meanwhile is
+     * dropped. The event sequence never moves: pages are older history.
+     */
+    fun applyHistoryPage(request: HistoryRequest, page: ThreadHistoryPage): Boolean {
+        if (!isCurrent(request)) return false
+        val current = projection ?: run {
+            history = ThreadHistoryMeta.EMPTY
+            return false
+        }
+        projection = ThreadHistory.mergeOlderMessages(
+            ThreadHistory.mergeOlder(current, page.items, history.windowTurnStartKey),
+            page.messages,
+        )
+        history = ThreadHistory.afterPage(history, page)
+        // Every older row is held now, so live events apply in full again.
+        if (!history.hasMoreHistory) partialTimeline = false
+        return true
+    }
+
+    /** [request] failed; kept only while it is still the one on its way. */
+    fun failHistoryPage(request: HistoryRequest, message: String): Boolean {
+        if (!isCurrent(request)) return false
+        history = history.copy(loading = false, error = message)
+        return true
     }
 
     private fun applyEvent(eventSequence: Int, event: DomainEvent): Boolean {

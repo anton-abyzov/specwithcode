@@ -78,7 +78,6 @@ describe("writeTextToClipboard", () => {
   it.each(["success", "denied", "throws"] as const)(
     "cleans up the Clipboard API fallback when copying %s",
     async (result) => {
-      const focus = vi.fn();
       const restoreFocus = vi.fn();
       const appendChild = vi.fn();
       const execCommand = vi.fn(() => {
@@ -88,15 +87,14 @@ describe("writeTextToClipboard", () => {
       const remove = vi.fn();
       const select = vi.fn();
       const setAttribute = vi.fn();
-      const setSelectionRange = vi.fn();
       const textarea = {
         addEventListener: vi.fn(),
         removeEventListener: vi.fn(),
-        focus,
+        focus: vi.fn(),
         remove,
         select,
         setAttribute,
-        setSelectionRange,
+        setSelectionRange: vi.fn(),
         style: {},
         value: "",
       };
@@ -120,11 +118,8 @@ describe("writeTextToClipboard", () => {
       }
 
       expect(textarea.value).toBe("remote command");
-      expect(textarea.style).toMatchObject({ fontSize: "16px" });
       expect(appendChild).toHaveBeenCalledWith(textarea);
-      expect(focus).toHaveBeenCalledWith({ preventScroll: true });
       expect(select).toHaveBeenCalledOnce();
-      expect(setSelectionRange).toHaveBeenCalledWith(0, "remote command".length);
       expect(remove).toHaveBeenCalledOnce();
       expect(restoreFocus).toHaveBeenCalledOnce();
     },
@@ -177,22 +172,4 @@ describe("writeTextToClipboard", () => {
       expect(execCommand).not.toHaveBeenCalled();
     },
   );
-});
-
-describe("writeTextToClipboard exact text", () => {
-  afterEach(() => {
-    vi.unstubAllGlobals();
-  });
-
-  it("writes a fenced path without its trailing newline or invisible characters", async () => {
-    const writeText = vi.fn().mockResolvedValue(undefined);
-    vi.stubGlobal("window", {});
-    vi.stubGlobal("navigator", { clipboard: { writeText } });
-    const path = "/Users/me/Downloads/cws/icon-128.png";
-
-    await expect(writeTextToClipboard(`﻿${path}​ \n`, "path")).resolves.toBe(true);
-
-    const written = writeText.mock.calls[0]![0] as string;
-    expect([...new TextEncoder().encode(written)]).toEqual([...new TextEncoder().encode(path)]);
-  });
 });

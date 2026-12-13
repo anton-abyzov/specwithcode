@@ -10,6 +10,7 @@ import {
   type OrchestratorMcpDelegation,
   type OrchestrationV2ThreadShell,
   type Project,
+  projectAssistantAccess,
   type ProjectId,
   type ProviderInstanceId,
   type StandbyRearmReason,
@@ -312,8 +313,12 @@ export const assertThreadWritable = Effect.fn("mcp.assertThreadWritable")(functi
   const linked = (settings?.logicalProject?.members.length ?? 0) >= 2;
   // A legacy grant (the owner's own machines, from before grants) keeps
   // steering this machine's threads outside linked projects, as it always did.
-  if (work.grant.legacy === true && !linked) return;
+  // Work that must stay on this machine steers only threads held to the same limit: any
+  // other thread it wrote to would carry its task on without it.
+  const singleHop = work.origin?.singleHop === true;
+  if (!singleHop && work.grant.legacy === true && !linked) return;
   if (
+    !singleHop &&
     linked &&
     settings?.coordinatorBinding !== undefined &&
     settings.coordinatorBinding.state !== "active"
@@ -325,7 +330,16 @@ export const assertThreadWritable = Effect.fn("mcp.assertThreadWritable")(functi
         Effect.flatMap((grants) => grants.originOf(thread)),
         Effect.mapError(storageFailure),
       );
-  if (owner?.coordinatorEnvironmentId === work.grant.coordinatorEnvironmentId) return;
+  if (
+    owner?.coordinatorEnvironmentId === work.grant.coordinatorEnvironmentId &&
+    (!singleHop || owner.singleHop === true)
+  )
+    return;
+  if (singleHop)
+    return yield* new OrchestratorMcpFailure({
+      code: "outside_grant_scope",
+      message: `This worker stays on ${hereOf(work)} and steers only the threads it started here, so it may read this thread but not send to, interrupt or change it.`,
+    });
   return yield* new OrchestratorMcpFailure({
     code: "outside_grant_scope",
     message: linked
@@ -477,6 +491,12 @@ export const refuseGrantRoutineChange = Effect.fn("mcp.refuseGrantRoutineChange"
   projectId: ProjectId | undefined,
 ) {
   const work = yield* workGrantOf(context);
+  // A routine records no single-hop limit, so its runs would not be held to this machine.
+  if (work?.origin?.singleHop === true)
+    return yield* new OrchestratorMcpFailure({
+      code: "outside_grant_scope",
+      message: `This worker stays on ${hereOf(work)}, so it cannot create, change, delete or run scheduled routines here.`,
+    });
   if (work === undefined || work.grant.legacy === true) return undefined;
   yield* refuseRevoked(work);
   if (!work.grant.routines)
@@ -658,3 +678,45 @@ const registerStandby = Effect.fn("mcp.claimCoordinatorEpoch.standby")(function*
       Effect.map((answer): ClaimStandbyAnswer => answer),
     );
 });
+
+type ListedProject = Pick<Project, "id" | "deletedAt" | "workspaceSettings"> &
+  Parameters<typeof projectInGrant>[2];
+
+/**
+ * The projects a caller may list and read: what `studio_project_list` shows
+ * and what `studio_thread_search` searches when asked for every project.
+ *
+ * - A personal assistant project is seen only by its own threads.
+ * - A personal assistant's threads see only the projects switched on for it
+ *   ("Persi can read and send work here", 1687; `assistantMayReach`).
+ * - Another machine's work sees only the projects its grant covers.
+ */
+export function callerListedProjects<P extends ListedProject>(
+  projects: ReadonlyArray<P>,
+  ownProjectId: ProjectId | undefined,
+  work: WorkGrantContext | undefined,
+): P[] {
+  const assistantCaller = projects.some(
+    (project) => project.id === ownProjectId && isPersonalAssistantProject(project),
+  );
+  return projects.filter(
+    (project) =>
+      project.deletedAt === null &&
+      (!isPersonalAssistantProject(project) || project.id === ownProjectId) &&
+      (!assistantCaller ||
+        project.id === ownProjectId ||
+        projectAssistantAccess(project.workspaceSettings)) &&
+      (work === undefined ||
+        projectInGrant(work.grant.projects, work.grant.coordinatorEnvironmentId, project)),
+  );
+}
+
+/** `callerListedProjects` for reads: a revoked grant reads nothing. */
+export function callerReadableProjectIds(
+  projects: ReadonlyArray<ListedProject>,
+  ownProjectId: ProjectId | undefined,
+  work: WorkGrantContext | undefined,
+): ProjectId[] {
+  if (work?.grant.revoked === true) return [];
+  return callerListedProjects(projects, ownProjectId, work).map((project) => project.id);
+}

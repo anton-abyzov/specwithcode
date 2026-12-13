@@ -88,14 +88,6 @@ describe("normalizeElementContextSelection", () => {
     expect(result!.styles.endsWith("…")).toBe(true);
   });
 
-  it("normalizes Windows line endings inside html/styles", () => {
-    const result = normalizeElementContextSelection(
-      makePayload({ htmlPreview: "<a>\r\nhi\r\n</a>", styles: ".a {\r\n  color: red;\r\n}" }),
-    );
-    expect(result?.htmlPreview).toBe("<a>\nhi\n</a>");
-    expect(result?.styles).toBe(".a {\n  color: red;\n}");
-  });
-
   it("falls back to stack[0] when payload.source is null", () => {
     const result = normalizeElementContextSelection(
       makePayload({

@@ -324,7 +324,7 @@ export const make = Effect.gen(function* () {
 
   const repositoryRoot = (project: Project, repositoryPath: string) =>
     Effect.tryPromise({
-      try: () => resolveRepositoryPath(project.workspaceRoot, repositoryPath),
+      try: () => resolveRepositoryPath(project.workspaceRoot!, repositoryPath),
       catch: (cause) => fromBundleError(label, cause),
     });
 

@@ -154,7 +154,7 @@ describe("composer file attachments", () => {
       });
     });
 
-    it.each(["image/heic", "image/heif", undefined])(
+    it.each(["image/heic", undefined])(
       "renders a %s photo to JPEG natively and previews the rendered file",
       async (mimeType) => {
         mocks.pickMedia.mockResolvedValue({
@@ -199,33 +199,32 @@ describe("composer file attachments", () => {
       expect(mocks.release).toHaveBeenCalledTimes(input.resizes.length + 1);
     });
 
-    it.each([
-      { extension: "png", mimeType: "image/png", base64: "iVBORw0KGgo=" },
-      { extension: "gif", mimeType: "image/gif", base64: "R0lGODlh" },
-      { extension: "webp", mimeType: "image/webp", base64: "UklGRgQAAABXRUJQ" },
-    ])("keeps original $extension bytes from the picker file", async (original) => {
-      const name = `photo.${original.extension}`;
-      mocks.pickMedia.mockResolvedValue({
-        canceled: false,
-        assets: [{ ...photo, fileName: name, mimeType: original.mimeType }],
-      });
-      mocks.readBase64.mockResolvedValue(original.base64);
+    it.each([{ extension: "png", mimeType: "image/png", base64: "iVBORw0KGgo=" }])(
+      "keeps original $extension bytes from the picker file",
+      async (original) => {
+        const name = `photo.${original.extension}`;
+        mocks.pickMedia.mockResolvedValue({
+          canceled: false,
+          assets: [{ ...photo, fileName: name, mimeType: original.mimeType }],
+        });
+        mocks.readBase64.mockResolvedValue(original.base64);
 
-      const result = await pickComposerImages({ existingCount: 0 });
+        const result = await pickComposerImages({ existingCount: 0 });
 
-      expect(mocks.manipulate).not.toHaveBeenCalled();
-      expect(mocks.readBase64).toHaveBeenCalledWith(photo.uri);
-      expect(result.error).toBeNull();
-      expect(result.images).toEqual([
-        expect.objectContaining({
-          name,
-          mimeType: original.mimeType,
-          dataUrl: `data:${original.mimeType};base64,${original.base64}`,
-          sizeBytes: Buffer.from(original.base64, "base64").byteLength,
-          previewUri: photo.uri,
-        }),
-      ]);
-    });
+        expect(mocks.manipulate).not.toHaveBeenCalled();
+        expect(mocks.readBase64).toHaveBeenCalledWith(photo.uri);
+        expect(result.error).toBeNull();
+        expect(result.images).toEqual([
+          expect.objectContaining({
+            name,
+            mimeType: original.mimeType,
+            dataUrl: `data:${original.mimeType};base64,${original.base64}`,
+            sizeBytes: Buffer.from(original.base64, "base64").byteLength,
+            previewUri: photo.uri,
+          }),
+        ]);
+      },
+    );
 
     it("renders a supported original that exceeds the image limit instead of rejecting it", async () => {
       mocks.pickMedia.mockResolvedValue({

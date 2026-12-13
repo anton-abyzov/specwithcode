@@ -17,6 +17,16 @@ public protocol WebSocketConnection: AnyObject, Sendable {
 /// throws `TransportError.upgradeFailed`, a network failure `.unreachable` or `.timedOut`.
 public protocol WebSocketConnector: Sendable {
   func connect(to url: URL) async throws -> any WebSocketConnection
+  /// The upgrade with extra headers, e.g. a voice login's DPoP `Authorization`
+  /// and proof, which gets no ticket (1690).
+  func connect(to url: URL, headers: [String: String]) async throws -> any WebSocketConnection
+}
+
+public extension WebSocketConnector {
+  func connect(to url: URL, headers: [String: String]) async throws -> any WebSocketConnection {
+    guard headers.isEmpty else { throw TransportError.invalidResponse("This connector cannot send upgrade headers") }
+    return try await connect(to: url)
+  }
 }
 
 public struct URLSessionWebSocketConnector: WebSocketConnector {
@@ -32,7 +42,11 @@ public struct URLSessionWebSocketConnector: WebSocketConnector {
   }
 
   public func connect(to url: URL) async throws -> any WebSocketConnection {
-    let connection = URLSessionWebSocketConnection(url: url, maximumMessageSize: maximumMessageSize, openTimeout: openTimeout)
+    try await connect(to: url, headers: [:])
+  }
+
+  public func connect(to url: URL, headers: [String: String]) async throws -> any WebSocketConnection {
+    let connection = URLSessionWebSocketConnection(url: url, headers: headers, maximumMessageSize: maximumMessageSize, openTimeout: openTimeout)
     do {
       try await connection.open()
     } catch {
@@ -44,15 +58,16 @@ public struct URLSessionWebSocketConnector: WebSocketConnector {
   }
 }
 
-/// `URLSessionWebSocketTask` with no subprotocol, no cookies and no auth header:
-/// the ticket in the URL is the only credential.
+/// `URLSessionWebSocketTask` with no subprotocol and no cookies. The ticket in
+/// the URL is the credential, except for a voice login, which sends its DPoP
+/// token and proof as headers.
 public final class URLSessionWebSocketConnection: WebSocketConnection {
   private let session: URLSession
   private let task: URLSessionWebSocketTask
   private let delegate: Delegate
   private let openTimeout: Duration
 
-  public init(url: URL, maximumMessageSize: Int = URLSessionWebSocketConnector.defaultMaximumMessageSize, openTimeout: Duration = .seconds(15)) {
+  public init(url: URL, headers: [String: String] = [:], maximumMessageSize: Int = URLSessionWebSocketConnector.defaultMaximumMessageSize, openTimeout: Duration = .seconds(15)) {
     let config = URLSessionConfiguration.ephemeral
     config.httpCookieAcceptPolicy = .never
     config.httpShouldSetCookies = false
@@ -64,6 +79,7 @@ public final class URLSessionWebSocketConnection: WebSocketConnection {
     var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: openTimeout.timeInterval)
     request.httpShouldHandleCookies = false
     request.setPhoneUserAgent()
+    for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
     self.task = session.webSocketTask(with: request)
     self.task.maximumMessageSize = maximumMessageSize
     self.openTimeout = openTimeout

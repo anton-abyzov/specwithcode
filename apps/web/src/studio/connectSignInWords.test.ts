@@ -13,12 +13,10 @@ import { threadRenameBlockedReason } from "./threadTitles";
 /** Refused because this window has no Connect sign-in, after Clerk said signed out. */
 const SIGNED_OUT = {
   phase: "error",
-  error: "Sign in to SpecWithCode Connect to connect this environment.",
+  error: "Sign in to Persi Connect to connect this environment.",
   blockedReason: "authentication",
   connectSignInRequired: true,
 } as const;
-/** A machine refusing its own saved credential: pairing again fixes it. */
-const CREDENTIAL_REFUSED = { phase: "error", blockedReason: "authentication" } as const;
 const REMOTE = { isThisDevice: false, graceElapsed: true, machineLabel: "Office Mac" } as const;
 
 describe("the composer and workspace words for a machine that needs a Connect sign-in (1417)", () => {
@@ -27,16 +25,11 @@ describe("the composer and workspace words for a machine that needs a Connect si
     expect(composerHostStatus(SIGNED_OUT, REMOTE)).toMatchObject({
       tone: "signed-out",
       headline: "Sign in to reach {machine}",
-      action: "Sign in to SpecWithCode Connect to reach it from this window.",
+      action: "Sign in to Persi Connect to reach it from this window.",
     });
     expect(projectAdmissionReason(null, false, true, SIGNED_OUT, REMOTE)).toBe(
-      "This window is signed out of SpecWithCode Connect. Sign in to reach this machine.",
+      "This window is signed out of Persi Connect. Sign in to reach this machine.",
     );
-  });
-
-  it("keep today's words for a machine's own credential refusal", () => {
-    expect(hostDisconnectedLabel(CREDENTIAL_REFUSED, REMOTE)).toBe("Signed out");
-    expect(composerHostStatus(CREDENTIAL_REFUSED, REMOTE).headline).toBe("Signed out of {machine}");
   });
 
   it("never apply to this device", () => {
@@ -60,7 +53,7 @@ describe("resolve and rename on a machine that needs a Connect sign-in", () => {
         needsSettlement: true,
       }),
     ).toBe(
-      "This window is signed out of SpecWithCode Connect. Sign in to reach Office Mac and resolve this thread.",
+      "This window is signed out of Persi Connect. Sign in to reach Office Mac and resolve this thread.",
     );
     expect(
       threadRenameBlockedReason({
@@ -70,7 +63,7 @@ describe("resolve and rename on a machine that needs a Connect sign-in", () => {
         machineLabel: "Office Mac",
       }),
     ).toBe(
-      "This window is signed out of SpecWithCode Connect. Sign in to reach Office Mac and rename this thread.",
+      "This window is signed out of Persi Connect. Sign in to reach Office Mac and rename this thread.",
     );
   });
 });

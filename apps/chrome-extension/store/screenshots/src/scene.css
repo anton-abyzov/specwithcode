@@ -16,7 +16,7 @@ body {
     system-ui,
     sans-serif;
   color: #1b1f3b;
-  background: radial-gradient(1200px 700px at 85% 10%, #e7eaff 0%, #f6f7ff 45%, #ffffff 100%);
+  background: radial-gradient(1200px 700px at 85% 10%, #efe9ff 0%, #f9f7ff 45%, #ffffff 100%);
 }
 .scene {
   position: relative;
@@ -35,7 +35,7 @@ body {
   align-items: center;
   gap: 12px;
   font-weight: 600;
-  color: #5b6cff;
+  color: #6d4fb5;
   font-size: 17px;
   margin-bottom: 26px;
 }
@@ -52,7 +52,7 @@ h1 {
 }
 h1 em {
   font-style: normal;
-  color: #5b6cff;
+  color: #6d4fb5;
 }
 .lede {
   font-size: 19px;
@@ -80,8 +80,8 @@ ul.points li::before {
   width: 18px;
   height: 18px;
   border-radius: 50%;
-  background: #5b6cff;
-  box-shadow: inset 0 0 0 5px #dfe3ff;
+  background: #6d4fb5;
+  box-shadow: inset 0 0 0 5px #e9e2fb;
 }
 ol.steps {
   list-style: none;
@@ -106,7 +106,7 @@ ol.steps li::before {
   width: 30px;
   height: 30px;
   border-radius: 50%;
-  background: #5b6cff;
+  background: #6d4fb5;
   color: #fff;
   font-weight: 700;
   display: grid;

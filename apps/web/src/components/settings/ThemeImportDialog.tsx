@@ -528,7 +528,7 @@ export function ThemeImportDialog({
                   <div className="min-w-0">
                     <p className="text-sm font-medium">{tx("Theme file")}</p>
                     <p className="truncate text-xs text-muted-foreground">
-                      {fileName ?? tx("Drop SpecWithCode or VS Code .json files")}
+                      {fileName ?? tx("Drop Persi or VS Code .json files")}
                     </p>
                   </div>
                   {chooseButton()}

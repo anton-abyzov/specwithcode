@@ -1,0 +1,7 @@
+{
+  "name": "increment-progress",
+  "version": "1.0.0",
+  "description": "A progress bar per open SpecWeave increment: tasks done, criteria met and the last verify",
+  "main": "./register.js",
+  "permissions": ["specweave:read"]
+}

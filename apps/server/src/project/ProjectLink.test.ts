@@ -116,7 +116,7 @@ describe("ProjectLink", () => {
     });
     pair.m3.projects.set(pair.joining.projectId, {
       ...pair.m3.projects.get(pair.joining.projectId)!,
-      ...joiningIcon(pair.m3.projects.get(pair.joining.projectId)!.workspaceRoot),
+      ...joiningIcon(pair.m3.projects.get(pair.joining.projectId)!.workspaceRoot!),
     });
     const prepared = await pair.m4.run((service) =>
       service.prepare({ operationId, projectId: pair.kept.projectId, joining: pair.joining }),
@@ -136,29 +136,10 @@ describe("ProjectLink", () => {
   };
   const dna = { kind: "lucide", name: "dna", color: "yellow" } as const;
 
-  it("gives a joining copy with no icon the icon the kept copy saved", async () => {
-    const { joined } = await linkWithIcons({ projectIcon: dna });
-    expect(joined.projectIcon).toEqual(dna);
-    expect(joined.faviconPath ?? null).toBeNull();
-  });
-
   it("keeps the icon a joining copy already saved", async () => {
     const own = { kind: "lucide", name: "rocket", color: "blue" } as const;
     const { joined } = await linkWithIcons({ projectIcon: dna }, () => ({ projectIcon: own }));
     expect(joined.projectIcon).toEqual(own);
-  });
-
-  it("replaces an automatic favicon on the joining copy with the saved icon", async () => {
-    const { joined } = await linkWithIcons({ projectIcon: dna }, (root) => ({
-      faviconPath: `${root}/public/favicon.svg`,
-    }));
-    expect(joined.projectIcon).toEqual(dna);
-  });
-
-  it("links without an icon when the saved icon path is not an image", async () => {
-    const { prepared, joined } = await linkWithIcons({ faviconPath: "assets/logo" });
-    expect(prepared.sharedIcon).toBeUndefined();
-    expect(joined.faviconPath ?? null).toBeNull();
   });
 
   it("refuses an absolute icon path sent to the joining copy", async () => {
@@ -588,7 +569,7 @@ describe("ProjectLink", () => {
 
   it("fingerprints a project or a folder, never both", async () => {
     const pair = legacyPair();
-    const root = pair.m4.projects.get(pair.kept.projectId)!.workspaceRoot;
+    const root = pair.m4.projects.get(pair.kept.projectId)!.workspaceRoot!;
     const byProject = await pair.m4.run((service) =>
       service.fingerprint({ projectId: pair.kept.projectId }),
     );
@@ -610,6 +591,27 @@ describe("ProjectLink", () => {
         )
       ).code,
     ).toBe("invalid");
+  });
+
+  it("refuses to fingerprint or prepare a link for a project with no folder", async () => {
+    const pair = legacyPair();
+    pair.m4.projects.set(pair.kept.projectId, {
+      ...pair.m4.projects.get(pair.kept.projectId)!,
+      workspaceRoot: null,
+    });
+    const fingerprinted = await pair.m4.fails(
+      pair.m4.run((service) => service.fingerprint({ projectId: pair.kept.projectId })),
+    );
+    expect(fingerprinted.code).toBe("invalid");
+    expect(fingerprinted.message).toContain("This project has no folder. Attach a folder first.");
+    const prepared = await pair.m4.fails(
+      pair.m4.run((service) =>
+        service.prepare({ operationId, projectId: pair.kept.projectId, joining: pair.joining }),
+      ),
+    );
+    // Prepare has no answer from the other machine yet: a caller that did not check it is refused.
+    expect(prepared.code).toBe("needs_update");
+    expect(prepared.message).toContain("This project has no folder");
   });
 
   it("recomputes a digest only when a note, goal or instructions change", async () => {

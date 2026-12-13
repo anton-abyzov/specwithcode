@@ -27,13 +27,6 @@ describe("mcpElicitationDateTime (1493)", () => {
       expect(localInputToRfc3339(bad, 0)).toBeUndefined();
   });
 
-  it("uses the local offset by default and keeps the instant", () => {
-    const sent = localInputToRfc3339("2026-07-01T09:15");
-    expect(sent).toBeDefined();
-    expect(isRfc3339DateTime(sent!)).toBe(true);
-    expect(new Date(sent!).getTime()).toBe(new Date(2026, 6, 1, 9, 15).getTime());
-  });
-
   it("shows a zoned value as the same instant in local time", () => {
     const shown = rfc3339ToLocalInput("2026-12-01T09:00:00Z");
     expect(shown).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/);
@@ -43,13 +36,6 @@ describe("mcpElicitationDateTime (1493)", () => {
     );
     expect(rfc3339ToLocalInput("2026-12-01T09:00")).toBeUndefined();
     expect(rfc3339ToLocalInput("soon")).toBeUndefined();
-  });
-
-  it("round-trips what the card shows back to the same instant", () => {
-    const value = "2026-03-08T10:30:00Z";
-    expect(new Date(localInputToRfc3339(rfc3339ToLocalInput(value)!)!).getTime()).toBe(
-      Date.parse(value),
-    );
   });
 
   it("maps only date-time fields, and drops a default the card can't show", () => {

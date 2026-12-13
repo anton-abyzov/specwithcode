@@ -20,6 +20,7 @@ const cases = [
   [project("temporary", "/work/demo", { temporarySessionId: "check" }), "automated"],
   [project("inferred", "/work/acceptance/run"), "automated"],
   [project("scratch", scratch()), "scratch"],
+  [{ ...project("scratch-linked", "/srv/chats"), scratch: true }, "scratch"],
   [project("explicit-user", "/work/fixtures/app", { origin: "user" }), null],
   [{ environmentId, id: ProjectId.make("missing-metadata") }, null],
   [
@@ -83,12 +84,5 @@ describe("shared web/mobile project choices", () => {
     expect(
       projectChoiceIneligibleReason(project("old", "/Users/x/.specwithcode/m1/scratch"), scratch),
     ).toBe("automated");
-  });
-  it("rechecks changed classification without changing the catalog", () => {
-    const live = project("app", "/work/app");
-    expect(projectPickerMembers([live], scratch)).toEqual([live]);
-    const archived = { ...live, workspaceSettings: { archived: true } };
-    expect(projectPickerMembers([archived], scratch)).toEqual([]);
-    expect(projectPickerMembers([live], scratch)).toEqual([live]);
   });
 });

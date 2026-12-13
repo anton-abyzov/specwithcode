@@ -101,3 +101,16 @@ export function isScreenViewerWindow(): boolean {
     return false;
   }
 }
+
+/**
+ * True in the quick pop-up's window (1678): one conversation and a slim bar, no
+ * sidebar, no background work and no main-window duties.
+ */
+export function isQuickAskWindow(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    return window.desktopBridge?.getWindowRole?.() === "quick-ask";
+  } catch {
+    return false;
+  }
+}

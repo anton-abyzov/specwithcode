@@ -1,7 +1,7 @@
 /**
  * Which human devices may use this machine (1327).
  *
- * A device signed in to the owner's SpecWithCode Connect account (subject
+ * A device signed in to the owner's Persi Connect account (subject
  * `cloud-connect`), or a phone a hub machine linked here (`phone-link:`), gets
  * no access until someone on this machine types the 6-character code that
  * device shows. Machine-to-machine sessions (`mcp-client` worker grants, the
@@ -503,7 +503,7 @@ export interface ConnectDeviceTrustShape {
 
 const refusedUnwired: TrustVerdict = {
   _tag: "refused",
-  message: "This machine cannot check new devices yet. Open SpecWithCode on it and update.",
+  message: "This machine cannot check new devices yet. Open Persi on it and update.",
 };
 
 /** Without the store a gated device is refused: failing closed is the point of the gate. */
@@ -860,16 +860,16 @@ export const makeWith = (options: MakeOptions = {}) =>
       });
 
     const waitingMessage = (machineName: string, code: string) =>
-      `Open SpecWithCode on ${machineName} and type this code: ${code}`;
+      `Open Persi on ${machineName} and type this code: ${code}`;
     const deniedMessage = (machineName: string) =>
-      `${machineName} turned this device away. Ask again tomorrow, or approve it in SpecWithCode on ${machineName}.`;
+      `${machineName} turned this device away. Ask again tomorrow, or approve it in Persi on ${machineName}.`;
     const fullMessage = (machineName: string) =>
       `Too many devices are waiting for approval on ${machineName}. Try again in a few minutes.`;
     const damagedMessage = (machineName: string) =>
-      `The device list on ${machineName} is damaged. Open SpecWithCode on ${machineName} to repair it.`;
+      `The device list on ${machineName} is damaged. Open Persi on ${machineName} to repair it.`;
 
     const removedMessage = (machineName: string) =>
-      `${machineName} no longer lets this device in. Approve it again in SpecWithCode on ${machineName}.`;
+      `${machineName} no longer lets this device in. Approve it again in Persi on ${machineName}.`;
 
     const bindingFor: ConnectDeviceTrustShape["bindingFor"] = (key) =>
       withLock(load).pipe(
@@ -956,7 +956,7 @@ export const makeWith = (options: MakeOptions = {}) =>
         if (device.key === null)
           return {
             _tag: "refused",
-            message: `Sign in to SpecWithCode Connect again on this device to ask ${machineName} for approval.`,
+            message: `Sign in to Persi Connect again on this device to ask ${machineName} for approval.`,
           } as const;
         const loaded = yield* withLock(load);
         if (loaded._tag === "damaged")

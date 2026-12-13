@@ -168,18 +168,25 @@ export function ModelPickerSetupFooter(props: {
   );
 }
 
-/** The picker's last row: provider management, the host's second view, the fallback order. */
+/**
+ * The picker's last row: provider management, adding an open model, the
+ * host's second view, the fallback order.
+ */
 export function ModelPickerActions(props: {
   readonly onRequestClose: (() => void) | undefined;
   readonly onManageProviders: (() => void) | undefined;
+  /** Opens the Add open model dialog; set only when this device may manage providers. */
+  readonly onAddOpenModel?: (() => void) | undefined;
   readonly secondaryAction: { readonly label: string; readonly onOpen: () => void } | undefined;
   readonly onEditFallbackOrder: (() => void) | undefined;
   /** Key hints for the list; shown on wide pickers only. */
   readonly hints?: ReactNode;
 }) {
   const tx = useTx();
-  const { onManageProviders, secondaryAction, onEditFallbackOrder } = props;
-  if (!onManageProviders && !secondaryAction && !onEditFallbackOrder) return null;
+  const { onManageProviders, onAddOpenModel, secondaryAction, onEditFallbackOrder } = props;
+  if (!onManageProviders && !onAddOpenModel && !secondaryAction && !onEditFallbackOrder) {
+    return null;
+  }
   return (
     <div
       className="flex shrink-0 flex-wrap items-center gap-x-1 gap-y-0.5 border-t border-border/70 px-2 py-1.5"
@@ -196,6 +203,20 @@ export function ModelPickerActions(props: {
           }}
         >
           {tx("Add or manage providers")}
+        </Button>
+      ) : null}
+      {onAddOpenModel ? (
+        <Button
+          variant="outline"
+          size="sm"
+          className="justify-start"
+          data-model-picker-add-open-model=""
+          onClick={() => {
+            props.onRequestClose?.();
+            onAddOpenModel();
+          }}
+        >
+          {tx("Add open model")}
         </Button>
       ) : null}
       {secondaryAction ? (

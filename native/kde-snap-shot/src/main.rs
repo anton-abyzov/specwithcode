@@ -348,7 +348,7 @@ fn run() -> Result<()> {
                 ),
             )?;
             if serde_json::from_str::<serde_json::Value>(&value)?["activated"] != true {
-                return Err("KDE could not identify the SpecWithCode window to activate".into());
+                return Err("KDE could not identify the Persi window to activate".into());
             }
             println!("{{\"activated\":true}}");
         }

@@ -68,8 +68,8 @@ class LiveEngine(
     internal val clientLabel: String,
     internal val http: MachineHttp = MachineHttp(),
     private val connector: WebSocketConnector = OkHttpWebSocketConnector(),
-    private val configuration: MachineConnection.Configuration = MachineConnection.Configuration(),
-    /** SpecWithCode Connect; null when the build has no Connect configuration. */
+    internal val configuration: MachineConnection.Configuration = MachineConnection.Configuration(),
+    /** Persi Connect; null when the build has no Connect configuration. */
     val connect: ConnectRuntime? = null,
     /** Handoffs dispatched and not confirmed; the app keeps them across restarts. */
     internal val handoffJournal: HandoffJournal = InMemoryHandoffJournal(),
@@ -161,6 +161,9 @@ class LiveEngine(
 
         /** The token of the socket in use may change settings and operate the machine; read when its config loads. */
         var settingsWritable = false
+
+        /** The machine's open devices, from `subscribeDeviceState`; null until the first socket asks. */
+        var devices: MachineDevices? = null
         val jobs = mutableListOf<Job>()
 
         val environmentId: String get() = record.environmentId
@@ -196,10 +199,12 @@ class LiveEngine(
                     if (socket == null || !loadConfig(this@MachineEntry, socket)) return@collectLatest
                     coroutineScope {
                         val settings = launch { followSettings(this@MachineEntry, socket) }
+                        val devices = launch { followDevices(this@MachineEntry, socket) }
                         try {
                             followShell(this@MachineEntry, socket)
                         } finally {
                             settings.cancel()
+                            devices.cancel()
                         }
                     }
                 }
@@ -372,10 +377,14 @@ class LiveEngine(
         machines.values.map { entry ->
             ThreadLinkResolver.Machine(
                 entry.environmentId,
-                entry.snapshot?.threads?.map { ThreadLinkResolver.Thread(it.id, it.title, isDeleted = it.deletedAt != null) },
+                (entry.snapshot ?: entry.cachedSnapshot)?.threads?.map { ThreadLinkResolver.Thread(it.id, it.title, isDeleted = it.deletedAt != null) },
             )
         }
     }
+
+    override suspend fun archivedThreadLinkMachines(): List<ThreadLinkResolver.Machine> = sessions.archivedThreadLinkMachines()
+
+    override fun loadEarlier(session: ChatSession) = sessions.loadEarlier(session)
 
     override suspend fun connectPhones(): List<ConnectPhone> = connectPhonesOnAccount()
 
@@ -384,6 +393,8 @@ class LiveEngine(
     override suspend fun connectDeleteAccount() = connectDeleteThisAccount()
 
     override suspend fun allowDeviceListing(machineId: String): AllowDeviceListing = allowDeviceListingOn(machineId)
+
+    override suspend fun deviceHubAccess(machineId: String, hostId: String): DeviceHubAccess = deviceHubAccessOn(machineId, hostId)
 
     override suspend fun allowDevice(code: String, machineId: String): AllowDeviceOutcome = allowDeviceOn(code, machineId)
 
@@ -472,7 +483,7 @@ class LiveEngine(
         val default = ReplyStyle.fromRaw(settings.responseStyle) ?: return null
         val capable = entry.config?.environment?.capabilities?.projectSettingsOverrideChanges == true
         val reason = when {
-            !capable -> "Update SpecWithCode on ${entry.label} to change this from the phone."
+            !capable -> "Update Persi on ${entry.label} to change this from the phone."
             !entry.online -> "${entry.label} is offline."
             !entry.settingsWritable -> "This phone's pairing with ${entry.label} can't change settings."
             else -> null
@@ -763,6 +774,7 @@ class LiveEngine(
                 replyStyles = entries.mapNotNull { entry -> replyStyles(entry)?.let { entry.environmentId to it } }.toMap(),
                 thisPhoneName = clientLabel,
                 thisPhoneShortId = thisPhoneShortId,
+                devices = entries.mapNotNull { entry -> entry.devices?.let { entry.environmentId to it } }.toMap(),
             )
         }
     }
@@ -830,7 +842,7 @@ internal fun connectionErrorText(error: TransportException?, state: MachineConne
     return when (error) {
         is TransportException.TeamRules, is TransportException.NeedsRepair, is TransportException.AwaitingApproval -> null
         is TransportException.Unreachable ->
-            if (viaConnect) "The computer could not be reached through SpecWithCode Connect. Check that it is awake and online." else error.message
+            if (viaConnect) "The computer could not be reached through Persi Connect. Check that it is awake and online." else error.message
         else -> error.message
     }
 }

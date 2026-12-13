@@ -1,9 +1,7 @@
 import type { DesignRef, DesignSystemSummary } from "@specweave-studio/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import type { ProviderInstanceEntry } from "~/providerInstances";
-
-import { designFromCodePrompt, workerModelLabel } from "./designFromCode";
+import { designFromCodePrompt } from "./designFromCode";
 
 const ref = {
   owner: { kind: "project", environmentId: "host", projectId: "web" },
@@ -28,43 +26,5 @@ describe("designFromCodePrompt", () => {
     }
     expect(text).toContain("Design system: Weave (id weave)");
     expect(text).toContain("design_system_get");
-  });
-
-  it("asks the agent to read the code's styles when no system is set, and to ask for a brief", () => {
-    const text = designFromCodePrompt({
-      projectTitle: "Web app",
-      ref,
-      title: "Design from code",
-      system: null,
-      brief: "  ",
-    });
-    expect(text).toContain("Ask me what the design should show");
-    expect(text).toContain("No design system is set");
-    expect(text).not.toMatch(/claude|codex|copilot|gemini/i);
-  });
-});
-
-describe("workerModelLabel", () => {
-  const entries = [
-    {
-      instanceId: "claudeAgent",
-      displayName: "Claude",
-      models: [{ slug: "claude-opus-5-5", name: "Opus 5.5" }],
-    },
-  ] as unknown as ProviderInstanceEntry[];
-
-  it("names the provider, model and effort", () => {
-    expect(
-      workerModelLabel(
-        {
-          instanceId: "claudeAgent",
-          model: "claude-opus-5-5",
-          options: [{ id: "effort", value: "high" }],
-        } as never,
-        entries,
-      ),
-    ).toBe("Claude Opus 5.5, high effort");
-    expect(workerModelLabel(null, entries)).toBeNull();
-    expect(workerModelLabel({ instanceId: "other", model: "m-1" } as never, entries)).toBe("m-1");
   });
 });

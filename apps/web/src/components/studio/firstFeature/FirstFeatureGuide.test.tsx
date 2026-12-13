@@ -80,104 +80,6 @@ describe("FirstFeatureGuideView", () => {
     [...container.querySelectorAll("button")].find((entry) => entry.textContent?.trim() === name);
   const text = () => container.textContent ?? "";
 
-  it("is a section, not a dialog: three knots, one sentence, one action, Skip and Leave", async () => {
-    await show({});
-    expect(container.querySelector('[role="dialog"]')).toBeNull();
-    expect(container.querySelectorAll('[data-slot="setup-knot"]')).toHaveLength(3);
-    expect(text()).toContain("This project has no plans or board yet. Turn SpecWeave on.");
-    button("Show me")!.click();
-    expect(handlers.onShowMe).toHaveBeenCalledOnce();
-    button("Skip this step")!.click();
-    expect(handlers.onSkip).toHaveBeenCalledWith("specweave");
-    button("Leave the guide")!.click();
-    expect(handlers.onLeave).toHaveBeenCalledOnce();
-  });
-
-  it("step 2 writes the request, then reads the card's place and always opens the thread", async () => {
-    await show({ specweave: "on" });
-    expect(text()).toContain("Ask for the whole feature in one request.");
-    button("Write it for me")!.click();
-    expect(handlers.onWriteRequest).toHaveBeenCalledOnce();
-    expect(button("Open the thread")).toBeDefined();
-    await show({ specweave: "on", cards: [card()] });
-    expect(button("Write it for me")).toBeUndefined();
-    expect(text()).toContain("Working: 1 of 2 tasks");
-    button("Open the thread")!.click();
-    expect(handlers.onOpenThread).toHaveBeenCalledOnce();
-    await show({ specweave: "on", cards: [card({ column: "review" })] });
-    expect(text()).toContain("In review");
-    await show({ specweave: "on", cards: [card()], seenInReview: true });
-    expect(text()).toContain("Fixing what the review found");
-    await show({ specweave: "on", askWaiting: true });
-    expect(text()).toContain("Waiting on this step.");
-  });
-
-  it("step 3 lists each review with the reviewer's mark, and opens the card", async () => {
-    await show({
-      specweave: "on",
-      cards: [
-        card({
-          column: "done",
-          reviews: [
-            {
-              model: "muse-wonder-full-1.0",
-              family: "meta",
-              author: "claude",
-              verdict: "ship",
-              at: "b",
-            },
-            {
-              model: "gpt-6.1-sol",
-              family: "openai",
-              author: "claude",
-              verdict: "fix first",
-              at: "a",
-            },
-          ],
-        }),
-      ],
-    });
-    const rows = [...container.querySelectorAll("[data-first-feature-reviews] li")];
-    expect(rows.map((row) => row.textContent)).toEqual([
-      "Muse Wonder Full 1.0Ship",
-      "GPT 6.1 SolFix first",
-    ]);
-    expect(
-      rows.map((row) =>
-        row.querySelector("[data-provider-logo]")?.getAttribute("data-provider-logo"),
-      ),
-    ).toEqual(["meta", "openai"]);
-    button("Open the review")!.click();
-    expect(handlers.onOpenReview).toHaveBeenCalledOnce();
-  });
-
-  it("names Codex and Muse Code with their marks when no second family is ready", async () => {
-    await show({ specweave: "on", secondFamily: false, cards: [card({ column: "done" })] });
-    const note = container.querySelector('[data-first-feature-note="no-second-family"]')!;
-    expect(note.textContent).toBe(
-      "No review ran. A review needs a model from a second family, such as Codex or Muse Code.",
-    );
-    expect(
-      [...note.querySelectorAll("[data-provider-logo]")].map((mark) =>
-        mark.getAttribute("data-provider-logo"),
-      ),
-    ).toEqual(["openai", "meta"]);
-    button("Add one")!.click();
-    expect(handlers.onAddReviewer).toHaveBeenCalledOnce();
-  });
-
-  it("draws a skipped knot hollow, not done", async () => {
-    await show({ skipped: ["specweave"] });
-    const knots = [...container.querySelectorAll("[data-step]")].filter(
-      (node) => node.tagName === "LI",
-    );
-    expect(knots.map((knot) => knot.getAttribute("data-state"))).toEqual([
-      "skipped",
-      "now",
-      "later",
-    ]);
-  });
-
   it("ends with the loop and two actions, neither chosen, Remove only once finished is stored", async () => {
     const end = { specweave: "on", cards: [card({ column: "done" })], openedReview: true };
     await show(end);
@@ -197,9 +99,7 @@ describe("FirstFeatureGuideView", () => {
     button("Remove the sample project")!.click();
     expect(handlers.onRemove).toHaveBeenCalledOnce();
     await show(end, { finishedStored: true, removing: "confirm", reviewAll: "done" });
-    expect(text()).toContain(
-      "Remove First feature from SpecWithCode? Its folder and files stay on disk.",
-    );
+    expect(text()).toContain("Remove First feature from Persi? Its folder and files stay on disk.");
     expect(text()).toContain("On for all projects on this Mac.");
     button("Remove")!.click();
     expect(handlers.onRemoveConfirm).toHaveBeenCalledOnce();

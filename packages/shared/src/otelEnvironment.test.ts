@@ -42,14 +42,24 @@ describe("OtelEnvironment", () => {
       warnings: [specIgnored("yes")],
     },
     // STUDIO_OTEL_SDK_DISABLED takes Config.Boolean's values, case-insensitively.
-    { name: "specweave-studio 1", env: { STUDIO_OTEL_SDK_DISABLED: "1" }, disabled: true, warnings: [STUDIO_OFF] },
+    {
+      name: "specweave-studio 1",
+      env: { STUDIO_OTEL_SDK_DISABLED: "1" },
+      disabled: true,
+      warnings: [STUDIO_OFF],
+    },
     {
       name: "specweave-studio TRUE",
       env: { STUDIO_OTEL_SDK_DISABLED: "TRUE" },
       disabled: true,
       warnings: [STUDIO_OFF],
     },
-    { name: "specweave-studio n", env: { STUDIO_OTEL_SDK_DISABLED: "n" }, disabled: false, warnings: [] },
+    {
+      name: "specweave-studio n",
+      env: { STUDIO_OTEL_SDK_DISABLED: "n" },
+      disabled: false,
+      warnings: [],
+    },
     {
       name: "specweave-studio false overrides spec true",
       env: { STUDIO_OTEL_SDK_DISABLED: "false", OTEL_SDK_DISABLED: "true" },
@@ -244,7 +254,7 @@ describe("OtelEnvironment", () => {
         warnings: [],
       },
       {
-        name: "an exporter SpecWithCode does not have is ignored with a warning",
+        name: "an exporter Persi does not have is ignored with a warning",
         env: {
           OTEL_EXPORTER_OTLP_ENDPOINT: "https://collector:4318",
           OTEL_METRICS_EXPORTER: "prometheus",
@@ -253,7 +263,7 @@ describe("OtelEnvironment", () => {
         metrics: "https://collector:4318/v1/metrics",
         logs: "https://collector:4318/v1/logs",
         warnings: [
-          "OTEL_METRICS_EXPORTER names prometheus, which SpecWithCode does not export to, so it was ignored",
+          "OTEL_METRICS_EXPORTER names prometheus, which Persi does not export to, so it was ignored",
         ],
       },
       {
@@ -267,8 +277,8 @@ describe("OtelEnvironment", () => {
         metrics: "https://collector:4318/v1/metrics",
         logs: "https://collector:4318/v1/logs",
         warnings: [
-          "OTEL_TRACES_EXPORTER names console, which SpecWithCode does not export to, so it was ignored",
-          "OTEL_LOGS_EXPORTER names console, otlpp, which SpecWithCode does not export to, so they were ignored",
+          "OTEL_TRACES_EXPORTER names console, which Persi does not export to, so it was ignored",
+          "OTEL_LOGS_EXPORTER names console, otlpp, which Persi does not export to, so they were ignored",
         ],
       },
     ])("$name", ({ env, traces, metrics, logs, warnings }) =>
@@ -299,8 +309,14 @@ describe("OtelEnvironment", () => {
       {
         name: "headers are comma-separated pairs with percent-encoded values",
         env: { ...ENDPOINT, OTEL_EXPORTER_OTLP_HEADERS: "api-key=a%20b,tenant=specweave-studio" },
-        traces: { protocol: "http/protobuf", headers: { "api-key": "a b", tenant: "specweave-studio" } },
-        logs: { protocol: "http/protobuf", headers: { "api-key": "a b", tenant: "specweave-studio" } },
+        traces: {
+          protocol: "http/protobuf",
+          headers: { "api-key": "a b", tenant: "specweave-studio" },
+        },
+        logs: {
+          protocol: "http/protobuf",
+          headers: { "api-key": "a b", tenant: "specweave-studio" },
+        },
         warnings: [],
       },
       {
@@ -462,25 +478,6 @@ describe("OtelEnvironment", () => {
       );
     });
   });
-
-  it.effect("an exporter of none keeps the Settings endpoint from re-enabling its signal", () =>
-    Effect.gen(function* () {
-      const otel = yield* load({ OTEL_LOGS_EXPORTER: "none" });
-      const studio = {
-        url: undefined,
-        export: { protocol: "http/json", headers: undefined, exportIntervalMs: 10_000 },
-      } as const;
-      assert.strictEqual(
-        OtelEnvironment.resolveSignalEndpoint(otel, "logs", studio, "http://settings:4318/v1/logs"),
-        undefined,
-      );
-      assert.strictEqual(
-        OtelEnvironment.resolveSignalEndpoint(otel, "traces", studio, "http://settings:4318/v1/traces")
-          ?.url,
-        "http://settings:4318/v1/traces",
-      );
-    }),
-  );
 
   describe("layerResourceAttributes", () => {
     it.effect.each([

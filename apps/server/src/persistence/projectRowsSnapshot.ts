@@ -1,7 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off globalDate:off -- plain node:sqlite and fs code, as in liveDatabaseSnapshot; the copy stamps its own time.
 /**
  * A copy of one project's rows: for every table of the live database with a
- * `project_id` column, its schema and only that project's rows. The Percy
+ * `project_id` column, its schema and only that project's rows. The Persi
  * join saves one before it links (1448 AC-13, 1505 D-01), instead of the
  * whole database.
  *

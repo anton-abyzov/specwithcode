@@ -98,12 +98,12 @@ export async function unpackAppZip(zipPath: string, destination: string): Promis
 export function assertReplaceable(currentBundle: string): void {
   if (currentBundle.includes("/AppTranslocation/")) {
     throw new Error(
-      "macOS is running SpecWithCode from a temporary copy. Move the app into Applications and open it from there to get updates.",
+      "macOS is running Persi from a temporary copy. Move the app into Applications and open it from there to get updates.",
     );
   }
   if (currentBundle.startsWith("/Volumes/")) {
     throw new Error(
-      "SpecWithCode is running from the disk image. Copy it to Applications to get updates.",
+      "Persi is running from the disk image. Copy it to Applications to get updates.",
     );
   }
   try {
@@ -111,7 +111,7 @@ export function assertReplaceable(currentBundle: string): void {
     FS.accessSync(currentBundle, FS.constants.W_OK);
   } catch {
     throw new Error(
-      `SpecWithCode cannot replace itself in ${Path.dirname(currentBundle)}. Move the app to a folder you can write to, such as Applications.`,
+      `Persi cannot replace itself in ${Path.dirname(currentBundle)}. Move the app to a folder you can write to, such as Applications.`,
     );
   }
 }

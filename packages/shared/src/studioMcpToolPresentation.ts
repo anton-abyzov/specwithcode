@@ -150,44 +150,35 @@ const STUDIO_MCP_TOOLS: Readonly<Record<string, StudioMcpToolDefinition>> = {
   request_secret: tool(["Ask for", "Asking for", "Asked for", "a secret"], "secret-request"),
   request_access: tool(["Ask for", "Asking for", "Asked for", "access"], "access-request"),
   ask_user: tool(["Ask", "Asking", "Asked", "the user"], "question-respond"),
-  create_threads: tool(["Create", "Creating", "Created", "SpecWithCode threads"], "thread-create"),
-  studio_thread_start: tool(
-    ["Start", "Starting", "Started", "a SpecWithCode thread"],
-    "thread-create",
-  ),
-  studio_thread_list: tool(["List", "Listing", "Listed", "SpecWithCode threads"], "thread-list"),
-  studio_thread_read: tool(["Read", "Reading", "Read", "a SpecWithCode thread"], "thread-read"),
-  studio_thread_send: tool(["Send", "Sending", "Sent", "to a SpecWithCode thread"], "thread-send"),
-  studio_thread_wait: tool(
-    ["Wait", "Waiting", "Waited", "for a SpecWithCode thread"],
-    "thread-wait",
-  ),
-  studio_threads_wait: tool(
-    ["Wait", "Waiting", "Waited", "for SpecWithCode threads"],
-    "thread-wait",
-  ),
+  create_threads: tool(["Create", "Creating", "Created", "Persi threads"], "thread-create"),
+  studio_thread_start: tool(["Start", "Starting", "Started", "a Persi thread"], "thread-create"),
+  studio_thread_list: tool(["List", "Listing", "Listed", "Persi threads"], "thread-list"),
+  studio_thread_read: tool(["Read", "Reading", "Read", "a Persi thread"], "thread-read"),
+  studio_thread_send: tool(["Send", "Sending", "Sent", "to a Persi thread"], "thread-send"),
+  studio_thread_wait: tool(["Wait", "Waiting", "Waited", "for a Persi thread"], "thread-wait"),
+  studio_threads_wait: tool(["Wait", "Waiting", "Waited", "for Persi threads"], "thread-wait"),
   studio_thread_interrupt: tool(
-    ["Interrupt", "Interrupting", "Requested an interrupt of", "a SpecWithCode thread"],
+    ["Interrupt", "Interrupting", "Requested an interrupt of", "a Persi thread"],
     "thread-interrupt",
   ),
   studio_threads_stop_all: tool(
-    ["Stop", "Stopping", "Stopped", "all running SpecWithCode threads"],
+    ["Stop", "Stopping", "Stopped", "all running Persi threads"],
     "thread-stop-all",
   ),
   studio_threads_continue_all: tool(
-    ["Continue", "Continuing", "Continued", "all interrupted SpecWithCode threads"],
+    ["Continue", "Continuing", "Continued", "all interrupted Persi threads"],
     "thread-continue-all",
   ),
   studio_thread_migrate: tool(
-    ["Move", "Moving", "Moved", "SpecWithCode threads to another machine"],
+    ["Move", "Moving", "Moved", "Persi threads to another machine"],
     "thread-migrate",
   ),
   studio_handoff_ready_list: tool(
-    ["List", "Listing", "Listed", "SpecWithCode threads ready to continue here"],
+    ["List", "Listing", "Listed", "Persi threads ready to continue here"],
     "thread-list",
   ),
   studio_thread_continue_here: tool(
-    ["Continue", "Continuing", "Continued", "a SpecWithCode thread on this machine"],
+    ["Continue", "Continuing", "Continued", "a Persi thread on this machine"],
     "thread-continue-here",
   ),
   studio_worktree_handoff: tool(
@@ -405,7 +396,7 @@ const STUDIO_MCP_TOOLS: Readonly<Record<string, StudioMcpToolDefinition>> = {
     "thread-organize",
   ),
   studio_thread_update: tool(
-    ["Update", "Updating", "Updated", "SpecWithCode thread metadata"],
+    ["Update", "Updating", "Updated", "Persi thread metadata"],
     "thread-update",
   ),
   studio_worktree_list: tool(["List", "Listing", "Listed", "workspace branches"], "worktree-list"),
@@ -473,6 +464,10 @@ const STUDIO_MCP_TOOLS: Readonly<Record<string, StudioMcpToolDefinition>> = {
   studio_project_route: tool(
     ["Route", "Routing", "Routed", "a request to a project"],
     "thread-send",
+  ),
+  studio_route_reach_propose: tool(
+    ["Propose", "Proposing", "Proposed", "the all-projects reach"],
+    "project-update",
   ),
   studio_model_preference: tool(
     ["Manage", "Managing", "Managed", "project model preferences"],

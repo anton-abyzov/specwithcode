@@ -20,8 +20,8 @@ const BundlePath = NodePath.posix;
 
 /**
  * Moves an install that still carries an earlier release's bundle name onto
- * the current one, for example `/Applications/SpecWeave Studio (Alpha).app`
- * to `/Applications/SpecWithCode.app`.
+ * the current one, for example `/Applications/SpecWithCode.app` to
+ * `/Applications/Persi.app`.
  *
  * Updates cannot do this themselves: the bundle swap and Squirrel.Mac both
  * install the new release at the running bundle's path, and the script that
@@ -37,10 +37,16 @@ const BundlePath = NodePath.posix;
 /**
  * Earlier bundle names and the name that replaces each. Only these are ever
  * renamed or cleaned up; a name the user chose is left alone.
+ *
+ * Every earlier name points straight at the current one, so an install that
+ * skipped releases (a 0.2.x "SpecWeave Studio (Alpha).app" updated by its own
+ * updater) is renamed in one step. Each channel keeps to its own successor.
  */
 export const LEGACY_BUNDLE_SUCCESSORS: Readonly<Record<string, string>> = {
-  "SpecWeave Studio (Alpha).app": "SpecWithCode.app",
-  "SpecWeave Studio (Nightly).app": "SpecWithCode (Nightly).app",
+  "SpecWeave Studio (Alpha).app": "Persi.app",
+  "SpecWeave Studio (Nightly).app": "Persi (Nightly).app",
+  "SpecWithCode.app": "Persi.app",
+  "SpecWithCode (Nightly).app": "Persi (Nightly).app",
 };
 
 /** The bundle name this build expects: its executable is named after the product. */

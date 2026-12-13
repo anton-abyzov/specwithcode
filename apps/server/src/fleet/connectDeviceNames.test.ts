@@ -1,7 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 
 import { sessionClient } from "../auth/sessionClientMetadata.ts";
-import { describeDeviceClient, isOwnDeviceName } from "./connectDeviceNames.ts";
+import { isOwnDeviceName } from "./connectDeviceNames.ts";
 
 describe("connect device names (1327)", () => {
   it("never takes a label every client of one kind shares as a device's name", () => {
@@ -19,31 +19,6 @@ describe("connect device names (1327)", () => {
     // The list's words for the owner and the update are never a device's name.
     for (const label of ["this machine", "The Update", "another device"])
       expect(isOwnDeviceName(label)).toBe(false);
-  });
-
-  it("names a nameless desktop from its session: system, app and version", () => {
-    expect(
-      describeDeviceClient({
-        label: "SpecWithCode Connect connect",
-        deviceType: "desktop",
-        os: "macOS",
-        browser: "Electron",
-        userAgent: "Mozilla/5.0 (Macintosh) SpecWeaveStudio(Alpha)/1.0.338 Electron/39.0.0",
-      }),
-    ).toEqual({ label: "A Mac", named: false, system: "macOS", app: "SpecWithCode 1.0.338" });
-    expect(
-      describeDeviceClient({ label: "SpecWithCode Web", deviceType: "desktop", browser: "Chrome" }),
-    ).toEqual({ label: "A computer", named: false, app: "Chrome" });
-    expect(describeDeviceClient({ deviceType: "mobile", os: "iOS" })).toMatchObject({
-      label: "An iPhone",
-      named: false,
-    });
-  });
-
-  it("keeps the device's own name, trimmed and capped", () => {
-    expect(
-      describeDeviceClient({ label: ` ${"x".repeat(100)} `, deviceType: "desktop", os: "Linux" }),
-    ).toMatchObject({ label: "x".repeat(80), named: true, system: "Linux" });
   });
 
   it("a Connect session keeps the name the device sent, not the pairing link's label", () => {

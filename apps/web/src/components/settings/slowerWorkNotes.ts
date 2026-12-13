@@ -15,3 +15,7 @@ export const ADVERSARIAL_REVIEW_TIME_NOTE =
 
 export const ADVISOR_TIME_NOTE =
   "Can make work take longer: each consult adds about 2 minutes. In measured runs, threads that asked took about 1.1 times as long, and 1 in 10 took 1.4 times as long or more.";
+
+/** Which threads the automatic review covers, said at global and project level (1733, 1418). */
+export const AUTO_REVIEW_COVERAGE_NOTE =
+  "It covers threads a person starts, work they hand to workers, and any thread whose own review is On.";

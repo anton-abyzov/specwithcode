@@ -5,7 +5,7 @@ import { HostProcessPlatform } from "@specweave-studio/shared/hostProcess";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import { execFileSync } from "node:child_process";
+import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -21,7 +21,7 @@ const tempDir = (prefix: string) => NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(
 /** A project folder that is the top of its own Git repository. */
 const repoDir = async (prefix: string) => {
   const dir = await tempDir(prefix);
-  execFileSync("git", ["init", "-q"], { cwd: dir });
+  NodeChildProcess.execFileSync("git", ["init", "-q"], { cwd: dir });
   return dir;
 };
 
@@ -83,6 +83,52 @@ describe("SpecweaveSetup", () => {
         NodeFSP.readFile(NodePath.join(project, ".specweave", "config.json"), "utf8"),
       );
       expect(JSON.parse(config)).toEqual({ by: "fake-1452" });
+    }),
+  );
+
+  it.live("runs the CLI of the nvm version PATH puts first, not the system's (1452)", () =>
+    Effect.gen(function* () {
+      const nvm = yield* Effect.promise(() => tempDir("specweave-setup-nvm-"));
+      const system = yield* Effect.promise(() => tempDir("specweave-setup-system-"));
+      const project = yield* Effect.promise(() => repoDir("specweave-setup-nvm-project-"));
+      const active = NodePath.join(nvm, "versions", "node", "v22.20.0", "bin");
+      yield* Effect.promise(() => NodeFSP.mkdir(active, { recursive: true }));
+      for (const [directory, by] of [
+        [active, "nvm"],
+        [system, "system"],
+      ] as const) {
+        writeFakeCli({
+          directory,
+          name: "specweave",
+          source: [
+            'import { mkdirSync, writeFileSync } from "node:fs";',
+            'mkdirSync(".specweave", { recursive: true });',
+            `writeFileSync(".specweave/config.json", JSON.stringify({ by: "${by}" }));`,
+          ].join("\n"),
+        });
+      }
+      const env: NodeJS.ProcessEnv = {
+        NVM_DIR: nvm,
+        PATH: [active, system, NodePath.dirname(process.execPath), "/usr/bin", "/bin"].join(
+          NodePath.delimiter,
+        ),
+      };
+      const setup = yield* Effect.provide(
+        SpecweaveSetup.SpecweaveSetup,
+        SpecweaveSetup.layer.pipe(
+          Layer.provide(ProcessRunner.layer),
+          Layer.provide(NodeServices.layer),
+          Layer.provide(
+            ConfigProvider.layer(liveEnvConfigProvider(env, HostProcessPlatform.defaultValue())),
+          ),
+        ),
+      );
+
+      expect(yield* setup.setUp(project)).toEqual({ ok: true, alreadySetUp: false });
+      const config = yield* Effect.promise(() =>
+        NodeFSP.readFile(NodePath.join(project, ".specweave", "config.json"), "utf8"),
+      );
+      expect(JSON.parse(config)).toEqual({ by: "nvm" });
     }),
   );
 
@@ -220,15 +266,6 @@ describe("SpecweaveSetup", () => {
     }),
   );
 
-  it("gives advice that needs no sudo and no reinstall when Node is missing", () => {
-    const detail = SpecweaveSetup.specweaveUnavailableDetail("linux");
-    expect(detail).toContain("neither specweave nor npx");
-    expect(detail).toContain("~/.local/bin");
-    expect(detail).not.toContain("npm i -g");
-    expect(detail).not.toContain("sudo");
-    expect(SpecweaveSetup.specweaveUnavailableDetail("win32")).toContain("nodejs.org");
-  });
-
   it.live("refuses a folder that is not the top of a Git repository, or has a linked config", () =>
     Effect.gen(function* () {
       const bin = yield* Effect.promise(() => tempDir("specweave-setup-bin-"));
@@ -317,7 +354,7 @@ describe("SpecweaveSetup", () => {
         // Git prints forward slashes on Windows; resolve both to the host's form.
         expect(
           NodePath.resolve(
-            execFileSync("git", ["rev-parse", "--show-toplevel"], {
+            NodeChildProcess.execFileSync("git", ["rev-parse", "--show-toplevel"], {
               cwd: plain,
               encoding: "utf8",
             }).trim(),
@@ -325,12 +362,15 @@ describe("SpecweaveSetup", () => {
         ).toBe(NodePath.resolve(yield* Effect.promise(() => NodeFSP.realpath(plain))));
         // Nothing of the person's is staged or committed.
         expect(
-          execFileSync("git", ["diff", "--cached", "--name-only"], {
+          NodeChildProcess.execFileSync("git", ["diff", "--cached", "--name-only"], {
             cwd: plain,
             encoding: "utf8",
           }),
         ).toBe("");
-        const tracked = execFileSync("git", ["ls-files"], { cwd: plain, encoding: "utf8" });
+        const tracked = NodeChildProcess.execFileSync("git", ["ls-files"], {
+          cwd: plain,
+          encoding: "utf8",
+        });
         expect(tracked).toBe("");
         expect(
           yield* Effect.promise(() => NodeFSP.readFile(NodePath.join(early, "spec.md"), "utf8")),
@@ -350,6 +390,70 @@ describe("SpecweaveSetup", () => {
             ),
           ),
         ).toBe(false);
+      }),
+  );
+
+  it.live(
+    "runCli falls back from an older specweave rejecting unknown command/option to a newer candidate",
+    () =>
+      Effect.gen(function* () {
+        const oldBin = yield* Effect.promise(() => tempDir("specweave-cli-old-"));
+        const newBin = yield* Effect.promise(() => tempDir("specweave-cli-new-"));
+        const project = yield* Effect.promise(() => repoDir("specweave-cli-fallback-"));
+        writeFakeCli({
+          directory: oldBin,
+          name: "specweave",
+          source: [
+            "const args = process.argv.slice(2);",
+            'if (args[0] === "plan") {',
+            "  console.error(\"error: unknown command 'plan'\");",
+            "  process.exit(1);",
+            "}",
+            'console.error("error: closure gate failed");',
+            "process.exit(1);",
+          ].join("\n"),
+        });
+        writeFakeCli({
+          directory: newBin,
+          name: "specweave",
+          source: [
+            'console.log("from-new-cli:" + process.argv.slice(2).join(" "));',
+            "process.exit(0);",
+          ].join("\n"),
+        });
+        const setup = yield* Effect.provide(
+          SpecweaveSetup.SpecweaveSetup,
+          SpecweaveSetup.layer.pipe(
+            Layer.provide(ProcessRunner.layer),
+            Layer.provide(NodeServices.layer),
+            Layer.provide(
+              ConfigProvider.layer(
+                ConfigProvider.fromEnv({
+                  env: {
+                    PATH: [
+                      oldBin,
+                      newBin,
+                      NodePath.dirname(process.execPath),
+                      "/usr/bin",
+                      "/bin",
+                    ].join(NodePath.delimiter),
+                  },
+                }),
+              ),
+            ),
+          ),
+        );
+
+        // Unknown command falls through to the newer distinct binary on PATH.
+        const planned = yield* setup.runCli!(project, ["plan", "0001-demo"]);
+        expect(planned.exitCode).toBe(0);
+        expect(planned.stdout.trim()).toBe("from-new-cli:plan 0001-demo");
+
+        // Genuine runtime failure does NOT re-run on the second binary.
+        const gateFail = yield* setup.runCli!(project, ["complete", "0001-demo"]);
+        expect(gateFail.exitCode).toBe(1);
+        expect(gateFail.stderr).toContain("closure gate failed");
+        expect(gateFail.stdout).toBe("");
       }),
   );
 });

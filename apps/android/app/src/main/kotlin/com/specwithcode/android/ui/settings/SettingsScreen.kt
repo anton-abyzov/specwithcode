@@ -81,8 +81,10 @@ fun SettingsScreen(
     onSignOut: () -> Unit,
     /** Cards after Computers: machine defaults and team rules. */
     machineCards: @Composable () -> Unit = {},
-    /** SpecWithCode Connect's Account and Your phones cards, shown while signed in. */
+    /** Persi Connect's Account and Your phones cards, shown while signed in. */
     connectSection: @Composable () -> Unit = {},
+    /** This phone's own settings after Conversations: dictation language and its name on computers. */
+    phoneSection: @Composable () -> Unit = {},
 ) {
     val uriHandler = LocalUriHandler.current
     var removing by remember { mutableStateOf<MachineSummary?>(null) }
@@ -125,7 +127,7 @@ fun SettingsScreen(
                     }
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                         Divider()
-                        SwitchRow("Use wallpaper colors", "Off keeps the SpecWithCode colors.", ui.dynamicColor, "settings.dynamicColor", onDynamicColor)
+                        SwitchRow("Use wallpaper colors", "Off keeps the Persi colors.", ui.dynamicColor, "settings.dynamicColor", onDynamicColor)
                     }
                 }
             }
@@ -165,6 +167,7 @@ fun SettingsScreen(
                     modifier = Modifier.padding(horizontal = WeaveSpacing.s4).testTag("settings.show.footer"),
                 )
             }
+            phoneSection()
             connectSection()
             GroupedCard(title = "Computers") {
                 if (ui.machines.isEmpty()) {
@@ -251,7 +254,7 @@ fun SettingsScreen(
             text = {
                 Text(
                     if (ui.signedIn) {
-                        "Computers reached through SpecWithCode Connect disconnect until you sign in again. Paired computers stay."
+                        "Computers reached through Persi Connect disconnect until you sign in again. Paired computers stay."
                     } else {
                         "You go back to the start, where you can sign in or pair a computer."
                     },

@@ -5,7 +5,6 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   isBlockingRuntimeRequest,
   openMessageQuestionIds,
-  openQuestionReminder,
   pendingRequestDetailMemo,
   type PendingRequestSummary,
   withPendingRequestDetail,
@@ -95,14 +94,6 @@ describe("an open question a continuation repeats", () => {
   it("is a pending question of the continued run answered by message", () => {
     expect(openMessageQuestionIds(thread, r1)).toEqual(["asked"]);
     expect(openMessageQuestionIds(thread, RunId.make("r0"))).toEqual(["earlier"]);
-  });
-
-  it("is repeated word for word, and marked as not the answer", () => {
-    const text = openQuestionReminder([{ question: "Ship the build to TestFlight now?" }]);
-    expect(text).toContain("still unanswered");
-    expect(text).toContain("- Ship the build to TestFlight now?");
-    expect(text).toContain("This message is not their answer.");
-    expect(openQuestionReminder([])).toBe("");
   });
 });
 

@@ -331,10 +331,43 @@ export async function probeAll(ctx: Ctx): Promise<Probes> {
   };
 }
 
-const DESKTOP_APPS = (home: string) => [
-  "/Applications/SpecWithCode.app",
-  join(home, "Applications/SpecWithCode.app"),
-];
+/**
+ * The desktop app's bundle names, newest first. Every one carries the bundle id below; an app that
+ * an earlier release's own updater updated keeps the old name, holding the Persi executable, until
+ * it next opens and renames itself.
+ */
+const DESKTOP_APP_NAMES = ["Persi.app", "SpecWithCode.app"];
+const DESKTOP_EXECUTABLES = ["Persi", "SpecWithCode"]; // persi-rename-keep
+const DESKTOP_BUNDLE_ID = "com.specweave.studio";
+
+const DESKTOP_APPS = (home: string) =>
+  ["/Applications", join(home, "Applications")].flatMap((folder) =>
+    DESKTOP_APP_NAMES.map((name) => join(folder, name)),
+  );
+
+/** The string under KEY (a plain identifier) in an XML Info.plist. */
+function plistString(plist: string, key: string): string | undefined {
+  return new RegExp(`<key>${key}</key>\\s*<string>([^<]+)</string>`, "u").exec(plist)?.[1];
+}
+
+/**
+ * The app's executable when `app` is the desktop app: its Info.plist names this bundle id (or
+ * cannot be read as XML) and its CFBundleExecutable, else Persi or SpecWithCode, is executable.
+ */
+async function desktopExecutable(ctx: Ctx, app: string): Promise<string | null> {
+  const plist = await ctx.host.readText(join(app, "Contents/Info.plist"));
+  const id = plist ? plistString(plist, "CFBundleIdentifier") : undefined;
+  if (id !== undefined && id !== DESKTOP_BUNDLE_ID) return null;
+  // Persi.app is a name another program may carry: without a readable bundle id it is not ours.
+  if (id === undefined && !app.endsWith("/SpecWithCode.app")) return null;
+  const named = plist ? plistString(plist, "CFBundleExecutable") : undefined;
+  const names = named !== undefined && /^[^/]+$/u.test(named) ? [named] : DESKTOP_EXECUTABLES;
+  for (const name of names) {
+    const executable = join(app, "Contents/MacOS", name);
+    if (await ctx.host.isExecutable(executable)) return executable;
+  }
+  return null;
+}
 
 /** The same detection as install.sh's find_existing_install, for macOS only. */
 export async function probeManager(ctx: Ctx): Promise<Probes["manager"]> {
@@ -350,7 +383,7 @@ export async function probeManager(ctx: Ctx): Promise<Probes["manager"]> {
   }
   if (ctx.options.standalone) return null;
   for (const app of DESKTOP_APPS(host.home)) {
-    if (!(await host.isExecutable(join(app, "Contents/MacOS/SpecWithCode")))) continue;
+    if ((await desktopExecutable(ctx, app)) === null) continue;
     return { kind: "desktop", label: app, version: await desktopVersion(ctx, app) };
   }
   return null;
@@ -359,9 +392,9 @@ export async function probeManager(ctx: Ctx): Promise<Probes["manager"]> {
 async function desktopVersion(ctx: Ctx, only?: string): Promise<string | null> {
   for (const app of only ? [only] : DESKTOP_APPS(ctx.host.home)) {
     const plist = await ctx.host.readText(join(app, "Contents/Info.plist"));
-    const version = plist
-      ? /<key>CFBundleShortVersionString<\/key>\s*<string>([^<]+)<\/string>/u.exec(plist)?.[1]
-      : undefined;
+    const id = plist ? plistString(plist, "CFBundleIdentifier") : undefined;
+    if (id !== undefined && id !== DESKTOP_BUNDLE_ID) continue;
+    const version = plist ? plistString(plist, "CFBundleShortVersionString") : undefined;
     if (version) return version;
   }
   return null;

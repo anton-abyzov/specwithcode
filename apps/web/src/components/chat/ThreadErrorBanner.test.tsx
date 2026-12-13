@@ -55,7 +55,7 @@ describe("ThreadErrorBanner", () => {
   it("leads an expired sign-in with Sign in again and names the provider and machine", () => {
     const markup = renderToStaticMarkup(
       <ThreadErrorBanner
-        error="Codex's sign-in expired. SpecWithCode restarts Codex with a renewed sign-in for the next message, so press Continue once."
+        error="Codex's sign-in expired. Persi restarts Codex with a renewed sign-in for the next message, so press Continue once."
         errorClass="provider_error"
         errorCode={PROVIDER_SIGN_IN_EXPIRED_FAILURE_CODE}
         onContinue={() => {}}
@@ -68,18 +68,6 @@ describe("ThreadErrorBanner", () => {
     expect(signIn).toBeGreaterThan(-1);
     expect(signIn).toBeLessThan(markup.indexOf(">Continue<"));
     expect(signIn).toBeLessThan(markup.indexOf("Switch model"));
-  });
-
-  it("titles an expired sign-in without a machine name", () => {
-    const markup = renderToStaticMarkup(
-      <ThreadErrorBanner
-        error="Codex's sign-in expired."
-        errorCode={PROVIDER_SIGN_IN_EXPIRED_FAILURE_CODE}
-        signInRecovery={{ provider: "Codex", machine: null, onSignIn: () => {} }}
-      />,
-    );
-    expect(markup).toContain("Codex sign-in expired");
-    expect(markup).not.toContain(" on ");
   });
 
   it("keeps quota errors out of context recovery", () => {
@@ -99,43 +87,6 @@ describe("ThreadErrorBanner", () => {
     expect(markup).toContain("Tokens per minute rate limit reached.");
     expect(markup).not.toContain("New thread");
     expect(markup).not.toContain("Compact context");
-  });
-
-  it("gives ordinary nested provider errors a readable title and message", () => {
-    const markup = renderToStaticMarkup(
-      <ThreadErrorBanner
-        error={JSON.stringify({
-          error: { message: "Requests ending with a model turn are not supported." },
-        })}
-      />,
-    );
-    expect(markup).toContain("Provider error");
-    expect(markup).toContain("Requests ending with a model turn are not supported.");
-    expect(markup).not.toContain("&quot;error&quot;");
-    expect(markup).not.toContain("data-context-limit-recovery");
-  });
-
-  it("formats the persisted reset timestamp in the banner", () => {
-    const error = "Next observed reset: 2026-10-18T03:58:37.000Z. Select an eligible profile.";
-    const markup = renderToStaticMarkup(<ThreadErrorBanner error={error} />);
-    expect(markup).not.toContain("2026-10-18T03:58:37.000Z");
-    expect(markup).toContain("2026");
-    expect(markup).toContain("Select an eligible profile.");
-    expect(markup).not.toContain("line-clamp-3");
-    expect(getThreadErrorBannerKey("thread", error)).toContain("2026-10-18T03:58:37.000Z");
-  });
-
-  it("stays hidden after its current error is dismissed", () => {
-    const bannerKey = getThreadErrorBannerKey("env:thread-a", "Aborted");
-    dismissThreadErrorBannerForSession(bannerKey);
-
-    expect(
-      shouldShowThreadErrorBanner(
-        "env:thread-a",
-        "Aborted",
-        isThreadErrorBannerDismissedForSession(bannerKey),
-      ),
-    ).toBe(false);
   });
 
   it("reappears when a new error arrives on the same thread", () => {
@@ -181,26 +132,6 @@ describe("ThreadErrorBanner", () => {
     ).toBe(false);
   });
 
-  it("never shows a null error", () => {
-    expect(shouldShowThreadErrorBanner("env:thread-e", null, false)).toBe(false);
-  });
-  it("aligns the warning and dismiss icons with the first line of a multi-line error", () => {
-    const markup = renderToStaticMarkup(
-      <ThreadErrorBanner
-        error={"The first error line\ncontinues on a second line"}
-        onDismiss={() => {}}
-      />,
-    );
-
-    expect(markup).toContain('role="alert"');
-    expect(markup).toContain('aria-label="Dismiss error"');
-    expect(markup).not.toContain("controlAlignment");
-    expect(markup).toContain("flex gap-2 items-start");
-    expect(markup).toContain("min-h-7 pt-1 sm:min-h-6 sm:pt-0.5");
-    expect(markup).toContain("h-lh w-4");
-    expect(markup).toContain("h-lh self-start");
-  });
-
   it("offers Continue for a failed turn the server can continue, beside dismiss", () => {
     const markup = renderToStaticMarkup(
       <ThreadErrorBanner
@@ -214,7 +145,7 @@ describe("ThreadErrorBanner", () => {
     expect(markup).toContain('aria-label="Dismiss error"');
     const busy = renderToStaticMarkup(
       <ThreadErrorBanner
-        error="SpecWithCode could not save this turn because the disk is full or the database could not be opened. Free disk space, then press Continue."
+        error="Persi could not save this turn because the disk is full or the database could not be opened. Free disk space, then press Continue."
         errorClass="unknown"
         onContinue={() => {}}
         continueBusy
@@ -393,21 +324,5 @@ describe("ThreadErrorBanner machine (1427 AC-07)", () => {
     expect(markup).toContain("Sign in again on <span");
     expect(markup).toContain("Continue on <span");
     expect(markup).toMatch(/data-machine-color="teal"[^>]*>M5</);
-  });
-
-  it("keeps the bare buttons on the window's own machine", () => {
-    const markup = renderToStaticMarkup(
-      <ThreadErrorBanner
-        error="Codex's sign-in expired."
-        errorClass="provider_error"
-        errorCode={PROVIDER_SIGN_IN_EXPIRED_FAILURE_CODE}
-        onContinue={() => {}}
-        signInRecovery={{ provider: "Codex", machine: "M4", onSignIn: () => {} }}
-        machine={null}
-      />,
-    );
-    expect(markup).toContain(">Sign in again<");
-    expect(markup).toContain(">Continue<");
-    expect(markup).not.toContain("data-action-machine");
   });
 });

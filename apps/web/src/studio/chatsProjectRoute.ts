@@ -1,5 +1,5 @@
 import { useSettingsProjectGroups } from "../components/settings/useSettingsProjectGroups";
-import { findProjectGroup } from "../components/studio/ProjectWorkspace";
+import { findProjectGroup } from "./findProjectGroup";
 import type { EnvironmentId } from "@specweave-studio/contracts";
 import { useServerConfigs } from "../state/entities";
 import { chatsProjectRoute, type ChatsProjectRoute } from "./chatsProjectRoute.logic";

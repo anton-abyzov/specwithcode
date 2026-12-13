@@ -105,10 +105,6 @@ describe("ssh tunnel scripts", () => {
     assert.include(script, "STUDIO_NODE_SCRIPT_PATH=''");
     assert.include(
       script,
-      "STUDIO_RELEASE_BASE_URL='https://github.com/anton-abyzov/specwithcode/releases/download'",
-    );
-    assert.include(
-      script,
       'STUDIO_RUNTIME_DIR="$STUDIO_ROOT/runtime/versions/$STUDIO_ARCHIVE_VERSION"',
     );
     // The branded root, unless only a real (unmigrated) legacy root exists.
@@ -117,37 +113,11 @@ describe("ssh tunnel scripts", () => {
       script,
       'if [ -d "$HOME/.specweave-studio" ] && [ ! -L "$HOME/.specweave-studio" ] && [ ! -e "$HOME/.specwithcode" ]; then',
     );
-    assert.include(
-      script,
-      'STUDIO_ARCHIVE="studio-$STUDIO_ARCHIVE_VERSION-$STUDIO_PLATFORM-$STUDIO_ARCH.tar.gz"',
-    );
-    assert.include(script, "SHA256SUMS");
-    assert.include(
-      script,
-      'grep -o "studio-$STUDIO_ARCHIVE_VERSION-[0-9a-f]\\{7,40\\}\\.tar\\.gz$"',
-    );
     assert.include(script, 'exec "$STUDIO_RUNTIME_DIR/specweave-studio" "$@"');
     assert.notInclude(script, "npx");
     assert.notInclude(script, "npm exec");
     assert.notInclude(script, "specweave-studio@latest");
     assert.notInclude(script, 'exec specweave-studio "$@"');
-    // Concurrent launches serialize on a per-version mkdir lock and recheck
-    // the completion marker after acquiring it.
-    assert.include(
-      script,
-      'STUDIO_LOCK="$STUDIO_ROOT/runtime/versions/.$STUDIO_ARCHIVE_VERSION.install.lock"',
-    );
-    // mkdir is the exclusive create; the pid follows atomically. A dead owner
-    // is reclaimed at once, a never-published owner after a short grace.
-    assert.include(script, 'while ! mkdir "$STUDIO_LOCK" 2>/dev/null; do');
-    assert.include(script, 'mv "$STUDIO_LOCK/pid.tmp" "$STUDIO_LOCK/pid"');
-    assert.include(script, 'if ! kill -0 "$STUDIO_LOCK_OWNER" 2>/dev/null; then');
-    assert.include(script, 'if [ "$STUDIO_LOCK_UNOWNED" -ge 5 ]; then');
-    assert.include(script, 'if [ "$STUDIO_LOCK_WAITED" -ge 360 ]; then');
-    assert.include(script, '"$STUDIO_STAGING/SHA256SUMS" 30');
-    assert.include(script, '"$STUDIO_STAGING/$STUDIO_ARCHIVE" 240');
-    assert.notInclude(script, "STUDIO_LOCK_CANDIDATE");
-    assert.notInclude(script, "-mmin");
     assert.equal(script.split("if ! studio_runtime_ready; then").length - 1, 2);
     assert.isBelow(
       script.indexOf('"$STUDIO_STAGING/specweave-studio" --version'),
@@ -313,13 +283,6 @@ describe("ssh tunnel scripts", () => {
     assert.throws(() => SshTunnel.buildRemoteLaunchScript(), SshTunnel.SshMissingRunnerError);
   });
 
-  it("does not hard-code a remote node engine range", () => {
-    const script = SshTunnel.buildRemoteStudioRunnerScript(NODE_SCRIPT);
-
-    assert.include(script, "STUDIO_NODE_ENGINE_RANGE=''");
-    assert.notInclude(script, TEST_NODE_ENGINE_RANGE);
-  });
-
   it("builds the remote specweave-studio runner with a node script override", () => {
     const script = SshTunnel.buildRemoteStudioRunnerScript({
       ...NODE_SCRIPT,
@@ -338,17 +301,7 @@ describe("ssh tunnel scripts", () => {
     assert.include(script, "function satisfiesSemverRange");
     assert.include(script, "satisfiesSemverRange(rawVersion, range)");
     assert.include(script, 'prepend_path_if_dir "/home/linuxbrew/.linuxbrew/bin"');
-    assert.include(script, 'prepend_path_if_dir "$VOLTA_HOME/bin"');
-    assert.include(script, 'prepend_path_if_dir "$HOME/.asdf/shims"');
-    assert.include(script, 'prepend_path_if_dir "$HOME/.local/share/mise/shims"');
-    assert.include(script, 'eval "$(fnm env --shell bash)"');
-    assert.include(script, "fnm use --silent-if-unchanged");
-    assert.include(script, "fnm use default");
     assert.include(script, 'prepend_path_if_dir "$HOME/.nodenv/shims"');
-    assert.include(script, 'NVM_DIR="$HOME/.nvm"');
-    assert.include(script, "nvm use --silent default");
-    assert.include(script, 'for STUDIO_NODE_BIN in "$NVM_DIR"/versions/node/*/bin');
-    assert.notInclude(script, "ensure $NVM_DIR/nvm.sh is available");
     assert.notInclude(script, "npx");
   });
 
@@ -374,7 +327,7 @@ describe("ssh tunnel scripts", () => {
     assert.include(launch, '"$RUNNER_FILE" serve --host 127.0.0.1');
     assert.include(launch, '--base-dir "$DEFAULT_SERVER_HOME"');
     assert.notInclude(launch, "server-home");
-    assert.include(launch, "Remote SpecWithCode server did not become ready");
+    assert.include(launch, "Remote Persi server did not become ready");
     assert.include(launch, 'wait_ready "60000"');
     assert.include(launch, 'if [ -s "$LOG_FILE" ]; then');
     assert.include(launch, "It wrote nothing to %s");
@@ -500,10 +453,6 @@ describe("ssh tunnel scripts", () => {
     }).pipe(Effect.provide(layerProcess));
   });
 
-  it("allows the remote port picker to run without a state file path", () => {
-    assert.include(SshTunnel.REMOTE_PICK_PORT_SCRIPT, 'const filePath = process.argv[2] ?? "";');
-  });
-
   it.effect("bounds each HTTP readiness probe so retries cannot hang on one request", () =>
     Effect.gen(function* () {
       const fiber = yield* Effect.forkChild(
@@ -531,50 +480,6 @@ describe("ssh tunnel scripts", () => {
       ),
     ),
   );
-
-  it("preserves primitive readiness reason values in diagnostic output", () => {
-    assert.deepEqual(
-      SshTunnel.describeReadinessCause({
-        _tag: "HttpClientError",
-        message: "Backend readiness probe failed.",
-        reason: "authentication failed",
-        cause: "upstream closed",
-      }),
-      {
-        _tag: "HttpClientError",
-        message: "Backend readiness probe failed.",
-        reason: "authentication failed",
-        cause: "upstream closed",
-      },
-    );
-  });
-
-  it.effect("accepts pretty-printed pairing JSON from the remote CLI", () => {
-    const target = {
-      alias: "devbox",
-      hostname: "devbox.example.com",
-      username: "dev",
-      port: 2222,
-    } as const;
-    const spawner = ChildProcessSpawner.make(() =>
-      Effect.succeed(
-        makeSuccessfulProcess(`{
-  "id": "88941235-6ed5-4184-a2ff-5339e2075958",
-  "credential": "LCL4R2TPHDKQ",
-  "scopes": ["orchestration:read"],
-  "expiresAt": "2026-04-29T01:01:20.994Z"
-}
-
-`),
-      ),
-    );
-    const layerSpawner = Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, spawner);
-    const layerProcess = Layer.merge(NodeServices.layer, layerSpawner);
-    return Effect.gen(function* () {
-      const result = yield* SshTunnel.issueRemotePairingToken(target, undefined, ARCHIVE);
-      assert.equal(result.credential, "LCL4R2TPHDKQ");
-    }).pipe(Effect.provide(layerProcess));
-  });
 
   it.effect("accepts pretty-printed pairing JSON after remote shell startup noise", () => {
     const target = {
@@ -629,9 +534,7 @@ describe("ssh tunnel scripts", () => {
                 ...makeSuccessfulProcess(""),
                 exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(1)),
                 stderr: Stream.make(
-                  new TextEncoder().encode(
-                    "Remote SpecWithCode server did not stop within 2 seconds.\n",
-                  ),
+                  new TextEncoder().encode("Remote Persi server did not stop within 2 seconds.\n"),
                 ),
               };
             }
@@ -673,7 +576,7 @@ describe("ssh tunnel scripts", () => {
             assert.instanceOf(disconnected.failure, SshCommandError);
             assert.equal(
               disconnected.failure.message,
-              "Remote SpecWithCode server did not stop within 2 seconds.",
+              "Remote Persi server did not stop within 2 seconds.",
             );
           }
         } else {

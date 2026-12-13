@@ -6,6 +6,7 @@ import {
   type ProjectPlanSnapshot,
   type ProjectPlanTask,
   type ThreadId,
+  projectDisplayTitle,
 } from "@specweave-studio/contracts";
 import type { EnvironmentProject } from "@specweave-studio/client-runtime/state/shell";
 import {
@@ -114,7 +115,8 @@ export function ProjectPlan({
   const [error, setError] = useState<string | null>(null);
   const [closeWarning, setCloseWarning] = useState(false);
   const [configure, setConfigure] = useState(false);
-  const [root, setRoot] = useState(project.workspaceRoot);
+  // The SpecWeave root field starts empty for a project with no folder; Save waits for a path.
+  const [root, setRoot] = useState(project.workspaceRoot ?? "");
   const [increment, setIncrement] = useState("");
   const [discard, setDiscard] = useState(false);
   const replace = useAtomCommand(projectWorkspace.planReplace, { reportFailure: false });
@@ -217,7 +219,7 @@ export function ProjectPlan({
         <div className="project-surface project-plan-dialog">
           <div className="project-plan-heading">
             <div>
-              <p className="project-eyebrow">{project.title}</p>
+              <p className="project-eyebrow">{projectDisplayTitle(project, project.title)}</p>
               <DialogTitle>Project plan</DialogTitle>
               <DialogDescription>
                 Optional shared spec, assignments, and verification evidence. Chat and delegation
@@ -256,7 +258,7 @@ export function ProjectPlan({
                 <h3>Repair the configured source</h3>
                 <p>
                   The configured source could not be read. Restore its files and reload, or
-                  explicitly start an empty SpecWithCode plan. No fallback plan has been created.
+                  explicitly start an empty Persi plan. No fallback plan has been created.
                 </p>
                 <code>
                   {authorityQuery.data.authority.root}/.specweave/increments/
@@ -289,7 +291,7 @@ export function ProjectPlan({
                       );
                   }}
                 >
-                  Use an empty SpecWithCode plan
+                  Use an empty Persi plan
                 </Button>
               </section>
             )}
@@ -300,7 +302,7 @@ export function ProjectPlan({
                 <div className="project-section-title">
                   <span className="project-muted">
                     {snapshot.authority.kind === "native"
-                      ? "SpecWithCode plan"
+                      ? "Persi plan"
                       : "SpecWeave source · Read only"}{" "}
                     · Revision {snapshot.revision}
                   </span>
@@ -355,9 +357,9 @@ export function ProjectPlan({
                   <section className="project-plan-source" aria-label="Plan source">
                     <h3>One authoritative plan</h3>
                     <p className="project-muted">
-                      Use SpecWithCode without any CLI, or explicitly connect an existing SpecWeave
-                      increment. Connected files are read only; SpecWithCode never takes existing
-                      claims or creates a second ledger.
+                      Use Persi without any CLI, or explicitly connect an existing SpecWeave
+                      increment. Connected files are read only; Persi never takes existing claims or
+                      creates a second ledger.
                     </p>
                     {snapshot.authority.kind === "specweave" ? (
                       <>
@@ -366,8 +368,7 @@ export function ProjectPlan({
                           {snapshot.authority.incrementId}
                         </code>
                         <p>
-                          Switching to SpecWithCode starts an empty plan. Source files remain
-                          untouched.
+                          Switching to Persi starts an empty plan. Source files remain untouched.
                         </p>
                         <Button
                           variant="outline"
@@ -392,7 +393,7 @@ export function ProjectPlan({
                             )
                           }
                         >
-                          Use an empty SpecWithCode plan
+                          Use an empty Persi plan
                         </Button>
                       </>
                     ) : (
@@ -424,8 +425,8 @@ export function ProjectPlan({
                             checked={discard}
                             onChange={(event) => setDiscard(event.target.checked)}
                           />
-                          Replace the saved SpecWithCode plan with this read-only source. Release
-                          all assignments first.
+                          Replace the saved Persi plan with this read-only source. Release all
+                          assignments first.
                         </label>
                         <Button
                           variant="outline"
@@ -466,7 +467,10 @@ export function ProjectPlan({
                   <>
                     {snapshot.native.spec ? (
                       <section className="project-plan-spec">
-                        <ChatMarkdown text={snapshot.native.spec} cwd={project.workspaceRoot} />
+                        <ChatMarkdown
+                          text={snapshot.native.spec}
+                          cwd={project.workspaceRoot ?? undefined}
+                        />
                       </section>
                     ) : (
                       <div className="project-plan-empty">
@@ -606,8 +610,24 @@ export function ProjectPlan({
                               {task.verification && (
                                 <>
                                   <p>
-                                    Runs on this host in <code>{project.workspaceRoot}</code> only
-                                    when you request it.
+                                    {project.workspaceRoot === null ? (
+                                      <>
+                                        This project has no folder: it runs on this host in the
+                                        project&apos;s app folder
+                                        {project.managedWorkspaceRoot ? (
+                                          <>
+                                            {" "}
+                                            <code>{project.managedWorkspaceRoot}</code>
+                                          </>
+                                        ) : null}{" "}
+                                        only when you request it.
+                                      </>
+                                    ) : (
+                                      <>
+                                        Runs on this host in <code>{project.workspaceRoot}</code>{" "}
+                                        only when you request it.
+                                      </>
+                                    )}
                                   </p>
                                   <pre>
                                     {[task.verification.executable, ...task.verification.args]
@@ -700,10 +720,13 @@ export function ProjectPlan({
                         {snapshot.external.specPath}
                       </p>
                       <section className="project-plan-spec">
-                        <ChatMarkdown text={snapshot.external.spec} cwd={project.workspaceRoot} />
+                        <ChatMarkdown
+                          text={snapshot.external.spec}
+                          cwd={project.workspaceRoot ?? undefined}
+                        />
                       </section>
                       <p className="project-notice">
-                        External ledger statuses are reported by their owners. SpecWithCode has not
+                        External ledger statuses are reported by their owners. Persi has not
                         independently verified their tests.
                       </p>
                       {snapshot.external.tasks.map((task) => (

@@ -9,7 +9,7 @@
  * thread's own increment (ownership.ts). There is deliberately no done,
  * verify or pickup tool: those run commands, commit or fetch, so agents keep
  * the CLI for them under their own permission mode. The sw-* skills stay the
- * way to work outside SpecWithCode.
+ * way to work outside Persi.
  */
 import { OrchestratorMcpFailure } from "@specweave-studio/contracts";
 import * as FileSystem from "effect/FileSystem";

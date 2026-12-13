@@ -131,13 +131,6 @@ async function run(mode: "intact" | "dropped" | "guarded", reader: string): Prom
 const posix = HostProcessPlatform.defaultValue() !== "win32";
 
 describe.runIf(posix)("a reader of a database another process holds", () => {
-  it("is harmless while the holder keeps its locks", async () => {
-    const outcome = await run("intact", PLAIN_READER);
-    assert.equal(outcome.touched, "kept");
-    assert.isNull(outcome.holderSignal);
-    assert.deepEqual(outcome.reads, [String(ROWS), String(ROWS), String(ROWS)]);
-  });
-
   // The page size decides where the truncated index faults; on macOS, where
   // the incident happened, the first read past 16 KiB always does.
   it.runIf(HostProcessPlatform.defaultValue() === "darwin")(

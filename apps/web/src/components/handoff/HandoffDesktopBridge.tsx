@@ -3,6 +3,7 @@ import { useEffect } from "react";
 
 import { usePrimaryEnvironmentId } from "../../state/environments";
 import { awayIntentForMenuAction, requestAway } from "../../studio/awayRequest";
+import { onDesktopMenuAction } from "../studio/guidedTour/desktopMenuActions";
 import { requestHandOffMachine } from "./HandOffMachineDialog";
 
 /**
@@ -13,18 +14,15 @@ import { requestHandOffMachine } from "./HandOffMachineDialog";
 export function HandoffDesktopBridge() {
   const environmentId = usePrimaryEnvironmentId();
   useEffect(() => {
-    const onMenuAction = window.desktopBridge?.onMenuAction;
-    if (typeof onMenuAction !== "function") return;
-    const unsubscribe = onMenuAction((action) => {
+    const unsubscribe = onDesktopMenuAction(window.desktopBridge, (action) => {
       const intent = awayIntentForMenuAction(action);
       if (intent !== null) requestAway(intent);
     });
     return () => unsubscribe?.();
   }, []);
   useEffect(() => {
-    const onMenuAction = window.desktopBridge?.onMenuAction;
-    if (typeof onMenuAction !== "function" || environmentId === null) return;
-    const unsubscribe = onMenuAction((action) => {
+    if (environmentId === null) return;
+    const unsubscribe = onDesktopMenuAction(window.desktopBridge, (action) => {
       if (action === DESKTOP_HANDOFF_MACHINE_ACTION) requestHandOffMachine(environmentId);
     });
     return () => unsubscribe?.();

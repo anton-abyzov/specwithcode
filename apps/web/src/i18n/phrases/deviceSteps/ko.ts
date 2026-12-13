@@ -40,7 +40,7 @@ export const deviceStepsKo: PhraseCatalog = {
   "Press Check again to see what this machine has.":
     "'다시 확인'을 눌러 이 컴퓨터에 무엇이 있는지 확인하세요.",
   "Some Android SDK tools are missing.": "일부 Android SDK 도구가 없습니다.",
-  "Tell SpecWithCode where the Android SDK is": "SpecWithCode에 Android SDK 위치 알려 주기",
+  "Tell Persi where the Android SDK is": "Persi에 Android SDK 위치 알려 주기",
   "The Android SDK was not found in the usual place.":
     "Android SDK를 기본 위치에서 찾지 못했습니다.",
   "The command line tools are selected instead of Xcode. Run this in Terminal:":
@@ -54,8 +54,8 @@ export const deviceStepsKo: PhraseCatalog = {
   "The folder was not saved on {machine}.": "폴더가 {machine}에 저장되지 않았습니다.",
   "The iOS Simulator comes with Xcode, a free download from the App Store.":
     "iOS 시뮬레이터는 App Store에서 무료로 다운로드할 수 있는 Xcode에 포함되어 있습니다.",
-  "This machine did not say which step is next. Update SpecWithCode there, or open Details.":
-    "이 컴퓨터가 다음 단계를 알려 주지 않았습니다. 해당 컴퓨터에서 SpecWithCode를 업데이트하거나 '세부 정보'를 여세요.",
+  "This machine did not say which step is next. Update Persi there, or open Details.":
+    "이 컴퓨터가 다음 단계를 알려 주지 않았습니다. 해당 컴퓨터에서 Persi를 업데이트하거나 '세부 정보'를 여세요.",
   "Turn on Device hub first": "먼저 Device hub를 켜세요",
   "Turn on Device hub to set up simulators.": "시뮬레이터를 설정하려면 Device hub를 켜세요.",
   "Turning this on installs its tools": "켜면 필요한 도구가 설치됩니다",

@@ -56,6 +56,7 @@ function PopoverPopup({
   collisionPadding = POPUP_COLLISION_PADDING,
   tooltipStyle = false,
   keepMounted = false,
+  singleTrigger = false,
   anchor,
   ...props
 }: PopoverPrimitive.Popup.Props & {
@@ -69,12 +70,14 @@ function PopoverPopup({
   collisionPadding?: PopoverPrimitive.Positioner.Props["collisionPadding"];
   tooltipStyle?: boolean;
   keepMounted?: PopoverPrimitive.Portal.Props["keepMounted"];
+  /** Track in-place content changes without the multi-trigger transition viewport. */
+  singleTrigger?: boolean;
   anchor?: PopoverPrimitive.Positioner.Props["anchor"];
   width?: keyof typeof popoverPopupWidthClassName;
 }) {
-  // Viewport rekeys its children when the active trigger clears on close. Persistent
-  // single-trigger forms need a stable container to retain drafts and submit guards.
-  const Viewport = keepMounted ? "div" : PopoverPrimitive.Viewport;
+  // Base UI measures Viewport on trigger changes. A single trigger can resize in place,
+  // and persistent forms need a stable container for drafts and submit guards.
+  const Viewport = keepMounted || singleTrigger ? "div" : PopoverPrimitive.Viewport;
   return (
     <PopoverPrimitive.Portal keepMounted={keepMounted}>
       <PopoverPrimitive.Positioner

@@ -131,7 +131,7 @@ export function ProjectConnections({
         environmentId={environmentId}
         projectId={projectId}
       />
-      <h2>SpecWithCode-managed connections</h2>
+      <h2>Persi-managed connections</h2>
       <p className="project-muted">
         Project-scoped tools run on this execution machine using its existing sign-in. Credentials
         and provider sessions are not copied between projects.
@@ -254,8 +254,7 @@ export function ProjectConnections({
         <fieldset disabled={blocked || configDirty || selected.status !== "ready"}>
           <legend>Allowed tools for this project</legend>
           <p className="project-muted">
-            Only selected tools are available. Tool calls still require the normal SpecWithCode
-            approval.
+            Only selected tools are available. Tool calls still require the normal Persi approval.
           </p>
           {selected.tools.map((tool) => (
             <label className="project-checkbox" key={tool.name}>

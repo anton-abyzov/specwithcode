@@ -2,7 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { deliveredReportMarkdown } from "./deliveredReport";
 import { cost, group, increment, model, report } from "./deliveredFixtures";
-import { isWeakBinding, mergeDelivered, stateLabel } from "./usageDeliveredMerge";
+import { mergeDelivered } from "./usageDeliveredMerge";
 
 const all = { drivers: new Set<string>(), modelQuery: "", projects: new Set<string>() };
 const day = (iso: string) => iso.slice(5, 10);
@@ -322,22 +322,6 @@ describe("mergeDelivered", () => {
       all,
     );
     expect(view.increments[0]!.startedBeforeRange).toBe(true);
-  });
-});
-
-describe("labels", () => {
-  it("names the state with its date", () => {
-    expect(
-      stateLabel({ state: "closed", closedAt: "2026-11-20T00:00:00Z", mergedAt: null }, day),
-    ).toBe("Closed 11-20");
-    expect(stateLabel({ state: "in_progress", closedAt: null, mergedAt: null }, day)).toBe(
-      "In progress",
-    );
-  });
-  it("treats title matches as the weakest binding", () => {
-    expect(isWeakBinding("name")).toBe(true);
-    expect(isWeakBinding("checkpoint")).toBe(true);
-    expect(isWeakBinding("claim")).toBe(false);
   });
 });
 

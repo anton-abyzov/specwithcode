@@ -131,7 +131,7 @@ const UNAVAILABLE = {
   "no-link": (source: string) =>
     `${source} has no management link to that machine, so it cannot copy its sign-in there. Use a code instead.`,
   "connect-only": (source: string) =>
-    `${source} reaches that machine only through SpecWithCode Connect, and a GitHub sign-in is copied over the tailnet only. Use a code instead.`,
+    `${source} reaches that machine only through Persi Connect, and a GitHub sign-in is copied over the tailnet only. Use a code instead.`,
 } as const;
 
 export async function previewCopy(
@@ -206,7 +206,7 @@ export async function copyCredential(
     );
   if (reply.status === 404)
     throw new GitHubCredentialCopyFailure(
-      `${target.label} runs an older SpecWithCode that cannot receive a sign-in. Update it, or use a code instead.`,
+      `${target.label} runs an older Persi that cannot receive a sign-in. Update it, or use a code instead.`,
     );
   if (reply.status < 200 || reply.status >= 300 || reply.copiedAt === null)
     throw new GitHubCredentialCopyFailure(`${target.label} could not store the sign-in.`);

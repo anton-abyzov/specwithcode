@@ -148,7 +148,8 @@ const make = Effect.gen(function* () {
   ): Effect.Effect<Option.Option<VersionRead>> =>
     Effect.gen(function* () {
       const app = yield* records.get(installId);
-      if (Option.isNone(app)) return Option.none<VersionRead>();
+      // A project file app has no powers: its window could name any page id here (1776).
+      if (Option.isNone(app) || app.value.source !== undefined) return Option.none<VersionRead>();
       const fileName = artifactAppPageFileName(attachmentId);
       if (fileName === null) return Option.none<VersionRead>();
       const local = yield* host.localPages;

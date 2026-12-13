@@ -20,8 +20,10 @@ export const mcpSignInRu: PhraseCatalog = {
   "Each AI tool signs in to a web-address server on its own. Check asks Claude Code and Codex on {machine}; each sign-in stays in that tool.":
     "Каждый ИИ-инструмент входит на сервер с веб-адресом сам. Проверка опрашивает Claude Code и Codex на {machine}; каждый вход остаётся в своём инструменте.",
   "No sign-in needed": "Вход не нужен",
-  "Not checked. Sign in to this server from Copilot CLI itself.":
-    "Не проверено. Войдите на этот сервер в самом Copilot CLI.",
+  "In a terminal on {machine}: run copilot, then /mcp auth {name}. Keep it open until the browser says you are signed in.":
+    "В терминале на {machine} запустите copilot, затем введите /mcp auth {name}. Оставьте терминал открытым, пока браузер не подтвердит вход.",
+  "Sign-in did not finish": "Вход не завершён",
+  "Try again": "Попробовать снова",
   "Not checked. Sign in from the tool: {command}":
     "Не проверено. Войдите из самого инструмента: {command}",
   "Open link": "Открыть ссылку",
@@ -40,8 +42,8 @@ export const mcpSignInRu: PhraseCatalog = {
     "Инструмент отправляет ключ из своей конфигурации вместо входа.",
   "This address may imitate another site. Check {host} before you sign in.":
     "Этот адрес может подражать другому сайту. Проверьте {host}, прежде чем входить.",
-  "Update SpecWithCode on {machine} to check sign-in from here.":
-    "Обновите SpecWithCode на {machine}, чтобы проверять вход отсюда.",
+  "Update Persi on {machine} to check sign-in from here.":
+    "Обновите Persi на {machine}, чтобы проверять вход отсюда.",
   "Uses a key": "Использует ключ",
   "{tool} on {machine} is signed in to {name}.": "{tool} на {machine} вошёл в {name}.",
   "{tool} sign-in to {name}": "Вход {tool} в {name}",

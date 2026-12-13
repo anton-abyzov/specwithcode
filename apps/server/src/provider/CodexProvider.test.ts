@@ -506,6 +506,28 @@ it("maps current Codex model capability fields", () => {
   ]);
 });
 
+it.each([
+  ["gpt-6.2-sol", ["fast", "ultrafast"], ["Standard", "Fast", "Ultrafast"]],
+  ["gpt-6.2-astra", ["fast"], ["Standard", "Fast"]],
+] as const)(
+  "uses the advertised legacy speed tiers for %s",
+  (model, additionalSpeedTiers, labels) => {
+    const capabilities = mapCodexModelCapabilities({
+      id: model,
+      model,
+      displayName: model,
+      description: "",
+      hidden: false,
+      isDefault: false,
+      defaultReasoningEffort: "low",
+      supportedReasoningEfforts: [],
+      additionalSpeedTiers,
+    });
+    const tier = capabilities.optionDescriptors?.find((option) => option.id === "serviceTier");
+    expect(tier?.type === "select" && tier.options.map((option) => option.label)).toEqual(labels);
+  },
+);
+
 it("uses standard routing when the catalog has no default service tier", () => {
   const capabilities = mapCodexModelCapabilities({
     additionalSpeedTiers: ["fast"],
@@ -547,7 +569,7 @@ it("uses standard routing when the catalog has no default service tier", () => {
         {
           id: "ultrafast",
           label: "Ultrafast",
-          description: "Even faster, more expensive",
+          description: "The fastest available responses for latency-sensitive work.",
         },
       ],
       currentValue: "default",
@@ -628,6 +650,9 @@ describe("supported Codex native route metadata", () => {
     { model_providers: { openai: { env_key: "CUSTOM_KEY" } } },
     { chatgpt_base_url: "http://custom.invalid" },
     { model_providers: [] },
+    { model_providers: { openai: { websocket_base_url: "wss://custom.invalid" } } },
+    { model_providers: { openai: { env_http_headers: { "X-Route": "CUSTOM_HEADER" } } } },
+    { model_providers: { openai: { experimental_bearer_token: "custom" } } },
   ];
   it.each(defaultRoutes)("accepts a default effective subscription route", (config) => {
     expect(codexNativeRouteVerified(config)).toBe(true);

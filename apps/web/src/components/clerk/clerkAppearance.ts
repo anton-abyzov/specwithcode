@@ -1,7 +1,7 @@
 import type { ClerkProviderProps } from "@clerk/react";
 
 /** Keeps Clerk's stock component structure while binding its color system to
- * the live SpecWithCode palette. CSS variables make theme changes propagate to
+ * the live Persi palette. CSS variables make theme changes propagate to
  * portaled sign-in and profile surfaces without remounting Clerk. */
 export const clerkAppearance = {
   variables: {
@@ -30,5 +30,19 @@ export const clerkAppearance = {
     formFieldSuccessText: { color: "var(--success-foreground)" },
     otpCodeFieldErrorText: { color: "var(--error-foreground)" },
     otpCodeFieldSuccessText: { color: "var(--success-foreground)" },
+  },
+} satisfies NonNullable<ClerkProviderProps["appearance"]>;
+
+/**
+ * The desktop app's modal. Its sign-up step's "Already have an account? Sign
+ * in" link points at Clerk's hosted sign-in page, which the window hands to
+ * the system browser, out of the app. The step's own email field and the
+ * modal's close button are the way back, so the link is hidden.
+ */
+export const desktopClerkAppearance = {
+  ...clerkAppearance,
+  elements: {
+    ...clerkAppearance.elements,
+    footerAction__signUp: { display: "none" },
   },
 } satisfies NonNullable<ClerkProviderProps["appearance"]>;

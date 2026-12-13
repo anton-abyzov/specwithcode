@@ -25,7 +25,7 @@ import type {
  * reach those workers after it takes over. The chain per worker machine W:
  * invite on W, add W on the standby, allow workers there, narrow the grant to
  * W's copy of this one project, then revoke the setup management session on
- * W: the one a Tailscale line names, or the one a line over SpecWithCode
+ * W: the one a Tailscale line names, or the one a line over Persi
  * Connect was redeemed for. Nothing is minted for the standby on the coordinator, or
  * between machines the owner did not choose.
  */
@@ -92,9 +92,9 @@ export function standbyArmingProblem(input: {
   readonly standbyEnvironmentId: EnvironmentId;
   readonly workers: ReadonlyArray<StandbyWorkerMachine>;
 }): string | null {
-  if (!input.desktop) return "Set this up in the SpecWithCode desktop app.";
+  if (!input.desktop) return "Set this up in the Persi desktop app.";
   if (!input.standbyCapable)
-    return `Update SpecWithCode on ${input.standbyLabel} to continue the coordinator automatically.`;
+    return `Update Persi on ${input.standbyLabel} to continue the coordinator automatically.`;
   const needed = [
     input.coordinatorEnvironmentId,
     input.standbyEnvironmentId,
@@ -119,7 +119,7 @@ export interface StandbyArmingCommands {
     input: { readonly coordinatorEnvironmentId: EnvironmentId },
   ) => Promise<{ readonly code: string; readonly sessionId?: string | undefined }>;
   /**
-   * `sessionId`: the management session a line over SpecWithCode Connect was
+   * `sessionId`: the management session a line over Persi Connect was
    * redeemed for, which its invitation cannot name before it is spent.
    */
   readonly add: (
@@ -138,7 +138,7 @@ export interface StandbyArmingCommands {
   /**
    * Management sessions invitations on `environmentId` were redeemed for by
    * `coordinatorEnvironmentId`, issued at or after `sinceMs`. A line over
-   * SpecWithCode Connect names its session only in the answer to add, so a
+   * Persi Connect names its session only in the answer to add, so a
    * failed or lost answer leaves this the only way to find it.
    */
   readonly redeemedSessions: (

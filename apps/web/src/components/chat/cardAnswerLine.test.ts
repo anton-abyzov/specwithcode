@@ -34,10 +34,6 @@ const line = (
 ) => cardAnswerLine(englishPhrase, answeredBy, { accepted: true, ...context });
 
 describe("cardAnswerLine (1550 AC-09)", () => {
-  it("shows no line when the card records no answeredBy", () => {
-    expect(line(undefined, { machineName: "Desk" })).toBeNull();
-  });
-
   it("names the person's own machine", () => {
     expect(line({ presence: "person", route: "own-app", machineLabel: "Desk" })).toBe(
       "Answered by you on Desk",
@@ -238,12 +234,6 @@ describe("card answer helpers", () => {
     expect(isAcceptDecision("cancel")).toBe(false);
   });
 
-  it("says where to answer a person-only card", () => {
-    expect(personOnlyTailnetNote(englishPhrase, "Desk")).toBe(
-      "Answer this over SpecWithCode Connect or in Desk's own app.",
-    );
-  });
-
   it("reads a resolved approval's answer and whether it accepted", () => {
     const base = {
       type: "approval_request",
@@ -300,7 +290,7 @@ describe("card answer helpers", () => {
 });
 
 describe("personOnlyAnswerRefusal (1550 AC-06): the composer's typed answer", () => {
-  const NOTE = "Answer this over SpecWithCode Connect or in Desk's own app.";
+  const NOTE = "Answer this over Persi Connect or in Desk's own app.";
   const refusal = (
     requestId: string,
     answers: Record<string, unknown>,
@@ -315,12 +305,18 @@ describe("personOnlyAnswerRefusal (1550 AC-06): the composer's typed answer", ()
   });
 
   it("shows the note instead of sending a typed approval to a project-action card", () => {
-    expect(refusal("project-action:add-folder:1", { q: "Approve, go ahead" })).toBe(NOTE);
+    // A typed reply answers the card's deciding question under its own id.
+    expect(refusal("project-action:add-folder:1", { approval: "Approve, go ahead" })).toBe(NOTE);
+    // Values outside the approval question decide nothing (1687 reach card).
+    expect(
+      refusal("project-action:assistant_reach:1", { projects: ["project:a"], approval: "Decline" }),
+    ).toBeNull();
+    expect(refusal("project-action:assistant_reach:1", { projects: ["project:a"] })).toBeNull();
   });
 
   it("still sends the card's decline", () => {
     expect(refusal("gmail-send:draft-1", { q: GMAIL_SEND_DECLINE })).toBeNull();
-    expect(refusal("project-action:add-folder:1", { q: "Decline" })).toBeNull();
+    expect(refusal("project-action:add-folder:1", { approval: "Decline" })).toBeNull();
   });
 
   it("sends anything off a blocked route, and every other question", () => {

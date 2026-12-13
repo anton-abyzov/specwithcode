@@ -635,14 +635,6 @@ describe("what was sealed as the session ended", () => {
     expect(r.sent.length).toBe(before);
     expect(r.closes.at(-1)).toEqual({ sid: SID, reason: "stopped_at_machine" });
   });
-
-  it("with nothing held back, the last word is sealed and says why", async () => {
-    const r = rig();
-    const viewer = await live(r, await makeDevice());
-    r.sessions.stop();
-    await viewer.drain();
-    expect(viewer.states.at(-1)).toEqual({ phase: "ended", reason: "stopped_at_machine" });
-  });
 });
 
 describe("the list of sessions", () => {

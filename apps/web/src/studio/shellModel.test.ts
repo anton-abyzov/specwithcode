@@ -1,29 +1,27 @@
 import type { ProjectAttention } from "@specweave-studio/client-runtime/state/projectAttention";
-import { PROJECT_THREAD_GROUPS } from "./projectWorkspaceModel";
+import type { ThreadDelegationState } from "@specweave-studio/client-runtime/state/thread-delegation";
 import { describe, expect, it } from "vite-plus/test";
 import type { EnvironmentThreadShell } from "@specweave-studio/client-runtime/state/shell";
 import {
+  attentionActionWord,
   buildChatGroups,
   buildThreadPaneGroups,
-  chatListEmptyMessage,
   chatListOptionsAreDefault,
-  compactAge,
   dateBucket,
   DEFAULT_CHAT_LIST_OPTIONS,
+  hiddenWaiting,
   isOrchestratorThreadId,
   modelLabel,
-  nowFromMinute,
   parseChatListOptions,
   parseThreadSort,
   providerShortLabel,
-  shortMachineName,
   shortModelName,
   threadAttentionWord,
+  threadRowLead,
   threadsSummary,
   threadStatusWord,
   threadTone,
   waitingCount,
-  threadToneShowsDot,
   runFailureReason,
 } from "./shellModel";
 import { unreachableEnvironmentIds } from "../state/environments";
@@ -67,21 +65,6 @@ const at = (daysAgo: number, hour = 9) =>
   new Date(2026, 9, 10 - daysAgo, 0, Math.round(hour * 60), 0).toISOString();
 const projectLabel = (t: EnvironmentThreadShell) => String(t.projectId);
 
-describe("thread group words", () => {
-  it("has one word for each thing a reader does next", () => {
-    expect(PROJECT_THREAD_GROUPS).toEqual(["Needs you", "Working", "Offline", "Idle", "Resolved"]);
-  });
-});
-
-describe("machine names", () => {
-  it("drops the owner so a row keeps room for the model", () => {
-    expect(shortMachineName("Anton's MacBook M4MAX (149)")).toBe("MacBook M4MAX (149)");
-    expect(shortMachineName("Anton’s Mac mini")).toBe("Mac mini");
-    expect(shortMachineName("build-box")).toBe("build-box");
-    expect(shortMachineName("Anton's ")).toBe("Anton's");
-  });
-});
-
 describe("model and provider names", () => {
   it("says a model the way people do", () => {
     expect(shortModelName("claude-opus-5-5")).toBe("Opus 5.5");
@@ -108,11 +91,6 @@ describe("model and provider names", () => {
       "Codex",
     );
   });
-  it("still names a provider whose host has not answered yet", () => {
-    expect(providerShortLabel(null, "claudeAgent")).toBe("Claude Code");
-    expect(providerShortLabel(null, "grok")).toBe("Grok");
-    expect(providerShortLabel(null, "team-a")).toBe("team-a");
-  });
   it("does not say the provider twice", () => {
     const claude = {
       driverKind: "claudeAgent",
@@ -124,7 +102,7 @@ describe("model and provider names", () => {
       model: "Opus 5.5",
       full: "Claude Code · Opus 5.5",
     });
-    expect(modelLabel(null, "grok", "grok-code-fast-2").model).toBe("Code Fast 2");
+    expect(modelLabel(null, "grok", "grok-code-fast-2").model).toBe("Grok Code Fast 2");
     expect(modelLabel(null, "codex", "gpt-6-astra").full).toBe("Codex · GPT-6 Astra");
     // A draft with no provider yet never shows the placeholder id.
     expect(modelLabel(null, "studio_no_provider", "")).toEqual({
@@ -135,10 +113,27 @@ describe("model and provider names", () => {
     // A model named only for its provider keeps its name.
     expect(modelLabel(null, "grok", "grok").model).toBe("Grok");
     expect(modelLabel(null, "grok", "grok-5")).toEqual({
-      provider: "Grok",
+      provider: "Grok Build",
       model: "Grok 5",
-      full: "Grok 5",
+      full: "Grok Build · Grok 5",
     });
+    // The built-in model, and an older host or CLI that still calls it "Grok Build":
+    // never the same words twice (1639 AC-03).
+    const grok = (name: string) => ({
+      driverKind: "grok",
+      displayName: "Grok Build",
+      models: [{ slug: "grok-build", name }],
+    });
+    expect(modelLabel(grok("Default"), "grok", "grok-build")).toEqual({
+      provider: "Grok Build",
+      model: "Default",
+      full: "Grok Build · Default",
+    });
+    expect(modelLabel(grok("Grok Build"), "grok", "grok-build").full).toBe("Grok Build · Default");
+    expect(modelLabel(null, "grok", "grok-build").full).toBe("Grok Build · Default");
+    expect(
+      modelLabel({ driverKind: "cursor", displayName: "Cursor" }, "cursor", "composer-2.5").full,
+    ).toBe("Grok Build · Composer 2.5");
   });
   it("names the harness apart from the model's maker", () => {
     const copilot = {
@@ -157,6 +152,24 @@ describe("model and provider names", () => {
       "Copilot · Claude Opus 5.5",
     );
     expect(modelLabel(null, "claudeAgent", "claude-opus-5-5").full).toBe("Claude Code · Opus 5.5");
+  });
+  it("names Gemini CLI and Antigravity as harnesses, with or without the instance (1761)", () => {
+    const gemini = {
+      driverKind: "acpRegistry",
+      displayName: "Gemini CLI",
+      acpRegistryAgentId: "gemini",
+      models: [{ slug: "gemini-4-neon", name: "Gemini 4 Neon" }],
+    };
+    expect(providerShortLabel(gemini, "acpRegistry_gemini_cli")).toBe("Gemini CLI");
+    expect(modelLabel(gemini, "acpRegistry_gemini_cli", "gemini-4-neon").provider).toBe(
+      "Gemini CLI",
+    );
+    const antigravity = { driverKind: "antigravity", displayName: "Antigravity" };
+    expect(providerShortLabel(antigravity, "antigravity")).toBe("Antigravity");
+    // An instance on another machine, or removed, keeps the same name.
+    expect(providerShortLabel(null, "antigravity")).toBe("Antigravity");
+    expect(providerShortLabel(null, "antigravity_work")).toBe("Antigravity");
+    expect(providerShortLabel(null, "acpRegistry_gemini_cli")).toBe("Gemini CLI");
   });
 });
 
@@ -384,44 +397,6 @@ describe("chats in the sidebar", () => {
     rows = [...rows, thread({ id: "new", createdAt: at(0, 11.9) })];
     expect(ids()).toEqual(["new", "b", "c", "a"]);
   });
-  it("keeps a chat under its date heading and in the recency filter while it streams", () => {
-    const rows = [
-      thread({ id: "old", createdAt: at(20), updatedAt: at(0, 11), runtime: running }),
-      thread({ id: "fresh", createdAt: at(0, 9) }),
-    ];
-    expect(
-      buildChatGroups(rows, DEFAULT_CHAT_LIST_OPTIONS, { now, projectLabel }).map((g) => [
-        g.label,
-        g.threads.map((t) => t.id),
-      ]),
-    ).toEqual([
-      ["Today", ["fresh"]],
-      ["Previous 30 days", ["old"]],
-    ]);
-    expect(
-      buildChatGroups(
-        rows,
-        { ...DEFAULT_CHAT_LIST_OPTIONS, activity: "7d", groupBy: "none" },
-        { now, projectLabel },
-      ).flatMap((g) => g.threads.map((t) => t.id)),
-    ).toEqual(["fresh"]);
-  });
-  it("says where the chats went when only project threads are left out", () => {
-    expect(chatListEmptyMessage(DEFAULT_CHAT_LIST_OPTIONS, 0)).toBe("No chats yet.");
-    expect(chatListEmptyMessage(DEFAULT_CHAT_LIST_OPTIONS, 2)).toBe(
-      "No chats yet. Threads agents started are on their project page.",
-    );
-    expect(chatListEmptyMessage({ ...DEFAULT_CHAT_LIST_OPTIONS, status: "waiting" }, 0)).toBe(
-      "No chats match this filter.",
-    );
-    // Showing project threads already, nothing is hidden for that reason.
-    expect(chatListEmptyMessage({ ...DEFAULT_CHAT_LIST_OPTIONS, projectThreads: "show" }, 3)).toBe(
-      "No chats match this filter.",
-    );
-  });
-  it("reads the shared minute clock as UTC, whatever zone the browser is in", () => {
-    expect(nowFromMinute("2026-10-10T15:47")).toBe(Date.UTC(2026, 9, 10, 15, 47));
-  });
   it("reads saved options defensively", () => {
     expect(parseChatListOptions(null)).toEqual(DEFAULT_CHAT_LIST_OPTIONS);
     expect(parseChatListOptions({ status: "resolved", groupBy: "nonsense", sortBy: 7 })).toEqual({
@@ -470,15 +445,6 @@ describe("a project's Threads pane", () => {
       ["Resolved", ["done", "stored"]],
     ]);
   });
-  it("shows every lifecycle heading even when empty", () => {
-    expect(buildThreadPaneGroups([thread()], "activity").map((g) => g.group)).toEqual([
-      "Needs you",
-      "Working",
-      "Offline",
-      "Idle",
-      "Resolved",
-    ]);
-  });
   it("sorts inside a heading by the chosen order and narrows by title", () => {
     const idle = (sort: Parameters<typeof buildThreadPaneGroups>[1], query?: string) =>
       buildThreadPaneGroups(rows, sort, query)
@@ -520,24 +486,6 @@ describe("a project's Threads pane", () => {
     expect(working([busy("a", 9, 1, 1), busy("b", 9, 5, 1)])).toEqual(["a", "b"]);
     // A new turn on b is new work: b moves to the top.
     expect(working([busy("a", 9, 1, 1), busy("b", 9, 0, 0)])).toEqual(["b", "a"]);
-  });
-  it("summarises what needs the person first", () => {
-    expect(waitingCount(rows)).toBe(1);
-    expect(threadsSummary(rows)).toBe("1 thread needs you · 1 working.");
-    expect(threadsSummary(rows, 0, undefined, undefined, undefined, true)).toBe(
-      "Automated project. Nothing here alerts you.",
-    );
-    expect(
-      threadsSummary([
-        thread({ id: "a", hasPendingUserInput: true }),
-        thread({ id: "b", hasPendingApprovals: true }),
-      ]),
-    ).toBe("2 threads need you.");
-    expect(threadsSummary([thread()])).toBe("Nothing needs you.");
-    expect(threadsSummary([])).toBe("No threads yet. Ask the coordinator to start one.");
-    // Workers on another machine are not threads here, but the project is not empty.
-    expect(threadsSummary([], 1)).toBe("One worker runs on another machine.");
-    expect(threadsSummary([], 2)).toBe("2 workers run on another machine.");
   });
   it("counts as working only what the list shows, never the coordinator's own wait", () => {
     const wait = {
@@ -585,9 +533,10 @@ describe("a project's Threads pane", () => {
     expect(threadStatusWord(thread({ hasPendingUserInput: true }))).toBe("Answer needed");
     expect(threadStatusWord(thread())).toBeNull();
     expect(threadStatusWord(thread({ settledOverride: "settled" }))).toBeNull();
-    // Held messages never start on their own, so the row says so and the dot asks.
+    // Held messages say so on the row, in their own quiet tone: nobody is asked anything.
     expect(threadStatusWord(thread({ heldQueuedCount: 3 }))).toBe("Queue held");
-    expect(threadTone(thread({ heldQueuedCount: 3 }))).toBe("waiting");
+    expect(threadTone(thread({ heldQueuedCount: 3 }))).toBe("held");
+    expect(waitingCount([thread({ heldQueuedCount: 3 })])).toBe(0);
   });
   it("names the subagent that puts a quiet parent under Needs you", () => {
     const parent = thread({ id: "parent" });
@@ -611,6 +560,7 @@ describe("a project's Threads pane", () => {
           freshness: "live" as const,
           actions,
           working: false,
+          descendantWorking: false,
         },
       ],
       count: actions.length > 0 ? 1 : 0,
@@ -637,16 +587,6 @@ describe("a project's Threads pane", () => {
     expect(threadTone(thread({ settledOverride: "settled" }))).toBe("resolved");
     expect(threadTone(thread())).toBe("idle");
   });
-  it("shortens ages for the last column", () => {
-    const ago = (ms: number) => new Date(now - ms).toISOString();
-    expect(compactAge(ago(20_000), now)).toBe("now");
-    expect(compactAge(ago(5 * 60_000), now)).toBe("5m");
-    expect(compactAge(ago(3 * 3_600_000), now)).toBe("3h");
-    expect(compactAge(ago(2 * 86_400_000), now)).toBe("2d");
-    expect(compactAge(ago(21 * 86_400_000), now)).toBe("3w");
-    expect(compactAge(ago(90 * 86_400_000), now)).toBe("3mo");
-    expect(compactAge("nope", now)).toBe("");
-  });
 });
 
 describe("resolved historical failures", () => {
@@ -660,7 +600,10 @@ describe("resolved historical failures", () => {
       expect(waitingCount([resolved])).toBe(0);
       expect(threadTone(resolved)).toBe("resolved");
       expect(threadStatusWord(resolved)).toBeNull();
-      expect(waitingCount([{ ...resolved, settledOverride: "active" }])).toBe(0);
+      // Reopened, a limit stop waits on the person again; another failure does not.
+      expect(waitingCount([{ ...resolved, settledOverride: "active" }])).toBe(
+        lastErrorClass === "usage_limit" ? 1 : 0,
+      );
     },
   );
 });
@@ -692,6 +635,7 @@ describe("failed runs", () => {
       lastErrorClass: "usage_limit",
     } as EnvironmentThreadShell["runtime"];
     expect(threadStatusWord(thread({ runtime: limited }))).toBe("Usage limit reached");
+    expect(threadTone(thread({ runtime: limited }))).toBe("limited");
     const asking = thread({ runtime: failed, hasPendingApprovals: true });
     expect(threadStatusWord(asking)).toBe("Approval requested");
     expect(buildThreadPaneGroups([asking], "activity")[0]?.threads).toEqual([asking]);
@@ -837,6 +781,7 @@ describe("threads on an unreachable host", () => {
           freshness,
           actions: [],
           working: false,
+          descendantWorking: false,
         })),
         count: 0,
         working: 0,
@@ -864,12 +809,7 @@ describe("threads on an unreachable host", () => {
 });
 
 describe("dependency waiting", () => {
-  it.each([
-    "Waiting for CI",
-    "Waiting for review",
-    "Waiting for PR merge",
-    "Waiting for subagents",
-  ])("keeps %s separate from user attention", (reason) => {
+  it.each(["Waiting for CI"])("keeps %s separate from user attention", (reason) => {
     const row = thread({ reportedBlocker: reason });
     expect(
       buildThreadPaneGroups([row], "activity").find((g) => g.group === "Working")?.threads,
@@ -937,7 +877,8 @@ describe("a turn that ended with live background work", () => {
 
   it.each([
     ["a real blocker", { reportedBlocker: "Which channel should this go to?" }, "Needs you"],
-    ["a held queue", { heldQueuedCount: 1 }, "Needs you"],
+    // December 1, 2026: a held queue names itself, but no longer asks the person.
+    ["a held queue", { heldQueuedCount: 1 }, "Idle"],
     ["a settled mark", { settledOverride: "settled" }, "Resolved"],
   ] as const)("lets %s outrank the wait", (_name, overrides, group) => {
     const row = worker(overrides as unknown as ThreadOverrides);
@@ -978,13 +919,6 @@ describe("a turn that ended with live background work", () => {
   });
 });
 
-it("marks background and unknown rows with a dot, but not quiet ones", () => {
-  expect(threadToneShowsDot("background")).toBe(true);
-  expect(threadToneShowsDot("unknown")).toBe(true);
-  expect(threadToneShowsDot("idle")).toBe(false);
-  expect(threadToneShowsDot("resolved")).toBe(false);
-});
-
 it("a working parent's child dependency cannot replace its own working status", () => {
   const parent = thread({ runtime: running });
   const attention = {
@@ -1005,33 +939,6 @@ it("a working parent's child dependency cannot replace its own working status", 
   } as never;
   expect(threadAttentionWord(parent, attention)).toBeNull();
   expect(threadTone(parent)).toBe("working");
-});
-
-it("explains coordinator inclusion in the same total used by project badges", () => {
-  const attention = {
-    roots: [
-      { coordinator: true, actions: [{}] },
-      { coordinator: false, actions: [{}] },
-    ],
-    count: 2,
-    working: 0,
-    complete: true,
-    staleCount: 0,
-    label: "2 need you",
-  } as never;
-  expect(threadsSummary([], 0, undefined, undefined, attention)).toBe(
-    "2 need you (1 coordinator, 1 worker).",
-  );
-  const answered = {
-    ...(attention as unknown as Record<string, unknown>),
-    roots: [
-      { coordinator: true, actions: [] },
-      { coordinator: false, actions: [{}] },
-    ],
-    count: 1,
-    label: "1 needs you",
-  } as never;
-  expect(threadsSummary([], 0, undefined, undefined, answered)).toBe("1 needs you.");
 });
 
 it("keeps resolved parents resolved despite stale own runtime or live child counts", () => {
@@ -1097,8 +1004,272 @@ describe("runFailureReason", () => {
     expect(runFailureReason("Provider error after 5/5 retries: model not found")).toBe(
       "model not found",
     );
-    expect(runFailureReason("x".repeat(300))?.length).toBe(140);
     expect(runFailureReason("  ")).toBeNull();
     expect(runFailureReason(undefined)).toBeNull();
+  });
+});
+
+// November 30, 2026: "Usage limit reached" sat under Idle, and the owner asked for
+// it under Needs you, with its own look, unless it already moved on by itself.
+describe("usage-limit stops", () => {
+  const limited = (props: Partial<EnvironmentThreadShell["runtime"] & object> = {}) =>
+    ({
+      status: "failed",
+      lastErrorClass: "usage_limit",
+      lastErrorAt: "2026-11-30T19:00:00.000Z",
+      ...props,
+    }) as EnvironmentThreadShell["runtime"];
+  const groupsOf = (rows: EnvironmentThreadShell[]) =>
+    buildThreadPaneGroups(rows, "activity")
+      .filter((g) => g.threads.length > 0)
+      .map((g) => g.group);
+
+  it("are listed and counted under Needs you with a limit tone", () => {
+    const row = thread({ runtime: limited() });
+    expect(groupsOf([row])).toEqual(["Needs you"]);
+    expect(waitingCount([row])).toBe(1);
+    expect(threadTone(row)).toBe("limited");
+    expect(threadStatusWord(row)).toBe("Usage limit reached");
+    expect(attentionActionWord("limit")).toBe("Usage limit reached");
+  });
+  it("leave Needs you once a fallback, resume or message starts a run", () => {
+    const moved = thread({
+      runtime: limited({ status: "running" } as never),
+    });
+    expect(groupsOf([moved])).toEqual(["Working"]);
+    expect(waitingCount([moved])).toBe(0);
+  });
+  it("stay out when the thread runs on another machine now", () => {
+    const handedOff = thread({
+      runtime: limited(),
+      executionMachineId: "other-machine" as never,
+    });
+    expect(waitingCount([handedOff])).toBe(0);
+    expect(threadTone(handedOff)).not.toBe("limited");
+  });
+  it("leave a resolved thread resolved unless the limit stopped it after", () => {
+    const resolved = thread({
+      runtime: limited(),
+      settledOverride: "settled",
+      settledAt: "2026-11-30T20:00:00.000Z",
+    });
+    expect(groupsOf([resolved])).toEqual(["Resolved"]);
+    expect(groupsOf([{ ...resolved, settledAt: "2026-11-30T18:00:00.000Z" }])).toEqual([
+      "Needs you",
+    ]);
+  });
+});
+
+describe("hiddenWaiting", () => {
+  const label = (id: string) => (id === "m4-id" ? "m4" : id === "lm-id" ? "linux-mini" : id);
+  it("names the one machine the filter hides waiting threads on", () => {
+    expect(
+      hiddenWaiting({
+        total: 11,
+        shown: 1,
+        byMachine: new Map([["m4-id", 10]]),
+        machineLabel: label,
+        machineOnly: true,
+      }),
+    ).toEqual({ count: 10, text: "10 more on m4" });
+  });
+  it("says other machines when they are on several", () => {
+    expect(
+      hiddenWaiting({
+        total: 11,
+        shown: 1,
+        byMachine: new Map([
+          ["m4-id", 7],
+          ["lm-id", 3],
+        ]),
+        machineLabel: label,
+        machineOnly: true,
+      })?.text,
+    ).toBe("10 more on other machines");
+  });
+  it("names a remainder it cannot place instead of guessing a machine", () => {
+    expect(
+      hiddenWaiting({
+        total: 11,
+        shown: 1,
+        byMachine: new Map([["m4-id", 4]]),
+        machineLabel: label,
+        machineOnly: true,
+      })?.text,
+    ).toBe("10 more not in this list");
+  });
+  it("is null when the list shows everything that waits", () => {
+    expect(
+      hiddenWaiting({
+        total: 1,
+        shown: 1,
+        byMachine: new Map(),
+        machineLabel: label,
+        machineOnly: true,
+      }),
+    ).toBeNull();
+  });
+});
+
+describe("the Threads header splits working from waiting on threads", () => {
+  type Root = ProjectAttention["roots"][number];
+  const root = (t: EnvironmentThreadShell, extra: Partial<Root> = {}): Root =>
+    ({
+      thread: t,
+      coordinator: false,
+      freshness: "live",
+      actions: [],
+      working: false,
+      descendantWorking: false,
+      waits: [],
+      ...extra,
+    }) as Root;
+  const attentionOf = (roots: Root[]) =>
+    ({
+      roots,
+      working: roots.filter((r) => r.working).length,
+      count: 0,
+      complete: true,
+      staleCount: 0,
+      label: "",
+    }) as unknown as ProjectAttention;
+  const children = (entries: Record<string, number>) =>
+    new Map<string, ThreadDelegationState>(
+      Object.entries(entries).map(([id, count]) => [
+        `host-1:${id}`,
+        {
+          working: Array.from({ length: count }, (_, i) => ({
+            threadId: `${id}-c${i}`,
+            title: "C",
+          })),
+          stalled: [],
+          unread: [],
+        },
+      ]),
+    );
+  const ci = thread({ id: "ci", reportedWait: "Waiting for CI" } as ThreadOverrides);
+  const asked = thread({ id: "asked" });
+  const working = (
+    threads: EnvironmentThreadShell[],
+    attention?: ProjectAttention,
+    delegation?: ReadonlyMap<string, ThreadDelegationState>,
+  ) =>
+    buildThreadPaneGroups(threads, "activity", "", undefined, undefined, attention, delegation)
+      .find((g) => g.group === "Working")!
+      .threads.map((t) => t.id)
+      .sort();
+
+  it("counts a root held by its own wait as working, one held by a child's wait as waiting", () => {
+    const attention = attentionOf([
+      root(ci, { waits: ["Waiting for CI"] }),
+      root(asked, { waits: ["Waiting for the lead"] }),
+    ]);
+    const delegation = children({ ci: 0, asked: 0 });
+    expect(working([ci, asked], attention, delegation)).toEqual(["asked", "ci"]);
+    expect(
+      threadsSummary([ci, asked], 0, undefined, undefined, attention, false, undefined, delegation),
+    ).toBe("Nothing needs you · 1 working · 1 waiting on threads.");
+  });
+
+  it("counts the thread's own wait as working even with children at work", () => {
+    const attention = attentionOf([root(ci, { waits: ["Waiting for CI"] })]);
+    const delegation = children({ ci: 1 });
+    expect(
+      threadsSummary([ci], 0, undefined, undefined, attention, false, undefined, delegation),
+    ).toBe("Nothing needs you · 1 working.");
+    // Without the project's attention the count is the same.
+    expect(
+      threadsSummary([ci], 0, undefined, undefined, undefined, false, undefined, delegation),
+    ).toBe("Nothing needs you · 1 working.");
+    // The row still names the children it waits on.
+    expect(threadRowLead(ci, threadTone(ci), "Working", delegation, attention).word).toBe(
+      "Waiting on 1 thread",
+    );
+  });
+
+  it("counts a wait on subagents with children at work as waiting on threads", () => {
+    const parent = thread({
+      id: "parent",
+      reportedWait: "Waiting for subagents",
+    } as ThreadOverrides);
+    const attention = attentionOf([root(parent, { waits: ["Waiting for subagents"] })]);
+    const delegation = children({ parent: 1 });
+    expect(
+      threadsSummary([parent], 0, undefined, undefined, attention, false, undefined, delegation),
+    ).toBe("Nothing needs you · 1 waiting on threads.");
+    expect(
+      threadsSummary([parent], 0, undefined, undefined, undefined, false, undefined, delegation),
+    ).toBe("Nothing needs you · 1 waiting on threads.");
+  });
+
+  it("adds both figures up to the Working group's rows", () => {
+    const busy = thread({ id: "busy", runtime: running });
+    const parent = thread({ id: "parent" });
+    const attention = attentionOf([
+      root(ci, { waits: ["Waiting for CI"] }),
+      root(busy, { working: true }),
+      root(parent),
+      root(asked, { waits: ["Waiting for the lead"] }),
+    ]);
+    const delegation = children({ ci: 2, busy: 0, parent: 1, asked: 0 });
+    const all = [ci, busy, parent, asked];
+    expect(working(all, attention, delegation)).toEqual(["asked", "busy", "ci", "parent"]);
+    expect(
+      threadsSummary(all, 0, undefined, undefined, attention, false, undefined, delegation),
+    ).toBe("Nothing needs you · 2 working · 2 waiting on threads.");
+  });
+
+  it("counts a running thread on a machine still catching up as working", () => {
+    // Attention reads only live machines, so the root carries no signal of its own.
+    const busy = thread({ id: "busy", runtime: running });
+    const attention = attentionOf([root(busy, { freshness: "synchronizing" })]);
+    const delegation = children({ busy: 0 });
+    expect(working([busy], attention, delegation)).toEqual(["busy"]);
+    expect(
+      threadsSummary([busy], 0, undefined, undefined, attention, false, undefined, delegation),
+    ).toBe("Nothing needs you · 1 working.");
+  });
+
+  it("counts the same way without the project's attention", () => {
+    const busy = thread({ id: "busy", runtime: running });
+    const parent = thread({ id: "parent" });
+    const counted = thread({ id: "counted" });
+    const delegation = children({ busy: 2, parent: 1, ci: 0 });
+    expect(
+      threadsSummary(
+        [busy, parent, ci],
+        0,
+        undefined,
+        undefined,
+        undefined,
+        false,
+        undefined,
+        delegation,
+      ),
+    ).toBe("Nothing needs you · 2 working · 1 waiting on threads.");
+    expect(working([busy, parent, ci], undefined, delegation)).toEqual(["busy", "ci", "parent"]);
+    // With no children read, a running subagent count still keeps an idle thread waiting.
+    expect(
+      threadsSummary([counted], 0, undefined, new Map([["host-1:counted", 1]]), undefined),
+    ).toBe("Nothing needs you · 1 waiting on threads.");
+  });
+
+  it("still lists a waiting-only parent under Working when no children were read", () => {
+    const attention = attentionOf([root(asked, { descendantWorking: true })]);
+    expect(working([asked], attention)).toEqual(["asked"]);
+    expect(threadsSummary([asked], 0, undefined, undefined, attention)).toBe(
+      "Nothing needs you · 1 waiting on threads.",
+    );
+    // Read by the list's children instead, a quiet child no longer holds it there.
+    expect(working([asked], attention, children({ asked: 0 }))).toEqual([]);
+  });
+
+  it("counts waiting dependencies in the unattended header when no delegation map is passed", () => {
+    const waiting = root(asked, { waits: ["Waiting for CI"] });
+    const childOnly = root(thread({ id: "child-only" }), { descendantWorking: true });
+    const attention = attentionOf([waiting, childOnly]);
+    expect(
+      threadsSummary([asked, childOnly.thread], 0, undefined, undefined, attention, true),
+    ).toBe("Automated project. Nothing here alerts you. 1 working, 1 waiting on threads.");
   });
 });

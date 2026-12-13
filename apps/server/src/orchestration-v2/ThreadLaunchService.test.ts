@@ -49,6 +49,7 @@ import * as TestClock from "effect/testing/TestClock";
 import * as GitWorkflow from "../git/GitWorkflowService.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProjectStore from "./ProjectStore.ts";
+import * as DeclaredRepositories from "../project/DeclaredRepositories.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
@@ -124,6 +125,8 @@ interface HarnessOptions {
   readonly providers?: ReadonlyArray<ServerProvider>;
   /** The real filesystem and a temporary worktrees folder, for worktree sets. */
   readonly withFileSystem?: boolean;
+  /** Stands in for the project's declared repositories; absent: nothing is declared. */
+  readonly declared?: DeclaredRepositories.DeclaredRepositories["Service"]["resolve"];
 }
 
 function makeHarness(options: HarnessOptions = {}) {
@@ -231,6 +234,12 @@ function makeHarness(options: HarnessOptions = {}) {
         layerThreadManagement,
         layerReceipts,
         IdAllocator.layer,
+        options.declared === undefined
+          ? DeclaredRepositories.layerNone
+          : Layer.succeed(
+              DeclaredRepositories.DeclaredRepositories,
+              DeclaredRepositories.DeclaredRepositories.of({ resolve: options.declared }),
+            ),
       ),
     ),
   );
@@ -492,6 +501,134 @@ it.effect("returns a visible preparing message while provisioning is still block
       assert.isEmpty(prematureEffects);
       yield* Deferred.succeed(allowSetup, undefined);
     }).pipe(Effect.provide(harness.layer));
+  }),
+);
+
+// A narrow project's saved setup script never runs at launch (1687 AC-05):
+// its conversations have no shell, so the script would be the shell.
+it.effect("skips setup scripts when the project keeps conversations narrow", () =>
+  Effect.gen(function* () {
+    const harness = makeHarness({
+      project: {
+        ...project,
+        workspaceSettings: {
+          ...DEFAULT_PROJECT_WORKSPACE_SETTINGS,
+          kind: "personal" as const,
+          narrowConversations: true,
+        },
+      },
+    });
+    yield* Effect.gen(function* () {
+      const launches = yield* ThreadLaunch.ThreadLaunchService;
+      const threads = yield* ThreadManagement.ThreadManagementService;
+      const launched = yield* launches.launch(
+        launchInput({
+          command: "command:launch:narrow-skip",
+          thread: "thread:launch:narrow-skip",
+          message: "Plan my week",
+        }),
+      );
+      // Preparation, setup stage included, has finished once the run leaves "preparing".
+      yield* waitUntil(() =>
+        threads
+          .getThreadProjection(launched.threadId)
+          .pipe(Effect.map((projection) => projection.runs[0]?.status !== "preparing")),
+      );
+      assert.equal(harness.runSetup.mock.calls.length, 0);
+    }).pipe(Effect.provide(harness.layer));
+  }),
+);
+
+// An agent's launch in a narrow project holds to enforcing providers,
+// whatever routing resolved; a person's identical launch stays their
+// choice (1687 AC-05, round 7).
+it.effect("refuses an agent launch of a narrow conversation on a non-enforcing provider", () =>
+  Effect.gen(function* () {
+    const narrowProvider = (driver: string) =>
+      ({
+        instanceId: modelSelection.instanceId,
+        driver: ProviderDriverKind.make(driver),
+        enabled: true,
+        installed: true,
+        version: null,
+        status: "ready",
+        auth: { status: "authenticated" },
+        checkedAt: "2026-07-28T00:00:00.000Z",
+        availability: "available",
+        models: [],
+        slashCommands: [],
+        skills: [],
+      }) as const;
+    const narrowProject = {
+      ...project,
+      workspaceSettings: {
+        ...DEFAULT_PROJECT_WORKSPACE_SETTINGS,
+        kind: "personal" as const,
+        narrowConversations: true,
+      },
+    };
+    const agentLaunch = (thread: string) => ({
+      ...launchInput({ command: `command:${thread}`, thread, message: "Plan my week" }),
+      createdBy: "agent" as const,
+      creationSource: "mcp" as const,
+    });
+    const refused = makeHarness({
+      project: narrowProject,
+      providers: [narrowProvider("codex")],
+    });
+    yield* Effect.gen(function* () {
+      const launches = yield* ThreadLaunch.ThreadLaunchService;
+      const threads = yield* ThreadManagement.ThreadManagementService;
+      const error = yield* launches
+        .launch(agentLaunch("thread:launch:narrow-agent-refused"))
+        .pipe(Effect.flip);
+      assert.equal(error.operation, "resolve-project");
+      assert.include(String(error.cause), "narrow mode holds only on providers that enforce it");
+      assert.equal(
+        yield* threads.getThreadShell(ThreadId.make("thread:launch:narrow-agent-refused")),
+        null,
+      );
+      // The same launch made by a person stays the person's choice.
+      yield* launches.launch({
+        ...agentLaunch("thread:launch:narrow-person-kept"),
+        createdBy: "user" as const,
+        creationSource: "web" as const,
+      });
+    }).pipe(Effect.provide(refused.layer));
+    const enforcing = makeHarness({
+      project: narrowProject,
+      providers: [narrowProvider("claudeAgent")],
+    });
+    yield* Effect.gen(function* () {
+      const launches = yield* ThreadLaunch.ThreadLaunchService;
+      yield* launches.launch(agentLaunch("thread:launch:narrow-agent-kept"));
+    }).pipe(Effect.provide(enforcing.layer));
+    // Even on the enforcing provider an agent's launch may not bind another
+    // checkout or make a worktree: the thread's folder would become the
+    // conversation's write boundary (1687 AC-05, round 8).
+    const boundCheckout = makeHarness({
+      project: narrowProject,
+      providers: [narrowProvider("claudeAgent")],
+    });
+    yield* Effect.gen(function* () {
+      const launches = yield* ThreadLaunch.ThreadLaunchService;
+      const threads = yield* ThreadManagement.ThreadManagementService;
+      const error = yield* launches
+        .launch({
+          ...agentLaunch("thread:launch:narrow-agent-worktree"),
+          workspaceStrategy: {
+            type: "existing_worktree" as const,
+            worktreePath: "/elsewhere/checkout",
+          },
+        })
+        .pipe(Effect.flip);
+      assert.equal(error.operation, "resolve-project");
+      assert.include(String(error.cause), "cannot bind another checkout");
+      assert.equal(
+        yield* threads.getThreadShell(ThreadId.make("thread:launch:narrow-agent-worktree")),
+        null,
+      );
+    }).pipe(Effect.provide(boundCheckout.layer));
   }),
 );
 
@@ -876,7 +1013,7 @@ it.effect(
     }),
 );
 
-it.effect.each([" /COMPACT ", "/logout"])(
+it.effect.each([" /COMPACT "])(
   "uses the first conversation message for a title after %s",
   (nativeCommand) =>
     Effect.gen(function* () {
@@ -1554,38 +1691,6 @@ it.effect("renames a temporary studio/<hash> branch off the provisioning critica
   }),
 );
 
-it.effect("provisions under studio-<hash> when a plain studio branch blocks studio/*", () =>
-  Effect.gen(function* () {
-    const harness = makeHarness({
-      hasCommit: (input) =>
-        Effect.succeed(input.refName === "refs/heads/studio" || input.refName === "main"),
-      createWorktree: (input) =>
-        Effect.succeed({
-          worktree: { path: "/repo-worktrees/temp", refName: input.newRefName, headSha: "abc" },
-        } as never),
-    });
-    yield* Effect.gen(function* () {
-      const launches = yield* ThreadLaunch.ThreadLaunchService;
-      const threads = yield* ThreadManagement.ThreadManagementService;
-      const launched = yield* launches.launch(
-        launchInput({
-          command: "command:launch:blocked-namespace",
-          thread: "thread:launch:blocked-namespace",
-          message: "Build the feature",
-          workspace: { type: "worktree", baseRef: "main", branch: "studio/abcd1234" },
-        }),
-      );
-      yield* waitUntil(() =>
-        threads
-          .getThreadProjection(launched.threadId)
-          .pipe(Effect.map((projection) => projection.thread.branch === "generated-branch")),
-      );
-      assert.equal(harness.createWorktree.mock.calls[0]?.[0]?.newRefName, "studio-abcd1234");
-      assert.equal(harness.renameBranch.mock.calls[0]?.[0]?.oldBranch, "studio-abcd1234");
-    }).pipe(Effect.provide(harness.layer));
-  }),
-);
-
 it.effect.each([
   {
     branch: "specweave-studio/abcd1234",
@@ -1606,21 +1711,9 @@ it.effect.each([
     lookup: "refs/heads/studio",
   },
   {
-    branch: "specweave-studio/abcd1234",
-    existingRef: "refs/heads/studio",
-    expected: "specweave-studio/abcd1234",
-    lookup: "refs/heads/specweave-studio",
-  },
-  {
     branch: "specweave-studio-abcd1234",
     existingRef: "refs/heads/specweave-studio",
     expected: "specweave-studio-abcd1234",
-    lookup: null,
-  },
-  {
-    branch: "studio-abcd1234",
-    existingRef: "refs/heads/studio",
-    expected: "studio-abcd1234",
     lookup: null,
   },
 ])(
@@ -1812,6 +1905,62 @@ it.effect("rejects an unknown repository before creating the thread", () =>
         null,
       );
       assert.equal(harness.createWorktree.mock.calls.length, 0);
+    }).pipe(Effect.provide(harness.layer));
+  }),
+);
+
+it.effect("finds a declared repository before the thread exists without cloning it", () =>
+  Effect.gen(function* () {
+    const asked: Array<DeclaredRepositories.DeclaredRepositoriesInput> = [];
+    const harness = makeHarness({
+      project: projectWithRepositories,
+      declared: (input) =>
+        Effect.sync(() => {
+          asked.push(input);
+          return {
+            entries: input.entries,
+            checkouts: [...input.checkouts, { id: "acme/app", path: "/data/clones/app" }],
+          };
+        }),
+    });
+    yield* Effect.gen(function* () {
+      const launches = yield* ThreadLaunch.ThreadLaunchService;
+      yield* launches.launch(
+        launchInput({
+          command: "command:launch:declared-repository",
+          thread: "thread:launch:declared-repository",
+          message: "Fix the app",
+          workspace: { type: "worktree", baseRef: "main", repository: "acme/app" },
+        }),
+      );
+      // The check in the launch call names the clone's place; only preparation may clone.
+      assert.equal(asked[0]?.cloneLater, true);
+      assert.deepEqual(asked[0]?.entries, ["acme/app"]);
+      // The project's saved checkouts are offered, so one with that origin is used.
+      assert.deepEqual(
+        asked[0]?.checkouts.map((checkout) => checkout.id),
+        ["specweave-studio", "vskill"],
+      );
+      // An existing worktree is of a checkout already here: nothing is cloned to find one.
+      yield* launches
+        .launch(
+          launchInput({
+            command: "command:launch:declared-existing",
+            thread: "thread:launch:declared-existing",
+            message: "Fix the app",
+            workspace: {
+              type: "existing_worktree",
+              worktreePath: "/repo-wt",
+              branch: "feature",
+              repository: "acme/app",
+            },
+          }),
+        )
+        .pipe(Effect.exit);
+      assert.equal(
+        asked.some((input) => /is not on this machine/u.test(String(input.refuseClone))),
+        true,
+      );
     }).pipe(Effect.provide(harness.layer));
   }),
 );

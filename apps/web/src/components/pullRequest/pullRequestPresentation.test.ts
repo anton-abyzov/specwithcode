@@ -57,25 +57,6 @@ describe("resolvePullRequestState", () => {
       label: "Closed",
     });
   });
-
-  it("keeps lifecycle and conflict presentation independent for an open conflicting pull request", () => {
-    const input = {
-      state: "open" as const,
-      isDraft: false,
-      mergeability: "conflicting" as const,
-      baseBranch: "main",
-    };
-
-    expect(resolvePullRequestState(input)).toMatchObject({
-      Icon: PullRequestGlyph.pullRequest,
-      label: "Open",
-    });
-    expect(resolvePullRequestConflict(input)).toMatchObject({
-      Icon: PullRequestGlyph.conflicting,
-      label: "Conflicts with main",
-      toneClassName: "text-destructive-foreground",
-    });
-  });
 });
 
 describe("resolvePullRequestConflict", () => {

@@ -2,14 +2,11 @@ import { expect, it } from "vite-plus/test";
 import type { NativeConnectionsSnapshot } from "@specweave-studio/contracts";
 
 import {
-  applyRefusal,
   machineAdd,
   machineRefusal,
   needsSignInStep,
-  saveLabel,
   signInCommands,
   toolChoices,
-  whereSentence,
   type ServerDraft,
 } from "./addServer.logic";
 
@@ -87,7 +84,7 @@ it("says why a machine cannot be ticked", () => {
   );
   const { plugins: _plugins, ...legacy } = snapshot();
   expect(machineRefusal({ ...facts, snapshot: legacy })?.text).toBe(
-    "Update SpecWithCode on {machine} to add servers from here.",
+    "Update Persi on {machine} to add servers from here.",
   );
 });
 
@@ -104,20 +101,4 @@ it("sends each machine only the ticked tools it has", () => {
       values: { machine: "Studio" },
     },
   });
-});
-
-it("words a taken name and the places a server goes", () => {
-  expect(applyRefusal("exists", "x", "Studio", "higgsfield").text).toContain("will be skipped");
-  expect(applyRefusal("write_failed", "No.", "Studio", "a")).toEqual({
-    text: "{machine}: {message}",
-    values: { machine: "Studio", message: "No." },
-  });
-  expect(whereSentence("Laptop", [], "en")).toEqual({
-    text: "On {machine} only.",
-    values: { machine: "Laptop" },
-  });
-  expect(whereSentence("Laptop", ["Studio", "Mini"], "en").values).toEqual({
-    machines: "Laptop, Studio, and Mini",
-  });
-  expect(saveLabel(["Laptop", "Studio"], "en").values).toEqual({ machines: "Laptop and Studio" });
 });

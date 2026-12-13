@@ -6,7 +6,7 @@ import * as NodeURL from "node:url";
 import { describe, expect, it } from "vite-plus/test";
 
 /**
- * Brain, padlock and "psychology" artwork is retired from every SpecWithCode
+ * Brain, padlock and "psychology" artwork is retired from every Persi
  * surface. Thinking rows show the provider mark or three dots, access modes
  * use the crafted AccessGlyph, and secrets use the masked field. This guard
  * fails when one comes back in any app: a Lucide or Tabler import, an SF
@@ -41,7 +41,7 @@ const SKIPPED_DIRECTORIES = new Set([
   ".cxx",
   "DerivedData",
   "Pods",
-  "SpecWithCode.xcodeproj",
+  "Persi.xcodeproj",
 ]);
 
 const SOURCE_EXTENSIONS =

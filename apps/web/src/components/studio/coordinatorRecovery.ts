@@ -22,18 +22,18 @@ import { stripWorkerFollowUp } from "../../studio/projectCoordinatorMessageDispl
 /** The host resolves these paths before enforcing grants; the picker conservatively explains them. */
 export function coordinatorRequiresFolderGrants(
   environment: ProjectEnvironmentSettings | null | undefined,
-  workspaceRoot: string,
+  /** Null for a project with no folder: every repository folder is then outside it. */
+  workspaceRoot: string | null,
 ): boolean {
-  const root = workspaceRoot.replace(/[\\/]+$/, "");
+  const root = workspaceRoot?.replace(/[\\/]+$/, "") ?? null;
   return Boolean(
     environment?.additionalFolders.length ||
     environment?.repositories.some((repository) => {
       const path = repository.localPath;
       return (
         path !== null &&
-        path !== root &&
-        !path.startsWith(`${root}/`) &&
-        !path.startsWith(`${root}\\`)
+        (root === null ||
+          (path !== root && !path.startsWith(`${root}/`) && !path.startsWith(`${root}\\`)))
       );
     }),
   );

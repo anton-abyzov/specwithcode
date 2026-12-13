@@ -11,6 +11,7 @@ import {
 import { routesViaCoordinator, useProjectMessageRouting } from "../../studio/projectMessageRouting";
 import { questionAskerLabel } from "../../studio/coordinatorQuestionAnswers";
 import { DESKTOP_PASTE_AS_TEXT_EVENT } from "../../lib/desktopPasteAsText";
+import { isThisMachineCatchingUp } from "../../lib/machineStatus";
 import { runtimeModeConfig, runtimeModeOptions as runtimeModes } from "./runtimeModeConfig";
 import {
   AccessRecommendationAnchor,
@@ -60,6 +61,7 @@ import type {
 } from "@specweave-studio/contracts";
 import {
   AuthOrchestrationOperateScope,
+  AuthProvidersManageScope,
   ProviderDriverKind,
   ProviderInstanceId,
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
@@ -325,7 +327,7 @@ import {
   type QuestionTextRenderer,
 } from "./ComposerPendingUserInputPanel";
 import ChatMarkdown from "../ChatMarkdown";
-import { linkifyQuestionPaths } from "./questionCard.logic";
+import { blockedPreviewCard, linkifyQuestionPaths } from "./questionCard.logic";
 import { ComposerPlanFollowUpBanner } from "./ComposerPlanFollowUpBanner";
 import {
   ComposerControl,
@@ -1208,11 +1210,17 @@ import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { usePhoneKeyboard } from "../../hooks/usePhoneKeyboard";
 import { usePanelAnimationSettings } from "../../panelAnimations";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { readEnvironmentScope } from "../../state/session";
+import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
+import { AddOpenModelDialog } from "../settings/AddOpenModelDialog";
 import { serverEnvironment } from "../../state/server";
 import type { ReviewCommentContext } from "../../reviewCommentContext";
 import { isAppSheetOpen } from "../ui/appSheetState";
 import { composerDraftStartOptions } from "./composerModelPick";
+import {
+  clearWorkspaceProviderRefresh,
+  isWorkspaceProviderRefreshFresh,
+  recordWorkspaceProviderRefresh,
+} from "./workspaceProviderRefreshCache";
 
 const WORKSPACE_SNAPSHOT_RETRY_COOLDOWN_MS = 10_000;
 
@@ -1683,6 +1691,8 @@ export interface ChatComposerProps {
   environmentUnavailable: {
     readonly label: string;
     readonly connection: EnvironmentConnectionPresentation;
+    /** The app's own machine: it catches up by itself, and a send meanwhile is held. */
+    readonly isThisMachine?: boolean;
   } | null;
 
   // Pending approvals / inputs
@@ -1709,6 +1719,7 @@ export interface ChatComposerProps {
   activePendingDraftAnswers: Record<string, PendingUserInputDraftAnswer>;
   activePendingQuestionIndex: number;
   respondingRequestIds: RuntimeRequestId[];
+  respondingUserInputRequestIds?: RuntimeRequestId[];
 
   // Plan
   showPlanFollowUpPrompt: boolean;
@@ -1891,6 +1902,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     activePendingDraftAnswers,
     activePendingQuestionIndex,
     respondingRequestIds,
+    respondingUserInputRequestIds = [],
     showPlanFollowUpPrompt,
     activeProposedPlan,
     runtimeMode,
@@ -2371,6 +2383,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   // Same rule as the coordinator picker: only a machine known to be down is offline;
   // one still reconnecting keeps its last read, judged by its age.
   const environmentPhase = environmentUnavailable?.connection.phase;
+  // Send stays available while this machine catches up: the thread view holds
+  // the message and sends it once the connection is back.
+  const sendHeldWhileBusy =
+    environmentUnavailable?.isThisMachine === true &&
+    isThisMachineCatchingUp(environmentUnavailable.connection.phase);
   const environmentConnected = environmentPhase !== "offline" && environmentPhase !== "error";
   const selectedProviderStatus = useMemo(
     () => selectedProviderEntry?.snapshot ?? null,
@@ -2398,12 +2415,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     key: string;
     notBefore: number;
   } | null>(null);
-  // Per thread: opening a thread checks again for skills installed outside
-  // the app. The server scans only a snapshot older than a minute.
-  const workspaceRefreshScopeKey =
+  // Per workspace+provider: opening a thread checks for skills installed outside
+  // the app at most once per minute (matching the server's snapshot freshness window).
+  const workspaceRefreshTtlKey =
     gitCwd && selectedProviderEntry
-      ? `${environmentId}:${selectedProviderEntry.instanceId}:${gitCwd}:${activeThreadId ?? ""}`
+      ? `${environmentId}:${selectedProviderEntry.instanceId}:${gitCwd}`
       : null;
+  const workspaceRefreshScopeKey =
+    workspaceRefreshTtlKey !== null ? `${workspaceRefreshTtlKey}:${activeThreadId ?? ""}` : null;
   const workspaceSlashCommandsPending =
     selectedProviderStatus?.workspaceSnapshots?.some(
       (snapshot) => snapshot.cwd === gitCwd && snapshot.slashCommandsPending === true,
@@ -2430,14 +2449,18 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       gitCwd,
     );
     if (hadWorkspaceSnapshotRef.current && !hasWorkspaceSnapshot) {
+      if (workspaceRefreshTtlKey !== null) {
+        clearWorkspaceProviderRefresh(workspaceRefreshTtlKey);
+      }
       workspaceRefreshKeyRef.current = null;
       setWorkspaceRefreshRetry(null);
     }
     hadWorkspaceSnapshotRef.current = hasWorkspaceSnapshot;
-  }, [gitCwd, selectedProviderStatus]);
+  }, [gitCwd, selectedProviderStatus, workspaceRefreshTtlKey]);
   useEffect(() => {
     const key = workspaceRefreshScopeKey;
-    if (!key || !gitCwd || !selectedProviderEntry) return;
+    const ttlKey = workspaceRefreshTtlKey;
+    if (!key || !ttlKey || !gitCwd || !selectedProviderEntry) return;
     const hasWorkspaceSnapshot = hasCompleteProviderWorkspaceSnapshot(
       selectedProviderStatus,
       gitCwd,
@@ -2446,10 +2469,23 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     if (hasWorkspaceSnapshot) {
       workspaceRefreshKeyRef.current = key;
       setWorkspaceRefreshRetry(null);
-      void refreshProviders({
-        environmentId,
-        input: { instanceId: selectedProviderEntry.instanceId, cwd: gitCwd },
-      });
+      if (!isWorkspaceProviderRefreshFresh(ttlKey)) {
+        const startedAt = Date.now();
+        recordWorkspaceProviderRefresh(ttlKey, startedAt);
+        void refreshProviders({
+          environmentId,
+          input: { instanceId: selectedProviderEntry.instanceId, cwd: gitCwd },
+        }).then(
+          (result) => {
+            if (result._tag !== "Success") {
+              clearWorkspaceProviderRefresh(ttlKey, startedAt);
+            }
+          },
+          () => {
+            clearWorkspaceProviderRefresh(ttlKey, startedAt);
+          },
+        );
+      }
       return;
     }
     const retry = workspaceRefreshRetry;
@@ -2475,7 +2511,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           ),
           gitCwd,
         );
-      if (!hasWorkspaceSnapshot && workspaceRefreshKeyRef.current === key) {
+      if (hasWorkspaceSnapshot) {
+        recordWorkspaceProviderRefresh(ttlKey);
+      } else if (workspaceRefreshKeyRef.current === key) {
         retryLater();
       }
     }, retryLater);
@@ -2487,6 +2525,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     selectedProviderEntry,
     workspaceRefreshRetry,
     workspaceRefreshScopeKey,
+    workspaceRefreshTtlKey,
   ]);
   const selectedProviderModels = useMemo<ReadonlyArray<ServerProvider["models"][number]>>(
     () => selectedProviderEntry?.models ?? [],
@@ -2777,6 +2816,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const [isComposerFooterCompact, setIsComposerFooterCompact] = useState(false);
   const [isComposerPrimaryActionsCompact, setIsComposerPrimaryActionsCompact] = useState(false);
   const [isComposerModelPickerOpen, setIsComposerModelPickerOpen] = useState(false);
+  // The picker's "Add open model" action opens this dialog for the thread's machine (1775).
+  const [addingOpenModel, setAddingOpenModel] = useState(false);
+  const canManageProviders = useEnvironmentScope(environmentId, AuthProvidersManageScope);
   const isMobileViewport = useMediaQuery("max-sm");
   // Layout follows the width; whether Enter sends follows the keyboard.
   const isPhoneKeyboard = usePhoneKeyboard();
@@ -3304,6 +3346,51 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     activeThreadId === null ? undefined : `${environmentId}:${activeThreadId}`;
   const isChoiceOnlyPendingQuestion =
     activePendingProgress?.activeQuestion?.allowCustomAnswer === false;
+  const respondingQuestions =
+    activePendingIsResponding && activePendingUserInput
+      ? [...respondingUserInputRequestIds, activePendingUserInput.requestId]
+      : respondingUserInputRequestIds;
+  // Wait for the host to remove the last card. A switch of thread, another
+  // question or a user who moved focus elsewhere takes precedence.
+  const dismissingPreviewIn = useRef<string | undefined>(undefined);
+  const dismissQuestion = (id: RuntimeRequestId) => {
+    if (activePendingUserInput && blockedPreviewCard(activePendingUserInput)) {
+      dismissingPreviewIn.current = pendingQuestionCollapseKey;
+    }
+    onDismissActivePendingUserInput(id);
+  };
+  useEffect(() => {
+    const target = dismissingPreviewIn.current;
+    if (!target) return;
+    if (
+      target === pendingQuestionCollapseKey &&
+      activePendingUserInput &&
+      blockedPreviewCard(activePendingUserInput)
+    )
+      return;
+    dismissingPreviewIn.current = undefined;
+    if (
+      target !== pendingQuestionCollapseKey ||
+      activePendingUserInput ||
+      isComposerApprovalState ||
+      isPhoneKeyboard ||
+      isConnecting ||
+      projectSelectionRequired
+    )
+      return;
+    const frame = requestAnimationFrame(() => {
+      if (document.hasFocus() && document.activeElement === document.body)
+        composerEditorRef.current?.focusAtEnd();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [
+    pendingQuestionCollapseKey,
+    activePendingUserInput,
+    isComposerApprovalState,
+    isPhoneKeyboard,
+    isConnecting,
+    projectSelectionRequired,
+  ]);
   const showComposerTopDrawer =
     isComposerApprovalState ||
     pendingUserInputs.length > 0 ||
@@ -6084,6 +6171,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           onProviderModelSelect(instanceId, model, { saveToThread: true });
         }}
         onOpenProviderSetup={onOpenProviderSetup}
+        {...(canManageProviders ? { onAddOpenModel: () => setAddingOpenModel(true) } : {})}
         {...(props.onEditFallbackOrder && !routesProjectMessage
           ? { onEditFallbackOrder: props.onEditFallbackOrder }
           : {})}
@@ -7310,6 +7398,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         </div>
       ) : null}
       <VoiceDictationBar dictation={dictation} />
+      {addingOpenModel ? (
+        <AddOpenModelDialog open environmentId={environmentId} onOpenChange={setAddingOpenModel} />
+      ) : null}
       {/* Outside the resting toolbar: the shortcut can ask for consent while it rests. */}
       {dictation.available ? (
         <VoiceConsentDialog
@@ -7384,17 +7475,13 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   <ComposerPendingUserInputPanel
                     pendingUserInputs={pendingUserInputs}
                     disabled={!canOperateThread}
-                    respondingRequestIds={
-                      activePendingIsResponding && activePendingUserInput
-                        ? [...respondingRequestIds, activePendingUserInput.requestId]
-                        : respondingRequestIds
-                    }
+                    respondingRequestIds={respondingQuestions}
                     answers={activePendingDraftAnswers}
                     questionIndex={activePendingQuestionIndex}
                     onToggleOption={onSelectActivePendingUserInputOption}
                     onAdvance={onAdvanceActivePendingUserInput}
                     onPrevious={onPreviousActivePendingUserInputQuestion}
-                    onDismiss={onDismissActivePendingUserInput}
+                    onDismiss={dismissQuestion}
                     onReplyInChat={replyToPendingQuestionInChat}
                     askedBy={pendingQuestionAsker}
                     machine={actionMachine}
@@ -7411,17 +7498,13 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     <ComposerPendingUserInputPanel
                       pendingUserInputs={pendingUserInputs}
                       disabled={!canOperateThread}
-                      respondingRequestIds={
-                        activePendingIsResponding && activePendingUserInput
-                          ? [...respondingRequestIds, activePendingUserInput.requestId]
-                          : respondingRequestIds
-                      }
+                      respondingRequestIds={respondingQuestions}
                       answers={activePendingDraftAnswers}
                       questionIndex={activePendingQuestionIndex}
                       onToggleOption={onSelectActivePendingUserInputOption}
                       onAdvance={onAdvanceActivePendingUserInput}
                       onPrevious={onPreviousActivePendingUserInputQuestion}
-                      onDismiss={onDismissActivePendingUserInput}
+                      onDismiss={dismissQuestion}
                       onReplyInChat={replyToPendingQuestionInChat}
                       askedBy={pendingQuestionAsker}
                       machine={actionMachine}
@@ -8327,11 +8410,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     sendDisabledReason={sendDisabledReason}
                     isConnecting={isConnecting}
                     isEnvironmentUnavailable={
-                      environmentUnavailable !== null ||
+                      (environmentUnavailable !== null && !sendHeldWhileBusy) ||
                       noProviderAvailable ||
                       projectSelectionRequired
                     }
-                    waitingFor={environmentUnavailable?.label ?? null}
+                    waitingFor={sendHeldWhileBusy ? null : (environmentUnavailable?.label ?? null)}
                     isPreparingWorktree={isPreparingWorktree}
                     hasSendableContent={composerSendState.hasSendableContent}
                     canResume={showResumeAction}

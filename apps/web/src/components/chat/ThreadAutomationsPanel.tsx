@@ -18,7 +18,9 @@ import {
 
 import { ThreadDetailsSection } from "./ThreadDetailsSection";
 import { cn } from "../../lib/utils";
-import { relativeLabel, scheduleLabel } from "../settings/ScheduledTasksSettings";
+// The labels only, not the settings page: this panel sits in every thread's details.
+import { relativeLabel } from "../settings/scheduledTasksSettings.logic";
+import { routineCadenceLabel as scheduleLabel } from "@specweave-studio/shared/routineBrief";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";

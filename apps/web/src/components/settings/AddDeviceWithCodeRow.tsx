@@ -24,7 +24,7 @@ export function useCanAddDeviceWithCode(environmentId: EnvironmentId | null): bo
 /**
  * "Add a device with a code" inside "Another account, or no Connect": a browser
  * on a phone or another computer opens this machine's own address, asks to sign
- * in, and the owner types its code here. It never goes through SpecWithCode Connect,
+ * in, and the owner types its code here. It never goes through Persi Connect,
  * which is why it is the way in when Connect is off or cannot be reached.
  */
 export function AddDeviceWithCodeRow() {
@@ -55,7 +55,7 @@ export function AddDeviceWithCodeRowView({ onOpen }: { readonly onOpen: () => vo
         <span className="block text-sm">{tx("Add a device with a code")}</span>
         <span className="block text-xs text-muted-foreground">
           {tx(
-            "Use this machine from a browser on a phone or another computer, also when SpecWithCode Connect is off or cannot be reached. The SpecWithCode app signed in to the same Connect account needs no code.",
+            "Use this machine from a browser on a phone or another computer, also when Persi Connect is off or cannot be reached. The Persi app signed in to the same Connect account needs no code.",
           )}
         </span>
       </span>

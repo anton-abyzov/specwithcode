@@ -330,7 +330,7 @@ it.live("refuses a folder outside the worktree and an outside client", () =>
         increment: "1483",
       });
       expect(client.result.isError).toBe(true);
-      expect(JSON.stringify(client.result)).toContain("SpecWithCode thread");
+      expect(JSON.stringify(client.result)).toContain("Persi thread");
     }),
   ),
 );

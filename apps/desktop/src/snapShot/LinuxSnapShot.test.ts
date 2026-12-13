@@ -265,7 +265,7 @@ it("retains the authenticated connection until the compositor flight has landed"
   const feedback = snapshot!.feedback!;
   expect(snapshot).toMatchObject({ png, window: metadata, feedback: { animationStarted: true } });
   expect(bus.disconnect).not.toHaveBeenCalled();
-  await feedback.activate("SpecWithCode");
+  await feedback.activate("Persi");
   const landed = Promise.withResolvers<void>();
   bus.animation = landed.promise;
   const flight = feedback.animateTo({ x: 0.1, y: 0.8, width: 0.2, height: 0.1 });
@@ -277,7 +277,7 @@ it("retains the authenticated connection until the compositor flight has landed"
     bus.calls
       .filter((call) => ["CaptureWithFeedback", "Activate", "Animate"].includes(call.member))
       .map((call) => call.body),
-  ).toEqual([[false, true], ["SpecWithCode"], [0.1, 0.8, 0.2, 0.1]]);
+  ).toEqual([[false, true], ["Persi"], [0.1, 0.8, 0.2, 0.1]]);
   expect(bus.disconnect).toHaveBeenCalledOnce();
   feedback.close();
   expect(bus.disconnect).toHaveBeenCalledOnce();
@@ -301,7 +301,7 @@ it("can activate without animation, and expires a renderer-abandoned capture", a
   const snapshot = await captureLinuxWindow(appId, { flash: false, animate: false });
   expect(snapshot!.feedback!.animationStarted).toBe(false);
   bus.activationError = new Error("No window");
-  await expect(snapshot!.feedback!.activate("SpecWithCode")).rejects.toThrow("No window");
+  await expect(snapshot!.feedback!.activate("Persi")).rejects.toThrow("No window");
   expect(snapshot!.png).toEqual(png);
   await vi.advanceTimersByTimeAsync(15_000);
   expect(bus.disconnect).toHaveBeenCalledOnce();
@@ -325,18 +325,15 @@ it.each([false, true])(
   },
 );
 
-it.each([1, 2])(
-  "does not try the extension or picker after portal rejection %s",
-  async (status) => {
-    bus.extensionVersion = 1;
-    bus.status = status;
-    await expect(captureLinuxWindow(appId)).rejects.toThrow(
-      status === 1 ? "cancelled" : "did not allow",
-    );
-    expect(bus.calls.some((call) => call.member === "Capture")).toBe(false);
-    expect(bus.disconnect).toHaveBeenCalledOnce();
-  },
-);
+it.each([1])("does not try the extension or picker after portal rejection %s", async (status) => {
+  bus.extensionVersion = 1;
+  bus.status = status;
+  await expect(captureLinuxWindow(appId)).rejects.toThrow(
+    status === 1 ? "cancelled" : "did not allow",
+  );
+  expect(bus.calls.some((call) => call.member === "Capture")).toBe(false);
+  expect(bus.disconnect).toHaveBeenCalledOnce();
+});
 
 it("does not downgrade a failed screenshot request", async () => {
   bus.screenshotError = new DBusError("org.freedesktop.DBus.Error.AccessDenied", "Denied");

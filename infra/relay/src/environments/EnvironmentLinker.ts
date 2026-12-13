@@ -22,6 +22,8 @@ import * as ConnectAccounts from "./ConnectAccounts.ts";
 import * as EnvironmentCredentials from "./EnvironmentCredentials.ts";
 import * as EnvironmentLinks from "./EnvironmentLinks.ts";
 import { accountHardwareIdentity } from "./HardwareIdentity.ts";
+import * as LinkEligibility from "./LinkEligibility.ts";
+import * as ManagedTunnelLimits from "./ManagedTunnelLimits.ts";
 import * as ManagedEndpointProvider from "./ManagedEndpointProvider.ts";
 import * as RelayConfiguration from "../Config.ts";
 
@@ -153,6 +155,7 @@ const make = Effect.gen(function* () {
   const config = yield* RelayConfiguration.RelayConfiguration;
   const connectAccounts = yield* ConnectAccounts.ConnectAccounts;
   const cryptoService = yield* Crypto.Crypto;
+  const eligibility = yield* LinkEligibility.LinkEligibility;
 
   return EnvironmentLinker.of({
     link: Effect.fn("relay.environment_linker.link")(function* (input) {
@@ -390,6 +393,39 @@ const make = Effect.gen(function* () {
           replacedEnvironmentIds,
         });
       }
+      // A machine taking a new managed slot needs a verified email, and must
+      // not be a second free account's link from an install that has one
+      // (1649 AC-05). A machine that already holds its slot is not checked again.
+      const installHash = input.request.managedTunnelsEnabled
+        ? yield* eligibility.installHash(verified.installIdentity)
+        : null;
+      if (input.request.managedTunnelsEnabled) {
+        const heldAllocation =
+          existing === null
+            ? null
+            : yield* managedEndpointProvider
+                .prepareDeprovision({ userId: input.userId, environmentId: verified.environmentId })
+                .pipe(Effect.orElseSucceed(() => null));
+        if (heldAllocation === null) {
+          const refusal = yield* eligibility.check({
+            userId: input.userId,
+            environmentId: verified.environmentId,
+            installHash,
+          });
+          if (refusal !== null) {
+            // Older apps read only `reason`; "service_capacity" tells them to
+            // try later instead of naming a wrong machine count.
+            return yield* new ManagedTunnelLimits.ManagedTunnelLimitExceeded({
+              userId: input.userId,
+              environmentId: verified.environmentId,
+              reason: "service_capacity",
+              detail: refusal,
+              maxTunnels: 0,
+              activeTunnels: 0,
+            });
+          }
+        }
+      }
       // Another key's link can commit after the read above. The provider reads
       // again right before it writes the tunnel's ingress, so a request that
       // lost that race never points the winner's tunnel at its own local port.
@@ -436,6 +472,7 @@ const make = Effect.gen(function* () {
           proof: verified,
           endpoint,
           hardwareIdentity,
+          ...(installHash === null ? {} : { installHash }),
           inheritHoldWebhooksWhileOffline,
         })
         .pipe(

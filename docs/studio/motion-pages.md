@@ -1,6 +1,6 @@
 # Motion pages
 
-A motion page is a presentation or animation that an agent publishes with `html_render`: WebGL scenes, kinetic type, a loading bar and synthesized sound, in one HTML file that runs offline. SpecWithCode shows it as a **stage page**: it gets the whole viewer instead of a measured box in the thread.
+A motion page is a presentation or animation that an agent publishes with `html_render`: WebGL scenes, kinetic type, a loading bar and synthesized sound, in one HTML file that runs offline. Persi shows it as a **stage page**: it gets the whole viewer instead of a measured box in the thread.
 
 The example is [`examples/motion-deck/demo.html`](../../examples/motion-deck/demo.html), an original five-scene deck: a dawn valley, a city of agents at night, a twilight sea, a blue-hour review board and a sea of clouds, each joined by a different transition.
 
@@ -12,7 +12,7 @@ A page opts in with one tag in its head:
 <meta name="specwithcode-page" content="stage" />
 ```
 
-Put it early in the head, before any text or body element. SpecWithCode reads the head the way a browser does, and a page it cannot read with certainty, such as one with a `<template>` or a script containing `<!--` before the tag, is shown as a report.
+Put it early in the head, before any text or body element. Persi reads the head the way a browser does, and a page it cannot read with certainty, such as one with a `<template>` or a script containing `<!--` before the tag, is shown as a report.
 
 Then:
 
@@ -35,7 +35,7 @@ A page's own URL fragment survives the theme bootstrap, so `#scene-2` deep links
 
 ## Libraries
 
-Pages name SpecWithCode's own libraries with a `specwithcode:` script source. Publishing replaces each with the library's code, once per page, so the page needs no network:
+Pages name Persi's own libraries with a `specwithcode:` script source. Publishing replaces each with the library's code, once per page, so the page needs no network:
 
 ```html
 <script src="specwithcode:three"></script>
@@ -188,7 +188,7 @@ An unknown name plays `fade`. Add your own: `SpecWithCodeDeck.transitions.mine =
 
 ### Type
 
-The runtime carries a display face, **SpecWithCode Display** (Archivo, SIL Open Font License 1.1), with a width axis from 62% to 125% and weights 100 to 900. It is the default for scene layers. Class `swc-display` sets it wide and heavy for headlines; `font-stretch` picks any width in between.
+The runtime carries a display face, **Persi Display** (Archivo, SIL Open Font License 1.1), with a width axis from 62% to 125% and weights 100 to 900. It is the default for scene layers. Class `swc-display` sets it wide and heavy for headlines; `font-stretch` picks any width in between.
 
 - `type(element, p, {style, stagger, ease, out})` animates glyph by glyph as `p` goes 0 to 1: `rise` (from below a line mask), `blur`, `track` (letters converge), `scatter`, `drop` (with overshoot) or `type`. `out` (0 to 1) takes them away again.
 - `rise(element, p, {stagger, ease})` lifts an element's words in one after another.
@@ -202,17 +202,17 @@ Everything is synthesized; there are no audio files. `bed({notes, color, level})
 
 ### Keys
 
-| Key                                            | Action                                                                        |
-| ---------------------------------------------- | ----------------------------------------------------------------------------- |
-| → ↓ Space PageDown Enter, click, swipe left    | Next beat                                                                     |
-| ← ↑ PageUp Backspace, right-click, swipe right | Back (during a transition, undoes it)                                         |
-| Home / End                                     | First / last scene                                                            |
-| F                                              | Fullscreen                                                                    |
-| M                                              | Sound on or off                                                               |
-| N                                              | Speaker notes                                                                 |
-| A                                              | Play by itself                                                                |
-| ?                                              | Key help                                                                      |
-| Escape                                         | Closes help or notes; otherwise goes to SpecWithCode, which closes the reader |
+| Key                                            | Action                                                                 |
+| ---------------------------------------------- | ---------------------------------------------------------------------- |
+| → ↓ Space PageDown Enter, click, swipe left    | Next beat                                                              |
+| ← ↑ PageUp Backspace, right-click, swipe right | Back (during a transition, undoes it)                                  |
+| Home / End                                     | First / last scene                                                     |
+| F                                              | Fullscreen                                                             |
+| M                                              | Sound on or off                                                        |
+| N                                              | Speaker notes                                                          |
+| A                                              | Play by itself                                                         |
+| ?                                              | Key help                                                               |
+| Escape                                         | Closes help or notes; otherwise goes to Persi, which closes the reader |
 
 With reduced motion requested, beats complete at once and scenes cut instead of transitioning.
 

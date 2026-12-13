@@ -93,18 +93,14 @@ export const offersSignIn = (state: McpSignInState) =>
   state === "needs-sign-in" || state === "failed" || state === "unknown";
 
 /**
- * Tools with no sign-in command SpecWithCode can run: what the person does there.
- * From the vendors' docs; not run by SpecWithCode.
+ * Tools with no sign-in command Persi can run: what the person does there.
+ * From the vendors' docs; not run by Persi.
  */
 const ELSEWHERE: Partial<
   Record<NativeTool, { readonly kind: "command" | "note"; readonly text: string }>
 > = {
   gemini: { kind: "command", text: "/mcp auth {name}" },
   opencode: { kind: "command", text: "opencode mcp auth {name}" },
-  copilot: {
-    kind: "note",
-    text: "Not checked. Sign in to this server from Copilot CLI itself.",
-  },
 };
 
 /** For tools with no sign-in command: the instruction, with the server's name filled in. */

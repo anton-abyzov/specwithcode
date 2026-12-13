@@ -294,6 +294,7 @@ function makeAllocations(
           .map((allocation) => ({
             ...allocation,
             recoveryEnabled: recoveryEnabled.has(allocationKey(allocation)),
+            linked: true,
           })),
       ),
     claimRelease: (input) =>
@@ -353,6 +354,8 @@ function makeAllocations(
         allocations.delete(allocationKey(input));
         return true;
       }),
+    markTunnelDeleted: () => Effect.void,
+    listUnlinked: () => Effect.succeed([]),
   });
 }
 
@@ -541,7 +544,7 @@ describe("ManagedEndpointProvider", () => {
       });
 
       expect(limitCalls).toEqual([{ userId: "user_ABC" }]);
-      expect(reservedCapacity).toEqual({ maxTunnels: 10, globalCap: 180 });
+      expect(reservedCapacity).toMatchObject({ maxTunnels: 10, globalCap: 180 });
     }).pipe(
       Effect.provide(
         layerProvider(

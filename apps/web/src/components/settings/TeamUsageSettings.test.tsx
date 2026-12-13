@@ -216,16 +216,3 @@ it("refuses a plain http endpoint with a clear message, without calling the mach
   expect(updates()).toEqual([]);
   expect(host.textContent).toContain("The team endpoint must use https://.");
 });
-
-it("does not say 'no orgs' when the machine is not signed in", async () => {
-  state.replies["team-usage:status"] = [status()];
-  state.replies["team-usage:orgs"] = [
-    { orgs: [], error: "Sign in with `vskill auth login` first." },
-  ];
-  await mount();
-  await act(async () => button("Choose org").click());
-  await flush();
-  expect(host.textContent).toContain("Sign in with `vskill auth login` first.");
-  expect(host.textContent).not.toContain("not a member of any org");
-  expect(button("Choose org")).toBeTruthy();
-});

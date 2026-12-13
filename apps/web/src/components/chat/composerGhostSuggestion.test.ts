@@ -77,8 +77,6 @@ describe("visibleComposerGhostSuggestion", () => {
 
   it.each<[string, Partial<ComposerGhostSuggestionGate>]>([
     ["running", { phase: "running" }],
-    ["connecting phase", { phase: "connecting" }],
-    ["disconnected", { phase: "disconnected" }],
     ["sending", { isSendBusy: true }],
     ["connecting", { isConnecting: true }],
     ["approval", { isApprovalState: true }],

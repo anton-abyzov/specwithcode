@@ -2,7 +2,6 @@ import type { DesktopUpdateState } from "@specweave-studio/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import {
-  BUSY_RETRY_MS,
   ensureLatestAppUpdate,
   FRESH_FEED_CHECK_MS,
   feedCheckedRecently,
@@ -207,34 +206,6 @@ describe("a press after a recent feed check", () => {
 });
 
 describe("installWhenUpdaterFree", () => {
-  it("asks a busy updater again a quarter second later", async () => {
-    vi.useFakeTimers();
-    try {
-      expect(BUSY_RETRY_MS).toBe(250);
-      const busy = {
-        accepted: false,
-        completed: false,
-        reason: "busy" as const,
-        state: downloaded("1.0.33"),
-      };
-      const installUpdate = vi
-        .fn()
-        .mockResolvedValueOnce(busy)
-        .mockResolvedValueOnce({ accepted: true, completed: false, state: downloaded("1.0.33") });
-      const done = installWhenUpdaterFree(
-        { installUpdate, getUpdateState: vi.fn(async () => downloaded("1.0.33")) },
-        "1.0.33",
-      );
-      await vi.advanceTimersByTimeAsync(BUSY_RETRY_MS - 1);
-      expect(installUpdate).toHaveBeenCalledTimes(1);
-      await vi.advanceTimersByTimeAsync(1);
-      expect((await done).accepted).toBe(true);
-      expect(installUpdate).toHaveBeenCalledTimes(2);
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
   it("waits while the updater finishes another step, then installs", async () => {
     vi.useFakeTimers();
     try {

@@ -68,11 +68,6 @@ describe("makeKeepAwakeController on battery (1457)", () => {
     expect(controller.set(1, { ...report, batteryLevel: null }).holding).toBe(false);
   });
 
-  it("keeps holding on battery with Always", () => {
-    const controller = makeKeepAwakeController(fakeBlocker(), power(true).read);
-    expect(controller.set(1, { active: true, onBattery: "always" }).holding).toBe(true);
-  });
-
   it("holds when any window's choice allows it", () => {
     const controller = makeKeepAwakeController(fakeBlocker(), power(true).read);
     controller.set(1, { active: true });

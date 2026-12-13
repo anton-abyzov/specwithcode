@@ -15,7 +15,7 @@ extension EnvironmentValues {
 }
 
 /// The expanded layout's navigation column, a native sidebar list on two
-/// levels: all projects with Percy, recent threads and machines, or one
+/// levels: all projects with Persi, recent threads and machines, or one
 /// project's coordinator and threads. Going into a project brings its
 /// coordinator up beside the list unless one of its chats is already there, so
 /// both columns are about the same project. Every thread row leads with its
@@ -234,7 +234,7 @@ struct SidebarView: View {
     case .offline: threads.filter { groups.offline.map(\.ref).contains($0.ref) }
     }
     let machines = Set(allThreads.map(\.ref.environmentId))
-    // A linked Percy tags every chat with its machine, even while only one seat has any.
+    // A linked Persi tags every chat with its machine, even while only one seat has any.
     let tagsMachine = machines.count > 1 || (project.isLinkedAide && project.members.count > 1)
     Section {
       if threadMachines.count > 1 {
@@ -317,11 +317,12 @@ struct SidebarView: View {
   }
 
   /// Thread rows folded to a screenful. `details` gives each row's second line and trailing machine.
-  @ViewBuilder private func threadRows(_ threads: [ThreadSummary], details: @escaping (ThreadSummary) -> (String?, String?)) -> some View {
+  /// `showsPlacement` ends that line with where the thread lives and runs.
+  @ViewBuilder private func threadRows(_ threads: [ThreadSummary], showsPlacement: Bool = false, details: @escaping (ThreadSummary) -> (String?, String?)) -> some View {
     let visible = showAllRecents ? threads : Array(threads.prefix(Self.recentCount))
     ForEach(visible) { thread in
       let (detail, machine) = details(thread)
-      ThreadLine(thread: thread, detail: detail, machine: machine)
+      ThreadLine(thread: thread, detail: detail, machine: machine, showsPlacement: showsPlacement)
         .accessibilityIdentifier("sidebar.thread")
         .sidebarItem(.chat(.thread(thread.ref)))
         .threadRowActions(thread)
@@ -337,15 +338,15 @@ struct SidebarView: View {
     }
   }
 
-  // MARK: Percy
+  // MARK: Persi
 
   @ViewBuilder private var aideSection: some View {
-    // Percy stays hidden, set-up offer included, until its switch is on.
+    // Persi stays hidden, set-up offer included, until its switch is on.
     if !model.aideEnabled {
       EmptyView()
     } else if let aide = model.aide, !aide.archived {
       Section {
-        // One row for the Percy machines linked, then one per assistant that is not linked.
+        // One row for the Persi machines linked, then one per assistant that is not linked.
         ForEach(model.aideSeats.isEmpty ? [aide] : model.aideSeats, id: \.ref) { seat in
           // Its row opens the seat the phone talks to, on whichever seat the chat was.
           let selected = router.sidebarSelection(in: model).map { item in
@@ -369,8 +370,8 @@ struct SidebarView: View {
     } else if model.allMachinesLoaded {
       Section {
         Button(action: setUpAide) {
-          SidebarRow(title: "Set up Percy", subtitle: "Your personal assistant") {
-            ProjectAvatar(icon: .lucide(name: "concierge-bell", tint: "violet"), title: "Percy", size: 24, style: .plain)
+          SidebarRow(title: "Set up Persi", subtitle: "Your personal assistant") {
+            ProjectAvatar(icon: .lucide(name: "concierge-bell", tint: "violet"), title: "Persi", size: 24, style: .plain)
           } trailing: {
             if settingUpAide { ProgressView().controlSize(.small) }
           }
@@ -491,8 +492,8 @@ struct SidebarView: View {
 
   @ViewBuilder private var recentsSection: some View {
     Section {
-      threadRows(router.sidebarThreads(in: model)) { thread in
-        ([thread.accessWaitLine, thread.projectTitle, thread.placement.subtitle()].compactMap(\.self).joined(separator: " · "), nil)
+      threadRows(router.sidebarThreads(in: model), showsPlacement: true) { thread in
+        ([thread.accessWaitLine, thread.projectTitle].compactMap(\.self).joined(separator: " · "), nil)
       }
     } header: {
       SidebarRecentsHeader(updating: !model.staleMachines.isEmpty)
@@ -551,7 +552,7 @@ extension View {
       .listRowSeparator(.hidden)
       .listRowBackground(
         RoundedRectangle(cornerRadius: WeaveRadius.lg, style: .continuous)
-          .fill(selected ? Color.weave.iris.opacity(0.14) : Color.clear)
+          .fill(selected ? Color.weave.goldTint : Color.clear)
           .padding(.horizontal, WeaveSpacing.s2)
       )
   }
@@ -616,6 +617,7 @@ private struct ThreadLine: View {
   let thread: ThreadSummary
   var detail: String?
   var machine: String?
+  var showsPlacement = false
 
   var body: some View {
     HStack(spacing: WeaveSpacing.s2) {
@@ -626,8 +628,8 @@ private struct ThreadLine: View {
           .foregroundStyle(Color.weave.ink)
           .lineLimit(1)
           .truncationMode(.tail)
-        if let detail, !detail.isEmpty {
-          Text(detail)
+        if let line, !line.isEmpty {
+          (showsPlacement ? MachineMark.joined([detail.flatMap { $0.isEmpty ? nil : Text($0) }, MachineMark.subtitle(thread.placement)]) : Text(line))
             .font(.weave(.footnote))
             .foregroundStyle(Color.weave.muted)
             .lineLimit(1)
@@ -646,7 +648,7 @@ private struct ThreadLine: View {
       }
       Spacer(minLength: 0)
       if let machine {
-        Text(machine)
+        MachineMark.text(machine, thread.placement.ownerColor)
           .font(.weave(.footnote))
           .foregroundStyle(Color.weave.muted)
           .lineLimit(1)
@@ -657,7 +659,12 @@ private struct ThreadLine: View {
     .contentShape(Rectangle())
     .accessibilityElement(children: .combine)
     .accessibilityLabel(thread.title)
-    .accessibilityValue(([ThreadStatusMark.state(of: thread).label, detail?.isEmpty == false ? detail : model, machine, thread.isUnread ? "Unread" : nil] as [String?]).compactMap { $0 }.joined(separator: ", "))
+    .accessibilityValue(([ThreadStatusMark.state(of: thread).label, line?.isEmpty == false ? line : model, machine, thread.isUnread ? "Unread" : nil] as [String?]).compactMap { $0 }.joined(separator: ", "))
+  }
+
+  /// The second line as speech reads it.
+  private var line: String? {
+    showsPlacement ? [detail, thread.placement.subtitle()].compactMap(\.self).filter { !$0.isEmpty }.joined(separator: " · ") : detail
   }
 
   /// The model, or nil when the thread does not say which one runs it.

@@ -390,6 +390,19 @@ class ContractTest {
         assertEquals("Opus 5.5", identity.model)
         assertEquals("claude", identity.providerBrand)
         assertEquals("Claude", identity.agentName)
+        // Cursor became Grok Build: a model named like its provider reads "Default", never the name twice.
+        val grok = com.specwithcode.wire.ServerProviderSummary("grok", "grok", models = listOf(com.specwithcode.wire.ServerProviderModel("grok-build", "Grok Build")))
+        val grokIdentity = ThreadIdentity.from(com.specwithcode.wire.ModelSelection("grok", "grok-build"), listOf(grok))
+        assertEquals("Grok Build", grokIdentity.provider)
+        assertEquals("Default", grokIdentity.model)
+        assertEquals("Grok Build", ThreadIdentity.from(com.specwithcode.wire.ModelSelection("cursor", "composer-2.5"), listOf(com.specwithcode.wire.ServerProviderSummary("cursor", "cursor"))).provider)
+        // The snapshot's account-qualified or former name never reaches a thread label.
+        for ((driver, shown) in listOf("cursor" to "Grok Build (Cursor account)", "cursor" to "Cursor", "grok" to "Grok Build")) {
+            val summary = com.specwithcode.wire.ServerProviderSummary(driver, driver, displayName = shown)
+            assertEquals("Grok Build", ThreadIdentity.from(com.specwithcode.wire.ModelSelection(driver, "composer-2.5"), listOf(summary)).provider)
+        }
+        assertEquals("Default", ModelChoice.withoutMaker("Grok Build", "Grok Build"))
+        assertEquals("Grok 4.7", ModelChoice.withoutMaker("Grok 4.7", "Grok Build"))
         assertNull(ThreadIdentity.Unknown.agentName)
         assertEquals("copilot", ThreadIdentity.registryBrand("https://cdn.agentclientprotocol.com/registry/v1/latest/github-copilot.svg"))
         assertNull(ThreadIdentity.registryBrand("http://cdn.agentclientprotocol.com/registry/v1/latest/claude.svg"))
@@ -409,6 +422,6 @@ class ContractTest {
         assertEquals("That computer is offline. Try again when it reconnects.", SyncError.MachineOffline("").message)
         assertEquals(SyncError.UnreadableAnswer, SyncError.wrap(kotlinx.serialization.SerializationException("bad")))
         assertEquals("ok", ChatSession.threadSubtitle("ok", "M4", isPersonal = false))
-        assertEquals("Percy · M4", ChatSession.threadSubtitle("Percy", "M4", isPersonal = true))
+        assertEquals("Persi · M4", ChatSession.threadSubtitle("Persi", "M4", isPersonal = true))
     }
 }

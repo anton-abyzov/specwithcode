@@ -289,7 +289,7 @@ const sanitizeWslRuntimeId = (value: string): string => value.replace(/[^A-Za-z0
 // `archiveSha256` is the digest the build recorded alongside the archive. The
 // install verifies the bytes before extracting, so an archive can never be
 // promoted under an identity that does not describe it.
-// The distro user's SpecWithCode root, as in @specweave-studio/shared/studioIdentity:
+// The distro user's Persi root, as in @specweave-studio/shared/studioIdentity:
 // `~/.specwithcode`, except a real (unmigrated) legacy `~/.specweave-studio` while no
 // branded root exists. A migrated legacy root is a link and resolves to the branded one.
 const WSL_STUDIO_ROOT_SCRIPT = [
@@ -518,7 +518,7 @@ const NODE_PTY_BINARY_MISSING_EXIT_CODE = 4;
 
 const formatNodePtyProbeFailureReason = (exitCode: number): string | null =>
   exitCode === NODE_PTY_BINARY_MISSING_EXIT_CODE
-    ? "WSL support is missing from this SpecWithCode build: the packaged Linux node-pty binary was not included. Install a build that includes WSL support."
+    ? "WSL support is missing from this Persi build: the packaged Linux node-pty binary was not included. Install a build that includes WSL support."
     : null;
 
 // Captures the login-shell PATH as `resolvedPath:` so the launch can forward the

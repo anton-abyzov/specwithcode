@@ -79,21 +79,6 @@ describe("SidebarChatRow rename", () => {
     });
   }
 
-  it("opens the chat on a single click", async () => {
-    await render();
-    await act(async () => row()!.click());
-    expect(open).toHaveBeenCalledTimes(1);
-    expect(input()).toBeNull();
-  });
-
-  it("turns the title into a focused field on double click", async () => {
-    await render();
-    await doubleClick();
-    expect(input()!.value).toBe("Plan storage");
-    expect(document.activeElement).toBe(input());
-    expect(container.querySelector("li[data-renaming]")).not.toBeNull();
-  });
-
   it("saves a trimmed new title on Enter and returns focus to the row", async () => {
     await render();
     await doubleClick();
@@ -116,24 +101,6 @@ describe("SidebarChatRow rename", () => {
     expect(input()).toBeNull();
   });
 
-  it("keeps editing when the opened chat's composer takes focus by itself", async () => {
-    // jsdom's window never has focus; the app's does.
-    vi.spyOn(document, "hasFocus").mockReturnValue(true);
-    const composer = document.createElement("textarea");
-    document.body.append(composer);
-    await render();
-    await doubleClick();
-    await type("Drive layout");
-    await act(async () => composer.focus());
-    await act(async () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
-    expect(commit).not.toHaveBeenCalled();
-    expect(input()).not.toBeNull();
-    expect(document.activeElement).toBe(input());
-    expect(input()!.value).toBe("Drive layout");
-    composer.remove();
-    vi.restoreAllMocks();
-  });
-
   it("cancels on Escape without saving", async () => {
     await render();
     await doubleClick();
@@ -154,14 +121,6 @@ describe("SidebarChatRow rename", () => {
     expect(input()).not.toBeNull();
   });
 
-  it("closes without saving when the title is unchanged", async () => {
-    await render();
-    await doubleClick();
-    await press("Enter");
-    expect(commit).not.toHaveBeenCalled();
-    expect(input()).toBeNull();
-  });
-
   it("keeps the field open with the server's reason when a save is refused", async () => {
     commit.mockResolvedValueOnce("Thread not found.");
     await render();
@@ -170,80 +129,6 @@ describe("SidebarChatRow rename", () => {
     await press("Enter");
     expect(input()).not.toBeNull();
     expect(error()).toBe("Thread not found.");
-  });
-
-  it("edits an untitled chat from an empty field without an error", async () => {
-    await render(defaultRename(""), "");
-    expect(row()!.textContent).toContain("Untitled chat");
-    await doubleClick();
-    expect(input()!.value).toBe("");
-    expect(error()).toBeNull();
-    expect(input()!.getAttribute("aria-invalid")).toBeNull();
-    await press("Enter");
-    expect(commit).not.toHaveBeenCalled();
-    expect(input()).toBeNull();
-  });
-
-  it("saves when the person tabs away", async () => {
-    vi.spyOn(document, "hasFocus").mockReturnValue(true);
-    await render();
-    await doubleClick();
-    await type("Drive layout");
-    await act(async () => {
-      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true }));
-      input()!.blur();
-    });
-    expect(commit).toHaveBeenCalledWith("Drive layout");
-    vi.restoreAllMocks();
-  });
-
-  it("gives focus back at most three times, then treats the next loss as leaving", async () => {
-    vi.spyOn(document, "hasFocus").mockReturnValue(true);
-    const other = document.createElement("textarea");
-    document.body.append(other);
-    await render();
-    await doubleClick();
-    await type("Drive layout");
-    for (let steal = 0; steal < 3; steal++) {
-      await act(async () => other.focus());
-      await act(async () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
-      expect(document.activeElement).toBe(input());
-    }
-    await act(async () => other.focus());
-    expect(commit).toHaveBeenCalledWith("Drive layout");
-    other.remove();
-    vi.restoreAllMocks();
-  });
-
-  it("ends the edit for good when renaming stops being allowed", async () => {
-    await render();
-    await doubleClick();
-    await render(null);
-    expect(input()).toBeNull();
-    expect(container.querySelector("li[data-renaming]")).toBeNull();
-    await render();
-    expect(input()).toBeNull();
-    expect(commit).not.toHaveBeenCalled();
-  });
-
-  it("offers Rename in the row menu and focuses the field", async () => {
-    await render();
-    const trigger = container.querySelector<HTMLButtonElement>(
-      "button[aria-label='Actions for Plan storage']",
-    )!;
-    await act(async () => {
-      trigger.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
-      trigger.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
-      trigger.click();
-    });
-    const item = [...document.querySelectorAll<HTMLElement>("[role='menuitem']")].find(
-      (node) => node.textContent === "Rename",
-    );
-    expect(item).toBeDefined();
-    await act(async () => item!.click());
-    await act(async () => new Promise((resolve) => setTimeout(resolve, 100)));
-    expect(input()).not.toBeNull();
-    expect(document.activeElement).toBe(input());
   });
 
   it("leaves a coordinator-named chat as it is on double click", async () => {

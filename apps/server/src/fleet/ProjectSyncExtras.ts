@@ -481,7 +481,7 @@ export async function sendExtra(input: {
             refEnv: refs.env,
           },
           exclusive: true,
-          message: `SpecWithCode: uncommitted work on ${input.sourceLabel}`,
+          message: `Persi: uncommitted work on ${input.sourceLabel}`,
           contentCheck: { pastLimit: "leave-out", sendAnyway: item.sendAnyway },
         });
         await stillHere();
@@ -615,7 +615,7 @@ interface PrivateRefs {
 const SYNC_STAGING = "swc-sync-staging";
 const SEND_MARKER = "swc-sync-send";
 const STAGING_TEXT =
-  "SpecWithCode keeps the temporary repositories of a Sync send in this folder, one folder per send.\n" +
+  "Persi keeps the temporary repositories of a Sync send in this folder, one folder per send.\n" +
   "A folder no Sync is using can be deleted.\n";
 
 /** Sync's staging folder: a real folder (no link) this user owns, carrying its mark. */

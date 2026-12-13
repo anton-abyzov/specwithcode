@@ -77,7 +77,7 @@ export const updateOutdatedHost = Effect.fn("clientRuntime.connection.updateOutd
     ) {
       return yield* new OutdatedHostUpdateError({
         environmentId,
-        message: `Update SpecWithCode on ${descriptor.label} manually; it cannot update itself.`,
+        message: `Update Persi on ${descriptor.label} manually; it cannot update itself.`,
       });
     }
 
@@ -188,7 +188,7 @@ export const updateOutdatedHost = Effect.fn("clientRuntime.connection.updateOutd
     if (Option.isNone(resumed)) {
       return yield* new OutdatedHostUpdateError({
         environmentId,
-        message: `${descriptor.label} did not come back on a compatible SpecWithCode version.`,
+        message: `${descriptor.label} did not come back on a compatible Persi version.`,
       });
     }
 

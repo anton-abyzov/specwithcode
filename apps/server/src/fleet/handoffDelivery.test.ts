@@ -45,7 +45,9 @@ describe("what a handed-off thread owes its launcher", () => {
       status: "completed",
     });
     // Still queued while a later message ran: it is waited for, not replaced.
-    expect(nextHandoffStep([run(1, "queued", null), run(2, "completed", 2, 3)], [], "run-1")).toEqual({
+    expect(
+      nextHandoffStep([run(1, "queued", null), run(2, "completed", 2, 3)], [], "run-1"),
+    ).toEqual({
       kind: "follow",
       runId: "run-1",
       status: "queued",
@@ -68,18 +70,20 @@ describe("what a handed-off thread owes its launcher", () => {
       nextHandoffStep([run(1, "interrupted", 1, 2), run(2, "rolled_back", 3, 4)], [], "run-1"),
     ).toEqual({ kind: "nothing" });
     // A message still queued has not started: nothing has taken the stopped run's place yet.
-    expect(nextHandoffStep([run(1, "cancelled", null, 1), run(2, "queued", null)], [], "run-1")).toEqual(
-      { kind: "nothing" },
-    );
+    expect(
+      nextHandoffStep([run(1, "cancelled", null, 1), run(2, "queued", null)], [], "run-1"),
+    ).toEqual({ kind: "nothing" });
   });
 
   it("lets the next run to start take the place of an owed run that was only stopped", () => {
-    expect(nextHandoffStep([run(1, "cancelled", null, 1), run(2, "running")], [], "run-1")).toEqual({
-      kind: "follow",
-      runId: "run-2",
-      status: "running",
-      pin: "run-2",
-    });
+    expect(nextHandoffStep([run(1, "cancelled", null, 1), run(2, "running")], [], "run-1")).toEqual(
+      {
+        kind: "follow",
+        runId: "run-2",
+        status: "running",
+        pin: "run-2",
+      },
+    );
     // Two started: the listed start times say which was first, not the ordinals.
     expect(
       nextHandoffStep(
@@ -93,7 +97,11 @@ describe("what a handed-off thread owes its launcher", () => {
   it("does not guess when two runs started after a stopped one and a start time is unknown", () => {
     const unlisted: ListedRun = { ...run(2, "completed", null), unlisted: true };
     expect(
-      nextHandoffStep([run(1, "interrupted", 1, 2), unlisted, run(3, "completed", 3, 4)], [], "run-1"),
+      nextHandoffStep(
+        [run(1, "interrupted", 1, 2), unlisted, run(3, "completed", 3, 4)],
+        [],
+        "run-1",
+      ),
     ).toEqual({ kind: "unsure" });
     // Alone too: a run known by its status may have ended before the stop.
     expect(
@@ -111,7 +119,10 @@ describe("what a handed-off thread owes its launcher", () => {
     expect(nextHandoffStep(before, [], "run-1")).toEqual({ kind: "nothing" });
     // The run started after the stop is the result, in whatever order the runs are listed.
     const after = run(3, "failed", 5, 6);
-    for (const runs of [[...before, after], [after, ...before.toReversed()]])
+    for (const runs of [
+      [...before, after],
+      [after, ...before.toReversed()],
+    ])
       expect(nextHandoffStep(runs, [], "run-1")).toEqual({
         kind: "hold",
         runId: "run-3",
@@ -172,12 +183,16 @@ describe("what a handed-off thread owes its launcher", () => {
   });
 
   it("takes only a server message naming the failed run as its continuation", () => {
-    expect(continuesFailedRun(message("r", "provider-fallback:t:hop-1:run-1"), ["run-1"])).toBe(true);
-    // The resume after a limit reset names the run, then what makes the id unique.
-    expect(continuesFailedRun(message("r", "limit-resume:t:run-1:1760000000:req-1"), ["run-1"])).toBe(
+    expect(continuesFailedRun(message("r", "provider-fallback:t:hop-1:run-1"), ["run-1"])).toBe(
       true,
     );
-    expect(continuesFailedRun(message("r", "limit-fallback:t:run-1", "web"), ["run-1"])).toBe(false);
+    // The resume after a limit reset names the run, then what makes the id unique.
+    expect(
+      continuesFailedRun(message("r", "limit-resume:t:run-1:1760000000:req-1"), ["run-1"]),
+    ).toBe(true);
+    expect(continuesFailedRun(message("r", "limit-fallback:t:run-1", "web"), ["run-1"])).toBe(
+      false,
+    );
     expect(continuesFailedRun(message("r", "limit-fallback:t:run-9"), ["run-1"])).toBe(false);
     expect(continuesFailedRun(message("r", "message:run-1"), ["run-1"])).toBe(false);
     expect(continuesFailedRun(undefined, ["run-1"])).toBe(false);
@@ -194,7 +209,9 @@ describe("what a handed-off thread owes its launcher", () => {
     };
     expect(movedOn({ thread }, "env-target")).toEqual({ environmentId: "env-onward", epoch: 3 });
     expect(movedOn({ thread }, "env-onward")).toBeUndefined();
-    expect(movedOn({ thread: { ...thread, executionState: "running" } }, "env-target")).toBeUndefined();
+    expect(
+      movedOn({ thread: { ...thread, executionState: "running" } }, "env-target"),
+    ).toBeUndefined();
     expect(movedOn({ thread: { ...thread, executionHistory: [] } }, "env-target")).toEqual({
       environmentId: "env-onward",
       epoch: undefined,

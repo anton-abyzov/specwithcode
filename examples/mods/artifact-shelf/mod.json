@@ -1,0 +1,7 @@
+{
+  "name": "artifact-shelf",
+  "version": "1.0.0",
+  "description": "The files, pages and links the open session produced, grouped by kind",
+  "main": "./register.js",
+  "permissions": ["artifacts:read", "threads:read"]
+}

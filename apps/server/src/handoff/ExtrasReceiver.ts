@@ -30,7 +30,7 @@ import {
 } from "./bundleGit.ts";
 import { refComponent } from "./checkpointGit.ts";
 import { HandoffMode } from "./HandoffMode.ts";
-import { NOT_LINKED_HERE } from "./handoffPreflight.ts";
+import { NO_FOLDER_HERE, NOT_LINKED_HERE } from "./handoffPreflight.ts";
 import { HandoffRefusal, type ReceiverCaller } from "./HandoffReceiver.ts";
 import { ambiguousLinkMessage, linkedLocalProject } from "./handoffState.ts";
 import type {
@@ -265,7 +265,7 @@ export function extrasProject<P extends GrantedProject>(input: {
   readonly sourceEnvironmentId: EnvironmentId;
   readonly sourceProjectId: string;
 }):
-  | { readonly kind: "project"; readonly project: P }
+  | { readonly kind: "project"; readonly project: P & { readonly workspaceRoot: string } }
   | {
       readonly kind: "refused";
       readonly status: number;
@@ -321,7 +321,17 @@ export function extrasProject<P extends GrantedProject>(input: {
       check: "grant",
     };
   }
-  return { kind: "project", project: found.project };
+  const workspaceRoot = found.project.workspaceRoot;
+  if (workspaceRoot === null) {
+    return {
+      kind: "refused",
+      status: 409,
+      code: "invalid",
+      message: NO_FOLDER_HERE,
+      check: "project-link",
+    };
+  }
+  return { kind: "project", project: { ...found.project, workspaceRoot } };
 }
 
 export class ExtrasReceiver extends Context.Service<

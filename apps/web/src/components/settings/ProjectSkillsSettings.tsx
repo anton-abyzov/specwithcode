@@ -154,14 +154,20 @@ export function ProjectSkillsSettings() {
     <div className="flex min-h-0 flex-1 flex-col">
       <SettingsPageContainer width="wide">
         {member ? (
-          <ProjectSkillsView
-            key={`${member.environmentId}:${member.id}`}
-            environmentId={member.environmentId}
-            projectId={member.id}
-            folder={member.workspaceRoot}
-            memberProjects={group?.memberProjects ?? []}
-            projectIdFor={projectIdFor}
-          />
+          member.workspaceRoot === null ? (
+            <p className="text-sm text-muted-foreground">
+              {tx("This project has no folder, so it has no project skills.")}
+            </p>
+          ) : (
+            <ProjectSkillsView
+              key={`${member.environmentId}:${member.id}`}
+              environmentId={member.environmentId}
+              projectId={member.id}
+              folder={member.workspaceRoot}
+              memberProjects={group?.memberProjects ?? []}
+              projectIdFor={projectIdFor}
+            />
+          )
         ) : (
           <p className="text-sm text-muted-foreground">
             {/* One machine per page: never read another machine's copy in its place. */}

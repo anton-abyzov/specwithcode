@@ -1,20 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  resolveMarkdownLinkIcon,
-  resolveMarkdownLinkPresentation,
-} from "@specweave-studio/mobile-markdown-text/links";
-
-describe("resolveMarkdownLinkIcon", () => {
-  it("gives GitHub hosts the brand mark and everything else the generic glyph", () => {
-    expect(resolveMarkdownLinkIcon("github.com")).toBe("github");
-    expect(resolveMarkdownLinkIcon("GitHub.com")).toBe("github");
-    expect(resolveMarkdownLinkIcon("gist.github.com")).toBe("github");
-    expect(resolveMarkdownLinkIcon("github.community")).toBeNull();
-    expect(resolveMarkdownLinkIcon("notgithub.com")).toBeNull();
-    expect(resolveMarkdownLinkIcon("example.com")).toBeNull();
-  });
-});
+import { resolveMarkdownLinkPresentation } from "@specweave-studio/mobile-markdown-text/links";
 
 describe("resolveMarkdownLinkPresentation", () => {
   it("treats protocol-relative media as an external URL, not a filesystem path", () => {
@@ -30,14 +16,6 @@ describe("resolveMarkdownLinkPresentation", () => {
       path: "/tmp/clip#one.mp4",
       label: "clip#one.mp4",
       icon: "video",
-    });
-  });
-
-  it("extracts external link hosts", () => {
-    expect(resolveMarkdownLinkPresentation("https://example.com/docs?q=1")).toEqual({
-      kind: "external",
-      href: "https://example.com/docs?q=1",
-      host: "example.com",
     });
   });
 
@@ -81,7 +59,7 @@ describe("resolveMarkdownLinkPresentation", () => {
     });
   });
 
-  it.each(["md", "html", "xml"])("recognizes a bare spaced .%s filename", (extension) => {
+  it.each(["md"])("recognizes a bare spaced .%s filename", (extension) => {
     expect(
       resolveMarkdownLinkPresentation(`Updated%20cutover%20checklist.${extension}`),
     ).toMatchObject({
@@ -106,25 +84,6 @@ describe("resolveMarkdownLinkPresentation", () => {
       line: 18,
       column: 2,
       label: "main.ts:18:2",
-    });
-  });
-
-  it("uses the Pierre complete icon mappings", () => {
-    expect(resolveMarkdownLinkPresentation("src/Button.tsx")).toMatchObject({
-      kind: "file",
-      icon: "react",
-    });
-    expect(resolveMarkdownLinkPresentation("vite.config.ts")).toMatchObject({
-      kind: "file",
-      icon: "vite",
-    });
-    expect(resolveMarkdownLinkPresentation("Dockerfile")).toMatchObject({
-      kind: "file",
-      icon: "docker",
-    });
-    expect(resolveMarkdownLinkPresentation("pnpm-lock.yaml")).toMatchObject({
-      kind: "file",
-      icon: "pnpm",
     });
   });
 

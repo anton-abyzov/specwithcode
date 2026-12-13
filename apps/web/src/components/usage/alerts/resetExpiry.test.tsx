@@ -123,7 +123,7 @@ it("shows the deadline and spends only after confirming Use reset", async () => 
       ),
     );
     expect(host.textContent).toContain(
-      `1 full reset expires ${new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" }).format(now + 48 * hour)} at ${new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" }).format(now + 48 * hour)}. Use it or lose it.`,
+      `1 full reset expires ${new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" }).format(now + 48 * hour)} at ${new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" }).format(now + 48 * hour)}.`,
     );
     await act(async () => host.querySelector("button")!.click());
     expect(consume).not.toHaveBeenCalled();
@@ -159,10 +159,22 @@ it("replaces only the aggregate notification for the same credit expiry", () => 
   expect(replacesBankedNotice(alert, [])).toBe(false);
   expect(replacesBankedNotice({ ...alert, kind: "window" }, [warning])).toBe(false);
   expect(replacesBankedNotice({ ...alert, accountKey: "another" }, [warning])).toBe(false);
+  // A folded line covers its folded reading's own banked expiry (1713).
+  expect(
+    replacesBankedNotice(
+      {
+        ...alert,
+        accountKey: "another",
+        periodEnd: 1,
+        mergedKeys: [{ accountKey: alert.accountKey, periodEnd: alert.periodEnd }],
+      },
+      [warning],
+    ),
+  ).toBe(true);
 });
 
 it("uses the newest native snapshot even without usage windows or matching timestamp precision", () => {
-  const host = (checkedAt: string, availableCount: number) => {
+  const host = (checkedAt: string, availableCount: number, exact = false) => {
     const provider: ServerProvider = {
       driver: ProviderDriverKind.make("codex"),
       instanceId: ProviderInstanceId.make("codex"),
@@ -178,7 +190,11 @@ it("uses the newest native snapshot even without usage windows or matching times
       usageLimits: {
         checkedAt,
         windows: [],
-        resetCredits: { availableCount, fullResetExpiries: [credit("first", hour)] },
+        resetCredits: {
+          availableCount,
+          fullResetExpiries: [credit("first", hour)],
+          ...(exact ? { redeemsChosenCredit: true as const } : {}),
+        },
       },
     };
     return { entry: { target: { label: "studio-host" } }, serverConfig: { providers: [provider] } };
@@ -188,4 +204,16 @@ it("uses the newest native snapshot even without usage windows or matching times
     [EnvironmentId.make("studio-host-two"), host("2026-11-28T12:00:00.500Z", 0)],
   ]);
   expect(resetExpiryAccounts(presentations, now).map((item) => item.message)).toEqual([null]);
+
+  // Only a host that redeems the chosen credit is sent one; an older host would drop it.
+  const one = (exact: boolean) =>
+    resetExpiryAccounts(
+      new Map([[EnvironmentId.make("studio-host"), host("2026-11-28T12:00:00Z", 1, exact)]]),
+      now,
+    )[0]!;
+  expect([one(true).exact, one(true).redeem.input]).toEqual([
+    true,
+    { instanceId: "codex", creditId: "first" },
+  ]);
+  expect([one(false).exact, one(false).redeem.input]).toEqual([false, { instanceId: "codex" }]);
 });

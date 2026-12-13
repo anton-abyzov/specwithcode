@@ -4,7 +4,7 @@ import { useAuth } from "@clerk/react";
 import type { ReactNode } from "react";
 
 import { ManagedRelayAuthProvider } from "../../cloud/managedAuth";
-import { clerkAppearance } from "./clerkAppearance";
+import { desktopClerkAppearance } from "./clerkAppearance";
 import { useConnectSignInNotice } from "./useConnectSignInNotice";
 
 /**
@@ -21,7 +21,11 @@ export default function ElectronManagedAuthShell({
   readonly children: ReactNode;
 }) {
   return (
-    <ClerkProvider appearance={clerkAppearance} publishableKey={publishableKey} passkeys={passkeys}>
+    <ClerkProvider
+      appearance={desktopClerkAppearance}
+      publishableKey={publishableKey}
+      passkeys={passkeys}
+    >
       <ConnectSignInNotice />
       <ManagedRelayAuthProvider>{children}</ManagedRelayAuthProvider>
     </ClerkProvider>

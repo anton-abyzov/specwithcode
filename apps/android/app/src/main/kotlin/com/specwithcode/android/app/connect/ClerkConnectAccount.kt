@@ -23,7 +23,7 @@ import java.util.concurrent.TimeUnit
 class ConnectSignInException(message: String) : Exception(message)
 
 /**
- * SpecWithCode Connect sign-in through the hosted account service's frontend API, the way its
+ * Persi Connect sign-in through the hosted account service's frontend API, the way its
  * native SDKs talk to it: a client token kept on the phone, OAuth in a Custom Tab that
  * redirects to `clerk://<applicationId>.callback`, then short-lived session tokens from the
  * relay's JWT template. The client token and session id are sealed with a Keystore key.
@@ -66,7 +66,7 @@ class ClerkConnectAccount(
         val result = finished.obj("response")
         var sessionId = result?.string("created_session_id")
         var client = finished.obj("client")
-        // A Google account with no SpecWithCode account yet: finish by creating one.
+        // A Google account with no Persi account yet: finish by creating one.
         if (sessionId == null && result?.obj("first_factor_verification")?.string("status") == "transferable") {
             val signUp = request("POST", "client/sign_ups", form = mapOf("transfer" to "true"))
             sessionId = signUp.obj("response")?.string("created_session_id")
@@ -135,7 +135,7 @@ class ClerkConnectAccount(
         val response = try {
             http.newCall(builder.build()).execute()
         } catch (e: IOException) {
-            throw ConnectSignInException("SpecWithCode Connect could not be reached. Check your connection.")
+            throw ConnectSignInException("Persi Connect could not be reached. Check your connection.")
         }
         response.use {
             // The service hands the native client its token in this header and rotates it.

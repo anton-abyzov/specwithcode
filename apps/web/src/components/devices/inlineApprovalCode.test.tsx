@@ -7,6 +7,11 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { InlineDeviceApprovalCode, inlineCodeShown } from "./inlineApprovalCode";
 
 vi.mock("./ownDeviceId", () => ({ useOwnDeviceShortId: () => "R2DK" }));
+vi.mock("./ApproveFromFleetMachine", () => ({
+  ApproveFromFleetMachine: (props: { environmentId: string; code: string }) => (
+    <span data-approve-stub={props.environmentId}>{props.code}</span>
+  ),
+}));
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -82,5 +87,15 @@ describe("an inline code stands in for the floating card only while on screen (1
     act(() => root?.unmount());
     expect(inlineCodeShown(machine)).toBe(false);
     expect(observer.observed).toBe(null);
+  });
+});
+
+describe("the Approve from button beside the code (1724)", () => {
+  it("is asked for the machine that waits and its code", () => {
+    vi.stubGlobal("IntersectionObserver", undefined);
+    mount();
+    const stub = host?.querySelector("[data-approve-stub]");
+    expect(stub?.getAttribute("data-approve-stub")).toBe(machine);
+    expect(stub?.textContent).toBe("K7QX2M");
   });
 });

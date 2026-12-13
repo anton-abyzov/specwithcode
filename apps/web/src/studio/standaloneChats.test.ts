@@ -4,7 +4,6 @@ import {
   blockedHelpersAmong,
   blockedHelpersOf,
   chatRequester,
-  helperChatGroupLabel,
   helperChatOrigin,
   helperParentRef,
   requesterProject,
@@ -86,28 +85,6 @@ describe("helper chats another machine's thread started", () => {
         origin: { parentThreadRef: { environmentId: "lab:east", threadId: "t:1" } },
       }),
     ).toEqual({ environmentId: "lab:east", threadId: "t:1" });
-  });
-
-  it("groups a helper whose requester is not loaded under From <project> on <machine>", () => {
-    expect(helperChatGroupLabel({ origin })).toBe("From specweave on M5");
-    expect(helperChatGroupLabel({ origin: { ...origin, machineLabel: undefined } })).toBe(
-      "From specweave",
-    );
-    expect(helperChatGroupLabel({ origin: { ...origin, parentProjectLabel: undefined } })).toBe(
-      "From M5",
-    );
-    expect(helperChatGroupLabel({})).toBeUndefined();
-    // Words come from the caller, so a translated list says them in its language.
-    expect(
-      helperChatGroupLabel(
-        { origin },
-        {
-          projectOnMachine: (project, machine) => `Von ${project} auf ${machine}`,
-          project: (project) => `Von ${project}`,
-          machine: (machine) => `Von ${machine}`,
-        },
-      ),
-    ).toBe("Von specweave auf M5");
   });
 
   it("shows a blocked helper in the thread that started it and in that thread's root", () => {

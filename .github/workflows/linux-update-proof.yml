@@ -83,10 +83,20 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/previous" "$RUNNER_TEMP/candidate"
+          # The candidate's versioned .deb: Persi-<v>-amd64.deb from the rename on, SpecWithCode-<v>-amd64.deb
+          # for a tag before it. Its own name is kept: linux-update-proof.mjs names the feed's file after it.
           if [ -z "$ARTIFACT" ]; then
-            gh release download "v$VERSION" -R "$PUBLIC_REPOSITORY" -p "SpecWithCode-$VERSION-amd64.deb" -p latest-linux.yml -D "$RUNNER_TEMP/candidate"
+            gh release download "v$VERSION" -R "$PUBLIC_REPOSITORY" -p "Persi-$VERSION-amd64.deb" \
+              -p "SpecWithCode-$VERSION-amd64.deb" -p latest-linux.yml -D "$RUNNER_TEMP/candidate"
           fi
-          # The newest published release below the candidate that carries a .deb.
+          candidate=""
+          for name in "Persi-$VERSION-amd64.deb" "SpecWithCode-$VERSION-amd64.deb"; do
+            if [ -f "$RUNNER_TEMP/candidate/$name" ]; then candidate="$RUNNER_TEMP/candidate/$name"; break; fi
+          done
+          [ -n "$candidate" ] || { echo "::error::No Persi-$VERSION-amd64.deb or SpecWithCode-$VERSION-amd64.deb for the candidate"; exit 1; }
+          echo "CANDIDATE_DEB=$candidate" >> "$GITHUB_ENV"
+          # The newest published release below the candidate that carries a .deb, named
+          # Persi-<v>-amd64.deb from the rename on and SpecWithCode-<v>-amd64.deb before it.
           previous=$(gh release list -R "$PUBLIC_REPOSITORY" -L 40 --exclude-pre-releases --json tagName --jq '.[].tagName' \
             | sed 's/^v//' | sort -rV \
             | while read -r v; do
@@ -94,21 +104,30 @@ jobs:
                 [ "$(printf '%s\n%s\n' "$v" "$VERSION" | sort -V | head -1)" = "$v" ] || continue
                 # Read in full first: a pipe into grep -q kills gh, and pipefail reads that as no .deb.
                 assets=$(gh release view "v$v" -R "$PUBLIC_REPOSITORY" --json assets --jq '.assets[].name')
-                if grep -qx -- "SpecWithCode-$v-amd64.deb" <<<"$assets"; then echo "$v"; break; fi
+                for name in "Persi-$v-amd64.deb" "SpecWithCode-$v-amd64.deb"; do
+                  if grep -qx -- "$name" <<<"$assets"; then echo "$v $name"; break 2; fi
+                done
               done)
           [ -n "$previous" ] || { echo "::error::No published .deb below $VERSION"; exit 1; }
-          echo "previous release: $previous"
+          name="${previous#* }"
+          previous="${previous%% *}"
+          echo "previous release: $previous ($name)"
           echo "PREVIOUS=$previous" >> "$GITHUB_ENV"
-          gh release download "v$previous" -R "$PUBLIC_REPOSITORY" -p "SpecWithCode-$previous-amd64.deb" -D "$RUNNER_TEMP/previous"
+          gh release download "v$previous" -R "$PUBLIC_REPOSITORY" -p "$name" -D "$RUNNER_TEMP/previous"
+          # The proof step reads the previous .deb under one name, whichever name its release gave it.
+          if [ "$name" != "SpecWithCode-$previous-amd64.deb" ]; then
+            mv "$RUNNER_TEMP/previous/$name" "$RUNNER_TEMP/previous/SpecWithCode-$previous-amd64.deb"
+          fi
       - name: Prove the update
         env:
           PHASES: ${{ inputs.phases || 'update,retry,replaced,signed' }}
         # The versioned .deb by name: from 1.0.311 the artifact and the release also carry the
-        # version-free SpecWithCode-amd64.deb, so a glob on the amd64 suffix matches two files.
+        # version-free SpecWithCode-amd64.deb (and Persi-amd64.deb from the rename on), so a glob on
+        # the amd64 suffix matches several files.
         run: |
           node scripts/linux-update-proof.mjs \
             --previous "$RUNNER_TEMP/previous/SpecWithCode-$PREVIOUS-amd64.deb" \
-            --candidate "$RUNNER_TEMP/candidate/SpecWithCode-$VERSION-amd64.deb" \
+            --candidate "$CANDIDATE_DEB" \
             --candidate-feed "$RUNNER_TEMP/candidate/latest-linux.yml" \
             --evidence "$RUNNER_TEMP/evidence" \
             --phases "$PHASES"

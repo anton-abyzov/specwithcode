@@ -1,31 +1,44 @@
 /**
  * What Settings > Machines says about this machine before anything else: its
- * link to SpecWithCode Connect, its role, its version, three facts, and the one
+ * link to Persi Connect, its role, its version, three facts, and the one
  * step to take next. Pure, so the page, the phone card and their tests agree.
  */
 
-/** This machine's link to SpecWithCode Connect. */
+import type { RelayPhoneRecord } from "@specweave-studio/contracts/relay";
+
+import { isLinkedToAnotherAccount } from "../../cloud/cloudLinkAccount";
+import { countPhones } from "./PhoneDevices.logic";
+
+/** This machine's link to Persi Connect. */
 export type MachineConnect =
-  /** A build without SpecWithCode Connect. */
+  /** A build without Persi Connect. */
   | { readonly kind: "unavailable" }
   | { readonly kind: "loading" }
   /** The link could not be read, so the page does not guess. */
   | { readonly kind: "unknown" }
   | { readonly kind: "signed-out"; readonly deregistered?: true }
   | { readonly kind: "off"; readonly account: string | null; readonly deregistered?: true }
-  | { readonly kind: "on"; readonly account: string | null };
+  /**
+   * `otherAccount`: linked to an account other than the one signed in to this
+   * window; `account` is then null, never the window's email (1652).
+   */
+  | { readonly kind: "on"; readonly account: string | null; readonly otherAccount?: true };
 
 export function machineConnect(input: {
-  /** SpecWithCode Connect is configured in this build. */
+  /** Persi Connect is configured in this build. */
   readonly configured: boolean;
   readonly authLoaded: boolean;
   readonly signedIn: boolean;
   /** The email the account shows, when the sign-in carries one. */
   readonly account: string | null;
+  /** The signed-in account's id; omitted where it is not known. */
+  readonly userId?: string | null | undefined;
   /** The machine's own link state; null while unread or unreadable. */
   readonly link: {
     readonly linked: boolean;
     readonly managedTunnelActive?: boolean | undefined;
+    /** The account the machine is linked to; null from a server that does not say. */
+    readonly cloudUserId?: string | null | undefined;
     /** Set while the machine is unlinked because it was deregistered from another device. */
     readonly revokedElsewhereAt?: string | undefined;
   } | null;
@@ -36,6 +49,11 @@ export function machineConnect(input: {
   const account = input.signedIn ? input.account : null;
   // The machine says it is on: true whoever is signed in to this window.
   // A server from before the field links only with its own tunnel.
+  // Any link to another account, a publish-only one included: this window can
+  // neither turn it on nor off, and its phones are not that account's.
+  if (input.link && isLinkedToAnotherAccount(input.link, input.signedIn ? input.userId : null)) {
+    return { kind: "on", account: null, otherAccount: true };
+  }
   if (input.link && (input.link.managedTunnelActive ?? input.link.linked)) {
     return { kind: "on", account };
   }
@@ -53,7 +71,7 @@ export function machineConnect(input: {
 /** Why the machine is off Connect, when someone took it off from another device; null otherwise. */
 export function machineDeregisteredNote(connect: MachineConnect): string | null {
   return (connect.kind === "off" || connect.kind === "signed-out") && connect.deregistered
-    ? "This machine was deregistered from another device, so it is off SpecWithCode Connect."
+    ? "This machine was deregistered from another device, so it is off Persi Connect."
     : null;
 }
 
@@ -72,14 +90,14 @@ export type MachineNextStep =
   | { readonly kind: "done" };
 
 /**
- * The one step the page highlights, in this order: sign in to SpecWithCode
+ * The one step the page highlights, in this order: sign in to Persi
  * Connect, turn it on for this machine, add your phone, none.
  */
 export function machineNextStep(input: {
   readonly connect: MachineConnect;
   /** This window may sign in and switch Connect for this machine. */
   readonly canChangeConnect: boolean;
-  /** Team rules keep this machine off SpecWithCode Connect. */
+  /** Team rules keep this machine off Persi Connect. */
   readonly connectLocked: boolean;
   /** Team rules keep phones off this machine. */
   readonly phonesLocked: boolean;
@@ -98,7 +116,10 @@ export function machineNextStep(input: {
       canAct: input.canChangeConnect,
     };
   }
-  if (input.phonesLocked || input.phoneStepDismissed) return { kind: "done" };
+  // Phones belong to the account the machine is linked to, not this window's.
+  if (connect.otherAccount || input.phonesLocked || input.phoneStepDismissed) {
+    return { kind: "done" };
+  }
   if (input.phones === "loading") return { kind: "loading" };
   // A list this window cannot read is not a reason to ask for a phone.
   return input.phones === 0 ? { kind: "add-phone" } : { kind: "done" };
@@ -108,9 +129,9 @@ export function machineNextStep(input: {
 export function machineNextStepTitle(step: MachineNextStep): string | null {
   switch (step.kind) {
     case "sign-in":
-      return "Sign in to SpecWithCode Connect";
+      return "Sign in to Persi Connect";
     case "turn-on":
-      return "Turn on SpecWithCode Connect for this machine";
+      return "Turn on Persi Connect for this machine";
     case "add-phone":
       return "Add your phone";
     case "done":
@@ -234,7 +255,17 @@ export function machineFacts(input: {
   return [
     { key: "connect", ...connectFact(input.connect, input.connectLocked) },
     // Signed out and off, no phone reaches this machine through Connect.
-    { key: "phone", ...phoneFact(input.connect.kind === "signed-out" ? 0 : input.phones) },
+    {
+      key: "phone",
+      ...phoneFact(
+        input.connect.kind === "signed-out"
+          ? 0
+          : // This window's phones are not the ones that reach this machine.
+            input.connect.kind === "on" && input.connect.otherAccount
+            ? null
+            : input.phones,
+      ),
+    },
     input.otherMachines === 0
       ? { key: "machines", ok: false, text: "Other machines: none" }
       : {
@@ -249,6 +280,7 @@ export function machineFacts(input: {
 function connectFact(connect: MachineConnect, locked: boolean): Omit<MachineFact, "key"> {
   switch (connect.kind) {
     case "on":
+      if (connect.otherAccount) return { ok: false, text: "Connect: linked to another account" };
       return connect.account === null
         ? { ok: true, text: "Connect: on" }
         : { ok: true, text: "Connect: linked as {account}", values: { account: connect.account } };
@@ -305,11 +337,12 @@ export function withPhoneStepDismissed(
 export function machinePhones(input: {
   /** The signed-in account's relay id; null when this window is not signed in. */
   readonly accountId: string | null;
-  readonly phones: ReadonlyArray<unknown> | null;
+  readonly phones: ReadonlyArray<RelayPhoneRecord> | null;
   readonly pending: boolean;
 }): MachinePhones {
   if (input.accountId === null) return null;
-  if (input.phones !== null) return input.phones.length;
+  // Installs on one phone count once, so Persi and Persi Dev read "Phone: 1 linked".
+  if (input.phones !== null) return countPhones(input.phones);
   // A failed read leaves the count unknown, not zero.
   return input.pending ? "loading" : null;
 }

@@ -90,7 +90,7 @@ export function ProjectPaneBar({ tools, ...props }: ProjectPaneBarProps & { tool
       <div
         className="sws-pane-tabs"
         role="tablist"
-        aria-label={props.personal ? "Percy panel" : "Project panel"}
+        aria-label={props.personal ? "Persi panel" : "Project panel"}
         onKeyDown={onKeyDown}
       >
         {tabs.map((tab) => {

@@ -10,9 +10,11 @@ import * as Exit from "effect/Exit";
 import * as Schema from "effect/Schema";
 
 /**
- * Read-only scopes, plus Gmail compose for reply drafts. Google has no
- * draft-only scope (compose also allows sending a draft), so the no-send rule
- * is Studio's own: it has no send call and no send tool.
+ * The scopes a person's own OAuth client asks for: read-only, plus Gmail compose
+ * for reply drafts. Google has no draft-only scope (`gmail.compose` allows both
+ * saving drafts and sending): agents can save reply drafts, and sending requires
+ * an immutable snapshot explicitly approved on a person-only Send card in the
+ * same thread.
  */
 export const GOOGLE_SERVICE_SCOPES: Record<GoogleService, string> = {
   gmail: "https://www.googleapis.com/auth/gmail.readonly",
@@ -20,10 +22,37 @@ export const GOOGLE_SERVICE_SCOPES: Record<GoogleService, string> = {
   drive: "https://www.googleapis.com/auth/drive.readonly",
   gmailDrafts: "https://www.googleapis.com/auth/gmail.compose",
 };
+
+/**
+ * The scopes Persi's shared client asks for. None is restricted, so the
+ * shared client needs only Google's sensitive-scope review, not a security audit:
+ * no mail reading, Drive limited to files the person picks (`drive.file`), and
+ * Gmail send-only (`gmail.send`), where the message is drafted inside
+ * Persi and sent only after the person clicks Send on the reply card.
+ * Reading mail and searching all of Drive need the person's own client.
+ */
+export const GOOGLE_SHARED_CLIENT_SCOPES: Partial<Record<GoogleService, string>> = {
+  calendar: "https://www.googleapis.com/auth/calendar.readonly",
+  drive: "https://www.googleapis.com/auth/drive.file",
+  gmailDrafts: "https://www.googleapis.com/auth/gmail.send",
+};
+
+/** Which scope set a sign-in uses: the full one for a person's own client, the narrow one for the shared client. */
+export type GoogleScopeSet = "full" | "shared";
+
+export const scopesFor = (set: GoogleScopeSet): Partial<Record<GoogleService, string>> =>
+  set === "shared" ? GOOGLE_SHARED_CLIENT_SCOPES : GOOGLE_SERVICE_SCOPES;
+
+/** Services a scope set can grant at all; the shared client cannot read mail. */
+export const servicesOfScopeSet = (set: GoogleScopeSet): GoogleService[] =>
+  GOOGLE_SERVICES.filter((service) => scopesFor(set)[service] !== undefined);
+
 const IDENTITY_SCOPES = ["openid", "email"];
 
 export const SIGN_IN_TTL_MS = 15 * 60_000;
 export const GOOGLE_CALLBACK_PATH = "/api/google/oauth/callback";
+/** Google Picker for the shared client's `drive.file` scope; opened by a single-use nonce. */
+export const GOOGLE_DRIVE_PICKER_PATH = "/api/google/drive/picker";
 
 export interface GoogleEndpoints {
   readonly authorize: string;
@@ -76,11 +105,17 @@ export function buildAuthorizationUrl(input: {
   readonly codeChallenge: string;
   /** The address to preselect when reconnecting one saved account. */
   readonly loginHint?: string | null | undefined;
+  /** `shared` for Persi's own client; `full` (the default) for a person's own client. */
+  readonly scopeSet?: GoogleScopeSet | undefined;
 }): string {
   const url = new URL(input.authorizeUrl);
+  const map = scopesFor(input.scopeSet ?? "full");
   const scopes = [
     ...IDENTITY_SCOPES,
-    ...orderedServices(input.services).map((s) => GOOGLE_SERVICE_SCOPES[s]),
+    ...orderedServices(input.services).flatMap((s) => {
+      const scope = map[s];
+      return scope === undefined ? [] : [scope];
+    }),
   ];
   url.searchParams.set("client_id", input.clientId);
   url.searchParams.set("redirect_uri", input.redirectUri);
@@ -102,10 +137,19 @@ export const orderedServices = (services: Iterable<GoogleService>): GoogleServic
   return GOOGLE_SERVICES.filter((service) => wanted.has(service));
 };
 
-/** The services whose scope Google actually granted; the consent screen lets people untick some. */
+/**
+ * The services whose scope Google actually granted; the consent screen lets people
+ * untick some. Either scope set counts, so `drive.file` grants `drive` and
+ * `gmail.send` grants `gmailDrafts`.
+ */
 export function servicesFromScope(scope: string | undefined): GoogleService[] {
   const granted = new Set((scope ?? "").split(/\s+/u));
-  return GOOGLE_SERVICES.filter((service) => granted.has(GOOGLE_SERVICE_SCOPES[service]));
+  return GOOGLE_SERVICES.filter(
+    (service) =>
+      granted.has(GOOGLE_SERVICE_SCOPES[service]) ||
+      (GOOGLE_SHARED_CLIENT_SCOPES[service] !== undefined &&
+        granted.has(GOOGLE_SHARED_CLIENT_SCOPES[service])),
+  );
 }
 
 export type CallbackParams =
@@ -151,7 +195,7 @@ export function emailFromIdToken(idToken: string | undefined): string | null {
 export function describeCallbackError(error: string): string {
   if (error === "access_denied") return "Google sign-in was cancelled.";
   if (error === "admin_policy_enforced") {
-    return "Your Google Workspace admin does not allow SpecWithCode. Ask them to allow it, or use your own OAuth client.";
+    return "Your Google Workspace admin does not allow Persi. Ask them to allow it, or use your own OAuth client.";
   }
   return `Google sign-in failed: ${error}.`;
 }
@@ -192,6 +236,11 @@ export const GoogleStoredAccount = Schema.Struct({
   clientId: Schema.optionalKey(Schema.NullOr(Schema.String)),
   /** Services Google granted at this account's last sign-in. */
   services: ServiceList,
+  /**
+   * `shared` when the last sign-in granted the shared client's narrow scopes (Drive
+   * files the person picked, Gmail send-only). Absent means the full scopes.
+   */
+  scopeSet: Schema.optionalKey(Schema.Literals(["full", "shared"])),
   /**
    * Personal projects the proactive briefing was already set up for with this account,
    * so a briefing the person deleted is not set up again.
@@ -310,6 +359,24 @@ export function accountForSignIn(
   return only !== undefined && only.email === null && !connected.has(only.id) ? only : undefined;
 }
 
+/**
+ * Gmail drafts requires Read mail (`gmail`); drop `gmailDrafts` when `gmail` is absent.
+ * An account on the shared client's scopes never reads mail: there `gmailDrafts` means
+ * messages drafted in Persi and sent with `gmail.send`, so it stands alone.
+ */
+export function coupleGoogleServices(
+  services: ReadonlyArray<GoogleService>,
+  scopeSet: GoogleScopeSet = "full",
+): GoogleService[] {
+  const ordered = orderedServices(services);
+  return ordered.includes("gmail") || scopeSet === "shared"
+    ? ordered
+    : ordered.filter((service) => service !== "gmailDrafts");
+}
+
+const scopeSetOf = (state: GoogleAccountState, accountId: string): GoogleScopeSet =>
+  state.accounts.find((account) => account.id === accountId)?.scopeSet ?? "full";
+
 /** Replaces one project's services for one account; an entry with none is dropped. */
 export function withProjectAccess(
   state: GoogleAccountState,
@@ -320,7 +387,7 @@ export function withProjectAccess(
   const others = state.projects.filter(
     (entry) => !(entry.projectId === projectId && entry.account === accountId),
   );
-  const ordered = orderedServices(services);
+  const ordered = coupleGoogleServices(services, scopeSetOf(state, accountId));
   return {
     ...state,
     projects:
@@ -351,8 +418,9 @@ export function withoutAccount(state: GoogleAccountState, accountId: string): Go
 }
 
 /**
- * The switches a newly connected account starts with: every granted service for each
- * live personal project, nothing anywhere else. Reading someone's mail is opt-in.
+ * The switches a newly connected account starts with: granted read-only services
+ * (`gmail`, `calendar`, `drive`) for each live personal project, nothing anywhere
+ * else. Reply drafts (`gmailDrafts`) stay opt-in everywhere.
  */
 export function personalProjectAccess(
   projects: ReadonlyArray<{
@@ -366,8 +434,8 @@ export function personalProjectAccess(
   accountId: string,
   services: ReadonlyArray<GoogleService>,
 ): GoogleAccountState["projects"] {
-  const ordered = orderedServices(services);
-  if (ordered.length === 0) return [];
+  const readOnly = orderedServices(services).filter((service) => service !== "gmailDrafts");
+  if (readOnly.length === 0) return [];
   return projects
     .filter(
       (project) =>
@@ -375,7 +443,7 @@ export function personalProjectAccess(
         project.workspaceSettings?.kind === "personal" &&
         project.workspaceSettings.archived !== true,
     )
-    .map((project) => ({ projectId: project.projectId, account: accountId, services: ordered }));
+    .map((project) => ({ projectId: project.projectId, account: accountId, services: readOnly }));
 }
 
 /** What a project may read now with one account: its switches limited to what Google granted. */
@@ -390,7 +458,10 @@ export function projectServices(
   const account = state.accounts.find((candidate) => candidate.id === accountId);
   if (!entry || !account) return [];
   const granted = new Set(account.services);
-  return entry.services.filter((service) => granted.has(service));
+  return coupleGoogleServices(
+    entry.services.filter((service) => granted.has(service)),
+    account.scopeSet ?? "full",
+  );
 }
 
 /** The account a project uses when its agents name none: its chosen one, else the first it may read. */
@@ -438,6 +509,13 @@ export function splitQualifiedId(value: string): { readonly account: string; rea
     : { account: value.slice(0, at), id: value.slice(at + 1) };
 }
 
+/** Messages drafted inside Persi carry this prefix; Gmail ids never do. */
+export const LOCAL_DRAFT_PREFIX = "swc-";
+
+/** A draft kept inside Persi rather than in the Gmail mailbox. */
+export const isLocalDraftId = (value: string): boolean =>
+  splitQualifiedId(value).id.startsWith(LOCAL_DRAFT_PREFIX);
+
 export const ACCOUNT_ID_PATTERN = /^(primary|[0-9a-f]{12})$/u;
 export const MAX_GOOGLE_ACCOUNTS = 10;
 export const ACCOUNT_LABEL_LIMIT = 40;
@@ -447,7 +525,7 @@ export const ACCOUNT_LABEL_LIMIT = 40;
 export const truncateText = (text: string, limit: number): string =>
   text.length <= limit
     ? text
-    : `${text.slice(0, limit)}\n[Truncated by SpecWithCode at ${limit} characters.]`;
+    : `${text.slice(0, limit)}\n[Truncated by Persi at ${limit} characters.]`;
 
 interface GmailHeader {
   readonly name?: string;
@@ -630,6 +708,46 @@ export function buildGmailReplyDraft(input: {
   return { to, subject, raw: Buffer.from(lines.join("\r\n"), "utf8").toString("base64url") };
 }
 
+const PLAIN_ADDRESS = /^[^\s@<>(),;:"[\]\\]+@[^\s@<>(),;:"[\]\\]+\.[^\s@<>(),;:"[\]\\]+$/u;
+
+/** Bare addresses only, comma separated; null when any entry is not one. */
+export function parseRecipientList(value: string | undefined): string[] | null {
+  if (value === undefined || value.trim() === "") return [];
+  const list = value
+    .split(",")
+    .map((entry) => entry.trim())
+    .filter((entry) => entry !== "");
+  return list.every((entry) => entry.length <= 254 && PLAIN_ADDRESS.test(entry)) ? list : null;
+}
+
+/**
+ * A new plain-text message drafted inside Persi, for the shared client's
+ * `gmail.send` scope, which cannot read mail or save drafts in the mailbox. Gmail
+ * fills in From with the signed-in address when it sends.
+ */
+export function buildGmailMessage(input: {
+  readonly to: ReadonlyArray<string>;
+  readonly cc: ReadonlyArray<string>;
+  readonly subject: string;
+  readonly body: string;
+}): { readonly to: string; readonly subject: string; readonly raw: string } {
+  const to = input.to.join(", ");
+  const subject = headerValue(input.subject);
+  const lines = [
+    `To: ${to}`,
+    ...(input.cc.length > 0 ? [`Cc: ${input.cc.join(", ")}`] : []),
+    `Subject: ${encodedWord(subject)}`,
+    "MIME-Version: 1.0",
+    'Content-Type: text/plain; charset="UTF-8"',
+    "Content-Transfer-Encoding: base64",
+    "",
+    Buffer.from(input.body.replace(/\r?\n/gu, "\r\n"), "utf8")
+      .toString("base64")
+      .replace(/(.{76})/gu, "$1\r\n"),
+  ];
+  return { to, subject, raw: Buffer.from(lines.join("\r\n"), "utf8").toString("base64url") };
+}
+
 /** Where the person opens a saved draft in Gmail on the web. */
 export const gmailDraftLink = (messageId: string): string =>
   `https://mail.google.com/mail/#drafts?compose=${encodeURIComponent(messageId)}`;
@@ -740,4 +858,75 @@ export function callbackPage(input: { readonly ok: boolean; readonly message: st
     .replace(/</gu, "&lt;")
     .replace(/>/gu, "&gt;");
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title><style>body{font:16px/1.5 system-ui,sans-serif;max-width:32rem;margin:15vh auto;padding:0 1rem;color:#1f2328;background:#fff}@media(prefers-color-scheme:dark){body{color:#e6edf3;background:#0d1117}}h1{font-size:1.25rem}</style></head><body><h1>${title}</h1><p>${escaped}</p></body></html>`;
+}
+
+/** The Cloud project number Picker needs as its app id: the digits before the client id's dash. */
+export const projectNumberOfClient = (clientId: string): string | null =>
+  /^([0-9]{6,30})-/u.exec(clientId)?.[1] ?? null;
+
+const scriptJson = (value: unknown) =>
+  JSON.stringify(value)
+    .replace(/</gu, "\\u003c")
+    .replace(/\u2028|\u2029/gu, "");
+
+/**
+ * The Google Picker page. Files the person picks here become readable with the
+ * shared client's `drive.file` scope; nothing is sent back to Persi.
+ */
+export function drivePickerPage(input: {
+  readonly accessToken: string;
+  readonly apiKey: string;
+  readonly appId: string;
+  readonly email: string | null;
+}): string {
+  const config = scriptJson({
+    token: input.accessToken,
+    key: input.apiKey,
+    appId: input.appId,
+  });
+  const who = (input.email ?? "your Google account")
+    .replace(/&/gu, "&amp;")
+    .replace(/</gu, "&lt;")
+    .replace(/>/gu, "&gt;");
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Choose Drive files for Persi</title><style>body{font:16px/1.5 system-ui,sans-serif;max-width:36rem;margin:10vh auto;padding:0 1rem;color:#1f2328;background:#fff}@media(prefers-color-scheme:dark){body{color:#e6edf3;background:#0d1117}}h1{font-size:1.25rem}button{font:inherit;padding:.4rem .9rem;border-radius:6px;border:1px solid #8c959f;background:transparent;color:inherit;cursor:pointer}ul{padding-left:1.2rem}</style></head><body><h1>Choose Drive files for Persi</h1><p>Pick the files in ${who} that your agents may read. They can read only the files you choose here.</p><p><button id="open" type="button" disabled>Choose files</button></p><div id="result" role="status"></div><script>
+const config = ${config};
+const result = document.getElementById("result");
+const button = document.getElementById("open");
+function say(text, names) {
+  result.textContent = "";
+  const p = document.createElement("p");
+  p.textContent = text;
+  result.append(p);
+  if (names && names.length) {
+    const ul = document.createElement("ul");
+    for (const name of names) { const li = document.createElement("li"); li.textContent = name; ul.append(li); }
+    result.append(ul);
+  }
+}
+function open() {
+  const view = new google.picker.DocsView(google.picker.ViewId.DOCS).setIncludeFolders(true).setSelectFolderEnabled(false);
+  new google.picker.PickerBuilder()
+    .addView(view)
+    .enableFeature(google.picker.Feature.MULTISELECT_ENABLED)
+    .setOAuthToken(config.token)
+    .setDeveloperKey(config.key)
+    .setAppId(config.appId)
+    .setCallback((data) => {
+      if (data.action === google.picker.Action.PICKED) {
+        const names = (data.docs || []).map((doc) => doc.name);
+        say("Your agents can now read these files. You can close this tab.", names);
+      } else if (data.action === google.picker.Action.CANCEL) {
+        say("Nothing was chosen. Choose files again, or close this tab.");
+      }
+    })
+    .build()
+    .setVisible(true);
+}
+button.addEventListener("click", open);
+const s = document.createElement("script");
+s.src = "https://apis.google.com/js/api.js";
+s.onload = () => gapi.load("picker", () => { button.disabled = false; open(); });
+s.onerror = () => say("Google Picker could not load. Check this computer's connection and open the page again from Persi.");
+document.head.append(s);
+</script></body></html>`;
 }

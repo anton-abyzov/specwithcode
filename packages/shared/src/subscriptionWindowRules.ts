@@ -64,11 +64,14 @@ export function subscriptionWindowNote(input: {
         return input.hasReportedRenewal;
       case "proWeeklyWithoutSession":
         return (
-          input.plans.some((plan) => plan !== null && plan !== undefined && CODEX_PRO_PLANS.has(plan.trim())) &&
+          input.plans.some(
+            (plan) => plan !== null && plan !== undefined && CODEX_PRO_PLANS.has(plan.trim()),
+          ) &&
           weekly &&
           input.windows.every(
             (window) =>
-              window.kind !== "session" && (window.durationMs === null || window.durationMs >= WEEK_MS),
+              window.kind !== "session" &&
+              (window.durationMs === null || window.durationMs >= WEEK_MS),
           )
         );
     }

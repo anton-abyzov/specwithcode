@@ -121,7 +121,7 @@ export const SNAPSHOT_RETRY_FIRST_MS = 60_000;
 export const SNAPSHOT_RETRY_MAX_MS = 3_600_000;
 
 /** Wait after `failures` failed copies in a row: one minute, doubling, at most an hour. */
-export const snapshotRetryDelayMs = (failures: number): number =>
+const snapshotRetryDelayMs = (failures: number): number =>
   Math.min(SNAPSHOT_RETRY_MAX_MS, SNAPSHOT_RETRY_FIRST_MS * 2 ** Math.max(0, failures - 1));
 
 const withFullStop = (text: string) =>
@@ -149,7 +149,7 @@ export interface PersonalLinkSnapshotterDeps {
 }
 
 /**
- * Copies the Percy project's rows of the live database (1505 D-01: never the
+ * Copies the Persi project's rows of the live database (1505 D-01: never the
  * whole database) into `<state>/backups/personal-link/<operation>.sqlite`,
  * beside the database and outside every project folder. Never opens the live
  * files through `node:fs`.

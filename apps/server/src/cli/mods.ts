@@ -77,9 +77,7 @@ const modsValidateCommand = Command.make("validate", {
     Argument.withDescription("Mod folder holding mod.json and its module."),
   ),
 }).pipe(
-  Command.withDescription(
-    "Check a mod folder the way SpecWithCode loads it, without installing it.",
-  ),
+  Command.withDescription("Check a mod folder the way Persi loads it, without installing it."),
   Command.withHandler((flags) =>
     Effect.gen(function* () {
       const path = yield* Path.Path;
@@ -95,7 +93,7 @@ const modsValidateCommand = Command.make("validate", {
           `${mod.manifest?.name} ${mod.manifest?.version} is a loadable mod.`,
           `Permissions: ${permissions.length === 0 ? "none" : [...new Set(permissions)].join(", ")}`,
           `Content hash: ${mod.sha256}`,
-          "Copy the folder into the mods folder of a SpecWithCode home, then approve it in Settings > Mods.",
+          "Copy the folder into the mods folder of a Persi home, then approve it in Settings > Mods.",
           "",
         ].join("\n"),
       );
@@ -104,6 +102,6 @@ const modsValidateCommand = Command.make("validate", {
 );
 
 export const modsCommand = Command.make("mods").pipe(
-  Command.withDescription("Inspect SpecWithCode Mods and validate a mod folder."),
+  Command.withDescription("Inspect Persi Mods and validate a mod folder."),
   Command.withSubcommands([modsListCommand, modsValidateCommand]),
 );

@@ -17,7 +17,6 @@ import { resolveReviewer, reviewerChain } from "./adversarialReview.ts";
 import {
   defaultTrackSelections,
   effectiveModelLanes,
-  isFreeTrackModel,
   isHeldSource,
   isMakerOf,
   launchTrackLanes,
@@ -78,6 +77,39 @@ function provider(
     ...over,
   };
 }
+
+it("fits a saved Codex speed separately for each account on a track", () => {
+  const model = "gpt-6.2-sol";
+  const account = (id: string, tiers: string[]) => {
+    const source = provider(id, "codex", [model], null);
+    return {
+      ...source,
+      models: source.models.map((entry) => ({
+        ...entry,
+        capabilities: {
+          optionDescriptors: [
+            {
+              id: "serviceTier",
+              type: "select" as const,
+              label: "Speed",
+              options: tiers.map((id) => ({ id, label: id })),
+            },
+          ],
+        },
+      })),
+    };
+  };
+  const native = account("codex-native", ["default", "ultrafast"]);
+  const managed = account("codex-managed", []);
+  const selection = {
+    instanceId: native.instanceId,
+    model,
+    options: [{ id: "serviceTier", value: "ultrafast" }],
+  };
+  const lanes = launchTrackLanes({ routine: [selection], complex: [] }, [native, managed]);
+  expect(lanes.routine).toContainEqual(selection);
+  expect(lanes.routine).toContainEqual({ instanceId: managed.instanceId, model });
+});
 
 const sel = (instanceId: string, model: string): ModelSelection => ({
   instanceId: ProviderInstanceId.make(instanceId),
@@ -219,12 +251,6 @@ describe("built-in tracks", () => {
       sel("claudeAgent", "claude-fable-5-2"),
       sel("codex", "gpt-6-astra"),
     ]);
-  });
-
-  it("mark GPT-6 Luna as the free tail under any spelling", () => {
-    expect(isFreeTrackModel({ slug: "gpt-6-luna" })).toBe(true);
-    expect(isFreeTrackModel({ slug: "GPT-6-Luna" })).toBe(true);
-    expect(isFreeTrackModel({ slug: "gpt-6.1-sol" })).toBe(false);
   });
 });
 
@@ -402,8 +428,13 @@ describe("sources the person ranked", () => {
     ).toEqual(sel("claude-work", "claude-opus-5-5"));
   });
 
-  it("do not apply when none is ranked or the list is the whole chain", () => {
-    expect(resolveProviderFallback({ ...stop, rule: order })).toEqual(sel("codex", "gpt-6.1-sol"));
+  it("are not needed for the same model on a source that reads room (1684)", () => {
+    expect(resolveProviderFallback({ ...stop, rule: order })).toEqual(
+      sel("claude-work", "claude-opus-5-5"),
+    );
+  });
+
+  it("do not apply when the list is the whole chain", () => {
     expect(
       resolveProviderFallback({
         ...stop,
@@ -721,19 +752,6 @@ describe("track effort", () => {
       },
     ]);
   });
-
-  it("runs a listed reviewer without an effort at Medium", () => {
-    expect(
-      reviewerChain({
-        providers: [codexE],
-        reviewers: [sel("codex", "gpt-6.1-sol")],
-        tier: "regular",
-      })[0],
-    ).toEqual({
-      ...sel("codex", "gpt-6.1-sol"),
-      options: [{ id: "reasoningEffort", value: "high" }],
-    });
-  });
 });
 
 describe("start effort for a new entry", () => {
@@ -821,14 +839,6 @@ describe("start effort for a new entry", () => {
       ["muse-wonder-1.0", "medium"],
       ["gpt-6.2-sol", "medium"],
     ]);
-  });
-
-  it("runs Wonder Full saved in Complex without an effort at Medium", () => {
-    const lanes = effectiveModelLanes(
-      { routine: [], complex: [sel("muse", "muse-wonder-full-1.0")] },
-      [muse],
-    ).lanes.complex;
-    expect(effortOf(lanes[0])).toBe("medium");
   });
 });
 

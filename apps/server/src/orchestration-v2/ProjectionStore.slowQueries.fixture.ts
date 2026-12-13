@@ -390,7 +390,7 @@ export const PREVIOUS_ARCHIVE_LOCATION_FILTER =
 export const PREVIOUS_UNSETTLED_FILTER =
   " AND json_extract(t.payload_json, '$.settledAt') IS NULL AND json_extract(t.payload_json, '$.settledOverride') IS NOT 'settled'";
 
-/** `readBackgroundBusy` in ServiceUpdatePreparation.ts; its text did not change, only its plan. */
+/** Update readiness before the lookup was restricted to possible person waits. */
 export const PREVIOUS_BACKGROUND_BUSY_SQL = `
 SELECT n.thread_id AS thread_id FROM orchestration_v2_projection_nodes n
   JOIN orchestration_v2_projection_runs r ON r.run_id = n.run_id

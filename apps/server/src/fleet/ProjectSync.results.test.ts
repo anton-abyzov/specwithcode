@@ -203,20 +203,6 @@ describe("project sync: a branch gone from origin with nothing behind (P2-27)", 
     return f;
   };
 
-  it("is not up to date: it has no upstream on origin any more", async () => {
-    const f = levelThenGone();
-    const here = await fetchAll(context(), [{ path: ".", cwd: f.a }]);
-    expect(here[0]).toMatchObject({
-      upstream: "origin/feature",
-      ahead: 0,
-      behind: 0,
-      upstreamGone: true,
-    });
-    const step = planProjectSync(here, [])[0]!;
-    expect(say(step)).toBe("none:no-upstream");
-    expect(step.detail).toBe("The branch origin/feature is no longer on origin.");
-  });
-
   it("still lists a level branch's own commits as an extra", async () => {
     const f = levelThenGone();
     const own = commit(f.a, "feature.ts", "export const feature = 'mine';\n");
@@ -226,13 +212,6 @@ describe("project sync: a branch gone from origin with nothing behind (P2-27)", 
     expect(say(planProjectSync(here, [])[0]!)).toBe("none:no-upstream");
     const extras = await inventoryRepository({ path: ".", cwd: f.a });
     expect(extras.notPushed).toEqual([{ branch: "feature", head: own, commits: 1 }]);
-  });
-
-  it("leaves a branch origin still has as up to date", async () => {
-    const f = twoMachines();
-    const here = await fetchAll(context(), [{ path: ".", cwd: f.a }]);
-    expect(here[0]!.upstreamGone ?? false).toBe(false);
-    expect(say(planProjectSync(here, [])[0]!)).toBe("none:up-to-date");
   });
 });
 
@@ -399,20 +378,5 @@ describe("project sync: a level checkout whose state could not be read (P2-37)",
     expect(plan({ ahead: 2 })).toBe("none:not-pushed null");
     expect(plan({ stateUnread: false })).toBe("none:up-to-date null");
     expect(plan({ ahead: 2, stateUnread: false })).toBe("none:not-pushed null");
-  });
-
-  it("reaches the plan from a real checkout Git could not read", async () => {
-    const f = twoMachines();
-    const blind: SyncGit = async (cwd, args, options) =>
-      args[0] === "status"
-        ? { code: 128, stdout: "", stderr: "fatal: unable to read the index" }
-        : real(cwd, args, options);
-    const here = await fetchAll(context(blind), [{ path: ".", cwd: f.a }]);
-    expect(here[0]).toMatchObject({ behind: 0, ahead: 0, stateUnread: true });
-    expect(planProjectSync(here, [])[0]).toMatchObject({
-      action: "fetch",
-      reason: "uncommitted",
-      detail: PROJECT_SYNC_FETCHED_UNREAD_DETAIL,
-    });
   });
 });

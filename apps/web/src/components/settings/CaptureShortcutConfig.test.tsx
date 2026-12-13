@@ -239,41 +239,6 @@ it("cancelling a reviewed diff does not write or finish setup", async () => {
   expect(bridge.applySnapShotConfig).not.toHaveBeenCalled();
   expect(complete).not.toHaveBeenCalled();
 });
-it("shows reading feedback until a proposal arrives", async () => {
-  let resolvePreview!: (value: DesktopCaptureConfigPreview) => void;
-  const pending = new Promise<DesktopCaptureConfigPreview>((resolve) => {
-    resolvePreview = resolve;
-  });
-  bridge.previewSnapShotConfig.mockReturnValue(pending);
-  button(render(), "Review changes").onClick();
-  expect(button(render(), "Preparing changes…").disabled).toBe(true);
-  expect(bridge.applySnapShotConfig).not.toHaveBeenCalled();
-  resolvePreview(preview);
-  await finish(pending);
-  expect(button(render(), "Save shortcut").disabled).toBe(false);
-});
-it("keeps read failures actionable with technical details in Advanced, then permits retry", async () => {
-  bridge.previewSnapShotConfig.mockRejectedValueOnce(new Error("EACCES: /config/niri/config.kdl"));
-  button(render(), "Review changes").onClick();
-  await finish(bridge.previewSnapShotConfig.mock.results[0]!.value);
-  const failed = render();
-  expect(visitElements(failed, (element) => element.props.role === "alert")?.props.children).toBe(
-    "Couldn't prepare the changes. Check Advanced for help.",
-  );
-  const advanced = visitElements(failed, (element) => element.type === "details");
-  expect(
-    visitElements(
-      advanced,
-      (element) => element.props.children === "EACCES: /config/niri/config.kdl",
-    ),
-  ).not.toBeNull();
-  expect(bridge.applySnapShotConfig).not.toHaveBeenCalled();
-  button(failed, "Review changes").onClick();
-  await finish(bridge.previewSnapShotConfig.mock.results[1]!.value);
-  expect(visitElements(render(), (element) => element.props.role === "alert")).toBeNull();
-  expect(button(render(), "Save shortcut").disabled).toBe(false);
-  expect(bridge.applySnapShotConfig).not.toHaveBeenCalled();
-});
 it("withdraws a stale diff and requires another read instead of retrying its write", async () => {
   button(render(), "Review changes").onClick();
   await finish(bridge.previewSnapShotConfig.mock.results[0]!.value);

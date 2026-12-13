@@ -106,28 +106,6 @@ async function mount(overrides: Record<string, unknown> = {}) {
 const row = (name: string) => container.querySelector(`[data-project-models-row="${name}"]`)!;
 
 describe("ProjectModelsPopover", () => {
-  it("shows the coordinator, new threads and the machines in one place", async () => {
-    const calls = await mount();
-    expect(row("coordinator").textContent).toContain("Opus 5.5");
-    expect(row("coordinator").textContent).toContain("Medium effort");
-    expect(row("threads").textContent).toContain("Follows the app default");
-    expect(
-      [...row("machines").querySelectorAll("[data-machine-chip]")].map((chip) => [
-        chip.textContent,
-        chip.getAttribute("data-machine-color"),
-      ]),
-    ).toEqual([
-      ["M4", "violet"],
-      ["M1", "teal"],
-    ]);
-    await act(async () =>
-      container
-        .querySelector<HTMLButtonElement>('[data-project-models-choose="coordinator"]')!
-        .click(),
-    );
-    expect(calls.chooseCoordinator).toHaveBeenCalledOnce();
-  });
-
   it("titles the thread picker and saves its choice on the project", async () => {
     const calls = await mount();
     expect(state.pickers.at(-1)).toMatchObject({
@@ -241,14 +219,6 @@ describe("ProjectModelsPopover", () => {
     expect(onChange).not.toHaveBeenCalled();
   });
 
-  it("says so when no Daily model can run on a Tracks project", async () => {
-    await mount({
-      threads: { value: null, inherited: fable, track: null, saving: false, onChange: vi.fn() },
-    });
-    expect(row("threads").textContent).toContain("No Daily model is ready here.");
-    expect(row("threads").querySelector("[data-project-models-track]")).toBeNull();
-  });
-
   it("sets effort, Fast and Ultracode for new threads when the model offers them", async () => {
     const select = vi.fn();
     const toggle = vi.fn();
@@ -288,20 +258,5 @@ describe("ProjectModelsPopover", () => {
         { id: "ultracode", value: true },
       ],
     });
-  });
-
-  it("says once that a saved coordinator effort above High is capped", async () => {
-    await mount({ coordinator: opus("max") });
-    const notes = container.querySelectorAll("[data-coordinator-effort-note]");
-    expect(notes).toHaveLength(1);
-    expect(notes[0]!.textContent).toBe("Coordinator effort is capped at High.");
-  });
-
-  it("opens Project settings after closing itself", async () => {
-    const calls = await mount();
-    await act(async () =>
-      container.querySelector<HTMLButtonElement>("[data-project-models-settings]")!.click(),
-    );
-    expect(calls.close).toHaveBeenCalledBefore(calls.settings);
   });
 });

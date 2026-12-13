@@ -1,10 +1,18 @@
 import Foundation
 
-/// Gets a machine session through SpecWithCode Connect for `MachineConnection`.
+/// Gets a machine session through Persi Connect for `MachineConnection`.
 public protocol ConnectAuthorizing: Sendable {
   /// A DPoP-bound session token for the machine and the key it is bound to.
   /// `refresh` skips the cached token and asks the relay for a new credential.
   func credential(for environmentId: String, at route: MachineRoute, refresh: Bool) async throws -> (MachineCredential, any DpopKey)
+  /// The socket opens with the DPoP token and a proof as upgrade headers and
+  /// no ticket: a voice login gets no ticket (1690). A refused upgrade then
+  /// asks for a fresh credential, which drops the refused one.
+  var upgradesWithDpop: Bool { get }
+}
+
+public extension ConnectAuthorizing {
+  var upgradesWithDpop: Bool { false }
 }
 
 /// Redeems relay credentials with the machine over its tunnel and keeps the

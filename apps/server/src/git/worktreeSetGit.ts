@@ -69,7 +69,7 @@ export const resolveWorktreeSetRepositories = Effect.fn("worktreeSet.resolveRepo
         const relative = path.relative(root, repository);
         if (relative.startsWith("..") || path.isAbsolute(relative))
           return yield* Effect.fail(
-            `Repository "${entry}" is outside the project folder; add it to the project's environment repositories and name it by id.`,
+            `Repository "${entry}" leads outside the project folder and is not a repository this project lists. Name it by its path inside the project folder, or by owner/name as the project's repositories note lists it.`,
           );
         id = checkouts.find((checkout) => path.resolve(checkout.path) === repository)?.id;
       }

@@ -79,10 +79,14 @@ export const clientLaunchHarness = (input: {
             : Option.none(),
         ),
     }),
-    Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({ namedProjectsRoot: "/projects" }),
+    Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+      isScratch: () => Effect.succeed(false),
+      namedProjectsRoot: "/projects",
+    }),
     Layer.mock(ServerSettings.ServerSettingsService)({
       getSettings: Effect.succeed({
         ...DEFAULT_SERVER_SETTINGS,
+        threadModelMode: "model" as const,
         taskRouting: { ...DEFAULT_TASK_ROUTING_SETTINGS, ...input.taskRouting },
       }),
     }),

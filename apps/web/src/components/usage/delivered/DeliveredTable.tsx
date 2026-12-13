@@ -297,7 +297,7 @@ export function DeliveredTable({
               />
               <GroupRow
                 label="Outside the app"
-                note="Sessions started outside SpecWithCode on these machines"
+                note="Sessions started outside Persi on these machines"
                 group={view.outsideApp}
               />
             </>

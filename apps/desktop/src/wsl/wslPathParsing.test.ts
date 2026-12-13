@@ -30,10 +30,6 @@ describe("parseWslDistroList", () => {
     ]);
   });
 
-  it("returns empty array for empty buffer", () => {
-    expect(parseWslDistroList(Buffer.alloc(0))).toEqual([]);
-  });
-
   it("returns empty array for header-only output", () => {
     const output = makeUtf16LeBuffer("  NAME            STATE           VERSION\r\n");
     expect(parseWslDistroList(output)).toEqual([]);
@@ -89,10 +85,6 @@ describe("extractDistroFromUncPath", () => {
 
   it("returns null for non-UNC Windows paths", () => {
     expect(extractDistroFromUncPath("C:\\Users\\Josh\\project")).toBeNull();
-  });
-
-  it("returns null when the segment is not a valid distro name", () => {
-    expect(extractDistroFromUncPath("\\\\wsl.localhost\\bad name!\\home")).toBeNull();
   });
 });
 

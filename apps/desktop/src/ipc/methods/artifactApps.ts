@@ -15,6 +15,7 @@ import * as Schema from "effect/Schema";
 import * as ArtifactAppInstaller from "../../artifactApps/ArtifactAppInstaller.ts";
 import * as ArtifactAppPowerService from "../../artifactApps/ArtifactAppPowerService.ts";
 import * as ArtifactAppRecords from "../../artifactApps/ArtifactAppRecords.ts";
+import { artifactAppInstallRequest } from "../../artifactApps/ArtifactAppSource.ts";
 import * as ArtifactAppWindows from "../../artifactApps/ArtifactAppWindows.ts";
 import * as ElectronWindow from "../../electron/ElectronWindow.ts";
 import * as IpcChannels from "../channels.ts";
@@ -32,7 +33,10 @@ export const installArtifactApp = DesktopIpc.makeIpcMethod({
       event === undefined
         ? Option.none()
         : yield* electronWindow.appWindowForWebContents(event.sender.id);
-    return yield* installer.install(input, { owner });
+    // A file app's path is checked and its ids are set here, whatever the window sent.
+    const request = artifactAppInstallRequest(input);
+    if (!request.ok) return { status: "failed" as const, message: request.message };
+    return yield* installer.install(request.input, { owner });
   }),
 });
 

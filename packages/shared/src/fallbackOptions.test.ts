@@ -156,17 +156,6 @@ describe("describeFallbackOptions", () => {
     expect(resolveProviderFallback({ ...input, rule: excludedRule })).toBeNull();
   });
 
-  it("lists families in a fixed order, Copilot's Opus under Claude", () => {
-    expect(groups.map((group) => group.family)).toEqual([
-      "claude",
-      "openai",
-      "google",
-      "xai",
-      "other",
-    ]);
-    expect(groups[0]!.options.map((option) => option.provider.instanceId)).toContain("copilot");
-  });
-
   it("says why each model can or cannot take a limited Claude thread", () => {
     expect(statusOf(groups, "claudeAgent", "claude-opus-5-5")?.status).toBe("current");
     expect(statusOf(groups, "claudeAgent", "claude-fable-5-1")?.status).toBe("full");

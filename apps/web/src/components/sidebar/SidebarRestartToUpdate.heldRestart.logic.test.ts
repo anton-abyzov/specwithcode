@@ -78,7 +78,7 @@ describe("an install the window saw begin, without knowing when", () => {
   it("gives way to a pass the agent wrote since, which fetches the release again", () => {
     expect(
       advanceServiceUpdateProgress(installing, downloading(), requestedAt + 61_000),
-    ).toMatchObject({ phase: "requesting", message: "Downloading SpecWithCode 0.2.5…" });
+    ).toMatchObject({ phase: "requesting", message: "Downloading Persi 0.2.5…" });
   });
 
   it("stays while the agent does not say when it wrote its state", () => {

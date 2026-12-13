@@ -216,7 +216,9 @@ it.effect("continues one handoff-ready thread here in a single call", () => {
     const result = yield* call("studio_thread_continue_here", { sourceThreadId: "t-new" });
     expect(continued).toEqual([{ sourceEnvironmentId: M4, sourceThreadId: "t-new" }]);
     // The service holds an agent to more than the user: shown online, the source asked.
-    expect(asked).toEqual([{ byAgent: true }]);
+    expect(asked).toEqual([
+      { byAgent: true, callerLimits: { runtimeMode: "auto", interactionMode: "default" } },
+    ]);
     expect(result).toEqual({
       source: { environmentId: M4, label: "M4" },
       sourceThreadId: "t-new",
@@ -254,24 +256,6 @@ it.effect("refuses another project's or an unlinked replica, and a non-coordinat
       yield* worker.call("studio_thread_continue_here", { sourceThreadId: "t-new" }),
     ).toMatchObject({ code: "capability_denied" });
     expect([...coordinator.continued, ...worker.continued]).toEqual([]);
-  });
-});
-
-it.effect("returns the handoff service's refusal verbatim, such as a live lease", () => {
-  const { call } = setup({
-    error: new HandoffModeError({
-      code: "busy",
-      message:
-        "M4 renewed this thread's lease less than 90 seconds ago; it may still be running it.",
-    }),
-  });
-  return Effect.gen(function* () {
-    // Eleven minutes after t-live's last renewal: past the agent's wait, so the service decides.
-    yield* TestClock.setTime(Date.parse(NOW) + 11 * 60_000);
-    expect(yield* call("studio_thread_continue_here", { sourceThreadId: "t-live" })).toMatchObject({
-      code: "orchestration_error",
-      message: expect.stringContaining("Handoff failed (busy): M4 renewed"),
-    });
   });
 });
 

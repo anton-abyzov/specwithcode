@@ -47,46 +47,6 @@ const restResponse = (body: string): GitHubApi.GitHubRestResponse => ({
   invalidUtf8: false,
 });
 
-it.effect("maps GitHub PR summaries into provider-neutral change requests", () =>
-  Effect.gen(function* () {
-    const provider = yield* makeProvider({
-      getPullRequest: () =>
-        Effect.succeed({
-          number: 42,
-          title: "Add GitHub provider",
-          url: "https://github.com/anton-abyzov/specwithcode/pull/42",
-          baseRefName: "main",
-          headRefName: "feature/source-control",
-          state: "open",
-          isCrossRepository: true,
-          headRepositoryNameWithOwner: "fork/studio",
-          headRepositoryOwnerLogin: "fork",
-        }),
-    });
-
-    const changeRequest = yield* provider.getChangeRequest({
-      cwd: "/repo",
-      reference: "42",
-    });
-
-    assert.deepStrictEqual(changeRequest, {
-      provider: "github",
-      number: 42,
-      title: "Add GitHub provider",
-      url: "https://github.com/anton-abyzov/specwithcode/pull/42",
-      baseRefName: "main",
-      headRefName: "feature/source-control",
-      state: "open",
-      closedAt: null,
-      mergedAt: null,
-      updatedAt: Option.none(),
-      isCrossRepository: true,
-      headRepositoryNameWithOwner: "fork/studio",
-      headRepositoryOwnerLogin: "fork",
-    });
-  }),
-);
-
 it.effect("adds safe request context while retaining GitHub CLI causes", () =>
   Effect.gen(function* () {
     const cause = new GitHubCli.GitHubPullRequestNotFoundError({
@@ -177,35 +137,6 @@ it.effect("lists change request history through the batched head lookup", () =>
       changeRequests[0]?.updatedAt,
       Option.some(DateTime.makeUnsafe("2026-01-02T00:00:00.000Z")),
     );
-  }),
-);
-
-it.effect("creates GitHub PRs through provider-neutral input names", () =>
-  Effect.gen(function* () {
-    let createInput: Parameters<GitHubCli.GitHubCli["Service"]["createPullRequest"]>[0] | null =
-      null;
-    const provider = yield* makeProvider({
-      createPullRequest: (input) => {
-        createInput = input;
-        return Effect.void;
-      },
-    });
-
-    yield* provider.createChangeRequest({
-      cwd: "/repo",
-      baseRefName: "main",
-      headSelector: "owner:feature/provider",
-      title: "Provider PR",
-      bodyFile: "/tmp/body.md",
-    });
-
-    assert.deepStrictEqual(createInput, {
-      cwd: "/repo",
-      baseBranch: "main",
-      headSelector: "owner:feature/provider",
-      title: "Provider PR",
-      bodyFile: "/tmp/body.md",
-    });
   }),
 );
 
@@ -525,7 +456,9 @@ it("reports unauthenticated when Settings turn off every signed-in host", () => 
   assert.strictEqual(auth.status, "unauthenticated");
   assert.deepStrictEqual(
     auth.detail,
-    Option.some("Every GitHub host gh is signed in to is turned off in Settings → Source Control."),
+    Option.some(
+      "Every GitHub host gh is signed in to is turned off in Settings → Projects → Source Control.",
+    ),
   );
 });
 

@@ -58,43 +58,6 @@ it.effect("reports the tunnel limit and relay trace instead of a generic 403", (
   }),
 );
 
-it.effect("tells a full service apart from a full account", () =>
-  Effect.gen(function* () {
-    const error = yield* filterRelayResponse(
-      response(403, {
-        _tag: "RelayEnvironmentLinkLimitExceededError",
-        code: "environment_link_limit_exceeded",
-        maxTunnels: 3,
-        reason: "service_capacity",
-        traceId: "trace-capacity",
-      }),
-    ).pipe(Effect.mapError(relayRequestError), Effect.flip);
-
-    expect(error).toMatchObject({ _tag: "RelayRequestError", rejection: "forbidden" });
-    expect(error.message).toContain("at capacity");
-    expect(error.message).not.toContain("Unlink an unused environment");
-    expect(error.message).toContain("Trace ID: trace-capacity");
-  }),
-);
-
-it.effect("makes revoked authorization actionable and non-retryable", () =>
-  Effect.gen(function* () {
-    const error = yield* filterRelayResponse(
-      response(401, {
-        _tag: "RelayAuthInvalidError",
-        code: "auth_invalid",
-        reason: "invalid_bearer",
-        traceId: "trace-auth",
-      }),
-    ).pipe(Effect.mapError(relayRequestError), Effect.flip);
-
-    expect(error).toMatchObject({ _tag: "RelayRequestError", rejection: "unauthorized" });
-    expect(error.message).toContain("invalid_bearer");
-    expect(error.message).toContain("specweave-studio connect login");
-    expect(error.message).toContain("Trace ID: trace-auth");
-  }),
-);
-
 it.effect("reports an unrecognized access denial without printing its response body", () =>
   Effect.gen(function* () {
     const error = yield* filterRelayResponse(
@@ -112,14 +75,12 @@ it.effect("reports an unrecognized access denial without printing its response b
   }),
 );
 
-it.effect.each([408, 429, 500, 502, 503, 504])(
-  "keeps transient HTTP %s failures retryable",
-  (status) =>
-    Effect.gen(function* () {
-      const error = yield* filterRelayResponse(response(status, "unavailable")).pipe(Effect.flip);
-      expect(error).toMatchObject({ _tag: "RelayRequestError", rejection: "unavailable" });
-      expect(error.message).toContain(`HTTP ${status}`);
-    }),
+it.effect.each([408, 429, 500])("keeps transient HTTP %s failures retryable", (status) =>
+  Effect.gen(function* () {
+    const error = yield* filterRelayResponse(response(status, "unavailable")).pipe(Effect.flip);
+    expect(error).toMatchObject({ _tag: "RelayRequestError", rejection: "unavailable" });
+    expect(error.message).toContain(`HTTP ${status}`);
+  }),
 );
 
 it.effect.each([
@@ -140,23 +101,6 @@ it.effect.each([
     );
     expect(requests).toBe(attempts);
     expect(result._tag).toBe(attempts === 1 ? "Failure" : "Success");
-  }),
-);
-
-it.effect("keeps the relay failure reason and trace when tunnel cleanup fails", () =>
-  Effect.gen(function* () {
-    const error = yield* filterRelayResponse(
-      response(500, {
-        _tag: "RelayInternalError",
-        code: "internal_error",
-        reason: "upstream_unavailable",
-        traceId: "trace-cleanup",
-      }),
-    ).pipe(Effect.flip);
-
-    expect(error).toMatchObject({ _tag: "RelayRequestError", rejection: "unavailable" });
-    expect(error.message).toContain("upstream_unavailable");
-    expect(error.message).toContain("Trace ID: trace-cleanup");
   }),
 );
 

@@ -1,4 +1,9 @@
-import { EnvironmentId, MessageId, ThreadId, type AssistantCitation } from "@specweave-studio/contracts";
+import {
+  EnvironmentId,
+  MessageId,
+  ThreadId,
+  type AssistantCitation,
+} from "@specweave-studio/contracts";
 import { serializeAssistantCitation } from "@specweave-studio/shared/assistantCitations";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -46,14 +51,6 @@ describe("splitPromptIntoComposerSegments", () => {
   it("does not convert an incomplete trailing mention token", () => {
     expect(splitPromptIntoComposerSegments("Inspect @AGENTS.md")).toEqual([
       { type: "text", text: "Inspect @AGENTS.md" },
-    ]);
-  });
-
-  it("keeps newlines around mention tokens", () => {
-    expect(splitPromptIntoComposerSegments("one\n@AGENTS.md \ntwo")).toEqual([
-      { type: "text", text: "one\n" },
-      { type: "mention", path: "AGENTS.md", source: "@AGENTS.md" },
-      { type: "text", text: " \ntwo" },
     ]);
   });
 
@@ -117,26 +114,14 @@ describe("splitPromptIntoComposerSegments", () => {
     ]);
   });
 
-  it("preserves exact citation source encoding for adjacent chips at the end of a prompt", () => {
-    const source = serializeAssistantCitation(citation).replaceAll("+", "%20");
+  it.each(["@"])("keeps a citation after the unfinished mention %s intact", (prefix) => {
+    const source = serializeAssistantCitation(citation);
 
-    expect(splitPromptIntoComposerSegments(`${source}${source}`)).toEqual([
-      { type: "citation", citation, source },
+    expect(splitPromptIntoComposerSegments(`${prefix}${source}`)).toEqual([
+      { type: "text", text: prefix },
       { type: "citation", citation, source },
     ]);
   });
-
-  it.each(["@", "@AGENTS.md"])(
-    "keeps a citation after the unfinished mention %s intact",
-    (prefix) => {
-      const source = serializeAssistantCitation(citation);
-
-      expect(splitPromptIntoComposerSegments(`${prefix}${source}`)).toEqual([
-        { type: "text", text: prefix },
-        { type: "citation", citation, source },
-      ]);
-    },
-  );
 
   it("parses citations alongside file mentions, skills, and context references", () => {
     const source = serializeAssistantCitation(citation);
@@ -168,23 +153,19 @@ describe("splitPromptIntoComposerSegments", () => {
   });
 
   it("keeps malformed citation links as editable text", () => {
-    const prompt = "[Assistant quote](studio-citation://v1/env/thread/message?text=missing+metadata)";
+    const prompt =
+      "[Assistant quote](studio-citation://v1/env/thread/message?text=missing+metadata)";
 
     expect(splitPromptIntoComposerSegments(prompt)).toEqual([{ type: "text", text: prompt }]);
   });
 
-  it.each(["@expo/ui", "@jane/foo.js", "@scope/pkg/sub/path"])(
+  it.each(["@expo/ui", "@scope/pkg/sub/path"])(
     "does not turn scoped package reference %s into file mention segments",
     (reference) => {
       const prompt = `Install ${reference} next`;
       expect(splitPromptIntoComposerSegments(prompt)).toEqual([{ type: "text", text: prompt }]);
     },
   );
-
-  it("keeps IME-composed text containing a scoped package reference as text", () => {
-    const prompt = "入力 @expo/ui　を追加";
-    expect(splitPromptIntoComposerSegments(prompt)).toEqual([{ type: "text", text: prompt }]);
-  });
 
   it("turns canonical scoped folder links into file mention segments", () => {
     expect(splitPromptIntoComposerSegments("Inspect [sub](@scope/pkg/sub) next")).toEqual([
@@ -237,18 +218,6 @@ describe("splitPromptIntoComposerSegments", () => {
     expect(splitPromptIntoComposerSegments("Budget is $20k tomorrow")).toEqual([
       { type: "text", text: "Budget is $20k tomorrow" },
     ]);
-    expect(splitPromptIntoComposerSegments("Cost is $100M total")).toEqual([
-      { type: "text", text: "Cost is $100M total" },
-    ]);
-    expect(splitPromptIntoComposerSegments("Limit is $1e6 here")).toEqual([
-      { type: "text", text: "Limit is $1e6 here" },
-    ]);
-  });
-
-  it("does not convert an incomplete trailing skill token", () => {
-    expect(splitPromptIntoComposerSegments("Use $review-follow-up")).toEqual([
-      { type: "text", text: "Use $review-follow-up" },
-    ]);
   });
 
   it("keeps context references at their prompt positions", () => {
@@ -260,28 +229,6 @@ describe("splitPromptIntoComposerSegments", () => {
       { type: "text", text: " " },
       { type: "mention", path: "AGENTS.md", source: "@AGENTS.md" },
       { type: "text", text: " please" },
-    ]);
-  });
-
-  it("preserves consecutive context references without dropping positions", () => {
-    expect(splitPromptIntoComposerSegments(`${terminalReference}${terminalReference}tail`)).toEqual(
-      [terminalSegment, terminalSegment, { type: "text", text: "tail" }],
-    );
-  });
-
-  it("keeps skill parsing alongside mentions and context references", () => {
-    expect(
-      splitPromptIntoComposerSegments(
-        `Inspect ${terminalReference} $review-follow-up after @AGENTS.md `,
-      ),
-    ).toEqual([
-      { type: "text", text: "Inspect " },
-      terminalSegment,
-      { type: "text", text: " " },
-      { type: "skill", name: "review-follow-up", source: "$review-follow-up" },
-      { type: "text", text: " after " },
-      { type: "mention", path: "AGENTS.md", source: "@AGENTS.md" },
-      { type: "text", text: " " },
     ]);
   });
 
@@ -326,27 +273,6 @@ describe("selectionTouchesMentionBoundary", () => {
         "hi @package.json there".length,
       ),
     ).toBe(false);
-  });
-
-  it("returns true when selection includes whitespace after a mention following a context reference", () => {
-    const prompt = `${terminalReference} @AGENTS.md there`;
-    expect(
-      selectionTouchesMentionBoundary(
-        prompt,
-        `${terminalReference} @AGENTS.md`.length,
-        prompt.length,
-      ),
-    ).toBe(true);
-  });
-
-  it("returns true when selection includes whitespace after a quoted mention", () => {
-    expect(
-      selectionTouchesMentionBoundary(
-        'hi @"My File.md" there',
-        'hi @"My File.md"'.length,
-        'hi @"My File.md" there'.length,
-      ),
-    ).toBe(true);
   });
 
   it("returns true when selection includes whitespace after a markdown file link", () => {

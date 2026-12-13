@@ -156,7 +156,7 @@ final class AttemptGate: Sendable {
     #expect(h.model.machine(env)?.isSettling == false)
   }
 
-  nonisolated static let waitingForCode = #"{"code":"auth_invalid","reason":"invalid_credential","teamRulesMessage":"Open SpecWithCode on M4 and type this code: K7QX2M","refusal":"device_not_approved","approvalCode":"K7QX2M","traceId":"t"}"#
+  nonisolated static let waitingForCode = #"{"code":"auth_invalid","reason":"invalid_credential","teamRulesMessage":"Open Persi on M4 and type this code: K7QX2M","refusal":"device_not_approved","approvalCode":"K7QX2M","traceId":"t"}"#
 
   /// The code stays on screen, never "Connecting", while the phone tries
   /// again, is sent to the background and comes back (1408).

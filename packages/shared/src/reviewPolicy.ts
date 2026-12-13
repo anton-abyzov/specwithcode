@@ -440,7 +440,8 @@ export function reviewPolicySatisfied(
 
 /**
  * A limit rule for this thread: unchanged, or narrowed to its review family
- * (and the policy's pinned model). Every other model on these providers joins
+ * (and the policy's pinned model). A review without a family lock skips
+ * the author's family instead. Every disallowed model on these providers joins
  * the fallback exclusions, so a quota stop moves the review only to an
  * eligible reviewer, or it waits.
  */
@@ -454,20 +455,23 @@ export function reviewConstrainedRule<
     | {
         readonly reviewFamily?: ReviewFamily | undefined;
         readonly reviewModel?: string | undefined;
+        readonly reviewAuthorFamily?: ReviewFamily | undefined;
       }
     | null
     | undefined,
   providers: ReadonlyArray<Pick<ServerProvider, "instanceId" | "models">>,
 ): R {
   const family = routing?.reviewFamily;
-  if (family === undefined) return rule;
+  const author = routing?.reviewAuthorFamily;
+  if (family === undefined && author === undefined) return rule;
   const pinned = routing?.reviewModel;
   const excluded = providers.flatMap((provider) =>
     provider.models
-      .filter(
-        (model) =>
-          modelFamily(model) !== family ||
-          (pinned !== undefined && !sameReviewModel(model.slug, pinned)),
+      .filter((model) =>
+        family === undefined
+          ? modelFamily(model) === author
+          : modelFamily(model) !== family ||
+            (pinned !== undefined && !sameReviewModel(model.slug, pinned)),
       )
       .map((model) => ({ instanceId: provider.instanceId, model: model.slug })),
   );

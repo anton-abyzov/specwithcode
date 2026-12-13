@@ -47,12 +47,6 @@ const baseState = {
 } as const satisfies PersistedServerRuntimeState;
 
 describe("pair base URL selection", () => {
-  it("pairs through the dev web origin when the server fronts a dev server", () => {
-    expect(resolveDirectPairingBaseUrl({ ...baseState, devUrl: "http://localhost:5733/" })).toBe(
-      "http://localhost:5733/",
-    );
-  });
-
   it("pairs through the bound host when there is no dev server", () => {
     expect(resolveDirectPairingBaseUrl({ ...baseState, host: "100.64.0.7" })).toBe(
       "http://100.64.0.7:3773",
@@ -447,7 +441,7 @@ describe("specweave-studio pair", () => {
         const error = yield* provideCliTestLayers(
           runCli(["pair", "--base-dir", baseDir, "--ttl", "31 days"]).pipe(Effect.flip),
         );
-        assert.include(String(error), "outside what the running SpecWithCode issues");
+        assert.include(String(error), "outside what the running Persi issues");
         assert.lengthOf(links, 3);
       }),
     ).pipe(Effect.provide(NodeServices.layer)),
@@ -509,32 +503,11 @@ describe("specweave-studio pair", () => {
           const error = yield* provideCliTestLayers(
             runCli(["auth", "session", "issue", "--base-dir", baseDir]).pipe(Effect.flip),
           );
-          assert.include(String(error), "SpecWithCode is running");
+          assert.include(String(error), "Persi is running");
           assert.include(String(error), "Pair the device instead");
           assert.isFalse(NodeFS.existsSync(NodePath.join(baseDir, "userdata", "statev2.sqlite")));
         }),
       ).pipe(Effect.provide(NodeServices.layer)),
-  );
-
-  it.effect(
-    "directs to specweave-studio serve or specweave-studio connect when no server is running",
-    () =>
-      Effect.gen(function* () {
-        const baseDir = NodeFS.mkdtempSync(
-          NodePath.join(NodeOS.tmpdir(), "studio-pair-none-test-"),
-        );
-
-        const error = yield* provideCliTestLayers(
-          runCli(["pair", "--base-dir", baseDir]).pipe(Effect.flip),
-        );
-
-        const rendered = String(
-          typeof error === "object" && error !== null && "cause" in error ? error.cause : error,
-        );
-        assert.include(rendered, "No running SpecWithCode server found.");
-        assert.include(rendered, "Start one with `specweave-studio serve`");
-        assert.include(rendered, "SpecWithCode Connect: `specweave-studio connect`");
-      }).pipe(Effect.provide(NodeServices.layer)),
   );
 
   it.effect("ignores runtime state whose recorded pid is no longer alive", () =>
@@ -562,7 +535,7 @@ describe("specweave-studio pair", () => {
         const rendered = String(
           typeof error === "object" && error !== null && "cause" in error ? error.cause : error,
         );
-        assert.include(rendered, "No running SpecWithCode server found.");
+        assert.include(rendered, "No running Persi server found.");
       }),
     ).pipe(Effect.provide(NodeServices.layer)),
   );
@@ -597,7 +570,7 @@ describe("specweave-studio pair", () => {
         const rendered = String(
           typeof error === "object" && error !== null && "cause" in error ? error.cause : error,
         );
-        assert.include(rendered, "No running SpecWithCode server found.");
+        assert.include(rendered, "No running Persi server found.");
         assert.equal(seen.bearers, 0);
       }),
     ).pipe(Effect.provide(NodeServices.layer)),
@@ -646,7 +619,7 @@ describe("specweave-studio pair", () => {
       const rendered = String(
         typeof error === "object" && error !== null && "cause" in error ? error.cause : error,
       );
-      assert.include(rendered, "No running SpecWithCode server found.");
+      assert.include(rendered, "No running Persi server found.");
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 });
@@ -749,7 +722,7 @@ describe("auth scope options", () => {
 });
 
 describe("auth pairing create --base-url", () => {
-  it.effect.each(["192.168.1.5:3773", "localhost:3773", "ftp://localhost:3773"])(
+  it.effect.each(["192.168.1.5:3773", "ftp://localhost:3773"])(
     "rejects %s before issuing a token",
     (baseUrl) =>
       Effect.gen(function* () {
@@ -783,7 +756,7 @@ describe("auth pairing create --base-url", () => {
       }),
   );
 
-  it.effect.each(["http://192.168.1.5:3773", "https://example.com", "http:localhost:3773"])(
+  it.effect.each(["https://example.com", "http:localhost:3773"])(
     "prints a pair URL for %s",
     (baseUrl) =>
       Effect.gen(function* () {

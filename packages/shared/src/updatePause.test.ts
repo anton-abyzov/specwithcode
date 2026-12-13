@@ -1,10 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  UPDATE_PAUSE_SETTING_NAME,
-  updatePauseOffReason,
-  updatesMayPauseWork,
-} from "./updatePause.ts";
+import { updatesMayPauseWork } from "./updatePause.ts";
 
 describe("updatesMayPauseWork", () => {
   it("is off by default and for a missing settings object", () => {
@@ -25,14 +21,5 @@ describe("updatesMayPauseWork", () => {
     expect(
       updatesMayPauseWork({ pauseWorkForUpdates: true, continueThreadsAfterServerUpdate: false }),
     ).toBe(false);
-  });
-});
-
-describe("updatePauseOffReason", () => {
-  it("names the machine and the setting, and says it is not a blocker", () => {
-    const reason = updatePauseOffReason("ministorm");
-    expect(reason).toContain("ministorm");
-    expect(reason).toContain(UPDATE_PAUSE_SETTING_NAME);
-    expect(reason).toContain("not a blocker");
   });
 });

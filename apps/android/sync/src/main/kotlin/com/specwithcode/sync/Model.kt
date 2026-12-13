@@ -15,7 +15,7 @@ data class ProjectRef(val environmentId: String, val projectId: String)
 
 data class ThreadRef(val environmentId: String, val threadId: String)
 
-/** Where a message goes. Percy and projects talk to their coordinator. */
+/** Where a message goes. Persi and projects talk to their coordinator. */
 sealed interface ChatTarget {
     val environmentId: String
 
@@ -60,13 +60,13 @@ data class MachineSummary(
     val tokenDaysLeft: Int? = null,
     /** Online, but the machine's projects and threads are not live right now. */
     val isStale: Boolean = false,
-    /** Reached through SpecWithCode Connect, the signed-in account. */
+    /** Reached through Persi Connect, the signed-in account. */
     val viaConnect: Boolean = false,
-    /** The live connection goes through SpecWithCode Connect, even if the computer also has a direct pairing. */
+    /** The live connection goes through Persi Connect, even if the computer also has a direct pairing. */
     val connectedViaConnect: Boolean = false,
     /** The account signed out; signing in again reconnects it. */
     val needsSignIn: Boolean = false,
-    /** When SpecWithCode Connect last checked an offline computer. */
+    /** When Persi Connect last checked an offline computer. */
     val checkedAt: Instant? = null,
     /** The user's nickname for it, else its short name: what rows and notices show. */
     val displayName: String = MachineNickname.shortName(label),
@@ -122,6 +122,10 @@ data class ProjectSummary(
     val hasUnread: Boolean = false,
     /** Each machine's copy of a project linked across machines, coordinator first. Empty for one machine. */
     val members: List<ProjectMember> = emptyList(),
+    /** Other machines the linked project names, from this copy's own member list (`linkedMachineIds` on the web). */
+    val linkedMachineIds: List<String> = emptyList(),
+    /** The machine that now runs this copy's coordinator, when it was handed off elsewhere. */
+    val coordinatorElsewhereId: String? = null,
 ) {
     val id: ProjectRef get() = ref
 

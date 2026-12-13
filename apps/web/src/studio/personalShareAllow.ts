@@ -1,14 +1,14 @@
 /**
- * "Allow" on a Percy row that says the two machines have no access to each
- * other (1448): the same grant Settings > Machines makes, from the Percy card.
+ * "Allow" on a Persi row that says the two machines have no access to each
+ * other (1448): the same grant Settings > Machines makes, from the Persi card.
  * It first lets agents here start work on the other machine (this machine
  * then holds a grant there), and when the other machine refuses that, it lets
  * the other machine run work here instead (this machine issues the grant).
  * Both use the management key this machine saved for the other one. When
  * that key is gone or refused (the other machine answers 401), the line goes
- * over this app's own SpecWithCode Connect sign-in there instead, as Settings
+ * over this app's own Persi Connect sign-in there instead, as Settings
  * > Machines does for a machine of the same account: no saved key is needed.
- * Either direction is enough for the two to keep Percy in step. The grant
+ * Either direction is enough for the two to keep Persi in step. The grant
  * this machine holds there keeps its access level; a grant the other machine
  * gets here starts at the default. The caller asks the owner first: every
  * route hands the other machine a key.
@@ -134,7 +134,7 @@ export async function allowShareMachine(
     return {
       ok: false,
       reason: "not_listed",
-      message: `${label} is not in this machine's list of machines, and this app is not signed in to it through SpecWithCode Connect. Press Allow on ${label}'s Percy card instead.`,
+      message: `${label} is not in this machine's list of machines, and this app is not signed in to it through Persi Connect. Press Allow on ${label}'s Persi card instead.`,
     };
   const said = [...new Set(failures)].join(" ");
   return {

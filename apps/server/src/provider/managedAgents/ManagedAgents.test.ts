@@ -212,20 +212,6 @@ describe("Managed Agents beta service", () => {
       }).pipe(Effect.provide(layer));
     },
   );
-  it.effect("sends the configured response style to the lead and every worker", () => {
-    const { layer, requests } = harness();
-    return Effect.gen(function* () {
-      yield* (yield* ManagedAgents.ManagedAgents).run({
-        ...task,
-        config: parseManagedAgentsConfig({ ...config, responseStyle: "detailed" }),
-      });
-      const creates = requests.filter((request) => request.url.endsWith("/v1/agents"));
-      const worker = body(creates[0]!);
-      expect(worker.system).toContain('<response_style mode="detailed">');
-      expect(worker.system).not.toContain('<response_style mode="concise">');
-      expect(body(creates[1]!).system).toContain(worker.system);
-    }).pipe(Effect.provide(layer));
-  });
   it.effect("refuses absent API authentication without touching subscription accounts", () => {
     const { layer, requests } = harness({ key: false });
     return Effect.gen(function* () {

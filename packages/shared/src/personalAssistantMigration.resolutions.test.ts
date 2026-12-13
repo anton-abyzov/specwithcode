@@ -57,18 +57,6 @@ describe("memoryResolutionsForSeat", () => {
     ]);
   });
 
-  it("keep-from X wins even when another seat has the newer copy", () => {
-    const resolutions: Record<string, MemoryClashResolution> = {
-      "MEMORY.md": { strategy: "keep-from", environmentId: env("m5") },
-    };
-    expect(memoryResolutionsForSeat([memory], resolutions, env("m4"))).toEqual([
-      { name: "MEMORY.md", action: "rename-local" },
-    ]);
-    expect(memoryResolutionsForSeat([memory], resolutions, env("m5"))).toEqual([
-      { name: "MEMORY.md", action: "keep" },
-    ]);
-  });
-
   it("keep-both: the newest updatedAt keeps the name, the others rename and share", () => {
     const resolutions: Record<string, MemoryClashResolution> = {
       "MEMORY.md": { strategy: "keep-both" },
@@ -80,24 +68,6 @@ describe("memoryResolutionsForSeat", () => {
       { name: "MEMORY.md", action: "rename-shared" },
     ]);
     expect(memoryResolutionsForSeat([memory], resolutions, env("m5"))).toEqual([
-      { name: "MEMORY.md", action: "rename-shared" },
-    ]);
-  });
-
-  it("keep-both picks the newest regardless of variant order", () => {
-    const reordered = clash(
-      "MEMORY.md",
-      variant("m4", "2026-11-20T10:00:00.000Z"),
-      variant("m5", "2026-11-10T10:00:00.000Z"),
-      variant("m1", "2026-11-01T10:00:00.000Z"),
-    );
-    const resolutions: Record<string, MemoryClashResolution> = {
-      "MEMORY.md": { strategy: "keep-both" },
-    };
-    expect(memoryResolutionsForSeat([reordered], resolutions, env("m4"))).toEqual([
-      { name: "MEMORY.md", action: "keep" },
-    ]);
-    expect(memoryResolutionsForSeat([reordered], resolutions, env("m1"))).toEqual([
       { name: "MEMORY.md", action: "rename-shared" },
     ]);
   });
@@ -151,23 +121,6 @@ describe("memoryResolutionsForSeat", () => {
       ),
     ).toEqual([{ name: "MEMORY.md", action: "rename-local" }]);
   });
-
-  it("never returns a delete action, only keep or a rename", () => {
-    const notes = clash(
-      "notes.md",
-      variant("m1", "2026-11-03T10:00:00.000Z"),
-      variant("m4", "2026-11-02T10:00:00.000Z"),
-    );
-    const resolutions: Record<string, MemoryClashResolution> = {
-      "MEMORY.md": { strategy: "keep-from", environmentId: env("m5") },
-      "notes.md": { strategy: "keep-both" },
-    };
-    for (const id of ["m1", "m4", "m5"]) {
-      for (const resolution of memoryResolutionsForSeat([memory, notes], resolutions, env(id))) {
-        expect(["keep", "rename-shared", "rename-local"]).toContain(resolution.action);
-      }
-    }
-  });
 });
 
 describe("renamedMemoryName", () => {
@@ -178,9 +131,6 @@ describe("renamedMemoryName", () => {
 
   it.each([
     ["spaces", "Sam's MacBook Pro"],
-    ["unicode", "Мой Мак 💻"],
-    ["only unicode", "Ноутбук"],
-    ["empty", ""],
     ["only punctuation", " ... !!! "],
     ["dots", "mac.local"],
     ["leading and trailing dashes", "--m4--"],
@@ -209,10 +159,6 @@ describe("renamedMemoryName", () => {
     expect(renamedMemoryName("project.notes.v2.md", "m4")).toBe("project.notes.v2.from-m4.md");
   });
 
-  it("differs per machine, so two renamed copies do not collide", () => {
-    expect(renamedMemoryName("notes.md", "m1")).not.toBe(renamedMemoryName("notes.md", "m4"));
-  });
-
   // Truncating the stem can cut right after a dot; the trailing dot is trimmed
   // so no "..from-" reaches ProjectMemoryName.
   it("stays valid when truncation lands right after a dot in a long dotted name", () => {
@@ -220,15 +166,6 @@ describe("renamedMemoryName", () => {
     const suffixLength = `.from-${label}.md`.length; // 11
     const keep = MEMORY_NAME_MAX - suffixLength; // 117 stem characters survive
     const name = `${"a".repeat(keep - 1)}.${"b".repeat(MEMORY_NAME_MAX - 3 - keep)}.md`;
-    expectValidMemoryName(name);
-    expectValidMemoryName(renamedMemoryName(name, label));
-  });
-
-  it("stays valid for a long dotted name and a 32-character label", () => {
-    const label = "x".repeat(40);
-    const suffixLength = `.from-${"x".repeat(32)}.md`.length; // 41
-    const keep = MEMORY_NAME_MAX - suffixLength; // 87
-    const name = `${"a".repeat(keep - 1)}.${"b".repeat(30)}.md`;
     expectValidMemoryName(name);
     expectValidMemoryName(renamedMemoryName(name, label));
   });

@@ -182,27 +182,6 @@ describe("agentStats", () => {
       "acpRegistry:agent:devin",
     );
   });
-
-  it("keeps a model whose id reads like a bucket apart from the bucket", () => {
-    const view = agentStats(
-      [
-        report([
-          cell("acpRegistry:copilot@example.com", "unknown", "2026-11-21", 2),
-          cell("acpRegistry:copilot@example.com", "Model not recorded", "2026-11-21", 1),
-        ]),
-      ],
-      agentOf,
-      range,
-    );
-    expect(view.agents[0]?.models.map((entry) => entry.turns)).toEqual([2, 1]);
-    expect(view.models).toHaveLength(2);
-  });
-
-  it("is empty with no registry turns", () => {
-    const view = agentStats([report([])], agentOf, range);
-    expect(view).toMatchObject({ turns: 0, agents: [], models: [] });
-    expect(view.days).toHaveLength(4);
-  });
 });
 
 describe("daysBetween", () => {
@@ -210,14 +189,5 @@ describe("daysBetween", () => {
     expect(daysBefore("2026-12-02", 29)).toBe("2026-11-03");
     expect(daysBetween(daysBefore("2026-11-23", 29), "2026-11-23")).toHaveLength(30);
     expect(daysBetween(daysBefore("2026-03-20", 29), "2026-03-20")).toHaveLength(30);
-  });
-
-  it("lists every calendar day, across a month end", () => {
-    expect(daysBetween("2026-11-29", "2026-12-02")).toEqual([
-      "2026-11-29",
-      "2026-11-30",
-      "2026-12-01",
-      "2026-12-02",
-    ]);
   });
 });

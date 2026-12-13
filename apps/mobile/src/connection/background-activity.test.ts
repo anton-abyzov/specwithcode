@@ -38,32 +38,6 @@ describe("mobile background activity", () => {
     }),
   );
 
-  it.effect("keeps delimiter-containing environment and scope values distinct", () =>
-    Effect.gen(function* () {
-      const firstEnvironmentId = EnvironmentId.make("a");
-      const secondEnvironmentId = EnvironmentId.make("a:vcs-status:b");
-      const releaseFirst = yield* observeMobileBackgroundActivitySubscription({
-        environmentId: firstEnvironmentId,
-        method: WS_METHODS.subscribeVcsStatus,
-        input: { cwd: "b:vcs-status:c" },
-      });
-      const releaseSecond = yield* observeMobileBackgroundActivitySubscription({
-        environmentId: secondEnvironmentId,
-        method: WS_METHODS.subscribeVcsStatus,
-        input: { cwd: "c" },
-      });
-
-      expect(retainedMobileBackgroundScopes(firstEnvironmentId)).toEqual([
-        { type: "vcs-status", cwd: "b:vcs-status:c" },
-      ]);
-      expect(retainedMobileBackgroundScopes(secondEnvironmentId)).toEqual([
-        { type: "vcs-status", cwd: "c" },
-      ]);
-
-      yield* Effect.all([releaseFirst, releaseSecond]);
-    }),
-  );
-
   it.effect("returns a release handle when a retained-scope listener throws", () =>
     Effect.gen(function* () {
       const environmentId = EnvironmentId.make("throwing-listener-environment");

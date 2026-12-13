@@ -97,6 +97,8 @@ import { RpcInstrumentation } from "../observability/RpcInstrumentation.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import { readConnectOrigin } from "../cloud/config.ts";
+import * as ServerConfig from "../config.ts";
+import { isScratchWorkspaceRoot } from "../project/scratchProject.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as ProjectAdmission from "../project/ProjectAdmission.ts";
@@ -296,7 +298,10 @@ export class MachineHandoff extends Context.Service<
   }
 >()("specweave-studio/fleet/MachineHandoff") {}
 
+const NO_FOLDER_DETAIL = "This project has no folder. Attach a folder first.";
+
 const make = Effect.gen(function* () {
+  const serverConfig = yield* Effect.serviceOption(ServerConfig.ServerConfig);
   const projects = yield* ProjectService.ProjectService;
   const admission = yield* ProjectAdmission.ProjectAdmission;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
@@ -331,9 +336,23 @@ const make = Effect.gen(function* () {
         return yield* new MachineHandoffError({ code: "invalid" });
       return found.value;
     });
+  /** A project with a folder: a folderless one cannot be copied or handed off yet (1647). */
+  const folderProject = (id: ProjectId, allowFenced = false) =>
+    project(id, allowFenced).pipe(
+      Effect.flatMap((found) => {
+        const workspaceRoot = found.workspaceRoot;
+        return workspaceRoot === null
+          ? Effect.fail(new MachineHandoffError({ code: "invalid", detail: NO_FOLDER_DETAIL }))
+          : Effect.succeed({ ...found, workspaceRoot });
+      }),
+    );
   const idle = makeProjectIdleCheck(sql, fs, path);
   const unmergedWorkers = makeUnmergedWorkers(projections, git);
-  const context = (id: ProjectId, selected: ThreadId, current: Project) =>
+  const context = (
+    id: ProjectId,
+    selected: ThreadId,
+    current: Project & { readonly workspaceRoot: string },
+  ) =>
     guarded(
       Effect.gen(function* () {
         const source = yield* projections.getThreadShell(selected);
@@ -403,18 +422,27 @@ const make = Effect.gen(function* () {
           coordinatorThread?.origin?.carried,
           originEnvironmentId,
         );
+        const sourceResolved = resolveProjectSettings(
+          yield* serverSettings.getSettings,
+          id,
+          current,
+        ).settings;
         // Lowered here too, so a destination too old to hold the ceiling still starts inside it.
         const runtimeMode = teamRulesClampToCarried(
-          coordinatorThread?.runtimeMode ??
-            resolveProjectSettings(yield* serverSettings.getSettings, id, current).settings
-              .defaultRuntimeMode,
+          coordinatorThread?.runtimeMode ?? sourceResolved.defaultRuntimeMode,
           carried,
         );
-        const { goal, instructions } = metadata.settings;
+        // A chat carries its own conversation, never what Scratch holds for every chat.
+        const chats =
+          Option.isSome(serverConfig) &&
+          isScratchWorkspaceRoot(serverConfig.value.baseDir, current.workspaceRoot);
+        const { goal, instructions } = chats ? { goal: "", instructions: "" } : metadata.settings;
         const base = {
           goal,
           instructions,
           runtimeMode,
+          // The destination pins the project to the mode it ran in here.
+          threadModelMode: sourceResolved.threadModelMode,
           ...(carried === undefined ? {} : { carried }),
           notes,
         };
@@ -551,7 +579,7 @@ const make = Effect.gen(function* () {
     Effect.repeat(Schedule.spaced("1 hour")),
     Effect.forkScoped,
   );
-  // Both addresses of this machine; destinations pull over SpecWithCode Connect first, the tailnet as fallback.
+  // Both addresses of this machine; destinations pull over Persi Connect first, the tailnet as fallback.
   const sourceAddressesNow = Effect.gen(function* () {
     const endpoints = Option.isSome(directEndpoints) ? yield* directEndpoints.value.resolve() : [];
     const connectOrigin = Option.isSome(secretStore)
@@ -590,12 +618,12 @@ const make = Effect.gen(function* () {
       return nickname !== "" ? nickname : (yield* environment.getDescriptor).label;
     });
   const copyScopes: MachineHandoff["Service"]["copyScopes"] = (input) =>
-    project(input.projectId).pipe(
+    folderProject(input.projectId).pipe(
       Effect.mapError(asCopyError),
       Effect.flatMap((current) => attempt(() => discoverCopyScopes(current.workspaceRoot))),
     );
   const copyLeftBehind: MachineHandoff["Service"]["copyLeftBehind"] = (input) =>
-    project(input.projectId).pipe(
+    folderProject(input.projectId).pipe(
       Effect.mapError(asCopyError),
       Effect.flatMap((current) =>
         attempt(async () => ({
@@ -614,7 +642,7 @@ const make = Effect.gen(function* () {
       input.projectId,
       Effect.gen(function* () {
         yield* refuseCopyByTeamRules;
-        const current = yield* project(input.projectId).pipe(Effect.mapError(asCopyError));
+        const current = yield* folderProject(input.projectId).pipe(Effect.mapError(asCopyError));
         const scope = yield* attempt(() => resolveCopyScope(current.workspaceRoot, input.copyRoot));
         const sourceEnvironmentId = yield* environment.getEnvironmentId;
         if (input.destinationEnvironmentId === sourceEnvironmentId)
@@ -850,7 +878,7 @@ const make = Effect.gen(function* () {
         input.projectId,
         Effect.gen(function* () {
           yield* refuseMoveByTeamRules;
-          const current = yield* project(input.projectId, true);
+          const current = yield* folderProject(input.projectId, true);
           const sourceEnvironmentId = yield* environment.getEnvironmentId;
           const selected =
             input.sourceThreadId ??
@@ -1176,7 +1204,7 @@ const make = Effect.gen(function* () {
             metadata.sourceEnvironmentId === (yield* environment.getEnvironmentId)
           )
             return yield* new MachineHandoffError({ code: "invalid" });
-          const current = yield* project(input.projectId, true);
+          const current = yield* folderProject(input.projectId, true);
           const value = yield* store.read(`destination-${input.operationId}`);
           const saved =
             value === null
@@ -1570,17 +1598,22 @@ const make = Effect.gen(function* () {
               receivedBy,
             );
             const patch = {
-              projectSettingsOverrides: {
-                [projectId]: destinationModelPolicy(
-                  resolved,
-                  settings.projectSettingsOverrides[projectId],
-                  // An older bundle carries no mode, and the write must still fit the rules.
-                  carriedMode ??
-                    teamRulesClampMode(
-                      yield* teamRulesForFolder(current.workspaceRoot),
-                      resolved.defaultRuntimeMode,
-                    ),
-                ),
+              // Per-key changes, never a whole-entry write: a copy moving back
+              // keeps the mode, lanes and limit policy it already chose here.
+              projectSettingsOverrideChanges: {
+                [projectId]: {
+                  set: destinationModelPolicy(
+                    resolved,
+                    settings.projectSettingsOverrides[projectId],
+                    // An older bundle carries no mode, and the write must still fit the rules.
+                    carriedMode ??
+                      teamRulesClampMode(
+                        yield* teamRulesForFolder(current.workspaceRoot),
+                        resolved.defaultRuntimeMode,
+                      ),
+                    input.bundle.context.threadModelMode,
+                  ),
+                },
               },
             };
             // A carried mode is a project access save: an already configured project's

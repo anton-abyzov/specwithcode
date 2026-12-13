@@ -9,7 +9,7 @@ import {
 } from "./orchestrationV2ThreadError.ts";
 
 const legacy =
-  "Insufficient context allowance for the provider handoff. SpecWithCode compacts the conversation and sends the request again once; if it still does not fit, use a larger-context model. The current request has not been truncated.";
+  "Insufficient context allowance for the provider handoff. Persi compacts the conversation and sends the request again once; if it still does not fit, use a larger-context model. The current request has not been truncated.";
 
 describe("a provider handoff that does not fit", () => {
   it("reads as a context limit with one short explanation, in either wording", () => {

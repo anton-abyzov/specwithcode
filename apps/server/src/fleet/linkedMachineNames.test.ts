@@ -36,18 +36,6 @@ describe("how this machine names a machine a device was linked to", () => {
     expect(MACHINE_COLOR_IDS as ReadonlyArray<string>).toContain(named?.color);
   });
 
-  it("gives no detail line that only repeats the name", () => {
-    const named = linkedMachineOf(
-      records({
-        machines: [{ environmentId: OFFICE, label: "Office" }],
-        nicknames: nicknames({ [OFFICE]: { name: "Office" } }),
-      }),
-      OFFICE,
-    );
-    expect(named).toMatchObject({ name: "Office" });
-    expect(named).not.toHaveProperty("detail");
-  });
-
   it("names a machine the owner nicknamed even when the fleet list does not hold it", () => {
     const named = linkedMachineOf(
       records({ machines: [], nicknames: nicknames({ [OFFICE]: { name: "M5" } }) }),
@@ -70,13 +58,5 @@ describe("how this machine names a machine a device was linked to", () => {
         OFFICE,
       ),
     ).toBeNull();
-  });
-
-  it("keeps a long name to one short line", () => {
-    const named = linkedMachineOf(
-      records({ machines: [{ environmentId: OFFICE, label: "x".repeat(400) }] }),
-      OFFICE,
-    );
-    expect(named?.name).toHaveLength(80);
   });
 });

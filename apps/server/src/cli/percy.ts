@@ -1,16 +1,19 @@
 /**
- * `specwithcode percy` - the owner's switch for the one personal assistant of
- * a SpecWithCode Connect account (1448 D-12), from this machine's terminal.
+ * `specwithcode persi` (also `percy`, its first name) - the owner's switch for the
+ * one personal assistant of a Persi Connect account (1448 D-12), from this
+ * machine's terminal.
  *
- * `percy on` lets this machine use your Percy, `percy off` takes it out again
- * (its own memory and chats stay), `percy status` says where this machine and
- * the others stand, and `percy undo` puts this machine's Percy back to a saved
+ * `persi on` lets this machine use your Persi, `persi off` takes it out again
+ * (its own memory and chats stay), `persi status` says where this machine and
+ * the others stand, and `persi undo` puts this machine's Persi back to a saved
  * copy. Each command asks the service running from this home over its socket,
  * with the credential that service published for the local command line, so it
  * acts as this machine's owner and opens no database.
  */
 import {
+  DEFAULT_PERSONAL_ASSISTANT_NAME,
   EnvironmentId,
+  personalAssistantDisplayName,
   type PersonalLinkSetSharedInput,
   type PersonalShareMachine,
   type PersonalShareMachineState,
@@ -37,7 +40,7 @@ import * as Socket from "effect/socket/Socket";
 
 import { PERSONAL_LINK_BACKUP_SEGMENTS } from "../project/personalRestorePoint.ts";
 import { type FleetTarget, readFleetConfig } from "../studioFleet.ts";
-import { invokedCliName } from "./cliName.ts";
+import { crossMachineCliName, invokedCliName } from "./cliName.ts";
 import { projectLocationFlags, resolveCliAuthConfig } from "./config.ts";
 import { type LiveServiceConfig, liveServiceAccess, liveWebSocketTicket } from "./liveService.ts";
 import { serviceWebSocketUrl } from "./servicePrepareUpdate.ts";
@@ -72,7 +75,7 @@ const ENVIRONMENT_ID_SHAPE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[
  * id, or a name that matches exactly one machine in this machine's fleet list
  * (its label or its short id, in any case). A name that matches none or
  * several is refused with the ids to use instead: confirming the wrong
- * machine would share Percy's memory with it.
+ * machine would share Persi's memory with it.
  */
 export const resolveWithMachines = (
   values: ReadonlyArray<string>,
@@ -109,7 +112,7 @@ export const resolveWithMachines = (
     }
     return Effect.fail(
       new PercyCommandError({
-        reason: `No machine named "${value}" is in this machine's list (\`${name} fleet list\`). Give its environment id instead; \`${name} percy status\` on that machine shows it.`,
+        reason: `No machine named "${value}" is in this machine's list (\`${name} fleet list\`). Give its environment id instead; \`${crossMachineCliName(name)} percy status\` on that machine shows it.`,
       }),
     );
   }
@@ -119,12 +122,12 @@ export const resolveWithMachines = (
 const STATE_WORDS: Readonly<Record<PersonalShareMachineState, string>> = {
   joined: "joined",
   waiting: "waiting to link",
-  switch_off: "its Percy switch is off",
+  switch_off: "its Persi switch is off",
   not_confirmed: "it has not confirmed this machine",
   no_grant: "the two machines have no access to each other",
   legacy_grant: "its access is an older kind; pair the two machines again",
-  other_account: "it is linked to another SpecWithCode Connect account",
-  older_version: "it runs a version without the shared Percy; update it",
+  other_account: "it is linked to another Persi Connect account",
+  older_version: "it runs a version without the shared Persi; update it",
   offline: "offline",
 };
 
@@ -149,11 +152,11 @@ const machineLine = (machine: PersonalShareMachine, timeZone: string | undefined
 };
 
 const REFUSAL_WORDS = {
-  not_connected: "this machine is not linked to SpecWithCode Connect",
-  assistant_off: "the personal assistant is turned off in Settings > General",
+  not_connected: "this machine is not linked to Persi Connect",
+  assistant_off: "the personal assistant is turned off in Settings > Persi",
 } as const;
 
-/** What `percy status` prints: plain sentences, or the service's answer as one JSON line. */
+/** What `persi status` prints: plain sentences, or the service's answer as one JSON line. */
 export function formatPercyStatus(
   status: PersonalShareStatus,
   options: {
@@ -166,14 +169,14 @@ export function formatPercyStatus(
   if (options.json) return JSON.stringify(status);
   const name = options.cliName ?? cliName();
   const lines = [
-    `Your Percy is ${status.enabled ? "on" : "off"} for ${status.machineLabel}.`,
+    `Your Persi is ${status.enabled ? "on" : "off"} for ${status.machineLabel}.`,
     `This machine's id: ${status.environmentId}`,
     status.linkId === null
-      ? "This machine is not linked to SpecWithCode Connect, so it has no link to join."
-      : `Link: ...${status.linkId.slice(-8)}, the same on every machine of your SpecWithCode Connect account.`,
+      ? "This machine is not linked to Persi Connect, so it has no link to join."
+      : `Link: ...${status.linkId.slice(-8)}, the same on every machine of your Persi Connect account.`,
     status.projectId === null
-      ? "This machine has no personal assistant yet; turning Percy on makes one."
-      : `Assistant here: ${status.assistantName ?? "Percy"}, ${
+      ? "This machine has no personal assistant yet; turning Persi on makes one."
+      : `Assistant here: ${personalAssistantDisplayName(status.assistantName ?? DEFAULT_PERSONAL_ASSISTANT_NAME)}, ${
           status.linked
             ? `linked with ${status.members.length - 1} other ${status.members.length === 2 ? "machine" : "machines"}`
             : "not linked yet"
@@ -186,16 +189,16 @@ export function formatPercyStatus(
     );
   if (status.machines.length === 0) {
     lines.push(
-      `No other machine is confirmed here. Confirm one with \`${name} percy on --with <machine>\`.`,
+      `No other machine is confirmed here. Confirm one with \`${name} persi on --with <machine>\`.`,
     );
   } else {
     lines.push("Other machines:");
     for (const machine of status.machines) lines.push(machineLine(machine, options.timeZone));
   }
   if (status.restorePoints.length === 0) {
-    lines.push("No copy of this machine's Percy has been saved yet.");
+    lines.push("No copy of this machine's Persi has been saved yet.");
   } else {
-    lines.push(`Saved copies (\`${name} percy undo --restore-point <id>\` goes back to one):`);
+    lines.push(`Saved copies (\`${name} persi undo --restore-point <id>\` goes back to one):`);
     for (const point of status.restorePoints)
       lines.push(
         `- ${point.id}: saved ${whenText(point.savedAt, options.timeZone)}, ${
@@ -246,7 +249,7 @@ const callService = <A, E extends { readonly message: string }>(
       orElse: () =>
         Effect.fail(
           new PercyCommandError({
-            reason: `SpecWithCode did not answer within ${Duration.format(CALL_TIMEOUT)}.`,
+            reason: `Persi did not answer within ${Duration.format(CALL_TIMEOUT)}.`,
           }),
         ),
     }),
@@ -259,7 +262,7 @@ const serviceSocket = Effect.fn("cli.percy.serviceSocket")(function* (
   const access = yield* liveServiceAccess(config).pipe(Effect.provide(FetchHttpClient.layer));
   if (Option.isNone(access))
     return yield* new PercyCommandError({
-      reason: `SpecWithCode is not running for ${config.baseDir}. Start it, then run this again: the switch is kept by the running service.`,
+      reason: `Persi is not running for ${config.baseDir}. Start it, then run this again: the switch is kept by the running service.`,
     });
   const ticket = yield* liveWebSocketTicket(access.value).pipe(
     Effect.provide(FetchHttpClient.layer),
@@ -272,7 +275,7 @@ const withService = <A>(
   run: (input: {
     readonly url: string;
     readonly baseDir: string;
-    /** Where the running service keeps this machine's copies of its Percy. */
+    /** Where the running service keeps this machine's copies of its Persi. */
     readonly copies: string;
   }) => Effect.Effect<A, PercyCommandError>,
 ) =>
@@ -284,10 +287,10 @@ const withService = <A>(
     return yield* run({ url, baseDir: config.baseDir, copies });
   });
 
-/** Where the copies are, in the words `percy on` and `percy undo` print. */
+/** Where the copies are, in the words `persi on` and `persi undo` print. */
 export const copiesLine = (copies: string, after: "on" | "undo", name = cliName()) =>
   after === "on"
-    ? `Before this machine first links, it saves a copy of its Percy in ${copies}. \`${name} percy undo\` goes back to it.`
+    ? `Before this machine first links, it saves a copy of its Persi in ${copies}. \`${name} persi undo\` goes back to it.`
     : `The copy it went back to, and the state from just before this undo, are in ${copies}.`;
 
 const fleetMachines = (baseDir: string) =>
@@ -308,7 +311,7 @@ const statusCommand = Command.make("status", {
   ),
 }).pipe(
   Command.withDescription(
-    "Say whether this machine uses your Percy, the link it joins and where the other machines stand.",
+    "Say whether this machine uses your Persi, the link it joins and where the other machines stand.",
   ),
   Command.withHandler((flags) =>
     withService(flags, ({ url }) =>
@@ -323,7 +326,7 @@ const onCommand = Command.make("on", {
   ...projectLocationFlags,
   with: Flag.String("with").pipe(
     Flag.withDescription(
-      "Another machine of yours to share Percy with: its environment id, or its name when exactly one machine in `fleet list` has it. Repeat it or separate with commas. Given, it replaces the machines confirmed here; left out, they stay.",
+      "Another machine of yours to share Persi with: its environment id, or its name when exactly one machine in `fleet list` has it. Repeat it or separate with commas. Given, it replaces the machines confirmed here; left out, they stay.",
     ),
     Flag.atLeast(0),
   ),
@@ -339,7 +342,7 @@ const onCommand = Command.make("on", {
   ),
 }).pipe(
   Command.withDescription(
-    "Use your Percy on this machine. Needs SpecWithCode Connect; makes this machine's assistant when it has none.",
+    "Use your Persi on this machine. Needs Persi Connect; makes this machine's assistant when it has none.",
   ),
   Command.withHandler((flags) =>
     withService(flags, ({ url, baseDir, copies }) =>
@@ -372,7 +375,7 @@ const onCommand = Command.make("on", {
 
 const offCommand = Command.make("off", { ...projectLocationFlags }).pipe(
   Command.withDescription(
-    "Stop using your Percy on this machine and leave the link. This machine keeps its own memory and chats.",
+    "Stop using your Persi on this machine and leave the link. This machine keeps its own memory and chats.",
   ),
   Command.withHandler((flags) =>
     withService(flags, ({ url }) =>
@@ -391,13 +394,13 @@ const undoCommand = Command.make("undo", {
   ...projectLocationFlags,
   restorePoint: Flag.String("restore-point").pipe(
     Flag.withDescription(
-      "The saved copy to go back to, as `percy status` lists it. Left out, the one saved before the current link; an older copy must be named.",
+      "The saved copy to go back to, as `persi status` lists it. Left out, the one saved before the current link; an older copy must be named.",
     ),
     Flag.optional,
   ),
 }).pipe(
   Command.withDescription(
-    "Put this machine's Percy back to a saved copy: memory and settings only, never chats. The current state is saved first.",
+    "Put this machine's Persi back to a saved copy: memory and settings only, never chats. The current state is saved first.",
   ),
   Command.withHandler((flags) =>
     withService(flags, ({ url, copies }) => {
@@ -410,16 +413,18 @@ const undoCommand = Command.make("undo", {
     }).pipe(
       Effect.flatMap(({ status, copies }) =>
         Console.log(
-          `This machine's Percy is back to the saved copy.\n${formatPercyStatus(status, { json: false })}\n${copiesLine(copies, "undo")}`,
+          `This machine's Persi is back to the saved copy.\n${formatPercyStatus(status, { json: false })}\n${copiesLine(copies, "undo")}`,
         ),
       ),
     ),
   ),
 );
 
-export const percyCommand = Command.make("percy").pipe(
+/** `persi`, with its first name `percy` still accepted. */
+export const persiCommand = Command.make("persi").pipe(
+  Command.withAlias("percy"),
   Command.withDescription(
-    "Use the one personal assistant of your SpecWithCode Connect account on this machine.",
+    "Use the one personal assistant of your Persi Connect account on this machine.",
   ),
   Command.withSubcommands([statusCommand, onCommand, offCommand, undoCommand]),
 );

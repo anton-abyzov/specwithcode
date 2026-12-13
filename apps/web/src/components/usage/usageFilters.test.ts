@@ -3,6 +3,7 @@ import {
   costText,
   matchesModelQuery,
   toggleUsageProvider,
+  toggleUsageGroup,
   usageBucketFilter,
   NO_USAGE_FILTERS,
 } from "./usageFilters";
@@ -65,4 +66,17 @@ describe("usage dashboard filters", () => {
     expect(costText({ costUsd: 0, records: 2, unpricedRecords: 0 }).text).toBe("$0.00");
     expect(costText(undefined).text).toBe("—");
   });
+});
+
+it("filters Other by the source behind each bucket across tabs", () => {
+  const other = new Map([
+    ["p", "pi"],
+    ["q", "acpRegistry:qwen"],
+  ]);
+  const filter = usageBucketFilter({ ...NO_USAGE_FILTERS, drivers: new Set(["pi"]) }, true, other)!;
+  expect(filter({ provider: "other", sourcePath: "p" } as UsageBucket)).toBe(true);
+  expect(filter({ provider: "other", sourcePath: "q" } as UsageBucket)).toBe(false);
+  expect([
+    ...toggleUsageGroup(new Set(), [...other.values()], ["pi", "acpRegistry:qwen", "codex"]),
+  ]).toEqual(["pi", "acpRegistry:qwen"]);
 });

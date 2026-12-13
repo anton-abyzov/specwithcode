@@ -48,6 +48,7 @@ vi.mock("../state/environments", () => ({
   usePrimaryEnvironmentId: () => state.primary,
   useUnreachableEnvironmentIds: () => new Set(),
   useEnvironment: () => null,
+  useEnvironments: () => ({ environments: [] }),
 }));
 vi.mock("../notificationTarget", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../notificationTarget")>()),

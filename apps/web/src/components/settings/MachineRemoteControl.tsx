@@ -1,6 +1,6 @@
 import { renderRich } from "../../i18n/rich";
 import { useTx } from "../../i18n";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { ChevronRightIcon, FolderCodeIcon, MessageSquareIcon, SearchIcon } from "lucide-react";
 import {
@@ -42,6 +42,11 @@ import {
 } from "../ui/dialog";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "../ui/input-group";
 import { MiddleTruncate } from "../ui/middle-truncate";
+import {
+  FinderDictationButton,
+  FinderDictationStatus,
+  useFinderDictation,
+} from "../FinderDictation";
 
 export function remoteControlAvailability(
   connected: boolean,
@@ -215,6 +220,14 @@ function MachineRemoteSheet({
   const configs = useServerConfigs();
   const shells = useThreadShells();
   const [query, setQuery] = useState("");
+  const searchRef = useRef<HTMLInputElement>(null);
+  // Mounted only while the sheet is open: closing it turns the microphone off.
+  const dictation = useFinderDictation({
+    inputRef: searchRef,
+    onChange: setQuery,
+    open: true,
+    scope: "machine-remote-control-search",
+  });
   const [showTemporary, setShowTemporary] = useState(false);
   const [showAllProjects, setShowAllProjects] = useState(false);
   const [showAllThreads, setShowAllThreads] = useState(false);
@@ -286,6 +299,7 @@ function MachineRemoteSheet({
               <SearchIcon />
             </InputGroupAddon>
             <InputGroupInput
+              ref={searchRef}
               aria-label={`Search projects and threads on ${name}`}
               placeholder={tx("Search projects and threads")}
               type="search"
@@ -293,8 +307,14 @@ function MachineRemoteSheet({
               value={query}
               onChange={(event) => setQuery(event.currentTarget.value)}
             />
+            {dictation.available ? (
+              <InputGroupAddon align="inline-end">
+                <FinderDictationButton dictation={dictation} label="projects and threads" />
+              </InputGroupAddon>
+            ) : null}
           </InputGroup>
         ) : null}
+        <FinderDictationStatus dictation={dictation} />
         {nothingMatches ? (
           <p className="px-2 text-muted-foreground text-sm">
             {renderRich(tx("Nothing matches “{value}”."), { value: query.trim() })}

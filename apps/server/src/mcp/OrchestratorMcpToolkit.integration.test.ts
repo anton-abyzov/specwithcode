@@ -109,7 +109,7 @@ const parentPrompt = "Keep this parent turn active while orchestration tools are
 const delegatedPrompt = "Inspect the delegated API boundary and return the result.";
 const delegatedResult = "Delegated API boundary inspected.";
 // A delegated child's provider text opens with a line naming the parent agent.
-const providerTaskText = (text: string) => text.replace(/^\[SpecWithCode: [^\]]*\]\n\n/u, "");
+const providerTaskText = (text: string) => text.replace(/^\[Persi: [^\]]*\]\n\n/u, "");
 const cancellationPrompt = "Remain active until the parent cancels this delegated task.";
 const createdThreadPrompt = "Complete the newly created ordinary thread.";
 const queuedFollowupPrompt = "Complete the queued follow-up and return the final result.";
@@ -1595,6 +1595,15 @@ describe("orchestrator MCP toolkit", () => {
             expect(capabilities.structuredContent).toMatchObject({
               inheritedProviderInstanceId: codexInstanceId,
               inheritedModel: codexModel,
+              hardware: expect.objectContaining({
+                arch: expect.any(String),
+                cpuCores: expect.any(Number),
+                memoryGiB: expect.any(Number),
+              }),
+              load: expect.objectContaining({
+                observedAt: expect.any(String),
+                activeRuns: expect.any(Number),
+              }),
               features: {
                 appOwnedSubagents: true,
                 asyncPolling: true,
@@ -2057,7 +2066,7 @@ describe("orchestrator MCP toolkit", () => {
                 instanceId: claudeInstanceId,
                 threadId: delegated.childThreadId,
                 // The child reads that its task came from the parent's agent.
-                text: `[SpecWithCode: the agent in thread "${parentThreadId}" sent this message, not the person using this chat.]\n\n${delegatedPrompt}`,
+                text: `[Persi: the agent in thread "${parentThreadId}" sent this message, not the person using this chat.]\n\n${delegatedPrompt}`,
               },
             ]);
             expect(

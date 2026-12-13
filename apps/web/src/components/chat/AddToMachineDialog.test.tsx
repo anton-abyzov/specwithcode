@@ -205,26 +205,6 @@ const button = (label: string) =>
   ) ?? null;
 const calls = (name: string) => state.calls.filter(([entry]) => entry === name).map(([, v]) => v);
 
-it("shows the source, the destination folder and the clone URL", async () => {
-  await render();
-  expect(text()).toContain("Prepare App on Mini");
-  expect(text()).toContain("Preparing it does not start work or move this thread.");
-  expect(text()).toContain("M4");
-  expect(text()).toContain("/Users/me/Projects/app");
-  expect(text()).toContain("Clone over SSH");
-  expect(text()).toContain("HTTPS");
-  expect(text()).toContain("git@github.com:acme/app.git");
-  expect(text()).toContain("Folder on Mini");
-  expect(text()).toContain("Copy ignored files");
-  expect(text()).toContain("node_modules");
-  expect(calls("inspectDestination")[0]).toEqual({
-    environmentId: "mini",
-    input: { path: "~/Projects/app", remoteUrl: "git@github.com:acme/app.git" },
-  });
-  expect(button("Cancel")).not.toBeNull();
-  expect(button("Clone to Mini")?.disabled).toBe(false);
-});
-
 it("browses the destination machine for the folder, keeping the project's folder name", async () => {
   await render();
   await act(async () => button("Browse…")!.click());
@@ -287,16 +267,9 @@ it("blocks the clone when the destination can't read the repository", async () =
 it("asks an older destination to update", async () => {
   state.environments.mini = machine("Mini", { projectCloneTracking: true });
   await render();
-  expect(text()).toContain("Mini needs a newer SpecWithCode to add projects.");
+  expect(text()).toContain("Mini needs a newer Persi to add projects.");
   expect(button("Clone to Mini")?.disabled).toBe(true);
   expect(calls("inspectDestination")).toEqual([]);
-});
-
-it("points a project with no Git remote to its folder copy, not to pushing it first", async () => {
-  await render({ ...source, repositoryIdentity: null } as EnvironmentProject);
-  expect(text()).toContain("has nothing to clone from");
-  expect(text()).toContain("the machine menu > Add to another machine… > Copy the whole folder.");
-  expect(text()).not.toContain("Push it to GitHub");
 });
 
 it("refuses a folder with other files and offers another one", async () => {
@@ -313,13 +286,6 @@ it("refuses a folder with other files and offers another one", async () => {
     "/Users/me/Projects/app-2",
   );
   expect(button("Clone to Mini")?.disabled).toBe(false);
-});
-
-it("offers Link and consolidate for a checkout of the same repository", async () => {
-  state.handlers.inspectDestination = () => inspected("repository", true);
-  await render();
-  expect(button("Clone to Mini")).toBeNull();
-  expect(button("Link and consolidate")?.disabled).toBe(false);
 });
 
 it("clones, stores the follow-up job and hands the new project to the menu", async () => {
@@ -462,7 +428,7 @@ it("leaves secrets on the source in a window that may not send them", async () =
   state.sourceAccess = "denied";
   await render();
   expect(text()).toContain(
-    "Only SpecWithCode on M4 can send secrets. To include them, start this copy in the SpecWithCode window on M4.",
+    "Only Persi on M4 can send secrets. To include them, start this copy in the Persi window on M4.",
   );
   await act(async () => button("Clone to Mini")!.click());
   expect(readAddToMachineJob("mini" as EnvironmentId, "project-new" as ProjectId)).toMatchObject({

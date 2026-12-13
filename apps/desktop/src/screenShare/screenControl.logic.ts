@@ -9,7 +9,7 @@
  */
 import {
   SCREEN_SHARE_INPUT_MAX_EVENTS,
-  SCREEN_SHARE_KEY_CODES_2,
+  SCREEN_SHARE_KEY_CODES_3,
   SCREEN_SHARE_INPUT_PER_SECOND,
   type ScreenShareAction,
   type ScreenShareActionResult,
@@ -17,12 +17,15 @@ import {
   type ScreenShareGesturePhase,
   type ScreenShareInputEvent,
   type ScreenShareInputRecord,
+  type ScreenShareInputSource,
 } from "@specweave-studio/contracts";
 
 import { parseHelperActionDone, parseHelperApps } from "./screenShareActions.logic.ts";
+import { parseHelperInputSource, parseTextEvent } from "./screenShareText.logic.ts";
+import { parseTyping } from "./screenShareTyping.logic.ts";
 
 /** Physical keys the helper can press; the same list is the helper's key table (a test compares them). */
-export const CONTROL_KEY_CODES: ReadonlySet<string> = SCREEN_SHARE_KEY_CODES_2;
+export const CONTROL_KEY_CODES: ReadonlySet<string> = SCREEN_SHARE_KEY_CODES_3;
 
 /** Keys that change other keys. Letting go of Command lets go of every other key still held. */
 export const CONTROL_MODIFIER_CODES: ReadonlySet<string> = new Set([
@@ -35,6 +38,7 @@ export const CONTROL_MODIFIER_CODES: ReadonlySet<string> = new Set([
   "MetaLeft",
   "MetaRight",
   "CapsLock",
+  "Fn",
 ]);
 
 /**
@@ -82,6 +86,8 @@ export type HelperEvent =
       readonly down: boolean;
       readonly repeat?: true;
       readonly caps?: boolean;
+      /** A Command key-up that lets go of nothing else (`held_keys`). */
+      readonly keepPressed?: true;
     }
   | {
       readonly t: "zoom";
@@ -89,7 +95,9 @@ export type HelperEvent =
       readonly scale: number;
       readonly x: number;
       readonly y: number;
-    };
+    }
+  /** 1519 `text`: characters, posted with no key code (`screenShareText.logic.ts`). */
+  | { readonly t: "text"; readonly text: string };
 
 const SCROLL_MAX = 10_000;
 /** A pointer a hair outside the picture (a drag past its edge) lands on the edge. */
@@ -169,7 +177,8 @@ const parseEvent = (value: unknown): ScreenShareInputEvent | null => {
         !CONTROL_KEY_CODES.has(event.code) ||
         typeof event.down !== "boolean" ||
         (event.repeat !== undefined && event.repeat !== true) ||
-        (event.caps !== undefined && typeof event.caps !== "boolean")
+        (event.caps !== undefined && typeof event.caps !== "boolean") ||
+        (event.keepPressed !== undefined && event.keepPressed !== true)
       )
         return null;
       return {
@@ -178,7 +187,15 @@ const parseEvent = (value: unknown): ScreenShareInputEvent | null => {
         down: event.down,
         ...(event.repeat === true ? { repeat: true as const } : {}),
         ...(typeof event.caps === "boolean" ? { caps: event.caps } : {}),
+        // Only a Command key-up keeps anything; elsewhere it means nothing and is not passed on.
+        ...(event.keepPressed === true &&
+        !event.down &&
+        (event.code === "MetaLeft" || event.code === "MetaRight")
+          ? { keepPressed: true as const }
+          : {}),
       };
+    case "text":
+      return parseTextEvent(event);
     default:
       return null;
   }
@@ -199,9 +216,15 @@ export const parseInputRecord = (value: unknown): ScreenShareInputRecord | null 
   }
   // 1519: the record's number; anything but a positive whole number is not a number here.
   const n = record.n;
-  return typeof n === "number" && Number.isSafeInteger(n) && n > 0
-    ? { displayId: record.displayId, events, n }
-    : { displayId: record.displayId, events };
+  // 1519 `text`: a "Type text…" record's run and place; anything else there is not a viewer's.
+  const typing = parseTyping(record.typing);
+  if (typing === null) return null;
+  return {
+    displayId: record.displayId,
+    events,
+    ...(typeof n === "number" && Number.isSafeInteger(n) && n > 0 ? { n } : {}),
+    ...(typing === undefined ? {} : { typing }),
+  };
 };
 
 /** True when another input record may be read now; `times` is the session's own list. */
@@ -230,7 +253,7 @@ export const toHelperEvents = (
   events: ReadonlyArray<ScreenShareInputEvent>,
 ): Array<HelperEvent> =>
   events.map((event): HelperEvent => {
-    if (event.t === "key") return event;
+    if (event.t === "key" || event.t === "text") return event;
     const point = toDisplayPoint(bounds, event.x, event.y);
     if (event.t === "move")
       return event.y > 1 ? { t: "move", ...point, push: true } : { t: "move", ...point };
@@ -278,6 +301,15 @@ export class HeldInput {
     return this.keys.size > 0 || this.buttons.size > 0;
   }
 
+  /** Of these events, only those that let go of a key or button held here, in order. */
+  releasesIn(events: ReadonlyArray<HelperEvent>): Array<HelperEvent> {
+    return events.filter(
+      (event) =>
+        (event.t === "key" && !event.down && this.keys.has(event.code)) ||
+        (event.t === "button" && !event.down && this.buttons.has(event.button)),
+    );
+  }
+
   /** What is held, then nothing. */
   take(): { readonly keys: ReadonlyArray<string>; readonly buttons: ReadonlyArray<string> } {
     const held = { keys: [...this.keys], buttons: [...this.buttons] };
@@ -287,16 +319,147 @@ export class HeldInput {
   }
 }
 
+/**
+ * The keys of the shortcut each named action presses, as `actionChord` in
+ * `native/screen-control/Actions.swift` lists them (a test compares the two). A helper that dies
+ * between such a shortcut's key-down and key-up leaves the key down, so these are rescue targets
+ * until the helper has acknowledged the action.
+ */
+export const ACTION_CHORD_KEYS: Readonly<Record<string, ReadonlyArray<string>>> = {
+  show_dock: ["ControlLeft", "F3"],
+  spotlight: ["MetaLeft", "Space"],
+  show_desktop: ["F11"],
+  previous_app: ["MetaLeft", "Tab"],
+  force_quit: ["MetaLeft", "AltLeft", "Escape"],
+  lock: ["ControlLeft", "MetaLeft", "KeyQ"],
+  screenshot: ["MetaLeft", "ShiftLeft", "Digit5"],
+  menu_bar: ["ControlLeft", "F2"],
+  send_escape_combo: ["ControlLeft", "AltLeft", "Escape"],
+};
+
+/** The key a `text` event is posted on: the helper posts its characters on virtual key 0 (`postText`). */
+export const TEXT_EVENT_KEY = "KeyA";
+
+/** Lines kept for rescue at most; past that the oldest is folded into the held set, which only grows. */
+const RESCUE_PENDING_MAX = 4_096;
+
+interface Targets {
+  readonly keys: Set<string>;
+  readonly buttons: Set<string>;
+}
+
+/**
+ * 1519 security review (v1.1.12): what a helper that dies now could leave pressed. Each line that
+ * can press something is numbered (`a`) and kept until the helper says it handled that line
+ * (`handled`); only then do its edges count. A key-up written but not yet handled is
+ * still a rescue target, and so is every key of a shortcut or a typed character not yet handled.
+ * It may name more than is down (a key Command already let go of); it never names less.
+ */
+export class HelperRescue {
+  private next = 0;
+  private readonly held: Targets = { keys: new Set(), buttons: new Set() };
+  private pending: Array<{
+    readonly seq: number;
+    readonly touched: Targets;
+    readonly settle: (held: Targets) => void;
+  }> = [];
+
+  private add(touched: Targets, settle: (held: Targets) => void): number {
+    this.next += 1;
+    this.pending.push({ seq: this.next, touched, settle });
+    while (this.pending.length > RESCUE_PENDING_MAX) {
+      const oldest = this.pending.shift()!;
+      for (const key of oldest.touched.keys) this.held.keys.add(key);
+      for (const button of oldest.touched.buttons) this.held.buttons.add(button);
+    }
+    return this.next;
+  }
+
+  /** An input line about to be written; its number. */
+  input(events: ReadonlyArray<HelperEvent>): number {
+    const touched: Targets = { keys: new Set(), buttons: new Set() };
+    for (const event of events) {
+      if (event.t === "key") touched.keys.add(event.code);
+      else if (event.t === "button") touched.buttons.add(event.button);
+      else if (event.t === "text") touched.keys.add(TEXT_EVENT_KEY);
+    }
+    return this.add(touched, (held) => {
+      for (const event of events) {
+        if (event.t === "key") {
+          if (event.down) held.keys.add(event.code);
+          else held.keys.delete(event.code);
+        } else if (event.t === "button") {
+          if (event.down) held.buttons.add(event.button);
+          else held.buttons.delete(event.button);
+        }
+      }
+    });
+  }
+
+  /** A named action about to be written: its shortcut goes down and up inside the helper. */
+  action(name: string): number {
+    return this.add({ keys: new Set(ACTION_CHORD_KEYS[name] ?? []), buttons: new Set() }, () => {});
+  }
+
+  /** A release about to be written: once handled, what it names is up. */
+  release(held: {
+    readonly keys: ReadonlyArray<string>;
+    readonly buttons: ReadonlyArray<string>;
+  }): number {
+    return this.add({ keys: new Set(held.keys), buttons: new Set(held.buttons) }, (state) => {
+      for (const key of held.keys) state.keys.delete(key);
+      for (const button of held.buttons) state.buttons.delete(button);
+    });
+  }
+
+  /**
+   * The helper handled line `through`. It answers every line it handles, in order, so an earlier
+   * line still waiting here was dropped by its queue and posted nothing: a key-up in it never went,
+   * so what it names stays a target. Only the answered line's own edges count.
+   */
+  handled(through: number): void {
+    while (this.pending.length > 0 && this.pending[0]!.seq <= through) {
+      const line = this.pending.shift()!;
+      if (line.seq === through) line.settle(this.held);
+      else {
+        for (const key of line.touched.keys) this.held.keys.add(key);
+        for (const button of line.touched.buttons) this.held.buttons.add(button);
+      }
+    }
+  }
+
+  /** What a fresh helper lets go of if this one is gone now. */
+  targets(): { readonly keys: Array<string>; readonly buttons: Array<string> } {
+    const keys = new Set(this.held.keys);
+    const buttons = new Set(this.held.buttons);
+    for (const line of this.pending) {
+      for (const key of line.touched.keys) keys.add(key);
+      for (const button of line.touched.buttons) buttons.add(button);
+    }
+    return { keys: [...keys], buttons: [...buttons] };
+  }
+}
+
 /** One running helper, for one control session. */
 export interface ScreenControlLink {
-  readonly post: (events: ReadonlyArray<HelperEvent>) => void;
+  /**
+   * `id`, 1519 `text`: a "Type text…" record. The helper types it whole or stops at its first
+   * refused event, and answers `input_done` with the id (`onInputDone`).
+   */
+  readonly post: (events: ReadonlyArray<HelperEvent>, id?: number) => void;
   /**
    * The viewer is still there (a ping while it holds something): renews the helper's idle
    * deadline, so a long hold does not end control. It says nothing about what is held.
    */
   readonly keep?: () => void;
   /**
-   * Lets go of everything this helper holds; resolves once it said so, or after a short wait.
+   * 1519 `text`: the Mac locked. Every numbered command ("Type text…") the helper has not handled
+   * yet is answered refused, with nothing of it posted, even when the Mac is unlocked by then.
+   */
+  readonly stopTyping?: () => void;
+  /**
+   * Lets go of everything this helper holds; resolves true once it said so, false after a short
+   * wait or when it is gone.
    * `rescue`: a fresh helper letting go of what another one pressed before it went away; only
    * then does it also release the named keys and buttons it never pressed itself.
    */
@@ -305,21 +468,39 @@ export interface ScreenControlLink {
       readonly keys: ReadonlyArray<string>;
       readonly buttons: ReadonlyArray<string>;
     },
-    options?: { readonly rescue?: boolean },
-  ) => Promise<void>;
+    /** `waitMs`: how long to wait for the answer (a rescue waits longer). */
+    options?: { readonly rescue?: boolean; readonly waitMs?: number },
+  ) => Promise<boolean>;
   /** 1519 `actions`: one named action; `apps` also starts the helper telling the open apps. */
   readonly action: (action: ScreenShareAction) => void;
   /** The helper said it runs actions (its ready line); an older one does not. */
   readonly actions?: boolean;
-  /** Ends the helper. It lets go of anything still held as it exits. */
-  readonly stop: () => void;
+  /** 1519: the helper said it posts `text` events (its ready line); an older one does not. */
+  readonly text?: boolean;
+  /**
+   * 1519 security review: the helper acknowledges each line (`handled`), and this link itself has a
+   * fresh helper let go of everything an abnormal exit could have left pressed. The session then
+   * starts no rescue of its own.
+   */
+  readonly rescues?: boolean;
+  /**
+   * Ends the helper. Its input is cut off at once, out of band from the lines still queued for it
+   * (SIGTERM sets its stop flag off its input queue), and it lets go of anything still held as it
+   * exits. Resolves only once it really exited and any rescue after an abnormal exit finished;
+   * never on a timer, so a caller that must not hang bounds the wait itself.
+   */
+  readonly stop: () => Promise<void>;
 }
 
 export type ScreenControlStart =
   | { readonly kind: "ok"; readonly link: ScreenControlLink }
   /** The helper runs but macOS has not given the app Accessibility. */
-  | { readonly kind: "no_permission" }
-  | { readonly kind: "unavailable" };
+  | { readonly kind: "no_permission"; readonly exited?: Promise<void> }
+  /**
+   * `exited`, on a failure after the process was spawned (1519 security review round 3): settles
+   * once that process really exited. Until then it is waited on like any other helper's exit.
+   */
+  | { readonly kind: "unavailable"; readonly exited?: Promise<void> };
 
 /** What a helper line says, or null when it says nothing the app reads. */
 export const parseHelperLine = (
@@ -331,11 +512,22 @@ export const parseHelperLine = (
       readonly trusted: boolean;
       readonly gate?: number;
       readonly actions?: true;
+      readonly text?: true;
+      /** The helper acknowledges numbered lines (`handled`). */
+      readonly ack?: true;
     }
   | { readonly t: "gate"; readonly blocked: string | null }
+  | { readonly t: "handled"; readonly through: number }
   | { readonly t: "released" }
   | { readonly t: "apps"; readonly apps: Array<ScreenShareApp> }
   | { readonly t: "action_done"; readonly result: ScreenShareActionResult }
+  | { readonly t: "input_source"; readonly source: ScreenShareInputSource }
+  | {
+      readonly t: "input_done";
+      readonly id: number;
+      readonly ok: boolean;
+      readonly posted?: number;
+    }
   | null => {
   let value: unknown;
   try {
@@ -353,8 +545,12 @@ export const parseHelperLine = (
         ? { gate: message.gate }
         : {}),
       ...(message.actions === true ? { actions: true as const } : {}),
+      ...(message.text === true ? { text: true as const } : {}),
+      ...(message.ack === true ? { ack: true as const } : {}),
     };
   if (message.t === "released") return { t: "released" };
+  if (message.t === "handled" && Number.isSafeInteger(message.a) && (message.a as number) > 0)
+    return { t: "handled", through: message.a as number };
   if (message.t === "apps") {
     const apps = parseHelperApps(message.apps);
     return apps === null ? null : { t: "apps", apps };
@@ -363,6 +559,23 @@ export const parseHelperLine = (
     const result = parseHelperActionDone(message);
     return result === null ? null : { t: "action_done", result };
   }
+  if (message.t === "input_source") {
+    const source = parseHelperInputSource(message);
+    return source === null ? null : { t: "input_source", source };
+  }
+  if (
+    message.t === "input_done" &&
+    Number.isSafeInteger(message.k) &&
+    typeof message.ok === "boolean"
+  )
+    return {
+      t: "input_done",
+      id: message.k as number,
+      ok: message.ok,
+      ...(Number.isSafeInteger(message.posted) && (message.posted as number) >= 0
+        ? { posted: message.posted as number }
+        : {}),
+    };
   if (message.t === "gate" && (message.blocked === null || typeof message.blocked === "string"))
     return { t: "gate", blocked: message.blocked };
   return null;

@@ -12,6 +12,8 @@ import { afterEach, beforeEach, expect, vi } from "vite-plus/test";
 import type { EnvironmentThreadShell } from "@specweave-studio/client-runtime/state/shell";
 vi.mock("../../state/queries", () => ({
   useTurnItemDetail: () => ({ data: undefined, isPending: false, error: null }),
+  // The threads pane's find asks for message matches; these tests list titles only.
+  useThreadSearch: () => ({ matches: [], query: "", isPending: false }),
 }));
 
 // Keep exported fixture mock signatures portable in composite TypeScript declarations.
@@ -27,6 +29,14 @@ const state = vi.hoisted(() => ({
   refresh: vi.fn<FixtureProcedure>(),
   settle: vi.fn<FixtureProcedure>(),
   navigate: vi.fn<FixtureProcedure>(),
+  /** The page runs inside a real router, so its URL moves and `navigate` is not used. */
+  realRouter: false,
+  /** What the Library read returns. */
+  library: null as Record<string, unknown> | null,
+  libraryPending: false,
+  libraryListeners: new Set<() => void>(),
+  /** SpecWeave is set up, so the project has a board. */
+  specweave: undefined as Record<string, unknown> | undefined,
   /** The thread the stand-in chat's "Open related thread" button opens. */
   relatedThreadId: "worker",
   /** The routing value the stand-in chat last saw. */
@@ -76,6 +86,7 @@ const state = vi.hoisted(() => ({
   runtimeRequests: [] as unknown[],
   detailStatus: "live",
   shellRefresh: vi.fn<FixtureProcedure>(),
+  detailReload: vi.fn<FixtureProcedure>(),
   coordinatorId: "coord" as string | null,
   coordinatorModel: { instanceId: "claude-native", model: "coordinator-model" } as {
     instanceId: string;
@@ -298,6 +309,14 @@ function serverConfigsByHost() {
   return keptServerConfigs.configs;
 }
 const noUnreachableEnvironments = vi.hoisted(() => new Set<string>());
+vi.mock("../../studio/unreachableHosts", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../studio/unreachableHosts")>();
+  return {
+    ...actual,
+    useUnreachableHosts: () => new Set([...noUnreachableEnvironments, ...state.offlineHosts]),
+    useHostOffline: (environmentId: string) => state.offlineHosts.includes(environmentId),
+  };
+});
 // Retired machine records come from Connect and the fleet; none in these fixtures.
 vi.mock("../settings/useReplacedMachineRecords", () => ({
   useRetiredMachineRecords: () => new Map(),
@@ -331,8 +350,9 @@ vi.mock("../../state/environments", () => ({
     ],
   }),
   usePrimaryEnvironmentId: () => (state.primaryRegistered ? "primary" : null),
-  useUnreachableEnvironmentIds: () => noUnreachableEnvironments,
-  // This window is not signed in to SpecWithCode Connect in these tests.
+  useUnreachableEnvironmentIds: () =>
+    new Set([...noUnreachableEnvironments, ...state.offlineHosts]),
+  // This window is not signed in to Persi Connect in these tests.
   useRelayEnvironmentDiscovery: () => noRelayDiscovery,
   useEnvironment: (environmentId: string) => ({
     label: environmentId === "host" || environmentId === undefined ? "Test host" : environmentId,
@@ -456,9 +476,21 @@ vi.mock("../../state/session", async (importOriginal) => ({
 }));
 vi.mock("../../state/query", () => ({
   useEnvironmentQuery: (query: { starters?: true; reports?: true; library?: true } | null) => {
+    useSyncExternalStore(
+      (listener) => {
+        state.libraryListeners.add(listener);
+        return () => state.libraryListeners.delete(listener);
+      },
+      () => state.libraryPending,
+    );
     // The artifacts shelf's Library read: an empty project here.
     if (query === null || query.library)
-      return { data: null, isPending: false, error: null, refresh: vi.fn<FixtureProcedure>() };
+      return {
+        data: query === null ? null : state.library,
+        isPending: query !== null && state.libraryPending,
+        error: null,
+        refresh: vi.fn<FixtureProcedure>(),
+      };
     if (query.reports) {
       return { data: state.threadReports, isPending: false, error: null, refresh: state.refresh };
     }
@@ -490,6 +522,7 @@ const projectRead = vi.hoisted(() => () => ({
           ...(state.projectKind ? { kind: state.projectKind } : {}),
         },
         memory: { files: [], totalBytes: 0 },
+        ...(state.specweave ? { specweave: state.specweave } : {}),
       },
   isPending: state.projectReadPending,
   refresh: state.refresh,
@@ -513,6 +546,7 @@ vi.mock("../../state/use-atom-query-runner", () => ({
 }));
 vi.mock("../../state/threads", () => ({
   threadEnvironment: { loadEarlierHistory: {}, updateMetadata: {}, startTurn: {} },
+  useReloadEnvironmentThread: () => state.detailReload,
 }));
 /** The failure unsettleThread answers with, in the shape this file's squash mock reads. */
 function settlementUnsupportedFailure() {
@@ -543,6 +577,7 @@ vi.mock("../../studio/projectWorkspace", () => ({
     threadReports: () => ({ reports: true }),
     threadReportSave: {},
     threadIncrementProgress: () => null,
+    threadSkillUses: () => null,
     library: () => ({ library: true }),
     coordinatorMessages: () => null,
   },
@@ -552,7 +587,11 @@ vi.mock("@specweave-studio/client-runtime/state/runtime", async (importOriginal)
   squashAtomCommandFailure: (r: { error: Error }) => r.error,
 }));
 vi.mock("../../hooks/useThreadActionMenu", () => ({
-  useThreadActionMenu: () => ({ openMenu: state.openMenu }),
+  useThreadActionMenu: () => ({
+    openMenu: state.openMenu,
+    openMenuFor: () => false,
+    canUnpin: () => true,
+  }),
 }));
 vi.mock("../../browser/useOpenLink", () => ({ useOpenLink: () => state.openLink }));
 vi.mock("../../env", () => ({ isElectron: false }));
@@ -662,13 +701,23 @@ vi.mock("./shell/ModelBadge", () => ({
   useProviderEntries: () => new Map(),
   useProviderEntriesByEnvironment: () => new Map([["host", new Map()]]),
 }));
-vi.mock("@tanstack/react-router", () => ({
-  useNavigate: () => state.navigate,
-  // No `?pane=` deep link in these tests.
-  useSearch: () => null,
-  useRouter: () => ({ navigate: state.navigate }),
-  Link: ({ children, ...p }: React.PropsWithChildren) => <a {...p}>{children}</a>,
-}));
+vi.mock("@tanstack/react-router", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@tanstack/react-router")>();
+  const real = <T extends FixtureProcedure>(hook: T, fixture: FixtureProcedure) =>
+    ((...args: unknown[]) => (state.realRouter ? hook(...args) : fixture(...args))) as T;
+  return {
+    ...actual,
+    useNavigate: real(actual.useNavigate, () => state.navigate),
+    // No `?pane=` deep link in these tests.
+    useSearch: real(actual.useSearch as FixtureProcedure, () => null),
+    useLocation: real(
+      actual.useLocation as FixtureProcedure,
+      ({ select }: { select: (location: object) => unknown }) => select({ search: {} }),
+    ),
+    useRouter: real(actual.useRouter as FixtureProcedure, () => ({ navigate: state.navigate })),
+    Link: ({ children, ...p }: React.PropsWithChildren) => <a {...p}>{children}</a>,
+  };
+});
 vi.mock("../WorkspacePageHeader", () => ({
   WorkspacePageHeader: ({ children }: React.PropsWithChildren) => <header>{children}</header>,
 }));
@@ -941,6 +990,7 @@ beforeEach(() => {
   state.runtimeRequests = [];
   state.detailStatus = "live";
   state.shellRefresh.mockReset();
+  state.detailReload.mockReset();
   state.send.mockReset();
   state.navigate.mockReset();
   state.relatedThreadId = "worker";
@@ -948,6 +998,10 @@ beforeEach(() => {
   state.settle.mockReset();
   state.refresh.mockReset();
   localStorage.clear();
+  state.realRouter = false;
+  state.library = null;
+  state.libraryPending = false;
+  state.specweave = undefined;
   state.coordinatorId = "coord";
   state.coordinatorModel = { instanceId: "claude-native", model: "coordinator-model" };
   state.realCoordinatorModelPicker = false;

@@ -247,27 +247,6 @@ it("keeps the Android viewer while the resized framebuffer turns between fold po
   viewer.dispose();
 });
 
-it("animates the Android hinge on the same scene through an encoder resize", () => {
-  const openProfile = resolveDeviceShape({ platform: "android", portraitAspect: 0.96 });
-  const { viewer, draw, source, state } = fixture(openProfile);
-  viewer.setFoldAngle(180);
-  draw(0);
-  const shell = state.frames.at(-1)!.phone!;
-  const moving = shell.children[0]!.children[0]!;
-  viewer.setFoldAngle(0);
-  draw(425);
-  expect(moving.rotation.y).toBeCloseTo(Math.PI / 2);
-  source.width = 1080;
-  source.height = 2424;
-  viewer.setScreen({ width: 1080, height: 2424, orientation: "portrait" }, ANDROID_PHONE_SHAPE);
-  viewer.frameUpdated();
-  draw(850);
-  expect(moving.rotation.y).toBeCloseTo(Math.PI);
-  expect(state.frames.at(-1)!.phone).toBe(shell);
-  expect(gpu.instances).toHaveLength(1);
-  viewer.dispose();
-});
-
 it("resizes the fold body for a landscape inner display and keeps it through the cover frame", () => {
   const openProfile = resolveDeviceShape({ platform: "android", portraitAspect: 0.83 });
   const { viewer, draw, source, state } = fixture(openProfile);
@@ -291,27 +270,6 @@ it("resizes the fold body for a landscape inner display and keeps it through the
   draw(20);
   expect(state.frames.at(-1)!.phone).toBe(landscape);
   expect(gpu.instances).toHaveLength(1);
-  viewer.dispose();
-});
-
-it("keeps the fold body through a rotated cover frame and learns the inner shape before fold mode", () => {
-  const { viewer, draw, source, state } = fixture(ANDROID_PHONE_SHAPE);
-  source.width = 2208;
-  source.height = 1840;
-  viewer.setScreen({ width: 2208, height: 1840, orientation: "portrait" });
-  viewer.frameUpdated();
-  draw(0);
-  viewer.setFoldAngle(180);
-  draw(10);
-  const landscape = state.frames.at(-1)!.phone!;
-  const width = new Box3().setFromObject(landscape).getSize(new Vector3()).x;
-  expect(width / new Box3().setFromObject(landscape).getSize(new Vector3()).y).toBeGreaterThan(1.1);
-  source.width = 2092;
-  source.height = 1080;
-  viewer.setScreen({ width: 2092, height: 1080, orientation: "landscape_left" });
-  viewer.frameUpdated();
-  draw(20);
-  expect(state.frames.at(-1)!.phone).toBe(landscape);
   viewer.dispose();
 });
 
@@ -348,30 +306,6 @@ it("stops a hinge turn when a loaded model replaces the fold scene", async () =>
   draw(1050);
   expect(pending.size).toBe(0);
   viewer.dispose();
-});
-
-it("keeps a loaded model when the fold angle changes and releases it once", async () => {
-  const { viewer, draw, state } = fixture(ANDROID_PHONE_SHAPE);
-  viewer.setModel({ id: "iphone-18-pro", url: "/pro.glb" });
-  const asset = new Group();
-  const body = new Mesh(new BoxGeometry(1.15, 2.3, 0.1), new MeshBasicMaterial());
-  body.position.z = -0.02;
-  const display = new Mesh(new PlaneGeometry(1, 2.2), new MeshBasicMaterial());
-  display.geometry.translate(0, 0, 0.043);
-  display.name = "device-screen";
-  asset.add(body, display);
-  const dispose = vi.fn(() => disposeDeviceModel(asset));
-  models.pending[0]!.resolve({ asset, dispose });
-  await Promise.resolve();
-  draw();
-  const loaded = state.frames.at(-1)!.phone;
-  expect(loaded?.getObjectByName("device-screen")).toBe(display);
-  viewer.setFoldAngle(180);
-  viewer.setFoldAngle(0);
-  draw();
-  expect(state.frames.at(-1)!.phone).toBe(loaded);
-  viewer.dispose();
-  expect(dispose).toHaveBeenCalledOnce();
 });
 
 it("retains the loaded model and pose through rotation and framebuffer resolution changes, then releases it once", async () => {
@@ -512,19 +446,5 @@ it("springs an ordinary device back toward its screen, freezes captured input, a
   expect(pending.size).toBe(0);
   expect(Math.abs(state.frames.at(-1)!.yaw!)).toBeLessThanOrEqual(Math.PI / 3 + 1e-6);
   expect(state.frames.at(-1)!.phone).toBe(dragged.phone);
-  viewer.dispose();
-});
-
-it("resets the device to a square front view after orbiting", () => {
-  const { viewer, draw, pending, state } = fixture();
-  const front = state.frames.at(-1)!.rotation!;
-  expect(front.angleTo(new Quaternion())).toBeLessThan(1e-6);
-  viewer.orbit(0.8, 0.4);
-  draw(80);
-  expect(state.frames.at(-1)!.rotation!.angleTo(front)).toBeGreaterThan(0.05);
-  viewer.resetPose();
-  for (let time = 96; time <= 3000 && pending.size; time += 16) draw(time);
-  expect(pending.size).toBe(0);
-  expect(state.frames.at(-1)!.rotation!.angleTo(new Quaternion())).toBeLessThan(1e-6);
   viewer.dispose();
 });

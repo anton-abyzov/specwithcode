@@ -8,11 +8,7 @@ import * as Stream from "effect/Stream";
 
 import * as ServerSettings from "../serverSettings.ts";
 import { runsOnGlibc } from "./machineTools.ts";
-import {
-  nodeTerminalPathFs,
-  syncTerminalCommandLinks,
-  syncTerminalPath,
-} from "./terminalPath.ts";
+import { nodeTerminalPathFs, syncTerminalCommandLinks, syncTerminalPath } from "./terminalPath.ts";
 
 /** The person's login shell from the account database, else $SHELL. */
 function loginShell(): string | undefined {

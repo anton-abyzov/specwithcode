@@ -1,0 +1,101 @@
+import { describe, expect, it } from "vite-plus/test";
+
+import { checkServerLifecycle } from "./lifecycleCheck.ts";
+
+const line = (record: Record<string, unknown>) => JSON.stringify(record);
+const options = { timeZone: "America/New_York" };
+
+describe("doctor: server process", () => {
+  it("is fine with no record", () => {
+    expect(checkServerLifecycle("")).toEqual({
+      level: "ok",
+      title: "Server process: no fatal errors, stalls or forced exits",
+      details: [],
+    });
+  });
+
+  it("fails on a fatal error whose exit had to be forced, naming the error", () => {
+    const text = [
+      line({
+        time: "2026-12-05T20:37:29.820Z",
+        pid: 82293,
+        kind: "fatal",
+        role: "server",
+        errorName: "Error",
+        message: "read ECONNRESET",
+        stack:
+          "Error: read ECONNRESET\n    at Pipe.onStreamRead (node:internal/stream_base_commons:216:20)",
+      }),
+      line({ time: "2026-12-05T20:37:29.821Z", pid: 82293, kind: "exit-unexpected", code: 1 }),
+      line({ time: "2026-12-05T20:37:35Z", pid: 82293, kind: "forced-exit", reason: "exit" }),
+    ].join("\n");
+
+    const check = checkServerLifecycle(text, options);
+
+    expect(check.level).toBe("fail");
+    // The fatal error and the exit it caused are one crash.
+    expect(check.title).toBe("Server process: 1 fatal error, 1 forced exit");
+    expect(check.details).toEqual([
+      "Dec 5, 3:37:29 PM (pid 82293): ended by Error: read ECONNRESET (at Pipe.onStreamRead (node:internal/stream_base_commons:216:20))",
+      "Dec 5, 3:37:29 PM (pid 82293): exited with code 1 without being asked to stop",
+      "Dec 5, 3:37:35 PM (pid 82293): began to exit, did not finish, and was ended from outside",
+    ]);
+  });
+
+  it("fails on a stall, whether it ended or ended the server", () => {
+    const stall = line({
+      time: "2026-12-05T20:00:10Z",
+      pid: 7,
+      kind: "stall",
+      stalledMs: 10_020,
+      sample: "/home/logs/stalls/stall-7.sample.txt",
+    });
+    const recovered = line({
+      time: "2026-12-05T20:00:14Z",
+      pid: 7,
+      kind: "stall-recovered",
+      stalledMs: 14_200,
+    });
+    const exit = line({
+      time: "2026-12-05T20:01:00Z",
+      pid: 7,
+      kind: "stall-exit",
+      stalledMs: 60_050,
+    });
+
+    const ended = checkServerLifecycle([stall, recovered].join("\n"), options);
+    expect(ended.level).toBe("fail");
+    expect(ended.title).toBe("Server process: 1 stall");
+    expect(ended.details).toEqual([
+      "Dec 5, 3:00:10 PM (pid 7): event loop stalled for 10 s and counting; process sample: stalls/stall-7.sample.txt in the logs folder",
+      "Dec 5, 3:00:14 PM (pid 7): the stall ended after 14 s",
+    ]);
+
+    const killed = checkServerLifecycle([stall, exit].join("\n"), options);
+    expect(killed.level).toBe("fail");
+    expect(killed.title).toBe("Server process: 1 exit after a stall, 1 stall");
+    expect(killed.details.at(-1)).toBe(
+      "Dec 5, 3:01:00 PM (pid 7): event loop stalled for 60 s; the server ended itself so it could be restarted",
+    );
+  });
+
+  it("looks only at the window and never at one-shot commands", () => {
+    const text = [
+      line({ time: "2026-12-05T10:00:00Z", pid: 1, kind: "forced-exit", reason: "stop" }),
+      line({
+        time: "2026-12-05T20:30:00Z",
+        pid: 2,
+        kind: "fatal",
+        role: "cli",
+        message: "bad flag",
+      }),
+    ].join("\n");
+
+    expect(checkServerLifecycle(text, { sinceMs: Date.parse("2026-12-05T20:00:00Z") }).level).toBe(
+      "ok",
+    );
+    expect(checkServerLifecycle(text, options).details).toEqual([
+      "Dec 5, 5:00:00 AM (pid 1): did not finish stopping and was ended from outside",
+    ]);
+  });
+});

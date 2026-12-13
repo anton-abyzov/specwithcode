@@ -1449,7 +1449,7 @@ export const start = Effect.gen(function* () {
   const outbox = yield* CoordinatorMessageOutbox;
   const sync = yield* LinkedPeerSync;
   const state = yield* LinkedPeerSyncState;
-  // The one Percy links itself on the same tick (1448 T-14), before its pairs sync.
+  // The one Persi links itself on the same tick (1448 T-14), before its pairs sync.
   const percy = yield* PersonalShareReconciler;
   const loop = Effect.gen(function* () {
     let seen = yield* sync.signature;
@@ -1459,10 +1459,12 @@ export const start = Effect.gen(function* () {
       if (!quick) yield* percy.tick;
       // A quick retry runs only the pairs waiting for one, not every pair again.
       yield* quick ? sync.urgentTick : sync.tick;
+      // Not awaited: a machine slow to take its messages never holds up the next sync.
       yield* outbox.flush.pipe(
         Effect.catchCause((cause) =>
           Effect.logWarning("Could not retry coordinator messages after linked sync.", { cause }),
         ),
+        Effect.forkChild,
       );
       seen = yield* sync.signature;
       const linkChanged = Effect.gen(function* () {

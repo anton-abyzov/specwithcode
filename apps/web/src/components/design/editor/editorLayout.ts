@@ -2,9 +2,11 @@
 export const MIN_CANVAS_WIDTH = 480;
 /**
  * Arrangements that leave the canvas this much room are preferred: zoom to
- * fit (48 px padding a side) shows a 1920 px slide at 25% or more.
+ * fit (48 px padding a side) shows a 1920 px slide at 25% or more. It is the
+ * exact width for 25%, so a 1600 px window keeps the full slide rail beside
+ * the default 272 px app sidebar.
  */
-export const COMFORTABLE_CANVAS_WIDTH = 584;
+export const COMFORTABLE_CANVAS_WIDTH = 576;
 export const MIN_CHAT_WIDTH = 280;
 export const RAIL_WIDTH = 208;
 export const COMPACT_RAIL_WIDTH = 72;

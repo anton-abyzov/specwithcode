@@ -1,5 +1,5 @@
 /**
- * Machines of this SpecWithCode Connect account that let this machine run
+ * Machines of this Persi Connect account that let this machine run
  * work on them and so joined its server's fleet, but have no Tailscale
  * address. Fleet pairing needs a tailnet address and the linked-project rule
  * needs a shared project, so without this a machine reachable over Connect
@@ -33,7 +33,7 @@ export function grantedAccountMachinesToConnect(input: {
   readonly currentEnvironmentId: string | null;
   /** Every machine this app saved, connected or not. */
   readonly savedEnvironmentIds: ReadonlySet<string>;
-  /** This account's machines, from the SpecWithCode Connect list. */
+  /** This account's machines, from the Persi Connect list. */
   readonly discovered: ReadonlyMap<string, { readonly environment: RelayClientEnvironmentRecord }>;
   /** Left out: removed here, Connect route declined, in flight or out of attempts. */
   readonly skip?: ReadonlySet<string>;
@@ -115,10 +115,10 @@ export type AccountAutoConnectState =
 
 export const AUTO_CONNECT_OFF_REASON = "Connect automatically is off.";
 export const REMOVED_HERE_REASON = "Removed from this app.";
-export const CONNECT_UNREACHABLE_REASON = "SpecWithCode Connect cannot be reached right now.";
-export const CONNECT_NO_ANSWER_REASON = "SpecWithCode Connect did not answer for it.";
-export const CONNECT_FAILED_REASON = "Could not connect over SpecWithCode Connect.";
-export const CONNECT_NOT_ADDED_REASON = "SpecWithCode Connect took it, but it was not added here.";
+export const CONNECT_UNREACHABLE_REASON = "Persi Connect cannot be reached right now.";
+export const CONNECT_NO_ANSWER_REASON = "Persi Connect did not answer for it.";
+export const CONNECT_FAILED_REASON = "Could not connect over Persi Connect.";
+export const CONNECT_NOT_ADDED_REASON = "Persi Connect took it, but it was not added here.";
 
 const addsInFlight = new Set<string>();
 const addListeners = new Set<() => void>();
@@ -191,7 +191,7 @@ const connectRequestListeners = new Set<(environmentIds: ReadonlyArray<string>) 
 
 /**
  * Connect by hand for account machines that allowed this one: saves them over
- * SpecWithCode Connect now, also while Connect automatically is off, and
+ * Persi Connect now, also while Connect automatically is off, and
  * lifts an earlier removal here. Reads no list again, so other machine lists
  * stay put.
  */

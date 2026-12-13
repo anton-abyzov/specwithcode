@@ -69,10 +69,10 @@ export function formatServiceStatus(
   cliVersion: string,
 ): string {
   if (!status.supported) {
-    return "SpecWithCode service\n  Status: unavailable on this machine\n  Supported on: Linux with systemd, macOS with launchd, Windows with Task Scheduler";
+    return "Persi service\n  Status: unavailable on this machine\n  Supported on: Linux with systemd, macOS with launchd, Windows with Task Scheduler";
   }
   if (!status.installed) {
-    return "SpecWithCode service\n  Status: not installed\n  Next: Run `specweave-studio service install`.";
+    return "Persi service\n  Status: not installed\n  Next: Run `specweave-studio service install`.";
   }
   const installedVersion = status.installedVersion ?? cliVersion;
   const problems = (status.problems ?? []).map(
@@ -84,7 +84,7 @@ export function formatServiceStatus(
     compareExactServiceVersions(status.installedVersion, cliVersion) > 0
   ) {
     return [
-      "SpecWithCode service",
+      "Persi service",
       `  Status: installed · specweave-studio@${installedVersion} (newer than this specweave-studio@${cliVersion} CLI)`,
       `  Unit: ${status.unitPath}`,
       `  Logs: ${status.logPath}`,
@@ -93,7 +93,7 @@ export function formatServiceStatus(
     ].join("\n");
   }
   return [
-    "SpecWithCode service",
+    "Persi service",
     `  Status: ${status.current ? `installed · specweave-studio@${installedVersion}` : "needs an update or repair"}`,
     `  Unit: ${status.unitPath}`,
     `  Logs: ${status.logPath}`,
@@ -120,7 +120,7 @@ const serviceReconcileFlags = {
 };
 
 const serviceInstallCommand = Command.make("install", serviceReconcileFlags).pipe(
-  Command.withDescription("Install SpecWithCode as a background service for this user."),
+  Command.withDescription("Install Persi as a background service for this user."),
   Command.withHandler((flags) =>
     runServiceCommand(
       flags,
@@ -128,12 +128,12 @@ const serviceInstallCommand = Command.make("install", serviceReconcileFlags).pip
         const result = yield* reconcileService({ allowDowngrade: flags.allowDowngrade });
         if (!result.changed) {
           yield* Console.log(
-            `SpecWithCode service is already installed with specweave-studio@${packageJson.version}.`,
+            `Persi service is already installed with specweave-studio@${packageJson.version}.`,
           );
           return;
         }
         yield* Console.log(
-          `${result.previouslyInstalled ? "Updated" : "Installed"} SpecWithCode service with specweave-studio@${packageJson.version}.\nLogs: ${result.plan.logPath}`,
+          `${result.previouslyInstalled ? "Updated" : "Installed"} Persi service with specweave-studio@${packageJson.version}.\nLogs: ${result.plan.logPath}`,
         );
       }),
     ),
@@ -155,12 +155,12 @@ const serviceUpdateCommand = Command.make("update", serviceReconcileFlags).pipe(
         const result = yield* reconcileService({ allowDowngrade: flags.allowDowngrade });
         if (!result.changed) {
           yield* Console.log(
-            `SpecWithCode service is already using specweave-studio@${packageJson.version}.`,
+            `Persi service is already using specweave-studio@${packageJson.version}.`,
           );
           return;
         }
         yield* Console.log(
-          `${result.previouslyInstalled ? "Updated" : "Installed"} SpecWithCode service with specweave-studio@${packageJson.version}.\nLogs: ${result.plan.logPath}`,
+          `${result.previouslyInstalled ? "Updated" : "Installed"} Persi service with specweave-studio@${packageJson.version}.\nLogs: ${result.plan.logPath}`,
         );
       }),
     ),
@@ -180,8 +180,8 @@ const serviceRestartCommand = Command.make("restart", projectLocationFlags).pipe
         const restarted = yield* service.restart;
         yield* Console.log(
           restarted
-            ? `Restarted the SpecWithCode service${status.installedVersion === undefined ? "" : ` on specweave-studio@${status.installedVersion}`}.`
-            : "SpecWithCode service is not installed.",
+            ? `Restarted the Persi service${status.installedVersion === undefined ? "" : ` on specweave-studio@${status.installedVersion}`}.`
+            : "Persi service is not installed.",
         );
       }),
     ),
@@ -189,7 +189,7 @@ const serviceRestartCommand = Command.make("restart", projectLocationFlags).pipe
 );
 
 const serviceUninstallCommand = Command.make("uninstall", projectLocationFlags).pipe(
-  Command.withDescription("Stop and remove the SpecWithCode background service."),
+  Command.withDescription("Stop and remove the Persi background service."),
   Command.withHandler((flags) =>
     runServiceCommand(
       flags,
@@ -197,7 +197,7 @@ const serviceUninstallCommand = Command.make("uninstall", projectLocationFlags).
         const service = yield* BootService.BootService;
         const removed = yield* service.uninstall;
         yield* Console.log(
-          removed ? "Removed the SpecWithCode service." : "SpecWithCode service is not installed.",
+          removed ? "Removed the Persi service." : "Persi service is not installed.",
         );
       }),
     ),
@@ -205,7 +205,7 @@ const serviceUninstallCommand = Command.make("uninstall", projectLocationFlags).
 );
 
 const serviceStatusCommand = Command.make("status", projectLocationFlags).pipe(
-  Command.withDescription("Show whether the SpecWithCode background service is installed."),
+  Command.withDescription("Show whether the Persi background service is installed."),
   Command.withHandler((flags) =>
     runServiceCommand(
       flags,
@@ -225,7 +225,7 @@ export const offerServiceDuringOnboarding = Effect.gen(function* () {
     return false;
   }
   if (installed && current) {
-    yield* Console.log("SpecWithCode is already set up to run in the background on this machine.");
+    yield* Console.log("Persi is already set up to run in the background on this machine.");
     return true;
   }
   for (const problem of status.problems ?? []) {
@@ -249,15 +249,15 @@ export const offerServiceDuringOnboarding = Effect.gen(function* () {
   const wanted = yield* Prompt.run(
     Prompt.Confirm({
       message: installed
-        ? "The installed SpecWithCode service needs an update or repair. Update it now?"
+        ? "The installed Persi service needs an update or repair. Update it now?"
         : platform === "darwin"
-          ? "Run SpecWithCode in the background whenever you log in to this Mac? " +
-            "It stays reachable through SpecWithCode Connect while you are logged in."
+          ? "Run Persi in the background whenever you log in to this Mac? " +
+            "It stays reachable through Persi Connect while you are logged in."
           : platform === "win32"
-            ? "Run SpecWithCode in the background whenever you sign in to Windows? " +
-              "It stays reachable through SpecWithCode Connect while you are signed in."
-            : "Run SpecWithCode in the background whenever this machine boots? " +
-              "It stays reachable through SpecWithCode Connect even after you log out.",
+            ? "Run Persi in the background whenever you sign in to Windows? " +
+              "It stays reachable through Persi Connect while you are signed in."
+            : "Run Persi in the background whenever this machine boots? " +
+              "It stays reachable through Persi Connect even after you log out.",
       initial: true,
     }),
   );
@@ -295,7 +295,7 @@ export const recoverServiceOnboardingOffer = <R>(
   );
 
 export const serviceCommand = Command.make("service").pipe(
-  Command.withDescription("Manage the SpecWithCode background service."),
+  Command.withDescription("Manage the Persi background service."),
   Command.withSubcommands([
     serviceInstallCommand,
     serviceRestartCommand,

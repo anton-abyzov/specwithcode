@@ -132,7 +132,7 @@ export const isConnectionRefused = (cause: unknown): boolean => {
 
 /**
  * True when the operating system refused to let this process connect at all.
- * SpecWithCode listens on this machine, so that is a sandbox around the agent
+ * Persi listens on this machine, so that is a sandbox around the agent
  * that ran the command, not the app: nothing the app restarts changes it.
  */
 export const isConnectionBlocked = (cause: unknown): boolean => {
@@ -173,7 +173,7 @@ function rootMessage(cause: unknown): string | undefined {
 export function acpMcpCallFailureLine(cause: unknown, endpoint: string): string {
   if (isConnectionBlocked(cause)) {
     const host = URL.canParse(endpoint) ? new URL(endpoint).host : "its local address";
-    return `SpecWithCode tools are unreachable from this command: the agent's sandbox blocked the connection to SpecWithCode on this machine (${host}). Restarting the session or the app does not change that. Run the same command outside the sandbox if you are allowed to. If that is denied too, stop retrying and tell the user: the thread's access mode decides it (Full access, or Supervised to be asked), and a thread already on Full access that still gets this is likely a SpecWithCode fault to report, not something a restart fixes.`;
+    return `Persi tools are unreachable from this command: the agent's sandbox blocked the connection to Persi on this machine (${host}). Restarting the session or the app does not change that. Run the same command outside the sandbox if you are allowed to. If that is denied too, stop retrying and tell the user: the thread's access mode decides it (Full access, or Supervised to be asked), and a thread already on Full access that still gets this is likely a Persi fault to report, not something a restart fixes.`;
   }
   const top = oneLine(cause instanceof Error ? cause.message : String(cause));
   const root = oneLine(rootMessage(cause) ?? "");
@@ -184,8 +184,8 @@ export function acpMcpCallFailureLine(cause: unknown, endpoint: string): string 
 const httpStatusError = (status: number): AcpMcpBridgeError =>
   new AcpMcpBridgeError(
     status === 401
-      ? "SpecWithCode MCP endpoint responded with HTTP 401: this agent's SpecWithCode credential is no longer valid. Send another message in the thread to reconnect."
-      : `SpecWithCode MCP endpoint responded with HTTP ${status}.`,
+      ? "Persi MCP endpoint responded with HTTP 401: this agent's Persi credential is no longer valid. Send another message in the thread to reconnect."
+      : `Persi MCP endpoint responded with HTTP ${status}.`,
   );
 
 export interface AcpMcpStdioBridgeOptions {
@@ -395,7 +395,7 @@ function callAcpMcpToolWith(
     const initializeResponse = initialized.find((entry) => asEnvelope(entry)?.id === initializeId);
     if (initializeResponse === undefined || asEnvelope(initializeResponse)?.error !== undefined) {
       return yield* Effect.fail(
-        fatal(new AcpMcpBridgeError("SpecWithCode MCP endpoint rejected initialization.")),
+        fatal(new AcpMcpBridgeError("Persi MCP endpoint rejected initialization.")),
       );
     }
     yield* send({ jsonrpc: "2.0", method: "notifications/initialized" });
@@ -413,7 +413,7 @@ function callAcpMcpToolWith(
       return yield* Effect.fail(
         fatal(
           new AcpMcpBridgeError(
-            `SpecWithCode MCP tool call failed${envelope?.error === undefined ? "." : `: ${JSON.stringify(envelope.error)}`}`,
+            `Persi MCP tool call failed${envelope?.error === undefined ? "." : `: ${JSON.stringify(envelope.error)}`}`,
           ),
         ),
       );
@@ -629,7 +629,7 @@ export function runAcpMcpStdioBridge(options: AcpMcpStdioBridgeOptions): Effect.
           const error = Cause.squash(cause);
           return respondWithError(
             envelope.id,
-            `SpecWithCode MCP bridge request failed: ${error instanceof Error ? error.message : String(error)}`,
+            `Persi MCP bridge request failed: ${error instanceof Error ? error.message : String(error)}`,
           );
         }),
       );

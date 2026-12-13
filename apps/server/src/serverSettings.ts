@@ -73,6 +73,8 @@ import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 import { writeFileStringAtomically } from "./atomicWrite.ts";
+import { makePendingProjectOverrides } from "./serverSettingsPendingOverrides.ts";
+import { migrateThreadModelMode } from "./threadModelModeMigration.ts";
 import { settingsFileEvents } from "./settingsFileWatcher.ts";
 import * as ServerConfig from "./config.ts";
 import { type DeepPartial, deepMerge } from "@specweave-studio/shared/Struct";
@@ -770,6 +772,18 @@ export class ServerSettingsService extends Context.Service<
       patch: ServerSettingsPatch,
     ) => Effect.Effect<ServerSettings, ServerSettingsError>;
 
+    /**
+     * Applies seeded project overrides, such as a new project's defaults.
+     * Returns once they are journaled durably and every read and change event
+     * shows them; the settings file is saved shortly after (see
+     * `serverSettingsPendingOverrides.ts`). Changes the team rules refuse take
+     * `updateSettings`. Absent from test doubles built by hand; callers fall
+     * back to `updateSettings`.
+     */
+    readonly applyProjectOverridesThenPersist?: (
+      changes: NonNullable<ServerSettingsPatch["projectSettingsOverrideChanges"]>,
+    ) => Effect.Effect<void, ServerSettingsError>;
+
     /** Apply a patch and one provider-instance mutation against the same latest settings snapshot. */
     readonly updateProviderInstance: (
       mutation: ProviderInstanceMutation,
@@ -777,7 +791,7 @@ export class ServerSettingsService extends Context.Service<
     ) => Effect.Effect<ServerSettings, ServerSettingsError>;
 
     /**
-     * Stores the owner's "Use my Percy on this machine" switch (1448 D-12).
+     * Stores the owner's "Use my Persi on this machine" switch (1448 D-12).
      * The only write path for it: no settings patch carries the key, so the
      * settings RPC, a peer's settings and every MCP tool leave it alone.
      * Absent from test doubles built by hand; `layerTest` has it.
@@ -899,6 +913,17 @@ const makeTest = (overrides: DeepPartial<ServerSettings> = {}) =>
           (currentSettings) => Effect.succeed(applyServerSettingsPatch(currentSettings, patch)),
           patch,
         ),
+      // The same visible result as the file-backed service, with no file to save.
+      applyProjectOverridesThenPersist: (changes) =>
+        updateTestSettings(
+          (currentSettings) =>
+            Effect.succeed(
+              applyServerSettingsPatch(currentSettings, {
+                projectSettingsOverrideChanges: changes,
+              }),
+            ),
+          {},
+        ).pipe(Effect.asVoid),
       updateProviderInstance: (mutation, patch = {}) =>
         updateTestSettings(
           (currentSettings) =>
@@ -1302,6 +1327,9 @@ const make = Effect.gen(function* () {
   const emitChange = (settings: ServerSettings) =>
     PubSub.publish(changesPubSub, settings).pipe(Effect.asVoid);
 
+  // Journaled seeds not yet in the settings file; the cache below holds both.
+  const pendingOverrides = yield* makePendingProjectOverrides(settingsPath);
+
   const readConfigExists = fs.exists(settingsPath).pipe(
     Effect.mapError(
       (cause) =>
@@ -1349,16 +1377,8 @@ const make = Effect.gen(function* () {
     );
 
   const writeSettingsAtomically = Effect.fnUntraced(
-    function* (settings: ServerSettings) {
-      yield* Ref.set(
-        lastWrittenDiscoverableFlagsRef,
-        Object.fromEntries(
-          DISCOVERABLE_PROVIDER_DRIVERS.map((driver) => [
-            driver,
-            settings.providers[driver].enabled,
-          ]),
-        ),
-      );
+    // `holdsPending`: written from the cached settings, so it saves every pending seed.
+    function* (settings: ServerSettings, holdsPending: boolean) {
       // Every load folds and cleans up an older app's project settings before
       // anything is saved, so a file this server writes is already in the
       // current shape. Marked so: otherwise the next reload would read a new
@@ -1367,13 +1387,26 @@ const make = Effect.gen(function* () {
       const current: ServerSettings = settings.projectSettingsSimplified
         ? settings
         : { ...settings, projectSettingsSimplified: true };
-      const sparseSettingsJson = yield* encodeServerSettingsJson(
-        stripDefaultServerSettings(current, PERSISTED_SERVER_SETTINGS_DEFAULTS) ?? {},
+      const sparse = stripDefaultServerSettings(current, PERSISTED_SERVER_SETTINGS_DEFAULTS) ?? {};
+      // Record only flags the sparse file really carries: a stripped default
+      // false is absent on disk, and an explicit false a user writes there
+      // later must still read as their choice, not as our own write.
+      yield* Ref.set(
+        lastWrittenDiscoverableFlagsRef,
+        Object.fromEntries(
+          DISCOVERABLE_PROVIDER_DRIVERS.flatMap((driver) => {
+            const written = (
+              sparse as { providers?: Record<string, { enabled?: boolean | undefined }> }
+            ).providers?.[driver]?.enabled;
+            return written === undefined ? [] : [[driver, written]];
+          }),
+        ),
       );
+      const sparseSettingsJson = yield* encodeServerSettingsJson(sparse);
 
       return yield* writeFileStringAtomically({
         filePath: settingsPath,
-        contents: `${sparseSettingsJson}\n`,
+        contents: `${pendingOverrides.recordIn(sparseSettingsJson, holdsPending)}\n`,
       }).pipe(
         Effect.provideService(FileSystem.FileSystem, fs),
         Effect.provideService(Path.Path, pathService),
@@ -1611,18 +1644,78 @@ const make = Effect.gen(function* () {
         ? simplifyProjectSettingsOverrides(folded, liveProjectIds)
         : folded;
     // Only rewrite a file that decoded cleanly; an untrusted one stays for the user to repair.
-    const migrated = settingsFileTrusted
+    const tokensMoved = settingsFileTrusted
       ? yield* moveInlineBitbucketTokens(simplified)
       : simplified;
+    const migrated =
+      !settingsFileTrusted || tokensMoved.threadModelModeMigrated
+        ? tokensMoved
+        : migrateThreadModelMode(
+            tokensMoved,
+            (yield* sql<{
+              readonly projectId: string;
+              readonly kind: string | null;
+              readonly defaultModelSelection: string | null;
+            }>`
+              SELECT
+                project_id AS "projectId",
+                json_extract(workspace_settings_json, '$.kind') AS "kind",
+                default_model_selection_json AS "defaultModelSelection"
+              FROM projection_projects
+              WHERE deleted_at IS NULL
+            `.pipe(
+              Effect.mapError(
+                (cause) =>
+                  new ServerSettingsError({
+                    settingsPath,
+                    operation: "read-project-settings",
+                    cause,
+                  }),
+              ),
+            )).map((row) => ({
+              projectId: ProjectId.make(row.projectId),
+              kind: row.kind,
+              defaultModelSelection:
+                row.defaultModelSelection === null
+                  ? null
+                  : Option.getOrNull(decodeModelSelectionJson(row.defaultModelSelection)),
+            })),
+          );
     if (migrated !== loaded) {
-      yield* writeSettingsAtomically(migrated);
+      // Best effort: a file this server cannot write back still loads, and the
+      // next load repeats the idempotent migrations. A file someone edited
+      // since this load started is left alone: writing the migrated snapshot
+      // over it would lose their edit, and the reload it triggers re-migrates.
+      // While provider discovery is still undecided, a write-back whose only
+      // change is the thread-model migration waits: a write now would persist
+      // each candidate's default `enabled: false`, and an off the user writes
+      // during the probes would then read as this server's own flag instead
+      // of their decision. Secret moves and cleanups never wait.
+      const undecided = yield* Ref.get(discoveryCandidatesRef);
+      const migrationCanWrite =
+        tokensMoved !== loaded || undecided === null || undecided.size === 0;
+      const rawNow = yield* readConfigExists.pipe(
+        Effect.flatMap((exists) =>
+          exists ? readRawConfig : Effect.succeed(Option.none<string>()),
+        ),
+        Effect.catch(() => Effect.succeed(Option.none<string>())),
+      );
+      if (migrationCanWrite && Option.getOrUndefined(rawNow) === Option.getOrUndefined(rawConfig)) {
+        yield* writeSettingsAtomically(migrated, false).pipe(
+          Effect.catch((error) =>
+            Effect.logWarning("failed to write migrated settings back to settings.json", {
+              cause: error.cause,
+            }),
+          ),
+        );
+      }
     }
     return migrated;
   });
 
   // A failed read is not kept: the next read retries instead of replaying the failure.
   const settingsCache = yield* Cache.makeWith<typeof cacheKey, ServerSettings, ServerSettingsError>(
-    () => loadSettingsFromDisk,
+    () => loadSettingsFromDisk.pipe(Effect.map(pendingOverrides.overlay)),
     {
       capacity: 1,
       timeToLive: (exit) => (Exit.isSuccess(exit) ? Duration.infinity : Duration.zero),
@@ -2325,7 +2418,7 @@ const make = Effect.gen(function* () {
               yield* dropUnusedTombstone;
               return yield* Effect.failCause(materializedExit.cause);
             }
-            const writeExit = yield* Effect.exit(writeSettingsAtomically(next));
+            const writeExit = yield* Effect.exit(writeSettingsAtomically(next, true));
             if (Exit.isFailure(writeExit)) {
               yield* rollbackSecretChanges;
               yield* dropUnusedTombstone;
@@ -2334,6 +2427,7 @@ const make = Effect.gen(function* () {
             return materializedExit.value;
           }),
         );
+        yield* pendingOverrides.saved;
         yield* Cache.set(settingsCache, cacheKey, next);
         yield* emitChange(next);
         // The instance outlived its tombstone: keep its sign-in, drop the tombstone.
@@ -2611,8 +2705,14 @@ const make = Effect.gen(function* () {
 
     const startup = Effect.gen(function* () {
       yield* startWatcher;
+      // Seeds a server that stopped before saving them left in the journal.
+      const recovered = yield* pendingOverrides.recover;
       yield* Cache.invalidate(settingsCache, cacheKey);
       yield* getSettingsFromCache;
+      if (recovered > 0) {
+        yield* savePendingProjectOverrides;
+        yield* pendingOverrides.scheduleSave(savePendingProjectOverrides, watcherScope);
+      }
     });
 
     const startupExit = yield* Effect.exit(startup);
@@ -2704,6 +2804,46 @@ const make = Effect.gen(function* () {
       return enabled;
     });
 
+  const updateSettings: ServerSettingsService["Service"]["updateSettings"] = (patch) =>
+    updateAndPersistSettings(
+      userSettingsUpdate((current) =>
+        Effect.succeed(applyServerSettingsPatch(current, lanGatedSettingsPatch(patch))),
+      ),
+      patch,
+    );
+
+  // One full write saves every pending seed, unless an ordinary write did.
+  const savePendingProjectOverrides = pendingOverrides.saveWith(
+    updateAndPersistSettings(Effect.succeed, {}),
+  );
+
+  const applyProjectOverridesThenPersist: NonNullable<
+    ServerSettingsService["Service"]["applyProjectOverridesThenPersist"]
+  > = (changes) =>
+    Effect.gen(function* () {
+      const teamRules = yield* currentTeamRules;
+      // Under the write lock, so a seed and an ordinary write never interleave:
+      // a later write starts from settings that hold the seed, and wins.
+      const admitted = yield* writeSemaphore.withPermits(1)(
+        pendingOverrides.admit(changes, {
+          current: getSettingsFromCache,
+          // Refused by the team's rules: the ordinary write reports why.
+          refused: (current, next) => teamRulesSettingsRefusal(teamRules, current, next) !== null,
+          accept: (next) =>
+            Cache.set(settingsCache, cacheKey, next).pipe(Effect.andThen(emitChange(next))),
+        }),
+      );
+      if (admitted === undefined) {
+        return yield* Effect.asVoid(updateSettings({ projectSettingsOverrideChanges: changes }));
+      }
+      if (teamRules.status !== "none") {
+        yield* recordTeamRulesSettingsChange(
+          changedSettingPaths(admitted.before, admitted.after),
+        ).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+      }
+      yield* pendingOverrides.scheduleSave(savePendingProjectOverrides, watcherScope);
+    });
+
   return {
     start,
     ready: Deferred.await(startedDeferred),
@@ -2711,13 +2851,8 @@ const make = Effect.gen(function* () {
       Effect.flatMap(materializeProviderEnvironmentSecrets),
       Effect.map(resolveTextGenerationProvider),
     ),
-    updateSettings: (patch) =>
-      updateAndPersistSettings(
-        userSettingsUpdate((current) =>
-          Effect.succeed(applyServerSettingsPatch(current, lanGatedSettingsPatch(patch))),
-        ),
-        patch,
-      ),
+    updateSettings,
+    applyProjectOverridesThenPersist,
     updateProviderInstance: (mutation, patch = {}) =>
       updateAndPersistSettings(
         userSettingsUpdate((current) =>

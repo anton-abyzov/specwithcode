@@ -8,7 +8,7 @@
  * so instances people built by hand with their own base URL behave as before.
  *
  * Endpoints, key variables and model ids come from each vendor's Claude Code
- * guide, read on {@link OPEN_MODEL_PRESETS_CHECKED_ON}. SpecWithCode never
+ * guide, read on {@link OPEN_MODEL_PRESETS_CHECKED_ON}. Persi never
  * sells, pools or resells model access: the user's key goes from this machine
  * straight to the vendor.
  *
@@ -25,6 +25,12 @@ export const OPEN_MODEL_PRESET_ENV = "SPECWITHCODE_OPEN_MODEL_PRESET";
 /** The day the vendors' Claude Code guides were read for the values below. */
 export const OPEN_MODEL_PRESETS_CHECKED_ON = "2026-11-28";
 
+/**
+ * The day the vendors' model lists were read for `knownModels` and
+ * `preferredModels`. Endpoints and guide ids above keep their own date.
+ */
+const OPEN_MODEL_KNOWN_MODELS_CHECKED_ON = "2026-12-10";
+
 export type OpenModelPresetId = "deepseek" | "kimi" | "zai" | "openrouter" | "ollama" | "lmstudio";
 
 /** How the person pays: their own key per token, or their own machine. */
@@ -36,6 +42,13 @@ export interface OpenModelPresetModels {
   readonly main: string;
   /** Background work: titles, summaries (`haiku` slot). */
   readonly small: string;
+}
+
+/** A model Persi knows a vendor serves, shown when its live list cannot load. */
+export interface OpenModelKnownModel {
+  readonly id: string;
+  readonly name: string;
+  readonly contextLength?: number;
 }
 
 export interface OpenModelPreset {
@@ -65,6 +78,14 @@ export interface OpenModelPreset {
   readonly localToken?: string;
   /** Extra non-secret rows the vendor guide asks for. */
   readonly extraEnvironment?: ReadonlyArray<{ readonly name: string; readonly value: string }>;
+  /**
+   * The vendor's models Persi knows, read on
+   * {@link OPEN_MODEL_KNOWN_MODELS_CHECKED_ON}: the bundled list shown when
+   * the live list cannot load. Absent for local runtimes.
+   */
+  readonly knownModels?: ReadonlyArray<OpenModelKnownModel>;
+  /** Ids to suggest first, in order, when the vendor serves many models. */
+  readonly preferredModels?: ReadonlyArray<string>;
 }
 
 export const OPEN_MODEL_PRESETS: ReadonlyArray<OpenModelPreset> = [
@@ -78,6 +99,10 @@ export const OPEN_MODEL_PRESETS: ReadonlyArray<OpenModelPreset> = [
     keyConsoleUrl: "https://platform.deepseek.com/api_keys",
     docsUrl: "https://api-docs.deepseek.com/quick_start/agent_integrations/claude_code",
     models: { main: "deepseek-flash", small: "deepseek-flash" },
+    knownModels: [
+      { id: "deepseek-flash", name: "DeepSeek V4.1 Flash" },
+      { id: "deepseek-v4-pro", name: "DeepSeek V4 Pro" },
+    ],
   },
   {
     id: "kimi",
@@ -89,6 +114,11 @@ export const OPEN_MODEL_PRESETS: ReadonlyArray<OpenModelPreset> = [
     keyConsoleUrl: "https://platform.kimi.ai/console/api-keys",
     docsUrl: "https://platform.kimi.ai/docs/guide/claude-code-kimi",
     models: { main: "kimi-k3", small: "kimi-k3" },
+    knownModels: [
+      { id: "kimi-k3", name: "Kimi K3" },
+      { id: "kimi-k3.1-pro", name: "Kimi K3.1 Pro" },
+      { id: "kimi-k3.1-pro-highspeed", name: "Kimi K3.1 Pro Highspeed" },
+    ],
   },
   {
     id: "zai",
@@ -100,6 +130,12 @@ export const OPEN_MODEL_PRESETS: ReadonlyArray<OpenModelPreset> = [
     keyConsoleUrl: "https://z.ai/manage-apikey/apikey-list",
     docsUrl: "https://docs.z.ai/devpack/tool/claude",
     models: { main: "glm-5.4", small: "glm-5.3-flash" },
+    knownModels: [
+      { id: "glm-5.4", name: "GLM-5.4" },
+      { id: "glm-5.3", name: "GLM-5.3" },
+      { id: "glm-5.3-flash", name: "GLM-5.3 Flash" },
+      { id: "glm-5.2", name: "GLM-5.2" },
+    ],
   },
   {
     id: "openrouter",
@@ -110,6 +146,18 @@ export const OPEN_MODEL_PRESETS: ReadonlyArray<OpenModelPreset> = [
     billingProviderId: "openrouter",
     keyConsoleUrl: "https://openrouter.ai/settings/keys",
     docsUrl: "https://openrouter.ai/docs/guides/guides/claude-code-integration",
+    knownModels: [
+      { id: "moonshotai/kimi-k3.1-pro", name: "Kimi K3.1 Pro" },
+      { id: "z-ai/glm-5.4", name: "GLM 5.4" },
+      { id: "deepseek/deepseek-v4-pro", name: "DeepSeek V4 Pro" },
+      { id: "deepseek/deepseek-v4.1-flash", name: "DeepSeek V4.1 Flash" },
+    ],
+    preferredModels: [
+      "moonshotai/kimi-k3.1-pro",
+      "z-ai/glm-5.4",
+      "deepseek/deepseek-v4-pro",
+      "deepseek/deepseek-v4.1-flash",
+    ],
   },
   {
     id: "ollama",
@@ -173,8 +221,16 @@ export interface OpenModelEnvironmentInput {
   readonly key?: string;
   /** Another address for a local runtime, such as `http://127.0.0.1:11500`. */
   readonly baseUrl?: string;
-  /** A model id the person chose, for presets without fixed ids. */
-  readonly model?: string;
+  /**
+   * The model ids the person chose, default first. The first fills the main
+   * slots; a fixed-id preset keeps its own small model for background work.
+   */
+  readonly models?: ReadonlyArray<string>;
+}
+
+/** Trimmed, non-empty, unique ids in their original order. */
+function cleanModelIds(ids: ReadonlyArray<string> | undefined): ReadonlyArray<string> {
+  return [...new Set((ids ?? []).map((id) => id.trim()).filter((id) => id.length > 0))];
 }
 
 /**
@@ -192,9 +248,16 @@ export function buildOpenModelEnvironment(
   if (preset.kind === "key" && key.length === 0) {
     throw new Error(`${preset.label} needs your API key.`);
   }
-  const baseUrl = input.baseUrl?.trim() || preset.baseUrl;
-  const model = input.model?.trim();
-  const models = preset.models ?? (model ? { main: model, small: model } : undefined);
+  const typedBaseUrl = preset.kind === "local" ? input.baseUrl?.trim() : undefined;
+  // A local address typed without a scheme, such as `127.0.0.1:11500`, gets
+  // `http://`, as the model list request does.
+  const baseUrl = typedBaseUrl
+    ? /^[a-z][a-z0-9+.-]*:\/\//i.test(typedBaseUrl)
+      ? typedBaseUrl
+      : `http://${typedBaseUrl}`
+    : preset.baseUrl;
+  const main = cleanModelIds(input.models)[0] ?? preset.models?.main;
+  const models = main ? { main, small: preset.models?.small ?? main } : undefined;
   const row = (name: string, value: string, sensitive = false) => ({ name, value, sensitive });
   return [
     row(OPEN_MODEL_PRESET_ENV, preset.id),
@@ -216,14 +279,18 @@ export function buildOpenModelEnvironment(
   ];
 }
 
-/** The model ids a preset instance lists in the picker before any discovery. */
+/**
+ * The model ids a preset instance lists in the picker before any discovery:
+ * the chosen ids (default first), plus a fixed-id preset's small model. A
+ * fixed-id preset with nothing chosen lists its guide's main model.
+ */
 export function openModelPresetModelIds(
   preset: OpenModelPreset,
-  chosenModel?: string,
+  chosen?: ReadonlyArray<string>,
 ): ReadonlyArray<string> {
-  if (preset.models) return [...new Set([preset.models.main, preset.models.small])];
-  const model = chosenModel?.trim();
-  return model ? [model] : [];
+  const ids = cleanModelIds(chosen);
+  if (!preset.models) return ids;
+  return [...new Set([...(ids.length > 0 ? ids : [preset.models.main]), preset.models.small])];
 }
 
 /** The picker and Settings label for a route: who pays for its turns. */

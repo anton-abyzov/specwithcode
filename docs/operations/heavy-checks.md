@@ -1,6 +1,6 @@
 # Heavy checks: one at a time, in one copy
 
-Full lint, typecheck and test suites use every core. When four agent threads ran them at once, each in its own clone of the repository, a 16-core machine reached a load average of 54 and kept 27 clones (13 with their own `node_modules`) from one week. SpecWithCode now gives agents one gate and one copy per machine.
+Full lint, typecheck and test suites use every core. When four agent threads ran them at once, each in its own clone of the repository, a 16-core machine reached a load average of 54 and kept 27 clones (13 with their own `node_modules`) from one week. Persi now gives agents one gate and one copy per machine.
 
 ## Commands
 

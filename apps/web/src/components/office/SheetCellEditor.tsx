@@ -22,16 +22,18 @@ import {
 const SUGGESTIONS = 8;
 
 /** Function names that start with what is typed at the caret. */
-export function functionSuggestions(text: string, caret: number): {
+export function functionSuggestions(
+  text: string,
+  caret: number,
+): {
   readonly start: number;
   readonly names: ReadonlyArray<string>;
 } | null {
   const found = functionPrefixAt(text, caret);
   if (!found) return null;
-  const names = SHEET_FUNCTIONS.filter((name) => name.startsWith(found.prefix) && name !== found.prefix).slice(
-    0,
-    SUGGESTIONS,
-  );
+  const names = SHEET_FUNCTIONS.filter(
+    (name) => name.startsWith(found.prefix) && name !== found.prefix,
+  ).slice(0, SUGGESTIONS);
   return names.length > 0 ? { start: found.start, names } : null;
 }
 
@@ -103,7 +105,9 @@ export function SheetCellEditor(props: {
   const [chosen, setChosen] = useState(0);
   const [dismissed, setDismissed] = useState<string | null>(null);
   const suggestions = props.focused ? functionSuggestions(state.text, state.caret) : null;
-  const key = suggestions ? `${suggestions.start}:${state.text.slice(suggestions.start, state.caret)}` : null;
+  const key = suggestions
+    ? `${suggestions.start}:${state.text.slice(suggestions.start, state.caret)}`
+    : null;
   const open = suggestions !== null && key !== dismissed;
   useEffect(() => setChosen(0), [key]);
   useLayoutEffect(() => {
@@ -121,7 +125,7 @@ export function SheetCellEditor(props: {
     props.store.set({ text, caret, pointed: null });
   };
   return (
-    <span className="office-cell-editor" data-sheet-editor>
+    <span className="office-cell-editor" data-sheet-editor data-viewer-escape="own">
       <textarea
         ref={ref}
         className="office-cell-editor-field"
@@ -141,10 +145,16 @@ export function SheetCellEditor(props: {
               event.preventDefault();
               event.stopPropagation();
               const delta = event.key === "ArrowDown" ? 1 : -1;
-              setChosen((current) => (current + delta + suggestions.names.length) % suggestions.names.length);
+              setChosen(
+                (current) =>
+                  (current + delta + suggestions.names.length) % suggestions.names.length,
+              );
               return;
             }
-            if (event.key === "Tab" || (event.key === "Enter" && !event.shiftKey && !event.altKey)) {
+            if (
+              event.key === "Tab" ||
+              (event.key === "Enter" && !event.shiftKey && !event.altKey)
+            ) {
               event.preventDefault();
               event.stopPropagation();
               accept(suggestions.names[chosen] ?? suggestions.names[0]!);
@@ -161,7 +171,12 @@ export function SheetCellEditor(props: {
         }}
       />
       {open && suggestions ? (
-        <ul className="office-formula-suggestions" role="listbox" aria-label={tx("Functions")} data-sheet-suggestions>
+        <ul
+          className="office-formula-suggestions"
+          role="listbox"
+          aria-label={tx("Functions")}
+          data-sheet-suggestions
+        >
           {suggestions.names.map((name, index) => (
             <li
               key={name}

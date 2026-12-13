@@ -120,6 +120,92 @@ describe("walkTreeSync", () => {
     expect(part(only, "scratch").children.map((child) => child.name)).toEqual(["probe"]);
   });
 
+  it("ignores inner mtimes of generated build/cache dirs while counting their bytes, and keeps unverified user build dirs dated", () => {
+    const root = NodePath.resolve("/home/me/.specwithcode");
+    const scratch = NodePath.join(root, "scratch");
+    const oldNs = 1_000_000n;
+    const newNs = 9_000_000n;
+    const tree: Record<
+      string,
+      {
+        readonly children?: ReadonlyArray<string>;
+        readonly mtimeMs: bigint;
+        readonly size?: bigint;
+      }
+    > = {
+      [root]: { children: ["scratch"], mtimeMs: oldNs },
+      [scratch]: { children: ["app", "notes", "hand"], mtimeMs: oldNs },
+      [NodePath.join(scratch, "app")]: {
+        children: ["package.json", ".next", "dist"],
+        mtimeMs: oldNs,
+      },
+      [NodePath.join(scratch, "app", "package.json")]: { mtimeMs: oldNs, size: 100n },
+      [NodePath.join(scratch, "app", ".next")]: { children: ["chunk.js"], mtimeMs: oldNs },
+      [NodePath.join(scratch, "app", ".next", "chunk.js")]: { mtimeMs: newNs, size: 8192n },
+      [NodePath.join(scratch, "app", "dist")]: {
+        children: ["CACHEDIR.TAG", "bundle.js"],
+        mtimeMs: oldNs,
+      },
+      [NodePath.join(scratch, "app", "dist", "CACHEDIR.TAG")]: { mtimeMs: oldNs, size: 42n },
+      [NodePath.join(scratch, "app", "dist", "bundle.js")]: { mtimeMs: newNs, size: 4096n },
+      [NodePath.join(scratch, "notes")]: { children: ["build"], mtimeMs: oldNs },
+      [NodePath.join(scratch, "notes", "build")]: { children: ["draft.md"], mtimeMs: oldNs },
+      [NodePath.join(scratch, "notes", "build", "draft.md")]: { mtimeMs: newNs, size: 512n },
+      [NodePath.join(scratch, "hand")]: { children: ["package.json", "build"], mtimeMs: oldNs },
+      [NodePath.join(scratch, "hand", "package.json")]: { mtimeMs: oldNs, size: 100n },
+      [NodePath.join(scratch, "hand", "build")]: { children: ["notes.md"], mtimeMs: oldNs },
+      [NodePath.join(scratch, "hand", "build", "notes.md")]: { mtimeMs: newNs, size: 256n },
+    };
+    const fake: WalkFs = {
+      lstatSync: (target) => {
+        const node = tree[target];
+        if (node === undefined) throw new Error(`ENOENT ${target}`);
+        return {
+          dev: 1n,
+          ino: BigInt(Object.keys(tree).indexOf(target) + 1),
+          nlink: 1n,
+          size: node.size ?? 0n,
+          blocks: 0n,
+          mtimeMs: node.mtimeMs,
+          ctimeMs: node.mtimeMs,
+          isDirectory: () => node.children !== undefined,
+          isFile: () => node.children === undefined,
+          isSymbolicLink: () => false,
+        };
+      },
+      readdirSync: (target) => [...(tree[target]?.children ?? [])],
+    };
+    const result = run(input(root, [{ key: "scratch", paths: [scratch], children: true }]), fake);
+    const children = part(result, "scratch").children;
+    const app = children.find((c) => c.name === "app")!;
+    const notes = children.find((c) => c.name === "notes")!;
+    const hand = children.find((c) => c.name === "hand")!;
+    expect(app.newestMs).toBe(Number(oldNs));
+    expect(app.bytes).toBeGreaterThanOrEqual(8192 + 4096 + 100);
+    expect(notes.newestMs).toBe(Number(newNs));
+    expect(hand.newestMs).toBe(Number(newNs));
+
+    // A symlinked parent for a nested marker (build/.vite -> external dir) must NOT hide fresh edits.
+    const realRoot = tempDir();
+    const realScratch = NodePath.join(realRoot, "scratch");
+    const realBuild = NodePath.join(realScratch, "linked", "build");
+    const extVite = NodePath.join(realRoot, "ext-vite");
+    NodeFS.mkdirSync(realBuild, { recursive: true });
+    NodeFS.mkdirSync(extVite, { recursive: true });
+    NodeFS.writeFileSync(NodePath.join(extVite, "manifest.json"), "{}");
+    NodeFS.symlinkSync(extVite, NodePath.join(realBuild, ".vite"));
+    const freshFile = NodePath.join(realBuild, "hand.md");
+    NodeFS.writeFileSync(freshFile, "fresh");
+    const oldAt = 1;
+    for (const t of [realBuild, NodePath.join(realScratch, "linked"), realScratch, realRoot])
+      NodeFS.lutimesSync(t, oldAt, oldAt);
+    const realRes = run(
+      input(realRoot, [{ key: "scratch", paths: [realScratch], children: true }]),
+    );
+    const linkedChild = part(realRes, "scratch").children.find((c) => c.name === "linked")!;
+    expect(linkedChild.newestMs).toBeGreaterThan(oldAt * 1000 + 1000);
+  });
+
   // oxlint-disable-next-line studio/no-global-process-runtime -- picks which tests run; no Effect runtime yet.
   it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
     "leaves a child's age unknown when part of it cannot be read",

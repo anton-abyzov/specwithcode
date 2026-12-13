@@ -123,16 +123,6 @@ describe("native credit withdrawal contract", () => {
     expect(Schema.decodeUnknownSync(ServerProviderUsageLimits)(limits)).toEqual(limits);
   });
 
-  it("rejects a non-string credit withdrawal timestamp", () => {
-    expect(() =>
-      Schema.decodeUnknownSync(ServerProviderUsageLimits)({
-        checkedAt: "2026-10-09T07:00:01Z",
-        windows: [],
-        nativeCreditDenialObservedAt: 0,
-      }),
-    ).toThrow();
-  });
-
   it("retains an unorderable timestamp for the admission consumer to refuse", () => {
     // Shared IsoDateTime intentionally preserves wire strings. The fold and
     // admission checks must never treat an unorderable negative as recovered.

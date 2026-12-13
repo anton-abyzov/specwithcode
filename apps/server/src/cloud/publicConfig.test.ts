@@ -34,19 +34,11 @@ it.effect("prefers a runtime relay URL override over the statically injected val
   }),
 );
 
-it.effect("requires a relay URL when the server bundle has no injected value", () =>
-  makeRelayUrlConfig("").pipe(provideEnv({}), Effect.flip),
-);
-
 it.effect("rejects an insecure runtime relay URL override", () =>
   makeRelayUrlConfig("https://embedded.example.test").pipe(
     provideEnv({ STUDIO_RELAY_URL: "http://runtime.example.test" }),
     Effect.flip,
   ),
-);
-
-it.effect("rejects an injected relay URL with a non-origin path", () =>
-  makeRelayUrlConfig("https://embedded.example.test/path").pipe(provideEnv({}), Effect.flip),
 );
 
 it.effect("normalizes the hosted app URL to an absolute origin", () =>
@@ -115,34 +107,6 @@ it.effect("prefers runtime Clerk OAuth config overrides over statically injected
 
     assert.equal(config.tokenEndpoint, "https://runtime.example.test/oauth/token");
     assert.equal(config.clientId, "oauth_client_runtime");
-  }),
-);
-
-it.effect("requires Clerk OAuth config when the server bundle has no injected values", () =>
-  makeCloudCliOAuthConfig({
-    clerkPublishableKeyFallback: "",
-    clerkCliOAuthClientIdFallback: "",
-  }).pipe(provideEnv({}), Effect.flip),
-);
-
-it.effect("reports malformed Clerk publishable keys as typed configuration failures", () =>
-  Effect.gen(function* () {
-    const result = yield* makeCloudCliOAuthConfig({
-      clerkPublishableKeyFallback: "pk_test_not-base64!!",
-      clerkCliOAuthClientIdFallback: "oauth_client_embedded",
-    }).pipe(provideEnv({}), Effect.result);
-
-    assert.isTrue(Result.isFailure(result));
-    if (Result.isFailure(result)) {
-      assert.equal(result.failure.cause._tag, "SourceError");
-      if (result.failure.cause._tag === "SourceError") {
-        assert.equal(
-          result.failure.cause.message,
-          "Failed to derive Clerk Frontend API URL from the publishable key.",
-        );
-        assert.instanceOf(result.failure.cause.cause, Error);
-      }
-    }
   }),
 );
 

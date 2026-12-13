@@ -40,32 +40,6 @@ async function openPicker() {
 const options = () => [...document.querySelectorAll<HTMLElement>('[role="option"]')];
 
 describe("DesignSystemPickerView", () => {
-  it("lists the owner's systems and offers other owners' systems as copies", async () => {
-    act(() =>
-      root.render(
-        <DesignSystemPickerView
-          owner={{ kind: "playground" }}
-          systems={SYSTEMS}
-          projects={PROJECTS}
-          value={null}
-          onChange={() => undefined}
-          onCopy={async () => ({ ok: false, message: "unused" })}
-        />,
-      ),
-    );
-    await openPicker();
-    const labels = options().map((option) => option.textContent);
-    expect(labels).toEqual([
-      "None",
-      "Moodboard palette",
-      "Figma kit",
-      "WeaveAtlas web · Copy into Playground",
-      "App themeAtlas web · Copy into Playground",
-      "BrandBorealis API · Copy into Playground",
-    ]);
-    expect(document.body.textContent).toContain("Other projects");
-  });
-
   it("copies another project's system into the owner, then selects the copy", async () => {
     const onChange = vi.fn<(value: DesignSystemId | null) => void>();
     const onCopy = vi.fn(async (_system: DesignSystemSummary): Promise<CopyOutcome> => ({

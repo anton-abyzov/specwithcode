@@ -46,7 +46,7 @@ import SWCWire
   }
 
   @Test func accessRowCopyUsesThePort() {
-    let row = AccessRequestRow(threadId: "thr_1", itemId: "ti", title: "Use SpecWithCode", reason: "", subjects: [
+    let row = AccessRequestRow(threadId: "thr_1", itemId: "ti", title: "Use Persi", reason: "", subjects: [
       .init(kind: "app", key: "app:notes", label: "Notes", detail: ""),
     ], state: .pending)
     #expect(row.headline(agent: "Claude") == "Claude wants to use Notes")

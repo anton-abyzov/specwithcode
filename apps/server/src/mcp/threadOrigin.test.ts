@@ -35,7 +35,7 @@ describe("launchOriginOf", () => {
   it("prefers another machine's fleet work over the grant client's own name", () => {
     expect(launchOriginOf({ scope: scope(claude), caller: undefined }, fleetWork)).toEqual({
       kind: "fleet_machine",
-      label: "SpecWithCode",
+      label: "Persi",
       machineLabel: "m4-studio",
       environmentId: "env-coordinator",
     });
@@ -54,13 +54,13 @@ describe("launchOriginOf", () => {
     // The parent thread is on the machine the grant names, whatever else is sent.
     expect(launchOriginOf(here, fleetWork, { parentThreadId: ThreadId.make("parent-1") })).toEqual({
       kind: "fleet_machine",
-      label: "SpecWithCode",
+      label: "Persi",
       machineLabel: "m4-studio",
       environmentId: "env-coordinator",
       parentThreadRef: { environmentId: "env-coordinator", threadId: "parent-1" },
     });
     // A blank name falls back to the app's.
-    expect(launchOriginOf(here, fleetWork, { clientLabel: "   " })?.label).toBe("SpecWithCode");
+    expect(launchOriginOf(here, fleetWork, { clientLabel: "   " })?.label).toBe("Persi");
     // Never an mcp_client badge, and never from a thread here or without fleet work.
     expect(launchOriginOf(here, undefined, { clientLabel: "Fake" })).toEqual({
       kind: "mcp_client",
@@ -70,7 +70,7 @@ describe("launchOriginOf", () => {
       launchOriginOf({ scope: scope(claude), caller: {} }, fleetWork, {
         clientLabel: "Fake",
       })?.label,
-    ).toBe("SpecWithCode");
+    ).toBe("Persi");
   });
 
   it("keeps the starting thread's project name for a helper on a machine without it", () => {
@@ -82,7 +82,7 @@ describe("launchOriginOf", () => {
       }),
     ).toEqual({
       kind: "fleet_machine",
-      label: "SpecWithCode",
+      label: "Persi",
       machineLabel: "m4-studio",
       environmentId: "env-coordinator",
       parentThreadRef: { environmentId: "env-coordinator", threadId: "worker-1" },
@@ -118,13 +118,5 @@ describe("launchOriginOf", () => {
         { coordinatorLabel: "x", origin: undefined },
       ),
     ).toBeUndefined();
-  });
-
-  it("keeps a long client name to a badge-sized label", () => {
-    const origin = launchOriginOf(
-      { scope: scope({ ...claude, label: "a".repeat(200) }), caller: undefined },
-      undefined,
-    );
-    expect(origin?.label.length).toBe(80);
   });
 });

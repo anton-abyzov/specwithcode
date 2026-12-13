@@ -38,7 +38,7 @@ public struct MachineReplyStyles: Hashable, Sendable {
   /// Why a paired phone without permission to make changes cannot change it.
   public static let notOperableReason = "This computer was paired without permission to make changes."
   /// Why a server without per-key project edits cannot take the change.
-  public static let updateNeededReason = "Update SpecWithCode on this computer to change replies from the phone."
+  public static let updateNeededReason = "Update Persi on this computer to change replies from the phone."
 
   /// Reads the machine's settings. A project change goes through
   /// `projectSettingsOverrideChanges`, which only a server reporting that

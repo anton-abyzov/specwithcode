@@ -65,7 +65,8 @@ const BOOT_SERVICE_PLIST_FILE = `${BOOT_SERVICE_LAUNCHD_LABEL}.plist`;
 export const BOOT_SERVICE_UNIT_ENV = "STUDIO_BOOT_SERVICE_UNIT";
 const BOOT_SERVICE_TASK_FILE = "studio-service.xml";
 const BOOT_SERVICE_TASK_SCRIPT_FILE = "studio-service.cmd";
-const BOOT_SERVICE_TASK_NAME = "SpecWithCode Service";
+// An install identifier (increment 1740): installed tasks are found by this name, so it stays.
+const BOOT_SERVICE_TASK_NAME = "SpecWithCode Service"; // persi-rename-keep
 /** File in the logs dir that receives the service's stdout and stderr. `specweave-studio triage` points agents at it. */
 export const BOOT_SERVICE_LOG_FILE = "boot-service.log";
 
@@ -797,7 +798,7 @@ export class BootServiceInstallError extends Schema.TaggedError<BootServiceInsta
   { cause: Schema.Defect() },
 ) {
   override get message(): string {
-    return "Could not set up the SpecWithCode background service.";
+    return "Could not set up the Persi background service.";
   }
 }
 
@@ -815,11 +816,11 @@ type BootServiceProblem = typeof BootServiceProblem.Type;
 export function formatBootServiceProblem(problem: BootServiceProblem): string {
   switch (problem) {
     case "user-manager-unavailable":
-      return "Cannot reach the systemd user manager. Run `systemctl --user status` in a login session for the service user. Install your distribution's systemd user-session support if it is missing; do not run SpecWithCode with sudo.";
+      return "Cannot reach the systemd user manager. Run `systemctl --user status` in a login session for the service user. Install your distribution's systemd user-session support if it is missing; do not run Persi with sudo.";
     case "linger-unavailable":
       return 'Cannot check whether this user can run services after logout. Run `loginctl show-user "$(id -un)" --property=Linger` and check that systemd-logind is available.';
     case "linger-disabled":
-      return 'Lingering is disabled. SpecWithCode will stop when your last login session ends and will not start at boot. Run `sudo loginctl enable-linger "$(id -un)"` on this machine, then retry the service command as your normal user.';
+      return 'Lingering is disabled. Persi will stop when your last login session ends and will not start at boot. Run `sudo loginctl enable-linger "$(id -un)"` on this machine, then retry the service command as your normal user.';
     case "service-disabled":
       return "The service is not enabled to start automatically. Run `specweave-studio service install` to repair it.";
     case "service-stopped":

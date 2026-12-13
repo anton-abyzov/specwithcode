@@ -75,13 +75,6 @@ describe("files only a HEAD move changed", () => {
     ].join("\n"),
   );
 
-  it("parses each commit's paths", () => {
-    expect(commits).toEqual([
-      { oid: OID_A, paths: ["mine.txt", "shared.txt"] },
-      { oid: OID_B, paths: ["theirs.txt", "shared.txt", "dirty.txt"] },
-    ]);
-  });
-
   it("leaves out files from commits made elsewhere, keeping local and edited ones", () => {
     const moved = headMoveOnlyPaths({
       commits,

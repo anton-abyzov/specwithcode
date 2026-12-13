@@ -13,7 +13,7 @@
  *
  * @module modelAvailability
  */
-import { maskEmail } from "@specweave-studio/shared/maskEmail";
+import { maskedAccountText } from "@specweave-studio/shared/accountIdentity";
 import type { ServerProvider, ServerProviderUsageWindow } from "@specweave-studio/contracts";
 import { MACHINE_USAGE_MAX_AGE_MS } from "@specweave-studio/shared/machineFallback";
 import { isPerTokenProvider, usageDeniesTurn } from "@specweave-studio/shared/providerFallback";
@@ -123,7 +123,7 @@ export type ModelAvailability =
       readonly reason: "probeFailed" | "notSignedIn" | "noWindows" | "notRead";
     }
   /** Billed per token (an API key or Bedrock): no subscription quota. */
-  | { readonly kind: "perToken" }
+  | { readonly kind: "perToken"; readonly balanceDetail?: string }
   /**
    * The provider reports no usage. `message` is the machine's reason when it
    * tried and could not read it (for Copilot: which GitHub CLI sign-in is
@@ -184,8 +184,34 @@ export function modelAvailability(input: ModelAvailabilityInput): ModelAvailabil
     return { kind: "offline", machineLabel: input.machineLabel ?? null };
   }
   if (provider === undefined) return { kind: "loading" };
-  if (isPerTokenProvider(provider)) return { kind: "perToken" };
   const limits = provider.usageLimits;
+  if (provider.openModelPreset === "deepseek") {
+    const checkedAt = parseMs(limits?.checkedAt) ?? 0;
+    if (
+      checkedAt < (parseMs(limits?.accountChangedAt) ?? 0) ||
+      (input.previousAccountReadAt != null && checkedAt <= input.previousAccountReadAt)
+    )
+      return { kind: "switching" };
+    const balance = limits?.deepSeekBalance;
+    const amounts = balance?.balances.map(
+      ({ currency, total, granted, toppedUp }) =>
+        `${total} ${currency} remaining (${granted} granted, ${toppedUp} topped up).`,
+    );
+    const detail = balance
+      ? [
+          balance.isAvailable ? "" : "DeepSeek reports this balance is unavailable for use.",
+          ...(amounts ?? []),
+          readSentence(checkedAt, nowMs),
+        ]
+          .filter(Boolean)
+          .join(" ")
+      : (limits?.unavailable?.message ?? "Account balance unavailable.");
+    return {
+      kind: "perToken",
+      balanceDetail: `${detail} DeepSeek reports granted credit in currency. It does not provide a remaining free-token count.`,
+    };
+  }
+  if (isPerTokenProvider(provider)) return { kind: "perToken" };
   if (limits === undefined) {
     if (!SUBSCRIPTION_DRIVERS.has(provider.driver)) return { kind: "unreported" };
     if (provider.auth.status === "unauthenticated") {
@@ -343,6 +369,10 @@ function resetPhrase(resetsAt: number | null, nowMs: number, formatAt?: (ms: num
   return formatAt ? `resets ${formatAt(resetsAt)} (in ${inText})` : `resets in ${inText}`;
 }
 
+/** `Fable` reads "Fable models"; a group already named "Gemini Models" stays as it is. */
+const familyModels = (family: string | null) =>
+  family && /\bmodels$/iu.test(family.trim()) ? family.trim() : `${family} models`;
+
 const lowerFirst = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
 
 function agoPhrase(checkedAt: number, nowMs: number) {
@@ -398,6 +428,8 @@ export function availabilityText(
 interface AvailabilityTextInput {
   readonly provider: string;
   readonly account?: string | null;
+  /** Which account, masked ("an••••ov@gmail.com"), from `maskedAccountText` (1713). */
+  readonly identity?: string | null;
   readonly machine?: string | null;
   readonly nowMs: number;
   readonly formatAt?: (ms: number) => string;
@@ -408,10 +440,11 @@ function ownAvailabilityText(
   input: AvailabilityTextInput,
 ): AvailabilityText {
   const { provider, nowMs, formatAt } = input;
-  const account = `the ${input.account?.trim() || provider} account${input.machine ? ` on ${input.machine}` : ""}`;
+  const identity = maskedAccountText(input.identity);
+  const account = `the ${input.account?.trim() || provider} account${identity ? ` (${identity})` : ""}${input.machine ? ` on ${input.machine}` : ""}`;
   const scopeSentence = (window: UsageBinding) =>
     window.scope === "model" && window.family
-      ? `It counts only ${window.family} models.`
+      ? `It counts only ${familyModels(window.family)}.`
       : `Every ${provider} model on the account shares it, including use from other machines and apps.`;
   switch (availability.kind) {
     case "room": {
@@ -445,7 +478,7 @@ function ownAvailabilityText(
         return {
           short: `${window.family} limit reached${reset ? ` · ${reset}` : ""}`,
           label: `${window.name} limit reached${reset ? `, ${reset}` : ""}`,
-          long: `The ${window.name} limit is used up on ${account}, so ${window.family} models can't run ${until}. It counts only ${window.family} models; other ${provider} models still have their own room. ${readSentence(availability.checkedAt, nowMs)}`,
+          long: `The ${window.name} limit is used up on ${account}, so ${familyModels(window.family)} can't run ${until}. It counts only ${familyModels(window.family)}; other ${provider} models still have their own room. ${readSentence(availability.checkedAt, nowMs)}`,
           tone: "full",
         };
       }
@@ -544,7 +577,9 @@ function ownAvailabilityText(
       return {
         short: "Billed per token",
         label: "billed per token",
-        long: `This ${provider} sign-in is billed per token, not to a subscription, so it has no usage limit to show. It is never picked for you.`,
+        long:
+          availability.balanceDetail ??
+          `This ${provider} sign-in bills each turn to the API account.`,
         tone: "muted",
       };
     // No reader here or on another machine knows this account's limit.
@@ -559,7 +594,7 @@ function ownAvailabilityText(
         : {
             short: "Usage unknown",
             label: "usage unknown",
-            long: `${provider} does not report usage limits, so its room is unknown until a turn runs.`,
+            long: `Remaining usage is unavailable for this ${provider} account.`,
             tone: "muted",
           };
     case "offline":
@@ -635,8 +670,8 @@ export function accountEmailLine(provider: string, snapshot: ServerProvider): st
   if (snapshot.auth.status !== "authenticated" || isPerTokenProvider(snapshot)) return null;
   const email = snapshot.auth.email?.trim();
   return email
-    ? `Signed in as ${maskEmail(email) ?? email}`
-    : `${provider} does not report an account email`;
+    ? `Signed in as ${maskedAccountText(email) ?? "an account without an email"}`
+    : `Account email unavailable for this ${provider} sign-in`;
 }
 
 /** Usage refusal text. Model pickers display it as an advisory warning. */

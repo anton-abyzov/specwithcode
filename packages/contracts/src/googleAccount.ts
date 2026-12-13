@@ -6,18 +6,19 @@ import { ProjectId } from "./baseSchemas.ts";
  * Google accounts: Gmail, Calendar and Drive for chosen projects. A host can
  * keep several Google accounts; each has its own sign-in, services and project
  * switches, and a project names the account its agents use by default. Every service
- * reads only, except Gmail drafts, which saves reply drafts for the person to
- * review and send; nothing in Studio can send mail.
+ * reads only, except Gmail drafts (`gmailDrafts`): agents draft messages, and a
+ * message is sent only after the person clicks Send on a reply card.
  *
  * Studio releases ship their own Google OAuth client ("Desktop app" type), so
- * connecting is one click: Google's consent screen opens in the browser and
- * sends the person back to this host. A person or organisation that prefers
- * its own Google Cloud client can still save one, and it replaces Studio's.
- * Studio keeps the refresh token in the host's secret store and never sends
- * it or the client secret back to clients. Only scopes that read are
- * requested, plus Gmail's compose scope when the person ticks Gmail drafts. A
- * project's agents can use a service only after the person turns
- * it on for that project.
+ * connecting is one click. That shared client asks only for scopes that need no
+ * security audit (`scopeSet: "shared"`): Calendar read, Drive files the person
+ * picks (`drive.file`) and Gmail send (`gmail.send`); it cannot read mail. A
+ * person or organisation that saves its own Google Cloud client replaces
+ * Studio's and gets the full scopes: Gmail read, all of Drive read, and Gmail
+ * compose for drafts saved in the mailbox. Studio keeps the refresh token in the
+ * host's secret store and never sends it or the client secret back to clients.
+ * A project's agents can use a service only after the person turns it on for
+ * that project.
  */
 
 export const GoogleService = Schema.Literals(["gmail", "calendar", "drive", "gmailDrafts"]);
@@ -44,6 +45,10 @@ export const GOOGLE_CLIENT_SECRET_PATTERN = /^[A-Za-z0-9_-]{16,80}$/u;
 export const GoogleClientSource = Schema.Literals(["studio", "own"]);
 export type GoogleClientSource = typeof GoogleClientSource.Type;
 
+/** The scopes a sign-in asked for: the full set (own client) or the shared client's narrow set. */
+export const GoogleScopeSet = Schema.Literals(["full", "shared"]);
+export type GoogleScopeSet = typeof GoogleScopeSet.Type;
+
 export const GoogleProjectAccess = Schema.Struct({
   projectId: ProjectId,
   services: Schema.Array(GoogleService),
@@ -59,6 +64,11 @@ export const GoogleConnectedAccount = Schema.Struct({
   /** Its refresh token is saved and was accepted the last time it was used. */
   connected: Schema.Boolean,
   services: Schema.Array(GoogleService),
+  /**
+   * `shared`: signed in with the shared client's narrow scopes (no mail reading, Drive
+   * files the person picked, Gmail send-only). Absent from older servers, meaning `full`.
+   */
+  scopeSet: Schema.optionalKey(GoogleScopeSet),
   projects: Schema.Array(GoogleProjectAccess),
   lastError: Schema.NullOr(Schema.String),
 });
@@ -88,6 +98,8 @@ export const GoogleAccountStatus = Schema.Struct({
    * client, where any configured client is the person's own.
    */
   clientSource: Schema.optionalKey(Schema.NullOr(GoogleClientSource)),
+  /** Google Picker can open, so shared-client accounts can hand Drive files to agents. */
+  drivePicker: Schema.optionalKey(Schema.Boolean),
   /** A refresh token is saved and was accepted the last time it was used. */
   connected: Schema.Boolean,
   email: Schema.NullOr(Schema.String),
@@ -157,6 +169,17 @@ export const GoogleAccountSetLabelInput = Schema.Struct({
   label: Schema.NullOr(Schema.String.check(Schema.isMaxLength(GOOGLE_ACCOUNT_LABEL_MAX))),
 });
 export type GoogleAccountSetLabelInput = typeof GoogleAccountSetLabelInput.Type;
+
+export const GoogleAccountDrivePickerInput = Schema.Struct({
+  account: Schema.String.check(Schema.isMaxLength(64)),
+});
+export type GoogleAccountDrivePickerInput = typeof GoogleAccountDrivePickerInput.Type;
+
+export const GoogleAccountDrivePickerResult = Schema.Struct({
+  /** A single-use same-origin path of the Google Picker page; valid for ten minutes. */
+  path: Schema.String,
+});
+export type GoogleAccountDrivePickerResult = typeof GoogleAccountDrivePickerResult.Type;
 
 export class GoogleAccountError extends Schema.TaggedError<GoogleAccountError>()(
   "GoogleAccountError",

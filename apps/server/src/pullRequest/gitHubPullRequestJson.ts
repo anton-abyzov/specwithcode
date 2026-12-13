@@ -36,6 +36,12 @@ import { quoteGitPatchPath } from "@specweave-studio/shared/gitPatchPath";
 import { decodeJsonResult } from "@specweave-studio/shared/schemaJson";
 
 import { dedupeChecks } from "./pullRequestChecks.ts";
+import {
+  checkSuitesSelection,
+  RawCheckSuitesSchema,
+  toWorkflowSuites,
+  type GitHubWorkflowSuite,
+} from "./gitHubWorkflowSuites.ts";
 
 /**
  * Enum-ish GitHub CLI fields are decoded as plain strings and normalized here: a `gh`
@@ -748,6 +754,7 @@ const RawCoreSchema = Schema.Struct({
                     }),
                   }),
                 ),
+                checkSuites: Schema.optional(Schema.NullOr(RawCheckSuitesSchema)),
               }),
             }),
           ),
@@ -841,7 +848,7 @@ export const pullRequestCoreGraphQlQuery = (host: string) => {
         nodes { commit { statusCheckRollup { contexts(first: 100) {
           ${checkContextNodesSelection(host)}
           pageInfo { hasNextPage }
-        } } } }
+        } }${checkSuitesSelection(host)} } }
       }
     }
   }
@@ -2290,6 +2297,8 @@ export interface GitHubPullRequestCore extends GitHubPullRequestDetail {
   readonly viewerAccess: GitHubViewerAccess & GitHubRepositoryAccess;
   readonly comparison: GitHubBaseComparison | null;
   readonly checksTruncated: boolean;
+  /** Actions runs on the head, which the provider turns into pending checks while they run. */
+  readonly workflowSuites?: ReadonlyArray<GitHubWorkflowSuite>;
 }
 
 export function decodePullRequestCoreJson(
@@ -2327,6 +2336,7 @@ export function decodePullRequestCoreJson(
             viewerCanUpdate: pr.viewerCanUpdateBranch,
           },
     checksTruncated: contexts?.pageInfo.hasNextPage === true,
+    workflowSuites: toWorkflowSuites(pr.commits.nodes[0]?.commit.checkSuites),
   });
 }
 

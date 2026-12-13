@@ -71,7 +71,7 @@ internal fun MachineSummary.notice(): MachineNotice? = when {
     needsSignIn -> MachineNotice("Sign in again", "You signed out, so this phone can't reach $displayName. Sign in again in Settings.", Tone.Fail)
     status == MachineStatus.NeedsRepair && !hasDirectPairing && viaConnect -> MachineNotice(
         "Can't reach $displayName",
-        "SpecWithCode Connect couldn't open a connection to $displayName. Make sure Connect is on in its Settings > Machines.",
+        "Persi Connect couldn't open a connection to $displayName. Make sure Connect is on in its Settings > Machines.",
         Tone.Fail,
     )
     status == MachineStatus.NeedsRepair -> MachineNotice(
@@ -80,11 +80,11 @@ internal fun MachineSummary.notice(): MachineNotice? = when {
         Tone.Fail,
         pairAgain = true,
     )
-    status == MachineStatus.Unsupported -> MachineNotice("Update needed", "Update SpecWithCode on $label to use it from this phone.", Tone.Warn)
+    status == MachineStatus.Unsupported -> MachineNotice("Update needed", "Update Persi on $label to use it from this phone.", Tone.Warn)
     teamRulesRefusal != null -> MachineNotice("Turned off by team rules", teamRulesRefusal!!, Tone.Warn)
     status == MachineStatus.Offline -> MachineNotice(
         "$displayName is offline",
-        lastErrorMessage ?: "Its threads stay listed with their last known state. Open SpecWithCode on it, or check that it is awake and online.",
+        lastErrorMessage ?: "Its threads stay listed with their last known state. Open Persi on it, or check that it is awake and online.",
         Tone.Neutral,
     )
     hasDirectPairing && tokenDaysLeft != null && tokenDaysLeft!! < EXPIRY_WARNING_DAYS -> MachineNotice(
@@ -156,7 +156,7 @@ fun MachineDetailScreen(
             }
             GroupedCard {
                 if (signedIn) {
-                    DetailRow("SpecWithCode Connect", icon = Icons.Filled.Person, showsChevron = true, tag = "machine.connect", onClick = onAccount)
+                    DetailRow("Persi Connect", icon = Icons.Filled.Person, showsChevron = true, tag = "machine.connect", onClick = onAccount)
                     RowDivider()
                 }
                 if (machine.isDisconnected) {
@@ -190,7 +190,7 @@ fun MachineDetailScreen(
                 machine.serverVersion?.let { RowDivider(); DetailRow("Server version", trailingText = it) }
                 if (machine.viaConnect) {
                     RowDivider()
-                    DetailRow("Preferred connection", trailingText = "SpecWithCode Connect")
+                    DetailRow("Preferred connection", trailingText = "Persi Connect")
                 }
                 if (machine.hasDirectPairing) {
                     RowDivider()
@@ -209,7 +209,7 @@ fun MachineDetailScreen(
         AlertDialog(
             onDismissRequest = { confirmRemove = false },
             title = { Text("Remove ${machine.displayName}?") },
-            text = { Text("This phone forgets the machine and its pairing. SpecWithCode keeps running on it, and you can pair again later.") },
+            text = { Text("This phone forgets the machine and its pairing. Persi keeps running on it, and you can pair again later.") },
             confirmButton = {
                 TextButton(onClick = { confirmRemove = false; engine.removeMachine(machine.id); onBack() }, modifier = Modifier.testTag("machine.remove.confirm")) {
                     Text("Remove machine", color = Weave.colors.fail)

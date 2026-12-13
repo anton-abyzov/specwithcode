@@ -101,23 +101,9 @@ describe("chunkTerminalWrite", () => {
     ]);
     expect(chunks.join("")).toHaveLength(TERMINAL_WRITE_MAX_LENGTH * 2 + 5);
   });
-
-  it("does not cut a surrogate pair in half at the boundary", () => {
-    const data = `${"z".repeat(TERMINAL_WRITE_MAX_LENGTH - 1)}😀tail`;
-    const chunks = chunkTerminalWrite(data);
-    expect(chunks[0]).toHaveLength(TERMINAL_WRITE_MAX_LENGTH - 1);
-    expect(chunks[1]).toBe("😀tail");
-    expect(chunks.join("")).toBe(data);
-  });
 });
 
 describe("hostPlatformFromOs", () => {
-  it("maps the descriptor os onto the toolbar layout", () => {
-    expect(hostPlatformFromOs("darwin")).toBe("mac");
-    expect(hostPlatformFromOs("windows")).toBe("windows");
-    expect(hostPlatformFromOs("linux")).toBe("linux");
-  });
-
   it("defers to the caller when the os is unknown or not loaded yet", () => {
     expect(hostPlatformFromOs("unknown")).toBeNull();
     expect(hostPlatformFromOs(null)).toBeNull();

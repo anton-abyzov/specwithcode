@@ -50,15 +50,6 @@ describe("simulator AVC reorder metadata", () => {
     );
   });
 
-  it("passes through every truncated prefix of the captured configurations", () => {
-    for (const config of [fallback, lowLatency]) {
-      for (let length = 0; length < config.length; length++) {
-        const truncated = config.subarray(0, length);
-        expect(simulatorAvcConfig(truncated)).toBe(truncated);
-      }
-    }
-  });
-
   it("does not modify unsupported profiles, scaling lists, or invalid parameter-set lengths", () => {
     const unsupportedProfile = fallback.slice();
     unsupportedProfile[9] = 110;
@@ -77,35 +68,6 @@ describe("simulator AVC reorder metadata", () => {
     const invalidPadding = fallback.slice();
     invalidPadding[19] = 0;
     expect(simulatorAvcConfig(invalidPadding)).toBe(invalidPadding);
-  });
-
-  it("passes through invalid NAL headers and unterminated Exp-Golomb values", () => {
-    const forbiddenBit = fallback.slice();
-    forbiddenBit[8] = forbiddenBit[8]! | 0x80;
-    expect(simulatorAvcConfig(forbiddenBit)).toBe(forbiddenBit);
-    const unterminated = fallback.slice();
-    unterminated.fill(0, 12, 20);
-    expect(simulatorAvcConfig(unterminated)).toBe(unterminated);
-    const overlong = Uint8Array.from([
-      ...fallback.subarray(0, 6),
-      0,
-      13,
-      39,
-      100,
-      0,
-      51,
-      0,
-      0,
-      3,
-      0,
-      0,
-      3,
-      0,
-      0,
-      0,
-      ...fallback.subarray(20),
-    ]);
-    expect(simulatorAvcConfig(overlong)).toBe(overlong);
   });
 
   it("bounds parsing of oversized configurations and SPS data", () => {

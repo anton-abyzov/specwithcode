@@ -232,7 +232,7 @@ struct SidebarSelectionTests {
     router.main.path = [.chat(.thread(thread.ref))]
     #expect(router.sidebarScope(in: model) == aide.ref)
 
-    // Percy's own chat is home and keeps the whole tree.
+    // Persi's own chat is home and keeps the whole tree.
     let home = AppRouter()
     home.showsCoordinatorBeside = false
     home.open(.aide(aide.ref))
@@ -247,7 +247,7 @@ struct SidebarSelectionTests {
     #expect(router.sidebarScope(in: model) == aide.ref)
     #expect(router.showsThreadsBeside(in: model))
 
-    // All projects is one tap back, and leaves Percy on the right.
+    // All projects is one tap back, and leaves Persi on the right.
     router.sidebarShowsAllProjects = true
     #expect(router.sidebarScope(in: model) == nil)
     #expect(router.besideCoordinator(in: model) == nil)
@@ -321,6 +321,7 @@ struct SidebarSelectionTests {
   @Test func everyThreadStateHasItsOwnMark() throws {
     var thread = try #require(model().recentThreads.first)
     thread.machineOnline = true
+    thread.isResolved = false
     thread.waitsOnUser = false
     thread.isDone = false
     thread.activity = .needsYou
@@ -329,12 +330,22 @@ struct SidebarSelectionTests {
     #expect(ThreadStatusMark.state(of: thread) == .working)
     thread.activity = .failed
     #expect(ThreadStatusMark.state(of: thread) == .failed)
+    #expect(!thread.needsAttention)
+    thread.waitsOnUser = true
+    #expect(ThreadStatusMark.state(of: thread) == .needsYou)
+    #expect(thread.needsAttention)
+    thread.waitsOnUser = false
     thread.activity = .idle
     #expect(ThreadStatusMark.state(of: thread) == .idle)
     thread.isDone = true
     #expect(ThreadStatusMark.state(of: thread) == .done)
     thread.waitsOnUser = true
     #expect(ThreadStatusMark.state(of: thread) == .needsYou)
+
+    #expect(thread.needsAttention)
+    thread.machineOnline = false
+    #expect(!thread.needsAttention)
+    thread.machineOnline = true
 
     // A dependency wait is working, in the mark and the group alike.
     thread.waitsOnUser = false
@@ -494,8 +505,8 @@ struct SidebarSelectionTests {
     #expect(router.main.path.isEmpty)
   }
 
-  /// Each machine keeps its own Percy: a new chat from another machine's
-  /// Percy, or from one of its threads, stays on that machine.
+  /// Each machine keeps its own Persi: a new chat from another machine's
+  /// Persi, or from one of its threads, stays on that machine.
   @Test func newChatStaysOnTheOpenMachinesPercy() throws {
     let model = model()
     let router = AppRouter()

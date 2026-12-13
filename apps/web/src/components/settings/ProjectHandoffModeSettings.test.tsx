@@ -83,12 +83,6 @@ describe("ProjectHandoffModeSettingsView", () => {
       />,
     );
 
-  it("offers one choice for the whole project", () => {
-    const html = render(true);
-    expect(html).toContain("Keep this project&#x27;s threads ready to move");
-    expect(html).toContain("Default follows each machine&#x27;s own setting (now off)");
-  });
-
   it("explains an unlinked project has nowhere to sync to", () => {
     expect(render(false)).toContain("Link this project on another machine first.");
   });

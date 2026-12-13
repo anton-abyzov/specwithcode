@@ -297,6 +297,20 @@ export function newDesignPresetFromSearch(
   };
 }
 
+/**
+ * Whether the one-shot New design link waits: its owner is not listed, but the machine's project
+ * list is still arriving. Once the list is in, an unknown owner falls back to the Playground.
+ */
+export const newDesignWaitsForOwner = (
+  search: DesignGallerySearch,
+  projects: readonly { readonly id: ProjectId }[],
+  projectsLive: boolean,
+): boolean =>
+  !projectsLive &&
+  search.owner !== undefined &&
+  search.owner !== "playground" &&
+  !projects.some((project) => project.id === search.owner);
+
 /** The search without the one-shot New design params. */
 export function withoutNewDesignSearch(search: DesignGallerySearch): DesignGallerySearch {
   const { new: _new, system: _system, owner: _owner, ...rest } = search;

@@ -59,7 +59,7 @@ internal fun ShowMenu(
         onClick = { open = true },
         modifier = Modifier.testTag("chat.show").semantics { contentDescription = showMenuDescription(ui) },
     ) {
-        Icon(Icons.AutoMirrored.Filled.List, contentDescription = null, tint = if (ui.ownDetail) Weave.colors.iris else Weave.colors.ink)
+        Icon(Icons.AutoMirrored.Filled.List, contentDescription = null, tint = if (ui.ownDetail) Weave.colors.gold else Weave.colors.ink)
     }
     DropdownMenu(expanded = open, onDismissRequest = { open = false }, modifier = Modifier.widthIn(min = 280.dp, max = 340.dp).testTag("chat.show.menu")) {
         ui.replyStyle?.let { replies ->

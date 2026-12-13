@@ -52,7 +52,7 @@ async function fixture(env: Record<string, string> = {}) {
 }
 const run = <A, E>(effect: Effect.Effect<A, E, import("effect/Scope").Scope>) =>
   Effect.runPromise(Effect.scoped(effect));
-/** What SpecWithCode's ACP adapter receives: it projects turn items only from these. */
+/** What Persi's ACP adapter receives: it projects turn items only from these. */
 const listen = (runtime: Effect.Success<ReturnType<typeof makeMuseRuntime>>) => {
   const updates: Acp.SessionUpdate[] = [];
   return runtime
@@ -305,7 +305,7 @@ describe("Muse native MSP runtime", () => {
       (error: unknown) => error,
     );
     expect(museCheckFailure(failure)).toBe(
-      "Muse Code 1.0.0 speaks a protocol this SpecWithCode build does not support. Update SpecWithCode.",
+      "Muse Code 1.0.0 speaks a protocol this Persi build does not support. Update Persi.",
     );
     expect(museFailure(failure).kind).toBe("protocol");
   });
@@ -373,17 +373,6 @@ describe("Muse native MSP runtime", () => {
       kind: "unknown",
       message: "Muse Code could not start: unsupported macOS version.",
     });
-    for (const line of [
-      "muse: installed binary is missing; rerun the installer",
-      "muse usage: not logged in: run `muse login` first",
-      "muse: unsupported macOS version",
-      "spawn muse ENOENT",
-    ]) {
-      const { message } = said(line);
-      expect(message).not.toMatch(/refresh/i);
-      // At most two sentences: the cause, then the step.
-      expect(message.split(/(?<=[.!?])\s+/).length).toBeLessThanOrEqual(2);
-    }
   });
 });
 
@@ -663,7 +652,7 @@ describe("Muse 1.4.13 turns", () => {
     );
   });
 
-  it("fails a completed turn that produced nothing SpecWithCode can show", async () => {
+  it("fails a completed turn that produced nothing Persi can show", async () => {
     const input = await fixture();
     const result = await run(
       Effect.gen(function* () {

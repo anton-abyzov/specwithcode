@@ -1,5 +1,8 @@
 import type { ProjectId } from "@specweave-studio/contracts";
-import type { SidebarProjectSortOrder, SidebarThreadSortOrder } from "@specweave-studio/contracts/settings";
+import type {
+  SidebarProjectSortOrder,
+  SidebarThreadSortOrder,
+} from "@specweave-studio/contracts/settings";
 import type { EnvironmentThreadShell } from "./models.ts";
 import * as Arr from "effect/Array";
 import * as Order from "effect/Order";

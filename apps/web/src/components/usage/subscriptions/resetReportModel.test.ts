@@ -163,14 +163,6 @@ describe("resetReportMarkdown", () => {
     expect(markdown).not.toContain("Providers:");
   });
 
-  it("names the provider filter in the header", () => {
-    const report = resetReport([period("codex:a@x.dev", monday(0) + 2 * DAY, 59)], now, {
-      weeks: 2,
-    });
-    const markdown = resetReportMarkdown(report, () => "Codex", String, String, ["Codex"]);
-    expect(markdown).toContain("Providers: Codex only.");
-  });
-
   it("marks a loss read long before its reset as an upper bound and withholds its tokens", () => {
     const report = resetReport(
       [

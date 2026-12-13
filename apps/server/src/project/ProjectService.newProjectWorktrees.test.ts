@@ -98,7 +98,7 @@ it.effect("gives new projects Use worktrees from Settings, never changing existi
     yield* service.create({
       commandId: CommandId.make("assistant:aide"),
       projectId: ProjectId.make("project:aide"),
-      title: "Percy",
+      title: "Persi",
       kind: "personal",
       workspaceRoot: "/fixtures/example-household/aide",
     });
@@ -125,7 +125,7 @@ it.effect("starts new projects on the model tracks, never one that names its mod
     yield* createCode(service, "fresh");
     assert.equal(yield* modeOf("fresh"), "tracks");
 
-    // A creator that names the worker model chose one model.
+    // A creator that names the worker model chose one model, saved explicitly.
     yield* service.create({
       commandId: CommandId.make("code:named"),
       projectId: ProjectId.make("project:named"),
@@ -136,9 +136,10 @@ it.effect("starts new projects on the model tracks, never one that names its mod
         model: "gpt-6.1-sol",
       },
     });
-    assert.isUndefined(yield* modeOf("named"));
+    assert.equal(yield* modeOf("named"), "model");
 
-    // A copy arriving from another machine and the personal assistant keep one model.
+    // A copy arriving from another machine carries its mode in the bundle;
+    // the personal assistant keeps one model.
     yield* service.create({
       commandId: CommandId.make("code:moved"),
       projectId: ProjectId.make("project:moved"),
@@ -155,10 +156,10 @@ it.effect("starts new projects on the model tracks, never one that names its mod
     yield* service.create({
       commandId: CommandId.make("assistant:percy"),
       projectId: ProjectId.make("project:percy"),
-      title: "Percy",
+      title: "Persi",
       kind: "personal",
       workspaceRoot: "/fixtures/example-household/percy",
     });
-    assert.isUndefined(yield* modeOf("percy"));
+    assert.equal(yield* modeOf("percy"), "model");
   }).pipe(Effect.provide(Layer.merge(layerTest, ServerSettings.layerTest()))),
 );

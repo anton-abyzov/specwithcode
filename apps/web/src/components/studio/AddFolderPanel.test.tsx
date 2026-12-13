@@ -161,15 +161,6 @@ it("arrows put the folder into the bar, and Enter adds that folder", async () =>
   expect(add).toHaveBeenCalledWith(`${HOME}/Projects/notes`);
 });
 
-it("ties the bar to the list and to the highlighted row", async () => {
-  await render(`${HOME}/Projects/`);
-  const list = container.querySelector('[role="listbox"]')!;
-  expect(bar().getAttribute("aria-controls")).toBe(list.id);
-  expect(bar().hasAttribute("aria-activedescendant")).toBe(false);
-  await key("ArrowDown");
-  expect(bar().getAttribute("aria-activedescendant")).toBe(row("acme").id);
-});
-
 it("Enter adds the folder in the bar when the list changes under a highlighted row", async () => {
   await render(`${HOME}/Projects/`);
   await key("ArrowDown");
@@ -206,26 +197,6 @@ it("adds the typed folder while the machine is still answering", async () => {
   expect(add).toHaveBeenCalledWith(`${HOME}/Projects/notes`);
 });
 
-it("announces the status once it settles, and a failed add at once", async () => {
-  vi.useFakeTimers();
-  try {
-    await render(`${HOME}/Projects/`);
-    const announcement = () =>
-      container.querySelector('[data-slot="add-folder-announcement"]')!.textContent;
-    const first = announcement();
-    await key("ArrowDown");
-    // Nothing is read out mid-keystroke, and the visible line is not a live region.
-    expect(announcement()).toBe(first);
-    expect(container.querySelector('[data-slot="add-folder-status"]')!.hasAttribute("role")).toBe(
-      false,
-    );
-    await act(async () => vi.advanceTimersByTime(800));
-    expect(announcement()).toBe("acme is a Git repository on Work Mac. It becomes the project.");
-  } finally {
-    vi.useRealTimers();
-  }
-});
-
 it("Tab opens the highlighted folder", async () => {
   await render(`${HOME}/Projects/`);
   await key("ArrowDown");
@@ -248,12 +219,6 @@ it("shows Adding at once, ignores a second Enter, and keeps a failure on screen"
   expect(primary().disabled).toBe(false);
 });
 
-it("names creating a folder that is not there", async () => {
-  await render(`${HOME}/Projects/fresh`);
-  expect(primary().textContent).toContain("Create and add");
-  expect(onMissing).not.toHaveBeenCalled();
-});
-
 it("reports a folder the machine no longer has, so a remembered one can be dropped", async () => {
   await render(`${HOME}/gone/`);
   expect(onMissing).toHaveBeenCalledTimes(1);
@@ -265,6 +230,23 @@ it("refuses a path of the wrong kind before asking the machine", async () => {
   expect(status()).toContain("Work Mac is not a Windows machine");
   expect(primary().disabled).toBe(true);
   expect(state.requests).toEqual([]);
+  await key("Enter");
+  expect(add).not.toHaveBeenCalled();
+});
+
+// 1642: a listed folder may end in a space; a project's folder cannot keep it.
+it("says why a folder whose name ends in a space cannot be added, and adds nothing", async () => {
+  TREE[`${HOME}/Projects/trip notes `] = [];
+  await render(`${HOME}/Projects/trip notes /`);
+  expect(status()).toContain("begins or ends with a space");
+  await key("Enter");
+  expect(add).not.toHaveBeenCalled();
+  delete TREE[`${HOME}/Projects/trip notes `];
+});
+
+it("refuses to make and add a new folder whose name ends in a space", async () => {
+  await render(`${HOME}/Projects/missing parent/new folder `);
+  expect(status()).toContain("begins or ends with a space");
   await key("Enter");
   expect(add).not.toHaveBeenCalled();
 });

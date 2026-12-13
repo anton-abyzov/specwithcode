@@ -2,12 +2,19 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import { EnvironmentId, OrchestratorMcpFailure } from "@specweave-studio/contracts";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerConfig from "../config.ts";
 import * as PersonalDataAccess from "./PersonalDataAccess.ts";
-import { actsAsOwner, personalDataSourceOfTool, requirePersonalData } from "./personalDataGate.ts";
+import {
+  actsAsOwner,
+  allowedPersonalDataSources,
+  personalDataSourceOfTool,
+  requirePersonalData,
+} from "./personalDataGate.ts";
 
 const m4 = { environmentId: EnvironmentId.make("env-m4"), label: "m4" };
 const m1 = { environmentId: EnvironmentId.make("env-m1"), label: "m1" };
@@ -173,13 +180,174 @@ it.effect("without the layer nothing is allowed", () =>
   }),
 );
 
+it.effect("a file a newer server wrote keeps every grant this server knows", () =>
+  withStateDir(
+    Effect.gen(function* () {
+      const config = yield* ServerConfig.ServerConfig;
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      yield* fs.writeFileString(
+        path.join(config.stateDir, PersonalDataAccess.PERSONAL_DATA_ACCESS_FILE),
+        JSON.stringify({
+          version: 1,
+          grants: { "env-m4": ["gmail", "teams"], "env-m1": ["teams"] },
+          requests: { "env-m1": ["slack", "teams"] },
+          log: [
+            {
+              at: "2026-12-10T10:00:00.000Z",
+              environmentId: "env-m4",
+              label: "m4",
+              source: "teams",
+              action: "used",
+            },
+            {
+              at: "2026-12-10T10:01:00.000Z",
+              environmentId: "env-m4",
+              label: "m4",
+              source: "gmail",
+              action: "granted",
+            },
+          ],
+        }),
+      );
+      yield* withService((service) =>
+        Effect.gen(function* () {
+          assert.isTrue(yield* service.check({ ...m4, ...gmailSearch }));
+          const status = yield* service.status([m4, m1]);
+          assert.deepEqual(
+            status.machines.map((machine) => [machine.label, machine.sources, machine.requested]),
+            [
+              ["m4", ["gmail"], []],
+              ["m1", [], ["slack"]],
+            ],
+          );
+          assert.deepEqual(
+            status.log.map((entry) => [entry.source, entry.action]),
+            [
+              ["gmail", "used"],
+              ["gmail", "granted"],
+            ],
+          );
+        }),
+      );
+    }),
+  ),
+);
+
+it.effect("a save keeps a newer server's sources and log lines in the file unchanged", () =>
+  withStateDir(
+    Effect.gen(function* () {
+      const config = yield* ServerConfig.ServerConfig;
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const filePath = path.join(config.stateDir, PersonalDataAccess.PERSONAL_DATA_ACCESS_FILE);
+      const teamsUsed = {
+        at: "2026-12-10T10:00:00.000Z",
+        environmentId: "env-m4",
+        label: "m4",
+        source: "teams",
+        action: "used",
+      };
+      yield* fs.writeFileString(
+        filePath,
+        JSON.stringify({
+          version: 1,
+          grants: { "env-m4": ["gmail", "teams"], "env-m1": ["teams"] },
+          requests: { "env-m1": ["teams"] },
+          log: [teamsUsed],
+        }),
+      );
+      yield* withService((service) =>
+        Effect.gen(function* () {
+          // A source this server does not know never opens a known one.
+          assert.isFalse(
+            yield* service.check({ ...m1, source: "slack", tool: "studio_slack_search" }),
+          );
+          yield* service.set(
+            { environmentId: m4.environmentId, source: "gmail", change: "revoke" },
+            "m4",
+          );
+          // A machine holding only an unknown source is not listed.
+          assert.deepEqual(
+            (yield* service.status([])).machines.map((machine) => machine.label),
+            ["m1"],
+          );
+        }),
+      );
+      const saved = JSON.parse(yield* fs.readFileString(filePath));
+      assert.deepEqual(saved.grants, { "env-m4": ["teams"], "env-m1": ["teams"] });
+      assert.deepEqual(saved.requests, { "env-m1": ["teams", "slack"] });
+      assert.deepEqual(saved.log[0], teamsUsed);
+      assert.deepEqual(
+        saved.log.map((entry: { source: string; action: string }) => [entry.source, entry.action]),
+        [
+          ["teams", "used"],
+          ["slack", "refused"],
+          ["gmail", "revoked"],
+        ],
+      );
+    }),
+  ),
+);
+
+it("maps each Slack tool to Slack, except its status", () => {
+  assert.equal(personalDataSourceOfTool("studio_slack_search"), "slack");
+  assert.equal(personalDataSourceOfTool("studio_slack_read_channel"), "slack");
+  assert.equal(personalDataSourceOfTool("studio_slack_read_thread"), "slack");
+  assert.equal(personalDataSourceOfTool("studio_slack_propose_send"), "slack");
+  assert.equal(personalDataSourceOfTool("studio_slack_send_message"), "slack");
+  // Like Google's, the status reads no messages and reports the missing grant itself.
+  assert.isUndefined(personalDataSourceOfTool("studio_slack_status"));
+});
+
+it.effect("Slack reads follow the machine's grant, and other machines never send", () =>
+  withStateDir(
+    Effect.gen(function* () {
+      const refused = yield* requirePersonalData(teamGrant(m4), "studio_slack_search").pipe(
+        Effect.flip,
+      );
+      assert.equal(refused.code, "capability_denied");
+      assert.include(refused.message, "Slack");
+      assert.include(refused.message, "Settings > Integrations > Slack > Other machines");
+
+      const service = yield* PersonalDataAccess.PersonalDataAccess;
+      yield* service.set(
+        { environmentId: m4.environmentId, source: "slack", change: "allow" },
+        "m4",
+      );
+      yield* requirePersonalData(teamGrant(m4), "studio_slack_read_channel");
+      for (const tool of ["studio_slack_propose_send", "studio_slack_send_message"]) {
+        const write = yield* requirePersonalData(teamGrant(m4), tool).pipe(Effect.flip);
+        assert.instanceOf(write, OrchestratorMcpFailure);
+        assert.equal(write.code, "capability_denied");
+        assert.notInclude(write.message, "Gmail");
+        assert.include(write.message, "Settings > Integrations > Slack > Other machines");
+      }
+      // Gmail stays closed: a Slack grant is for Slack only.
+      assert.isTrue(
+        yield* requirePersonalData(teamGrant(m4), "studio_google_gmail_read").pipe(
+          Effect.isFailure,
+        ),
+      );
+      // The owner's own machine sends as the owner.
+      yield* requirePersonalData(
+        {
+          grant: { coordinatorEnvironmentId: m1.environmentId, kind: "own" },
+          coordinatorLabel: "m1",
+        },
+        "studio_slack_send_message",
+      );
+    }).pipe(Effect.provide(PersonalDataAccess.layer)),
+  ),
+);
+
 it("maps each Google tool to its source", () => {
   assert.equal(personalDataSourceOfTool("studio_google_gmail_send_draft"), "gmail");
   assert.equal(personalDataSourceOfTool("studio_google_calendar_events"), "calendar");
   assert.equal(personalDataSourceOfTool("studio_google_drive_read"), "drive");
   assert.isUndefined(personalDataSourceOfTool("studio_google_status"));
   assert.isTrue(actsAsOwner({ kind: "own" }));
-  assert.isTrue(actsAsOwner({ kind: "team", legacy: true }));
+  assert.isFalse(actsAsOwner({ kind: "team", legacy: true }));
   assert.isFalse(actsAsOwner({ kind: "team" }));
   assert.isFalse(actsAsOwner({}));
 });
@@ -204,7 +372,7 @@ it.effect("another machine's work is refused by name until its source is allowed
       assert.equal(refused.code, "capability_denied");
       assert.include(refused.message, "Gmail");
       assert.include(refused.message, "m4");
-      assert.include(refused.message, "Settings > Google > Other machines");
+      assert.include(refused.message, "Settings > Persi > Google account > Other machines");
 
       const service = yield* PersonalDataAccess.PersonalDataAccess;
       yield* service.set(
@@ -259,6 +427,56 @@ it.effect("the owner's own machine reads as the owner, and the read is logged", 
         status.log.map((entry) => [entry.label, entry.source, entry.action]),
         [["m1", "drive", "used"]],
       );
+    }).pipe(Effect.provide(PersonalDataAccess.layer)),
+  ),
+);
+
+it.effect("a non-own machine cannot create drafts or send mail even with Gmail read access", () =>
+  withStateDir(
+    Effect.gen(function* () {
+      const service = yield* PersonalDataAccess.PersonalDataAccess;
+      yield* service.set(
+        { environmentId: m4.environmentId, source: "gmail", change: "allow" },
+        "m4",
+      );
+      yield* service.set(
+        { environmentId: m4.environmentId, source: "calendar", change: "allow" },
+        "m4",
+      );
+      for (const tool of [
+        "studio_google_gmail_create_draft",
+        "studio_google_gmail_propose_send",
+        "studio_google_gmail_send_draft",
+      ]) {
+        const refused = yield* requirePersonalData(teamGrant(m4), tool).pipe(Effect.flip);
+        assert.instanceOf(refused, OrchestratorMcpFailure);
+        assert.equal(refused.code, "capability_denied");
+      }
+      assert.deepEqual(yield* allowedPersonalDataSources(teamGrant(m4)), ["gmail", "calendar"]);
+      assert.isUndefined(yield* allowedPersonalDataSources(undefined));
+    }).pipe(Effect.provide(PersonalDataAccess.layer)),
+  ),
+);
+
+it.effect("a legacy grant never bypasses personal-data checks even if classified as own", () =>
+  withStateDir(
+    Effect.gen(function* () {
+      const legacyOwn = {
+        grant: { coordinatorEnvironmentId: m1.environmentId, kind: "own" as const, legacy: true },
+        coordinatorLabel: "m1",
+      };
+      const refused = yield* requirePersonalData(legacyOwn, "studio_google_gmail_read").pipe(
+        Effect.flip,
+      );
+      assert.instanceOf(refused, OrchestratorMcpFailure);
+      assert.equal(refused.code, "capability_denied");
+      const draftRefused = yield* requirePersonalData(
+        legacyOwn,
+        "studio_google_gmail_create_draft",
+      ).pipe(Effect.flip);
+      assert.instanceOf(draftRefused, OrchestratorMcpFailure);
+      assert.equal(draftRefused.code, "capability_denied");
+      assert.deepEqual(yield* allowedPersonalDataSources(legacyOwn), []);
     }).pipe(Effect.provide(PersonalDataAccess.layer)),
   ),
 );

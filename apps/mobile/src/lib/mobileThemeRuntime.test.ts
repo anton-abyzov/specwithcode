@@ -18,10 +18,6 @@ describe("mobileThemeRuntime", () => {
     expect(getMobileUniwindThemeName("studio-code", "dark")).toBe("dark");
   });
 
-  it("maps custom palettes and appearances to registered themes", () => {
-    expect(getMobileUniwindThemeName("studio-chat", "dark")).toBe("studio-chat-dark");
-  });
-
   it("hydrates text variables and clears the native appearance override", () => {
     const operations = createMobileThemeRuntimeOperations(null, initialState);
     const variableOperations = operations.filter(

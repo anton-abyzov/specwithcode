@@ -1,5 +1,5 @@
 name: Feature request
-description: Suggest an improvement to SpecWithCode.
+description: Suggest an improvement to Persi.
 labels: ["enhancement", "needs-triage"]
 body:
   - type: markdown
@@ -17,7 +17,7 @@ body:
     id: proposal
     attributes:
       label: Proposal
-      description: What should SpecWithCode do instead?
+      description: What should Persi do instead?
     validations:
       required: true
   - type: textarea
@@ -27,5 +27,5 @@ body:
   - type: input
     id: version
     attributes:
-      label: SpecWithCode version and platform
+      label: Persi version and platform
       placeholder: "1.0.205, macOS 26 (Apple silicon)"

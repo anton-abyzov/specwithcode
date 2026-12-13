@@ -322,13 +322,7 @@ it.effect.each(["child completion", "scheduled message", "user steering"] as con
                   ),
                   Layer.provide(Layer.mock(ThreadLaunchService.ThreadLaunchService)({})),
                   Layer.provide(Layer.mock(SecretRequests.SecretRequests)({})),
-                  Layer.provide(
-                    Layer.mergeAll(
-                      NodeCrypto.layer,
-                      Scheduler.layer,
-                      layerDatabase,
-                    ),
-                  ),
+                  Layer.provide(Layer.mergeAll(NodeCrypto.layer, Scheduler.layer, layerDatabase)),
                 ),
               ),
             );

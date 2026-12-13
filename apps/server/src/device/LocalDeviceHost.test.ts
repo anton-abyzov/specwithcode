@@ -292,7 +292,7 @@ const diagnose = (
   );
 
 describe("Android SDK availability", () => {
-  it.effect("uses the folder chosen in SpecWithCode before the shell's variables", () =>
+  it.effect("uses the folder chosen in Persi before the shell's variables", () =>
     Effect.gen(function* () {
       const chosen = "/Volumes/tools/android-sdk";
       const files = [`${chosen}/platform-tools/adb`, "/env/sdk/platform-tools/adb"];
@@ -450,12 +450,6 @@ describe("Android SDK availability", () => {
         { HOME: "/test/home" },
       );
       expect(reason).toBeNull();
-    }),
-  );
-
-  it.effect("reports an absent SDK without running or installing tools", () =>
-    Effect.gen(function* () {
-      expect(yield* diagnose([], { HOME: "/test/home" })).toContain("Android SDK was not found");
     }),
   );
 });

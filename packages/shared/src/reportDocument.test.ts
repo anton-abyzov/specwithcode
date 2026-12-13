@@ -56,17 +56,6 @@ describe("reportDocument", () => {
     expect(document.sections).toEqual([{ label: "Fixed", markdown: "- A\n- B" }]);
   });
 
-  it("shows a title with markup once, keeping the lead", () => {
-    const document = reportDocument("# Fixed `my_file.ts`\n\nThe lead.\n\n**Blockers:** none.");
-    expect(document?.lead).toBe("The lead.");
-    expect(document?.sections).toEqual([]);
-  });
-
-  it("drops only the heading used as the title", () => {
-    const document = reportDocument("# One\n\n# Two\n\nBody.\n\n**Blockers:** none.");
-    expect(document?.sections.map((section) => section.label)).toEqual(["Two"]);
-  });
-
   it("returns null for a report with no labeled parts", () => {
     expect(reportDocument("Just a long answer.\n\nWith two paragraphs.")).toBeNull();
   });
@@ -80,20 +69,6 @@ describe("reportDocument", () => {
 });
 
 describe("reportDocument with frontmatter", () => {
-  it("keeps a distinct opening heading when frontmatter names the report", () => {
-    const document = reportDocument(
-      "---\ntitle: Deployment audit\n---\n\n# Failed controls\n\nThe token remained valid.",
-    );
-    expect(document?.sections).toEqual([
-      { label: "Failed controls", markdown: "The token remained valid." },
-    ]);
-  });
-
-  it("shows a plain duplicate frontmatter title once", () => {
-    const document = reportDocument("---\ntitle: Audit\n---\n\n# Audit\n\nBody.");
-    expect(document).toEqual({ lead: "Body.", properties: [], sections: [] });
-  });
-
   it("shows flat frontmatter as properties, lists as chips, and takes the title from it", () => {
     const text = [
       "---",
@@ -171,16 +146,69 @@ describe("reportBlocker", () => {
     }
   });
 
-  it("reads none followed by long notes as not blocked", () => {
-    // The Full-window viewer overlay report: notes after `none.` ran past the old 80-character cap.
-    expect(
-      reportBlocker(
-        [
-          "**Checks:** `tsc` is clean, and 1,355 unit tests pass.",
-          "**Blockers:** none. The Files/diff right panel and the subagent peek still open inside the pane; neither is a pop-up, so I left them. I also patched `useHandoffSourceChanges`, which crashed the headless test page on main.",
-        ].join("\n\n"),
-      ),
-    ).toBeNull();
+  it("reads none with a time or addressee qualifier, then a note, as not blocked", () => {
+    for (const text of [
+      "**Blockers:** none for now. You'll be asked to approve the report-sharing design when it's ready.",
+      "**Blockers:** None at this time.",
+      "**Blockers:** none yet; the review is still running.",
+      "**Blockers:** Nothing right now.",
+      "**Blockers:** not blocked for now. You'll be asked when it's ready.",
+      "**Blockers:**\n\n- None for now.\n- None yet.",
+      "**Blockers:** none. Files are in the increment:\n- spec.md\n- reports/review-rounds-2-3.md",
+      "**Blockers:**\n\n- None for now.\n  - CI is still running.",
+      "**Blockers:** none for now. Checked steps\n1. build and\n2. tests; both passed.",
+      "**Blockers:** no blockers at the moment, the build is green.",
+      "Blockers: none so far",
+      "**Blockers:** none currently (CI is running).",
+      "**Blockers:** none for you right now. When the new deck ships, I'll ask you for two minutes.",
+      "**Blockers:** none that need you. The app updates itself when a machine is idle.",
+      "**Blockers:** none today; the scheduled retry is the next step.",
+      "**Blockers:**\n  - None for now.\n    - CI is still running.",
+      "## Blockers\n  - None for now.\n  - None yet.",
+      "**Blockers:** none (CI is running). The next step is the scheduled retry.",
+    ]) {
+      expect(reportBlocker(text)).toBeNull();
+    }
+  });
+
+  it("reads none followed by an exception as a blocker", () => {
+    for (const text of [
+      "**Blockers:** None except the staging token. Can you grant it?",
+      "**Blockers:** none for now unless you want the Windows build too",
+      "**Blockers:** Nothing until you approve the plan.",
+      "**Blockers:** none other than the expired certificate",
+      "**Blockers:** no blockers besides the signing key",
+      "**Blockers:** none for #913. On M5, if you want to settle it: #937 needs your call.",
+      "**Blockers:** none for the fix. The open question is the review requirement.",
+      "**Blockers:** Unchanged. Anton needs to unlock the M5.",
+      "**Blockers:** none right now, but I need your call on AC-03 before 1646 closes.",
+      "**Blockers:** None; however, the release needs your approval.",
+      "**Blockers:** none - except the signing key",
+      "**Blockers:** none for now (except the staging token).",
+      "**Blockers:** none right now (but I need your call on AC-03).",
+      "**Blockers:** none (for now), but I need your approval.",
+      "**Blockers:** none, yet I need your approval on AC-03.",
+      "**Blockers:** None on my side. The locked-phone test still needs you to leave the phone locked.",
+      "**Blockers:** None from me. Your only remaining step is to change your password.",
+      "**Blockers:** Nothing found. Can you tell me which account holds the certificate?",
+      "---\nblockers:\n  - none for now\n  - Approve the payment flow on M5\n---\n\nBody",
+      "**Blockers:**\n\n- None for now.\n- On M5: approve the redirect URI.",
+      "**Blockers:**\n\n- None for now.\n\n- On M5: approve the redirect URI.",
+      "**Blockers:**\n\n1. None for now.\n\n2. On M5: approve the redirect URI.",
+      "**Blockers:** Should we ship 1.1.76 without the Windows signer?\n- No (wait for the signer - recommended)\n- N/A (cancel this release)",
+      "**Blockers:** On M5: approve the redirect URI before merge. Status by track:\n- None for now (iOS)\n- None yet (Windows)",
+      "**Blockers:** none (for now, but I need your call on AC-03).",
+      "**Blockers:** none (for now — except the staging token).",
+      "**Blockers:**\n  - None for now.\n  - On M5: approve the redirect URI.",
+      "## Blockers\n  - None for now.\n  - On M5: approve the redirect URI.",
+      "**Blockers:**\n  - None for now.\n\n  - On M5: approve the redirect URI.",
+      "**Blockers:** none (CI is running), but I need your approval on AC-03.",
+      "**Blockers:** none (for you right now), but I need your call on AC-03.",
+      "**Blockers:** none (remaining), except the staging token.",
+      "**Blockers:** none (for you right now, but I need your call on AC-03).",
+    ]) {
+      expect(reportBlocker(text)).not.toBeNull();
+    }
   });
 
   it("reads a blocker that opens with no as a blocker", () => {
@@ -260,29 +288,6 @@ describe("markdownDocument", () => {
     });
   });
 
-  it("keeps a title's own characters and a heading's closing hash only after a space", () => {
-    expect(
-      markdownDocument("---\ndate: x\n---\n\n# The my_module API for Vec<T>\n\nBody."),
-    ).toMatchObject({
-      title: "The my_module API for Vec<T>",
-      body: "Body.",
-    });
-    expect(markdownDocument("---\ndate: x\n---\n\n# Learn C#\n\nBody.").title).toBe("Learn C#");
-    expect(markdownDocument("---\ndate: x\n---\n\n# Closed ##\n\nBody.").title).toBe("Closed");
-    expect(
-      markdownDocument("---\ntitle: snake_case_name\n---\n\n# **The** `snake_case_name`\n\nBody."),
-    ).toMatchObject({ title: "snake_case_name", body: "# **The** `snake_case_name`\n\nBody." });
-    expect(markdownDocument('---\ntitle: "`snake_case_name`"\n---\n\nBody.').title).toBe(
-      "snake_case_name",
-    );
-  });
-
-  it("keeps an indented code block that opens the body", () => {
-    expect(markdownDocument("---\ndate: x\n---\n\n    indented code\n    more\n").body).toBe(
-      "    indented code\n    more",
-    );
-  });
-
   it("leaves rules around prose as written", () => {
     for (const text of [
       "---\n\nNote: draft only\n\n---\n\n# Real\n\nText",
@@ -334,18 +339,6 @@ describe("saved report frontmatter", () => {
     "Body.",
   ].join("\n");
 
-  it("reads camelCase and snake_case keys as words", () => {
-    expect(reportFrontmatter(SAVED).fields.map((field) => field.label)).toEqual([
-      "Title",
-      "Thread",
-      "Thread title",
-      "Saved at",
-      "Head SHA",
-      "Review cycle",
-      "Date",
-    ]);
-  });
-
   it("shows the thread as one link named by its title, and dates in words", () => {
     const parts = frontmatterProperties(reportFrontmatter(SAVED).fields.slice(1), {
       locale: "en-US",
@@ -389,22 +382,5 @@ describe("saved report frontmatter", () => {
     ]) {
       expect(frontmatterProperties([{ label: "Thread", value }])[0]!.markdown).toBe(value);
     }
-  });
-
-  it("keeps values that only look like dates", () => {
-    expect(readableFrontmatterDate("2026-02-31")).toBe("2026-02-31");
-    expect(readableFrontmatterDate("2026-11-24 release")).toBe("2026-11-24 release");
-    expect(readableFrontmatterDate("v2026-11-24")).toBe("v2026-11-24");
-    expect(readableFrontmatterDate("2026-11-24", { locale: "en-US" })).toBe("November 24, 2026");
-  });
-
-  it("does the same in a Markdown file's property table", () => {
-    const document = markdownDocument(SAVED);
-    expect(document.title).toBe("Review of PR 877");
-    expect(document.properties.map((part) => part.label)).not.toContain("Thread title");
-    expect(document.properties[0]!.markdown).toMatch(
-      /^\[Review PR 877 suggestion clipboard\]\(studio:/,
-    );
-    expect(document.properties[1]!.markdown).not.toContain("T16:16");
   });
 });

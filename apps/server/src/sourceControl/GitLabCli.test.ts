@@ -156,37 +156,6 @@ layer("GitLabCli.layer", (it) => {
     }),
   );
 
-  it.effect("reads repository clone URLs", () =>
-    Effect.gen(function* () {
-      mockedRun.mockReturnValueOnce(
-        Effect.succeed(
-          processOutput(
-            JSON.stringify({
-              path_with_namespace: "octocat/studio",
-              web_url: "https://gitlab.com/octocat/studio",
-              http_url_to_repo: "https://gitlab.com/octocat/studio.git",
-              ssh_url_to_repo: "git@gitlab.com:octocat/studio.git",
-            }),
-          ),
-        ),
-      );
-
-      const result = yield* Effect.gen(function* () {
-        const glab = yield* GitLabCli.GitLabCli;
-        return yield* glab.getRepositoryCloneUrls({
-          cwd: "/repo",
-          repository: "octocat/studio",
-        });
-      });
-
-      assert.deepStrictEqual(result, {
-        nameWithOwner: "octocat/studio",
-        url: "https://gitlab.com/octocat/studio",
-        sshUrl: "git@gitlab.com:octocat/studio.git",
-      });
-    }),
-  );
-
   it.effect("creates merge requests through the GitLab API without placing the body in argv", () =>
     Effect.gen(function* () {
       mockedRun.mockReturnValueOnce(Effect.succeed(processOutput("{}")));

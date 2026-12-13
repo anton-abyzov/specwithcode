@@ -24,7 +24,6 @@ import {
   sheetUpdateFromBase64,
   sheetUpdateToBase64,
   sheetYDocFrom,
-  summarizeSheetChange,
   writeSheetChange,
 } from "./sheetYDoc.ts";
 
@@ -412,18 +411,5 @@ describe("sheet as a Yjs document", () => {
     expect(sheetUpdateFromBase64("not base64 !!")).toBeNull();
     expect(encodeSheetMissing(doc, encodeSheetStateVector(doc))).toBeNull();
     expect(readSheetYDoc(doc).document.title).toBe("Q3 budget");
-  });
-
-  it("summarizes a change for the activity list", () => {
-    const next = setCells(BUDGET, 0, [
-      [{ col: 1, row: 1 }, 1300],
-      [{ col: 0, row: 6 }, "New"],
-    ]);
-    expect(summarizeSheetChange(BUDGET, next)).toEqual({
-      cells: 2,
-      first: "Plan!B2",
-      layout: false,
-    });
-    expect(summarizeSheetChange(BUDGET, renameTab(BUDGET, 1, "Remarks")).layout).toBe(true);
   });
 });

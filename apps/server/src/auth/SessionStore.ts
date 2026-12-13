@@ -130,7 +130,7 @@ export class DeviceReapprovalRequiredError extends Schema.TaggedError<DeviceReap
   {},
 ) {
   override get message(): string {
-    return "Approve this device again in SpecWithCode.";
+    return "Approve this device again in Persi.";
   }
 }
 
@@ -442,7 +442,7 @@ export class WorkerGrantRenewalError extends Schema.TaggedError<WorkerGrantRenew
 ) {
   override get message(): string {
     return this.reapprovalRequired
-      ? "Approve this device again in SpecWithCode with a new pairing code."
+      ? "Approve this device again in Persi with a new pairing code."
       : "The original worker grant cannot be renewed.";
   }
 }

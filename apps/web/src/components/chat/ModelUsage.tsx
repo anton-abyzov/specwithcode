@@ -33,6 +33,7 @@ import {
   type SeenAccount,
 } from "../../studio/accountSwitches";
 import {
+  USAGE_FRESH_MS,
   accountEmailLine,
   accountLimitPhrase,
   availabilityText,
@@ -54,6 +55,7 @@ import {
 import { environmentPresentations } from "../../state/presentation";
 import {
   chipNeedsUsageRecheck,
+  ON_DEMAND_USAGE_DRIVERS,
   CHIP_RECHECK_THROTTLE_MS,
   needsUsageRecheck,
   planUsageRecheck,
@@ -95,6 +97,7 @@ export interface ModelPickerUsage extends ModelPickerUsageConfig {
   warningReason(instanceId: ProviderInstanceId, model: string): string | null;
   /** The same account's reading on another machine or hub, when the instance borrows one. */
   sharedLimits?(instanceId: ProviderInstanceId): ServerProviderUsageLimits | null;
+  refreshQuota?(instanceId: ProviderInstanceId): Promise<boolean>;
   formatAt(ms: number): string;
 }
 
@@ -177,12 +180,33 @@ export function useModelPickerUsage(
       return availabilityText(state, {
         provider: entry?.displayName ?? "This provider",
         account: entry ? planLabel(entry.snapshot.auth) : null,
+        identity: entry?.snapshot.auth.email ?? null,
         machine: machineLabel,
         nowMs,
         formatAt,
       });
     },
     [byId, formatAt, machineLabel, nowMs],
+  );
+  const refreshProvider = useAtomCommand(serverEnvironment.refreshProviders, {
+    reportFailure: false,
+  });
+  const environmentId = config?.environmentId as EnvironmentId | undefined;
+  const refreshQuota = useCallback(
+    async (instanceId: ProviderInstanceId) => {
+      if (
+        !environmentId ||
+        !connected ||
+        !readEnvironmentScope(environmentId, AuthOrchestrationReadScope)
+      )
+        return false;
+      const result = await refreshProvider({
+        environmentId,
+        input: { instanceId, refreshModels: true },
+      });
+      return result._tag === "Success";
+    },
+    [environmentId, connected, refreshProvider],
   );
   const warningReason = useCallback(
     (instanceId: ProviderInstanceId, model: string) => {
@@ -198,9 +222,18 @@ export function useModelPickerUsage(
   return useMemo(
     () =>
       config
-        ? { ...config, nowMs, availability, text, warningReason, formatAt, sharedLimits }
+        ? {
+            ...config,
+            nowMs,
+            availability,
+            text,
+            warningReason,
+            formatAt,
+            sharedLimits,
+            refreshQuota,
+          }
         : undefined,
-    [availability, warningReason, config, formatAt, nowMs, sharedLimits, text],
+    [availability, warningReason, config, formatAt, nowMs, sharedLimits, text, refreshQuota],
   );
 }
 
@@ -267,8 +300,17 @@ function useUsageRecheck(input: {
   // While the closed chip shows a limit it can't vouch for, ask again each
   // throttle period even when nothing else changes.
   const [tick, setTick] = useState(0);
+  const chipReadsOnDemand =
+    chipInstanceId !== null &&
+    entries.some(
+      (entry) =>
+        entry.instanceId === chipInstanceId && ON_DEMAND_USAGE_DRIVERS.has(entry.snapshot.driver),
+    );
+  // An on-demand chip ticks while it shows, since its reading only ages.
   const chipUnsure =
-    !open && chipInstanceId !== null && chipNeedsUsageRecheck(readState(chipInstanceId, null));
+    !open &&
+    chipInstanceId !== null &&
+    (chipReadsOnDemand || chipNeedsUsageRecheck(readState(chipInstanceId, null)));
   useEffect(() => {
     if (!chipUnsure) return;
     const timer = setInterval(() => setTick((value) => value + 1), CHIP_RECHECK_THROTTLE_MS);
@@ -311,6 +353,7 @@ function useUsageRecheck(input: {
             .map((entry) => ({
               instanceId: entry.instanceId,
               state: readState(entry.instanceId, null),
+              readsOnDemand: ON_DEMAND_USAGE_DRIVERS.has(entry.snapshot.driver),
             })),
           nowMs,
           lastAskedAt,
@@ -325,7 +368,8 @@ function useUsageRecheck(input: {
             lastAskedAt,
             inFlight,
             throttleMs: CHIP_RECHECK_THROTTLE_MS,
-            needs: chipNeedsUsageRecheck,
+            needs: (state, at) =>
+              chipNeedsUsageRecheck(state, { readsOnDemand: chipReadsOnDemand, nowMs: at }),
           })
         : [];
     for (const instanceId of due) {
@@ -352,7 +396,17 @@ function useUsageRecheck(input: {
         timeout,
       ]).finally(done);
     }
-  }, [chipInstanceId, connected, entries, environmentId, open, readState, refresh, tick]);
+  }, [
+    chipInstanceId,
+    chipReadsOnDemand,
+    connected,
+    entries,
+    environmentId,
+    open,
+    readState,
+    refresh,
+    tick,
+  ]);
   return checking;
 }
 
@@ -699,6 +753,12 @@ function scopedLabel(window: ServerProviderUsageWindow): { label: string; family
   return { label: windowTitle(window), family };
 }
 
+// Share meter and reset columns across windows. On a narrow band the label gets its own line.
+const BAND_LIST =
+  "grid grid-cols-[minmax(0,5.5rem)_minmax(1.5rem,1fr)_minmax(0,max-content)_minmax(0,max-content)] gap-x-2 gap-y-1 @max-[18rem]/usage:grid-cols-[minmax(1.5rem,1fr)_minmax(0,max-content)_minmax(0,max-content)]";
+const BAND_ROW = "col-span-full grid grid-cols-subgrid items-center gap-y-0.5";
+const BAND_LABEL = "text-muted-foreground @max-[18rem]/usage:col-span-full";
+
 /**
  * One window: label, bar of what is left, the value, and when it resets. An
  * untrusted read (old, or the probe failed) draws a faded bar and an
@@ -743,12 +803,12 @@ function BandWindow({
   }`;
   return (
     <li
-      className="grid grid-cols-[minmax(0,5.5rem)_minmax(1.5rem,1fr)_auto_3.25rem] items-center gap-2"
+      className={BAND_ROW}
       aria-label={description}
       data-model-usage-window={window.id}
       data-scope={family ? "model" : "account"}
     >
-      <span className={cn("truncate text-muted-foreground", blocker && trusted && "opacity-70")}>
+      <span title={label} className={cn(BAND_LABEL, blocker && trusted && "opacity-70")}>
         {label}
       </span>
       <span
@@ -760,7 +820,8 @@ function BandWindow({
       </span>
       <span
         className={cn(
-          "truncate text-right tabular-nums",
+          "text-right tabular-nums",
+          !reset && "col-span-2",
           blocker || !trusted
             ? "text-muted-foreground"
             : tone === "full"
@@ -772,7 +833,9 @@ function BandWindow({
       >
         {value}
       </span>
-      <span className="truncate text-right text-muted-foreground tabular-nums">{reset}</span>
+      {reset ? (
+        <span className="text-right text-muted-foreground tabular-nums">{reset}</span>
+      ) : null}
     </li>
   );
 }
@@ -782,17 +845,17 @@ function ResetWindow({ window }: { readonly window: ServerProviderUsageWindow })
   const tx = useTx();
   return (
     <li
-      className="grid grid-cols-[minmax(0,5.5rem)_minmax(1.5rem,1fr)_auto] items-center gap-2"
+      className={BAND_ROW}
       aria-label={`${windowTitle(window)}: reset since the last read, not read since`}
       data-model-usage-window={window.id}
       data-reset-since-read="true"
     >
-      <span className="truncate text-muted-foreground">{windowTitle(window)}</span>
+      <span className={BAND_LABEL}>{windowTitle(window)}</span>
       <span
         className="h-1.5 rounded-full border border-dashed border-muted-foreground/50"
         aria-hidden
       />
-      <span className="truncate text-right text-muted-foreground">
+      <span className="col-span-2 text-right text-muted-foreground">
         {tx("Reset, not read since")}
       </span>
     </li>
@@ -827,6 +890,7 @@ export function ModelPickerUsageBand({
   readonly onSwitchAccount?: (() => void) | undefined;
 }) {
   const tx = useTx();
+  const [refreshState, setRefreshState] = useState<"idle" | "loading" | "failed">("idle");
   const state = usage.availability(entry.instanceId, null);
   // A reading borrowed from another machine draws its bars, as the ring does.
   const readOn = "readOn" in state ? state.readOn : undefined;
@@ -851,7 +915,21 @@ export function ModelPickerUsageBand({
   // The same read time the state is judged on.
   const ago = readAgo(limits?.nativeAllowanceObservedAt ?? limits?.checkedAt, usage.nowMs);
   const sentence = usage.text(entry.instanceId, state);
-  const trusted = state.kind !== "stale" && state.kind !== "unknown";
+  const scopedOnly =
+    state.kind === "unknown" &&
+    state.reason === "noWindows" &&
+    all.length > 0 &&
+    all.every((window) => windowModelScope(window) !== null);
+  const age = usage.nowMs - Date.parse(limits?.checkedAt ?? "");
+  const trusted = scopedOnly
+    ? age >= -60_000 && age <= USAGE_FRESH_MS
+    : state.kind !== "stale" && state.kind !== "unknown";
+  const tier =
+    entry.snapshot.driver === "antigravity" &&
+    state.kind !== "switching" &&
+    state.kind !== "offline"
+      ? limits?.planLabel
+      : undefined;
   const isAccountWide = (window: ServerProviderUsageWindow) => windowModelScope(window) === null;
   const accountWide = windows.filter(isAccountWide);
   const scoped = windows.filter((window) => !isAccountWide(window));
@@ -859,28 +937,55 @@ export function ModelPickerUsageBand({
   const scopedReset = resetSinceRead.filter((window) => !isAccountWide(window));
   return (
     <section
-      className="shrink-0 border-b border-border/70 px-3 pt-2 pb-2.5 text-xs leading-snug"
+      className="@container/usage shrink-0 border-b border-border/70 px-3 pt-2 pb-2.5 text-xs leading-snug wrap-anywhere"
       aria-label={`${heading} usage`}
       data-model-picker-usage-band={state.kind}
     >
       <header className="flex min-w-0 items-baseline gap-2">
-        <span className="min-w-0 truncate font-medium text-foreground">{heading}</span>
+        <span className="min-w-0 font-medium text-foreground">{heading}</span>
         {showBars && ago ? (
           <span
             className={cn(
               "ms-auto shrink-0 tabular-nums",
-              state.kind === "stale" ? "text-warning-foreground" : "text-muted-foreground",
+              state.kind === "stale" || (scopedOnly && !trusted)
+                ? "text-warning-foreground"
+                : "text-muted-foreground",
             )}
           >
             {ago}
           </span>
         ) : null}
       </header>
+      {entry.snapshot.driver === "antigravity" &&
+      entry.snapshot.installed &&
+      entry.snapshot.auth.status === "authenticated" &&
+      usage.connected &&
+      usage.refreshQuota ? (
+        <div className="mt-0.5 flex items-center gap-2">
+          <button
+            type="button"
+            className="text-foreground underline underline-offset-2"
+            disabled={refreshState === "loading"}
+            onClick={async () => {
+              setRefreshState("loading");
+              try {
+                const refreshed = await usage.refreshQuota?.(entry.instanceId);
+                setRefreshState(refreshed ? "idle" : "failed");
+              } catch {
+                setRefreshState("failed");
+              }
+            }}
+          >
+            {tx(refreshState === "loading" ? "Refreshing quota…" : "Refresh quota")}
+          </button>
+          {refreshState === "failed" ? (
+            <span role="status">{tx("Quota refresh failed.")}</span>
+          ) : null}
+        </div>
+      ) : null}
+      {tier ? <p className="mt-0.5 text-muted-foreground">{tier}</p> : null}
       {accountLine ? (
-        <p
-          className="mt-0.5 break-words text-muted-foreground select-text"
-          data-model-picker-band-account=""
-        >
+        <p className="mt-0.5 text-muted-foreground select-text" data-model-picker-band-account="">
           {accountLine}
           {switchAccount ? (
             <>
@@ -906,7 +1011,7 @@ export function ModelPickerUsageBand({
       ) : null}
       {showBars ? (
         <>
-          <ul className="mt-1.5 flex flex-col gap-1" aria-label={tx("Shared by every model")}>
+          <ul className={cn(BAND_LIST, "mt-1.5")} aria-label={tx("Shared by every model")}>
             {accountWide.map((window) => (
               <BandWindow
                 key={window.id}
@@ -921,7 +1026,7 @@ export function ModelPickerUsageBand({
             ))}
           </ul>
           {scoped.length > 0 || scopedReset.length > 0 ? (
-            <ul className="mt-1 flex flex-col gap-1" aria-label={tx("Limits for one model family")}>
+            <ul className={cn(BAND_LIST, "mt-1")} aria-label={tx("Limits for one model family")}>
               {scoped.map((window) => (
                 <BandWindow
                   key={window.id}
@@ -936,9 +1041,13 @@ export function ModelPickerUsageBand({
               ))}
             </ul>
           ) : null}
-          {isAvailabilityBlocking(state) || !trusted ? (
+          {isAvailabilityBlocking(state) || (!trusted && !scopedOnly) ? (
             <p className={cn("mt-1.5", TONE_TEXT[sentence.tone])} role="note">
               {sentence.long}
+            </p>
+          ) : scopedOnly && !trusted ? (
+            <p className="mt-1.5 text-warning-foreground" role="note">
+              {tx("These readings are old; usage may have changed since. Refresh to read again.")}
             </p>
           ) : null}
         </>

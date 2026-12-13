@@ -153,6 +153,38 @@ import SWCWire
     #expect(state.projection?.visibleTurnItems.map(\.sourceItemId) == ["ti_1", "ti_new"])
   }
 
+  @Test func boundedSnapshotKeepsAnOpenCardOfAnEarlierTurn() throws {
+    guard case let .snapshot(snapshot) = try TestData.threadSnapshot() else { throw FixtureError("Expected a snapshot") }
+    var bounded = snapshot
+    bounded.hasMoreHistory = true
+    bounded.latestLocalTurnOrdinal = 0
+    var state = ThreadState()
+    state.apply(.snapshot(bounded))
+
+    // A card an update closed is asked again on the turn that asked, older than the window.
+    var (sequence, event) = try TestData.event(5)
+    var card = try TestData.turnItem("ti_input")
+    card.threadId = "thr_1"
+    card.runId = "run_1"
+    card.ordinal = -5
+    #expect(card.status.rawValue == "waiting")
+    event.payload = .turnItem(card)
+    let kept = state.apply(.event(sequence: sequence, event: event))
+    #expect(kept)
+    #expect(state.projection?.turnItems.map(\.id).contains("ti_input") == true)
+    // The window still shows only its own turns.
+    #expect(state.projection?.visibleTurnItems.map(\.sourceItemId) == ["ti_1"])
+
+    // A settled card of an earlier turn is history like any other item.
+    var settled = card
+    settled.id = "ti_input_settled"
+    settled.status = TurnItemStatus(rawValue: "completed")
+    event.payload = .turnItem(settled)
+    let dropped = state.apply(.event(sequence: sequence + 1, event: event))
+    #expect(!dropped)
+    #expect(state.projection?.turnItems.count == 2)
+  }
+
   @Test func completeBoundedSnapshotAppliesItemsBelowItsWatermark() throws {
     guard case let .snapshot(snapshot) = try TestData.threadSnapshot() else { throw FixtureError("Expected a snapshot") }
     // The server sends these keys on every bounded snapshot, also when nothing older remains.

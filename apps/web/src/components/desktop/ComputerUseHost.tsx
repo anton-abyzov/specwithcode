@@ -8,7 +8,7 @@ import {
 import { computerUseHost } from "../../state/computerUse";
 import { primaryEnvironmentIdAtom } from "../../state/primaryEnvironment";
 
-const HOST_LABEL = "SpecWithCode desktop app";
+const HOST_LABEL = "Persi desktop app";
 const MAC_HOST_INPUT: ComputerUseHostInput = { label: HOST_LABEL, platform: "macos" };
 
 /**

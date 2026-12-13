@@ -4,6 +4,7 @@ import * as Schema from "effect/Schema";
  * where, saving one on request, and saving a delegated worker's long final
  * report automatically when it matches a SpecWeave increment.
  */
+import { runtimeRootOf } from "./ProjectRuntimeRoot.ts";
 import {
   ProjectLibraryError,
   type OrchestrationV2DomainEvent,
@@ -100,7 +101,13 @@ export const make = Effect.gen(function* () {
       };
       // Reports live in the project folder, not a thread's worktree: the thread's
       // shelf, the Library and the report viewer all read them there.
-      return { workspaceRoot: project.value.workspaceRoot, source };
+      // A project with no folder keeps them in its app-managed folder.
+      const workspaceRoot = yield* runtimeRootOf({
+        id: project.value.projectId,
+        workspaceRoot: project.value.workspaceRoot,
+      });
+      if (workspaceRoot === null) return yield* notFound;
+      return { workspaceRoot, source };
     }).pipe(Effect.mapError(failure(projectId)));
 
   const read = (input: ProjectThreadReportsInput) =>
@@ -155,7 +162,11 @@ export const make = Effect.gen(function* () {
         title: thread.title,
         branch: thread.branch,
       };
-      const root = project.value.workspaceRoot;
+      const root = yield* runtimeRootOf({
+        id: project.value.projectId,
+        workspaceRoot: project.value.workspaceRoot,
+      });
+      if (root === null) return;
       yield* Effect.tryPromise(async () => {
         // Only a report tied to an increment is filed on its own; the rest wait for the person.
         const saved = await readThreadReports(root, source);

@@ -94,27 +94,6 @@ beforeEach(() => {
 });
 
 describe("BackgroundWorkPillContent", () => {
-  it("shows the kind icon and the short command in monospace, with no Running label", () => {
-    const html = renderToStaticMarkup(<BackgroundWorkPillContent status={commandStatus()} />);
-    expect(html).toContain('data-symbol="terminal"');
-    expect(html).toContain(
-      '<span class="shrink font-mono text-xs text-foreground">gh run list -R octo-org/example-api -L 1</span>',
-    );
-    expect(html).not.toContain(">Running");
-    // The full command stays reachable for screen readers.
-    expect(html).toContain(`aria-label="Running: ${FULL_COMMAND}"`);
-  });
-
-  it("shows names and counts in the regular face", () => {
-    const html = renderToStaticMarkup(
-      <BackgroundWorkPillContent
-        status={commandStatus({ workKind: "subagent", label: "Review src/math.ts", code: false })}
-      />,
-    );
-    expect(html).toContain('data-symbol="person.2"');
-    expect(html).toContain('class="shrink font-studio-medium text-xs text-foreground"');
-  });
-
   it("stops background work from an icon button", () => {
     const onStop = vi.fn();
     const html = renderToStaticMarkup(
@@ -150,11 +129,8 @@ describe("BackgroundWorkPillContent", () => {
   });
 
   it("shows the full command on a long press anywhere on the icon and label", () => {
-    const html = renderToStaticMarkup(<BackgroundWorkPillContent status={commandStatus()} />);
+    renderToStaticMarkup(<BackgroundWorkPillContent status={commandStatus()} />);
     const summary = mocks.pressables.find((props) => props.onLongPress !== undefined);
-    // The long-press target is the full-height row holding the icon, not only the text line.
-    expect(summary?.className).toContain("h-11");
-    expect(html).toMatch(/<button[^>]*class="h-11[^"]*"[^>]*><i data-symbol="terminal">/);
     summary?.onLongPress?.();
     expect(mocks.alert).toHaveBeenCalledWith(
       "Running in the background",

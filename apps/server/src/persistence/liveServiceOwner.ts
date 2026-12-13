@@ -1,5 +1,5 @@
 /**
- * Whether a running SpecWithCode service owns a home's live database, for
+ * Whether a running Persi service owns a home's live database, for
  * code outside that service (the CLI) that must not open it then.
  *
  * A read-write connection from another process is harmless while the service
@@ -90,10 +90,10 @@ export class LiveDatabaseOwnedError extends Schema.TaggedError<LiveDatabaseOwned
 ) {
   override get message(): string {
     return (
-      `SpecWithCode is running (pid ${this.pid}, ${this.origin}) and owns ${this.dbPath}. ` +
+      `Persi is running (pid ${this.pid}, ${this.origin}) and owns ${this.dbPath}. ` +
       "This command would open that database directly, which can delete the running service's " +
-      "unsaved changes, so it does not run while the service does. Do this in the SpecWithCode " +
-      "app instead, or stop SpecWithCode first."
+      "unsaved changes, so it does not run while the service does. Do this in the Persi " +
+      "app instead, or stop Persi first."
     );
   }
 }

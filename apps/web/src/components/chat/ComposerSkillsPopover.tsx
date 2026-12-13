@@ -7,10 +7,10 @@ import type {
   ThreadId,
 } from "@specweave-studio/contracts";
 import { Link } from "@tanstack/react-router";
-import { RefreshCwIcon, SearchIcon, SparklesIcon, TriangleAlertIcon } from "lucide-react";
+import { GraduationCapIcon, RefreshCwIcon, SearchIcon, TriangleAlertIcon } from "lucide-react";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { SkillAuthoringSheet } from "../skills/SkillAuthoringSheet";
+import { FeatureSlot, lazyFeature } from "../LazyFeature";
 import { SkillsPager } from "../skills/SkillsPager";
 import type { ProviderInstanceEntry } from "../../providerInstances";
 import type { TimelineEntry } from "../../session-logic";
@@ -38,6 +38,7 @@ import {
   composerSkillsListScope,
   composerSkillsRescanPlan,
   composerSkillsSourceLine,
+  composerSkillsUntrustedNote,
   composerSkillsVersionsNote,
   countSessionSkillsUsed,
   pageComposerSkillGroups,
@@ -74,12 +75,19 @@ export interface ComposerSkillsPopoverProps {
   readonly uses?: ReadonlyArray<SessionSkillUse> | undefined;
 }
 
+// Writing a new skill is rare; its sheet (and YAML parsing) loads when it opens.
+const SkillAuthoringSheet = lazyFeature(() =>
+  import("../skills/SkillAuthoringSheet").then((module) => module.SkillAuthoringSheet),
+);
+
 export const ComposerSkillsPopover = memo(function ComposerSkillsPopover(
   props: ComposerSkillsPopoverProps,
 ) {
   const tx = useTx();
   const [open, setOpen] = useState(false);
   const [authoringOpen, setAuthoringOpen] = useState(false);
+  // The sheet mounts on its first open and stays, so closing it still animates.
+  const [authoringMounted, setAuthoringMounted] = useState(false);
   const context = `${props.environmentId}:${props.projectId}:${props.cwd}:${props.provider?.instanceId}`;
   const [resolved, setResolved] = useState<{
     context: string;
@@ -117,7 +125,7 @@ export const ComposerSkillsPopover = memo(function ComposerSkillsPopover(
               />
             }
           >
-            <SparklesIcon aria-hidden="true" />
+            <GraduationCapIcon aria-hidden="true" />
           </TooltipTrigger>
           <TooltipPopup side="top">{`${tx("Skills")}: ${count}`}</TooltipPopup>
         </Tooltip>
@@ -135,6 +143,7 @@ export const ComposerSkillsPopover = memo(function ComposerSkillsPopover(
               {...props}
               onCreate={() => {
                 setOpen(false);
+                setAuthoringMounted(true);
                 setAuthoringOpen(true);
               }}
               onSnapshot={setSnapshot}
@@ -142,18 +151,24 @@ export const ComposerSkillsPopover = memo(function ComposerSkillsPopover(
           ) : null}
         </PopoverPopup>
       </Popover>
-      {props.projectId ? (
-        <SkillAuthoringSheet
-          environmentId={props.environmentId}
-          projectId={props.projectId}
-          cwd={props.cwd ?? undefined}
-          threadId={props.threadId ?? undefined}
-          machineLabel={props.machineLabel}
-          initialInstanceId={props.provider?.instanceId}
-          initialModel={props.model}
-          open={authoringOpen}
-          onOpenChange={setAuthoringOpen}
-        />
+      {props.projectId && authoringMounted ? (
+        <FeatureSlot
+          feature={SkillAuthoringSheet}
+          placement="overlay"
+          onDismiss={() => setAuthoringOpen(false)}
+        >
+          <SkillAuthoringSheet
+            environmentId={props.environmentId}
+            projectId={props.projectId}
+            cwd={props.cwd ?? undefined}
+            threadId={props.threadId ?? undefined}
+            machineLabel={props.machineLabel}
+            initialInstanceId={props.provider?.instanceId}
+            initialModel={props.model}
+            open={authoringOpen}
+            onOpenChange={setAuthoringOpen}
+          />
+        </FeatureSlot>
       ) : null}
     </>
   );
@@ -310,15 +325,21 @@ function ComposerSkillsPanel(
     (sum, group) => sum + group.items.filter((item) => !item.missing).length,
     0,
   );
+  const workspaceSnapshot = props.provider?.snapshot.workspaceSnapshots?.find(
+    (entry) => entry.cwd === props.cwd,
+  );
   const sourceLine = composerSkillsSourceLine({
     agent,
     machine: props.machineLabel.trim() || null,
     listScope: composerSkillsListScope({
       skills: props.skills,
-      workspaceDiscovery: props.provider?.snapshot.workspaceSnapshots?.find(
-        (entry) => entry.cwd === props.cwd,
-      )?.skillsDiscovery,
+      workspaceDiscovery: workspaceSnapshot?.skillsDiscovery,
     }),
+  });
+  const untrustedNote = composerSkillsUntrustedNote({
+    agent,
+    workspace: workspaceSnapshot,
+    provider: props.provider?.snapshot,
   });
 
   return (
@@ -338,6 +359,14 @@ function ComposerSkillsPanel(
             data-testid="composer-skills-source"
           >
             {sourceLine}
+          </div>
+        ) : null}
+        {untrustedNote ? (
+          <div
+            className="text-2xs text-warning-foreground text-pretty"
+            data-testid="composer-skills-untrusted"
+          >
+            {untrustedNote}
           </div>
         ) : null}
       </div>

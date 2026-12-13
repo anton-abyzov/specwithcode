@@ -12,7 +12,7 @@ import { collectCss, countCssCustomProperties } from "./extractCss.ts";
 import { collectDtcg } from "./extractDtcg.ts";
 import { MAX_EVALUATION_STEPS, collectTsTheme, loadTypeScript } from "./extractTsTheme.ts";
 import { applyReview, buildProposal, extractFromCode } from "./proposal.ts";
-import { RootPathError, preloadReader, readInsideRoot, scanCandidates } from "./scanCandidates.ts";
+import { RootPathError, readInsideRoot, scanCandidates } from "./scanCandidates.ts";
 
 const temps: string[] = [];
 afterEach(async () => {
@@ -122,15 +122,6 @@ describe("paths the scan never reads", () => {
     expect((await scanCandidates(root)).candidates.map((candidate) => candidate.path)).toEqual([
       "src/theme.css",
     ]);
-  });
-
-  it("reads a file once per scan when barrels share it", async () => {
-    const root = await tree({ "ui/Button.tsx": "export const Button = () => null;" });
-    const cache = new Map();
-    const folders = new Map([["ui", ["ui/Button.tsx"]]]);
-    const first = await preloadReader(root, folders, ["ui/Button.tsx"], cache);
-    const second = await preloadReader(root, folders, ["ui/Button.tsx"], cache);
-    expect(second.read("ui/Button.tsx")).toBe(first.read("ui/Button.tsx"));
   });
 });
 

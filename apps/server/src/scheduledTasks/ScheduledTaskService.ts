@@ -51,11 +51,14 @@ import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import { ProjectCoordinatorService } from "../project/ProjectCoordinatorService.ts";
+import { NARROW_CONVERSATION_CHECK_MESSAGE } from "../project/assistantAccess.ts";
+import { projectKeepsConversationsNarrow } from "../project/assistantNarrowMode.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import { routeUnnamedLaunch } from "../project/TracksLaunch.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import { checkedPrompt, isModelPinned, runScheduledTaskCheck } from "./ScheduledTaskCheck.ts";
 import { dispatchFailureReason, reasonLine } from "./dispatchFailureReason.ts";
+import { githubGuardSaveProblem, normalizeGithubGuard } from "./githubPullRequestGuard.ts";
 import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import * as ServiceUpdateHold from "../serviceUpdate/ServiceUpdateHold.ts";
@@ -291,7 +294,7 @@ export const layer = Layer.effect(
     const serverSettings = Option.getOrUndefined(
       yield* Effect.serviceOption(ServerSettings.ServerSettingsService),
     );
-    // assertTaskAdmission reads Percy's switch from here.
+    // assertTaskAdmission reads Persi's switch from here.
     const withAideSetting = <A, E, R>(admission: Effect.Effect<A, E, R>) =>
       serverSettings === undefined
         ? admission
@@ -1074,7 +1077,22 @@ export const layer = Layer.effect(
                       ),
                 model: finalSelection.model,
               }));
-        const check = teamRulesRefusal === null ? (active.check ?? null) : null;
+        // A narrow project's conversations run with no shell (1687 AC-05): a
+        // routine's check command would be one, so the run fails with the
+        // reason instead of running it. An unreadable project refuses too.
+        const narrowCheckRefusal =
+          active.check === null || active.check === undefined
+            ? null
+            : yield* projects.get(active.projectId).pipe(
+                Effect.map((project) =>
+                  projectKeepsConversationsNarrow(Option.getOrUndefined(project))
+                    ? NARROW_CONVERSATION_CHECK_MESSAGE
+                    : null,
+                ),
+                Effect.orElseSucceed(() => NARROW_CONVERSATION_CHECK_MESSAGE),
+              );
+        const check =
+          teamRulesRefusal === null && narrowCheckRefusal === null ? (active.check ?? null) : null;
         const checkRoot =
           check === null || processRunner === undefined
             ? undefined
@@ -1381,17 +1399,19 @@ export const layer = Layer.effect(
             ? Exit.void
             : teamRulesRefusal !== null
               ? Exit.fail(taskError(teamRulesRefusal.message, { taskId: active.id }))
-              : tracksRefusal !== null
-                ? Exit.fail(taskError(tracksRefusal, { taskId: active.id }))
-                : checked !== null && checked._tag === "Failure"
-                  ? checked
-                  : route?.type === "defer" || (checked !== null && !checked.value.passed)
-                    ? Exit.void
-                    : active.threadId !== null
-                      ? yield* Effect.exit(sendTo(ThreadId.make(active.threadId), prompt))
-                      : // No live thread yet: start the routine's own (see asOwnThreadRoutine),
-                        // replacing whatever thread the stored row still names.
-                        yield* Effect.exit(launchOwnThread(stored?.threadId ?? null));
+              : narrowCheckRefusal !== null
+                ? Exit.fail(taskError(narrowCheckRefusal, { taskId: active.id }))
+                : tracksRefusal !== null
+                  ? Exit.fail(taskError(tracksRefusal, { taskId: active.id }))
+                  : checked !== null && checked._tag === "Failure"
+                    ? checked
+                    : route?.type === "defer" || (checked !== null && !checked.value.passed)
+                      ? Exit.void
+                      : active.threadId !== null
+                        ? yield* Effect.exit(sendTo(ThreadId.make(active.threadId), prompt))
+                        : // No live thread yet: start the routine's own (see asOwnThreadRoutine),
+                          // replacing whatever thread the stored row still names.
+                          yield* Effect.exit(launchOwnThread(stored?.threadId ?? null));
         // Held by its thread's gate after admission: a scheduled slot stays due and is
         // looked at again on the next pass; a run asked for now reports why.
         const heldReason =
@@ -1806,8 +1826,13 @@ export const layer = Layer.effect(
                         prefix: input.schedule.signature.prefix,
                       },
                 maxDeliveryAgeMinutes: input.schedule.maxDeliveryAgeMinutes ?? null,
+                ...(input.schedule.github == null
+                  ? {}
+                  : { github: normalizeGithubGuard(input.schedule.github) }),
               }
             : input.schedule;
+        const guardProblem = schedule.type === "webhook" ? githubGuardSaveProblem(schedule) : null;
+        if (guardProblem !== null) return yield* taskError(guardProblem, { taskId: id });
         const webhook =
           input.schedule.type === "webhook"
             ? yield* Effect.gen(function* () {

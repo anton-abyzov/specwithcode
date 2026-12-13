@@ -1,5 +1,6 @@
 package com.specwithcode.android.app
 
+import com.specwithcode.android.ui.newthread.NewThreadDrafts
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.specwithcode.sync.AppState
@@ -18,6 +19,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 data class DisplayPrefs(val appearance: AppearancePreference, val dynamicColor: Boolean)
+
+/** Settings that belong to this phone: its name on computers and the mic's language. */
+data class PhonePrefs(val deviceName: String, val dictationLanguage: String)
 
 data class SignInState(
     val signedIn: Boolean = false,
@@ -42,11 +46,27 @@ class AppViewModel(
     private val mutablePrefs = MutableStateFlow(DisplayPrefs(settings.appearance, settings.dynamicColor))
     val prefs: StateFlow<DisplayPrefs> = mutablePrefs.asStateFlow()
 
+    private val mutablePhone = MutableStateFlow(PhonePrefs(settings.deviceName, settings.dictationLanguage))
+    val phone: StateFlow<PhonePrefs> = mutablePhone.asStateFlow()
+
+    /** Saves the name computers list this phone by. It applies the next time the app opens. */
+    fun setDeviceName(name: String) {
+        val trimmed = name.take(DeviceLabel.MAXIMUM_LENGTH)
+        settings.deviceName = trimmed.trim()
+        mutablePhone.update { it.copy(deviceName = trimmed) }
+    }
+
+    fun setDictationLanguage(language: String) {
+        settings.dictationLanguage = language
+        mutablePhone.update { it.copy(dictationLanguage = language) }
+    }
+
     /** The Show levels: the default here and in Settings, each thread's own from its chat menu. */
     val timelineDetail = TimelineDetailPrefs(settings)
 
     /** Models picked on this phone, for the model picker's Recent section. */
     val recentModels = RecentModels(settings)
+    val newThreadDrafts = NewThreadDrafts()
 
     private val mutableSignIn = MutableStateFlow(SignInState(known = false))
     val signIn: StateFlow<SignInState> = mutableSignIn.asStateFlow()
@@ -117,9 +137,16 @@ class AppViewModel(
         mutablePrefs.update { it.copy(dynamicColor = enabled) }
     }
 
-    fun useSampleData(scenario: FixtureScenario = FixtureScenario.Default) = holder.switchTo(EngineMode.Sample(scenario))
+    // Drafts belong to the data they were written against; switching drops them.
+    fun useSampleData(scenario: FixtureScenario = FixtureScenario.Default) {
+        newThreadDrafts.clear()
+        holder.switchTo(EngineMode.Sample(scenario))
+    }
 
-    fun exitSampleData() = holder.switchTo(EngineMode.Live)
+    fun exitSampleData() {
+        newThreadDrafts.clear()
+        holder.switchTo(EngineMode.Live)
+    }
 
     fun signIn() {
         if (mutableSignIn.value.busy) return
@@ -142,6 +169,7 @@ class AppViewModel(
 
     /** Signs out of Connect and leaves sample data, back to the welcome screen. */
     fun signOut() {
+        newThreadDrafts.clear()
         viewModelScope.launch {
             connect.signOut()
             mutableSignIn.value = SignInState(signedIn = readSignedIn())

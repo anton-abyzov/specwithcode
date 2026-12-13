@@ -26,7 +26,7 @@ export const callerWorkspaceInput = Effect.fn("specweaveTools.callerWorkspaceInp
   if (scope.thread === undefined) {
     return yield* refuse(
       "capability_denied",
-      "SpecWeave tools read a SpecWithCode thread's own worktree; this caller has none.",
+      "SpecWeave tools read a Persi thread's own worktree; this caller has none.",
     );
   }
   const threads = yield* ThreadManagement.ThreadManagementService;

@@ -2,7 +2,6 @@ import { describe, expect, it } from "vite-plus/test";
 import type { EnvironmentProject } from "@specweave-studio/client-runtime/state/shell";
 
 import {
-  checkoutKeyEnvironmentId,
   checkoutUnavailableReason,
   chooseCoordinatorView,
   coordinatorElsewhere,
@@ -12,6 +11,7 @@ import {
   orchestratorCopies,
   COORDINATOR_NEEDS_UPDATE_PROBLEM,
   pageMachineKey,
+  resolveProjectPageCheckout,
   unloadedMachineRef,
   unloadedMachineRefs,
   unconfirmedCoordinatorProblem,
@@ -277,8 +277,8 @@ describe("unloadedMachineRef", () => {
     expect(unloadedMachineRef([withRefs], "env-minis:proj-minis")).toEqual(minis);
   });
 
-  it("opens the window's own Percy seat before a saved machine this window cannot reach (1448 AC-20)", () => {
-    // m4's window, Percy last viewed on a machine it no longer reaches (M5 while signed out).
+  it("opens the window's own Persi seat before a saved machine this window cannot reach (1448 AC-20)", () => {
+    // m4's window, Persi last viewed on a machine it no longer reaches (M5 while signed out).
     const key = pageMachineKey({
       routeCheckout: null,
       ownSeatKey: "env-m4:proj-a",
@@ -424,10 +424,6 @@ describe("checkoutUnavailableReason", () => {
   it("names an online machine with no such project", () => {
     expect(reason("env-m4")).toBe("not-registered");
   });
-  it("reads the machine from a saved checkout key", () => {
-    expect(checkoutKeyEnvironmentId("env-m4:proj-a")).toBe("env-m4");
-    expect(checkoutKeyEnvironmentId("env-m4")).toBe("env-m4");
-  });
 });
 
 describe("heldCheckoutKey", () => {
@@ -531,5 +527,71 @@ it("names the unconfirmed machine as a phrase with a slot, so it translates", ()
   expect(unconfirmedCoordinatorProblem("m4")).toEqual({
     text: "{machine} has not confirmed where the coordinator is yet. Reconnect it to send messages.",
     values: { machine: "m4" },
+  });
+});
+
+describe("resolveProjectPageCheckout", () => {
+  const online = (environmentId: string) => ({ environmentId, connection: { phase: "connected" } });
+  const base = {
+    projectKey: "key",
+    members: [m4, m1],
+    checkoutKey: null,
+    savedChoice: undefined,
+    projects: [m4, m1],
+    environments: [online("env-m4"), online("env-m1")],
+    unreachable: new Set<string>(),
+    checkoutProjectsLive: true,
+    savedProjectsLive: true,
+    primaryEnvironmentId: "env-m4",
+    ownSeat: null,
+  };
+
+  it("shows the route checkout when its machine has it", () => {
+    const result = resolveProjectPageCheckout({ ...base, checkoutKey: "env-m1:proj-b" });
+    expect(result.view.member).toBe(m1);
+    expect(result.unknownRef).toBeNull();
+  });
+
+  it("drops a route checkout its online machine answered it does not have", () => {
+    const result = resolveProjectPageCheckout({
+      ...base,
+      checkoutKey: "env-m1:gone",
+      savedChoice: "env-m1:proj-b",
+    });
+    expect(result.routeCheckout).toBeNull();
+    expect(result.view.member).toBe(m1);
+  });
+
+  it("keeps a route checkout whose machine has not sent its projects yet", () => {
+    const result = resolveProjectPageCheckout({
+      ...base,
+      checkoutKey: "env-m1:gone",
+      checkoutProjectsLive: false,
+    });
+    expect(result.routeCheckout).toBe("env-m1:gone");
+    expect(result.view.member).toBeUndefined();
+  });
+
+  it("names a linked machine this device never loaded, so the page shows no stand-in", () => {
+    const withRef = {
+      environmentId: "env-m4",
+      id: "proj-a",
+      workspaceSettings: {
+        logicalProject: {
+          id: "logical:one",
+          title: "One",
+          coordinatorId: "c",
+          members: [{ environmentId: "env-far", projectId: "proj-far", coordinatorThreadId: "t" }],
+        },
+      },
+    } as unknown as EnvironmentProject;
+    const result = resolveProjectPageCheckout({
+      ...base,
+      members: [withRef],
+      projects: [withRef],
+      savedChoice: "env-far:proj-far",
+      savedProjectsLive: false,
+    });
+    expect(result.unknownRef?.environmentId).toBe("env-far");
   });
 });

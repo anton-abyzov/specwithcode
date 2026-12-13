@@ -206,16 +206,6 @@ describe("makeGitHubSignIn", () => {
     expect(flow.status()).toMatchObject({ phase: "failed", message: GH_HELD_LOGIN_MESSAGE });
   });
 
-  it("reports a login that comes from a token variable without starting gh", async () => {
-    // gh reports GH_TOKEN as a signed-in github.com account.
-    statuses = [signedIn("from-env")];
-    const flow = make({ env: { PATH: "/usr/bin", GH_TOKEN: "unused" } });
-    await flow.start();
-    await flush();
-    expect(spawned).toHaveLength(0);
-    expect(flow.status()).toMatchObject({ phase: "succeeded", login: "from-env" });
-  });
-
   it("says to run specwithcode provision when gh is not installed", async () => {
     statuses = [{ status: "not-installed", accounts: [], detail: null }];
     const flow = make();

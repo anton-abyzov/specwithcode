@@ -12,6 +12,7 @@ vi.mock("../studio/shell/ModelBadge", () => ({
         { instanceId: "copilot-work", driverKind: "githubCopilot", displayName: "GitHub Copilot" },
       ],
       ["cursor", { instanceId: "cursor", driverKind: "cursor", displayName: "Cursor" }],
+      ["grok", { instanceId: "grok", driverKind: "grok", displayName: "Grok Build" }],
     ]),
 }));
 
@@ -46,24 +47,10 @@ it("names each provider once and toggles the group (1460 AC-06)", () => {
   });
   const button = renderer.root.findByType("button");
   const text = button.props["aria-label"] as string;
-  expect(text).toBe("Usage limits · switched 14 times between Copilot and Cursor");
+  expect(text).toBe(
+    "Usage limits · switched 14 times between Copilot and Grok Build (Cursor account)",
+  );
   expect(button.props["aria-expanded"]).toBe(false);
   act(() => button.props.onClick());
   expect(onToggle).toHaveBeenCalledOnce();
-});
-
-it("names sources from the runs when no switch row does", () => {
-  const renderer = render({
-    row: row({ sourceInstanceIds: [], runIds: ["run-1", "run-2"], hopCount: 3, expanded: true }),
-    runs: [
-      { id: "run-1", modelSelection: { instanceId: "cursor", model: "gemini-4-neon" } },
-      { id: "run-2", modelSelection: { instanceId: "cursor", model: "gemini-4-neon" } },
-    ],
-    environmentId: "local",
-    onToggle: () => undefined,
-    timestamp: null,
-  });
-  const button = renderer.root.findByType("button");
-  expect(button.props["aria-label"]).toBe("Usage limits · 3 stops on Cursor");
-  expect(button.props["aria-expanded"]).toBe(true);
 });

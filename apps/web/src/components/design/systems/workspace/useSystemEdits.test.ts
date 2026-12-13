@@ -111,11 +111,4 @@ describe("editFailureText", () => {
       ),
     ).toBe("This design system changed elsewhere. Reload to see the latest version.");
   });
-
-  it("reads other failures as before", () => {
-    expect(
-      editFailureText({ _tag: "DesignError", code: "invalid", detail: "Bad name." }, fallback),
-    ).toBe("Bad name.");
-    expect(editFailureText(null, fallback)).toBe(fallback);
-  });
 });

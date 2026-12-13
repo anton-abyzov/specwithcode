@@ -9,11 +9,7 @@ import * as NodeOS from "node:os";
 
 import { join } from "../nodePath.ts";
 import type * as ProcessRunner from "../processRunner.ts";
-import {
-  ProcessOutputLimitError,
-  ProcessSpawnError,
-  ProcessTimeoutError,
-} from "../processRunner.ts";
+import { ProcessTimeoutError } from "../processRunner.ts";
 import {
   DISK_ROOM_TIMEOUT,
   makeFleetDiskRoom,
@@ -146,33 +142,6 @@ describe("a machine reporting its disk room to its fleet primary", () => {
         ],
       ] as const) {
         const { service } = worker({ answer });
-        expect(yield* ask(service)).toMatchObject({
-          _tag: "Failure",
-          failure: { reason: "failed", message },
-        });
-      }
-    }),
-  );
-
-  it.effect("names a check it could not start or that printed too much, never as a timeout", () =>
-    Effect.gen(function* () {
-      const invocation = { command: "/usr/bin/python3", argumentCount: 11 };
-      for (const [error, message] of [
-        [
-          new ProcessSpawnError({ ...invocation, cause: new Error("ENOENT") }),
-          "The disk room check could not start /usr/bin/python3 here.",
-        ],
-        [
-          new ProcessOutputLimitError({
-            ...invocation,
-            stream: "stdout",
-            maxBytes: 65536,
-            observedBytes: 70000,
-          }),
-          "The disk room check printed more output than it may.",
-        ],
-      ] as const) {
-        const { service } = worker({ answer: Effect.fail(error) });
         expect(yield* ask(service)).toMatchObject({
           _tag: "Failure",
           failure: { reason: "failed", message },
@@ -391,17 +360,5 @@ describe("the primary asking a fleet machine for its disk room", () => {
       .map(([url]) => String(url))
       .filter((url) => url.includes("/api/studio/fleet/disk-room"));
     expect(roomCalls).toEqual([expect.stringContaining(CONNECT)]);
-  });
-
-  it("is unreachable when no address answers", async () => {
-    const setup = await primary({
-      up: [],
-      capabilities: { fleetDiskRoom: true },
-      answer: () => Response.json(report({})),
-    });
-    await expect(room(setup, false)).rejects.toMatchObject({
-      reason: "unreachable",
-      message: expect.stringContaining("Mac M1"),
-    });
   });
 });

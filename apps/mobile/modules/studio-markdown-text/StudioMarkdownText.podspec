@@ -6,8 +6,8 @@ new_arch_enabled = ENV["RCT_NEW_ARCH_ENABLED"] == "1"
 Pod::Spec.new do |s|
   s.name = "StudioMarkdownText"
   s.version = package["version"]
-  s.summary = "Native selectable markdown renderer for SpecWithCode mobile."
-  s.description = "Fabric-backed attributed text and markdown rendering primitives owned by SpecWithCode."
+  s.summary = "Native selectable markdown renderer for Persi mobile."
+  s.description = "Fabric-backed attributed text and markdown rendering primitives owned by Persi."
   s.homepage = "https://studio.invalid"
   s.license = { :type => "MIT", :file => "LICENSE" }
   s.author = { "Studio Tools" => "hello@studio.invalid" }

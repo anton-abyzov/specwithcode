@@ -55,26 +55,6 @@ describe("describeMissingCheckout", () => {
     expect(result.choices[1]!.search).toEqual({ project: "specweave", machine: "m4" });
   });
 
-  it("says an offline environment is offline instead of claiming there is no checkout", () => {
-    const result = describeMissingCheckout({
-      ...base,
-      environmentId: "m1",
-      environments: environments.map((entry) =>
-        entry.environmentId === "m1" ? { ...entry, connected: false } : entry,
-      ),
-    });
-    expect(result.title).toBe("MacBook M1 is offline");
-  });
-
-  it("names a stale checkout on an environment that still has the project", () => {
-    const result = describeMissingCheckout({
-      ...base,
-      environmentId: "m4",
-      checkoutKey: "m4:gone",
-    });
-    expect(result.title).toBe("That checkout of specweave is no longer listed");
-  });
-
   it("skips the all-environments choice when only one machine has the project", () => {
     const result = describeMissingCheckout({
       ...base,

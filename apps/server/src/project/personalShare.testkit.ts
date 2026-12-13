@@ -1,6 +1,6 @@
 // @effect-diagnostics anyUnknownInErrorContext:off -- the seat kit stubs services with loosely typed fakes.
 /**
- * Machines that share one Percy, in process, for the `personal-share` tests
+ * Machines that share one Persi, in process, for the `personal-share` tests
  * (1448 T-14). Each seat has its own memory store, `LinkedMemorySync`,
  * `PersonalShareEngine` and state; seats reach each other through an
  * in-process network that authenticates the caller the way the peer route
@@ -110,7 +110,7 @@ export interface NetworkPeer {
 /** The machines that can reach each other, by environment id. */
 export type Network = Map<EnvironmentId, NetworkPeer>;
 
-/** One machine with its Percy, its settings, its grants and its share engine. */
+/** One machine with its Persi, its settings, its grants and its share engine. */
 export const makeShareSeat = (
   network: Network,
   name: string,
@@ -123,7 +123,7 @@ export const makeShareSeat = (
     const createdAt = options.createdAt ?? "2026-11-01T00:00:00.000Z";
     let project: Project = {
       id: projectId,
-      title: "Percy",
+      title: "Persi",
       workspaceRoot: `/tmp/${projectId}`,
       defaultModelSelection: null,
       scripts: [],
@@ -235,7 +235,7 @@ export const makeShareSeat = (
           type: "project.created",
           payload: {
             projectId,
-            title: "Percy",
+            title: "Persi",
             workspaceRoot: `/tmp/${projectId}`,
             defaultModelSelection: null,
             scripts: [],

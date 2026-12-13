@@ -3,7 +3,7 @@
  * Packages the extension for the Chrome Web Store:
  *   - dist/specwithcode-browser-<version>.zip, the store upload;
  *   - apps/server/src/browserExtension/extensionVersion.generated.ts, the
- *     version the SpecWithCode service reports as current.
+ *     version the Persi service reports as current.
  * `--check` fails when the generated version is stale instead of writing it.
  */
 import * as NodeFS from "node:fs";

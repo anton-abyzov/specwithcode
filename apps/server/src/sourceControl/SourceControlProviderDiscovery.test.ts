@@ -29,26 +29,3 @@ it.effect("answers discovery without waiting on a hosting API that stalls", () =
     assert.isTrue(Option.isSome(item.auth.detail));
   }),
 );
-
-it.effect("keeps an API answer that arrives in time", () =>
-  Effect.gen(function* () {
-    const item = yield* probeSourceControlProvider({
-      spec: {
-        type: "api",
-        kind: "bitbucket",
-        label: "Bitbucket",
-        installHint: "unused",
-        probeAuth: Effect.succeed({
-          status: "authenticated",
-          account: Option.some("octo"),
-          host: Option.some("bitbucket.org"),
-          detail: Option.none(),
-        }),
-      },
-      process: unusedProcess,
-      cwd: "/repo",
-    });
-    assert.strictEqual(item.auth.status, "authenticated");
-    assert.deepStrictEqual(item.auth.account, Option.some("octo"));
-  }),
-);

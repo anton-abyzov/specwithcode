@@ -62,7 +62,8 @@ const withSaveLock = <A, E, R>(key: string, effect: Effect.Effect<A, E, R>) =>
  * Windows, the on-disk case. Unlike the inode it stays the same when a save
  * replaces the file. Falls back to the path when the file cannot be resolved.
  */
-const fileIdentity = (file: string) => Effect.promise(() => NodeFSP.realpath(file).catch(() => file));
+const fileIdentity = (file: string) =>
+  Effect.promise(() => NodeFSP.realpath(file).catch(() => file));
 
 const notFound = () =>
   new DesignError({ code: "not_found", detail: "The file is not on this machine any more." });
@@ -115,7 +116,10 @@ export const saveWorkbook = (input: DesignSaveWorkbookInput) =>
                   detail:
                     "The workbook is open or locked in another app, such as Excel. Close it there and save again.",
                 })
-              : new DesignError({ code: "operation_failed", detail: "The workbook could not be written." }),
+              : new DesignError({
+                  code: "operation_failed",
+                  detail: "The workbook could not be written.",
+                }),
           ),
         );
       }),

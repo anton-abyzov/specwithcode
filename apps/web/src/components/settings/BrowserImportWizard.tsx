@@ -287,12 +287,12 @@ function FullDiskAccessStep({
     <>
       <DialogHeader>
         <DialogTitle>
-          {renderRich(tx("Let SpecWithCode read {name}’s cookies"), { name: source.name })}
+          {renderRich(tx("Let Persi read {name}’s cookies"), { name: source.name })}
         </DialogTitle>
         <DialogDescription>
           {renderRich(
             tx(
-              "To import cookies from {name}, SpecWithCode needs Full Disk Access. Turn it on in System Settings, then come back to finish the import — you can revoke it again once the import is done.",
+              "To import cookies from {name}, Persi needs Full Disk Access. Turn it on in System Settings, then come back to finish the import — you can revoke it again once the import is done.",
             ),
             { name: source.name },
           )}
@@ -326,10 +326,10 @@ function FullDiskAccessStep({
           <p className="mt-3 text-xs text-muted-foreground">
             {stillRequired
               ? tx(
-                  "Access is still required. Quit and reopen SpecWithCode if you just allowed it, then retry the import.",
+                  "Access is still required. Quit and reopen Persi if you just allowed it, then retry the import.",
                 )
               : tx(
-                  "If access doesn't update after you allow it, quit and reopen SpecWithCode, then retry the import.",
+                  "If access doesn't update after you allow it, quit and reopen Persi, then retry the import.",
                 )}
           </p>
         ) : null}

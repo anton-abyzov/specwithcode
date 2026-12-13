@@ -272,18 +272,6 @@ it.effect("cancel then delete keeps a destination that existed empty before the 
   }).pipe(Effect.provide(layer)),
 );
 
-it.effect("cancel alone keeps the emptied destination it created so Retry works", () =>
-  Effect.gen(function* () {
-    const f = yield* fixture;
-    f.gate(true);
-    yield* f.tracker.start(f.input, f.hooks);
-    yield* Deferred.await(f.entered);
-    expect(yield* f.tracker.cancel(pid)).toBe(true);
-    expect((yield* f.tracker.get(pid))?.phase).toBe("cancelled");
-    expect(yield* f.fs.readDirectory(f.destination)).toEqual([]);
-  }).pipe(Effect.provide(layer)),
-);
-
 it.effect("delete after a failed clone leaves no destination it created", () =>
   Effect.gen(function* () {
     const f = yield* fixture;

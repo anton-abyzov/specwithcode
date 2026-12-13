@@ -7,7 +7,7 @@ import type {
   EnvironmentId,
 } from "@specweave-studio/contracts";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { lazy, Suspense, useCallback, useMemo, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, type ReactNode } from "react";
 import { decodeDesignKey } from "~/components/design/designKey";
 import { DesignEditor } from "~/components/design/editor/DesignEditor";
 import { MissingDesignDetail } from "~/components/design/gallery/MissingDesignDetail";
@@ -23,10 +23,20 @@ import { SidebarInset } from "~/components/ui/sidebar";
 import { Spinner } from "~/components/ui/spinner";
 import { WorkspacePageHeader } from "~/components/WorkspacePageHeader";
 import { isElectron } from "~/env";
-import { useProjects } from "~/state/entities";
+import { useAllEnvironmentProjectSnapshotsReady, useProjects } from "~/state/entities";
 import { usePrimaryEnvironmentId } from "~/state/environments";
+import { isRestoredStart } from "~/lib/lastSessionLocation";
 
 const ChatView = lazy(() => import("~/components/ChatView"));
+
+export function shouldRedirectMissingRestoredDesign(
+  restored: boolean,
+  projectOwner: boolean | undefined,
+  projectSnapshotsReady: boolean,
+  environmentId: EnvironmentId | null,
+): boolean {
+  return restored && projectOwner === true && projectSnapshotsReady && environmentId === null;
+}
 
 export const Route = createFileRoute("/design/$designKey")({ component: DesignRoute });
 
@@ -35,6 +45,8 @@ function DesignRoute() {
   const decoded = useMemo(() => decodeDesignKey(designKey), [designKey]);
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const projects = useProjects();
+  const projectSnapshotsReady = useAllEnvironmentProjectSnapshotsReady();
+  const navigate = useNavigate();
   const projectId = decoded?.owner.kind === "project" ? decoded.owner.projectId : null;
   const project =
     projectId === null
@@ -56,6 +68,50 @@ function DesignRoute() {
     [decoded],
   );
   const loaded = useAppDesignDocument(environmentId, address);
+  useEffect(() => {
+    if (isRestoredStart() && decoded === null) {
+      void navigate({ to: "/", replace: true });
+      return;
+    }
+    if (
+      isRestoredStart() &&
+      decoded?.owner.kind === "project" &&
+      !projectSnapshotsReady &&
+      environmentId === null
+    ) {
+      return;
+    }
+    if (
+      shouldRedirectMissingRestoredDesign(
+        isRestoredStart(),
+        decoded?.owner.kind === "project",
+        projectSnapshotsReady,
+        environmentId,
+      )
+    ) {
+      void navigate({ to: "/", replace: true });
+      return;
+    }
+    if (
+      isRestoredStart() &&
+      environmentId !== null &&
+      loaded.initial === null &&
+      !loaded.isPending &&
+      loaded.movedTo === null &&
+      loaded.notFound
+    ) {
+      void navigate({ to: "/", replace: true });
+    }
+  }, [
+    decoded,
+    environmentId,
+    projectSnapshotsReady,
+    loaded.initial,
+    loaded.isPending,
+    loaded.movedTo,
+    loaded.notFound,
+    navigate,
+  ]);
   // A design that moved into a project answers its old link with where it went.
   useMovedDesignRedirect(loaded.movedTo);
   const ownerLabel =
@@ -70,7 +126,7 @@ function DesignRoute() {
     );
   else if (environmentId === null)
     body =
-      decoded.owner.kind === "project" ? (
+      decoded.owner.kind === "project" && projectSnapshotsReady ? (
         <Message title="Project not on this machine">
           The design's project is not open in the app here. Add the project, then open the design
           again.

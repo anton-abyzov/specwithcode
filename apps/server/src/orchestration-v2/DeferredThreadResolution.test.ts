@@ -67,6 +67,17 @@ describe("deferred resolution guards", () => {
     expect(deferredResolutionBlocked(base(), runId)).toBe(false);
     expect(deferredResolutionBlocked(base(), RunId.make("run:unknown"))).toBe(true);
   });
+  it("keeps a turn with an active pull request watch available for its follow-up", () => {
+    const projection = base();
+    const withWatch = {
+      ...projection,
+      thread: {
+        ...projection.thread,
+        pullRequests: [{ source: "manual", watch: { startedAt: "2026-12-01T00:00:00Z" } }],
+      },
+    } as unknown as OrchestrationV2ThreadProjection;
+    expect(deferredResolutionBlocked(withWatch, runId)).toBe(true);
+  });
   for (const kind of ["user_input", "approval", "secret"] as const) {
     it(`refuses a pending ${kind} request`, () => {
       const projection = {
@@ -148,6 +159,45 @@ describe("deferred resolution guards", () => {
       expect(invalidatesDeferredResolution(event, runId)).toBe(true);
     });
   }
+  it("refuses a pinned, auto-settle-disabled, moved or access-card-waiting thread", () => {
+    const projection = base();
+    const blocked = [
+      { thread: { ...projection.thread, pinnedAt: "2026-12-01T00:00:00Z" } },
+      { thread: { ...projection.thread, autoSettleDisabledAt: "2026-12-01T00:00:00Z" } },
+      { thread: { ...projection.thread, movedTo: { threadId: "thread:elsewhere" } } },
+      { turnItems: [{ type: "access_request", accessStatus: "pending" }] },
+    ];
+    for (const patch of blocked) {
+      const candidate = { ...projection, ...patch } as unknown as OrchestrationV2ThreadProjection;
+      expect(deferredResolutionBlocked(candidate, runId)).toBe(true);
+    }
+    const answered = {
+      ...projection,
+      turnItems: [{ type: "access_request", accessStatus: "granted" }],
+    } as unknown as OrchestrationV2ThreadProjection;
+    expect(deferredResolutionBlocked(answered, runId)).toBe(false);
+  });
+  it("invalidates on other runs, failed or cancelled runs, interrupts and background work", () => {
+    const cases: Array<[string, Record<string, unknown>, boolean]> = [
+      ["run.created", { id: "run:other" }, true],
+      ["run.created", { id: runId }, false],
+      ["run.updated", { id: runId, status: "failed" }, true],
+      ["run.updated", { id: runId, status: "cancelled" }, true],
+      ["run.updated", { id: runId, status: "completed" }, false],
+      ["run.updated", { id: "run:other", status: "failed" }, false],
+      ["turn-item.updated", { type: "run_interrupt_request" }, true],
+      ["turn-item.updated", { type: "access_request", accessStatus: "pending" }, true],
+      ["provider-thread.updated", { pendingBackgroundTasks: [{ kind: "subagent" }] }, true],
+      ["provider-thread.updated", { pendingBackgroundTasks: [] }, false],
+    ];
+    for (const [type, payload, expected] of cases) {
+      const event = { type, payload } as unknown as OrchestrationV2DomainEvent;
+      expect(
+        invalidatesDeferredResolution(event, runId),
+        `${type} ${JSON.stringify(payload)}`,
+      ).toBe(expected);
+    }
+  });
   it("does not invalidate final assistant output", () => {
     expect(
       invalidatesDeferredResolution(

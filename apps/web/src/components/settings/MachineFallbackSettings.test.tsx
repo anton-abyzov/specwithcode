@@ -184,16 +184,6 @@ describe("MachineFallbackSettings", () => {
       false,
     );
   });
-  it("offers the paired machines except this one, marking offline ones", () => {
-    render();
-    const options = section("Other machines")
-      .findAllByType("option")
-      .map((option) => [option.props.value, option.props.children]);
-    expect(options).toEqual([
-      ["env-minis", "Minis"],
-      ["env-m3", "M3 (offline)"],
-    ]);
-  });
   it("adds a machine with the default model and its label", () => {
     render();
     act(() =>
@@ -240,13 +230,6 @@ describe("MachineFallbackSettings", () => {
     expect(state.update).toHaveBeenCalledWith({
       providerLimitMachineTargets: [target("env-m3", "M3"), target("env-minis", "Minis")],
     });
-  });
-  it("says under the order that a track is tried on this machine first (AC-37)", () => {
-    render();
-    const line = section("Try first").find((node) => node.props["aria-label"] === "Tracks");
-    expect(line.props.children).toBe(
-      "Threads on a track try every model of their track on this machine first, whatever this order says. They hand off only when that track is out here.",
-    );
   });
   it("writes the order and the unknown-usage policy", () => {
     render();

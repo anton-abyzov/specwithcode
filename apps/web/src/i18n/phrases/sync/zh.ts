@@ -2,12 +2,12 @@ import type { PhraseCatalog } from "../../phrases";
 
 /** Sync between machines: the Sync dialog, its results and the sync fact on machine rows. */
 export const syncZh: PhraseCatalog = {
-  'Update SpecWithCode on {machine} to sync with Git. "Compare all files…" works now.':
-    "请在 {machine} 上更新 SpecWithCode，才能通过 Git 同步。“比较所有文件…”现在就能用。",
+  'Update Persi on {machine} to sync with Git. "Compare all files…" works now.':
+    "请在 {machine} 上更新 Persi，才能通过 Git 同步。“比较所有文件…”现在就能用。",
   "{machine} is offline. Sync needs both machines connected.":
     "{machine} 已离线。同步需要两台电脑都已连接。",
-  "This window can only read {machine}, so it cannot sync it. Open SpecWithCode on {machine}, or connect to it with full access.":
-    "此窗口只能读取 {machine}，因此无法同步它。请在 {machine} 上打开 SpecWithCode，或以完全访问权限连接它。",
+  "This window can only read {machine}, so it cannot sync it. Open Persi on {machine}, or connect to it with full access.":
+    "此窗口只能读取 {machine}，因此无法同步它。请在 {machine} 上打开 Persi，或以完全访问权限连接它。",
   "{machine} does not have this project.": "{machine} 上没有这个项目。",
   "A personal project is not synced between machines.": "个人项目不会在电脑之间同步。",
   'The project folder on {machine} is not a Git repository. Use "Compare all files…".':
@@ -88,8 +88,8 @@ export const syncZh: PhraseCatalog = {
     "留在 {source} 上：{reason}。“比较所有文件…”可以带过去。",
   'Stays on {source}: it is over a size limit. "Compare all files…" can bring it.':
     "留在 {source} 上：超出大小限制。“比较所有文件…”可以带过去。",
-  "Stays on {source}: update SpecWithCode on {target} first.":
-    "留在 {source} 上：请先在 {target} 上更新 SpecWithCode。",
+  "Stays on {source}: update Persi on {target} first.":
+    "留在 {source} 上：请先在 {target} 上更新 Persi。",
   "Stays on {source}: {reason}.": "留在 {source} 上：{reason}。",
   "Stays on {source}: it could not be sent.": "留在 {source} 上：无法发送。",
   "Needs update · {version}": "需要更新 · {version}",
@@ -194,8 +194,8 @@ export const syncZh: PhraseCatalog = {
     "同步已结束，但并非所有内容都已移动或发送。每个仓库都写明了原因。",
   'No answer came for this repository, and it may have moved. "Check again" shows where it stands':
     "没有收到此仓库的回复，它可能已经移动。“重新检查”可查看它的现状",
-  "{machine} answered in a way this version does not read. Update SpecWithCode on this machine, then check again.":
-    "{machine} 的回复此版本无法读取。请在这台电脑上更新 SpecWithCode，然后重新检查。",
+  "{machine} answered in a way this version does not read. Update Persi on this machine, then check again.":
+    "{machine} 的回复此版本无法读取。请在这台电脑上更新 Persi，然后重新检查。",
   "Nothing was moved or sent.": "没有移动或发送任何内容。",
   "The rest of the extras from {machine} were not sent.": "{machine} 的其余附加项未发送。",
   "Sent to {target}: {reason}.": "已发送到 {target}：{reason}。",
@@ -283,9 +283,9 @@ export const syncZh: PhraseCatalog = {
   "Its state could not be read after the run": "运行后无法读取其状态",
   "Could not compare: a repository could not be read": "无法比较：有仓库无法读取",
   "Over your local network": "通过本地网络",
-  "Over SpecWithCode Connect": "通过 SpecWithCode Connect",
-  "Partly over your local network, the rest over SpecWithCode Connect":
-    "部分通过本地网络，其余通过 SpecWithCode Connect",
+  "Over Persi Connect": "通过 Persi Connect",
+  "Partly over your local network, the rest over Persi Connect":
+    "部分通过本地网络，其余通过 Persi Connect",
   "{machine}: fetching…": "{machine}：正在获取…",
   "{machine}: still fetching after {seconds} s…": "{machine}：已过 {seconds} 秒，仍在获取…",
   "{machine}: fetched": "{machine}：已获取",

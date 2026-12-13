@@ -17,6 +17,9 @@ const state = vi.hoisted(() => ({
   shown: [] as boolean[],
   toasts: [] as unknown[],
   sounds: 0,
+  allowedHere: true,
+  scopeChecks: [] as Array<[string, string]>,
+  read: (): Promise<unknown> => Promise.resolve(null),
 }));
 
 vi.mock("../studio/useCoordinatorMessages", () => ({
@@ -50,8 +53,14 @@ vi.mock("../notificationHistory", () => ({
     await deliver();
   },
 }));
+vi.mock("../notificationProjectScope", () => ({
+  projectAlertsAllowedHere: (environmentId: string, projectId: string) => {
+    state.scopeChecks.push([environmentId, projectId]);
+    return state.allowedHere;
+  },
+}));
 vi.mock("../notificationTarget", () => ({
-  readNotificationTarget: async () => null,
+  readNotificationTarget: () => state.read(),
   decideNotificationDelivery: () => state.delivery,
   ownerMachineReachable: () => true,
 }));
@@ -120,6 +129,9 @@ beforeEach(() => {
     shown: [],
     toasts: [],
     sounds: 0,
+    allowedHere: true,
+    scopeChecks: [],
+    read: () => Promise.resolve(null),
   });
   state.settings = {
     notificationMode: "desktop",
@@ -250,5 +262,45 @@ describe("CoordinatorStepNotifications (1427 AC-19)", () => {
     await render();
     expect(bridge).not.toHaveBeenCalled();
     expect(state.toasts).toHaveLength(0);
+  });
+
+  it.each([true, false])(
+    "keeps a step quiet for a project this device takes no alerts from, focus=%s (1701)",
+    async (focused) => {
+      const bridge = vi.fn(async () => true);
+      (globalThis.window as { desktopBridge: unknown }).desktopBridge = {
+        showThreadNotification: bridge,
+      };
+      state.focused = focused;
+      state.allowedHere = false;
+      state.list = [step()];
+      await render();
+      expect(state.scopeChecks).toEqual([["env-m4", "p-1"]]);
+      expect(state.toasts).toHaveLength(0);
+      expect(state.sounds).toBe(0);
+      expect(bridge).not.toHaveBeenCalled();
+      // Deliberately skipped, like a project set to nothing: never replayed later.
+      state.allowedHere = true;
+      state.list = [step()];
+      await rerender();
+      expect(bridge).not.toHaveBeenCalled();
+      expect(state.toasts).toHaveLength(0);
+    },
+  );
+
+  it("reads the device's choice after the serving machine answers (1701)", async () => {
+    const bridge = vi.fn(async () => true);
+    (globalThis.window as { desktopBridge: unknown }).desktopBridge = {
+      showThreadNotification: bridge,
+    };
+    let answer: (value: unknown) => void = () => undefined;
+    state.read = () => new Promise((resolve) => (answer = resolve));
+    state.list = [step()];
+    await render();
+    expect(state.scopeChecks).toEqual([]);
+    state.allowedHere = false;
+    await act(async () => answer(null));
+    expect(bridge).not.toHaveBeenCalled();
+    expect(state.sounds).toBe(0);
   });
 });

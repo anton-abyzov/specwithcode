@@ -55,7 +55,7 @@ export type ReviewStays = "no_reviewer" | "update_needed";
 export const reviewStaysText = (stays: ReviewStays, machineLabel: string) =>
   stays === "no_reviewer"
     ? `Review stays here: no permitted reviewer on ${machineLabel}`
-    : `Review stays here: update SpecWithCode on ${machineLabel}`;
+    : `Review stays here: update Persi on ${machineLabel}`;
 
 /** Why a review told only by its title, on a model of no known family, moves nowhere. */
 export const REVIEW_FAMILY_UNKNOWN =

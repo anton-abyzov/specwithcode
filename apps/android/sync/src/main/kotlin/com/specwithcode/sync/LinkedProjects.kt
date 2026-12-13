@@ -207,7 +207,7 @@ object LinkedProjectResolver {
 
     fun roleText(role: Role): String = when (role) {
         Role.Coordinator -> "Runs its own coordinator for this project."
-        Role.Workers, Role.Pending -> "Needs an update before its coordinator can take messages. Update SpecWithCode there."
+        Role.Workers, Role.Pending -> "Needs an update before its coordinator can take messages. Update Persi there."
     }
 
     /** What "Continue the coordinator here" shows on one copy's row. */

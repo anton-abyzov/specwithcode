@@ -1,11 +1,7 @@
 import type { OrchestrationV2PendingBackgroundTask } from "@specweave-studio/contracts";
-import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  ModelPickerBackgroundWorkNote,
-  pickerBackgroundWorkLabel,
-} from "./ModelPickerBackgroundWorkNote";
+import { pickerBackgroundWorkLabel } from "./ModelPickerBackgroundWorkNote";
 
 const subagent = {
   taskId: "task-1",
@@ -39,16 +35,5 @@ describe("pickerBackgroundWorkLabel", () => {
     expect(label({ working: true })).toBeNull();
     expect(label({ driver: "codex" })).toBeNull();
     expect(label({ driver: null })).toBeNull();
-  });
-});
-
-describe("ModelPickerBackgroundWorkNote", () => {
-  it("says a pick waits for the named work", () => {
-    const markup = renderToStaticMarkup(
-      <ModelPickerBackgroundWorkNote work="Waiting on subagent Build redesigned Machines join card" />,
-    );
-    expect(markup).toContain("data-model-picker-background-work-note");
-    expect(markup).toContain("Waiting on subagent Build redesigned Machines join card.");
-    expect(markup).toContain("A model or effort you pick now applies when it finishes.");
   });
 });

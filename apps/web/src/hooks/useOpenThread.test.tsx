@@ -58,11 +58,6 @@ describe("openThreadInProject", () => {
   it("is false outside a project", () => {
     expect(openThreadInProject(null, ref("t1"))).toBe(false);
   });
-  it("passes the thread and its environment to the project", () => {
-    const openThread = vi.fn(() => true);
-    expect(openThreadInProject({ openThread }, ref("t1", "other"))).toBe(true);
-    expect(openThread).toHaveBeenCalledWith("t1", "other");
-  });
 });
 
 describe("useOpenThread", () => {

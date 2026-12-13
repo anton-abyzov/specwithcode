@@ -389,7 +389,7 @@ export const make = Effect.gen(function* () {
     if (!path.isAbsolute(expandHomePathWith(input.parentPath, path)) || refused(folder)) {
       return yield* new FilesystemCreateDirectoryError({
         failure: "refused",
-        message: `SpecWithCode does not make folders in '${parent}'.`,
+        message: `Persi does not make folders in '${parent}'.`,
       });
     }
     // A link into a refused folder must not be a way around the refusal.
@@ -397,7 +397,7 @@ export const make = Effect.gen(function* () {
     if (refused(path.join(realParent, input.name.trim()))) {
       return yield* new FilesystemCreateDirectoryError({
         failure: "refused",
-        message: `SpecWithCode does not make folders in '${parent}'.`,
+        message: `Persi does not make folders in '${parent}'.`,
       });
     }
     yield* Effect.tryPromise({

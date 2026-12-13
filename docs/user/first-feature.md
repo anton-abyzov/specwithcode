@@ -6,7 +6,7 @@ The first feature guide walks you through one small feature from start to finish
 
 The Overview shows a card, **Build a first feature**. Press **Try a first feature**. The button reads **Sign in an agent first** until one of your agents is signed in.
 
-SpecWithCode makes a sample project called **First feature**: a Git repository with one page (`index.html` and `style.css`), a `package.json` with one passing test, and a README. It starts with SpecWeave off. Its own **Review finished features automatically** setting is turned off, so the only review is the one the request asks for.
+Persi makes a sample project called **First feature**: a Git repository with one page (`index.html` and `style.css`), a `package.json` with one passing test, and a README. It starts with SpecWeave off. Its own **Review finished features automatically** setting is turned off, so the only review is the one the request asks for.
 
 The guide sits at the top of the sample's page. It is a card, not a dialog: the rest of the page works as usual.
 
@@ -25,7 +25,7 @@ The card shows three knots on one line, **Turn SpecWeave on**, **Ask for it whol
 The card reads "That is the loop: plan, board, work, review, done." and offers two actions; neither is chosen for you:
 
 - **Review finished features in all projects on this Mac** turns on automatic review on this machine, for every project that has no review setting of its own. The sample keeps its own setting off. Each review uses the reviewer's plan.
-- **Remove the sample project** removes the sample from SpecWithCode. Its folder and files stay on disk.
+- **Remove the sample project** removes the sample from Persi. Its folder and files stay on disk.
 
 After a guide finishes, the Overview stops suggesting a new guide on that machine, also after the sample is removed. If you start another sample from the command palette, the Overview still offers to continue that one.
 

@@ -58,7 +58,7 @@ public struct EmptyState: View {
 
 private struct EmptyStatePreview: View {
   var body: some View {
-    EmptyState(systemName: "laptopcomputer", title: "No machines yet", message: "Open SpecWithCode on your computer and scan its pairing code.", actionTitle: "Pair a machine", action: {})
+    EmptyState(systemName: "laptopcomputer", title: "No machines yet", message: "Open Persi on your computer and scan its pairing code.", actionTitle: "Pair a machine", action: {})
       .padding(.top, WeaveSpacing.s8)
   }
 }

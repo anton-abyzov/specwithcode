@@ -106,7 +106,7 @@ object ShellSummaries {
      * there still shows its name. [nicknames] are the user's nicknames by environment id.
      * [home] are the machines whose projects are listed, as the desktop lists its own machine's
      * (see [listedMachines]); empty lists every machine.
-     * [includeAide] false hides Percy: no `aide`, and its chats are left out of recents and `threadsByProject`.
+     * [includeAide] false hides Persi: no `aide`, and its chats are left out of recents and `threadsByProject`.
      * [cache] reuses unchanged machines' thread rows; the output is the same with or without it.
      */
     fun build(
@@ -174,8 +174,8 @@ object ShellSummaries {
                 }
             }
         }
-        // A machine the desktop does not list may still hold Percy. Those machines are searched
-        // after the listed ones, so the phone never offers to set up a second Percy.
+        // A machine the desktop does not list may still hold Persi. Those machines are searched
+        // after the listed ones, so the phone never offers to set up a second Persi.
         if (includeAide && aides.isEmpty()) {
             for (machine in known) {
                 if (machine.environmentId in listedIds) continue
@@ -367,6 +367,29 @@ object ShellSummaries {
         return groups.values.toList()
     }
 
+    /**
+     * Where [copy]'s coordinator went when it was handed off, following later moves, as the
+     * web's `coordinatorElsewhere`. Null when the copy is not workers-only, names no successor,
+     * or the coordinator is on its own machine.
+     */
+    internal fun coordinatorElsewhere(copy: LinkedCopy, copies: List<LinkedCopy>): String? {
+        val first = copy.project.workspaceSettings?.coordinatorBinding ?: return null
+        if (first.state != CoordinatorBindingState.Transferred) return null
+        var successor = first.successor ?: return null
+        fun key(environmentId: String, projectId: String) = "$environmentId:$projectId"
+        val seen = mutableSetOf(key(copy.summary.ref.environmentId, copy.summary.ref.projectId))
+        while (true) {
+            val next = key(successor.environmentId, successor.projectId)
+            if (!seen.add(next)) return null
+            val binding = copies.firstOrNull { key(it.summary.ref.environmentId, it.summary.ref.projectId) == next }
+                ?.project?.workspaceSettings?.coordinatorBinding
+            val later = binding?.successor
+            if (binding == null || binding.state != CoordinatorBindingState.Transferred || later == null) break
+            successor = later
+        }
+        return successor.environmentId.takeIf { it != copy.summary.ref.environmentId }
+    }
+
     /** The active coordinator with the highest epoch among linked copies. */
     internal fun activeCoordinator(copies: List<LinkedCopy>): LinkedCopy? = copies
         .filter { it.project.workspaceSettings?.coordinatorBinding?.state == CoordinatorBindingState.Active }
@@ -394,9 +417,13 @@ object ShellSummaries {
                 folder = ProjectPinning.normalizePath(copy.project.workspaceRoot),
             )
         }
+        val here = primary.summary.ref.environmentId
         val summary = primary.summary.copy(
             title = groupLabel(copies, primary, logicalId),
             members = members,
+            linkedMachineIds = (primary.project.workspaceSettings?.logicalProject?.members ?: emptyList())
+                .map { it.environmentId }.filter { it != here }.distinct(),
+            coordinatorElsewhereId = coordinatorElsewhere(primary, copies),
             isPinned = copies.any { it.summary.isPinned },
             archived = live.isEmpty(),
             isAutomated = copies.all { it.summary.isAutomated },
@@ -526,7 +553,7 @@ object ShellSummaries {
         val title = project.displayTitle.trim()
         return ProjectSummary(
             ref = ProjectRef(environmentId, project.id),
-            title = title.ifEmpty { if (personal) "Percy" else "Project" },
+            title = title.ifEmpty { if (personal) "Persi" else "Project" },
             icon = icon(project.projectIcon ?: if (personal) ProjectIconOverride.PersonalAssistant else null),
             kind = if (personal) ProjectKind.Personal else ProjectKind.Code,
             machineLabel = machineLabel,
@@ -635,7 +662,7 @@ object ProjectPinning {
     }
 }
 
-/** Which thread a project's or Percy's chat shows. */
+/** Which thread a project's or Persi's chat shows. */
 object CoordinatorRouting {
     sealed interface Resolution {
         data class Known(val threadId: String) : Resolution

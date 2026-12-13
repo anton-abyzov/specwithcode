@@ -40,6 +40,7 @@ import * as ElectronShell from "../../electron/ElectronShell.ts";
 import * as ElectronTheme from "../../electron/ElectronTheme.ts";
 import * as ElectronWindow from "../../electron/ElectronWindow.ts";
 import * as Electron from "electron";
+import { isMacPermission } from "../../permissions/MacPermission.ts";
 import * as MacPermissions from "../../permissions/MacPermissions.ts";
 import { safariPermissionCheck } from "../../preview/BrowserImport/SafariPermission.ts";
 import * as IpcChannels from "../channels.ts";
@@ -369,14 +370,13 @@ export const openSystemSettings = DesktopIpc.makeIpcMethod({
     const { pane, agentHost } = typeof request === "string" ? { pane: request } : request;
     const owner = Electron.BrowserWindow.getFocusedWindow();
     const opened = yield* shell.openSystemSettings(pane);
-    if (opened && environment.isPackaged) {
+    if (opened && environment.isPackaged && isMacPermission(pane)) {
       const permissions = yield* MacPermissions.MacPermissions;
       const dragItem =
         agentHost !== undefined && (yield* isDraggableItem(agentHost.path)) ? agentHost : undefined;
       // A launchd agent host is judged by macOS as itself; this window cannot
       // probe for it, so the renderer closes the helper once the service reports access.
-      const isGranted =
-        dragItem !== undefined ? () => false : yield* systemPermissionCheck(pane);
+      const isGranted = dragItem !== undefined ? () => false : yield* systemPermissionCheck(pane);
       yield* permissions.showHelper(pane, owner, isGranted, dragItem);
     }
     return opened;

@@ -122,8 +122,21 @@ function canonicalSelectionsToLegacyObject(
   return out;
 }
 
+/**
+ * Speed tiers the model's catalog lists that this sign-in cannot use, shown
+ * disabled with why and how to get them (1570). Never part of
+ * `optionDescriptors`, so nothing can select, save or send them.
+ */
+export const UnavailableModelSpeed = Schema.Struct({
+  options: Schema.Array(ProviderOptionChoice),
+  reason: Schema.String,
+  fix: Schema.String,
+});
+export type UnavailableModelSpeed = typeof UnavailableModelSpeed.Type;
+
 export const ModelCapabilities = Schema.Struct({
   optionDescriptors: Schema.optional(Schema.Array(ProviderOptionDescriptor)),
+  unavailableSpeed: Schema.optional(UnavailableModelSpeed),
 });
 export type ModelCapabilities = typeof ModelCapabilities.Type;
 
@@ -152,7 +165,7 @@ const PI_DRIVER_KIND = ProviderDriverKind.make("pi");
 const ACP_REGISTRY_DRIVER_KIND = ProviderDriverKind.make("acpRegistry");
 const OPENCODE_DRIVER_KIND = ProviderDriverKind.make("opencode");
 
-export const DEFAULT_MODEL = "gpt-6.2-astra";
+export const DEFAULT_MODEL = "gpt-6.3-astra";
 
 /**
  * Codex default-model preference, most preferred first. The provider snapshot
@@ -161,7 +174,9 @@ export const DEFAULT_MODEL = "gpt-6.2-astra";
  */
 export const PREFERRED_DEFAULT_CODEX_MODELS: ReadonlyArray<string> = [
   DEFAULT_MODEL,
-  // A Codex build that predates GPT-6.2 Astra keeps the release before it.
+  // A Codex build that predates GPT-6.3 Astra (below 0.177.0) keeps the
+  // releases before it.
+  "gpt-6.2-astra",
   "gpt-6-astra",
   "gpt-5.6-sol",
   "gpt-5.6-terra",
@@ -225,12 +240,46 @@ export const MODEL_SLUG_ALIASES_BY_PROVIDER: Partial<
 
 // ── Provider display names ────────────────────────────────────────────
 
+/**
+ * Cursor became Grok Build on November 30, 2026. It is one product with two
+ * ways to connect, and each keeps its own driver: the `grok` CLI (`grok`) and
+ * a Cursor account through the SDK (`cursor`). The driver ids never changed.
+ */
+export const GROK_BUILD_PROVIDER_NAME = "Grok Build";
+/** What tells the Cursor-account connection apart where both can be listed. */
+export const CURSOR_ACCOUNT_CONNECTION_NAME = "Cursor account";
+export const GROK_BUILD_CURSOR_ACCOUNT_NAME = `${GROK_BUILD_PROVIDER_NAME} (${CURSOR_ACCOUNT_CONNECTION_NAME})`;
+
+/**
+ * The names these drivers had before the rename. Adding an instance saved the
+ * driver's name of the day as its display name, so one of these is not a name
+ * a person chose: it reads as unset and takes the current name. Nothing stored
+ * is rewritten.
+ */
+const FORMER_PROVIDER_DISPLAY_NAMES: Readonly<Record<string, ReadonlyArray<string>>> = {
+  cursor: ["Cursor"],
+  grok: ["Grok"],
+};
+
+/** A saved instance name, or undefined when it is only the driver's former default. */
+export function savedProviderDisplayName(
+  driver: string,
+  displayName: string | null | undefined,
+): string | undefined {
+  const trimmed = displayName?.trim();
+  if (!trimmed) return undefined;
+  const former = Object.hasOwn(FORMER_PROVIDER_DISPLAY_NAMES, driver)
+    ? FORMER_PROVIDER_DISPLAY_NAMES[driver]!
+    : [];
+  return former.includes(trimmed) ? undefined : trimmed;
+}
+
 export const PROVIDER_DISPLAY_NAMES: Partial<Record<ProviderDriverKind, string>> = {
   [ProviderDriverKind.make("antigravity")]: "Antigravity",
   [CODEX_DRIVER_KIND]: "Codex",
   [CLAUDE_DRIVER_KIND]: "Claude",
-  [CURSOR_DRIVER_KIND]: "Cursor",
-  [GROK_DRIVER_KIND]: "Grok",
+  [CURSOR_DRIVER_KIND]: GROK_BUILD_CURSOR_ACCOUNT_NAME,
+  [GROK_DRIVER_KIND]: GROK_BUILD_PROVIDER_NAME,
   [MUSE_DRIVER_KIND]: "Muse Code",
   [ACP_REGISTRY_DRIVER_KIND]: "ACP Registry",
   [PI_DRIVER_KIND]: "Pi",

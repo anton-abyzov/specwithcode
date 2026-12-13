@@ -185,7 +185,7 @@ export function OrchestratorSwitcher({
   reasonOf?: (key: string, reach: MachineReach, machine: string) => MachineRowText | null;
   /**
    * Connect… on a row this window cannot open; `onAllowWorkers` when left out. The caller
-   * asks SpecWithCode Connect for the machine where it can (1517).
+   * asks Persi Connect for the machine where it can (1517).
    */
   onConnect?: ((key: string) => void) | null;
   onAllowWorkers: (() => void) | null;
@@ -242,7 +242,7 @@ export function OrchestratorSwitcher({
       ) : null}
     </>
   );
-  const listed = copies.filter((copy) => isProjectFolder(copy.folder));
+  const listed = copies.filter((copy) => copy.folder === null || isProjectFolder(copy.folder));
   const viewable = (listed.length >= 2 || unknown.length > 0) && onView !== null;
   const machineActions =
     onSync !== null || onAdd !== null || onLeave !== null || (onLink !== null && links.length > 0);
@@ -260,7 +260,7 @@ export function OrchestratorSwitcher({
   const ambiguous = (machine: string) =>
     machines.indexOf(machine) !== machines.lastIndexOf(machine);
   const nameOf = (copy: OrchestratorCopy) =>
-    ambiguous(copy.machine) ? `${copy.machine} · ${copy.folder}` : copy.machine;
+    ambiguous(copy.machine) ? `${copy.machine} · ${copy.folder ?? tx("No folder")}` : copy.machine;
   const others = listed.filter((copy) => copy.key !== current);
   // Linking is what makes two projects for one repository one project; nothing is copied.
   const linkActions = onLink ? links : [];
@@ -658,7 +658,7 @@ export function ProjectOrchestratorSwitcher({
     return { reach, lastSeen: seen === null ? null : formatAgo(seen, now) };
   };
   const nickname = useMachineNicknames();
-  // Why a row cannot open its machine, and Connect… asking SpecWithCode Connect for it (1517).
+  // Why a row cannot open its machine, and Connect… asking Persi Connect for it (1517).
   const discovery = useRelayEnvironmentDiscovery();
   const autoConnect = useAccountAutoConnectStates();
   const connectLinked = useConnectLinkedMachine();

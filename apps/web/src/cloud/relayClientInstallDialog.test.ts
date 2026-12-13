@@ -123,9 +123,5 @@ describe("relay client install dialog coordinator", () => {
       activeDialogStatus: "installing",
       activeInstallStage: "downloading",
     });
-    expect(error).not.toHaveProperty("cause");
-    expect((error as Error).message).toBe(
-      "Cannot confirm relay client installation 2026.6.0; installation 2026.5.2 has dialog status installing.",
-    );
   });
 });

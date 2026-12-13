@@ -128,7 +128,7 @@ const isPlainHttpOffMachine = (connectionString: string): boolean => {
 
 export const formatHeadlessServeOutput = (accessInfo: HeadlessServeAccessInfo): string =>
   [
-    "SpecWithCode server is ready.",
+    "Persi server is ready.",
     `Connection string: ${accessInfo.connectionString}`,
     `Token: ${accessInfo.token}`,
     `Pairing URL: ${accessInfo.pairingUrl}`,

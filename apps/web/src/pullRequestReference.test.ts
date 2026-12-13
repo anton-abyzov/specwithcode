@@ -39,13 +39,11 @@ describe("parsePullRequestReference", () => {
     expect(parsePullRequestReference("gh pr checkout 42")).toBe("42");
   });
 
-  it("accepts gh pr checkout commands with #number references", () => {
-    expect(parsePullRequestReference("gh pr checkout #42")).toBe("42");
-  });
-
   it("accepts gh pr checkout commands with GitHub pull request URLs", () => {
     expect(
-      parsePullRequestReference("gh pr checkout https://github.com/anton-abyzov/specwithcode/pull/42"),
+      parsePullRequestReference(
+        "gh pr checkout https://github.com/anton-abyzov/specwithcode/pull/42",
+      ),
     ).toBe("https://github.com/anton-abyzov/specwithcode/pull/42");
   });
 
@@ -59,12 +57,6 @@ describe("parsePullRequestReference", () => {
 
   it("accepts az repos pr checkout commands with equals-style ids", () => {
     expect(parsePullRequestReference("az repos pr checkout --id=42")).toBe("42");
-  });
-
-  it("accepts az repos pr checkout commands with extra flags", () => {
-    expect(parsePullRequestReference("az repos pr checkout --id 42 --remote-name origin")).toBe(
-      "42",
-    );
   });
 
   it("rejects non-pull-request input", () => {

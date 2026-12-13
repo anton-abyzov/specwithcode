@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import type { EnvironmentProject } from "@specweave-studio/client-runtime/state/shell";
-import { CommandId } from "@specweave-studio/contracts";
+import { CommandId, projectDisplayTitle } from "@specweave-studio/contracts";
 import { squashAtomCommandFailure } from "@specweave-studio/client-runtime/state/runtime";
 
 import { refreshArchivedThreadsForEnvironment } from "../../lib/archivedThreadsState";
@@ -29,9 +29,10 @@ export function ProjectThreadsDeletion({
   project: EnvironmentProject;
   disabled: boolean;
 }) {
-  // Percy calls its threads topics.
+  // Persi calls its threads topics.
   const personal = isPersonalAssistantProject(project);
   const say = paneWords(personal);
+  const confirmationTitle = projectDisplayTitle(project, project.title);
   const deleteThreads = useAtomCommand(projectEnvironment.threadsDelete, { reportFailure: false });
   const worktrees = useProjectDeletionWorktrees({
     failureTitle: say("The threads were deleted, but their worktrees were kept"),
@@ -67,7 +68,7 @@ export function ProjectThreadsDeletion({
     setConfirmation(value);
   };
   async function run() {
-    if (disabled || busy || confirmation !== project.title) return;
+    if (disabled || busy || confirmation !== confirmationTitle) return;
     setBusy(true);
     setError(null);
     const result = await deleteThreads({
@@ -75,7 +76,7 @@ export function ProjectThreadsDeletion({
       input: {
         projectId: project.id,
         commandId: CommandId.make(`delete-threads:${randomUUID()}`),
-        confirmationTitle: confirmation,
+        confirmationTitle: project.title,
       },
     });
     setBusy(false);
@@ -94,7 +95,7 @@ export function ProjectThreadsDeletion({
       type: "success",
       title: say(`Deleted ${threadCountLabel(result.value.deletedThreadIds.length)}`),
       description: personal
-        ? "Percy's memory, plan and routines were kept."
+        ? "Persi's memory, plan and routines were kept."
         : "Project memory, plan and routines were kept.",
     });
     if (confirmed !== null) void worktrees.remove(target, confirmed);
@@ -104,16 +105,16 @@ export function ProjectThreadsDeletion({
       <h4>{say("Delete all threads")}</h4>
       <p>
         {say(
-          `Permanently delete ${threadCount === null ? "every thread" : threadCountLabel(threadCount)} ${personal ? "in Percy" : "in this project"}, archived ones and threads you started included. This cannot be undone.`,
+          `Permanently delete ${threadCount === null ? "every thread" : threadCountLabel(threadCount)} ${personal ? "in Persi" : "in this project"}, archived ones and threads you started included. This cannot be undone.`,
         )}
       </p>
       <p className="project-muted">
         {personal
-          ? "Percy and its own subagents, its memory, plan, routines and connections stay, so you can start fresh topics with what Percy already knows. Running topics must stop first."
+          ? "Persi and its own subagents, its memory, plan, routines and connections stay, so you can start fresh topics with what Persi already knows. Running topics must stop first."
           : "The coordinator and its own subagents, project memory, plan, routines and connections stay, so you can start fresh threads with what the project already knows. Running threads must stop first."}
       </p>
       <label>
-        Type {project.title} to confirm
+        Type {confirmationTitle} to confirm
         <input
           aria-label={say("Confirm deleting all threads")}
           autoComplete="off"
@@ -130,7 +131,7 @@ export function ProjectThreadsDeletion({
       )}
       <button
         className="project-control project-danger"
-        disabled={disabled || busy || threadCount === 0 || confirmation !== project.title}
+        disabled={disabled || busy || threadCount === 0 || confirmation !== confirmationTitle}
         onClick={() => void run()}
       >
         {say(

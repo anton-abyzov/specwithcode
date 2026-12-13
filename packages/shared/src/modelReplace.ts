@@ -13,14 +13,13 @@ import {
   type ModelSelection,
   type ModelTrack,
   type ProjectId,
-  providerModelBilling,
   type ServerProvider,
   type ServerSettings,
 } from "@specweave-studio/contracts";
 
 import { describeModel, isSameModel, sameModelOn } from "./modelIdentity.ts";
 import { modelFamily, newerOfFamily } from "./modelTiers.ts";
-import { sourceHold, type SourceHold } from "./modelTrackRules.ts";
+import { type SourceHold, unprovenBillingHold } from "./modelTrackRules.ts";
 import {
   isFreeTrackModel,
   TRACK_LANES,
@@ -126,24 +125,6 @@ function sameRowModel(a: ModelSelection, b: ModelSelection, providers: Providers
   return a.instanceId === b.instanceId && a.model === b.model;
 }
 
-/**
- * Why a source cannot take `slug` on a track by itself, or null when it can.
- * A source whose models report their billing one by one mixes billing kinds
- * (Pi lists subscription models beside OpenRouter ones), so a model there
- * that reports none, or one the person added, is not proven free of
- * per-token cost.
- */
-function billingHold(provider: ServerProvider, slug: string): ReplaceSkipReason | null {
-  const hold = sourceHold(provider, slug);
-  if (hold !== null) return hold;
-  if (providerModelBilling(provider, slug) !== undefined) return null;
-  // A model the person added (Pi's OpenRouter routes) proves nothing about its
-  // cost, and Pi can list them before its catalog reports any billing.
-  const custom = provider.models.find((model) => model.slug === slug)?.isCustom === true;
-  const reportsBilling = provider.models.some((model) => model.billing !== undefined);
-  return custom || reportsBilling || provider.driver === "pi" ? "unknown-billing" : null;
-}
-
 /** Why `entry` cannot become `to` on its own source here, or the entry it becomes. */
 function replaceEntry(
   track: ModelTrack,
@@ -158,7 +139,7 @@ function replaceEntry(
   const served = sameModelOn(provider, to);
   if (served === undefined) return { reason: "not-listed" };
   // A replace never consents to a source or release that bills another way.
-  const hold = billingHold(provider, served);
+  const hold = unprovenBillingHold(provider, served);
   if (hold !== null) return { reason: hold };
   const servedNames = describeModel(provider, served);
   if (track !== "daily" && isFreeTrackModel(servedNames)) return { reason: "free-in-hard-track" };
@@ -390,7 +371,7 @@ export function newerReleaseOffers(input: {
       if (provider === undefined || !provider.models.some((model) => model.slug === entry.model))
         continue;
       const newer = newerOfFamily(provider, entry.model);
-      if (newer === undefined || billingHold(provider, newer) !== null) continue;
+      if (newer === undefined || unprovenBillingHold(provider, newer) !== null) continue;
       const key = `${entry.model}\n${newer}`;
       const known = offers.get(key);
       if (known !== undefined) {

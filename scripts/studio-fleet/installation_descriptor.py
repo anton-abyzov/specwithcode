@@ -85,6 +85,13 @@ def cli_paths(home, identity):
     return directory / ('specweave-studio' + suffix), directory / ('specwithcode' + suffix)
 
 
+def cli_persi_path(home, identity):
+    """The optional `persi` launcher beside the two in cli_paths, with the same suffix. Kept out
+    of cli_paths, whose callers unpack exactly two paths."""
+    wrapper, _ = cli_paths(home, identity)
+    return wrapper.with_name('persi' + wrapper.name[len('specweave-studio'):])
+
+
 def updater_removal(home, identity):
     """An explicit updater opt-out remains possible after its product receipt disappears."""
     validate_identity(identity)

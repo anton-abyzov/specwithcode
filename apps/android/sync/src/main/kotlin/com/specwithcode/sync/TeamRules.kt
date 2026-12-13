@@ -63,7 +63,7 @@ data class TeamRulesInfo(
             if (summary.ownsProviderLaunch == true || !summary.pinnedProviders.isNullOrEmpty()) add("Provider launch", "Set by the rules")
             add("Telemetry export", off(summary.telemetryExport))
             add("Phones", off(summary.reach?.phones))
-            add("SpecWithCode Connect", off(summary.reach?.connect))
+            add("Persi Connect", off(summary.reach?.connect))
             when (summary.reach?.machines) {
                 "none" -> add("Other machines", "Off")
                 "same-rules" -> add("Other machines", "Same rules only")
@@ -73,6 +73,7 @@ data class TeamRulesInfo(
             add("Agent use of this computer", off(summary.tools?.computerUse))
             add("Google accounts", off(summary.tools?.google))
             add("Telegram", off(summary.tools?.telegram))
+            add("Slack", off(summary.tools?.slack))
             return rows
         }
     }

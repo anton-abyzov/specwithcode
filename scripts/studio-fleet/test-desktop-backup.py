@@ -13,11 +13,14 @@ from unittest.mock import patch
 import desktop_backup
 
 
-def make_app(path, version, bundle_id='com.specweave.studio'):
+def make_app(path, version, bundle_id='com.specweave.studio', name='SpecWithCode'):
     path = pathlib.Path(path)
     (path / 'Contents' / 'MacOS').mkdir(parents=True)
+    info = {'CFBundleIdentifier': bundle_id, 'CFBundleShortVersionString': version}
+    if name is not None:
+        info['CFBundleName'] = name
     with open(path / 'Contents' / 'Info.plist', 'wb') as handle:
-        plistlib.dump({'CFBundleIdentifier': bundle_id, 'CFBundleShortVersionString': version}, handle)
+        plistlib.dump(info, handle)
     (path / 'Contents' / 'MacOS' / 'SpecWithCode').write_text('binary ' + version)
     (path / 'Contents' / 'Frameworks').mkdir()
     (path / 'Contents' / 'Frameworks' / 'Current').symlink_to('../MacOS')
@@ -141,6 +144,35 @@ class DesktopBackupTests(unittest.TestCase):
         app = make_app(pathlib.Path(self.tmp.name) / 'SpecWithCode.app', '1.0.0')
         with self.assertRaises(ValueError):
             desktop_backup.restore(app, pathlib.Path(self.tmp.name))
+
+    def test_restore_never_puts_a_second_copy_of_the_app_beside_the_installed_one(self):
+        """A rollback copy made before the rename comes back as SpecWithCode.app: never beside Persi.app, which
+        has the same bundle id. A Nightly copy is another install and may go beside it."""
+        root = desktop_backup.archive_root(self.home)
+        root.mkdir(parents=True)
+        old = make_app(root / '1.0.0-19700101T000000Z.noindex', '1.0.0')
+        nightly = make_app(root / '1.0.1-19700101T000001Z.noindex', '1.0.1', name='SpecWithCode (Nightly)')
+        apps = pathlib.Path(self.tmp.name) / 'Applications'
+        make_app(apps / 'Persi.app', '1.2.0', name='Persi')
+        with self.assertRaises(ValueError) as caught:
+            desktop_backup.restore(old, apps)
+        self.assertIn('Persi.app is installed', str(caught.exception))
+        self.assertEqual(sorted(path.name for path in apps.iterdir()), ['Persi.app'])
+        self.assertEqual(desktop_backup.restore(nightly, apps), apps / 'SpecWithCode (Nightly).app')
+        # Another vendor's app under one of the names is not the app.
+        other = pathlib.Path(self.tmp.name) / 'Other'
+        make_app(other / 'Persi.app', '9.0.0', bundle_id='com.example.persi', name='Persi')
+        self.assertEqual(desktop_backup.restore(old, other), other / 'SpecWithCode.app')
+
+    def test_a_copy_without_a_bundle_name_comes_back_under_its_executable_or_persi(self):
+        root = desktop_backup.archive_root(self.home)
+        root.mkdir(parents=True)
+        copy = make_app(root / '1.0.0-19700101T000000Z.noindex', '1.0.0', name=None)
+        self.assertEqual(desktop_backup.restored_name(copy), 'Persi.app')
+        with open(copy / 'Contents' / 'Info.plist', 'wb') as handle:
+            plistlib.dump({'CFBundleIdentifier': 'com.specweave.studio', 'CFBundleShortVersionString': '1.0.0',
+                           'CFBundleExecutable': 'SpecWithCode'}, handle)
+        self.assertEqual(desktop_backup.restored_name(copy), 'SpecWithCode.app')
 
     def test_prune_handles_clones_and_zips_together(self):
         root = desktop_backup.archive_root(self.home)

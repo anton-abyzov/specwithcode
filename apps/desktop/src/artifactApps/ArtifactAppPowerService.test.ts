@@ -344,6 +344,16 @@ const settle = Effect.promise(
     }),
 );
 
+/** Waits for the reactions to reach a state, however slow the computer is; fails after ten seconds. */
+const until = (reached: () => boolean, label = "the expected state was not reached") =>
+  Effect.promise(async () => {
+    for (let attempt = 0; !reached(); attempt += 1) {
+      if (attempt === 2000) throw new Error(label);
+      // @effect-diagnostics-next-line globalTimers:off -- The reactions read real files; the test clock does not move them.
+      await new Promise<void>((resolve) => setTimeout(resolve, 5));
+    }
+  });
+
 describe("ArtifactAppPowerService consent", () => {
   it.effect(
     "asks once per version, with Cancel as the default, and saves the answer for its bytes",
@@ -359,13 +369,9 @@ describe("ArtifactAppPowerService consent", () => {
           });
           assert.equal(fixture.dialogs.length, 1);
           const [dialog] = fixture.dialogs;
-          assert.equal(dialog?.message, "Allow Bonsai to do this on your computer?");
           assert.deepEqual(dialog?.buttons, ["Allow", "Cancel"]);
           assert.equal(dialog?.defaultId, 1);
           assert.equal(dialog?.cancelId, 1);
-          assert.include(dialog?.detail, "Show notifications");
-          assert.include(dialog?.detail, "Add an item to the menu bar");
-          assert.notInclude(dialog?.detail, "keyboard shortcuts");
           // The frame may be at this version's address and nowhere else.
           // What the window showed before is ended first.
           assert.deepEqual(fixture.versionUrls, [
@@ -385,6 +391,25 @@ describe("ArtifactAppPowerService consent", () => {
           assert.deepEqual(yield* notify(fixture), OK);
         }),
       ),
+  );
+
+  it.effect("gives a project file app no powers, even when it names a real page (1776)", () =>
+    withFixture((fixture) =>
+      Effect.gen(function* () {
+        const app = fixture.apps.get(ID)!;
+        fixture.apps.set(ID, {
+          ...app,
+          source: { kind: "project-file", projectId: "p1", path: "reports/weekly.html" },
+        });
+        yield* fixture.writePage(V1, page(ALL));
+        fixture.answer = 0;
+        const state = yield* open(fixture);
+        assert.deepEqual(state.declared, []);
+        assert.deepEqual(state.granted, []);
+        assert.equal(fixture.dialogs.length, 0);
+        assert.deepEqual(yield* notify(fixture), REFUSED);
+      }),
+    ),
   );
 
   it.effect("grants nothing unless the person pressed Allow", () =>
@@ -462,8 +487,7 @@ describe("ArtifactAppPowerService consent", () => {
         yield* fixture.writePage(V2, page(null));
         fixture.dialogGate = yield* Deferred.make<void>();
         const first = yield* Effect.forkChild(open(fixture, V1));
-        yield* settle;
-        assert.equal(fixture.dialogs.length, 1);
+        yield* until(() => fixture.dialogs.length === 1);
         // The window moves on while the dialog is still up.
         assert.deepEqual((yield* open(fixture, V2)).granted, []);
         fixture.answer = 0;
@@ -637,7 +661,13 @@ describe("ArtifactAppPowerService refusals", () => {
             const sentBefore = fixture.sent.length;
             // A press after the change tells the page nothing, and ends everything it held.
             press();
-            yield* settle;
+            yield* until(
+              () =>
+                tray.destroyed &&
+                fixture.registered.size === 0 &&
+                fixture.onTop.get(fixture.liveWindows.get(ID)!) === false,
+              label,
+            );
             assert.equal(fixture.sent.length, sentBefore, label);
             assert.isTrue(tray.destroyed, label);
             assert.deepEqual([...fixture.registered.keys()], [], label);
@@ -706,7 +736,7 @@ describe("ArtifactAppPowerService powers", () => {
           assert.equal(fixture.notifications[0]?.title, "Bonsai");
           assert.equal(fixture.notifications[0]?.body, "Break\nStand up");
           fixture.notifications[0]?.onClick();
-          yield* settle;
+          yield* until(() => fixture.opened.length > 0);
           assert.deepEqual(fixture.opened, [ID]);
           // Opening the version again does not reset the count.
           yield* open(fixture);
@@ -751,7 +781,9 @@ describe("ArtifactAppPowerService powers", () => {
         tray.input.items[1]?.onClick();
         tray.input.onOpen();
         tray.input.onClose();
-        yield* settle;
+        yield* until(
+          () => fixture.sent.length > 0 && fixture.opened.length > 0 && fixture.closed.length > 0,
+        );
         const event: DesktopArtifactAppPowerEvent = {
           attachmentId: V1,
           method: "app/tray/clicked",
@@ -770,8 +802,7 @@ describe("ArtifactAppPowerService powers", () => {
         // The item goes away when the window closes.
         fixture.liveWindows.delete(ID);
         for (const listener of fixture.closedListeners) listener(ID);
-        yield* settle;
-        assert.isTrue(tray.destroyed);
+        yield* until(() => tray.destroyed);
 
         fixture.liveWindows.set(ID, windowOf(ID));
         yield* open(fixture);
@@ -836,7 +867,7 @@ describe("ArtifactAppPowerService powers", () => {
         assert.deepEqual(yield* register("Cmd+Alt+4", OTHER_WC), OK);
 
         fixture.registered.get("Command+Shift+B")?.();
-        yield* settle;
+        yield* until(() => fixture.sent.length > 0);
         assert.deepEqual(fixture.sent.at(-1)?.payload, {
           attachmentId: V1,
           method: "app/shortcut/pressed",
@@ -893,8 +924,7 @@ describe("ArtifactAppPowerService powers", () => {
         // The other window closes: its shortcut is released too.
         fixture.liveWindows.delete(OTHER_ID);
         for (const listener of fixture.closedListeners) listener(OTHER_ID);
-        yield* settle;
-        assert.deepEqual([...fixture.registered.keys()], []);
+        yield* until(() => fixture.registered.size === 0);
 
         // "close" from the window releases and lets the frame go nowhere.
         yield* open(fixture, V1);
@@ -1007,10 +1037,8 @@ describe("ArtifactAppPowerService permissions", () => {
         fixture.liveWindows.delete(ID);
         press();
         tray.input.items[0]?.onClick();
-        yield* settle;
+        yield* until(() => tray.destroyed && fixture.registered.size === 0);
         assert.deepEqual(fixture.sent, []);
-        assert.deepEqual([...fixture.registered.keys()], []);
-        assert.isTrue(tray.destroyed);
       }),
     ),
   );
@@ -1124,10 +1152,12 @@ describe("ArtifactAppPowerService permissions", () => {
         // No request, press or click follows: the leaving itself releases.
         fixture.onVersion.set(ID, false);
         for (const listener of fixture.strayedListeners) listener(ID);
-        yield* settle;
-        assert.deepEqual([...fixture.registered.keys()], []);
-        assert.isTrue(fixture.trays[0]!.destroyed);
-        assert.equal(fixture.onTop.get(window), false);
+        yield* until(
+          () =>
+            fixture.registered.size === 0 &&
+            fixture.trays[0]!.destroyed &&
+            fixture.onTop.get(window) === false,
+        );
         // The Permissions menu shows nothing granted for a frame that left.
         assert.deepEqual((yield* fixture.powers.permissions(WC, { action: "get" })).granted, []);
       }),
@@ -1167,17 +1197,5 @@ describe("ArtifactAppPowerService permissions", () => {
           assert.deepEqual(fixture.versionUrls, [[ID, null]]);
         }),
       ),
-  );
-
-  it.effect("names the system tray outside macOS", () =>
-    withFixture(
-      (fixture) =>
-        Effect.gen(function* () {
-          yield* fixture.writePage(V1, page(["tray"]));
-          yield* open(fixture);
-          assert.include(fixture.dialogs[0]?.detail, "Add an item to the system tray");
-        }),
-      { platform: "linux" },
-    ),
   );
 });

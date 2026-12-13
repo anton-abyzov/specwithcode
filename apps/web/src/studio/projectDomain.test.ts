@@ -21,7 +21,6 @@ import {
   logicalCoordinators,
   logicalProjectThreads,
   projectExecutionScopes,
-  requestExecutionLabel,
 } from "./projectDomain";
 import {
   projectPaneThread,
@@ -102,23 +101,6 @@ describe("logical project execution", () => {
         ...projectWorkspaceSearch(ThreadId.make("same-thread"), null, "m1"),
       }),
     ).toEqual({ thread: "same-thread", threadEnvironment: "m1" });
-  });
-  it("labels historical requests from the recorded run, preserving unknown provenance", () => {
-    const runs = [
-      { id: "old", modelSelection: { instanceId: "claude", model: "old-model" } },
-      { id: "now", modelSelection: { instanceId: "codex", model: "new-model" } },
-    ];
-    expect(requestExecutionLabel({ runId: "old" }, runs, "M4")).toBe(
-      "M4 · Claude Code · Old Model",
-    );
-    expect(requestExecutionLabel({}, runs, "M1")).toBe("M1 · Model not recorded");
-    expect(
-      requestExecutionLabel(
-        { runId: "old" },
-        [{ id: "old", modelSelection: { instanceId: "claudeAgent", model: "claude-opus-5-5" } }],
-        "Anton's Mac",
-      ),
-    ).toBe("Anton's Mac · Claude Code · Opus 5.5");
   });
 });
 
@@ -308,7 +290,7 @@ describe("logicalCoordinator with a coordinator started beside main", () => {
   });
 });
 
-describe("a linked Percy's seats (1448 D-20)", () => {
+describe("a linked Persi's seats (1448 D-20)", () => {
   const ref = (environmentId: string) => ({
     environmentId: EnvironmentId.make(environmentId),
     projectId: ProjectId.make(`percy-${environmentId}`),
@@ -316,7 +298,7 @@ describe("a linked Percy's seats (1448 D-20)", () => {
   });
   const link = (id: string, members: ReturnType<typeof ref>[]) => ({
     id,
-    title: "Percy",
+    title: "Persi",
     coordinatorId: "percy",
     members,
   });

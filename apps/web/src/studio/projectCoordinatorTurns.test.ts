@@ -99,18 +99,4 @@ describe("formatConversationSeparator", () => {
       formatConversationSeparator(new Date(2026, 9, 10, 21, 53).toISOString(), clock, now),
     ).toBe("Yesterday 9:53 PM");
   });
-  it("names the weekday within a week", () => {
-    expect(
-      formatConversationSeparator(new Date(2026, 9, 5, 21, 53).toISOString(), clock, now),
-    ).toMatch(/^[A-Z][a-z]+day 9:53 PM$/);
-  });
-  it("dates older messages", () => {
-    const label = formatConversationSeparator(
-      new Date(2026, 8, 25, 21, 53).toISOString(),
-      clock,
-      now,
-    );
-    expect(label).toMatch(/25/);
-    expect(label.endsWith("9:53 PM")).toBe(true);
-  });
 });

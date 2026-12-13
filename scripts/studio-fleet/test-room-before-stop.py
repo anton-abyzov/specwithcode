@@ -19,6 +19,7 @@ from unittest.mock import patch
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
+import additive_migrations  # noqa: E402
 import kept_lines  # noqa: E402
 import state_backup  # noqa: E402
 import update_apply  # noqa: E402
@@ -68,7 +69,7 @@ class PageModeRoom(unittest.TestCase):
     def refused(self, free):
         with patch.object(kept_lines, 'available_disk', return_value=free), \
              patch.object(update_apply, 'largest_table_bytes', return_value=LARGEST), \
-             self.assertRaisesRegex(AssertionError, 'full database read that migration 069 needs') as caught:
+             self.assertRaisesRegex(AssertionError, r'full database read that migration 069(, \d{3})* needs') as caught:
             self.fixture.run_apply()
         return caught.exception
 
@@ -96,7 +97,7 @@ class PageModeRoom(unittest.TestCase):
             self.fixture.run_apply()
         result = json.loads(self.h.output.read_text())
         self.assertEqual(result['phase'], 'verified')
-        self.assertEqual(result['fullReadMigrations'], [69])
+        self.assertEqual(result['fullReadMigrations'], additive_migrations.full_read_pending(68))
         self.assertEqual(self.watched.calls()[:2], [1, 1])
         self.assertEqual(walk.call_count, 1)  # The check before the stop reuses the early walk.
 
@@ -118,7 +119,7 @@ class FullPathRoom(unittest.TestCase):
     def test_short_fallback_room_refuses_before_the_stop(self):
         with patch.object(kept_lines, 'available_disk', return_value=15 * GB), \
              patch.object(update_apply, 'largest_table_bytes', return_value=LARGEST), \
-             self.assertRaisesRegex(AssertionError, r'migration 069 needs.*pageFallback [\d.]+ GB, backupSpace [\d.]+ GB'):
+             self.assertRaisesRegex(AssertionError, r'migration 069(, \d{3})* needs.*pageFallback [\d.]+ GB, backupSpace [\d.]+ GB'):
             self.h.execute()
         self.assertEqual(self.watched.calls(), [0, 0, 0])
         self.assertEqual((self.h.stops, self.h.launchd, self.h.restart_calls, self.h.quiescence_checks), ([], [], [], []))
@@ -132,7 +133,7 @@ class FullPathRoom(unittest.TestCase):
         self.assertEqual((self.h.stops, self.h.launchd, self.h.restart_calls), ([], [], []))
 
     def test_migrated_database_asks_no_fallback_room(self):
-        self.service.write("INSERT INTO effect_sql_migrations VALUES (69, 'now', 'AuthSessionProofKeyThumbprint')")
+        self.service.write("INSERT INTO effect_sql_migrations VALUES (%d, 'now', 'Newest')" % max(additive_migrations.FULL_READ))
         with patch.object(kept_lines, 'available_disk', return_value=1), \
              patch.object(update_apply, 'largest_table_bytes', side_effect=AssertionError('walked')):
             self.h.execute()

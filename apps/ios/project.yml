@@ -38,7 +38,10 @@ targets:
       - path: App
         excludes:
           - "Tests/**"
+      # The voice turn's Live Activity, drawn by SpecWithCodeVoiceActivity (1690).
+      - path: VoiceActivity/VoiceTurnAttributes.swift
     dependencies:
+      - target: SpecWithCodeVoiceActivity
       - package: SWCKit
         product: SWCFeatures
       - package: SWCKit
@@ -55,14 +58,15 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         GENERATE_INFOPLIST_FILE: YES
-        INFOPLIST_KEY_CFBundleDisplayName: SpecWithCode
+        INFOPLIST_KEY_CFBundleDisplayName: Persi
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
-        INFOPLIST_KEY_NSCameraUsageDescription: Scan the pairing QR code shown by SpecWithCode on your computer, and take photos you choose to attach to a message.
-        INFOPLIST_KEY_NSLocalNetworkUsageDescription: Connect to SpecWithCode on computers in your home or office network.
-        INFOPLIST_KEY_NSMicrophoneUsageDescription: Dictate messages to your coordinator and threads. Audio stays on this iPhone when on-device recognition supports your language.
-        INFOPLIST_KEY_NSSpeechRecognitionUsageDescription: Turns what you say into message text with Apple's speech recognition, on this iPhone when your language allows.
+        INFOPLIST_KEY_NSCameraUsageDescription: Scan the pairing QR code shown by Persi on your computer, and take photos or record video you choose to attach to a message.
+        INFOPLIST_KEY_NSLocalNetworkUsageDescription: Connect to Persi on computers in your home or office network.
+        INFOPLIST_KEY_NSMicrophoneUsageDescription: Dictate messages and talk to Persi by voice, also from Siri and CarPlay. With Built-in voice, audio stays on this iPhone when on-device recognition supports your language. With GPT-Live, it goes to OpenAI on your own key. With your permission, recorded memos go through your Mac to OpenAI via ChatGPT.
+        INFOPLIST_KEY_NSSpeechRecognitionUsageDescription: Turns what you say into message text and voice turns with Persi, with Apple's speech recognition, on this iPhone when your language allows.
         INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
+        INFOPLIST_KEY_NSSupportsLiveActivities: YES
         # SpecWithCode Connect. Public values, read from the environment when
         # the project is generated; empty uses the hosted service. See README.md.
         SWC_CLERK_PUBLISHABLE_KEY: ${STUDIO_CLERK_PUBLISHABLE_KEY}
@@ -75,7 +79,7 @@ targets:
       configs:
         Debug:
           PRODUCT_BUNDLE_IDENTIFIER: com.specwithcode.ios.dev
-          INFOPLIST_KEY_CFBundleDisplayName: SpecWithCode Dev
+          INFOPLIST_KEY_CFBundleDisplayName: Persi Dev
           SWC_APS_ENVIRONMENT: development
         Release:
           SWC_APS_ENVIRONMENT: production
@@ -87,6 +91,18 @@ targets:
             CFBundleURLSchemes: [specwithcode]
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
+        # A voice turn keeps listening and speaking with the phone locked or
+        # the app in the background, also with CarPlay in front (1690).
+        UIBackgroundModes: [audio]
+        # The CarPlay voice-based conversation scene (1690). It connects only
+        # with the CarPlay entitlement: Config/CarPlay.entitlements.
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+          UISceneConfigurations:
+            CPTemplateApplicationSceneSessionRoleApplication:
+              - UISceneClassName: CPTemplateApplicationScene
+                UISceneConfigurationName: CarPlay
+                UISceneDelegateClassName: $(PRODUCT_MODULE_NAME).CarPlaySceneDelegate
         SWCClerkPublishableKey: $(SWC_CLERK_PUBLISHABLE_KEY)
         SWCClerkJWTTemplate: $(SWC_CLERK_JWT_TEMPLATE)
         SWCRelayURL: $(SWC_RELAY_URL)
@@ -95,6 +111,29 @@ targets:
         # Non-empty only in builds signed with Config/Connect.entitlements; turns push on.
         SWCCodeSignEntitlements: $(CODE_SIGN_ENTITLEMENTS)
         UIAppFonts: []
+  # The Live Activity of a voice turn with Persi (1690). Reads nothing shared yet.
+  SpecWithCodeVoiceActivity:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: VoiceActivity
+    info:
+      path: VoiceActivity/Info.plist
+      properties:
+        CFBundleDisplayName: Persi
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.specwithcode.ios.voice-activity
+        TARGETED_DEVICE_FAMILY: "1"
+        SWIFT_DEFAULT_ACTOR_ISOLATION: nonisolated
+        CODE_SIGN_ENTITLEMENTS: ""
+      configs:
+        Debug:
+          PRODUCT_BUNDLE_IDENTIFIER: com.specwithcode.ios.dev.voice-activity
   SpecWithCodeTests:
     type: bundle.unit-test
     platform: iOS

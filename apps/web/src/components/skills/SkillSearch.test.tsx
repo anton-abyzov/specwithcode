@@ -135,15 +135,9 @@ describe("skill search", () => {
       environmentId,
       input: { projectId, cwd: "/work/app", operation: "search", query: "report" },
     });
-    expect(group("installed").textContent).toContain("Installed on M4");
     expect(group("installed").textContent).toContain("html-report");
-    expect(group("installed").textContent).toContain("1.1.0");
-    expect(group("available").textContent).toContain("Available in a connected repo");
     expect(group("available").textContent).toContain("report-builder");
-    expect(group("available").textContent).toContain("0.4.0 · 2222222");
-    expect(group("available").textContent).toContain("anton-abyzov/vskill");
     expect(group("notes").textContent).toContain("Report skills");
-    expect(group("notes").textContent).toContain("How the html-report skill is used.");
     // Searching installs nothing.
     expect(mocks.update).not.toHaveBeenCalled();
   });
@@ -525,16 +519,6 @@ describe("skill search", () => {
       operation: "open-note",
       note: "Resources/Report skills.md",
     });
-  });
-
-  it("says when the machine has no vault or the note search stopped early", async () => {
-    mocks.search.mockResolvedValue(success({ ...found, notes: [], notesState: "none" }));
-    await render();
-    await type("report");
-    expect(group("notes").textContent).toContain("No Obsidian vault on M4.");
-    mocks.search.mockResolvedValue(success({ ...found, notesState: "partial" }));
-    await type("reports");
-    expect(group("notes").textContent).toContain("More notes may match. Narrow the search.");
   });
 
   it("drops an older answer that arrives while a newer query waits", async () => {

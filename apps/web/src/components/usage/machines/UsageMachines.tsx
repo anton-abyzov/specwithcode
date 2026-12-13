@@ -108,7 +108,7 @@ function machineDetail(machine: SubscriptionMachine, measure: ShareMeasure): str
   const app = measureOf(machine.app, measure);
   const native = measureOf(machine.native, measure);
   const unsplit = measureOf(machine.unsplit, measure);
-  if (app > 0) parts.push(`in SpecWithCode ${formatMeasure(app, measure)}`);
+  if (app > 0) parts.push(`in Persi ${formatMeasure(app, measure)}`);
   if (native > 0) parts.push(`outside the app ${formatMeasure(native, measure)}`);
   if (unsplit > 0) parts.push(`not split ${formatMeasure(unsplit, measure)}`);
   if (parts.length === 0) return machine.holds ? "Signed in, no use in this period" : "No use";
@@ -241,8 +241,8 @@ function SubscriptionCard({
       <EstimateLine view={view} measure={measure} />
       {view.subscription.unknown ? (
         <p className="text-xs text-muted-foreground">
-          Sessions no record on their machine names an account for: they ran before SpecWithCode
-          kept sign-ins there, in a Claude Code too old to write who ran the session, or in a folder
+          Sessions no record on their machine names an account for: they ran before Persi kept
+          sign-ins there, in a Claude Code too old to write who ran the session, or in a folder
           several accounts shared.
         </p>
       ) : view.subscription.identity === "current" ? (
@@ -323,7 +323,7 @@ function ShareTable({
         <TableRow>
           <TableHead>Subscription</TableHead>
           <TableHead>Machine</TableHead>
-          <TableHead className="text-right">In SpecWithCode</TableHead>
+          <TableHead className="text-right">In Persi</TableHead>
           <TableHead className="text-right">Outside the app</TableHead>
           <TableHead className="text-right">Not split</TableHead>
           <TableHead className="text-right">Total</TableHead>
@@ -537,7 +537,7 @@ export function UsageMachines({
         <ul className="flex flex-wrap gap-x-4 gap-y-1" aria-label="Legend">
           <li className="flex items-center gap-1.5">
             <ShareSwatch kind="app" machineId={null} identityOf={identityOf} />
-            In SpecWithCode, in the machine's colour
+            In Persi, in the machine's colour
           </li>
           <li className="flex items-center gap-1.5">
             <ShareSwatch kind="native" machineId={null} identityOf={identityOf} />

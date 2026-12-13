@@ -67,7 +67,7 @@ export function outageProgress(input: {
     case "provider_error":
       return `Stopped when ${name} failed and ended the parent's session`;
     case "service_update":
-      return "Stopped when SpecWithCode restarted for an update";
+      return "Stopped when Persi restarted for an update";
     default:
       return "Stopped when the provider session ended";
   }

@@ -26,7 +26,7 @@ internal object FixtureSample {
 
     val aide = ProjectSummary(
         ref = ProjectRef(STUDIO, "aide"),
-        title = "Percy",
+        title = "Persi",
         icon = ProjectIcon.Symbol("concierge-bell", "violet"),
         kind = ProjectKind.Personal,
         machineLabel = "Office Mac",

@@ -4,7 +4,6 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
 import * as TestClock from "effect/testing/TestClock";
-import * as Tracer from "effect/Tracer";
 
 import * as RelayConfiguration from "../Config.ts";
 import * as ManagedEndpointAllocations from "./ManagedEndpointAllocations.ts";
@@ -57,6 +56,7 @@ function allocation(input: {
     generation: 1,
     tunnelReleasedAt: null,
     recoveryEnabled: input.recoveryEnabled,
+    linked: true,
   };
 }
 
@@ -80,7 +80,10 @@ function harness(input?: {
   readonly releaseDelayMs?: number;
   /** Simulated time each Cloudflare list request takes. */
   readonly listDelayMs?: number;
+  /** Allocations no live link uses, with the updatedAt their fresh read shows. */
+  readonly unlinked?: ReadonlyArray<{ readonly environmentId: string; readonly updatedAt: string }>;
 }) {
+  const deprovisioned: string[] = [];
   const listRequests: ManagedEndpointProvider.ManagedEndpointTunnelListRequest[] = [];
   const deleted: string[] = [];
   const releases: Array<
@@ -176,7 +179,8 @@ function harness(input?: {
           }),
   });
   const allocationService = ManagedEndpointAllocations.ManagedEndpointAllocations.of({
-    getByTunnelName: () => Effect.die("unused"),
+    getByTunnelName: (name) =>
+      Effect.succeed(recorded.find((entry) => entry.tunnelName === name) ?? null),
     get: () => Effect.die("unused"),
     reserve: () => Effect.die("unused"),
     recordTunnel: () => Effect.die("unused"),
@@ -191,12 +195,37 @@ function harness(input?: {
     clearClaimedDns: () => Effect.die("unused"),
     remove: () => Effect.die("unused"),
     removeClaimed: () => Effect.die("unused"),
+    markTunnelDeleted: () => Effect.void,
+    listUnlinked: () =>
+      Effect.succeed(
+        (input?.unlinked ?? []).map((row) => ({
+          userId: "user-1",
+          environmentId: row.environmentId,
+          tunnelName: `tunnel-${row.environmentId}`,
+        })),
+      ),
   });
   const provider = ManagedEndpointProvider.ManagedEndpointProvider.of({
     provision: () => Effect.die("unused"),
     reconcileOrigin: () => Effect.die("unused"),
-    prepareDeprovision: () => Effect.die("unused"),
-    deprovision: () => Effect.die("unused"),
+    prepareDeprovision: (key) =>
+      Effect.succeed(
+        (() => {
+          const row = input?.unlinked?.find((entry) => entry.environmentId === key.environmentId);
+          return row === undefined
+            ? null
+            : {
+                ...allocation({ tunnelId: `cf-${row.environmentId}`, recoveryEnabled: false }),
+                environmentId: row.environmentId,
+                updatedAt: row.updatedAt,
+              };
+        })(),
+      ),
+    deprovision: (request) =>
+      Effect.sync(() => {
+        deprovisioned.push(request.environmentId);
+        return true;
+      }),
     release: (request) =>
       Effect.gen(function* () {
         releases.push(request);
@@ -249,6 +278,7 @@ function harness(input?: {
   });
 
   return {
+    deprovisioned,
     listRequests,
     deleted,
     releases,
@@ -411,7 +441,7 @@ describe("ManagedEndpointReaper", () => {
     }).pipe(Effect.provide(state.layer));
   });
 
-  it.effect("counts an expired tunnel with no allocation instead of deleting it", () => {
+  it.effect("deletes a tunnel with no allocation once it is past the orphan grace", () => {
     const state = harness({
       tunnels: [
         tunnel({
@@ -431,8 +461,78 @@ describe("ManagedEndpointReaper", () => {
         wouldDelete: 0,
         deleted: 0,
         skippedOrphan: 1,
+        wouldDeleteOrphan: 1,
+        deletedOrphan: 1,
       });
-      expect(state.deleted).toEqual([]);
+      expect(state.deleted).toEqual(["orphan"]);
+    }).pipe(Effect.provide(state.layer));
+  });
+
+  it.effect("keeps an orphan tunnel inside the grace period, and any orphan in dry-run", () => {
+    const fresh = harness({
+      tunnels: [
+        tunnel({
+          id: "orphan",
+          suffix: "cccccccccccccccc",
+          status: "down",
+          timestamp: "2026-08-25T11:30:00.000Z",
+        }),
+      ],
+    });
+    const dryRun = harness({
+      cleanupMode: "dry-run",
+      tunnels: [
+        tunnel({
+          id: "orphan",
+          suffix: "cccccccccccccccc",
+          status: "down",
+          timestamp: "2026-08-25T10:00:00.000Z",
+        }),
+      ],
+    });
+    return Effect.gen(function* () {
+      yield* TestClock.setTime(NOW_MILLIS);
+      const freshResult = yield* Effect.provide(
+        ManagedEndpointReaper.ManagedEndpointReaper.pipe(Effect.flatMap((r) => r.sweep)),
+        fresh.layer,
+      );
+      expect(freshResult).toMatchObject({ skippedOrphan: 1, deletedOrphan: 0 });
+      expect(fresh.deleted).toEqual([]);
+      const dryResult = yield* Effect.provide(
+        ManagedEndpointReaper.ManagedEndpointReaper.pipe(Effect.flatMap((r) => r.sweep)),
+        dryRun.layer,
+      );
+      expect(dryResult).toMatchObject({ wouldDeleteOrphan: 1, deletedOrphan: 0 });
+      expect(dryRun.deleted).toEqual([]);
+    });
+  });
+
+  it.effect("finishes the teardown of allocations no live link uses", () => {
+    const state = harness({
+      unlinked: [
+        { environmentId: "env-gone", updatedAt: "2026-08-25T10:00:00.000Z" },
+        // Re-linked between the list and the teardown: left alone.
+        { environmentId: "env-back", updatedAt: "2026-08-25T11:59:00.000Z" },
+      ],
+    });
+    return Effect.gen(function* () {
+      yield* TestClock.setTime(NOW_MILLIS);
+      const reaper = yield* ManagedEndpointReaper.ManagedEndpointReaper;
+      expect(yield* reaper.sweep).toMatchObject({ wouldDeleteUnlinked: 2, deletedUnlinked: 1 });
+      expect(state.deprovisioned).toEqual(["env-gone"]);
+    }).pipe(Effect.provide(state.layer));
+  });
+
+  it.effect("only counts unlinked allocations in dry-run", () => {
+    const state = harness({
+      cleanupMode: "dry-run",
+      unlinked: [{ environmentId: "env-gone", updatedAt: "2026-08-25T10:00:00.000Z" }],
+    });
+    return Effect.gen(function* () {
+      yield* TestClock.setTime(NOW_MILLIS);
+      const reaper = yield* ManagedEndpointReaper.ManagedEndpointReaper;
+      expect(yield* reaper.sweep).toMatchObject({ wouldDeleteUnlinked: 1, deletedUnlinked: 0 });
+      expect(state.deprovisioned).toEqual([]);
     }).pipe(Effect.provide(state.layer));
   });
   it.effect("keeps an expired tunnel while its allocation is incomplete", () => {
@@ -878,54 +978,6 @@ describe("ManagedEndpointReaper", () => {
     }).pipe(Effect.provide(state.layer));
   });
 
-  it.effect("records dry-run counters on the sweep span", () => {
-    const spans: Array<Tracer.NativeSpan> = [];
-    const tracer = Tracer.make({
-      span: (options) => {
-        const span = new Tracer.NativeSpan(options);
-        spans.push(span);
-        return span;
-      },
-    });
-    const expired = [
-      tunnel({
-        id: "recoverable",
-        suffix: "aaaaaaaaaaaaaaaa",
-        status: "down",
-        timestamp: "2026-08-25T11:00:00.000Z",
-      }),
-      tunnel({
-        id: "legacy",
-        suffix: "bbbbbbbbbbbbbbbb",
-        status: "down",
-        timestamp: "2026-08-25T11:00:00.000Z",
-      }),
-    ];
-    const state = harness({
-      cleanupMode: "dry-run",
-      tunnels: expired,
-      allocations: [
-        allocation({ tunnelId: "recoverable", recoveryEnabled: true }),
-        allocation({ tunnelId: "legacy", recoveryEnabled: false }),
-      ],
-    });
-
-    return Effect.gen(function* () {
-      yield* TestClock.setTime(NOW_MILLIS);
-      const reaper = yield* ManagedEndpointReaper.ManagedEndpointReaper;
-      yield* reaper.sweep;
-      const sweepSpan = spans.find((span) => span.name === "relay.managed_endpoint_reaper.sweep");
-      expect(Object.fromEntries(sweepSpan?.attributes ?? [])).toMatchObject({
-        "relay.managed_endpoint_reaper.mode": "dry-run",
-        "relay.managed_endpoint_reaper.scanned": 2,
-        "relay.managed_endpoint_reaper.wouldDelete": 1,
-        "relay.managed_endpoint_reaper.skippedLegacy": 1,
-        "relay.managed_endpoint_reaper.deleted": 0,
-      });
-      expect(state.deleted).toEqual([]);
-    }).pipe(Effect.provide(state.layer), Effect.withTracer(tracer));
-  });
-
   it.effect("does no Cloudflare work while cleanup is off", () => {
     const state = harness({
       cleanupMode: "off",
@@ -958,6 +1010,11 @@ describe("ManagedEndpointReaper", () => {
         legacyOver30Days: 0,
         legacyOver90Days: 0,
         skippedOrphan: 0,
+        wouldDeleteOrphan: 0,
+        deletedOrphan: 0,
+        wouldDeleteUnlinked: 0,
+        deletedUnlinked: 0,
+        skippedUnlinked: 0,
         skippedReplaced: 0,
         skippedUnrecorded: 0,
         totalDown: null,

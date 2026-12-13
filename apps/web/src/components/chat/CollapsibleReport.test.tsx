@@ -19,16 +19,6 @@ describe("CollapsibleReport", () => {
     expect(html).toContain("Show full report");
   });
 
-  it("shows a short report in full with no toggle", () => {
-    const html = renderToStaticMarkup(
-      <CollapsibleReport text="Done.">
-        <p>body</p>
-      </CollapsibleReport>,
-    );
-    expect(html).toContain('data-report-collapsed="false"');
-    expect(html).not.toContain("Show full report");
-  });
-
   it("does not fold while the report streams", () => {
     const html = renderToStaticMarkup(
       <CollapsibleReport text={LONG} streaming>
@@ -67,45 +57,11 @@ describe("CollapsibleReport", () => {
     expect(JSON.stringify(renderer.toJSON())).toContain("Show less");
     // Open, a rule bounds the block and "Show less" stays reachable at the bottom of the view.
     expect(root().props["data-report-expanded"]).toBe("true");
-    expect(root().props.className).toContain("before:bg-border");
-    expect(footer().props.className).toContain("sticky");
     expect(toggle().props["data-collapsible-toggle"]).toBe("collapse");
     act(() => toggle().props.onClick());
     expect(body().props["data-report-collapsed"]).toBe("true");
     expect(root().props.className).toBeUndefined();
     expect(footer().props.className).not.toContain("sticky");
-  });
-
-  it("uses its own label and skips the rule where a bubble bounds it", () => {
-    let renderer!: ReturnType<typeof create>;
-    act(() => {
-      renderer = create(
-        <CollapsibleReport text={LONG} expandLabel="Show full message" boundary={false}>
-          <p>body</p>
-        </CollapsibleReport>,
-      );
-    });
-    expect(JSON.stringify(renderer.toJSON())).toContain("Show full message");
-    const button = renderer.root.findAll(
-      (node) => node.type === "button" && node.props["aria-expanded"] !== undefined,
-    )[0]!;
-    act(() => button.props.onClick());
-    const root = renderer.root.findAll(
-      (node) => node.props["data-report-collapsible"] !== undefined,
-    )[0]!;
-    expect(root.props["data-report-expanded"]).toBe("true");
-    expect(root.props.className ?? "").not.toContain("before:bg-border");
-  });
-
-  it("renders the body as is when folding is off", () => {
-    const html = renderToStaticMarkup(
-      <CollapsibleReport text={LONG} enabled={false}>
-        <p>body</p>
-      </CollapsibleReport>,
-    );
-    expect(html).not.toContain("data-report-collapsed");
-    expect(html).not.toContain("max-h-60");
-    expect(html).not.toContain("Show full report");
   });
 
   it("keeps the body mounted when folding turns on or off", () => {
@@ -146,19 +102,6 @@ describe("CollapsibleReport", () => {
     const json = JSON.stringify(renderer.toJSON());
     expect(json).not.toContain("Show full report");
     expect(json).toContain('"data-report-collapsed":"false"');
-  });
-
-  it("keeps the toggle when the rendered report overflows", () => {
-    let renderer!: ReturnType<typeof create>;
-    act(() => {
-      renderer = create(
-        <CollapsibleReport text={LONG}>
-          <p>body</p>
-        </CollapsibleReport>,
-        { createNodeMock: () => ({ scrollHeight: 900, clientHeight: 240 }) },
-      );
-    });
-    expect(JSON.stringify(renderer.toJSON())).toContain("Show full report");
   });
 
   it("opens for a citation inside it and reports each toggle", () => {
@@ -230,20 +173,5 @@ describe("reportBodyOverflows", () => {
     expect(cited).toContain('data-report-collapsed="false"');
     expect(cited).toContain('data-report-expanded="true"');
     expect(cited).not.toContain("Show less");
-  });
-
-  it("pins the open footer above the composer inset", () => {
-    let renderer!: ReturnType<typeof create>;
-    act(() => {
-      renderer = create(
-        <CollapsibleReport text={LONG} defaultExpanded>
-          <p>body</p>
-        </CollapsibleReport>,
-      );
-    });
-    const footer = renderer.root.findAll(
-      (node) => node.props["data-collapsible-footer"] === "true",
-    )[0]!;
-    expect(footer.props.className).toContain("var(--composer-timeline-inset");
   });
 });

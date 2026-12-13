@@ -47,7 +47,7 @@ const REFUSAL_REASON: Record<McpElicitationUrlRefusal, string> = {
 };
 
 export const urlRefusedNotice = (serverName: string, reason: McpElicitationUrlRefusal) =>
-  `${serverName} asked you to open a link that ${REFUSAL_REASON[reason]}. SpecWithCode doesn't show links like that, so it was declined.`;
+  `${serverName} asked you to open a link that ${REFUSAL_REASON[reason]}. Persi doesn't show links like that, so it was declined.`;
 export const urlUnattendedNotice = (serverName: string) =>
   `${serverName} asked you to open a link, but this turn runs without you, so it was declined.`;
 

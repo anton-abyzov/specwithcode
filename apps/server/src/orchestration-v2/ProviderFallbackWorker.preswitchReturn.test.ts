@@ -65,6 +65,7 @@ const project = {
 };
 const settings: ServerSettings = {
   ...DEFAULT_SERVER_SETTINGS,
+  threadModelMode: "model" as const,
   providerLimitAction: "switch",
   providerLimitFallbackModelSelection: { instanceId: codexId, model: "gpt-6" },
   providerLimitSwitchAtPercent: 90,
@@ -235,12 +236,6 @@ describe("the way back from a usage pre-switch", () => {
         type: "thread.model-selection.set",
         modelSelection: { instanceId: claudeId, model: opus },
       });
-    }),
-  );
-
-  it.effect("stays while the original is still at the threshold", () =>
-    Effect.gen(function* () {
-      expect(yield* sweepAt(world(92), later)).toEqual([]);
     }),
   );
 

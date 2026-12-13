@@ -47,12 +47,12 @@ export const WORKTREE_OWNER_BUSY_SQL = `
   WHERE status IN ('preparing', 'queued', 'starting', 'running', 'waiting')
 `;
 export const WORKTREE_OWNER_SESSIONS_SQL = `
-  SELECT thread_id, payload_json FROM orchestration_v2_projection_provider_sessions
+  SELECT thread_id, status, payload_json FROM orchestration_v2_projection_provider_sessions
   WHERE status != 'stopped'
 `;
 
 export interface WorktreeOwnerRows {
-  readonly projects: ReadonlyArray<{ readonly workspace_root: string }>;
+  readonly projects: ReadonlyArray<{ readonly workspace_root: string | null }>;
   readonly threads: ReadonlyArray<{
     readonly thread_id: string;
     readonly payload_json: string;
@@ -65,6 +65,8 @@ export interface WorktreeOwnerRows {
   readonly sessions: ReadonlyArray<{
     readonly thread_id: string | null;
     readonly payload_json: string;
+    /** Rows built without it count as working. */
+    readonly status?: string | null;
   }>;
 }
 
@@ -132,6 +134,8 @@ export interface WorktreeProjectOwner {
 export interface WorktreeSessionOwner {
   readonly kind: "session";
   readonly threadId: string | null;
+  /** As stored: starting, ready, running, waiting or error. Null when not read. */
+  readonly status: string | null;
   readonly cwd: string;
   readonly path: string;
   readonly paths: ReadonlyArray<string>;
@@ -308,6 +312,8 @@ export const decodeWorktreeBindings = Effect.fn("WorktreeOwnership.decodeBinding
 ) {
   const projects: Array<WorktreeProjectOwner> = [];
   for (const row of rows.projects) {
+    // A project with no folder owns no checkout.
+    if (row.workspace_root === null) continue;
     const paths = yield* pathSpellings(row.workspace_root);
     projects.push({ kind: "project", workspaceRoot: row.workspace_root, path: paths[0]!, paths });
   }
@@ -340,10 +346,26 @@ export const decodeWorktreeBindings = Effect.fn("WorktreeOwnership.decodeBinding
   for (const row of rows.sessions) {
     const cwd = (yield* decodeSession(row.payload_json)).cwd;
     const paths = yield* pathSpellings(cwd);
-    sessions.push({ kind: "session", threadId: row.thread_id, cwd, path: paths[0]!, paths });
+    sessions.push({
+      kind: "session",
+      threadId: row.thread_id,
+      status: row.status ?? null,
+      cwd,
+      path: paths[0]!,
+      paths,
+    });
   }
   return { projects, threads: withEffectiveStates(threads), sessions } satisfies WorktreeBindings;
 });
+
+/**
+ * A session waits for nothing between turns ("ready"), or was released after a
+ * runtime error ("error": the release status in place of "stopped", which every
+ * liveness check in orchestration-v2 reads as ended). Starting, running,
+ * waiting or an unknown status is working.
+ */
+export const worktreeSessionAtRest = (session: WorktreeSessionOwner): boolean =>
+  session.status === "ready" || session.status === "error";
 
 export const listWorktreeBindings = readWorktreeOwnerRows.pipe(
   Effect.flatMap(decodeWorktreeBindings),

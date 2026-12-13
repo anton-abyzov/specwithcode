@@ -5,6 +5,7 @@ import { verifyToken } from "@clerk/backend";
 import { describe, expect, it } from "@effect/vitest";
 import { vi } from "vite-plus/test";
 import * as Clock from "effect/Clock";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
@@ -51,6 +52,7 @@ import {
 } from "../persistence/schema.ts";
 import { layerSqliteRelayDb } from "../testing/sqliteD1.ts";
 import * as RelayHttpApi from "./Api.ts";
+import { REPLAY_CLOCK_SKEW_MS } from "./PhoneRemovalApi.ts";
 
 vi.mock("@clerk/backend", () => ({
   createClerkClient: vi.fn(),
@@ -121,7 +123,11 @@ const makeRelay = Effect.gen(function* () {
       ? I
       : never
   > = [];
-  const connects: Array<{ readonly deviceId?: string; readonly key: string }> = [];
+  const connects: Array<{
+    readonly deviceId?: string;
+    readonly key: string;
+    readonly scope?: string;
+  }> = [];
   const faults = { findBlocking: false, deletionSeenLate: false };
 
   // The real service, with removal checks that can be made to fail.
@@ -176,6 +182,7 @@ const makeRelay = Effect.gen(function* () {
           connects.push({
             ...(input.deviceId ? { deviceId: input.deviceId } : {}),
             key: input.clientProofKeyThumbprint,
+            ...(input.scope ? { scope: input.scope } : {}),
           });
           return {
             environmentId: input.environmentId as never,
@@ -316,6 +323,7 @@ const makeRelay = Effect.gen(function* () {
     readonly key: string;
     readonly deviceId?: string;
     readonly clientId?: "studio-mobile" | "studio-web";
+    readonly scope?: string;
   }) =>
     send(
       new Request(`${RELAY}/v1/client/dpop-token`, {
@@ -328,9 +336,10 @@ const makeRelay = Effect.gen(function* () {
           requested_token_type: RelayAccessTokenType,
           resource: RELAY,
           scope:
-            input.clientId === "studio-web"
+            input.scope ??
+            (input.clientId === "studio-web"
               ? "environment:connect environment:status"
-              : "environment:connect environment:status mobile:registration",
+              : "environment:connect environment:status mobile:registration"),
           client_id: input.clientId ?? "studio-mobile",
           ...(input.deviceId ? { device_id: input.deviceId } : {}),
         }),
@@ -342,6 +351,7 @@ const makeRelay = Effect.gen(function* () {
     readonly key: string;
     readonly deviceId?: string;
     readonly clientId?: "studio-mobile" | "studio-web";
+    readonly scope?: string;
   }) =>
     exchange(input).pipe(
       Effect.map((response) => {
@@ -377,14 +387,19 @@ const makeRelay = Effect.gen(function* () {
     readonly token: string;
     readonly key: string;
     readonly deviceId?: string;
+    readonly scope?: "voice:converse";
   }) =>
     dpopRequest("POST", "/v1/environments/env-1/connect", {
       ...input,
       body: {
         clientProofKeyThumbprint: input.key,
         ...(input.deviceId ? { deviceId: input.deviceId } : {}),
+        ...(input.scope ? { scope: input.scope } : {}),
       },
     });
+
+  const status = (input: { readonly token: string; readonly key: string }) =>
+    dpopRequest("POST", "/v1/environments/env-1/status", input);
 
   const clientRequest = (method: string, path: string, sid: string) =>
     send(
@@ -453,6 +468,7 @@ const makeRelay = Effect.gen(function* () {
     accessToken,
     register,
     connect,
+    status,
     clientRequest,
     serverRequest,
   };
@@ -634,6 +650,139 @@ describe("phone removal over HTTP", () => {
             proofKeyThumbprint: "key-phone",
           })).status,
         ).toBe(401);
+      }),
+    ),
+  );
+
+  it.live("never lets a Mac's replayed removal sign out the phone's later sign-in", () =>
+    withClerk(
+      Effect.gen(function* () {
+        const relay = yield* makeRelay;
+        const now = yield* Clock.currentTimeMillis;
+        relay.sessionCreatedAt.set("sess_phone", now - 60 * 60_000);
+        const phone = { sid: "sess_phone", key: "key-phone" };
+        expect(
+          (yield* relay.connect({ ...phone, token: yield* relay.accessToken(phone) })).status,
+        ).toBe(200);
+
+        // The owner revokes the phone on the Mac; the relay records it but the
+        // Mac never hears back, so it keeps the removal to retry.
+        const requestedAt = DateTime.formatIso(DateTime.makeUnsafe(now));
+        const removal = {
+          proofKeyThumbprint: "key-phone",
+          requestedAt,
+          operationId: `key-phone@${requestedAt}`,
+        };
+        expect(
+          yield* relay.serverRequest(
+            "POST",
+            "/v1/environments/env-mac/client-keys/remove",
+            removal,
+          ),
+        ).toEqual({ status: 200, body: { removed: true } });
+        expect(relay.revokedSessions).toEqual(["sess_phone"]);
+
+        // A repeat while the removal stands changes nothing.
+        expect(
+          yield* relay.serverRequest(
+            "POST",
+            "/v1/environments/env-mac/client-keys/remove",
+            removal,
+          ),
+        ).toEqual({ status: 200, body: { removed: true } });
+        expect(relay.revokedSessions).toEqual(["sess_phone"]);
+        expect(relay.notified).toHaveLength(1);
+
+        // The phone signs in again well after the revoke, then the Mac's retry arrives.
+        relay.sessionCreatedAt.set("sess_fresh", now + REPLAY_CLOCK_SKEW_MS + 60_000);
+        const fresh = { sid: "sess_fresh", key: "key-phone" };
+        const freshToken = yield* relay.accessToken(fresh);
+        expect((yield* relay.connect({ ...fresh, token: freshToken })).status).toBe(200);
+        expect(
+          yield* relay.serverRequest(
+            "POST",
+            "/v1/environments/env-mac/client-keys/remove",
+            removal,
+          ),
+        ).toEqual({ status: 200, body: { removed: false, superseded: true } });
+        expect(relay.revokedSessions).toEqual(["sess_phone"]);
+        expect(relay.notified).toHaveLength(1);
+        expect((yield* relay.connect({ ...fresh, token: freshToken })).status).toBe(200);
+
+        // A Mac without the cutoff (an older build) removes it as before.
+        expect(
+          yield* relay.serverRequest("POST", "/v1/environments/env-mac/client-keys/remove", {
+            proofKeyThumbprint: "key-phone",
+          }),
+        ).toEqual({ status: 200, body: { removed: true } });
+        expect(relay.revokedSessions).toEqual(["sess_phone", "sess_fresh"]);
+      }),
+    ),
+  );
+
+  it.live("removes the phone when the Mac's clock is behind Clerk's", () =>
+    withClerk(
+      Effect.gen(function* () {
+        const relay = yield* makeRelay;
+        const now = yield* Clock.currentTimeMillis;
+        // The phone signed in at Clerk's `now`; the Mac's clock is 30 s behind.
+        relay.sessionCreatedAt.set("sess_phone", now);
+        const phone = { sid: "sess_phone", key: "key-phone" };
+        const token = yield* relay.accessToken(phone);
+        expect((yield* relay.connect({ ...phone, token })).status).toBe(200);
+        const macNow = DateTime.formatIso(DateTime.makeUnsafe(now - 30_000));
+
+        // A replay whose cutoff is inside the skew allowance still removes it.
+        expect(
+          yield* relay.serverRequest("POST", "/v1/environments/env-mac/client-keys/remove", {
+            proofKeyThumbprint: "key-phone",
+            requestedAt: macNow,
+            operationId: `key-phone@${macNow}`,
+          }),
+        ).toEqual({ status: 200, body: { removed: true } });
+        expect(relay.revokedSessions).toEqual(["sess_phone"]);
+        expect(yield* relay.connect({ ...phone, token })).toMatchObject({
+          status: 401,
+          body: removedError,
+        });
+      }),
+    ),
+  );
+
+  it.live("a Mac's first send carries no cutoff and removes the phone whatever its clock", () =>
+    withClerk(
+      Effect.gen(function* () {
+        const relay = yield* makeRelay;
+        const now = yield* Clock.currentTimeMillis;
+        relay.sessionCreatedAt.set("sess_phone", now + REPLAY_CLOCK_SKEW_MS + 60_000);
+        const phone = { sid: "sess_phone", key: "key-phone" };
+        const token = yield* relay.accessToken(phone);
+        expect((yield* relay.connect({ ...phone, token })).status).toBe(200);
+        expect(
+          yield* relay.serverRequest("POST", "/v1/environments/env-mac/client-keys/remove", {
+            proofKeyThumbprint: "key-phone",
+          }),
+        ).toEqual({ status: 200, body: { removed: true } });
+        expect(relay.revokedSessions).toEqual(["sess_phone"]);
+      }),
+    ),
+  );
+
+  it.live("a replay never reads a browser's session as a phone's later sign-in", () =>
+    withClerk(
+      Effect.gen(function* () {
+        const relay = yield* makeRelay;
+        const now = yield* Clock.currentTimeMillis;
+        relay.sessionCreatedAt.set("sess_web", now + REPLAY_CLOCK_SKEW_MS + 60_000);
+        const requestedAt = DateTime.formatIso(DateTime.makeUnsafe(now));
+        yield* relay.accessToken({ sid: "sess_web", key: "key-web", clientId: "studio-web" });
+        expect(
+          yield* relay.serverRequest("POST", "/v1/environments/env-mac/client-keys/remove", {
+            proofKeyThumbprint: "key-web",
+            requestedAt,
+            operationId: `key-web@${requestedAt}`,
+          }),
+        ).toEqual({ status: 200, body: { removed: false } });
       }),
     ),
   );
@@ -943,6 +1092,57 @@ describe("phone removal over HTTP", () => {
           body: { _tag: "RelayAuthInvalidError", reason: "invalid_bearer" },
         });
         expect(yield* relay.userRows).toEqual({ devices: 0, clientKeys: 0 });
+      }),
+    ),
+  );
+});
+
+describe("a voice-only relay token (1690)", () => {
+  it.live("mints only voice credentials, and only when asked", () =>
+    withClerk(
+      Effect.gen(function* () {
+        const relay = yield* makeRelay;
+        const phone = { sid: "sess_phone", key: "key-phone", deviceId: "phone-1" };
+        const voiceToken = yield* relay.accessToken({ ...phone, scope: "voice:converse" });
+        const fullToken = yield* relay.accessToken(phone);
+
+        expect(
+          (yield* relay.connect({ ...phone, token: voiceToken, scope: "voice:converse" })).status,
+        ).toBe(200);
+        // A voice token never mints a full credential, and a full token mints a voice one only when asked.
+        expect((yield* relay.connect({ ...phone, token: voiceToken })).status).toBe(401);
+        expect(
+          (yield* relay.connect({ ...phone, token: fullToken, scope: "voice:converse" })).status,
+        ).toBe(401);
+        expect((yield* relay.connect({ ...phone, token: fullToken })).status).toBe(200);
+        expect(relay.connects).toEqual([
+          { deviceId: "phone-1", key: "key-phone", scope: "voice:converse" },
+          { deviceId: "phone-1", key: "key-phone" },
+        ]);
+      }),
+    ),
+  );
+
+  it.live("cannot register the phone or read a machine's status", () =>
+    withClerk(
+      Effect.gen(function* () {
+        const relay = yield* makeRelay;
+        const phone = { sid: "sess_phone", key: "key-phone", deviceId: "phone-1" };
+        const token = yield* relay.accessToken({ ...phone, scope: "voice:converse" });
+        expect((yield* relay.register({ ...phone, token })).status).toBe(401);
+        expect((yield* relay.status({ ...phone, token })).status).toBe(401);
+      }),
+    ),
+  );
+
+  it.live("is not given to the web app", () =>
+    withClerk(
+      Effect.gen(function* () {
+        const relay = yield* makeRelay;
+        const browser = { sid: "sess_web", key: "key-web", clientId: "studio-web" as const };
+        expect((yield* relay.exchange({ ...browser, scope: "voice:converse" })).status).not.toBe(
+          200,
+        );
       }),
     ),
   );

@@ -172,7 +172,7 @@ export const McpElicitationUrlCard = memo(function McpElicitationUrlCard({
       ) : null}
       <span className="text-2xs text-muted-foreground">
         {tx(
-          "Open it only if you trust {server}. SpecWithCode sends nothing with the link. Come back when you're done.",
+          "Open it only if you trust {server}. Persi sends nothing with the link. Come back when you're done.",
           { server: elicitation.serverName },
         )}
       </span>

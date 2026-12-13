@@ -118,10 +118,7 @@ export function modelNameWords(name: string): string[] {
  * "Gemini Flash"); unknown families are medium, so they match neither "cheap"
  * nor "smart" by size.
  */
-export function modelSizeClass(model: {
-  readonly name: string;
-  readonly slug?: string;
-}): ModelSizeClass {
+function modelSizeClass(model: { readonly name: string; readonly slug?: string }): ModelSizeClass {
   const words = modelNameWords(`${model.name} ${model.slug ?? ""}`);
   if (words.some((word) => SMALL_WORDS.has(word))) return "small";
   if (words.some((word) => LARGE_WORDS.has(word))) return "large";

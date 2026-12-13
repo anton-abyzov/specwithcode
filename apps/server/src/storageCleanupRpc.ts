@@ -1,7 +1,8 @@
 /**
  * The `server.getStorageCleanupPlan` and `server.runStorageCleanup` handlers:
- * Settings > Storage's list of what the cleanup would remove and keep, and its
- * "Clean up now" button. Both call the storage cleanup service the server
+ * Settings > Machines > Storage's list of what the cleanup would remove and keep, and its
+ * "Clean up now" button; `server.getStorageReclaim` and `server.runStorageReclaim`
+ * for its Reclaim section. Both call the storage cleanup service the server
  * started, never a second one: two services would run two sweeps over the same
  * folders. Registered apart from ws.ts (see `WsStorageCleanupRpcGroup`).
  *
@@ -19,6 +20,9 @@ export const layerRpcHandlers = WsStorageCleanupRpcGroup.middleware(RpcInstrumen
     return {
       [WS_METHODS.serverGetStorageCleanupPlan]: () => cleanup.plan,
       [WS_METHODS.serverRunStorageCleanup]: () => cleanup.cleanNow,
+      // The server decides what is safe; the payload only names a category or an offer.
+      [WS_METHODS.serverGetStorageReclaim]: () => cleanup.reclaim,
+      [WS_METHODS.serverRunStorageReclaim]: (input) => cleanup.runReclaim(input),
     };
   }),
 );

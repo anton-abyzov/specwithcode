@@ -12,6 +12,7 @@ import * as Schema from "effect/Schema";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as DocumentSession from "../documents/DocumentSession.ts";
+import { overDeepFormula } from "@specweave-studio/shared/officeSheet";
 import { formResponseCount } from "@specweave-studio/shared/officeForm";
 
 import {
@@ -29,6 +30,7 @@ import {
   writeWhiteboardArtifact,
 } from "./WhiteboardArtifacts.ts";
 import type { SkeletonElement } from "./whiteboardBuild.ts";
+import { runtimeRootOf } from "./ProjectRuntimeRoot.ts";
 
 export class OfficeArtifactService extends Context.Service<
   OfficeArtifactService,
@@ -130,8 +132,19 @@ export const make = Effect.gen(function* () {
       const thread = yield* projections.getThreadShell(threadId);
       if (thread === null || thread.projectId !== projectId) return yield* notFound;
       // Artifacts live in the project folder, not a thread's worktree: the shelf,
-      // the Library and the viewer all read them there.
-      return project.value.workspaceRoot;
+      // the Library and the viewer all read them there. A project with no folder
+      // keeps them in its app-managed folder.
+      const root = yield* runtimeRootOf({
+        id: project.value.projectId,
+        workspaceRoot: project.value.workspaceRoot,
+      });
+      if (root === null)
+        return yield* new ProjectLibraryError({
+          projectId,
+          code: "not_found",
+          detail: "The project's app folder could not be made.",
+        });
+      return root;
     }).pipe(Effect.mapError(failure(projectId)));
 
   return OfficeArtifactService.of({
@@ -139,6 +152,13 @@ export const make = Effect.gen(function* () {
     writeSheet: (input) =>
       Effect.gen(function* () {
         const workspaceRoot = yield* locate(input.projectId, input.threadId);
+        const tooDeep = overDeepFormula(input.sheet);
+        if (tooDeep !== null)
+          return yield* new ProjectLibraryError({
+            projectId: input.projectId,
+            code: "invalid",
+            detail: tooDeep,
+          });
         const merged = yield* live.writeSheet({
           projectId: input.projectId,
           workspaceRoot,

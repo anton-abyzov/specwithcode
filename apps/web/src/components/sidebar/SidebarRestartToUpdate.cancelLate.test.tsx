@@ -90,11 +90,11 @@ const IDLE: ServerPrepareServiceUpdateResult = { idle: true, stoppedThreads: 0, 
 
 // What the agent writes for M4's refusal, and around the restart it makes for a held request.
 const DETACHED =
-  "SpecWithCode cannot be updated right now: The SpecWithCode service is using a database log that was deleted from disk. Restart SpecWithCode, then update";
+  "Persi cannot be updated right now: The Persi service is using a database log that was deleted from disk. Restart Persi, then update";
 // What the toast shows for it: the older agent's restart reads as what Update now does.
 const DETACHED_SHOWN =
-  "SpecWithCode cannot be updated right now: The SpecWithCode service is using a database log that was deleted from disk. Press Update now: SpecWithCode saves that log, restarts its background service and then updates";
-const RESTARTING = "Restarting SpecWithCode to recover its database";
+  "Persi cannot be updated right now: The Persi service is using a database log that was deleted from disk. Press Update now: Persi saves that log, restarts its background service and then updates";
+const RESTARTING = "Restarting Persi to recover its database";
 
 const calls: string[] = [];
 let installResult: Omit<DesktopUpdateActionResult, "state">;
@@ -364,7 +364,7 @@ function agentStartsInstalling() {
   agent = {
     ...agent,
     status: "installing",
-    message: "Installing SpecWithCode 0.2.5",
+    message: "Installing Persi 0.2.5",
     updatedAt: iso(Date.now() + 500),
     pendingInstall: { ...agent.pendingInstall!, handled: true },
   };
@@ -412,7 +412,7 @@ describe("Update now: a Cancel once the agent started installing", () => {
         type: "warning",
         title: "Could not cancel the update",
         description:
-          "SpecWithCode had already started installing the service update; it cannot be cancelled. The app will not restart.",
+          "Persi had already started installing the service update; it cannot be cancelled. The app will not restart.",
       }),
     );
     expect(store.has(FOLLOW_UP_KEY)).toBe(false);
@@ -444,7 +444,7 @@ describe("Update now: a Cancel once the agent started installing", () => {
       expect.objectContaining({
         type: "warning",
         description:
-          "SpecWithCode had already started installing the service update; it cannot be cancelled.",
+          "Persi had already started installing the service update; it cannot be cancelled.",
       }),
     );
   });
@@ -512,7 +512,7 @@ describe("The app's install after an install no request asks for", () => {
     agent = {
       ...m4Refusal(),
       status: "installing",
-      message: "Installing SpecWithCode 0.2.5",
+      message: "Installing Persi 0.2.5",
       updatedAt: iso(Date.now() + 500),
     };
     state.service = agent;
@@ -535,7 +535,7 @@ describe("The app's install after an install no request asks for", () => {
     agent = {
       ...m4Refusal(),
       status: "installing",
-      message: "Installing SpecWithCode 0.2.5",
+      message: "Installing Persi 0.2.5",
       updatedAt: iso(Date.now() + 500),
     };
     state.service = agent;

@@ -77,7 +77,7 @@ struct CommandEncodeTests {
         workspaceSettings: WorkspacePatch(expectedRevision: 3, goal: "Ship", instructions: "Small PRs", coordinatorModelSelection: .null, paused: true, archived: false)))),
       ("projectUpdate.icon", try encodeToJSON(ProjectUpdateCommand(commandId: "c62", projectId: "proj_1", projectIcon: .value(.emoji("\u{1F9EA}"))))),
       ("projectUpdate.clearIcon", try encodeToJSON(ProjectUpdateCommand(commandId: "c63", projectId: "proj_1", projectIcon: .null))),
-      ("createNew", try encodeToJSON(CreateNewProjectInput(name: "Percy", kind: .personal))),
+      ("createNew", try encodeToJSON(CreateNewProjectInput(name: "Persi", kind: .personal))),
       ("updateSettings.mode", try encodeToJSON(UpdateServerSettingsInput(patch: ServerSettingsPatch(defaultRuntimeMode: .auto, defaultModelSelection: .value(model))))),
       ("updateSettings.clearModel", try encodeToJSON(UpdateServerSettingsInput(patch: ServerSettingsPatch(defaultModelSelection: .null)))),
       ("subscribeShell.resume", try encodeToJSON(SubscribeShellInput(afterSequence: 42))),
@@ -137,7 +137,8 @@ struct CommandEncodeTests {
   }
 
   @Test func methodNames() {
-    #expect(RpcMethod.allCases.count == 22)
+    #expect(RpcMethod.allCases.count == 23)
+    #expect(RpcMethod.orchestrationSearchThreads.rawValue == "orchestration.searchThreads" && !RpcMethod.orchestrationSearchThreads.isStream)
     #expect(RpcMethod.subscribeDeviceState.rawValue == "subscribeDeviceState" && RpcMethod.subscribeDeviceState.isStream)
     #expect(RpcMethod.subscribeShell.rawValue == "orchestration.subscribeShell")
     #expect(RpcMethod.projectsMutate.rawValue == "projects.mutate")

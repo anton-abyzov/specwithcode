@@ -31,7 +31,9 @@ Work through each lens and write down what you checked:
 - **Security**: injection (shell, SQL, path), secrets in logs or commits, authorization checks
   on new entry points, unsafe defaults, data sent to third parties.
 - **Tests**: do they test the behaviour or just the mock; would they fail if the feature broke;
-  were any skipped, weakened or deleted.
+  were any skipped or weakened without a reason, or a sole guard of a high-consequence path
+  deleted. Hold new tests to the keep bar in `docs/internals/testing.md`; ask for a test only
+  when you can name the regression it would catch and why existing checks miss it.
 - **Fit**: reuse of existing helpers instead of parallel copies, naming and conventions of the
   surrounding code, files pushed over size limits.
 

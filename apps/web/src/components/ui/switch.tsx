@@ -3,13 +3,46 @@
 import { Switch as SwitchPrimitive } from "@base-ui/react/switch";
 
 import { cn } from "~/lib/utils";
+import { useTx } from "../../i18n";
+import {
+  MIXED_SWITCH_HINT,
+  MIXED_SWITCH_LABEL,
+  type MixedSwitchWords,
+} from "../settings/mixedSwitch.logic";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "./tooltip";
 
 /**
- * `mixed` renders the thumb centred on a muted track for a selection whose
- * targets disagree (the macOS mixed-state convention). It is presentational:
- * the caller still decides what a click sets, usually on for everyone.
+ * `mixed` is for a selection whose targets disagree, such as two machines
+ * with different values. The switch then shows neither on nor off, says so
+ * beside it ("On for 1 of 2 machines", or "Differs"), and explains on hover
+ * who has what and what a click sets. The caller still decides what a click
+ * sets, usually on for everyone; `mixedWords` names the targets.
  */
 function Switch({
+  mixed = false,
+  mixedWords,
+  ...props
+}: SwitchPrimitive.Root.Props & {
+  size?: "default" | "sm";
+  mixed?: boolean;
+  mixedWords?: MixedSwitchWords | null;
+}) {
+  const tx = useTx();
+  if (!mixed) return <SwitchControl {...props} mixed={false} />;
+  const label = mixedWords ? tx(mixedWords.label, mixedWords.labelValues) : tx(MIXED_SWITCH_LABEL);
+  const hint = mixedWords ? tx(mixedWords.hint, mixedWords.hintValues) : tx(MIXED_SWITCH_HINT);
+  return (
+    <span className="inline-flex items-center gap-2" data-slot="switch-mixed">
+      <span className="text-xs text-muted-foreground">{label}</span>
+      <Tooltip>
+        <TooltipTrigger render={<SwitchControl {...props} mixed aria-description={hint} />} />
+        <TooltipPopup side="top">{hint}</TooltipPopup>
+      </Tooltip>
+    </span>
+  );
+}
+
+function SwitchControl({
   className,
   size = "default",
   mixed = false,

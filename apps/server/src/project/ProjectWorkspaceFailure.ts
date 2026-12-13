@@ -23,7 +23,7 @@ const isServiceUpdateInProgressError = Schema.is(ServiceUpdateInProgressError);
 const MAX_CAUSE_DEPTH = 8;
 
 /** The update refusal behind `error`, following `cause` links, if there is one. */
-export function findUpdateRefusal(error: unknown): ServiceUpdateInProgressError | null {
+function findUpdateRefusal(error: unknown): ServiceUpdateInProgressError | null {
   let current = error;
   for (let depth = 0; depth < MAX_CAUSE_DEPTH; depth += 1) {
     if (isServiceUpdateInProgressError(current)) return current;

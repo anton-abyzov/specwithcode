@@ -48,7 +48,7 @@ export const asCopyError = (cause: MachineHandoffError) =>
   });
 
 export const UPDATING_DETAIL =
-  "This machine is installing a SpecWithCode update. Try again once it restarts.";
+  "This machine is installing a Persi update. Try again once it restarts.";
 
 /**
  * Starts a copy step (offer, start, retry, approve) only while the service is not held for an
@@ -383,7 +383,7 @@ export function undoResult(
 
 /**
  * Where a destination may pull a folder from this machine: its private
- * tailnet HTTPS address when it has one, and its SpecWithCode Connect address.
+ * tailnet HTTPS address when it has one, and its Persi Connect address.
  * Destinations pull from the Connect address first; the tailnet address is
  * the fallback. On a machine without Tailscale the Connect address is the
  * only one. Null when it has neither.

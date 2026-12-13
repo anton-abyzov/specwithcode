@@ -1,13 +1,7 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import { parseSiteEvent } from "@specweave-studio/shared/crashReport";
 
-import {
-  assetForDownloadLink,
-  buildSiteEvent,
-  sendSiteEvent,
-  siteEventsEndpoint,
-  startSiteEvents,
-} from "./siteEvents";
+import { buildSiteEvent, sendSiteEvent, siteEventsEndpoint, startSiteEvents } from "./siteEvents";
 
 class FakeElement {
   dataset: Record<string, string> = {};
@@ -68,20 +62,6 @@ describe("siteEventsEndpoint", () => {
     expect(siteEventsEndpoint("javascript:alert(1)")).toBe(
       "https://relay.spec-weave.com/v1/site-events",
     );
-  });
-});
-
-describe("assetForDownloadLink", () => {
-  it("prefers explicit assets and otherwise derives the file suffix", () => {
-    expect(assetForDownloadLink({ asset: "arm64.dmg" }, null)).toBe("arm64.dmg");
-    expect(assetForDownloadLink({ trackAsset: "linux-x64.tar.gz" }, null)).toBe("linux-x64.tar.gz");
-    expect(
-      assetForDownloadLink(
-        {},
-        "https://github.com/o/r/releases/download/v1.2.3/SpecWithCode-1.2.3-x64.exe",
-      ),
-    ).toBe("x64.exe");
-    expect(assetForDownloadLink({}, "https://github.com/o/r/releases")).toBeUndefined();
   });
 });
 

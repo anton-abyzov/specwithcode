@@ -50,7 +50,7 @@ final class DrawerUITests: SWCUITestCase {
     openDrawer()
     attachScreenshot("Drawer")
 
-    for title in ["Percy", "SpecWeave", "Verified Skill", "Recipe app", "Docs site"] {
+    for title in ["Persi", "SpecWeave", "Verified Skill", "Recipe app", "Docs site"] {
       XCTAssertTrue(hittableButton(titled(title)).exists, "Drawer is missing \(title)")
     }
     waitFor(app.staticTexts["Projects"])
@@ -66,7 +66,7 @@ final class DrawerUITests: SWCUITestCase {
     attachScreenshot("Drawer, machines")
   }
 
-  /// Each machine keeps its own Percy; the drawer lists every one, and the
+  /// Each machine keeps its own Persi; the drawer lists every one, and the
   /// build box's opens on the build box.
   func testDrawerListsEachMachinesPercyAndOpensIt() throws {
     launch()
@@ -74,30 +74,30 @@ final class DrawerUITests: SWCUITestCase {
     openDrawer()
     let office = app.buttons["drawer.percy.env-studio-mac"]
     let buildBox = app.buttons["drawer.percy.env-build-box"]
-    waitFor(office, "The drawer should list the Office Mac's Percy")
-    waitFor(buildBox, "The drawer should list the build box's Percy")
-    attachScreenshot("Percy on each machine")
+    waitFor(office, "The drawer should list the Office Mac's Persi")
+    waitFor(buildBox, "The drawer should list the build box's Persi")
+    attachScreenshot("Persi on each machine")
 
     tap(buildBox)
-    let capsule = button(startingWith: "Percy, Coordinator")
-    waitForHittable(capsule, "The build box's Percy should open")
+    let capsule = button(startingWith: "Persi, Coordinator")
+    waitForHittable(capsule, "The build box's Persi should open")
     XCTAssertTrue(capsule.label.contains("Build box"), "The capsule should name the build box: \(capsule.label)")
-    attachScreenshot("Build box Percy")
+    attachScreenshot("Build box Persi")
   }
 
   func testDrawerHidesAideWhileItsSwitchIsOff() throws {
     launch(aide: false)
     waitForHome()
     openDrawer(firstRow: "SpecWeave")
-    XCTAssertFalse(app.buttons.matching(titled("Percy")).firstMatch.exists, "Percy shows while its switch is off")
-    XCTAssertFalse(app.buttons.matching(titled("Set up Percy")).firstMatch.exists, "Set up Percy shows while its switch is off")
-    attachScreenshot("Drawer without Percy")
+    XCTAssertFalse(app.buttons.matching(titled("Persi")).firstMatch.exists, "Persi shows while its switch is off")
+    XCTAssertFalse(app.buttons.matching(titled("Set up Persi")).firstMatch.exists, "Set up Persi shows while its switch is off")
+    attachScreenshot("Drawer without Persi")
   }
 
   func testTappingAProjectOpensItsCoordinatorChat() throws {
     launch()
     waitForHome()
-    XCTAssertTrue(button(startingWith: "Percy, Coordinator").exists, "Home should be the Percy chat")
+    XCTAssertTrue(button(startingWith: "Persi, Coordinator").exists, "Home should be the Persi chat")
 
     openDrawer()
     hittableButton(titled("Recipe app")).tap()
@@ -143,6 +143,6 @@ final class DrawerUITests: SWCUITestCase {
     }
     waitForGone(close, "Close menu should close the drawer")
     waitForHittable(button("Menu"))
-    XCTAssertTrue(button(startingWith: "Percy, Coordinator").isHittable, "The chat should be usable again")
+    XCTAssertTrue(button(startingWith: "Persi, Coordinator").isHittable, "The chat should be usable again")
   }
 }

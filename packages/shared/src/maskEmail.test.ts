@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { maskEmail } from "./maskEmail.ts";
+import { accountMaskNumbers, maskEmail } from "./maskEmail.ts";
 
 describe("maskEmail", () => {
-  it("keeps two letters at each end of a long name and the whole domain", () => {
+  it("keeps two letters at each end of a long name and recognized mailbox domains", () => {
     expect(maskEmail("antonabyzov@gmail.com")).toBe("an••••ov@gmail.com");
-    expect(maskEmail("marketing@easychamp.com")).toBe("ma••••ng@easychamp.com");
+    expect(maskEmail("marketing@easychamp.com")).toBe("ma••••ng@ea••••mp.com");
   });
 
   it("shows one character of a 1 or 2 character name", () => {
@@ -19,30 +19,29 @@ describe("maskEmail", () => {
     expect(maskEmail("abcdef@gmail.com")).toBe("ab••••ef@gmail.com");
   });
 
-  it("uses the same mask whatever the name's length", () => {
-    expect(maskEmail("abcdefghijklmnopqrstuvwxyz@x.io")).toBe("ab••••yz@x.io");
+  it("hides subdomains and preserves compound suffixes", () => {
+    expect(maskEmail("jane.doe@mail.eng.example.co.uk")).toBe("ja••••oe@••••.ex••••le.co.uk");
+    expect(maskEmail("Jane@Example.COM")).toBe("J••••e@ex••••le.com");
   });
 
-  it("masks a plus tag with the name", () => {
-    expect(maskEmail("anton+work@gmail.com")).toBe("an••••rk@gmail.com");
-    expect(maskEmail("a+b@gmail.com")).toBe("a••••b@gmail.com");
+  it("recognizes only exact public mailbox domains", () => {
+    expect(maskEmail("alice@GMAIL.COM")).toBe("a••••e@GMAIL.COM");
+    expect(maskEmail("alice@staff.gmail.com")).toBe("a••••e@••••.g••••l.com");
+    expect(maskEmail("alice@olympus.com")).toBe("a••••e@ol••••us.com");
+    expect(maskEmail("alice@xy.co.uk")).toBe("a••••e@••••.co.uk");
+    expect(maskEmail("alice@internal")).toBe("a••••e@••••");
   });
 
-  it("keeps subdomains and a mixed-case domain as they are", () => {
-    expect(maskEmail("jane.doe@mail.eng.example.co.uk")).toBe("ja••••oe@mail.eng.example.co.uk");
-    expect(maskEmail("Jane@Example.COM")).toBe("J••••e@Example.COM");
-  });
-
-  it("trims surrounding space", () => {
-    expect(maskEmail("  antonabyzov@gmail.com \n")).toBe("an••••ov@gmail.com");
-  });
-
-  it("splits on the last @ of a quoted name", () => {
-    expect(maskEmail('"a@b"@example.com')).toBe('"••••"@example.com');
-  });
-
-  it("counts characters, not UTF-16 units", () => {
-    expect(maskEmail("😀ab@x.io")).toBe("😀••••b@x.io");
+  it("numbers only collisions, independent of input order or repeated machine readings", () => {
+    const first = "aaron@exampleware.com";
+    const second = "anton@examplestore.com";
+    const numbers = accountMaskNumbers([second, "other@gmail.com", first, second.toUpperCase()]);
+    expect([...numbers]).toEqual([
+      [first, 1],
+      [second, 2],
+    ]);
+    expect(maskEmail(first, numbers.get(first))).toBe("a••••n@ex••••re.com #1");
+    expect(maskEmail(second, numbers.get(second))).toBe("a••••n@ex••••re.com #2");
   });
 
   it("returns null for anything that is not an email", () => {

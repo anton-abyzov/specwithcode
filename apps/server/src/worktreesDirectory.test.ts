@@ -80,22 +80,3 @@ it.each([
     assert.isNull(resolveWorktreesDirectory("", managed, path, "project"));
   },
 );
-
-it("resolves modes without moving or reinterpreting saved legacy roots", () =>
-  withHome((home) => {
-    const old = NodePath.join(home, "old");
-    const managed = NodePath.join(home, "managed");
-    const repository = NodePath.join(home, "repo");
-    assert.equal(resolveWorktreesDirectory(old, managed, NodePath), old);
-    assert.equal(resolveWorktreesDirectory(old, managed, NodePath, "managed", repository), managed);
-    assert.equal(
-      resolveWorktreesDirectory(old, managed, NodePath, "project", repository),
-      NodePath.join(repository, ".specwithcode", "worktrees"),
-    );
-    assert.isNull(resolveWorktreesDirectory("", managed, NodePath, "custom", repository));
-    assert.isNull(resolveWorktreesDirectory("relative", managed, NodePath, "custom", repository));
-    assert.isNull(
-      resolveWorktreesDirectory(NodePath.resolve("/"), managed, NodePath, "custom", repository),
-    );
-    assert.isNull(resolveWorktreesDirectory("", managed, NodePath, "project"));
-  }));

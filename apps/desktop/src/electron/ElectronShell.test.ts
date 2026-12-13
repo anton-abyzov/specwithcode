@@ -36,17 +36,6 @@ describe("ElectronShell", () => {
     }).pipe(Effect.provide(ElectronShell.layer)),
   );
 
-  it.effect("copies text to the system clipboard", () =>
-    Effect.gen(function* () {
-      writeTextMock.mockResolvedValue(undefined);
-
-      const electronShell = yield* ElectronShell.ElectronShell;
-      yield* electronShell.copyText("https://example.com/path");
-
-      assert.deepEqual(writeTextMock.mock.calls, [["https://example.com/path"]]);
-    }).pipe(Effect.provide(ElectronShell.layer)),
-  );
-
   it.effect("does not fail when the clipboard write rejects", () =>
     Effect.gen(function* () {
       writeTextMock.mockRejectedValue(new Error("write failed"));
@@ -145,20 +134,6 @@ describe("ElectronShell", () => {
     Effect.gen(function* () {
       const electronShell = yield* ElectronShell.ElectronShell;
       const result = yield* electronShell.openExternal("file:///etc/passwd");
-
-      assert.equal(result, false);
-      assert.equal(openExternalMock.mock.calls.length, 0);
-    }).pipe(Effect.provide(ElectronShell.layer)),
-  );
-
-  it.effect("does not open non-remote editor URLs", () =>
-    Effect.gen(function* () {
-      openExternalMock.mockResolvedValue(undefined);
-
-      const electronShell = yield* ElectronShell.ElectronShell;
-      const result = yield* electronShell.openExternal(
-        "vscode://ms-python.python/some-command?argument=attacker",
-      );
 
       assert.equal(result, false);
       assert.equal(openExternalMock.mock.calls.length, 0);

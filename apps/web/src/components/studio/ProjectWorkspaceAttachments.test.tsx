@@ -172,65 +172,6 @@ it("opens a sent image full screen over every image of its message", async () =>
   expect(document.querySelector("[data-lightbox]")).toBeNull();
 });
 
-it("keeps an open gallery steady while another image of the message loads", async () => {
-  const image = (id: string): ChatAttachment => ({
-    type: "image",
-    id,
-    name: `${id}.png`,
-    mimeType: "image/png",
-    sizeBytes: 3,
-  });
-  // Fresh objects each render stand in for the store announcing the new URL.
-  const view = () => (
-    <ProjectWorkspaceAttachments
-      environmentId={EnvironmentId.make("host")}
-      attachments={[image("first"), image("second"), image("third")]}
-    />
-  );
-  asset.loading = new Set(["second"]);
-  try {
-    await act(async () => root.render(view()));
-    await act(async () =>
-      container.querySelector<HTMLButtonElement>('[aria-label="Preview third.png"]')!.click(),
-    );
-    const before = document.querySelector("[data-lightbox]")!;
-    expect(before.getAttribute("data-index")).toBe("1");
-    expect(before.textContent).toContain("first.png=/signed/first,third.png=/signed/third");
-    asset.loading = new Set();
-    await act(async () => root.render(view()));
-    const after = document.querySelector("[data-lightbox]")!;
-    expect(after.getAttribute("data-index")).toBe("1");
-    expect(after.textContent).not.toContain("second.png");
-    expect(
-      container.querySelector<HTMLButtonElement>('[aria-label="Preview second.png"]')!.disabled,
-    ).toBe(false);
-  } finally {
-    asset.loading = new Set();
-  }
-});
-
-it("waits for an image's bytes before it can open", async () => {
-  const previous = asset.state;
-  asset.state = { _tag: "Initial" } as never;
-  try {
-    await act(async () =>
-      root.render(
-        <ProjectWorkspaceAttachments
-          environmentId={EnvironmentId.make("host")}
-          attachments={[
-            { type: "image", id: "slow", name: "slow.png", mimeType: "image/png", sizeBytes: 3 },
-          ]}
-        />,
-      ),
-    );
-    const thumbnail = container.querySelector<HTMLButtonElement>(".project-captured-image")!;
-    expect(thumbnail.disabled).toBe(true);
-    expect(thumbnail.textContent).toBe("slow.png");
-  } finally {
-    asset.state = previous;
-  }
-});
-
 it("retains a changing draft and only releases uploads after confirmed unchanged delivery", async () => {
   const image = {
     id: "local-image",

@@ -3,7 +3,7 @@ import { existsSync, lstatSync } from "node:fs";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Synchronous profile-root selection runs before Effect services are constructed.
 import { join, sep } from "node:path";
 
-export const STUDIO_NAME = "SpecWithCode";
+export const STUDIO_NAME = "Persi";
 export const STUDIO_CLI = "specweave-studio";
 export const STUDIO_DEFAULT_PORT = 8319;
 export const STUDIO_HOME_DIRECTORY = ".specwithcode";
@@ -21,7 +21,7 @@ function isLink(path: string): boolean {
 }
 
 /**
- * The one SpecWithCode root on this machine: `~/.specwithcode`. A legacy
+ * The one Persi root on this machine: `~/.specwithcode`. A legacy
  * `~/.specweave-studio` is used only until `migrate_home` moves it; after that it is a
  * compatibility link to the branded root and is never returned. The caller supplies its
  * user's home; an upstream home variable is never consulted.

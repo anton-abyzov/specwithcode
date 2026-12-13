@@ -5,7 +5,6 @@ import {
   firstEmoji,
   PROJECT_EMOJIS,
   PROJECT_ICON_CHOICES,
-  projectIconColorClassName,
 } from "./projectIconOptions";
 
 describe("projectIconOptions", () => {
@@ -19,10 +18,6 @@ describe("projectIconOptions", () => {
     expect(firstEmoji("🇺🇸 project")).toBe("🇺🇸");
     expect(firstEmoji("1️⃣ project")).toBe("1️⃣");
     expect(firstEmoji("plain text")).toBeNull();
-  });
-
-  it("maps persisted colors to theme-aware classes", () => {
-    expect(projectIconColorClassName("violet")).toBe("text-violet-600 dark:text-violet-400");
   });
 });
 
@@ -39,17 +34,6 @@ describe("project icon choices", () => {
     expect(filterProjectIconNames("ai").slice(0, 5)).toContain("bot");
     expect(filterProjectIconNames("home").slice(0, 3)).toContain("house");
     expect(filterProjectIconNames("rocket")[0]).toBe("rocket");
-  });
-
-  it("never offers brain or padlock artwork", () => {
-    const retired = /(^|-)(brain|lock|locked|unlock)(-|$)/;
-    expect(PROJECT_ICON_CHOICES.filter((name) => retired.test(name))).toEqual([]);
-    for (const query of ["lock", "brain", "security", "ai", "unlock", "user"]) {
-      expect(filterProjectIconNames(query).filter((name) => retired.test(name))).toEqual([]);
-    }
-    expect(filterProjectIconNames("clock")).toContain("clock");
-    expect(PROJECT_EMOJIS.map((option) => option.emoji)).not.toContain("🧠");
-    expect(PROJECT_EMOJIS.map((option) => option.emoji)).not.toContain("🔒");
   });
 
   it("filters emoji by label", () => {

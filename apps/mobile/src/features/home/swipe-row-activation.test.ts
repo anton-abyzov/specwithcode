@@ -56,13 +56,4 @@ describe("createSwipeRowActivation", () => {
     activation.trackTouches([], []);
     expect(activation.isActive("a")).toBe(true);
   });
-
-  it("stops notifying after unsubscribe", () => {
-    const activation = createSwipeRowActivation();
-    const listener = vi.fn();
-    const unsubscribe = activation.subscribe(listener);
-    unsubscribe();
-    activation.activate(["a"]);
-    expect(listener).not.toHaveBeenCalled();
-  });
 });

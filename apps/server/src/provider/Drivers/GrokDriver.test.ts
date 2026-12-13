@@ -70,7 +70,7 @@ it.layer(layerTest)("GrokDriver", (it) => {
       });
 
       const capabilities = yield* instance.snapshot.resolveMaintenance();
-      expect(capabilities.packageName).toBe("@xai-official/grok");
+      expect(capabilities.packageName).toBeNull();
       expect(capabilities.update).toMatchObject({
         command: `'${binaryPath}' update`,
         executable: binaryPath,

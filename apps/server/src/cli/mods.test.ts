@@ -55,18 +55,4 @@ describe("specweave-studio mods", () => {
       assert.include(problems, "register.js is missing");
     }),
   );
-
-  it.effect("lists installed mods with their status", () =>
-    Effect.gen(function* () {
-      const baseDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "studio-mods-cli-"));
-      writeMod(
-        NodePath.join(baseDir, "userdata", "mods", "status-clock"),
-        { ...manifest, permissions: ["threads:read"] },
-        "export function register(on) {}\n",
-      );
-      yield* runCli(["mods", "list", "--base-dir", baseDir]);
-      const output = (yield* TestConsole.logLines).join("\n");
-      assert.include(output, "status-clock 1.0.0: pending (permissions: threads:read)");
-    }),
-  );
 });

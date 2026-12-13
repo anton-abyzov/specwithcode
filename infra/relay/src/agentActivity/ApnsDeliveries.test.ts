@@ -77,7 +77,7 @@ const state: RelayAgentActivityState = {
 };
 
 const aggregate: RelayAgentActivityAggregateState = {
-  title: "SpecWithCode",
+  title: "Persi",
   subtitle: "Agent work in progress",
   activeCount: 1,
   updatedAt: state.updatedAt,
@@ -181,6 +181,11 @@ function layerFor(input: {
           upsert: () => Effect.void,
           remove: () => Effect.void,
           pruneTerminal: () => Effect.void,
+          get: () => Effect.succeed(null),
+          listLinkedForUser: () =>
+            Effect.succeed(
+              input.activityStates !== undefined ? [...input.activityStates] : [state],
+            ),
           listForUser: () =>
             input.activityStates !== undefined
               ? Effect.succeed([...input.activityStates])

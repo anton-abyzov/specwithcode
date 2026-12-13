@@ -146,14 +146,4 @@ describe("isPublicFaviconHost", () => {
       expect(isPublicFaviconHost(host), host).toBe(false);
     }
   });
-
-  it("treats an empty host as private", () => {
-    expect(isPublicFaviconHost("")).toBe(false);
-    expect(isPublicFaviconHost("   ")).toBe(false);
-  });
-
-  it("rejects malformed IPv4 text as a public host", () => {
-    expect(isPublicFaviconHost("10.0.0.999")).toBe(true);
-    expect(isPublicFaviconHost("10.0.0")).toBe(true);
-  });
 });

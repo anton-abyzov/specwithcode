@@ -221,7 +221,7 @@ export function CaptureShortcutConfig({
         <>
           <p className="text-muted-foreground">
             {tx(
-              "Allow SpecWithCode to read your desktop settings. You'll review any changes here before saving.",
+              "Allow Persi to read your desktop settings. You'll review any changes here before saving.",
             )}
           </p>
           <Button
@@ -233,7 +233,7 @@ export function CaptureShortcutConfig({
           </Button>
           {!supported ? (
             <p className="text-xs text-muted-foreground">
-              {tx("Update SpecWithCode to finish setting up your shortcut.")}
+              {tx("Update Persi to finish setting up your shortcut.")}
             </p>
           ) : null}
         </>
@@ -247,7 +247,7 @@ export function CaptureShortcutConfig({
         <p role="status" className="text-muted-foreground">
           {state.shortcutPending
             ? tx("Connecting to your desktop…")
-            : tx("Restart SpecWithCode to finish connecting your shortcut.")}
+            : tx("Restart Persi to finish connecting your shortcut.")}
         </p>
       ) : null}
       <details className="text-xs text-muted-foreground">
@@ -266,7 +266,7 @@ export function CaptureShortcutConfig({
                 state.shortcutConfigPath ??
                 (niri ? "~/.config/niri/config.kdl" : "~/.config/hypr/hyprland.conf")}
             </p>
-            {niri ? <p>{tx("SpecWithCode also reads any files included by this file.")}</p> : null}
+            {niri ? <p>{tx("Persi also reads any files included by this file.")}</p> : null}
             {preview && preview.resolvedPath !== preview.path ? (
               <p className="break-all">
                 {renderRich(tx("Linked to {resolvedPath}. The link will be kept."), {
@@ -339,7 +339,7 @@ export function CaptureShortcutConfig({
           <p>
             {renderRich(
               tx(
-                "Turn capture off in SpecWithCode to stop it. Remove the shortcut from {desktop} to free up the keys.",
+                "Turn capture off in Persi to stop it. Remove the shortcut from {desktop} to free up the keys.",
               ),
               { desktop: desktop },
             )}

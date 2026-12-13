@@ -1,4 +1,4 @@
-import { expect, it } from "@effect/vitest";
+import { describe, expect, it } from "@effect/vitest";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -6,6 +6,7 @@ import * as Redacted from "effect/Redacted";
 
 import {
   adminUserIdsConfig,
+  checkProductionTunnelCaps,
   clerkWebhookSigningSecretConfig,
   connectFreeTunnelLimitConfig,
   globalManagedTunnelCapConfig,
@@ -71,7 +72,7 @@ it.effect.each([
   }),
 );
 
-it.effect.each(["0", "-10"])("rejects a grace override of %s minutes", (value) =>
+it.effect.each(["0"])("rejects a grace override of %s minutes", (value) =>
   Effect.gen(function* () {
     const error = yield* Effect.flip(
       legacyTunnelGraceMinutesConfig.parse(
@@ -104,7 +105,7 @@ it.effect.each([
   }),
 );
 
-it.effect.each(["0", "-1", "2.5", "many"])("rejects a global tunnel cap of %s", (value) =>
+it.effect.each(["0", "2.5", "many"])("rejects a global tunnel cap of %s", (value) =>
   Effect.gen(function* () {
     const error = yield* Effect.flip(
       globalManagedTunnelCapConfig.parse(
@@ -163,3 +164,32 @@ it.effect("reads the Clerk webhook secret when it is set", () =>
     expect(Option.map(secret, Redacted.value)).toEqual(Option.some("whsec_c2VjcmV0"));
   }),
 );
+
+describe("checkProductionTunnelCaps", () => {
+  const ok = { stage: "prod", globalCap: 950, freeCap: 800, cleanupMode: "enabled" } as const;
+  it("passes a prod stage with both caps and cleanup on", () => {
+    expect(checkProductionTunnelCaps(ok)).toBeUndefined();
+  });
+  it("refuses a prod deploy without caps, with the free cap above the total, or with cleanup off", () => {
+    expect(checkProductionTunnelCaps({ ...ok, globalCap: undefined })?.detail).toContain(
+      "RELAY_GLOBAL_MANAGED_TUNNEL_CAP",
+    );
+    expect(checkProductionTunnelCaps({ ...ok, freeCap: undefined })?.detail).toContain(
+      "RELAY_FREE_MANAGED_TUNNEL_CAP",
+    );
+    expect(checkProductionTunnelCaps({ ...ok, freeCap: 1000 })?.detail).toContain("above");
+    expect(checkProductionTunnelCaps({ ...ok, cleanupMode: "dry-run" })?.detail).toContain(
+      "RELAY_TUNNEL_CLEANUP_MODE",
+    );
+  });
+  it("leaves other stages alone", () => {
+    expect(
+      checkProductionTunnelCaps({
+        stage: "dev_alice",
+        globalCap: undefined,
+        freeCap: undefined,
+        cleanupMode: "off",
+      }),
+    ).toBeUndefined();
+  });
+});

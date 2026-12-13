@@ -27,7 +27,6 @@
   "src/design/import/DesignImport.test.ts": 0.6,
   "src/design/systems/DesignSystemService.test.ts": 2.4,
   "src/design/systems/previews/buildPreviews.test.ts": 1.9,
-  "src/design/systems/scanEasyChamp.test.ts": 2.2,
   "src/device/AgentDeviceTarget.test.ts": 0.6,
   "src/device/LocalDeviceHost.test.ts": 1,
   "src/device/deviceToolMaintenance.test.ts": 0.8,

@@ -95,7 +95,7 @@ export async function resolveExternalBrowserTargetPreference(): Promise<External
 }
 
 /**
- * Opens a link outside SpecWithCode where "Open links in" says: the chosen
+ * Opens a link outside Persi where "Open links in" says: the chosen
  * browser profile if one is set, else the OS default browser.
  */
 export async function openLinkOutsideApp(url: string): Promise<void> {

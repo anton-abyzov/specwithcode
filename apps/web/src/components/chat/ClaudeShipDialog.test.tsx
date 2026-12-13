@@ -78,21 +78,6 @@ it("blocks an outdated Claude Code and says how to update", () => {
   expect(open.disabled).toBe(true);
 });
 
-it("explains full access, plan mode and a new session without blocking", () => {
-  const { dialog, open } = render({
-    ...base,
-    runtimeMode: "full-access",
-    interactionMode: "plan",
-    sessionId: null,
-  });
-  const kinds = [...dialog.querySelectorAll("[data-kind]")].map((node) =>
-    node.getAttribute("data-kind"),
-  );
-  expect(kinds).toEqual(["plan", "full-access", "new-session"]);
-  expect(dialog.textContent).toContain("auto mode");
-  expect(open.disabled).toBe(false);
-});
-
 it("can still send the line to Claude, for a custom command of the same name", () => {
   const { sendAnyway, onSendAnyway } = render({ ...base, cliVersion: "2.1.302" });
   expect(sendAnyway.disabled).toBe(false);

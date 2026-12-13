@@ -28,7 +28,15 @@ window.addEventListener("DOMContentLoaded", () => {
       setInterval(tick, 500);
     }
   } else if (kind === "banner") {
-    on("stop", { window: "banner", action: "stop" });
+    // 1519 security review: the banner counts only once it says so, and only after its Stop
+    // button is there and wired. A page without one never says it.
+    const stop = document.getElementById("stop");
+    if (stop !== null) {
+      stop.addEventListener("click", () => {
+        ipcRenderer.send(SCREEN_SHARE_WINDOW_CHANNEL, { window: "banner", action: "stop" });
+      });
+      ipcRenderer.send(SCREEN_SHARE_WINDOW_CHANNEL, { window: "banner", action: "ready" });
+    }
     const elapsed = document.getElementById("elapsed");
     const since = Number(started);
     const tick = () => {

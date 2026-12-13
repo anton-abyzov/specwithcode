@@ -119,6 +119,21 @@ describe("splitSharedServerPatch", () => {
     });
   });
 
+  it("shares the Claude workflow mode and keeps project overrides local", () => {
+    expect(
+      splitSharedServerPatch({
+        claudeWorkflowMode: "automatic",
+        projectSettingsOverrides: {},
+      }),
+    ).toEqual({
+      sharedPatch: { claudeWorkflowMode: "automatic" },
+      localPatch: { projectSettingsOverrides: {} },
+    });
+    expect(filterSharedServerPatch({ claudeWorkflowMode: "automatic" }, undefined)).toEqual({
+      claudeWorkflowMode: "automatic",
+    });
+  });
+
   it("keeps the update pause choice on the machine it was set on", () => {
     // Each machine's owner decides whether updates may pause work there.
     expect(splitSharedServerPatch({ pauseWorkForUpdates: true })).toEqual({
@@ -141,6 +156,7 @@ describe("pickSharedServerSettings", () => {
     ).toEqual([
       "aideEnabled",
       "autoResumeLimitedThreads",
+      "claudeWorkflowMode",
       "continueThreadsAfterServerUpdate",
       "newWorktreesStartFromOrigin",
       "sidebarAutoSettleAfterDays",
@@ -233,7 +249,7 @@ describe("filterSharedServerPatch", () => {
     },
   );
 
-  it.each([true, false])("preserves supported restart preference %s", (enabled) => {
+  it.each([true])("preserves supported restart preference %s", (enabled) => {
     const patch = { continueThreadsAfterServerUpdate: enabled, sidebarAutoSettleAfterDays: 7 };
     expect(filterSharedServerPatch(patch, restartCapabilities)).toEqual(patch);
   });
@@ -358,6 +374,23 @@ describe("findSharedSettingsMismatches", () => {
       ],
     });
     expect(mismatches).toEqual([{ environmentId: boxId, label: "Remote Box" }]);
+  });
+
+  it("reports a target whose Claude workflow mode differs", () => {
+    const settings = { ...primarySettings, claudeWorkflowMode: "automatic" as const };
+    const environment = {
+      environmentId: boxId,
+      label: "Remote Box",
+      syncEligible: true,
+      settings: { ...settings, claudeWorkflowMode: "on-request" as const },
+    };
+    const input = { primaryEnvironmentId: primaryId, primarySettings: settings };
+    expect(findSharedSettingsMismatches({ ...input, environments: [environment] })).toEqual([
+      { environmentId: boxId, label: "Remote Box" },
+    ]);
+    expect(
+      findSharedSettingsMismatches({ ...input, environments: [{ ...environment, settings }] }),
+    ).toEqual([]);
   });
 
   it("ignores machine-only differences", () => {

@@ -63,19 +63,4 @@ describe("timeline minimap previews", () => {
     ]);
     expect(resolveTimelineMinimapPreview(null)).toBeNull();
   });
-
-  it("shows fresh streaming text without changing the jump target", () => {
-    const first = deriveTimelineMinimapItems(
-      rows([
-        ["user", "Explain"],
-        ["assistant", "First"],
-      ]),
-    )[0]!;
-    const next = { ...first, assistantText: "First\n second" };
-    expect(resolveTimelineMinimapPreview(next)).toEqual({
-      ...first,
-      assistantText: "First second",
-    });
-    expect(resolveTimelineMinimapPreview(first)?.assistantText).toBe("First");
-  });
 });

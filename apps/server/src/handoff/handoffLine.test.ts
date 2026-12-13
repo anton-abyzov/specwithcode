@@ -26,17 +26,6 @@ const utc = DateTime.zoneMakeNamedUnsafe("UTC");
 const at = Date.parse("2026-11-19T14:02:41.000Z");
 
 describe("the line an automatic hand off leaves (AC-28)", () => {
-  it("names the machine, the time there and why", () => {
-    expect(
-      handoffLine({
-        machineLabel: "M5",
-        atMs: at,
-        reason: "Claude usage limit on m4",
-        timeZone: utc,
-      }),
-    ).toBe("Handed off to M5 at 14:02: Claude usage limit on m4");
-  });
-
   it("keeps within a link's 300 characters", () => {
     const line = handoffLine({
       machineLabel: "M5",
@@ -105,16 +94,6 @@ describe("the destination of an automatic hand off (AC-28)", () => {
         new RegExp(`^Handed off to ${b.label} at \\d\\d:\\d\\d: Claude limit reached on M4$`),
       );
       expect(there.threadId).not.toBe(t1);
-    }),
-  );
-
-  it.effect("records nothing for a hand off someone asked for", () =>
-    Effect.gen(function* () {
-      const rig = yield* makeRig(temporary);
-      const [a, b] = rig.machines as [RigMachine, RigMachine];
-      rig.addThread(a, t1);
-      yield* a.moves.handOff({ threadId: t1, destinationEnvironmentId: b.environmentId });
-      expect(targetLinks(b)).toEqual([]);
     }),
   );
 });

@@ -14,7 +14,6 @@ import {
   dependsOnConnectSignIn,
   sessionEndRecheckMs,
   sessionEndStage,
-  sessionTimeLeft,
 } from "./connectSessionEnd";
 
 const HOUR = 3_600_000;
@@ -46,13 +45,6 @@ describe("when the window warns that its Connect sign-in ends (1417, AC-11)", ()
     expect(sessionEndRecheckMs(NOW + 5 * 24 * HOUR, NOW)).toBe(4 * 24 * HOUR);
     expect(sessionEndRecheckMs(NOW + 5 * HOUR, NOW)).toBe(60_000);
     expect(sessionEndRecheckMs(NOW + 30_000, NOW)).toBe(30_000);
-  });
-
-  it("writes the time left the way the button shows it", () => {
-    expect(sessionTimeLeft(HOUR + 40 * 60_000 + 59_000)).toBe("1h 40m");
-    expect(sessionTimeLeft(23 * HOUR)).toBe("23h");
-    expect(sessionTimeLeft(12 * 60_000)).toBe("12m");
-    expect(sessionTimeLeft(5_000)).toBe("1m");
   });
 });
 

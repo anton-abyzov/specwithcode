@@ -128,6 +128,15 @@ import SWCWire
     return Harness(engine: engine, model: model, account: account, relay: relay, rules: rules, defaults: suite, directory: directory, registry: registry)
   }
 
+  /// Connecting the socket can finish before the startup refresh has
+  /// collected its status response. A refresh requested then would join
+  /// that task instead of observing the change made by the test.
+  func waitForInitialRefresh(_ h: Harness) async throws {
+    try #require(await until {
+      h.model.machines.first?.status == .connected && h.engine.connect?.refreshTask == nil
+    })
+  }
+
   @Test func tokenExchangeCarriesThisPhonesDeviceId() async throws {
     let h = try await harness()
     #expect(await until { h.model.machines.first?.status == .connected })
@@ -140,7 +149,7 @@ import SWCWire
   /// rejects shows signed out on both, and stays signed out after relaunch.
   @Test func aRejectedSessionShowsSignedOutEverywhere() async throws {
     let h = try await harness()
-    #expect(await until { h.model.machines.first?.status == .connected })
+    try await waitForInitialRefresh(h)
     #expect(h.model.connect?.isSignedIn == true)
     h.rules.refusal = .sessionRejected
     h.account.serverSessionAlive = false
@@ -156,7 +165,7 @@ import SWCWire
   /// reads the same) never ends the session.
   @Test func aRefusalClerkDoesNotConfirmKeepsThePhoneSignedIn() async throws {
     let h = try await harness()
-    #expect(await until { h.model.machines.first?.status == .connected })
+    try await waitForInitialRefresh(h)
     h.rules.refusal = .sessionRejected
     await h.engine.connectRefresh()
     #expect(h.account.confirmCount == 1)
@@ -196,7 +205,7 @@ import SWCWire
   /// sign-out: no "ended elsewhere", no removal check, no retry after it.
   @Test func signingOutDuringARefusalCheckStaysAPlainSignOut() async throws {
     let h = try await harness()
-    #expect(await until { h.model.machines.first?.status == .connected })
+    try await waitForInitialRefresh(h)
     h.rules.refusal = .sessionRejected
     h.account.serverSessionAlive = false
     h.account.duringConfirm = { [engine = h.engine, account = h.account] in
@@ -374,7 +383,7 @@ import SWCWire
 
   @Test func sessionEndingWhileRunningAsksOnRefresh() async throws {
     let h = try await harness(removalStatus: .removed)
-    #expect(await until { h.model.machines.first?.status == .connected })
+    try await waitForInitialRefresh(h)
     h.account.sessionEnded = true
     await h.engine.connect?.relay.reset()
     await h.engine.connectRefresh()
@@ -389,7 +398,7 @@ import SWCWire
 
   @Test func clerkSigningOutWhileRunningAsksOnceWhenTheAppReturns() async throws {
     let h = try await harness(removalStatus: .removed)
-    #expect(await until { h.model.machines.first?.status == .connected })
+    try await waitForInitialRefresh(h)
     // Clerk dropped the session the removal ended; the cached user is gone too.
     h.account.currentUser = nil
     h.engine.setActive(true)
@@ -406,7 +415,7 @@ import SWCWire
 
   @Test func clerkSigningOutWhileRunningForAnotherReasonIsPlainlySignedOut() async throws {
     let h = try await harness(removalStatus: .notRemoved)
-    #expect(await until { h.model.machines.first?.status == .connected })
+    try await waitForInitialRefresh(h)
     h.account.currentUser = nil
     h.engine.setActive(true)
     #expect(await until { h.model.connect?.isSignedIn == false })
@@ -439,7 +448,7 @@ import SWCWire
 
   @Test func aRemovalRefusalAfterAPlainSessionEndStillCounts() async throws {
     let h = try await harness(removalStatus: .notRemoved)
-    #expect(await until { h.model.machines.first?.status == .connected })
+    try await waitForInitialRefresh(h)
     h.account.currentUser = nil
     h.engine.setActive(true)
     #expect(await until { !h.relay.requests(path: "/v1/client/removal-status").isEmpty })

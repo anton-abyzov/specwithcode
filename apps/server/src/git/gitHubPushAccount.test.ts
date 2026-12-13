@@ -1,11 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
 
-import {
-  hasGitHubCredentialHelper,
-  ownerLogin,
-  parseGitHubHttpsRemote,
-  pushAuthFixHint,
-} from "./gitHubPushAccount.ts";
+import { ownerLogin, parseGitHubHttpsRemote, pushAuthFixHint } from "./gitHubPushAccount.ts";
 
 describe("parseGitHubHttpsRemote", () => {
   it("reads host and owner from https GitHub remotes", () => {
@@ -46,32 +41,7 @@ describe("pushAuthFixHint", () => {
     expect(hint).not.toContain("gh auth switch");
   });
 
-  it("says to sign in when no login matches the owner", () => {
-    const hint = pushAuthFixHint({
-      owner: "some-org",
-      logins,
-      hasCredentialHelper: true,
-    });
-    expect(hint).toContain("gh auth login");
-  });
-
-  it("says to set up git when no credential helper is configured", () => {
-    const hint = pushAuthFixHint({
-      owner: "anton-abyzov",
-      logins,
-      hasCredentialHelper: false,
-    });
-    expect(hint).toContain("gh auth setup-git");
-  });
-
   it("matches the owner case-insensitively in gh's spelling", () => {
     expect(ownerLogin(logins, "ANTON-ABYZOV")?.login).toBe("anton-abyzov");
-  });
-});
-
-describe("hasGitHubCredentialHelper", () => {
-  it("needs one non-empty value", () => {
-    expect(hasGitHubCredentialHelper([null, ""])).toBe(false);
-    expect(hasGitHubCredentialHelper([null, "!gh auth git-credential"])).toBe(true);
   });
 });

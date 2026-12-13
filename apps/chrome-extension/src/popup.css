@@ -1,6 +1,8 @@
 :root {
   color-scheme: light dark;
-  --accent: #4a58e8;
+  /* Persi purple: the mark's light-ground orbit, and its dark-ground lavender for text. */
+  --accent: #6d4fb5;
+  --accent-text: light-dark(#6d4fb5, #a88cf6);
   --ok: #2f9e44;
   --warn: #e8590c;
   --bad: #e03131;
@@ -44,7 +46,8 @@ h1 {
 }
 
 .status[data-phase="paused"],
-.status[data-phase="connecting"] {
+.status[data-phase="connecting"],
+.status[data-phase="reconnecting"] {
   color: var(--warn);
 }
 
@@ -118,6 +121,34 @@ button.quiet {
   border: 1px solid currentColor;
 }
 
+button.link-btn {
+  background: transparent;
+  color: var(--accent-text);
+  padding: 0 0 0 6px;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+button.link-btn:hover {
+  text-decoration: underline;
+}
+
+.rename-form {
+  margin-bottom: 10px;
+}
+
+details#repair-details > summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 12px;
+  padding: 6px 0;
+  border-top: 1px solid color-mix(in srgb, var(--muted) 30%, transparent);
+}
+
+details#repair-details > summary:hover {
+  color: inherit;
+}
+
 .row {
   display: flex;
   gap: 6px;
@@ -167,8 +198,8 @@ button.chip {
 
 button.chip:hover,
 button.chip:focus-visible {
-  border-color: var(--accent);
-  color: var(--accent);
+  border-color: var(--accent-text);
+  color: var(--accent-text);
 }
 
 button:disabled {

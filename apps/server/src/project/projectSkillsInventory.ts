@@ -24,6 +24,16 @@ import type {
   ServerProviderSkill,
 } from "@specweave-studio/contracts";
 
+import {
+  CLAUDE_ONLY_INSTALL_ISSUE,
+  CLAUDE_ONLY_KEYS,
+  installedForClaudeOnly,
+  lockVersionAgrees,
+  lockVersionMismatchIssue,
+  stripTopLevelKeys,
+  versionNotDeclaredIssue,
+} from "./projectSkillsVersionRules.ts";
+
 export interface ProviderSkillSource {
   readonly instanceId: ProviderInstanceId;
   readonly driver: ProviderDriverKind;
@@ -57,6 +67,10 @@ export interface VskillLockEntry {
   readonly sourceCommitSha?: string | null;
   /** The scope vskill recorded for this entry, when it records one. */
   readonly scope?: "user" | "project" | null;
+  /** vskill agent ids the entry was installed for, when vskill records them. */
+  readonly agents?: ReadonlyArray<string> | null;
+  /** False when vskill filled in the version because the skill declares none. */
+  readonly versionDeclared?: boolean | null;
 }
 
 /** As the fleet's StudioFleetSkillName: owner, repository and skill segments. */
@@ -102,6 +116,8 @@ export interface SkillFileFact {
   readonly frontmatterName?: string | null;
   /** `version` from the frontmatter (top level or under `metadata`). */
   readonly fileVersion?: string | null;
+  /** Every version the frontmatter declares, when it declares both keys. */
+  readonly declaredVersions?: ReadonlyArray<string>;
   /** `version` from the manifest of the plugin this file sits in. */
   readonly pluginVersion?: string | null;
   /** When the file was last written, in milliseconds since the epoch; null when unknown. */
@@ -157,15 +173,6 @@ export function vskillContentSha(content: string): string {
   return NodeCrypto.createHash("sha256").update(normalizeSkillContent(content)).digest("hex");
 }
 
-/** Claude Code-only frontmatter vskill strips for other agents (vskill `stripClaudeFields`). */
-const CLAUDE_ONLY_FIELDS = [
-  /^user-invoc?k?able\s*:.*\n?/gm,
-  /^allowed-tools\s*:.*\n?/gm,
-  /^model\s*:.*\n?/gm,
-  /^argument-hint\s*:.*\n?/gm,
-  /^context\s*:.*\n?/gm,
-];
-
 /**
  * The content `vskill doctor` compares when it decides two copies are the
  * same skill: Claude-only frontmatter dropped and a `name` filled in, since
@@ -174,10 +181,12 @@ const CLAUDE_ONLY_FIELDS = [
 export function comparableSkillContent(content: string, folderName: string): string {
   const normalized = normalizeSkillContent(content);
   if (!normalized.startsWith("---")) return normalized;
-  const end = normalized.indexOf("---", 3);
-  if (end === -1) return normalized;
+  // The closing marker is a line of its own, as vskill finds it.
+  const closing = /\n---[ \t]*(?:\n|$)/.exec(normalized.slice(3));
+  if (!closing) return normalized;
+  const end = 3 + closing.index + 1;
   let block = normalized.substring(3, end);
-  for (const pattern of CLAUDE_ONLY_FIELDS) block = block.replace(pattern, "");
+  block = stripTopLevelKeys(block, CLAUDE_ONLY_KEYS);
   block = block.replace(/\n{3,}/g, "\n\n");
   if (!/^name:/m.test(block)) block = `\nname: ${folderName}${block}`;
   return `---${block}---${normalized.substring(end + 3)}`;
@@ -191,14 +200,19 @@ function unquote(value: string): string | null {
   return trimmed.length > 0 ? trimmed : null;
 }
 
-/** `name` and `version` from a SKILL.md frontmatter; `version` may sit under `metadata`. */
+/**
+ * `name` and `version` from a SKILL.md frontmatter. `metadata.version` wins
+ * over a top-level `version`, which is read only when there is no nested one.
+ */
 export function readSkillFrontmatter(content: string): {
   readonly name: string | null;
   readonly version: string | null;
+  /** Every version the file declares, `metadata.version` first; vskill may lock either. */
+  readonly declaredVersions: ReadonlyArray<string>;
 } {
   const normalized = normalizeSkillContent(content);
   const match = /^---\n([\s\S]*?)\n---/.exec(normalized);
-  if (!match) return { name: null, version: null };
+  if (!match) return { name: null, version: null, declaredVersions: [] };
   const lines = match[1]!.split("\n");
   let name: string | null = null;
   let version: string | null = null;
@@ -215,7 +229,8 @@ export function readSkillFrontmatter(content: string): {
     const child = /^\s+version\s*:\s*(.*)$/.exec(line);
     if (inMetadata && child) nested ??= unquote(child[1]!);
   }
-  return { name, version: version ?? nested };
+  const declaredVersions = [...new Set([nested, version].filter((value) => value !== null))];
+  return { name, version: nested ?? version, declaredVersions };
 }
 
 function stringOrNull(value: unknown): string | null {
@@ -268,6 +283,12 @@ export function parseVskillLock(text: string): ReadonlyMap<string, VskillLockEnt
       sourceBranch: stringOrNull(entry.sourceBranch),
       sourceCommitSha: stringOrNull(entry.sourceCommitSha),
       scope: entry.scope === "user" || entry.scope === "project" ? entry.scope : null,
+      ...(Array.isArray(entry.agents)
+        ? { agents: entry.agents.flatMap((agent) => stringOrNull(agent) ?? []) }
+        : {}),
+      ...(typeof entry.versionDeclared === "boolean"
+        ? { versionDeclared: entry.versionDeclared }
+        : {}),
     });
   }
   return entries;
@@ -755,6 +776,7 @@ export function buildProjectSkillRows(
               skillId: lockSkillId(entry.source, entry.name),
             }),
         ...(coveredCopies ? { lockedPaths: coveredCopies } : {}),
+        ...(entry.versionDeclared === false ? { versionDeclared: false } : {}),
       };
       // Compare the copies that belong to this lock's scope.
       const facts = row.presences.flatMap((pending) =>
@@ -775,16 +797,34 @@ export function buildProjectSkillRows(
       } else if (compared.length === 0) {
         drift = "unknown";
       } else {
-        drift = compared.every(
-          ({ fact, digest }) => digestMatches(entry.sha!, digest) || writtenByInstall(entry, fact),
-        )
+        // A copy written at install time still has to carry the version the lock records.
+        const mismatched = new Set<string>();
+        drift = compared.every(({ fact, digest }) => {
+          if (digestMatches(entry.sha!, digest)) return true;
+          if (!writtenByInstall(entry, fact)) return false;
+          if (lockVersionAgrees(entry.version, fact.fileVersion, fact.declaredVersions)) {
+            return true;
+          }
+          mismatched.add(lockVersionMismatchIssue(entry.version!, fact.fileVersion!));
+          return false;
+        })
           ? "match"
           : "drift";
+        issues.push(...mismatched);
       }
       if (drift === "drift") {
         issues.unshift(
           `SKILL.md changed since vskill installed it (locked sha ${entry.sha!.slice(0, 12)}).`,
         );
+      }
+      if (entry.versionDeclared === false) issues.push(versionNotDeclaredIssue(entry.version));
+      // Marked by who loads it, not by the lock's scope: a linked shared folder
+      // can hand a Claude-only install to the other agents.
+      if (
+        installedForClaudeOnly(entry.agents) &&
+        row.presences.every((pending) => pending.presence.driver === "claudeAgent")
+      ) {
+        issues.push(CLAUDE_ONLY_INSTALL_ISSUE);
       }
     }
 

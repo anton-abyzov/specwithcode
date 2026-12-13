@@ -28,6 +28,8 @@ export interface AdversarialReviewPromptInput {
   readonly trigger: "manual" | "feature-complete";
   /** Earlier rounds' lines (`reviewDeltaLines`): a re-review reads only the change since. */
   readonly earlierRounds?: ReadonlyArray<string> | undefined;
+  /** The commit the last recorded round read; step 1 then reads only the change since it. */
+  readonly lastReviewedCommit?: string | null | undefined;
 }
 
 export function adversarialReviewPrompt(input: AdversarialReviewPromptInput): string {
@@ -53,7 +55,7 @@ export function adversarialReviewPrompt(input: AdversarialReviewPromptInput): st
       : ["", ...input.earlierRounds]),
     "",
     "Steps:",
-    `1. Find the change: the pull request diff, else \`git diff origin/main...${input.branch ?? "HEAD"}\` (three dots diff from the merge base), else \`git diff\`. ${input.branch === null ? "" : "Do not check out the branch; this checkout may be shared. Read its files with `git show <branch>:<path>` when HEAD is elsewhere. "}Read every changed file around each hunk, and the callers and tests of changed functions.`,
+    `1. ${findTheChange(input)} ${input.branch === null ? "" : "Do not check out the branch; this checkout may be shared. Read its files with `git show <branch>:<path>` when HEAD is elsewhere. "}Read every changed file around each hunk, and the callers and tests of changed functions.`,
     "2. Find what was asked: the increment spec's acceptance criteria, else the pull request description, else the thread title.",
     "3. Attack it for correctness (edge cases, errors, ordering, restarts, old data), missed requirements, risky assumptions (platform, network, provider availability), security (injection, secrets, authorization, unsafe defaults) and tests that would not catch a regression. Run focused tests and type checks when you can.",
     "4. Re-check each finding against the code and drop the ones that do not hold.",
@@ -67,4 +69,13 @@ export function adversarialReviewPrompt(input: AdversarialReviewPromptInput): st
     "Fix: the smallest change that removes it",
     'End with "Checked and ruled out:" and anything you could not check.',
   ].join("\n");
+}
+
+/** Step 1's diff: the change since the last reviewed commit when there is one, else the whole change. */
+function findTheChange(input: AdversarialReviewPromptInput): string {
+  const head = input.branch ?? "HEAD";
+  const whole = `the pull request diff, else \`git diff origin/main...${head}\` (three dots diff from the merge base), else \`git diff\``;
+  const last = input.lastReviewedCommit;
+  if (last === undefined || last === null) return `Find the change: ${whole}.`;
+  return `Find the change since the last reviewed commit: \`git diff ${last}..${head}\`. Only when that commit is no longer reachable, review the whole change instead (${whole}) and say so.`;
 }

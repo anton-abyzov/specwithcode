@@ -1,5 +1,5 @@
 /**
- * Fleet updates over SpecWithCode Connect (increment 1119).
+ * Fleet updates over Persi Connect (increment 1119).
  *
  * The fleet primary asks one of its machines to install a published release
  * with the management token it already holds there, over whichever address
@@ -390,7 +390,7 @@ export const makeFleetUpdateWorker = (deps: FleetUpdateWorkerDeps) =>
       if (method === null)
         return yield* refuse(
           "unsupported",
-          "This machine installs updates through its SpecWithCode app, not a background service; choose Update now there.",
+          "This machine installs updates through its Persi app, not a background service; choose Update now there.",
         );
       return method;
     });
@@ -851,7 +851,7 @@ export const layer = Layer.effect(
       Effect.gen(function* () {
         const script = yield* requestScript;
         if (script === null || identity === null)
-          return { error: "This machine has no SpecWithCode update agent." };
+          return { error: "This machine has no Persi update agent." };
         const [command, ...rest] = args;
         const output = yield* runner
           .run({

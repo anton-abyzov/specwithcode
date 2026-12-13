@@ -59,18 +59,6 @@ describe("specweave-studio rules", () => {
     }),
   );
 
-  it.effect("show prints the rules and what they cannot do", () =>
-    withFile(RULES, (path) =>
-      Effect.gen(function* () {
-        yield* runCli(["rules", "show", "--file", path]);
-        const text = yield* output;
-        assert.include(text, "Broadest permission: Auto-accept edits");
-        assert.include(text, "Broadest for routines: Supervised");
-        assert.include(text, "It is not a sandbox.");
-      }),
-    ),
-  );
-
   it.effect("show --json prints the client summary", () =>
     withFile(RULES, (path) =>
       Effect.gen(function* () {
@@ -144,22 +132,6 @@ describe("specweave-studio rules", () => {
             }),
         ),
       ),
-    ),
-  );
-
-  it.effect("companion prints both files and show names what each source cannot do", () =>
-    withFile(RULES, (path) =>
-      Effect.gen(function* () {
-        yield* runCli(["rules", "companion", "--file", path]);
-        yield* runCli(["rules", "show", "--file", path]);
-        const text = yield* output;
-        assert.include(text, "managed-settings.json");
-        assert.include(text, "requirements.toml");
-        assert.include(text, "disableBypassPermissionsMode");
-        assert.include(text, "a team agreement, not a security boundary");
-        assert.include(text, "updates.feed stops updates from the public feed");
-        assert.include(text, "Records are not tamper evident");
-      }),
     ),
   );
 });

@@ -51,7 +51,7 @@ export class ComputerUseBroker extends Context.Service<
 
 /** What the agent is told when no desktop app is hosting. */
 export const NO_HOST_REASON =
-  "The SpecWithCode desktop app is not open on this machine, so there is no desktop to control. Ask the user to open the SpecWithCode app on this computer, then try again.";
+  "The Persi desktop app is not open on this machine, so there is no desktop to control. Ask the user to open the Persi app on this computer, then try again.";
 
 const ACTION_TIMEOUT_MS: Record<ComputerUseAction["kind"], number> = {
   status: 10_000,
@@ -112,7 +112,7 @@ export const make = Effect.gen(function* () {
           if (index !== -1) hosts.splice(index, 1);
           return failPendingFor(
             id,
-            "The SpecWithCode desktop app disconnected before it finished the action.",
+            "The Persi desktop app disconnected before it finished the action.",
           ).pipe(
             Effect.andThen(Queue.shutdown(queue)),
             Effect.andThen(Effect.logInfo("Computer use host disconnected", { hostId: id })),

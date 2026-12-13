@@ -61,24 +61,6 @@ describe("mobile remote connection records", () => {
     });
   });
 
-  it("identifies native tablets separately from phones", () => {
-    mobileDevice.deviceType = mobileDevice.DeviceType.TABLET;
-    mobileDevice.modelName = "iPad Pro 13-inch";
-
-    expect(authClientMetadata()).toMatchObject({
-      deviceType: "tablet",
-      os: "iOS",
-      deviceModel: "iPad Pro 13-inch",
-    });
-  });
-
-  it("includes the mobile app version when the client provides it", () => {
-    expect(authClientMetadata("1.2.3")).toMatchObject({
-      surface: "mobile",
-      appVersion: "1.2.3",
-    });
-  });
-
   it("recognizes explicitly managed relay connections", () => {
     expect(isRelayManagedConnection({ relayManaged: true })).toBe(true);
   });

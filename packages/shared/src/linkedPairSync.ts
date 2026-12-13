@@ -19,7 +19,7 @@ import type {
 /** How often a server syncs each pair it drives. */
 export const LINKED_PAIR_SYNC_MS = 60_000;
 /** The longest a failing pair waits before its server tries again. */
-export const LINKED_PAIR_BACKOFF_MAX_MS = 5 * 60_000;
+const LINKED_PAIR_BACKOFF_MAX_MS = 5 * 60_000;
 /** How recent a server's successful pass must be for the app to leave the pair to it. */
 export const SERVER_SYNC_FRESH_MS = 3 * 60_000;
 

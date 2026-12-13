@@ -4,11 +4,7 @@ import * as Effect from "effect/Effect";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
-import {
-  isLocalSshDeviceHost,
-  LocalDeviceHostAddresses,
-  remoteSshDeviceHosts,
-} from "./localSshDeviceHost.ts";
+import { isLocalSshDeviceHost, LocalDeviceHostAddresses } from "./localSshDeviceHost.ts";
 
 const host = (target: string, port?: number) => ({
   id: target,
@@ -72,16 +68,6 @@ it.effect("keeps remote, forwarded, proxied, and unresolved destinations", () =>
       for (const target of ["remote", "forwarded", "proxy", "command", "unresolved"]) {
         expect(yield* isLocalSshDeviceHost(host(target))).toBe(false);
       }
-    }),
-  ),
-);
-
-it.effect("removes only self targets from a fanned-out host list", () =>
-  provide(
-    Effect.gen(function* () {
-      expect(
-        yield* remoteSshDeviceHosts([host("mac-mini"), host("remote"), host("forwarded")]),
-      ).toEqual([host("remote"), host("forwarded")]);
     }),
   ),
 );

@@ -192,14 +192,4 @@ describe("collectUnreportedLimitAccounts for the Subscriptions board", () => {
       },
     ]);
   });
-
-  it("leaves the default result without the board's fields", () => {
-    const presentations = new Map([
-      [EnvironmentId.make("desk"), machine("Desk", [provider({ auth: { status: "unknown" } })])],
-    ]);
-    const [account] = collectUnreportedLimitAccounts(presentations, []);
-    expect(Object.keys(account ?? {}).toSorted()).toEqual(
-      ["driver", "email", "environmentLabel", "key", "message", "offline", "plan", "reason"],
-    );
-  });
 });

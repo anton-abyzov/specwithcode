@@ -65,9 +65,10 @@ export const REMOTE_TOOL_ALLOWLIST = [
   "studio_thread_interrupt",
   // chrome_* calls for a thread here, run in the Chrome paired on that machine.
   "chrome_peer",
-  // studio_file_transfer: this machine drives each file through these two.
+  // studio_file_transfer: this machine drives each file through these tools.
   "studio_file_offer",
   "studio_file_chunk",
+  "studio_file_bulk",
   // After an automatic takeover: claims the project's coordinator epoch there.
   "studio_coordinator_claim_epoch",
   // Routines there, refused unless that machine's grant allows routines in the project.
@@ -88,6 +89,7 @@ const REMOTE_WORK_TOOLS: ReadonlySet<string> = new Set<RemoteTool>([
   "studio_thread_send",
   "studio_file_offer",
   "studio_file_chunk",
+  "studio_file_bulk",
   "schedule_task",
   "update_scheduled_task",
   "run_scheduled_task_now",
@@ -131,7 +133,7 @@ export class RemoteMcpError extends Schema.TaggedError<RemoteMcpError>()("Remote
           not_authorized: "This server may not start or read workers on that machine.",
           unreachable: "The machine is unavailable.",
           identity_mismatch: "That address now belongs to a different machine.",
-          unsupported: "That machine's SpecWithCode does not support this.",
+          unsupported: "That machine's Persi does not support this.",
           refused: "That tool is not available through a worker grant.",
           tool_failure: "The other machine refused the request.",
           invalid_response: "The other machine sent an unreadable answer.",

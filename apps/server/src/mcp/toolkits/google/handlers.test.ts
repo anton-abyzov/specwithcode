@@ -190,7 +190,9 @@ it.effect("refuses another machine's work the owner's mail even in a project wit
         .handle("studio_google_gmail_search", { query: "is:unread" })
         .pipe(Stream.unwrap, Stream.runCollect);
       expect(result.at(-1)?.result).toMatchObject({ code: "capability_denied" });
-      expect(JSON.stringify(result.at(-1)?.result)).toContain("Settings > Google > Other machines");
+      expect(JSON.stringify(result.at(-1)?.result)).toContain(
+        "Settings > Persi > Google account > Other machines",
+      );
       expect(f.calls).toEqual([]);
       expect(other.asked).toEqual(["env-m4:gmail"]);
     }).pipe(Effect.provide(Layer.merge(other.layer, f.layer)));
@@ -254,6 +256,7 @@ it("offers agents reads, reply drafts and card-approved sending only, and no way
     "studio_google_calendar_events",
     "studio_google_drive_read",
     "studio_google_drive_search",
+    "studio_google_gmail_compose",
     "studio_google_gmail_create_draft",
     "studio_google_gmail_propose_send",
     "studio_google_gmail_read",

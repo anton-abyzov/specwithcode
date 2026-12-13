@@ -52,7 +52,7 @@ function tryResolveClaudeModelCatalog(manifest: ModelManifestData): ClaudeModelC
     if (Option.isNone(profile) || Option.isNone(adapter)) return null;
     const runtime = profile.value.claudeCode ?? {};
     models.push({
-      model: withClaudeUltracodeToggle(entry.model, runtime),
+      model: withClaudeFastModeCost(withClaudeUltracodeToggle(entry.model, runtime)),
       runtime,
       compatibility: adapter.value.claudeCode ?? {},
     });
@@ -69,6 +69,31 @@ export const CLAUDE_ULTRACODE_DESCRIPTOR = {
   description: "Multi-agent workflows on every task, at any effort",
   type: "boolean",
 } as const satisfies NonNullable<ModelCapabilities["optionDescriptors"]>[number];
+
+/** Anthropic's own claim for fast mode, shown wherever the toggle appears. */
+export const CLAUDE_FAST_MODE_DESCRIPTION = "Up to 2.5x faster at a higher cost per token";
+
+/**
+ * Names the cost of fast mode on catalog descriptors that lack a description,
+ * so manifest-sourced models (pending providers, probe fallbacks, versions
+ * without native discovery) say the same thing as natively discovered ones.
+ */
+function withClaudeFastModeCost(model: ServerProviderModel): ServerProviderModel {
+  const descriptors = model.capabilities?.optionDescriptors;
+  const fast = descriptors?.find((descriptor) => descriptor.id === "fastMode");
+  if (!fast || fast.type !== "boolean" || fast.description !== undefined) return model;
+  return {
+    ...model,
+    capabilities: {
+      ...model.capabilities,
+      optionDescriptors: descriptors!.map((descriptor) =>
+        descriptor === fast
+          ? { ...descriptor, description: CLAUDE_FAST_MODE_DESCRIPTION }
+          : descriptor,
+      ),
+    },
+  };
+}
 
 /**
  * Claude Code turns ultracode on as its own session setting, beside effort.

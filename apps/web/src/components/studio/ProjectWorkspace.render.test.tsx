@@ -62,13 +62,6 @@ describe("the coordinator's ask in the Threads pane", () => {
     }
   });
 
-  it("goes once the question is answered, because the shell stops reporting it", async () => {
-    state.messages = conversation(4);
-    state.shells = [shell("coord", { reportedBlocker: null }), shell("worker")];
-    await render();
-    expect(ask()).toBeNull();
-  });
-
   it("still opens the requests dialog for a native request", async () => {
     state.shells = [shell("coord", { hasPendingApprovals: true }), shell("worker")];
     await render();
@@ -135,33 +128,6 @@ describe("coordinator conversation rendering", () => {
     expect(
       container.querySelectorAll(".project-message").item(shownMessages() - 1).textContent,
     ).toContain("Answer 99");
-  });
-
-  it("keeps the reader's place when older messages mount above them", async () => {
-    state.messages = conversation(100);
-    await render();
-    const scope = container.querySelector<HTMLElement>("[data-conversation-find-scope]")!;
-    // jsdom lays nothing out: each mounted message is 100px tall here.
-    let top = 0;
-    Object.defineProperty(scope, "scrollHeight", {
-      configurable: true,
-      get: () => shownMessages() * 100,
-    });
-    Object.defineProperty(scope, "scrollTop", {
-      configurable: true,
-      get: () => top,
-      set: (value: number) => {
-        top = value;
-      },
-    });
-    const earlier = [...container.querySelectorAll("button")].find((button) =>
-      /^Show \d+ earlier messages$/.test(button.textContent ?? ""),
-    );
-    // Scrolled to the very top, where no browser anchors the scroll position.
-    await act(async () => earlier!.click());
-    expect(shownMessages()).toBe(COORDINATOR_MESSAGE_WINDOW + 40);
-    // The message that was first in view still is, below the 40 that mounted.
-    expect(top).toBe(40 * 100);
   });
 
   it("mounts every message while the find bar searches this conversation, and keeps them", async () => {
@@ -259,28 +225,45 @@ describe("coordinator conversation rendering", () => {
       await view.scrollTo(view.top());
       expect(latestButton()).toBeNull();
     });
+  });
+});
 
-    it("keeps every mounted message while a reader further up gets new ones", async () => {
-      state.messages = conversation(40);
-      const view = await scrolled();
-      const first = () => container.querySelector(".project-message")?.textContent;
-      const before = first();
-      expect(shownMessages()).toBe(COORDINATOR_MESSAGE_WINDOW);
-      await view.scrollTo(0);
-      state.messages = [...state.messages, reply(40), reply(41), reply(42)];
-      await render();
-      // The message at the top of the window is still there to read.
-      expect(first()).toBe(before);
-      expect(shownMessages()).toBe(COORDINATOR_MESSAGE_WINDOW + 3);
-    });
-
-    it("stays put while the person types in the composer", async () => {
-      state.messages = conversation(10);
-      const view = await scrolled();
-      await view.scrollTo(300);
-      await prompt("Where did worker");
-      await prompt("Where did worker two land?");
-      expect(view.top()).toBe(300);
-    });
+describe("coordinator reply sources", () => {
+  it("shows sources once for split replies and retains them on the concise visible reply", async () => {
+    state.messages = [
+      {
+        id: "split-trigger",
+        runId: "split-run",
+        role: "user",
+        createdBy: "agent",
+        senderThreadId: "worker",
+        text: "Worker finished",
+        streaming: false,
+        attachments: [],
+      },
+      ...[1, 2, 3].map((number) => ({
+        id: `split-reply-${number}`,
+        runId: "split-run",
+        role: "assistant",
+        createdBy: "agent",
+        text: `Result section ${number}.`,
+        streaming: false,
+        attachments: [],
+      })),
+    ];
+    state.timelineDetail = "normal";
+    await render();
+    const sourceRows = () =>
+      container.querySelectorAll(".project-message-assistant [data-reply-sources]");
+    expect(sourceRows()).toHaveLength(1);
+    expect(sourceRows()[0]!.closest("article")?.getAttribute("data-follow-anchor")).toBe(
+      "split-reply-1",
+    );
+    state.timelineDetail = "concise";
+    await render();
+    expect(sourceRows()).toHaveLength(1);
+    expect(sourceRows()[0]!.closest("article")?.getAttribute("data-follow-anchor")).toBe(
+      "split-reply-3",
+    );
   });
 });

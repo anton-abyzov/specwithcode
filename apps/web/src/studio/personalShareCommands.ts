@@ -1,5 +1,5 @@
 /**
- * The calls behind "Use my Percy on <machine>" (1448 D-12, D-16): the one
+ * The calls behind "Use my Persi on <machine>" (1448 D-12, D-16): the one
  * place the web app names the `personalLink` share RPCs. Each goes to the
  * machine it changes, through that machine's own session, and needs settings
  * write there; the destination checks it again.
@@ -17,13 +17,13 @@ export const setPersonalSharedCommand = createEnvironmentRpcCommand(connectionAt
   tag: WS_METHODS.personalLinkSetShared,
 });
 
-/** The machine's part in the account's Percy: members, each machine's state, restore points. */
+/** The machine's part in the account's Persi: members, each machine's state, restore points. */
 export const personalShareStatusCommand = createEnvironmentRpcCommand(connectionAtomRuntime, {
   label: "personal-share:status",
   tag: WS_METHODS.personalLinkShareStatus,
 });
 
-/** Puts the machine's Percy back to a restore point and turns the switch off. */
+/** Puts the machine's Persi back to a restore point and turns the switch off. */
 export const undoPersonalShareCommand = createEnvironmentRpcCommand(connectionAtomRuntime, {
   label: "personal-share:undo",
   tag: WS_METHODS.personalLinkUndo,

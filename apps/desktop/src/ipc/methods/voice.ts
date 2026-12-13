@@ -10,6 +10,7 @@ import {
   DesktopLegacyVoicePreferencesSchema,
   DesktopLocalVoiceSchema,
   DesktopLocalVoicePreviewSchema,
+  DesktopVoiceReplyRecordSchema,
   DesktopVoiceStatusSchema,
   DesktopVoiceSynthesizeInputSchema,
   DesktopVoiceTranscribeInputSchema,
@@ -17,6 +18,7 @@ import {
   DesktopVoiceVocabularySaveInputSchema,
   type DesktopVoiceAccess,
   type DesktopVoiceStatus,
+  voiceTraceLanguage,
 } from "@specweave-studio/contracts";
 import * as Electron from "electron";
 import * as Effect from "effect/Effect";
@@ -37,6 +39,7 @@ import {
   judgeTranscript,
   productWords,
   SPEECH_PEAK,
+  wavInfo,
   wavPeak,
   wavSeconds,
   whisperPrompt,
@@ -53,6 +56,7 @@ import {
   VOICE_PREVIEW_LOCAL_CHANNEL,
   VOICE_OPEN_MICROPHONE_SETTINGS_CHANNEL,
   VOICE_REQUEST_ACCESS_CHANNEL,
+  VOICE_RECORD_REPLY_CHANNEL,
   VOICE_SET_CALL_ACTIVE_CHANNEL,
   VOICE_SYNTHESIZE_CHANNEL,
   VOICE_TRANSCRIBE_CHANNEL,
@@ -88,6 +92,17 @@ function microphoneAccess(): DesktopVoiceAccess {
   } catch {
     return "unknown";
   }
+}
+
+/** A spoken reply's length and level for its span; nothing when the audio cannot be read. */
+export function replyAudioTrace(audio: Uint8Array | null): Record<string, number> {
+  const info = audio === null ? null : wavInfo(audio);
+  return info === null
+    ? {}
+    : {
+        "voice.audioMs": Math.round(info.seconds * 1000),
+        "voice.peak": Math.round(info.peak * 1000) / 1000,
+      };
 }
 
 function defaultLocale(): string {
@@ -313,7 +328,7 @@ export const installVoice = Effect.fn("desktop.ipc.installVoice")(function* () {
       return {
         supported: false,
         microphone: "unknown",
-        reason: "Voice needs the SpecWithCode app on macOS or Linux.",
+        reason: "Voice needs the Persi app on macOS or Linux.",
       };
     }
     const reason = await linux.unsupportedReason();
@@ -443,7 +458,8 @@ export const installVoice = Effect.fn("desktop.ipc.installVoice")(function* () {
     const seconds = wavSeconds(audio);
     const trace: VoiceTrace = {
       "voice.engine": linux !== null ? "whisper" : "apple",
-      "voice.language": language,
+      // Only one language code reaches the trace, never the renderer's string as sent.
+      "voice.language": language === "auto" ? "auto" : (voiceTraceLanguage(language) ?? "unknown"),
       "voice.audioMs": Math.round(seconds * 1000),
       "voice.peak": Math.round(peak * 1000) / 1000,
     };
@@ -452,7 +468,8 @@ export const installVoice = Effect.fn("desktop.ipc.installVoice")(function* () {
     if (linux !== null && peak < SPEECH_PEAK) {
       return {
         result: { ok: true as const, text: "" },
-        trace: { ...trace, "voice.outcome": "quiet" },
+        // The engine was never asked, so it took no time.
+        trace: { ...trace, "voice.engineMs": 0, "voice.outcome": "quiet" },
       };
     }
     const started = performance.now();
@@ -527,7 +544,7 @@ export const installVoice = Effect.fn("desktop.ipc.installVoice")(function* () {
       channel: VOICE_SYNTHESIZE_CHANNEL,
       payload: DesktopVoiceSynthesizeInputSchema,
       result: VoiceAudioResult,
-      handler: ({ text, voiceId, rate }, event) =>
+      handler: ({ text, voiceId, rate, language }, event) =>
         Effect.gen(function* () {
           const started = performance.now();
           const outcome: { failure: string | null } = { failure: null };
@@ -575,6 +592,9 @@ export const installVoice = Effect.fn("desktop.ipc.installVoice")(function* () {
           });
           yield* Effect.annotateCurrentSpan({
             "voice.engine": linux !== null ? "piper" : "apple",
+            "voice.language":
+              voiceTraceLanguage(language) ?? voiceTraceLanguage(defaultLocale()) ?? "unknown",
+            ...replyAudioTrace(result.ok ? result.audio : null),
             "voice.characters": text.length,
             "voice.engineMs": Math.round(performance.now() - started),
             "voice.outcome": result.ok ? "audio" : outcome.failure === null ? "refused" : "error",
@@ -582,6 +602,32 @@ export const installVoice = Effect.fn("desktop.ipc.installVoice")(function* () {
           });
           return result;
         }),
+    }),
+  );
+
+  // A reply the server spoke (ElevenLabs), measured by the renderer that played it.
+  yield* ipc.handle(
+    DesktopIpc.makeIpcMethod({
+      channel: VOICE_RECORD_REPLY_CHANNEL,
+      payload: DesktopVoiceReplyRecordSchema,
+      result: Schema.Void,
+      handler: (record) => {
+        const language = voiceTraceLanguage(record.language);
+        return Effect.annotateCurrentSpan({
+          "voice.engine": record.engine,
+          ...(language === undefined ? {} : { "voice.language": language }),
+          "voice.characters": Math.round(record.characters),
+          "voice.engineMs": Math.round(record.engineMs),
+          ...(record.audioMs === undefined ? {} : { "voice.audioMs": Math.round(record.audioMs) }),
+          ...(record.peak === undefined
+            ? {}
+            : { "voice.peak": Math.round(record.peak * 1000) / 1000 }),
+          "voice.outcome": record.outcome,
+          ...(record.outcome === "error" && record.error !== undefined
+            ? { "voice.error": record.error }
+            : {}),
+        });
+      },
     }),
   );
 
@@ -613,8 +659,11 @@ export const installVoice = Effect.fn("desktop.ipc.installVoice")(function* () {
       channel: VOICE_VOCABULARY_SAVE_CHANNEL,
       payload: DesktopVoiceVocabularySaveInputSchema,
       result: DesktopVoiceVocabularySchema,
-      handler: ({ text }) =>
-        Effect.promise(async () => ({ ...(await vocabulary.save(text)), builtIn: productWords() })),
+      handler: ({ text, watchLive }) =>
+        Effect.promise(async () => ({
+          ...(await vocabulary.save(text, watchLive)),
+          builtIn: productWords(),
+        })),
     }),
   );
 

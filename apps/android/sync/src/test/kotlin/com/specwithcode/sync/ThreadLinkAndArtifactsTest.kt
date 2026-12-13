@@ -81,6 +81,8 @@ class ThreadLinkAndArtifactsTest {
         val bytes = File(URI(url)).readBytes()
         assertEquals(listOf(0x89, 'P'.code, 'N'.code, 'G'.code), bytes.take(4).map { it.toInt() and 0xFF })
         assertNull(engine.hostFileURL("/etc/passwd.png", thumbnail = false, session.id))
-        assertNull(engine.hostFileURL("${FixtureArtifacts.HOST_FOLDER}/${FixtureArtifacts.REPORT_NAME}", thumbnail = false, session.id))
+        assertNotNull(engine.hostFileURL("${FixtureArtifacts.HOST_FOLDER}/${FixtureArtifacts.REPORT_NAME}", thumbnail = false, session.id))
+        assertNull(engine.hostFileURL("${FixtureArtifacts.HOST_FOLDER}/missing.md", thumbnail = false, session.id))
+        assertNull(engine.hostFileURL("/elsewhere/${FixtureArtifacts.REPORT_NAME}", thumbnail = false, session.id))
     }
 }

@@ -171,7 +171,7 @@ export async function startDesktopAppControlServer(input: {
       activeRequestId = parsed.requestId;
       void input.handle(parsed).then(finish, () => {
         finish(
-          invalidResponse(parsed.requestId, "SpecWithCode could not process the desktop app request."),
+          invalidResponse(parsed.requestId, "Persi could not process the desktop app request."),
         );
       });
     });
@@ -389,48 +389,47 @@ export const make = Effect.gen(function* () {
           Effect.ensuring(Effect.sync(() => broker.close())),
         ),
     ).pipe(Effect.asVoid),
-    setRendererReady: Effect.fn("DesktopAppActivation.setRendererReady")(function* (
-      ready,
-      senderWebContentsId,
-    ) {
-      const main = yield* electronWindow.main;
-      if (
-        !isActivationReadinessSender(
-          Option.isSome(main) ? main.value.webContents.id : null,
-          senderWebContentsId,
-        )
-      ) {
-        return;
-      }
-      if (!ready) {
-        clearRegisteredRenderer();
-        return;
-      }
-      if (Option.isNone(main)) return;
-      const webContents = main.value.webContents;
-      if (webContents.isDestroyed()) return;
+    setRendererReady: Effect.fn("DesktopAppActivation.setRendererReady")(
+      function* (ready, senderWebContentsId) {
+        const main = yield* electronWindow.main;
+        if (
+          !isActivationReadinessSender(
+            Option.isSome(main) ? main.value.webContents.id : null,
+            senderWebContentsId,
+          )
+        ) {
+          return;
+        }
+        if (!ready) {
+          clearRegisteredRenderer();
+          return;
+        }
+        if (Option.isNone(main)) return;
+        const webContents = main.value.webContents;
+        if (webContents.isDestroyed()) return;
 
-      if (registeredWebContents !== webContents) {
-        clearRegisteredRenderer();
-        registeredWebContents = webContents;
-        const onUnavailable = () => clearRegisteredRenderer();
-        const onNavigation = (
-          event: Electron.Event<Electron.WebContentsDidStartNavigationEventParams>,
-        ) => {
-          if (event.isMainFrame && !event.isSameDocument) clearRegisteredRenderer();
-        };
-        webContents.on("did-start-navigation", onNavigation);
-        webContents.once("destroyed", onUnavailable);
-        detachRendererListeners = () => {
-          webContents.removeListener("did-start-navigation", onNavigation);
-          webContents.removeListener("destroyed", onUnavailable);
-        };
-      }
+        if (registeredWebContents !== webContents) {
+          clearRegisteredRenderer();
+          registeredWebContents = webContents;
+          const onUnavailable = () => clearRegisteredRenderer();
+          const onNavigation = (
+            event: Electron.Event<Electron.WebContentsDidStartNavigationEventParams>,
+          ) => {
+            if (event.isMainFrame && !event.isSameDocument) clearRegisteredRenderer();
+          };
+          webContents.on("did-start-navigation", onNavigation);
+          webContents.once("destroyed", onUnavailable);
+          detachRendererListeners = () => {
+            webContents.removeListener("did-start-navigation", onNavigation);
+            webContents.removeListener("destroyed", onUnavailable);
+          };
+        }
 
-      broker.registerRenderer((request) => {
-        webContents.send(DESKTOP_APP_ACTIVATION_REQUEST_CHANNEL, request);
-      });
-    }),
+        broker.registerRenderer((request) => {
+          webContents.send(DESKTOP_APP_ACTIVATION_REQUEST_CHANNEL, request);
+        });
+      },
+    ),
     complete: (response) => Effect.sync(() => broker.complete(response)),
   });
 });

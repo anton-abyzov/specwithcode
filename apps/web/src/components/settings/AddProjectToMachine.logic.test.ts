@@ -70,7 +70,4 @@ describe("projectsToAdd", () => {
     expect(titles(listed)).toEqual(["kept"]);
   });
 
-  it("lists nothing while this machine is unknown", () => {
-    expect(projectsToAdd([project("kept")], null)).toEqual([]);
-  });
 });

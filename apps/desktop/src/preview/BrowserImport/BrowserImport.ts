@@ -1,6 +1,6 @@
 /**
  * Browser import service - lists importable sources and writes their cookies
- * into a SpecWithCode browser profile's Electron partition.
+ * into a Persi browser profile's Electron partition.
  *
  * @module BrowserImport
  */
@@ -21,7 +21,10 @@ import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import { ChildProcessSpawner } from "effect/process";
 
-import { HostProcessExecutablePath, HostProcessPlatform } from "@specweave-studio/shared/hostProcess";
+import {
+  HostProcessExecutablePath,
+  HostProcessPlatform,
+} from "@specweave-studio/shared/hostProcess";
 
 import * as BrowserSession from "../BrowserSession.ts";
 import { ChromiumCookieReadError, readChromiumCookies } from "./ChromiumCookies.ts";

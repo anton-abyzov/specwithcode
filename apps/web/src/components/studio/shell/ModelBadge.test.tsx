@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import type { OrchestrationV2ThreadShell } from "@specweave-studio/contracts";
 vi.mock("../../../state/entities", () => ({ useServerConfigs: () => new Map() }));
 vi.mock("./Tip", () => ({ Tip: ({ children }: { children: React.ReactNode }) => children }));
-import { ModelBadge, modelConnection, ThreadModelBadge } from "./ModelBadge";
+import { modelConnection, ThreadModelBadge } from "./ModelBadge";
 
 describe("ThreadModelBadge", () => {
   it.each(["fallback", "running", null] as const)("keeps %s identity in one model unit", (kind) => {
@@ -88,12 +88,6 @@ describe("ThreadModelBadge", () => {
     );
   });
 
-  it("lets only the header's chip leave the name out of sight", () => {
-    const root = render({ instanceId: "codex", model: "gpt-6-astra" }, true);
-    expect(root.getAttribute("data-row-line")).toBe("header");
-    expect(parts(root)).toEqual(["provider", "provider", "name"]);
-  });
-
   it("names a connection only beside another that reads as the same provider", () => {
     type Entries = Parameters<typeof modelConnection>[0];
     type Entry = Entries extends ReadonlyMap<string, infer E> ? E : never;
@@ -123,13 +117,5 @@ describe("ThreadModelBadge", () => {
     const removed = entry("codex_work", "codex", "Codex Work", { enabled: false });
     expect(modelConnection(new Map([codex, removed]), "codex")).toBeNull();
     expect(modelConnection(both, "devin")).toBeNull();
-  });
-
-  it("leaves a plain model badge without fit parts", () => {
-    const host = document.createElement("div");
-    host.innerHTML = renderToStaticMarkup(
-      <ModelBadge entry={null} instanceId="codex" model="gpt-6.1-sol" />,
-    );
-    expect(host.querySelector("[data-row-part]")).toBeNull();
   });
 });

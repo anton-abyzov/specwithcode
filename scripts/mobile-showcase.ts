@@ -906,7 +906,7 @@ async function normalizeIosSimulator(appearance: ShowcaseAppearance, udid: strin
 // iPadOS 26 windowing ("Chamois") runs UIRequiresFullScreen apps in a fixed
 // portrait compatibility window, which defeats the in-app landscape rotation
 // the capture build relies on. Switch the device to Full Screen Apps mode
-// (Settings > Multitasking & Gestures) and restart SpringBoard to apply it.
+// (iPad Settings > Multitasking & Gestures) and restart SpringBoard to apply it.
 async function ensureIosFullScreenAppsMode(udid: string): Promise<void> {
   const current = await commandOutput("xcrun", [
     "simctl",

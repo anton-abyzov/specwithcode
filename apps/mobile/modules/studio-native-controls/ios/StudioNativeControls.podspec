@@ -1,7 +1,7 @@
 Pod::Spec.new do |s|
   s.name           = 'StudioNativeControls'
   s.version        = '1.0.0'
-  s.summary        = 'Native UIKit controls for SpecWithCode mobile.'
+  s.summary        = 'Native UIKit controls for Persi mobile.'
   s.description    = 'UIKit-backed controls that match native iOS navigation chrome.'
   s.author         = 'Studio Tools'
   s.homepage       = 'https://studio.invalid'

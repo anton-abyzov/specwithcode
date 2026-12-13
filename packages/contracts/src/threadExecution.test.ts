@@ -1,17 +1,14 @@
 import { describe, expect, it } from "@effect/vitest";
-import * as Schema from "effect/Schema";
 
 import { EnvironmentId } from "./baseSchemas.ts";
-import { OrchestrationV2AppThread, OrchestrationV2ThreadShell } from "./orchestrationV2.ts";
+import { OrchestrationV2ThreadShell } from "./orchestrationV2.ts";
 import { OrchestratorMcpThreadDetail, OrchestratorMcpThreadListItem } from "./orchestratorMcp.ts";
 import {
   THREAD_EXECUTION_HISTORY_MAX,
   ThreadExecutionRecord,
   appendThreadExecutionHistory,
-  formatUnknownExecution,
   resolveThreadExecution,
   threadExecutionSummary,
-  threadTurnKey,
   type ThreadExecutionHistoryEntry,
 } from "./threadExecution.ts";
 
@@ -151,12 +148,6 @@ describe("execution history", () => {
 });
 
 describe("wire compatibility", () => {
-  it("decodes a stored thread without an execution record", () => {
-    const decode = Schema.decodeUnknownSync(ThreadExecutionRecord);
-    expect(decode(record)).toEqual(record);
-    expect(OrchestrationV2AppThread.fields.execution).toBeDefined();
-  });
-
   it("keeps every new shell and list field optional for older servers", () => {
     for (const fields of [
       OrchestrationV2ThreadShell.fields,
@@ -173,14 +164,5 @@ describe("wire compatibility", () => {
         expect(fields[name].ast.context?.isOptional, name).toBe(true);
       }
     }
-  });
-
-  it("formats the unknown label", () => {
-    expect(formatUnknownExecution("Minis", "2:14 PM")).toBe("Unknown · Minis last seen 2:14 PM");
-    expect(formatUnknownExecution("Minis", null)).toBe("Unknown · Minis not reached yet");
-  });
-
-  it("keys a turn by thread and run", () => {
-    expect(threadTurnKey("thread-1", "run-1")).toBe("thread-1/run-1");
   });
 });

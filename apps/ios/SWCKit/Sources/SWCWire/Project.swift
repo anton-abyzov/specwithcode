@@ -71,8 +71,11 @@ public struct ProjectShell: Codable, Hashable, Sendable, Identifiable {
     workspaceSettings?.coordinatorThreadId ?? ProjectShell.defaultCoordinatorThreadId(projectId: id)
   }
 
-  /// The logical project title when the project belongs to one.
-  public var displayTitle: String { workspaceSettings?.logicalProject?.title ?? title }
+  /// The visible project name, with an alias for former personal-assistant defaults.
+  public var displayTitle: String {
+    let name = workspaceSettings?.logicalProject?.title ?? title
+    return isPersonal && (name == "Percy" || name == "Persy") ? "Persi" : name
+  }
 
   public var createdDate: Date? { WireCoding.parseDate(createdAt) }
   public var updatedDate: Date? { WireCoding.parseDate(updatedAt) }

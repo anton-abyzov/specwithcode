@@ -295,7 +295,7 @@ class MachineConnection(
 
     /**
      * Runs a request about the machine's devices ("Allow a device") with this phone's best
-     * credential there: SpecWithCode Connect's DPoP session first, since only it can approve,
+     * credential there: Persi Connect's DPoP session first, since only it can approve,
      * then the direct pairing's bearer token. A typed code is never replayed on another route
      * after a failure that may have reached the machine. When Connect failed and the direct
      * answer does not count ([directAnswerCounts]), the Connect failure is what the caller sees.
@@ -526,7 +526,7 @@ class MachineConnection(
         return MachineAuth.Bearer(credential.token)
     }
 
-    /** SpecWithCode Connect first; independently paired direct routes remain a fallback. */
+    /** Persi Connect first; independently paired direct routes remain a fallback. */
     private suspend fun establish(gen: Int): Established {
         val connectRoute = record.connectRoute
         val authorizer = authorizer

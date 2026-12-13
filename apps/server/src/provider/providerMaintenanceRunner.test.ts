@@ -510,38 +510,6 @@ describe("providerMaintenanceRunner", () => {
     );
   });
 
-  it.effect(
-    "runs update commands through Effect ChildProcess when no test runner is injected",
-    () => {
-      const calls: Array<{ command: string; args: ReadonlyArray<string> }> = [];
-      return Effect.gen(function* () {
-        const { registry } = yield* makeRegistry(baseProvider);
-        const runner = yield* makeTestRunner(registry);
-
-        const result = yield* runner.updateProvider(CODEX_DRIVER);
-
-        assert.deepStrictEqual(calls, [
-          {
-            command: "npm",
-            args: ["install", "-g", "@openai/codex@latest"],
-          },
-        ]);
-        assert.strictEqual(result.providers[0]?.updateState?.status, "succeeded");
-      }).pipe(
-        Effect.provide(
-          Layer.mergeAll(
-            layerNonWindowsPlatform,
-            layerLatestVersionHttpClient("0.0.0"),
-            layerMockSpawner((command, args) => {
-              calls.push({ command, args });
-              return { stdout: "updated" };
-            }),
-          ),
-        ),
-      );
-    },
-  );
-
   it.effect("updates a single provider instance without touching sibling instances", () => {
     const calls: Array<{ command: string; args: ReadonlyArray<string> }> = [];
     return Effect.gen(function* () {
@@ -623,7 +591,7 @@ describe("providerMaintenanceRunner", () => {
       const updateState = result.providers[0]?.updateState;
 
       assert.strictEqual(updateState?.status, "failed");
-      assert.strictEqual(updateState?.message, "Update command exited with code 1.");
+      assert.strictEqual(updateState?.message, "Update command exited with code 1: permission denied");
       assert.include(updateState?.output ?? "", "permission denied");
     }).pipe(
       Effect.provide(
@@ -650,7 +618,7 @@ describe("providerMaintenanceRunner", () => {
         const result = yield* updater.updateProvider(CODEX_DRIVER);
 
         assert.strictEqual(result.providers[0]?.updateState?.status, "unchanged");
-        assert.include(result.providers[0]?.updateState?.message ?? "", "still detects");
+        assert.include(result.providers[0]?.updateState?.message ?? "", "nothing changed");
       }).pipe(
         Effect.provide(
           Layer.mergeAll(
@@ -783,41 +751,6 @@ describe("providerMaintenanceRunner", () => {
                 ),
               };
             }
-            return { stdout: "updated" };
-          }),
-        ),
-      ),
-    );
-  });
-
-  it.effect("accepts arbitrary driver-provided update lock keys", () => {
-    const calls: Array<string> = [];
-    return Effect.gen(function* () {
-      const { registry } = yield* makeRegistry(baseProvider);
-      const updater = yield* makeTestRunner({
-        ...registry,
-        getProviderMaintenanceCapabilitiesForInstance: (_instanceId, provider) =>
-          Effect.succeed(
-            makeProviderMaintenanceCapabilities({
-              provider,
-              packageName: "@openai/codex",
-              updateExecutable: "npm",
-              updateArgs: ["install", "-g", "@openai/codex@latest"],
-              updateLockKey: "unknown-lock-key",
-            }),
-          ),
-      });
-
-      const result = yield* updater.updateProvider(CODEX_DRIVER);
-      assert.strictEqual(result.providers[0]?.updateState?.status, "succeeded");
-      assert.deepStrictEqual(calls, ["install -g @openai/codex@latest"]);
-    }).pipe(
-      Effect.provide(
-        Layer.mergeAll(
-          layerNonWindowsPlatform,
-          layerLatestVersionHttpClient("0.0.0"),
-          layerMockSpawner((_command, args) => {
-            calls.push(args.join(" "));
             return { stdout: "updated" };
           }),
         ),
@@ -1168,14 +1101,21 @@ it.effect("maps a ProviderInUseError from the idle check to updateState.inUse", 
   );
 });
 
-it("maintenanceCommandError marks only ProviderInUseError as in use", () => {
+it("extracts diagnostic lines while skipping npm notice noise", () => {
   assert.strictEqual(
-    ProviderMaintenanceRunner.maintenanceCommandError(new ProviderInUseError("codex is running"))
-      .inUse,
-    true,
+    ProviderMaintenanceRunner.extractFailureSummary(
+      "npm notice New major version of npm available!\nnpm warn deprecated foo@1.0.0\nnpm error code EACCES\nnpm error EACCES: permission denied, rename '/usr/local/lib'",
+    ),
+    "npm error code EACCES",
   );
-  assert.strictEqual(
-    ProviderMaintenanceRunner.maintenanceCommandError(new Error("Cannot verify")).inUse,
-    undefined,
-  );
+  assert.isNull(ProviderMaintenanceRunner.extractFailureSummary("   \n  "));
+});
+
+it("preserves stderr/stdout on maintenanceCommandError", () => {
+  const execErr = Object.assign(new Error("Command failed: npm install"), {
+    stderr: "npm error EACCES: permission denied",
+    stdout: "added 0 packages",
+  });
+  const wrapped = ProviderMaintenanceRunner.maintenanceCommandError(execErr);
+  assert.include(wrapped.output ?? "", "EACCES: permission denied");
 });

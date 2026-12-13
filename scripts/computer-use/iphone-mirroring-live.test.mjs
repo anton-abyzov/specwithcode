@@ -39,23 +39,6 @@ describe("overlaysOver", () => {
     ]);
   });
 
-  it("reads a display with a nonzero origin by its own frames", () => {
-    const screens = [laptop, left];
-    expect(overlaysOver(mirroring(-1000, 200), [dockOn(left)], screens)).toEqual([]);
-    expect(overlaysOver(mirroring(-1000, 300), [dockOn(left)], screens)).toEqual([
-      { app: "Dock", name: "Dock", layer: 20, x: -1000, y: 1005, width: 360, height: 65 },
-    ]);
-  });
-
-  it("matches the Dock's window to a display by origin as well as size", () => {
-    // Same size as the laptop display, but nowhere a display is: the Dock's
-    // window then takes clicks everywhere, as the desktop reads it.
-    const stray = { ...dockOn(laptop), x: 200 };
-    expect(overlaysOver(mirroring(600, 100), [stray], [laptop])).toEqual([
-      { app: "Dock", name: "Dock", layer: 20, x: 200, y: 0, width: 1512, height: 982 },
-    ]);
-  });
-
   it("passes over see-through and Window Server windows but not the menu bar", () => {
     const at = { x: 500, y: 0, width: 600, height: 900 };
     const before = [

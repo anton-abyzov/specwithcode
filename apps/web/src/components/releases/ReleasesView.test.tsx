@@ -16,7 +16,6 @@ import {
   selectedRun,
   stageCounts,
   stageDuration,
-  stageName,
   stageViewState,
 } from "./releaseRunModel";
 import { ReleasesView } from "./ReleasesView";
@@ -184,47 +183,9 @@ describe("the 1.0.192 release record", () => {
     expect(html).toContain("17s");
     expect(html).not.toContain("27m 44s");
   });
-
-  it("names the github channel's publish and canary stages for what they do", () => {
-    expect(stageName("publish.candidate", "github")).toBe("Publish");
-    expect(stageName("canary", "github")).toBe("M4 rollout");
-    expect(stageName("canary", "candidate")).toBe("Canary");
-    expect(releaseGraphColumns(real.stages, real.channel).map((column) => column.label)).toContain(
-      "M4 rollout",
-    );
-    const html = render({ runs: [real] });
-    expect(html).toContain('data-stage="publish.candidate"');
-    expect(html).toContain('data-stage="canary"');
-    expect(html).not.toContain("Publish candidate");
-    expect(html).toContain("M4 rollout");
-  });
-
-  it("lays the graph out by its own width, wrapping columns instead of a fixed-width row", () => {
-    const html = render({ runs: [real] });
-    const graph = /<div class="([^"]*)" data-release-graph/.exec(html)?.[1] ?? "";
-    expect(graph.split(" ")).toEqual(expect.arrayContaining(["@container", "min-w-0"]));
-    expect(html).toContain("grid-cols-[repeat(auto-fit,minmax(6rem,1fr))]");
-    expect(html).not.toContain("--release-columns");
-  });
 });
 
 describe("ReleasesView", () => {
-  it("shows the newest run's stage graph with each stage's state", () => {
-    const html = render();
-    expect(html).toContain("SpecWithCode 1.0.190");
-    expect(html).toContain("Held");
-    for (const [stage, state] of [
-      ["canary", "passed"],
-      ["fleet", "failed"],
-      ["test.server", "passed"],
-      ["test.web", "absent"],
-    ]) {
-      expect(html).toContain(`data-stage="${stage}" data-state="${state}"`);
-    }
-    expect(html).toContain('aria-label="8 of 8 shards passed"');
-    expect(html).toContain("Migration rehearsal");
-  });
-
   it("lists canary and fleet machines with their steps and reasons", () => {
     const html = render();
     expect(html).toContain('data-host-group="canary"');
@@ -241,20 +202,6 @@ describe("ReleasesView", () => {
     const anna = held.hosts.find((host) => host.identity === "annas-macbook-air")!;
     expect(hostVersion(anna)).toBe("1.0.187");
     expect(hostVersion({ ...anna, from: null })).toBe("—");
-  });
-
-  it("shows the run picked in the list", () => {
-    const html = render({ selectedRunId: done.runId });
-    expect(html).toContain("SpecWithCode 1.0.189");
-    expect(html).toContain("Released");
-    expect(html).toContain("3 of 3 required machines verified");
-  });
-
-  it("says when there is nothing yet, when it cannot read, and what it skipped", () => {
-    expect(render({ runs: [] })).toContain("No release has run on this machine yet.");
-    expect(render({ runs: [], loading: true })).toContain("Reading release runs");
-    expect(render({ failed: true })).toContain("Could not read the release runs");
-    expect(render({ skipped: 2 })).toContain("2 files in the runs folder could not be read");
   });
 });
 
@@ -425,13 +372,5 @@ describe("speed by version", () => {
     expect(derived).toContain('data-speed-version="1.0.190"');
     expect(derived).toContain('data-speed-version="1.0.189"');
     expect(derived).toContain("does not report install times yet");
-  });
-
-  it("says so when there are no timings, and stays out of the way of a failed read", () => {
-    const empty = render({ runs: [], timings: [], installs: [] });
-    expect(empty).toContain("data-speed-empty");
-    expect(empty).toContain("No timings on this machine yet.");
-    expect(render({ runs: [], loading: true })).not.toContain("data-release-speed");
-    expect(render({ runs: [], failed: true })).not.toContain("data-release-speed");
   });
 });

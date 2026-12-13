@@ -1,6 +1,6 @@
 # Outside agents
 
-Agents that SpecWithCode did not start can work with an environment through its
+Agents that Persi did not start can work with an environment through its
 MCP server. They can read projects and threads, start and message threads, see
 which providers and models are available, and run work on the other machines in
 your fleet. This covers Claude Code or Codex in your own terminal, ChatGPT,
@@ -18,12 +18,12 @@ https://<environment-address>/mcp
 ```
 
 The copied URL uses the route this device is connected over, so an agent on the
-same device can reach it. When the environment also has a SpecWithCode Connect
+same device can reach it. When the environment also has a Persi Connect
 address, the menu offers **Copy public MCP URL** for agents that run on the
 internet.
 
 - **An agent on your own computers** can use `localhost` on the host,
-  SpecWithCode Connect, or any `https` address, such as
+  Persi Connect, or any `https` address, such as
   [Tailscale HTTPS](./remote-access.md#tailscale-https-optional). Signing in
   sends the agent's credentials to the environment, and agents only do that
   over `https` or to `localhost`. A plain-`http` LAN or Tailscale address, like
@@ -31,7 +31,7 @@ internet.
   signing in.
 - **A hosted agent**, such as ChatGPT, Claude.ai, Grok or a bot running in the
   cloud, must reach the environment from the internet. Use the public
-  SpecWithCode Connect address (`https://<label>.<connect-domain>/mcp`). A
+  Persi Connect address (`https://<label>.<connect-domain>/mcp`). A
   Tailscale address only works from your own tailnet.
 
 ## Approve a sign-in
@@ -85,15 +85,15 @@ codex mcp login specwithcode
 Add the environment as a custom MCP connector in ChatGPT's apps settings:
 
 1. Create a new app or connector with a custom MCP server.
-2. Set the server URL to the public SpecWithCode Connect MCP URL.
+2. Set the server URL to the public Persi Connect MCP URL.
 3. Choose **OAuth** for authentication. ChatGPT discovers the rest; you do not
    need a client ID or secret.
 4. Create it, then approve the sign-in page that opens.
 
 ## Claude.ai
 
-In Claude.ai, open **Settings → Connectors** and choose **Add custom
-connector**. Paste the public SpecWithCode Connect MCP URL and leave the OAuth
+In Claude.ai, open Claude's **Settings → Connectors** and choose **Add custom
+connector**. Paste the public Persi Connect MCP URL and leave the OAuth
 client fields empty: Claude.ai registers itself. Connect it, then approve the
 sign-in page that opens.
 
@@ -121,7 +121,7 @@ Authorization: Bearer <token>
 ```
 
 For Grok or the OpenAI Responses API, set the remote MCP tool's server URL to
-the public SpecWithCode Connect MCP URL and pass the token as a bearer
+the public Persi Connect MCP URL and pass the token as a bearer
 authorization header. For example, with the OpenAI Responses API:
 
 ```json

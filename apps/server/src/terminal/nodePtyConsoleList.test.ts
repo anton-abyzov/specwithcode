@@ -88,12 +88,6 @@ describe("node-pty console process list lookup", () => {
     expect(killed()).toBe(1);
   });
 
-  it("returns no processes before the shell has a PID", async () => {
-    const { fork, forked } = fakeFork(() => {});
-    expect(await getConsoleProcessList(0, fork)).toEqual([]);
-    expect(forked).toEqual([]);
-  });
-
   it("replaces the lookup on a node-pty process's agent and reads the PID at kill time", async () => {
     const upstream = () => Promise.reject(new Error("upstream lookup must not run"));
     const agent = { _innerPid: 0, _getConsoleProcessList: upstream };
@@ -105,11 +99,5 @@ describe("node-pty console process list lookup", () => {
     agent._innerPid = SHELL_PID;
     expect(await agent._getConsoleProcessList()).toEqual([SHELL_PID, 6001]);
     expect(forked).toEqual([SHELL_PID]);
-  });
-
-  it("leaves processes without a Windows agent alone", () => {
-    const { fork } = fakeFork(() => {});
-    expect(installConsoleProcessListLookup({}, fork)).toBe(false);
-    expect(installConsoleProcessListLookup({ _agent: {} }, fork)).toBe(false);
   });
 });

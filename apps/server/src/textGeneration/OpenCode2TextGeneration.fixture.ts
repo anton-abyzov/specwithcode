@@ -23,7 +23,7 @@ export const OPENCODE2_TITLE_GENERATION: ReadonlyArray<ProviderReplayEntry> = [
     frame: {
       type: "session.create",
       input: {
-        title: "SpecWithCode generateThreadTitle",
+        title: "Persi generateThreadTitle",
         location: { directory: "<any>" },
         model: { providerID: "opencode", id: "big-pickle" },
         permissions: [{ action: "*", resource: "*", effect: "ask" }],
@@ -44,7 +44,7 @@ export const OPENCODE2_TITLE_GENERATION: ReadonlyArray<ProviderReplayEntry> = [
           cost: 0,
           tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
           time: { created: 1790753350431, updated: 1790753350431 },
-          title: "SpecWithCode generateThreadTitle",
+          title: "Persi generateThreadTitle",
           permissions: [{ action: "*", resource: "*", effect: "ask" }],
           location: { directory: "<work>" },
         },
@@ -68,7 +68,7 @@ export const OPENCODE2_TITLE_GENERATION: ReadonlyArray<ProviderReplayEntry> = [
           projectID: "global",
           location: { directory: "<work>" },
           subpath: "",
-          title: "SpecWithCode generateThreadTitle",
+          title: "Persi generateThreadTitle",
           permissions: [{ action: "*", resource: "*", effect: "ask" }],
           model: { id: "big-pickle", providerID: "opencode" },
         },

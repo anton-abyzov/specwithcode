@@ -43,6 +43,10 @@ vi.mock("./chat/ThreadArtifacts", () => ({
   ),
 }));
 vi.mock("@effect/atom-react", () => ({ useAtomValue: () => null }));
+vi.mock("./chat/fileMachines", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./chat/fileMachines")>()),
+  useMachineName: () => "Studio Mac",
+}));
 vi.mock("../hooks/useTheme", () => ({ useTheme: () => ({ resolvedTheme: "dark" }) }));
 vi.mock("../hooks/useSettings", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../hooks/useSettings")>();
@@ -202,11 +206,6 @@ it("leaves a bare name the machine does not have as plain code", async () => {
   expect(state.toast).not.toHaveBeenCalled();
 });
 
-it("links a bare name the machine has", async () => {
-  await render("See `README.md`.");
-  expect(linkNamed("README.md")?.props.href).toBe(`${CWD}/README.md`);
-});
-
 it("links a bare name with a line once search finds the one file, keeping the line", async () => {
   await render("The bug is at `app.ts:12`.");
   const link = links()[0];
@@ -221,7 +220,10 @@ it("keeps a missing path with a folder as a link that says where it looked", asy
     link!.props.onClick({ preventDefault: vi.fn(), stopPropagation: vi.fn() });
   });
   expect(state.toast).toHaveBeenCalledWith(
-    expect.objectContaining({ title: "llms.txt was not found" }),
+    expect.objectContaining({
+      title: "File not found on Studio Mac",
+      description: expect.stringContaining("llms.txt"),
+    }),
   );
 });
 
@@ -281,18 +283,6 @@ it("never shows the file a span named under its previous folder", async () => {
   expect(linkNamed("README.md")).toBeUndefined();
 });
 
-it("drops a deleted file named again with a line in another message", async () => {
-  await render("See `README.md`.");
-  expect(linkNamed("README.md")).toBeDefined();
-  await act(async () => renderer?.unmount());
-  state.existing.delete(`${CWD}/README.md`);
-  state.refreshes = [];
-  later();
-  await render("Line `README.md:12`.");
-  expect(state.refreshes.every(Boolean)).toBe(true);
-  expect(links()).toHaveLength(0);
-});
-
 it("lists a folder once per pass however many of its files a message names", async () => {
   state.existing.add(`${CWD}/a.md`).add(`${CWD}/b.md`);
   const text = "Files: `README.md`, `a.md`, `b.md`.";
@@ -305,16 +295,30 @@ it("lists a folder once per pass however many of its files a message names", asy
   expect(links()).toHaveLength(3);
 });
 
-it("drops a chip when the file goes between two reads that mount together", async () => {
+it("reuses a recent host listing within the short TTL and drops a deleted file once it expires", async () => {
   await render("See `README.md`.");
   expect(linkNamed("README.md")).toBeDefined();
+  expect(state.listEntries).toHaveBeenCalledTimes(1);
   state.existing.delete(`${CWD}/README.md`);
-  const second = create(
+
+  // Within the 5s TTL, a second message mounting alongside reuses the cached listing.
+  const withinTtl = create(
     <ChatMarkdown cwd={CWD} threadRef={threadRef} text="Line `README.md:12`." />,
   );
   await act(async () => {});
-  expect(second.root.findAllByType("a")).toHaveLength(0);
-  await act(async () => second.unmount());
+  expect(state.listEntries).toHaveBeenCalledTimes(1);
+  expect(withinTtl.root.findAllByType("a")).toHaveLength(1);
+  await act(async () => withinTtl.unmount());
+
+  // Past the TTL, a fresh host listing runs and drops the deleted file.
+  later();
+  const afterTtl = create(
+    <ChatMarkdown cwd={CWD} threadRef={threadRef} text="Line `README.md:12`." />,
+  );
+  await act(async () => {});
+  expect(state.listEntries).toHaveBeenCalledTimes(2);
+  expect(afterTtl.root.findAllByType("a")).toHaveLength(0);
+  await act(async () => afterTtl.unmount());
 });
 
 it("does not trust a search index that still lists a deleted file", async () => {

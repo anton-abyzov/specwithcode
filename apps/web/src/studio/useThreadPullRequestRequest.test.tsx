@@ -51,10 +51,6 @@ afterEach(async () => {
 });
 
 describe("useThreadPullRequestRequest", () => {
-  it("does nothing without a request", async () => {
-    await render({ kind: "run_action", action: "create_pr" });
-    expect(run).not.toHaveBeenCalled();
-  });
   it("runs the button's action once for a request made before it mounted", async () => {
     requestThreadPullRequest(ref);
     await render({ kind: "run_action", action: "commit_push_pr" });

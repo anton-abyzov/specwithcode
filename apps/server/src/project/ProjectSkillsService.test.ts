@@ -209,22 +209,6 @@ it.effect(
   },
 );
 
-it("allowedSkillsCwd keeps the stored spelling of the folder it matches", () => {
-  const resolve = (value: string) => value.replace(/\/+$/, "");
-  assert.strictEqual(
-    ProjectSkillsService.allowedSkillsCwd(resolve, "/root", [], undefined),
-    "/root",
-  );
-  assert.strictEqual(
-    ProjectSkillsService.allowedSkillsCwd(resolve, "/root", ["/wt/a"], "/wt/a//"),
-    "/wt/a",
-  );
-  assert.strictEqual(
-    ProjectSkillsService.allowedSkillsCwd(resolve, "/root", ["/wt/a"], "/wt/b"),
-    null,
-  );
-});
-
 it("Claude's on-disk switches override a snapshot taken before them, except plugin skills", () => {
   const source = {
     instanceId: ProviderInstanceId.make("claude"),

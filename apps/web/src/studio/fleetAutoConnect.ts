@@ -165,7 +165,7 @@ export function fleetMachineSaved(
 
 /**
  * Whether the fleet entry carries a Tailscale address. The entry's `url` is
- * the tailnet address whenever one exists (a SpecWithCode Connect address
+ * the tailnet address whenever one exists (a Persi Connect address
  * then rides in `connectUrl`); without Tailscale, `url` is the Connect
  * address itself. Which transport answered last says nothing about this.
  */
@@ -191,7 +191,7 @@ export function fleetMachinesToAutoConnect(input: {
     (machine) =>
       machine.status === "reachable" &&
       // Browser pairing needs a configured tailnet address: the server
-      // refuses to hand this browser a code for a SpecWithCode Connect
+      // refuses to hand this browser a code for a Persi Connect
       // address. A machine that has one pairs even when the server last
       // reached it over Connect (its preferred route).
       fleetMachineHasTailnetAddress(machine) &&

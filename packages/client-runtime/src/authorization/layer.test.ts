@@ -88,7 +88,7 @@ const waitingForApproval = () =>
       reason: "invalid_credential",
       refusal: "device_not_approved",
       approvalCode: "K7QX2M",
-      teamRulesMessage: "Open SpecWithCode on m4 and type this code: K7QX2M",
+      teamRulesMessage: "Open Persi on m4 and type this code: K7QX2M",
       traceId: "trace-waiting",
     },
     { status: 401 },
@@ -230,7 +230,7 @@ const makeHarness = Effect.fn("TestRemoteAuthorization.makeHarness")(function* (
           ClientCapabilities.ClientPresentation,
           ClientCapabilities.ClientPresentation.of({
             metadata: {
-              label: "SpecWithCode Test",
+              label: "Persi Test",
               deviceType: "mobile",
               os: "test",
             },
@@ -618,7 +618,7 @@ describe("RemoteEnvironmentAuthorization", () => {
         for (const [, init] of exchanges) {
           expect(Object.fromEntries(tokenFields(init))).toMatchObject({
             subject_token: BOOTSTRAP.credential,
-            client_label: "SpecWithCode Test",
+            client_label: "Persi Test",
             client_device_type: "mobile",
             client_os: "test",
           });

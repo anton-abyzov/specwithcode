@@ -1,3 +1,4 @@
+import { maskedAccountText } from "@specweave-studio/shared/accountIdentity";
 import { useAtomValue } from "@effect/atom-react";
 import {
   defaultInstanceIdForDriver,
@@ -65,7 +66,7 @@ function managedSetup(config: unknown): boolean {
 
 function AccountName({ auth }: { readonly auth: ServerProviderAuth }) {
   const email = auth.email?.trim();
-  if (!email) return auth.login?.trim() ?? null;
+  if (!email) return maskedAccountText(auth.login);
   return (
     <RedactedSensitiveText
       value={email}

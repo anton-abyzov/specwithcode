@@ -25,6 +25,7 @@ import { sourceVersion } from "../studio-projects/version.mjs";
 import { generateThirdPartyLicenseManifest } from "../lib/third-party-licenses.ts";
 import { runtimePackage } from "./runtime-package.mjs";
 import { MAC_SERVICE_UPDATER_FILES } from "../lib/studio-service-updater.ts";
+import { BACKUP_PRUNE_FILES } from "../lib/studio-backup-prune.ts";
 import { DISK_ROOM_FILES } from "../lib/studio-disk-room.ts";
 
 assert.equal(process.versions.node.split(".")[0], "22", "Use the supported Node22 toolchain");
@@ -107,13 +108,27 @@ for (const file of DISK_ROOM_FILES) {
   );
   cpSync(source, join(updater, file));
 }
+// The hourly prune of pre-update database copies (backupRetention.ts).
+for (const file of BACKUP_PRUNE_FILES) {
+  const source = join(root, "scripts/studio-fleet", file);
+  assert.ok(
+    lstatSync(source).isFile() && !lstatSync(source).isSymbolicLink(),
+    "Unsafe backup prune helper source",
+  );
+  cpSync(source, join(updater, file));
+}
 // Which release this copy of the agent belongs to: no installer puts it over a newer agent
 // (update_request.AGENT_RECORD), and update.py installs it after every verified install.
 writeFileSync(
   join(updater, "agent-release.json"),
   JSON.stringify({ schemaVersion: 1, version }) + "\n",
 );
-for (const file of ["UPSTREAM.md"]) cpSync(join(root, file), join(output, file));
+// Installers already on machines refuse a release without this file (install.py), so the
+// bundle keeps one. The notices themselves are in LICENSE, written just below.
+writeFileSync(
+  join(output, "UPSTREAM.md"),
+  "# Notices\n\nThe license and every third-party notice for this release are in the LICENSE file beside this one.\n",
+);
 // The installed notice path carries the project's MIT license first, then the
 // third-party notices, so the MIT-declaring runtime and npm packages ship both.
 writeFileSync(

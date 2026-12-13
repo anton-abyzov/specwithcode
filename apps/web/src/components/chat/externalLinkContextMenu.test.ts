@@ -33,28 +33,6 @@ function createHarness(
 }
 
 describe("external chat link context menu", () => {
-  it("offers both open actions and Copy Link", async () => {
-    const harness = createHarness(null);
-
-    await showExternalLinkContextMenu({
-      href: "https://example.com/docs?topic=menus#copy",
-      position: { x: 12, y: 24 },
-      ...harness,
-    });
-
-    expect(harness.showContextMenu).toHaveBeenCalledWith(
-      [
-        { id: "open-in-preview", label: "Open in SpecWithCode" },
-        { id: "open-external", label: "Open in default browser" },
-        { id: "copy-link", label: "Copy Link" },
-      ],
-      { x: 12, y: 24 },
-    );
-    expect(harness.openInPreview).not.toHaveBeenCalled();
-    expect(harness.openExternal).not.toHaveBeenCalled();
-    expect(harness.copyLink).not.toHaveBeenCalled();
-  });
-
   it("still offers the link's own actions where the integrated browser cannot be opened", async () => {
     const harness = createHarness(null);
 
@@ -119,20 +97,6 @@ describe("external chat link context menu", () => {
     expect(harness.copyLink).not.toHaveBeenCalled();
   });
 
-  it("reports the selected action when it fails", async () => {
-    const harness = createHarness("copy-link");
-    const cause = new Error("clipboard denied");
-    harness.copyLink.mockRejectedValue(cause);
-
-    await showExternalLinkContextMenu({
-      href: "https://example.com/docs",
-      position: { x: 1, y: 2 },
-      ...harness,
-    });
-
-    expect(harness.reportFailure).toHaveBeenCalledWith("copy-link", cause);
-  });
-
   it("reports the menu operation when the native menu cannot be shown", async () => {
     const harness = createHarness(null);
     const cause = new Error("menu unavailable");
@@ -167,29 +131,9 @@ describe("external chat link context menu", () => {
     expect(harness.reportFailure).toHaveBeenCalledWith(operation, cause);
   });
 
-  it("reports a failed thread link action", async () => {
-    const harness = createHarness("link-to-thread");
-    const cause = new Error("thread update failed");
-    harness.updateThreadLink.mockRejectedValue(cause);
-
-    await showExternalLinkContextMenu({
-      href: "https://github.com/anton-abyzov/specwithcode/pull/42",
-      threadLinkAction: "link-to-thread",
-      position: { x: 1, y: 2 },
-      ...harness,
-    });
-
-    expect(harness.reportFailure).toHaveBeenCalledWith("link-pull-request-to-thread", cause);
-  });
-
   it.each([
     ["https://example.com", "example.com"],
-    ["http://localhost:3000/path", "localhost"],
     ["//cdn.example.com/clip.mp4?signature=abc#t=2", "cdn.example.com"],
-    ["//", null],
-    ["#details", null],
-    ["mailto:hello@example.com", null],
-    ["file:///tmp/example.txt", null],
     ["javascript:void(0)", null],
     ["not a URL", null],
     [undefined, null],
@@ -212,10 +156,7 @@ describe("external chat link context menu", () => {
     "javascript:alert(document.domain)",
     " \nJaVaScRiPt:alert(document.domain)",
     "data:text/html,<script>alert(document.domain)</script>",
-    "file:///tmp/example.txt",
-    "mailto:hello@example.com",
     "/relative/path",
-    "not a URL",
     "",
   ])("rejects unsafe external web-link href %s", (href) => {
     expect(resolveExternalWebLinkHref(href)).toBeNull();

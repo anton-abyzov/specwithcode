@@ -70,7 +70,7 @@ data class ChatUi(
     val replyStyle: ProjectReplyStyle? = null,
     /** A reply style change is on its way. */
     val savingReplyStyle: Boolean = false,
-    /** The model chip and picker; null for a coordinator or Percy chat. */
+    /** The model chip and picker; null for a coordinator or Persi chat. */
     val composer: ComposerModel? = null,
     /** Models picked on this phone, newest first. */
     val recentModelIds: List<String> = emptyList(),
@@ -139,6 +139,8 @@ class ChatViewModel(
     private val recentModels: RecentModels = RecentModels(InMemorySettingsStore()),
     /** The recognizer behind the mic; the app passes Android's, tests a fake. */
     speech: () -> SpeechEngine = { UnavailableSpeechEngine },
+    /** The mic's language from Settings, read at each start; "" follows the phone. */
+    private val dictationLanguage: () -> String = { "" },
 ) : ViewModel() {
     private val session: ChatSession = model.session(target)
     private val local = MutableStateFlow(Local())
@@ -166,7 +168,7 @@ class ChatViewModel(
     private val draftForDictation = DictationDraft({ local.value.draft }, { text -> local.update { it.copy(draft = text) } })
     private val dictationState = combine(dictation.phase, dictation.error) { phase, error -> phase to error }
 
-    /** The thread this chat shows and its machine's models; null for a coordinator or Percy chat. */
+    /** The thread this chat shows and its machine's models; null for a coordinator or Persi chat. */
     private data class ThreadModels(val thread: ThreadSummary?, val choices: List<ModelChoice>)
 
     private val threadRef = (target as? ChatTarget.Thread)?.thread
@@ -299,7 +301,7 @@ class ChatViewModel(
     /** Sample data: a handoff only simulates its continuation. */
     val isSample: Boolean get() = model.engine is com.specwithcode.sync.FixtureEngine
 
-    /** A Percy thread stays on its machine, so it offers no handoff. */
+    /** A Persi thread stays on its machine, so it offers no handoff. */
     fun isPersonal(): Boolean {
         val ref = threadRef ?: return false
         val state = model.value
@@ -395,7 +397,7 @@ class ChatViewModel(
     /** Starts or stops the mic. [cursor] is where the words go, in UTF-16 offsets; null puts them at the end. */
     fun toggleDictation(cursor: Int?) {
         local.update { it.copy(error = null) }
-        dictation.toggle(language = "", draft = draftForDictation, cursor = cursor)
+        dictation.toggle(language = dictationLanguage(), draft = draftForDictation, cursor = cursor)
     }
 
     /** The microphone permission was refused. */
@@ -463,6 +465,27 @@ class ChatViewModel(
 
     fun reload() = model.engine.reload(session)
 
+    /** Asks the machine for the next older page once every held row is shown. */
+    fun loadEarlier() = model.engine.loadEarlier(session)
+
+    /** The project a coordinator or Persi chat talks to; null for a thread. */
+    val coordinatorProject: com.specwithcode.sync.ProjectRef? get() = when (val t = target) {
+        is ChatTarget.Aide -> t.project
+        is ChatTarget.Project -> t.project
+        is ChatTarget.Thread -> null
+    }
+
+    /** The coordinator's saved model and the models it may switch to, read fresh from its machine. */
+    suspend fun coordinatorSettings(): com.specwithcode.sync.ProjectSettingsDraft? =
+        coordinatorProject?.let { model.engine.loadProjectSettings(it) }
+
+    /** Saves another coordinator model through the project's settings; a failure shows above the composer. */
+    fun setCoordinatorModel(settings: com.specwithcode.sync.ProjectSettingsDraft, choice: ModelChoice) {
+        val project = coordinatorProject ?: return
+        if (settings.selectedCoordinator == choice) return
+        run { model.engine.saveProjectSettings(settings.copy(pickedCoordinator = choice), project) }
+    }
+
     /** A URL this chat's machine signs for a picture a reply names by absolute path. */
     suspend fun hostFileURL(path: String, thumbnail: Boolean): String? = model.engine.hostFileURL(path, thumbnail, target)
 
@@ -470,16 +493,15 @@ class ChatViewModel(
 
     /**
      * Opens a `studio://thread/...` link from a reply: the thread it names on its machine, then by
-     * title or the link's label in [markdown]. A link that cannot open shows why above the composer.
+     * title or the tapped link's [label]. A link that cannot open shows why above the composer.
      * A new tap replaces one still resolving.
      */
-    fun openThreadLink(url: String, markdown: String?, onOpen: (ThreadRef) -> Unit) {
+    fun openThreadLink(url: String, label: String?, onOpen: (ThreadRef) -> Unit) {
         val route = MarkdownThreadLink.route(url)
         if (route == null) {
             local.update { it.copy(error = "This thread link is invalid.") }
             return
         }
-        val label = markdown?.let { MarkdownThreadLink.label(url, it) }
         openingLink?.cancel()
         openingLink = viewModelScope.launch {
             try {

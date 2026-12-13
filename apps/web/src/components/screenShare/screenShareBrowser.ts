@@ -90,7 +90,9 @@ const openBrowserSocket = (url: string): ScreenViewerSocket => {
   let closed = false;
   const socket: ScreenViewerSocket = {
     send: (bytes) => {
-      if (ws.readyState === WebSocket.OPEN) ws.send(bytes);
+      if (ws.readyState !== WebSocket.OPEN) return false;
+      ws.send(bytes);
+      return true;
     },
     close: () => ws.close(),
     onText: null,

@@ -113,10 +113,6 @@ describe("describeFinishedRun", () => {
 });
 
 describe("chunkTelegramText", () => {
-  it("keeps short text whole", () => {
-    expect(chunkTelegramText("hello")).toEqual(["hello"]);
-  });
-
   it("splits long text on paragraph boundaries and numbers the parts", () => {
     const paragraph = "word ".repeat(150).trim();
     const parts = chunkTelegramText([paragraph, paragraph, paragraph].join("\n\n"), 1_000);

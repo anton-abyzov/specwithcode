@@ -537,8 +537,9 @@ class RebuiltMigrations(unittest.TestCase):
         update_migration.assert_migration_protected_schema(before, after, rows)
 
     def test_072_needs_no_full_read_room(self):
-        self.assertEqual(additive_migrations.full_read_pending(71), [])
-        self.assertEqual(additive_migrations.full_read_pending(68), [69])
+        # 072 itself needs no full read; later releases may add one (078).
+        self.assertNotIn(72, additive_migrations.full_read_pending(71))
+        self.assertEqual(additive_migrations.full_read_pending(68)[0], 69)
         self.assertNotIn(72, additive_migrations.FULL_READ)
         self.assertEqual(additive_migrations.REBUILT[72][1][COMPACTIONS]['before'],
                          next(sql for kind, name, _, sql in additive_migrations.DECLARED[70][1]

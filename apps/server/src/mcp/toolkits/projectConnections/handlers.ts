@@ -10,6 +10,7 @@ import * as Connections from "../../../project/ProjectConnectionService.ts";
 import * as Access from "../../McpToolAccess.ts";
 import * as Invocation from "../../McpInvocationContext.ts";
 import { readCaller, resolveProjectId } from "../../threadAccess.ts";
+import { refuseNarrowWorkerTools } from "../../../project/assistantAccess.ts";
 import { ProjectConnectionsToolkit } from "./tools.ts";
 const boundProject = Effect.fn("mcp.projectConnections.boundProject")(function* (
   requested?: ProjectId,
@@ -22,6 +23,8 @@ const boundProject = Effect.fn("mcp.projectConnections.boundProject")(function* 
       code: "capability_denied",
       message: "Connections are scoped to the calling thread's project.",
     });
+  // A Percy worker is refused the connection tools while narrow mode is on (1687 AC-05).
+  yield* refuseNarrowWorkerTools(context.caller);
   return projectId;
 });
 const failure = (error: ProjectConnectionError) =>

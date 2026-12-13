@@ -19,6 +19,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 
 import * as GitWorkflow from "../git/GitWorkflowService.ts";
+import * as DeclaredRepositories from "../project/DeclaredRepositories.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
@@ -70,7 +71,7 @@ const projectsById = new Map([
   [archivedProjectId, projectRow(archivedProjectId, "Old", true)],
   [otherProjectId, projectRow(otherProjectId, "vskill")],
   [scratchProjectId, projectRow(scratchProjectId, "No project")],
-  [assistantProjectId, projectRow(assistantProjectId, "Percy", false, "personal")],
+  [assistantProjectId, projectRow(assistantProjectId, "Persi", false, "personal")],
 ]);
 
 const adapter = {
@@ -115,6 +116,7 @@ const layerLaunch = ThreadLaunch.layer.pipe(
       layerProjects,
       CommandReceiptStore.layer.pipe(Layer.provide(layerDatabase)),
       IdAllocator.layer,
+      DeclaredRepositories.layerNone,
       WorktreeSetupTracker.layer,
       Layer.mock(ProjectCloneTracker.ProjectCloneTracker)({ get: () => Effect.succeed(null) }),
       Layer.mock(TerminalManager.TerminalManager)({ close: () => Effect.void }),
@@ -538,7 +540,7 @@ it.effect("keeps the personal assistant's topics in it and moves nothing into it
       );
     assert.include(
       yield* refused(moveCommand(topic, ThreadId.make("thread:move-aide-topic-target"))),
-      "Percy's topics stay private",
+      "Persi's topics stay private",
     );
     assert.include(
       yield* refused(
@@ -546,7 +548,7 @@ it.effect("keeps the personal assistant's topics in it and moves nothing into it
           targetProjectId: assistantProjectId,
         }),
       ),
-      "cannot move into Percy",
+      "cannot move into Persi",
     );
     const kept = yield* orchestrator.getThreadProjection(topic);
     assert.equal(kept.thread.archivedAt, null);

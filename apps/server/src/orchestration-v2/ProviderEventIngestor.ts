@@ -47,6 +47,7 @@ import * as IdAllocator from "./IdAllocator.ts";
 import { ProviderAdapterV2Event } from "./ProviderAdapter.ts";
 import { makeProviderFailureTurnItem } from "./ProviderFailure.ts";
 import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
+import { makeIngestSkillUseStamper } from "./skillUseStamp.ts";
 
 export class ProviderEventNormalizeError extends Schema.TaggedError<ProviderEventNormalizeError>()(
   "ProviderEventNormalizeError",
@@ -404,6 +405,10 @@ export const layer: Layer.Layer<
     // Optional so services and tests without a provider registry still run;
     // without one every model reports as custom.
     const providerRegistry = yield* Effect.serviceOption(ProviderRegistry.ProviderRegistry);
+    const stampSkillUse = yield* makeIngestSkillUseStamper({
+      projections,
+      getProviders: Option.getOrUndefined(providerRegistry)?.getProviders,
+    });
     const labelModel = (input: ProviderEventIngestInput) =>
       Effect.gen(function* () {
         const modelSelection = input.analyticsContext?.modelSelection;
@@ -674,7 +679,7 @@ export const layer: Layer.Layer<
               }),
             ];
           case "turn_item.updated": {
-            const turnItem = input.event.turnItem;
+            const turnItem = yield* stampSkillUse(input, input.event.turnItem);
             // An update that changes nothing but `updatedAt` stores the whole
             // item again. Keep one now and then, because run liveness reads
             // item times (OrphanedRuns.runActivityAtMs).

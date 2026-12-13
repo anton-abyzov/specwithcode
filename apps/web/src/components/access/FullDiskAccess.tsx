@@ -36,7 +36,7 @@ export function useCanOpenSettingsFor(environmentId: EnvironmentId | null): bool
 
 /**
  * What System Settings should offer to drag: whatever macOS holds responsible
- * for the agents. SpecWithCode itself needs no path: the window knows its own
+ * for the agents. Persi itself needs no path: the window knows its own
  * bundle and grant. A launchd executable or another app (a Terminal that
  * started the service) is named so the helper offers that instead.
  */
@@ -272,7 +272,7 @@ export function FullDiskAccessRow({
             ) : null}
             {!allowed && !local ? (
               <span className="text-xs text-muted-foreground">
-                {`${tx("Open SpecWithCode on")} ${environmentLabel} ${tx("to allow it there.")}`}
+                {`${tx("Open Persi on")} ${environmentLabel} ${tx("to allow it there.")}`}
               </span>
             ) : null}
             <Button size="xs" variant="outline" onClick={() => void refresh()}>

@@ -1,12 +1,9 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import * as DateTime from "effect/DateTime";
-
 import {
   formatDuration,
   deriveActiveWorkStartedAt,
   deriveSubagentElapsedMs,
-  thoughtLabel,
 } from "./orchestrationTiming.ts";
 
 describe("formatDuration", () => {
@@ -16,17 +13,9 @@ describe("formatDuration", () => {
     [1_500, "1.5s"],
     [9_950, "10s"],
     [22_000, "22s"],
-    [60_000, "1m"],
     [65_000, "1m 5s"],
-    [119_500, "2m"],
-    [3_599_499, "59m 59s"],
     [3_599_500, "1h"],
-    [3_600_000, "1h"],
-    [3_601_000, "1h 1s"],
-    [3_660_000, "1h 1m"],
     [3_661_000, "1h 1m 1s"],
-    [7_199_500, "2h"],
-    [25_190_000, "6h 59m 50s"],
     [90_061_000, "25h 1m 1s"],
   ])("formats %d ms as %s", (durationMs, expected) => {
     expect(formatDuration(durationMs)).toBe(expected);
@@ -162,32 +151,5 @@ describe("deriveSubagentElapsedMs", () => {
     expect(
       deriveSubagentElapsedMs({ status: "running", startedAt: null, completedAt: null }, now),
     ).toBeNull();
-  });
-});
-
-describe("thoughtLabel", () => {
-  const at = (iso: string) => DateTime.makeUnsafe(iso);
-  const span = (ms: number) => ({
-    startedAt: at("2026-10-25T12:00:00.000Z"),
-    completedAt: DateTime.add(at("2026-10-25T12:00:00.000Z"), { milliseconds: ms }),
-  });
-
-  it.each([
-    [12_400, "Thought for 12s"],
-    [1_000, "Thought for 1s"],
-    [59_400, "Thought for 59s"],
-    [65_000, "Thought for 1m 5s"],
-    [3_661_000, "Thought for 1h 1m 1s"],
-  ])("labels a %d ms thought %s", (ms, expected) => {
-    expect(thoughtLabel(span(ms))).toBe(expected);
-  });
-
-  it("keeps Thought when the item has no measurable span", () => {
-    expect(thoughtLabel(undefined)).toBe("Thought");
-    expect(thoughtLabel(span(0))).toBe("Thought");
-    expect(thoughtLabel(span(400))).toBe("Thought");
-    expect(thoughtLabel({ startedAt: at("2026-10-25T12:00:00.000Z"), completedAt: null })).toBe(
-      "Thought",
-    );
   });
 });

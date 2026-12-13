@@ -59,7 +59,7 @@ const device = (over: Partial<ConnectDevice>): ConnectDevice => ({
   named: false,
   deviceType: "desktop",
   system: "macOS",
-  app: "SpecWithCode",
+  app: "Persi",
   shortId: "Q4MX",
   approvedAt: "2026-11-18T08:30:00.000Z",
   approvedBy: "this machine",
@@ -93,6 +93,7 @@ describe("the devices that can use this machine", () => {
           device({ key: "jkt:phone", shortId: "K2P9" }),
         ])}
         actions={actions}
+        allowedOpenAtStart
       />,
     );
     expect(html).toContain('data-device-machine="env-office"');

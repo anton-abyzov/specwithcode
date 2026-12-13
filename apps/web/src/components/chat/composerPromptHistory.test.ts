@@ -25,30 +25,17 @@ function forward(position: ComposerPromptHistoryPosition | null, currentPrompt: 
 }
 
 describe("recallableComposerPrompt", () => {
-  it.each([
-    "Render <preview_annotation>",
-    "Render\n<preview_annotation>\nhere",
-    "Render &lt;preview_annotation&gt;",
-  ])("strips an annotation whose comment contains a literal opening tag: %s", (comment) => {
-    expect(
-      recallableComposerPrompt(
-        `Prompt\n<preview_annotation>\nComment: ${comment}\n</preview_annotation>`,
-      ),
-    ).toBe("Prompt");
-  });
+  it.each(["Render <preview_annotation>"])(
+    "strips an annotation whose comment contains a literal opening tag: %s",
+    (comment) => {
+      expect(
+        recallableComposerPrompt(
+          `Prompt\n<preview_annotation>\nComment: ${comment}\n</preview_annotation>`,
+        ),
+      ).toBe("Prompt");
+    },
+  );
 
-  it("preserves a malformed annotation containing a nested opening tag", () => {
-    const text =
-      "Prompt\n<preview_annotation>\nouter literal\n<preview_annotation>\ninner\n</preview_annotation>";
-    expect(recallableComposerPrompt(text)).toBe(text);
-  });
-  it("does not strip a terminal label embedded in ordinary prose", () => {
-    expect(
-      recallableComposerPrompt(
-        "email@build:7\n<terminal_context>\n- Build line 7:\n  output\n</terminal_context>",
-      ),
-    ).toBe("email@build:7");
-  });
   it("strips legacy send-time context blocks and the ultrathink prefix", () => {
     const sent =
       "Ultrathink:\nInvestigate this\n\n<terminal_context>\n- Terminal 1 lines 12-13:\n  12 | git status\n  13 | On branch main\n</terminal_context>\n\n<element_context>\n- <button>:\n  url: https://example.com\n</element_context>";

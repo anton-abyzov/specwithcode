@@ -131,7 +131,7 @@ const discoverAll = Effect.fn("skillsCli.discoverAll")(function* (cwd: string) {
     },
     {
       driver: "grok",
-      label: "Grok",
+      label: "Grok Build",
       run: discoverGrokSkills({ binaryPath: "" }, environment, cwd),
     },
     { driver: "cursor", label: "Cursor", run: probeCursorSkills(cwd, environment) },

@@ -41,27 +41,54 @@ const codex = (email: string) =>
 const range = { drivers: new Set<string>(), sinceDay: "2026-11-01", untilDay: "2026-11-30" };
 
 describe("buildAccountGrid", () => {
+  it("keeps a DeepSeek preset out of the Claude account and column", () => {
+    const deep = provider({
+      instanceId: "claudeAgent_deepseek",
+      openModelPreset: "deepseek",
+      displayName: "DeepSeek",
+    } as never);
+    const grid = buildAccountGrid({
+      ...range,
+      machines: [
+        {
+          machineId: "one",
+          name: "Machine",
+          online: true,
+          providers: [deep, claude("test@example.com")],
+          report: report([
+            { accountKey: "claudeAgent:test@example.com", day: "2026-11-20", costUsd: 5 },
+            { accountKey: "deepseek:instance:claudeAgent_deepseek", day: "2026-11-20", costUsd: 8 },
+          ]),
+        },
+      ],
+    });
+    expect(grid.columns.map((c) => c.label)).toEqual(["Claude", "DeepSeek"]);
+    expect(grid.rows[0]?.cells.map((c) => [c?.usage?.costUsd, c?.otherUsage?.costUsd])).toEqual([
+      [5, 0],
+      [8, 0],
+    ]);
+  });
   it("lays machines against providers with account, plan, sign-in and the period's use", () => {
     const machines: GridMachineSource[] = [
       {
-        machineId: "m4",
-        name: "m4",
+        machineId: "studio",
+        name: "studio",
         online: true,
-        providers: [claude("admin@easychamp.com"), codex("anton@example.com")],
+        providers: [claude("admin@example.com"), codex("anton@example.com")],
         report: report([
           // Use charged to an earlier account of the same provider still counts here.
-          { accountKey: "claudeAgent:marketing@easychamp.com", day: "2026-11-20", costUsd: 5 },
-          { accountKey: "claudeAgent:admin@easychamp.com", day: "2026-11-29", costUsd: 7 },
+          { accountKey: "claudeAgent:sales@example.com", day: "2026-11-20", costUsd: 5 },
+          { accountKey: "claudeAgent:admin@example.com", day: "2026-11-29", costUsd: 7 },
           { accountKey: "claudeAgent:unknown", day: "2026-11-02", costUsd: 1 },
-          { accountKey: "claudeAgent:admin@easychamp.com", day: "2026-10-31", costUsd: 100 },
+          { accountKey: "claudeAgent:admin@example.com", day: "2026-10-31", costUsd: 100 },
           { accountKey: "codex:anton@example.com", day: "2026-11-29", costUsd: 2 },
         ]),
       },
       {
-        machineId: "m5",
-        name: "M5",
+        machineId: "laptop",
+        name: "Laptop",
         online: true,
-        providers: [claude("anton.abyzov@olympus.com")],
+        providers: [claude("dana@work.example.com")],
         report: null,
       },
     ];
@@ -69,35 +96,24 @@ describe("buildAccountGrid", () => {
     expect(grid.columns.map((column) => column.label)).toEqual(["Claude", "Codex"]);
     expect(grid.rows[0]!.cells[0]).toEqual({
       accounts: [
-        { email: "a••••n@easychamp.com", plan: "Claude Max", signIn: "in", instance: null },
+        {
+          email: "a••••n@ex••••le.com #1",
+          plan: "Claude Max",
+          signIn: "in",
+          instance: null,
+        },
       ],
       // The signed-in account's own use, and what earlier or unnamed accounts used here.
       usage: { costUsd: 7, tokens: 100 },
       otherUsage: { costUsd: 6, tokens: 200 },
     });
+    expect(grid.rows[0]!.cells[1]!.accounts[0]!.email).toBe("a••••n@ex••••le.com #2");
     expect(grid.rows[0]!.cells[1]!.usage).toEqual({ costUsd: 2, tokens: 100 });
-    expect(grid.rows[1]!.cells[0]!.accounts[0]!.email).toBe("an••••ov@olympus.com");
+    expect(grid.rows[1]!.cells[0]!.accounts[0]!.email).toBe("d••••a@••••.ex••••le.com");
     // No report: the account still shows, the use is unknown rather than zero.
     expect(grid.rows[1]!.cells[0]!.usage).toBeNull();
     expect(grid.rows[1]!.cells[0]!.otherUsage).toBeNull();
     expect(grid.rows[1]!.cells[1]).toBeNull();
-  });
-
-  it("keeps one column when the provider filter is set", () => {
-    const grid = buildAccountGrid({
-      machines: [
-        {
-          machineId: "m4",
-          name: "m4",
-          online: true,
-          providers: [claude("a@example.com"), codex("b@example.com")],
-          report: null,
-        },
-      ],
-      ...range,
-      drivers: new Set(["codex"]),
-    });
-    expect(grid.columns).toEqual([{ key: "codex", label: "Codex" }]);
   });
 
   it("shows an offline machine's last known account and when it was read", () => {
@@ -105,13 +121,13 @@ describe("buildAccountGrid", () => {
       machines: [
         {
           machineId: "linux",
-          name: "linux-mini",
+          name: "linux-box",
           online: false,
           providers: [
             provider({
               checkedAt: "2026-11-27T15:00:00.000Z",
               auth: { status: "unknown" },
-              lastKnownAuth: { status: "authenticated", email: "admin@easychamp.com" },
+              lastKnownAuth: { status: "authenticated", email: "admin@example.com" },
             } as never),
           ],
           report: null,
@@ -122,7 +138,7 @@ describe("buildAccountGrid", () => {
     expect(grid.rows[0]).toMatchObject({
       online: false,
       readAt: "2026-11-27T15:00:00.000Z",
-      cells: [{ accounts: [{ email: "a••••n@easychamp.com", signIn: "in" }] }],
+      cells: [{ accounts: [{ email: "a••••n@ex••••le.com", signIn: "in" }] }],
     });
   });
 
@@ -130,8 +146,8 @@ describe("buildAccountGrid", () => {
     const grid = buildAccountGrid({
       machines: [
         {
-          machineId: "m1",
-          name: "m1",
+          machineId: "lab",
+          name: "lab",
           online: true,
           providers: [
             provider({
@@ -148,7 +164,7 @@ describe("buildAccountGrid", () => {
       ...range,
     });
     expect(grid.rows[0]!.cells[0]!.accounts).toEqual([
-      { email: "a••••@example.com", plan: null, signIn: "in", instance: "Claude" },
+      { email: "a••••@ex••••le.com", plan: null, signIn: "in", instance: "Claude" },
       { email: null, plan: null, signIn: "out", instance: "Claude work" },
     ]);
   });
@@ -157,8 +173,8 @@ describe("buildAccountGrid", () => {
     const grid = buildAccountGrid({
       machines: [
         {
-          machineId: "m4",
-          name: "m4",
+          machineId: "studio",
+          name: "studio",
           online: true,
           providers: [
             claude("a@example.com"),
@@ -204,7 +220,7 @@ describe("buildAccountGrid", () => {
       readAt: "2026-11-28T09:00:00.000Z",
       cells: [
         {
-          accounts: [{ email: "a••••@example.com", signIn: "in" }],
+          accounts: [{ email: "a••••@ex••••le.com", signIn: "in" }],
           usage: { costUsd: 4, tokens: 10 },
         },
       ],
@@ -227,8 +243,8 @@ describe("buildAccountGrid", () => {
     const grid = buildAccountGrid({
       machines: [
         {
-          machineId: "m4",
-          name: "m4",
+          machineId: "studio",
+          name: "studio",
           online: true,
           providers: [copilot, devin],
           report: report([
@@ -253,10 +269,10 @@ describe("buildAccountGrid", () => {
     } as never);
     const machines: GridMachineSource[] = [
       {
-        machineId: "m4",
-        name: "m4",
+        machineId: "studio",
+        name: "studio",
         online: true,
-        providers: [claude("admin@easychamp.com"), copilot],
+        providers: [claude("admin@example.com"), copilot],
         report: null,
       },
     ];

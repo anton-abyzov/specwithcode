@@ -129,6 +129,14 @@ const TypedCode = Schema.String.check(
 );
 
 export const ConnectDevicesApproveInput = exact(Schema.Struct({ code: TypedCode }), ["code"]);
+/**
+ * On the main machine: approve a code shown for this app on one of its fleet machines
+ * that has no desktop app, with the fleet key that machine gave this one (1724).
+ */
+export const ConnectDevicesApproveOnFleetMachineInput = exact(
+  Schema.Struct({ machineId: Schema.String.check(Schema.isMaxLength(200)), code: TypedCode }),
+  ["machineId", "code"],
+);
 export const ConnectDevicesApproveResult = Schema.Struct({
   /** `self`: a device typed its own code. `paused`: too many wrong codes from devices. */
   status: Schema.Literals(["approved", "not-found", "self", "paused"]),

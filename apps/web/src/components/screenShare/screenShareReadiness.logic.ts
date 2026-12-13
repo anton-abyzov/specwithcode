@@ -47,7 +47,7 @@ export interface MachineReadinessModel {
 }
 
 const UPDATE: ReadinessWords = {
-  text: "Update SpecWithCode on {machine} to see what screen sharing needs there.",
+  text: "Update Persi on {machine} to see what screen sharing needs there.",
 };
 
 export function machineReadinessModel(
@@ -84,8 +84,8 @@ export function machineReadinessModel(
   if (answer.app === "not_running")
     return {
       tone: "missing",
-      summary: { text: "SpecWithCode is not open on {machine}.", params: at },
-      steps: [{ text: "On {machine}: open SpecWithCode.", params: at }],
+      summary: { text: "Persi is not open on {machine}.", params: at },
+      steps: [{ text: "On {machine}: open Persi.", params: at }],
       askable: false,
     };
   if (answer.app === "connecting")
@@ -110,27 +110,27 @@ export function machineReadinessModel(
   const steps: Array<ReadinessWords> = [];
   if (!answer.enabled)
     steps.push({
-      text: "On {machine}: turn on Screen sharing in SpecWithCode > Settings > Machines.",
+      text: "On {machine}: turn on Screen sharing in Persi > Settings > Machines.",
       params: at,
     });
   if (!ready.screenRecording)
     steps.push({
-      text: "On {machine}: allow SpecWithCode in System Settings > Privacy & Security > Screen & System Audio Recording, then quit and reopen SpecWithCode.",
+      text: "On {machine}: allow Persi in System Settings > Privacy & Security > Screen & System Audio Recording, then quit and reopen Persi.",
       params: at,
     });
   if (ready.control === "accessibility") {
     steps.push({
-      text: "On {machine}: turn on SpecWithCode in System Settings > Privacy & Security > {permission}.",
+      text: "On {machine}: turn on Persi in System Settings > Privacy & Security > {permission}.",
       params: { machine, permission },
     });
     steps.push({
       text: ready.controlWasAllowed
-        ? "On {machine}: if it already reads as on, the switch is likely left from an earlier version. Turn it off and on again. If control is still refused, click Reset and ask again in Screen sharing settings, or remove SpecWithCode from that list and add it again."
-        : "On {machine}: if it already reads as on, turn it off and on again. If control is still refused, click Reset and ask again in Screen sharing settings, or remove SpecWithCode from that list and add it again.",
+        ? "On {machine}: if it already reads as on, the switch is likely left from an earlier version. Turn it off and on again. If control is still refused, click Reset and ask again in Screen sharing settings, or remove Persi from that list and add it again."
+        : "On {machine}: if it already reads as on, turn it off and on again. If control is still refused, click Reset and ask again in Screen sharing settings, or remove Persi from that list and add it again.",
       params: at,
     });
   } else if (ready.control !== null)
-    steps.push({ text: "On {machine}: update SpecWithCode.", params: at });
+    steps.push({ text: "On {machine}: update Persi.", params: at });
 
   const viewing = answer.enabled && ready.screenRecording;
   const control = ready.control === null;
@@ -177,12 +177,12 @@ export function askSetupWords(
     case "not_running":
       return {
         kind: "info",
-        title: { text: "SpecWithCode is not open on {machine}.", params: at },
+        title: { text: "Persi is not open on {machine}.", params: at },
       };
     case "old_app":
       return {
         kind: "info",
-        title: { text: "Update SpecWithCode on {machine} first.", params: at },
+        title: { text: "Update Persi on {machine} first.", params: at },
       };
     case "nothing_missing":
       return { kind: "info", title: { text: "{machine} is already set up.", params: at } };

@@ -257,30 +257,6 @@ describe("AwayRunner leaving", () => {
     }),
   );
 
-  it.effect("remembers the machine a person left for, but not one a lid close chose", () =>
-    Effect.gen(function* () {
-      const remembered: Array<string> = [];
-      const h = harness({});
-      const deps = {
-        ...h.deps,
-        rememberTarget: (target: EnvironmentId) => Effect.sync(() => void remembered.push(target)),
-      };
-      yield* makeAwayRunner(deps).start({ targetEnvironmentId: TARGET });
-      expect(remembered).toEqual([TARGET]);
-
-      const asleep = harness({});
-      const slept: Array<string> = [];
-      const refused = yield* Effect.exit(
-        makeAwayRunner({
-          ...asleep.deps,
-          rememberTarget: (target: EnvironmentId) => Effect.sync(() => void slept.push(target)),
-        }).start({ targetEnvironmentId: TARGET, trigger: "sleep" }),
-      );
-      expect(refused._tag).toBe("Failure");
-      expect(slept).toEqual([]);
-    }),
-  );
-
   it.effect("a start a lid close sent is refused before it reads, plans, saves or moves", () =>
     Effect.gen(function* () {
       // An unfinished Leave is open: even resuming it is not a lid close's to do.

@@ -48,7 +48,7 @@ const TOKEN_PATTERNS: ReadonlyArray<{ readonly kind: string; readonly pattern: R
     pattern: /\b(?:gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{80,})\b/u,
   },
   { kind: "GitLab token", pattern: /\bglpat-[A-Za-z0-9_-]{20}\b/u },
-  { kind: "Slack token", pattern: /\bxox[abposr]-[A-Za-z0-9-]{10,}\b/u },
+  { kind: "Slack token", pattern: /\bxox[abposre]-[A-Za-z0-9-]{10,}\b/u },
   { kind: "Stripe key", pattern: /\b[sr]k_live_[A-Za-z0-9]{20,}\b/u },
   { kind: "Google API key", pattern: /\bAIza[0-9A-Za-z_-]{35}\b/u },
   { kind: "Anthropic key", pattern: /\bsk-ant-[A-Za-z0-9_-]{32,}\b/u },

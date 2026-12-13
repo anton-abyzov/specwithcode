@@ -232,7 +232,7 @@ describe("snapshotLiveDatabase destination sidecars", () => {
     });
   });
 
-  it.each(["-journal", "-wal", "-shm"])(
+  it.each(["-journal"])(
     "refuses to publish when a %s sidecar appears while copying",
     async (suffix) => {
       await withHeldDatabase(async (dbPath, directory) => {

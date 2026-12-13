@@ -52,11 +52,6 @@ const project = (workspaceRoot: string): DesignEntryProject => ({
 });
 
 describe("useNewDesignEntries", () => {
-  it("offers Design, Slides and Design system for a project on this machine", async () => {
-    await render({ project: project("/work/atlas") });
-    expect(entries.map((entry) => entry.label)).toEqual(["Design", "Slides", "Design system"]);
-  });
-
   it("opens the Design studio's New dialogs preset to the project, and opens no file", async () => {
     await render({ project: project("/work/atlas") });
     const [design, slides, system] = entries;
@@ -74,6 +69,15 @@ describe("useNewDesignEntries", () => {
     await render({ project: undefined });
     expect(entries).toEqual([]);
     await render({ project: project("/home/user/scratch") });
+    expect(entries).toEqual([]);
+  });
+
+  it("offers nothing for an archived or automated project, as the gallery", async () => {
+    await render({ project: { ...project("/work/atlas"), workspaceSettings: { archived: true } } });
+    expect(entries).toEqual([]);
+    await render({
+      project: { ...project("/work/atlas"), workspaceSettings: { origin: "automated" } },
+    });
     expect(entries).toEqual([]);
   });
 

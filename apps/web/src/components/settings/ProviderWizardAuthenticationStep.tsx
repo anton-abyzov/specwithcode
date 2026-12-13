@@ -50,6 +50,7 @@ export function ProviderWizardAuthenticationStep({
         <SettingsGroup variant="plain">
           {provider && (canAuthenticate || signedIn) ? (
             <ProviderAuthenticationSection
+              key={`${environmentId}:${instanceId}`}
               environmentId={environmentId}
               environmentLabel={environmentLabel}
               instanceId={instanceId}

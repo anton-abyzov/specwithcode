@@ -62,7 +62,7 @@ internal suspend fun LiveEngine.loadFleetCache() {
     }
 }
 
-/** Saves the machine's Percy switch when it changes, for the next cold start. */
+/** Saves the machine's Persi switch when it changes, for the next cold start. */
 internal fun LiveEngine.rememberAide(entry: LiveEngine.MachineEntry) {
     val enabled = entry.settings?.aideEnabled ?: return
     if (entry.cachedAideEnabled == enabled) return

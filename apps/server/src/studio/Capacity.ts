@@ -12,6 +12,7 @@ import type {
   StudioCapacitySelectInput,
   StudioCapacitySnapshot,
 } from "@specweave-studio/contracts/studio";
+import { maskedAccountText } from "@specweave-studio/shared/accountIdentity";
 import { HostProcessEnvironment } from "@specweave-studio/shared/hostProcess";
 import { isLiveWindow, windowModelScope } from "@specweave-studio/shared/usageWindows";
 import * as Clock from "effect/Clock";
@@ -26,7 +27,11 @@ import * as Settings from "../serverSettings.ts";
 import * as Providers from "../provider/ProviderRegistry.ts";
 import { hasExplicitProviderApiEnvironment } from "../provider/ProviderInstanceEnvironment.ts";
 import { CLAUDE_STATUS_CHECK_FAILED } from "../provider/providerSnapshot.ts";
-import { nativeDenialResetPassed, scopedDenial } from "../provider/providerUsageLimits.ts";
+import {
+  nativeDenialResetPassed,
+  sameReset,
+  scopedDenial,
+} from "../provider/providerUsageLimits.ts";
 import * as NativeRoute from "./NativeRoute.ts";
 import * as SwitchClient from "./SwitchClient.ts";
 import * as SwitchSeen from "./SwitchSeen.ts";
@@ -134,7 +139,7 @@ function claudeDenialLimit(
             windowModelScope(window) !== null &&
             window.usedPercent >= 100 &&
             isLiveWindow(window, now) &&
-            Date.parse(window.resetsAt ?? "") === reportedAt,
+            sameReset(Date.parse(window.resetsAt ?? ""), reportedAt),
         )
       : [];
   const blocking = [...accountWide, ...(scoped ? [scoped] : []), ...rejectedScoped];
@@ -170,8 +175,14 @@ function claudeDenialLimit(
   };
 }
 
-function claudeDenialMessage(limit: ClaudeDenialLimit): string {
-  return `Claude's ${limit.name} is used up${limit.resetAt ? `; it resets at ${limit.resetAt}` : ""}.`;
+/**
+ * "Claude's weekly Fable limit is used up on an••••ov@gmail.com; it resets at ...": the
+ * account named masked (1713), so a thread notice, Persi and voice say which one it is
+ * and no log line carries the full address.
+ */
+function claudeDenialMessage(limit: ClaudeDenialLimit, email?: string | null): string {
+  const account = maskedAccountText(email);
+  return `Claude's ${limit.name} is used up${account ? ` on ${account}` : ""}${limit.resetAt ? `; it resets at ${limit.resetAt}` : ""}.`;
 }
 
 /**
@@ -683,7 +694,7 @@ const make = Effect.gen(function* () {
         if (entry.driver === "claudeAgent" && limits) {
           const limit = claudeDenialLimit(limits, now, model);
           return yield* deny(
-            claudeDenialMessage(limit),
+            claudeDenialMessage(limit, native?.auth.email),
             limit.resetAt ? { resetAt: limit.resetAt } : {},
           );
         }
