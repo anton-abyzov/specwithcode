@@ -27,6 +27,10 @@
 export const DEFAULT_HOLD_MS = 60 * 60 * 1000;
 /** The prefix of the server's automatic fallback continuation (providerOpenFailure.ts). */
 export const LIMIT_FALLBACK_PREFIX = "limit-fallback:";
+export function quietBeforeCap(since, now, cap) {
+  return since !== null && now < cap && now - since >= 15_000;
+}
+
 const ACTIVE = new Set(["queued", "preparing", "starting", "running", "waiting"]);
 const ENDED_CHILD = new Set(["completed", "failed", "cancelled", "interrupted", "rolled_back"]);
 
@@ -126,10 +130,30 @@ function endedVisibly(view, run) {
   return (view.turnItems ?? []).some((item) => item.runId === run.id && item.type === "error");
 }
 
-function checkRunsOnce(view, collected, violations, notes) {
+function checkRunsOnce(view, collected, violations, notes, settled) {
   const threadId = view.thread.id;
   const list = chains(view);
-  const busy = view.runs.some((run) => ACTIVE.has(run.status));
+  const busy = !settled || view.runs.some((run) => ACTIVE.has(run.status));
+  const ping = collected.expectations?.ping;
+  if (ping?.threadId === threadId && !busy) {
+    const chain = list.find((item) => item.messageId === ping.messageId);
+    const last = chain?.runs.at(-1);
+    if (
+      chain?.runs.length !== 3 ||
+      !chain.runs.every(
+        (run, i) =>
+          run.providerInstanceId === ["a", "b", "c"][i] &&
+          (i === 2 ? run.status === "completed" : limitFailureOf(view, run)),
+      )
+    ) {
+      violations.push({
+        rule: "ping-pong",
+        threadId,
+        runId: last?.id ?? null,
+        detail: `message ${ping.messageId} did not hit limits on a and b then complete on c`,
+      });
+    }
+  }
   const seen = new Map();
   list.forEach((chain, index) => {
     seen.set(chain.messageId, (seen.get(chain.messageId) ?? 0) + 1);
@@ -142,7 +166,7 @@ function checkRunsOnce(view, collected, violations, notes) {
         runId: last.id,
         detail: `message ${chain.messageId} completed ${completed} times`,
       });
-    if (completed > 0 || ACTIVE.has(last.status)) return;
+    if (!settled || completed > 0 || ACTIVE.has(last.status)) return;
     if (!endedVisibly(view, last))
       violations.push({
         rule: "runs-once",
@@ -222,17 +246,17 @@ const sessionsOf = (view) =>
     (view.providerThreads ?? []).map((thread) => thread.nativeThreadRef?.nativeId).filter(Boolean),
   );
 
-function checkResultDelivered(view, collected, violations) {
+function checkResultDelivered(view, collected, violations, settled) {
   const threadId = view.thread.id;
   const sessions = sessionsOf(view);
   const shown = collected.turns
-    .filter((turn) => sessions.has(turn.sessionId))
+    .filter((turn) => sessions.has(turn.sessionId) && turn.outcome === "answered")
     .map((turn) => turn.text);
   for (const child of view.subagents ?? []) {
     if (child.origin !== "app_owned" || !ENDED_CHILD.has(child.status)) continue;
     const worker = child.childThreadId ?? child.id;
     const state = child.completionDelivery?.state ?? "missing";
-    if (!["delivered", "acknowledged", "disposed"].includes(state)) {
+    if (settled && !["delivered", "acknowledged", "disposed"].includes(state)) {
       violations.push({
         rule: "result-delivered",
         threadId,
@@ -241,14 +265,18 @@ function checkResultDelivered(view, collected, violations) {
       });
       continue;
     }
-    // A disposed delivery is fine once the run that launched the worker stopped.
+    // The projection currently omits the reason. A stopped run alone proves no delivery.
     const launcher = view.runs.find((run) => run.id === child.runId);
-    if (state === "disposed" && launcher && ACTIVE.has(launcher.status))
+    if (
+      state === "disposed" &&
+      (!child.completionDelivery.reason?.trim() ||
+        !["cancelled", "interrupted", "failed"].includes(launcher?.status))
+    )
       violations.push({
         rule: "result-delivered",
         threadId,
         runId: null,
-        detail: `worker ${worker}'s delivery was disposed while the run that launched it still runs`,
+        detail: `worker ${worker} was disposed without proof of a stopped launcher and a reason`,
       });
     // The worker's own agent answered, and that answer is the stored result.
     const token = /^CHAOS-RESULT ([\w-]+)$/m.exec(child.prompt ?? "")?.[1];
@@ -265,7 +293,7 @@ function checkResultDelivered(view, collected, violations) {
       });
     // Witness: the launcher's agent was told this task ended (the wake names its task id).
     if (
-      state !== "disposed" &&
+      settled &&
       !shown.some((text) => text.includes(child.id) && /reached (?:a )?terminal states?/.test(text))
     )
       violations.push({
@@ -277,7 +305,7 @@ function checkResultDelivered(view, collected, violations) {
   }
   // Every launch the rig asked for made a worker, and no launch call failed.
   const wanted = collected.expectations?.workers?.[threadId];
-  const busy = view.runs.some((run) => ACTIVE.has(run.status));
+  const busy = !settled || view.runs.some((run) => ACTIVE.has(run.status));
   const launched = (view.subagents ?? []).filter(
     (child) => child.origin === "app_owned" && /^CHAOS-RESULT /m.test(child.prompt ?? ""),
   ).length;
@@ -437,16 +465,17 @@ function checkNoReturn(collected, holdMs, violations, notes) {
 }
 
 /** Checks one collection; returns the violations and a short summary. */
-export function check(collected, { holdMs = DEFAULT_HOLD_MS } = {}) {
+export function check(collected, { holdMs = DEFAULT_HOLD_MS, settled = true } = {}) {
   const violations = [];
   const notes = [];
   for (const view of collected.threads) {
-    checkRunsOnce(view, collected, violations, notes);
-    checkResultDelivered(view, collected, violations);
+    checkRunsOnce(view, collected, violations, notes, settled);
+    checkResultDelivered(view, collected, violations, settled);
   }
   checkNoReturn(collected, holdMs, violations, notes);
   const runs = collected.threads.flatMap((view) => view.runs);
   return {
+    verdict: violations.length > 0 ? "violated" : settled ? "pass" : "stalled",
     violations,
     notes,
     summary: {

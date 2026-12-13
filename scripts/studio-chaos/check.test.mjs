@@ -1,7 +1,7 @@
 // 1465 AC-07: the chaos checker on synthetic projections, one good and one bad case per rule.
 import * as NodeAssert from "node:assert/strict";
 import * as NodeTest from "node:test";
-import { check, LIMIT_FALLBACK_PREFIX } from "./check.mjs";
+import { check, quietBeforeCap, LIMIT_FALLBACK_PREFIX } from "./check.mjs";
 
 const T = "chaos-thread";
 const at = (seconds) => new Date(Date.UTC(2026, 10, 24, 12, 0, seconds)).toISOString();
@@ -264,11 +264,36 @@ NodeTest.test("a storm whose workers never launched is a violation", () => {
   NodeAssert.match(result.violations[1].detail, /delegate_task call failed/);
 });
 
-NodeTest.test("a disposal after its launching run stopped passes despite a later turn", () => {
+NodeTest.test("a stopped launcher alone cannot justify a disposal", () => {
   const runs = [run(1, "a", "interrupted", "m1"), run(2, "a", "running", "m2")];
   const child = worker({ runId: runId(1), completionDelivery: { state: "disposed" } });
   const result = check(collect([view({ runs, subagents: [child] })]));
-  NodeAssert.deepEqual(result.violations, []);
+  NodeAssert.ok(rules(result).includes("result-delivered"));
+  child.completionDelivery.reason = "launcher interrupted";
+  NodeAssert.ok(
+    rules(check(collect([view({ runs, subagents: [child] })]))).includes("result-delivered"),
+  );
+});
+
+NodeTest.test("a full quiet window must finish strictly before the cap", () => {
+  NodeAssert.equal(quietBeforeCap(null, 16000, 20000), false);
+  NodeAssert.equal(quietBeforeCap(1000, 15999, 20000), false);
+  NodeAssert.equal(quietBeforeCap(1000, 16000, 16000), false);
+  NodeAssert.equal(quietBeforeCap(1000, 16000, 16001), true);
+});
+
+NodeTest.test("ping-pong requires the dispatched chain to reach c after two limits", () => {
+  const runs = [run(1, "a", "failed", "m1"), run(2, "b", "failed", fallbackOf(1))];
+  const verify = () =>
+    check({
+      ...collect([view({ runs, turnItems: [limitItem(1), limitItem(2)] })]),
+      expectations: { ping: { threadId: T, messageId: "m1" } },
+    });
+  NodeAssert.ok(rules(verify()).includes("ping-pong"));
+  runs.push(run(3, "c", "completed", "unrelated"));
+  NodeAssert.ok(rules(verify()).includes("ping-pong"));
+  runs[2].userMessageId = fallbackOf(2);
+  NodeAssert.deepEqual(verify().violations, []);
 });
 
 NodeTest.test(
@@ -467,3 +492,41 @@ NodeTest.test("a same-millisecond chain that returns to its held source is still
 });
 
 // Review round 8.
+
+NodeTest.test("a confirmed return outranks timeout while an incomplete handoff only stalls", () => {
+  const runs = [run(1, "a", "failed", "m1"), run(2, "b", "failed", fallbackOf(1))];
+  const read = () =>
+    check(
+      {
+        ...collect([view({ runs, turnItems: [limitItem(1), limitItem(2)] })]),
+        expectations: { ping: { threadId: T, messageId: "m1" } },
+      },
+      { settled: false },
+    );
+  NodeAssert.equal(read().verdict, "stalled");
+  runs.push(run(3, "a", "running", fallbackOf(2)));
+  NodeAssert.equal(read().verdict, "violated");
+  NodeAssert.deepEqual(rules(read()), ["no-return-before-reset"]);
+});
+
+NodeTest.test(
+  "disposal needs an interrupted, cancelled or failed launcher even with a wake",
+  () => {
+    const child = worker({
+      runId: runId(1),
+      completionDelivery: { state: "disposed", reason: "stopped" },
+    });
+    const runs = [run(1, "a", "completed", "m1"), run(2, "a", "completed", "wake")];
+    const read = () =>
+      check(
+        collect([view({ runs, subagents: [child] })], {
+          turns: wake(runs).filter((t) => t.text || t.sessionId !== session("a", 2)),
+        }),
+      );
+    NodeAssert.match(read().violations[0].detail, /without proof of a stopped launcher/);
+    runs[0].status = "interrupted";
+    NodeAssert.deepEqual(read().violations, []);
+    child.completionDelivery.reason = "";
+    NodeAssert.match(read().violations[0].detail, /without proof of a stopped launcher/);
+  },
+);

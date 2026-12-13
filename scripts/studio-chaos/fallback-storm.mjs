@@ -18,7 +18,7 @@ import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
-import { check } from "./check.mjs";
+import { check, quietBeforeCap } from "./check.mjs";
 import * as S from "./lib/scratch-server.mjs";
 
 const { values: args } = NodeUtil.parseArgs({
@@ -40,6 +40,10 @@ if (!SCENARIOS.includes(args.scenario)) {
 const seed = args.seed === undefined ? NodeCrypto.randomInt(1, 2 ** 31) : Number(args.seed);
 const rand = S.prng(seed);
 const capMs = Number(args["cap-ms"] ?? (args.scenario === "storm" ? 420_000 : 150_000));
+if (!Number.isFinite(capMs) || capMs <= 0) {
+  console.error("Expected a positive finite cap");
+  process.exit(2);
+}
 const out = NodePath.resolve(
   args.out ?? NodePath.join(NodeOS.tmpdir(), `chaos-${args.scenario}-${seed}-${Date.now()}`),
 );
@@ -187,6 +191,7 @@ try {
     setControl(0, "a", { limited: true });
     setControl(0, "b", { limited: true });
     await send("CHAOS-REPLY ping-pong m1", "start_immediately");
+    expectations.ping = dispatched[0];
   } else {
     const workers = Number(args.workers);
     expectations.workers[threadId] = workers;
@@ -236,20 +241,23 @@ try {
     receipt.plannedEvents = events;
     for (const event of events) {
       const wait = event.atMs - elapsed();
-      if (wait > 0) await S.sleep(wait);
+      if (wait > 0) await S.sleep(Math.min(wait, Math.max(0, capMs - elapsed())));
+      if (elapsed() >= capMs) break;
       if (event.kind === "send") await send(event.text, "queue_after_active");
       else setControl(elapsed(), event.instance, event.behaviour);
     }
   }
 
-  // Run until the thread and its workers are quiet, the checker sees a violation, or the cap.
+  // Run until the thread and its workers are quiet or the cap expires. Limit handoffs can arrive between idle samples.
   let snapshot = null;
   let quietSince = null;
+  let settled = false;
   let lastRuns = -1;
   while (elapsed() < capMs) {
-    await S.sleep(2_000);
+    await S.sleep(Math.min(2_000, capMs - elapsed()));
     snapshot = await collect(server, threadId);
-    const result = check(snapshot);
+    if (args.scenario === "ping-pong" && check(snapshot, { settled: false }).violations.length)
+      break;
     const busy = snapshot.threads.some((view) =>
       view.runs.some((run) =>
         ["queued", "preparing", "starting", "running", "waiting"].includes(run.status),
@@ -259,19 +267,20 @@ try {
     if (busy || runs !== lastRuns) quietSince = null;
     else quietSince ??= elapsed();
     lastRuns = runs;
-    if (result.violations.length > 0 && args.scenario === "ping-pong") break;
-    if (quietSince !== null && elapsed() - quietSince >= 15_000) break;
+    if (quietBeforeCap(quietSince, elapsed(), capMs)) {
+      settled = true;
+      break;
+    }
   }
   snapshot ??= await collect(server, threadId);
-  const result = check(snapshot);
+  const result = check(snapshot, { settled });
   receipt.violations = result.violations;
   receipt.notes = result.notes;
   receipt.summary = result.summary;
   receipt.turns = Object.fromEntries(
     instances.map((name) => [name, snapshot.turns.filter((turn) => turn.instance === name).length]),
   );
-  receipt.verdict =
-    result.violations.length > 0 ? "violated" : quietSince === null ? "stalled" : "pass";
+  receipt.verdict = result.verdict;
   NodeFS.writeFileSync(NodePath.join(out, "snapshot.json"), JSON.stringify(snapshot, null, 2));
 } catch (error) {
   receipt.error = String(error?.stack ?? error);
