@@ -20,6 +20,9 @@ public enum WatchLiveCopy {
       // session another start replaced; this does not claim which.
       return "Persi’s Mac closed the conversation. That is usually its 2 minute quiet pause. Start again to continue."
     case .phoneUnreachable, .unreachable:
+      if case .link("WCErrorDomain", 7007) = stall {
+        return "The Watch lost its iPhone connection (7007). Raise your wrist, open Persi on your iPhone and start again."
+      }
       if wentDark { return "The conversation stopped while the Watch screen was off\(code(stall)). Start again to continue." }
       if stall != nil { return message(.phoneUnreachable, stall: stall) }
       return problem == .unreachable

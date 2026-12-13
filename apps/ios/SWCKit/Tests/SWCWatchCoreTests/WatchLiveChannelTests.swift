@@ -279,3 +279,74 @@ extension WatchLiveChannelTests {
     #expect(await phone.ends == 1)
   }
 }
+
+private actor TracePhone {
+  let gaps: [Int]
+  var resumes = 0
+  var until: ContinuousClock.Instant?
+  var received: [LiveUplink] = []
+  init(_ gaps: [Int]) { self.gaps = gaps }
+  func exchange(_ packet: WatchLivePacket) throws -> WatchLiveAnswer {
+    guard case let .exchange(_, frames) = packet else { return .started(.init(sessionId: "trace", secondsLeft: 60)) }
+    received += frames
+    guard resumes < gaps.count else { return .messages([]) }
+    if until == nil { until = .now + .milliseconds(gaps[resumes]) }
+    guard let deadline = until, ContinuousClock.now >= deadline else {
+      throw WatchLiveStall.link(domain: "WCErrorDomain", code: 7007)
+    }
+    until = nil
+    resumes += 1
+    return .messages([.audio(pcm: Data([UInt8(resumes), 0]))])
+  }
+}
+
+extension WatchLiveChannelTests {
+  @Test func measuredOutagesResumeWithoutRepeatingSpeech() async throws {
+    // Real phone reachability intervals from the two December 12 traces.
+    let gaps = [3942, 926, 1139, 3434]
+    let phone = TracePhone(gaps)
+    let channel = WatchLiveChannel { try await phone.exchange($0) }
+    defer { channel.cancel() }
+    var heard: [LiveDownlink] = []
+    var recoveries = 0
+    channel.onRecoveryChange = { if !$0 { recoveries += 1 } }
+    _ = try await channel.open(.init(turnId: "trace", surface: .watch)) { heard.append($0) }
+    let input = LiveUplink.audio(seq: 0, pcm: Data([7, 0]))
+    channel.send(input)
+    let deadline = ContinuousClock.now + .seconds(16)
+    while recoveries < gaps.count, ContinuousClock.now < deadline {
+      try await Task.sleep(for: .milliseconds(40))
+    }
+    #expect(heard == (1...4).map { .audio(pcm: Data([UInt8($0), 0])) })
+    #expect(await phone.received == [input])
+    #expect(recoveries == 4)
+  }
+}
+
+private actor InterruptedPhone {
+  var polls: [[LiveUplink]] = []
+  func exchange(_ packet: WatchLivePacket) async throws -> WatchLiveAnswer {
+    guard case let .exchange(_, frames) = packet else { return .started(.init(sessionId: "interrupt", secondsLeft: 60)) }
+    polls.append(frames)
+    if polls.count == 1 { throw WatchLiveStall.link(domain: "WCErrorDomain", code: 7007) }
+    if polls.count == 2 { return .messages([.audio(pcm: Data([1, 0]))]) }
+    return .messages([.ended(reason: nil)])
+  }
+}
+
+extension WatchLiveChannelTests {
+  @Test func losingAnInterruptRetriesOnlyTheControlAndDiscardsStaleSound() async throws {
+    let phone = InterruptedPhone()
+    let channel = WatchLiveChannel(exchange: phone.exchange)
+    var heard: [LiveDownlink] = []
+    _ = try await channel.open(.init(turnId: "interrupt", surface: .watch)) { heard.append($0) }
+    let frame = LiveUplink.audio(seq: 1, pcm: Data([1, 0]))
+    channel.send(.interrupt)
+    channel.send(frame)
+    let deadline = ContinuousClock.now + .seconds(3)
+    while heard.isEmpty, ContinuousClock.now < deadline { await Task.yield() }
+    #expect(await phone.polls == [[.interrupt, frame], [.interrupt], []])
+    #expect(heard == [.ended(reason: nil)])
+    channel.cancel()
+  }
+}

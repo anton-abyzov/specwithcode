@@ -36,6 +36,7 @@ struct WatchLiveView: View {
     // `.inactive` is a permission sheet, a notification or a glance away,
     // and ends nothing.
     .onChange(of: phase) { _, value in
+      run.trace?.add(.scene, value == .active ? 1 : value == .background ? 0 : 2)
       if value == .background { run.wentToBackground() } else if value == .active { run.cameBack() }
     }
     // The system posts this on its own thread; the closure runs on the main actor.
@@ -54,6 +55,7 @@ private final class WatchLiveRun {
   var status = "Talk through OpenAI using your Mac’s voice budget."
   var busy = false
   var listening = false
+  var trace: WatchTraceRecorder?
   private var attempt = UUID()
   private var turn: LiveTurn?
   private var channel: WatchLiveChannel?
@@ -65,12 +67,14 @@ private final class WatchLiveRun {
     guard !busy else { return }
     let id = UUID()
     attempt = id
+    let trace = WatchTraceRecorder(check: false)
+    self.trace = trace
     busy = true
     wentDark = false
     began = .now
     status = "Connecting…"
     Self.log.info("live start")
-    Task {
+    Task { [self] in
       let allowed = await AVAudioApplication.requestRecordPermission()
       guard attempt == id else { return }
       guard allowed else { return finish(.unsupported, "Allow microphone access for Persi on your Watch.") }
@@ -83,13 +87,19 @@ private final class WatchLiveRun {
           guard let self, self.attempt == id else { return }
           self.finish(.audioInterrupted, "\(what) Start again to continue.")
         }
-        let channel = WatchLiveChannel(exchange: WatchLiveConnection.exchange)
+        let connection = WatchLiveConnection()
+        let channel = WatchLiveChannel { try await connection.exchange($0) }
+        WatchLiveConnection.active = channel
+        channel.record = trace.add
         channel.onRecoveryChange = { [weak self] recovering in
           guard let self, self.attempt == id, self.busy else { return }
           self.status = recovering ? "Reconnecting. Please wait to speak." : "Listening again. Repeat anything missed."
           Self.log.notice("live reconnecting: \(recovering, privacy: .public) after \(self.seconds, privacy: .public) s")
         }
-        let turn = LiveTurn(transport: RelayLiveTransport(channel: channel), microphone: audio, playback: audio)
+        let playback = WatchBufferedPlayback(audio)
+        playback.record = trace.add
+        let turn = LiveTurn(transport: RelayLiveTransport(channel: channel), microphone: audio, playback: playback)
+        turn.onInterrupt = { local in trace.add(local ? .localInterrupt : .serviceInterrupt, 1) }
         self.turn = turn
         self.channel = channel
         turn.onEnd = { [weak self] problem in
@@ -98,6 +108,11 @@ private final class WatchLiveRun {
         }
         _ = try await turn.start(.init(turnId: id.uuidString, locale: Locale.current.identifier, surface: .watch))
         guard attempt == id else { turn.stop(); return }
+        // A speaker without echo cancellation can interrupt its own answer.
+        // Keep service speech detection and explicit Stop available.
+        turn.allowLevelInterrupt = audio.echoCancelled
+        trace.add(.processing, audio.echoCancelled ? 1 : 0)
+        trace.add(.route, session.currentRoute.outputs.first?.portType == .builtInSpeaker ? 1 : 0)
         listening = true
         status = "Listening. Speak anytime, even while Persi answers."
         Self.log.info("live listening after \(self.seconds, privacy: .public) s")
@@ -151,7 +166,10 @@ private final class WatchLiveRun {
     turn?.onEnd = nil
     if turn?.isRunning == true { turn?.stop() } else { channel?.cancel() }
     turn = nil
+    if WatchLiveConnection.active === channel { WatchLiveConnection.active = nil }
     channel = nil
+    trace?.finish()
+    trace = nil
     try? AVAudioSession.sharedInstance().setActive(false)
     listening = false
     busy = false

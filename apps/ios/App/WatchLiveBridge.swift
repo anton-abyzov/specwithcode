@@ -12,6 +12,7 @@ import SWCWatchCore
 /// while UIKit permits the relay to finish outstanding work.
 @MainActor
 final class WatchLiveBridge {
+  var onIdle: (() -> Void)?
   private let relay: WatchLiveRelay
   private static let engineHold = "watch-live"
 
@@ -29,13 +30,16 @@ final class WatchLiveBridge {
       pickMachine: { await talk.pickVoiceMachine(model, ifOlderThan: 300) },
       machine: { VoiceTalk.voiceMachine(model, locked: $0) }
     ), selectedVoice: { talk.settings.liveVoiceId })
-    relay.onActivity = { [weak self] _ in self?.holdEngine() }
+    relay.onActivity = { [weak self] active in
+      self?.holdEngine()
+      if !active { self?.onIdle?() }
+    }
   }
 
   var isActive: Bool { relay.isActive }
 
-  func handle(_ packet: WatchLivePacket, canRun: Bool) async -> WatchLiveAnswer {
-    let answer = await relay.handle(packet, canRun: canRun)
+  func handle(_ packet: WatchLivePacket, canRun: Bool, number: Int?) async -> WatchLiveAnswer {
+    let answer = await relay.handle(packet, canRun: canRun, number: number)
     holdEngine()
     return answer
   }

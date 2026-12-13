@@ -108,7 +108,7 @@ final class WatchStore {
   }
 
   func refresh() async {
-    guard link.isReachable else { return }
+    guard WatchLiveConnection.active == nil, link.isReachable else { return }
     let revision = connectionRevision
     let reply = await link.send(.snapshot)
     guard revision == connectionRevision, link.isReachable else { return }
@@ -130,7 +130,15 @@ final class WatchStore {
     connectionRevision += 1
     isReachable = reachable
     phoneAnswered = false
+    WatchLiveConnection.active?.reachabilityChanged(reachable)
     guard reachable else { return }
+    if WatchLiveConnection.active != nil {
+      WatchLiveConnection.afterCall = { [weak self] in
+        guard let self, self.link.isReachable else { return }
+        self.reachabilityChanged(true)
+      }
+      return
+    }
     Task {
       await refresh()
       await sendPending()
