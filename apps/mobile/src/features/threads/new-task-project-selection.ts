@@ -7,6 +7,7 @@ import type { EnvironmentProject } from "@specweave-studio/client-runtime/state/
 import { repositoryGroupingKeyOf, type EnvironmentId } from "@specweave-studio/contracts";
 
 import { scopedProjectKey } from "../../lib/scopedEntities";
+import type { ComposerDraftProject } from "../../state/use-composer-drafts";
 import type { HomeProjectScope } from "../home/homeThreadList";
 
 /** An explicit machine remains draft context even after its last project disappears. */
@@ -50,6 +51,27 @@ export function newTaskProjectUnavailableReason(
   return reason === "archived"
     ? "This project is archived. Choose an active project to start this task."
     : "This project is automated. Choose an active project to start this task.";
+}
+
+/** A cold draft has only its stamp. Never invent a checkout while the shell is absent. */
+export function restoreDraftProjectContext(
+  stamp: ComposerDraftProject,
+  retained: EnvironmentProject | null,
+): EnvironmentProject {
+  const key = scopedProjectKey(stamp.environmentId, stamp.projectId);
+  return (
+    retainNewTaskProjectContext(key, undefined, retained) ?? {
+      environmentId: stamp.environmentId,
+      id: stamp.projectId,
+      title: stamp.projectId,
+      workspaceRoot: null,
+      repositoryIdentity: null,
+      defaultModelSelection: null,
+      scripts: [],
+      createdAt: stamp.createdAt,
+      updatedAt: stamp.createdAt,
+    }
+  );
 }
 
 /** Last live metadata is display context only; its identity must match the explicit key. */
