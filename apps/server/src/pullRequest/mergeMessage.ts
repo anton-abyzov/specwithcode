@@ -12,9 +12,9 @@ const GENERATED_BY_AGENT =
   /^(?:🤖\s*)?generated (?:with|by)\s+(?:claude(?: code)?|codex|cursor|github copilot|copilot|opencode|grok|antigravity)[.!]?$/i;
 
 // Link text excludes `[`, so a run of unmatched brackets cannot make each start rescan the rest,
-// and the path stops at brackets and parentheses, so an unclosed link cannot run into the next.
+// and the path stops at parentheses, so an unclosed link cannot run into the next.
 const AGENT_LINK =
-  /\[([^[\]\r\n]+)\]\(https:\/\/(?:claude\.ai|claude\.com|www\.anthropic\.com|chatgpt\.com|openai\.com|cursor\.com|github\.com|opencode\.ai|x\.ai|antigravity\.google)(?:\/[^\s()[\]]*)?\)/gi;
+  /\[([^[\]\r\n]+)\]\(https:\/\/(?:claude\.ai|claude\.com|www\.anthropic\.com|chatgpt\.com|openai\.com|cursor\.com|github\.com|opencode\.ai|x\.ai|antigravity\.google)(?:\/[^\s()]*)?\)/gi;
 
 // A `Claude-Session:` style trailer, or a bare link to an agent's session or task.
 const AGENT_SESSION =

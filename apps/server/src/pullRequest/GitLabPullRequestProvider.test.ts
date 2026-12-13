@@ -169,3 +169,25 @@ describe("rewriting what has already been said", () => {
     }),
   );
 });
+
+it.effect("refuses a pinned action the host command cannot guarantee", () =>
+  Effect.gen(function* () {
+    const provider = yield* make.pipe(
+      Effect.provide(Layer.mock(GitLabPullRequestCli.GitLabPullRequestCli)({})),
+    );
+    for (const action of ["merge", "enable-auto-merge"] as const) {
+      const error = yield* provider
+        .runAction({
+          cwd: "/w",
+          repository: "owner/repo",
+          host: "example.com",
+          number: 7,
+          action,
+          expectedHeadSha: "abc123",
+          mergeMethod: "rebase",
+        })
+        .pipe(Effect.flip);
+      expect(error.operation).toBe("runAction");
+    }
+  }),
+);

@@ -1067,6 +1067,18 @@ describe("AssetAccess", () => {
         }).pipe(Effect.flip);
         expect(refused).toBeInstanceOf(AssetPreviewTypeValidationError);
 
+        yield* fs.writeFileString(path.join(root, "cover.jpeg"), "jpeg");
+        yield* fs.symlink(path.join(root, "cover.jpeg"), path.join(root, "cover.jpg"));
+        const cover = yield* issueAssetUrl({
+          resource: { _tag: "workspace-file", threadId, path: "cover.jpg" },
+          workspaceRoot: root,
+        });
+        const coverToken = cover.relativeUrl.slice(ASSET_ROUTE_PREFIX.length + 1).split("/")[0]!;
+        expect(yield* resolveAsset(coverToken, "cover.jpg")).toMatchObject({
+          kind: "file",
+          path: yield* fs.realPath(path.join(root, "cover.jpeg")),
+        });
+
         // A link to a picture still works, and stops working if it is repointed afterwards.
         const linkPath = path.join(root, "shot.png");
         yield* fs.symlink(path.join(root, "real.png"), linkPath);

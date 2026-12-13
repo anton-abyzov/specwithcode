@@ -101,6 +101,9 @@ describe("removeAgentCredits", () => {
       false,
     );
     expect(isAgentCreditLine("Session: https://claude.ai/code/session_abc")).toBe(false);
+    expect(isAgentCreditLine("Generated with [Claude Code](https://claude.ai/code/[abc])")).toBe(
+      true,
+    );
     expect(isAgentCreditLine("Generated with [Claude Code](https://example.com)")).toBe(false);
   });
 });

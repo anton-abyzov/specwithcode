@@ -406,3 +406,24 @@ describe("what one diff slice spends", () => {
     }),
   );
 });
+
+it.effect("refuses a pinned action the host command cannot guarantee", () =>
+  Effect.gen(function* () {
+    const provider = yield* make.pipe(
+      Effect.provide(Layer.mock(AzureDevOpsPullRequestCli.AzureDevOpsPullRequestCli)({})),
+    );
+    for (const action of ["merge", "enable-auto-merge"] as const) {
+      const error = yield* provider
+        .runAction({
+          cwd: "/w",
+          repository: "owner/repo",
+          host: "example.com",
+          number: 7,
+          action,
+          expectedHeadSha: "abc123",
+        })
+        .pipe(Effect.flip);
+      expect(error.operation).toBe("runAction");
+    }
+  }),
+);
