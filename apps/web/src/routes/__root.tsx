@@ -19,6 +19,7 @@ import {
   useCallback,
   useEffect,
   useEffectEvent,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -531,7 +532,21 @@ function ContrastAppearanceSync() {
 }
 
 function GlassAppearanceSync() {
+  const ambientGlow = useClientSettings((settings) => settings.ambientGlow);
   const glassOpacity = useClientSettings((settings) => settings.glassOpacity);
+
+  const contrast = useClientSettings((settings) => settings.appearanceContrast);
+  useLayoutEffect(() => {
+    const root = document.documentElement;
+    if (!ambientGlow || ambientGlow === "off" || glassOpacity === 100 || contrast > 100) {
+      delete root.dataset.ambientGlow;
+    } else {
+      root.dataset.ambientGlow = ambientGlow;
+    }
+    return () => {
+      delete root.dataset.ambientGlow;
+    };
+  }, [ambientGlow, glassOpacity, contrast]);
 
   useEffect(() => {
     const style = document.documentElement.style;
