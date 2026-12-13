@@ -31,6 +31,8 @@ import {
   withTrackEffort,
   withMatchingTrackRowUltracode,
   withTrackEntryUltracode,
+  trackLaunchBaseline,
+  movedTrackUltracode,
   withTrackUltracode,
 } from "./modelTracks.ts";
 import { addTrackEntry } from "./modelTrackRules.ts";
@@ -959,6 +961,7 @@ describe("track Ultracode", () => {
     // The launch said off, or on: its own value stays.
     const off = { ...opus, options: [{ id: "ultracode", value: false }] };
     expect(withTrackEntryUltracode(off, entry, sources)).toBe(off);
+    expect(withTrackEntryUltracode(opus, off, sources)).toEqual(off);
     // A model without the switch never gets it.
     const viaCopilot = sel("copilot", "claude-opus-5.5");
     expect(withTrackEntryUltracode(viaCopilot, entry, sources)).toBe(viaCopilot);
@@ -991,6 +994,15 @@ describe("track Ultracode", () => {
       sources,
     );
     expect(trackEntryUltracode(withMatchingTrackRowUltracode(opus, complex, sources))).toBe(true);
+  });
+
+  it("separates a fallback row's switch from a caller choice before rerouting", () => {
+    const seed = { ...opus, options: [medium, on] };
+    expect(trackLaunchBaseline(seed, true)).toEqual({ ...opus, options: [medium] });
+    expect(trackLaunchBaseline(seed, false)).toBe(seed);
+    const off = { ...opus, options: [{ id: "ultracode", value: false }] };
+    expect(movedTrackUltracode(off, off, [])).toEqual(opus);
+    expect(movedTrackUltracode(off, off, sources)).toEqual(off);
   });
 
   it("is dropped from a launch the rows do not apply to, keeping an explicit off", () => {

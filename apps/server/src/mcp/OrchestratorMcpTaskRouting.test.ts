@@ -450,6 +450,33 @@ describe("OrchestratorMcpService task routing", () => {
         }),
       );
 
+    it.effect(
+      "keeps the caller's top-level Ultracode effort when routing stays on an off row",
+      () =>
+        run(
+          {
+            ...tracks,
+            providers: withSwitch.filter((p) => p.instanceId === claude),
+            modelLanes: { routine: [opus], complex: [] },
+          },
+          (service, dispatched) =>
+            Effect.gen(function* () {
+              launchedOrThrow(
+                yield* service.delegateTask(scope, {
+                  task: "Fix a typo",
+                  taskLane: "routine",
+                  target: { effort: "Ultracode" },
+                  mode: "async",
+                  clientRequestId: "legacy-ultracode-effort",
+                }),
+              );
+              const request = yield* delegated(dispatched);
+              assert.isFalse(request.routing?.moved);
+              assert.deepInclude(request.modelSelection?.options ?? [], on);
+            }),
+        ),
+    );
+
     it.effect("takes the Ultracode of the row it matches", () =>
       Effect.gen(function* () {
         const options = yield* named({ effort: "high" }, "named-row-on");

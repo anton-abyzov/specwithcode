@@ -261,6 +261,8 @@ export interface WorkerRoutingOptions {
 }
 
 interface ResolvedTarget {
+  /** The caller's top-level effort resolved to the separate Ultracode switch. */
+  readonly ultracodeFromEffort?: boolean;
   readonly modelSelection: ModelSelection;
   /** The model an inheriting worker stands in for, because its parent stands in for it. */
   readonly launchFallbackFrom?: ModelSelection | null;
@@ -1309,7 +1311,7 @@ import {
   withoutUnlistedCodexStandard,
   withTrackEntryCodexSpeed,
 } from "@specweave-studio/shared/codexSpeed";
-import { withTrackEntryUltracode } from "@specweave-studio/shared/modelTracks";
+import { trackLaunchBaseline, withTrackEntryUltracode } from "@specweave-studio/shared/modelTracks";
 import { workerFollowUpText } from "../project/workerFollowUp.ts";
 import {
   launchIncrementFields,
@@ -1518,14 +1520,34 @@ const make = Effect.gen(function* () {
     });
 
   /** The project's tier models, for a worker whose caller names a provider but no model. */
-  const projectModelTiers = (project: Effect.Success<ReturnType<typeof requireProject>>) =>
+  const projectLaunchOptions = (
+    project: Effect.Success<ReturnType<typeof requireProject>>,
+    requested: OrchestratorMcpTarget | undefined,
+    providers: ReadonlyArray<ServerProvider>,
+    routing: WorkerRoutingOptions | undefined,
+  ) =>
     Option.isNone(serverSettings)
-      ? Effect.succeed(undefined)
+      ? Effect.succeed({})
       : serverSettings.value.getSettings.pipe(
-          Effect.map(
-            (settings) => resolveProjectSettings(settings, project.id, project).settings.modelTiers,
+          Effect.flatMap((settings) =>
+            DateTime.now.pipe(
+              Effect.map((now) => ({
+                modelTiers: resolveProjectSettings(settings, project.id, project).settings
+                  .modelTiers,
+                fitTrackSwitch:
+                  routing?.autoRouting !== false &&
+                  !targetPinsModel(requested) &&
+                  projectUsesTracks(settings, project) &&
+                  quotaBoostWorkerModel(
+                    settings,
+                    project,
+                    providers,
+                    DateTime.toEpochMillis(now),
+                  ) === null,
+              })),
+            ),
           ),
-          Effect.orElseSucceed(() => undefined),
+          Effect.orElseSucceed(() => ({})),
         );
 
   /**
@@ -2138,6 +2160,8 @@ const make = Effect.gen(function* () {
       Partial<Pick<OrchestrationV2ThreadProjection, "messages" | "runs">>;
     readonly target: OrchestratorMcpTarget | undefined;
     readonly providers: ReadonlyArray<ServerProvider>;
+    /** An unnamed launch may resolve against a different model after routing. */
+    readonly fitTrackSwitch?: boolean;
     /** Picks the tier when a provider is named without a model: complex means frontier. */
     readonly taskLane?: ModelLane | undefined;
     readonly modelTiers?: ProviderModelTiers | undefined;
@@ -2251,10 +2275,23 @@ const make = Effect.gen(function* () {
           : (upgradeLegacyUltracodeEffort(descriptors, input.target.options) ?? undefined);
       // Standard runs on every Codex model; where the catalog offers no speed
       // choice an explicit Standard is simply dropped, never refused (1570).
-      const requestedOptions =
+      const speedOptions =
         provider.driver === "codex"
           ? withoutUnlistedCodexStandard(upgradedOptions, descriptors)
           : upgradedOptions;
+      // The original request goes to routedTarget again. An intermediate model
+      // without the switch must not reject it before the track can choose.
+      const switches = speedOptions?.filter((item) => item.id === "ultracode");
+      const fitSwitch =
+        input.fitTrackSwitch &&
+        switches?.length === 1 &&
+        typeof switches[0]?.value === "boolean" &&
+        !descriptors?.some((item) => item.id === "ultracode" && item.type === "boolean");
+      const requestedOptions = fitSwitch
+        ? speedOptions?.length === 1
+          ? undefined
+          : speedOptions?.filter((item) => item.id !== "ultracode")
+        : speedOptions;
       const unsupportedSpeed =
         provider.driver === "codex"
           ? requestedCodexSpeedUnavailable(requestedOptions, descriptors)
@@ -2276,6 +2313,7 @@ const make = Effect.gen(function* () {
       const sameModelAsParent =
         instanceId === inheritedSelection.instanceId && model === inheritedSelection.model;
       let options = requestedOptions;
+      let ultracodeFromEffort = false;
       const requestedEffort = input.target?.effort;
       if (requestedEffort !== undefined) {
         const resolved = resolveEffort(requestedEffort, descriptors);
@@ -2285,6 +2323,7 @@ const make = Effect.gen(function* () {
             `Model ${model} on provider ${instanceId} cannot run at effort "${requestedEffort}": ${resolved.message}`,
           );
         }
+        ultracodeFromEffort = resolved.ultracode === true;
         // The effort the caller names wins over an inherited or default value.
         options = withEffortSelection(
           requestedOptions ?? (sameModelAsParent ? inheritedSelection.options : undefined),
@@ -2310,6 +2349,7 @@ const make = Effect.gen(function* () {
           : { instanceId, model, ...(options === undefined ? {} : { options }) };
       return {
         modelSelection: fitCodexSpeed(selection, input.providers),
+        ...(ultracodeFromEffort ? { ultracodeFromEffort } : {}),
         ...(parentStandsInFor === null ? {} : { launchFallbackFrom: parentStandsInFor }),
       };
     });
@@ -2481,6 +2521,7 @@ const make = Effect.gen(function* () {
     readonly task: TaskClassificationInput;
     readonly providers: ReadonlyArray<ServerProvider>;
     readonly baseline: ResolvedTarget;
+    readonly appPicked: boolean;
     /** Review work (`role` or `taskClass`): a named reviewer never takes a row's Ultracode. */
     readonly review?: boolean;
     readonly options: WorkerRoutingOptions | undefined;
@@ -2528,7 +2569,17 @@ const make = Effect.gen(function* () {
           : unrouted;
       const decision = yield* routeWorkerTask({
         project: input.project,
-        baseline: input.baseline.modelSelection,
+        baseline: trackLaunchBaseline(
+          input.baseline.modelSelection,
+          tracks &&
+            input.appPicked &&
+            !input.baseline.ultracodeFromEffort &&
+            !input.requested?.options?.some(
+              (option) =>
+                option.id === "ultracode" ||
+                (option.id === "effort" && option.value === "ultracode"),
+            ),
+        ),
         providers: input.providers,
         task: { ...input.task, hint: input.taskClass },
         laneHint: input.taskLane,
@@ -2548,6 +2599,7 @@ const make = Effect.gen(function* () {
       const moved = yield* resolveTarget({
         parent: input.parent,
         target: routedTarget(decision, input.requested),
+        fitTrackSwitch: tracks,
         providers: input.providers,
       }).pipe(Effect.option);
       if (Option.isNone(moved)) {
@@ -4058,6 +4110,7 @@ const make = Effect.gen(function* () {
                 project,
                 parent,
                 requested: input.target,
+                appPicked: delegationTarget !== input.target,
                 review: reviewTask,
                 taskClass: input.taskClass,
                 taskLane: input.taskLane,
@@ -4074,7 +4127,12 @@ const make = Effect.gen(function* () {
                   target: delegationTarget,
                   providers,
                   taskLane: input.taskLane,
-                  modelTiers: yield* projectModelTiers(project),
+                  ...(yield* projectLaunchOptions(
+                    project,
+                    input.target,
+                    providers,
+                    projectModelOptions(workerProject, input.target, delegationTarget, options),
+                  )),
                 }),
               });
         const target = withStartEffort(chosenTarget, providers, reviewTask);
@@ -4670,6 +4728,7 @@ const make = Effect.gen(function* () {
                 project: latest,
                 parent,
                 requested: request.target,
+                appPicked: delegationTarget !== request.target,
                 taskClass: request.taskClass,
                 taskLane: request.taskLane,
                 task: { text: request.prompt ?? "", title: request.title },
@@ -4685,7 +4744,12 @@ const make = Effect.gen(function* () {
                   target: delegationTarget,
                   providers: routingProviders,
                   taskLane: request.taskLane,
-                  modelTiers: yield* projectModelTiers(latest),
+                  ...(yield* projectLaunchOptions(
+                    latest,
+                    request.target,
+                    routingProviders,
+                    projectModelOptions(workerProject, request.target, delegationTarget, options),
+                  )),
                 }),
               });
               const target = withStartEffort(

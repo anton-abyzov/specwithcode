@@ -45,7 +45,7 @@ import {
   type TaskClassification,
 } from "./taskRouting.ts";
 import { followNewestReleases, MODEL_TIER_LABELS } from "./modelTiers.ts";
-import { withRunnableTrackUltracode, withTrackEntryUltracode } from "./modelTracks.ts";
+import { movedTrackUltracode, withTrackEntryUltracode } from "./modelTracks.ts";
 import { isOpenModelRoute } from "./openModelPresets.ts";
 
 /** The lanes as the person ranks them: model tiers (see `modelTiers`). */
@@ -603,10 +603,10 @@ export function resolveLaneRouting(input: ResolveLaneRoutingInput): LaneRoutingR
     ...common,
     moved,
     tier: model ? modelTier(model) : modelTier({ slug: chosen.model }),
-    // A moved launch uses the row's options. An unchanged model keeps its own
+    // A move keeps the launch's Ultracode on a compatible row. An unchanged model keeps its own
     // settings and takes saved speed and Ultracode where neither was selected.
     selection: moved
-      ? withRunnableTrackUltracode(
+      ? movedTrackUltracode(
           fitCodexSpeed(
             {
               instanceId: chosen.instanceId,
@@ -615,6 +615,7 @@ export function resolveLaneRouting(input: ResolveLaneRoutingInput): LaneRoutingR
             },
             input.providers,
           ),
+          input.baseline,
           input.providers,
         )
       : withTrackEntryCodexSpeed(

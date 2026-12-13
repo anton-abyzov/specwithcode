@@ -70,6 +70,7 @@ const setup = (
     /** Only these machines refuse the launch (with `remoteFails`, or machine_unreachable). */
     readonly failingMachines?: ReadonlyArray<string>;
     readonly outsideClient?: boolean;
+    readonly noDefaultModel?: boolean;
     /** The outside client's approved access, full access unless given. */
     readonly clientAccess?: "read-only" | "approval-required" | "auto" | "full-access";
     /** The worker machine was saved for another environment than "m1" has now. */
@@ -84,6 +85,7 @@ const setup = (
     readonly remoteFails?: OrchestratorMcpFailure["code"];
     /** The caller's project is this machine's personal assistant. */
     readonly personal?: boolean;
+    readonly narrow?: boolean;
     /** The calling thread is a scratch chat here, outside every project. */
     readonly callerInScratch?: boolean;
     /**
@@ -161,13 +163,14 @@ const setup = (
   };
   const localLaunches: ThreadLaunch.ThreadLaunchInput[] = [];
   const project = projectFixture(projectId, {
-    defaultModelSelection: workerModel,
+    defaultModelSelection: options.noDefaultModel ? null : workerModel,
     ...(options.personal
       ? { title: "Example Household", workspaceRoot: "/fixtures/example-household" }
       : {}),
     workspaceSettings: {
       ...DEFAULT_PROJECT_WORKSPACE_SETTINGS,
       ...(options.personal ? { kind: "personal" as const } : {}),
+      ...(options.narrow ? { narrowConversations: true } : {}),
       coordinatorThreadId: options.workerCaller ? ThreadId.make("project-coordinator") : callerId,
       ...(options.workerMachine
         ? {
@@ -1402,6 +1405,35 @@ it.effect("picks an unnamed remote thread's model as a thread started here would
       taskLane: "routine",
     });
     expect(tracks.remoteLaunches[0]?.pickedModelSelection).toMatchObject(routine);
+    const narrow = setup({
+      personal: true,
+      narrow: true,
+      outsideClient: true,
+      projectSettings: {
+        overrides: { threadModelMode: "tracks", modelLanes: { complex: [], routine: [routine] } },
+        providers,
+      },
+    });
+    yield* narrow.launch({ projectId, title: "Check", message: "Check it" });
+    expect(narrow.localLaunches[0]?.modelSelection).toMatchObject(workerModel);
+    const unseeded = setup({
+      outsideClient: true,
+      noDefaultModel: true,
+      projectSettings: {
+        overrides: { threadModelMode: "tracks", modelLanes: { complex: [], routine: [routine] } },
+        providers,
+      },
+    });
+    yield* unseeded.launch({
+      projectId,
+      title: "Check",
+      message: "Check it",
+      machine: "M1",
+      taskLane: "routine",
+    });
+    expect(unseeded.remoteLaunches[0]?.pickedModelSelection).toMatchObject(routine);
+    yield* unseeded.launch({ projectId, title: "Check", message: "Check it", taskLane: "routine" });
+    expect(unseeded.localLaunches[0]?.modelSelection).toMatchObject(routine);
     // A named model is sent as named and nothing is picked for it.
     const named = { instanceId: providerInstanceId, model: "gpt-5" };
     yield* tracks.launch({
