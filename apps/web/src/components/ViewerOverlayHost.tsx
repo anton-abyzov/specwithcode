@@ -319,7 +319,7 @@ function OverlayHeader(props: {
         <span
           className="viewer-overlay-depth"
           data-viewer-depth={stackDepth}
-          title={`Viewing level ${stackDepth} in overlay history`}
+          aria-label={`Viewing level ${stackDepth} in overlay history`}
         >
           {stackDepth} levels
         </span>

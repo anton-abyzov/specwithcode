@@ -1722,18 +1722,15 @@ describe("makeSensitivePathGuard", () => {
           NodeFS.promises.writeFile(NodePath.join(attachmentsDir, `file-${idx}.txt`), "x"),
         ),
       );
-      const guard = WorkspaceSensitivePaths.makeSensitivePathGuard(
-        {
-          baseDir,
-          stateDir,
-          secretsDir,
-          settingsPath: NodePath.join(stateDir, "settings.json"),
-          dbPath: NodePath.join(stateDir, "statev2.sqlite"),
-          homeDir,
-          identityCacheMillis: 5_000,
-        },
-        process.platform,
-      );
+      const guard = WorkspaceSensitivePaths.makeSensitivePathGuard({
+        baseDir,
+        stateDir,
+        secretsDir,
+        settingsPath: NodePath.join(stateDir, "settings.json"),
+        dbPath: NodePath.join(stateDir, "statev2.sqlite"),
+        homeDir,
+        identityCacheMillis: 5_000,
+      });
       // Concurrent read checks coalesce cleanly and still protect secrets and write-only dirs.
       const results = await Promise.all([
         guard.matchesProtectedIdentity(targetFile, new Map(), "read"),
