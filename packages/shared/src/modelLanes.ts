@@ -92,8 +92,12 @@ const COMPLEX_SIGNALS: ReadonlyArray<readonly [RegExp, string]> = [
     "broad change",
   ],
   [
-    /\b(?:motion guides?|gr[ae]y-?box|animatics?|3d (?:scene|renderer|engine|pipeline|blocking|pre-?viz|animat(?:ion|ic)|model(?:ing|ling))|shaders?|metal (?:shader|renderer|pipeline|backend|gpu)|hlsl|glsl|wgsl|webgpu|direct3d|d3d11|vulkan|webgl|three\.?js|blender|ray ?trac(?:er|ing)|physics simulation|custom (?:3d )?renderer)\b/i,
-    "3D or graphics",
+    /\b(?:motion guides?|animatics?|gr[ae]y[\s-]?box (?:animat(?:ion|ic)s?|motion(?: guides?)?|guides?|videos?|trailers?|blocking|pre-?viz|cuts?|renders?|scenes?)|3d (?:render(?:ing|er)?|scenes?|models?|model(?:ing|ling)|engines?|pipelines?|blocking|pre-?viz|animat(?:ion|ic)s?)|(?:blender|three\.?js|unity|unreal)\s+(?:3d|scenes?|render(?:er|ing)?|shaders?|pipelines?|mesh(?:es)?|rigs?|models?|cameras?|lighting|materials?|animat(?:ion|ic)s?|physics|simulations?|scripts?|guides?)|(?:render|animate|sculpt|rig|model)\s+(?:in|with|using)\s+(?:blender|three\.?js|unity|unreal))\b/i,
+    "3D or motion guide",
+  ],
+  [
+    /\b(?:(?:vertex|fragment|pixel|compute|geometry|surface|custom|metal|wgsl|glsl|hlsl|webgl2?|webgpu|gpu)\s+shaders?|(?:write|build|create|author|compile|debug|optimize)\s+(?:a\s+|an\s+|the\s+)?(?:custom\s+)?shaders?|metal\s+(?:shader|renderer|compute|pipeline|backend|gpu)|hlsl|glsl|wgsl|webgpu|webgl2?|opengl|direct(?:3d|x)|d3d1[12]|vulkan|ray[\s-]?trac(?:er|ing)|physics simulations?|custom (?:3d )?renderers?)\b/i,
+    "GPU or shaders",
   ],
 ];
 

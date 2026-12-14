@@ -178,21 +178,33 @@ describe("classifyLaneByRules", () => {
   it("routes 3D, shader, motion-guide and physics simulation work to the complex lane", () => {
     for (const text of [
       "Build a C++ Metal motion guide for a 25-second trailer",
-      "Draft a greybox animatic for the launch video",
-      "Write a custom WGSL shader and Three.js physics simulation",
+      "Build a grey box animatic for the launch video",
+      "Build a 3D rendering pipeline in OpenGL",
+      "Write a Metal compute shader for a 3D model",
+      "Port the WebGL2 renderer to DirectX and D3D12",
+      "Write a custom WGSL shader and Three.js physics simulation, then run the tests",
       "Build a Blender 3D scene for the product reveal",
+      "Build an Unreal rendering pipeline for the launch reel",
     ]) {
       const result = classifyLaneByRules({ text }, classifyTask({ text }));
       expect(result.lane).toBe("complex");
-      expect(result.signals).toContain("3D or graphics");
+      expect(
+        result.signals.some(
+          (signal) => signal === "3D or motion guide" || signal === "GPU or shaders",
+        ),
+      ).toBe(true);
     }
   });
 
-  it("keeps routine 3D-tool chores and plain 2D storyboard drafts in the routine lane", () => {
+  it("keeps routine 3D-tool chores, non-3D UI tasks and plain 2D storyboard drafts in the routine lane", () => {
     for (const text of [
       "Fix a typo in the Blender README",
       "Bump the Three.js dependency version",
       "Translate the Blender tutorial into Spanish",
+      "Add a Blender export button to the toolbar",
+      "Add a dark mode toggle on the Three.js demo page",
+      "Write unit tests for the shader cache",
+      "Set up greybox fuzzing for the parser",
       "First draft of the explainer animation storyboard",
     ]) {
       expect(classifyLaneByRules({ text }, classifyTask({ text })).lane).toBe("routine");

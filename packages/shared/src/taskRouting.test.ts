@@ -185,10 +185,20 @@ describe("classifyTask", () => {
       confidence: "high",
     });
     expect(
-      classifyTask({ text: "Build a 25-second animatic motion guide" }),
+      classifyTask({ text: "Build a 25-second grey box animatic" }),
+    ).toMatchObject({
+      taskClass: "animation-draft",
+      confidence: "high",
+    });
+    expect(
+      classifyTask({ text: "Render the final greybox motion guide for production" }),
     ).toMatchObject({
       taskClass: "animation-final",
       confidence: "high",
+    });
+    expect(classifyTask({ text: "Set up greybox fuzzing for the parser" })).toMatchObject({
+      taskClass: "general",
+      confidence: "uncertain",
     });
   });
 

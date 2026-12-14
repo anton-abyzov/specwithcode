@@ -166,7 +166,7 @@ const CLASS_SIGNALS: ReadonlyArray<readonly [TaskClass | "animation", RegExp, st
   ],
   [
     "animation",
-    /\b(?:animat(?:e|ion|ions|ed)|motion graphics?|motion guides?|gr[ae]y-?box|animatics?|storyboard|explainer video|promo video|video draft|hyperframes|remotion|lottie)\b/i,
+    /\b(?:animat(?:e|ion|ions|ed)|motion graphics?|motion guides?|animatics?|gr[ae]y[\s-]?box (?:animat(?:ion|ic)s?|motion(?: guides?)?|guides?|videos?|trailers?|blocking|pre-?viz|cuts?|renders?|scenes?)|storyboard|explainer video|promo video|video draft|hyperframes|remotion|lottie)\b/i,
     "animation",
   ],
   [
@@ -183,7 +183,7 @@ const CLASS_SIGNALS: ReadonlyArray<readonly [TaskClass | "animation", RegExp, st
 ];
 
 const DRAFT_MARKERS =
-  /\b(?:first draft|draft|rough cut|rough|prototype|storyboard|preview|sketch|v0|mock(?:-|\s)?up)\b/i;
+  /\b(?:first draft|draft|rough cut|rough|prototype|storyboard|animatics?|gr[ae]y[\s-]?box|preview|sketch|v0|mock(?:-|\s)?up)\b/i;
 const FINAL_MARKERS =
   /\b(?:final|publish(?:ed|able)?|production|ship(?:pable)?|deliverable|polish(?:ed)?)\b/i;
 /** "release notes" is routine writing, not a release. */
