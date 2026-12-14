@@ -2520,8 +2520,10 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
    */
   planProgress: Schema.optional(Schema.NullOr(OrchestrationV2ThreadPlanProgress)),
   /**
-   * What the thread's last report says stops the work (its Blockers part),
-   * while nobody has written to the thread since. Null when it names none.
+   * The decision the thread's newest report with a Blockers part still asks
+   * the person for. It stays through later turns until a report says none or
+   * the person dismisses it. Null when none is open, and for a project
+   * coordinator's blocker that links a thread: that thread holds the ask.
    */
   reportedBlocker: Schema.optional(Schema.NullOr(Schema.String)),
   /** Explicit dependency named by the latest report; never user attention. */

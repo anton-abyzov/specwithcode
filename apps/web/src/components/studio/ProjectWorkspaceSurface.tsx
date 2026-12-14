@@ -6,6 +6,7 @@ import { environmentShell } from "../../state/shell";
 import { PageHiddenContext } from "../../state/shownPage";
 import { useProjectAttention } from "../../studio/useProjectAttention";
 import { paneWords } from "../../studio/assistantTerms";
+import { workerThreadsNeedingYou, workersNeedYouText } from "./ProjectWorkspaceSurface.logic";
 import { hasProjectFolder } from "../../studio/sendToMachine";
 import { FolderlessPane } from "./AttachFolderEmptyState";
 import { ThreadArtifactsMenu } from "../chat/ThreadArtifacts";
@@ -42,6 +43,8 @@ import { OtherMachineAssistantNotice } from "./OtherMachineAssistantNotice";
 import { ProjectPlan } from "./ProjectPlan";
 import { TimelineDetailMenu } from "../chat/TimelineDetailMenu";
 import { CoordinatorSpecweaveCard } from "../chat/CoordinatorSpecweaveCard";
+import { ThreadBlockerNote } from "../chat/ThreadBlockerNote";
+import { threadOpenDecision } from "../chat/openDecision";
 import {
   lazy,
   Suspense,
@@ -722,6 +725,19 @@ export function ProjectWorkspaceSurface({
     [project.environmentId, coordinatorId],
   );
   const coordinatorThread = useThreadProjection(coordinatorRef);
+  // A decision the coordinator's own report asked for: the same note and Dismiss a
+  // thread page shows, above this composer, so it is answerable where it is held.
+  const coordinatorOpenDecision = threadOpenDecision(coordinator);
+  const dismissReportBlocker = useOrchestrationCommand(threadEnvironment.updateMetadata, {
+    reportFailure: false,
+  });
+  const dismissCoordinatorDecision = useCallback(() => {
+    if (!coordinatorRef) return;
+    void dismissReportBlocker({
+      environmentId: coordinatorRef.environmentId,
+      input: { threadId: coordinatorRef.threadId, dismissReportBlocker: true },
+    });
+  }, [coordinatorRef, dismissReportBlocker]);
   const coordinatorDetailStatus = useThreadStatus(coordinatorRef);
   const refreshAttentionShell = useAtomRefresh(environmentShell.stateAtom(project.environmentId));
   // Subscribing again reloads a pending question whose card this window lacks.
@@ -1717,6 +1733,19 @@ export function ProjectWorkspaceSurface({
     iconCheckouts.every(isAutomatedMember) &&
     !projectShowsWaitingCount(projectNotificationLevel(project));
   const waiting = unattended ? 0 : projectAttention.count;
+  // A worker's ask stays on the worker: the chip keeps the coordinator's own state
+  // and only adds a way into the first thread that needs the person. A project that
+  // alerts for nothing adds none, as its count and pills do.
+  const workerAsks = useMemo(
+    () =>
+      attention || unattended
+        ? []
+        : workerThreadsNeedingYou(projectAttention.roots, projectAttention.remoteAsks),
+    [attention, unattended, projectAttention.roots, projectAttention.remoteAsks],
+  );
+  const firstWorkerAsk = workerAsks[0] ?? null;
+  const firstWorkerAskTitle = firstWorkerAsk?.title || say("Untitled thread");
+  const workerAsksText = firstWorkerAsk ? say(workersNeedYouText(workerAsks.length)) : null;
   const openLink = useOpenLink(null);
   const machineLabels = useMemo(
     () =>
@@ -2191,6 +2220,14 @@ export function ProjectWorkspaceSurface({
                   threadId={conversationCoordinatorId}
                 />
               ) : null}
+              {coordinatorOpenDecision !== null ? (
+                <ThreadBlockerNote
+                  blocker={coordinatorOpenDecision}
+                  decision
+                  // The same gate as attaching: this person may operate the host, and it is connected.
+                  onDismiss={canOperate && connected ? dismissCoordinatorDecision : undefined}
+                />
+              ) : null}
               <QuestionLiveStatus announcement={questionAnnouncement} />
               <CoordinatorComposer
                 composer={composer}
@@ -2363,22 +2400,40 @@ export function ProjectWorkspaceSurface({
                                 : "The coordinator asked you a question. Answer it in the message box"
                               : attention && chipOpens === "coordinator-review"
                                 ? `${say(attention.message)} Review here`
-                                : machinePrivate
-                                  ? `${THREAD_TONE_LABELS[coordinatorTone]}. Persi's status: show its latest message`
-                                  : `${THREAD_TONE_LABELS[coordinatorTone]}. Coordinator status: show its latest message`
+                                : firstWorkerAsk && workerAsksText
+                                  ? `${THREAD_TONE_LABELS[coordinatorTone]} · ${workerAsksText}. Open ${firstWorkerAskTitle}`
+                                  : machinePrivate
+                                    ? `${THREAD_TONE_LABELS[coordinatorTone]}. Persi's status: show its latest message`
+                                    : `${THREAD_TONE_LABELS[coordinatorTone]}. Coordinator status: show its latest message`
                           }
                         >
                           <button
                             type="button"
                             className="sws-state"
                             data-tone={coordinatorTone}
-                            data-opens={chipOpens}
+                            data-opens={
+                              chipOpens === "conversation" && firstWorkerAsk ? "thread" : chipOpens
+                            }
                             onClick={
                               chipOpens === "answer"
                                 ? () => void focusCoordinatorPrompt()
                                 : chipOpens === "coordinator-review"
                                   ? openCoordinatorPage
-                                  : openCoordinator
+                                  : firstWorkerAsk
+                                    ? () =>
+                                        firstWorkerAsk.unloaded
+                                          ? void navigate({
+                                              to: "/$environmentId/$threadId",
+                                              params: {
+                                                environmentId: firstWorkerAsk.environmentId,
+                                                threadId: firstWorkerAsk.id,
+                                              },
+                                            })
+                                          : openThread(
+                                              firstWorkerAsk.id,
+                                              firstWorkerAsk.environmentId,
+                                            )
+                                    : openCoordinator
                             }
                           >
                             <span className="sws-dot" data-tone={coordinatorTone} aria-hidden />
@@ -2390,6 +2445,14 @@ export function ProjectWorkspaceSurface({
                             >
                               {THREAD_TONE_LABELS[coordinatorTone]}
                             </span>
+                            {/* The composer's line has no room for it: the tooltip and
+                              screen readers say how many threads need the person. */}
+                            {workerAsksText ? (
+                              <span className="sr-only" data-worker-asks="">
+                                {" · "}
+                                {workerAsksText}
+                              </span>
+                            ) : null}
                             <span className="sr-only">
                               {chipOpens === "answer"
                                 ? machinePrivate
@@ -2397,9 +2460,11 @@ export function ProjectWorkspaceSurface({
                                   : ", answer the coordinator's question in the message box"
                                 : attention && chipOpens === "coordinator-review"
                                   ? `, ${(attention.action ?? "").toLowerCase()} here`
-                                  : machinePrivate
-                                    ? ", show Persi's latest message"
-                                    : ", show the coordinator's latest message"}
+                                  : firstWorkerAsk
+                                    ? `, open ${firstWorkerAskTitle}`
+                                    : machinePrivate
+                                      ? ", show Persi's latest message"
+                                      : ", show the coordinator's latest message"}
                             </span>
                           </button>
                         </Tip>

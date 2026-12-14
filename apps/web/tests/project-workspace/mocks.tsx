@@ -1219,6 +1219,11 @@ export const refreshArchivedThreadsForEnvironment = (environmentId: string) => {
     args: environmentId,
   });
 };
+/** The fixture's archived shells are already presented: hand them back as they are. */
+export const presentArchivedSnapshot = <Thread,>(
+  _environmentId: string,
+  snapshot: { readonly threads: ReadonlyArray<Thread> },
+): ReadonlyArray<Thread> => snapshot.threads;
 export const useArchivedThreadSnapshots = () => {
   const history = useSyncExternalStore(subscribeShells, () => historyShells);
   return {

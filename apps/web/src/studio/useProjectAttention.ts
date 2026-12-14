@@ -51,7 +51,12 @@ const sameRemoteWorkers = (left: RemoteWorkers | undefined, right: RemoteWorkers
       return (
         worker.environmentId === other.environmentId &&
         worker.remoteThreadId === other.remoteThreadId &&
-        worker.state === other.state
+        worker.state === other.state &&
+        // The follower's status says when a worker waits on the person (1863).
+        worker.lastStatus === other.lastStatus &&
+        worker.title === other.title &&
+        worker.reachable === other.reachable &&
+        worker.machineLabel === other.machineLabel
       );
     }));
 

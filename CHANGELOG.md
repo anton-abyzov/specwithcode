@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **A worker's approval no longer also blocks the coordinator.** When a worker waited for you, the coordinator was told to pass that on, wrote its own **Blockers** line ("On m4, open … and approve"), and stayed under **Needs you** until you replied there too, even after you approved in the worker. An approval, question or blocker now counts only in the thread that holds it. The coordinator no longer restates it, and a coordinator blocker that only links another thread is no longer counted or carried. The coordinator asks its own questions with a card, which your answer closes.
+
+- **One press from a "needs you" count to the thread that asks.** Each worker that waits for you gets a pill in the threads pane header that opens it, the project row's badge opens the first one, and the coordinator's composer says how many threads need you. A worker on another machine whose thread is not loaded on this one is now counted and gets a pill too, with its machine named, and is noticed about 15 seconds after the next check instead of after a second two-minute wait. Where a machine's workers could not all be read, the header names that machine instead of saying "partial".
+
 - **See which models worked and which reviewed.** Open the sparkles in a thread header to see run counts by model and provider, including fallbacks, alongside the skills used. Linked reviews and advisor runs appear separately. Missing model history is marked.
 
 - **A Slack or Google sign-in is no longer lost after the macOS Keychain refuses a write.** When the login Keychain was locked or denied access while a token changed, the new token went to the app's secret file but the old one stayed in the Keychain, and the next start read the old one. The app now reads the file copy first, moves it into the Keychain when it can, and drops a Keychain copy it could not verify.

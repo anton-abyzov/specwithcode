@@ -57,6 +57,11 @@ import * as RemoteWorkerStore from "./RemoteWorkerStore.ts";
 /** How long the follower waits and backs off. Tests shorten them. */
 export interface RemoteWorkerFollowerTimingsShape {
   readonly waitMs: number;
+  /**
+   * How soon a request first seen open is looked at again. Still open then, it waits
+   * on the person; the next full wait would leave them a wait longer without the ask.
+   */
+  readonly confirmWaitingMs: number;
   readonly backoffStartMs: number;
   readonly backoffMaxMs: number;
   readonly lostContactMs: number;
@@ -86,6 +91,7 @@ export const RemoteWorkerFollowerTimings = Context.Reference<RemoteWorkerFollowe
   {
     defaultValue: () => ({
       waitMs: 120_000,
+      confirmWaitingMs: 15_000,
       backoffStartMs: 5_000,
       backoffMaxMs: 5 * 60_000,
       lostContactMs: 24 * 60 * 60_000,
@@ -129,7 +135,9 @@ export const REMOTE_WORKER_WAITING_ON_YOU = "waiting_on_you";
 
 /**
  * Tells the caller, once per run, that its worker waits on the person. The
- * words are fixed; nothing from the remote agent is quoted.
+ * words are fixed; nothing from the remote agent is quoted. The ask belongs
+ * to the worker's thread, where the app shows it and the notification points:
+ * a caller that restated it would hold a second, stale copy of one ask.
  */
 export function remoteWorkerWaitingOnYou(input: RemoteWorkerRef): {
   readonly text: string;
@@ -137,7 +145,7 @@ export function remoteWorkerWaitingOnYou(input: RemoteWorkerRef): {
 } {
   const link = `[${studioThreadLinkLabel(input.title.slice(0, 200), "worker")}](${input.threadRef})`;
   return {
-    text: `Remote worker ${link} on ${input.machineLabel} is waiting on the user: its run asked for an answer, a sign-in or an approval there. Tell the user; they answer it in that thread. You are woken again when its run finishes.`,
+    text: `Remote worker ${link} on ${input.machineLabel} is waiting on the user: its run asked for an answer, a sign-in or an approval there. Persi shows the user that ask in the worker's thread, and it is that thread's to hold: do not tell the user, and never write Blockers for it. End this turn without a reply unless you can settle it yourself. You are woken again when its run finishes.`,
     notification: {
       source: { kind: "background_task" },
       replySources: [
@@ -416,7 +424,12 @@ const make = Effect.gen(function* () {
     status: string,
   ) =>
     Effect.gen(function* () {
-      const waiting = yield* waitsOnPerson(row);
+      let waiting = yield* waitsOnPerson(row);
+      if (waiting === undefined && pendingSeen.has(row.id)) {
+        // First sight of an open request: confirm it now, not a full wait from now.
+        yield* Effect.sleep(Duration.millis(timings.confirmWaitingMs));
+        waiting = yield* waitsOnPerson(row);
+      }
       const shown =
         waiting === true ||
         (waiting === undefined && row.lastStatus === REMOTE_WORKER_WAITING_ON_YOU)

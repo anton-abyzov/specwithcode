@@ -9,6 +9,10 @@
 | Idle        | No current execution, dependency wait, or user request is known. A failed run keeps its failure label.                                   |
 | Resolved    | The conversation is settled.                                                                                                             |
 
+A request has one owner: the thread that holds it. A project coordinator's report whose Blockers part links another thread points at that thread's request, so it does not put the coordinator under Needs you and does not carry across turns; the linked thread shows it. A coordinator's own decision, with no thread link, still does.
+
+A worker the project started on another machine counts under the project that started it. When its thread is loaded here it is a row, under the project it is filed in. When it is not loaded here at all, the follower's "waiting on you" status counts it once and the pane header shows a pill that opens it on its machine. Only a run still followed, on a live machine that answers, counts: never a stopped row's last status or an unreachable machine's last word. That status is confirmed about 15 seconds after it is first seen, and first seen at the follower's next check, up to two minutes. If a machine's workers could not all be read, the header names the machine ("m4 not fully read") instead of "partial".
+
 A dependency never adds to the user-attention count or creates an input notification. A genuine unanswered child request still does. Expand a row's requests to open the child that owns the current card.
 
 The subagent chip's total includes history. Its breakdown distinguishes working, queued, waiting on work, completed, failed, stopped, interrupted, unknown, and requests for the person. Only running execution counts as working. An unreachable child stays unknown.

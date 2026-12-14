@@ -2689,6 +2689,16 @@ html.dark[data-theme-id]:not([data-theme-id=""])
   font-weight: 400;
   color: var(--muted-foreground);
 }
+/* A figure in the summary line that opens what it counts. It reads as the line's text. */
+.sws-threads-figure {
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  border-radius: 4px;
+}
+.sws-threads-figure:hover {
+  text-decoration: underline;
+}
 /* A question the coordinator asks; it has no row in the list below. */
 .sws-threads-ask {
   margin: 8px 8px 0 0;

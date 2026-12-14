@@ -43,6 +43,9 @@ import {
 } from "../../../studio/projectWorkspaceModel";
 import { paneWords, withPinnedTopics } from "../../../studio/assistantTerms";
 import { threadLocation } from "../../../studio/threadLocation";
+import { paneAsks } from "../../../studio/threadsPaneAsks";
+import { ThreadsPaneAskPills } from "./ThreadsPaneAskPills";
+import { ThreadsPaneSummary } from "./ThreadsPaneSummary";
 import { remoteWorkerCardStatus } from "../../../studio/remoteWorkerCards";
 import {
   machineColumnCh,
@@ -631,23 +634,22 @@ export function ThreadsPane({
     allThreads.length === 0 &&
     props.starters != null &&
     !(props.remoteWorkerCount ?? props.remoteWorkers?.length);
-  // The coordinator is not a row here, so a question it asks is offered in the header,
-  // one per asking coordinator. A coordinator on another machine is named, because
-  // answering it opens that machine's coordinator.
+  // The coordinator is not a row here, so its own ask is offered in the header, one per
+  // asking coordinator. Since increment 1863 a worker's ask is never lifted onto its
+  // coordinator, so this pill means the coordinator itself waits. A coordinator on another
+  // machine is named, because answering it opens that machine's coordinator.
+  // The machine to name beside a thread, or null when it runs on this pane's machine.
+  const machineNamed = (thread: EnvironmentThreadShell) => {
+    const location = locate(thread);
+    return thread.environmentId === props.environmentId && !location.moved
+      ? null
+      : location.label.split(" → ").at(-1)!;
+  };
   const coordinatorAsks = (props.attention?.roots ?? []).flatMap((root) => {
     const action = root.coordinator ? root.actions[0] : undefined;
     if (!action) return [];
-    const location = locate(root.thread);
-    return [
-      {
-        action,
-        machineId: location.executionMachineId,
-        machine:
-          root.thread.environmentId === props.environmentId && !location.moved
-            ? null
-            : location.label.split(" → ").at(-1)!,
-      },
-    ];
+    const machineId = locate(root.thread).executionMachineId;
+    return [{ action, machineId, machine: machineNamed(root.thread) }];
   });
   // Under a machine filter the summary keeps the project's count, as the badge does,
   // and says how many of them the narrowed list and header still show.
@@ -655,10 +657,18 @@ export function ThreadsPane({
     machineFilter === null
       ? null
       : (machineRow.find((choice) => choice.machineId === machineFilter)?.label ?? null);
+  // Workers that need the person also get pills (increment 1863). One with a row adds
+  // nothing to the count below; one known only from another machine's follower does.
+  const asks = paneAsks(
+    props.unattended || offerStarters ? undefined : props.attention,
+    coordinatorAsks,
+    (root) => locate(root.thread).executionMachineId,
+    machineFilter,
+  );
   const shownWaitingCount =
+    asks.remote.length +
     (shownGroups.find((entry) => entry.group === "Needs you")?.threads.length ?? 0) +
-    coordinatorAsks.filter((ask) => machineFilter === null || ask.machineId === machineFilter)
-      .length;
+    asks.coordinators.length;
   const shownWaiting =
     filteredMachine === null ? undefined : { label: filteredMachine, count: shownWaitingCount };
   // What the filters leave out of the count, where it waits, and one press to list it.
@@ -815,11 +825,15 @@ export function ThreadsPane({
           {/* A first visit gets a greeting; after that the summary leads on its own. */}
           {offerStarters ? <h2>Welcome.</h2> : null}
           <p role="status">
-            {offerStarters && !props.attention
-              ? props.personal
-                ? "No topics yet. Ask Persi for a new topic, or pick one below."
-                : "No threads yet. Pick a first task, or ask the coordinator for one."
-              : say(
+            {offerStarters && !props.attention ? (
+              props.personal ? (
+                "No topics yet. Ask Persi for a new topic, or pick one below."
+              ) : (
+                "No threads yet. Pick a first task, or ask the coordinator for one."
+              )
+            ) : (
+              <ThreadsPaneSummary
+                text={say(
                   threadsSummary(
                     allThreads,
                     props.remoteWorkerCount,
@@ -831,6 +845,16 @@ export function ThreadsPane({
                     delegation,
                   ),
                 )}
+                asks={asks}
+                scope={filterKey}
+                plain={props.unattended}
+                workingListed={shownGroups.some(
+                  (entry) => entry.group === "Working" && entry.threads.length > 0,
+                )}
+                onOpen={props.onOpen}
+                onOpenAction={props.onOpenAction ?? props.onOpen}
+              />
+            )}
           </p>
           {waitingElsewhere ? (
             <button
@@ -843,26 +867,15 @@ export function ThreadsPane({
               {say(waitingElsewhere.text)} · {say("Show all")}
             </button>
           ) : null}
-          {coordinatorAsks.map(({ action, machine }) => (
-            <button
-              key={`${action.environmentId}:${action.threadId}`}
-              type="button"
-              className="sws-threads-ask"
-              data-coordinator-ask
-              data-coordinator-machine={machine ?? undefined}
-              onClick={() =>
-                (props.onOpenAction ?? props.onOpen)(
-                  action.threadId as ThreadId,
-                  action.environmentId as EnvironmentId,
-                  action.reason,
-                )
-              }
-            >
-              <span className="sws-dot" data-tone="waiting" aria-hidden />
-              {props.personal ? "Persi" : machine ? `${machine} coordinator` : "Coordinator"} ·{" "}
-              {attentionActionWord(action.reason)}
-            </button>
-          ))}
+          <ThreadsPaneAskPills
+            asks={asks}
+            coordinators={coordinatorAsks}
+            personal={props.personal}
+            say={say}
+            machineOf={machineNamed}
+            onOpen={props.onOpen}
+            onOpenAction={props.onOpenAction ?? props.onOpen}
+          />
           {unplannedCount > 0 && !offerStarters ? (
             <UnplannedThreadsFilter
               count={unplannedCount}

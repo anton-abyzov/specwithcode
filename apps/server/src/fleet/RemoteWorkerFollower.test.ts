@@ -849,4 +849,19 @@ it("retains the remote source when its worker waits for the user", () => {
   expect(result.notification.replySources).toEqual([
     { kind: "thread", environmentId: "env-remote", threadId: "worker", title: "Remote task" },
   ]);
+  // The notification still points the person at the worker (1863).
+  expect(result.notification.summary).toContain("on Remote Mac needs you.");
+});
+
+it("does not ask the caller to pass on a waiting worker's ask (1863)", () => {
+  const { text } = RemoteWorkerFollower.remoteWorkerWaitingOnYou({
+    environmentId: "env-remote",
+    remoteThreadId: "worker",
+    title: "Remote task",
+    threadRef: "studio://thread/env-remote/worker",
+    machineLabel: "Remote Mac",
+  });
+  expect(text).not.toContain("Tell the user");
+  expect(text).toContain("never write Blockers for it");
+  expect(text).toContain("End this turn without a reply");
 });

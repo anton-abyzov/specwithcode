@@ -443,6 +443,34 @@ export type ReportBlockerVerdict =
  * nothing about a decision an earlier report asked for.
  */
 export function reportBlockerVerdict(text: string): ReportBlockerVerdict | null {
+  const { field, value } = blockerPart(text);
+  if (value === null) return null;
+  const plain = plainBlockerText(value);
+  // A list says nothing blocks only when every item does: `none for now` in
+  // the first item does not answer for a request in the second.
+  const items =
+    field !== undefined && typeof field.value !== "string" ? field.value : listItems(value);
+  const parts = items.length > 1 ? items.map(plainBlockerText) : [plain];
+  if (parts.every(saysNoBlocker)) return { kind: "none" };
+  return {
+    kind: "open",
+    text:
+      plain.length > MAX_REPORT_BLOCKER_LENGTH
+        ? `${plain.slice(0, MAX_REPORT_BLOCKER_LENGTH - 1).trimEnd()}…`
+        : plain,
+  };
+}
+
+/**
+ * A report's Blockers part as written, links and all, and nothing after it:
+ * the text reportBlockerVerdict reads before it makes it plain and cuts it
+ * short. Null when the report has no such part.
+ */
+export function reportBlockerSource(text: string): string | null {
+  return blockerPart(text).value;
+}
+
+function blockerPart(text: string) {
   const frontmatter = reportFrontmatter(text);
   const field = frontmatter.fields.find((entry) => BLOCKER_LABELS.test(entry.label));
   let value: string | null =
@@ -467,21 +495,7 @@ export function reportBlockerVerdict(text: string): ReportBlockerVerdict | null 
     }
     if (part !== null) value = part.join("\n");
   }
-  if (value === null) return null;
-  const plain = plainBlockerText(value);
-  // A list says nothing blocks only when every item does: `none for now` in
-  // the first item does not answer for a request in the second.
-  const items =
-    field !== undefined && typeof field.value !== "string" ? field.value : listItems(value);
-  const parts = items.length > 1 ? items.map(plainBlockerText) : [plain];
-  if (parts.every(saysNoBlocker)) return { kind: "none" };
-  return {
-    kind: "open",
-    text:
-      plain.length > MAX_REPORT_BLOCKER_LENGTH
-        ? `${plain.slice(0, MAX_REPORT_BLOCKER_LENGTH - 1).trimEnd()}…`
-        : plain,
-  };
+  return { field, value };
 }
 
 /**

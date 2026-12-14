@@ -23,8 +23,8 @@ const layers = [
 const providerInstanceId = ProviderInstanceId.make("claudeAgent");
 const at = (clock: string) => DateTime.makeUnsafe(`2026-12-10T${clock}Z`);
 
-const threadOf = (name: string): OrchestrationV2AppThread => {
-  const id = ThreadId.make(`thread:open-decision:${name}`);
+const threadOf = (name: string, threadId?: string): OrchestrationV2AppThread => {
+  const id = ThreadId.make(threadId ?? `thread:open-decision:${name}`);
   return {
     createdBy: "agent",
     creationSource: "mcp",
@@ -50,9 +50,9 @@ const threadOf = (name: string): OrchestrationV2AppThread => {
   };
 };
 
-const scenario = Effect.fn(function* (name: string) {
+const scenario = Effect.fn(function* (name: string, threadId?: string) {
   const store = yield* ProjectionStore.ProjectionStoreV2;
-  const thread = threadOf(name);
+  const thread = threadOf(name, threadId);
   yield* store.apply({
     id: EventId.make(`event:${thread.id}`),
     type: "thread.created",
@@ -195,5 +195,33 @@ it.effect.each(layers)(
       assert.include(yield* blocker, "Waiting for CI");
       yield* message("user", "CI finished", "10:05:00", "agent");
       assert.isNull(yield* blocker);
+    }).pipe(Effect.provide(testLayer)),
+);
+
+const relayed =
+  "**Blockers:** On M4, open [Backup check](studio://thread/env-m4/thread%3Aworker) and approve the command request.";
+
+it.effect.each(layers)(
+  "%s: a coordinator's pointer at a worker's ask opens nothing and closes nothing (1863)",
+  ([, testLayer]) =>
+    Effect.gen(function* () {
+      const coordinator = yield* scenario(
+        "coordinator",
+        "project-coordinator:project:open-decision",
+      );
+      yield* coordinator.message("user", "Worker waits on the user", "17:03:00", "agent");
+      yield* coordinator.message("assistant", relayed, "17:03:49");
+      assert.isNull(yield* coordinator.blocker);
+      // Its own decision still opens, and a later pointer does not replace it.
+      yield* coordinator.message("assistant", "**Blockers:** Ship tonight or Monday?", "17:10:00");
+      const own = yield* coordinator.blocker;
+      assert.include(own, "Ship tonight or Monday?");
+      yield* coordinator.message("user", "Worker waits on the user", "17:20:00", "agent");
+      yield* coordinator.message("assistant", relayed, "17:20:30");
+      assert.strictEqual(yield* coordinator.blocker, own);
+      // The same words from a worker are its own blocker.
+      const worker = yield* scenario("worker");
+      yield* worker.message("assistant", relayed, "17:03:49");
+      assert.include(yield* worker.blocker, "approve the command request");
     }).pipe(Effect.provide(testLayer)),
 );

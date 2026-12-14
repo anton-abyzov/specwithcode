@@ -556,7 +556,7 @@ describe("waiting threads a machine filter hides", () => {
       })),
       roots: threads,
       threads,
-      raises: (row) => row.id !== "q2",
+      raises: (row) => !("id" in row) || row.id !== "q2",
     });
     expect([raised.count, raised.elsewhere]).toEqual([2, 1]);
     localStorage.setItem(
