@@ -2893,6 +2893,194 @@ export function makeCodexAdapterV2(adapterOptions: CodexAdapterV2Options): Provi
           },
         );
         /**
+         * Reads all live background terminal processIds on a native thread, or
+         * `Option.none()` when Codex cannot confirm (timeout, decode failure,
+         * page limit, or transient error) so genuinely live work is never pruned.
+         */
+        const listLiveBackgroundTerminalIds = Effect.fn(
+          "CodexAdapterV2.listLiveBackgroundTerminalIds",
+        )(function* (nativeThreadId: string) {
+          const readPages = Effect.gen(function* () {
+            const liveProcessIds = new Set<string>();
+            const seenCursors = new Set<string>();
+            let cursor: string | null = null;
+            for (let pageCount = 0; pageCount < 32; pageCount++) {
+              const response: unknown = yield* client.raw.request(
+                "thread/backgroundTerminals/list",
+                {
+                  threadId: nativeThreadId,
+                  ...(cursor === null ? {} : { cursor }),
+                },
+              );
+              const page: CodexBackgroundTerminalsListPage =
+                yield* decodeCodexBackgroundTerminalsListResponse(response);
+              for (const terminal of page.data) {
+                liveProcessIds.add(terminal.processId);
+              }
+              if (page.nextCursor === null) return Option.some<ReadonlySet<string>>(liveProcessIds);
+              if (seenCursors.has(page.nextCursor)) return Option.none<ReadonlySet<string>>();
+              seenCursors.add(page.nextCursor);
+              cursor = page.nextCursor;
+            }
+            return Option.none<ReadonlySet<string>>();
+          }).pipe(
+            Effect.catchTags({
+              CodexAppServerProcessExitedError: () =>
+                Effect.succeed(Option.some<ReadonlySet<string>>(new Set())),
+              CodexAppServerInputStreamEndedError: () =>
+                Effect.succeed(Option.some<ReadonlySet<string>>(new Set())),
+              CodexAppServerRequestError: (error) =>
+                error.code === -32600 && error.errorMessage.startsWith("thread not found:")
+                  ? Effect.succeed(Option.some<ReadonlySet<string>>(new Set()))
+                  : Effect.succeed(Option.none<ReadonlySet<string>>()),
+            }),
+            Effect.catchCause((cause) =>
+              Cause.hasInterruptsOnly(cause)
+                ? Effect.interrupt
+                : Effect.succeed(Option.none<ReadonlySet<string>>()),
+            ),
+          );
+          const timed = yield* readPages.pipe(Effect.timeoutOption("5 seconds"));
+          return Option.isSome(timed) ? timed.value : Option.none<ReadonlySet<string>>();
+        });
+        const reconcileSettledBackgroundWork = Effect.fn(
+          "CodexAdapterV2.reconcileSettledBackgroundWork",
+        )(function* () {
+          const snapshotByThread = yield* turnTerminalizationPermit.withPermits(1)(
+            Effect.gen(function* () {
+              const active = yield* Ref.get(activeTurns);
+              const settled = yield* Ref.get(settledTurns);
+              const interrupting = yield* Ref.get(interruptingNativeTurns);
+              // Drop orphaned turn entries that belong to neither an active nor a settled turn.
+              yield* Ref.update(runningCommandItemsByTurn, (current) => {
+                let changed = false;
+                const updated = new Map(current);
+                for (const nativeTurnId of current.keys()) {
+                  if (
+                    !active.has(nativeTurnId) &&
+                    !settled.has(nativeTurnId) &&
+                    !interrupting.has(nativeTurnId)
+                  ) {
+                    updated.delete(nativeTurnId);
+                    changed = true;
+                  }
+                }
+                return changed ? updated : current;
+              });
+              yield* Ref.update(runningDynamicToolsByTurn, (current) => {
+                let changed = false;
+                const updated = new Map(current);
+                for (const nativeTurnId of current.keys()) {
+                  if (
+                    !active.has(nativeTurnId) &&
+                    !settled.has(nativeTurnId) &&
+                    !interrupting.has(nativeTurnId)
+                  ) {
+                    updated.delete(nativeTurnId);
+                    changed = true;
+                  }
+                }
+                return changed ? updated : current;
+              });
+              const runningCommands = yield* Ref.get(runningCommandItemsByTurn);
+              const byThread = new Map<
+                string,
+                Array<{
+                  readonly nativeTurnId: string;
+                  readonly itemIds: ReadonlySet<string>;
+                }>
+              >();
+              const turnsWithoutNativeThread: Array<{
+                readonly nativeTurnId: string;
+                readonly itemIds: ReadonlySet<string>;
+              }> = [];
+              for (const [nativeTurnId, context] of settled.entries()) {
+                if (interrupting.has(nativeTurnId)) continue;
+                const items = runningCommands.get(nativeTurnId);
+                if (items === undefined || items.size === 0) continue;
+                const itemIds = new Set(items.keys());
+                const nativeThreadId = context.providerThread.nativeThreadRef?.nativeId ?? null;
+                if (nativeThreadId === null || nativeThreadId.trim().length === 0) {
+                  turnsWithoutNativeThread.push({ nativeTurnId, itemIds });
+                  continue;
+                }
+                const entries = byThread.get(nativeThreadId) ?? [];
+                entries.push({ nativeTurnId, itemIds });
+                byThread.set(nativeThreadId, entries);
+              }
+              return { byThread, turnsWithoutNativeThread };
+            }),
+          );
+          if (
+            snapshotByThread.byThread.size === 0 &&
+            snapshotByThread.turnsWithoutNativeThread.length === 0
+          ) {
+            return;
+          }
+          const verifiedByThread = new Map<string, ReadonlySet<string>>();
+          for (const nativeThreadId of snapshotByThread.byThread.keys()) {
+            const liveIds = yield* listLiveBackgroundTerminalIds(nativeThreadId);
+            if (Option.isSome(liveIds)) {
+              verifiedByThread.set(nativeThreadId, liveIds.value);
+            }
+          }
+          if (
+            verifiedByThread.size === 0 &&
+            snapshotByThread.turnsWithoutNativeThread.length === 0
+          ) {
+            return;
+          }
+          yield* turnTerminalizationPermit.withPermits(1)(
+            Effect.gen(function* () {
+              const settled = yield* Ref.get(settledTurns);
+              const interrupting = yield* Ref.get(interruptingNativeTurns);
+              const pruneTurnItems = (
+                nativeTurnId: string,
+                itemIds: ReadonlySet<string>,
+                liveIds: ReadonlySet<string>,
+              ) =>
+                Effect.gen(function* () {
+                  if (!settled.has(nativeTurnId) || interrupting.has(nativeTurnId)) return;
+                  const pruned = yield* Ref.modify(runningCommandItemsByTurn, (current) => {
+                    const items = current.get(nativeTurnId);
+                    if (items === undefined || items.size === 0) return [false, current] as const;
+                    let removedAny = false;
+                    const remaining = new Map(items);
+                    for (const itemId of itemIds) {
+                      const tracked = remaining.get(itemId);
+                      if (tracked === undefined) continue;
+                      if (tracked.processId === undefined || !liveIds.has(tracked.processId)) {
+                        remaining.delete(itemId);
+                        removedAny = true;
+                      }
+                    }
+                    if (!removedAny) return [false, current] as const;
+                    const updated = new Map(current);
+                    if (remaining.size === 0) {
+                      updated.delete(nativeTurnId);
+                    } else {
+                      updated.set(nativeTurnId, remaining);
+                    }
+                    return [true, updated] as const;
+                  });
+                  if (pruned) {
+                    yield* releaseSettledTurnIfIdle(nativeTurnId);
+                  }
+                });
+              const emptyLiveIds: ReadonlySet<string> = new Set();
+              for (const { nativeTurnId, itemIds } of snapshotByThread.turnsWithoutNativeThread) {
+                yield* pruneTurnItems(nativeTurnId, itemIds, emptyLiveIds);
+              }
+              for (const [nativeThreadId, liveIds] of verifiedByThread.entries()) {
+                const turns = snapshotByThread.byThread.get(nativeThreadId) ?? [];
+                for (const { nativeTurnId, itemIds } of turns) {
+                  yield* pruneTurnItems(nativeTurnId, itemIds, liveIds);
+                }
+              }
+            }),
+          );
+        });
+        /**
          * Whether a background terminal a Stop could not confirm ended has ended now: ended
          * again, or no longer listed. The list is asked on its own, so a terminate reply too
          * slow to count never hides that Codex already ended the terminal.
@@ -4906,6 +5094,56 @@ export function makeCodexAdapterV2(adapterOptions: CodexAdapterV2Options): Provi
           }).pipe(Effect.orDie),
         );
 
+        yield* client.handleServerNotification("thread/closed", (payload) =>
+          Effect.gen(function* () {
+            unloadedThreads.add(payload.threadId);
+            const settled = yield* Ref.get(settledTurns);
+            const interrupting = yield* Ref.get(interruptingNativeTurns);
+            const closedSettledTurnIds: Array<string> = [];
+            for (const [nativeTurnId, context] of settled.entries()) {
+              if (
+                !interrupting.has(nativeTurnId) &&
+                context.providerThread.nativeThreadRef?.nativeId === payload.threadId
+              ) {
+                closedSettledTurnIds.push(nativeTurnId);
+              }
+            }
+            if (closedSettledTurnIds.length > 0) {
+              yield* Ref.update(runningCommandItemsByTurn, (current) => {
+                let changed = false;
+                const updated = new Map(current);
+                for (const nativeTurnId of closedSettledTurnIds) {
+                  if (updated.delete(nativeTurnId)) changed = true;
+                }
+                return changed ? updated : current;
+              });
+              yield* Ref.update(runningDynamicToolsByTurn, (current) => {
+                let changed = false;
+                const updated = new Map(current);
+                for (const nativeTurnId of closedSettledTurnIds) {
+                  if (updated.delete(nativeTurnId)) changed = true;
+                }
+                return changed ? updated : current;
+              });
+              for (const nativeTurnId of closedSettledTurnIds) {
+                yield* releaseSettledTurnIfIdle(nativeTurnId);
+              }
+            }
+            const subagent = (yield* Ref.get(subagentThreads)).get(payload.threadId);
+            if (subagent !== undefined && subagent.task.status === "running") {
+              const active = yield* Ref.get(activeTurns);
+              const subagentActive = Array.from(active.values()).some(
+                (context) => context.providerThread.nativeThreadRef?.nativeId === payload.threadId,
+              );
+              if (!subagentActive) {
+                yield* emitSubagentTaskUpdate({
+                  subagent,
+                  status: "cancelled",
+                });
+              }
+            }
+          }).pipe(Effect.orDie, turnTerminalizationPermit.withPermits(1)),
+        );
         yield* client.handleServerNotification("thread/settings/updated", (payload) =>
           updateSubagentModel(payload.threadId, payload.threadSettings.model),
         );
@@ -7452,6 +7690,7 @@ export function makeCodexAdapterV2(adapterOptions: CodexAdapterV2Options): Provi
             }
             return false;
           }),
+          reconcileBackgroundWork: reconcileSettledBackgroundWork(),
           hasPendingBackgroundWorkForThread: (providerThread) =>
             Effect.gen(function* () {
               const contexts = [

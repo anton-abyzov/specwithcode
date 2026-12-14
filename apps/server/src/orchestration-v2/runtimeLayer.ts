@@ -602,6 +602,18 @@ const layerLinkedMemorySyncProvided = LinkedMemorySync.layer.pipe(
   ),
 );
 
+export const layerUsageLimitRecoveryWorker = UsageLimitRecoveryWorker.layer.pipe(
+  Layer.provide(
+    Layer.mergeAll(
+      ProjectStore.layer,
+      ProjectionStore.layer,
+      layerProviderSessionManagerProvided,
+      layerThreadManagementProvided,
+      layerMachineLimitHandoffProvided,
+    ),
+  ),
+);
+
 export const layerProduction = Layer.mergeAll(
   ProjectRuntimeAccess.layer.pipe(
     Layer.provide(Layer.merge(layerOrchestratorProvided, ProjectStore.layer)),
@@ -685,16 +697,7 @@ export const layerProduction = Layer.mergeAll(
   layerProjectFolderProvided,
   layerProjectActionRequestsProvided,
   layerMachineLimitHandoffProvided,
-  UsageLimitRecoveryWorker.layer.pipe(
-    Layer.provide(
-      Layer.mergeAll(
-        ProjectStore.layer,
-        ProjectionStore.layer,
-        layerThreadManagementProvided,
-        layerMachineLimitHandoffProvided,
-      ),
-    ),
-  ),
+  layerUsageLimitRecoveryWorker,
   ProviderFallbackWorker.layer.pipe(
     Layer.provide(
       Layer.mergeAll(
