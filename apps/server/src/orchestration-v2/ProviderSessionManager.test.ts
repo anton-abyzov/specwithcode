@@ -6209,15 +6209,14 @@ it.effect(
         assert.equal((yield* Ref.get(state)).openCount, 1);
 
         // Even without replaceWhenIdle, restartRequired + live background work sets replacementPending
-        // for this thread (and instance-wide when no threadId is passed), without blocking unrelated
-        // threads on a per-thread session provider.
+        // across every thread on a shared session provider (Codex).
         yield* Ref.set(restartReason, SIGN_IN_CHANGED);
         assert.isTrue(yield* manager.replacementPending!(modelSelection.instanceId));
         assert.isTrue(yield* manager.replacementPending!(modelSelection.instanceId, threadId));
-        assert.isFalse(
+        assert.isTrue(
           yield* manager.replacementPending!(
             modelSelection.instanceId,
-            ThreadId.make("unrelated-per-thread-session"),
+            ThreadId.make("other-shared-session-thread"),
           ),
         );
         assert.isAtLeast(reconciles, 1);
@@ -6242,6 +6241,47 @@ it.effect(
                 yield* Ref.set(backgroundWork, false);
               }
             }),
+          }),
+        ),
+      );
+    }),
+);
+
+it.effect(
+  "ProviderSessionManagerV2 scopes replacementPending to the attached thread on per-thread session providers",
+  () =>
+    Effect.gen(function* () {
+      const state = yield* Ref.make(emptyState);
+      yield* Effect.gen(function* () {
+        const eventSink = yield* EventSink.EventSinkV2;
+        const idAllocator = yield* IdAllocator.IdAllocatorV2;
+        const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+        const now = yield* DateTime.now;
+        const threadId = ThreadId.make("exclusive-session-busy");
+        const providerSessionId = yield* idAllocator.allocate.providerSession({
+          providerInstanceId: modelSelection.instanceId,
+          threadId,
+        });
+        yield* eventSink.write({
+          events: [yield* makeThreadCreatedEvent({ idAllocator, threadId, now })],
+        });
+        yield* manager.open({ threadId, providerSessionId, modelSelection, runtimePolicy });
+        assert.isTrue(yield* manager.replacementPending!(modelSelection.instanceId));
+        assert.isTrue(yield* manager.replacementPending!(modelSelection.instanceId, threadId));
+        assert.isFalse(
+          yield* manager.replacementPending!(
+            modelSelection.instanceId,
+            ThreadId.make("unrelated-per-thread-session"),
+          ),
+        );
+      }).pipe(
+        Effect.provide(
+          layerTest({
+            state,
+            idleTimeoutMs: 60_000,
+            capabilities: ExclusiveCapabilities,
+            replaceWhenIdle: Effect.succeed("signed in to another subscription"),
+            hasPendingBackgroundWork: Effect.succeed(true),
           }),
         ),
       );
