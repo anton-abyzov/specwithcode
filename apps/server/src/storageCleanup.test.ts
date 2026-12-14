@@ -300,7 +300,12 @@ const cleanupFixture = Effect.gen(function* () {
                 if (hooks.threadsUnreadable)
                   return Effect.fail(new ProjectionStore.ProjectionStoreSetupError({}));
                 return Effect.succeed(
-                  threads.filter((thread) => (thread.pullRequests?.length ?? 0) > 0),
+                  threads.filter(
+                    (thread) =>
+                      thread.deletedAt === null &&
+                      (options?.includeArchived || thread.archivedAt === null) &&
+                      (thread.pullRequests?.length ?? 0) > 0,
+                  ),
                 );
               }),
             getShellSnapshot: (options) => {
@@ -1458,8 +1463,9 @@ describe("storage cleanup Clean up now scope and plans that could not run", () =
       const f = yield* cleanupFixture;
       const finished = yield* f.addWorktree("unread-finished");
       yield* f.addThread("unread-finished", "unread-finished", finished, "settled");
-      const cleanup = yield* f.started;
       f.hooks.threadsUnreadable = true;
+      const cleanup = yield* f.started;
+      expect(f.hooks.startupReads).toEqual(["all links"]);
       const plan = yield* cleanup.plan;
       expect(plan.items).toEqual([]);
       expect(plan.complete).toBe(false);

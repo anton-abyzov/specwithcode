@@ -365,6 +365,25 @@ const pullRequestLink = (number: number) => ({
   stack: null,
 });
 
+it.effect("a malformed thread does not prevent cleanup from remembering valid links", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const store = yield* ProjectionStore.ProjectionStoreV2;
+    const broken = yield* createThread("bad-record");
+    const good = yield* createThread("known-link", {
+      archivedAt: old,
+      pullRequests: [pullRequestLink(2)],
+    });
+    yield* sql`UPDATE orchestration_v2_projection_threads
+      SET payload_json = '{broken' WHERE thread_id = ${broken}`;
+    const links = yield* store.getThreadsWithPullRequests(undefined, { includeArchived: true });
+    assert.deepEqual(
+      links.map((thread) => thread.id),
+      [good],
+    );
+  }).pipe(Effect.provide(layerSql)),
+);
+
 it.effect.each([
   ["sql", layerSql],
   ["memory", ProjectionStore.layerMemory],
