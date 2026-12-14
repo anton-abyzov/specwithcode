@@ -5557,6 +5557,7 @@ function useChatViewState(props: ChatViewProps) {
     interactionModeEnabled,
     interruptThreadTurn,
     isAtEndRef,
+    clampedAtEndRef,
     isCompacting,
     isConnecting,
     isDraftHeroState,
@@ -5904,6 +5905,7 @@ function useChatViewActions(
     interactionModeEnabled,
     interruptThreadTurn,
     isAtEndRef,
+    clampedAtEndRef,
     isGitRepo,
     folderlessProject,
     isLocalDraftThread,
@@ -8123,6 +8125,7 @@ function useChatViewActions(
     }
 
     isAtEndRef.current = true;
+    clampedAtEndRef.current = false;
     timelineScrollModeRef.current = "anchoring-new-turn";
     liveFollowUserScrollGenerationRef.current = anchorUserScrollGenerationRef.current;
     pendingTimelineAnchorRef.current = messageId;
@@ -8590,6 +8593,7 @@ function useChatViewActions(
     setPullRequestDialogState(null);
     const followEnd = readTimelinePosition(routeThreadKey)?.atEnd !== false;
     isAtEndRef.current = followEnd;
+    clampedAtEndRef.current = false;
     timelineScrollIntentRef.current = null;
     timelineScrollModeRef.current = followEnd ? "following-end" : "free-scrolling";
     liveFollowUserScrollGenerationRef.current = followEnd

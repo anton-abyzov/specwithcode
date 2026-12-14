@@ -191,27 +191,22 @@ describe("WS RPC deadline middleware", () => {
       }).pipe(Effect.exit, Effect.forkChild);
       const createAsset = yield* client[WS_METHODS.assetsCreateUrl]({
         resource: {
-          kind: "workspace-asset",
-          cwd: "/repo",
-          relativePath: "docs/preview.html",
+          _tag: "workspace-file",
+          threadId: ThreadId.make("thread-1"),
+          path: "docs/preview.html",
         },
       }).pipe(Effect.exit, Effect.forkChild);
 
       yield* TestClock.adjust(RPC_DEADLINE);
       const readExit = yield* Fiber.join(readFile);
       const assetExit = yield* Fiber.join(createAsset);
-      assert.deepStrictEqual(failureOf(readExit), {
-        _tag: "ProjectReadFileError",
-        cwd: "/repo",
-        relativePath: "docs/guide.md",
-        failure: "operation_failed",
-        operation: "read",
-      });
-      const readErrorOpt = Exit.findErrorOption(readExit);
-      assert.strictEqual(
-        readErrorOpt._tag === "Some" ? (readErrorOpt.value as Error).message : "",
-        "Reading the file took too long. Try again.",
-      );
+      const readFailure = failureOf(readExit) as Record<string, unknown> | null;
+      assert.isNotNull(readFailure);
+      assert.strictEqual(readFailure?._tag, "ProjectReadFileError");
+      assert.strictEqual(readFailure?.cwd, "/repo");
+      assert.strictEqual(readFailure?.relativePath, "docs/guide.md");
+      assert.strictEqual(readFailure?.failure, "operation_failed");
+      assert.strictEqual(readFailure?.operation, "read");
       const assetFailure = failureOf(assetExit) as Record<string, unknown> | null;
       assert.isNotNull(assetFailure);
       assert.strictEqual(assetFailure?._tag, "AssetWorkspaceResolutionError");

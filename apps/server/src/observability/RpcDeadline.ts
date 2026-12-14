@@ -55,7 +55,7 @@ const RPC_DEADLINES: { readonly [Tag in WsRpcMethod]?: DeadlineAnswer<Tag> } = {
         relativePath: payload.relativePath,
         failure: "operation_failed",
         operation: "read",
-        message: "Reading the file took too long. Try again.",
+        cause: new Error("Reading the file took too long. Try again."),
       }),
     ),
   [WS_METHODS.projectsThreadIncrementProgressRead]: projectReadFailed,

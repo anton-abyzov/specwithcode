@@ -1,6 +1,7 @@
 import { makeIdleAppUpdate, type IdleUpdateSession } from "../updates/idleAppUpdate.ts";
 import { prepareIdleAppUpdate } from "../updates/idleAppUpdateRpc.ts";
 import * as Cause from "effect/Cause";
+import * as Clock from "effect/Clock";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -820,12 +821,16 @@ const startup = Effect.gen(function* () {
   const FOCUS_STALE_CHECK_MIN_INTERVAL_MS = 60_000;
   let lastFocusStaleCheckAt = 0;
   const checkIfStale = (reason: string) => () => {
-    if (reason === "focus") {
-      const now = Date.now();
-      if (now - lastFocusStaleCheckAt < FOCUS_STALE_CHECK_MIN_INTERVAL_MS) return;
-      lastFocusStaleCheckAt = now;
-    }
-    void Effect.runPromiseWith(updateContext)(updates.checkIfStale(reason));
+    void Effect.runPromiseWith(updateContext)(
+      Effect.gen(function* () {
+        if (reason === "focus") {
+          const now = yield* Clock.currentTimeMillis;
+          if (now - lastFocusStaleCheckAt < FOCUS_STALE_CHECK_MIN_INTERVAL_MS) return;
+          lastFocusStaleCheckAt = now;
+        }
+        yield* updates.checkIfStale(reason);
+      }),
+    );
   };
   // Waking also has every window check its connections now: sockets to other
   // machines rarely survive a sleep, and a window in the background would

@@ -63,7 +63,12 @@ function rect(this: HTMLElement): DOMRect {
   return nativeRect.call(this);
 }
 
-type View = { readonly away: boolean; readonly unseen: boolean; readonly jumpToLatest: () => void };
+type View = {
+  readonly away: boolean;
+  readonly atEnd: boolean;
+  readonly unseen: boolean;
+  readonly jumpToLatest: () => void;
+};
 let view: View;
 let scroller: HTMLDivElement | null = null;
 

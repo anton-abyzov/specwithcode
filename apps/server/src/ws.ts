@@ -1206,10 +1206,10 @@ export const subscribeOrchestrationV2Thread = Effect.fn("ws.orchestrationV2.subs
 
 const RETRY_COALESCED_THREAD_SHELL = Symbol("retry-coalesced-thread-shell");
 
-type CoalescedThreadShellResult = Effect.Effect.Success<
+type CoalescedThreadShellResult = Effect.Success<
   ReturnType<ThreadManagementService.ThreadManagementServiceShape["getThreadShell"]>
 >;
-type CoalescedThreadShellError = Effect.Effect.Error<
+type CoalescedThreadShellError = Effect.Error<
   ReturnType<ThreadManagementService.ThreadManagementServiceShape["getThreadShell"]>
 >;
 type CoalescedThreadShellDeferred = Deferred.Deferred<

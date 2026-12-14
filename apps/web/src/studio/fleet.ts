@@ -125,7 +125,7 @@ export const withVisibleRefresh =
         return get(self);
       },
       { initialValueTarget: self },
-    ) as A;
+    ) as unknown as A;
 
 const fleetAtom = Atom.family((environmentId: EnvironmentId) =>
   connectionAtomRuntime

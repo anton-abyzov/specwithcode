@@ -1,4 +1,4 @@
-import { ThreadId, type OrchestrationThreadShell } from "@specweave-studio/contracts";
+import { ThreadId, type OrchestrationV2ThreadShell } from "@specweave-studio/contracts";
 import { describe, expect, it } from "@effect/vitest";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -27,7 +27,9 @@ describe("loadCoalescedThreadShell", () => {
         const started = yield* Deferred.make<void>();
         const release = yield* Deferred.make<void>();
         let calls = 0;
-        const fakeShell = { id: ThreadId.make("thread-1") } as unknown as OrchestrationThreadShell;
+        const fakeShell = {
+          id: ThreadId.make("thread-1"),
+        } as unknown as OrchestrationV2ThreadShell;
         const threadManagement = {
           getThreadShell: (_threadId: ThreadId) =>
             Effect.gen(function* () {
@@ -77,7 +79,7 @@ describe("loadCoalescedThreadShell", () => {
             }
             return {
               id: ThreadId.make(`rev-${callNumber}`),
-            } as unknown as OrchestrationThreadShell;
+            } as unknown as OrchestrationV2ThreadShell;
           }),
       };
 
@@ -100,7 +102,7 @@ describe("loadCoalescedThreadShell", () => {
       const leaderStarted = yield* Deferred.make<void>();
       const neverFinishes = yield* Deferred.make<void>();
       let calls = 0;
-      const fakeShell = { id: ThreadId.make("recovered") } as unknown as OrchestrationThreadShell;
+      const fakeShell = { id: ThreadId.make("recovered") } as unknown as OrchestrationV2ThreadShell;
       const threadManagement = {
         getThreadShell: (_threadId: ThreadId) =>
           Effect.gen(function* () {
