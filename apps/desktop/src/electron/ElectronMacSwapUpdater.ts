@@ -35,6 +35,7 @@ import {
   unpackAppZip,
 } from "../updates/macSwapInstall.ts";
 import { resolveSwapTarget } from "../updates/macBundleName.ts";
+import { isProductReleaseRepository } from "../updates/releaseRepository.ts";
 import { retainedRunAppVersion } from "../updates/runFollowUp.ts";
 import { updateTokenResolver } from "../updates/updateToken.ts";
 import {
@@ -200,6 +201,9 @@ export function makeMacSwapUpdater(
 
   const feedFor = async (base: FeedBase | null): Promise<GitHubFeed> => {
     if (base === null) throw new Error("No update feed is configured.");
+    // The product's own release repository is public: no token, so a revoked `gh` login that
+    // `gh auth token` still prints cannot fail the check with 401.
+    if (isProductReleaseRepository(base)) return { ...base, token: null };
     const token = base.token ?? (await resolveToken());
     return { ...base, token: token ?? null };
   };

@@ -8,7 +8,11 @@ import {
   type ReleaseFeedCache,
   versionFromTag,
 } from "./githubReleaseFeed.ts";
-import { resolveReleaseRepository, type ReleaseRepositoryCache } from "./releaseRepository.ts";
+import {
+  isProductReleaseRepository,
+  resolveReleaseRepository,
+  type ReleaseRepositoryCache,
+} from "./releaseRepository.ts";
 import type { ElectronUpdaterFeedUrl } from "../electron/ElectronUpdater.ts";
 
 /**
@@ -102,7 +106,10 @@ export async function resolveUpdateFeed(input: {
     ...(input.repositoryCache ? { cache: input.repositoryCache } : {}),
     ...(input.now ? { now: input.now } : {}),
   });
-  const token = input.isDebPackage ? null : input.token;
+  // The product's own release repository is public. A token there only adds a way to fail: `gh`
+  // keeps printing a revoked token, and the private provider then gets 401 on every check.
+  const token =
+    input.isDebPackage || isProductReleaseRepository({ owner, repo }) ? null : input.token;
   const github = {
     feed: {
       provider: "github",

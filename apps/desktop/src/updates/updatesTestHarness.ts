@@ -29,6 +29,12 @@ export interface UpdatesHarnessOptions {
     void,
     ElectronUpdater.ElectronUpdaterCheckForUpdatesError
   >;
+  /** Answers each check from the feed it was given last (replaces `checkForUpdates`). */
+  readonly checkForFeed?: (
+    feed: ElectronUpdater.ElectronUpdaterFeedUrl | undefined,
+  ) => Effect.Effect<void, ElectronUpdater.ElectronUpdaterCheckForUpdatesError>;
+  /** The sign-in and feed source, so a check never runs `gh` or reaches GitHub. */
+  readonly feedSource?: DesktopUpdates.UpdateFeedSourceShape;
   readonly beforeSetUpdateChannel?: Effect.Effect<void>;
   /** The running build's version; a `-nightly` one is a developer build. Defaults to 1.2.3. */
   readonly appVersion?: string;
@@ -139,7 +145,14 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
           }).pipe(Effect.andThen(options.setDisableDifferentialDownload ?? Effect.void)),
         checkForUpdates: Effect.sync(() => {
           checkCount += 1;
-        }).pipe(Effect.andThen(options.checkForUpdates ?? Effect.void)),
+        }).pipe(
+          Effect.andThen(
+            Effect.suspend(
+              () =>
+                options.checkForFeed?.(feedUrls.at(-1)) ?? options.checkForUpdates ?? Effect.void,
+            ),
+          ),
+        ),
         downloadUpdate: Effect.sync(() => {
           downloadCount += 1;
         }).pipe(
@@ -354,8 +367,13 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
     }),
   });
 
+  const layerFeedSource = options.feedSource
+    ? Layer.succeed(DesktopUpdates.UpdateFeedSource, options.feedSource)
+    : Layer.empty;
+
   const layer = DesktopUpdates.layer.pipe(
     Layer.provide(layerFileSystem),
+    Layer.provide(layerFeedSource),
     Layer.provide(layerDesktopWindow),
     Layer.provide(layerNotifier),
     Layer.provideMerge(layerUpdater),

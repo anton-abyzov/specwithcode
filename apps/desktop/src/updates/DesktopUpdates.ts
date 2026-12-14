@@ -55,6 +55,8 @@ import {
   DesktopUpdateEventHandlingError,
   DesktopUpdatePollerError,
   DesktopUpdaterReportedError,
+  isTokenRejection,
+  updaterFailureDetail,
   updaterFailureReason,
   type DesktopUpdateSetChannelError,
   DesktopUpdateUnexpectedActionError,
@@ -67,7 +69,6 @@ import {
   removeInstalledAppDownload,
   updaterCacheDir,
 } from "./pendingAppUpdate.ts";
-import { resolveUpdateFeed } from "./platformFeed.ts";
 import { teamRulesUpdateFeedReason } from "@specweave-studio/shared/teamRules";
 import { readTeamRulesUpdatePolicy } from "./teamRulesUpdates.ts";
 import { getAutoUpdateDisabledReason, isUpstreamUpdateFeed } from "./updateFeedGate.ts";
@@ -83,7 +84,7 @@ import {
   type DesktopUpdateNotice,
   DesktopUpdateNotifier,
 } from "./updateNotices.ts";
-import { updateTokenResolver } from "./updateToken.ts";
+import { buildUpdateFeed, UpdateFeedSource } from "./updateFeedSource.ts";
 import {
   createInitialDesktopUpdateState,
   reduceDesktopUpdateStateOnCheckFailure,
@@ -143,6 +144,7 @@ export {
   type DesktopUpdateNoticePoster,
   DesktopUpdateNotifier,
 } from "./updateNotices.ts";
+export { UpdateFeedSource, type UpdateFeedSourceShape } from "./updateFeedSource.ts";
 
 type UpdateAction = "check" | "download" | "install" | "install-recovery" | "channel";
 
@@ -320,6 +322,7 @@ export const make = Effect.gen(function* () {
   const desktopSettings = yield* DesktopAppSettings.DesktopAppSettings;
   const desktopWindow = yield* DesktopWindow.DesktopWindow;
   const postUpdateNotice = yield* DesktopUpdateNotifier;
+  const feedSource = yield* UpdateFeedSource;
   // One notification per version and kind, kept across launches so a restart
   // does not announce the same version again.
   const announcedNoticesPath = environment.path.join(environment.stateDir, "update-notices.json");
@@ -495,30 +498,37 @@ export const make = Effect.gen(function* () {
 
   const shouldEnableAutoUpdates = resolveDisabledReason.pipe(Effect.map(Option.isNone));
 
-  // Private GitHub releases need a token. Studio stores none: it asks the
-  // `gh` login on this computer before each check and hands the value only
-  // to the updater, which sends it to the GitHub API.
-  const refreshGitHubFeed = Effect.gen(function* () {
+  // The token the current feed sends, so a refused check knows whether a token went out.
+  const feedTokenRef = yield* Ref.make<string | null>(null);
+
+  // Private GitHub releases need a token, read from the `gh` login before each
+  // check and handed only to the updater (updateFeedSource.ts). The product's
+  // own public release repository never gets one. `anonymous` is the retry
+  // after GitHub refused a token.
+  const refreshGitHubFeed = Effect.fn("desktop.updates.refreshGitHubFeed")(function* (
+    anonymous: boolean,
+  ) {
+    yield* Ref.set(feedTokenRef, null);
     if (config.mockUpdates) return;
     const appUpdateYmlConfig = yield* Ref.get(appUpdateYmlConfigRef);
     if (Option.isNone(appUpdateYmlConfig)) return;
     const { provider, owner, repo } = appUpdateYmlConfig.value;
     if (provider !== "github" || !owner || !repo) return;
-    const token = isDebPackage ? null : yield* Effect.promise(() => updateTokenResolver.resolve());
-    const { platform, runtimeInfo } = environment;
-    const { feed, fallbackTag } = yield* Effect.promise(() =>
-      resolveUpdateFeed({
+    const { feed, fallbackTag, sentToken } = yield* Effect.promise(() =>
+      buildUpdateFeed({
+        source: feedSource,
         owner,
         repo,
-        token,
-        platform,
-        arch: runtimeInfo.appArch,
+        platform: environment.platform,
+        arch: environment.runtimeInfo.appArch,
         isDebPackage,
+        anonymous,
       }),
     );
     if (fallbackTag) yield* logUpdaterInfo("Latest has no feed here; using", { tag: fallbackTag });
+    yield* Ref.set(feedTokenRef, sentToken);
     yield* electronUpdater.setFeedURL(feed);
-  }).pipe(Effect.withSpan("desktop.updates.refreshGitHubFeed"));
+  });
 
   const checkForUpdates = Effect.fn("desktop.updates.checkForUpdates")(function* (
     reason: string,
@@ -544,24 +554,48 @@ export const make = Effect.gen(function* () {
       const checkedAt = yield* currentIsoTimestamp;
       yield* setState(reduceDesktopUpdateStateOnCheckStart(state, checkedAt));
       yield* logUpdaterInfo("checking for updates", { reason });
-      yield* refreshGitHubFeed;
+      yield* refreshGitHubFeed(false);
+
+      const handleCheckForUpdatesFailure = Effect.fn(
+        "desktop.updates.handleCheckForUpdatesFailure",
+      )(function* (error: ElectronUpdater.ElectronUpdaterCheckForUpdatesError) {
+        const failedAt = yield* currentIsoTimestamp;
+        yield* updateState((current) =>
+          reduceDesktopUpdateStateOnCheckFailure(current, error.message, failedAt),
+        );
+        yield* logUpdaterError(error.message, {
+          errorTag: error._tag,
+          channel: error.channel,
+          ...updaterFailureDetail(error.cause),
+        });
+        return true;
+      });
 
       return yield* electronUpdater.checkForUpdates.pipe(
         Effect.as(true),
         Effect.catchTags({
-          ElectronUpdaterCheckForUpdatesError: Effect.fn(
-            "desktop.updates.handleCheckForUpdatesFailure",
-          )(function* (error) {
-            const failedAt = yield* currentIsoTimestamp;
-            yield* updateState((current) =>
-              reduceDesktopUpdateStateOnCheckFailure(current, error.message, failedAt),
-            );
-            yield* logUpdaterError(error.message, {
-              errorTag: error._tag,
-              channel: error.channel,
-            });
-            return true;
-          }),
+          ElectronUpdaterCheckForUpdatesError: Effect.fn("desktop.updates.retryRefusedSignIn")(
+            function* (error) {
+              // GitHub refused the token (revoked, expired, under-scoped): hold it back until it
+              // changes and check once more without it, which a public repository answers.
+              const sentToken = yield* Ref.get(feedTokenRef);
+              if (sentToken === null || !isTokenRejection(error.cause)) {
+                return yield* handleCheckForUpdatesFailure(error);
+              }
+              yield* Effect.sync(() => feedSource.rejectToken(sentToken));
+              yield* logUpdaterWarning(
+                "GitHub refused the update sign-in; checking again without it",
+                updaterFailureDetail(error.cause),
+              );
+              yield* refreshGitHubFeed(true);
+              return yield* electronUpdater.checkForUpdates.pipe(
+                Effect.as(true),
+                Effect.catchTags({
+                  ElectronUpdaterCheckForUpdatesError: handleCheckForUpdatesFailure,
+                }),
+              );
+            },
+          ),
         }),
       );
     });
@@ -1529,6 +1563,7 @@ export const make = Effect.gen(function* () {
       yield* logUpdaterError(error.message, {
         errorTag: error._tag,
         operation: error.operation,
+        status: updaterFailureDetail(cause).status,
         reason,
       });
       return;
@@ -1550,6 +1585,7 @@ export const make = Effect.gen(function* () {
     yield* logUpdaterError(error.message, {
       errorTag: error._tag,
       operation: error.operation,
+      ...updaterFailureDetail(cause),
     });
   });
 
