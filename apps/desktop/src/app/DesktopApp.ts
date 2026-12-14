@@ -817,7 +817,14 @@ const startup = Effect.gen(function* () {
   // waiting behind "Restart to update" by the time someone sits down.
   const powerMonitor = yield* ElectronPowerMonitor.ElectronPowerMonitor;
   const updateContext = yield* Effect.context<never>();
+  const FOCUS_STALE_CHECK_MIN_INTERVAL_MS = 60_000;
+  let lastFocusStaleCheckAt = 0;
   const checkIfStale = (reason: string) => () => {
+    if (reason === "focus") {
+      const now = Date.now();
+      if (now - lastFocusStaleCheckAt < FOCUS_STALE_CHECK_MIN_INTERVAL_MS) return;
+      lastFocusStaleCheckAt = now;
+    }
     void Effect.runPromiseWith(updateContext)(updates.checkIfStale(reason));
   };
   // Waking also has every window check its connections now: sockets to other

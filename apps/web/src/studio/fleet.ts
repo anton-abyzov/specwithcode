@@ -59,6 +59,74 @@ import {
   remoteAttentionObservation,
 } from "./remoteAttentionObservation";
 
+/**
+ * Like `Atom.withRefresh`, but pauses periodic polling while `document.hidden`
+ * is true (preserving the last snapshot without wiping it) and refreshes
+ * immediately on return if at least one interval elapsed while hidden.
+ */
+export const withVisibleRefresh =
+  (millis: number) =>
+  <A extends Atom.Atom<any>>(self: A): A =>
+    Atom.transform(
+      self,
+      (get) => {
+        let handle: ReturnType<typeof setTimeout> | undefined;
+        let lastScheduledAt = Date.now();
+        let missedWhileHidden = false;
+        const clearTimer = () => {
+          if (handle !== undefined) {
+            clearTimeout(handle);
+            handle = undefined;
+          }
+        };
+        const schedule = (delayMs = millis) => {
+          clearTimer();
+          if (typeof document !== "undefined" && document.hidden) {
+            missedWhileHidden = true;
+            return;
+          }
+          handle = setTimeout(
+            () => {
+              handle = undefined;
+              if (typeof document !== "undefined" && document.hidden) {
+                missedWhileHidden = true;
+                return;
+              }
+              get.refresh(self);
+            },
+            Math.max(0, delayMs),
+          );
+        };
+        const onVisibilityChange = () => {
+          if (typeof document === "undefined") return;
+          if (document.hidden) {
+            clearTimer();
+            return;
+          }
+          const elapsed = Date.now() - lastScheduledAt;
+          if (missedWhileHidden || elapsed >= millis) {
+            missedWhileHidden = false;
+            lastScheduledAt = Date.now();
+            get.refresh(self);
+            return;
+          }
+          if (handle === undefined) {
+            schedule(millis - elapsed);
+          }
+        };
+        schedule(millis);
+        if (typeof document !== "undefined") {
+          document.addEventListener("visibilitychange", onVisibilityChange);
+          get.addFinalizer(() => {
+            document.removeEventListener("visibilitychange", onVisibilityChange);
+          });
+        }
+        get.addFinalizer(clearTimer);
+        return get(self);
+      },
+      { initialValueTarget: self },
+    ) as A;
+
 const fleetAtom = Atom.family((environmentId: EnvironmentId) =>
   connectionAtomRuntime
     .atom((get) => {
@@ -78,7 +146,7 @@ const fleetAtom = Atom.family((environmentId: EnvironmentId) =>
       return requestFleet(prepared);
     })
     .pipe(
-      Atom.withRefresh(10_000),
+      withVisibleRefresh(10_000),
       Atom.setIdleTTL(30_000),
       Atom.withLabel(`studio-fleet:${environmentId}`),
     ),
@@ -136,7 +204,7 @@ const remoteWorkersAtom = Atom.family((key: string) => {
       return requestRemoteWorkers(prepared, projectId);
     })
     .pipe(
-      Atom.withRefresh(REMOTE_WORKERS_REFRESH_MS),
+      withVisibleRefresh(REMOTE_WORKERS_REFRESH_MS),
       Atom.setIdleTTL(30_000),
       Atom.withLabel(`studio-remote-workers:${key}`),
     );
