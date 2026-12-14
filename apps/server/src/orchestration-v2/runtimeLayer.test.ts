@@ -6513,13 +6513,10 @@ it.effect(
       ).pipe(
         Layer.provide(
           Layer.succeed(Scheduler.Scheduler, {
-            register: (_name, runDueWork) =>
-              Effect.context().pipe(
+            register: <E, R>(_name: string, runDueWork: Effect.Effect<void, E, R>) =>
+              Effect.context<R>().pipe(
                 Effect.map((context) => {
-                  registeredSweep = runDueWork.pipe(
-                    Effect.provide(context as never),
-                    Effect.ignoreCause,
-                  );
+                  registeredSweep = runDueWork.pipe(Effect.provide(context), Effect.ignoreCause);
                 }),
               ),
           }),
