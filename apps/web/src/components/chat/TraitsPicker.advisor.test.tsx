@@ -57,6 +57,7 @@ vi.mock("../ui/tooltip", () => {
   };
 });
 vi.mock("../../state/entities", () => ({
+  useThreadProjection: () => null,
   useThreadShell: () => state.shell,
   useThreadVisibleTurnItems: () => [],
 }));
