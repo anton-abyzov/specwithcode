@@ -1,3 +1,4 @@
+import { withReadSnapshot } from "@specweave-studio/shared/nodeSqliteClient";
 import { answeredRuntimeRequestCopy } from "@specweave-studio/shared/projectAttention";
 import {
   limitFallbackPairing,
@@ -4428,7 +4429,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
           // A parent can own hundreds of children. Seek transfers by source
           // and yield between ID ranges, all from one consistent snapshot.
           // Apply the deletion filter and delivery order once across pages.
-          return yield* sql.withTransaction(
+          return yield* withReadSnapshot(
+            sql,
             Effect.gen(function* () {
               const ids = yield* sql<{ readonly thread_id: string }>`
                 SELECT thread_id FROM orchestration_v2_projection_threads
@@ -4443,6 +4445,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
                 const page = yield* sql<{ readonly thread_id: string }>`
                   SELECT child.thread_id FROM orchestration_v2_projection_threads AS child
                   WHERE child.thread_id BETWEEN ${first} AND ${last}
+                    AND child.deleted_at IS NULL
                     AND CASE WHEN json_valid(child.payload_json) THEN
                       json_extract(child.payload_json, '$.lineage.relationshipToParent') = 'subagent'
                       AND json_extract(child.payload_json, '$.lineage.parentThreadId') IS NOT NULL

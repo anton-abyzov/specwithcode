@@ -716,6 +716,7 @@ it.effect(
         (query) => query.includes("SELECT child.thread_id"),
       );
       assert.lengthOf(resultPages, Math.ceil(sizes.threads / 128));
+      assert.include(resultPages[0]!, "child.deleted_at IS NULL");
       const checkRecovery = Effect.gen(function* () {
         const runtimePlan = yield* plan(runtime!);
         assert.include(runtimePlan, "orchestration_v2_projection_runs_recovery_idx");

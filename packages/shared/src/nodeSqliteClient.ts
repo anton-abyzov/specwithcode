@@ -188,6 +188,22 @@ const largeBindings = (params: ReadonlyArray<unknown>): boolean => {
   }
 };
 
+const beginWrite = "BEGIN IMMEDIATE";
+const DeferBegin = Context.Reference<boolean>(
+  "@specweave-studio/shared/nodeSqliteClient/DeferBegin",
+  { defaultValue: () => false },
+);
+
+/**
+ * For paged reads that never upgrade to writes. Defer just the outer BEGIN
+ * so other WAL writers can commit. Restore ordinary locking inside the body,
+ * including for transactions it starts on other connections.
+ */
+export const withReadSnapshot = <A, E, R>(sql: Client.SqlClient, read: Effect.Effect<A, E, R>) =>
+  sql
+    .withTransaction(Effect.provideService(read, DeferBegin, false))
+    .pipe(Effect.provideService(DeferBegin, true));
+
 const make = Effect.fn("makeWithDatabase")(function* (
   options: SqliteClientConfig,
 ): Effect.fn.Return<Client.SqlClient, SqlError, Scope.Scope | Reactivity.Reactivity> {
@@ -401,7 +417,13 @@ const make = Effect.fn("makeWithDatabase")(function* (
         );
       },
       executeUnprepared(sql, params, rowTransform) {
-        const effect = prepare(sql).pipe(
+        // Effect sends transaction controls unprepared. Keep its normal
+        // savepoints, cancellation, rollback and single-connection permit.
+        const prepared =
+          sql === beginWrite
+            ? Effect.flatMap(DeferBegin, (defer) => prepare(defer ? "BEGIN" : sql))
+            : prepare(sql);
+        const effect = prepared.pipe(
           Effect.flatMap((statement) => runStatement(statement, params ?? [], false)),
         );
         return rowTransform ? Effect.map(effect, rowTransform) : effect;
@@ -435,7 +457,7 @@ const make = Effect.fn("makeWithDatabase")(function* (
     // the lock up front makes it wait instead, at the cost of serializing
     // read-only transactions behind other processes' writers. Read-only
     // connections cannot write, so they keep the deferred BEGIN.
-    beginTransaction: options.readonly === true ? "BEGIN" : "BEGIN IMMEDIATE",
+    beginTransaction: options.readonly === true ? "BEGIN" : beginWrite,
     spanAttributes: [
       ...(options.spanAttributes ? Object.entries(options.spanAttributes) : []),
       [ATTR_DB_SYSTEM_NAME, "sqlite"],

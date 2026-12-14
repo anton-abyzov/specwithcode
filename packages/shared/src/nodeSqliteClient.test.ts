@@ -163,6 +163,36 @@ it.effect("steps a pragma that emits undeclared rows to completion on every quer
   }).pipe(Effect.provide(SqliteClient.layer({ filename: ":memory:" }))),
 );
 
+it.effect("keeps one read snapshot while a different WAL connection commits", () =>
+  Effect.gen(function* () {
+    const { filename, other } = yield* makeTempDatabase;
+    yield* Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const read = sql`SELECT value FROM counters WHERE id = 1`.values;
+      const result = yield* SqliteClient.withReadSnapshot(
+        sql,
+        Effect.gen(function* () {
+          assert.deepEqual(yield* read, [[0]]);
+          yield* Effect.sync(() => other.exec("UPDATE counters SET value = 1 WHERE id = 1"));
+          yield* Effect.yieldNow;
+          assert.deepEqual(yield* sql.withTransaction(read), [[0]]);
+          return yield* Effect.fail("stop reading" as const);
+        }),
+      ).pipe(Effect.flip);
+      assert.equal(result, "stop reading");
+      // Failure released the snapshot. A read inside a write must reuse its connection.
+      assert.deepEqual(yield* read, [[1]]);
+      yield* sql.withTransaction(
+        Effect.gen(function* () {
+          yield* sql`UPDATE counters SET value = 2 WHERE id = 1`;
+          assert.deepEqual(yield* SqliteClient.withReadSnapshot(sql, read), [[2]]);
+        }),
+      );
+      assert.deepEqual(yield* read, [[2]]);
+    }).pipe(Effect.provide(SqliteClient.layer({ filename })));
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
 it.effect("keeps another connection from committing between a transaction's read and write", () =>
   Effect.gen(function* () {
     const { filename, other } = yield* makeTempDatabase;
