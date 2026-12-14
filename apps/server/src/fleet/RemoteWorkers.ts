@@ -52,7 +52,13 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as PhoneLinks from "./phoneLinks.ts";
 import * as FleetWorkerGrants from "./FleetWorkerGrants.ts";
 import * as RemoteStudioMcpClient from "./RemoteStudioMcpClient.ts";
-import { allowWorkersStep, failure, grantFailure, noMachines, remoteFailure } from "./remoteFailure.ts";
+import {
+  allowWorkersStep,
+  failure,
+  grantFailure,
+  noMachines,
+  remoteFailure,
+} from "./remoteFailure.ts";
 import * as RemoteWorkerAdoption from "./RemoteWorkerAdoption.ts";
 import * as RemoteWorkerFollower from "./RemoteWorkerFollower.ts";
 import {
@@ -957,7 +963,11 @@ const make = Effect.gen(function* () {
       if (!clamped.ok)
         return yield* failure(
           "runtime_mode_escalation_denied",
-          `${machine.label} allows workers up to ${ceiling}; ${input.requestedRuntimeMode} is broader.`,
+          input.delegation.singleHop &&
+            carried?.workerPolicyCeiling === null &&
+            credential.access !== ceiling
+            ? "Persi starts personal assistant workers in Supervised. Omit runtimeMode to start the worker. Only the owner can raise access in the chat."
+            : `${machine.label} allows workers up to ${ceiling}; ${input.requestedRuntimeMode} is broader.`,
         );
       const launcher = launcherFrom(input);
       if (launcher === undefined)

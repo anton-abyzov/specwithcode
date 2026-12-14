@@ -1,4 +1,5 @@
-import type { TeamRulesSummary } from "@specweave-studio/contracts";
+import { workerPickerCeiling } from "@specweave-studio/shared/teamRules";
+import { EnvironmentId, ThreadId, type TeamRulesSummary } from "@specweave-studio/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -162,6 +163,36 @@ describe("team rules view", () => {
       "Slack",
     ]);
     expect(teamRulesRows({ status: "active", reach: { machines: "any" } })).toEqual([]);
+  });
+
+  it("offers higher choices on a legacy personal worker while respecting actual rules", () => {
+    const from = EnvironmentId.make("sender");
+    const origin = {
+      kind: "fleet_machine",
+      label: "Persi",
+      environmentId: from,
+      parentThreadRef: { environmentId: from, threadId: ThreadId.make("parent") },
+      carried: { from, owner: "Persi", ceiling: "approval-required" },
+    } as const;
+    const picker = workerPickerCeiling(origin);
+    expect(workerPickerCeiling(origin, "local-parent")).toBe(origin.carried);
+    for (const mode of ["auto-accept-edits", "auto", "full-access"] as const) {
+      expect(
+        threadModeLimitLabel(teamRulesFromSummary(undefined).state, picker, mode),
+      ).toBeUndefined();
+      expect(threadModeLimitLabel(teamRulesFromSummary(active).state, picker, mode)).toBe(
+        TEAM_RULES_ABOVE_LIMIT,
+      );
+    }
+    expect(
+      workerPickerCeiling({ ...origin, carried: { ...origin.carried, owner: "Acme" } })?.ceiling,
+    ).toBe("approval-required");
+    expect(
+      workerPickerCeiling({
+        ...origin,
+        carried: { ...origin.carried, workerPolicyCeiling: "auto" },
+      })?.ceiling,
+    ).toBe("auto");
   });
 
   it("names the sending limit only when it binds, even if the owner could be a team", () => {

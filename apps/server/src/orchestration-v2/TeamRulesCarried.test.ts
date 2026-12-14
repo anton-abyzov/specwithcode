@@ -4,6 +4,7 @@ import {
   CommandId,
   EnvironmentId,
   MessageId,
+  type OrchestrationV2ThreadOrigin,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -49,7 +50,11 @@ const origin = {
   },
 } as const;
 
-const create = (threadId: ThreadId, runtimeMode: "full-access" | "approval-required") =>
+const create = (
+  threadId: ThreadId,
+  runtimeMode: "full-access" | "approval-required",
+  source: OrchestrationV2ThreadOrigin = origin,
+) =>
   Effect.gen(function* () {
     const orchestrator = yield* Orchestrator.OrchestratorV2;
     return yield* orchestrator.dispatch({
@@ -65,12 +70,126 @@ const create = (threadId: ThreadId, runtimeMode: "full-access" | "approval-requi
       worktreePath: null,
       createdBy: "agent",
       creationSource: "mcp",
-      origin,
+      origin: source,
     });
   });
 
 // No rules file in any of these: the ceiling came with the work.
 it.layer(layerTest)("A carried ceiling at the orchestrator", (it) => {
+  const sender = EnvironmentId.make("env-sender");
+  const worker = {
+    kind: "fleet_machine",
+    label: "Persi",
+    environmentId: sender,
+    parentThreadRef: { environmentId: sender, threadId: ThreadId.make("parent") },
+    carried: { from: sender, owner: "Persi", ceiling: "approval-required" },
+  } as const;
+  const person = { presence: "person", route: "connect-device" } as const;
+  for (const legacy of [true, false]) {
+    it.effect(`persists only explicit owner changes on a ${legacy ? "legacy" : "new"} worker`, () =>
+      Effect.gen(function* () {
+        const threadId = ThreadId.make(`worker-${legacy}`);
+        yield* create(
+          threadId,
+          "approval-required",
+          legacy
+            ? worker
+            : {
+                ...worker,
+                carried: { ...worker.carried, workerPolicyCeiling: null },
+              },
+        );
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const store = yield* ProjectionStore.ProjectionStoreV2;
+        const set = (id: string, runtimeMode: "full-access" | "approval-required" | "auto") => ({
+          type: "thread.runtime-mode.set" as const,
+          commandId: CommandId.make(`${threadId}-${id}`),
+          threadId,
+          runtimeMode,
+          applyOnNextTurn: true,
+        });
+        for (const command of [
+          set("agent", "full-access"),
+          {
+            ...set("code", "auto"),
+            raisedBy: { presence: "code", route: "worker-grant" } as const,
+            ownerWorkerFrom: sender,
+          },
+          { ...set("missing", "auto"), raisedBy: person },
+          {
+            ...set("wrong", "auto"),
+            raisedBy: person,
+            ownerWorkerFrom: EnvironmentId.make("other"),
+          },
+        ]) {
+          assert.equal(
+            (yield* orchestrator.dispatch(command).pipe(Effect.flip))._tag,
+            "OrchestratorTeamRulesRefusedError",
+          );
+        }
+        for (const mode of ["auto", "full-access"] as const) {
+          yield* orchestrator.dispatch({
+            ...set(mode, mode),
+            raisedBy: person,
+            ownerWorkerFrom: sender,
+          });
+          const shell = yield* store.getThreadShell(threadId);
+          assert.equal(shell?.runtimeMode, mode);
+          assert.equal(shell?.origin?.carried?.ceiling, mode);
+          assert.equal(shell?.origin?.parentThreadRef?.threadId, worker.parentThreadRef.threadId);
+        }
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make(`send-${threadId}`),
+          messageId: MessageId.make(`msg-${threadId}`),
+          threadId,
+          text: "Continue",
+          attachments: [],
+          dispatchMode: { type: "start_immediately" },
+          createdBy: "user",
+          creationSource: "web",
+        });
+        yield* orchestrator.dispatch({ ...set("lower", "approval-required"), raisedBy: person });
+        assert.equal(
+          (yield* store.getThreadShell(threadId))?.origin?.carried?.ceiling,
+          "approval-required",
+        );
+        assert.equal(
+          (yield* orchestrator.dispatch(set("again", "auto")).pipe(Effect.flip))._tag,
+          "OrchestratorTeamRulesRefusedError",
+        );
+      }),
+    );
+  }
+
+  it.effect("preserves a real sender policy even if its owner is named Persi", () =>
+    Effect.gen(function* () {
+      const threadId = ThreadId.make("worker-policy");
+      yield* create(threadId, "approval-required", {
+        ...worker,
+        carried: { ...worker.carried, workerPolicyCeiling: "auto" },
+      });
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const command = {
+        type: "thread.runtime-mode.set",
+        threadId,
+        commandId: CommandId.make("policy-full"),
+        runtimeMode: "full-access",
+        raisedBy: person,
+        ownerWorkerFrom: sender,
+      } as const;
+      assert.equal(
+        (yield* orchestrator.dispatch(command).pipe(Effect.flip))._tag,
+        "OrchestratorTeamRulesRefusedError",
+      );
+      yield* orchestrator.dispatch({
+        ...command,
+        commandId: CommandId.make("policy-auto"),
+        runtimeMode: "auto",
+      });
+    }),
+  );
+
   it.effect("refuses a new thread above it", () =>
     Effect.gen(function* () {
       const refused = yield* create(ThreadId.make("thread:carried-new"), "full-access").pipe(

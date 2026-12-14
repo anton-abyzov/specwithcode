@@ -640,6 +640,7 @@ export const launchRemote = Effect.fn("mcp.launchRemote")(function* (input: {
                 from: context.scope.environmentId,
               }),
               ceiling: "approval-required",
+              workerPolicyCeiling: outgoing.delegation.carried?.ceiling ?? null,
             },
           }
         : outgoing.delegation,

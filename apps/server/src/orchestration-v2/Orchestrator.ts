@@ -127,6 +127,7 @@ import {
   RunId,
   RuntimeMode,
   type TeamRulesCarried,
+  type OrchestrationV2ThreadOrigin,
   TeamRulesRefusal,
   ThreadExecutionRecord,
   ThreadLinkedPullRequest,
@@ -138,6 +139,8 @@ import { isReviewThread } from "@specweave-studio/shared/adversarialReview";
 import { modelSelectionsEqual } from "@specweave-studio/shared/model";
 import {
   teamRulesCarriedRefusal,
+  workerPickerCeiling,
+  teamRulesClampToCarried,
   teamRulesClampMode,
   teamRulesHoldRefusal,
   teamRulesInstanceDriver,
@@ -1306,6 +1309,18 @@ function lastDeliveredRunForProviderThread(
       (run.status === "completed" ||
         projection.providerTurns.some((turn) => turn.runAttemptId === run.activeAttemptId)),
   );
+}
+
+/** Resolve the mode change against the same ceiling at admission and commit. */
+function modeChangeCeiling(
+  origin: OrchestrationV2ThreadOrigin | undefined,
+  command: Extract<OrchestrationV2ServerCommand, { type: "thread.runtime-mode.set" }>,
+): TeamRulesCarried | undefined {
+  return command.raisedBy?.presence === "person" &&
+    command.ownerWorkerFrom !== undefined &&
+    command.ownerWorkerFrom === origin?.environmentId
+    ? workerPickerCeiling(origin)
+    : origin?.carried;
 }
 
 const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(function* () {
@@ -4300,15 +4315,34 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 updatedAt: now,
               }
             : thread;
-        case "thread.runtime-mode.set":
-          // Records the raise, so Full access leaves cards waiting from before a code raise (1550).
+        case "thread.runtime-mode.set": {
+          const origin = thread.origin;
+          const carried = origin?.carried;
+          const allowed = modeChangeCeiling(origin, command);
+          // Persist the owner's choice with the mode. Future turns, retries and
+          // agent commands see exactly that ceiling, including after a downgrade.
+          const changed =
+            origin && carried && (carried.workerPolicyCeiling !== undefined || allowed !== carried)
+              ? {
+                  ...thread,
+                  origin: {
+                    ...origin,
+                    carried: {
+                      ...carried,
+                      workerPolicyCeiling: carried.workerPolicyCeiling ?? null,
+                      ceiling: teamRulesClampToCarried(command.runtimeMode, allowed),
+                    },
+                  },
+                }
+              : thread;
           return withRuntimeModeSet(
-            thread,
+            changed,
             command.runtimeMode,
             now,
             command.raisedBy,
             pendingAtRaise,
           );
+        }
         case "thread.interaction-mode.set":
           return { ...thread, interactionMode: command.interactionMode, updatedAt: now };
         case "thread.advisor-mode.set":
@@ -4824,7 +4858,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         yield* refuseByTeamRules(
           command,
           threadId,
-          teamRulesCarriedRefusal(shell?.origin?.carried, command.runtimeMode),
+          teamRulesCarriedRefusal(modeChangeCeiling(shell?.origin, command), command.runtimeMode),
         );
         return yield* refuseByTeamRules(
           command,
