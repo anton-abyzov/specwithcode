@@ -2532,6 +2532,17 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         "waiting",
         DateTime.subtract(now, { seconds: 1 }),
       );
+      const allCandidates = yield* projectionStore.getSettlementCandidates();
+      assert.isTrue(allCandidates.some((candidate) => candidate.id === threadId));
+      const oneCandidate = yield* projectionStore.getSettlementCandidates(threadId);
+      assert.deepStrictEqual(
+        oneCandidate.map((candidate) => candidate.id),
+        [threadId],
+      );
+      const receipts = yield* projectionStore.getSettlementCandidates(threadId, {
+        receiptsOnly: true,
+      });
+      assert.isEmpty(receipts);
       const individual = yield* projectionStore.getThreadShell(threadId);
       assert.isDefined(individual);
       for (const shell of [...(yield* shells()), individual!]) {

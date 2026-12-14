@@ -400,6 +400,12 @@ it.effect(
       );
       assert.isDefined(oneThreadStatement);
 
+      const settlementReads = [
+        [yield* capture(store.getSettlementCandidates()), []],
+        [yield* capture(store.getSettlementCandidates(undefined, { receiptsOnly: true })), []],
+        [yield* capture(store.getSettlementCandidates(templateId)), [templateId]],
+      ] as const;
+
       yield* seed;
       const [sizes] = yield* sql<{
         readonly threads: number;
@@ -533,6 +539,15 @@ it.effect(
             .filter((line) => line.includes("orchestration_v2_projection_nodes_active_root_idx")),
           2,
         );
+      }
+
+      // Skipping idle root reads in the shell must not just defer the same
+      // search until the settlement sweep runs alongside sign-in.
+      for (const [queries, params] of settlementReads) {
+        const statement = queries.find((query) => query.includes("AS latest_user_message_at"));
+        assert.isDefined(statement);
+        const settlementPlan = yield* plan(statement!, params);
+        assert.include(settlementPlan, "orchestration_v2_projection_nodes_active_root_idx");
       }
 
       // Each page reads its threads by key and every per-thread part through an

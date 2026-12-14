@@ -6779,6 +6779,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
               AND NOT (
                 json_extract(t.payload_json, '$.creationSource') IS 'provider'
                 AND json_extract(t.payload_json, '$.lineage.relationshipToParent') IS 'subagent'
+                AND ${hasLiveRunlessRoot}
                 AND COALESCE((
                   SELECT n.status IN ('pending', 'running', 'waiting')
                   FROM orchestration_v2_projection_nodes n
