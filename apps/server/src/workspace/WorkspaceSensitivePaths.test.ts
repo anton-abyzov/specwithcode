@@ -4,7 +4,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { afterAll, describe, expect, it } from "@effect/vitest";
+import { afterAll, describe, expect, it, vi } from "@effect/vitest";
 import { HostProcessEnvironment } from "@specweave-studio/shared/hostProcess";
 import { symlinksSupported } from "@specweave-studio/shared/testing/symlinks";
 import * as Effect from "effect/Effect";
@@ -1781,6 +1781,92 @@ describe("makeSensitivePathGuard", () => {
       const secretLink = NodePath.join(secretsDir, "linked-token.txt");
       await NodeFS.promises.symlink(firstTarget, secretLink);
 
+      let fakeNow = 1_700_000_000_000;
+      const nowSpy = vi.spyOn(Date, "now").mockImplementation(() => fakeNow);
+      try {
+        const guard = WorkspaceSensitivePaths.makeSensitivePathGuard({
+          baseDir,
+          stateDir,
+          secretsDir,
+          settingsPath: NodePath.join(stateDir, "settings.json"),
+          dbPath: NodePath.join(stateDir, "statev2.sqlite"),
+          homeDir,
+          identityCacheMillis: 25,
+        });
+
+        // Single-link (nlink === 1) target pointed to by a symlink in secretsDir must be refused on both read and write.
+        const firstStat = await NodeFS.promises.stat(firstTarget, { bigint: true });
+        expect(Number(firstStat.nlink)).toBe(1);
+        expect(await guard.matchesProtectedIdentity(firstTarget, new Map(), "read")).toBe(true);
+        expect(await guard.matchesProtectedIdentity(firstTarget, new Map(), "write")).toBe(true);
+        expect(await guard.isProtectedFileIdentity(firstStat)).toBe(true);
+
+        // Late canonicalization change: point the protected symlink at a new single-link file.
+        await NodeFS.promises.unlink(secretLink);
+        await NodeFS.promises.symlink(secondTarget, secretLink);
+        // Warm cache still remembers the previous snapshot; once expired, the new canonical target is refused.
+        fakeNow += 50;
+        const secondStat = await NodeFS.promises.stat(secondTarget, { bigint: true });
+        expect(Number(secondStat.nlink)).toBe(1);
+        expect(await guard.matchesProtectedIdentity(secondTarget, new Map(), "read")).toBe(true);
+        expect(await guard.matchesProtectedIdentity(secondTarget, new Map(), "write")).toBe(true);
+        expect(await guard.isProtectedFileIdentity(secondStat)).toBe(true);
+        expect(await guard.isProtectedFileIdentity(secondStat, { verifiedSafePath: true })).toBe(
+          true,
+        );
+
+        // Direct regular file inside secretsDir (nlink === 1) must still be refused by default
+        // isProtectedFileIdentity (used on TOCTOU inode swaps and direct callers), and new regular
+        // files added to secretsDir must be detected after cache TTL expiry.
+        const regularSecret = NodePath.join(secretsDir, "regular-secret.bin");
+        await NodeFS.promises.writeFile(regularSecret, "top-secret");
+        fakeNow += 50;
+        const regularSecretStat = await NodeFS.promises.stat(regularSecret, { bigint: true });
+        expect(Number(regularSecretStat.nlink)).toBe(1);
+        expect(await guard.isProtectedFileIdentity(regularSecretStat)).toBe(true);
+
+        // Hard link to a regular secret (nlink === 2) must be refused even with verifiedSafePath: true.
+        const hardLinkOutside = NodePath.join(NodePath.dirname(firstTarget), "leaked-hardlink.txt");
+        await NodeFS.promises.link(regularSecret, hardLinkOutside);
+        const hardLinkStat = await NodeFS.promises.stat(hardLinkOutside, { bigint: true });
+        expect(Number(hardLinkStat.nlink)).toBe(2);
+        expect(await guard.matchesProtectedIdentity(hardLinkOutside, new Map(), "read")).toBe(true);
+        expect(await guard.isProtectedFileIdentity(hardLinkStat, { verifiedSafePath: true })).toBe(
+          true,
+        );
+      } finally {
+        nowSpy.mockRestore();
+      }
+    } finally {
+      await NodeFS.promises.rm(temp, { recursive: true, force: true });
+    }
+  });
+
+  it("protects regular files, hard links, and symlinks beyond one 128-entry batch in large refused folders", async () => {
+    const temp = await NodeFS.promises.mkdtemp(NodePath.join(NodeOS.tmpdir(), "studio-batch-"));
+    try {
+      const homeDir = NodePath.join(temp, "home");
+      const baseDir = NodePath.join(homeDir, ".specwithcode");
+      const stateDir = NodePath.join(baseDir, "userdata");
+      const secretsDir = NodePath.join(stateDir, "secrets");
+      const outsideDir = NodePath.join(temp, "outside");
+      await NodeFS.promises.mkdir(secretsDir, { recursive: true });
+      await NodeFS.promises.mkdir(outsideDir, { recursive: true });
+
+      const secretPaths: Array<string> = [];
+      for (let i = 0; i < 260; i += 1) {
+        const filePath = NodePath.join(secretsDir, `secret-${String(i).padStart(4, "0")}.bin`);
+        await NodeFS.promises.writeFile(filePath, `val-${i}`);
+        secretPaths.push(filePath);
+      }
+      const tailTarget = NodePath.join(outsideDir, "tail-symlink-target.txt");
+      await NodeFS.promises.writeFile(tailTarget, "symlinked-secret");
+      await NodeFS.promises.symlink(tailTarget, NodePath.join(secretsDir, "zzz-tail-link"));
+      const tailHardLink = NodePath.join(outsideDir, "tail-hardlink.txt");
+      await NodeFS.promises.link(secretPaths[259]!, tailHardLink);
+      const safeFile = NodePath.join(outsideDir, "safe.md");
+      await NodeFS.promises.writeFile(safeFile, "hello");
+
       const guard = WorkspaceSensitivePaths.makeSensitivePathGuard({
         baseDir,
         stateDir,
@@ -1788,47 +1874,152 @@ describe("makeSensitivePathGuard", () => {
         settingsPath: NodePath.join(stateDir, "settings.json"),
         dbPath: NodePath.join(stateDir, "statev2.sqlite"),
         homeDir,
-        identityCacheMillis: 25,
+        identityCacheMillis: 5_000,
       });
 
-      // Single-link (nlink === 1) target pointed to by a symlink in secretsDir must be refused on both read and write.
-      const firstStat = await NodeFS.promises.stat(firstTarget, { bigint: true });
-      expect(Number(firstStat.nlink)).toBe(1);
-      expect(await guard.matchesProtectedIdentity(firstTarget, new Map(), "read")).toBe(true);
-      expect(await guard.matchesProtectedIdentity(firstTarget, new Map(), "write")).toBe(true);
-      expect(await guard.isProtectedFileIdentity(firstStat)).toBe(true);
-
-      // Late canonicalization change: point the protected symlink at a new single-link file.
-      await NodeFS.promises.unlink(secretLink);
-      await NodeFS.promises.symlink(secondTarget, secretLink);
-      // Warm cache still remembers the previous snapshot; once expired, the new canonical target is refused.
-      await Effect.runPromise(Effect.sleep("40 millis"));
-      const secondStat = await NodeFS.promises.stat(secondTarget, { bigint: true });
-      expect(Number(secondStat.nlink)).toBe(1);
-      expect(await guard.matchesProtectedIdentity(secondTarget, new Map(), "read")).toBe(true);
-      expect(await guard.matchesProtectedIdentity(secondTarget, new Map(), "write")).toBe(true);
-      expect(await guard.isProtectedFileIdentity(secondStat)).toBe(true);
-      expect(await guard.isProtectedFileIdentity(secondStat, { verifiedSafePath: true })).toBe(
+      // Every previously covered batch-1 identity AND files beyond batch 1 are recognized.
+      for (const idx of [0, 64, 127, 128, 259]) {
+        const st = await NodeFS.promises.stat(secretPaths[idx]!, { bigint: true });
+        expect(await guard.isProtectedFileIdentity(st)).toBe(true);
+      }
+      // Symlink placed past the 128th entry is still refused on single-link reads.
+      const tailTargetStat = await NodeFS.promises.stat(tailTarget, { bigint: true });
+      expect(await guard.matchesProtectedIdentity(tailTarget, new Map(), "read")).toBe(true);
+      expect(await guard.isProtectedFileIdentity(tailTargetStat, { verifiedSafePath: true })).toBe(
         true,
       );
+      // Hard link to file #259 past the 128th entry is refused.
+      const tailHardLinkStat = await NodeFS.promises.stat(tailHardLink, { bigint: true });
+      expect(await guard.matchesProtectedIdentity(tailHardLink, new Map(), "read")).toBe(true);
+      expect(
+        await guard.isProtectedFileIdentity(tailHardLinkStat, { verifiedSafePath: true }),
+      ).toBe(true);
+      // Normal workspace file stays readable.
+      expect(await guard.matchesProtectedIdentity(safeFile, new Map(), "read")).toBe(false);
+    } finally {
+      await NodeFS.promises.rm(temp, { recursive: true, force: true });
+    }
+  });
 
-      // Direct regular file inside secretsDir (nlink === 1) must still be refused by default
-      // isProtectedFileIdentity (used on TOCTOU inode swaps and direct callers), and new regular
-      // files added to secretsDir must be detected after cache TTL expiry.
-      const regularSecret = NodePath.join(secretsDir, "regular-secret.bin");
-      await NodeFS.promises.writeFile(regularSecret, "top-secret");
-      await Effect.runPromise(Effect.sleep("40 millis"));
-      const regularSecretStat = await NodeFS.promises.stat(regularSecret, { bigint: true });
-      expect(Number(regularSecretStat.nlink)).toBe(1);
-      expect(await guard.isProtectedFileIdentity(regularSecretStat)).toBe(true);
+  it("fails closed on transient directory or child-stat errors without poisoning caches across retries", async () => {
+    const temp = await NodeFS.promises.mkdtemp(NodePath.join(NodeOS.tmpdir(), "studio-retry-"));
+    try {
+      const homeDir = NodePath.join(temp, "home");
+      const baseDir = NodePath.join(homeDir, ".specwithcode");
+      const stateDir = NodePath.join(baseDir, "userdata");
+      const secretsDir = NodePath.join(stateDir, "secrets");
+      const outsideDir = NodePath.join(temp, "outside");
+      await NodeFS.promises.mkdir(secretsDir, { recursive: true });
+      await NodeFS.promises.mkdir(outsideDir, { recursive: true });
 
-      // Hard link to a regular secret (nlink === 2) must be refused even with verifiedSafePath: true.
-      const hardLinkOutside = NodePath.join(NodePath.dirname(firstTarget), "leaked-hardlink.txt");
-      await NodeFS.promises.link(regularSecret, hardLinkOutside);
-      const hardLinkStat = await NodeFS.promises.stat(hardLinkOutside, { bigint: true });
-      expect(Number(hardLinkStat.nlink)).toBe(2);
-      expect(await guard.matchesProtectedIdentity(hardLinkOutside, new Map(), "read")).toBe(true);
-      expect(await guard.isProtectedFileIdentity(hardLinkStat, { verifiedSafePath: true })).toBe(
+      const secretFile = NodePath.join(secretsDir, "token.bin");
+      const safeFile = NodePath.join(outsideDir, "notes.md");
+      await NodeFS.promises.writeFile(secretFile, "secret");
+      await NodeFS.promises.writeFile(safeFile, "public");
+      const secretStat = await NodeFS.promises.stat(secretFile, { bigint: true });
+      const safeStat = await NodeFS.promises.stat(safeFile, { bigint: true });
+
+      const guard = WorkspaceSensitivePaths.makeSensitivePathGuard({
+        baseDir,
+        stateDir,
+        secretsDir,
+        settingsPath: NodePath.join(stateDir, "settings.json"),
+        dbPath: NodePath.join(stateDir, "statev2.sqlite"),
+        homeDir,
+        identityCacheMillis: 5_000,
+      });
+
+      // 1. Inject one transient EIO failure on readdir(secretsDir).
+      const realReaddir = NodeFS.promises.readdir.bind(NodeFS.promises);
+      let failReaddir = true;
+      const readdirSpy = vi.spyOn(NodeFS.promises, "readdir").mockImplementation(((
+        target: NodeFS.PathLike,
+        options?: unknown,
+      ) => {
+        if (failReaddir && String(target) === secretsDir) {
+          return Promise.reject(Object.assign(new Error("transient EIO"), { code: "EIO" }));
+        }
+        return (realReaddir as (...args: Array<unknown>) => Promise<unknown>)(target, options);
+      }) as typeof NodeFS.promises.readdir);
+
+      try {
+        // Fails closed during transient directory scan failure.
+        expect(await guard.isProtectedFileIdentity(secretStat)).toBe(true);
+        expect(await guard.isProtectedFileIdentity(safeStat)).toBe(true);
+        failReaddir = false;
+      } finally {
+        readdirSpy.mockRestore();
+      }
+
+      // Immediately recovers on retry without changing dir mtime or waiting for TTL expiry.
+      expect(await guard.isProtectedFileIdentity(secretStat)).toBe(true);
+      expect(await guard.isProtectedFileIdentity(safeStat)).toBe(false);
+
+      // 2. Inject one transient EIO failure on child stat(secretFile) on a fresh guard.
+      const guard2 = WorkspaceSensitivePaths.makeSensitivePathGuard({
+        baseDir,
+        stateDir,
+        secretsDir,
+        settingsPath: NodePath.join(stateDir, "settings.json"),
+        dbPath: NodePath.join(stateDir, "statev2.sqlite"),
+        homeDir,
+        identityCacheMillis: 5_000,
+      });
+      const realStat = NodeFS.promises.stat.bind(NodeFS.promises);
+      let failChildStat = true;
+      const statSpy = vi.spyOn(NodeFS.promises, "stat").mockImplementation(((
+        target: NodeFS.PathLike,
+        options?: unknown,
+      ) => {
+        if (failChildStat && String(target) === secretFile) {
+          return Promise.reject(Object.assign(new Error("transient EIO"), { code: "EIO" }));
+        }
+        return (realStat as (...args: Array<unknown>) => Promise<unknown>)(target, options);
+      }) as typeof NodeFS.promises.stat);
+
+      try {
+        // Fails closed during transient child stat failure and does not poison regularDirKeysCache.
+        expect(await guard2.isProtectedFileIdentity(secretStat)).toBe(true);
+        expect(await guard2.isProtectedFileIdentity(safeStat)).toBe(true);
+        failChildStat = false;
+      } finally {
+        statSpy.mockRestore();
+      }
+
+      // Recovers cleanly on retry.
+      expect(await guard2.isProtectedFileIdentity(secretStat)).toBe(true);
+      expect(await guard2.isProtectedFileIdentity(safeStat)).toBe(false);
+    } finally {
+      await NodeFS.promises.rm(temp, { recursive: true, force: true });
+    }
+  });
+
+  it("keeps regular folder identity checks enabled for single-link files on Linux (bind-mount safety)", async () => {
+    const temp = await NodeFS.promises.mkdtemp(NodePath.join(NodeOS.tmpdir(), "studio-linux-"));
+    try {
+      const homeDir = NodePath.join(temp, "home");
+      const baseDir = NodePath.join(homeDir, ".specwithcode");
+      const stateDir = NodePath.join(baseDir, "userdata");
+      const secretsDir = NodePath.join(stateDir, "secrets");
+      await NodeFS.promises.mkdir(secretsDir, { recursive: true });
+      const secretFile = NodePath.join(secretsDir, "token.bin");
+      await NodeFS.promises.writeFile(secretFile, "secret");
+      const secretStat = await NodeFS.promises.stat(secretFile, { bigint: true });
+      expect(secretStat.nlink).toBe(1n);
+
+      const linuxGuard = WorkspaceSensitivePaths.makeSensitivePathGuard(
+        {
+          baseDir,
+          stateDir,
+          secretsDir,
+          settingsPath: NodePath.join(stateDir, "settings.json"),
+          dbPath: NodePath.join(stateDir, "statev2.sqlite"),
+          homeDir,
+          identityCacheMillis: 5_000,
+        },
+        "linux",
+      );
+      expect(await linuxGuard.isProtectedFileIdentity(secretStat, { verifiedSafePath: true })).toBe(
         true,
       );
     } finally {
