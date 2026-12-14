@@ -8,6 +8,8 @@
 import {
   type CoordinatorMessageView,
   type ProjectCoordinatorMessagesInput,
+  type ProjectCoordinatorMessagesSnapshot,
+  type ProjectId,
   ProjectWorkspaceError,
   WS_METHODS,
   WsCoordinatorMessagesRpcGroup,
@@ -49,6 +51,30 @@ export const toCoordinatorMessageView = (
 export const listCoordinatorMessages = (input: ProjectCoordinatorMessagesInput) =>
   Effect.gen(function* () {
     const rows = yield* (yield* CoordinatorMessageStore).all;
+    if (input.otherStepProjectIds !== undefined) {
+      // One store read per notification batch. Only the conversation needs full history.
+      const requested = new Set([input.projectId, ...input.otherStepProjectIds]);
+      const groups = new Map<ProjectId, CoordinatorMessageView[]>();
+      for (const row of rows) {
+        if (
+          !requested.has(row.projectId) ||
+          row.direction !== "incoming" ||
+          row.userStep === undefined ||
+          (row.state !== "delivered" && row.state !== "quiet")
+        )
+          continue;
+        const messages = groups.get(row.projectId) ?? [];
+        messages.push(toCoordinatorMessageView(row));
+        groups.set(row.projectId, messages);
+      }
+      for (const messages of groups.values()) messages.sort((a, b) => a.receivedAt - b.receivedAt);
+      const messages = groups.get(input.projectId) ?? [];
+      groups.delete(input.projectId);
+      return {
+        messages,
+        otherSteps: Array.from(groups, ([projectId, messages]) => ({ projectId, messages })),
+      } satisfies ProjectCoordinatorMessagesSnapshot;
+    }
     return {
       messages: rows
         // A refused message never reached the conversation.

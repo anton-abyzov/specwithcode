@@ -21,13 +21,24 @@ export function useCoordinatorMessages(input: {
   readonly projectId: ProjectId;
   readonly enabled: boolean;
   readonly background?: boolean;
+  readonly otherStepProjectIds?: readonly ProjectId[];
 }): {
   readonly list: readonly CoordinatorMessageView[];
   readonly byId: ReadonlyMap<string, CoordinatorMessageView>;
+  readonly otherSteps: ReadonlyMap<ProjectId, readonly CoordinatorMessageView[]>;
+  readonly needsIndividualReads: boolean;
 } {
   const { environmentId, projectId, enabled, background = false } = input;
   const query = useEnvironmentQuery(
-    enabled ? projectWorkspace.coordinatorMessages({ environmentId, input: { projectId } }) : null,
+    enabled
+      ? projectWorkspace.coordinatorMessages({
+          environmentId,
+          input:
+            input.otherStepProjectIds === undefined
+              ? { projectId }
+              : { projectId, otherStepProjectIds: input.otherStepProjectIds },
+        })
+      : null,
   );
   const { refresh } = query;
   const isPendingRef = useRef(query.isPending);
@@ -79,5 +90,13 @@ export function useCoordinatorMessages(input: {
   }, [background, enabled, refreshIfIdle]);
   const list = query.data?.messages ?? NONE;
   const byId = useMemo(() => new Map(list.map((message) => [message.id, message])), [list]);
-  return { list, byId };
+  const groups = query.data?.otherSteps;
+  const otherSteps = useMemo(
+    () => new Map(groups?.map((group) => [group.projectId, group.messages] as const)),
+    [groups],
+  );
+  // A pending read is not evidence that a peer needs one query per project.
+  const needsIndividualReads =
+    input.otherStepProjectIds !== undefined && query.data !== null && groups === undefined;
+  return { list, byId, otherSteps, needsIndividualReads };
 }
