@@ -975,7 +975,7 @@ describe("the project folder's health", () => {
     await act(async () => {});
     expect(state.send).toHaveBeenCalledWith({
       environmentId: "host",
-      input: { projectId: "project", workspaceRoot: "/scratch/atlas" },
+      input: { projectId: "project", workspaceRoot: "/scratch/atlas", healthOnly: true },
     });
     expect(
       container.querySelector('[data-project-folder-health="missing"]')?.textContent,
