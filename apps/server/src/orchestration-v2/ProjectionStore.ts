@@ -3370,6 +3370,15 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
         ),
       );
 
+    // A list subquery can make SQLite scan the thread in date or ordinal
+    // order just to return a single message or run. Both IDs are primary keys.
+    const recordIds = (column: Statement.Fragment, ids: readonly string[] | undefined) =>
+      ids === undefined
+        ? sql``
+        : ids.length === 1
+          ? sql`AND ${column} = ${ids[0]!}`
+          : sql`AND ${column} IN (SELECT value FROM json_each(${encodeIdList(ids)}))`;
+
     const readCanonicalProjection = (
       threadId: ThreadId,
       window?: {
@@ -3712,7 +3721,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
             SELECT payload_json
             FROM orchestration_v2_projection_runs
             WHERE thread_id = ${threadId}
-              ${filter?.runIds === undefined ? sql`` : sql`AND run_id IN (SELECT value FROM json_each(${encodeIdList(filter.runIds)}))`}
+              ${recordIds(sql`run_id`, filter?.runIds)}
             ORDER BY ordinal ASC
           `
               : sql<PayloadRow>`
@@ -3875,7 +3884,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
               ? sql<PayloadRow>`
                 SELECT payload_json FROM orchestration_v2_projection_messages
                 WHERE thread_id = ${threadId}
-                  ${filter?.messageIds === undefined ? sql`` : sql`AND message_id IN (SELECT value FROM json_each(${encodeIdList(filter.messageIds)}))`}
+                  ${recordIds(sql`message_id`, filter?.messageIds)}
                   ${filter?.messageRoles === undefined ? sql`` : sql`AND role IN (SELECT value FROM json_each(${encodeIdList(filter.messageRoles)}))`}
                   ${filter?.messageRunIds === undefined ? sql`` : sql`AND run_id IN (SELECT value FROM json_each(${encodeIdList(filter.messageRunIds)}))`}
                 ORDER BY created_at ASC, message_id ASC

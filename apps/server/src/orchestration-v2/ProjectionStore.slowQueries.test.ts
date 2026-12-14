@@ -1,6 +1,7 @@
 import { assert, it } from "@effect/vitest";
 import {
   EventId,
+  MessageId,
   type ModelSelection,
   ProjectId,
   ProviderInstanceId,
@@ -343,6 +344,30 @@ it.effect("single-run reads seek both keys for singular, singleton and repeated 
     const threadId = ThreadId.make("thread:one-run");
     const runId = RunId.make("run:one");
     yield* createThread(threadId);
+    const messageId = MessageId.make("message:one");
+    const lookups = traceSqlStatements();
+    yield* store
+      .getThreadRecords(threadId, ["runs", "messages"], {
+        runIds: [runId],
+        messageIds: [messageId],
+        messageRoles: ["user"],
+      })
+      .pipe(Effect.withTracer(lookups.tracer));
+    for (const [table, key, args] of [
+      ["runs", "run_id", [threadId, runId]],
+      ["messages", "message_id", [threadId, messageId, '["user"]']],
+    ] as const) {
+      const query = lookups.statements.find((text) =>
+        squash(text).startsWith(`SELECT payload_json FROM orchestration_v2_projection_${table} `),
+      );
+      assert.isDefined(query);
+      const plan = yield* sql.unsafe<{ readonly detail: string }>(
+        `EXPLAIN QUERY PLAN ${query!}`,
+        args,
+      );
+      assert.include(plan.map((row) => row.detail).join("\n"), `(${key}=?)`);
+    }
+
     for (const filter of [
       { turnItemRunId: runId },
       { turnItemRunIds: [runId] },

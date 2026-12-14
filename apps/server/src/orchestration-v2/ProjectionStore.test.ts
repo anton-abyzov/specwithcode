@@ -3984,6 +3984,30 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
           updatedAt: now,
         },
       });
+      // The primary-key seek must still intersect with the role and run filters.
+      const one = { messageIds: [userMessageId] };
+      const selected = yield* projectionStore.getThreadRecords(threadId, ["messages"], one);
+      assert.deepEqual(
+        selected.messages.map((message) => message.id),
+        [userMessageId],
+      );
+      for (const filter of [
+        { ...one, messageRoles: ["assistant"] },
+        { ...one, messageRunIds: [RunId.make("unrelated")] },
+        { messageIds: [] },
+      ] as const) {
+        assert.deepEqual(
+          (yield* projectionStore.getThreadRecords(threadId, ["messages"], filter)).messages,
+          [],
+        );
+      }
+      const both = yield* projectionStore.getThreadRecords(threadId, ["messages"], {
+        messageIds: [assistantMessageId, userMessageId, assistantMessageId],
+      });
+      assert.deepEqual(
+        both.messages,
+        (yield* projectionStore.getThreadRecords(threadId, ["messages"])).messages,
+      );
       yield* projectionStore.apply({
         id: EventId.make("event:projection-rollback-prune:user-item"),
         type: "turn-item.updated",
@@ -4382,6 +4406,11 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         sourceMessages,
         (yield* projectionStore.getThreadProjection(sourceThreadId)).messages,
       );
+      // The fork can display its source history but does not own those runs.
+      const own = yield* projectionStore.getThreadRecords(targetThreadId, ["runs"], {
+        runIds: [sourceRun2Id],
+      });
+      assert.deepEqual(own.runs, []);
       const targetAfterRollback = yield* projectionStore.getThreadProjection(targetThreadId);
       // Both shell reads drop the rolled-back run from the source count, while
       // the fork keeps the prefix it inherited.
