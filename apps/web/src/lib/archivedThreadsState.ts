@@ -37,7 +37,7 @@ export function presentArchivedSnapshot(
 function archivedSnapshotAtom(environmentId: EnvironmentId) {
   return orchestrationEnvironment.archivedShellSnapshot({
     environmentId,
-    input: {},
+    input: { compact: true },
   });
 }
 

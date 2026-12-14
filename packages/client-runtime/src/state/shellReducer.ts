@@ -131,23 +131,53 @@ export function applyShellStreamEvent(
         snapshotSequence: event.sequence,
       };
     case "thread.updated": {
+      const ancestors =
+        event.location === "active" && event.ancestors !== undefined && event.ancestors.length > 0
+          ? event.ancestors
+          : null;
       // An unchanged shell keeps its object and the list, so subscribers that
       // compare by reference skip the update. Only the cursor moves.
-      const existing =
-        event.location === "active"
-          ? snapshot.threads.find((thread) => thread.id === event.thread.id)
-          : undefined;
-      if (existing !== undefined && sameThreadShell(existing, event.thread)) {
-        return { ...snapshot, snapshotSequence: event.sequence };
+      if (ancestors === null) {
+        const existing =
+          event.location === "active"
+            ? snapshot.threads.find((thread) => thread.id === event.thread.id)
+            : undefined;
+        if (existing !== undefined && sameThreadShell(existing, event.thread)) {
+          return { ...snapshot, snapshotSequence: event.sequence };
+        }
+      }
+      if (event.location === "active") {
+        let nextThreads = snapshot.threads;
+        const restoredIds = ancestors === null ? null : new Set<string>([event.thread.id]);
+        if (ancestors !== null) {
+          for (const ancestor of ancestors) {
+            restoredIds!.add(ancestor.id);
+            const existingAncestor = nextThreads.find((thread) => thread.id === ancestor.id);
+            if (existingAncestor === undefined || !sameThreadShell(existingAncestor, ancestor)) {
+              nextThreads = upsertById(nextThreads, ancestor);
+            }
+          }
+        }
+        const existingTarget = nextThreads.find((thread) => thread.id === event.thread.id);
+        if (existingTarget === undefined || !sameThreadShell(existingTarget, event.thread)) {
+          nextThreads = upsertById(nextThreads, event.thread);
+        }
+        const archivedThreads =
+          restoredIds === null
+            ? snapshot.archivedThreads.filter((thread) => thread.id !== event.thread.id)
+            : snapshot.archivedThreads.filter((thread) => !restoredIds.has(thread.id));
+        return {
+          ...snapshot,
+          threads: nextThreads,
+          archivedThreads,
+          snapshotSequence: event.sequence,
+        };
       }
       const withoutThread = (threads: OrchestrationV2ShellSnapshot["threads"]) =>
         threads.filter((thread) => thread.id !== event.thread.id);
       return {
         ...snapshot,
-        threads:
-          event.location === "active"
-            ? upsertById(snapshot.threads, event.thread)
-            : withoutThread(snapshot.threads),
+        threads: withoutThread(snapshot.threads),
         // The archive has its own bounded query/subscription. Older servers may
         // still send archive-located deltas here; remove them from the normal
         // shell instead of growing its persisted cache again.

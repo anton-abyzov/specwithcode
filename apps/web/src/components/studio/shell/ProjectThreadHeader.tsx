@@ -41,6 +41,7 @@ import {
   type ThreadMenuOverflowItem,
 } from "../../../hooks/useThreadActionMenu";
 import { cn } from "../../../lib/utils";
+import { useThreadProjection } from "../../../state/entities";
 import { threadEnvironment } from "../../../state/threads";
 import { useOrchestrationCommand } from "../../../state/use-orchestration-command";
 import { PULL_REQUEST_STATE_PRESENTATION } from "../../pullRequest/pullRequestIcons";
@@ -127,6 +128,7 @@ export function ProjectThreadHeader(props: {
     () => scopeThreadRef(thread.environmentId, thread.id),
     [thread.environmentId, thread.id],
   );
+  const threadProjection = useThreadProjection(threadRef);
   const headerProject = useMemo(
     () =>
       thread.projectId
@@ -274,7 +276,7 @@ export function ProjectThreadHeader(props: {
           />
           <ThreadOriginBadge origin={thread.source?.origin} variant="chip" />
           <RoutingDecisionChip
-            routing={thread.routing}
+            routing={threadProjection?.projection.thread.routing ?? thread.routing}
             entries={providerEntries}
             projectId={thread.projectId}
             environmentId={thread.environmentId}

@@ -166,6 +166,8 @@ export interface SubagentEntry {
   readonly kind?: "subagent" | "workflow";
   /** Set while its run is blocked on the person; the row then reads waiting, not working. */
   readonly awaitingPerson?: SubagentAwaitingPerson;
+  /** False when the entry came from a parent record whose backing shell was omitted on the wire. */
+  readonly shellLoaded?: boolean;
 }
 
 export type SubagentAwaitingPerson = NonNullable<ReturnType<typeof threadAwaitingPerson>>["kind"];
@@ -273,7 +275,8 @@ export function threadSubagentEntries(input: {
     }
     entries.push({
       key: agent.id,
-      childThreadId: null,
+      childThreadId: agent.childThreadId,
+      shellLoaded: false,
       title: agent.title?.trim() || firstLine(agent.prompt) || "Subagent",
       status: input.unreachable?.has(input.parent.environmentId)
         ? "unknown"
@@ -331,7 +334,7 @@ export function runningSubagentCount(
       unreachable,
       // Records without a loaded backing thread are counted by the popover, not the list.
       projected: backedProjected,
-    }).filter((entry) => entry.childThreadId !== null),
+    }).filter((entry) => entry.childThreadId !== null && entry.shellLoaded !== false),
   );
 }
 

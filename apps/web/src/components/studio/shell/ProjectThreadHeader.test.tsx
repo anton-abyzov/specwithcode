@@ -19,6 +19,7 @@ vi.mock("../../../env", () => ({
 vi.mock("../../../hooks/useThreadActionMenu", () => ({
   useThreadActionMenu: () => ({ openMenu: state.openMenu, closeMenu: vi.fn() }),
 }));
+vi.mock("../../../state/entities", () => ({ useThreadProjection: () => null }));
 vi.mock("../../../state/threads", () => ({ threadEnvironment: { updateMetadata: {} } }));
 vi.mock("../../../state/use-orchestration-command", () => ({
   useOrchestrationCommand: () => state.rename,

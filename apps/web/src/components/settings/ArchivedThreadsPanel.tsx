@@ -57,8 +57,8 @@ export function ArchivedThreadsPanel() {
     );
     const threads = archivedSnapshots.flatMap(({ environmentId, snapshot }) =>
       snapshot.threads
-        // An advisor's own thread is archived once its advice is read; it is never a thread to restore.
-        .filter((thread) => thread.purpose !== "advisor")
+        // Active bridge rows carried for pinned archived subagents and advisor children are never restorable archived threads.
+        .filter((thread) => thread.archivedAt !== null && thread.purpose !== "advisor")
         .map((thread) => presentThreadShell(environmentId, thread)),
     );
 

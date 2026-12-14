@@ -919,6 +919,15 @@ const EnvironmentOrchestrationThreadBoundedSnapshotQuery = Schema.Struct({
   boundLongTurns: Schema.optionalKey(Schema.Literal("1")),
 });
 
+/**
+ * `compact=1` omits historical idle nested subagents and stale or non-essential
+ * shell fields that open threads hydrate on demand from their projection. Older
+ * servers ignore the parameter.
+ */
+const EnvironmentOrchestrationShellSnapshotQuery = Schema.Struct({
+  compact: Schema.optionalKey(Schema.Literal("1")),
+});
+
 const EnvironmentOrchestrationThreadHistoryErrors = [
   EnvironmentRequestInvalidError,
   EnvironmentScopeRequiredError,
@@ -930,6 +939,7 @@ class EnvironmentOrchestrationHttpApi extends HttpApiGroup.make("orchestration")
   .add(
     HttpApiEndpoint.get("shellSnapshot", "/api/orchestration/shell", {
       headers: OrchestrationProtocolHeaders,
+      query: EnvironmentOrchestrationShellSnapshotQuery,
       success: OrchestrationV2ShellSnapshot,
       error: EnvironmentOrchestrationSnapshotErrors,
     }).middleware(EnvironmentAuthenticatedAuth),

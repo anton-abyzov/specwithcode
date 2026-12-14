@@ -4,7 +4,12 @@ import type {
   EnvironmentProject,
   EnvironmentThreadShell,
 } from "@specweave-studio/client-runtime/state/shell";
-import type { ChatAttachment, ThreadId } from "@specweave-studio/contracts";
+import type {
+  ChatAttachment,
+  EnvironmentId,
+  ProjectId,
+  ThreadId,
+} from "@specweave-studio/contracts";
 import {
   ProjectMessageRoutingContext,
   type ProjectMessageRouting,
@@ -42,8 +47,15 @@ export function ProjectWorkerPane({
   toolsSlot: HTMLSpanElement | null;
   /** A subagent of this thread whose transcript slides over it, read-only. */
   peek?: {
-    readonly thread: EnvironmentThreadShell;
+    readonly thread: EnvironmentThreadShell | null;
+    readonly environmentId: EnvironmentId;
+    readonly threadId: ThreadId;
+    readonly projectId: ProjectId;
     readonly entry: SubagentEntry | null;
+    readonly shells?: readonly EnvironmentThreadShell[];
+    readonly coordinatorIds?: ReadonlySet<string>;
+    readonly unreachable?: ReadonlySet<string>;
+    readonly onPeekSubagent?: (subagentThreadId: ThreadId) => void;
     readonly onClose: () => void;
   } | null;
 }) {
@@ -83,7 +95,14 @@ export function ProjectWorkerPane({
           {peek ? (
             <SubagentPeek
               thread={peek.thread}
+              environmentId={peek.environmentId}
+              threadId={peek.threadId}
+              projectId={peek.projectId}
               entry={peek.entry}
+              shells={peek.shells}
+              coordinatorIds={peek.coordinatorIds}
+              unreachable={peek.unreachable}
+              onPeekSubagent={peek.onPeekSubagent}
               parentTitle={thread.title || "this thread"}
               onClose={peek.onClose}
             />

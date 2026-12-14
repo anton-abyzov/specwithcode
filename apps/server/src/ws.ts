@@ -97,6 +97,7 @@ import {
   OrchestrationV2GetThreadProjectionError,
   OrchestrationV2ThreadLaunchError,
   type OrchestrationProjectShell,
+  type OrchestrationV2ArchivedShellStreamItem,
   type OrchestrationV2ShellSnapshot,
   type ProjectEntriesFailure,
   type ProjectFileFailure,
@@ -193,6 +194,16 @@ import {
   toShellApplicationEvent,
   type ShellApplicationEvent,
 } from "./orchestration-v2/ShellStream.ts";
+import {
+  compactActiveThreadShellsWithAncestors,
+  compactArchivedThreadShellsWithAncestors,
+  hasKnownChild,
+  indexProjectsById,
+  isNestedSubagentShell,
+  loadActiveSubagentChildIds,
+  resolveCompactArchivedBatchThreadShells,
+  resolveCompactBatchThreadShells,
+} from "./orchestration-v2/ShellCompaction.ts";
 import { ORCHESTRATION_V2_PROJECTION_SCHEMA_VERSION } from "./orchestration-v2/ProjectionStore.ts";
 import { bufferLiveStream } from "./orchestration-v2/LiveStreamBudget.ts";
 import {
@@ -1116,6 +1127,7 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
   function* (input: {
     readonly afterSequence?: number;
     readonly requestCompletionMarker?: boolean;
+    readonly compact?: boolean;
   }) {
     const sql = yield* SqlClient.SqlClient;
     const threadManagement = yield* ThreadManagementService.ThreadManagementService;
@@ -1123,11 +1135,24 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
     const projects = yield* ProjectStore.ProjectStoreV2;
     const projectService = yield* ProjectService.ProjectService;
     const projectEnrichment = yield* ProjectEnrichmentService.ProjectEnrichmentService;
+    const compact = input.compact === true;
+    const knownThreadIds = compact ? new Set<ThreadId>() : null;
+    const knownParents = compact ? new Map<ThreadId, ThreadId | null>() : null;
+    let knownParentsSeeded = false;
+    let projectsByIdCache: Map<string, OrchestrationProjectShell> | null = null;
+    const getProjectsById = Effect.fn("ws.orchestrationV2.compactProjectsById")(function* () {
+      if (projectsByIdCache !== null) return projectsByIdCache;
+      const list = yield* projects.listShells();
+      projectsByIdCache = new Map(indexProjectsById(list));
+      return projectsByIdCache;
+    });
 
     const enrichmentChanges = yield* projectEnrichment.subscribeChanges;
     const loadProjectMetadataSnapshot = Effect.fn("ws.orchestrationV2.loadProjectMetadataSnapshot")(
       function* (snapshotSequence: number) {
-        const enriched = yield* enrichProjectShells(yield* projects.listShells());
+        const list = yield* projects.listShells();
+        if (compact) projectsByIdCache = new Map(indexProjectsById(list));
+        const enriched = yield* enrichProjectShells(list);
         return {
           snapshot: {
             schemaVersion: ORCHESTRATION_V2_PROJECTION_SCHEMA_VERSION,
@@ -1144,10 +1169,33 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
       const base = yield* sql.withTransaction(
         Effect.gen(function* () {
           const threads = yield* threadManagement.getShellSnapshot({ location: "active" });
+          const projectShells = yield* projects.listShells();
+          const snapshotSequence = yield* applicationEvents.latestApplicationSequence;
+          const activeThreads = compact
+            ? yield* compactActiveThreadShellsWithAncestors({
+                threads: threads.threads,
+                projects: projectShells,
+                activeSubagentChildIds: yield* loadActiveSubagentChildIds(sql),
+                loadThreadShell: (threadId) => threadManagement.getThreadShell(threadId),
+              })
+            : threads.threads;
+          if (compact) {
+            const projectMap = indexProjectsById(projectShells);
+            projectsByIdCache = new Map(projectMap);
+            knownThreadIds?.clear();
+            knownParents?.clear();
+            for (const thread of activeThreads) {
+              knownThreadIds?.add(thread.id);
+              if (isNestedSubagentShell(thread, projectMap)) {
+                knownParents?.set(thread.id, thread.lineage.parentThreadId);
+              }
+            }
+            knownParentsSeeded = true;
+          }
           return buildActiveShellSnapshot({
-            projects: yield* projects.listShells(),
-            threads,
-            snapshotSequence: yield* applicationEvents.latestApplicationSequence,
+            projects: projectShells,
+            threads: { ...threads, threads: activeThreads },
+            snapshotSequence,
           });
         }),
       );
@@ -1161,6 +1209,7 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
       stored: Extract<ShellApplicationEvent, { readonly aggregateKind: "project" }>,
     ) {
       if (stored.type === "project.deleted") {
+        projectsByIdCache?.delete(stored.aggregateId);
         return {
           kind: "project.removed" as const,
           sequence: stored.sequence,
@@ -1169,16 +1218,22 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
       }
       const project = yield* projectService.getShell(stored.aggregateId);
       return Option.match(project, {
-        onNone: () => ({
-          kind: "project.removed" as const,
-          sequence: stored.sequence,
-          projectId: stored.aggregateId,
-        }),
-        onSome: (value) => ({
-          kind: "project.updated" as const,
-          sequence: stored.sequence,
-          project: value,
-        }),
+        onNone: () => {
+          projectsByIdCache?.delete(stored.aggregateId);
+          return {
+            kind: "project.removed" as const,
+            sequence: stored.sequence,
+            projectId: stored.aggregateId,
+          };
+        },
+        onSome: (value) => {
+          projectsByIdCache?.set(value.id, value);
+          return {
+            kind: "project.updated" as const,
+            sequence: stored.sequence,
+            project: value,
+          };
+        },
       });
     });
 
@@ -1189,18 +1244,80 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
     const projectShellItems = Effect.fn("ws.orchestrationV2.projectShellItems")(function* (
       events: ReadonlyArray<ShellApplicationEvent>,
     ) {
-      return yield* Effect.forEach(
-        coalesceShellApplicationEvents(events),
+      const coalesced = coalesceShellApplicationEvents(events);
+      // Read affected shells/projects concurrently without mutating stream state.
+      const loaded = yield* Effect.forEach(
+        coalesced,
         (stored) =>
           Effect.gen(function* () {
             if ("aggregateKind" in stored) {
-              return yield* projectItem(stored);
+              const item = yield* projectItem(stored);
+              return { kind: "project" as const, item };
             }
             const shell = yield* threadManagement.getThreadShell(stored.event.threadId);
-            return shellStreamItemFromThreadShell({ stored, shell });
+            return { kind: "thread" as const, stored, shell };
           }),
         { concurrency: 8 },
       );
+      if (!compact || knownThreadIds === null) {
+        return loaded.map((entry) =>
+          entry.kind === "project"
+            ? entry.item
+            : shellStreamItemFromThreadShell({ stored: entry.stored, shell: entry.shell }),
+        );
+      }
+      // Resolve omitted ancestors and advance knownThreadIds strictly in
+      // delivery order so concurrent reads cannot attach a shared ancestor
+      // only to a later sibling.
+      const threadEntries = loaded.filter((entry) => entry.kind === "thread");
+      const hasRetainedDescendant = (threadId: ThreadId) =>
+        Effect.gen(function* () {
+          if (knownParents === null) return false;
+          if (!knownParentsSeeded) {
+            const [threads, projectShells, activeSubagentChildIds] = yield* Effect.all([
+              threadManagement.getShellSnapshot({ location: "active" }),
+              projects.listShells(),
+              loadActiveSubagentChildIds(sql),
+            ]);
+            const projectMap = indexProjectsById(projectShells);
+            projectsByIdCache = new Map(projectMap);
+            const activeThreads = yield* compactActiveThreadShellsWithAncestors({
+              threads: threads.threads,
+              projects: projectShells,
+              activeSubagentChildIds,
+              loadThreadShell: (id) => threadManagement.getThreadShell(id),
+            });
+            for (const thread of activeThreads) {
+              if (isNestedSubagentShell(thread, projectMap) && !knownParents.has(thread.id)) {
+                knownParents.set(thread.id, thread.lineage.parentThreadId);
+              }
+            }
+            knownParentsSeeded = true;
+          }
+          return hasKnownChild(knownParents, threadId);
+        });
+      const resolved = yield* resolveCompactBatchThreadShells({
+        entries: threadEntries.map((entry) => ({
+          threadId: entry.stored.event.threadId,
+          shell: entry.shell,
+        })),
+        knownThreadIds,
+        ...(knownParents === null ? {} : { knownParents }),
+        getProjectsById,
+        loadThreadShell: (threadId) => threadManagement.getThreadShell(threadId),
+        hasRetainedDescendant,
+      });
+      let threadIndex = 0;
+      return loaded.map((entry) => {
+        if (entry.kind === "project") return entry.item;
+        const next = resolved[threadIndex++]!;
+        return shellStreamItemFromThreadShell({
+          stored: entry.stored,
+          shell: next.shell,
+          ...(next.ancestors === undefined ? {} : { ancestors: next.ancestors }),
+          ...(next.keepArchivedBridge === true ? { keepArchivedBridge: true } : {}),
+        });
+      });
     });
 
     const toShellStream = <E, R>(stream: Stream.Stream<ShellApplicationEvent, E, R>) =>
@@ -2020,52 +2137,108 @@ const layerWsRpc = (
           .refreshStatus(cwd)
           .pipe(Effect.ignoreCause({ log: true }), Effect.forkDetach, Effect.asVoid);
 
-      const getOrchestrationV2ArchivedShellSnapshot = sql
-        .withTransaction(
-          Effect.gen(function* () {
-            const threads = yield* threadManagement.getShellSnapshot({ location: "archive" });
-            return {
-              schemaVersion: threads.schemaVersion,
-              snapshotSequence: yield* applicationEvents.latestApplicationSequence,
-              projects: yield* projectStore.listShells(),
-              threads: threads.archivedThreads,
-            } as const;
-          }),
-        )
-        .pipe(
-          Effect.mapError(
-            (cause) =>
-              new OrchestrationV2GetShellSnapshotError({
-                message: "Failed to load archived thread snapshot",
-                cause,
-              }),
-          ),
-        );
+      const getOrchestrationV2ArchivedShellSnapshot = (input?: { readonly compact?: boolean }) =>
+        sql
+          .withTransaction(
+            Effect.gen(function* () {
+              const threads = yield* threadManagement.getShellSnapshot({ location: "archive" });
+              const projects = yield* projectStore.listShells();
+              return {
+                schemaVersion: threads.schemaVersion,
+                snapshotSequence: yield* applicationEvents.latestApplicationSequence,
+                projects,
+                threads:
+                  input?.compact === true
+                    ? yield* compactArchivedThreadShellsWithAncestors({
+                        threads: threads.archivedThreads,
+                        projects,
+                        loadThreadShell: (threadId) => threadManagement.getThreadShell(threadId),
+                      })
+                    : threads.archivedThreads,
+              } as const;
+            }),
+          )
+          .pipe(
+            Effect.mapError(
+              (cause) =>
+                new OrchestrationV2GetShellSnapshotError({
+                  message: "Failed to load archived thread snapshot",
+                  cause,
+                }),
+            ),
+          );
 
       const subscribeOrchestrationV2ArchivedShell = Effect.fn(
         "ws.orchestrationV2.subscribeArchivedShell",
-      )(function* () {
-        const snapshot = yield* getOrchestrationV2ArchivedShellSnapshot;
+      )(function* (input?: { readonly compact?: boolean }) {
+        const compact = input?.compact === true;
+        const snapshot = yield* getOrchestrationV2ArchivedShellSnapshot(input);
+        const projectsById = compact ? indexProjectsById(snapshot.projects) : null;
+        const knownArchivedParents =
+          compact && projectsById !== null
+            ? new Map<ThreadId, ThreadId | null>(
+                snapshot.threads
+                  .filter((thread) => isNestedSubagentShell(thread, projectsById))
+                  .map((thread) => [thread.id, thread.lineage.parentThreadId] as const),
+              )
+            : null;
         const live = threadManagement
           .streamStoredEventsFrom({ afterSequence: snapshot.snapshotSequence })
           .pipe(
             Stream.groupedWithin(512, Duration.millis(50)),
             Stream.mapEffect((events) =>
-              Effect.forEach(
-                coalesceStoredThreadEvents(Array.from(events)),
-                (stored) =>
-                  threadManagement
-                    .getThreadShell(stored.event.threadId)
-                    .pipe(
-                      Effect.map((shell) =>
-                        archivedShellStreamItemFromThreadShell({ stored, shell }),
-                      ),
-                    ),
-                { concurrency: 8 },
-              ),
+              Effect.gen(function* () {
+                const coalesced = coalesceStoredThreadEvents(Array.from(events));
+                const loaded = yield* Effect.forEach(
+                  coalesced,
+                  (stored) =>
+                    threadManagement
+                      .getThreadShell(stored.event.threadId)
+                      .pipe(Effect.map((shell) => ({ stored, shell }))),
+                  { concurrency: 8 },
+                );
+                if (!compact || projectsById === null || knownArchivedParents === null) {
+                  return loaded.flatMap(({ stored, shell }) => {
+                    const item = archivedShellStreamItemFromThreadShell({ stored, shell });
+                    return item === null ? [] : [item];
+                  });
+                }
+                const resolved = yield* resolveCompactArchivedBatchThreadShells({
+                  entries: loaded.map(({ stored, shell }) => ({
+                    threadId: stored.event.threadId,
+                    shell,
+                  })),
+                  projectsById,
+                  knownArchivedParents,
+                  loadThreadShell: (threadId) => threadManagement.getThreadShell(threadId),
+                });
+                const items: Array<
+                  Exclude<OrchestrationV2ArchivedShellStreamItem, { readonly kind: "snapshot" }>
+                > = [];
+                for (let index = 0; index < loaded.length; index += 1) {
+                  const { stored } = loaded[index]!;
+                  const next = resolved[index]!;
+                  if (next.omit === true) continue;
+                  if (next.ancestors !== undefined) {
+                    for (const ancestor of next.ancestors) {
+                      items.push({
+                        kind: "thread.updated",
+                        sequence: stored.sequence,
+                        thread: ancestor,
+                      });
+                    }
+                  }
+                  const item = archivedShellStreamItemFromThreadShell({
+                    stored,
+                    shell: next.shell,
+                    ...(next.keepActiveBridge === true ? { keepActiveBridge: true } : {}),
+                  });
+                  if (item !== null) items.push(item);
+                }
+                return items;
+              }),
             ),
             Stream.flatMap(Stream.fromIterable),
-            Stream.filterMap((item) => (item === null ? Result.failVoid : Result.succeed(item))),
             (stream) => bufferLiveStream(stream),
             Stream.mapError(
               (cause) =>
@@ -2239,8 +2412,8 @@ const layerWsRpc = (
                 }),
             ),
           ),
-        [ORCHESTRATION_V2_WS_METHODS.getArchivedShellSnapshot]: (_input) =>
-          getOrchestrationV2ArchivedShellSnapshot,
+        [ORCHESTRATION_V2_WS_METHODS.getArchivedShellSnapshot]: (input) =>
+          getOrchestrationV2ArchivedShellSnapshot(input),
         [ORCHESTRATION_V2_WS_METHODS.getThreadProjection]: (input) =>
           Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
             Effect.andThen(
@@ -2396,8 +2569,8 @@ const layerWsRpc = (
                 }),
             }),
           ),
-        [ORCHESTRATION_V2_WS_METHODS.subscribeArchivedShell]: (_input) =>
-          Stream.unwrap(subscribeOrchestrationV2ArchivedShell()),
+        [ORCHESTRATION_V2_WS_METHODS.subscribeArchivedShell]: (input) =>
+          Stream.unwrap(subscribeOrchestrationV2ArchivedShell(input)),
         [ORCHESTRATION_V2_WS_METHODS.subscribeShell]: (input) =>
           Stream.unwrap(subscribeOrchestrationV2Shell(input)),
         [ORCHESTRATION_V2_WS_METHODS.subscribeThread]: (input) =>

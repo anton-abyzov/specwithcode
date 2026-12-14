@@ -78,6 +78,7 @@ vi.mock("../../state/entities", () => ({
           modelSelection: { instanceId: "claudeAgent", model: "claude-fable-5-2" },
           ...state.shell,
         },
+  useThreadProjection: () => null,
   useThreadVisibleTurnItems: () => state.items,
 }));
 vi.mock("../../state/environments", () => ({
@@ -194,7 +195,6 @@ function note(renderer: ReturnType<typeof create>) {
 }
 
 describe("the Advisor row's note", () => {
-
   it("in pass-through, names the model Claude's own setting answered with", () => {
     state.items = [builtInConsult];
     expect(note(render())).toEqual({
@@ -263,7 +263,6 @@ describe("threadAdvisorMenuState", () => {
 });
 
 describe("ThreadAdvisorMenu", () => {
-
   it.each<[string, ThreadAdvisorMode | null, ThreadAdvisorMode | null]>([
     ["on", null, "on"],
     ["off", "on", "off"],

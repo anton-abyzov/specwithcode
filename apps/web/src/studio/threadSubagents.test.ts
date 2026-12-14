@@ -531,6 +531,15 @@ it("excludes other-thread projection records and duplicate child identities", ()
     ] as never,
   });
   expect(entries.map((e) => e.key)).toEqual(["own", "unloaded", "runless"]);
+  expect(entries.find((e) => e.key === "unloaded")).toMatchObject({
+    childThreadId: "new",
+    shellLoaded: false,
+  });
+  expect(
+    runningSubagentCount([worker, own, other], worker, new Set(), [
+      { ...record("unloaded-running", "new"), status: "running" },
+    ] as never),
+  ).toBe(0);
 });
 
 it("keeps completed ancestors above active descendants and collapses only older whole branches", () => {
