@@ -53,4 +53,24 @@ struct TranscriptWindowTests {
     #expect(!opening.cut)
     #expect(opening.blocks == blocks)
   }
+
+  // A streamed delta lands every 50 ms. Following it with a 0.2 s animation
+  // restarted the animation before it ended and fought the bottom anchor.
+  @Test func followingTheNewestLineNeverAnimates() {
+    let follow = TranscriptTail.follow
+    #expect(follow.disablesAnimations)
+    #expect(follow.animation == nil)
+  }
+
+  @Test func theTailChangesWhenTheReplyGrowsOrANewRowArrives() {
+    var rows = [TranscriptRow(id: "a", kind: .assistant(markdown: "Hel", streaming: true))]
+    let start = TranscriptTail.signature(rows, showsTyping: false)
+    #expect(TranscriptTail.signature(rows, showsTyping: false) == start)
+    rows[0].kind = .assistant(markdown: "Hello", streaming: true)
+    let grown = TranscriptTail.signature(rows, showsTyping: false)
+    #expect(grown != start)
+    rows.append(TranscriptRow(id: "t", kind: .tool(title: "Ran tests", detail: nil, symbol: "terminal", status: .running)))
+    #expect(TranscriptTail.signature(rows, showsTyping: false) != grown)
+    #expect(TranscriptTail.signature(rows, showsTyping: true) != TranscriptTail.signature(rows, showsTyping: false))
+  }
 }
