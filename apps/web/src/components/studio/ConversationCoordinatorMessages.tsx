@@ -40,11 +40,12 @@ export function useConversationCoordinatorMessages(
   readonly card: CoordinatorMessageCardProps;
 } {
   const members = project.workspaceSettings?.logicalProject?.members;
-  const { list, byId } = useCoordinatorMessages({
+  const { list } = useCoordinatorMessages({
     environmentId: project.environmentId,
     projectId: project.id,
     enabled: members !== undefined,
   });
+  const byId = useMemo(() => new Map(list.map((message) => [message.id, message])), [list]);
   const peerCoordinator = useCallback(
     (environmentId: string) =>
       members?.find((member) => member.environmentId === environmentId)?.coordinatorThreadId ??

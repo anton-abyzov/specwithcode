@@ -140,6 +140,27 @@ describe("useCoordinatorMessages", () => {
     expect(renderer!.toJSON()).toBe("legacy");
   });
 
+  it("keeps the machine and leader in the key when a follower list is reused", async () => {
+    const otherStepProjectIds = [ProjectId.make("second")];
+    const peer = EnvironmentId.make("peer");
+    const other = ProjectId.make("other");
+    function Readers() {
+      const batch = { otherStepProjectIds, enabled: true, background: true };
+      useCoordinatorMessages({ ...batch, environmentId: envId, projectId });
+      useCoordinatorMessages({ ...batch, environmentId: peer, projectId });
+      useCoordinatorMessages({ ...batch, environmentId: peer, projectId: other });
+      return null;
+    }
+    await act(async () => {
+      renderer = create(<Readers />);
+    });
+    await act(async () => {
+      vi.advanceTimersByTime(COORDINATOR_MESSAGES_REFRESH_MS);
+    });
+    expect(queryState.refresh).toHaveBeenCalledTimes(1);
+    expect(queryState.peerRefresh).toHaveBeenCalledTimes(2);
+  });
+
   it("coalesces staggered readers of one request and leaves other batches independent", async () => {
     const notifier = <Harness key="alerts" enabled background single />;
     await act(async () => {

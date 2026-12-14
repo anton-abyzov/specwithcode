@@ -21,6 +21,32 @@ const NONE: readonly CoordinatorMessageView[] = [];
 // not response times, so a slow answer does not skip the next scheduled read.
 const lastPoll = new WeakMap<object, { at: number; owner: object }>();
 
+// Each group shares one immutable list of follower IDs. Reusing its atom
+// avoids serializing the full RPC key again for every follower on each update.
+type MessageAtom = ReturnType<typeof projectWorkspace.coordinatorMessages>;
+const batchAtoms = new WeakMap<
+  readonly ProjectId[],
+  { environmentId: EnvironmentId; projectId: ProjectId; atom: MessageAtom }
+>();
+
+function messagesAtom(
+  environmentId: EnvironmentId,
+  projectId: ProjectId,
+  otherStepProjectIds: readonly ProjectId[] | undefined,
+): MessageAtom {
+  if (!otherStepProjectIds) {
+    return projectWorkspace.coordinatorMessages({ environmentId, input: { projectId } });
+  }
+  const batch = batchAtoms.get(otherStepProjectIds);
+  if (batch?.environmentId === environmentId && batch.projectId === projectId) return batch.atom;
+  const atom = projectWorkspace.coordinatorMessages({
+    environmentId,
+    input: { projectId, otherStepProjectIds },
+  });
+  batchAtoms.set(otherStepProjectIds, { environmentId, projectId, atom });
+  return atom;
+}
+
 export function useCoordinatorMessages(input: {
   readonly environmentId: EnvironmentId;
   readonly projectId: ProjectId;
@@ -31,23 +57,13 @@ export function useCoordinatorMessages(input: {
   readonly observeStepsFor?: ProjectId;
 }): {
   readonly list: readonly CoordinatorMessageView[];
-  readonly byId: ReadonlyMap<string, CoordinatorMessageView>;
   readonly needsIndividualReads: boolean;
 } {
   const { environmentId, projectId, enabled, background = false } = input;
   const { otherStepProjectIds, observeStepsFor } = input;
   const polling = enabled && observeStepsFor === undefined;
   const atom = useMemo(
-    () =>
-      enabled
-        ? projectWorkspace.coordinatorMessages({
-            environmentId,
-            input:
-              otherStepProjectIds === undefined
-                ? { projectId }
-                : { projectId, otherStepProjectIds },
-          })
-        : null,
+    () => (enabled ? messagesAtom(environmentId, projectId, otherStepProjectIds) : null),
     [enabled, environmentId, projectId, otherStepProjectIds],
   );
   const query = useEnvironmentQuery(atom);
@@ -115,9 +131,8 @@ export function useCoordinatorMessages(input: {
     observeStepsFor === undefined
       ? (query.data?.messages ?? NONE)
       : (groups?.find((group) => group.projectId === observeStepsFor)?.messages ?? NONE);
-  const byId = useMemo(() => new Map(list.map((message) => [message.id, message])), [list]);
   // A pending read is not evidence that a peer needs one query per project.
   const needsIndividualReads =
     otherStepProjectIds !== undefined && query.data !== null && groups === undefined;
-  return { list, byId, needsIndividualReads };
+  return { list, needsIndividualReads };
 }
