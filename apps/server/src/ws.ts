@@ -362,19 +362,12 @@ const isProviderUploadFeedbackError = Schema.is(ProviderUploadFeedbackError);
 const resolveDiscoveryForConfig = <A, E, R>(
   discovery: Effect.Effect<A, E, R>,
   onTimeout: () => A,
-) =>
-  discovery.pipe(
-    Effect.timeoutOption(CONFIG_DISCOVERY_TIMEOUT),
-    Effect.map(Option.getOrElse(onTimeout)),
-  );
+  timeout = CONFIG_DISCOVERY_TIMEOUT,
+) => discovery.pipe(Effect.timeoutOption(timeout), Effect.map(Option.getOrElse(onTimeout)));
 
 export const resolveAvailableEditorsForConfig = <A, E, R>(
   discovery: Effect.Effect<ReadonlyArray<A>, E, R>,
 ) => resolveDiscoveryForConfig(discovery, () => []);
-
-const resolveFileManagerRevealKindForConfig = <E, R>(
-  discovery: Effect.Effect<FileManagerRevealKind | undefined, E, R>,
-) => resolveDiscoveryForConfig(discovery, () => undefined);
 
 type EditorDiscovery = Pick<
   ExternalLauncher.ExternalLauncher["Service"],
@@ -400,6 +393,30 @@ const resolveEditorConfig = <E, R>(
           }),
     };
   });
+
+// Session readiness waits for the first snapshot. A subscription can pick
+// up slow probes through withLateEditorConfig. A one-shot request cannot.
+const STREAM_EDITOR_PROBE_TIMEOUT = Duration.millis(40);
+
+export const resolveInitialEditorConfig = (
+  launcher: EditorDiscovery,
+  source: "subscription" | "request",
+) => {
+  const timeout =
+    source === "subscription" ? STREAM_EDITOR_PROBE_TIMEOUT : CONFIG_DISCOVERY_TIMEOUT;
+  return resolveDiscoveryForConfig(launcher.resolveAvailableEditors(), () => [], timeout).pipe(
+    Effect.flatMap((editors) =>
+      resolveEditorConfig(
+        editors,
+        resolveDiscoveryForConfig(
+          launcher.resolveFileManagerRevealKind(),
+          () => undefined,
+          timeout,
+        ),
+      ),
+    ),
+  );
+};
 
 /**
  * Live config updates that follow a snapshot of `config`. A busy host can
@@ -2047,7 +2064,10 @@ const layerWsRpc = (
           ),
         );
 
-      const loadServerConfig = (options: { readonly usageLimitsCommand: boolean }) =>
+      const loadServerConfig = (options: {
+        readonly usageLimitsCommand: boolean;
+        readonly source: "subscription" | "request";
+      }) =>
         Effect.gen(function* () {
           const storage = yield* diskSpace.current;
           const keybindingsConfig = yield* keybindings.loadConfigState;
@@ -2072,10 +2092,7 @@ const layerWsRpc = (
               }).pipe(Effect.as(false)),
             ),
           );
-          const editorConfig = yield* resolveEditorConfig(
-            yield* resolveAvailableEditorsForConfig(externalLauncher.resolveAvailableEditors()),
-            resolveFileManagerRevealKindForConfig(externalLauncher.resolveFileManagerRevealKind()),
-          );
+          const editorConfig = yield* resolveInitialEditorConfig(externalLauncher, options.source);
 
           return {
             ...(teamRules === undefined ? {} : { teamRules }),
@@ -2592,7 +2609,8 @@ const layerWsRpc = (
         [WS_METHODS.accessListGrants]: (_input) => accessRequests.listMachineGrants,
         [WS_METHODS.accessRevokeGrant]: (input) => accessRequests.revokeMachineGrant(input.key),
         [WS_METHODS.serverProbe]: (_input) => Effect.succeed({}),
-        [WS_METHODS.serverGetConfig]: (_input) => loadServerConfig({ usageLimitsCommand: false }),
+        [WS_METHODS.serverGetConfig]: (_input) =>
+          loadServerConfig({ usageLimitsCommand: false, source: "request" }),
         [WS_METHODS.serverSearchAcpRegistry]: (input) =>
           acpRegistryCatalog
             .search(input)
@@ -3614,7 +3632,10 @@ const layerWsRpc = (
           Stream.unwrap(
             Effect.gen(function* () {
               const usageLimitsCommand = input.usageLimitsCommand === true;
-              const config = yield* loadServerConfig({ usageLimitsCommand });
+              const config = yield* loadServerConfig({
+                usageLimitsCommand,
+                source: "subscription",
+              });
               const keybindingsUpdates = keybindings.streamChanges.pipe(
                 Stream.map((event) => ({
                   version: 1 as const,

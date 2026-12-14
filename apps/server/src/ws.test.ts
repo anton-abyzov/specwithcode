@@ -36,6 +36,7 @@ import * as ProjectService from "./project/ProjectService.ts";
 import {
   hasCompatibleOrchestrationProtocol,
   resolveAvailableEditorsForConfig,
+  resolveInitialEditorConfig,
   shouldUseBoundedThreadSnapshot,
   subscribeOrchestrationV2Shell,
   withLateEditorConfig,
@@ -276,16 +277,19 @@ it.effect("recovers editors after a real scan outlasts the config timeout", () =
   Effect.gen(function* () {
     const { editors, probeParked, releaseProbes } = yield* makeParkedWindowsLauncher;
 
-    const snapshotFiber = yield* resolveAvailableEditorsForConfig(
-      editors.resolveAvailableEditors(),
-    ).pipe(Effect.forkChild);
+    const snapshotFiber = yield* resolveInitialEditorConfig(editors, "subscription").pipe(
+      Effect.forkChild,
+    );
     yield* probeParked;
-    yield* TestClock.adjust(Duration.seconds(5));
-    const snapshotEditors = yield* Fiber.join(snapshotFiber);
-    assert.deepEqual(snapshotEditors, []);
+    const request = yield* resolveInitialEditorConfig(editors, "request").pipe(Effect.forkChild);
+    yield* TestClock.adjust(Duration.millis(100));
+    assert.isDefined(snapshotFiber.pollUnsafe());
+    assert.isUndefined(request.pollUnsafe());
+    const initial = yield* Fiber.join(snapshotFiber);
+    assert.deepEqual(initial, { availableEditors: [] });
 
     const lateFiber = yield* withLateEditorConfig(
-      snapshotConfig({ availableEditors: snapshotEditors }),
+      snapshotConfig(initial),
       Stream.empty,
       editors,
     ).pipe(Stream.runCollect, Effect.forkChild);
@@ -295,6 +299,9 @@ it.effect("recovers editors after a real scan outlasts the config timeout", () =
     assert.equal(late?.type, "snapshot");
     if (late?.type === "snapshot") {
       assert.equal(late.config.availableEditors.includes("vscode"), true);
+      const full = yield* Fiber.join(request);
+      assert.deepEqual(late.config.availableEditors, full.availableEditors);
+      assert.deepEqual(yield* resolveInitialEditorConfig(editors, "subscription"), full);
     }
   }).pipe(Effect.scoped),
 );
@@ -303,14 +310,22 @@ it.effect("recovers a reveal kind whose real probe outlasts the config timeout",
   Effect.gen(function* () {
     const { editors, probeParked, releaseProbes } = yield* makeParkedWindowsLauncher;
 
-    // The snapshot's bounded probe timed out: file manager, but no reveal kind.
+    const revealOnly = {
+      resolveAvailableEditors: () => Effect.succeed(["file-manager"] as const),
+      resolveFileManagerRevealKind: editors.resolveFileManagerRevealKind,
+    };
+    const snapshot = yield* resolveInitialEditorConfig(revealOnly, "subscription").pipe(
+      Effect.forkChild,
+    );
+    yield* probeParked;
+    yield* TestClock.adjust(Duration.millis(100));
+    assert.isDefined(snapshot.pollUnsafe());
+    const initial = yield* Fiber.join(snapshot);
+    assert.deepEqual(initial, { availableEditors: ["file-manager"] });
     const lateFiber = yield* withLateEditorConfig(
-      snapshotConfig({ availableEditors: ["file-manager"] }),
+      snapshotConfig(initial),
       Stream.empty,
-      {
-        resolveAvailableEditors: () => Effect.succeed(["file-manager"]),
-        resolveFileManagerRevealKind: editors.resolveFileManagerRevealKind,
-      },
+      revealOnly,
     ).pipe(Stream.runCollect, Effect.forkChild);
     yield* probeParked;
     yield* TestClock.adjust(Duration.seconds(6));
