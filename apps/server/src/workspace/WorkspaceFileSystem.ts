@@ -605,15 +605,7 @@ export const make = Effect.gen(function* () {
           // be a protected file, and must be the one the check saw. An ordinary
           // replacement, such as an editor's atomic save, is checked again.
           const checked = target.checkedStat;
-          const sameVerifiedInode =
-            checked !== null &&
-            checked.dev === stat.dev &&
-            checked.ino === stat.ino &&
-            Number(stat.nlink) <= 1;
-          if (
-            !sameVerifiedInode &&
-            (yield* Effect.promise(() => sensitivePaths.isProtectedFileIdentity(stat)))
-          ) {
+          if (yield* Effect.promise(() => sensitivePaths.isProtectedFileIdentity(stat))) {
             return yield* sensitivePathError(input, target.requestedPath, "open");
           }
           if (checked === null || checked.dev !== stat.dev || checked.ino !== stat.ino) {

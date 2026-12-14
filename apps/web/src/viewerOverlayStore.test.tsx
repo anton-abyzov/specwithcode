@@ -147,9 +147,28 @@ it("maintains a bounded linked history stack with step-back and direct breadcrum
   expect(useViewerOverlayStore.getState().linked).toBeNull();
   expect(useViewerOverlayStore.getState().linkedHistory).toHaveLength(0);
 
-  // History stays bounded at MAX_VIEWER_LINK_HISTORY
-  for (let i = 0; i < MAX_VIEWER_LINK_HISTORY + 5; i += 1) {
-    useViewerOverlayStore.getState().showLinked(fileTarget(`docs/file-${i}.md`));
+  // History stays bounded at MAX_VIEWER_LINK_HISTORY and preserves base focus anchor
+  const focus = vi.fn();
+  class MockHtmlElement {
+    readonly isConnected = true;
+    readonly focus = focus;
   }
-  expect(useViewerOverlayStore.getState().linkedHistory).toHaveLength(MAX_VIEWER_LINK_HISTORY);
+  const baseTrigger = new MockHtmlElement();
+  vi.stubGlobal("HTMLElement", MockHtmlElement);
+  vi.stubGlobal("document", { activeElement: baseTrigger });
+  vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => {
+    cb(0);
+    return 0;
+  });
+  try {
+    for (let i = 0; i < MAX_VIEWER_LINK_HISTORY + 5; i += 1) {
+      useViewerOverlayStore.getState().showLinked(fileTarget(`docs/file-${i}.md`));
+    }
+    expect(useViewerOverlayStore.getState().linkedHistory).toHaveLength(MAX_VIEWER_LINK_HISTORY);
+    expect(useViewerOverlayStore.getState().linkedFrom).toBe(baseTrigger);
+    useViewerOverlayStore.getState().popLinkedTo(0);
+    expect(focus).toHaveBeenCalledWith({ preventScroll: true });
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

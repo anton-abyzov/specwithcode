@@ -158,10 +158,31 @@ function isSameViewerLinkTarget(a: ViewerLinkTarget, b: ViewerLinkTarget): boole
   return false;
 }
 
-function restoreFocus(element: HTMLElement | null | undefined): void {
-  if (element?.isConnected) {
-    requestAnimationFrame(() => element.focus({ preventScroll: true }));
-  }
+function restoreFocus(
+  element: HTMLElement | null | undefined,
+  fallbackContainer?: HTMLElement | null,
+): void {
+  if (typeof requestAnimationFrame !== "function") return;
+  requestAnimationFrame(() => {
+    if (element?.isConnected) {
+      element.focus({ preventScroll: true });
+      return;
+    }
+    const container =
+      fallbackContainer?.isConnected === true
+        ? fallbackContainer
+        : typeof document !== "undefined"
+          ? document.querySelector<HTMLElement>("[data-viewer-overlay]")
+          : null;
+    if (!container) return;
+    const fallback =
+      container.querySelector<HTMLElement>(
+        ".viewer-overlay-back, .viewer-overlay-close, button, [tabindex]:not([tabindex='-1'])",
+      ) ?? container;
+    if (fallback.isConnected) {
+      fallback.focus({ preventScroll: true });
+    }
+  });
 }
 
 export const useViewerOverlayStore = create<ViewerOverlayState>()((set) => ({
@@ -241,7 +262,7 @@ export const useViewerOverlayStore = create<ViewerOverlayState>()((set) => ({
   closeLinked: () =>
     set((state) => {
       if (state.linkedHistory.length <= 1) {
-        restoreFocus(state.linkedFocusHistory[0] ?? state.linkedFrom);
+        restoreFocus(state.linkedFrom, state.slot);
         return {
           linked: null,
           linkedHistory: [],
@@ -250,7 +271,7 @@ export const useViewerOverlayStore = create<ViewerOverlayState>()((set) => ({
         };
       }
       const poppedFocus = state.linkedFocusHistory.at(-1);
-      restoreFocus(poppedFocus);
+      restoreFocus(poppedFocus, state.slot);
       const nextHistory = state.linkedHistory.slice(0, -1);
       const nextFocus = state.linkedFocusHistory.slice(0, -1);
       return {
@@ -264,7 +285,7 @@ export const useViewerOverlayStore = create<ViewerOverlayState>()((set) => ({
       const clamped = Math.max(0, Math.min(depth, state.linkedHistory.length));
       if (clamped === state.linkedHistory.length) return state;
       if (clamped === 0) {
-        restoreFocus(state.linkedFocusHistory[0] ?? state.linkedFrom);
+        restoreFocus(state.linkedFrom, state.slot);
         return {
           linked: null,
           linkedHistory: [],
@@ -272,7 +293,7 @@ export const useViewerOverlayStore = create<ViewerOverlayState>()((set) => ({
           linkedFrom: null,
         };
       }
-      restoreFocus(state.linkedFocusHistory[clamped]);
+      restoreFocus(state.linkedFocusHistory[clamped], state.slot);
       const nextHistory = state.linkedHistory.slice(0, clamped);
       const nextFocus = state.linkedFocusHistory.slice(0, clamped);
       return {

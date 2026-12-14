@@ -79,6 +79,54 @@ layer("081_ShellThreadArchiveIndexes", (it) => {
       );
       assert.include(livePlan, "orchestration_v2_projection_threads_live_updated_idx");
       assert.notInclude(livePlan, "TEMP B-TREE");
+
+      // Production archiveLinks query shape (ProjectionStore.ts) uses ordered partial-index scan, no temp sort.
+      const archiveLinksActivePlan = plan(
+        yield* sql<{ readonly detail: string }>`EXPLAIN QUERY PLAN
+          SELECT t.thread_id AS id, t.project_id AS "projectId",
+            json_extract(t.payload_json, '$.lineage.parentThreadId') AS "parentThreadId",
+            json_extract(t.payload_json, '$.lineage.relationshipToParent') AS "relationshipToParent",
+            json_extract(t.payload_json, '$.purpose') AS purpose,
+            json_extract(t.payload_json, '$.pinnedAt') AS "pinnedAt"
+          FROM orchestration_v2_projection_threads t
+          WHERE t.deleted_at IS NULL AND t.archived_at IS NULL
+          ORDER BY t.updated_at ASC, t.thread_id ASC`,
+      );
+      assert.include(
+        archiveLinksActivePlan,
+        "orchestration_v2_projection_threads_active_updated_idx",
+      );
+      assert.notInclude(archiveLinksActivePlan, "TEMP B-TREE");
+
+      const archiveLinksArchivedPlan = plan(
+        yield* sql<{ readonly detail: string }>`EXPLAIN QUERY PLAN
+          SELECT t.thread_id AS id, t.project_id AS "projectId",
+            json_extract(t.payload_json, '$.lineage.parentThreadId') AS "parentThreadId",
+            json_extract(t.payload_json, '$.lineage.relationshipToParent') AS "relationshipToParent",
+            json_extract(t.payload_json, '$.purpose') AS purpose,
+            json_extract(t.payload_json, '$.pinnedAt') AS "pinnedAt"
+          FROM orchestration_v2_projection_threads t
+          WHERE t.deleted_at IS NULL AND t.archived_at IS NOT NULL
+          ORDER BY t.updated_at ASC, t.thread_id ASC`,
+      );
+      assert.include(
+        archiveLinksArchivedPlan,
+        "orchestration_v2_projection_threads_archived_updated_idx",
+      );
+      assert.notInclude(archiveLinksArchivedPlan, "TEMP B-TREE");
+
+      // Production paged shellThreads query shape (with bounded ID list) probes t via PK rather than full table scan.
+      const pagedShellPlan = plan(
+        yield* sql<{ readonly detail: string }>`EXPLAIN QUERY PLAN
+          SELECT t.thread_id, t.payload_json
+          FROM orchestration_v2_projection_threads t
+          WHERE t.deleted_at IS NULL
+            AND t.thread_id IN (SELECT value FROM json_each('["t-active"]'))
+            AND t.archived_at IS NULL
+          ORDER BY t.updated_at ASC, t.thread_id ASC`,
+      );
+      assert.notInclude(pagedShellPlan, "SCAN t\n");
+      assert.include(pagedShellPlan, "SEARCH t");
     }),
   );
 });

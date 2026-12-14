@@ -201,14 +201,16 @@ function LinkedFile(props: {
     contents === null &&
     !canPreviewWithoutText;
   const [slowLoad, setSlowLoad] = useState(false);
+  const [retryAttempt, setRetryAttempt] = useState(0);
   useEffect(() => {
     setSlowLoad(false);
     if (!waitingForText || !file.isPending) return;
     const timer = window.setTimeout(() => setSlowLoad(true), 10_000);
     return () => window.clearTimeout(timer);
-  }, [waitingForText, file.isPending, target.environmentId, readCwd, target.path]);
+  }, [waitingForText, file.isPending, target.environmentId, readCwd, target.path, retryAttempt]);
   const handleRetry = useCallback(() => {
     setSlowLoad(false);
+    setRetryAttempt((attempt) => attempt + 1);
     file.refresh();
   }, [file.refresh]);
   const headerActions =

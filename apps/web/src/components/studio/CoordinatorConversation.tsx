@@ -796,13 +796,20 @@ export function CoordinatorConversation({
   // the window, so each step observes it afresh and keeps going while the top stays
   // in view. The conversation is the scroller: the margin reaches above its own
   // top only when it is the observer's root.
+  const earlierSentinelIntersectingRef = useRef(false);
+  const earlierRootRef = useRef<HTMLElement | null>(null);
   const observeEarlier = useCallback(
     (sentinel: HTMLDivElement) => {
       if (typeof IntersectionObserver === "undefined") return;
       const root = sentinel.parentElement;
       if (root === null) return;
+      earlierRootRef.current = root;
+      earlierSentinelIntersectingRef.current = false;
       const observer = new IntersectionObserver(
         (entries) => {
+          const isIntersecting = entries.some((entry) => entry.isIntersecting);
+          earlierSentinelIntersectingRef.current = isIntersecting;
+          if (!isIntersecting) return;
           // A page kept hidden for another project reads as scrolled to its top;
           // mounting older messages then would push the reader back on return.
           if (root.clientHeight === 0) return;
@@ -811,15 +818,31 @@ export function CoordinatorConversation({
           // scroll up toward the top to load more.
           const overflows = root.scrollHeight > root.clientHeight + CONVERSATION_END_BAND_PX;
           if (!overflows || conversationIsAtEnd(root)) return;
-          if (entries.some((entry) => entry.isIntersecting)) showEarlier();
+          earlierSentinelIntersectingRef.current = false;
+          showEarlier();
         },
         { root, rootMargin: "400px 0px 0px 0px" },
       );
       observer.observe(sentinel);
-      return () => observer.disconnect();
+      return () => {
+        observer.disconnect();
+        earlierSentinelIntersectingRef.current = false;
+        if (earlierRootRef.current === root) earlierRootRef.current = null;
+      };
     },
     [showEarlier],
   );
+  // Short scroll ranges (<400px overflow) can already intersect the sentinel at the bottom.
+  // Once the reader scrolls away from the end band, evaluate that pending intersection once.
+  useEffect(() => {
+    if (!latest.away || !hasEarlier || !earlierSentinelIntersectingRef.current) return;
+    const root = earlierRootRef.current;
+    if (root === null || root.clientHeight === 0) return;
+    const overflows = root.scrollHeight > root.clientHeight + CONVERSATION_END_BAND_PX;
+    if (!overflows || conversationIsAtEnd(root)) return;
+    earlierSentinelIntersectingRef.current = false;
+    showEarlier();
+  }, [latest.away, hasEarlier, firstShown, showEarlier]);
   return (
     <CoordinatorContexts
       workers={workersById}
@@ -1002,7 +1025,7 @@ export function CoordinatorConversation({
             fix={fix ?? null}
           />
         )}
-        {latest.away && (!latest.atEnd || latest.unseen) ? (
+        {latest.away && !latest.atEnd ? (
           <div className="project-conversation-latest" data-coordinator-latest="">
             <JumpToLatestButton unseen={latest.unseen} onJump={latest.jumpToLatest} />
           </div>

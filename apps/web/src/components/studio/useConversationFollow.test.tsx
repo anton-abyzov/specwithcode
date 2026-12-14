@@ -362,6 +362,20 @@ describe("useConversationFollow through a window resize", () => {
     expect(scroller!.scrollTop).toBe(12 * ROW - VIEW);
   });
 
+  it("marks atEnd true even when unseen messages arrived before clamping to the bottom", async () => {
+    await show({ count: 10, conversationKey: "unseen-clamp" });
+    await scrollTo(650);
+    expect(view.away).toBe(true);
+    await show({ count: 11, conversationKey: "unseen-clamp" });
+    expect(view.unseen).toBe(true);
+    expect(view.atEnd).toBe(false);
+    // Clamping to the bottom (e.g. collapsing a report / taller window) leaves reader paused with atEnd true.
+    await resizeWindow(500);
+    expect(view.away).toBe(true);
+    expect(view.unseen).toBe(true);
+    expect(view.atEnd).toBe(true);
+  });
+
   it("keeps a following reader at the end through a resize", async () => {
     await show({ count: 10, conversationKey: "resize-following" });
     await resizeWindow(400);

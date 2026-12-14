@@ -1762,4 +1762,54 @@ describe("makeSensitivePathGuard", () => {
       await NodeFS.promises.rm(temp, { recursive: true, force: true });
     }
   });
+
+  it("refuses single-link symlink targets inside refused folders and detects late canonicalization after cache expiry", async () => {
+    const temp = await NodeFS.promises.mkdtemp(NodePath.join(NodeOS.tmpdir(), "studio-sym-"));
+    try {
+      const homeDir = NodePath.join(temp, "home");
+      const baseDir = NodePath.join(homeDir, ".specwithcode");
+      const stateDir = NodePath.join(baseDir, "userdata");
+      const secretsDir = NodePath.join(stateDir, "secrets");
+      const outsideDir = NodePath.join(temp, "outside");
+      await NodeFS.promises.mkdir(secretsDir, { recursive: true });
+      await NodeFS.promises.mkdir(outsideDir, { recursive: true });
+
+      const firstTarget = NodePath.join(outsideDir, "single-link-secret-v1.txt");
+      const secondTarget = NodePath.join(outsideDir, "single-link-secret-v2.txt");
+      await NodeFS.promises.writeFile(firstTarget, "secret-v1");
+      await NodeFS.promises.writeFile(secondTarget, "secret-v2");
+      const secretLink = NodePath.join(secretsDir, "linked-token.txt");
+      await NodeFS.promises.symlink(firstTarget, secretLink);
+
+      const guard = WorkspaceSensitivePaths.makeSensitivePathGuard({
+        baseDir,
+        stateDir,
+        secretsDir,
+        settingsPath: NodePath.join(stateDir, "settings.json"),
+        dbPath: NodePath.join(stateDir, "statev2.sqlite"),
+        homeDir,
+        identityCacheMillis: 25,
+      });
+
+      // Single-link (nlink === 1) target pointed to by a symlink in secretsDir must be refused on both read and write.
+      const firstStat = await NodeFS.promises.stat(firstTarget, { bigint: true });
+      expect(Number(firstStat.nlink)).toBe(1);
+      expect(await guard.matchesProtectedIdentity(firstTarget, new Map(), "read")).toBe(true);
+      expect(await guard.matchesProtectedIdentity(firstTarget, new Map(), "write")).toBe(true);
+      expect(await guard.isProtectedFileIdentity(firstStat)).toBe(true);
+
+      // Late canonicalization change: point the protected symlink at a new single-link file.
+      await NodeFS.promises.unlink(secretLink);
+      await NodeFS.promises.symlink(secondTarget, secretLink);
+      // Warm cache still remembers the previous snapshot; once expired, the new canonical target is refused.
+      await new Promise((resolve) => setTimeout(resolve, 40));
+      const secondStat = await NodeFS.promises.stat(secondTarget, { bigint: true });
+      expect(Number(secondStat.nlink)).toBe(1);
+      expect(await guard.matchesProtectedIdentity(secondTarget, new Map(), "read")).toBe(true);
+      expect(await guard.matchesProtectedIdentity(secondTarget, new Map(), "write")).toBe(true);
+      expect(await guard.isProtectedFileIdentity(secondStat)).toBe(true);
+    } finally {
+      await NodeFS.promises.rm(temp, { recursive: true, force: true });
+    }
+  });
 });

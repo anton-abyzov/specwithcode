@@ -52,6 +52,7 @@ const listeners = new Set<() => void>();
 let currentApps: ReadonlyArray<ProjectArtifactApp> = NO_APPS;
 let activeBridgeFn: ListArtifactAppsFn | undefined;
 let inFlight: Promise<void> | null = null;
+let pendingForcedRefresh = false;
 let lastRefreshAt = 0;
 let windowListenersAttached = false;
 
@@ -67,13 +68,17 @@ function refreshInstalledApps(force: boolean): void {
   if (list !== activeBridgeFn) {
     activeBridgeFn = list;
     inFlight = null;
+    pendingForcedRefresh = false;
     lastRefreshAt = 0;
   }
   const now = Date.now();
   if (!force && lastRefreshAt > 0 && now - lastRefreshAt < ARTIFACT_APPS_FOCUS_REFRESH_MS) {
     return;
   }
-  if (inFlight !== null) return;
+  if (inFlight !== null) {
+    if (force) pendingForcedRefresh = true;
+    return;
+  }
   lastRefreshAt = now;
   const expectedBridge = list;
   inFlight = list()
@@ -91,6 +96,10 @@ function refreshInstalledApps(force: boolean): void {
     .finally(() => {
       if (activeBridgeFn === expectedBridge) {
         inFlight = null;
+        if (pendingForcedRefresh) {
+          pendingForcedRefresh = false;
+          refreshInstalledApps(true);
+        }
       }
     });
 }
@@ -123,6 +132,7 @@ function subscribe(listener: () => void): () => void {
     activeBridgeFn = list;
     currentApps = NO_APPS;
     inFlight = null;
+    pendingForcedRefresh = false;
     lastRefreshAt = 0;
   }
   listeners.add(listener);
@@ -149,6 +159,7 @@ export function resetInstalledArtifactAppsStoreForTests(): void {
   currentApps = NO_APPS;
   activeBridgeFn = undefined;
   inFlight = null;
+  pendingForcedRefresh = false;
   lastRefreshAt = 0;
 }
 

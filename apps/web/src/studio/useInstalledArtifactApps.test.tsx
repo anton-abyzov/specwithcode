@@ -111,4 +111,50 @@ describe("useInstalledArtifactApps", () => {
     });
     expect(listArtifactApps).toHaveBeenCalledTimes(3);
   });
+
+  it("coalesces forced change events during an in-flight IPC into one trailing refresh", async () => {
+    let resolveFirst!: (apps: ReadonlyArray<ProjectArtifactApp>) => void;
+    const firstPromise = new Promise<ReadonlyArray<ProjectArtifactApp>>((resolve) => {
+      resolveFirst = resolve;
+    });
+    const installedApp = makeApp("app-new", "Newly Installed");
+    const listArtifactApps = vi
+      .fn<() => Promise<ReadonlyArray<ProjectArtifactApp>>>()
+      .mockReturnValueOnce(firstPromise)
+      .mockResolvedValueOnce([installedApp]);
+    (window as { desktopBridge?: unknown }).desktopBridge = { listArtifactApps };
+
+    let latestObserved: ReadonlyArray<ProjectArtifactApp> = [];
+    function Consumer() {
+      latestObserved = useInstalledArtifactApps();
+      return null;
+    }
+
+    const root = createRoot(container);
+    await act(async () => {
+      root.render(<Consumer />);
+    });
+    expect(listArtifactApps).toHaveBeenCalledTimes(1);
+
+    // Multiple install events arrive while the initial IPC is still in flight.
+    await act(async () => {
+      window.dispatchEvent(new Event(ARTIFACT_APPS_CHANGED_EVENT));
+      window.dispatchEvent(new Event(ARTIFACT_APPS_CHANGED_EVENT));
+    });
+    expect(listArtifactApps).toHaveBeenCalledTimes(1);
+
+    // When the first IPC settles with the old empty list, one trailing refresh fires and publishes the new app.
+    await act(async () => {
+      resolveFirst([]);
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(listArtifactApps).toHaveBeenCalledTimes(2);
+    expect(latestObserved).toEqual([installedApp]);
+
+    await act(async () => {
+      root.unmount();
+    });
+  });
 });

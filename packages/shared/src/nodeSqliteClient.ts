@@ -253,7 +253,16 @@ const make = Effect.fn("makeWithDatabase")(function* (
             allowExtension: options.allowExtension ?? false,
           });
           if (configureReader) {
-            instance.exec(READ_CONNECTION_PRAGMAS);
+            try {
+              instance.exec(READ_CONNECTION_PRAGMAS);
+            } catch (pragmaError) {
+              try {
+                instance.close();
+              } catch {
+                // Best-effort cleanup of failed handle.
+              }
+              throw pragmaError;
+            }
           }
           return instance;
         },

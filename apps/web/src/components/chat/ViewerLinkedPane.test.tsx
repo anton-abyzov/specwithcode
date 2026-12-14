@@ -223,6 +223,18 @@ it("recovers from a stalled Loading state with a Retry button after 10 seconds",
     expect(retry).toBeDefined();
     await act(() => retry!.click());
     expect(state.refresh).toHaveBeenCalledTimes(1);
+    // If the transport stays stalled on the retried request, Retry returns after another 10s.
+    expect(content.querySelector('[data-report-file-stalled="true"]')).toBeNull();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10_000);
+    });
+    expect(content.querySelector('[data-report-file-stalled="true"]')).not.toBeNull();
+    const secondRetry = Array.from(content.querySelectorAll("button")).find((button) =>
+      button.textContent?.includes("Retry"),
+    );
+    expect(secondRetry).toBeDefined();
+    await act(() => secondRetry!.click());
+    expect(state.refresh).toHaveBeenCalledTimes(2);
   } finally {
     vi.useRealTimers();
   }

@@ -246,10 +246,13 @@ describe("coordinator conversation rendering", () => {
         await act(async () => observed.at(-1)!([{ isIntersecting: true }]));
         expect(shownMessages()).toBe(COORDINATOR_MESSAGE_WINDOW);
 
-        // Once the reader scrolls up away from the bottom, intersection mounts earlier rows.
+        // Once the reader scrolls up away from the bottom, the pending sentinel intersection
+        // mounts one earlier page automatically without cascading further.
         await view.scrollTo(0);
-        await act(async () => observed.at(-1)!([{ isIntersecting: true }]));
         expect(shownMessages()).toBe(COORDINATOR_MESSAGE_WINDOW + 40);
+        // A subsequent intersection on the new sentinel mounts the next page.
+        await act(async () => observed.at(-1)!([{ isIntersecting: true }]));
+        expect(shownMessages()).toBe(100);
       } finally {
         vi.unstubAllGlobals();
       }

@@ -899,9 +899,14 @@ export function makeSensitivePathGuard(
   };
 
   /** One level of an app home: its state folders, backups, database backups and fleet file. */
-  const addAppHomeLevel = async (home: string, out: IdentityPaths) => {
+  const addAppHomeLevel = async (home: string, out: IdentityPaths, seenStateDirs: Set<string>) => {
     await Promise.all(
-      [...STATE_DIRECTORY_NAMES].map((name) => addStateFolder(NodePath.join(home, name), out)),
+      [...STATE_DIRECTORY_NAMES].map((name) => {
+        const dir = NodePath.resolve(NodePath.join(home, name));
+        if (seenStateDirs.has(dir)) return Promise.resolve();
+        seenStateDirs.add(dir);
+        return addStateFolder(dir, out);
+      }),
     );
     out.directories.push(
       NodePath.join(home, "backups"),
@@ -923,11 +928,12 @@ export function makeSensitivePathGuard(
   const addAppHomes = async (out: IdentityPaths) => {
     const homes = new Set(baseHoldsHome ? [] : [NodePath.resolve(roots.baseDir)]);
     for (const segment of APP_HOME_SEGMENTS) homes.add(NodePath.join(homeDir, segment));
+    const seenStateDirs = new Set<string>([NodePath.resolve(roots.stateDir)]);
     await addStateFolder(roots.stateDir, out);
     const worktrees = new Set(worktreePaths);
     await Promise.all(
       [...homes].map(async (home) => {
-        await addAppHomeLevel(home, out);
+        await addAppHomeLevel(home, out, seenStateDirs);
         const identities = (await list(home)).filter(
           (entry) =>
             entry.isDirectory() &&
@@ -939,7 +945,9 @@ export function makeSensitivePathGuard(
             !worktrees.has(NodePath.join(home, entry.name)),
         );
         await Promise.all(
-          identities.map((entry) => addAppHomeLevel(NodePath.join(home, entry.name), out)),
+          identities.map((entry) =>
+            addAppHomeLevel(NodePath.join(home, entry.name), out, seenStateDirs),
+          ),
         );
       }),
     );
@@ -1080,40 +1088,6 @@ export function makeSensitivePathGuard(
     return out;
   };
 
-  type FastReadAnchors = {
-    readonly deniedDirectories: Set<string>;
-    readonly mixedAncestors: Set<string>;
-    readonly fileParents: Set<string>;
-  };
-
-  /**
-   * Cheap static-path inode anchors (no directory listings) so ordinary reads
-   * outside protected trees and their container folders skip crawling app
-   * state, provider folders and account profiles. Any file with `nlink > 1` or
-   * any ancestor/parent matching an anchor falls through to `readBaseCache`.
-   */
-  const fastReadAnchorsCache = makeTimedSingleFlight<FastReadAnchors>(async () => {
-    const appHomes = new Set(baseHoldsHome ? [] : [NodePath.resolve(roots.baseDir)]);
-    for (const segment of APP_HOME_SEGMENTS) appHomes.add(NodePath.join(homeDir, segment));
-    const mixedPaths = [
-      ...new Set([
-        roots.stateDir,
-        ...appHomes,
-        ...providerHomePaths,
-        inHome(ACCOUNT_PROFILES_DIRECTORY),
-      ]),
-    ];
-    const fileParentPaths = [
-      ...new Set(identityFiles.map((filePath) => NodePath.dirname(filePath))),
-    ];
-    const [deniedDirectories, mixedAncestors, fileParents] = await Promise.all([
-      keysOf(identityDirectories, "directory"),
-      keysOf(mixedPaths, "directory"),
-      keysOf(fileParentPaths, "directory"),
-    ]);
-    return { deniedDirectories, mixedAncestors, fileParents };
-  });
-
   /** Read-side directories and explicit credential files; never crawls write-only trees. */
   const readBaseCache = makeTimedSingleFlight<ReadBaseIdentities>(async () => {
     const credentialFiles = providerHomePaths.flatMap((home) =>
@@ -1165,7 +1139,6 @@ export function makeSensitivePathGuard(
   });
 
   const invalidateIdentities = () => {
-    fastReadAnchorsCache.invalidate();
     readBaseCache.invalidate();
     readFolderFilesCache.invalidate();
     writeIdentitiesCache.invalidate();
@@ -1382,38 +1355,22 @@ export function makeSensitivePathGuard(
       }
       const write = access === "write";
       if (!write) {
-        const [anchors, ...stats] = await Promise.all([
-          fastReadAnchorsCache.get(),
+        const [readBase, readFolderFiles, ...stats] = await Promise.all([
+          readBaseCache.get(),
+          readFolderFilesCache.get(),
           ...chain.map((entry) => statCached(entry, statCache)),
         ]);
-        if (
-          stats.some((entry) => entry != null && anchors.deniedDirectories.has(identityKey(entry)))
-        ) {
-          return true;
-        }
         const stat = stats[0];
-        const parentStat = stats[1];
-        const needsFullReadScan =
-          (stat != null && stat.isFile() && Number(stat.nlink) > 1) ||
-          (parentStat != null && anchors.fileParents.has(identityKey(parentStat))) ||
-          stats.some((entry) => entry != null && anchors.mixedAncestors.has(identityKey(entry)));
-        if (!needsFullReadScan) {
-          return false;
-        }
-        const readBase = await readBaseCache.get();
         if (stat && stat.isFile()) {
           if (Number(stat.nlink) > 1 && inBoardCopies(target)) return true;
           const key = identityKey(stat);
-          if (readBase.baseFiles.has(key)) return true;
-          if (Number(stat.nlink) > 1) {
-            const folderFiles = await readFolderFilesCache.get();
-            if (folderFiles.has(key)) return true;
-          }
+          if (readBase.baseFiles.has(key) || readFolderFiles.has(key)) return true;
         }
         return stats.some((entry) => entry != null && readBase.directories.has(identityKey(entry)));
       }
-      const [readBase, writeKnown, ...stats] = await Promise.all([
+      const [readBase, readFolderFiles, writeKnown, ...stats] = await Promise.all([
         readBaseCache.get(),
+        readFolderFilesCache.get(),
         writeIdentitiesCache.get(),
         ...chain.map((entry) => statCached(entry, statCache)),
       ]);
@@ -1423,21 +1380,17 @@ export function makeSensitivePathGuard(
         const key = identityKey(stat);
         if (
           readBase.baseFiles.has(key) ||
-          (writeKnown !== undefined && writeKnown.writeFiles.has(key))
+          readFolderFiles.has(key) ||
+          writeKnown.writeFiles.has(key)
         ) {
           return true;
-        }
-        // Only a multi-link file outside protected directories can hard-link into a refused folder.
-        if (Number(stat.nlink) > 1) {
-          const folderFiles = await readFolderFilesCache.get();
-          if (folderFiles.has(key)) return true;
         }
       }
       return stats.some(
         (entry) =>
           entry != null &&
           (readBase.directories.has(identityKey(entry)) ||
-            (writeKnown !== undefined && writeKnown.writeDirectories.has(identityKey(entry)))),
+            writeKnown.writeDirectories.has(identityKey(entry))),
       );
     },
     isProtectedFileIdentity: async (stat) => {

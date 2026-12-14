@@ -475,4 +475,31 @@ describe("project query refresh", () => {
       atomHooks.registry = null;
     }
   });
+
+  it("skips querying when relativePath is null or empty", () => {
+    const registry = AtomRegistry.make();
+    atomHooks.registry = registry;
+    projectMocks.optimisticFile.mockReturnValue(Atom.make(null));
+    try {
+      const nullQuery = useProjectFileQuery(environmentId, "/repo", null);
+      expect(nullQuery.data).toBeNull();
+      expect(nullQuery.error).toBeNull();
+      expect(nullQuery.isPending).toBe(false);
+
+      const emptyQuery = useProjectFileQuery(environmentId, "/repo", "");
+      expect(emptyQuery.data).toBeNull();
+      expect(emptyQuery.error).toBeNull();
+      expect(emptyQuery.isPending).toBe(false);
+
+      const whitespaceQuery = useProjectFileQuery(environmentId, "/repo", "   ");
+      expect(whitespaceQuery.data).toBeNull();
+      expect(whitespaceQuery.error).toBeNull();
+      expect(whitespaceQuery.isPending).toBe(false);
+
+      expect(projectMocks.readFile).not.toHaveBeenCalled();
+    } finally {
+      registry.dispose();
+      atomHooks.registry = null;
+    }
+  });
 });
