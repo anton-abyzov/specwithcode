@@ -66,6 +66,26 @@ test("returns no steps when the app is ready without setup, or setup never shows
   assert.deepEqual(await walkFirstRun(none.page, quick), []);
 });
 
+test("a fresh install waits for late setup even when the sidebar is visible twice", async () => {
+  const { page, state, until } = fakePage([{ id: "connection" }, { id: "agents" }], {
+    readyAfter: 0,
+  });
+  const read = page.evaluate;
+  let remaining = 3;
+  page.evaluate = async () => (remaining-- > 0 ? { step: null, neutral: 0, buttons: [] } : read());
+  const steps = await walkFirstRun(page, { ...quick, until, requireSetup: true });
+  assert.deepEqual(steps, ["connection", "agents"]);
+  assert.deepEqual(state.presses, steps);
+});
+
+test("a fresh install fails when setup never appears", async () => {
+  const { page } = fakePage([]);
+  await assert.rejects(
+    walkFirstRun(page, { ...quick, requireSetup: true }),
+    /required setup did not appear/,
+  );
+});
+
 test("fails when neither setup nor the ready app shows", async () => {
   const { page, until } = fakePage([]);
   await assert.rejects(walkFirstRun(page, { ...quick, until }), /neither setup nor the ready app/);

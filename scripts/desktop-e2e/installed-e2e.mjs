@@ -535,11 +535,11 @@ const main = async () => {
     await page.goto(pairUrl, { waitUntil: "domcontentloaded", timeout: TIMEOUT_MS });
     const nav = page.getByRole("navigation", { name: "Projects and chats" });
     // First-run setup, on each step's neutral action (scripts/studio-verify/first-run-walk.mjs).
-    const ready = () => nav.isVisible().catch(() => false);
+    // This home is always new. The sidebar can mount before setup opens over it.
     try {
       wizardSteps.push(
         ...(await walkFirstRun(page, {
-          until: ready,
+          requireSetup: true,
           appearTimeoutMs: TIMEOUT_MS,
           timeoutMs: TIMEOUT_MS,
         })),
