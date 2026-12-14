@@ -217,6 +217,61 @@ describe("durable composer drafts", () => {
     expect(host.drafts.get(KEY)?.prompt).toBe("hello");
   });
 
+  it.each([false, true])(
+    "keeps an image removed during a save removed (lost acknowledgement: %s)",
+    async (lostAck) => {
+      const host = makeHost();
+      const { sync } = makeSync(host);
+      sync.schedule(TARGET, text(""));
+      await sync.flush();
+      const put = host.transport.put;
+      let release!: () => void;
+      const pending = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      host.transport.put = async (environmentId, input) => {
+        const result = await put(environmentId, input);
+        if (input.attachments.length > 0) {
+          await pending;
+          if (lostAck) throw new Error("lost reply");
+        }
+        return result;
+      };
+      sync.schedule(TARGET, text("", [image("removed")]));
+      await vi.advanceTimersByTimeAsync(300);
+      expect(host.drafts.get(KEY)?.attachments).toHaveLength(1);
+      sync.schedule(TARGET, text(""));
+      const saved = sync.flush();
+      const apply = vi.fn();
+      await sync.restore({ target: TARGET, local: () => text(""), apply });
+      release();
+      await saved;
+      await vi.advanceTimersByTimeAsync(2000);
+      await sync.flush();
+      expect(apply).not.toHaveBeenCalled();
+      expect(host.drafts.has(KEY)).toBe(false);
+      expect(host.puts.map((put) => put.attachments.length)).toEqual([0, 1, 0]);
+    },
+  );
+
+  it("reopens an unchanged image from metadata without downloading or uploading it again", async () => {
+    const host = makeHost();
+    const { sync } = makeSync(host);
+    const saved = text("image", [image("one")]);
+    sync.schedule(TARGET, saved);
+    await sync.flush();
+    const get = vi.spyOn(host.transport, "get");
+    const apply = vi.fn();
+    const input = { target: TARGET, local: () => saved, apply };
+    expect(await sync.restore(input)).toBe("kept");
+    expect(get).not.toHaveBeenCalled();
+    expect(apply).not.toHaveBeenCalled();
+    expect(host.puts).toHaveLength(1);
+    host.drafts.delete(KEY);
+    expect(await sync.restore(input)).toBe("none");
+    expect(apply).toHaveBeenCalledWith(text(""));
+  });
+
   it("flush saves at once, and a failed save is retried", async () => {
     const host = makeHost();
     const { sync } = makeSync(host);
