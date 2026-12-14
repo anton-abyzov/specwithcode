@@ -2026,4 +2026,175 @@ describe("makeSensitivePathGuard", () => {
       await NodeFS.promises.rm(temp, { recursive: true, force: true });
     }
   });
+
+  it("never caches a stale cold-scan listing under a newer directory stamp when a file arrives mid-scan", async () => {
+    const temp = await NodeFS.promises.mkdtemp(NodePath.join(NodeOS.tmpdir(), "studio-race-"));
+    const nowSpy = vi.spyOn(Date, "now");
+    let fakeNow = 1_700_000_000_000;
+    nowSpy.mockImplementation(() => fakeNow);
+    try {
+      const homeDir = NodePath.join(temp, "home");
+      const baseDir = NodePath.join(homeDir, ".specwithcode");
+      const stateDir = NodePath.join(baseDir, "userdata");
+      const secretsDir = NodePath.join(stateDir, "secrets");
+      await NodeFS.promises.mkdir(secretsDir, { recursive: true });
+      await NodeFS.promises.writeFile(NodePath.join(secretsDir, "initial.bin"), "init");
+      const resolvedSecretsDir = NodePath.resolve(secretsDir);
+      const markerPath = NodePath.join(secretsDir, "arrived-mid-scan.bin");
+
+      const guard = WorkspaceSensitivePaths.makeSensitivePathGuard({
+        baseDir,
+        stateDir,
+        secretsDir,
+        settingsPath: NodePath.join(stateDir, "settings.json"),
+        dbPath: NodePath.join(stateDir, "statev2.sqlite"),
+        homeDir,
+        identityCacheMillis: 5_000,
+      });
+
+      const realReaddir = NodeFS.promises.readdir.bind(NodeFS.promises);
+      let injected = false;
+      const readdirSpy = vi.spyOn(NodeFS.promises, "readdir").mockImplementation(((
+        target: NodeFS.PathLike,
+        options?: unknown,
+      ) => {
+        const resultPromise = (realReaddir as (...args: Array<unknown>) => Promise<unknown>)(
+          target,
+          options,
+        );
+        if (!injected && NodePath.resolve(String(target)) === resolvedSecretsDir) {
+          injected = true;
+          // Return the pre-arrival listing while creating the new marker before the post-scan stat runs.
+          return resultPromise.then(async (entries) => {
+            await NodeFS.promises.writeFile(markerPath, "new-secret");
+            // Ensure directory mtime advances cleanly across filesystems with coarse timestamp granularity.
+            const bumped = new Date(Date.now() + 2_000);
+            await NodeFS.promises.utimes(secretsDir, bumped, bumped);
+            return entries;
+          });
+        }
+        return resultPromise;
+      }) as typeof NodeFS.promises.readdir);
+
+      try {
+        // Trigger cold scan via an unrelated check first so the race happens during cold readBaseCache population.
+        const initialStat = await NodeFS.promises.stat(NodePath.join(secretsDir, "initial.bin"), {
+          bigint: true,
+        });
+        expect(await guard.isProtectedFileIdentity(initialStat)).toBe(true);
+        expect(injected).toBe(true);
+      } finally {
+        readdirSpy.mockRestore();
+      }
+
+      const markerStat = await NodeFS.promises.stat(markerPath, { bigint: true });
+      // Must recognize the mid-scan file immediately AND across three subsequent 6-second TTL refreshes.
+      expect(await guard.isProtectedFileIdentity(markerStat)).toBe(true);
+      for (let refresh = 0; refresh < 3; refresh += 1) {
+        fakeNow += 6_000;
+        expect(await guard.isProtectedFileIdentity(markerStat)).toBe(true);
+      }
+    } finally {
+      nowSpy.mockRestore();
+      await NodeFS.promises.rm(temp, { recursive: true, force: true });
+    }
+  });
+
+  it("fails closed on transient dynamic state-root discovery EIO and recovers immediately on retry", async () => {
+    const temp = await NodeFS.promises.mkdtemp(NodePath.join(NodeOS.tmpdir(), "studio-disc-"));
+    try {
+      const homeDir = NodePath.join(temp, "home");
+      const baseDir = NodePath.join(homeDir, ".specwithcode");
+      const stateDir = NodePath.join(baseDir, "userdata");
+      const secretsDir = NodePath.join(stateDir, "secrets");
+      const dynamicRefusedDir = NodePath.join(stateDir, "custom-vault");
+      const browserDir = NodePath.join(stateDir, "server-browser");
+      const browserProfilesDir = NodePath.join(browserDir, "profiles");
+      const outsideDir = NodePath.join(temp, "outside");
+      await NodeFS.promises.mkdir(secretsDir, { recursive: true });
+      await NodeFS.promises.mkdir(dynamicRefusedDir, { recursive: true });
+      await NodeFS.promises.mkdir(browserProfilesDir, { recursive: true });
+      await NodeFS.promises.mkdir(outsideDir, { recursive: true });
+
+      const dynamicMarker = NodePath.join(dynamicRefusedDir, "vault-key.bin");
+      const browserMarker = NodePath.join(browserProfilesDir, "cookies.db");
+      const safeFile = NodePath.join(outsideDir, "readme.md");
+      await NodeFS.promises.writeFile(dynamicMarker, "vault");
+      await NodeFS.promises.writeFile(browserMarker, "cookies");
+      await NodeFS.promises.writeFile(safeFile, "public");
+
+      const dynamicMarkerStat = await NodeFS.promises.stat(dynamicMarker, { bigint: true });
+      const browserMarkerStat = await NodeFS.promises.stat(browserMarker, { bigint: true });
+      const safeStat = await NodeFS.promises.stat(safeFile, { bigint: true });
+
+      const guard = WorkspaceSensitivePaths.makeSensitivePathGuard({
+        baseDir,
+        stateDir,
+        secretsDir,
+        settingsPath: NodePath.join(stateDir, "settings.json"),
+        dbPath: NodePath.join(stateDir, "statev2.sqlite"),
+        homeDir,
+        identityCacheMillis: 5_000,
+      });
+
+      const realReaddir = NodeFS.promises.readdir.bind(NodeFS.promises);
+      let failPath: string | null = NodePath.resolve(stateDir);
+      const readdirSpy = vi.spyOn(NodeFS.promises, "readdir").mockImplementation(((
+        target: NodeFS.PathLike,
+        options?: unknown,
+      ) => {
+        if (failPath !== null && NodePath.resolve(String(target)) === failPath) {
+          return Promise.reject(
+            Object.assign(new Error("transient discovery EIO"), { code: "EIO" }),
+          );
+        }
+        return (realReaddir as (...args: Array<unknown>) => Promise<unknown>)(target, options);
+      }) as typeof NodeFS.promises.readdir);
+
+      try {
+        // 1. State-root discovery EIO must fail closed and never cache an incomplete discovery set.
+        expect(await guard.isProtectedFileIdentity(dynamicMarkerStat)).toBe(true);
+        expect(await guard.isProtectedFileIdentity(safeStat)).toBe(true);
+        failPath = null;
+      } finally {
+        readdirSpy.mockRestore();
+      }
+
+      // Immediate retry without waiting for TTL must recover cleanly (dynamic marker refused, safe allowed, missing optional roots ignored).
+      expect(await guard.isProtectedFileIdentity(dynamicMarkerStat)).toBe(true);
+      expect(await guard.isProtectedFileIdentity(safeStat)).toBe(false);
+
+      // 2. Nested discovery EIO (server-browser) on a fresh guard must also fail closed and recover immediately.
+      const guard2 = WorkspaceSensitivePaths.makeSensitivePathGuard({
+        baseDir,
+        stateDir,
+        secretsDir,
+        settingsPath: NodePath.join(stateDir, "settings.json"),
+        dbPath: NodePath.join(stateDir, "statev2.sqlite"),
+        homeDir,
+        identityCacheMillis: 5_000,
+      });
+      failPath = NodePath.resolve(browserDir);
+      const readdirSpy2 = vi.spyOn(NodeFS.promises, "readdir").mockImplementation(((
+        target: NodeFS.PathLike,
+        options?: unknown,
+      ) => {
+        if (failPath !== null && NodePath.resolve(String(target)) === failPath) {
+          return Promise.reject(Object.assign(new Error("nested discovery EIO"), { code: "EIO" }));
+        }
+        return (realReaddir as (...args: Array<unknown>) => Promise<unknown>)(target, options);
+      }) as typeof NodeFS.promises.readdir);
+      try {
+        expect(await guard2.isProtectedFileIdentity(browserMarkerStat)).toBe(true);
+        expect(await guard2.isProtectedFileIdentity(safeStat)).toBe(true);
+        failPath = null;
+      } finally {
+        readdirSpy2.mockRestore();
+      }
+      expect(await guard2.isProtectedFileIdentity(browserMarkerStat)).toBe(true);
+      expect(await guard2.isProtectedFileIdentity(safeStat)).toBe(false);
+    } finally {
+      await NodeFS.promises.rm(temp, { recursive: true, force: true });
+    }
+  });
 });

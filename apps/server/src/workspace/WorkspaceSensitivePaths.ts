@@ -680,8 +680,6 @@ const statIdentityStatus = (target: string): Promise<IdentityStatResult> =>
     (error) =>
       isMissingFsError(error) ? { status: "missing" as const } : { status: "error" as const },
   );
-const listDirectory = (directory: string) =>
-  NodeFSP.readdir(directory, { withFileTypes: true }).catch(() => [] as Array<NodeFS.Dirent>);
 const listDirectoryStatus = (directory: string): Promise<DirectoryListResult> =>
   NodeFS.promises.readdir(directory, { withFileTypes: true }).then(
     (entries) => ({ status: "ok" as const, entries }),
@@ -799,9 +797,7 @@ export function makeSensitivePathGuard(
   const gitSegment = isGitSegment(platform);
   const environmentPaths = environmentProviderPaths(roots.environment ?? {}, homeDir);
   const identityIo = makeLimiter(IDENTITY_IO_CONCURRENCY);
-  const list = (directory: string) => identityIo(() => listDirectory(directory));
   const listStatusLimited = (directory: string) => identityIo(() => listDirectoryStatus(directory));
-  const statLimited = (target: string) => identityIo(() => statIdentity(target));
   const statStatusLimited = (target: string) => identityIo(() => statIdentityStatus(target));
 
   // A custom base folder that is, or holds, the user's home is not checked by
@@ -867,6 +863,18 @@ export function makeSensitivePathGuard(
     readonly files: Array<string>;
     readonly writeDirectories: Array<string>;
     readonly writeFiles: Array<string>;
+    incomplete: boolean;
+  };
+
+  /** Lists a directory during discovery, marking the scan incomplete on non-missing I/O errors. */
+  const listChecked = async (
+    directory: string,
+    out: IdentityPaths,
+  ): Promise<ReadonlyArray<NodeFS.Dirent>> => {
+    const res = await listStatusLimited(directory);
+    if (res.status === "ok") return res.entries;
+    if (res.status === "error") out.incomplete = true;
+    return [];
   };
 
   /** What a state folder refuses by name: everything but the readable subfolders. */
@@ -877,7 +885,7 @@ export function makeSensitivePathGuard(
       readable: (entry: NodeFS.Dirent) => boolean,
       project: (entry: NodeFS.Dirent) => boolean = () => false,
     ) => {
-      for (const entry of await list(folder)) {
+      for (const entry of await listChecked(folder, out)) {
         if (project(entry)) continue;
         const child = NodePath.join(folder, entry.name);
         if (readable(entry)) {
@@ -892,7 +900,7 @@ export function makeSensitivePathGuard(
       folder: string,
       patterns: ReadonlyArray<ReadonlyArray<SegmentMatch>>,
     ): Promise<void> => {
-      for (const entry of await list(folder)) {
+      for (const entry of await listChecked(folder, out)) {
         const child = NodePath.join(folder, entry.name);
         const matching = patterns.filter((pattern) => pattern[0]!(entry.name));
         if (matching.some((pattern) => pattern.length === 1)) {
@@ -907,7 +915,7 @@ export function makeSensitivePathGuard(
         }
       }
     };
-    for (const entry of await list(stateDirectory)) {
+    for (const entry of await listChecked(stateDirectory, out)) {
       const child = NodePath.join(stateDirectory, entry.name);
       if (!entry.isDirectory()) {
         out.files.push(child);
@@ -969,7 +977,7 @@ export function makeSensitivePathGuard(
     await Promise.all(
       [...homes].map(async (home) => {
         await addAppHomeLevel(home, out, seenStateDirs);
-        const identities = (await list(home)).filter(
+        const identities = (await listChecked(home, out)).filter(
           (entry) =>
             entry.isDirectory() &&
             !PROJECT_DIRECTORIES.has(entry.name) &&
@@ -993,7 +1001,7 @@ export function makeSensitivePathGuard(
     let budget = 512;
     const walk = async (folder: string, depth: number): Promise<void> => {
       if (depth > 6 || budget <= 0) return;
-      const entries = await list(folder);
+      const entries = await listChecked(folder, out);
       budget -= entries.length;
       await Promise.all(
         entries.map((entry) => {
@@ -1010,7 +1018,7 @@ export function makeSensitivePathGuard(
   /** Provider config files and the installer's CLI wrappers, which a write must not replace. */
   const addWriteOnlyFiles = async (out: IdentityPaths) => {
     const matching = async (folder: string, matches: (name: string) => boolean) => {
-      for (const entry of await list(folder)) {
+      for (const entry of await listChecked(folder, out)) {
         if (!entry.isDirectory() && matches(entry.name)) {
           out.writeFiles.push(NodePath.join(folder, entry.name));
         }
@@ -1042,6 +1050,7 @@ export function makeSensitivePathGuard(
   type WriteIdentities = {
     readonly writeDirectories: Set<string>;
     readonly writeFiles: Set<string>;
+    readonly incomplete: boolean;
   };
   const identityCacheMillis = roots.identityCacheMillis ?? 5_000;
   /**
@@ -1093,15 +1102,6 @@ export function makeSensitivePathGuard(
     return { get, invalidate };
   };
 
-  const keysOf = async (paths: ReadonlyArray<string>, kind: "directory" | "file") =>
-    new Set(
-      (await Promise.all(paths.map(statLimited))).flatMap((stat) =>
-        stat && (kind === "directory" ? stat.isDirectory() : stat.isFile())
-          ? [identityKey(stat)]
-          : [],
-      ),
-    );
-
   const keysOfWithStatus = async (
     paths: ReadonlyArray<string>,
     kind: "directory" | "file",
@@ -1123,15 +1123,20 @@ export function makeSensitivePathGuard(
   };
 
   /** Files under a write-only folder, nearest first, within a budget. */
-  const filesUnder = async (folder: string) => {
+  const filesUnder = async (folder: string, state: { incomplete: boolean }) => {
     const out: Array<string> = [];
     let level = [folder];
     for (let depth = 0; depth < WRITE_IDENTITY_FOLDER_DEPTH && level.length > 0; depth++) {
       const next: Array<string> = [];
-      for (const [directory, entries] of await Promise.all(
-        level.map(async (directory) => [directory, await list(directory)] as const),
+      for (const [directory, res] of await Promise.all(
+        level.map(async (directory) => [directory, await listStatusLimited(directory)] as const),
       )) {
-        for (const entry of entries) {
+        if (res.status === "error") {
+          state.incomplete = true;
+          continue;
+        }
+        if (res.status !== "ok") continue;
+        for (const entry of res.entries) {
           const child = NodePath.join(directory, entry.name);
           if (entry.isDirectory()) next.push(child);
           else if (out.length < WRITE_IDENTITY_FOLDER_FILE_LIMIT) out.push(child);
@@ -1172,90 +1177,120 @@ export function makeSensitivePathGuard(
       regularNames: [] as ReadonlyArray<string>,
       incomplete,
     });
-    const cachedScan = dirEntryScanCache.get(directory);
-    let dirStatRes: IdentityStatResult;
-    let listRes: DirectoryListResult | undefined;
-    if (cachedScan !== undefined) {
-      dirStatRes = await statStatusLimited(directory);
-      if (dirStatRes.status === "missing") {
+    const stampOf = (stat: NodeFS.BigIntStats) =>
+      `${stat.dev}:${stat.ino}:${stat.mtimeNs}:${stat.ctimeNs}`;
+
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      // Always stat before readdir so a cold scan can never pair an older listing with a newer stamp.
+      const beforeStatRes = await statStatusLimited(directory);
+      if (beforeStatRes.status === "missing") {
         dirEntryScanCache.delete(directory);
         regularDirKeysCache.delete(directory);
         return empty(false);
       }
-      if (dirStatRes.status === "error") {
+      if (beforeStatRes.status === "error") {
         dirEntryScanCache.delete(directory);
         regularDirKeysCache.delete(directory);
         return empty(true);
       }
-      if (!dirStatRes.stat.isDirectory()) {
+      if (!beforeStatRes.stat.isDirectory()) {
         dirEntryScanCache.delete(directory);
         regularDirKeysCache.delete(directory);
         return empty(false);
       }
-      const dirKey = identityKey(dirStatRes.stat);
-      const dirStamp = `${dirStatRes.stat.dev}:${dirStatRes.stat.ino}:${dirStatRes.stat.mtimeNs}:${dirStatRes.stat.ctimeNs}`;
-      if (cachedScan.dirStamp === dirStamp) {
+
+      const dirKey = identityKey(beforeStatRes.stat);
+      const beforeStamp = stampOf(beforeStatRes.stat);
+      const cachedScan = dirEntryScanCache.get(directory);
+      if (cachedScan !== undefined && cachedScan.dirStamp === beforeStamp) {
         return {
           directory,
           dirKey,
-          dirStamp,
+          dirStamp: beforeStamp,
           symlinkPaths: cachedScan.symlinkPaths,
           regularNames: cachedScan.regularNames,
           incomplete: false,
         };
       }
-      listRes = await listStatusLimited(directory);
-    } else {
-      // Cold scan: overlap stat and full readdir in parallel.
-      [dirStatRes, listRes] = await Promise.all([
-        statStatusLimited(directory),
-        listStatusLimited(directory),
-      ]);
-      if (dirStatRes.status === "missing") {
-        return empty(false);
-      }
-      if (dirStatRes.status === "error") {
-        return empty(true);
-      }
-      if (!dirStatRes.stat.isDirectory()) {
-        return empty(false);
-      }
-    }
 
-    const dirKey = identityKey(dirStatRes.stat);
-    const dirStamp = `${dirStatRes.stat.dev}:${dirStatRes.stat.ino}:${dirStatRes.stat.mtimeNs}:${dirStatRes.stat.ctimeNs}`;
-    if (listRes.status === "missing") {
-      dirEntryScanCache.delete(directory);
-      regularDirKeysCache.delete(directory);
-      return empty(false);
-    }
-    if (listRes.status === "error") {
-      dirEntryScanCache.delete(directory);
-      regularDirKeysCache.delete(directory);
+      const listRes = await listStatusLimited(directory);
+      if (listRes.status === "missing") {
+        dirEntryScanCache.delete(directory);
+        regularDirKeysCache.delete(directory);
+        return empty(false);
+      }
+      if (listRes.status === "error") {
+        dirEntryScanCache.delete(directory);
+        regularDirKeysCache.delete(directory);
+        return {
+          directory,
+          dirKey,
+          dirStamp: "",
+          symlinkPaths: [] as ReadonlyArray<string>,
+          regularNames: [] as ReadonlyArray<string>,
+          incomplete: true,
+        };
+      }
+
+      // Re-stat after readdir and only publish into dirEntryScanCache if the stamp stayed unchanged.
+      const afterStatRes = await statStatusLimited(directory);
+      if (afterStatRes.status === "missing") {
+        dirEntryScanCache.delete(directory);
+        regularDirKeysCache.delete(directory);
+        return empty(false);
+      }
+      if (afterStatRes.status === "error") {
+        dirEntryScanCache.delete(directory);
+        regularDirKeysCache.delete(directory);
+        return {
+          directory,
+          dirKey,
+          dirStamp: "",
+          symlinkPaths: [] as ReadonlyArray<string>,
+          regularNames: [] as ReadonlyArray<string>,
+          incomplete: true,
+        };
+      }
+      if (!afterStatRes.stat.isDirectory()) {
+        dirEntryScanCache.delete(directory);
+        regularDirKeysCache.delete(directory);
+        return empty(false);
+      }
+
+      const afterStamp = stampOf(afterStatRes.stat);
+      if (afterStamp !== beforeStamp) {
+        dirEntryScanCache.delete(directory);
+        regularDirKeysCache.delete(directory);
+        continue;
+      }
+
+      const symlinkPaths: Array<string> = [];
+      const regularNames: Array<string> = [];
+      for (const entry of listRes.entries) {
+        if (entry.isDirectory()) continue;
+        // Symlinks (and entries with unknown d_type) can point to single-link targets
+        // outside the refused folder, so always resolve and stat all of them on read checks.
+        if (entry.isSymbolicLink() || !entry.isFile()) {
+          symlinkPaths.push(NodePath.join(directory, entry.name));
+        } else {
+          regularNames.push(entry.name);
+        }
+      }
+      dirEntryScanCache.set(directory, { dirStamp: afterStamp, symlinkPaths, regularNames });
       return {
         directory,
-        dirKey,
-        dirStamp: "",
-        symlinkPaths: [] as ReadonlyArray<string>,
-        regularNames: [] as ReadonlyArray<string>,
-        incomplete: true,
+        dirKey: identityKey(afterStatRes.stat),
+        dirStamp: afterStamp,
+        symlinkPaths,
+        regularNames,
+        incomplete: false,
       };
     }
 
-    const symlinkPaths: Array<string> = [];
-    const regularNames: Array<string> = [];
-    for (const entry of listRes.entries) {
-      if (entry.isDirectory()) continue;
-      // Symlinks (and entries with unknown d_type) can point to single-link targets
-      // outside the refused folder, so always resolve and stat all of them on read checks.
-      if (entry.isSymbolicLink() || !entry.isFile()) {
-        symlinkPaths.push(NodePath.join(directory, entry.name));
-      } else {
-        regularNames.push(entry.name);
-      }
-    }
-    dirEntryScanCache.set(directory, { dirStamp, symlinkPaths, regularNames });
-    return { directory, dirKey, dirStamp, symlinkPaths, regularNames, incomplete: false };
+    // Directory changed across retry attempts: fail closed without caching a potentially stale listing.
+    dirEntryScanCache.delete(directory);
+    regularDirKeysCache.delete(directory);
+    return empty(true);
   };
 
   const readBaseCache = makeTimedSingleFlight<ReadBaseIdentities>(
@@ -1274,6 +1309,7 @@ export function makeSensitivePathGuard(
         files: [],
         writeDirectories: [],
         writeFiles: [],
+        incomplete: false,
       };
 
       // Launch static refused-directory scans (including secretsDir) and static base-file
@@ -1303,7 +1339,8 @@ export function makeSensitivePathGuard(
       const baseFiles = new Set<string>(staticBaseFilesResult.keys);
       for (const key of extraBaseFilesResult.keys) baseFiles.add(key);
 
-      let incomplete = staticBaseFilesResult.incomplete || extraBaseFilesResult.incomplete;
+      let incomplete =
+        found.incomplete || staticBaseFilesResult.incomplete || extraBaseFilesResult.incomplete;
       const directories = new Set<string>();
       const symlinkPaths: Array<string> = [];
       const regularFolderFiles: Array<RegularFolderFilesEntry> = [];
@@ -1386,26 +1423,33 @@ export function makeSensitivePathGuard(
   );
 
   /** Write-only folders and launcher/config files, loaded only when access === "write". */
-  const writeIdentitiesCache = makeTimedSingleFlight<WriteIdentities>(async () => {
-    const found: IdentityPaths = {
-      directories: [],
-      files: [],
-      writeDirectories: [...writeIdentityDirectories],
-      writeFiles: [...writeIdentityFiles],
-    };
-    await Promise.all([addAppHomes(found), addWriteOnlyFiles(found)]);
-    const writeDirectories = [...new Set(found.writeDirectories)];
-    const writeFolderFiles = (await Promise.all(writeDirectories.map(filesUnder))).flat();
-    const writeFiles = [...new Set([...found.writeFiles, ...writeFolderFiles])];
-    const [writeDirectoryKeys, writeFileKeys] = await Promise.all([
-      keysOf(writeDirectories, "directory"),
-      keysOf(writeFiles, "file"),
-    ]);
-    return {
-      writeDirectories: writeDirectoryKeys,
-      writeFiles: writeFileKeys,
-    };
-  });
+  const writeIdentitiesCache = makeTimedSingleFlight<WriteIdentities>(
+    async () => {
+      const found: IdentityPaths = {
+        directories: [],
+        files: [],
+        writeDirectories: [...writeIdentityDirectories],
+        writeFiles: [...writeIdentityFiles],
+        incomplete: false,
+      };
+      await Promise.all([addAppHomes(found), addWriteOnlyFiles(found)]);
+      const writeDirectories = [...new Set(found.writeDirectories)];
+      const writeFolderFiles = (
+        await Promise.all(writeDirectories.map((dir) => filesUnder(dir, found)))
+      ).flat();
+      const writeFiles = [...new Set([...found.writeFiles, ...writeFolderFiles])];
+      const [writeDirectoryRes, writeFileRes] = await Promise.all([
+        keysOfWithStatus(writeDirectories, "directory"),
+        keysOfWithStatus(writeFiles, "file"),
+      ]);
+      return {
+        writeDirectories: writeDirectoryRes.keys,
+        writeFiles: writeFileRes.keys,
+        incomplete: found.incomplete || writeDirectoryRes.incomplete || writeFileRes.incomplete,
+      };
+    },
+    (value) => !value.incomplete,
+  );
 
   const invalidateIdentities = () => {
     dirEntryScanCache.clear();
@@ -1653,7 +1697,7 @@ export function makeSensitivePathGuard(
         writeIdentitiesCache.get(),
         ...chain.map((entry) => statCached(entry, statCache)),
       ]);
-      if (readBase.incomplete) return true;
+      if (readBase.incomplete || writeKnown.incomplete) return true;
       const stat = stats[0];
       if (stat && stat.isFile()) {
         if (Number(stat.nlink) > 1 && inBoardCopies(target)) return true;
