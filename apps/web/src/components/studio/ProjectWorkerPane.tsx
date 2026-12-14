@@ -1,5 +1,5 @@
 import { SelectedThreadShell } from "../../state/selectedThreadShell";
-import { lazy, Suspense, type ComponentProps } from "react";
+import { Suspense, type ComponentProps } from "react";
 import type {
   EnvironmentProject,
   EnvironmentThreadShell,
@@ -14,7 +14,10 @@ import {
   ProjectMessageRoutingContext,
   type ProjectMessageRouting,
 } from "../../studio/projectMessageRouting";
-const ChatView = lazy(() => import("../ChatView"));
+// The project already imports this reader for coordinator details and the
+// subagent peek. Importing it lazily here leaves the first thread blank
+// while Suspense waits to reveal a module that is already available.
+import ChatView from "../ChatView";
 import type { SubagentEntry } from "../../studio/threadSubagents";
 import { ProjectThreadHeader } from "./shell/ProjectThreadHeader";
 import { SubagentPeek } from "./shell/SubagentPeek";
