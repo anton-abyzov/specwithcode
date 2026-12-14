@@ -121,6 +121,32 @@ struct FixtureEngineTests {
     #expect(!reply.isEmpty)
   }
 
+  @Test func streamingWorkThinksThenSettles() async throws {
+    let (model, engine) = make(.streamingWork)
+    let aide = try #require(model.aide)
+    let session = model.session(for: .aide(aide.ref))
+    engine.open(session)
+    #expect(session.isRunning)
+    for _ in 0..<50_000 where session.isRunning { await Task.yield() }
+    #expect(!session.isRunning)
+    #expect(!session.rows.contains { if case .reasoning(_, true, _) = $0.kind { true } else { false } })
+  }
+
+  @Test func stoppedStreamingWorkAddsNothingAfterStopped() async throws {
+    let (model, engine) = make(.streamingWork)
+    let aide = try #require(model.aide)
+    let target = ChatTarget.aide(aide.ref)
+    let session = model.session(for: target)
+    engine.open(session)
+    try await engine.stop(target)
+    await settle { false }
+    guard case .notice = session.rows.last?.kind else {
+      Issue.record("Expected the Stopped notice last")
+      return
+    }
+    #expect(!session.isRunning)
+  }
+
   @Test func sendWhileRunningQueues() async throws {
     let (model, engine) = make()
     engine.streamDelay = .milliseconds(5)

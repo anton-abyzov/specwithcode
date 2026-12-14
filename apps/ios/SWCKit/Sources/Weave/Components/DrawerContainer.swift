@@ -508,12 +508,13 @@ extension View {
   /// opacity 0. Under the drawer that subtree is a chat whose reply streams,
   /// with glass and a soft scroll edge inside it, and on iPhone the lower part
   /// of the screen flickered while an agent worked.
-  func cardShadow(opacity: Double, x: CGFloat, cornerRadius: CGFloat, fill: Color) -> some View {
+  fileprivate func cardShadow(opacity: Double, x: CGFloat, cornerRadius: CGFloat, fill: Color) -> some View {
     background {
       if opacity > 0 {
         RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
           .fill(fill)
           .shadow(color: .black.opacity(opacity), radius: 24, x: x)
+          .allowsHitTesting(false)
       }
     }
   }

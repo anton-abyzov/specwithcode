@@ -937,6 +937,7 @@ public final class FixtureEngine: AppEngine {
 
   /// A run that only thinks and calls tools, for `streamingWork`.
   private func work(in target: ChatTarget) async {
+    guard !Task.isCancelled else { return }
     let busy = model?.recentThreads.first?.ref
     for step in 1...40 {
       let id = nextId("r")
@@ -962,6 +963,9 @@ public final class FixtureEngine: AppEngine {
       }
       refresh(target)
     }
+    replies[target] = nil
+    running.remove(target)
+    refresh(target)
   }
 
   /// The oldest queued message's run starts.
