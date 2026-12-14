@@ -38,7 +38,11 @@ import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 import * as ServerConfig from "../config.ts";
 import * as ProjectFolderChange from "./ProjectFolderChange.ts";
 import * as ProjectService from "./ProjectService.ts";
-import { MANAGED_WORKSPACES_ENV, managedProjectWorkspace } from "./ProjectRuntimeRoot.ts";
+import {
+  legacyManagedWorkspacesRoot,
+  MANAGED_WORKSPACES_ENV,
+  managedProjectWorkspace,
+} from "./ProjectRuntimeRoot.ts";
 import { projectFixture } from "./ProjectWorkspace.testkit.ts";
 import * as RepositoryIdentityResolver from "./RepositoryIdentityResolver.ts";
 
@@ -314,6 +318,49 @@ it.layer(NodeServices.layer)("ProjectFolderService", (it) => {
             expect(changed.threadCount).toBe(3);
           }),
         );
+      }),
+    ),
+  );
+
+  it.effect("reports unusable current folders without reading thread summaries", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { scenario } = yield* makeScenario;
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const baseDir = path.join(scenario.root, "data");
+        const config = ServerConfig.ServerConfig.of({ baseDir } as never);
+        const managed = path.join(legacyManagedWorkspacesRoot(baseDir), projectId);
+        yield* fs.makeDirectory(managed, { recursive: true });
+        let reads = 0;
+        scenario.beforeShellRead = () => {
+          reads += 1;
+        };
+        const check = (workspaceRoot: string) => {
+          scenario.projects.set(projectId, projectFixture(projectId, { workspaceRoot }));
+          return withFolders(scenario, (folders) =>
+            folders.check({ projectId, workspaceRoot, healthOnly: true }),
+          ).pipe(Effect.provideService(ServerConfig.ServerConfig, config));
+        };
+
+        const missing = path.join(scenario.root, "missing");
+        const absent = yield* check(missing);
+        expect(absent).toMatchObject({ unchanged: true, targetExists: false });
+        expect(absent.refusal).toBeUndefined();
+        yield* fs.writeFileString(missing, "a file replaced the folder");
+        expect(yield* check(missing)).toMatchObject({
+          unchanged: true,
+          targetExists: false,
+          refusal: { reason: "folder_not_directory" },
+        });
+        const protectedFolder = yield* check(managed);
+        expect(protectedFolder).toMatchObject({
+          unchanged: true,
+          targetExists: true,
+          refusal: { reason: "folder_protected" },
+        });
+        expect(protectedFolder.layout).toBeUndefined();
+        expect(reads).toBe(0);
       }),
     ),
   );
