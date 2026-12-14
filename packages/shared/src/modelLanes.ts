@@ -92,7 +92,7 @@ const COMPLEX_SIGNALS: ReadonlyArray<readonly [RegExp, string]> = [
     "broad change",
   ],
   [
-    /\b(?:motion guides?|animatics?|gr[ae]y[\s-]?box (?:animat(?:ion|ic)s?|motion(?: guides?)?|guides?|videos?|trailers?|blocking|pre-?viz|cuts?|renders?|scenes?)|3d (?:render(?:ing|er)?|scenes?|models?|model(?:ing|ling)|engines?|pipelines?|blocking|pre-?viz|animat(?:ion|ic)s?)|(?:blender|three\.?js|unity|unreal)\s+(?:3d|scenes?|render(?:er|ing)?|shaders?|pipelines?|mesh(?:es)?|rigs?|models?|cameras?|lighting|materials?|animat(?:ion|ic)s?|physics|simulations?|scripts?|guides?)|(?:render|animate|sculpt|rig|model)\s+(?:in|with|using)\s+(?:blender|three\.?js|unity|unreal))\b/i,
+    /\b(?:motion[\s-]guides?|animatics?|gr[ae]y[\s-]?box (?:animat(?:ion|ic)s?|motion(?:[\s-]guides?)?|guides?|videos?|trailers?|blocking|pre-?viz|cuts?|renders?|scenes?)|3d (?:render(?:ing|er)?|scenes?|models?|model(?:ing|ling)|engines?|pipelines?|blocking|pre-?viz|animat(?:ion|ic)s?)|(?:blender|three\.?js|unity|unreal)\s+(?:3d|scenes?|render(?:er|ing)?|shaders?|pipelines?|mesh(?:es)?|rigs?|models?|cameras?|lighting|materials?|animat(?:ion|ic)s?|physics|simulations?|scripts?|guides?)|(?:render|animate|sculpt|rig|model)\s+(?:in|with|using)\s+(?:blender|three\.?js|unity|unreal))\b/i,
     "3D or motion guide",
   ],
   [

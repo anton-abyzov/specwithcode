@@ -178,6 +178,7 @@ describe("classifyLaneByRules", () => {
   it("routes 3D, shader, motion-guide and physics simulation work to the complex lane", () => {
     for (const text of [
       "Build a C++ Metal motion guide for a 25-second trailer",
+      "Build a C++ Metal motion-guide for a 25-second trailer",
       "Build a grey box animatic for the launch video",
       "Build a 3D rendering pipeline in OpenGL",
       "Write a Metal compute shader for a 3D model",
@@ -201,6 +202,8 @@ describe("classifyLaneByRules", () => {
       "Fix a typo in the Blender README",
       "Bump the Three.js dependency version",
       "Translate the Blender tutorial into Spanish",
+      "Translate the motion guide into Spanish",
+      "Translate the motion-guide into Spanish",
       "Add a Blender export button to the toolbar",
       "Add a dark mode toggle on the Three.js demo page",
       "Write unit tests for the shader cache",
@@ -273,6 +276,42 @@ describe("resolveLaneRouting", () => {
     expect(graphics).toMatchObject({ lane: "complex", moved: true, selection: sol });
     const routine = route("Update the changelog for 1.0.73");
     expect(routine).toMatchObject({ lane: "routine", moved: true, selection: copilotOpus });
+  });
+
+  it("selects GPT-6.3 Astra on an Astra-first complex track while keeping motion-guide translation routine", () => {
+    const codexWithAstra63 = provider("codex", "codex", [
+      ...codex.models,
+      model("gpt-6.3-astra", "GPT-6.3 Astra"),
+    ]);
+    const astra63 = sel("codex", "gpt-6.3-astra");
+    const astraFirstLanes: ModelLanes = {
+      complex: [astra63, fable],
+      routine: [copilotOpus, opus],
+    };
+    const providersWithAstra63 = [claude, codexWithAstra63, copilot, gemini];
+    for (const text of [
+      "Build a C++ Metal motion guide for a 25-second trailer",
+      "Build a C++ Metal motion-guide for a 25-second trailer",
+    ]) {
+      const decision = route(text, {
+        lanes: astraFirstLanes,
+        providers: providersWithAstra63,
+        baseline: copilotOpus,
+      });
+      expect(decision).toMatchObject({ lane: "complex", moved: true, selection: astra63 });
+      expect(decision?.escalation).toEqual(fable);
+    }
+    for (const text of [
+      "Translate the motion guide into Spanish",
+      "Translate the motion-guide into Spanish",
+    ]) {
+      const decision = route(text, {
+        lanes: astraFirstLanes,
+        providers: providersWithAstra63,
+        baseline: astra63,
+      });
+      expect(decision).toMatchObject({ lane: "routine", moved: true, selection: copilotOpus });
+    }
   });
 
   it("routes on the decision model's lane and says so", () => {

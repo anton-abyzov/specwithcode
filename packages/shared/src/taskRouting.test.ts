@@ -191,9 +191,33 @@ describe("classifyTask", () => {
       confidence: "high",
     });
     expect(
+      classifyTask({ text: "Build a C++ Metal motion-guide for a 25-second trailer" }),
+    ).toMatchObject({
+      taskClass: "animation-draft",
+      confidence: "high",
+    });
+    expect(
       classifyTask({ text: "Render the final greybox motion guide for production" }),
     ).toMatchObject({
       taskClass: "animation-final",
+      confidence: "high",
+    });
+    expect(
+      classifyTask({ text: "Render the final motion-guide for production" }),
+    ).toMatchObject({
+      taskClass: "animation-final",
+      confidence: "high",
+    });
+    expect(
+      classifyTask({ text: "Translate the motion guide into Spanish" }),
+    ).toMatchObject({
+      taskClass: "translation",
+      confidence: "high",
+    });
+    expect(
+      classifyTask({ text: "Translate the motion-guide into Spanish" }),
+    ).toMatchObject({
+      taskClass: "translation",
       confidence: "high",
     });
     expect(classifyTask({ text: "Set up greybox fuzzing for the parser" })).toMatchObject({

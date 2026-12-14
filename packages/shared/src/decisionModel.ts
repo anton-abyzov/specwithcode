@@ -88,7 +88,7 @@ const TASK_CLASS_CRITERIA: Record<TaskClass, string> = {
   transcript: "Transcribe audio or clean up a transcript.",
   summary: "Summarize or condense existing material.",
   research: "Look things up and report findings, without building anything.",
-  "animation-draft": "A rough or draft animation, storyboard, greybox animatic or motion test.",
+  "animation-draft": "A rough or draft animation, storyboard, motion guide, greybox animatic or motion test.",
   "animation-final": "A final, polished animation or video.",
   code: "Write, change, fix or test software.",
   review: "Review code, a document or a design and give feedback.",
