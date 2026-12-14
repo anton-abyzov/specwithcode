@@ -27,7 +27,7 @@ export interface WorkerAsk {
   readonly title: string;
 }
 
-/** The chip's added words, before the assistant's rewording: " · 2 threads need you". */
+/** The chip's added words, before the assistant's rewording: "2 threads need you". */
 export function workersNeedYouText(count: number): string {
-  return count === 1 ? " · 1 thread needs you" : ` · ${count} threads need you`;
+  return count === 1 ? "1 thread needs you" : `${count} threads need you`;
 }

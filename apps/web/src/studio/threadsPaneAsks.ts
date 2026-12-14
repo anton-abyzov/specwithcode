@@ -58,3 +58,38 @@ export function remoteAsksShown<Ask extends RemoteAskRow>(
     (ask) => ask.raised !== false && (machineFilter === null || ask.machineId === machineFilter),
   );
 }
+
+/** What the pane header offers to open: the pills, and the summary's needs-you figure. */
+export interface PaneAsks<Root, Coordinator, Remote> {
+  /** The coordinator's own asks on the filtered machine. */
+  readonly coordinators: Coordinator[];
+  /** Every worker root that needs the person; the header shows the first few as pills. */
+  readonly workers: Root[];
+  readonly remote: Remote[];
+}
+
+/**
+ * The asks the pane header leads to. A project that alerts for nothing, or a first visit,
+ * passes no attention: its workers and remote workers then get neither pill nor button.
+ */
+export function paneAsks<
+  Root extends AskRoot,
+  Coordinator extends { readonly machineId: string },
+  Remote extends RemoteAskRow,
+>(
+  attention:
+    | { readonly roots: readonly Root[]; readonly remoteAsks?: readonly Remote[] | undefined }
+    | null
+    | undefined,
+  coordinatorAsks: readonly Coordinator[],
+  machineOf: (root: Root) => string,
+  machineFilter: string | null,
+): PaneAsks<Root, Coordinator, Remote> {
+  return {
+    coordinators: coordinatorAsks.filter(
+      (ask) => machineFilter === null || ask.machineId === machineFilter,
+    ),
+    workers: attention ? workerAsks(attention.roots, machineOf, machineFilter, Infinity).shown : [],
+    remote: attention ? remoteAsksShown(attention.remoteAsks, machineFilter) : [],
+  };
+}

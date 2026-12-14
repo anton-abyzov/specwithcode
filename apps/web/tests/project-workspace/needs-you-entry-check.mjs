@@ -32,6 +32,9 @@ try {
   const chip = page.locator("button.sws-state");
   assert.match(await chip.textContent(), /Idle · 1 topic needs you/);
   assert.doesNotMatch(await chip.textContent(), /thread/);
+  // The composer's line has no room for the words: they are for the tooltip and readers.
+  assert.equal(await chip.locator("[data-worker-asks]").getAttribute("class"), "sr-only");
+  assert.equal(await chip.getAttribute("data-opens"), "thread");
   await page.screenshot({ path: path.join(output, "worker-pill.png") });
 
   assert.equal(await openThread(page), null);
@@ -45,6 +48,15 @@ try {
   await chip.waitFor();
   await chip.focus();
   await page.keyboard.press("Enter");
+  await page.waitForFunction(() => new URL(location.href).searchParams.has("thread"));
+  assert.equal(await openThread(page), fromPill);
+
+  // The summary's needs-you figure is a button that opens the same topic.
+  await page.goto(`${base}?personal&routed`);
+  const figure = page.locator('[data-figure="needs-you"]');
+  await figure.waitFor();
+  assert.match(await figure.textContent(), /1 needs you/);
+  await figure.click();
   await page.waitForFunction(() => new URL(location.href).searchParams.has("thread"));
   assert.equal(await openThread(page), fromPill);
   console.log(JSON.stringify({ opened: fromPill, output }));

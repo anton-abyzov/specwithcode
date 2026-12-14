@@ -43,8 +43,9 @@ import {
 } from "../../../studio/projectWorkspaceModel";
 import { paneWords, withPinnedTopics } from "../../../studio/assistantTerms";
 import { threadLocation } from "../../../studio/threadLocation";
-import { remoteAsksShown, workerAsks } from "../../../studio/threadsPaneAsks";
+import { paneAsks } from "../../../studio/threadsPaneAsks";
 import { ThreadsPaneAskPills } from "./ThreadsPaneAskPills";
+import { ThreadsPaneSummary } from "./ThreadsPaneSummary";
 import { remoteWorkerCardStatus } from "../../../studio/remoteWorkerCards";
 import {
   machineColumnCh,
@@ -679,15 +680,16 @@ export function ThreadsPane({
       : (machineRow.find((choice) => choice.machineId === machineFilter)?.label ?? null);
   // Workers that need the person also get pills (increment 1863). One with a row adds
   // nothing to the count below; one known only from another machine's follower does.
-  const pillsOff = props.unattended || offerStarters;
-  const remoteAskPills = pillsOff
-    ? []
-    : remoteAsksShown(props.attention?.remoteAsks, machineFilter);
+  const asks = paneAsks(
+    props.unattended || offerStarters ? undefined : props.attention,
+    coordinatorAsks,
+    (root) => locate(root.thread).executionMachineId,
+    machineFilter,
+  );
   const shownWaitingCount =
-    remoteAskPills.length +
+    asks.remote.length +
     (shownGroups.find((entry) => entry.group === "Needs you")?.threads.length ?? 0) +
-    coordinatorAsks.filter((ask) => machineFilter === null || ask.machineId === machineFilter)
-      .length;
+    asks.coordinators.length;
   const shownWaiting =
     filteredMachine === null ? undefined : { label: filteredMachine, count: shownWaitingCount };
   // What the filters leave out of the count, where it waits, and one press to list it.
@@ -844,11 +846,15 @@ export function ThreadsPane({
           {/* A first visit gets a greeting; after that the summary leads on its own. */}
           {offerStarters ? <h2>Welcome.</h2> : null}
           <p role="status">
-            {offerStarters && !props.attention
-              ? props.personal
-                ? "No topics yet. Ask Persi for a new topic, or pick one below."
-                : "No threads yet. Pick a first task, or ask the coordinator for one."
-              : say(
+            {offerStarters && !props.attention ? (
+              props.personal ? (
+                "No topics yet. Ask Persi for a new topic, or pick one below."
+              ) : (
+                "No threads yet. Pick a first task, or ask the coordinator for one."
+              )
+            ) : (
+              <ThreadsPaneSummary
+                text={say(
                   threadsSummary(
                     allThreads,
                     props.remoteWorkerCount,
@@ -860,6 +866,14 @@ export function ThreadsPane({
                     delegation,
                   ),
                 )}
+                asks={asks}
+                workingListed={shownGroups.some(
+                  (entry) => entry.group === "Working" && entry.threads.length > 0,
+                )}
+                onOpen={props.onOpen}
+                onOpenAction={props.onOpenAction ?? props.onOpen}
+              />
+            )}
           </p>
           {waitingElsewhere ? (
             <button
@@ -873,18 +887,9 @@ export function ThreadsPane({
             </button>
           ) : null}
           <ThreadsPaneAskPills
-            workers={
-              pillsOff
-                ? { shown: [], more: 0 }
-                : workerAsks(
-                    props.attention?.roots ?? [],
-                    (root) => locate(root.thread).executionMachineId,
-                    machineFilter,
-                  )
-            }
+            asks={asks}
             coordinators={coordinatorAsks}
             personal={props.personal}
-            remote={remoteAskPills}
             say={say}
             machineOf={machineNamed}
             onOpen={props.onOpen}

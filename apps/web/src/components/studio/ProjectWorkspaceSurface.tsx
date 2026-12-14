@@ -1718,15 +1718,6 @@ export function ProjectWorkspaceSurface({
     ],
   );
   const projectAttention = useProjectAttention(shells, attentionProjects);
-  // A worker's ask stays on the worker: the chip keeps the coordinator's own state
-  // and only adds a way into the first thread that needs the person.
-  const workerAsks = useMemo(
-    () => (attention ? [] : workerThreadsNeedingYou(projectAttention.roots)),
-    [attention, projectAttention.roots],
-  );
-  const firstWorkerAsk = workerAsks[0] ?? null;
-  const firstWorkerAskTitle = firstWorkerAsk?.title || say("Untitled thread");
-  const workerAsksText = firstWorkerAsk ? say(workersNeedYouText(workerAsks.length)) : null;
   const representedRemoteThreads = useMemo(
     () => projectAttention.roots.map((root) => root.thread),
     [projectAttention.roots],
@@ -1742,6 +1733,16 @@ export function ProjectWorkspaceSurface({
     iconCheckouts.every(isAutomatedMember) &&
     !projectShowsWaitingCount(projectNotificationLevel(project));
   const waiting = unattended ? 0 : projectAttention.count;
+  // A worker's ask stays on the worker: the chip keeps the coordinator's own state
+  // and only adds a way into the first thread that needs the person. A project that
+  // alerts for nothing adds none, as its count and pills do.
+  const workerAsks = useMemo(
+    () => (attention || unattended ? [] : workerThreadsNeedingYou(projectAttention.roots)),
+    [attention, unattended, projectAttention.roots],
+  );
+  const firstWorkerAsk = workerAsks[0] ?? null;
+  const firstWorkerAskTitle = firstWorkerAsk?.title || say("Untitled thread");
+  const workerAsksText = firstWorkerAsk ? say(workersNeedYouText(workerAsks.length)) : null;
   const openLink = useOpenLink(null);
   const machineLabels = useMemo(
     () =>
@@ -2397,7 +2398,7 @@ export function ProjectWorkspaceSurface({
                               : attention && chipOpens === "coordinator-review"
                                 ? `${say(attention.message)} Review here`
                                 : firstWorkerAsk && workerAsksText
-                                  ? `${THREAD_TONE_LABELS[coordinatorTone]}${workerAsksText}. Open ${firstWorkerAskTitle}`
+                                  ? `${THREAD_TONE_LABELS[coordinatorTone]} · ${workerAsksText}. Open ${firstWorkerAskTitle}`
                                   : machinePrivate
                                     ? `${THREAD_TONE_LABELS[coordinatorTone]}. Persi's status: show its latest message`
                                     : `${THREAD_TONE_LABELS[coordinatorTone]}. Coordinator status: show its latest message`
@@ -2407,7 +2408,9 @@ export function ProjectWorkspaceSurface({
                             type="button"
                             className="sws-state"
                             data-tone={coordinatorTone}
-                            data-opens={chipOpens}
+                            data-opens={
+                              chipOpens === "conversation" && firstWorkerAsk ? "thread" : chipOpens
+                            }
                             onClick={
                               chipOpens === "answer"
                                 ? () => void focusCoordinatorPrompt()
@@ -2428,7 +2431,14 @@ export function ProjectWorkspaceSurface({
                             >
                               {THREAD_TONE_LABELS[coordinatorTone]}
                             </span>
-                            {workerAsksText ? <span>{workerAsksText}</span> : null}
+                            {/* The composer's line has no room for it: the tooltip and
+                              screen readers say how many threads need the person. */}
+                            {workerAsksText ? (
+                              <span className="sr-only" data-worker-asks="">
+                                {" · "}
+                                {workerAsksText}
+                              </span>
+                            ) : null}
                             <span className="sr-only">
                               {chipOpens === "answer"
                                 ? machinePrivate

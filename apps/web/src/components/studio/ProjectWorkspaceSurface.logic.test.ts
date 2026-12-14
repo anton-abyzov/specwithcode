@@ -36,7 +36,7 @@ describe("workerThreadsNeedingYou", () => {
 
 describe("workersNeedYouText", () => {
   it("counts threads, and topics for the personal assistant", () => {
-    expect(workersNeedYouText(1)).toBe(" · 1 thread needs you");
-    expect(paneWords(true)(workersNeedYouText(2))).toBe(" · 2 topics need you");
+    expect(workersNeedYouText(1)).toBe("1 thread needs you");
+    expect(paneWords(true)(workersNeedYouText(2))).toBe("2 topics need you");
   });
 });
