@@ -871,7 +871,10 @@ it.effect("starts a separate supervised worker for the assistant", () => {
     expect(household.remoteLaunches[0]).toMatchObject({
       localProject: undefined,
       listedUnder: projectId,
-      delegation: { singleHop: true, carried: { ceiling: "approval-required" } },
+      delegation: {
+        singleHop: true,
+        carried: { ceiling: "approval-required", workerPolicyCeiling: null },
+      },
     });
     const refused = yield* household.launch({
       title: "Fix CI",
@@ -897,8 +900,36 @@ it.effect("starts a separate supervised worker for the assistant", () => {
       }),
     ).toMatchObject({ threadId: "b-thread", machine: M1 });
     expect(code.remoteLaunches).toHaveLength(1);
+    expect(code.remoteLaunches[0]?.runtimeMode).toBe("full-access");
+    expect(code.remoteLaunches[0]?.delegation.carried).toBeUndefined();
+    expect(code.remoteLaunches[0]?.delegation.singleHop).toBeUndefined();
   });
 });
+
+it.effect(
+  "a Full access assistant adds its launch cap even when explicitly requesting scratch",
+  () => {
+    const assistant = setup({ personal: true });
+    return Effect.gen(function* () {
+      yield* assistant.launch({
+        title: "Check",
+        message: "go",
+        machine: "M1",
+        scratch: true,
+        runtimeMode: "full-access",
+      });
+      expect(assistant.remoteLaunches[0]).toMatchObject({
+        runtimeMode: "full-access",
+        requestedRuntimeMode: "full-access",
+        localProject: undefined,
+        delegation: {
+          singleHop: true,
+          carried: { owner: "Persi", ceiling: "approval-required", workerPolicyCeiling: null },
+        },
+      });
+    });
+  },
+);
 
 it.effect("refuses a project not on this machine instead of a scratch launch there", () => {
   const outside = setup({ outsideClient: true });
@@ -938,6 +969,12 @@ it.effect("keeps a project thread's scratch work elsewhere to projectless, as he
     // A scratch chat here, and an outside client, have no project to stay in.
     yield* scratchChat.launch(params);
     expect(scratchChat.remoteLaunches).toHaveLength(1);
+    for (const launch of [inside.remoteLaunches[0], scratchChat.remoteLaunches[0]]) {
+      expect(launch?.runtimeMode).toBe("full-access");
+      expect(launch?.localProject).toBeUndefined();
+      expect(launch?.delegation.carried).toBeUndefined();
+      expect(launch?.delegation.singleHop).toBeUndefined();
+    }
     yield* outside.launch(params);
     expect(outside.remoteLaunches).toHaveLength(1);
   });

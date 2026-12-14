@@ -10,6 +10,7 @@ import * as Schema from "effect/Schema";
 import { resolveAttachmentPath } from "../attachmentStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as Orchestrator from "./Orchestrator.ts";
+import { WorkGrants } from "../fleet/WorkGrants.ts";
 
 import * as AttachmentClaims from "./AttachmentClaims.ts";
 import { withAnswerProvenance } from "./CardAnswerIntake.ts";
@@ -59,7 +60,7 @@ const releaseUnusedClaims = Effect.fn("ThreadMessageIntake.releaseUnusedClaims")
 /**
  * A client command, after the WebSocket intake. `answeredBy` says who the
  * connection's session is (1550); it is read only for a card answer (respond
- * or dismiss) and a raise to Full access (as `raisedBy`), and written over
+ * or dismiss) and an explicit access change (as `raisedBy`), and written over
  * whatever the command carried.
  */
 export const dispatchCommand = Effect.fn("ThreadMessageIntake.dispatchCommand")(function* (
@@ -69,12 +70,30 @@ export const dispatchCommand = Effect.fn("ThreadMessageIntake.dispatchCommand")(
   const threads = yield* ThreadManagement.ThreadManagementService;
   if (clientCommand.type === "thread.user-input.dismiss")
     return yield* threads.dispatch(withAnswerProvenance(clientCommand, yield* answeredBy));
-  // A raise records who made it, so Full access knows whether a person chose it (1550).
-  if (
-    clientCommand.type === "thread.runtime-mode.set" &&
-    clientCommand.runtimeMode === "full-access"
-  )
-    return yield* threads.dispatch({ ...clientCommand, raisedBy: yield* answeredBy });
+  if (clientCommand.type === "thread.runtime-mode.set") {
+    const raisedBy = yield* answeredBy;
+    // Look up only this worker. A descendant must never borrow its parent's grant.
+    const grants = yield* WorkGrants;
+    const origin =
+      raisedBy.presence === "person" && clientCommand.runtimeMode !== "approval-required"
+        ? yield* grants
+            .originOf({ id: clientCommand.threadId })
+            .pipe(Effect.orElseSucceed(() => undefined))
+        : undefined;
+    const ownerWorkerFrom =
+      origin?.singleHop && origin.hops === 1 ? origin.coordinatorEnvironmentId : undefined;
+    return yield* threads.dispatch({
+      type: clientCommand.type,
+      commandId: clientCommand.commandId,
+      threadId: clientCommand.threadId,
+      runtimeMode: clientCommand.runtimeMode,
+      ...(clientCommand.applyOnNextTurn === undefined
+        ? {}
+        : { applyOnNextTurn: clientCommand.applyOnNextTurn }),
+      raisedBy,
+      ...(ownerWorkerFrom === undefined ? {} : { ownerWorkerFrom }),
+    });
+  }
   const command =
     clientCommand.type === "runtime-request.respond"
       ? withAnswerProvenance(clientCommand, yield* answeredBy)

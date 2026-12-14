@@ -201,6 +201,35 @@ describe("Team rules refusals", () => {
     delete (state.config as { teamRules?: unknown }).teamRules;
   });
 
+  it.each([true, false])(
+    "only sends a worker turn after the owner mode sync succeeds (accepted %s)",
+    async (accepted) => {
+      state.grantedEnvironments.add("secondary");
+      const previousMode = state.thread.runtimeMode;
+      Object.assign(state.thread, {
+        runtimeMode: "approval-required",
+        origin: {
+          kind: "fleet_machine",
+          environmentId: "sender",
+          parentThreadRef: { environmentId: "sender", threadId: "parent" },
+          carried: { from: "sender", owner: "Persi", ceiling: "approval-required" },
+        },
+      });
+      try {
+        if (!accepted)
+          state.runtime.mockResolvedValueOnce(AsyncResult.failure(Cause.fail(refusedError())));
+        await state.manager.enqueue(message({ runtimeMode: "full-access" }));
+        await runDrain();
+        expect(state.runtime).toHaveBeenCalledOnce();
+        expect(state.start).toHaveBeenCalledTimes(accepted ? 1 : 0);
+        expect(remaining()).toEqual([]);
+      } finally {
+        state.thread.runtimeMode = previousMode;
+        delete (state.thread as { origin?: unknown }).origin;
+      }
+    },
+  );
+
   it("takes a refused settings update off the queue instead of retrying it", async () => {
     state.grantedEnvironments.add("secondary");
     state.runtime.mockResolvedValueOnce(AsyncResult.failure(Cause.fail(refusedError())));

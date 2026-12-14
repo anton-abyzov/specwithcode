@@ -5829,6 +5829,7 @@ function useChatViewActions(
   chatViewState: ReturnType<typeof useChatViewState>,
 ) {
   const {
+    personOnlyAnswerMachine,
     activeActivityRun,
     activeContextWindow,
     activeCoordinatorShell,
@@ -6988,7 +6989,10 @@ function useChatViewActions(
             toastManager.add({
               type: "error",
               title: "Could not change access",
-              description: "The chat keeps its current access. Try again.",
+              description:
+                personOnlyAnswerMachine !== null && mode === "full-access"
+                  ? `Choose access over Persi Connect or in ${personOnlyAnswerMachine}'s own app.`
+                  : "The chat keeps its current access. Try again.",
             });
           }
         });
@@ -7001,6 +7005,7 @@ function useChatViewActions(
       runtimeMode,
       scheduleComposerFocus,
       composerDraftTarget,
+      personOnlyAnswerMachine,
       serverThread,
       setComposerDraftRuntimeMode,
       setDraftThreadContext,
@@ -11551,9 +11556,13 @@ export default function ChatView(props: ChatViewProps) {
     isServerThread ? activeThread?.id : null,
   );
   const carriedTeamRules = activeThreadShell?.source?.origin?.carried;
+  // Compare the ceiling and mode from the same snapshot while a picker change is in flight.
+  const noticeMode = carriedTeamRules
+    ? (activeThreadShell?.runtimeMode ?? runtimeMode)
+    : runtimeMode;
   const teamRulesNotice = useMemo(
-    () => teamRulesThreadNotice(teamRulesSummary, runtimeMode, carriedTeamRules),
-    [carriedTeamRules, runtimeMode, teamRulesSummary],
+    () => teamRulesThreadNotice(teamRulesSummary, noticeMode, carriedTeamRules),
+    [carriedTeamRules, noticeMode, teamRulesSummary],
   );
   const composerBannerItems = useMemo<ComposerBannerStackItem[]>(() => {
     const teamRulesItems: ComposerBannerStackItem[] =

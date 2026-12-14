@@ -201,6 +201,8 @@ export type TeamRulesRefusal = typeof TeamRulesRefusal.Type;
  */
 export const TeamRulesCarried = Schema.Struct({
   ceiling: RuntimeMode,
+  /** On personal workers, the real sending policy before the launch cap. Null means no policy. */
+  workerPolicyCeiling: Schema.optional(Schema.NullOr(RuntimeMode)),
   /** Who set it, for the refusal's wording. */
   owner: RuleText,
   contact: Schema.optional(RuleText),

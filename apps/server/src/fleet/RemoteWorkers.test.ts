@@ -60,6 +60,37 @@ describe("RemoteWorkers", () => {
     }).pipe(Effect.provide(layer));
   });
 
+  it.live("names the assistant launch cap when the destination grants Full access", () => {
+    const { remote, layer } = setup({}, {}, { singleHopWorkers: true });
+    return Effect.gen(function* () {
+      yield* allow("full-access");
+      const workers = yield* RemoteWorkers.RemoteWorkers;
+      const from = EnvironmentId.make("env-m4");
+      const refused = yield* workers
+        .launch(
+          launchInput({
+            runtimeMode: "full-access",
+            requestedRuntimeMode: "full-access",
+            delegation: {
+              path: [from],
+              hops: 1,
+              singleHop: true,
+              carried: {
+                from,
+                owner: "Persi",
+                ceiling: "approval-required",
+                workerPolicyCeiling: null,
+              },
+            },
+          }),
+        )
+        .pipe(Effect.flip);
+      expect(refused.code).toBe("runtime_mode_escalation_denied");
+      expect(refused.message).toContain("Persi starts personal assistant workers in Supervised");
+      expect(remote.toolCalls.some((call) => call.name === "studio_thread_launch")).toBe(false);
+    }).pipe(Effect.provide(layer));
+  });
+
   it.live("sends no work during a hold", () => {
     const { remote, layer } = setup({ studio_thread_launch: () => ({ result: launchAnswer }) });
     return Effect.gen(function* () {

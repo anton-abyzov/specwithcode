@@ -76,15 +76,18 @@ describe("openFileInFront", () => {
     expect(panel.openFile).not.toHaveBeenCalled();
   });
 
-  it("opens a file no thread owns nowhere when the overlay is closed", () => {
-    // The focused viewer is there to take a file, but it shows one beside a thread.
+  it("opens a file no thread owns in the focused viewer when hosted, and returns false without a host", () => {
+    expect(openFileInFront(libraryFile)).toBe(false);
+    expect(useFocusedFileStore.getState().file).toBeNull();
+
     const release = hostFocusedFiles();
     try {
-      expect(() => openFileInFront(libraryFile)).not.toThrow();
+      expect(openFileInFront(libraryFile)).toBe(true);
       expect(panel.openFile).not.toHaveBeenCalled();
       expect(useViewerOverlayStore.getState().linked).toBeNull();
-      expect(useFocusedFileStore.getState().file).toBeNull();
+      expect(useFocusedFileStore.getState().file).toEqual(libraryFile);
     } finally {
+      useFocusedFileStore.setState({ file: null, from: null });
       release();
     }
   });
