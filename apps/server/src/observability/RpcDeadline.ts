@@ -1,4 +1,6 @@
 import {
+  AssetWorkspaceResolutionError,
+  ProjectReadFileError,
   ProjectWorkspaceError,
   PullRequestOperationError,
   ThreadSkillUsesError,
@@ -39,6 +41,23 @@ const projectReadFailed = (payload: { readonly projectId: ProjectWorkspaceError[
  * it.
  */
 const RPC_DEADLINES: { readonly [Tag in WsRpcMethod]?: DeadlineAnswer<Tag> } = {
+  [WS_METHODS.assetsCreateUrl]: (payload) =>
+    Effect.fail(
+      new AssetWorkspaceResolutionError({
+        resource: payload.resource,
+        cause: new Error("Creating the asset URL took too long. Try again."),
+      }),
+    ),
+  [WS_METHODS.projectsReadFile]: (payload) =>
+    Effect.fail(
+      new ProjectReadFileError({
+        cwd: payload.cwd,
+        relativePath: payload.relativePath,
+        failure: "operation_failed",
+        operation: "read",
+        message: "Reading the file took too long. Try again.",
+      }),
+    ),
   [WS_METHODS.projectsThreadIncrementProgressRead]: projectReadFailed,
   [WS_METHODS.projectsThreadSkillUsesRead]: () =>
     Effect.fail(

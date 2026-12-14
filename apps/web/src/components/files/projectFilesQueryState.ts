@@ -309,9 +309,9 @@ export function useProjectFileQuery(
   // named `assets.png` is only knowable as a folder from the read failure.
   const fileAccess = useFilesystemReadAccess(environmentId);
   const { canReadFiles } = fileAccess;
-  const isQueryEnabled = enabled;
+  const isQueryEnabled = enabled && relativePath !== null;
   const atom =
-    enabled && canReadFiles
+    isQueryEnabled && canReadFiles
       ? getProjectFileQueryAtom(environmentId, cwd, relativePath)
       : EMPTY_PROJECT_FILE_QUERY_ATOM;
   const result = useAtomValue(atom);

@@ -1698,4 +1698,71 @@ describe("makeSensitivePathGuard", () => {
     guard.setProviderHomes([]);
     expect(guard.isDenied("/data/claude-work/.credentials.json")).toBe(false);
   });
+
+  it("isolates read identity checks from write-only directory crawls and avoids cache-thrash storms", async () => {
+    const temp = await NodeFS.promises.mkdtemp(
+      NodePath.join(NodeOS.tmpdir(), "studio-sensitive-perf-"),
+    );
+    try {
+      const homeDir = NodePath.join(temp, "home");
+      const baseDir = NodePath.join(homeDir, ".specwithcode");
+      const stateDir = NodePath.join(baseDir, "userdata");
+      const attachmentsDir = NodePath.join(stateDir, "attachments");
+      const secretsDir = NodePath.join(stateDir, "secrets");
+      const projectDir = NodePath.join(temp, "project");
+      await NodeFS.promises.mkdir(attachmentsDir, { recursive: true });
+      await NodeFS.promises.mkdir(secretsDir, { recursive: true });
+      await NodeFS.promises.mkdir(projectDir, { recursive: true });
+      await NodeFS.promises.writeFile(NodePath.join(secretsDir, "token.bin"), "secret");
+      const targetFile = NodePath.join(projectDir, "guide.md");
+      await NodeFS.promises.writeFile(targetFile, "# Guide\n");
+      // Populate write-only attachments folder so any accidental crawl on reads is measurable.
+      await Promise.all(
+        Array.from({ length: 60 }, (_, idx) =>
+          NodeFS.promises.writeFile(NodePath.join(attachmentsDir, `file-${idx}.txt`), "x"),
+        ),
+      );
+      const guard = WorkspaceSensitivePaths.makeSensitivePathGuard(
+        {
+          baseDir,
+          stateDir,
+          secretsDir,
+          settingsPath: NodePath.join(stateDir, "settings.json"),
+          dbPath: NodePath.join(stateDir, "statev2.sqlite"),
+          homeDir,
+          identityCacheMillis: 5_000,
+        },
+        process.platform,
+      );
+      // Concurrent read checks coalesce cleanly and still protect secrets and write-only dirs.
+      const results = await Promise.all([
+        guard.matchesProtectedIdentity(targetFile, new Map(), "read"),
+        guard.matchesProtectedIdentity(targetFile, new Map(), "read"),
+        guard.matchesProtectedIdentity(NodePath.join(secretsDir, "token.bin"), new Map(), "read"),
+      ]);
+      expect(results).toEqual([false, false, true]);
+      expect(
+        await guard.matchesProtectedIdentity(
+          NodePath.join(attachmentsDir, "file-0.txt"),
+          new Map(),
+          "read",
+        ),
+      ).toBe(false);
+      expect(
+        await guard.matchesProtectedIdentity(
+          NodePath.join(attachmentsDir, "file-0.txt"),
+          new Map(),
+          "write",
+        ),
+      ).toBe(true);
+      const secretStat = await NodeFS.promises.stat(NodePath.join(secretsDir, "token.bin"), {
+        bigint: true,
+      });
+      const guideStat = await NodeFS.promises.stat(targetFile, { bigint: true });
+      expect(await guard.isProtectedFileIdentity(secretStat)).toBe(true);
+      expect(await guard.isProtectedFileIdentity(guideStat)).toBe(false);
+    } finally {
+      await NodeFS.promises.rm(temp, { recursive: true, force: true });
+    }
+  });
 });

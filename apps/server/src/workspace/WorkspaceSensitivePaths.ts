@@ -979,104 +979,161 @@ export function makeSensitivePathGuard(
     ]);
   };
 
-  type Identities = {
+  type ReadBaseIdentities = {
     readonly directories: Set<string>;
-    readonly files: Set<string>;
+    readonly directoryPaths: ReadonlyArray<string>;
+    readonly baseFiles: Set<string>;
+  };
+  type WriteIdentities = {
     readonly writeDirectories: Set<string>;
     readonly writeFiles: Set<string>;
   };
-  let identities: { readonly at: number; readonly value: Promise<Identities> } | undefined;
-  const readIdentities = async (): Promise<Identities> => {
+  const identityCacheMillis = roots.identityCacheMillis ?? 5_000;
+  /**
+   * Single-flight cache whose expiry is stamped on completion so a slow scan
+   * never triggers an immediate self-invalidating scan storm. Epoch guards
+   * prevent an in-flight scan from overwriting a later settings invalidation.
+   */
+  const makeTimedSingleFlight = <T>(loader: () => Promise<T>) => {
+    let cached: { readonly expiresAt: number; readonly value: T } | undefined;
+    let inFlight: Promise<T> | undefined;
+    let epoch = 0;
+    const get = (): Promise<T> => {
+      // A plain cache age inside a promise-based check; no Effect clock is in reach here.
+      // @effect-diagnostics-next-line globalDate:off
+      const now = Date.now();
+      if (cached !== undefined && now < cached.expiresAt) {
+        return Promise.resolve(cached.value);
+      }
+      if (inFlight !== undefined) {
+        return inFlight;
+      }
+      const startEpoch = epoch;
+      const promise = loader().then(
+        (value) => {
+          if (epoch === startEpoch) {
+            // @effect-diagnostics-next-line globalDate:off
+            cached = { expiresAt: Date.now() + identityCacheMillis, value };
+          }
+          if (inFlight === promise) inFlight = undefined;
+          return value;
+        },
+        (error) => {
+          if (inFlight === promise) inFlight = undefined;
+          throw error;
+        },
+      );
+      inFlight = promise;
+      return promise;
+    };
+    const invalidate = () => {
+      epoch += 1;
+      cached = undefined;
+      inFlight = undefined;
+    };
+    return { get, invalidate };
+  };
+
+  const keysOf = async (paths: ReadonlyArray<string>, kind: "directory" | "file") =>
+    new Set(
+      (await Promise.all(paths.map(statLimited))).flatMap((stat) =>
+        stat && (kind === "directory" ? stat.isDirectory() : stat.isFile())
+          ? [identityKey(stat)]
+          : [],
+      ),
+    );
+
+  // Files directly inside the refused folders count too, so a hard link to a
+  // stored secret, key, backup or login item is recognised.
+  const filesIn = async (folders: ReadonlyArray<string>) =>
+    (
+      await Promise.all(
+        folders.map((directory) =>
+          list(directory).then((entries) =>
+            entries
+              .filter((entry) => !entry.isDirectory())
+              .slice(0, IDENTITY_FOLDER_FILE_LIMIT)
+              .map((entry) => NodePath.join(directory, entry.name)),
+          ),
+        ),
+      )
+    ).flat();
+
+  /** Files under a write-only folder, nearest first, within a budget. */
+  const filesUnder = async (folder: string) => {
+    const out: Array<string> = [];
+    let level = [folder];
+    for (let depth = 0; depth < WRITE_IDENTITY_FOLDER_DEPTH && level.length > 0; depth++) {
+      const next: Array<string> = [];
+      for (const [directory, entries] of await Promise.all(
+        level.map(async (directory) => [directory, await list(directory)] as const),
+      )) {
+        for (const entry of entries) {
+          const child = NodePath.join(directory, entry.name);
+          if (entry.isDirectory()) next.push(child);
+          else if (out.length < WRITE_IDENTITY_FOLDER_FILE_LIMIT) out.push(child);
+        }
+      }
+      if (out.length >= WRITE_IDENTITY_FOLDER_FILE_LIMIT) break;
+      level = next.slice(0, WRITE_IDENTITY_FOLDER_FILE_LIMIT);
+    }
+    return out;
+  };
+
+  /** Read-side directories and explicit credential files; never crawls write-only trees. */
+  const readBaseCache = makeTimedSingleFlight<ReadBaseIdentities>(async () => {
     const credentialFiles = providerHomePaths.flatMap((home) =>
       [...PROVIDER_HOME_CREDENTIAL_FILES].map((name) => NodePath.join(home, name)),
     );
     const found: IdentityPaths = {
       directories: [...identityDirectories],
       files: [],
+      writeDirectories: [],
+      writeFiles: [],
+    };
+    await Promise.all([addAppHomes(found), addAccountProfileCredentials(found)]);
+    const directoryPaths = [...new Set(found.directories)];
+    const baseFilePaths = [...new Set([...identityFiles, ...credentialFiles, ...found.files])];
+    const [directories, baseFiles] = await Promise.all([
+      keysOf(directoryPaths, "directory"),
+      keysOf(baseFilePaths, "file"),
+    ]);
+    return { directories, directoryPaths, baseFiles };
+  });
+
+  /** Direct files inside read-refused directories, loaded lazily for hard-link and fd checks. */
+  const readFolderFilesCache = makeTimedSingleFlight<Set<string>>(async () => {
+    const base = await readBaseCache.get();
+    const folderFiles = [...new Set(await filesIn(base.directoryPaths))];
+    return keysOf(folderFiles, "file");
+  });
+
+  /** Write-only folders and launcher/config files, loaded only when access === "write". */
+  const writeIdentitiesCache = makeTimedSingleFlight<WriteIdentities>(async () => {
+    const found: IdentityPaths = {
+      directories: [],
+      files: [],
       writeDirectories: [...writeIdentityDirectories],
       writeFiles: [...writeIdentityFiles],
     };
-    await Promise.all([
-      addAppHomes(found),
-      addAccountProfileCredentials(found),
-      addWriteOnlyFiles(found),
-    ]);
-    const directories = [...new Set(found.directories)];
+    await Promise.all([addAppHomes(found), addWriteOnlyFiles(found)]);
     const writeDirectories = [...new Set(found.writeDirectories)];
-    // Files directly inside the refused folders count too, so a hard link to a
-    // stored secret, key, backup or login item is recognised.
-    const filesIn = async (folders: ReadonlyArray<string>) =>
-      (
-        await Promise.all(
-          folders.map((directory) =>
-            list(directory).then((entries) =>
-              entries
-                .filter((entry) => !entry.isDirectory())
-                .slice(0, IDENTITY_FOLDER_FILE_LIMIT)
-                .map((entry) => NodePath.join(directory, entry.name)),
-            ),
-          ),
-        )
-      ).flat();
-    /** Files under a write-only folder, nearest first, within a budget. */
-    const filesUnder = async (folder: string) => {
-      const out: Array<string> = [];
-      let level = [folder];
-      for (let depth = 0; depth < WRITE_IDENTITY_FOLDER_DEPTH && level.length > 0; depth++) {
-        const next: Array<string> = [];
-        for (const [directory, entries] of await Promise.all(
-          level.map(async (directory) => [directory, await list(directory)] as const),
-        )) {
-          for (const entry of entries) {
-            const child = NodePath.join(directory, entry.name);
-            if (entry.isDirectory()) next.push(child);
-            else if (out.length < WRITE_IDENTITY_FOLDER_FILE_LIMIT) out.push(child);
-          }
-        }
-        if (out.length >= WRITE_IDENTITY_FOLDER_FILE_LIMIT) break;
-        level = next.slice(0, WRITE_IDENTITY_FOLDER_FILE_LIMIT);
-      }
-      return out;
-    };
-    const [folderFiles, writeFolderFiles] = await Promise.all([
-      filesIn(directories),
-      Promise.all(writeDirectories.map(filesUnder)).then((lists) => lists.flat()),
-    ]);
-    const files = [
-      ...new Set([...identityFiles, ...credentialFiles, ...found.files, ...folderFiles]),
-    ];
+    const writeFolderFiles = (await Promise.all(writeDirectories.map(filesUnder))).flat();
     const writeFiles = [...new Set([...found.writeFiles, ...writeFolderFiles])];
-    const keys = async (paths: ReadonlyArray<string>, kind: "directory" | "file") =>
-      new Set(
-        (await Promise.all(paths.map(statLimited))).flatMap((stat) =>
-          stat && (kind === "directory" ? stat.isDirectory() : stat.isFile())
-            ? [identityKey(stat)]
-            : [],
-        ),
-      );
-    const [directoryKeys, fileKeys, writeDirectoryKeys, writeFileKeys] = await Promise.all([
-      keys(directories, "directory"),
-      keys(files, "file"),
-      keys(writeDirectories, "directory"),
-      keys(writeFiles, "file"),
+    const [writeDirectoryKeys, writeFileKeys] = await Promise.all([
+      keysOf(writeDirectories, "directory"),
+      keysOf(writeFiles, "file"),
     ]);
     return {
-      directories: directoryKeys,
-      files: fileKeys,
       writeDirectories: writeDirectoryKeys,
       writeFiles: writeFileKeys,
     };
-  };
-  const identityCacheMillis = roots.identityCacheMillis ?? 5_000;
-  /** Shared by concurrent callers and reused for a few seconds, so a search reads it once. */
-  const loadIdentities = () => {
-    // A plain cache age inside a promise-based check; no Effect clock is in reach here.
-    // @effect-diagnostics-next-line globalDate:off
-    const now = Date.now();
-    if (!identities || now - identities.at >= identityCacheMillis) {
-      identities = { at: now, value: readIdentities() };
-    }
-    return identities.value;
+  });
+
+  const invalidateIdentities = () => {
+    readBaseCache.invalidate();
+    readFolderFilesCache.invalidate();
+    writeIdentitiesCache.invalidate();
   };
   const within = (candidate: string, directory: string) =>
     candidate.startsWith(`${directory}${NodePath.sep}`);
@@ -1270,12 +1327,12 @@ export function makeSensitivePathGuard(
         ...homes.map((home) => expandHome(home, homeDir)),
       ];
       providerHomes = new Set(providerHomePaths.flatMap(forms));
-      identities = undefined;
+      invalidateIdentities();
     },
     setWorktreesDirectories: (directories) => {
       worktreePaths = [...staticWorktrees, ...worktreePathsFrom(directories)];
       worktreeFolders = [...new Set(worktreePaths.flatMap(forms))];
-      identities = undefined;
+      invalidateIdentities();
     },
     matchesProtectedIdentity: async (resolvedPath, statCache = new Map(), access = "read") => {
       const target = NodePath.resolve(resolvedPath);
@@ -1288,25 +1345,41 @@ export function makeSensitivePathGuard(
         if (parent === current) break;
         current = parent;
       }
-      const [known, ...stats] = await Promise.all([
-        loadIdentities(),
+      const write = access === "write";
+      const [readBase, writeKnown, ...stats] = await Promise.all([
+        readBaseCache.get(),
+        write ? writeIdentitiesCache.get() : Promise.resolve(undefined),
         ...chain.map((entry) => statCached(entry, statCache)),
       ]);
       const stat = stats[0];
-      const write = access === "write";
       if (stat && stat.isFile()) {
         if (Number(stat.nlink) > 1 && inBoardCopies(target)) return true;
         const key = identityKey(stat);
-        if (known.files.has(key) || (write && known.writeFiles.has(key))) return true;
+        if (
+          readBase.baseFiles.has(key) ||
+          (writeKnown !== undefined && writeKnown.writeFiles.has(key))
+        ) {
+          return true;
+        }
+        // Only a multi-link file outside protected directories can hard-link into a refused folder.
+        if (Number(stat.nlink) > 1) {
+          const folderFiles = await readFolderFilesCache.get();
+          if (folderFiles.has(key)) return true;
+        }
       }
       return stats.some(
         (entry) =>
           entry != null &&
-          (known.directories.has(identityKey(entry)) ||
-            (write && known.writeDirectories.has(identityKey(entry)))),
+          (readBase.directories.has(identityKey(entry)) ||
+            (writeKnown !== undefined && writeKnown.writeDirectories.has(identityKey(entry)))),
       );
     },
-    isProtectedFileIdentity: async (stat) => (await loadIdentities()).files.has(identityKey(stat)),
+    isProtectedFileIdentity: async (stat) => {
+      const key = identityKey(stat);
+      const readBase = await readBaseCache.get();
+      if (readBase.baseFiles.has(key)) return true;
+      return (await readFolderFilesCache.get()).has(key);
+    },
   };
 }
 
