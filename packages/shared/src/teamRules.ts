@@ -14,6 +14,7 @@ import {
   type ServerSettings,
   TEAM_RULES_MAX_BYTES,
   type TeamRulesCarried,
+  type OrchestrationV2ThreadOrigin,
   TeamRulesFile,
   TeamRulesRepositoryFile,
   type TeamRulesMachines,
@@ -804,6 +805,30 @@ export function teamRulesArrivingCarried(
   environmentId: TeamRulesCarried["from"],
 ): TeamRulesCarried | undefined {
   return carried?.from === environmentId ? undefined : carried;
+}
+
+/**
+ * Only the access picker may offer a personal worker's wider policy. For older
+ * workers this shape is a hint only. The server also requires a person and the
+ * destination's single-hop record for this exact thread before any increase.
+ */
+export function workerPickerCeiling(
+  origin: OrchestrationV2ThreadOrigin | undefined,
+): TeamRulesCarried | undefined {
+  const carried = origin?.carried;
+  if (!carried || origin?.kind !== "fleet_machine") return carried;
+  if (carried.workerPolicyCeiling !== undefined)
+    return carried.workerPolicyCeiling === null
+      ? undefined
+      : { ...carried, ceiling: carried.workerPolicyCeiling };
+  return carried.ceiling === "approval-required" &&
+    carried.owner === "Persi" &&
+    carried.contact === undefined &&
+    carried.from === origin.environmentId &&
+    origin.parentThreadRef !== undefined &&
+    origin.parentThreadRef.environmentId === origin.environmentId
+    ? undefined
+    : carried;
 }
 
 /** Name the sender only when its limit is tighter. A worker can carry a limit without team rules. */

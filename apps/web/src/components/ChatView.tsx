@@ -6988,7 +6988,10 @@ function useChatViewActions(
             toastManager.add({
               type: "error",
               title: "Could not change access",
-              description: "The chat keeps its current access. Try again.",
+              description:
+                personOnlyAnswerMachine !== null && mode !== "approval-required"
+                  ? `Choose access over Persi Connect or in ${personOnlyAnswerMachine}'s own app.`
+                  : "The chat keeps its current access. Try again.",
             });
           }
         });
@@ -7001,6 +7004,7 @@ function useChatViewActions(
       runtimeMode,
       scheduleComposerFocus,
       composerDraftTarget,
+      personOnlyAnswerMachine,
       serverThread,
       setComposerDraftRuntimeMode,
       setDraftThreadContext,

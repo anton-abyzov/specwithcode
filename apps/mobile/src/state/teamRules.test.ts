@@ -116,6 +116,23 @@ describe("permission pickers", () => {
     expect(choices[0]?.description).toBe(RUNTIME_MODE_CHOICES[0]?.description);
   });
 
+  it("offers a personal worker mode change without changing its saved turn ceiling", () => {
+    const thread = {
+      origin: {
+        kind: "fleet_machine",
+        environmentId: "a",
+        carried: {
+          from: "a",
+          ceiling: "approval-required",
+          owner: "Persi",
+          workerPolicyCeiling: null,
+        },
+      },
+    };
+    expect(threadRuntimeModeLock({}, thread)).toBeUndefined();
+    expect(threadCarriedCeiling(thread)?.ceiling).toBe("approval-required");
+  });
+
   it("respects a carried ceiling on a machine with no rules", () => {
     expect(threadCarriedCeiling(carriedThread)?.owner).toBe("Globex");
     const lock = threadRuntimeModeLock({}, carriedThread);

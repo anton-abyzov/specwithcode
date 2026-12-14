@@ -4079,6 +4079,8 @@ export type OrchestrationV2ServerCommand =
        * that waited from before the raise stays with the person.
        */
       readonly raisedBy?: CardAnswerProvenance;
+      /** Server only. Direct single-hop origin verified on the destination for this owner action. */
+      readonly ownerWorkerFrom?: EnvironmentId;
     })
   | (Extract<
       OrchestrationV2Command,

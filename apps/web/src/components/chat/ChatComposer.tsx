@@ -294,7 +294,10 @@ import {
   type EnvironmentQueryTarget,
 } from "~/state/pullRequests";
 import { useEnvironmentQuery } from "~/state/query";
-import { teamRulesThreadModeAllowed } from "@specweave-studio/shared/teamRules";
+import {
+  teamRulesThreadModeAllowed,
+  workerPickerCeiling,
+} from "@specweave-studio/shared/teamRules";
 import { threadModeLimitLabel, teamRulesFromSummary } from "~/teamRules/teamRulesView";
 import { useDebouncedValue } from "~/state/queries";
 import { ProviderModelPicker } from "./ProviderModelPicker";
@@ -2328,17 +2331,22 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     [props.teamRulesSummary],
   );
   // Work from another machine keeps that machine's ceiling, even with no rules here.
-  const carriedTeamRules = props.activeThreadShell?.source?.origin?.carried;
+  const threadOrigin = props.activeThreadShell?.source?.origin;
+  const carriedTeamRules = threadOrigin?.carried;
+  // A menu click is an explicit request. Recommendations and automatic paths keep the launch cap.
+  const pickerCeiling = useMemo(() => workerPickerCeiling(threadOrigin), [threadOrigin]);
   const runtimeModeMenuOptions = useMemo(
     () =>
       compatibleRuntimeModeOptions.map((option) => {
-        const limitLabel = threadModeLimitLabel(teamRules.state, carriedTeamRules, option.mode);
+        const limitLabel = threadModeLimitLabel(teamRules.state, pickerCeiling, option.mode);
         return { ...option, limitLabel, aboveTeamLimit: limitLabel !== undefined };
       }),
-    [carriedTeamRules, compatibleRuntimeModeOptions, teamRules.state],
+    [pickerCeiling, compatibleRuntimeModeOptions, teamRules.state],
   );
   const accessRecommendation = composerAccessRecommendationFor(
-    props.accessRecommendation,
+    teamRulesThreadModeAllowed(teamRules.state, carriedTeamRules, "full-access")
+      ? props.accessRecommendation
+      : undefined,
     compatibleRuntimeMode,
     runtimeModeMenuOptions,
   );

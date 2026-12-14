@@ -7,6 +7,7 @@ import {
   ChatAttachmentId,
   CommandId,
   EventId,
+  EnvironmentId,
   RunId,
   RuntimeRequestId,
   ThreadId,
@@ -36,6 +37,7 @@ import {
   refuseReservedProjectCommandId,
   refuseReservedReviewCommandId,
 } from "./CardAnswerIntake.ts";
+import { WorkGrants } from "../fleet/WorkGrants.ts";
 import { dispatchCommand } from "./ThreadMessageIntake.ts";
 
 const layerIntakeTest = ServerConfig.layerTest(process.cwd(), {
@@ -143,6 +145,52 @@ const textOnlyRespondEvents = (input: {
     },
   },
 ];
+
+it.effect("only a person with a direct single-hop record can adjust a worker ceiling", () =>
+  Effect.gen(function* () {
+    const captured: OrchestrationV2ServerCommand[] = [];
+    const sender = EnvironmentId.make("sender");
+    const threadId = ThreadId.make("worker");
+    for (const [by, singleHop] of [
+      [OWN_APP, true],
+      [OWN_APP, false],
+      [{ presence: "code", route: "worker-grant" }, true],
+    ] as const) {
+      const command = Schema.decodeUnknownSync(OrchestrationV2Command)({
+        type: "thread.runtime-mode.set",
+        commandId: "mode",
+        runtimeMode: "auto",
+        threadId,
+        ownerWorkerFrom: sender,
+        raisedBy: OWN_APP,
+      });
+      expect("ownerWorkerFrom" in command).toBe(false);
+      yield* dispatchCommand(command, Effect.succeed(by)).pipe(
+        Effect.provide(layerFailingDispatch(captured)),
+        Effect.provide(
+          Layer.mock(WorkGrants)({
+            originOf: (input) => {
+              expect(input).toEqual({ id: threadId });
+              return Effect.succeed({
+                coordinatorEnvironmentId: sender,
+                hops: 1,
+                path: [sender],
+                ...(singleHop ? { singleHop: true as const } : {}),
+              });
+            },
+          }),
+        ),
+        Effect.result,
+      );
+      const actual = captured.at(-1);
+      expect(actual?.type).toBe("thread.runtime-mode.set");
+      if (actual?.type === "thread.runtime-mode.set")
+        expect(actual.ownerWorkerFrom).toBe(
+          by.presence === "person" && singleHop ? sender : undefined,
+        );
+    }
+  }).pipe(Effect.provide(layerIntakeTest)),
+);
 
 it.effect("claims question uploads and passes readable paths through the V2 request command", () =>
   Effect.gen(function* () {

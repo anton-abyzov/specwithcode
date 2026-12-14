@@ -9,6 +9,7 @@ import type {
 import {
   TEAM_RULES_NONE,
   carriedModeLimitLabel,
+  workerPickerCeiling,
   teamRulesCeiling,
   teamRulesClampRoutineMode,
   teamRulesMachines,
@@ -46,7 +47,9 @@ export function threadRuntimeModeLock(
   thread: object | null | undefined,
 ): RuntimeModeLock | undefined {
   const state = teamRulesStateOf(config);
-  const carried = threadCarriedCeiling(thread);
+  const carried = workerPickerCeiling(
+    (thread as { readonly origin?: OrchestrationV2ThreadOrigin } | null | undefined)?.origin,
+  );
   if (teamRulesCeiling(state) === undefined && carried === undefined) return undefined;
   return (mode) => {
     const label = carriedModeLimitLabel(state, carried, mode);
