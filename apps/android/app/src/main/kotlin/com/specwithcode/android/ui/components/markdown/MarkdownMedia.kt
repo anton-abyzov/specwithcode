@@ -140,7 +140,7 @@ object MarkdownMedia {
                 is Block.ListBlock -> texts += block.items.map { it.text }
                 is Block.Quote -> if (!collect(block.blocks, texts)) return false
                 is Block.Table -> texts += block.header + block.rows.flatten()
-                is Block.Code, is Block.Diagram, Block.Rule -> Unit
+                is Block.Code, is Block.Diagram, is Block.Chart, Block.Rule -> Unit
             }
         }
         return true

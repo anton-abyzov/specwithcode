@@ -746,6 +746,8 @@ const GITHUB_ALERT_PRESENTATIONS: Record<
 function extractFenceLanguage(className: string | undefined): string {
   const match = className?.match(CODE_FENCE_LANGUAGE_REGEX);
   const raw = match?.[1] ?? "text";
+  // Both native Markdown readers accept any casing of the chart tag.
+  if (raw.toLowerCase() === "chart") return "chart";
   // Shiki doesn't bundle a gitignore grammar; ini is a close match (#685)
   return raw === "gitignore" ? "ini" : raw;
 }
@@ -1236,7 +1238,7 @@ function MarkdownMermaidCodeBlock({
 }
 
 /**
- * `json`, `status` and `kv` fences render as a grid, a status card or key/value
+ * Structured fences render as charts, data grids, status cards or key/value
  * facts once the response settles. Text the block cannot read keeps the code view,
  * and the toggle always reaches the source.
  */
@@ -4246,7 +4248,10 @@ const CHAT_MARKDOWN_COMPONENTS = {
         </MarkdownMermaidCodeBlock>
       );
     }
-    if (STRUCTURED_FENCE_LANGUAGES.has(language)) {
+    if (
+      STRUCTURED_FENCE_LANGUAGES.has(language) &&
+      (language !== "chart" || isClosedCodeFence(node, text))
+    ) {
       return (
         <MarkdownStructuredCodeBlock
           code={codeBlock.code}

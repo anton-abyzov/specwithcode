@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import com.specwithcode.android.ui.components.MarkdownParser.Block
 import com.specwithcode.android.ui.components.MarkdownParser.ListItem
 import com.specwithcode.android.ui.components.markdown.HostFileLink
+import com.specwithcode.android.ui.components.markdown.MarkdownChartView
 import com.specwithcode.android.ui.components.markdown.MarkdownImageSource
 import com.specwithcode.android.ui.components.markdown.MarkdownImageView
 import com.specwithcode.android.ui.components.markdown.MarkdownMedia
@@ -156,6 +157,7 @@ private fun MarkdownBlock(block: Block, colors: WeaveColors, links: MarkdownLink
         }
         is Block.Code -> CodeBlock(block.code, language = block.language)
         is Block.Table -> MarkdownTableView(block.header, block.rows, cell = { inlineString(it, colors, links) })
+        is Block.Chart -> MarkdownChartView(block.chart)
         is Block.Diagram -> MermaidDiagramView(block.source)
         Block.Rule -> HorizontalDivider(color = colors.line, modifier = Modifier.padding(vertical = WeaveSpacing.s1))
     }

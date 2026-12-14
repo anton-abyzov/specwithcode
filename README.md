@@ -130,6 +130,18 @@ The pictures on this page are headless captures of the released 1.1.28 app runni
 </tr>
 </table>
 
+### Charts in replies and reports
+
+Persi asks agents to lead small numeric comparisons with charts. A Markdown `chart` fence works in replies and saved reports, even offline. Use `stack` for parts of a whole. Count a shared pool once. The bar shows each part’s share of the sum.
+
+```chart
+stack | Storage | GB
+Used | 80
+Free | 20
+```
+
+Use `bars` in the first line for independent values. These bars start at zero and extend to the largest value, or to 100 for rates in `%`. Give 2–8 labels, one unit and nonnegative numbers with up to nine whole digits and three decimal places. A percentage stack must total 100. Incomplete or invalid data stays readable as code.
+
 ### The command line
 
 The `thread`, `worktree`, `routine` and `agent-context` commands in this section are on `main` and ship in the release after 1.1.28. The 1.1.28 CLI does not have these commands yet.

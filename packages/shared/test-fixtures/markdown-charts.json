@@ -1,0 +1,90 @@
+[
+  {
+    "source": "stack | Storage | GB\nUsed | 80\nFree | 20",
+    "widths": [0.8, 0.2]
+  },
+  {
+    "source": "stack | Pool | GB\nA | 5.5\nB | 2.5\nShared free | 2",
+    "widths": [0.55, 0.25, 0.2]
+  },
+  {
+    "source": "stack | Peak load | requests per second (US)\nProduction gateway | 999999999.999\nStaging gateway | 999999999.999",
+    "widths": [0.5, 0.5]
+  },
+  {
+    "source": "stack | Split | GB\nA | 1\nB | 1\nC | 1",
+    "widths": [0.3333333333333333, 0.3333333333333333, 0.3333333333333333]
+  },
+  {
+    "source": "bars | Latency | ms\nA | 12\nB | 48\nC | 0",
+    "widths": [0.25, 1, 0]
+  },
+  {
+    "source": "bars | Coverage | %\nA | 36\nB | 9",
+    "widths": [0.36, 0.09]
+  },
+  {
+    "source": "stack | Split | %\nA | 66.6\nB | 33.4",
+    "widths": [0.666, 0.334]
+  },
+  {
+    "source": "stack|Tiny|GB\nSmall|0.001\nLarge|99.999",
+    "widths": [0.00001, 0.99999]
+  },
+  {
+    "source": "bars | Speed | MB/s\nA | 0.3\nB | 0.1",
+    "widths": [1, 0.3333333333333333]
+  },
+  {
+    "source": "stack | Missing | %\nA | 45\nB | 40",
+    "widths": []
+  },
+  {
+    "source": "bars | Bad | %\nA | 101\nB | 100",
+    "widths": []
+  },
+  {
+    "source": "bars | Too many | GB\nv0 | 0\nv1 | 1\nv2 | 2\nv3 | 3\nv4 | 4\nv5 | 5\nv6 | 6\nv7 | 7\nv8 | 8",
+    "widths": []
+  },
+  {
+    "source": "stack | Empty | GB\nA | 0\nB | 0",
+    "widths": []
+  },
+  {
+    "source": "stack | Units | GB\nA | 1 TB\nB | 1",
+    "widths": []
+  },
+  {
+    "source": "stack | Typo | GB\nA | 1\nB | -1",
+    "widths": []
+  },
+  {
+    "source": "stack | Overflow | GB\nA | 1\nB | 1e9999",
+    "widths": []
+  },
+  {
+    "source": "stack | Overflow | GB\nA | 1\nB | 99999999999999999",
+    "widths": []
+  },
+  {
+    "source": "bars | Label | GB\n | 3\nB | 4",
+    "widths": []
+  },
+  {
+    "source": "bars | Bad | GB\nA | 23\nB | NaN",
+    "widths": []
+  },
+  {
+    "source": "stack | Data | GB\nA | 3",
+    "widths": []
+  },
+  {
+    "source": "stack | Data | GB\nA | 1,000\nB | 2",
+    "widths": []
+  },
+  {
+    "source": "{\"a\":1}",
+    "widths": []
+  }
+]

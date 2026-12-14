@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import { Fragment, type ReactNode } from "react";
 
+import { ChartBlock, parseChart } from "./ChartBlock";
 import { cn } from "~/lib/utils";
 import {
   formatSeconds,
@@ -359,6 +360,10 @@ export function KeyValueBlockCard({ groups }: { groups: ReadonlyArray<KeyValueGr
  * understands, so the caller keeps the code view.
  */
 export function structuredFenceView(language: string, code: string): ReactNode | null {
+  if (language === "chart") {
+    const chart = parseChart(code);
+    return chart && <ChartBlock chart={chart} />;
+  }
   if (language === "status") {
     const block = parseStatusBlock(code);
     return block === null ? null : <StatusBlockCard block={block} />;

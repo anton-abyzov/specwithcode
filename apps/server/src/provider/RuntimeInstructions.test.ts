@@ -13,6 +13,8 @@ import {
   STUDIO_WRITING_INSTRUCTIONS,
   withHeadlessBrowserEnvironment,
 } from "./RuntimeInstructions.ts";
+import { HtmlToolkit } from "../mcp/toolkits/html/tools.ts";
+import { ReportToolkit } from "../mcp/toolkits/report/tools.ts";
 import { ChromeToolkit } from "../mcp/toolkits/chrome/tools.ts";
 import { ComputerToolkit } from "../mcp/toolkits/computer/tools.ts";
 import { OrchestratorToolkit } from "../mcp/toolkits/orchestrator/tools.ts";
@@ -138,10 +140,9 @@ describe("buildRuntimeInstructions", () => {
     expect(concise).toContain("Skip narration, restating the request and closing recaps");
     expect(concise).toContain("1-3 sentences");
     expect(concise).toContain("Give full detail when asked");
-    expect(concise).toContain("lead anything with more than one part with a diagram or table");
-    expect(responseStyleInstructions("detailed")).toContain(
-      "Open long answers with a diagram or table, then short headers or lists.",
-    );
+    expect(concise).toContain("Lead numeric breakdowns with a chart");
+    expect(concise).toContain("No duplicate tables or lists");
+    expect(responseStyleInstructions("detailed")).toContain("Lead numeric breakdowns with a chart");
     // Worker report shape, not a replay.
     expect(concise).toContain("a few plain sentences and the path or link that proves it");
     // A line cap pushed long reports into run-together words (October 25, 2026).
@@ -184,10 +185,8 @@ describe("buildRuntimeInstructions", () => {
       "whiteboard_write when available, for an editable Excalidraw board",
     );
     expect(presentation).toContain("UI changes a screenshot");
-    // A comparison written as a table of paragraphs was unreadable at any width (October 27).
-    expect(presentation).toContain(
-      "comparisons, findings and status a table of short cells, then each item's detail",
-    );
+    expect(presentation).toContain("short tables for qualitative lookups");
+    expect(presentation).not.toContain("comparisons, findings and status a table");
     expect(presentation).toContain("A decision the user must make");
     expect(presentation).toContain("html_render when available, preview first");
     expect(presentation).toContain("animate the diagram in an HTML page");
@@ -201,7 +200,38 @@ describe("buildRuntimeInstructions", () => {
     expect(presentation).toContain("keep a space between a label and its value (HTTP 200)");
     expect(presentation).toContain("put hashes, paths and commands in backticks");
     // About 290 tokens on every turn: visual-first added about 60 (1753, December 9, 2026).
-    expect(presentation.length).toBeLessThanOrEqual(1_160);
+    // Default chart selection for quantitative results (1868, December 14, 2026).
+    expect(presentation.length).toBeLessThanOrEqual(1_420);
+  });
+
+  it("gives every response style a portable chart example and keeps tool guidance consistent", () => {
+    for (const style of ["concise", "detailed"] as const) {
+      const prompt = buildRuntimeInstructions({ harness: "Codex", responseStyle: style });
+      expect(prompt).toContain("One-line answers stay plain text");
+      expect(prompt).toContain("capacities, partitions, layers and shares");
+      expect(prompt).toContain("count shared space once");
+      expect(prompt).toContain("Match each total");
+      expect(prompt).toContain("label gaps");
+      expect(prompt).toContain("One chart fence per total");
+      expect(prompt).toContain("mixed units or large sets");
+      expect(prompt).toContain("bars for small comparisons");
+      expect(prompt).toContain("line charts for trends");
+      expect(prompt).toContain("Persi adds percentages");
+      expect(prompt).toContain("2-8 nonnegative numbers");
+      expect(prompt).toContain("% must total 100");
+      expect(prompt).toContain("bars for independent values or rates");
+      expect(prompt).toContain("Keep charts in saved reports");
+      expect(prompt).toContain("```chart\nstack | Storage | GB\nUsed | 80\nFree | 20\n```");
+      expect(prompt).not.toContain("diagram or table");
+    }
+    for (const tool of [
+      HtmlToolkit.tools.show_visual,
+      HtmlToolkit.tools.html_render,
+      ReportToolkit.tools.studio_report_save,
+    ]) {
+      expect(tool.description).toContain("chart fence");
+      expect(tool.description).not.toContain("a few lines stays a plain message");
+    }
   });
 
   it("saves documents as reports and never links provider-hosted pages", () => {
@@ -229,13 +259,14 @@ describe("buildRuntimeInstructions", () => {
     // The step-names-its-machine clause added about 20 tokens (1427, November 19, 2026): 4,770.
     // The cloud-resources rule added about 125 tokens (1679, December 6, 2026): 5,335.
     // Visual-first presentation and controlled-English writing added about 75 (1753, December 9, 2026): 5,625.
+    // Chart selection and a complete portable fence example (1868, December 14, 2026) add ~110 tokens.
     for (const responseStyle of ["concise", "detailed"] as const) {
       const instructions = buildRuntimeInstructions({
         harness: "Claude Code",
         model: "claude-opus-5-5",
         responseStyle,
       });
-      expect(instructions.length).toBeLessThanOrEqual(5_630);
+      expect(instructions.length).toBeLessThanOrEqual(6_090);
     }
   });
 

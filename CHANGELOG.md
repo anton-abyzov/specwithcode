@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **See proportions in replies and reports.** Persi now asks agents to open numeric breakdowns with a chart. Stacked bars show how parts share a total, with amounts and percentages beside each label. Separate bars compare independent values. One-line answers stay plain. Older clients show the labeled values as text.
+
 - **A worker's approval no longer also blocks the coordinator.** When a worker waited for you, the coordinator was told to pass that on, wrote its own **Blockers** line ("On m4, open … and approve"), and stayed under **Needs you** until you replied there too, even after you approved in the worker. An approval, question or blocker now counts only in the thread that holds it. The coordinator no longer restates it, and a coordinator blocker that only links another thread is no longer counted or carried. The coordinator asks its own questions with a card, which your answer closes.
 
 - **One press from a "needs you" count to the thread that asks.** Each worker that waits for you gets a pill in the threads pane header that opens it, the project row's badge opens the first one, and the coordinator's composer says how many threads need you. A worker on another machine whose thread is not loaded on this one is now counted and gets a pill too, with its machine named, and is noticed about 15 seconds after the next check instead of after a second two-minute wait. Where a machine's workers could not all be read, the header names that machine instead of saying "partial".

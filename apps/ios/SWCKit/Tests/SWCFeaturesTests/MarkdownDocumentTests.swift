@@ -212,3 +212,44 @@ struct MarkdownDocumentTests {
     #expect(MarkdownDocument.page("---\ntitle: A\n---\n\nBody.").title == "A")
   }
 }
+
+extension MarkdownDocumentTests {
+  @Test("Charts show totals once and keep small shares and rounding visible")
+  func chartValues() throws {
+    let blocks = MarkdownParser.parse("```Chart\nstack | Split | GB\nA | 1\nB | 1\nC | 1\n```")
+    guard case let .chart(chart) = blocks.first else {
+      Issue.record("Expected a case-insensitive chart fence")
+      return
+    }
+    #expect(chart.total == 3.formatted() + " GB")
+    #expect(chart.rows[0].amount == 1.formatted() + " GB")
+    let expected = [33.4, 33.3, 33.3].map { $0.formatted() + "%" }
+    #expect(chart.rows.compactMap(\.share) == expected)
+    let tiny = try #require(MarkdownChart.parse("stack | Tiny | GB\nA | 0.001\nB | 99.999"))
+    #expect(tiny.rows[0].share == "<" + 0.1.formatted() + "%")
+    #expect(tiny.rows[1].share == ">" + 99.9.formatted() + "%")
+  }
+
+  @Test("Chart fences agree with the web and Android readers and never draw unfinished data")
+  func charts() throws {
+    struct Vector: Decodable { let source: String; let widths: [Double] }
+    let root = (0..<6).reduce(URL(fileURLWithPath: #filePath)) { url, _ in url.deletingLastPathComponent() }
+    let data = try Data(contentsOf: root.appendingPathComponent("packages/shared/test-fixtures/markdown-charts.json"))
+    for vector in try JSONDecoder().decode([Vector].self, from: data) {
+      let open = "```chart\n" + vector.source
+      let raw = MarkdownBlock.code(language: "chart", text: vector.source)
+      #expect(MarkdownParser.parse(open) == [raw])
+      let blocks = MarkdownParser.parse(open + "\n```")
+      if vector.widths.isEmpty {
+        #expect(blocks == [raw])
+      } else if case let .chart(chart) = blocks.first {
+        #expect(chart.rows.count == vector.widths.count)
+        for (row, width) in zip(chart.rows, vector.widths) {
+          #expect(abs(row.fraction - width) < 0.0000001)
+        }
+      } else {
+        Issue.record("Chart did not render: \(vector.source)")
+      }
+    }
+  }
+}
