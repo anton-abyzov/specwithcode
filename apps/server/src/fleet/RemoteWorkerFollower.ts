@@ -129,7 +129,9 @@ export const REMOTE_WORKER_WAITING_ON_YOU = "waiting_on_you";
 
 /**
  * Tells the caller, once per run, that its worker waits on the person. The
- * words are fixed; nothing from the remote agent is quoted.
+ * words are fixed; nothing from the remote agent is quoted. The ask belongs
+ * to the worker's thread, where the app shows it and the notification points:
+ * a caller that restated it would hold a second, stale copy of one ask.
  */
 export function remoteWorkerWaitingOnYou(input: RemoteWorkerRef): {
   readonly text: string;
@@ -137,7 +139,7 @@ export function remoteWorkerWaitingOnYou(input: RemoteWorkerRef): {
 } {
   const link = `[${studioThreadLinkLabel(input.title.slice(0, 200), "worker")}](${input.threadRef})`;
   return {
-    text: `Remote worker ${link} on ${input.machineLabel} is waiting on the user: its run asked for an answer, a sign-in or an approval there. Tell the user; they answer it in that thread. You are woken again when its run finishes.`,
+    text: `Remote worker ${link} on ${input.machineLabel} is waiting on the user: its run asked for an answer, a sign-in or an approval there. Persi shows the user that ask in the worker's thread, and it is that thread's to hold: do not tell the user, and never write Blockers for it. End this turn without a reply unless you can settle it yourself. You are woken again when its run finishes.`,
     notification: {
       source: { kind: "background_task" },
       replySources: [

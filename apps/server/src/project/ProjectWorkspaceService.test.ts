@@ -554,6 +554,10 @@ it("asks workers for short reports and the coordinator to relay only their outco
   assert.include(coordinator, "starts the worker with delegate_task in mode async");
   assert.include(coordinator, "do not relay, summarize or repeat it here");
   assert.include(coordinator, "otherwise end the turn without a reply");
+  // A worker's ask stays in the worker's thread: the coordinator never restates it (1863).
+  assert.include(coordinator, "never restate it or write Blockers for it");
+  assert.include(coordinator, "Your own decision goes in an ask_user card");
+  assert.notInclude(coordinator, "If the user must act, link the worker and say in one line");
   assert.include(coordinator, "the assignment includes closing the increment");
   assert.include(coordinator, "delegate only its remaining close checks");
   assert.notInclude(coordinator, "relay its outcome");
@@ -607,7 +611,8 @@ it("keeps the coordinator role to what tools and code do not already say", () =>
   assert.notInclude(coordinator, "expectedRevision");
   // About 1,100 tokens; it was about 1,850 before the role moved into tools and code.
   // About 1,150 tokens, with the clock and question-only delivery lines (November 13, 2026).
-  assert.isAtMost(coordinator.length, 4_700);
+  // Plus a worker's ask staying in its thread (increment 1863, 4,739 measured December 14, 2026).
+  assert.isAtMost(coordinator.length, 4_750);
 });
 it("asks a coordinator for an increment on every launch only in a SpecWeave project", () => {
   const settings = {
@@ -692,7 +697,9 @@ it("keeps the worker and personal coordinator roles within their budgets", () =>
   // Plus owner-first routing, the reach card for an outside owner and routing a
   // topic reply that asks for a project's work (increment 1771, 9,602 measured
   // December 11, 2026).
-  assert.isAtMost(role("c", "personal").length, 9_650);
+  // Plus a worker's ask staying in its thread (increment 1863, 9,764 measured
+  // December 14, 2026).
+  assert.isAtMost(role("c", "personal").length, 9_780);
 });
 it("tells a coordinator how to run workers on another machine and where this project's go", () => {
   const settings = {
