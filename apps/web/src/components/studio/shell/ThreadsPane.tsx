@@ -529,16 +529,21 @@ export function ThreadsPane({
   // counts nothing yet, so only an answered read lets it go.
   if (unplannedOnly && unplannedAnswered && unplannedCount === 0) setUnplannedOnly(false);
   const showUnplannedOnly = unplannedOnly && unplannedCount > 0;
+  // The list and the hidden waiting counts use the same unfiltered ordering.
+  const grouped = useMemo(
+    () =>
+      buildThreadPaneGroups(
+        allThreads,
+        sortBy,
+        "",
+        props.runningSubagents,
+        unreachable,
+        props.attention,
+        delegation,
+      ),
+    [allThreads, sortBy, props.runningSubagents, unreachable, props.attention, delegation],
+  );
   const groups = useMemo(() => {
-    const grouped = buildThreadPaneGroups(
-      allThreads,
-      sortBy,
-      "",
-      props.runningSubagents,
-      unreachable,
-      props.attention,
-      delegation,
-    );
     const built = findKeys
       ? grouped.map((entry) => ({
           ...entry,
@@ -557,34 +562,13 @@ export function ThreadsPane({
         }))
       : built;
     return props.personal ? withPinnedTopics(unplannedShown) : unplannedShown;
-  }, [
-    props.personal,
-    allThreads,
-    findKeys,
-    sortBy,
-    props.runningSubagents,
-    props.attention,
-    delegation,
-    props.environmentId,
-    unreachable,
-    showUnplannedOnly,
-    freshUnplanned,
-  ]);
+  }, [props.personal, grouped, findKeys, props.environmentId, showUnplannedOnly, freshUnplanned]);
   // A thread waiting on the person marks its machine while the filters keep it off the
   // list. Searching does not count: the find field is in view and says what it hides.
   const machinesWaiting = useMemo(() => {
     const waiting = new Map<string, number>();
     if (props.unattended) return waiting;
-    const unsearched = buildThreadPaneGroups(
-      allThreads,
-      sortBy,
-      "",
-      props.runningSubagents,
-      unreachable,
-      props.attention,
-      delegation,
-    );
-    const needsYouThreads = unsearched.find((entry) => entry.group === "Needs you")?.threads ?? [];
+    const needsYouThreads = grouped.find((entry) => entry.group === "Needs you")?.threads ?? [];
     const countedWaitingByMachineAndThread = new Set<string>();
     for (const thread of needsYouThreads) {
       const key = `${thread.environmentId}:${thread.id}`;
@@ -614,15 +598,10 @@ export function ThreadsPane({
     }
     return waiting;
   }, [
-    allThreads,
+    grouped,
     props.remoteWorkers,
     props.waitingRemoteWorkers,
-    sortBy,
-    props.runningSubagents,
-    props.attention,
-    delegation,
     props.unattended,
-    unreachable,
     threadFacts,
     machineFilter,
     agentFilter,
