@@ -396,7 +396,7 @@ test("every reviewed change was written by the merged commit it names", () => {
 });
 
 test("reviewed patch entries pin their patch file bytes", () => {
-  assert.equal(verifyReviewedPatches(root, reviewed), 5);
+  assert.equal(verifyReviewedPatches(root, reviewed), 6);
   const patch = reviewed.find((c) => c.patchFile);
   const temp = mkdtempSync(join(tmpdir(), "lock-patch-"));
   try {
@@ -504,7 +504,7 @@ for (const [name, edit, message] of [
     /not reviewable for a removal/,
   ],
   [
-    "a removed patch entry",
+    "a removed patch entry that no ported patch replaced",
     (c) =>
       c.patchFile && c.op === "add"
         ? {
@@ -516,7 +516,7 @@ for (const [name, edit, message] of [
             reason: c.reason,
           }
         : c,
-    /not reviewable for a removal/,
+    /only a ported inherited patch entry can be removed/,
   ],
   [
     "a removed registry record without its integrity",
