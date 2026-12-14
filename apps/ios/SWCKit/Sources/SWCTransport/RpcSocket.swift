@@ -279,10 +279,15 @@ public actor RpcSocket {
     }
   }
 
+  func shouldProbe(at now: ContinuousClock.Instant) -> Bool {
+    guard closeReason == nil, probe == nil else { return false }
+    guard let lastInbound else { return true }
+    return now - lastInbound >= configuration.busyWindow
+  }
+
   private func pingTick() -> Bool {
     guard closeReason == nil else { return false }
-    guard probe == nil else { return true }
-    if let lastInbound, ContinuousClock.now - lastInbound < configuration.busyWindow { return true }
+    guard shouldProbe(at: .now) else { return true }
     outbox.yield(.ping)
     let wait = configuration.pongWait
     let attempts = max(1, configuration.maxMissedPongs)

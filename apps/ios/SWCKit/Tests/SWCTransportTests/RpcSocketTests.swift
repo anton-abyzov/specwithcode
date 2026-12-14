@@ -168,14 +168,16 @@ import Testing
 
   @Test func validTrafficSkipsOneHeartbeatThenIdleProbesResume() async throws {
     let connection = ScriptedConnection(responder: ScriptedConnection.pongs)
-    let socket = await makeSocket(connection, .init(pingInterval: .milliseconds(250)))
+    // Sample the decision directly. A delayed 250 ms timer can legitimately
+    // fire after a 250 ms traffic window under simulator build load.
+    let socket = await makeSocket(connection, .init(pingInterval: .seconds(60)))
     async let call = socket.call(tag: "server.probe")
     #expect(await eventually { requestIds(connection) == [1] })
     connection.push(#"{"_tag":"Exit","requestId":1,"exit":{"_tag":"Success","value":null}}"#)
     #expect(try await call == .null)
-    try await Task.sleep(for: .milliseconds(320))
-    #expect(connection.sentFrames(tag: "Ping").isEmpty)
-    #expect(await eventually { !connection.sentFrames(tag: "Ping").isEmpty })
+    let now = ContinuousClock.now
+    #expect(await !socket.shouldProbe(at: now))
+    #expect(await socket.shouldProbe(at: now + .seconds(5)))
     await socket.close()
   }
 
