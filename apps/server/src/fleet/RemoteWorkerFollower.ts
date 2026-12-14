@@ -57,6 +57,11 @@ import * as RemoteWorkerStore from "./RemoteWorkerStore.ts";
 /** How long the follower waits and backs off. Tests shorten them. */
 export interface RemoteWorkerFollowerTimingsShape {
   readonly waitMs: number;
+  /**
+   * How soon a request first seen open is looked at again. Still open then, it waits
+   * on the person; the next full wait would leave them a wait longer without the ask.
+   */
+  readonly confirmWaitingMs: number;
   readonly backoffStartMs: number;
   readonly backoffMaxMs: number;
   readonly lostContactMs: number;
@@ -86,6 +91,7 @@ export const RemoteWorkerFollowerTimings = Context.Reference<RemoteWorkerFollowe
   {
     defaultValue: () => ({
       waitMs: 120_000,
+      confirmWaitingMs: 15_000,
       backoffStartMs: 5_000,
       backoffMaxMs: 5 * 60_000,
       lostContactMs: 24 * 60 * 60_000,
@@ -418,7 +424,12 @@ const make = Effect.gen(function* () {
     status: string,
   ) =>
     Effect.gen(function* () {
-      const waiting = yield* waitsOnPerson(row);
+      let waiting = yield* waitsOnPerson(row);
+      if (waiting === undefined && pendingSeen.has(row.id)) {
+        // First sight of an open request: confirm it now, not a full wait from now.
+        yield* Effect.sleep(Duration.millis(timings.confirmWaitingMs));
+        waiting = yield* waitsOnPerson(row);
+      }
       const shown =
         waiting === true ||
         (waiting === undefined && row.lastStatus === REMOTE_WORKER_WAITING_ON_YOU)
