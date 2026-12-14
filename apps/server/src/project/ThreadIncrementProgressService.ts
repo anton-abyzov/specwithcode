@@ -747,11 +747,22 @@ export const make = Effect.gen(function* () {
   });
 
   /** One thread's own non-rolled-back file changes, newest first, until the first code change. */
-  const changeKindOf = (threadId: string, roots: ReadonlyArray<string>) =>
+  const changeKindOf = (threadId: string, roots: ReadonlyArray<string>, edits: number) =>
     Effect.gen(function* () {
+      // Even two pages of edits can be scattered across thousands of unrelated
+      // tool results. Sort that small set directly. For longer edit histories
+      // seek in order to avoid sorting all edits again for each page.
+      // The count chooses the plan only. The cursor still determines when to stop.
+      const index =
+        edits <= 2 * FILE_CHANGE_PAGE
+          ? sql`INDEXED BY project_context_compaction_lookup`
+          : sql`INDEXED BY orchestration_v2_projection_turn_items_thread_ordinal_idx`;
       let kind: ChangeKind = null;
       let before: { readonly ordinal: number; readonly itemId: string } | null = null;
       for (;;) {
+        // A progress read can visit a hundred threads and their subagents.
+        // Give other requests a turn between pages.
+        yield* Effect.yieldNow;
         const page: ReadonlyArray<FileChangeRow> = yield* sql<FileChangeRow>`
           SELECT item.ordinal AS ordinal, item.turn_item_id AS "itemId",
             json_extract(item.payload_json, '$.fileName') AS "fileName",
@@ -762,16 +773,13 @@ export const make = Effect.gen(function* () {
               ))
               FROM json_each(item.payload_json, '$.changes') change
             ) AS paths
-          FROM orchestration_v2_projection_turn_items item
+          FROM orchestration_v2_projection_turn_items item ${index}
           LEFT JOIN orchestration_v2_projection_runs run ON run.run_id = item.run_id
           WHERE item.thread_id = ${threadId}
             AND item.type = 'file_change' AND item.status = 'completed'
             AND (run.status IS NULL OR run.status <> 'rolled_back')
-            AND (
-              item.ordinal < ${before?.ordinal ?? Number.MAX_SAFE_INTEGER}
-              OR (item.ordinal = ${before?.ordinal ?? Number.MAX_SAFE_INTEGER}
-                AND item.turn_item_id < ${before?.itemId ?? ""})
-            )
+            AND (item.ordinal, item.turn_item_id) <
+              (${before?.ordinal ?? Number.MAX_SAFE_INTEGER}, ${before?.itemId ?? ""})
           ORDER BY item.ordinal DESC, item.turn_item_id DESC
           LIMIT ${FILE_CHANGE_PAGE}
         `;
@@ -862,24 +870,27 @@ export const make = Effect.gen(function* () {
         withChildren.add(child.parentThreadId);
         if (!child.undone) sourcesOf.get(child.parentThreadId)?.push(child.childThreadId);
       }
-      // Which of them changed anything at all, from the index alone. Edits of a
+      // Count changes per source, from the index alone. Edits of a
       // rolled-back run were reverted; runless items have no run to undo.
-      const changed = new Set(
-        (yield* sql<{ readonly threadId: string }>`
-          SELECT DISTINCT item.thread_id AS "threadId"
+      const edits = new Map(
+        (yield* sql<{ readonly threadId: string; readonly count: number }>`
+          SELECT item.thread_id AS "threadId", COUNT(*) AS count
           FROM orchestration_v2_projection_turn_items item
+            INDEXED BY project_context_compaction_lookup
           LEFT JOIN orchestration_v2_projection_runs run ON run.run_id = item.run_id
           WHERE item.type = 'file_change' AND item.status = 'completed'
             AND (run.status IS NULL OR run.status <> 'rolled_back')
             AND item.thread_id IN ${sql.in([...sourcesOf.values()].flat())}
-        `).map((row) => row.threadId),
+          GROUP BY item.thread_id
+        `).map((row) => [row.threadId, row.count] as const),
       );
       for (const threadId of unknown) {
         const run = lastRuns.get(threadId)!;
         let kind: ChangeKind = null;
         for (const source of sourcesOf.get(threadId)!) {
-          if (!changed.has(source)) continue;
-          const own = yield* changeKindOf(source, rootsOf.get(threadId) ?? []);
+          const count = edits.get(source);
+          if (count === undefined) continue;
+          const own = yield* changeKindOf(source, rootsOf.get(threadId) ?? [], count);
           if (own !== null) kind = own;
           if (kind === "code") break;
         }

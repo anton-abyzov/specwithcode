@@ -18,6 +18,7 @@ import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
+import * as Tracer from "effect/Tracer";
 import { vi } from "vite-plus/test";
 
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
@@ -479,14 +480,46 @@ it.layer(layerTest)("ThreadIncrementProgressService", (it) => {
         const thread = yield* addThread("reports");
         yield* addRun(thread, { changed: false });
         unbound.add(thread);
+        const sparse = yield* addThread("rare-edit");
+        yield* addRun(sparse);
+        unbound.add(sparse);
         const sql = yield* SqlClient.SqlClient;
         yield* sql`INSERT INTO orchestration_v2_projection_turn_items (turn_item_id, thread_id, run_id, ordinal, type, status, updated_at, payload_json) VALUES ('reports:data', ${thread}, ${`${thread}:run:1`}, 1, 'file_change', 'completed', '2026-10-22T10:00:00Z', ${JSON.stringify({ fileName: "/work/reports/data.json" })})`;
+        // The same ordinal spans page boundaries, so the id must break ties.
         for (let ordinal = 2; ordinal <= 60; ordinal++) {
-          yield* sql`INSERT INTO orchestration_v2_projection_turn_items (turn_item_id, thread_id, run_id, ordinal, type, status, updated_at, payload_json) VALUES (${`reports:doc:${ordinal}`}, ${thread}, ${`${thread}:run:1`}, ${ordinal}, 'file_change', 'completed', '2026-10-22T10:00:00Z', ${JSON.stringify({ fileName: `/work/reports/docs/${ordinal}.md` })})`;
+          yield* sql`INSERT INTO orchestration_v2_projection_turn_items (turn_item_id, thread_id, run_id, ordinal, type, status, updated_at, payload_json) VALUES (${`reports:doc:${ordinal}`}, ${thread}, ${`${thread}:run:1`}, ${Math.ceil(ordinal / 10)}, 'file_change', 'completed', '2026-10-22T10:00:00Z', ${JSON.stringify({ fileName: `/work/reports/docs/${ordinal}.md` })})`;
         }
         const { service } = yield* makeService(root);
-        const snapshot = yield* service.read({ projectId: PROJECT, threadIds: [thread] });
-        assert.deepStrictEqual(snapshot.unplanned, [thread]);
+        // Check both query plans. An ordinal scan walks every
+        // unrelated tool result in a long thread with just one file change.
+        const statements = new Set<string>();
+        const tracer = Tracer.make({
+          span(options) {
+            const span = new Tracer.NativeSpan(options);
+            const end = span.end.bind(span);
+            span.end = (time, exit) => {
+              end(time, exit);
+              const text = span.attributes.get("db.query.text");
+              if (typeof text === "string" && text.includes('item.turn_item_id AS "itemId"'))
+                statements.add(text);
+            };
+            return span;
+          },
+        });
+        const snapshot = yield* service
+          .read({ projectId: PROJECT, threadIds: [thread, sparse] })
+          .pipe(Effect.withTracer(tracer));
+        assert.deepStrictEqual(snapshot.unplanned, [sparse, thread]);
+        const plans: string[] = [];
+        for (const statement of statements) {
+          const plan = yield* sql.unsafe<{ readonly detail: string }>(
+            `EXPLAIN QUERY PLAN ${statement}`,
+            [thread, 1, "reports:doc:60", 25],
+          );
+          plans.push(...plan.map((row) => row.detail));
+        }
+        assert.include(plans.join("\n"), "(thread_id=? AND type=? AND status=?)");
+        assert.include(plans.join("\n"), "(thread_id=? AND (ordinal,turn_item_id)<(?,?))");
       } finally {
         NodeFS.rmSync(root, { recursive: true, force: true });
       }
