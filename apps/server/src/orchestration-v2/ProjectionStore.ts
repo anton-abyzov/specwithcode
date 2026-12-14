@@ -1188,7 +1188,7 @@ type PayloadRow = {
 };
 
 /** Threads read by one shell list statement; see `selectShellThreadRowPages`. */
-const SHELL_THREAD_ROWS_PAGE_SIZE = 200;
+const SHELL_THREAD_ROWS_PAGE_SIZE = 50;
 
 type ShellThreadRow = {
   readonly running_model_json: string | null;
@@ -3392,6 +3392,13 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
           return yield* new ProjectionStoreThreadNotFoundError({ threadId });
         }
 
+        // A caller asking about just one run can otherwise walk the entire
+        // thread to satisfy ORDER BY. Keep the general list and runless
+        // cases separate so the two-column seek can use a plain equality.
+        const itemRuns = filter?.turnItemRunIds;
+        const firstRunId = itemRuns?.[0];
+        const onlyRunId =
+          firstRunId != null && itemRuns?.every((id) => id === firstRunId) ? firstRunId : undefined;
         const boundedTurnItemRows =
           fields !== undefined && !fields.includes("turnItems")
             ? []
@@ -3399,12 +3406,24 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
               ? yield* sql<PayloadRow>`
                 SELECT payload_json
                 FROM orchestration_v2_projection_turn_items
-                ${turnItemsByType(filter) ? sql`INDEXED BY project_context_compaction_lookup` : sql``}
+                ${
+                  onlyRunId !== undefined || filter?.turnItemRunId !== undefined
+                    ? sql`INDEXED BY orchestration_v2_projection_turn_items_thread_run_idx`
+                    : turnItemsByType(filter)
+                      ? sql`INDEXED BY project_context_compaction_lookup`
+                      : sql``
+                }
                 WHERE thread_id = ${threadId}
                   ${filter?.turnItemTypes === undefined ? sql`` : sql`AND type IN (SELECT value FROM json_each(${encodeIdList(filter.turnItemTypes)}))`}
                   ${filter?.turnItemStatuses === undefined ? sql`` : sql`AND status IN (SELECT value FROM json_each(${encodeIdList(filter.turnItemStatuses)}))`}
                   ${filter?.turnItemRunId === undefined ? sql`` : sql`AND run_id = ${filter.turnItemRunId}`}
-                  ${filter?.turnItemRunIds === undefined ? sql`` : sql`AND (run_id IN (SELECT value FROM json_each(${encodeIdList(filter.turnItemRunIds.filter((id): id is RunId => id !== null))})) OR (${filter.turnItemRunIds.includes(null) ? 1 : 0} = 1 AND run_id IS NULL))`}
+                  ${
+                    onlyRunId !== undefined
+                      ? sql`AND run_id = ${onlyRunId}`
+                      : itemRuns === undefined
+                        ? sql``
+                        : sql`AND (run_id IN (SELECT value FROM json_each(${encodeIdList(itemRuns.filter((id): id is RunId => id !== null))})) OR (${itemRuns.includes(null) ? 1 : 0} = 1 AND run_id IS NULL))`
+                  }
                 ORDER BY ordinal ASC, turn_item_id ASC
               `
               : yield* sql<WindowPayloadRow>`
@@ -5659,21 +5678,44 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
         )
         .pipe(Effect.mapError(controlReadError(threadId)));
 
+    // An older root can still be live after a newer one finishes. Use the
+    // partial index to rule out idle children, then check the newest root
+    // of any status before counting or presenting activity.
+    const liveRunlessRoots = sql`
+      SELECT live.thread_id FROM orchestration_v2_projection_nodes live
+        INDEXED BY orchestration_v2_projection_nodes_active_root_idx
+      WHERE live.run_id IS NULL AND live.kind = 'root_turn'
+        AND live.status IN ('pending', 'running', 'waiting')
+    `;
+    const hasLiveRunlessRoot = sql`EXISTS (${liveRunlessRoots} AND live.thread_id = t.thread_id)`;
+
+    // Load probes run even when the machine has no work. Start from the
+    // small partial indexes, then apply the exact queue and activity rules
+    // once per candidate thread, even if it has several live runs or roots.
     const countActiveOrRunnableThreads: ProjectionStoreV2Shape["countActiveOrRunnableThreads"] =
       () =>
         sql<{ readonly count: number }>`
           SELECT COUNT(*) AS count
           FROM orchestration_v2_projection_threads t
           WHERE t.deleted_at IS NULL
+            AND t.thread_id IN (
+              SELECT thread_id FROM orchestration_v2_projection_runs
+                INDEXED BY orchestration_v2_projection_runs_recovery_idx
+              WHERE status IN ('queued', 'preparing', 'starting', 'running', 'waiting')
+              UNION ALL
+              ${liveRunlessRoots}
+            )
             AND (
               EXISTS (
                 SELECT 1
                 FROM orchestration_v2_projection_runs r
+                  INDEXED BY orchestration_v2_projection_runs_active_latest_idx
                 WHERE r.thread_id = t.thread_id
                   AND r.status IN ('preparing', 'starting', 'running')
               )
               OR (
-                json_extract(t.payload_json, '$.creationSource') = 'provider'
+                ${hasLiveRunlessRoot}
+                AND json_extract(t.payload_json, '$.creationSource') = 'provider'
                 AND json_extract(t.payload_json, '$.lineage.relationshipToParent') = 'subagent'
                 AND (
                   SELECT n.status
@@ -6239,6 +6281,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
                 CASE
                   WHEN json_extract(t.payload_json, '$.creationSource') = 'provider'
                     AND json_extract(t.payload_json, '$.lineage.relationshipToParent') = 'subagent'
+                    AND ${hasLiveRunlessRoot}
                   THEN (
                     SELECT CASE
                       WHEN n.status = 'pending' THEN 'starting'
@@ -6272,6 +6315,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
                 CASE
                   WHEN json_extract(t.payload_json, '$.creationSource') = 'provider'
                     AND json_extract(t.payload_json, '$.lineage.relationshipToParent') = 'subagent'
+                    AND ${hasLiveRunlessRoot}
                   THEN (
                     SELECT CASE
                       WHEN n.status IN ('pending', 'running', 'waiting') THEN n.started_at
@@ -6527,11 +6571,9 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
             ORDER BY t.updated_at ASC, t.thread_id ASC
           `;
 
-    // The shell list in pages. One statement for every thread held the event
-    // loop for its whole duration (about 300 ms at 2,300 threads); a page is a
-    // few milliseconds and other work runs between pages. The ids are read in
-    // the list's order and each page is a contiguous slice of it, so the pages
-    // joined are the rows of the single statement. Call inside a transaction.
+    // SQLite runs synchronously. Even 200 rows can tie up the event loop
+    // for nearly a second on a cold start. Yield between smaller pages from
+    // the same transaction, in the same order as a single statement.
     const selectShellThreadRowPages = (location?: "active" | "archive", unsettledOnly = false) =>
       Effect.gen(function* () {
         const ordered = yield* sql<{ readonly thread_id: string }>`
@@ -6767,6 +6809,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
               AND NOT (
                 json_extract(t.payload_json, '$.creationSource') IS 'provider'
                 AND json_extract(t.payload_json, '$.lineage.relationshipToParent') IS 'subagent'
+                AND ${hasLiveRunlessRoot}
                 AND COALESCE((
                   SELECT n.status IN ('pending', 'running', 'waiting')
                   FROM orchestration_v2_projection_nodes n

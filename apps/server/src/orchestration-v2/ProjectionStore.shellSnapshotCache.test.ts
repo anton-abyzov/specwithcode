@@ -151,6 +151,69 @@ const turnItem = (
         input: `echo ${ordinal} ${"x".repeat(2_000)}`,
       };
 
+it.effect("keeps run filters scoped and ordered alongside type, status and imported items", () =>
+  Effect.gen(function* () {
+    const store = yield* ProjectionStore.ProjectionStoreV2;
+    const sql = yield* SqlClient.SqlClient;
+    const now = yield* DateTime.now;
+    const iso = DateTime.formatIso(now);
+    const threadId = yield* createThread("filtered");
+    const other = yield* createThread("unrelated");
+    const run = RunId.make("run:target");
+    const different = RunId.make("run:different");
+    for (const [owner, runId, ordinal] of [
+      [threadId, run, 50],
+      [threadId, different, 20],
+      [threadId, null, 30],
+      [other, run, 40],
+      [threadId, run, 10],
+    ] as const) {
+      const item = turnItem(owner, run, NodeId.make("node:item"), ordinal, now);
+      const body = JSON.stringify({
+        ...item,
+        runId,
+        startedAt: iso,
+        completedAt: iso,
+        updatedAt: iso,
+      });
+      yield* sql`
+        INSERT INTO orchestration_v2_projection_turn_items (
+          turn_item_id, thread_id, run_id, node_id, ordinal, type, status, updated_at, payload_json
+        ) VALUES (
+          ${item.id}, ${owner}, ${runId}, ${item.nodeId}, ${ordinal}, ${item.type}, ${item.status}, ${iso}, ${body}
+        )
+      `;
+    }
+    const ordinals = (filter: ProjectionStore.ProjectionRecordFilter) =>
+      store
+        .getThreadRecords(threadId, ["turnItems"], filter)
+        .pipe(Effect.map(({ turnItems }) => turnItems.map((item) => item.ordinal)));
+    assert.deepStrictEqual(yield* ordinals({ turnItemRunId: run }), [10, 50]);
+    assert.deepStrictEqual(yield* ordinals({ turnItemRunIds: [run, run] }), [10, 50]);
+    assert.deepStrictEqual(yield* ordinals({ turnItemRunId: run, turnItemRunIds: [] }), []);
+    assert.deepStrictEqual(
+      yield* ordinals({ turnItemRunId: run, turnItemRunIds: [different, null, run] }),
+      [10, 50],
+    );
+    assert.deepStrictEqual(yield* ordinals({ turnItemRunIds: [run] }), [10, 50]);
+    assert.deepStrictEqual(
+      yield* ordinals({ turnItemRunIds: [run], turnItemTypes: ["error"] }),
+      [50],
+    );
+    assert.deepStrictEqual(
+      yield* ordinals({ turnItemRunIds: [run], turnItemStatuses: ["completed"] }),
+      [10],
+    );
+    assert.deepStrictEqual(
+      yield* ordinals({ turnItemRunIds: [run], turnItemRunId: different }),
+      [],
+    );
+    assert.deepStrictEqual(yield* ordinals({ turnItemRunIds: [] }), []);
+    assert.deepStrictEqual(yield* ordinals({ turnItemRunIds: [null] }), [30]);
+    assert.deepStrictEqual(yield* ordinals({ turnItemRunIds: [run, null, run] }), [10, 30, 50]);
+  }).pipe(Effect.provide(layerTest)),
+);
+
 it.layer(layerTest)("type-filtered turn item reads", (it) => {
   it.effect("seek the matching items only and keep their order", () =>
     Effect.gen(function* () {

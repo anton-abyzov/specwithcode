@@ -2471,24 +2471,23 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         return [sql, ProjectionStore.threadShellFromProjection(projection)] as const;
       };
       for (const shell of yield* shells()) assert.isNull(shell.activityRunStatus);
-      for (const [status, expected] of [
-        ["pending", "starting"],
-        ["running", "running"],
-        ["waiting", "waiting"],
-        ["completed", null],
-      ] as const) {
-        yield* projectionStore.apply({
-          id: EventId.make(`event:native-subagent-shell:node:${status}`),
+      const updateRoot = (
+        id: NodeId,
+        status: "pending" | "running" | "waiting" | "completed",
+        startedAt: DateTime.Utc,
+      ) =>
+        projectionStore.apply({
+          id: EventId.make(`event:native-subagent-shell:node:${id}:${status}`),
           type: "node.updated",
           threadId,
-          nodeId: rootNodeId,
+          nodeId: id,
           driver,
-          occurredAt: now,
+          occurredAt: startedAt,
           payload: {
-            id: rootNodeId,
+            id,
             threadId,
             runId: null,
-            rootNodeId,
+            rootNodeId: id,
             parentNodeId: null,
             kind: "root_turn",
             status,
@@ -2498,10 +2497,17 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
             nativeItemRef: null,
             runtimeRequestId: null,
             checkpointScopeId: null,
-            startedAt: now,
-            completedAt: status === "completed" ? now : null,
+            startedAt,
+            completedAt: status === "completed" ? startedAt : null,
           },
         });
+      for (const [status, expected] of [
+        ["pending", "starting"],
+        ["running", "running"],
+        ["waiting", "waiting"],
+        ["completed", null],
+      ] as const) {
+        yield* updateRoot(rootNodeId, status, now);
         for (const shell of yield* shells()) {
           assert.equal(shell.activityRunStatus, expected);
           assert.isNull(shell.activeRunId);
@@ -2518,6 +2524,30 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         );
         if (expected === null) assert.isDefined(candidate);
         else assert.isTrue(candidate === undefined || candidate.activityRunStatus != null);
+      }
+      // A stale active turn can outlive a newer, finished turn. An index hit
+      // alone does not mean the newest turn still needs attention.
+      yield* updateRoot(
+        NodeId.make("node:older"),
+        "waiting",
+        DateTime.subtract(now, { seconds: 1 }),
+      );
+      const allCandidates = yield* projectionStore.getSettlementCandidates();
+      assert.isTrue(allCandidates.some((candidate) => candidate.id === threadId));
+      const oneCandidate = yield* projectionStore.getSettlementCandidates(threadId);
+      assert.deepStrictEqual(
+        oneCandidate.map((candidate) => candidate.id),
+        [threadId],
+      );
+      const receipts = yield* projectionStore.getSettlementCandidates(threadId, {
+        receiptsOnly: true,
+      });
+      assert.isEmpty(receipts);
+      const individual = yield* projectionStore.getThreadShell(threadId);
+      assert.isDefined(individual);
+      for (const shell of [...(yield* shells()), individual!]) {
+        assert.isNull(shell.activityRunStatus);
+        assert.isNull(shell.activityRunStartedAt);
       }
     }),
   );
