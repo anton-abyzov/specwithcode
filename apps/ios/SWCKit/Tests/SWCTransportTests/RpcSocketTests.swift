@@ -179,6 +179,12 @@ import Testing
     await socket.close()
   }
 
+  @Test func defaultHeartbeatBoundsSilentPeerDetectionInsideLiveGrace() {
+    let config = RpcSocket.Configuration()
+    let budget = config.busyWindow + config.pingInterval + config.pongWait * config.maxMissedPongs
+    #expect(budget == .seconds(19))
+  }
+
   @Test func missedPongsCloseTheSocket() async throws {
     let connection = ScriptedConnection()
     let socket = await makeSocket(connection, .init(pingInterval: .milliseconds(20), maxMissedPongs: 3))

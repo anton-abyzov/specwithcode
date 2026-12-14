@@ -129,6 +129,11 @@ final class WatchLink: NSObject {
   private func storeContext(_ value: WatchSnapshot) {
     let session = WCSession.default
     guard session.activationState == .activated, session.isPaired, session.isWatchAppInstalled else { return }
+    if lastContext == value {
+      queuedContext?.cancel()
+      queuedContext = nil
+      return
+    }
     if let old = lastContext, let time = contextTime,
        old.needsYou.map(\.target) == value.needsYou.map(\.target),
        old.machinesOnline == value.machinesOnline, old.machinesTotal == value.machinesTotal,
@@ -216,7 +221,7 @@ final class WatchLink: NSObject {
     backgroundTask = .invalid
   }
 
-  private func sendEverything() {
+  private func sendEverything(reachabilityChange: Bool = false) {
     let session = WCSession.default
     guard let bridge, session.activationState == .activated else { return }
     guard session.isPaired, session.isWatchAppInstalled else {
@@ -229,7 +234,13 @@ final class WatchLink: NSObject {
       return
     }
     bridge.start()
-    push(.snapshot(bridge.snapshot()))
+    // The Watch requests the current snapshot on each reachable edge.
+    // Older clients ignore the conversation in that reply, so still
+    // deliver an open chat. On loss, cache the latest lists only once.
+    if !reachabilityChange || !session.isReachable {
+      push(.snapshot(bridge.snapshot()))
+    }
+    guard session.isReachable else { return }
     if let chat = bridge.numberedConversation() { push(.conversation(chat)) }
   }
 }
@@ -277,7 +288,7 @@ extension WatchLink: WCSessionDelegate {
   }
 
   nonisolated func sessionReachabilityDidChange(_ session: WCSession) {
-    Task { @MainActor in self.sendEverything() }
+    Task { @MainActor in self.sendEverything(reachabilityChange: true) }
   }
 
   nonisolated func session(_ session: WCSession, didReceiveMessageData messageData: Data, replyHandler: @escaping (Data) -> Void) {

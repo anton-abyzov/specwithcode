@@ -4,6 +4,17 @@ import Testing
 
 struct WatchPCMTests {
   #if canImport(AVFAudio)
+  @Test func noiseFloorDeterminesWhetherTheGateCanSaveWork() {
+    for (db, expected) in [(-50.0, 75), (-40.0, 3000)] {
+      let amplitude = Int16((32767 * pow(10, db / 20)).rounded())
+      let noise = (0..<480).map { $0.isMultiple(of: 2) ? amplitude : -amplitude }
+      var tap = TapFrames()
+      var deliveries = 0
+      for _ in 0..<3000 where !tap.push(noise).isEmpty { deliveries += 1 }
+      #expect(deliveries == expected)
+    }
+  }
+
   @Test func actualTapSuppressesQuietDeliveriesAndBatchesOnset() {
     var tap = TapFrames()
     let quiet = [Int16](repeating: 0, count: 480)

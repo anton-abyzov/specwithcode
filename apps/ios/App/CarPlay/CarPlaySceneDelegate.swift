@@ -82,6 +82,9 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     } onChange: { [weak self] in
       Task { @MainActor in self?.refresh() }
     }
+    // An idle car parks the sockets deliberately. Do not replace a known
+    // summary with an offline warning just because the phone went idle.
+    if !holds.isActive, !input.turnRunning, plan != nil { return }
     let next = CarPlayTemplatePlanner.plan(input)
     templates?.apply(CarPlayTemplatePlanner.changes(from: plan, to: next))
     plan = next

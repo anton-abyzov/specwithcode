@@ -92,8 +92,12 @@ nonisolated final class CarPlaySceneTests: XCTestCase {
     XCTAssertTrue(delegate.holds.isActive)
     for _ in 0..<100 where delegate.holds.isActive { try await Task.sleep(for: .milliseconds(5)) }
     XCTAssertFalse(delegate.holds.isActive)
-    XCTAssertNotNil(delegate.templates)
+    let talk = try XCTUnwrap(delegate.templates?.rootList?.sections.first?.items.first as? CPListItem)
+    talk.handler?(talk) {}
+    XCTAssertTrue(delegate.holds.isActive, "Talk must wake the engine before opening voice")
+    // Disconnect before the queued turn can touch a real audio session.
     delegate.disconnect()
+    XCTAssertFalse(delegate.holds.isActive)
   }
 
   @MainActor func testTheAdapterPresentsUpdatesAndDismissesTheVoiceTemplate() throws {
