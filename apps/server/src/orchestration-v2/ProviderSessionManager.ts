@@ -1342,6 +1342,9 @@ export const layerWithOptions = (
           // Capture runtime identity before yielding: a replacement session
           // can reuse the same providerSessionId while this fiber is parked.
           const probedRuntime = entry.runtime;
+          if (probedRuntime.reconcileBackgroundWork !== undefined) {
+            yield* probedRuntime.reconcileBackgroundWork.pipe(Effect.catchCause(() => Effect.void));
+          }
           const hasPendingWork =
             probedRuntime.hasPendingBackgroundWork === undefined
               ? false
@@ -2345,13 +2348,22 @@ export const layerWithOptions = (
       const entryBusy = (entry: LiveSessionEntry) =>
         entry.busyTurns.size > 0
           ? Effect.succeed(true)
-          : (entry.runtime.hasPendingBackgroundWork ?? Effect.succeed(false));
+          : (entry.runtime.reconcileBackgroundWork ?? Effect.void).pipe(
+              Effect.catchCause(() => Effect.void),
+              Effect.andThen(entry.runtime.hasPendingBackgroundWork ?? Effect.succeed(false)),
+            );
       const replacementPending = (instanceId: ProviderInstanceId) =>
         Effect.gen(function* () {
           for (const entry of (yield* Ref.get(sessions)).values()) {
-            if (entry.runtime.instanceId !== instanceId || !entry.runtime.replaceWhenIdle) continue;
-            if ((yield* entry.runtime.replaceWhenIdle) !== null && (yield* entryBusy(entry)))
-              return true;
+            if (entry.runtime.instanceId !== instanceId) continue;
+            const needsRestart =
+              entry.runtime.restartRequired !== undefined &&
+              (yield* entry.runtime.restartRequired) !== null;
+            const needsReplace =
+              !needsRestart &&
+              entry.runtime.replaceWhenIdle !== undefined &&
+              (yield* entry.runtime.replaceWhenIdle) !== null;
+            if ((needsRestart || needsReplace) && (yield* entryBusy(entry))) return true;
           }
           return false;
         });
@@ -2463,10 +2475,7 @@ export const layerWithOptions = (
                   ? null
                   : yield* existing.runtime.restartRequired;
               if (existing && restartReason !== null) {
-                const busy =
-                  existing.busyTurns.size > 0 ||
-                  (existing.runtime.hasPendingBackgroundWork !== undefined &&
-                    (yield* existing.runtime.hasPendingBackgroundWork));
+                const busy = yield* entryBusy(existing);
                 if (!busy)
                   yield* releaseEntry({
                     providerSessionId: input.providerSessionId,

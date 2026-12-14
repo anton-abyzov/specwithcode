@@ -5230,6 +5230,124 @@ describe("CodexAdapterV2 post-settle continuation", () => {
       ),
   );
 
+  it.effect(
+    "clears settled background command work when Codex emits thread/closed without item/completed",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const transcript = makeCodexReplayTranscript({
+            scenario: "codex-bg-thread-closed",
+            entries: [
+              ...backgroundExecTranscript.entries.slice(0, -1),
+              {
+                type: "emit_inbound",
+                label: "thread/closed",
+                afterMs: 60_000,
+                frame: {
+                  method: "thread/closed",
+                  params: { threadId: BG_NATIVE_THREAD },
+                },
+              },
+            ],
+          });
+          const harness = yield* makeCodexReplayHarness(transcript);
+          const now = yield* DateTime.now;
+          yield* harness.runtime.startTurn(
+            makeCodexTestTurnInput({
+              threadId: harness.threadId,
+              providerThread: harness.providerThread,
+              now,
+              attemptId: RunAttemptId.make("attempt-codex-bg-thread-closed"),
+              text: BG_PROMPT,
+            }),
+          );
+          yield* awaitUntil(() => harness.terminalEvents().length === 1, "root turn terminal");
+          assert.isTrue(yield* harness.hasPendingBackgroundWork);
+          assert.isTrue(
+            yield* harness.runtime.hasPendingBackgroundWorkForThread!(harness.providerThread),
+          );
+
+          yield* TestClock.adjust("60 seconds");
+          yield* awaitUntil(
+            () => Effect.runSync(harness.hasPendingBackgroundWork) === false,
+            "background work cleared on thread/closed",
+          );
+          assert.isFalse(
+            yield* harness.runtime.hasPendingBackgroundWorkForThread!(harness.providerThread),
+          );
+        }).pipe(Effect.provide(Layer.merge(IdAllocator.layer, NodeServices.layer))),
+      ),
+  );
+
+  for (const outcome of ["empty", "thread_not_found", "still_listed", "transient_error"] as const) {
+    it.effect(
+      `reconcileBackgroundWork handles ${outcome} from thread/backgroundTerminals/list`,
+      () =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            const transcript = makeCodexReplayTranscript({
+              scenario: `codex-bg-reconcile-${outcome}`,
+              entries: [
+                ...backgroundExecTranscript.entries.slice(0, -1),
+                {
+                  type: "expect_outbound",
+                  label: "reconcile-background-list",
+                  frame: {
+                    id: 4,
+                    method: "thread/backgroundTerminals/list",
+                    params: { threadId: BG_NATIVE_THREAD },
+                  },
+                },
+                {
+                  type: "emit_inbound",
+                  label: "reconcile-background-list-reply",
+                  frame:
+                    outcome === "thread_not_found"
+                      ? {
+                          id: 4,
+                          error: { code: -32600, message: `thread not found: ${BG_NATIVE_THREAD}` },
+                        }
+                      : outcome === "transient_error"
+                        ? {
+                            id: 4,
+                            error: { code: -32000, message: "temporary busy error" },
+                          }
+                        : {
+                            id: 4,
+                            result: {
+                              data: outcome === "still_listed" ? [{ processId: "4242" }] : [],
+                              nextCursor: null,
+                            },
+                          },
+                },
+              ],
+            });
+            const harness = yield* makeCodexReplayHarness(transcript);
+            const now = yield* DateTime.now;
+            yield* harness.runtime.startTurn(
+              makeCodexTestTurnInput({
+                threadId: harness.threadId,
+                providerThread: harness.providerThread,
+                now,
+                attemptId: RunAttemptId.make(`attempt-codex-bg-reconcile-${outcome}`),
+                text: BG_PROMPT,
+              }),
+            );
+            yield* awaitUntil(() => harness.terminalEvents().length === 1, "root turn terminal");
+            assert.isTrue(yield* harness.hasPendingBackgroundWork);
+
+            yield* harness.runtime.reconcileBackgroundWork!;
+            const expectPending = outcome === "still_listed" || outcome === "transient_error";
+            assert.equal(yield* harness.hasPendingBackgroundWork, expectPending);
+            assert.equal(
+              yield* harness.runtime.hasPendingBackgroundWorkForThread!(harness.providerThread),
+              expectPending,
+            );
+          }).pipe(Effect.provide(Layer.merge(IdAllocator.layer, NodeServices.layer))),
+        ),
+    );
+  }
+
   // "thread_unloaded": the thread was settled, so Studio unsubscribed and Codex
   // unloaded it (killing its terminals) before Stop arrived.
   const backgroundStopCases = [true, false, "still_running", "thread_unloaded"] as const;

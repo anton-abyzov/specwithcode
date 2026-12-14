@@ -55,7 +55,13 @@ import * as ProjectEnrichmentService from "../project/ProjectEnrichmentService.t
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as McpSessionRegistryTestkit from "../mcp/McpSessionRegistry.testkit.ts";
+import * as Ref from "effect/Ref";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
+import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
+import * as Scheduler from "../scheduling/Scheduler.ts";
+import * as UsageLimitAvailability from "./UsageLimitAvailability.ts";
+import * as MachineLimitHandoff from "./MachineLimitHandoff.ts";
+import * as IdAllocator from "./IdAllocator.ts";
 import type { ProviderInstance } from "../provider/ProviderDriver.ts";
 import * as VcsDriverRegistry from "../vcs/VcsDriverRegistry.ts";
 import * as VcsProcess from "../vcs/VcsProcess.ts";
@@ -6425,3 +6431,283 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
       }),
   );
 });
+
+it.effect(
+  "layerUsageLimitRecoveryWorker shares ProviderSessionManagerV2 so replacementPending holds account-change resumes until idle",
+  () =>
+    Effect.gen(function* () {
+      let registeredSweep: Effect.Effect<void> | undefined;
+      const replaceReason = yield* Ref.make<string | null>("signed in to another subscription");
+      const backgroundWork = yield* Ref.make(true);
+      const failedIso = "2026-10-10T00:10:00.000Z";
+      const changedAt = "2026-10-10T00:30:00.000Z";
+      const nowIso = "2026-10-10T01:00:00.000Z";
+      const resetAt = "2026-10-10T04:00:00.000Z";
+      const sessionAdapter: ProviderAdapterV2Shape = {
+        ...orchestrationAdapter,
+        openSession: (input) =>
+          Effect.succeed({
+            instanceId: modelSelection.instanceId,
+            driver,
+            providerSessionId: input.providerSessionId,
+            providerSession: {
+              id: input.providerSessionId,
+              providerInstanceId: modelSelection.instanceId,
+              driver,
+              status: "running",
+              model: modelSelection.model,
+              cwd: input.runtimePolicy.cwd ?? "/tmp",
+              capabilities: CodexProviderCapabilitiesV2,
+              createdAt: DateTime.makeUnsafe(nowIso),
+              updatedAt: DateTime.makeUnsafe(nowIso),
+              closedAt: null,
+              lastError: null,
+            },
+            events: Stream.never,
+            replaceWhenIdle: Ref.get(replaceReason),
+            hasPendingBackgroundWork: Ref.get(backgroundWork),
+            ensureThread: () => Effect.die("unused"),
+            resumeThread: () => Effect.die("unused"),
+            verifyNativeThread: () => Effect.void,
+            startTurn: () => Effect.void,
+            steerTurn: () => Effect.void,
+            interruptTurn: () => Effect.void,
+            respondToRuntimeRequest: () => Effect.void,
+            readThreadSnapshot: () => Effect.die("unused"),
+            rollbackThread: () => Effect.die("unused"),
+            forkThread: () => Effect.die("unused"),
+          } satisfies ProviderAdapterV2SessionRuntime),
+      };
+      const liveProviderInstance: ProviderInstance = {
+        ...providerInstance,
+        orchestrationAdapter: sessionAdapter,
+      };
+      const baseCodex = providerSnapshot(modelSelection.instanceId, "codex", Date.parse(nowIso));
+      const codexProvider = {
+        ...baseCodex,
+        usageLimits: {
+          ...baseCodex.usageLimits!,
+          checkedAt: nowIso,
+          nativeAllowanceObservedAt: nowIso,
+          ordinaryUsageAllowed: true,
+          accountChangedAt: changedAt,
+          windows: [
+            {
+              id: "five_hour",
+              kind: "session" as const,
+              label: "Session",
+              usedPercent: 1,
+              resetsAt: resetAt,
+            },
+          ],
+        },
+      };
+      const projectId = ProjectId.make("project-limit-worker-session-wiring");
+      const threadId = ThreadId.make("thread-limit-worker-session-wiring");
+      const wiringLayer = Layer.mergeAll(
+        RuntimeLayer.layer,
+        RuntimeLayer.layerUsageLimitRecoveryWorker,
+        RuntimeLayer.layerEventSink,
+        ProjectStore.layer,
+        ProjectionStore.layer,
+        IdAllocator.layer,
+      ).pipe(
+        Layer.provide(
+          Layer.succeed(Scheduler.Scheduler, {
+            register: (_name, runDueWork) =>
+              Effect.context().pipe(
+                Effect.map((context) => {
+                  registeredSweep = runDueWork.pipe(
+                    Effect.provide(context),
+                    Effect.catchCause(() => Effect.void),
+                  );
+                }),
+              ),
+          }),
+        ),
+        Layer.provide(
+          Layer.succeed(UsageLimitAvailability.UsageLimitAvailability, {
+            bind: () => Effect.succeed(null),
+            check: () => Effect.succeed({ codex: true, mayResume: false, observation: null }),
+          }),
+        ),
+        Layer.provide(
+          Layer.succeed(ProviderRegistry.ProviderRegistry, {
+            getProviders: Effect.succeed([codexProvider]),
+            refresh: () => Effect.succeed([codexProvider]),
+            refreshInstance: () => Effect.succeed([codexProvider]),
+            streamChanges: Stream.empty,
+          } as never),
+        ),
+        Layer.provide(
+          Layer.succeed(MachineLimitHandoff.MachineLimitHandoff, {
+            holds: () => Effect.succeed(false),
+            localTurnBlocked: () => Effect.succeed(false),
+          } as never),
+        ),
+        Layer.provide(
+          Layer.mock(ProjectEnrichmentService.ProjectEnrichmentService)({
+            peek: () =>
+              Effect.succeed({
+                repositoryIdentity: null,
+                faviconPath: null,
+                repositoryIdentityResolved: false,
+              }),
+            getAvailable: () =>
+              Effect.succeed({
+                repositoryIdentity: null,
+                faviconPath: null,
+                repositoryIdentityResolved: false,
+              }),
+            invalidate: () => Effect.void,
+          }),
+        ),
+        Layer.provide(
+          Layer.mock(WorkspacePaths.WorkspacePaths)({
+            normalizeWorkspaceRoot: (workspaceRoot) => Effect.succeed(workspaceRoot),
+          }),
+        ),
+        Layer.provide(McpSessionRegistryTestkit.layer),
+        Layer.provide(SqlitePersistence.layerMemory),
+        Layer.provide(layerCheckpointStoreTest),
+        Layer.provide(layerServerConfig),
+        Layer.provide(ServerSettings.layerTest({ autoResumeLimitedThreads: true })),
+        Layer.provide(
+          Layer.succeed(ProviderInstanceRegistry.ProviderInstanceRegistry, {
+            getInstance: (instanceId) =>
+              Effect.succeed(
+                instanceId === liveProviderInstance.instanceId ? liveProviderInstance : undefined,
+              ),
+            listInstances: Effect.succeed([liveProviderInstance]),
+            listUnavailable: Effect.succeed([]),
+            streamChanges: Stream.empty,
+            subscribeChanges: Effect.never,
+          }),
+        ),
+        Layer.provide(layerGitWorkflowTest),
+        Layer.provide(layerProjectServiceTest),
+        Layer.provide(layerPlatformTest),
+      );
+
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          yield* TestClock.setTime(Date.parse(failedIso));
+          yield* seedThreadProject(projectId);
+          const orchestrator = yield* Orchestrator.OrchestratorV2;
+          const events = yield* EventSink.EventSinkV2;
+          const idAllocator = yield* IdAllocator.IdAllocatorV2;
+          const sessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
+          const failedAt = yield* DateTime.now;
+          yield* orchestrator.dispatch({
+            type: "thread.create",
+            commandId: CommandId.make("wiring:thread-create"),
+            threadId,
+            projectId,
+            title: "Account switch wiring test",
+            modelSelection,
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            branch: null,
+            worktreePath: null,
+            createdBy: "user",
+            creationSource: "web",
+          });
+          yield* orchestrator.dispatch({
+            type: "message.dispatch",
+            commandId: CommandId.make("wiring:start"),
+            threadId,
+            messageId: MessageId.make("wiring:msg-1"),
+            text: "Start work.",
+            attachments: [],
+            dispatchMode: { type: "defer_start" },
+            createdBy: "user",
+            creationSource: "web",
+          });
+          const [source] = (yield* orchestrator.getThreadProjection(threadId)).runs as [
+            OrchestrationV2Run,
+          ];
+          yield* events.write({
+            events: [
+              {
+                id: EventId.make("wiring:run-failed"),
+                type: "run.updated",
+                threadId,
+                occurredAt: failedAt,
+                payload: {
+                  ...source,
+                  status: "failed",
+                  completedAt: failedAt,
+                },
+              },
+              {
+                id: EventId.make("wiring:error-item"),
+                type: "turn-item.updated",
+                threadId,
+                occurredAt: failedAt,
+                payload: {
+                  id: TurnItemId.make("wiring:error-item"),
+                  type: "error",
+                  threadId,
+                  runId: source.id,
+                  nodeId: source.rootNodeId,
+                  providerThreadId: null,
+                  providerTurnId: null,
+                  nativeItemRef: null,
+                  parentItemId: null,
+                  ordinal: 2,
+                  status: "failed",
+                  title: "Usage limit reached",
+                  startedAt: failedAt,
+                  completedAt: failedAt,
+                  updatedAt: failedAt,
+                  failure: {
+                    class: "usage_limit",
+                    message: "Weekly usage limit reached.",
+                    code: "usageLimitExceeded",
+                    retryable: null,
+                    resetAt,
+                  },
+                },
+              },
+            ],
+          });
+          const shell = (yield* orchestrator.getShellSnapshot()).threads.find(
+            (thread) => thread.id === threadId,
+          )!;
+          yield* orchestrator.dispatch(
+            limitRecoveryCommand(shell, true, DateTime.toEpochMillis(failedAt))!,
+          );
+
+          yield* TestClock.setTime(Date.parse(nowIso));
+          const providerSessionId = yield* idAllocator.allocate.providerSession({
+            providerInstanceId: modelSelection.instanceId,
+            threadId,
+          });
+          yield* sessions.open({
+            threadId,
+            providerSessionId,
+            modelSelection,
+            runtimePolicy: {
+              cwd: null,
+              runtimeMode: "full-access",
+              interactionMode: "default",
+            },
+          });
+          assert.isTrue(yield* sessions.replacementPending!(modelSelection.instanceId));
+          assert.isDefined(registeredSweep);
+
+          // While replacementPending is true, the production-wired worker holds the resume.
+          yield* registeredSweep!;
+          const held = yield* orchestrator.getThreadProjection(threadId);
+          assert.lengthOf(held.runs, 1);
+
+          // Once background work clears, replacementPending flips false and the next sweep dispatches.
+          yield* Ref.set(backgroundWork, false);
+          assert.isFalse(yield* sessions.replacementPending!(modelSelection.instanceId));
+          yield* registeredSweep!;
+          const resumed = yield* orchestrator.getThreadProjection(threadId);
+          assert.lengthOf(resumed.runs, 2);
+        }).pipe(Effect.provide(wiringLayer)),
+      );
+    }),
+);

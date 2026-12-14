@@ -344,6 +344,7 @@ function makeProviderAdapter(
       readonly initialProviderItemIdentityVersion?: 2;
     }) => Effect.Effect<void>;
     readonly hasPendingBackgroundWork?: Effect.Effect<boolean>;
+    readonly reconcileBackgroundWork?: Effect.Effect<void>;
     readonly restartRequired?: Effect.Effect<string | null>;
     readonly replaceWhenIdle?: Effect.Effect<string | null>;
     readonly hangSessionScopeClose?: boolean;
@@ -448,6 +449,9 @@ function makeProviderAdapter(
           ...(options.hasPendingBackgroundWork === undefined
             ? {}
             : { hasPendingBackgroundWork: options.hasPendingBackgroundWork }),
+          ...(options.reconcileBackgroundWork === undefined
+            ? {}
+            : { reconcileBackgroundWork: options.reconcileBackgroundWork }),
           ...(options.restartRequired === undefined
             ? {}
             : { restartRequired: options.restartRequired }),
@@ -536,6 +540,7 @@ function layerTest(input: {
     readonly paused: Deferred.Deferred<void>;
   };
   readonly hasPendingBackgroundWork?: Effect.Effect<boolean>;
+  readonly reconcileBackgroundWork?: Effect.Effect<void>;
   readonly restartRequired?: Effect.Effect<string | null>;
   readonly replaceWhenIdle?: Effect.Effect<string | null>;
   readonly hangSessionScopeClose?: boolean;
@@ -574,6 +579,9 @@ function layerTest(input: {
       ...(input.hasPendingBackgroundWork === undefined
         ? {}
         : { hasPendingBackgroundWork: input.hasPendingBackgroundWork }),
+      ...(input.reconcileBackgroundWork === undefined
+        ? {}
+        : { reconcileBackgroundWork: input.reconcileBackgroundWork }),
       ...(input.restartRequired === undefined ? {} : { restartRequired: input.restartRequired }),
       ...(input.replaceWhenIdle === undefined ? {} : { replaceWhenIdle: input.replaceWhenIdle }),
       ...(input.hangSessionScopeClose === undefined
@@ -6168,6 +6176,63 @@ it.effect(
             startTurn: Deferred.succeed(startTurnReached, undefined).pipe(
               Effect.andThen(Effect.never),
             ),
+          }),
+        ),
+      );
+    }),
+);
+
+it.effect(
+  "ProviderSessionManagerV2 reports replacementPending for restartRequired and reconciles stale background work before open",
+  () =>
+    Effect.gen(function* () {
+      const state = yield* Ref.make(emptyState);
+      const restartReason = yield* Ref.make<string | null>(null);
+      const backgroundWork = yield* Ref.make(true);
+      const stale = yield* Ref.make(false);
+      let reconciles = 0;
+      yield* Effect.gen(function* () {
+        const eventSink = yield* EventSink.EventSinkV2;
+        const idAllocator = yield* IdAllocator.IdAllocatorV2;
+        const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+        const now = yield* DateTime.now;
+        const threadId = ThreadId.make("restart-required-reconcile");
+        const providerSessionId = yield* idAllocator.allocate.providerSession({
+          providerInstanceId: modelSelection.instanceId,
+          threadId,
+        });
+        yield* eventSink.write({
+          events: [yield* makeThreadCreatedEvent({ idAllocator, threadId, now })],
+        });
+        const open = manager.open({ threadId, providerSessionId, modelSelection, runtimePolicy });
+        yield* open;
+        assert.equal((yield* Ref.get(state)).openCount, 1);
+
+        // Even without replaceWhenIdle, restartRequired + live background work sets replacementPending.
+        yield* Ref.set(restartReason, SIGN_IN_CHANGED);
+        assert.isTrue(yield* manager.replacementPending!(modelSelection.instanceId));
+        assert.isAtLeast(reconciles, 1);
+
+        // Once reconciliation confirms the background command is dead, replacementPending clears
+        // and the very next open recycles the process instead of refusing.
+        yield* Ref.set(stale, true);
+        assert.isFalse(yield* manager.replacementPending!(modelSelection.instanceId));
+        yield* open;
+        assert.equal((yield* Ref.get(state)).closeCount, 1);
+        assert.equal((yield* Ref.get(state)).openCount, 2);
+      }).pipe(
+        Effect.provide(
+          layerTest({
+            state,
+            idleTimeoutMs: 60_000,
+            restartRequired: Ref.get(restartReason),
+            hasPendingBackgroundWork: Ref.get(backgroundWork),
+            reconcileBackgroundWork: Effect.gen(function* () {
+              reconciles += 1;
+              if (yield* Ref.get(stale)) {
+                yield* Ref.set(backgroundWork, false);
+              }
+            }),
           }),
         ),
       );
