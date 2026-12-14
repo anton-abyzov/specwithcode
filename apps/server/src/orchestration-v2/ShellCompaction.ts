@@ -47,6 +47,13 @@ function isCoordinatorParentId(
   return parentThreadId.startsWith(COORDINATOR_THREAD_PREFIX);
 }
 
+type ShellLineage = Pick<OrchestrationV2ThreadShell, "projectId" | "purpose"> & {
+  readonly lineage: Pick<
+    OrchestrationV2ThreadShell["lineage"],
+    "parentThreadId" | "relationshipToParent"
+  >;
+};
+
 /**
  * Pure lineage predicate: true for a thread that belongs inside its parent
  * thread rather than in the project thread list (non-coordinator subagents and
@@ -55,7 +62,7 @@ function isCoordinatorParentId(
  * nested children.
  */
 export function isNestedSubagentShell(
-  shell: OrchestrationV2ThreadShell,
+  shell: ShellLineage,
   projectsById: ReadonlyMap<string, OrchestrationProjectShell>,
 ): boolean {
   const parentId = shell.lineage.parentThreadId;
@@ -326,11 +333,28 @@ export function compactArchivedThreadShells(input: {
   readonly requiredAncestorIds?: ReadonlySet<ThreadId>;
   readonly extraThreads?: ReadonlyMap<ThreadId, OrchestrationV2ThreadShell>;
 }): ReadonlyArray<OrchestrationV2ThreadShell> {
+  const { archived, bridges } = selectArchivedThreads(input);
+  return [...archived, ...bridges].map(compactThreadShellForWire);
+}
+
+// The database can determine membership from lineage and pin state before
+// reading runs, messages or tools. Keep the exact same policy on the wire.
+type ArchiveLink = ShellLineage &
+  Pick<OrchestrationV2ThreadShell, "id" | "deletedAt"> & {
+    readonly pinnedAt?: string | OrchestrationV2ThreadShell["pinnedAt"];
+  };
+
+export function selectArchivedThreads<T extends ArchiveLink>(input: {
+  readonly threads: ReadonlyArray<T>;
+  readonly projects: ReadonlyArray<OrchestrationProjectShell>;
+  readonly requiredAncestorIds?: ReadonlySet<ThreadId>;
+  readonly extraThreads?: ReadonlyMap<ThreadId, T>;
+}) {
   const projectsById = indexProjectsById(input.projects);
   const byId = new Map(input.threads.map((thread) => [thread.id, thread] as const));
   const lookup = (id: ThreadId) => byId.get(id) ?? input.extraThreads?.get(id);
   const retainedIds = new Set<ThreadId>();
-  const retainedExtra: Array<OrchestrationV2ThreadShell> = [];
+  const retainedExtra: Array<T> = [];
 
   const retainAncestors = (startParentId: ThreadId | null) => {
     let currentParentId = startParentId;
@@ -365,15 +389,10 @@ export function compactArchivedThreadShells(input: {
     }
   }
 
-  const result: Array<OrchestrationV2ThreadShell> = [];
-  for (const thread of input.threads) {
-    if (!retainedIds.has(thread.id)) continue;
-    result.push(compactThreadShellForWire(thread));
-  }
-  for (const thread of retainedExtra) {
-    result.push(compactThreadShellForWire(thread));
-  }
-  return result;
+  return {
+    archived: input.threads.filter((thread) => retainedIds.has(thread.id)),
+    bridges: retainedExtra,
+  };
 }
 
 /**

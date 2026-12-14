@@ -511,13 +511,9 @@ export interface OrchestratorV2Shape {
   readonly withProjectPermissionUpdate: <A, E, R>(
     effect: Effect.Effect<A, E, R>,
   ) => Effect.Effect<A, E, R>;
-  readonly getShellSnapshot: (options?: {
-    readonly location?: "active" | "archive";
-    /** Background sweeps only: skips settled threads. */
-    readonly unsettledOnly?: boolean;
-    /** Background sweeps only: accept a shared snapshot this recent. */
-    readonly maxAgeMs?: number;
-  }) => Effect.Effect<OrchestrationV2ThreadShellSnapshot, OrchestratorV2Error>;
+  readonly getShellSnapshot: (
+    options?: Parameters<ProjectionStoreV2["Service"]["getShellSnapshot"]>[0],
+  ) => Effect.Effect<OrchestrationV2ThreadShellSnapshot, OrchestratorV2Error>;
   readonly countActiveOrRunnableThreads?: () => Effect.Effect<number, OrchestratorV2Error>;
   readonly getThreadShell: (
     threadId: ThreadId,

@@ -284,6 +284,40 @@ const withFolders = <A, E>(
 const commandId = CommandId.make("move-easychamp");
 
 it.layer(NodeServices.layer)("ProjectFolderService", (it) => {
+  it.effect("skips move analysis only for an explicit health check of the current folder", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { scenario, stub, parent } = yield* makeScenario;
+        let reads = 0;
+        scenario.beforeShellRead = () => {
+          reads += 1;
+        };
+        scenario.threads.push(shell("busy", { activeRunId: RunId.make("running") }));
+        yield* withFolders(scenario, (folders) =>
+          Effect.gen(function* () {
+            const current = { projectId, workspaceRoot: stub };
+            const health = yield* folders.check({ ...current, healthOnly: true });
+            expect(reads).toBe(0);
+            expect(health).toMatchObject({ unchanged: true, targetExists: true });
+            expect(health.layout).toBeDefined();
+            const full = yield* folders.check(current);
+            expect(full.layout).toEqual(health.layout);
+            expect(full.threadCount).toBe(3);
+            expect(full.activeThreads.map((t) => t.id)).toContain("busy");
+            const changed = yield* folders.check({
+              projectId,
+              workspaceRoot: parent,
+              healthOnly: true,
+            });
+            expect(changed.unchanged).toBe(false);
+            expect(changed.activeThreads).toEqual(full.activeThreads);
+            expect(changed.threadCount).toBe(3);
+          }),
+        );
+      }),
+    ),
+  );
+
   it.effect("re-points easychamp from the managed stub to the repository root", () =>
     Effect.scoped(
       Effect.gen(function* () {

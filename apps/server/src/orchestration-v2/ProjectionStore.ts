@@ -15,6 +15,7 @@ import { threadPullRequestsOf } from "@specweave-studio/shared/threadPullRequest
 import { reportWaitReason } from "@specweave-studio/shared/reportDocument";
 import type {
   ModelSelection,
+  OrchestrationProjectShell,
   OrchestrationV2AppThread,
   OrchestrationV2CheckpointScope,
   OrchestrationV2ExecutionNode,
@@ -89,6 +90,7 @@ import type * as Statement from "effect/sql/Statement";
 
 import { threadHtmlRenderAttachmentIds } from "../attachmentStore.ts";
 import * as ShellSnapshotCache from "./ShellSnapshotCache.ts";
+import { selectArchivedThreads } from "./ShellCompaction.ts";
 import { lostBackgroundWorkField, lostBackgroundWorkLabels } from "./ShellLostBackgroundWork.ts";
 import { cancelledForUpdate } from "./RestartQueueHold.ts";
 import { isDismissedAtTurnEnd, isDismissedTurnEndCard } from "./ClaudeFormResponses.ts";
@@ -470,7 +472,10 @@ export interface ProjectionStoreV2Shape {
    * (see ShellSnapshotCache.ts) instead of each scanning every thread.
    */
   readonly getShellSnapshot: (
-    options?: ShellSnapshotCache.ShellSnapshotCacheOptions,
+    options?: ShellSnapshotCache.ShellSnapshotCacheOptions & {
+      /** Select archive members for a compact client, without sharing a sweep snapshot. */
+      readonly compactArchiveProjects?: ReadonlyArray<OrchestrationProjectShell>;
+    },
   ) => Effect.Effect<OrchestrationV2ThreadShellSnapshot, ProjectionStoreV2Error>;
   /**
    * Projection writes applied so far in this process. A sweep that found
@@ -1197,6 +1202,18 @@ type PayloadRow = {
 
 /** Threads read by one shell list statement; see `selectShellThreadRowPages`. */
 const SHELL_THREAD_ROWS_PAGE_SIZE = 50;
+// Cold archived histories are expensive even after selection. Keep the
+// event loop available for input while the compact snapshot is assembled.
+const COMPACT_ARCHIVE_PAGE_SIZE = 6;
+
+function compactArchiveProjects(
+  options: Parameters<ProjectionStoreV2Shape["getShellSnapshot"]>[0],
+) {
+  return options?.location === "archive" && !options.unsettledOnly && options.maxAgeMs === undefined
+    ? options.compactArchiveProjects
+    : undefined;
+}
+
 /** Bound synchronous transfer and latest-run lookups during recovery. */
 const RECOVERY_THREAD_PAGE_SIZE = 128;
 
@@ -6639,25 +6656,83 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
             ORDER BY t.updated_at ASC, t.thread_id ASC
           `;
 
+    // Keep archived rows in wire order. An active parent can bridge two
+    // archived generations, but only a retained nested child needs a bridge.
+    const archiveLinks = (location: "active" | "archive") =>
+      sql<{
+        readonly id: ThreadId;
+        readonly projectId: OrchestrationV2AppThread["projectId"];
+        readonly parentThreadId: ThreadId | null;
+        readonly relationshipToParent: OrchestrationV2AppThread["lineage"]["relationshipToParent"];
+        readonly purpose: OrchestrationV2AppThread["purpose"] | null;
+        readonly pinnedAt: string | null;
+      }>`
+        SELECT t.thread_id AS id, t.project_id AS "projectId",
+          json_extract(t.payload_json, '$.lineage.parentThreadId') AS "parentThreadId",
+          json_extract(t.payload_json, '$.lineage.relationshipToParent') AS "relationshipToParent",
+          json_extract(t.payload_json, '$.purpose') AS purpose,
+          json_extract(t.payload_json, '$.pinnedAt') AS "pinnedAt"
+        FROM orchestration_v2_projection_threads t
+        WHERE t.deleted_at IS NULL${shellThreadLocationFilter(location, false)}
+        ORDER BY t.updated_at ASC, t.thread_id ASC
+      `.pipe(
+        Effect.map((rows) =>
+          rows.map((row) => ({
+            id: row.id,
+            projectId: row.projectId,
+            purpose: row.purpose ?? undefined,
+            pinnedAt: row.pinnedAt,
+            deletedAt: null,
+            lineage: {
+              parentThreadId: row.parentThreadId,
+              relationshipToParent: row.relationshipToParent,
+            },
+          })),
+        ),
+      );
+
+    const compactArchiveIds = (projects: ReadonlyArray<OrchestrationProjectShell>) =>
+      Effect.gen(function* () {
+        const threads = yield* archiveLinks("archive");
+        const active = threads.some((t) => t.pinnedAt !== null && t.lineage.parentThreadId !== null)
+          ? yield* archiveLinks("active")
+          : [];
+        const { archived } = selectArchivedThreads({
+          threads,
+          projects,
+          extraThreads: new Map(active.map((thread) => [thread.id, thread])),
+        });
+        return archived.map((thread) => thread.id);
+      });
+
     // SQLite runs synchronously. Even 200 rows can tie up the event loop
     // for nearly a second on a cold start. Yield between smaller pages from
     // the same transaction, in the same order as a single statement.
-    const selectShellThreadRowPages = (location?: "active" | "archive", unsettledOnly = false) =>
+    const selectShellThreadRowPages = (
+      location?: "active" | "archive",
+      unsettledOnly = false,
+      compactProjects?: ReadonlyArray<OrchestrationProjectShell>,
+    ) =>
       Effect.gen(function* () {
-        const ordered = yield* sql<{ readonly thread_id: string }>`
+        const ordered =
+          compactProjects !== undefined
+            ? yield* compactArchiveIds(compactProjects)
+            : (yield* sql<{ readonly thread_id: string }>`
             SELECT t.thread_id
             FROM orchestration_v2_projection_threads t
             WHERE t.deleted_at IS NULL${shellThreadLocationFilter(location, unsettledOnly)}
             ORDER BY t.updated_at ASC, t.thread_id ASC
-          `;
+          `).map((row) => row.thread_id);
+        const pageSize =
+          compactProjects === undefined ? SHELL_THREAD_ROWS_PAGE_SIZE : COMPACT_ARCHIVE_PAGE_SIZE;
         const rows: Array<ShellThreadRow> = [];
-        for (let start = 0; start < ordered.length; start += SHELL_THREAD_ROWS_PAGE_SIZE) {
+        for (let start = 0; start < ordered.length; start += pageSize) {
           if (start > 0) yield* Effect.yieldNow;
           const page = yield* selectShellThreadRows(
             undefined,
             undefined,
             false,
-            ordered.slice(start, start + SHELL_THREAD_ROWS_PAGE_SIZE).map((row) => row.thread_id),
+            ordered.slice(start, start + pageSize),
           );
           for (const row of page) rows.push(row);
         }
@@ -7191,13 +7266,17 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
         } satisfies ShellThreadState;
       });
 
-    const readShellSnapshot = (options: ShellSnapshotCache.ShellSnapshotReadOptions) =>
+    const readShellSnapshot = (
+      options: ShellSnapshotCache.ShellSnapshotReadOptions,
+      compactProjects?: ReadonlyArray<OrchestrationProjectShell>,
+    ) =>
       sql
         .withTransaction(
           Effect.gen(function* () {
             const targetThreadRows = yield* selectShellThreadRowPages(
               options?.location,
               options?.unsettledOnly ?? false,
+              compactProjects,
             );
             const targetThreadIds = new Set(
               targetThreadRows.map((row) => ThreadId.make(row.thread_id)),
@@ -7403,7 +7482,14 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
     return {
       // Counted after the write, so a snapshot read during it is not trusted as current.
       apply: (event) => apply(event).pipe(Effect.ensuring(shellSnapshots.invalidate)),
-      getShellSnapshot: shellSnapshots.get,
+      // Exact full reads also seed the sweep cache. Never publish a partial
+      // inventory there, even if a sweep follows immediately.
+      getShellSnapshot: (options) => {
+        const projects = compactArchiveProjects(options);
+        return projects === undefined
+          ? shellSnapshots.get(options)
+          : readShellSnapshot({ location: "archive" }, projects);
+      },
       writeCount: shellSnapshots.writeCount,
       getThreadShell,
       getThreadSummaries,
@@ -7484,20 +7570,34 @@ export const layerMemory: Layer.Layer<ProjectionStoreV2> = Layer.effect(
       getShellSnapshot: (options) =>
         Effect.gen(function* () {
           const existing = (yield* Ref.get(replayState)).projections;
-          const selectedThreadIds = [...existing.entries()]
-            .filter(([, projection]) => {
-              if (
-                options?.unsettledOnly &&
-                (projection.thread.settledAt !== null ||
-                  projection.thread.settledOverride === "settled")
-              ) {
-                return false;
-              }
-              if (options?.location === "active") return projection.thread.archivedAt === null;
-              if (options?.location === "archive") return projection.thread.archivedAt !== null;
-              return true;
-            })
-            .map(([threadId]) => threadId);
+          const projects = compactArchiveProjects(options);
+          const selectedThreadIds =
+            projects !== undefined
+              ? selectArchivedThreads({
+                  threads: [...existing.values()]
+                    .map(({ thread }) => thread)
+                    .filter((thread) => thread.deletedAt === null && thread.archivedAt !== null),
+                  projects,
+                  extraThreads: new Map(
+                    [...existing].map(([id, projection]) => [id, projection.thread]),
+                  ),
+                }).archived.map((thread) => thread.id)
+              : [...existing.entries()]
+                  .filter(([, projection]) => {
+                    if (
+                      options?.unsettledOnly &&
+                      (projection.thread.settledAt !== null ||
+                        projection.thread.settledOverride === "settled")
+                    ) {
+                      return false;
+                    }
+                    if (options?.location === "active")
+                      return projection.thread.archivedAt === null;
+                    if (options?.location === "archive")
+                      return projection.thread.archivedAt !== null;
+                    return true;
+                  })
+                  .map(([threadId]) => threadId);
           const shells = yield* Effect.forEach(
             selectedThreadIds.toSorted((left, right) => String(left).localeCompare(String(right))),
             (threadId) =>
