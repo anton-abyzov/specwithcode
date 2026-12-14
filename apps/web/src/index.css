@@ -803,7 +803,8 @@ code {
   position: fixed;
   inset: 0;
   z-index: 50;
-  background: color-mix(in oklab, black 40%, transparent);
+  background: color-mix(in oklab, black 48%, transparent);
+  backdrop-filter: blur(2px);
   transition: opacity 150ms ease;
 }
 
@@ -813,17 +814,47 @@ code {
 }
 
 .viewer-overlay {
-  inset: 2.75rem 1rem 1rem;
+  inset: 3rem 1.25rem 1.25rem;
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  border: 1px solid var(--border);
+  border: 1px solid color-mix(in oklab, var(--border) 88%, var(--foreground) 12%);
   border-radius: var(--radius-dialog);
   background: var(--background);
-  box-shadow: 0 32px 80px -24px rgb(0 0 0 / 55%);
+  box-shadow:
+    0 28px 72px -18px rgb(0 0 0 / 58%),
+    0 0 0 1px color-mix(in oklab, var(--foreground) 6%, transparent);
   transition:
     opacity 150ms ease,
     transform 150ms ease;
+}
+
+.viewer-overlay-crumb-btn {
+  border-radius: 0.25rem;
+  padding: 0.125rem 0.25rem;
+  color: var(--muted-foreground);
+  transition:
+    color 120ms ease,
+    background-color 120ms ease;
+}
+
+.viewer-overlay-crumb-btn:hover {
+  background: color-mix(in oklab, var(--muted) 75%, transparent);
+  color: var(--foreground);
+}
+
+.viewer-overlay-depth {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  border: 1px solid color-mix(in oklab, var(--border) 85%, transparent);
+  border-radius: 9999px;
+  background: color-mix(in oklab, var(--muted) 65%, transparent);
+  padding: 0.125rem 0.5rem;
+  font-size: 0.6875rem;
+  font-weight: 500;
+  line-height: 1.25;
+  color: var(--muted-foreground);
 }
 
 .viewer-overlay[data-starting-style],

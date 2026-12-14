@@ -103,7 +103,11 @@ interface ViewerOverlayState {
   readonly threadCollapsed: boolean;
   /** A link target shown in the viewer's place; the viewer stays mounted behind it. */
   readonly linked: ViewerLinkTarget | null;
-  /** Where focus was when the link opened, so Back can return it there. */
+  /** Bounded navigation stack of linked targets above the base viewer. */
+  readonly linkedHistory: ReadonlyArray<ViewerLinkTarget>;
+  /** Per-level focus anchors so stepping Back restores focus at each level. */
+  readonly linkedFocusHistory: ReadonlyArray<HTMLElement | null>;
+  /** Where focus was when the first link opened, so returning to base restores it there. */
   readonly linkedFrom: HTMLElement | null;
   readonly open: (entry: ViewerOverlayEntry) => void;
   readonly update: (key: string, details: ViewerOverlayDetails) => void;
@@ -114,8 +118,12 @@ interface ViewerOverlayState {
   readonly ownComposer: (threadKey: string) => () => void;
   readonly setThreadCollapsed: (collapsed: boolean) => void;
   readonly showLinked: (target: ViewerLinkTarget) => void;
-  /** Back to the viewer: the link target goes and focus returns to the link. */
+  /** Step back one level in the linked navigation stack (or back to the base viewer). */
   readonly closeLinked: () => void;
+  /** Jump directly to a depth in the stack (0 = base viewer, 1..N = linked level). */
+  readonly popLinkedTo: (depth: number) => void;
+  /** Clear all linked targets immediately without restoring focus (used when replacing the viewer). */
+  readonly clearLinked: () => void;
 }
 
 /** What holds focus now, when there is a page to ask. */
@@ -129,6 +137,33 @@ export function threadOwnerKey(threadRef: ScopedThreadRef): string {
   return `${threadRef.environmentId}:${threadRef.threadId}`;
 }
 
+export const MAX_VIEWER_LINK_HISTORY = 12;
+
+function isSameViewerLinkTarget(a: ViewerLinkTarget, b: ViewerLinkTarget): boolean {
+  if (a.kind !== b.kind) return false;
+  if (a.kind === "file" && b.kind === "file") {
+    return (
+      a.file.environmentId === b.file.environmentId &&
+      a.file.cwd === b.file.cwd &&
+      a.file.path === b.file.path &&
+      a.file.line === b.file.line
+    );
+  }
+  if (a.kind === "pull-request" && b.kind === "pull-request") {
+    return (
+      a.pullRequest.environmentId === b.pullRequest.environmentId &&
+      a.pullRequest.url === b.pullRequest.url
+    );
+  }
+  return false;
+}
+
+function restoreFocus(element: HTMLElement | null | undefined): void {
+  if (element?.isConnected) {
+    requestAnimationFrame(() => element.focus({ preventScroll: true }));
+  }
+}
+
 export const useViewerOverlayStore = create<ViewerOverlayState>()((set) => ({
   active: null,
   slot: null,
@@ -137,15 +172,32 @@ export const useViewerOverlayStore = create<ViewerOverlayState>()((set) => ({
   composerOwners: [],
   threadCollapsed: false,
   linked: null,
+  linkedHistory: [],
+  linkedFocusHistory: [],
   linkedFrom: null,
-  open: (entry) => set({ active: entry, linked: null, linkedFrom: null }),
+  open: (entry) =>
+    set({
+      active: entry,
+      linked: null,
+      linkedHistory: [],
+      linkedFocusHistory: [],
+      linkedFrom: null,
+    }),
   update: (key, details) =>
     set((state) =>
       state.active?.key === key ? { active: { ...state.active, ...details } } : state,
     ),
   close: (key) =>
     set((state) =>
-      state.active?.key === key ? { active: null, linked: null, linkedFrom: null } : state,
+      state.active?.key === key
+        ? {
+            active: null,
+            linked: null,
+            linkedHistory: [],
+            linkedFocusHistory: [],
+            linkedFrom: null,
+          }
+        : state,
     ),
   setSlot: (slot) => set({ slot }),
   setActionsSlot: (actionsSlot) => set({ actionsSlot }),
@@ -160,20 +212,81 @@ export const useViewerOverlayStore = create<ViewerOverlayState>()((set) => ({
   },
   setThreadCollapsed: (threadCollapsed) => set({ threadCollapsed }),
   showLinked: (linked) =>
-    set((state) =>
-      state.active === null
-        ? state
-        : {
-            linked,
-            // Stepping from one link target to another keeps the original link.
-            linkedFrom: state.linked !== null ? state.linkedFrom : focusedElement(),
-          },
-    ),
+    set((state) => {
+      if (state.active === null) return state;
+      const anchor = focusedElement();
+      const top = state.linkedHistory.at(-1) ?? state.linked;
+      if (top !== null && isSameViewerLinkTarget(top, linked)) {
+        return { linked };
+      }
+      const baseHistory =
+        state.linkedHistory.length > 0
+          ? state.linkedHistory
+          : state.linked !== null
+            ? [state.linked]
+            : [];
+      const baseFocus =
+        state.linkedFocusHistory.length === baseHistory.length
+          ? state.linkedFocusHistory
+          : baseHistory.map((_, idx) => (idx === 0 ? state.linkedFrom : null));
+      const nextHistory = [...baseHistory, linked].slice(-MAX_VIEWER_LINK_HISTORY);
+      const nextFocus = [...baseFocus, anchor].slice(-MAX_VIEWER_LINK_HISTORY);
+      return {
+        linked,
+        linkedHistory: nextHistory,
+        linkedFocusHistory: nextFocus,
+        linkedFrom: state.linked !== null ? state.linkedFrom : anchor,
+      };
+    }),
   closeLinked: () =>
     set((state) => {
-      const from = state.linkedFrom;
-      if (from?.isConnected) requestAnimationFrame(() => from.focus({ preventScroll: true }));
-      return { linked: null, linkedFrom: null };
+      if (state.linkedHistory.length <= 1) {
+        restoreFocus(state.linkedFocusHistory[0] ?? state.linkedFrom);
+        return {
+          linked: null,
+          linkedHistory: [],
+          linkedFocusHistory: [],
+          linkedFrom: null,
+        };
+      }
+      const poppedFocus = state.linkedFocusHistory.at(-1);
+      restoreFocus(poppedFocus);
+      const nextHistory = state.linkedHistory.slice(0, -1);
+      const nextFocus = state.linkedFocusHistory.slice(0, -1);
+      return {
+        linked: nextHistory.at(-1) ?? null,
+        linkedHistory: nextHistory,
+        linkedFocusHistory: nextFocus,
+      };
+    }),
+  popLinkedTo: (depth) =>
+    set((state) => {
+      const clamped = Math.max(0, Math.min(depth, state.linkedHistory.length));
+      if (clamped === state.linkedHistory.length) return state;
+      if (clamped === 0) {
+        restoreFocus(state.linkedFocusHistory[0] ?? state.linkedFrom);
+        return {
+          linked: null,
+          linkedHistory: [],
+          linkedFocusHistory: [],
+          linkedFrom: null,
+        };
+      }
+      restoreFocus(state.linkedFocusHistory[clamped]);
+      const nextHistory = state.linkedHistory.slice(0, clamped);
+      const nextFocus = state.linkedFocusHistory.slice(0, clamped);
+      return {
+        linked: nextHistory.at(-1) ?? null,
+        linkedHistory: nextHistory,
+        linkedFocusHistory: nextFocus,
+      };
+    }),
+  clearLinked: () =>
+    set({
+      linked: null,
+      linkedHistory: [],
+      linkedFocusHistory: [],
+      linkedFrom: null,
     }),
 }));
 
