@@ -374,6 +374,10 @@ export interface ProjectionRuntimeResponseContext {
 }
 
 export interface ProjectionRecordFilter {
+  /** Restricts providerThreads only, within the existing ownership scope. */
+  readonly providerThreadId?: ProviderThreadId;
+  /** Restricts providerTurns only. An attempt can span multiple provider turns. */
+  readonly providerTurnAttemptId?: RunAttemptId;
   readonly messageRoles?: ReadonlyArray<OrchestrationV2ConversationMessage["role"]>;
   readonly turnItemRunId?: RunId;
   readonly messageIds?: ReadonlyArray<MessageId>;
@@ -3366,6 +3370,15 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
         ),
       );
 
+    // A list subquery can make SQLite scan the thread in date or ordinal
+    // order just to return a single message or run. Both IDs are primary keys.
+    const recordIds = (column: Statement.Fragment, ids: readonly string[] | undefined) =>
+      ids === undefined
+        ? sql``
+        : ids.length === 1
+          ? sql`AND ${column} = ${ids[0]!}`
+          : sql`AND ${column} IN (SELECT value FROM json_each(${encodeIdList(ids)}))`;
+
     const readCanonicalProjection = (
       threadId: ThreadId,
       window?: {
@@ -3708,7 +3721,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
             SELECT payload_json
             FROM orchestration_v2_projection_runs
             WHERE thread_id = ${threadId}
-              ${filter?.runIds === undefined ? sql`` : sql`AND run_id IN (SELECT value FROM json_each(${encodeIdList(filter.runIds)}))`}
+              ${recordIds(sql`run_id`, filter?.runIds)}
             ORDER BY ordinal ASC
           `
               : sql<PayloadRow>`
@@ -3799,18 +3812,21 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
               ? sql<PayloadRow>`
             SELECT payload_json
             FROM orchestration_v2_projection_provider_threads
-            WHERE thread_id = ${threadId}
-               OR owner_node_id IN (
-                 SELECT node_id
-                 FROM orchestration_v2_projection_nodes
-                 WHERE thread_id = ${threadId}
-               )
-               OR provider_thread_id IN (
-                 SELECT provider_thread_id
-                 FROM orchestration_v2_projection_subagents
-                 WHERE thread_id = ${threadId}
-                   AND provider_thread_id IS NOT NULL
-               )
+            WHERE (
+              thread_id = ${threadId}
+              OR owner_node_id IN (
+                SELECT node_id
+                FROM orchestration_v2_projection_nodes
+                WHERE thread_id = ${threadId}
+              )
+              OR provider_thread_id IN (
+                SELECT provider_thread_id
+                FROM orchestration_v2_projection_subagents
+                WHERE thread_id = ${threadId}
+                  AND provider_thread_id IS NOT NULL
+              )
+            )
+              ${filter?.providerThreadId === undefined ? sql`` : sql`AND provider_thread_id = ${filter.providerThreadId}`}
             ORDER BY COALESCE(first_run_ordinal, 0), provider_thread_id ASC
           `
               : sql<PayloadRow>`
@@ -3827,6 +3843,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
             SELECT payload_json
             FROM orchestration_v2_projection_provider_turns
             WHERE thread_id = ${threadId}
+              ${filter?.providerTurnAttemptId === undefined ? sql`` : sql`AND run_attempt_id = ${filter.providerTurnAttemptId}`}
             ORDER BY provider_thread_id ASC, ordinal ASC
           `
               : sql<PayloadRow>`
@@ -3867,7 +3884,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
               ? sql<PayloadRow>`
                 SELECT payload_json FROM orchestration_v2_projection_messages
                 WHERE thread_id = ${threadId}
-                  ${filter?.messageIds === undefined ? sql`` : sql`AND message_id IN (SELECT value FROM json_each(${encodeIdList(filter.messageIds)}))`}
+                  ${recordIds(sql`message_id`, filter?.messageIds)}
                   ${filter?.messageRoles === undefined ? sql`` : sql`AND role IN (SELECT value FROM json_each(${encodeIdList(filter.messageRoles)}))`}
                   ${filter?.messageRunIds === undefined ? sql`` : sql`AND run_id IN (SELECT value FROM json_each(${encodeIdList(filter.messageRunIds)}))`}
                 ORDER BY created_at ASC, message_id ASC
@@ -7710,6 +7727,16 @@ export const layerMemory: Layer.Layer<ProjectionStoreV2> = Layer.effect(
             return yield* new ProjectionStoreThreadNotFoundError({ threadId });
           const selected = {
             ...projection,
+            providerThreads:
+              filter?.providerThreadId === undefined
+                ? projection.providerThreads
+                : projection.providerThreads.filter((row) => row.id === filter.providerThreadId),
+            providerTurns:
+              filter?.providerTurnAttemptId === undefined
+                ? projection.providerTurns
+                : projection.providerTurns.filter(
+                    (row) => row.runAttemptId === filter.providerTurnAttemptId,
+                  ),
             messages: projection.messages.filter(
               (row) =>
                 (filter?.messageRunIds === undefined ||

@@ -1,6 +1,7 @@
 import { assert, it } from "@effect/vitest";
 import {
   EventId,
+  MessageId,
   type ModelSelection,
   ProjectId,
   ProviderInstanceId,
@@ -343,6 +344,30 @@ it.effect("single-run reads seek both keys for singular, singleton and repeated 
     const threadId = ThreadId.make("thread:one-run");
     const runId = RunId.make("run:one");
     yield* createThread(threadId);
+    const messageId = MessageId.make("message:one");
+    const lookups = traceSqlStatements();
+    yield* store
+      .getThreadRecords(threadId, ["runs", "messages"], {
+        runIds: [runId],
+        messageIds: [messageId],
+        messageRoles: ["user"],
+      })
+      .pipe(Effect.withTracer(lookups.tracer));
+    for (const [table, key, args] of [
+      ["runs", "run_id", [threadId, runId]],
+      ["messages", "message_id", [threadId, messageId, '["user"]']],
+    ] as const) {
+      const query = lookups.statements.find((text) =>
+        squash(text).startsWith(`SELECT payload_json FROM orchestration_v2_projection_${table} `),
+      );
+      assert.isDefined(query);
+      const plan = yield* sql.unsafe<{ readonly detail: string }>(
+        `EXPLAIN QUERY PLAN ${query!}`,
+        args,
+      );
+      assert.include(plan.map((row) => row.detail).join("\n"), `(${key}=?)`);
+    }
+
     for (const filter of [
       { turnItemRunId: runId },
       { turnItemRunIds: [runId] },
@@ -400,6 +425,27 @@ it.effect("machine load starts at active indexes and checks the newest native ro
         ["pending", "running"].includes(status) ? 1 : 0,
       );
     }
+    // The same thread can qualify through several runs and a native root.
+    yield* sql`INSERT INTO orchestration_v2_projection_runs
+      (run_id, thread_id, ordinal, provider, status, requested_at, payload_json, provider_instance_id)
+      VALUES ('live', ${threadId}, 1, 'codex', 'running', '1', '{}', 'codex'),
+             ('next', ${threadId}, 2, 'codex', 'queued', '2', '{}', 'codex')`;
+    assert.equal(yield* store.countActiveOrRunnableThreads(), 1);
+    yield* sql`UPDATE orchestration_v2_projection_nodes SET status = 'completed'`;
+    yield* sql`UPDATE orchestration_v2_projection_threads SET archived_at = '3' WHERE thread_id = ${threadId}`;
+    // Archiving hides queued work, but a run already in progress still counts.
+    assert.equal(yield* store.countActiveOrRunnableThreads(), 1);
+    yield* sql`UPDATE orchestration_v2_projection_runs SET status = 'completed' WHERE run_id = 'live'`;
+    assert.equal(yield* store.countActiveOrRunnableThreads(), 0);
+    yield* sql`UPDATE orchestration_v2_projection_threads SET archived_at = NULL WHERE thread_id = ${threadId}`;
+    assert.equal(yield* store.countActiveOrRunnableThreads(), 1);
+    yield* sql`UPDATE orchestration_v2_projection_runs SET status = 'waiting' WHERE run_id = 'live'`;
+    assert.equal(yield* store.countActiveOrRunnableThreads(), 0);
+    yield* sql`UPDATE orchestration_v2_projection_runs
+      SET status = 'queued', payload_json = '{"queueHeld":true}' WHERE run_id = 'live'`;
+    assert.equal(yield* store.countActiveOrRunnableThreads(), 0);
+    yield* sql`UPDATE orchestration_v2_projection_runs SET payload_json = '{}' WHERE run_id = 'live'`;
+    assert.equal(yield* store.countActiveOrRunnableThreads(), 1);
     yield* sql`UPDATE orchestration_v2_projection_threads SET deleted_at = '3' WHERE thread_id = ${threadId}`;
     assert.equal(yield* store.countActiveOrRunnableThreads(), 0);
   }).pipe(Effect.provide(layerTest)),
@@ -630,6 +676,18 @@ it.effect(
         scans(oneThreadPlan).filter((line) => !ALLOWED_SCAN.test(line)),
         [],
       );
+
+      // With real table statistics a load probe must still start from candidates.
+      const beforeAnalysis = yield* store.countActiveOrRunnableThreads();
+      yield* sql`ANALYZE`;
+      const loadQueries = yield* capture(store.countActiveOrRunnableThreads());
+      const loadSql = loadQueries.find((query) => query.includes("COUNT(*) AS count"));
+      assert.isDefined(loadSql);
+      const loadPlan = yield* plan(loadSql!);
+      assert.notMatch(loadPlan, /^SCAN t\b/m);
+      assert.include(loadPlan, "orchestration_v2_projection_runs_recovery_idx");
+      assert.include(loadPlan, "orchestration_v2_projection_nodes_active_root_idx");
+      assert.equal(yield* store.countActiveOrRunnableThreads(), beforeAnalysis);
     }).pipe(Effect.provide(layerTest)),
   { timeout: 300_000 },
 );

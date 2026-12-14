@@ -1598,36 +1598,64 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
 
   const offerDelegatedCompletionDelivery = (threadId: ThreadId, parentRunId: RunId) =>
     Effect.gen(function* () {
-      const projection = yield* projectionStore.getThreadRecords(
-        threadId,
-        ["runs", "messages", "providerTurns", "providerThreads"],
-        { messageRoles: ["user"] },
-      );
-      const parentRun = projection.runs.find((candidate) => candidate.id === parentRunId);
+      // All callers hold the thread lock. Read the current reservation, then
+      // only its message. Most replays already have their own delivery run.
+      const { thread, runs } = yield* projectionStore.getThreadRecords(threadId, ["runs"], {
+        runIds: [parentRunId],
+      });
+      const parentRun = runs.find((candidate) => candidate.id === parentRunId);
       const cohort = parentRun?.delegatedCompletion;
       const delivery = cohort?.delivery;
       if (
         parentRun === undefined ||
+        parentRun.providerThreadId === null ||
         cohort?.disposition !== "open" ||
-        delivery === null ||
-        delivery === undefined ||
+        delivery == null ||
         delivery.taskIds.length === 0 ||
-        projection.thread.archivedAt !== null ||
-        projection.thread.deletedAt !== null ||
-        (completionDeliveryMessage(projection, delivery) !== undefined &&
-          !isUndeliveredMailboxSteer(projection, delivery.messageId))
+        thread.archivedAt !== null ||
+        thread.deletedAt !== null
       ) {
         return;
       }
-      const providerThread =
-        parentRun.providerThreadId === null
-          ? undefined
-          : projection.providerThreads.find(
-              (candidate) => candidate.id === parentRun.providerThreadId,
-            );
-      if (providerThread === undefined) {
-        return;
+      const { messages } = yield* projectionStore.getThreadRecords(threadId, ["messages"], {
+        messageRoles: ["user"],
+        messageIds: [delivery.messageId],
+      });
+      const message = messages.find((candidate) => candidate.id === delivery.messageId);
+      if (message !== undefined) {
+        if (message.delegatedCompletion === undefined || message.runId === null) return;
+        const { runs: deliveryRuns } = yield* projectionStore.getThreadRecords(threadId, ["runs"], {
+          runIds: [message.runId],
+        });
+        const run = deliveryRuns.find((candidate) => candidate.id === message.runId);
+        if (run === undefined || run.userMessageId === message.id) return;
+
+        // A steer can be retried after its provider turn ended. Other attempts
+        // on the same thread have no bearing on that decision.
+        const providerTurns =
+          run.activeAttemptId === null
+            ? []
+            : (yield* projectionStore.getThreadRecords(threadId, ["providerTurns"], {
+                providerTurnAttemptId: run.activeAttemptId,
+              })).providerTurns;
+        if (
+          !isUndeliveredMailboxSteer({ messages, runs: deliveryRuns, providerTurns }, message.id)
+        ) {
+          return;
+        }
       }
+
+      const { providerThreads } = yield* projectionStore.getThreadRecords(
+        threadId,
+        ["providerThreads"],
+        {
+          providerThreadId: parentRun.providerThreadId,
+        },
+      );
+      const providerThread = providerThreads.find(
+        (candidate) => candidate.id === parentRun.providerThreadId,
+      );
+      if (providerThread === undefined) return;
       yield* continuationRequests.offer({
         threadId,
         providerThreadId: providerThread.id,
@@ -12652,40 +12680,18 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         return;
       }
 
-      const childResult = yield* projectionStore.getThreadRecords(
-        childThreadId,
-        ["messages", "turnItems"],
-        {
-          messageRoles: ["assistant"],
-          messageRunIds: [childRun.id],
-          turnItemRunId: childRun.id,
-          turnItemTypes: ["assistant_message", "error"],
-        },
-      );
-      const childProjection = {
-        ...childControls,
-        messages: childResult.messages,
-        turnItems: childResult.turnItems,
-      };
       const parentThreadId = childControls.thread.lineage.parentThreadId;
-      const parentProjection = yield* projectionStore.getThreadRecords(
+      // The parent lock covers both reads. On restart an older failed turn
+      // can match the recovery query even though its result already arrived.
+      // Check the task and transfers before reading child output or parent history.
+      const { subagents, contextTransfers } = yield* projectionStore.getThreadRecords(
         parentThreadId,
-        [
-          "runs",
-          "messages",
-          "subagents",
-          "providerThreads",
-          "providerTurns",
-          "nodes",
-          "turnItems",
-          "contextTransfers",
-        ],
-        { turnItemTypes: ["subagent"], messageRoles: ["user"] },
+        ["subagents", "contextTransfers"],
       );
       // getRecoveryThreadIds("subagent-results") leaves out children that the
       // missing-task, final-result and disposed returns below always skip, so
       // startup does not pay this parent read for them. Change both together.
-      const task = parentProjection.subagents.find(
+      const task = subagents.find(
         (candidate) =>
           candidate.id === forkedFrom.nodeId &&
           candidate.origin === "app_owned" &&
@@ -12694,7 +12700,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       if (task === undefined) {
         return;
       }
-      const resultTransfers = parentProjection.contextTransfers.filter(
+      const resultTransfers = contextTransfers.filter(
         (transfer) =>
           transfer.type === "subagent_result" &&
           transfer.sourceThreadId === childThreadId &&
@@ -12709,6 +12715,19 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       // holdStoppedThread). A service update resumes on its own, an agent's
       // interrupt (a handoff, studio_thread_interrupt) expects the child to go
       // on, and the server's own interrupts (watchdog, start timeout) are no Stop.
+      if (
+        (resultTransfers.length > 0 && task.completionDelivery?.state === "disposed") ||
+        resultTransfers.some((transfer) => {
+          const previous = childControls.runs.find((run) => run.id === transfer.sourcePoint.runId);
+          return (
+            previous === undefined ||
+            previous.status === "completed" ||
+            !runRanAfter(childRun, previous)
+          );
+        })
+      ) {
+        return;
+      }
       const stoppedRunIds = new Set(
         resultTransfers.length === 0
           ? []
@@ -12731,22 +12750,29 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 !runRanAfter(run, childRun))),
         );
       });
-      if (
-        recoveryStopped ||
-        resultTransfers.some((transfer) => {
-          const previous = childControls.runs.find((run) => run.id === transfer.sourcePoint.runId);
-          return (
-            previous === undefined ||
-            previous.status === "completed" ||
-            !runRanAfter(childRun, previous)
-          );
-        }) ||
-        (resultTransfers.length > 0 && task.completionDelivery?.state === "disposed")
-      ) {
-        return;
-      }
+      if (recoveryStopped) return;
       const recoveredResult = resultTransfers.length > 0;
 
+      const childResult = yield* projectionStore.getThreadRecords(
+        childThreadId,
+        ["messages", "turnItems"],
+        {
+          messageRoles: ["assistant"],
+          messageRunIds: [childRun.id],
+          turnItemRunId: childRun.id,
+          turnItemTypes: ["assistant_message", "error"],
+        },
+      );
+      const childProjection = {
+        ...childControls,
+        messages: childResult.messages,
+        turnItems: childResult.turnItems,
+      };
+      const parentProjection = yield* projectionStore.getThreadRecords(
+        parentThreadId,
+        ["runs", "messages", "providerThreads", "providerTurns", "nodes", "turnItems"],
+        { turnItemTypes: ["subagent"], messageRoles: ["user"] },
+      );
       const now = yield* DateTime.now;
       const result = subagentResultForRun(childProjection, childRun);
       const parentRun =
@@ -12779,7 +12805,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           : {}),
       };
       const completionPlan = yield* planDelegatedCompletionDelivery({
-        parentProjection,
+        parentProjection: { ...parentProjection, subagents },
         parentRun,
         task,
         updatedTask,

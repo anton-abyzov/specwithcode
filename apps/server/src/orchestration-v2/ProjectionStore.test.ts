@@ -1794,6 +1794,16 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         });
       }
 
+      const requested = (id: ThreadId) =>
+        projectionStore.getThreadRecords(targetThreadId, ["providerThreads"], {
+          providerThreadId: ProviderThreadId.make(`provider-thread:${id}`),
+        });
+      assert.deepEqual((yield* requested(unrelatedThreadId)).providerThreads, []);
+      assert.deepEqual(
+        (yield* requested(targetThreadId)).providerThreads.map((thread) => thread.id),
+        [ProviderThreadId.make(`provider-thread:${targetThreadId}`)],
+      );
+
       const snapshot = yield* projectionStore.getThreadSnapshotWindow(targetThreadId, {
         rowLimit: 10,
       });
@@ -1887,6 +1897,15 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
           },
         });
       }
+
+      const selected = ProviderThreadId.make("provider-thread:provider-history:claude");
+      const records = yield* projectionStore.getThreadRecords(threadId, ["providerThreads"], {
+        providerThreadId: selected,
+      });
+      assert.deepEqual(
+        records.providerThreads.map((thread) => thread.id),
+        [selected],
+      );
 
       const shell = (yield* projectionStore.getShellSnapshot()).threads.find(
         (thread) => thread.id === threadId,
@@ -3910,6 +3929,15 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
           completedAt: now,
         },
       });
+      const turnsFor = (id: RunAttemptId) =>
+        projectionStore.getThreadRecords(threadId, ["providerTurns"], {
+          providerTurnAttemptId: id,
+        });
+      assert.deepEqual(
+        (yield* turnsFor(attemptId)).providerTurns.map((turn) => turn.id),
+        [providerTurnId],
+      );
+      assert.deepEqual((yield* turnsFor(RunAttemptId.make("other-attempt"))).providerTurns, []);
       yield* projectionStore.apply({
         id: EventId.make("event:projection-rollback-prune:user-message"),
         type: "message.updated",
@@ -3956,6 +3984,30 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
           updatedAt: now,
         },
       });
+      // The primary-key seek must still intersect with the role and run filters.
+      const one = { messageIds: [userMessageId] };
+      const selected = yield* projectionStore.getThreadRecords(threadId, ["messages"], one);
+      assert.deepEqual(
+        selected.messages.map((message) => message.id),
+        [userMessageId],
+      );
+      for (const filter of [
+        { ...one, messageRoles: ["assistant"] },
+        { ...one, messageRunIds: [RunId.make("unrelated")] },
+        { messageIds: [] },
+      ] as const) {
+        assert.deepEqual(
+          (yield* projectionStore.getThreadRecords(threadId, ["messages"], filter)).messages,
+          [],
+        );
+      }
+      const both = yield* projectionStore.getThreadRecords(threadId, ["messages"], {
+        messageIds: [assistantMessageId, userMessageId, assistantMessageId],
+      });
+      assert.deepEqual(
+        both.messages,
+        (yield* projectionStore.getThreadRecords(threadId, ["messages"])).messages,
+      );
       yield* projectionStore.apply({
         id: EventId.make("event:projection-rollback-prune:user-item"),
         type: "turn-item.updated",
@@ -4354,6 +4406,11 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         sourceMessages,
         (yield* projectionStore.getThreadProjection(sourceThreadId)).messages,
       );
+      // The fork can display its source history but does not own those runs.
+      const own = yield* projectionStore.getThreadRecords(targetThreadId, ["runs"], {
+        runIds: [sourceRun2Id],
+      });
+      assert.deepEqual(own.runs, []);
       const targetAfterRollback = yield* projectionStore.getThreadProjection(targetThreadId);
       // Both shell reads drop the rolled-back run from the source count, while
       // the fork keeps the prefix it inherited.

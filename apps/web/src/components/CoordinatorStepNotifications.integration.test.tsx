@@ -38,6 +38,7 @@ const projects = Array.from({ length: COORDINATOR_STEP_BATCH_SIZE + 1 }, (_, ind
 }));
 const last = projects.at(-1)!.id;
 let linked = projects;
+let legacyPeer = false;
 const reads: ProjectCoordinatorMessagesInput[] = [];
 
 // Substitute only the connection and presentation. The workspace, atom family,
@@ -57,7 +58,7 @@ vi.mock("../connection/runtime", () => ({
           [WS_METHODS.projectsCoordinatorMessages]: (input: ProjectCoordinatorMessagesInput) =>
             Effect.sync(() => {
               reads.push(input);
-              return { messages: [], otherSteps: [] };
+              return legacyPeer ? { messages: [] } : { messages: [], otherSteps: [] };
             }),
         };
         const session = yield* SubscriptionRef.make(
@@ -148,9 +149,9 @@ it("shares a singleton with the conversation across visibility changes and regro
     expect(mounted).toHaveLength(2);
     expect(mounted).toEqual(expect.arrayContaining(initial));
     // Each lookup serializes its complete request. Followers share the leader's key.
-    expect(lookups.mock.calls.filter(([target]) => target.input.otherStepProjectIds)).toHaveLength(
-      1,
-    );
+    const batchLookups = () =>
+      lookups.mock.calls.filter(([target]) => target.input.otherStepProjectIds);
+    expect(batchLookups()).toHaveLength(1);
     await change("hidden");
     await advance(45_000);
     expect(take()).toEqual([]);
@@ -161,11 +162,33 @@ it("shares a singleton with the conversation across visibility changes and regro
     linked = projects.slice(1);
     await render();
     expect(take()).toEqual([ids.slice(1)]);
+    expect(batchLookups()).toHaveLength(2);
+    // A fresh project array recreates one key, but reuses the existing query.
+    linked = [...linked];
+    await render();
+    expect(batchLookups()).toHaveLength(3);
+    expect(take()).toEqual([]);
     await advance(10_000);
     const next = take();
     expect(next).toHaveLength(2);
     expect(next).toEqual(expect.arrayContaining([ids.slice(1), [last]]));
+
+    // A peer without batch support returns no marker. Every follower must
+    // still issue its own request, including at the background interval.
+    legacyPeer = true;
+    linked = projects.slice(0, 3);
+    await render();
+    const fallback = [ids.slice(0, 3), [ids[1]], [ids[2]]];
+    const firstLegacy = take();
+    expect(firstLegacy).toHaveLength(fallback.length);
+    expect(firstLegacy).toEqual(expect.arrayContaining(fallback));
+    await change("hidden");
+    await advance(60_000);
+    const background = take();
+    expect(background).toHaveLength(fallback.length);
+    expect(background).toEqual(expect.arrayContaining(fallback));
   } finally {
+    legacyPeer = false;
     await act(async () => root.unmount());
     registry.dispose();
     lookups.mockRestore();
