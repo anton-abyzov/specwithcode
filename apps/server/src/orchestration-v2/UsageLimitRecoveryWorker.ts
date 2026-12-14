@@ -1190,12 +1190,15 @@ export const makeSweep = Effect.gen(function* () {
                 at - lastAt < ACCOUNT_RESUME_SPACING_MS
               )
                 return;
-              // A process still busy on the previous subscription would run the
-              // resume there; wait until it is replaced (see replaceWhenIdle).
+            }
+            if (command.type === "message.dispatch") {
+              // A process still busy on the previous subscription or needing a
+              // restart would run the resume there or refuse it; wait until it
+              // can be replaced (see replaceWhenIdle / restartRequired).
               const pending = Option.isSome(sessionManager)
                 ? sessionManager.value.replacementPending
                 : undefined;
-              if (pending && (yield* pending(thread.providerInstanceId))) return;
+              if (pending && (yield* pending(thread.providerInstanceId, thread.id))) return;
             }
             // Persisted recovery remains authoritative; never hold the settings
             // lock across continuation admission or provider work.

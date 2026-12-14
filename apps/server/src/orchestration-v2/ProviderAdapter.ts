@@ -610,6 +610,12 @@ export interface ProviderAdapterV2SessionRuntime {
    */
   readonly hasPendingBackgroundWork?: Effect.Effect<boolean>;
   /**
+   * Verifies settled background work against the live native process and prunes
+   * entries whose process or thread is already gone. Called before deciding
+   * whether background work blocks idle release or a process restart/replacement.
+   */
+  readonly reconcileBackgroundWork?: Effect.Effect<void>;
+  /**
    * Why this native process can serve no more turns (for example Codex after
    * its account changed outside it), or null while it can. The session
    * manager then starts no new turn on it and replaces it once no turn or
