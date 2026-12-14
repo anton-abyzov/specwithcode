@@ -37,6 +37,7 @@ import { scopedThreadKey, scopeThreadRef } from "@specweave-studio/client-runtim
 import {
   AuthOrchestrationOperateScope,
   type EnvironmentId,
+  type ThreadId,
   type ProjectOrigin,
   type SidebarProjectOrder,
   PERSONAL_ASSISTANT_LABEL,
@@ -456,14 +457,21 @@ export default function StudioSidebar() {
     () =>
       new Map(
         [...attentionByProject].flatMap(([key, attention]) => {
-          const target = firstNeedsYouTarget(attention.roots);
-          const thread = target
-            ? threadByKey.get(`${target.environmentId}:${target.threadId}`)
-            : undefined;
-          return thread ? [[key, () => navigateToChat(thread)] as const] : [];
+          const target = firstNeedsYouTarget(attention.roots, attention.remoteAsks);
+          if (!target) return [];
+          const thread = threadByKey.get(`${target.environmentId}:${target.threadId}`);
+          // A worker on another machine may not be loaded here: it opens by its ids.
+          const open = thread
+            ? () => navigateToChat(thread)
+            : () =>
+                void openChatTarget({
+                  environmentId: target.environmentId as EnvironmentId,
+                  threadId: target.threadId as ThreadId,
+                });
+          return [[key, open] as const];
         }),
       ),
-    [attentionByProject, threadByKey, navigateToChat],
+    [attentionByProject, threadByKey, navigateToChat, openChatTarget],
   );
   // The machines' "No project" folders are not projects. Archived projects are listed
   // only under Archived, even while open, and never carry a waiting count: the

@@ -42,4 +42,19 @@ describe("firstNeedsYouTarget", () => {
       ]),
     ).toBeNull();
   });
+
+  it("falls back to a counted remote worker when no loaded thread asks (1863)", () => {
+    const remote = [
+      { environmentId: "env-b", threadId: "filed", filedElsewhere: true },
+      { environmentId: "env-b", threadId: "muted", raised: false },
+      { environmentId: "env-b", threadId: "remote" },
+    ];
+    expect(firstNeedsYouTarget([root("quiet")], remote)).toEqual({
+      environmentId: "env-b",
+      threadId: "remote",
+    });
+    // A loaded worker leads; the coordinator's own ask keeps the badge on the project.
+    expect(firstNeedsYouTarget([root("w", { asks: ["w"] })], remote)?.threadId).toBe("w");
+    expect(firstNeedsYouTarget([root("c", { coordinator: true, asks: ["c"] })], remote)).toBeNull();
+  });
 });

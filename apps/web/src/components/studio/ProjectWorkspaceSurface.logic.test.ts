@@ -27,6 +27,26 @@ describe("workerThreadsNeedingYou", () => {
     expect(threads.map((thread) => thread.id)).toEqual(["worker-a", "worker-b"]);
   });
 
+  it("adds a counted remote worker that is not loaded here, after the loaded ones", () => {
+    const asks = workerThreadsNeedingYou(
+      [root("worker-a")],
+      [
+        { environmentId: "env-2", threadId: "remote", title: "Fix", machineLabel: "m4" },
+        {
+          environmentId: "env-2",
+          threadId: "filed",
+          title: "Other",
+          machineLabel: "m4",
+          filedElsewhere: true,
+        },
+      ],
+    );
+    expect(asks.map((ask) => [ask.id, ask.unloaded ?? false])).toEqual([
+      ["worker-a", false],
+      ["remote", true],
+    ]);
+  });
+
   it("leaves the chip to the coordinator's own ask", () => {
     expect(
       workerThreadsNeedingYou([root("coordinator", { coordinator: true }), root("worker-a")]),

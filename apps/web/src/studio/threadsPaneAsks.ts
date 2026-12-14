@@ -42,7 +42,8 @@ export function workerAsks<Root extends AskRoot>(
 }
 
 interface RemoteAskRow {
-  readonly machineId: string | null;
+  /** The machine filter's values are environment ids, as a thread's execution machine is. */
+  readonly environmentId: string;
   readonly raised?: boolean | undefined;
 }
 
@@ -55,7 +56,8 @@ export function remoteAsksShown<Ask extends RemoteAskRow>(
   machineFilter: string | null,
 ): Ask[] {
   return (asks ?? []).filter(
-    (ask) => ask.raised !== false && (machineFilter === null || ask.machineId === machineFilter),
+    (ask) =>
+      ask.raised !== false && (machineFilter === null || ask.environmentId === machineFilter),
   );
 }
 

@@ -867,6 +867,8 @@ export function ThreadsPane({
                   ),
                 )}
                 asks={asks}
+                scope={filterKey}
+                plain={props.unattended}
                 workingListed={shownGroups.some(
                   (entry) => entry.group === "Working" && entry.threads.length > 0,
                 )}

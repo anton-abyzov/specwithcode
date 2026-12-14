@@ -669,7 +669,6 @@ describe("remote follower aliases", () => {
       state: "following",
       lastStatus: "waiting_on_you",
       title: "Fix the build",
-      machineId: "m4",
       machineLabel: "m4",
     };
     const unloaded = aggregateProjectAttention({
@@ -683,7 +682,6 @@ describe("remote follower aliases", () => {
         environmentId: "host",
         threadId: "remote",
         title: "Fix the build",
-        machineId: "m4",
         machineLabel: "m4",
       },
     ]);
@@ -735,25 +733,61 @@ describe("remote follower aliases", () => {
       }).label,
     ).toBe("1 needs you · partial");
   });
-  it("adopts a loaded remote worker filed under another project as a root (1863)", () => {
+  it("lists, never counts, a waiting remote worker filed under another project (1863)", () => {
     const foreign = thread("remote", {
       projectId: "elsewhere" as never,
       hasPendingUserInput: true,
     });
+    const follower = {
+      environmentId: foreign.environmentId,
+      remoteThreadId: "remote",
+      state: "following",
+      lastStatus: "waiting_on_you",
+      title: "Fix the build",
+      machineLabel: "m4",
+    };
     const result = aggregateProjectAttention({
-      members: [
-        {
-          ...member,
-          remoteWorkers: [
-            { environmentId: foreign.environmentId, remoteThreadId: "remote", state: "following" },
-          ],
-        },
-      ],
+      members: [{ ...member, remoteWorkers: [follower] }],
       roots: [],
       threads: [foreign],
     });
-    expect(result).toMatchObject({ count: 1, complete: true });
-    expect(result.roots.map((root) => root.thread.id)).toEqual(["remote"]);
+    // Its own project's row counts it; here it is known, listed and not counted again.
+    expect(result).toMatchObject({ count: 0, elsewhere: 0, complete: true });
+    expect(result.remoteAsks).toMatchObject([{ threadId: "remote", filedElsewhere: true }]);
+    expect(
+      aggregateProjectAttention({
+        members: [{ ...member, remoteWorkers: [{ ...follower, lastStatus: "running" }] }],
+        roots: [],
+        threads: [foreign],
+      }),
+    ).toMatchObject({ count: 0, complete: true });
+  });
+  it("never counts a stopped row's last status, a stale member's, or one ask twice (1863)", () => {
+    const waiting = {
+      environmentId: "host",
+      remoteThreadId: "remote",
+      state: "following",
+      lastStatus: "waiting_on_you",
+      machineLabel: "m4",
+    };
+    const of = (members: AttentionMember[]) =>
+      aggregateProjectAttention({ members, roots: [], threads: [] });
+    const stopped = of([{ ...member, remoteWorkers: [{ ...waiting, state: "stopped" }] }]);
+    expect(stopped).toMatchObject({ count: 0, complete: false });
+    expect(stopped.remoteAsks).toBeUndefined();
+    const stale = of([{ ...member, freshness: "cached", remoteWorkers: [waiting] }]);
+    expect(stale).toMatchObject({ count: 0, complete: false });
+    expect(stale.unreadMachines).toBeUndefined();
+    const twice = of([
+      { ...member, remoteWorkers: [waiting] },
+      {
+        ...member,
+        projectId: "other" as never,
+        coordinatorThreadId: null,
+        remoteWorkers: [waiting],
+      },
+    ]);
+    expect(twice.count).toBe(1);
   });
   it.each([
     ["wake_pending", true],

@@ -1737,8 +1737,11 @@ export function ProjectWorkspaceSurface({
   // and only adds a way into the first thread that needs the person. A project that
   // alerts for nothing adds none, as its count and pills do.
   const workerAsks = useMemo(
-    () => (attention || unattended ? [] : workerThreadsNeedingYou(projectAttention.roots)),
-    [attention, unattended, projectAttention.roots],
+    () =>
+      attention || unattended
+        ? []
+        : workerThreadsNeedingYou(projectAttention.roots, projectAttention.remoteAsks),
+    [attention, unattended, projectAttention.roots, projectAttention.remoteAsks],
   );
   const firstWorkerAsk = workerAsks[0] ?? null;
   const firstWorkerAskTitle = firstWorkerAsk?.title || say("Untitled thread");
@@ -2418,7 +2421,18 @@ export function ProjectWorkspaceSurface({
                                   ? openCoordinatorPage
                                   : firstWorkerAsk
                                     ? () =>
-                                        openThread(firstWorkerAsk.id, firstWorkerAsk.environmentId)
+                                        firstWorkerAsk.unloaded
+                                          ? void navigate({
+                                              to: "/$environmentId/$threadId",
+                                              params: {
+                                                environmentId: firstWorkerAsk.environmentId,
+                                                threadId: firstWorkerAsk.id,
+                                              },
+                                            })
+                                          : openThread(
+                                              firstWorkerAsk.id,
+                                              firstWorkerAsk.environmentId,
+                                            )
                                     : openCoordinator
                             }
                           >

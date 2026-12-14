@@ -60,9 +60,9 @@ describe("shortAskTitle", () => {
 describe("remoteAsksShown", () => {
   it("keeps the asks this window raises, on the filtered machine", () => {
     const asks = [
-      { id: "a", machineId: "m4" },
-      { id: "b", machineId: "m5" },
-      { id: "c", machineId: "m4", raised: false },
+      { id: "a", environmentId: "m4" },
+      { id: "b", environmentId: "m5" },
+      { id: "c", environmentId: "m4", raised: false },
     ];
     expect(remoteAsksShown(asks, null).map((ask) => ask.id)).toEqual(["a", "b"]);
     expect(remoteAsksShown(asks, "m4").map((ask) => ask.id)).toEqual(["a"]);
@@ -73,7 +73,7 @@ describe("remoteAsksShown", () => {
 describe("paneAsks", () => {
   const roots = [root("a"), root("b", { machine: "m5" }), root("c", { coordinator: true })];
   const coordinators = [{ machineId: "m4" }, { machineId: "m5" }];
-  const remoteAsks = [{ id: "r", machineId: "m5" }];
+  const remoteAsks = [{ id: "r", environmentId: "m5" }];
   it("lists every worker, the filtered coordinators and the remote asks", () => {
     const all = paneAsks({ roots, remoteAsks }, coordinators, (r) => r.machine, null);
     expect(all.workers.map((r) => r.id)).toEqual(["a", "b"]);
