@@ -2216,8 +2216,11 @@ const layerWsRpc = (
         sql
           .withTransaction(
             Effect.gen(function* () {
-              const threads = yield* threadManagement.getShellSnapshot({ location: "archive" });
               const projects = yield* projectStore.listShells();
+              const threads = yield* threadManagement.getShellSnapshot({
+                location: "archive",
+                ...(input?.compact === true ? { compactArchiveProjects: projects } : {}),
+              });
               return {
                 schemaVersion: threads.schemaVersion,
                 snapshotSequence: yield* applicationEvents.latestApplicationSequence,

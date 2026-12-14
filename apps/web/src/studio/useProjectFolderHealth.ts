@@ -36,7 +36,7 @@ export function projectFolderHealth(check: ProjectFolderCheck): ProjectFolderHea
 
 /**
  * A machine that drops and reconnects again and again checks each folder once
- * in this window. Each check runs git and walks the folder on that machine.
+ * in this window. Each check walks the folder on that machine.
  */
 export const RECHECK_AFTER_MS = 2 * 60_000;
 
@@ -52,7 +52,11 @@ export function resetProjectFolderChecksForTests(): void {
 
 export type RunProjectFolderCheck = (request: {
   readonly environmentId: EnvironmentId;
-  readonly input: { readonly projectId: ProjectId; readonly workspaceRoot: string };
+  readonly input: {
+    readonly projectId: ProjectId;
+    readonly workspaceRoot: string;
+    readonly healthOnly: true;
+  };
 }) => Promise<AtomCommandResult<ProjectFolderCheck, unknown>>;
 
 type CheckedProject = Pick<EnvironmentProject, "environmentId" | "id" | "workspaceRoot">;
@@ -75,7 +79,7 @@ export function readProjectFolderCheck(
   if (recent !== undefined && now - recent.at < RECHECK_AFTER_MS) return recent.check;
   const entry = {
     at: now,
-    check: runCheck({ environmentId, input: { projectId, workspaceRoot } }).then(
+    check: runCheck({ environmentId, input: { projectId, workspaceRoot, healthOnly: true } }).then(
       (outcome) => (outcome._tag === "Success" ? outcome.value : null),
       () => null,
     ),

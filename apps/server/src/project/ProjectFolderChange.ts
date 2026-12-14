@@ -97,6 +97,7 @@ export class ProjectFolderService extends Context.Service<
     readonly check: (input: {
       readonly projectId: ProjectId;
       readonly workspaceRoot: string;
+      readonly healthOnly?: boolean;
       readonly approvalRequestId?: RuntimeRequestId;
     }) => Effect.Effect<ProjectFolderCheck, ProjectFolderCheckError>;
     /** Stops the listed threads that still keep the folder from changing. */
@@ -604,7 +605,10 @@ export const make = Effect.gen(function* () {
         refusal = { reason: "folder_protected", detail: CHAT_FOLDER_REFUSAL };
       // Only a folder the project may use is read further.
       const usable = normalized.exists && refusal === undefined;
-      const shells = yield* projectThreads(project.id);
+      // A routine page read needs only the current folder's health and layout.
+      // A stale client naming a different root still gets the full move checks.
+      const healthOnly = unchanged && input.healthOnly === true;
+      const shells = healthOnly ? [] : yield* projectThreads(project.id);
       const owner =
         unchanged || !usable
           ? Option.none<Project>()
@@ -617,8 +621,12 @@ export const make = Effect.gen(function* () {
         conflictingProject === null ? 0 : (yield* projectThreads(conflictingProject.id)).length;
       const [current, target] = yield* Effect.all([
         // The app folder is not a repository, and may not exist yet.
-        noFolder ? Effect.succeed({ key: null, error: null }) : repositoryOf(currentRoot),
-        usable ? repositoryOf(normalized.root) : Effect.succeed({ key: null, error: null }),
+        noFolder || healthOnly
+          ? Effect.succeed({ key: null, error: null })
+          : repositoryOf(currentRoot),
+        usable && !healthOnly
+          ? repositoryOf(normalized.root)
+          : Effect.succeed({ key: null, error: null }),
       ]);
       const currentRepository = current.key;
       const targetRepository = target.key;

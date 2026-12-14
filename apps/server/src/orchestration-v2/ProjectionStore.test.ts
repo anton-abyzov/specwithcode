@@ -3736,6 +3736,22 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
       assert.equal(targetShell.itemCount, 0);
       assert.equal(targetShell.visibleItemCount, 4);
       assert.equal(targetProjection.visibleTurnItems.length, 4);
+      yield* projectionStore.apply({
+        id: EventId.make("event:projection-imported-fork-shell:archive"),
+        type: "thread.archived",
+        threadId: targetThreadId,
+        providerInstanceId,
+        occurredAt: now,
+        payload: { ...targetProjection.thread, archivedAt: now },
+      });
+      const archive = yield* projectionStore.getShellSnapshot({
+        location: "archive",
+        compactArchiveProjects: [],
+      });
+      assert.deepEqual(
+        archive.archivedThreads.map((t) => [t.id, t.visibleItemCount]),
+        [[targetThreadId, 4]],
+      );
     }),
   );
 

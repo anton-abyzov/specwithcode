@@ -113,7 +113,7 @@ describe("useProjectFolderHealth", () => {
     expect(state.check).toHaveBeenCalledTimes(1);
     expect(state.check).toHaveBeenCalledWith({
       environmentId: "host",
-      input: { projectId: "project", workspaceRoot: "/w/atlas" },
+      input: { projectId: "project", workspaceRoot: "/w/atlas", healthOnly: true },
     });
     expect(health()).toBe("missing");
   });

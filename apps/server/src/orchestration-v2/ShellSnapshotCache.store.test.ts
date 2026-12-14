@@ -1,5 +1,6 @@
 import { assert, it } from "@effect/vitest";
 import {
+  DEFAULT_PROJECT_WORKSPACE_SETTINGS,
   EventId,
   type OrchestrationV2AppThread,
   ProjectId,
@@ -11,6 +12,8 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import { projectFixture } from "../project/ProjectWorkspace.testkit.ts";
+import { compactArchivedThreadShellsWithAncestors } from "./ShellCompaction.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import { SWEEP_SHELL_SNAPSHOT_MAX_AGE_MS } from "./ShellSnapshotCache.ts";
 
@@ -57,6 +60,68 @@ const createThread = Effect.fn(function* (
   });
   return threadId;
 });
+
+it.effect.each(["SQLite", "memory"] as const)(
+  "%s compact archive keeps pinned chains across active parents without narrowing full sweeps",
+  (backend) =>
+    Effect.gen(function* () {
+      const store = yield* ProjectionStore.ProjectionStoreV2;
+      const root = yield* createThread("host");
+      const custom = ThreadId.make("custom-coordinator");
+      const projects = [
+        projectFixture(ProjectId.make("project:sweep-filter"), {
+          workspaceSettings: {
+            ...DEFAULT_PROJECT_WORKSPACE_SETTINGS,
+            coordinatorThreadId: custom,
+          },
+        }),
+      ];
+      const child = (
+        name: string,
+        parentThreadId: ThreadId,
+        overrides: Partial<OrchestrationV2AppThread> = {},
+      ) =>
+        createThread(name, {
+          archivedAt: old,
+          lineage: { parentThreadId, relationshipToParent: "subagent", rootThreadId: root },
+          ...overrides,
+        });
+      const grandparent = yield* child("grandparent", root);
+      const bridge = yield* child("bridge", grandparent, { archivedAt: null });
+      const pinned = yield* child("pinned", bridge, { pinnedAt: old });
+      const worker = yield* child("worker", custom);
+      const deleted = yield* child("deleted", root, { deletedAt: old });
+      const orphan = yield* child("orphan", deleted, { pinnedAt: old });
+      yield* child("hidden", root);
+      yield* child("advisor", custom, { purpose: "advisor" });
+
+      const read = { location: "archive" } as const;
+      const compact = yield* store.getShellSnapshot({
+        ...read,
+        compactArchiveProjects: projects,
+      });
+      const sweep = yield* store.getShellSnapshot({
+        ...read,
+        maxAgeMs: SWEEP_SHELL_SNAPSHOT_MAX_AGE_MS,
+      });
+      const full = yield* store.getShellSnapshot(read);
+      assert.deepEqual(sweep, full);
+      assert.equal(full.archivedThreads.length, 6);
+      assert.deepEqual(
+        compact.archivedThreads.map((t) => t.id),
+        [grandparent, orphan, pinned, worker],
+      );
+      const wire = (threads: typeof full.archivedThreads) =>
+        compactArchivedThreadShellsWithAncestors({
+          threads,
+          projects,
+          loadThreadShell: store.getThreadShell,
+        });
+      const retained = yield* wire(compact.archivedThreads);
+      assert.deepEqual(retained, yield* wire(full.archivedThreads));
+      assert.equal(retained.at(-1)?.id, bridge);
+    }).pipe(Effect.provide(backend === "SQLite" ? layerSql : ProjectionStore.layerMemory)),
+);
 
 it.effect("a sweep's unsettled view matches the database's unsettled read", () =>
   Effect.gen(function* () {

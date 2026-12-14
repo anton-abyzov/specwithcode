@@ -466,6 +466,28 @@ it.effect("yields the shell list in small ordered pages, including the last part
       ids,
     );
     assert.lengthOf(statements.filter(isShellRowsStatement), 2);
+
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`UPDATE orchestration_v2_projection_threads SET archived_at = updated_at,
+      payload_json = json_set(payload_json, '$.archivedAt', json_extract(payload_json, '$.updatedAt'),
+        '$.lineage.parentThreadId', 'host', '$.lineage.relationshipToParent', 'subagent')`;
+    const archive = { location: "archive", compactArchiveProjects: [] } as const;
+    const hidden = yield* store.getShellSnapshot(archive).pipe(Effect.withTracer(tracer));
+    assert.isEmpty(hidden.archivedThreads);
+    // No per-thread summaries for the hidden page, even though a full scan
+    // followed by wire compaction would give the same empty response.
+    assert.lengthOf(statements.filter(isShellRowsStatement), 2);
+    yield* sql`UPDATE orchestration_v2_projection_threads SET payload_json =
+      json_set(payload_json, '$.pinnedAt', json_extract(payload_json, '$.updatedAt'))
+      WHERE thread_id = ${ids[0]!}`;
+    const pinned = yield* store.getShellSnapshot(archive).pipe(Effect.withTracer(tracer));
+    assert.deepEqual(
+      pinned.archivedThreads.map((t) => t.id),
+      [ids[0]],
+    );
+    assert.lengthOf(statements.filter(isShellRowsStatement), 3);
+    const full = yield* store.getShellSnapshot({ location: "archive" });
+    assert.lengthOf(full.archivedThreads, ids.length);
   }).pipe(Effect.provide(layerTest)),
 );
 
