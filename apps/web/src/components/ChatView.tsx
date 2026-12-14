@@ -664,7 +664,11 @@ import {
 import { JumpToLatestButton, JumpToLatestSlot } from "./chat/JumpToLatestButton";
 import { ProviderSubagentBar } from "./chat/ProviderSubagentBar";
 import { getTriggerDisplayModelName } from "./chat/providerIconUtils";
-import { resolveTimelineIsAtEnd, worktreeSetupAgentStarted } from "./chat/MessagesTimeline.logic";
+import {
+  resolveTimelineEndTransition,
+  resolveTimelineIsAtEnd,
+  worktreeSetupAgentStarted,
+} from "./chat/MessagesTimeline.logic";
 import {
   overlayComposerIsResting,
   resolveComposerTimelineInset,
@@ -2488,6 +2492,7 @@ function useChatViewState(props: ChatViewProps) {
   const composerMountedRef = useRef(true);
   const [scrollToEndClearance, setScrollToEndClearance] = useState(0);
   const isAtEndRef = useRef(true);
+  const clampedAtEndRef = useRef(false);
   const isTimelineAtLogicalEnd = useCallback(
     () => resolveTimelineIsAtEnd(legendListRef.current?.getState()) ?? isAtEndRef.current,
     [],
@@ -5552,6 +5557,7 @@ function useChatViewState(props: ChatViewProps) {
     interactionModeEnabled,
     interruptThreadTurn,
     isAtEndRef,
+    clampedAtEndRef,
     isCompacting,
     isConnecting,
     isDraftHeroState,
@@ -5899,6 +5905,7 @@ function useChatViewActions(
     interactionModeEnabled,
     interruptThreadTurn,
     isAtEndRef,
+    clampedAtEndRef,
     isGitRepo,
     folderlessProject,
     isLocalDraftThread,
@@ -8118,6 +8125,7 @@ function useChatViewActions(
     }
 
     isAtEndRef.current = true;
+    clampedAtEndRef.current = false;
     timelineScrollModeRef.current = "anchoring-new-turn";
     liveFollowUserScrollGenerationRef.current = anchorUserScrollGenerationRef.current;
     pendingTimelineAnchorRef.current = messageId;
@@ -8174,6 +8182,7 @@ function useChatViewActions(
     (animated = false) => {
       cancelPositionRestoreRef.current?.();
       isAtEndRef.current = true;
+      clampedAtEndRef.current = false;
       timelineScrollModeRef.current = "following-end";
       liveFollowUserScrollGenerationRef.current = anchorUserScrollGenerationRef.current;
       setTimelineLiveFollowEnabled(true);
@@ -8511,21 +8520,27 @@ function useChatViewActions(
 
   const onIsAtEndChange = useCallback(
     (isAtEnd: boolean, reachedByScrolling: boolean) => {
-      if (
-        !isAtEnd &&
-        liveFollowUserScrollGenerationRef.current === anchorUserScrollGenerationRef.current
-      ) {
+      const transition = resolveTimelineEndTransition({
+        isAtEnd,
+        reachedByScrolling,
+        liveFollowMatchesAnchor:
+          liveFollowUserScrollGenerationRef.current === anchorUserScrollGenerationRef.current,
+        currentIsAtEnd: isAtEndRef.current,
+        clampedAtEnd: clampedAtEndRef.current,
+      });
+      if (transition.action === "noop") return;
+      clampedAtEndRef.current = transition.nextClampedAtEnd;
+      if (transition.action === "hide-scroll-to-bottom") {
         showScrollDebouncer.current.cancel();
         setShowScrollToBottom(false);
         return;
       }
-      if (isAtEndRef.current === isAtEnd) return;
-      // A paused reader resumes only by moving down to the end. A taller window
-      // or folded rows clamp the list there too; following then would pin it to
-      // the end when the window shrinks back.
-      if (isAtEnd && !reachedByScrolling) return;
+      if (transition.action === "show-scroll-to-bottom") {
+        showScrollDebouncer.current.maybeExecute();
+        return;
+      }
       isAtEndRef.current = isAtEnd;
-      if (isAtEnd) {
+      if (transition.action === "resume-follow") {
         if (timelineScrollIntentRef.current === "toward-end") {
           composerRef.current?.restoreAfterTimelineReachedEnd();
         }
@@ -8578,6 +8593,7 @@ function useChatViewActions(
     setPullRequestDialogState(null);
     const followEnd = readTimelinePosition(routeThreadKey)?.atEnd !== false;
     isAtEndRef.current = followEnd;
+    clampedAtEndRef.current = false;
     timelineScrollIntentRef.current = null;
     timelineScrollModeRef.current = followEnd ? "following-end" : "free-scrolling";
     liveFollowUserScrollGenerationRef.current = followEnd

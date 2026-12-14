@@ -225,6 +225,38 @@ describe("coordinator conversation rendering", () => {
       await view.scrollTo(view.top());
       expect(latestButton()).toBeNull();
     });
+
+    it("does not cascade Load earlier when content fits in the viewport or the reader is at the bottom", async () => {
+      const observed: Array<(entries: Array<{ isIntersecting: boolean }>) => void> = [];
+      class MockIntersectionObserver {
+        constructor(cb: (entries: Array<{ isIntersecting: boolean }>) => void) {
+          observed.push(cb);
+        }
+        observe() {}
+        disconnect() {}
+      }
+      vi.stubGlobal("IntersectionObserver", MockIntersectionObserver);
+      try {
+        state.messages = conversation(100);
+        const view = await scrolled();
+        expect(shownMessages()).toBe(COORDINATOR_MESSAGE_WINDOW);
+        expect(observed.length).toBeGreaterThan(0);
+
+        // Reader is at the bottom: intersection near top must not cascade.
+        await act(async () => observed.at(-1)!([{ isIntersecting: true }]));
+        expect(shownMessages()).toBe(COORDINATOR_MESSAGE_WINDOW);
+
+        // Once the reader scrolls up away from the bottom, the pending sentinel intersection
+        // mounts one earlier page automatically without cascading further.
+        await view.scrollTo(0);
+        expect(shownMessages()).toBe(COORDINATOR_MESSAGE_WINDOW + 40);
+        // A subsequent intersection on the new sentinel mounts the next page.
+        await act(async () => observed.at(-1)!([{ isIntersecting: true }]));
+        expect(shownMessages()).toBe(100);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
   });
 });
 

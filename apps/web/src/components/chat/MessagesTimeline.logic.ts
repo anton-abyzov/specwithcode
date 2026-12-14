@@ -544,6 +544,45 @@ export function timelineMovedDown(
   return previousScroll !== undefined && scroll !== undefined && scroll > previousScroll + 0.5;
 }
 
+export type TimelineEndTransition =
+  | { readonly action: "noop" }
+  | { readonly action: "hide-scroll-to-bottom"; readonly nextClampedAtEnd: boolean }
+  | { readonly action: "show-scroll-to-bottom"; readonly nextClampedAtEnd: false }
+  | { readonly action: "resume-follow"; readonly nextClampedAtEnd: false }
+  | { readonly action: "leave-end"; readonly nextClampedAtEnd: false };
+
+/**
+ * Resolves how a timeline end-state update affects follow mode and the
+ * "Jump to latest" button. Preserves pause-on-clamp when shrinking rows (e.g.
+ * collapsing a report or swapping into <ReportArtifact>) or a taller window
+ * clamp the viewport to the bottom, while hiding "Jump to latest" until content
+ * extends past the viewport again.
+ */
+export function resolveTimelineEndTransition(input: {
+  readonly isAtEnd: boolean;
+  readonly reachedByScrolling: boolean;
+  readonly liveFollowMatchesAnchor: boolean;
+  readonly currentIsAtEnd: boolean;
+  readonly clampedAtEnd: boolean;
+}): TimelineEndTransition {
+  if (!input.isAtEnd && input.liveFollowMatchesAnchor) {
+    return { action: "hide-scroll-to-bottom", nextClampedAtEnd: false };
+  }
+  if (input.currentIsAtEnd === input.isAtEnd) {
+    if (!input.isAtEnd && input.clampedAtEnd) {
+      return { action: "show-scroll-to-bottom", nextClampedAtEnd: false };
+    }
+    return { action: "noop" };
+  }
+  if (input.isAtEnd && !input.reachedByScrolling) {
+    return { action: "hide-scroll-to-bottom", nextClampedAtEnd: true };
+  }
+  if (input.isAtEnd) {
+    return { action: "resume-follow", nextClampedAtEnd: false };
+  }
+  return { action: "leave-end", nextClampedAtEnd: false };
+}
+
 export function shouldPreserveAssistantLineBreaks(text: string): boolean {
   return /^★ Insight(?:\s|─)/mu.test(text);
 }

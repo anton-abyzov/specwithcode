@@ -29,6 +29,10 @@ const PART_LABELS: Readonly<Record<string, string>> = {
   release: "release builds",
   "app-versions": "old app versions",
   logs: "logs",
+  transfers: "file transfers",
+  attachments: "attachments",
+  "browser-artifacts": "browser recordings",
+  providers: "provider data",
   other: "other",
 };
 

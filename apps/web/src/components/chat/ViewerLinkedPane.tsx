@@ -1,7 +1,13 @@
 import { renderRich } from "../../i18n/rich";
 import { useTx } from "../../i18n";
-import { ExternalLinkIcon, FolderOpenIcon, PanelRightOpenIcon, SquarePenIcon } from "lucide-react";
-import { type ReactNode, useCallback, useEffect, useRef } from "react";
+import {
+  ExternalLinkIcon,
+  FolderOpenIcon,
+  PanelRightOpenIcon,
+  RefreshCwIcon,
+  SquarePenIcon,
+} from "lucide-react";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 import ChatMarkdown from "~/components/ChatMarkdown";
@@ -187,6 +193,26 @@ function LinkedFile(props: {
     hostFilePreview(absolutePath) !== "text" ||
     filePreviewDelimiter({ name }) !== null;
   const binaryRead = file.readError?.failure === "binary_file";
+  const waitingForText =
+    !unresolved &&
+    missingPath === null &&
+    !file.isNotFile &&
+    file.error === null &&
+    contents === null &&
+    !canPreviewWithoutText;
+  const [slowLoad, setSlowLoad] = useState(false);
+  const [retryAttempt, setRetryAttempt] = useState(0);
+  useEffect(() => {
+    setSlowLoad(false);
+    if (!waitingForText || !file.isPending) return;
+    const timer = window.setTimeout(() => setSlowLoad(true), 10_000);
+    return () => window.clearTimeout(timer);
+  }, [waitingForText, file.isPending, target.environmentId, readCwd, target.path, retryAttempt]);
+  const handleRetry = useCallback(() => {
+    setSlowLoad(false);
+    setRetryAttempt((attempt) => attempt + 1);
+    file.refresh();
+  }, [file.refresh]);
   const headerActions =
     unresolved || missing ? null : (
       <>
@@ -270,10 +296,37 @@ function LinkedFile(props: {
         ) : file.error !== null && contents === null && !(binaryRead && canPreviewWithoutText) ? (
           <div className="flex flex-col items-start gap-2 p-4 text-sm" role="alert">
             <p className="text-destructive-foreground">{file.error}</p>
-            <div className="flex gap-1">{actions("outline")}</div>
+            <div className="flex gap-1">
+              <Button type="button" size="xs" variant="outline" onClick={handleRetry}>
+                <RefreshCwIcon aria-hidden />
+                {tx("Retry")}
+              </Button>
+              {actions("outline")}
+            </div>
           </div>
         ) : contents === null && !canPreviewWithoutText ? (
-          <p className="p-4 text-muted-foreground text-sm">{tx("Loading…")}</p>
+          slowLoad || !file.isPending ? (
+            <div
+              className="flex flex-col items-start gap-2 p-4 text-sm"
+              role="status"
+              data-report-file-stalled="true"
+            >
+              <p className="text-muted-foreground">
+                {file.isPending
+                  ? tx("This document is taking longer than expected to load.")
+                  : tx("This document did not load.")}
+              </p>
+              <div className="flex gap-1">
+                <Button type="button" size="xs" variant="outline" onClick={handleRetry}>
+                  <RefreshCwIcon aria-hidden />
+                  {tx("Retry")}
+                </Button>
+                {actions("outline")}
+              </div>
+            </div>
+          ) : (
+            <p className="p-4 text-muted-foreground text-sm">{tx("Loading…")}</p>
+          )
         ) : (
           <LinkedFileBody
             name={name}

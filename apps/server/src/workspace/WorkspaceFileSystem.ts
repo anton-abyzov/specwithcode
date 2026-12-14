@@ -604,11 +604,17 @@ export const make = Effect.gen(function* () {
           // a hard link to a secret, a folder for a symlink): the open file must not
           // be a protected file, and must be the one the check saw. An ordinary
           // replacement, such as an editor's atomic save, is checked again.
-          if (yield* Effect.promise(() => sensitivePaths.isProtectedFileIdentity(stat))) {
+          const checked = target.checkedStat;
+          const sameCheckedInode =
+            checked !== null && checked.dev === stat.dev && checked.ino === stat.ino;
+          if (
+            yield* Effect.promise(() =>
+              sensitivePaths.isProtectedFileIdentity(stat, { verifiedSafePath: sameCheckedInode }),
+            )
+          ) {
             return yield* sensitivePathError(input, target.requestedPath, "open");
           }
-          const checked = target.checkedStat;
-          if (checked === null || checked.dev !== stat.dev || checked.ino !== stat.ino) {
+          if (!sameCheckedInode) {
             return FILE_CHANGED;
           }
           if (!stat.isFile()) {

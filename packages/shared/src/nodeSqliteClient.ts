@@ -193,16 +193,43 @@ const DeferBegin = Context.Reference<boolean>(
   "@specweave-studio/shared/nodeSqliteClient/DeferBegin",
   { defaultValue: () => false },
 );
+const UseReadConnection = Context.Reference<boolean>(
+  "@specweave-studio/shared/nodeSqliteClient/UseReadConnection",
+  { defaultValue: () => false },
+);
+
+const READ_CONNECTION_PRAGMAS = [
+  "PRAGMA query_only = ON;",
+  "PRAGMA busy_timeout = 5000;",
+  "PRAGMA temp_store = MEMORY;",
+  "PRAGMA cache_size = -65536;",
+  "PRAGMA mmap_size = 268435456;",
+].join(" ");
 
 /**
- * For paged reads that never upgrade to writes. Defer just the outer BEGIN
- * so other WAL writers can commit. Restore ordinary locking inside the body,
- * including for transactions it starts on other connections.
+ * Route a standalone read-only SQL effect onto the dedicated WAL read-only
+ * connection (when the database is file-backed and not already inside an outer
+ * write transaction). Reads never queue behind writer BEGIN IMMEDIATE locks
+ * while still seeing every committed WAL write immediately.
+ */
+export const withReadConnection = <A, E, R>(read: Effect.Effect<A, E, R>) =>
+  Effect.provideService(read, UseReadConnection, true);
+
+/**
+ * For read-only transactions that never upgrade to writes. Routes onto the
+ * dedicated WAL read-only connection when available and defers the outer BEGIN
+ * so writers and readers proceed concurrently. Restores ordinary locking inside
+ * the body for any transactions started on other connections.
  */
 export const withReadSnapshot = <A, E, R>(sql: Client.SqlClient, read: Effect.Effect<A, E, R>) =>
   sql
-    .withTransaction(Effect.provideService(read, DeferBegin, false))
-    .pipe(Effect.provideService(DeferBegin, true));
+    .withTransaction(
+      read.pipe(
+        Effect.provideService(DeferBegin, false),
+        Effect.provideService(UseReadConnection, false),
+      ),
+    )
+    .pipe(Effect.provideService(DeferBegin, true), Effect.provideService(UseReadConnection, true));
 
 const make = Effect.fn("makeWithDatabase")(function* (
   options: SqliteClientConfig,
@@ -215,235 +242,306 @@ const make = Effect.fn("makeWithDatabase")(function* (
     ? Statement.defaultTransforms(options.transformResultNames).array
     : undefined;
 
-  const makeConnection = Effect.gen(function* () {
-    const scope = yield* Effect.scope;
-    const db = yield* Effect.try({
-      try: () =>
-        new NodeSqlite.DatabaseSync(options.filename, {
-          readOnly: options.readonly ?? false,
-          allowExtension: options.allowExtension ?? false,
-        }),
-      catch: (cause) =>
-        new SqlError({
-          reason: classifyError(cause, "Failed to open database", "open"),
-        }),
-    });
-    yield* Scope.addFinalizer(
-      scope,
-      Effect.try({
-        try: () => db.close(),
-        catch: (cause) =>
-          new SqlError({
-            reason: classifyError(cause, "Failed to close database", "close"),
-          }),
-      }).pipe(Effect.orDie),
-    );
+  const clientScope = yield* Effect.scope;
 
-    const statementReaderCache = new WeakMap<NodeSqlite.StatementSync, boolean>();
-    const hasRows = (statement: NodeSqlite.StatementSync): boolean => {
-      const cached = statementReaderCache.get(statement);
-      if (cached !== undefined) {
-        return cached;
-      }
-      const value = statement.columns().length > 0;
-      statementReaderCache.set(statement, value);
-      return value;
-    };
-
-    /**
-     * A PRAGMA can emit rows without declaring a column: `incremental_vacuum(N)`
-     * frees one page per step, so `run()`, which steps once, frees one page.
-     * Such statements are stepped to completion with `all()`.
-     */
-    const pragmaCache = new WeakMap<NodeSqlite.StatementSync, boolean>();
-    const isPragma = (statement: NodeSqlite.StatementSync): boolean => {
-      const cached = pragmaCache.get(statement);
-      if (cached !== undefined) {
-        return cached;
-      }
-      const value = /^\s*PRAGMA\b/i.test(statement.sourceSQL);
-      pragmaCache.set(statement, value);
-      return value;
-    };
-
-    const prepare = (sql: string) =>
-      Effect.try({
-        try: () => db.prepare(sql),
-        catch: (cause) =>
-          new SqlError({
-            reason: classifyError(cause, "Failed to prepare statement", "prepare"),
-          }),
-      });
-
-    const prepareCache = yield* Cache.makeWith(prepare, {
-      capacity: options.prepareCacheSize ?? 200,
-      // A transient prepare failure must not outlive the lock or missing schema.
-      timeToLive: (exit) =>
-        Exit.isSuccess(exit) ? (options.prepareCacheTTL ?? Duration.minutes(10)) : Duration.zero,
-    });
-
-    const statementFor = (sql: string, params: ReadonlyArray<unknown>) =>
-      largeBindings(params) ? prepare(sql) : Cache.get(prepareCache, sql);
-
-    const runStatement = (
-      statement: NodeSqlite.StatementSync,
-      params: ReadonlyArray<unknown>,
-      raw: boolean,
-    ) =>
-      Effect.withFiber<ReadonlyArray<any>, SqlError>((fiber) => {
-        const startedAt = performance.now();
-        try {
-          statement.setReadBigInts(Boolean(Context.get(fiber.context, Client.SafeIntegers)));
-          const rows = hasRows(statement)
-            ? statement.all(...(sqliteBindings(params) as any))
-            : isPragma(statement)
-              ? (statement.all(...(sqliteBindings(params) as any)), [])
-              : raw
-                ? (statement.run(
-                    ...(sqliteBindings(params) as any),
-                  ) as unknown as ReadonlyArray<any>)
-                : (statement.run(...(sqliteBindings(params) as any)), []);
-          const durationMs = performance.now() - startedAt;
-          // Fast statements keep the original single-step result so fiber
-          // scheduling is unchanged; only slow ones pay for the report.
-          return durationMs < slowThresholdMs
-            ? Effect.succeed(rows)
-            : Effect.as(
-                reportStatementDuration(statement.sourceSQL, durationMs, slowThresholdMs),
-                rows,
-              );
-        } catch (cause) {
-          const failure = Effect.fail(
-            new SqlError({
-              reason: classifyError(cause, "Failed to execute statement", "execute"),
-            }),
-          );
-          const durationMs = performance.now() - startedAt;
-          return durationMs < slowThresholdMs
-            ? failure
-            : Effect.andThen(
-                reportStatementDuration(statement.sourceSQL, durationMs, slowThresholdMs, true),
-                failure,
-              );
-        }
-      });
-
-    const run = (sql: string, params: ReadonlyArray<unknown>, raw = false) =>
-      Effect.flatMap(statementFor(sql, params), (s) => runStatement(s, params, raw));
-
-    const runStatementValues = (
-      statement: NodeSqlite.StatementSync,
-      params: ReadonlyArray<unknown>,
-    ) =>
-      Effect.acquireUseRelease(
-        Effect.succeed(statement),
-        (statement) =>
-          Effect.suspend(() => {
-            const startedAt = performance.now();
-            statement.setReadBigInts(
-              Boolean(Context.get(Fiber.getCurrent()!.context, Client.SafeIntegers)),
-            );
-            let rows: ReadonlyArray<ReadonlyArray<unknown>>;
+  const makeConnection = (readOnly: boolean, configureReader: boolean) =>
+    Effect.gen(function* () {
+      const db = yield* Effect.try({
+        try: () => {
+          const instance = new NodeSqlite.DatabaseSync(options.filename, {
+            readOnly,
+            allowExtension: options.allowExtension ?? false,
+          });
+          if (configureReader) {
             try {
-              if (hasRows(statement)) {
-                statement.setReturnArrays(true);
-                // Safe to cast to array after we've setReturnArrays(true)
-                rows = statement.all(
-                  ...(sqliteBindings(params) as any),
-                ) as unknown as ReadonlyArray<ReadonlyArray<unknown>>;
-              } else {
-                if (isPragma(statement)) statement.all(...(sqliteBindings(params) as any));
-                else statement.run(...(sqliteBindings(params) as any));
-                rows = [];
+              instance.exec(READ_CONNECTION_PRAGMAS);
+            } catch (pragmaError) {
+              try {
+                instance.close();
+              } catch {
+                // Best-effort cleanup of failed handle.
               }
-            } catch (cause) {
-              const failure = Effect.fail(
-                new SqlError({
-                  reason: classifyError(cause, "Failed to execute statement", "execute"),
-                }),
-              );
-              const durationMs = performance.now() - startedAt;
-              return durationMs < slowThresholdMs
-                ? failure
-                : Effect.andThen(
-                    reportStatementDuration(statement.sourceSQL, durationMs, slowThresholdMs, true),
-                    failure,
-                  );
+              throw pragmaError;
             }
+          }
+          return instance;
+        },
+        catch: (cause) =>
+          new SqlError({
+            reason: classifyError(cause, "Failed to open database", "open"),
+          }),
+      });
+      yield* Scope.addFinalizer(
+        clientScope,
+        Effect.try({
+          try: () => db.close(),
+          catch: (cause) =>
+            new SqlError({
+              reason: classifyError(cause, "Failed to close database", "close"),
+            }),
+        }).pipe(Effect.orDie),
+      );
+
+      const statementReaderCache = new WeakMap<NodeSqlite.StatementSync, boolean>();
+      const hasRows = (statement: NodeSqlite.StatementSync): boolean => {
+        const cached = statementReaderCache.get(statement);
+        if (cached !== undefined) {
+          return cached;
+        }
+        const value = statement.columns().length > 0;
+        statementReaderCache.set(statement, value);
+        return value;
+      };
+
+      /**
+       * A PRAGMA can emit rows without declaring a column: `incremental_vacuum(N)`
+       * frees one page per step, so `run()`, which steps once, frees one page.
+       * Such statements are stepped to completion with `all()`.
+       */
+      const pragmaCache = new WeakMap<NodeSqlite.StatementSync, boolean>();
+      const isPragma = (statement: NodeSqlite.StatementSync): boolean => {
+        const cached = pragmaCache.get(statement);
+        if (cached !== undefined) {
+          return cached;
+        }
+        const value = /^\s*PRAGMA\b/i.test(statement.sourceSQL);
+        pragmaCache.set(statement, value);
+        return value;
+      };
+
+      const prepare = (sql: string) =>
+        Effect.try({
+          try: () => db.prepare(sql),
+          catch: (cause) =>
+            new SqlError({
+              reason: classifyError(cause, "Failed to prepare statement", "prepare"),
+            }),
+        });
+
+      const prepareCache = yield* Cache.makeWith(prepare, {
+        capacity: options.prepareCacheSize ?? 200,
+        // A transient prepare failure must not outlive the lock or missing schema.
+        timeToLive: (exit) =>
+          Exit.isSuccess(exit) ? (options.prepareCacheTTL ?? Duration.minutes(10)) : Duration.zero,
+      });
+
+      const statementFor = (sql: string, params: ReadonlyArray<unknown>) =>
+        largeBindings(params) ? prepare(sql) : Cache.get(prepareCache, sql);
+
+      const runStatement = (
+        statement: NodeSqlite.StatementSync,
+        params: ReadonlyArray<unknown>,
+        raw: boolean,
+      ) =>
+        Effect.withFiber<ReadonlyArray<any>, SqlError>((fiber) => {
+          const startedAt = performance.now();
+          try {
+            statement.setReadBigInts(Boolean(Context.get(fiber.context, Client.SafeIntegers)));
+            const rows = hasRows(statement)
+              ? statement.all(...(sqliteBindings(params) as any))
+              : isPragma(statement)
+                ? (statement.all(...(sqliteBindings(params) as any)), [])
+                : raw
+                  ? (statement.run(
+                      ...(sqliteBindings(params) as any),
+                    ) as unknown as ReadonlyArray<any>)
+                  : (statement.run(...(sqliteBindings(params) as any)), []);
             const durationMs = performance.now() - startedAt;
+            // Fast statements keep the original single-step result so fiber
+            // scheduling is unchanged; only slow ones pay for the report.
             return durationMs < slowThresholdMs
               ? Effect.succeed(rows)
               : Effect.as(
                   reportStatementDuration(statement.sourceSQL, durationMs, slowThresholdMs),
                   rows,
                 );
-          }),
-        (statement) =>
-          Effect.try({
-            try: () => {
-              if (hasRows(statement)) {
-                statement.setReturnArrays(false);
-              }
-            },
-            catch: (cause) =>
+          } catch (cause) {
+            const failure = Effect.fail(
               new SqlError({
-                reason: classifyError(
-                  cause,
-                  "Failed to reset statement result mode",
-                  "resetResultMode",
-                ),
+                reason: classifyError(cause, "Failed to execute statement", "execute"),
               }),
-          }).pipe(Effect.orDie),
-      );
+            );
+            const durationMs = performance.now() - startedAt;
+            return durationMs < slowThresholdMs
+              ? failure
+              : Effect.andThen(
+                  reportStatementDuration(statement.sourceSQL, durationMs, slowThresholdMs, true),
+                  failure,
+                );
+          }
+        });
 
-    const runValues = (sql: string, params: ReadonlyArray<unknown>) =>
-      Effect.flatMap(statementFor(sql, params), (statement) =>
-        runStatementValues(statement, params),
-      );
+      const run = (sql: string, params: ReadonlyArray<unknown>, raw = false) =>
+        Effect.flatMap(statementFor(sql, params), (s) => runStatement(s, params, raw));
 
-    return identity<Connection>({
-      execute(sql, params, rowTransform) {
-        return rowTransform ? Effect.map(run(sql, params), rowTransform) : run(sql, params);
-      },
-      executeRaw(sql, params) {
-        return run(sql, params, true);
-      },
-      executeValues(sql, params) {
-        return runValues(sql, params);
-      },
-      executeValuesUnprepared(sql, params) {
-        return Effect.flatMap(prepare(sql), (statement) =>
-          runStatementValues(statement, params ?? []),
+      const runStatementValues = (
+        statement: NodeSqlite.StatementSync,
+        params: ReadonlyArray<unknown>,
+      ) =>
+        Effect.acquireUseRelease(
+          Effect.succeed(statement),
+          (statement) =>
+            Effect.suspend(() => {
+              const startedAt = performance.now();
+              statement.setReadBigInts(
+                Boolean(Context.get(Fiber.getCurrent()!.context, Client.SafeIntegers)),
+              );
+              let rows: ReadonlyArray<ReadonlyArray<unknown>>;
+              try {
+                if (hasRows(statement)) {
+                  statement.setReturnArrays(true);
+                  // Safe to cast to array after we've setReturnArrays(true)
+                  rows = statement.all(
+                    ...(sqliteBindings(params) as any),
+                  ) as unknown as ReadonlyArray<ReadonlyArray<unknown>>;
+                } else {
+                  if (isPragma(statement)) statement.all(...(sqliteBindings(params) as any));
+                  else statement.run(...(sqliteBindings(params) as any));
+                  rows = [];
+                }
+              } catch (cause) {
+                const failure = Effect.fail(
+                  new SqlError({
+                    reason: classifyError(cause, "Failed to execute statement", "execute"),
+                  }),
+                );
+                const durationMs = performance.now() - startedAt;
+                return durationMs < slowThresholdMs
+                  ? failure
+                  : Effect.andThen(
+                      reportStatementDuration(
+                        statement.sourceSQL,
+                        durationMs,
+                        slowThresholdMs,
+                        true,
+                      ),
+                      failure,
+                    );
+              }
+              const durationMs = performance.now() - startedAt;
+              return durationMs < slowThresholdMs
+                ? Effect.succeed(rows)
+                : Effect.as(
+                    reportStatementDuration(statement.sourceSQL, durationMs, slowThresholdMs),
+                    rows,
+                  );
+            }),
+          (statement) =>
+            Effect.try({
+              try: () => {
+                if (hasRows(statement)) {
+                  statement.setReturnArrays(false);
+                }
+              },
+              catch: (cause) =>
+                new SqlError({
+                  reason: classifyError(
+                    cause,
+                    "Failed to reset statement result mode",
+                    "resetResultMode",
+                  ),
+                }),
+            }).pipe(Effect.orDie),
         );
-      },
-      executeUnprepared(sql, params, rowTransform) {
-        // Effect sends transaction controls unprepared. Keep its normal
-        // savepoints, cancellation, rollback and single-connection permit.
-        const prepared =
-          sql === beginWrite
-            ? Effect.flatMap(DeferBegin, (defer) => prepare(defer ? "BEGIN" : sql))
-            : prepare(sql);
-        const effect = prepared.pipe(
-          Effect.flatMap((statement) => runStatement(statement, params ?? [], false)),
+
+      const runValues = (sql: string, params: ReadonlyArray<unknown>) =>
+        Effect.flatMap(statementFor(sql, params), (statement) =>
+          runStatementValues(statement, params),
         );
-        return rowTransform ? Effect.map(effect, rowTransform) : effect;
-      },
-      executeStream(_sql, _params) {
-        return Stream.die(new UnsupportedNodeSqliteOperationError());
-      },
+
+      return identity<Connection>({
+        execute(sql, params, rowTransform) {
+          return rowTransform ? Effect.map(run(sql, params), rowTransform) : run(sql, params);
+        },
+        executeRaw(sql, params) {
+          return run(sql, params, true);
+        },
+        executeValues(sql, params) {
+          return runValues(sql, params);
+        },
+        executeValuesUnprepared(sql, params) {
+          return Effect.flatMap(prepare(sql), (statement) =>
+            runStatementValues(statement, params ?? []),
+          );
+        },
+        executeUnprepared(sql, params, rowTransform) {
+          // Effect sends transaction controls unprepared. Keep its normal
+          // savepoints, cancellation, rollback and single-connection permit.
+          const prepared =
+            sql === beginWrite
+              ? readOnly
+                ? prepare("BEGIN")
+                : Effect.flatMap(DeferBegin, (defer) => prepare(defer ? "BEGIN" : sql))
+              : prepare(sql);
+          const effect = prepared.pipe(
+            Effect.flatMap((statement) => runStatement(statement, params ?? [], false)),
+          );
+          return rowTransform ? Effect.map(effect, rowTransform) : effect;
+        },
+        executeStream(_sql, _params) {
+          return Stream.die(new UnsupportedNodeSqliteOperationError());
+        },
+      });
     });
-  });
 
   const semaphore = yield* Semaphore.make(1);
-  const connection = yield* makeConnection;
+  const connection = yield* makeConnection(options.readonly ?? false, false);
 
-  const acquirer = semaphore.withPermits(1)(Effect.succeed(connection));
-  const transactionAcquirer = Effect.uninterruptibleMask((restore) => {
-    const fiber = Fiber.getCurrent()!;
-    const scope = Context.getUnsafe(fiber.context, Scope.Scope);
-    return Effect.as(
-      Effect.tap(restore(semaphore.take(1)), () => Scope.addFinalizer(scope, semaphore.release(1))),
-      connection,
+  // Lazy dedicated WAL reader connection for file-backed read-write databases.
+  // Opened on first read-only snapshot/query so initial PRAGMA journal_mode = WAL
+  // setup on the writer connection never contends with a second handle.
+  const canUseDedicatedReader =
+    options.readonly !== true && options.filename !== ":memory:" && options.filename.trim() !== "";
+  const readSemaphore = yield* Semaphore.make(1);
+  const readInitSemaphore = yield* Semaphore.make(1);
+  let readConnection: Connection | null = null;
+  const ensureReadConnection: Effect.Effect<Connection | null> = Effect.suspend(() => {
+    if (!canUseDedicatedReader) return Effect.succeed(null);
+    if (readConnection !== null) return Effect.succeed(readConnection);
+    return readInitSemaphore.withPermits(1)(
+      Effect.suspend(() => {
+        if (readConnection !== null) return Effect.succeed(readConnection);
+        return makeConnection(true, true).pipe(
+          Effect.tap((conn) =>
+            Effect.sync(() => {
+              readConnection = conn;
+            }),
+          ),
+          Effect.orElseSucceed(() => null),
+        );
+      }),
+    );
+  });
+
+  const acquirer = Effect.flatMap(UseReadConnection, (useReader) => {
+    if (!useReader || !canUseDedicatedReader) {
+      return semaphore.withPermits(1)(Effect.succeed(connection));
+    }
+    return Effect.flatMap(ensureReadConnection, (reader) =>
+      reader !== null
+        ? readSemaphore.withPermits(1)(Effect.succeed(reader))
+        : semaphore.withPermits(1)(Effect.succeed(connection)),
+    );
+  });
+
+  const acquireForTransaction = (sem: Semaphore.Semaphore, conn: Connection) =>
+    Effect.uninterruptibleMask((restore) => {
+      const fiber = Fiber.getCurrent()!;
+      const scope = Context.getUnsafe(fiber.context, Scope.Scope);
+      return Effect.as(
+        Effect.tap(restore(sem.take(1)), () => Scope.addFinalizer(scope, sem.release(1))),
+        conn,
+      );
+    });
+
+  const transactionAcquirer = Effect.flatMap(UseReadConnection, (useReader) => {
+    if (!useReader || !canUseDedicatedReader) {
+      return acquireForTransaction(semaphore, connection);
+    }
+    return Effect.flatMap(ensureReadConnection, (reader) =>
+      reader !== null
+        ? acquireForTransaction(readSemaphore, reader)
+        : acquireForTransaction(semaphore, connection),
     );
   });
 

@@ -39,6 +39,10 @@ import {
 import * as Crypto from "effect/Crypto";
 import * as Orchestrator from "./orchestration-v2/Orchestrator.ts";
 
+import { withReadSnapshot } from "@specweave-studio/shared/nodeSqliteClient";
+import * as Cause from "effect/Cause";
+import * as Deferred from "effect/Deferred";
+import * as Exit from "effect/Exit";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Base64 from "effect/encoding/Base64";
@@ -1200,6 +1204,71 @@ export const subscribeOrchestrationV2Thread = Effect.fn("ws.orchestrationV2.subs
   },
 );
 
+const RETRY_COALESCED_THREAD_SHELL = Symbol("retry-coalesced-thread-shell");
+
+type CoalescedThreadShellResult = Effect.Success<
+  ReturnType<ThreadManagementService.ThreadManagementServiceShape["getThreadShell"]>
+>;
+type CoalescedThreadShellError = Effect.Error<
+  ReturnType<ThreadManagementService.ThreadManagementServiceShape["getThreadShell"]>
+>;
+type CoalescedThreadShellDeferred = Deferred.Deferred<
+  CoalescedThreadShellResult | typeof RETRY_COALESCED_THREAD_SHELL,
+  CoalescedThreadShellError
+>;
+
+const inFlightThreadShellReads = new WeakMap<object, Map<string, CoalescedThreadShellDeferred>>();
+
+/**
+ * Coalesces concurrent `getThreadShell` reads across live WS subscribers for the
+ * same `(threadId, sequence)` event without caching past completion. Keying by
+ * `sequence` guarantees a newer event never joins a read that started before it
+ * committed, and leader interruption signals followers to re-issue cleanly.
+ */
+export const loadCoalescedThreadShell = (
+  threadManagement: Pick<ThreadManagementService.ThreadManagementServiceShape, "getThreadShell">,
+  threadId: ThreadId,
+  sequence: number,
+): Effect.Effect<CoalescedThreadShellResult, CoalescedThreadShellError> =>
+  Effect.uninterruptibleMask((restore) =>
+    Effect.gen(function* () {
+      let byKey = inFlightThreadShellReads.get(threadManagement);
+      if (byKey === undefined) {
+        byKey = new Map();
+        inFlightThreadShellReads.set(threadManagement, byKey);
+      }
+      const key = `${threadId}:${sequence}`;
+      const existing = byKey.get(key);
+      if (existing !== undefined) {
+        const shared = yield* restore(Deferred.await(existing));
+        if (shared === RETRY_COALESCED_THREAD_SHELL) {
+          return yield* restore(loadCoalescedThreadShell(threadManagement, threadId, sequence));
+        }
+        return shared;
+      }
+      const deferred = yield* Deferred.make<
+        CoalescedThreadShellResult | typeof RETRY_COALESCED_THREAD_SHELL,
+        CoalescedThreadShellError
+      >();
+      byKey.set(key, deferred);
+      const exit = yield* Effect.exit(restore(threadManagement.getThreadShell(threadId))).pipe(
+        Effect.ensuring(
+          Effect.sync(() => {
+            if (byKey.get(key) === deferred) {
+              byKey.delete(key);
+            }
+          }),
+        ),
+      );
+      if (Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)) {
+        yield* Deferred.succeed(deferred, RETRY_COALESCED_THREAD_SHELL);
+        return yield* exit;
+      }
+      yield* Deferred.done(deferred, exit);
+      return yield* exit;
+    }),
+  );
+
 export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subscribeShell")(
   function* (input: {
     readonly afterSequence?: number;
@@ -1243,7 +1312,8 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
       },
     );
     const loadSnapshot = Effect.fn("ws.orchestrationV2.loadShellSnapshot")(function* () {
-      const base = yield* sql.withTransaction(
+      const base = yield* withReadSnapshot(
+        sql,
         Effect.gen(function* () {
           const threads = yield* threadManagement.getShellSnapshot({ location: "active" });
           const projectShells = yield* projects.listShells();
@@ -1331,7 +1401,11 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
               const item = yield* projectItem(stored);
               return { kind: "project" as const, item };
             }
-            const shell = yield* threadManagement.getThreadShell(stored.event.threadId);
+            const shell = yield* loadCoalescedThreadShell(
+              threadManagement,
+              stored.event.threadId,
+              stored.sequence,
+            );
             return { kind: "thread" as const, stored, shell };
           }),
         { concurrency: 8 },
@@ -2213,38 +2287,37 @@ const layerWsRpc = (
           .pipe(Effect.ignoreCause({ log: true }), Effect.forkDetach, Effect.asVoid);
 
       const getOrchestrationV2ArchivedShellSnapshot = (input?: { readonly compact?: boolean }) =>
-        sql
-          .withTransaction(
-            Effect.gen(function* () {
-              const projects = yield* projectStore.listShells();
-              const threads = yield* threadManagement.getShellSnapshot({
-                location: "archive",
-                ...(input?.compact === true ? { compactArchiveProjects: projects } : {}),
-              });
-              return {
-                schemaVersion: threads.schemaVersion,
-                snapshotSequence: yield* applicationEvents.latestApplicationSequence,
-                projects,
-                threads:
-                  input?.compact === true
-                    ? yield* compactArchivedThreadShellsWithAncestors({
-                        threads: threads.archivedThreads,
-                        projects,
-                        loadThreadShell: (threadId) => threadManagement.getThreadShell(threadId),
-                      })
-                    : threads.archivedThreads,
-              } as const;
-            }),
-          )
-          .pipe(
-            Effect.mapError(
-              (cause) =>
-                new OrchestrationV2GetShellSnapshotError({
-                  message: "Failed to load archived thread snapshot",
-                  cause,
-                }),
-            ),
-          );
+        withReadSnapshot(
+          sql,
+          Effect.gen(function* () {
+            const projects = yield* projectStore.listShells();
+            const threads = yield* threadManagement.getShellSnapshot({
+              location: "archive",
+              ...(input?.compact === true ? { compactArchiveProjects: projects } : {}),
+            });
+            return {
+              schemaVersion: threads.schemaVersion,
+              snapshotSequence: yield* applicationEvents.latestApplicationSequence,
+              projects,
+              threads:
+                input?.compact === true
+                  ? yield* compactArchivedThreadShellsWithAncestors({
+                      threads: threads.archivedThreads,
+                      projects,
+                      loadThreadShell: (threadId) => threadManagement.getThreadShell(threadId),
+                    })
+                  : threads.archivedThreads,
+            } as const;
+          }),
+        ).pipe(
+          Effect.mapError(
+            (cause) =>
+              new OrchestrationV2GetShellSnapshotError({
+                message: "Failed to load archived thread snapshot",
+                cause,
+              }),
+          ),
+        );
 
       const subscribeOrchestrationV2ArchivedShell = Effect.fn(
         "ws.orchestrationV2.subscribeArchivedShell",
@@ -2270,9 +2343,11 @@ const layerWsRpc = (
                 const loaded = yield* Effect.forEach(
                   coalesced,
                   (stored) =>
-                    threadManagement
-                      .getThreadShell(stored.event.threadId)
-                      .pipe(Effect.map((shell) => ({ stored, shell }))),
+                    loadCoalescedThreadShell(
+                      threadManagement,
+                      stored.event.threadId,
+                      stored.sequence,
+                    ).pipe(Effect.map((shell) => ({ stored, shell }))),
                   { concurrency: 8 },
                 );
                 if (!compact || projectsById === null || knownArchivedParents === null) {

@@ -14,11 +14,12 @@ export function claudeBackgroundTaskInterruptInput(): OrchestratorFixtureInput {
   return {
     steps: [
       { type: "message", text: CLAUDE_BACKGROUND_TASK_INTERRUPT_PROMPT },
-      // The recording interrupted right after the foreground tool use.
+      // The recording interrupted right after the foreground (second) tool use.
       {
         type: "interrupt",
         targetRunIndex: 1,
         waitForTurnItemType: "command_execution",
+        waitForTurnItemCount: 2,
         // The CLI reports the roster cleared once its process is gone, after the run reads interrupted.
         awaitBackgroundWorkCleared: true,
       },
