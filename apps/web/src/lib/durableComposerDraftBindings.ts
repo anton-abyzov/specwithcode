@@ -500,6 +500,8 @@ export function useDurableCoordinatorDraft(
         });
         const incoming = new Set(restored.map((attachment) => attachment.id));
         for (const replaced of composer.getSnapshot().attachments) {
+          // Each restored image owns a new URL, even when its upload ID survives.
+          if (replaced.type === "image") URL.revokeObjectURL(replaced.previewUrl);
           if (!incoming.has(replaced.id)) releaseDraftAttachment(replaced);
         }
         composer.setPrompt(snapshot.prompt);

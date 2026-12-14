@@ -233,7 +233,9 @@ export const selectLeakedOpenItems = (
     SELECT
       ${threadColumns(sql)},
       i.payload_json AS payload_json
+    -- Otherwise SQLite can prefer an ordered scan over the entire item history.
     FROM orchestration_v2_projection_turn_items i
+      INDEXED BY orchestration_v2_projection_turn_items_active_ordinal_idx
     JOIN orchestration_v2_projection_threads t ON t.thread_id = i.thread_id
     ${nativeParentJoin(sql)}
     LEFT JOIN orchestration_v2_projection_nodes n ON n.node_id = i.node_id

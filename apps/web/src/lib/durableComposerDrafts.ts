@@ -52,7 +52,10 @@ export interface DurableDraftTransport {
    * means left out). Unlike `get` it throws when the host cannot be read, so
    * "no draft" is never mistaken for "could not look". Falls back to `get`.
    */
-  readonly peek?: (environmentId: string, key: ComposerDraftKey) => Promise<ComposerDraftRecord | null>;
+  readonly peek?: (
+    environmentId: string,
+    key: ComposerDraftKey,
+  ) => Promise<ComposerDraftRecord | null>;
 }
 
 /**
@@ -191,6 +194,8 @@ interface KeyState {
   /** What the host last confirmed, to skip saves that change nothing. */
   sent: string | null;
   chain: Promise<void>;
+  /** Saves on the serial chain, including the one waiting for a host reply. */
+  saving: number;
   /** Set while a host copy is being applied, so it is not saved straight back. */
   applying: boolean;
   /** The newest snapshot this window journaled, and when it was edited. */
@@ -317,6 +322,7 @@ export function createDurableDraftSync(options: {
         stored: new Set(),
         sent: null,
         chain: Promise.resolve(),
+        saving: 0,
         applying: false,
         journaled: null,
         journalWrite: Promise.resolve(),
@@ -419,18 +425,24 @@ export function createDurableDraftSync(options: {
     if (state.holds > 0 || state.pending === null) return state.chain;
     const snapshot = state.pending;
     state.pending = null;
+    state.saving += 1;
     state.chain = state.chain
       .then(() => send(key, state, snapshot))
       .then(() => {
         state.failures = 0;
       })
       .catch((error: unknown) => {
-        // A failed save stays waiting (the journal still has it) and is tried
-        // again on the next edit, flush or retry: the host may be restarting.
+        // The write may have reached the host even if its reply was lost. Retry
+        // only the newest edit, never an older image behind an already queued removal.
+        state.sent = null;
+        if (state.saving > 1) return;
         state.pending ??= snapshot;
         state.failures += 1;
         if (state.failures === 1) options.onError?.(error);
         scheduleRetry(key, state);
+      })
+      .finally(() => {
+        state.saving -= 1;
       });
     return state.chain;
   };
@@ -441,7 +453,9 @@ export function createDurableDraftSync(options: {
     state.generation += 1;
     const next = keepable(snapshot);
     const signature = signatureOf(next);
-    if (state.pending === null && signature === state.sent) return;
+    // Reverting to the last confirmed value is still an edit while another
+    // value is on its way to the host.
+    if (state.saving === 0 && state.pending === null && signature === state.sent) return;
     if (state.pending !== null && signatureOf(state.pending) === signature) return;
     // A send's clearing is not an edit: should the window die before the send
     // is confirmed, the host copy must still come back.
@@ -513,11 +527,19 @@ export function createDurableDraftSync(options: {
     }
   };
 
-  const restoreLocal: DurableDraftSync["restoreLocal"] = async ({ target, local, apply }) => {
+  const restoreLocal: DurableDraftSync["restoreLocal"] = async ({
+    target,
+    local,
+    apply,
+    active,
+  }) => {
     if (!journal) return "none";
+    const state = stateFor(target.key, target.environmentId);
+    if (state.saving > 0) return "kept";
+    const generation = state.generation;
     const entry = await journal.read(target.key);
     if (!entry) return "none";
-    const state = stateFor(target.key, target.environmentId);
+    if (state.generation !== generation || active?.() === false || state.saving > 0) return "kept";
     state.journaled ??= { snapshot: entry.snapshot, editedAt: entry.editedAt };
     if (state.pending !== null || state.holds > 0) return "kept";
     const edit = options.edits.read(target.key);
@@ -542,8 +564,19 @@ export function createDurableDraftSync(options: {
     return same || durableDraftIsEmpty(entry.snapshot) ? "kept" : "restored";
   };
 
-  const restore: DurableDraftSync["restore"] = async ({ target, local, apply, active }) => {
+  const restore: DurableDraftSync["restore"] = async (input) => {
+    const { target, local, apply, active } = input;
     const state = stateFor(target.key, target.environmentId);
+    if (state.saving > 0 || (!state.fromJournal && state.pending !== null) || state.holds > 0)
+      return "kept";
+    // A synced journal and a returning route both have the File and its preview.
+    // Check metadata first, as for an open composer, so an unchanged image
+    // needs neither a second download nor a new preview and upload.
+    const open = local();
+    if (!state.fromJournal && open.attachments.length > 0 && showsHostCopy(state, open)) {
+      const result = await refresh(input);
+      return result === "cleared" ? "none" : result === "replaced" ? "restored" : "kept";
+    }
     const generation = state.generation;
     const record = await options.transport.get(target.environmentId, target.key);
     // The composer closed while the host answered: it reconciles when it opens again.
@@ -603,7 +636,13 @@ export function createDurableDraftSync(options: {
    * of its own waiting: the host's state decides what it should show.
    */
   function showsHostCopy(state: KeyState, current: DurableDraftSnapshot): boolean {
-    if (state.pending !== null || state.holds > 0 || durableDraftIsEmpty(current)) return false;
+    if (
+      state.pending !== null ||
+      state.saving > 0 ||
+      state.holds > 0 ||
+      durableDraftIsEmpty(current)
+    )
+      return false;
     if (state.showsSyncedJournal) return signatureOf(keepable(current)) === signatureOf(current);
     // The whole composer, not just what the host can keep: a file too large to
     // keep exists only here, so the composer is not the host's copy.
@@ -641,10 +680,28 @@ export function createDurableDraftSync(options: {
       clearToHost(key, state, input.apply);
       return "cleared";
     }
-    const metadata = metadataSnapshot(record);
-    if (signatureOf(metadata) === signatureOf(keepable(input.local()))) return "kept";
+    const signature = signatureOf(metadataSnapshot(record));
+    if (signature === signatureOf(keepable(input.local()))) {
+      // After a restart these fields are empty even for a confirmed local copy.
+      if (state.showsSyncedJournal) {
+        state.stored = new Set(record.attachments.map((attachment) => attachment.id));
+        state.sent = signature;
+        state.showsSyncedJournal = false;
+      }
+      return "kept";
+    }
     const edit = options.edits.read(key);
-    if (edit !== undefined && edit.at > record.editedAt) return "kept";
+    if (edit !== undefined && edit.at > record.editedAt) {
+      // As in restore, a newer journal must repair an older host draft.
+      if (state.showsSyncedJournal) {
+        state.showsSyncedJournal = false;
+        state.stored = new Set(record.attachments.map((attachment) => attachment.id));
+        state.sent = signature;
+        state.pending = keepable(input.local());
+        void drain(key, state);
+      }
+      return "kept";
+    }
     if (!hasBytes(record)) {
       // Another window changed it: now fetch the bytes.
       record = await options.transport.get(environmentId, key);

@@ -6,13 +6,25 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 const queryState = vi.hoisted(() => ({
   refresh: vi.fn(),
   isPending: false,
+  legacy: false,
+  peerRefresh: vi.fn(),
 }));
 
+vi.mock("./projectWorkspace", () => ({
+  projectWorkspace: {
+    coordinatorMessages: (target: { environmentId: string }) => target.environmentId,
+  },
+}));
 vi.mock("../state/query", () => ({
-  useEnvironmentQuery: () => ({
-    data: { messages: [] },
-    isPending: queryState.isPending,
-    refresh: queryState.refresh,
+  useEnvironmentQuery: (environmentId: string) => ({
+    data:
+      environmentId === "peer" && queryState.isPending
+        ? null
+        : queryState.legacy
+          ? { messages: [] }
+          : { messages: [], otherSteps: [] },
+    isPending: environmentId === "peer" && queryState.isPending,
+    refresh: environmentId === "peer" ? queryState.peerRefresh : queryState.refresh,
   }),
 }));
 
@@ -25,14 +37,19 @@ import {
 const envId = EnvironmentId.make("env-coord");
 const projectId = ProjectId.make("project-coord");
 
-function Harness(props: { readonly enabled: boolean; readonly background?: boolean }) {
-  useCoordinatorMessages({
-    environmentId: envId,
+function Harness(props: {
+  readonly enabled: boolean;
+  readonly background?: boolean;
+  readonly peer?: boolean;
+}) {
+  const { needsIndividualReads } = useCoordinatorMessages({
+    environmentId: props.peer ? EnvironmentId.make("peer") : envId,
+    otherStepProjectIds: [ProjectId.make("second")],
     projectId,
     enabled: props.enabled,
     ...(props.background !== undefined ? { background: props.background } : {}),
   });
-  return null;
+  return needsIndividualReads ? "legacy" : null;
 }
 
 describe("useCoordinatorMessages", () => {
@@ -44,6 +61,8 @@ describe("useCoordinatorMessages", () => {
     vi.useFakeTimers();
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     queryState.refresh.mockReset();
+    queryState.peerRefresh.mockReset();
+    queryState.legacy = false;
     queryState.isPending = false;
     visibilityState = "visible";
     listeners.clear();
@@ -84,29 +103,38 @@ describe("useCoordinatorMessages", () => {
     }
   }
 
-  it("skips overlapping refreshes while a query is still pending", async () => {
-    await act(async () => {
-      renderer = create(<Harness enabled background />);
-    });
-
+  it("keeps local polling independent and falls back only after a legacy response", async () => {
+    const both = (
+      <>
+        <Harness enabled background />
+        <Harness enabled background peer />
+      </>
+    );
     queryState.isPending = true;
     await act(async () => {
-      renderer!.update(<Harness enabled background />);
+      renderer = create(both);
     });
-
     await act(async () => {
       vi.advanceTimersByTime(COORDINATOR_MESSAGES_REFRESH_MS * 3);
     });
-    expect(queryState.refresh).not.toHaveBeenCalled();
+    expect(queryState.peerRefresh).not.toHaveBeenCalled();
+    expect(queryState.refresh).toHaveBeenCalledTimes(3);
+    expect(renderer!.toJSON()).toBeNull();
 
     queryState.isPending = false;
     await act(async () => {
-      renderer!.update(<Harness enabled background />);
+      renderer!.update(<Harness enabled background peer />);
     });
     await act(async () => {
       vi.advanceTimersByTime(COORDINATOR_MESSAGES_REFRESH_MS);
     });
-    expect(queryState.refresh).toHaveBeenCalledTimes(1);
+    expect(queryState.peerRefresh).toHaveBeenCalledTimes(1);
+    expect(renderer!.toJSON()).toBeNull();
+    queryState.legacy = true;
+    await act(async () => {
+      renderer!.update(<Harness enabled background peer />);
+    });
+    expect(renderer!.toJSON()).toBe("legacy");
   });
 
   it("backs off background polling to 60s when hidden and resumes 10s when visible", async () => {

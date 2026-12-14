@@ -2,9 +2,23 @@ import { describe, expect, it } from "@effect/vitest";
 import { WS_METHODS } from "@specweave-studio/contracts";
 import * as Effect from "effect/Effect";
 import { refusesOwnerOnlyRpc } from "../auth/RpcAuthorization.ts";
-import { OTHER_PROJECT, outgoing, PROJECT } from "./CoordinatorMessageReceiver.testkit.ts";
+import {
+  LINUX,
+  OTHER_PROJECT,
+  outgoing,
+  PERSONAL,
+  PROJECT,
+} from "./CoordinatorMessageReceiver.testkit.ts";
 import { listCoordinatorMessages, toCoordinatorMessageView } from "./CoordinatorMessageRpc.ts";
 import { layerMemory } from "./CoordinatorMessageStore.ts";
+
+const step = (id: string, projectId: typeof PROJECT, receivedAt = 0) =>
+  outgoing(id, "request", {
+    projectId,
+    receivedAt,
+    direction: "incoming",
+    userStep: { text: "Please check", environmentId: LINUX },
+  });
 
 describe("projects.coordinatorMessages", () => {
   it("is the owner's read: a peer coordinator's key is refused", () => {
@@ -32,6 +46,45 @@ describe("projects.coordinatorMessages", () => {
         ]),
       ),
     ),
+  );
+
+  it.effect(
+    "groups only incoming steps for the requested projects and distinguishes empty batches",
+    () =>
+      Effect.gen(function* () {
+        const batch = yield* listCoordinatorMessages({
+          projectId: PROJECT,
+          otherStepProjectIds: [OTHER_PROJECT, PROJECT, OTHER_PROJECT],
+        });
+        expect(batch.messages.map((row) => row.id)).toEqual(["row-here"]);
+        expect(
+          batch.otherSteps?.map(({ projectId, messages }) => [
+            projectId,
+            messages.map((row) => row.id),
+          ]),
+        ).toEqual([[OTHER_PROJECT, ["row-earlier", "row-later"]]]);
+        const empty = yield* listCoordinatorMessages({
+          projectId: PROJECT,
+          otherStepProjectIds: [],
+        });
+        expect(empty.otherSteps).toEqual([]);
+        const conversation = yield* listCoordinatorMessages({ projectId: PROJECT });
+        expect(conversation.otherSteps).toBeUndefined();
+        expect(conversation.messages).toHaveLength(3);
+      }).pipe(
+        Effect.provide(
+          layerMemory([
+            step("here", PROJECT),
+            step("unrequested", PERSONAL),
+            step("later", OTHER_PROJECT, 20),
+            { ...step("earlier", OTHER_PROJECT, 10), state: "quiet" },
+            { ...step("refused", OTHER_PROJECT), state: "refused" },
+            { ...step("held", OTHER_PROJECT), state: "held" },
+            { ...step("outgoing", PROJECT), direction: "outgoing" },
+            outgoing("no-step", "finding", { direction: "incoming" }),
+          ]),
+        ),
+      ),
   );
 
   it("never shows admission or membership bookkeeping", () => {

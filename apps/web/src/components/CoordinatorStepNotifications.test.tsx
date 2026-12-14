@@ -5,6 +5,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 
 const state = vi.hoisted(() => ({
   list: [] as unknown[],
+  second: [] as unknown[],
+  reads: [] as Array<[string, readonly string[] | undefined]>,
+  omitFirst: false,
+  legacy: false,
+  online: true,
   owner: true,
   connected: true,
   delivery: "post" as "post" | "badge" | "skip",
@@ -23,19 +28,44 @@ const state = vi.hoisted(() => ({
 }));
 
 vi.mock("../studio/useCoordinatorMessages", () => ({
-  useCoordinatorMessages: () => ({ list: state.list }),
+  useCoordinatorMessages: (input: {
+    enabled: boolean;
+    projectId: string;
+    otherStepProjectIds?: readonly string[];
+  }) => {
+    if (input.enabled) state.reads.push([input.projectId, input.otherStepProjectIds]);
+    return {
+      list: !input.enabled ? [] : input.projectId === "p-1" ? state.list : state.second,
+      otherSteps: new Map(state.legacy || !input.enabled ? [] : [["p-2", state.second]]),
+      needsIndividualReads: state.legacy,
+    };
+  },
 }));
 vi.mock("../state/entities", () => ({
-  useProjects: () => [
-    {
-      id: "p-1",
-      environmentId: "env-m4",
-      title: "Umbrella",
-      workspaceSettings: { logicalProject: { id: "lp" }, coordinatorThreadId: "coord-m4" },
-    },
-  ],
+  useProjects: () =>
+    [
+      {
+        id: "p-2",
+        environmentId: "env-m4",
+        title: "Second",
+        workspaceSettings: { logicalProject: { id: "second" }, coordinatorThreadId: "coord-2" },
+      },
+      {
+        id: "elsewhere",
+        environmentId: "env-m5",
+        title: "Other",
+        workspaceSettings: { logicalProject: { id: "lp" } },
+      },
+      {
+        id: "p-1",
+        environmentId: "env-m4",
+        title: "Umbrella",
+        workspaceSettings: { logicalProject: { id: "lp" }, coordinatorThreadId: "coord-m4" },
+      },
+    ].filter((project) => !state.omitFirst || project.id !== "p-1"),
 }));
 vi.mock("../state/environments", () => ({
+  useConnectedEnvironmentIds: () => (state.online ? ["env-m4", "env-m5"] : ["env-m5"]),
   useEnvironmentIds: () => ["env-m4", "env-m5"],
   usePrimaryEnvironmentId: () => "env-m4",
   useUnreachableEnvironmentIds: () => [],
@@ -122,6 +152,11 @@ async function rerender() {
 beforeEach(() => {
   Object.assign(state, {
     list: [],
+    second: [],
+    reads: [],
+    omitFirst: false,
+    legacy: false,
+    online: true,
     owner: true,
     connected: true,
     delivery: "post",
@@ -159,6 +194,47 @@ afterEach(() => {
 });
 
 describe("CoordinatorStepNotifications (1427 AC-19)", () => {
+  it("keeps the pending delivery when the first project leaves the batch", async () => {
+    state.focused = true;
+    state.second = [step()];
+    let finish!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    const read = vi.fn(() => pending);
+    state.read = read;
+    await render();
+    state.omitFirst = true;
+    state.reads = [];
+    await rerender();
+    expect(read).toHaveBeenCalledOnce();
+    expect(state.reads).toEqual([["p-2", undefined]]);
+    await act(async () => {
+      finish();
+      await pending;
+    });
+    expect(state.toasts).toHaveLength(1);
+  });
+
+  it("polls once for this machine, routes the second project's step and skips offline reads", async () => {
+    state.second = [step()];
+    await render();
+    expect(state.reads).toEqual([["p-1", ["p-2"]]]);
+    expect(state.scopeChecks).toEqual([["env-m4", "p-2"]]);
+    state.online = false;
+    state.reads = [];
+    await rerender();
+    expect(state.reads).toHaveLength(0);
+    state.online = true;
+    state.legacy = true;
+    await rerender();
+    expect(state.reads).toEqual([
+      ["p-1", ["p-2"]],
+      ["p-2", undefined],
+    ]);
+    expect(state.scopeChecks).toHaveLength(1);
+  });
+
   it("retries a step whose delivery failed on the next read, then raises it once", async () => {
     const bridge = vi.fn(async () => false);
     (globalThis.window as { desktopBridge: unknown }).desktopBridge = {

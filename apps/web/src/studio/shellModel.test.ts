@@ -463,6 +463,27 @@ describe("a project's Threads pane", () => {
     expect(parseThreadSort("model")).toBe("model");
     expect(parseThreadSort("sideways")).toBe("activity");
   });
+  it("reads activity at most once per shell when sorting a large group", () => {
+    let reads = 0;
+    const rows = Array.from({ length: 500 }, (_, i) => {
+      const requested = at((i * 37) % 101);
+      return {
+        ...thread({ id: String(i), createdAt: at(120) }),
+        get latestUserMessageAt() {
+          reads++;
+          return requested;
+        },
+      };
+    });
+    const idle = buildThreadPaneGroups(rows, "activity").find((g) => g.group === "Idle")!;
+    expect(idle.threads).toHaveLength(rows.length);
+    expect(idle.threads[0]?.id).toBe("0");
+    expect(reads).toBeLessThanOrEqual(rows.length);
+    const updated = { ...rows[1]!, latestUserMessageAt: at(-1) };
+    const next = buildThreadPaneGroups([rows[0]!, updated], "activity");
+    expect(next.find((g) => g.group === "Idle")?.threads[0]).toBe(updated);
+  });
+
   it("keeps busy rows still while their turns stream, moving one only when it takes on new work", () => {
     const busy = (
       id: string,
