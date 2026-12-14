@@ -336,29 +336,72 @@ const seed = Effect.gen(function* () {
   for (const statement of statements) yield* sql.unsafe(statement);
 });
 
-it.effect("a one-run item list seeks both the thread and run keys", () =>
+it.effect("single-run reads seek both keys for singular, singleton and repeated IDs", () =>
   Effect.gen(function* () {
     const store = yield* ProjectionStore.ProjectionStoreV2;
     const sql = yield* SqlClient.SqlClient;
     const threadId = ThreadId.make("thread:one-run");
     const runId = RunId.make("run:one");
     yield* createThread(threadId);
+    for (const filter of [
+      { turnItemRunId: runId },
+      { turnItemRunIds: [runId] },
+      { turnItemRunIds: [runId, runId] },
+    ]) {
+      const { statements, tracer } = traceSqlStatements();
+      yield* store
+        .getThreadRecords(threadId, ["turnItems"], filter)
+        .pipe(Effect.withTracer(tracer));
+      const statement = statements.find((query) =>
+        squash(query).startsWith(
+          "SELECT payload_json FROM orchestration_v2_projection_turn_items ",
+        ),
+      );
+      assert.isDefined(statement);
+      const plan = yield* sql.unsafe<{ readonly detail: string }>(
+        `EXPLAIN QUERY PLAN ${statement!}`,
+        [threadId, runId],
+      );
+      assert.include(
+        plan.map((row) => row.detail).join("\n"),
+        "orchestration_v2_projection_turn_items_thread_run_idx (thread_id=? AND run_id=?)",
+      );
+    }
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("machine load starts at active indexes and checks the newest native root", () =>
+  Effect.gen(function* () {
+    const store = yield* ProjectionStore.ProjectionStoreV2;
+    const sql = yield* SqlClient.SqlClient;
+    const threadId = ThreadId.make("thread:child");
+    yield* createThread(threadId);
+    yield* sql`UPDATE orchestration_v2_projection_threads SET payload_json =
+      json_set(payload_json, '$.creationSource', 'provider', '$.lineage.relationshipToParent', 'subagent')
+      WHERE thread_id = ${threadId}`;
     const { statements, tracer } = traceSqlStatements();
-    yield* store
-      .getThreadRecords(threadId, ["turnItems"], { turnItemRunIds: [runId] })
-      .pipe(Effect.withTracer(tracer));
-    const statement = statements.find((query) =>
-      squash(query).startsWith("SELECT payload_json FROM orchestration_v2_projection_turn_items "),
-    );
+    assert.equal(yield* store.countActiveOrRunnableThreads().pipe(Effect.withTracer(tracer)), 0);
+    const statement = statements.find((query) => query.includes("COUNT(*) AS count"));
     assert.isDefined(statement);
-    const plan = yield* sql.unsafe<{ readonly detail: string }>(
-      `EXPLAIN QUERY PLAN ${statement!}`,
-      statement!.includes("json_each") ? [threadId, JSON.stringify([runId]), 0] : [threadId, runId],
-    );
-    assert.include(
-      plan.map((row) => row.detail).join("\n"),
-      "orchestration_v2_projection_turn_items_thread_run_idx (thread_id=? AND run_id=?)",
-    );
+    const plan = yield* sql.unsafe<{ readonly detail: string }>(`EXPLAIN QUERY PLAN ${statement!}`);
+    const detail = plan.map((row) => row.detail).join("\n");
+    assert.include(detail, "orchestration_v2_projection_runs_recovery_idx");
+    assert.include(detail, "orchestration_v2_projection_nodes_active_root_idx");
+    assert.notMatch(detail, /^SCAN t\b/m);
+    yield* sql`INSERT INTO orchestration_v2_projection_nodes
+      (node_id, thread_id, root_node_id, kind, status, started_at, payload_json)
+      VALUES ('old', ${threadId}, 'old', 'root_turn', 'running', '1', '{}'),
+             ('new', ${threadId}, 'new', 'root_turn', 'completed', '2', '{}')`;
+    // A stale running root is only a candidate. The newest one decides.
+    for (const status of ["completed", "running", "waiting", "pending"]) {
+      yield* sql`UPDATE orchestration_v2_projection_nodes SET status = ${status} WHERE node_id = 'new'`;
+      assert.equal(
+        yield* store.countActiveOrRunnableThreads(),
+        ["pending", "running"].includes(status) ? 1 : 0,
+      );
+    }
+    yield* sql`UPDATE orchestration_v2_projection_threads SET deleted_at = '3' WHERE thread_id = ${threadId}`;
+    assert.equal(yield* store.countActiveOrRunnableThreads(), 0);
   }).pipe(Effect.provide(layerTest)),
 );
 

@@ -188,6 +188,13 @@ it.effect("keeps run filters scoped and ordered alongside type, status and impor
       store
         .getThreadRecords(threadId, ["turnItems"], filter)
         .pipe(Effect.map(({ turnItems }) => turnItems.map((item) => item.ordinal)));
+    assert.deepStrictEqual(yield* ordinals({ turnItemRunId: run }), [10, 50]);
+    assert.deepStrictEqual(yield* ordinals({ turnItemRunIds: [run, run] }), [10, 50]);
+    assert.deepStrictEqual(yield* ordinals({ turnItemRunId: run, turnItemRunIds: [] }), []);
+    assert.deepStrictEqual(
+      yield* ordinals({ turnItemRunId: run, turnItemRunIds: [different, null, run] }),
+      [10, 50],
+    );
     assert.deepStrictEqual(yield* ordinals({ turnItemRunIds: [run] }), [10, 50]);
     assert.deepStrictEqual(
       yield* ordinals({ turnItemRunIds: [run], turnItemTypes: ["error"] }),

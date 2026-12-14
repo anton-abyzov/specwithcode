@@ -3396,7 +3396,9 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
         // thread to satisfy ORDER BY. Keep the general list and runless
         // cases separate so the two-column seek can use a plain equality.
         const itemRuns = filter?.turnItemRunIds;
-        const onlyRunId = itemRuns?.length === 1 ? itemRuns[0] : undefined;
+        const firstRunId = itemRuns?.[0];
+        const onlyRunId =
+          firstRunId != null && itemRuns?.every((id) => id === firstRunId) ? firstRunId : undefined;
         const boundedTurnItemRows =
           fields !== undefined && !fields.includes("turnItems")
             ? []
@@ -3405,7 +3407,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
                 SELECT payload_json
                 FROM orchestration_v2_projection_turn_items
                 ${
-                  onlyRunId != null
+                  onlyRunId !== undefined || filter?.turnItemRunId !== undefined
                     ? sql`INDEXED BY orchestration_v2_projection_turn_items_thread_run_idx`
                     : turnItemsByType(filter)
                       ? sql`INDEXED BY project_context_compaction_lookup`
@@ -3416,7 +3418,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
                   ${filter?.turnItemStatuses === undefined ? sql`` : sql`AND status IN (SELECT value FROM json_each(${encodeIdList(filter.turnItemStatuses)}))`}
                   ${filter?.turnItemRunId === undefined ? sql`` : sql`AND run_id = ${filter.turnItemRunId}`}
                   ${
-                    onlyRunId != null
+                    onlyRunId !== undefined
                       ? sql`AND run_id = ${onlyRunId}`
                       : itemRuns === undefined
                         ? sql``
@@ -5676,21 +5678,44 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
         )
         .pipe(Effect.mapError(controlReadError(threadId)));
 
+    // An older root can still be live after a newer one finishes. Use the
+    // partial index to rule out idle children, then check the newest root
+    // of any status before counting or presenting activity.
+    const liveRunlessRoots = sql`
+      SELECT live.thread_id FROM orchestration_v2_projection_nodes live
+        INDEXED BY orchestration_v2_projection_nodes_active_root_idx
+      WHERE live.run_id IS NULL AND live.kind = 'root_turn'
+        AND live.status IN ('pending', 'running', 'waiting')
+    `;
+    const hasLiveRunlessRoot = sql`EXISTS (${liveRunlessRoots} AND live.thread_id = t.thread_id)`;
+
+    // Load probes run even when the machine has no work. Start from the
+    // small partial indexes, then apply the exact queue and activity rules
+    // once per candidate thread, even if it has several live runs or roots.
     const countActiveOrRunnableThreads: ProjectionStoreV2Shape["countActiveOrRunnableThreads"] =
       () =>
         sql<{ readonly count: number }>`
           SELECT COUNT(*) AS count
           FROM orchestration_v2_projection_threads t
           WHERE t.deleted_at IS NULL
+            AND t.thread_id IN (
+              SELECT thread_id FROM orchestration_v2_projection_runs
+                INDEXED BY orchestration_v2_projection_runs_recovery_idx
+              WHERE status IN ('queued', 'preparing', 'starting', 'running', 'waiting')
+              UNION ALL
+              ${liveRunlessRoots}
+            )
             AND (
               EXISTS (
                 SELECT 1
                 FROM orchestration_v2_projection_runs r
+                  INDEXED BY orchestration_v2_projection_runs_active_latest_idx
                 WHERE r.thread_id = t.thread_id
                   AND r.status IN ('preparing', 'starting', 'running')
               )
               OR (
-                json_extract(t.payload_json, '$.creationSource') = 'provider'
+                ${hasLiveRunlessRoot}
+                AND json_extract(t.payload_json, '$.creationSource') = 'provider'
                 AND json_extract(t.payload_json, '$.lineage.relationshipToParent') = 'subagent'
                 AND (
                   SELECT n.status
@@ -6121,18 +6146,6 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
           ? sql` AND json_extract(t.payload_json, '$.settledAt') IS NULL AND json_extract(t.payload_json, '$.settledOverride') IS NOT 'settled'`
           : sql``
       }`;
-
-    // Most native children have no live root. Rule those out using the
-    // partial index from migration 071 before sorting their historical nodes.
-    // An older root can still be marked live after a newer one finishes, so
-    // both values below must still come from the newest root of any status.
-    const hasLiveRunlessRoot = sql`EXISTS (
-      SELECT 1 FROM orchestration_v2_projection_nodes live
-        INDEXED BY orchestration_v2_projection_nodes_active_root_idx
-      WHERE live.thread_id = t.thread_id AND live.run_id IS NULL
-        AND live.kind = 'root_turn'
-        AND live.status IN ('pending', 'running', 'waiting')
-    )`;
 
     // The run subqueries below are pinned to the partial indexes of migration
     // 074, which hold only live runs. Unpinned, the planner walks every run of
