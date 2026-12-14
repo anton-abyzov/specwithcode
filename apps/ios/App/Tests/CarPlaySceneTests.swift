@@ -64,6 +64,7 @@ nonisolated final class CarPlaySceneTests: XCTestCase {
     holds.setActive = { told.append($0) }
     delegate.holds = holds
     delegate.voiceTalk = VoiceTalk()
+    delegate.voiceTalk.isLocked = { false }
     delegate.model = { model }
 
     delegate.connect(car)
@@ -77,6 +78,48 @@ nonisolated final class CarPlaySceneTests: XCTestCase {
     delegate.disconnect()
     XCTAssertEqual(told, [true, false], "Disconnecting does not release the engine")
     XCTAssertNil(delegate.templates)
+  }
+
+  @MainActor func testLockedCarCannotWakeFullSession() async throws {
+    guard #available(iOS 26.4, *) else { throw XCTSkip("CarPlay voice needs iOS 26.4") }
+    let delegate = CarPlaySceneDelegate()
+    let model = await loadedModel()
+    delegate.model = { model }
+    delegate.voiceTalk = VoiceTalk()
+    delegate.voiceTalk.isLocked = { true }
+    delegate.holds = EngineHolds()
+    delegate.holds.setActive = { active in
+      XCTAssertFalse(active)
+      model.engine.setActive(active)
+    }
+    let car = RecordingCar()
+    delegate.connect(car)
+    let talk = try XCTUnwrap(delegate.templates?.rootList?.sections.first?.items.first as? CPListItem)
+    talk.handler?(talk) {}
+    XCTAssertFalse(delegate.holds.isActive)
+    delegate.disconnect()
+  }
+
+  @MainActor func testIdleCarReleasesItsHoldWithoutDisconnecting() async throws {
+    guard #available(iOS 26.4, *) else { throw XCTSkip("CarPlay voice needs iOS 26.4") }
+    let delegate = CarPlaySceneDelegate()
+    let model = await loadedModel()
+    delegate.model = { model }
+    delegate.voiceTalk = VoiceTalk()
+    delegate.voiceTalk.isLocked = { false }
+    delegate.holds = EngineHolds()
+    delegate.idleLimit = .milliseconds(10)
+    let car = RecordingCar()
+    delegate.connect(car)
+    XCTAssertTrue(delegate.holds.isActive)
+    for _ in 0..<100 where delegate.holds.isActive { try await Task.sleep(for: .milliseconds(5)) }
+    XCTAssertFalse(delegate.holds.isActive)
+    let talk = try XCTUnwrap(delegate.templates?.rootList?.sections.first?.items.first as? CPListItem)
+    talk.handler?(talk) {}
+    XCTAssertTrue(delegate.holds.isActive, "Talk must wake the engine before opening voice")
+    // Disconnect before the queued turn can touch a real audio session.
+    delegate.disconnect()
+    XCTAssertFalse(delegate.holds.isActive)
   }
 
   @MainActor func testTheAdapterPresentsUpdatesAndDismissesTheVoiceTemplate() throws {

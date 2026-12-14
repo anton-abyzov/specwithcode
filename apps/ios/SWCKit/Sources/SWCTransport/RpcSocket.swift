@@ -50,7 +50,12 @@ public actor RpcSocket {
     /// Consecutive unanswered pings before the socket is closed.
     public var maxMissedPongs: Int
 
-    public init(callTimeout: Duration = .seconds(30), pingInterval: Duration = .seconds(5), maxMissedPongs: Int = 3) {
+    // A silent peer must be detected inside the live relay's 20 s grace.
+    // Skip a tick only for recent traffic. Once probing, retry promptly.
+    var busyWindow: Duration { min(pingInterval, .seconds(5)) }
+    var pongWait: Duration { min(pingInterval, .seconds(2)) }
+
+    public init(callTimeout: Duration = .seconds(30), pingInterval: Duration = .seconds(10), maxMissedPongs: Int = 2) {
       self.callTimeout = callTimeout
       self.pingInterval = pingInterval
       self.maxMissedPongs = maxMissedPongs
@@ -77,8 +82,9 @@ public actor RpcSocket {
   private let outgoing: AsyncStream<RpcClientMessage>
   private var pending: [RpcRequestID: Pending] = [:]
   private var nextId: RpcRequestID = 1
-  private var awaitingPong = false
-  private var missedPongs = 0
+  private static let heartbeatOrigin = ContinuousClock.now
+  private var lastInbound: ContinuousClock.Instant?
+  private var probe: Task<Void, Never>?
   private var tasks: [Task<Void, Never>] = []
   private var started = false
   private var closeWaiters: [UUID: CheckedContinuation<CloseReason?, Never>] = [:]
@@ -139,8 +145,17 @@ public actor RpcSocket {
 
     let interval = configuration.pingInterval
     tasks.append(Task.detached { [weak self] in
+      // All default connections share a monotonic phase. Keep explicit
+      // test and custom intervals independent of that phase.
       while !Task.isCancelled {
-        do { try await Task.sleep(for: interval) } catch { return }
+        let delay: Duration
+        if interval == .seconds(10) {
+          let origin = RpcSocket.heartbeatOrigin
+          let now = ContinuousClock.now
+          let periods = (now - origin).components.seconds / 10
+          delay = origin + .seconds((periods + 1) * 10) - now
+        } else { delay = interval }
+        do { try await Task.sleep(for: delay) } catch { return }
         guard let self, await self.pingTick() else { return }
       }
     })
@@ -232,14 +247,16 @@ public actor RpcSocket {
     for message in messages {
       switch message {
       case .pong:
-        awaitingPong = false
-        missedPongs = 0
+        probe?.cancel()
+        probe = nil
       case let .chunk(requestId, values):
+        lastInbound = .now
         guard case let .stream(continuation)? = pending[requestId] else { continue }
         let outbox = self.outbox
         let acker = Acker { outbox.yield(.ack(requestId: requestId)) }
         continuation.yield(RpcChunk(requestId: requestId, values: values, acker: acker))
       case let .exit(requestId, exit):
+        lastInbound = .now
         guard let entry = pending.removeValue(forKey: requestId) else { continue }
         switch (entry, exit) {
         case let (.call(continuation, timeout), .success(value)):
@@ -262,19 +279,35 @@ public actor RpcSocket {
     }
   }
 
+  func shouldProbe(at now: ContinuousClock.Instant) -> Bool {
+    guard closeReason == nil, probe == nil else { return false }
+    guard let lastInbound else { return true }
+    return now - lastInbound >= configuration.busyWindow
+  }
+
   private func pingTick() -> Bool {
     guard closeReason == nil else { return false }
-    if awaitingPong {
-      missedPongs += 1
-      if missedPongs >= configuration.maxMissedPongs {
-        Self.log.notice("Closing socket after \(self.missedPongs) missed pongs")
-        finish(.pingTimeout)
-        return false
+    guard shouldProbe(at: .now) else { return true }
+    outbox.yield(.ping)
+    let wait = configuration.pongWait
+    let attempts = max(1, configuration.maxMissedPongs)
+    probe = Task { [weak self] in
+      for number in 1...attempts {
+        do { try await Task.sleep(for: wait) } catch { return }
+        guard await self?.missedProbe(number, limit: attempts) == true else { return }
       }
-    } else {
-      missedPongs = 0
     }
-    awaitingPong = true
+    return true
+  }
+
+  private func missedProbe(_ number: Int, limit: Int) -> Bool {
+    // Recheck after the actor hop. A pong may have cancelled this timer.
+    guard !Task.isCancelled, closeReason == nil else { return false }
+    if number == limit {
+      Self.log.notice("Closing socket after \(number) missed pongs")
+      finish(.pingTimeout)
+      return false
+    }
     outbox.yield(.ping)
     return true
   }
@@ -315,6 +348,8 @@ public actor RpcSocket {
   private func finish(_ reason: CloseReason) {
     guard closeReason == nil else { return }
     closeReason = reason
+    probe?.cancel()
+    probe = nil
     for task in tasks { task.cancel() }
     tasks = []
     outbox.finish()

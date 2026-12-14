@@ -31,6 +31,8 @@ public final class VoiceTalk {
   /// The microphone and speaker for a GPT-Live turn; nil where there is none.
   @ObservationIgnored public var liveAudio: @MainActor () -> (any LiveMicrophone & LivePlayback)? = VoiceTalk.deviceAudio
   @ObservationIgnored private var liveTurn: LiveTurn?
+  @ObservationIgnored private var starting: UUID?
+  @ObservationIgnored private var releaseOpeningAudio: (() -> Void)?
   /// Whether the phone is locked: its full session is unreadable then.
   @ObservationIgnored public var isLocked: @MainActor () -> Bool = VoiceTalk.deviceLocked
   /// The voice calls over the voice-only login, for a locked phone (1690 AC-02).
@@ -59,7 +61,10 @@ public final class VoiceTalk {
     self.surface = surface
     // A second tap while the microphone is open ends the turn; during a
     // reply it speaks over it and starts a new one.
-    if isRunning, phase == .listening || liveTurn != nil { stop(); return "" }
+    if isRunning, phase == .listening || liveTurn != nil || starting != nil { stop(); return "" }
+    let attempt = UUID()
+    starting = attempt
+    defer { if starting == attempt { starting = nil } }
     var voice = controller(for: model)
     let wasRunning = isRunning
     isRunning = true
@@ -67,8 +72,11 @@ public final class VoiceTalk {
     if !wasRunning { hooks.began() }
     let locked = isLocked()
     await waitForModel(model, locked: locked)
+    guard starting == attempt else { return "" }
     if !locked { prepareLocked(model) }
-    switch await startLive(model, locked: locked) {
+    let result = await startLive(model, locked: locked, attempt: attempt)
+    guard starting == attempt else { return "" }
+    switch result {
     case .running: return ""
     case let .builtIn(notice): if let notice { await voice.announce(notice) }
     case let .lockedBuiltIn(rpc, notice):
@@ -76,9 +84,12 @@ public final class VoiceTalk {
       if let notice { await voice.announce(notice) }
     case let .stopped(notice):
       await voice.announce(notice)
+      guard starting == attempt else { return "" }
       finish()
       return ""
     }
+    guard starting == attempt else { return "" }
+    starting = nil
     let words = await voice.talk()
     if words.isEmpty, !voice.isBusy { finish() } else { finishWhenQuiet(voice) }
     return words
@@ -136,7 +147,7 @@ public final class VoiceTalk {
   /// With GPT-Live chosen and ready on Persi's machine, runs the turn there;
   /// otherwise built-in runs it, with what is said first (1690 AC-04). A
   /// locked phone talks only over its voice login, and says why when it can't.
-  private func startLive(_ model: AppModel, locked: Bool) async -> LiveStart {
+  private func startLive(_ model: AppModel, locked: Bool, attempt: UUID) async -> LiveStart {
     if locked {
       let start = lockedStart(model)
       guard case let .lockedBuiltIn(rpc, _) = start, settings.engine == .gptLive else { return start }
@@ -154,12 +165,14 @@ public final class VoiceTalk {
     guard settings.engine == .gptLive else { return .builtIn(notice: nil) }
     var rpc = liveRoute(model)
     if let rpc { await settings.refresh(from: RpcVoiceStatusSource(rpc: rpc)) }
+    guard starting == attempt else { return .running }
     // Persi's machine cannot run it: another of its machines may (1719).
     if !settings.gptLiveReady {
       await pickVoiceMachine(model)
       rpc = liveRoute(model)
       if let rpc { await settings.refresh(from: RpcVoiceStatusSource(rpc: rpc)) }
     }
+    guard starting == attempt else { return .running }
     // The computer said GPT-Live is not ready: say why without trying it.
     guard settings.gptLiveReady else {
       return .builtIn(notice: Self.notice(settings.status.gptLiveProblem ?? .unsupported))
@@ -171,7 +184,8 @@ public final class VoiceTalk {
 
   /// Opens the live turn; nil once it runs, else why it could not.
   private func runLive(_ rpc: any VoiceRpc, model: AppModel, locked: Bool) async -> LiveUnavailable? {
-    guard let audio = liveAudio() else { return .unsupported }
+    guard let attempt = starting, let audio = liveAudio() else { return .unsupported }
+    defer { if starting == attempt { releaseOpeningAudio = nil } }
     let turn = LiveTurn(transport: RelayLiveTransport(channel: RpcLiveRelayChannel(rpc: rpc)), microphone: audio, playback: audio)
     turn.onEnd = { [weak self, weak turn] problem in
       guard let self, self.liveTurn === turn else { return }
@@ -182,8 +196,25 @@ public final class VoiceTalk {
         turnId: UUID().uuidString.lowercased(), locale: Locale.current.identifier,
         surface: surface, voice: settings.liveVoiceId
       )
-      _ = try await turn.start(request)
+      let task = Task {
+        try Task.checkCancellation()
+        _ = try await turn.start(request, canCapture: { self.starting == attempt })
+      }
+      releaseOpeningAudio = { [weak self] in
+        task.cancel()
+        #if os(iOS)
+        try? VoiceAudioPolicy.apply(.idle)
+        #endif
+        if locked { self?.lockedEnded(model, nil) }
+      }
+      try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
+      guard starting == attempt else {
+        turn.stop()
+        return nil
+      }
     } catch {
+      // Stop released this attempt. A newer turn may own the session now.
+      guard starting == attempt else { return nil }
       // Give the audio session back before built-in voice runs.
       #if os(iOS)
       try? VoiceAudioPolicy.apply(.idle)
@@ -377,6 +408,10 @@ public final class VoiceTalk {
 
   /// Stops listening and speaking now.
   public func stop() {
+    starting = nil
+    let release = releaseOpeningAudio
+    releaseOpeningAudio = nil
+    release?()
     // Ends the live session; its onEnd lets the audio go.
     liveTurn?.stop()
     controller?.interrupt()

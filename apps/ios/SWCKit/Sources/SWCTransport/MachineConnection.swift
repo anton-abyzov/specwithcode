@@ -73,7 +73,7 @@ public actor MachineConnection {
 
     public init(
       probeStagger: Duration = .milliseconds(300),
-      backoff: Backoff = Backoff(),
+      backoff: Backoff = Backoff(maximum: .seconds(300)),
       approvalRetry: Duration = .seconds(4),
       stableConnection: Duration = .seconds(10),
       socket: RpcSocket.Configuration = RpcSocket.Configuration(),

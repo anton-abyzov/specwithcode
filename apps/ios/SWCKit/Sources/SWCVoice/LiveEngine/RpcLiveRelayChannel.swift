@@ -30,6 +30,7 @@ public final class RpcLiveRelayChannel: LiveRelayChannel {
   private var flush: Task<Void, Never>?
   private var listen: Task<Void, Never>?
   private var ended = false
+  private var closing = false
 
   public init(rpc: any VoiceRpc, timing: Timing = Timing(), sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }) {
     self.rpc = rpc
@@ -50,12 +51,14 @@ public final class RpcLiveRelayChannel: LiveRelayChannel {
     sessionId = info.sessionId
     self.onMessage = onMessage
     ended = false
+    closing = false
     listen = Task { [weak self] in await self?.follow(info.sessionId) }
     return info
   }
 
   public func send(_ message: LiveUplink) {
-    guard sessionId != nil, !ended else { return }
+    guard sessionId != nil, !ended, !closing else { return }
+    if case .close = message { closing = true }
     queue.append(message)
     trim()
     pump()
@@ -97,7 +100,10 @@ public final class RpcLiveRelayChannel: LiveRelayChannel {
           if case .ended = message { return }
         }
       } catch is CancellationError {
-        return
+        // A revoked login can cancel the stream without cancelling this
+        // task. In silence there may never be an upload to end capture.
+        guard !Task.isCancelled, !ended, sessionId == id else { return }
+        return endAfterCancellation()
       } catch let error as ServerError {
         // `not-found` and refusals are final: the session is gone for this phone.
         deliver(.ended(reason: Self.cause(error).rawValue))
@@ -171,6 +177,12 @@ public final class RpcLiveRelayChannel: LiveRelayChannel {
         if batch.contains(.close) { return finish() }
         queue.removeAll { if case let .audio(seq, _) = $0 { seq < result.nextSeq } else { false } }
         return pump()
+      } catch is CancellationError {
+        // A released voice login cannot recover. Never spend the network
+        // grace period retrying it. End any turn still capturing audio.
+        sending = false
+        guard sessionId == id else { return }
+        return endAfterCancellation()
       } catch let error as ServerError {
         sending = false
         guard sessionId == id else { return }
@@ -201,6 +213,11 @@ public final class RpcLiveRelayChannel: LiveRelayChannel {
       excess -= 1
       return true
     }
+  }
+
+  private func endAfterCancellation() {
+    if closing { return finish() }
+    deliver(.ended(reason: LiveUnavailable.unreachable.rawValue))
   }
 
   private func finish() {

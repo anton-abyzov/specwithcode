@@ -6,6 +6,14 @@ import SWCTransport
 /// 1795 D-02: the voice-only login signs with the full session's device key,
 /// so the Mac matches a Watch session moving to it by device and turn.
 @MainActor @Suite struct LockedVoiceKeyTests {
+  @Test func releasedLoginRejectsLateSendsAndStreams() async {
+    let connection = MachineConnection(record: MachineRecord(environmentId: "gone", label: "Mac", routes: []),
+                                       credentials: InMemoryCredentialStore())
+    let rpc = LockedVoiceRpc(connection: connection, wait: .milliseconds(10)) { false }
+    await #expect(throws: CancellationError.self) { _ = try await rpc.call("voice.liveSend", .object([:])) }
+    await #expect(throws: CancellationError.self) { _ = try await rpc.stream("voice.liveListen", .object([:])) }
+  }
+
   @Test func theLockedAndFullAuthorizersShareOneDeviceKey() async throws {
     let voiceStore = InMemoryVoiceCredentialStore()
     try voiceStore.save(VoiceCredential(environmentId: "env-1", token: "voice-token", expiresAt: Date().addingTimeInterval(3_600)))

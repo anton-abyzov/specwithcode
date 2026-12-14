@@ -64,10 +64,9 @@ final class WatchStore {
   @ObservationIgnored private var heardByPhone: String?
   /// The complication asked to talk before the iPhone had said to whom.
   @ObservationIgnored private var wantsTalk = false
-  /// How long a sent message may go without any sign of its run.
-  static let replyWait: Duration = .seconds(20)
-  /// How many times it looks again before leaving it to pushes (10 minutes).
-  static let replyLooks = 30
+  // First check still diagnoses a missing run at 20 s. Later safety
+  // checks let the phone's 25 s background window close between polls.
+  static let replyWaits: [Duration] = [.seconds(20), .seconds(40)] + Array(repeating: .seconds(60), count: 9)
 
   func findThreads(_ query: String) async -> WatchReply { await link.send(.findThreads(query)) }
 
@@ -355,8 +354,8 @@ final class WatchStore {
   private func watchForReply(in session: WatchSessionModel) {
     session.watcher?.cancel()
     session.watcher = Task { [weak self, weak session] in
-      for round in 0..<Self.replyLooks {
-        try? await Task.sleep(for: Self.replyWait)
+      for (round, delay) in Self.replyWaits.enumerated() {
+        try? await Task.sleep(for: delay)
         guard !Task.isCancelled, let self, let session, self.session === session, session.state.phase == .thinking else { return }
         let look = await self.link.send(.open(session.target))
         guard !Task.isCancelled, self.session === session else { return }

@@ -64,7 +64,9 @@ extension LiveEngine {
       connection = MachineConnection(record: voiceRecord, credentials: InMemoryCredentialStore(), http: http, connector: connector, configuration: options.connection, authorizer: connect.lockedVoiceAuthorizer)
       voiceConnections[environmentId] = connection
     }
-    return LockedVoiceRpc(connection: connection, wait: options.socketWait)
+    return LockedVoiceRpc(connection: connection, wait: options.socketWait) { [weak self] in
+      self?.voiceConnections[environmentId] === connection
+    }
   }
 
   /// Lets the voice-only connection go once the locked turn is over.
@@ -81,7 +83,10 @@ final class LockedVoiceRpc: VoiceRpc {
   let connection: MachineConnection
   let wait: Duration
 
-  init(connection: MachineConnection, wait: Duration) {
+  private let ownsConnection: @MainActor () -> Bool
+
+  init(connection: MachineConnection, wait: Duration, ownsConnection: @escaping @MainActor () -> Bool) {
+    self.ownsConnection = ownsConnection
     self.connection = connection
     self.wait = wait
   }
@@ -111,7 +116,13 @@ final class LockedVoiceRpc: VoiceRpc {
   private func socket() async throws -> RpcSocket {
     let connection = connection
     let wait = wait
+    // A late stream or close must never restart a released voice socket.
+    guard ownsConnection() else { throw CancellationError() }
     await connection.setActive(true)
+    guard ownsConnection() else {
+      await connection.setActive(false)
+      throw CancellationError()
+    }
     return try await withThrowingTaskGroup(of: RpcSocket.self) { group in
       group.addTask {
         for await socket in await connection.connectedSockets() where !(await socket.isClosed) { return socket }

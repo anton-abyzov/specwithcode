@@ -5,6 +5,12 @@ import SWCWatchCore
 /// orbit, with the moon and the gold planet) when ready, its underscore
 /// sweeping like a cursor while thinking, and level bars while talking.
 struct StateMark: View {
+  private static let orbitPath = PersiMarkOutlines.path(PersiMarkOutlines.orbit)
+  private static let moonPath = PersiMarkOutlines.path(PersiMarkOutlines.moon)
+  private static let chevronPath = PersiMarkOutlines.path(PersiMarkOutlines.chevron)
+  private static let underscorePath = PersiMarkOutlines.path(PersiMarkOutlines.underscore)
+  private static let planetPath = PersiMarkOutlines.path(PersiMarkOutlines.planet)
+
   let phase: SessionPhase
   var size: CGFloat = 76
   /// A fixed moment, so screenshots of a moving mark are repeatable.
@@ -13,11 +19,20 @@ struct StateMark: View {
   var level: Double = 0.5
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+  @Environment(\.scenePhase) private var scene
+  @Environment(\.isLuminanceReduced) private var dimmed
+
+  private var paused: Bool {
+    guard scene == .active, !dimmed, !reduceMotion, frozenAt == nil else { return true }
+    // Home has no visible halo. Only speech and the thinking cursor move.
+    return phase == .ready || phase == .heard || phase == .needsYou
+  }
+
   var body: some View {
-    TimelineView(.animation(minimumInterval: 1 / 30, paused: phase == .needsYou || reduceMotion || frozenAt != nil)) { context in
-      let time = frozenAt ?? (reduceMotion ? 0.6 : context.date.timeIntervalSinceReferenceDate)
+    TimelineView(.animation(minimumInterval: 1 / 15, paused: paused)) { context in
+      let time = frozenAt ?? (paused ? 0.6 : context.date.timeIntervalSinceReferenceDate)
       ZStack {
-        // A halo that breathes slowly at rest and faster while working.
+        // The halo moves only during speech and processing.
         Circle()
           .fill(RadialGradient(colors: [haloColor.opacity(0.55), .clear], center: .center, startRadius: size * 0.2, endRadius: size * 0.82))
           .frame(width: size * 1.7, height: size * 1.7)
@@ -99,16 +114,16 @@ struct StateMark: View {
       let fill = FillStyle(eoFill: true)
       // A near-white lavender orbit, as on the app icon: the master's #A88CF6 would vanish on this tile.
       let orbit = GraphicsContext.Shading.color(Color(red: 0xe6 / 255, green: 0xdc / 255, blue: 0xff / 255))
-      canvas.fill(PersiMarkOutlines.path(PersiMarkOutlines.orbit).applying(fit), with: orbit, style: fill)
-      canvas.fill(PersiMarkOutlines.path(PersiMarkOutlines.moon).applying(fit), with: orbit, style: fill)
-      canvas.fill(PersiMarkOutlines.path(PersiMarkOutlines.chevron).applying(fit), with: white, style: fill)
+      canvas.fill(Self.orbitPath.applying(fit), with: orbit, style: fill)
+      canvas.fill(Self.moonPath.applying(fit), with: orbit, style: fill)
+      canvas.fill(Self.chevronPath.applying(fit), with: white, style: fill)
       // The underscore; while thinking it grows and shrinks from its left end like a cursor.
       let grow = phase == .thinking ? CGFloat(sin(time * 3.2) * 0.5 + 0.5) : 1
-      let underscore = PersiMarkOutlines.path(PersiMarkOutlines.underscore)
+      let underscore = Self.underscorePath
       let left = underscore.boundingRect.minX
       let cursor = CGAffineTransform(translationX: left, y: 0).scaledBy(x: 0.3 + 0.7 * grow, y: 1).translatedBy(x: -left, y: 0)
       canvas.fill(underscore.applying(cursor).applying(fit), with: .color(.white.opacity(0.92)), style: fill)
-      canvas.fill(PersiMarkOutlines.path(PersiMarkOutlines.planet).applying(fit), with: .color(PersiMarkColors.planet), style: fill)
+      canvas.fill(Self.planetPath.applying(fit), with: .color(PersiMarkColors.planet), style: fill)
     }
   }
 }

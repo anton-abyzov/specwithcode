@@ -34,23 +34,19 @@ public struct PCMFramer: Sendable {
 
   /// Little-endian bytes, as the service expects.
   public static func data(_ samples: [Int16]) -> Data {
-    var bytes = Data(capacity: samples.count * 2)
-    for sample in samples {
-      let value = UInt16(bitPattern: sample.littleEndian)
-      bytes.append(UInt8(value & 0xFF))
-      bytes.append(UInt8(value >> 8))
-    }
-    return bytes
+    // All supported Apple platforms are little-endian. Copy a frame in
+    // one pass instead of appending each of its 960 bytes separately.
+    samples.withUnsafeBytes { Data($0) }
   }
 
   public static func samples(_ data: Data) -> [Int16] {
-    var out: [Int16] = []
-    out.reserveCapacity(data.count / 2)
-    var index = data.startIndex
-    while index + 1 < data.endIndex {
-      out.append(Int16(bitPattern: UInt16(data[index]) | UInt16(data[index + 1]) << 8))
-      index += 2
+    // Data may be an unaligned slice. Copy whole samples into aligned
+    // storage, ignoring a trailing partial sample as before.
+    let count = data.count / MemoryLayout<Int16>.size
+    return Array(unsafeUninitializedCapacity: count) { buffer, initialized in
+      let bytes = UnsafeMutableRawBufferPointer(buffer)
+      data.copyBytes(to: bytes)
+      initialized = count
     }
-    return out
   }
 }

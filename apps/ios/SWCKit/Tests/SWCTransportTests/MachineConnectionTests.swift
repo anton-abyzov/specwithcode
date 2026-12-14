@@ -441,6 +441,13 @@ import Testing
     await connection.setActive(false)
   }
 
+  @Test func prolongedOutagesProbeAtMostEveryFourToFiveMinutes() {
+    let policy = MachineConnection.Configuration().backoff
+    #expect(policy.delay(afterFailures: 1, random: 0.5) == .milliseconds(500))
+    #expect(policy.delay(afterFailures: 20, random: 0) == .seconds(240))
+    #expect(policy.delay(afterFailures: 20, random: 1) == .seconds(300))
+  }
+
   @Test func backoffDelaysStayInRange() {
     let backoff = MachineConnection.Backoff()
     #expect(backoff.delay(afterFailures: 1, random: 0.5) == .milliseconds(500))

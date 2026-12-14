@@ -142,6 +142,26 @@ struct NetworkDown: Error {}
     return (channel, transport, mic, playback, LiveTurn(transport: transport, microphone: mic, playback: playback))
   }
 
+  @Test func quietMinutePreservesOnsetHangoverAndDropsPreGapSamples() async throws {
+    let (channel, _, mic, _, turn) = parts()
+    _ = try await turn.start(LiveSessionRequest(turnId: "quiet", locale: "en-US"))
+    let quiet = Array(repeating: Int16(0), count: 480)
+    let voice = Array(repeating: Int16(500), count: 480)
+    for _ in 0..<3000 { mic.feed?(quiet) }
+    #expect(channel.sent.count == 75)
+    mic.feed?(voice)
+    #expect(channel.sent.count == 91)
+    #expect(channel.sent.last == .audio(seq: 90, pcm: PCMFramer.data(voice)))
+    for _ in 0..<100 { mic.feed?(quiet) }
+    #expect(channel.sent.count == 166)
+    turn.pauseForLink()
+    try turn.resumeAfterLink()
+    mic.feed?(voice)
+    #expect(channel.sent.count == 167)
+    #expect(channel.sent.last == .audio(seq: 166, pcm: PCMFramer.data(voice)))
+    turn.stop()
+  }
+
   @Test func microphoneFramesReachTheComputerAndTheAnswerPlays() async throws {
     let (channel, _, mic, playback, turn) = parts()
     _ = try await turn.start(LiveSessionRequest(turnId: "t", locale: "en-US"))

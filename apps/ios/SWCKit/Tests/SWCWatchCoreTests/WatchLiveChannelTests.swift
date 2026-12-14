@@ -1,6 +1,6 @@
 import Foundation
 import SWCLiveAudio
-import SWCWatchCore
+@testable import SWCWatchCore
 import Testing
 
 /// Holds an old answer on the phone until after the person interrupts on the Watch.
@@ -25,6 +25,12 @@ private actor HeldWatchExchange {
 }
 
 @MainActor @Suite struct WatchLiveChannelTests {
+  @Test func exchangesSlowOnlyAfterTwoQuietSeconds() {
+    #expect(WatchLiveChannel.interval(base: .milliseconds(60), idle: .milliseconds(1999)) == .milliseconds(60))
+    #expect(WatchLiveChannel.interval(base: .milliseconds(60), idle: .seconds(2)) == .milliseconds(100))
+    #expect(WatchLiveChannel.interval(base: .milliseconds(20), idle: .seconds(5)) == .milliseconds(20))
+  }
+
   @Test func talkingOverAnAnswerDiscardsInFlightPlaybackAndKeepsTheMicrophone() async throws {
     let phone = HeldWatchExchange()
     let channel = WatchLiveChannel(exchange: phone.exchange)
