@@ -1,5 +1,8 @@
 // @effect-diagnostics nodeBuiltinImport:off globalTimers:off globalDate:off - one file watch and one debounce timer per indexed root, outside Effect.
 import * as NodeFS from "node:fs";
+import * as NodePath from "node:path";
+
+import { watch as watchDirectories } from "chokidar";
 
 /*
  * Why the service refreshes the search index itself.
@@ -38,6 +41,9 @@ const IGNORED_AT_ROOT = new Set(["scratch", ".artifacts"]);
  * sources and refresh the index like any other folder.
  */
 export function isIgnoredSearchEvent(relativePath: string): boolean {
+  // Chokidar climbs to parent directories when the requested root is missing.
+  // Reject those paths before it can enumerate or watch any of them.
+  if (/^\.\.(?:[\\/]|$)/.test(relativePath) || NodePath.isAbsolute(relativePath)) return true;
   const segments = relativePath.split(/[\\/]/).filter((segment) => segment.length > 0);
   if (segments.length === 0) return false;
   // The last segment is the changed entry itself: a file may carry any name,
@@ -146,43 +152,103 @@ export type SearchRootWatch = (
 ) => () => void;
 
 /**
- * Node's recursive watch is one native stream per root on macOS and Windows.
- * On Linux Node emulates it with one inotify watch per folder, node_modules
- * included, so there fff keeps its own watcher.
+ * Node has one native recursive watch per root on macOS and Windows. On Linux
+ * use a prunable directory watcher, so inotify stays out of ignored subtrees.
  */
 export const hasNativeRecursiveWatch = (platform: NodeJS.Platform): boolean =>
   platform === "darwin" || platform === "win32";
 
+interface WatchHandle {
+  on(event: "error", listener: () => void): unknown;
+  onReady?(listener: () => void): void;
+  close(): void;
+}
+type OpenWatch = (
+  root: string,
+  options: { recursive: true; persistent: false },
+  onChange: (event: string, filename: string | Buffer | null) => void,
+) => WatchHandle;
+
 interface SharedWatch {
-  readonly watcher: NodeFS.FSWatcher;
+  watcher: WatchHandle | undefined;
+  retry: ReturnType<typeof setTimeout> | undefined;
+  retryDelayMs: number;
   readonly listeners: Set<(relativePath: string | null) => void>;
 }
 
 const sharedWatches = new Map<string, SharedWatch>();
+const WATCH_RETRY_MS = 1_000;
+const MAX_WATCH_RETRY_MS = 60_000;
 
 /**
  * One recursive watch per root, shared by every index of that root (paths and
  * content). A root that cannot be watched gets no automatic refresh; explicit
  * refreshes still work.
  */
-export const watchSearchRoot: SearchRootWatch = (root, onChange) => {
+export function watchSearchRoot(
+  root: string,
+  onChange: Parameters<SearchRootWatch>[1],
+  openWatch: OpenWatch = NodeFS.watch,
+): () => void {
   let shared = sharedWatches.get(root);
   if (shared === undefined) {
-    const listeners = new Set<(relativePath: string | null) => void>();
-    let watcher: NodeFS.FSWatcher;
-    try {
-      watcher = NodeFS.watch(root, { recursive: true, persistent: false }, (_event, filename) => {
-        const relativePath = typeof filename === "string" ? filename : null;
-        for (const listener of listeners) listener(relativePath);
+    const created: SharedWatch = {
+      watcher: undefined,
+      retry: undefined,
+      retryDelayMs: WATCH_RETRY_MS,
+      listeners: new Set(),
+    };
+
+    function attach(recovering = false): boolean {
+      let watcher: WatchHandle;
+      try {
+        watcher = openWatch(root, { recursive: true, persistent: false }, (_event, filename) => {
+          if (created.watcher !== watcher) return;
+          created.retryDelayMs = WATCH_RETRY_MS;
+          const relativePath = typeof filename === "string" ? filename : null;
+          for (const listener of created.listeners) listener(relativePath);
+        });
+      } catch {
+        return false;
+      }
+      created.watcher = watcher;
+      watcher.on("error", () => {
+        if (created.watcher !== watcher) return;
+        created.watcher = undefined;
+        watcher.close();
+        scheduleRecovery();
       });
-    } catch {
-      return () => undefined;
+      if (recovering) {
+        const refreshMissedChanges = () => {
+          if (created.watcher === watcher) {
+            for (const listener of created.listeners) listener(null);
+          }
+        };
+        if (watcher.onReady) {
+          watcher.onReady(() => {
+            if (created.watcher !== watcher) return;
+            created.retryDelayMs = WATCH_RETRY_MS;
+            refreshMissedChanges();
+          });
+        } else refreshMissedChanges();
+      }
+      return true;
     }
-    const created: SharedWatch = { watcher, listeners };
-    watcher.on("error", () => {
-      if (sharedWatches.get(root) === created) sharedWatches.delete(root);
-      watcher.close();
-    });
+
+    function scheduleRecovery(): void {
+      if (sharedWatches.get(root) !== created) return;
+      created.retry = setTimeout(recover, created.retryDelayMs);
+      created.retryDelayMs = Math.min(MAX_WATCH_RETRY_MS, created.retryDelayMs * 2);
+      created.retry.unref();
+    }
+
+    function recover(): void {
+      created.retry = undefined;
+      if (sharedWatches.get(root) !== created) return;
+      if (!attach(true)) scheduleRecovery();
+    }
+
+    if (!attach()) return () => undefined;
     sharedWatches.set(root, created);
     shared = created;
   }
@@ -195,9 +261,32 @@ export const watchSearchRoot: SearchRootWatch = (root, onChange) => {
     current.listeners.delete(onChange);
     if (current.listeners.size > 0) return;
     if (sharedWatches.get(root) === current) sharedWatches.delete(root);
-    current.watcher.close();
+    if (current.retry !== undefined) clearTimeout(current.retry);
+    const watcher = current.watcher;
+    current.watcher = undefined;
+    watcher?.close();
   };
-};
+}
 
-/** Roots watched right now. */
+export const watchSearchRootOnLinux: SearchRootWatch = (root, onChange) =>
+  watchSearchRoot(root, onChange, (folder, _options, notify) => {
+    const resolvedRoot = NodeFS.realpathSync(folder);
+    const watcher = watchDirectories(resolvedRoot, {
+      ignoreInitial: true,
+      ignorePermissionErrors: true,
+      persistent: false,
+      followSymlinks: false,
+      ignored: (path) => isIgnoredSearchEvent(NodePath.relative(resolvedRoot, path)),
+    });
+    watcher.on("all", (event, path) => notify(event, NodePath.relative(resolvedRoot, path)));
+    return {
+      on: (event, listener) => watcher.on(event, listener),
+      onReady: (listener) => {
+        watcher.once("ready", listener);
+      },
+      close: () => void watcher.close().catch(() => {}),
+    };
+  });
+
+/** Roots with active listeners, including watches recovering after an error. */
 export const watchedSearchRootCount = (): number => sharedWatches.size;

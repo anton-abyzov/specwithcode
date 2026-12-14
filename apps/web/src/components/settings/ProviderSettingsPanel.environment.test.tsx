@@ -450,6 +450,26 @@ describe("EnvironmentProviderSettings routing", () => {
     expect(settingsState.updateSettings).not.toHaveBeenCalled();
   });
 
+  it("writes the idle provider timeout to the selected machine", () => {
+    const timeoutField = (panel: ReturnType<typeof renderPanel>) => {
+      const row = visitElements(
+        panel,
+        (element) => element.props.title === "Close idle provider sessions",
+      );
+      return visitElements(row?.props.control, (element) => element.props.max === 1440);
+    };
+    const field = timeoutField(renderPanel());
+    expect(field?.props.value).toBe(DEFAULT_UNIFIED_SETTINGS.providerSessionIdleMinutes);
+    expect(settingsState.updateEnvironmentIds).toContain(environmentId);
+    const change = field?.props.onValueChange as (value: number | null) => void;
+    for (const value of [null, -1, 1.5, 1441]) change(value);
+    expect(settingsState.updateSettings).not.toHaveBeenCalled();
+    change(0);
+    expect(settingsState.updateSettings).toHaveBeenCalledWith({ providerSessionIdleMinutes: 0 });
+    commands.canWriteSettings = false;
+    expect(timeoutField(renderPanel())?.props.disabled).toBe(true);
+  });
+
   it("deletes and resets provider configuration without erasing shared preferences", async () => {
     settingsState.value = {
       ...DEFAULT_UNIFIED_SETTINGS,

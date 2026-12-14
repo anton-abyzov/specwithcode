@@ -14,6 +14,8 @@ import type {
   SearchResult,
 } from "@ff-labs/fff-node";
 
+import { unsafeSearchRootReasonResolved } from "./WorkspaceSearchRoots.ts";
+
 /**
  * The file finder as the workspace search index uses it. Every call is
  * asynchronous so the finder can live off the event loop thread, and
@@ -55,6 +57,10 @@ const loadFff = () => requireForFff("@ff-labs/fff-node") as typeof import("@ff-l
  */
 export const inProcessFinderBackend: SearchFinderBackend = {
   create: async (options) => {
+    const unsafe = await unsafeSearchRootReasonResolved(options.basePath, {
+      platform: process.platform,
+    });
+    if (unsafe !== undefined) return { ok: false, error: unsafe };
     const result = loadFff().FileFinder.create(options);
     if (!result.ok) return result;
     const finder = result.value;
@@ -405,6 +411,11 @@ export class SearchFinderWorkerHost {
   }
 
   readonly create = async (options: InitOptions): Promise<Result<SearchFinder>> => {
+    // Enforce the root boundary before starting a native worker.
+    const unsafe = await unsafeSearchRootReasonResolved(options.basePath, {
+      platform: process.platform,
+    });
+    if (unsafe !== undefined) return { ok: false, error: unsafe };
     const unavailable = this.unavailableReason;
     if (unavailable !== undefined) {
       return { ok: false, error: `Workspace search is unavailable: ${unavailable}` };

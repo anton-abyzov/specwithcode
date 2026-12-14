@@ -38,6 +38,7 @@ import {
   hasNativeRecursiveWatch,
   makeSearchRefresh,
   watchSearchRoot,
+  watchSearchRootOnLinux,
 } from "./WorkspaceSearchRefresh.ts";
 import {
   type SearchRootGuardOptions,
@@ -329,6 +330,7 @@ const createFinder = Effect.fn("WorkspaceSearchIndex.createFinder")(function* (
     try: () =>
       backend.create({
         basePath: cwd,
+        extraIgnore: ["/scratch/", "/.artifacts/"],
         disableMmapCache: true,
         // Content indexing costs scan CPU and memory, so only the on-demand
         // content-search index pays for it; path-only consumers (file tree,
@@ -337,7 +339,7 @@ const createFinder = Effect.fn("WorkspaceSearchIndex.createFinder")(function* (
         aiMode: false,
         // The service refreshes the index itself (see WorkspaceSearchRefresh).
         disableWatch,
-        // fff's own refusal backs up the root guard in `make`.
+        // Keep native opt-ins disabled. App root guards enforce the boundary.
         enableFsRootScanning: false,
         enableHomeDirScanning: false,
       }),
@@ -383,8 +385,8 @@ export interface WorkspaceSearchIndexOptions extends Partial<SearchRootGuardOpti
   /** Where fff runs; the worker thread unless a test runs it in-process. */
   readonly backend?: SearchFinderBackend;
   /**
-   * How the root is watched for changes. Defaults to one shared recursive
-   * watch where the platform has a native one; `false` leaves watching to fff.
+   * How the root is watched for changes. Linux prunes ignored directories
+   * before watching; macOS and Windows use one native recursive watch.
    */
   readonly watch?: SearchRootWatch | false;
   /** Debounce timing and clock of the refresh; tests pass a clock they move by hand. */
@@ -407,8 +409,11 @@ export const make = Effect.fn("WorkspaceSearchIndex.make")(function* (
     });
   }
   const backend = options.backend ?? workerFinderBackend;
-  const watch =
-    options.watch ?? (hasNativeRecursiveWatch(platform) ? watchSearchRoot : (false as const));
+  const defaultWatch =
+    platform === "linux"
+      ? watchSearchRootOnLinux
+      : hasNativeRecursiveWatch(platform) && watchSearchRoot;
+  const watch = options.watch ?? defaultWatch;
   // Destroy is synchronous only for the in-process (test) backend; the worker
   // backend posts it and returns, so releasing an index never waits on fff.
   const finder = yield* Effect.acquireRelease(

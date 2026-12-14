@@ -1,0 +1,34 @@
+diff --git a/dist/index.js b/dist/index.js
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -134,6 +134,13 @@
+     const packageJsonPath = require2.resolve(`${packageName}/package.json`);
+     const packageDir = dirname(packageJsonPath);
+     const binaryPath = join(packageDir, getLibFilename());
++    const pathParts = binaryPath.split(/([/\\])/);
++    const archive = pathParts.findLastIndex((part) => part.endsWith(".asar"));
++    if (archive !== -1) {
++      pathParts[archive] += ".unpacked";
++      const unpackedPath = pathParts.join("");
++      if (existsSync(unpackedPath)) return unpackedPath;
++    }
+     if (existsSync(binaryPath)) {
+       return binaryPath;
+     }
+diff --git a/dist/index.cjs b/dist/index.cjs
+--- a/dist/index.cjs
++++ b/dist/index.cjs
+@@ -170,6 +170,13 @@
+     const packageJsonPath = require2.resolve(`${packageName}/package.json`);
+     const packageDir = (0, import_node_path.dirname)(packageJsonPath);
+     const binaryPath = (0, import_node_path.join)(packageDir, getLibFilename());
++    const pathParts = binaryPath.split(/([/\\])/);
++    const archive = pathParts.findLastIndex((part) => part.endsWith(".asar"));
++    if (archive !== -1) {
++      pathParts[archive] += ".unpacked";
++      const unpackedPath = pathParts.join("");
++      if ((0, import_node_fs.existsSync)(unpackedPath)) return unpackedPath;
++    }
+     if ((0, import_node_fs.existsSync)(binaryPath)) {
+       return binaryPath;
+     }

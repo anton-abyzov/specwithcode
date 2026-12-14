@@ -1,10 +1,6 @@
-import {
-  FileFinder,
-  type FileItem,
-  type GrepCursor,
-  type GrepOptions,
-  type GrepResult,
-} from "@ff-labs/fff-node";
+import * as NodeModule from "node:module";
+
+import type { FileItem, GrepCursor, GrepOptions, GrepResult } from "@ff-labs/fff-node";
 import { afterEach, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import { vi } from "vite-plus/test";
@@ -13,6 +9,11 @@ import { inProcessFinderBackend } from "./WorkspaceSearchFinder.ts";
 import * as WorkspaceSearchIndex from "./WorkspaceSearchIndex.ts";
 
 // These tests mock fff in this thread; the worker backend has its own tests.
+// Use the same CommonJS entry as the in-process backend.
+type FileFinder = import("@ff-labs/fff-node").FileFinder;
+const { FileFinder } = NodeModule.createRequire(import.meta.url)(
+  "@ff-labs/fff-node",
+) as typeof import("@ff-labs/fff-node");
 const inProcess = { backend: inProcessFinderBackend };
 
 afterEach(() => {
@@ -357,6 +358,7 @@ it.effect("indexes a project folder and turns off fff's root and home scanning",
         homeDir: "/home/anton",
         stateDir: "/home/anton/.specwithcode/m4/userdata",
         platform: "linux",
+        watch: vi.fn(() => () => undefined),
       }),
     );
 
@@ -440,7 +442,7 @@ it.effect("turns off fff's watcher and rescans once for a burst of changes", () 
   }),
 );
 
-it.effect("leaves watching to fff where the service has no native recursive watch", () =>
+it.effect("uses the app watcher and excludes scratch from the Linux index", () =>
   Effect.gen(function* () {
     const finder = {
       destroy: vi.fn(),
@@ -453,9 +455,12 @@ it.effect("leaves watching to fff where the service has no native recursive watc
         ...inProcess,
         homeDir: "/home/anton",
         platform: "linux",
+        watch: vi.fn(() => () => undefined),
       }),
     );
 
-    expect(create).toHaveBeenCalledWith(expect.objectContaining({ disableWatch: false }));
+    expect(create).toHaveBeenCalledWith(
+      expect.objectContaining({ disableWatch: true, extraIgnore: ["/scratch/", "/.artifacts/"] }),
+    );
   }),
 );
