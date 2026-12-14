@@ -306,7 +306,7 @@ private struct ChatScreen: View {
     }
     .onChange(of: tailSignature) {
       guard isNearBottom else { return }
-      withAnimation(.easeOut(duration: 0.2)) { position.scrollTo(edge: .bottom) }
+      withTransaction(TranscriptTail.follow) { position.scrollTo(edge: .bottom) }
     }
   }
 
@@ -589,16 +589,7 @@ private struct ChatScreen: View {
 
   /// Changes whenever the bottom of the transcript changes.
   private var tailSignature: String {
-    var length = 0
-    if let last = session.rows.last {
-      switch last.kind {
-      case let .assistant(markdown, _): length = markdown.count
-      case let .reasoning(text, _, _): length = text.count
-      case let .plan(steps): length = steps.filter { $0.status == .completed }.count
-      default: length = 0
-      }
-    }
-    return "\(session.rows.count)-\(session.rows.last?.id ?? "")-\(length)-\(showsTyping)"
+    TranscriptTail.signature(session.rows, showsTyping: showsTyping)
   }
 
   // MARK: Header
