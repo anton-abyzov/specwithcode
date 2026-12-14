@@ -140,6 +140,7 @@ vi.mock("./ModelListRow", () => ({
 }));
 
 import { ModelPickerContent } from "./ModelPickerContent";
+import { modelPickerModelKey } from "./modelPickerKeys";
 import type { ModelPickerUsage } from "./ModelUsage";
 
 const instanceId = ProviderInstanceId.make("copilot");
@@ -894,7 +895,7 @@ describe("calm picker search", () => {
 
     // Selecting a disabled row through handleModelSelect (e.g. keyboard Enter) also sets the notice.
     await act(async () => {
-      comboboxState.onValueChange?.(`${claude.instanceId}:claude-fable-5`, { event: {} });
+      comboboxState.onValueChange?.(modelPickerModelKey(claude.instanceId, "claude-fable-5"), { event: {} });
     });
     expect(container.querySelector("[data-model-picker-disabled-notice]")?.textContent).toBe(reason);
     expect(onInstanceModelChange).not.toHaveBeenCalled();
@@ -912,7 +913,7 @@ describe("calm picker search", () => {
       ]),
     });
     await act(async () => {
-      comboboxState.onValueChange?.(`${claude.instanceId}:claude-legacy`, { event: {} });
+      comboboxState.onValueChange?.(modelPickerModelKey(claude.instanceId, "claude-legacy"), { event: {} });
     });
     expect(container.querySelector("[data-model-picker-disabled-notice]")?.textContent).toBe(
       "This model is unavailable on this account.",

@@ -208,6 +208,7 @@ export const ModelPickerProviderChips = memo(function ModelPickerProviderChips(p
               onClick={() => !isDisabled && props.onSelect(entry.instanceId)}
               disabled={isDisabled}
               focusableWhenDisabled={!isDisabled}
+              aria-hidden={isDisabled || undefined}
               aria-pressed={isSelected}
               type="button"
               aria-label={
@@ -275,7 +276,15 @@ export const ModelPickerProviderChips = memo(function ModelPickerProviderChips(p
                         aria-label={tooltip}
                         onClick={() => props.onDisabledSelect?.(tooltip)}
                         onKeyDown={(event) => {
-                          if (event.key === "Enter" || event.key === " ") {
+                          if (event.key === "Enter") {
+                            event.preventDefault();
+                            props.onDisabledSelect?.(tooltip);
+                          } else if (event.key === " ") {
+                            event.preventDefault();
+                          }
+                        }}
+                        onKeyUp={(event) => {
+                          if (event.key === " ") {
                             event.preventDefault();
                             props.onDisabledSelect?.(tooltip);
                           }
