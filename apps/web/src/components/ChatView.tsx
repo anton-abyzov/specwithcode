@@ -5829,6 +5829,7 @@ function useChatViewActions(
   chatViewState: ReturnType<typeof useChatViewState>,
 ) {
   const {
+    personOnlyAnswerMachine,
     activeActivityRun,
     activeContextWindow,
     activeCoordinatorShell,

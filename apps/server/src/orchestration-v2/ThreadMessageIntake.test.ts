@@ -156,7 +156,7 @@ it.effect("only a person with a direct single-hop record can adjust a worker cei
       [OWN_APP, false],
       [{ presence: "code", route: "worker-grant" }, true],
     ] as const) {
-      const command = Schema.decodeUnknownSync(OrchestrationV2Command)({
+      const command = yield* Schema.decodeUnknownEffect(OrchestrationV2Command)({
         type: "thread.runtime-mode.set",
         commandId: "mode",
         runtimeMode: "auto",
@@ -166,19 +166,22 @@ it.effect("only a person with a direct single-hop record can adjust a worker cei
       });
       expect("ownerWorkerFrom" in command).toBe(false);
       yield* dispatchCommand(command, Effect.succeed(by)).pipe(
-        Effect.provide(layerFailingDispatch(captured)),
         Effect.provide(
-          Layer.mock(WorkGrants)({
-            originOf: (input) => {
-              expect(input).toEqual({ id: threadId });
-              return Effect.succeed({
-                coordinatorEnvironmentId: sender,
-                hops: 1,
-                path: [sender],
-                ...(singleHop ? { singleHop: true as const } : {}),
-              });
-            },
-          }),
+          Layer.merge(
+            layerFailingDispatch(captured),
+            Layer.mock(WorkGrants)({
+              enabled: true,
+              originOf: (input) => {
+                expect(input).toEqual({ id: threadId });
+                return Effect.succeed({
+                  coordinatorEnvironmentId: sender,
+                  hops: 1,
+                  path: [sender],
+                  ...(singleHop ? { singleHop: true as const } : {}),
+                });
+              },
+            }),
+          ),
         ),
         Effect.result,
       );
