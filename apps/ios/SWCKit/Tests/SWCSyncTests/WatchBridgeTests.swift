@@ -63,17 +63,24 @@ import SWCWatchCore
 
   @Test func subMinuteActivityDoesNotResendAnUnchangedRow() async {
     let (model, bridge, _) = await make()
-    let base = Date(timeIntervalSince1970: 1_800_000_000)
+    let base = Date(timeIntervalSince1970: 1_800_000_059)
     var row = ThreadSummary(ref: ThreadRef(environmentId: "home", threadId: "tick"), title: "row",
                             activity: .idle, updatedAt: base, machineLabel: "Mac", machineOnline: true)
     model.threadsByProject = [:]
     var sent = 0
     bridge.onPush = { if case .snapshot = $0 { sent += 1 } }
+    row.activityAt = base
+    model.recentThreads = [row]
+    _ = bridge.snapshotForDelivery()
     for second in 0..<60 {
       row.activityAt = base.addingTimeInterval(Double(second))
       model.recentThreads = [row]
       bridge.pushChanges()
     }
+    #expect(sent == 0)
+    row.activityAt = base.addingTimeInterval(60)
+    model.recentThreads = [row]
+    bridge.pushChanges()
     #expect(sent == 1)
     row.activity = .needsYou
     model.recentThreads = [row]

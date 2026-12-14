@@ -65,6 +65,7 @@ final class WatchLink: NSObject {
     lockWatch = [
       NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
         MainActor.assumeIsolated {
+          self?.flushContext()
           guard let self, self.live?.isActive == true else { return }
           self.keepEngineUpInBackground()
           if self.backgroundTask == .invalid { self.live?.suspend() }
@@ -126,7 +127,14 @@ final class WatchLink: NSObject {
 
   /// Keep the latest lists for a sleeping Watch. Urgent changes bypass
   /// the throttle. A delayed flush reads fresh state instead of stale data.
-  private func storeContext(_ value: WatchSnapshot) {
+  private func flushContext() {
+    guard queuedContext != nil, let bridge else { return }
+    queuedContext?.cancel()
+    queuedContext = nil
+    storeContext(bridge.snapshot(), immediate: true)
+  }
+
+  private func storeContext(_ value: WatchSnapshot, immediate: Bool = false) {
     let session = WCSession.default
     guard session.activationState == .activated, session.isPaired, session.isWatchAppInstalled else { return }
     if lastContext == value {
@@ -134,7 +142,7 @@ final class WatchLink: NSObject {
       queuedContext = nil
       return
     }
-    if let old = lastContext, let time = contextTime,
+    if !immediate, let old = lastContext, let time = contextTime,
        old.needsYou.map(\.target) == value.needsYou.map(\.target),
        old.machinesOnline == value.machinesOnline, old.machinesTotal == value.machinesTotal,
        old.signedOut == value.signedOut, old.isLoading == value.isLoading,
@@ -215,6 +223,7 @@ final class WatchLink: NSObject {
   private func endBackgroundWindow() {
     windDown.cancel()
     guard backgroundTask != .invalid else { return }
+    flushContext()
     // A no-op when the window opened locked and took no hold.
     EngineHolds.shared.release("watch")
     UIApplication.shared.endBackgroundTask(backgroundTask)
@@ -238,7 +247,7 @@ final class WatchLink: NSObject {
     // Older clients ignore the conversation in that reply, so still
     // deliver an open chat. On loss, cache the latest lists only once.
     if !reachabilityChange || !session.isReachable {
-      push(.snapshot(bridge.snapshot()))
+      push(.snapshot(bridge.snapshotForDelivery()))
     }
     guard session.isReachable else { return }
     if let chat = bridge.numberedConversation() { push(.conversation(chat)) }

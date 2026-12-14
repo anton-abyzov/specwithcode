@@ -98,7 +98,7 @@ import SWCWire
   var live = true
   var streams: [AsyncThrowingStream<JSONValue, Error>.Continuation] = []
   var startedSurface: String?
-  var duringStart: (() -> Void)?
+  var duringStart: (() throws -> Void)?
 
   func call(_ method: String, _ payload: JSONValue) async throws -> JSONValue {
     methods.append(method)
@@ -106,7 +106,7 @@ import SWCWire
     case VoiceMethod.status:
       return try .from(VoiceStatus(liveKeySaved: true, liveAvailable: live, monthlySpentUsd: 1, monthlyCapUsd: 10, sessionLimitMinutes: 20, lockedPhoneVoice: true))
     case VoiceMethod.liveStart:
-      duringStart?()
+      try duringStart?()
       startedSurface = payload["surface"]?.stringValue
       return try .from(LiveSessionInfo(sessionId: "live-1", secondsLeft: 1200))
     case VoiceMethod.liveSend: return .object(["nextSeq": .number(0)])
@@ -240,6 +240,24 @@ import SWCWire
     await talk.waitUntilDone()
     #expect(!routed && rpc.methods.isEmpty)
     #expect(said().contains(VoiceLockedPhone.offNotice))
+  }
+
+  @Test func stopDuringLockedOpenCancelsTransientRetries() async {
+    let voice = ScriptedVoiceRpc()
+    let talk = talk(voice, audio: SilentLiveAudio())
+    talk.settings.worksWhenLocked = true
+    talk.isLocked = { true }
+    talk.lockedRoute = { _ in voice }
+    var releases = 0
+    talk.lockedEnded = { _, _ in releases += 1 }
+    voice.duringStart = { [weak talk] in
+      talk?.stop()
+      #expect(Task.isCancelled)
+      throw TransportError.closed
+    }
+    _ = await talk.talk(model: await model())
+    #expect(voice.methods == [VoiceMethod.liveStart])
+    #expect(releases == 1 && !talk.isRunning)
   }
 
   @Test func lockedTurnsUseTheVoiceLoginWithoutReadingStatus() async throws {

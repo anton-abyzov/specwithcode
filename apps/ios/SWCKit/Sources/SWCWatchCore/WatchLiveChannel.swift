@@ -83,6 +83,10 @@ public final class WatchLiveChannel: LiveRelayChannel {
 
   /// Recovery includes the original exchange and fits inside the phone's
   /// 12-second silence limit. A start is never retried.
+  static func interval(base: Duration, idle: Duration) -> Duration {
+    idle >= .seconds(2) && base == .milliseconds(60) ? .milliseconds(100) : base
+  }
+
   public init(startLimit: Duration = .seconds(20), exchangeLimit: Duration = .seconds(6), recoveryLimit: Duration = .seconds(10), pollInterval: Duration = .milliseconds(60), exchange: @escaping @Sendable (WatchLivePacket) async throws -> WatchLiveAnswer) {
     self.pollInterval = pollInterval
     self.recoveryLimit = recoveryLimit
@@ -142,8 +146,7 @@ public final class WatchLiveChannel: LiveRelayChannel {
           if !batch.isEmpty || !messages.isEmpty || !queue.isEmpty { lastTraffic = .now }
           // Downlink arrives only in a reply. Bound the extra wait to 40 ms
           // until a companion can signal when the first audio is ready.
-          let quiet = began - lastTraffic >= .seconds(2)
-          let interval = quiet && pollInterval == .milliseconds(60) ? Duration.milliseconds(100) : pollInterval
+          let interval = Self.interval(base: pollInterval, idle: began - lastTraffic)
           delay = max(.milliseconds(10), interval - elapsed)
           for event in messages {
             guard !closed else { return }

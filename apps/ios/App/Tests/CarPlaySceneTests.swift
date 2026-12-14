@@ -64,6 +64,7 @@ nonisolated final class CarPlaySceneTests: XCTestCase {
     holds.setActive = { told.append($0) }
     delegate.holds = holds
     delegate.voiceTalk = VoiceTalk()
+    delegate.voiceTalk.isLocked = { false }
     delegate.model = { model }
 
     delegate.connect(car)
@@ -79,12 +80,33 @@ nonisolated final class CarPlaySceneTests: XCTestCase {
     XCTAssertNil(delegate.templates)
   }
 
+  @MainActor func testLockedCarCannotWakeFullSession() async throws {
+    guard #available(iOS 26.4, *) else { throw XCTSkip("CarPlay voice needs iOS 26.4") }
+    let delegate = CarPlaySceneDelegate()
+    let model = await loadedModel()
+    delegate.model = { model }
+    delegate.voiceTalk = VoiceTalk()
+    delegate.voiceTalk.isLocked = { true }
+    delegate.holds = EngineHolds()
+    delegate.holds.setActive = { active in
+      XCTAssertFalse(active)
+      model.engine.setActive(active)
+    }
+    let car = RecordingCar()
+    delegate.connect(car)
+    let talk = try XCTUnwrap(delegate.templates?.rootList?.sections.first?.items.first as? CPListItem)
+    talk.handler?(talk) {}
+    XCTAssertFalse(delegate.holds.isActive)
+    delegate.disconnect()
+  }
+
   @MainActor func testIdleCarReleasesItsHoldWithoutDisconnecting() async throws {
     guard #available(iOS 26.4, *) else { throw XCTSkip("CarPlay voice needs iOS 26.4") }
     let delegate = CarPlaySceneDelegate()
     let model = await loadedModel()
     delegate.model = { model }
     delegate.voiceTalk = VoiceTalk()
+    delegate.voiceTalk.isLocked = { false }
     delegate.holds = EngineHolds()
     delegate.idleLimit = .milliseconds(10)
     let car = RecordingCar()

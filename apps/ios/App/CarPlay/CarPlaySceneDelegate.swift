@@ -19,8 +19,8 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
 
   @MainActor
   private func renewHold() {
-    holds.hold("carplay")
     idle?.cancel()
+    guard holds.holdUnlocked("carplay", locked: voiceTalk.isLocked()) else { return }
     idle = Task { [weak self, idleLimit] in
       while !Task.isCancelled {
         do { try await Task.sleep(for: idleLimit) } catch { return }
@@ -77,14 +77,14 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
   @MainActor
   private func refresh() {
     guard connected else { return }
-    let input = withObservationTracking {
+    var input = withObservationTracking {
       Self.input(talk: voiceTalk, model: model())
     } onChange: { [weak self] in
       Task { @MainActor in self?.refresh() }
     }
     // An idle car parks the sockets deliberately. Do not replace a known
     // summary with an offline warning just because the phone went idle.
-    if !holds.isActive, !input.turnRunning, plan != nil { return }
+    if !holds.isActive { input.offline = false }
     let next = CarPlayTemplatePlanner.plan(input)
     templates?.apply(CarPlayTemplatePlanner.changes(from: plan, to: next))
     plan = next

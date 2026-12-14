@@ -577,8 +577,15 @@ public final class WatchBridge {
     publish(snapshot(), conversation())
   }
 
+  /// A direct activation push also counts as the last published list.
+  public func snapshotForDelivery() -> WatchSnapshot {
+    let value = snapshot()
+    lastSnapshot = value
+    return value
+  }
+
   private func publish(_ now: WatchSnapshot, _ chat: WatchConversation?) {
-    if lastSnapshot?.displayKey != now.displayKey {
+    if lastSnapshot?.matchesDisplay(now) != true {
       lastSnapshot = now
       onPush?(.snapshot(now))
     }
@@ -591,15 +598,16 @@ public final class WatchBridge {
 
 private extension WatchSnapshot {
   /// Keep full dates on the wire. Relative labels need no sub-minute ticks.
-  var displayKey: WatchSnapshot {
+  func matchesDisplay(_ other: WatchSnapshot) -> Bool {
     var key = self
-    func rounded(_ row: WatchThread) -> WatchThread {
-      var result = row
-      result.updatedAt = Date(timeIntervalSince1970: floor(row.updatedAt.timeIntervalSince1970 / 60) * 60)
-      return result
+    func align(_ rows: inout [WatchThread], with newer: [WatchThread]) {
+      guard rows.count == newer.count else { return }
+      for i in rows.indices where abs(rows[i].updatedAt.timeIntervalSince(newer[i].updatedAt)) < 60 {
+        rows[i].updatedAt = newer[i].updatedAt
+      }
     }
-    key.recent = recent.map(rounded)
-    key.needsYou = needsYou.map(rounded)
-    return key
+    align(&key.recent, with: other.recent)
+    align(&key.needsYou, with: other.needsYou)
+    return key == other
   }
 }

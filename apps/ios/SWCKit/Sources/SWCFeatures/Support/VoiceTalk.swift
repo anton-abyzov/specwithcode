@@ -84,6 +84,7 @@ public final class VoiceTalk {
       if let notice { await voice.announce(notice) }
     case let .stopped(notice):
       await voice.announce(notice)
+      guard starting == attempt else { return "" }
       finish()
       return ""
     }
@@ -184,12 +185,6 @@ public final class VoiceTalk {
   /// Opens the live turn; nil once it runs, else why it could not.
   private func runLive(_ rpc: any VoiceRpc, model: AppModel, locked: Bool) async -> LiveUnavailable? {
     guard let attempt = starting, let audio = liveAudio() else { return .unsupported }
-    releaseOpeningAudio = { [weak self] in
-      #if os(iOS)
-      try? VoiceAudioPolicy.apply(.idle)
-      #endif
-      if locked { self?.lockedEnded(model, nil) }
-    }
     defer { if starting == attempt { releaseOpeningAudio = nil } }
     let turn = LiveTurn(transport: RelayLiveTransport(channel: RpcLiveRelayChannel(rpc: rpc)), microphone: audio, playback: audio)
     turn.onEnd = { [weak self, weak turn] problem in
@@ -201,7 +196,22 @@ public final class VoiceTalk {
         turnId: UUID().uuidString.lowercased(), locale: Locale.current.identifier,
         surface: surface, voice: settings.liveVoiceId
       )
-      _ = try await turn.start(request, canCapture: { self.starting == attempt })
+      let task = Task {
+        try Task.checkCancellation()
+        _ = try await turn.start(request, canCapture: { self.starting == attempt })
+      }
+      releaseOpeningAudio = { [weak self] in
+        task.cancel()
+        #if os(iOS)
+        try? VoiceAudioPolicy.apply(.idle)
+        #endif
+        if locked { self?.lockedEnded(model, nil) }
+      }
+      try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
+      guard starting == attempt else {
+        turn.stop()
+        return nil
+      }
     } catch {
       // Stop released this attempt. A newer turn may own the session now.
       guard starting == attempt else { return nil }
