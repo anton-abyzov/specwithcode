@@ -1685,6 +1685,7 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
   it.effect("skips the primary native probe for cross-architecture Windows payloads", () => {
     const commands: Array<{
       readonly command: string;
+      readonly args: ReadonlyArray<string>;
       readonly options: {
         readonly env?: Readonly<Record<string, string | undefined>>;
       };
@@ -1708,13 +1709,10 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
         });
 
         // Only the host Node check may run, never the packaged executable or its helpers.
-        assert.isTrue(commands.every((command) => command.command === process.execPath));
-        assert.isTrue(
-          commands.some(
-            (command) =>
-              command.command === process.execPath && command.options.env?.NODE_PATH === "",
-          ),
-        );
+        assert.lengthOf(commands, 1);
+        assert.equal(commands[0]?.command, process.execPath);
+        assert.isTrue(commands[0]?.args.includes("--version"));
+        assert.equal(commands[0]?.options.env?.NODE_PATH, "");
       }),
     ).pipe(
       Effect.provide(
