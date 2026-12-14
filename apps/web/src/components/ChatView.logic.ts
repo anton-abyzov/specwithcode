@@ -1,3 +1,5 @@
+import { compareSemverVersions, parseSemver } from "@specweave-studio/shared/semver";
+import { teamRulesCarriedRefusal, workerPickerCeiling } from "@specweave-studio/shared/teamRules";
 import {
   applyClaudePromptEffortPrefix,
   resolvePromptInjectedEffort,
@@ -16,6 +18,8 @@ import {
   ProjectId,
   type MessageId,
   type ModelSelection,
+  type OrchestrationV2ThreadOrigin,
+  type RuntimeMode,
   type OrchestrationV2ProjectedTurnItem,
   type PreviewAnnotationPayload,
   type ProviderInteractionMode,
@@ -1508,7 +1512,15 @@ export async function saveThreadModel(
 }
 
 /** A policy denial won't change on retry. Avoid surfacing raw transport errors. */
-export function accessChangeFailureMessage(error: unknown): string {
+export function accessChangeFailureMessage(
+  error: unknown,
+  remote?: {
+    name: string;
+    version: string | null | undefined;
+    origin: OrchestrationV2ThreadOrigin | undefined;
+    mode: RuntimeMode;
+  },
+): string {
   if (
     error instanceof Error &&
     "_tag" in error &&
@@ -1516,6 +1528,18 @@ export function accessChangeFailureMessage(error: unknown): string {
       error._tag === "EnvironmentAuthorizationError") &&
     error.message.trim()
   ) {
+    // Before 1.1.86 a worker applied the launch ceiling even to the owner.
+    // Match its actual refusal so other errors and real policies stay visible.
+    if (
+      error._tag === "OrchestrationV2DispatchCommandError" &&
+      remote?.version &&
+      parseSemver(remote.version) &&
+      compareSemverVersions(remote.version, "1.1.86") < 0 &&
+      teamRulesCarriedRefusal(remote.origin?.carried, remote.mode)?.message === error.message &&
+      teamRulesCarriedRefusal(workerPickerCeiling(remote.origin), remote.mode) === null
+    ) {
+      return `On ${remote.name}, update Persi from ${remote.version} to 1.1.86 or later when idle. Then change access in this chat.`;
+    }
     return error.message;
   }
   return "The chat keeps its current access. Try again.";

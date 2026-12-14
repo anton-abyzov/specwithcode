@@ -5830,6 +5830,7 @@ function useChatViewActions(
   chatViewState: ReturnType<typeof useChatViewState>,
 ) {
   const {
+    actionMachine,
     personOnlyAnswerMachine,
     activeActivityRun,
     activeContextWindow,
@@ -6993,7 +6994,19 @@ function useChatViewActions(
               description:
                 personOnlyAnswerMachine !== null && mode === "full-access"
                   ? `Choose access over Persi Connect or in ${personOnlyAnswerMachine}'s own app.`
-                  : accessChangeFailureMessage(squashAtomCommandFailure(result)),
+                  : accessChangeFailureMessage(
+                      squashAtomCommandFailure(result),
+                      actionMachine
+                        ? {
+                            name: actionMachine.name,
+                            version:
+                              environmentById.get(environmentId)?.serverConfig?.environment
+                                .serverVersion,
+                            origin: serverThread.source?.origin,
+                            mode,
+                          }
+                        : undefined,
+                    ),
             });
           }
         });
@@ -7007,6 +7020,8 @@ function useChatViewActions(
       scheduleComposerFocus,
       composerDraftTarget,
       personOnlyAnswerMachine,
+      actionMachine,
+      environmentById,
       serverThread,
       setComposerDraftRuntimeMode,
       setDraftThreadContext,

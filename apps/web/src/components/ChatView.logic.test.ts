@@ -2094,6 +2094,32 @@ describe("accessChangeFailureMessage", () => {
       message,
     });
     expect(accessChangeFailureMessage(Cause.squash(Cause.fail(denial)))).toBe(message);
+    const from = EnvironmentId.make("M5");
+    const remote = {
+      name: "m4",
+      version: "1.1.85",
+      mode: "full-access",
+      origin: {
+        kind: "fleet_machine",
+        label: "Persi",
+        environmentId: from,
+        parentThreadRef: { environmentId: from, threadId: ThreadId.make("parent") },
+        carried: { owner: "Persi", from, ceiling: "approval-required" },
+      },
+    } as const;
+    expect(accessChangeFailureMessage(denial, remote)).toContain("On m4, update Persi from 1.1.85");
+    for (const version of ["1.1.86", "1.1.100", undefined, "unknown"]) {
+      expect(accessChangeFailureMessage(denial, { ...remote, version })).toBe(message);
+    }
+    expect(
+      accessChangeFailureMessage(denial, {
+        ...remote,
+        origin: {
+          ...remote.origin,
+          carried: { ...remote.origin.carried, workerPolicyCeiling: "approval-required" },
+        },
+      }),
+    ).toBe(message);
   });
   it("keeps transport details private", () => {
     expect(accessChangeFailureMessage(new Error("private route"))).toBe(
