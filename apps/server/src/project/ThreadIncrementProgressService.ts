@@ -756,8 +756,12 @@ export const make = Effect.gen(function* () {
       const index = short
         ? sql`INDEXED BY project_context_compaction_lookup`
         : sql`INDEXED BY orchestration_v2_projection_turn_items_thread_ordinal_idx`;
-      const completed = short
-        ? sql`item.type = 'file_change' AND item.status = 'completed'`
+      const completed = sql`item.type = 'file_change' AND item.status = 'completed'`;
+      // The first seek can cross a long tail of tool output. Once past it
+      // keep advancing the cursor. Rebuilding the full set of changes on
+      // each page makes document-only histories quadratic.
+      const firstPage = short
+        ? completed
         : sql`item.rowid IN (
             SELECT rowid FROM orchestration_v2_projection_turn_items
               INDEXED BY project_context_compaction_lookup
@@ -782,7 +786,7 @@ export const make = Effect.gen(function* () {
           FROM orchestration_v2_projection_turn_items item ${index}
           LEFT JOIN orchestration_v2_projection_runs run ON run.run_id = item.run_id
           WHERE item.thread_id = ${threadId}
-            AND ${completed}
+            AND ${before === null ? firstPage : completed}
             AND (run.status IS NULL OR run.status <> 'rolled_back')
             AND (item.ordinal, item.turn_item_id) <
               (${before?.ordinal ?? Number.MAX_SAFE_INTEGER}, ${before?.itemId ?? ""})
