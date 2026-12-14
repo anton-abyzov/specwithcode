@@ -1080,6 +1080,40 @@ export function makeSensitivePathGuard(
     return out;
   };
 
+  type FastReadAnchors = {
+    readonly deniedDirectories: Set<string>;
+    readonly mixedAncestors: Set<string>;
+    readonly fileParents: Set<string>;
+  };
+
+  /**
+   * Cheap static-path inode anchors (no directory listings) so ordinary reads
+   * outside protected trees and their container folders skip crawling app
+   * state, provider folders and account profiles. Any file with `nlink > 1` or
+   * any ancestor/parent matching an anchor falls through to `readBaseCache`.
+   */
+  const fastReadAnchorsCache = makeTimedSingleFlight<FastReadAnchors>(async () => {
+    const appHomes = new Set(baseHoldsHome ? [] : [NodePath.resolve(roots.baseDir)]);
+    for (const segment of APP_HOME_SEGMENTS) appHomes.add(NodePath.join(homeDir, segment));
+    const mixedPaths = [
+      ...new Set([
+        roots.stateDir,
+        ...appHomes,
+        ...providerHomePaths,
+        inHome(ACCOUNT_PROFILES_DIRECTORY),
+      ]),
+    ];
+    const fileParentPaths = [
+      ...new Set(identityFiles.map((filePath) => NodePath.dirname(filePath))),
+    ];
+    const [deniedDirectories, mixedAncestors, fileParents] = await Promise.all([
+      keysOf(identityDirectories, "directory"),
+      keysOf(mixedPaths, "directory"),
+      keysOf(fileParentPaths, "directory"),
+    ]);
+    return { deniedDirectories, mixedAncestors, fileParents };
+  });
+
   /** Read-side directories and explicit credential files; never crawls write-only trees. */
   const readBaseCache = makeTimedSingleFlight<ReadBaseIdentities>(async () => {
     const credentialFiles = providerHomePaths.flatMap((home) =>
@@ -1131,6 +1165,7 @@ export function makeSensitivePathGuard(
   });
 
   const invalidateIdentities = () => {
+    fastReadAnchorsCache.invalidate();
     readBaseCache.invalidate();
     readFolderFilesCache.invalidate();
     writeIdentitiesCache.invalidate();
@@ -1346,9 +1381,40 @@ export function makeSensitivePathGuard(
         current = parent;
       }
       const write = access === "write";
+      if (!write) {
+        const [anchors, ...stats] = await Promise.all([
+          fastReadAnchorsCache.get(),
+          ...chain.map((entry) => statCached(entry, statCache)),
+        ]);
+        if (
+          stats.some((entry) => entry != null && anchors.deniedDirectories.has(identityKey(entry)))
+        ) {
+          return true;
+        }
+        const stat = stats[0];
+        const parentStat = stats[1];
+        const needsFullReadScan =
+          (stat != null && stat.isFile() && Number(stat.nlink) > 1) ||
+          (parentStat != null && anchors.fileParents.has(identityKey(parentStat))) ||
+          stats.some((entry) => entry != null && anchors.mixedAncestors.has(identityKey(entry)));
+        if (!needsFullReadScan) {
+          return false;
+        }
+        const readBase = await readBaseCache.get();
+        if (stat && stat.isFile()) {
+          if (Number(stat.nlink) > 1 && inBoardCopies(target)) return true;
+          const key = identityKey(stat);
+          if (readBase.baseFiles.has(key)) return true;
+          if (Number(stat.nlink) > 1) {
+            const folderFiles = await readFolderFilesCache.get();
+            if (folderFiles.has(key)) return true;
+          }
+        }
+        return stats.some((entry) => entry != null && readBase.directories.has(identityKey(entry)));
+      }
       const [readBase, writeKnown, ...stats] = await Promise.all([
         readBaseCache.get(),
-        write ? writeIdentitiesCache.get() : Promise.resolve(undefined),
+        writeIdentitiesCache.get(),
         ...chain.map((entry) => statCached(entry, statCache)),
       ]);
       const stat = stats[0];
