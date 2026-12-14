@@ -1,4 +1,8 @@
-import { reportBlockerVerdict, reportWaitReason } from "@specweave-studio/shared/reportDocument";
+import {
+  reportBlockerSource,
+  reportBlockerVerdict,
+  reportWaitReason,
+} from "@specweave-studio/shared/reportDocument";
 
 /**
  * Reports from this moment on keep their open decision across later turns.
@@ -38,17 +42,24 @@ interface ReportedBlockerInput {
   readonly coordinator?: boolean | undefined;
 }
 
-const THREAD_LINK = /\]\(studio:\/\/thread\/[^)\s]+\)|studio:\/\/thread\/\S/u;
+const THREAD_LINK = /studio:\/\/thread\/[^)\s]/u;
 
 /**
- * Whether a coordinator's report passes on another thread's ask instead of
- * asking its own: its Blockers part links a thread. Read from the report's
- * own words, since the verdict text is plain and may drop the link.
+ * A project's default coordinator, by its ID. One under a custom
+ * coordinatorThreadId is not known here, as in reportGoesToParentAgent.
  */
-export function blockerPointsAtThread(reportText: string, verdictText: string): boolean {
-  if (THREAD_LINK.test(verdictText)) return true;
-  const start = reportText.search(/\*\*Blockers?:?\*\*|^#{1,6}\s*Blockers?\b|^Blockers?:/imu);
-  return start !== -1 && THREAD_LINK.test(reportText.slice(start));
+export const isCoordinatorThread = (threadId: string): boolean =>
+  threadId.startsWith("project-coordinator:");
+
+/**
+ * Whether a report's Blockers part links a thread: on a coordinator it then
+ * passes on that thread's ask instead of asking its own. Read from the part
+ * as written, since the verdict text is plain and cut short, and from that
+ * part alone: a thread linked elsewhere in the report is not what it asks.
+ */
+export function blockerPointsAtThread(reportText: string): boolean {
+  const part = reportBlockerSource(reportText);
+  return part !== null && THREAD_LINK.test(part);
 }
 
 const atOrAfter = (later: string | null, earlier: string): boolean =>
@@ -72,10 +83,7 @@ export function reportedBlockerState(input: ReportedBlockerInput): string | null
     const verdict = reportBlockerVerdict(input.verdictReport.text);
     if (verdict !== null) {
       if (verdict.kind === "none") return null;
-      if (
-        input.coordinator === true &&
-        blockerPointsAtThread(input.verdictReport.text, verdict.text)
-      )
+      if (input.coordinator === true && blockerPointsAtThread(input.verdictReport.text))
         return null;
       if (atOrAfter(input.dismissedAt, input.verdictReport.reportedAt)) return null;
       // A blocker that does not carry ends at the next message, and also
@@ -103,16 +111,30 @@ export function reportedBlockerState(input: ReportedBlockerInput): string | null
   if (atOrAfter(input.dismissedAt, latest.reportedAt)) return null;
   const verdict = reportBlockerVerdict(latest.text);
   if (verdict?.kind !== "open") return null;
-  if (input.coordinator === true && blockerPointsAtThread(latest.text, verdict.text)) return null;
+  if (input.coordinator === true && blockerPointsAtThread(latest.text)) return null;
   return verdict.text;
 }
 
-/** The value stored beside a finished assistant message: its Blockers verdict, if it has one. */
+/**
+ * The value stored beside a finished assistant message: its Blockers verdict,
+ * if it has one. A coordinator's pointer at another thread's ask has none: it
+ * says nothing of the coordinator's own decision, so it must not replace an
+ * earlier one as the newest verdict, nor close it.
+ */
 export function storedBlockerVerdict(message: {
   readonly role: string;
   readonly streaming: boolean;
   readonly text: string;
+  readonly threadId?: string | undefined;
 }): "open" | "none" | null {
   if (message.role !== "assistant" || message.streaming) return null;
-  return reportBlockerVerdict(message.text)?.kind ?? null;
+  const kind = reportBlockerVerdict(message.text)?.kind ?? null;
+  if (
+    kind === "open" &&
+    message.threadId !== undefined &&
+    isCoordinatorThread(message.threadId) &&
+    blockerPointsAtThread(message.text)
+  )
+    return null;
+  return kind;
 }

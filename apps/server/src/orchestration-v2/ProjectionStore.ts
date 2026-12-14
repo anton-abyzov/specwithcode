@@ -96,6 +96,7 @@ import { reportGoesToParentAgent } from "./openDecisionNote.ts";
 import {
   REPORT_BLOCKER_CARRY_SINCE,
   reportedBlockerState,
+  isCoordinatorThread,
   storedBlockerVerdict,
 } from "./reportedBlockerState.ts";
 import {
@@ -2158,13 +2159,6 @@ function newestBlockerVerdictMessage(
   }
   return null;
 }
-
-/**
- * A project's default coordinator, by its ID. One under a custom
- * coordinatorThreadId is not known here, as in reportGoesToParentAgent.
- */
-const isCoordinatorThread = (threadId: string): boolean =>
-  threadId.startsWith("project-coordinator:");
 
 const dismissedAtOf = (thread: {
   readonly reportBlockerDismissedAt?: DateTime.Utc | null | undefined;

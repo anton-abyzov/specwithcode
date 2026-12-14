@@ -887,7 +887,7 @@ export const OrchestratorMcpThreadSendResult = Schema.Struct({
   waitingOnUser: Schema.optional(
     Schema.String.annotate({
       description:
-        "The decision the target's last Blockers report asked the user for, still open after this send. Your message does not answer it: it stays open until the target's own report restates it or says none, or the user dismisses it in the thread. Tell the user it still waits on them unless your message carried their answer. Omitted when nothing is open.",
+        "The decision the target's last Blockers report asked the user for, still open after this send. Your message does not answer it: it stays open until the target's own report restates it or says none, or the user dismisses it in the thread. It is the target's to hold and shows in its thread: do not restate it as your own blocker. Omitted when nothing is open.",
     }),
   ),
   notice: Schema.optional(Schema.String),

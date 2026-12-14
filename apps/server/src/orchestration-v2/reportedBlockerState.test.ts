@@ -258,16 +258,29 @@ describe("a coordinator's blocker that links a thread (1863)", () => {
     expect(reportedBlockerState({ ...input, coordinator: false })).not.toBeNull();
   });
 
-  it("finds the link in the report when the verdict text dropped it", () => {
-    expect(blockerPointsAtThread(relayed, "On M4, open KINGSTON backup check and approve.")).toBe(
-      true,
-    );
-    // A thread linked above the Blockers part is not what the blocker asks.
+  it("reads the link from the Blockers part as written, and from nothing else", () => {
+    expect(blockerPointsAtThread(relayed)).toBe(true);
+    // Past the 400 characters the verdict text keeps, under another label.
     expect(
       blockerPointsAtThread(
-        `Started [Docs](studio://thread/thread%3Adocs).\n\n${own}`,
-        "Hero: Glass, Molten or Metal?",
+        `**Decision needed:** ${"Approve the command there. ".repeat(20)}[Worker](studio://thread/thread%3Aw)`,
       ),
-    ).toBe(false);
+    ).toBe(true);
+    for (const ownDecision of [
+      `Started [Docs](studio://thread/thread%3Adocs).\n\n${own}`,
+      `${own}\n\n**Workers:** [Design](studio://thread/thread%3Adesign)`,
+      `---\nblockers: Hero: Glass, Molten or Metal?\n---\n\nStarted [Docs](studio://thread/thread%3Adocs).`,
+      `**Outcome:** Fixed **Blockers** in [Worker](studio://thread/thread%3Aw1).\n\n**Blockers:** Ship tonight?`,
+    ])
+      expect(blockerPointsAtThread(ownDecision), ownDecision).toBe(false);
+  });
+
+  it("stores no verdict for a coordinator's pointer, so it never replaces an own decision", () => {
+    const message = { role: "assistant", streaming: false, text: relayed };
+    expect(storedBlockerVerdict({ ...message, threadId: "project-coordinator:p" })).toBeNull();
+    expect(storedBlockerVerdict({ ...message, threadId: "thread:worker" })).toBe("open");
+    expect(storedBlockerVerdict({ ...message, text: own, threadId: "project-coordinator:p" })).toBe(
+      "open",
+    );
   });
 });
