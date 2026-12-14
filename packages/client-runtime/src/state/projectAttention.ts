@@ -296,7 +296,16 @@ export interface AttentionMember {
   readonly freshness: AttentionFreshness;
   readonly includeUserRoots?: boolean | undefined;
   readonly remoteWorkers?:
-    | readonly { environmentId: string; remoteThreadId: string | null; state: string }[]
+    | readonly {
+        environmentId: string;
+        remoteThreadId: string | null;
+        state: string;
+        /** What the follower last saw of the run; "waiting_on_you" while it asks the person. */
+        lastStatus?: string | null | undefined;
+        title?: string | undefined;
+        machineId?: string | undefined;
+        machineLabel?: string | undefined;
+      }[]
     | undefined;
   readonly remoteWorkersComplete?: boolean | undefined;
 }
@@ -316,8 +325,26 @@ export interface AttentionRoot {
   /** False when another app raises this item: it is listed here, not counted. */
   readonly raised?: boolean;
 }
+/**
+ * A worker this project started on another machine that waits on the person,
+ * known only from its follower: its thread is not loaded here, so it is no
+ * root. It is that worker's ask, counted once, under the project that started it.
+ */
+export interface RemoteAsk {
+  readonly environmentId: string;
+  readonly threadId: string;
+  readonly title: string;
+  readonly machineId: string | null;
+  readonly machineLabel: string | null;
+  /** False when another app raises this item: it is listed here, not counted. */
+  readonly raised?: boolean;
+}
 export interface ProjectAttention {
   readonly roots: readonly AttentionRoot[];
+  /** Workers on other machines that wait on the person and are not among the roots. */
+  readonly remoteAsks?: readonly RemoteAsk[];
+  /** Machines whose followed workers could not be read, when that is all that is missing. */
+  readonly unreadMachines?: readonly string[];
   /** Items this app raises. */
   readonly count: number;
   /** Items that need the person but are raised by the app on another machine. */
@@ -407,6 +434,12 @@ function indexThreads(threads: readonly EnvironmentThreadShell[]): AttentionThre
   }
   return index;
 }
+/** The follower's word for a run blocked on the person on its own machine. */
+const REMOTE_WAITING_ON_YOU = "waiting_on_you";
+/** A finished, disposed or wake-pending follower has nothing more to ask. */
+const followerRuns = (state: string): boolean =>
+  !["disposed", "idle", "wake_pending", "paused_auth"].includes(state);
+
 /** Roots are the explicit visible conversations, never inferred from a title or Git remote. */
 export function aggregateProjectAttention(input: {
   readonly members: readonly AttentionMember[];
@@ -417,7 +450,11 @@ export function aggregateProjectAttention(input: {
    * every item counts, as before.
    */
   readonly raises?:
-    | ((thread: EnvironmentThreadShell, ownerMachineId: string) => boolean)
+    | ((
+        // A worker known only from its follower has no thread here, only its machine.
+        thread: EnvironmentThreadShell | { readonly environmentId: string },
+        ownerMachineId: string,
+      ) => boolean)
     | undefined;
   /**
    * The time to judge a descendant's heartbeat by: a subagent whose run went
@@ -457,7 +494,36 @@ export function aggregateProjectAttention(input: {
       waits: [],
     });
   }
+  // A worker this project started on another machine is this project's to show, even
+  // when its thread is filed under that machine's own project: loaded here, it is a
+  // root like any other worker, so its ask is counted where the person looks for it.
+  const adoptedBy = new Map<string, AttentionMember>();
+  for (const member of input.members)
+    for (const follower of member.remoteWorkers ?? []) {
+      if (!follower.remoteThreadId || !followerRuns(follower.state)) continue;
+      const loaded = uniqueByEnvironmentThread.get(
+        `${follower.environmentId}\u0000${follower.remoteThreadId}`,
+      );
+      if (!loaded || loaded.archivedAt != null || loaded.deletedAt != null) continue;
+      // A thread of a member project is placed by that project's own scope rules.
+      if (members.has(keysOf(loaded).member)) continue;
+      const key = keyOf(loaded);
+      if (roots.has(key)) continue;
+      adoptedBy.set(key, member);
+      roots.set(key, {
+        key,
+        thread: loaded,
+        coordinator: false,
+        freshness: member.freshness,
+        actions: [],
+        working: false,
+        descendantWorking: false,
+        waits: [],
+      });
+    }
   let complete = input.members.length > 0 && input.members.every((m) => m.freshness === "live");
+  // Whether anything but a named machine's unread workers is missing.
+  let otherGap = !complete;
   const staleRoots = new Set<string>();
   const representedThreads = new Set<string>();
   for (const thread of activeThreads) {
@@ -474,7 +540,10 @@ export function aggregateProjectAttention(input: {
       const key = keyOf(current);
       visited ??= new Set<string>();
       if (visited.has(key)) {
-        if (initialMember) complete = false;
+        if (initialMember) {
+          complete = false;
+          otherGap = true;
+        }
         break;
       }
       visited.add(key);
@@ -483,7 +552,10 @@ export function aggregateProjectAttention(input: {
         ? (uniqueByEnvironmentThread.get(parentKey) ?? undefined)
         : undefined;
       if (!parent) {
-        if (initialMember) complete = false;
+        if (initialMember) {
+          complete = false;
+          otherGap = true;
+        }
         break;
       }
       if (parent.archivedAt != null || parent.deletedAt != null) break;
@@ -493,7 +565,7 @@ export function aggregateProjectAttention(input: {
     if (!root || (!roots.has(keyOf(thread)) && thread.lineage?.relationshipToParent !== "subagent"))
       continue;
     representedThreads.add(keysOf(thread).environmentThread);
-    const member = members.get(keysOf(root.thread).member)!;
+    const member = adoptedBy.get(root.key) ?? members.get(keysOf(root.thread).member)!;
     const leadKey = keysOf(thread).parent;
     const lead = leadKey ? (uniqueByEnvironmentThread.get(leadKey) ?? undefined) : undefined;
     const question = subagentQuestionWait(thread, lead, member.coordinatorThreadId);
@@ -527,20 +599,46 @@ export function aggregateProjectAttention(input: {
       else root.descendantWorking ||= live;
     } else if (actions.length) staleRoots.add(root.key);
   }
+  const remoteAsks: RemoteAsk[] = [];
+  const unreadMachines = new Set<string>();
   for (const member of input.members) {
-    if (member.remoteWorkersComplete === false) complete = false;
+    if (member.remoteWorkersComplete === false) {
+      complete = false;
+      otherGap = true;
+    }
     for (const follower of member.remoteWorkers ?? []) {
       // A finished run whose wake is pending has nothing more to ask; its card says Done.
-      if (["disposed", "idle", "wake_pending"].includes(follower.state)) continue;
+      if (!followerRuns(follower.state) && follower.state !== "paused_auth") continue;
       if (follower.state === "paused_auth") {
         complete = false;
+        otherGap = true;
         continue;
       }
       if (
-        !follower.remoteThreadId ||
-        !representedThreads.has(`${follower.environmentId}\u0000${follower.remoteThreadId}`)
+        follower.remoteThreadId &&
+        representedThreads.has(`${follower.environmentId}\u0000${follower.remoteThreadId}`)
       )
-        complete = false;
+        continue;
+      // Not loaded here. Its follower still says when it waits on the person: that is
+      // the worker's ask, known and counted, not a gap in what could be read.
+      if (follower.remoteThreadId && follower.lastStatus === REMOTE_WAITING_ON_YOU) {
+        const raised = input.raises?.(
+          { environmentId: follower.environmentId },
+          member.environmentId,
+        );
+        remoteAsks.push({
+          environmentId: follower.environmentId,
+          threadId: follower.remoteThreadId,
+          title: follower.title?.trim() ?? "",
+          machineId: follower.machineId ?? null,
+          machineLabel: follower.machineLabel ?? null,
+          ...(raised === undefined ? {} : { raised }),
+        });
+        continue;
+      }
+      complete = false;
+      if (follower.machineLabel) unreadMachines.add(follower.machineLabel);
+      else otherGap = true;
     }
   }
   const launchers = input.raises ? remoteWorkerLaunchers(input.members) : null;
@@ -556,11 +654,16 @@ export function aggregateProjectAttention(input: {
     (m) => m.freshness === "offline" || m.freshness === "unauthorized",
   );
   const needing = result.filter((root) => root.actions.length > 0);
-  const count = needing.filter((root) => root.raised !== false).length;
+  const raisedRemoteAsks = remoteAsks.filter((ask) => ask.raised !== false).length;
+  const count = needing.filter((root) => root.raised !== false).length + raisedRemoteAsks;
+  // Named only when those machines' workers are all that is missing: "partial" otherwise.
+  const unread = otherGap ? [] : [...unreadMachines];
   return {
     roots: result,
+    ...(remoteAsks.length > 0 ? { remoteAsks } : {}),
+    ...(unread.length > 0 ? { unreadMachines: unread } : {}),
     count,
-    elsewhere: needing.length - count,
+    elsewhere: needing.length + remoteAsks.length - count,
     complete,
     staleCount: staleRoots.size,
     working: result.filter((root) => !root.coordinator && root.working && root.actions.length === 0)
@@ -568,7 +671,7 @@ export function aggregateProjectAttention(input: {
     label: complete
       ? needsYouLabel(count)
       : count > 0
-        ? `${needsYouLabel(count)} · partial`
+        ? `${needsYouLabel(count)} · ${unread.length > 0 ? `${unread.join(", ")} not fully read` : "partial"}`
         : everyMemberLive && input.members.length > 0
           ? "Some threads could not be read"
           : someMemberDown || input.members.length === 0

@@ -662,6 +662,99 @@ describe("remote follower aliases", () => {
       }),
     ).toMatchObject({ count: 0, complete: false });
   });
+  it("counts an unloaded remote worker that waits on the person, once, with its machine (1863)", () => {
+    const waiting = {
+      environmentId: "host",
+      remoteThreadId: "remote",
+      state: "following",
+      lastStatus: "waiting_on_you",
+      title: "Fix the build",
+      machineId: "m4",
+      machineLabel: "m4",
+    };
+    const unloaded = aggregateProjectAttention({
+      members: [{ ...member, remoteWorkers: [waiting] }],
+      roots: [],
+      threads: [],
+    });
+    expect(unloaded).toMatchObject({ count: 1, complete: true, label: "1 needs you" });
+    expect(unloaded.remoteAsks).toEqual([
+      {
+        environmentId: "host",
+        threadId: "remote",
+        title: "Fix the build",
+        machineId: "m4",
+        machineLabel: "m4",
+      },
+    ]);
+    // Loaded here, the thread itself is the row: the follower adds nothing.
+    const root = thread("remote", { hasPendingUserInput: true });
+    const loaded = aggregateProjectAttention({
+      members: [{ ...member, remoteWorkers: [waiting] }],
+      roots: [root],
+      threads: [root],
+    });
+    expect(loaded).toMatchObject({ count: 1, complete: true });
+    expect(loaded.remoteAsks).toBeUndefined();
+    // Another app raises it: listed, not counted.
+    expect(
+      aggregateProjectAttention({
+        members: [{ ...member, remoteWorkers: [waiting] }],
+        roots: [],
+        threads: [],
+        raises: () => false,
+      }),
+    ).toMatchObject({ count: 0, elsewhere: 1 });
+  });
+  it("names the machine whose worker could not be read instead of partial (1863)", () => {
+    const running = {
+      environmentId: "host",
+      remoteThreadId: "remote",
+      state: "following",
+      lastStatus: "running",
+      machineLabel: "m4",
+    };
+    const asking = thread("local", { hasPendingUserInput: true });
+    const result = aggregateProjectAttention({
+      members: [{ ...member, remoteWorkers: [running] }],
+      roots: [asking],
+      threads: [asking],
+    });
+    expect(result).toMatchObject({
+      count: 1,
+      complete: false,
+      unreadMachines: ["m4"],
+      label: "1 needs you · m4 not fully read",
+    });
+    // Anything else missing keeps the plain word.
+    expect(
+      aggregateProjectAttention({
+        members: [{ ...member, remoteWorkers: [running], remoteWorkersComplete: false }],
+        roots: [asking],
+        threads: [asking],
+      }).label,
+    ).toBe("1 needs you · partial");
+  });
+  it("adopts a loaded remote worker filed under another project as a root (1863)", () => {
+    const foreign = thread("remote", {
+      projectId: "elsewhere" as never,
+      hasPendingUserInput: true,
+    });
+    const result = aggregateProjectAttention({
+      members: [
+        {
+          ...member,
+          remoteWorkers: [
+            { environmentId: foreign.environmentId, remoteThreadId: "remote", state: "following" },
+          ],
+        },
+      ],
+      roots: [],
+      threads: [foreign],
+    });
+    expect(result).toMatchObject({ count: 1, complete: true });
+    expect(result.roots.map((root) => root.thread.id)).toEqual(["remote"]);
+  });
   it.each([
     ["wake_pending", true],
     ["stopped", false],

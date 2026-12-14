@@ -40,3 +40,21 @@ export function workerAsks<Root extends AskRoot>(
   );
   return { shown: asking.slice(0, limit), more: Math.max(0, asking.length - limit) };
 }
+
+interface RemoteAskRow {
+  readonly machineId: string | null;
+  readonly raised?: boolean | undefined;
+}
+
+/**
+ * Workers on other machines that wait on the person and have no row here: the ones this
+ * window raises, kept to the machine filter as the rows are.
+ */
+export function remoteAsksShown<Ask extends RemoteAskRow>(
+  asks: readonly Ask[] | undefined,
+  machineFilter: string | null,
+): Ask[] {
+  return (asks ?? []).filter(
+    (ask) => ask.raised !== false && (machineFilter === null || ask.machineId === machineFilter),
+  );
+}

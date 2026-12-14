@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { shortAskTitle, workerAsks } from "./threadsPaneAsks";
+import { remoteAsksShown, shortAskTitle, workerAsks } from "./threadsPaneAsks";
 
 const root = (
   id: string,
@@ -54,5 +54,18 @@ describe("shortAskTitle", () => {
     const long = shortAskTitle("x".repeat(60));
     expect(long).toHaveLength(40);
     expect(long.endsWith("…")).toBe(true);
+  });
+});
+
+describe("remoteAsksShown", () => {
+  it("keeps the asks this window raises, on the filtered machine", () => {
+    const asks = [
+      { id: "a", machineId: "m4" },
+      { id: "b", machineId: "m5" },
+      { id: "c", machineId: "m4", raised: false },
+    ];
+    expect(remoteAsksShown(asks, null).map((ask) => ask.id)).toEqual(["a", "b"]);
+    expect(remoteAsksShown(asks, "m4").map((ask) => ask.id)).toEqual(["a"]);
+    expect(remoteAsksShown(undefined, null)).toEqual([]);
   });
 });

@@ -43,7 +43,8 @@ import {
 } from "../../../studio/projectWorkspaceModel";
 import { paneWords, withPinnedTopics } from "../../../studio/assistantTerms";
 import { threadLocation } from "../../../studio/threadLocation";
-import { shortAskTitle, workerAsks } from "../../../studio/threadsPaneAsks";
+import { remoteAsksShown, workerAsks } from "../../../studio/threadsPaneAsks";
+import { ThreadsPaneAskPills } from "./ThreadsPaneAskPills";
 import { remoteWorkerCardStatus } from "../../../studio/remoteWorkerCards";
 import {
   machineColumnCh,
@@ -657,20 +658,18 @@ export function ThreadsPane({
   // asking coordinator. Since increment 1863 a worker's ask is never lifted onto its
   // coordinator, so this pill means the coordinator itself waits. A coordinator on another
   // machine is named, because answering it opens that machine's coordinator.
+  // The machine to name beside a thread, or null when it runs on this pane's machine.
+  const machineNamed = (thread: EnvironmentThreadShell) => {
+    const location = locate(thread);
+    return thread.environmentId === props.environmentId && !location.moved
+      ? null
+      : location.label.split(" → ").at(-1)!;
+  };
   const coordinatorAsks = (props.attention?.roots ?? []).flatMap((root) => {
     const action = root.coordinator ? root.actions[0] : undefined;
     if (!action) return [];
-    const location = locate(root.thread);
-    return [
-      {
-        action,
-        machineId: location.executionMachineId,
-        machine:
-          root.thread.environmentId === props.environmentId && !location.moved
-            ? null
-            : location.label.split(" → ").at(-1)!,
-      },
-    ];
+    const machineId = locate(root.thread).executionMachineId;
+    return [{ action, machineId, machine: machineNamed(root.thread) }];
   });
   // Under a machine filter the summary keeps the project's count, as the badge does,
   // and says how many of them the narrowed list and header still show.
@@ -678,18 +677,14 @@ export function ThreadsPane({
     machineFilter === null
       ? null
       : (machineRow.find((choice) => choice.machineId === machineFilter)?.label ?? null);
-  // A worker that needs the person also gets a pill, so one press opens the thread that
-  // holds the ask (increment 1863). It is already a row under "Needs you", so it adds
-  // nothing to the count below.
-  const workerPills =
-    props.unattended || offerStarters
-      ? { shown: [], more: 0 }
-      : workerAsks(
-          props.attention?.roots ?? [],
-          (root) => locate(root.thread).executionMachineId,
-          machineFilter,
-        );
+  // Workers that need the person also get pills (increment 1863). One with a row adds
+  // nothing to the count below; one known only from another machine's follower does.
+  const pillsOff = props.unattended || offerStarters;
+  const remoteAskPills = pillsOff
+    ? []
+    : remoteAsksShown(props.attention?.remoteAsks, machineFilter);
   const shownWaitingCount =
+    remoteAskPills.length +
     (shownGroups.find((entry) => entry.group === "Needs you")?.threads.length ?? 0) +
     coordinatorAsks.filter((ask) => machineFilter === null || ask.machineId === machineFilter)
       .length;
@@ -877,79 +872,24 @@ export function ThreadsPane({
               {say(waitingElsewhere.text)} · {say("Show all")}
             </button>
           ) : null}
-          {coordinatorAsks.map(({ action, machine }) => (
-            <button
-              key={`${action.environmentId}:${action.threadId}`}
-              type="button"
-              className="sws-threads-ask"
-              data-coordinator-ask
-              data-coordinator-machine={machine ?? undefined}
-              onClick={() =>
-                (props.onOpenAction ?? props.onOpen)(
-                  action.threadId as ThreadId,
-                  action.environmentId as EnvironmentId,
-                  action.reason,
-                )
-              }
-            >
-              <span className="sws-dot" data-tone="waiting" aria-hidden />
-              {props.personal ? "Persi" : machine ? `${machine} coordinator` : "Coordinator"} ·{" "}
-              {attentionActionWord(action.reason)}
-            </button>
-          ))}
-          {workerPills.shown.map((root) => {
-            const { thread } = root;
-            const action = root.actions[0]!;
-            const location = locate(thread);
-            const machine =
-              thread.environmentId === props.environmentId && !location.moved
-                ? null
-                : location.label.split(" → ").at(-1)!;
-            const title = thread.title.trim() || say("Untitled thread");
-            const word = attentionActionWord(action.reason);
-            return (
-              <button
-                key={root.key}
-                type="button"
-                className="sws-threads-ask"
-                data-worker-ask
-                data-worker-machine={machine ?? undefined}
-                title={title}
-                aria-label={`${title} · ${word}${machine ? ` · ${machine}` : ""}`}
-                onClick={() =>
-                  // The worker opens beside the coordinator, as its row does. An ask held by
-                  // a subagent folded into it opens that subagent, where the card is.
-                  action.threadId === thread.id && action.environmentId === thread.environmentId
-                    ? props.onOpen(thread.id, thread.environmentId)
-                    : (props.onOpenAction ?? props.onOpen)(
-                        action.threadId as ThreadId,
-                        action.environmentId as EnvironmentId,
-                        action.reason,
-                      )
-                }
-              >
-                <span className="sws-dot" data-tone="waiting" aria-hidden />
-                {shortAskTitle(title)} · {word}
-                {machine ? ` · ${machine}` : ""}
-              </button>
-            );
-          })}
-          {workerPills.more > 0 ? (
-            <button
-              type="button"
-              className="sws-threads-ask"
-              data-worker-ask-more={workerPills.more}
-              aria-label={say(`${workerPills.more} more threads need you. Show them`)}
-              onClick={() =>
-                // The rows are the full list; the pills only lead to it.
-                document
-                  .getElementById("sws-threads-needs-you")
-                  ?.scrollIntoView({ block: "nearest" })
-              }
-            >
-              +{workerPills.more} more
-            </button>
-          ) : null}
+          <ThreadsPaneAskPills
+            workers={
+              pillsOff
+                ? { shown: [], more: 0 }
+                : workerAsks(
+                    props.attention?.roots ?? [],
+                    (root) => locate(root.thread).executionMachineId,
+                    machineFilter,
+                  )
+            }
+            coordinators={coordinatorAsks}
+            personal={props.personal}
+            remote={remoteAskPills}
+            say={say}
+            machineOf={machineNamed}
+            onOpen={props.onOpen}
+            onOpenAction={props.onOpenAction ?? props.onOpen}
+          />
           {unplannedCount > 0 && !offerStarters ? (
             <UnplannedThreadsFilter
               count={unplannedCount}
