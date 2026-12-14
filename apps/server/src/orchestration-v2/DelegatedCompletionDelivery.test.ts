@@ -152,6 +152,7 @@ const seedParentWithTerminalTask = (input: {
   readonly deliveryState: "delivered" | "claimed" | "acknowledged" | "disposed";
   readonly completionWake?: "always" | "settled_only";
   readonly deliveryTaskIds?: ReadonlyArray<NodeId>;
+  readonly deliveryGeneration?: number;
   readonly now: DateTime.Utc;
 }) =>
   Effect.gen(function* () {
@@ -242,12 +243,12 @@ const seedParentWithTerminalTask = (input: {
             contextHandoffId: null,
             delegatedCompletion: {
               disposition: "open",
-              nextGeneration: 2,
+              nextGeneration: (input.deliveryGeneration ?? 1) + 1,
               delivery:
                 input.deliveryTaskIds === undefined
                   ? null
                   : {
-                      generation: 1,
+                      generation: input.deliveryGeneration ?? 1,
                       messageId: MessageId.make(`message:delegated-delivery:${input.threadId}`),
                       taskIds: input.deliveryTaskIds,
                     },
@@ -1584,7 +1585,7 @@ it.layer(layerTest)("delegated tasks across a server restart", (it) => {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
       const eventSink = yield* EventSink.EventSinkV2;
       const now = yield* DateTime.now;
-      const seed = (name: string, continuationPending: boolean) =>
+      const seed = (name: string, continuationPending: boolean, stale = false) =>
         Effect.gen(function* () {
           const threadId = ThreadId.make(`thread:${name}`);
           const runId = RunId.make(`run:${name}`);
@@ -1600,6 +1601,7 @@ it.layer(layerTest)("delegated tasks across a server restart", (it) => {
             deliveryState: "claimed",
             completionWake: "always",
             deliveryTaskIds: [taskId],
+            deliveryGeneration: stale ? 2 : 1,
             now,
           });
           const attempt = (id: MessageId, attemptId: RunId, ordinal: number) =>
@@ -1641,6 +1643,9 @@ it.layer(layerTest)("delegated tasks across a server restart", (it) => {
             events: [
               ...attempt(MessageId.make(`message:${name}:old`), RunId.make(`run:${name}:old`), 2),
               ...attempt(messageId, deliveryRunId, 3),
+              // Both runs reference the same message. Its ownership remains
+              // generation one even when the reservation has since advanced.
+              ...(stale ? [attempt(messageId, RunId.make(`run:${name}:duplicate`), 4)[1]] : []),
             ],
             effects: continuationPending
               ? [
@@ -1657,6 +1662,7 @@ it.layer(layerTest)("delegated tasks across a server restart", (it) => {
         });
       const cut = yield* seed("delivery-cut", false);
       const resumed = yield* seed("delivery-resumed", true);
+      const stale = yield* seed("delivery-stale", false, true);
 
       // Historical attempts must not re-read the whole cohort on every restart.
       let deliveryReads = 0;
@@ -1680,7 +1686,15 @@ it.layer(layerTest)("delegated tasks across a server restart", (it) => {
         },
       });
       yield* orchestrator.recoverDelegatedTasks.pipe(Effect.withTracer(tracer));
-      assert.equal(deliveryReads, 2);
+      assert.equal(deliveryReads, 4);
+      const unchanged = yield* orchestrator.getThreadProjection(stale.threadId);
+      const parent = unchanged.runs.find((run) => run.id === stale.runId);
+      assert.equal(parent?.delegatedCompletion?.delivery?.generation, 2);
+      assert.equal(parent?.delegatedCompletion?.nextGeneration, 3);
+      assert.equal(
+        unchanged.subagents.find((row) => row.id === stale.taskId)?.completionDelivery?.state,
+        "claimed",
+      );
 
       for (const seeded of [cut, resumed]) {
         const projection = yield* orchestrator.getThreadProjection(seeded.threadId);
