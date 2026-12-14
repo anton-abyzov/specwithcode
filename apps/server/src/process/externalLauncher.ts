@@ -462,27 +462,67 @@ const resolveFileManagerRevealKind = Effect.fn("externalLauncher.resolveFileMana
   },
 );
 
-// Editor discovery walks PATH for every known editor and runs for every
-// client connect (the server config embeds the available editors). Memoize
-// the discovered set for a bounded window so repeat connects skip even the
-// per-command cache lookups in @specweave-studio/shared/shell.
-//
-// The scan runs on its own fiber in the service scope, and every caller awaits
-// that one scan. Callers apply a timeout (`resolveAvailableEditorsForConfig`)
-// and disconnect mid-connect; neither may cancel a scan other connects are
-// waiting on, or throw away work a slow host (a busy server at startup, a
-// long PATH) needs more than one connect to finish. A failed scan clears the
-// entry so the next caller starts over rather than replaying the failure.
-// Expiry uses the monotonic clock (Clock.monotonicTimeNanos), matching the
-// command-resolution cache in @specweave-studio/shared/shell, so a backward wall-clock
-// adjustment cannot keep an expired entry alive.
+// Both the editor list and file manager capability can require slow OS probes.
+// Share each scan in the service scope so an impatient connection can stop
+// waiting without cancelling it. Cache successful answers (including no reveal)
+// for a minute after completion. A failed scan is retried on the next request.
 const EDITOR_DISCOVERY_CACHE_TTL_NANOS = 60_000_000_000n;
 
-interface EditorDiscoveryCacheEntry {
-  readonly scan: Deferred.Deferred<ReadonlyArray<EditorId>>;
+interface DiscoveryCacheEntry<A> {
+  readonly scan: Deferred.Deferred<A>;
   /** Undefined while the scan is still running. */
   readonly expiresAtNanos: bigint | undefined;
 }
+
+const makeSharedDiscovery = <A>(discovery: Effect.Effect<A>) =>
+  Effect.gen(function* () {
+    const scope = yield* Scope.Scope;
+    const cache = yield* Ref.make<Option.Option<DiscoveryCacheEntry<A>>>(Option.none());
+    const run = (scan: Deferred.Deferred<A>) =>
+      discovery.pipe(
+        Effect.onExit((exit) =>
+          Effect.gen(function* () {
+            const expiresAtNanos =
+              (yield* Clock.monotonicTimeNanos) + EDITOR_DISCOVERY_CACHE_TTL_NANOS;
+            yield* Ref.update(cache, (current) =>
+              Option.isNone(current) || current.value.scan !== scan
+                ? current
+                : Exit.isSuccess(exit)
+                  ? Option.some({ scan, expiresAtNanos })
+                  : Option.none(),
+            );
+            yield* Deferred.done(scan, exit);
+          }),
+        ),
+        Effect.interruptible,
+        Effect.forkIn(scope),
+      );
+    // Claiming the cache entry and starting its scan must not be split by an
+    // interrupt, or the entry would wait on a scan that never runs.
+    const acquire = Effect.gen(function* () {
+      const nowNanos = yield* Clock.monotonicTimeNanos;
+      const [scan, isNewScan] = yield* Ref.modify(
+        cache,
+        (
+          current,
+        ): [[DiscoveryCacheEntry<A>["scan"], boolean], Option.Option<DiscoveryCacheEntry<A>>] => {
+          if (
+            Option.isSome(current) &&
+            (current.value.expiresAtNanos === undefined || current.value.expiresAtNanos > nowNanos)
+          ) {
+            return [[current.value.scan, false], current];
+          }
+          const scan = Deferred.makeUnsafe<A>();
+          return [[scan, true], Option.some({ scan, expiresAtNanos: undefined })];
+        },
+      );
+      if (isNewScan) {
+        yield* run(scan);
+      }
+      return scan;
+    }).pipe(Effect.uninterruptible);
+    return Effect.flatMap(acquire, Deferred.await);
+  });
 
 /**
  * ExternalLauncher - Service tag for browser/editor launch operations.
@@ -780,65 +820,19 @@ export const make = Effect.gen(function* () {
       Effect.provideService(Path.Path, path),
     );
 
-  const scope = yield* Scope.Scope;
-  const editorDiscoveryCache = yield* Ref.make<Option.Option<EditorDiscoveryCacheEntry>>(
-    Option.none(),
-  );
-  const runEditorDiscovery = (scan: Deferred.Deferred<ReadonlyArray<EditorId>>) =>
+  const cachedAvailableEditors = yield* makeSharedDiscovery(
     provideCommandResolutionServices(resolveAvailableEditors()).pipe(
       Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
-      Effect.onExit((exit) =>
-        Effect.gen(function* () {
-          const expiresAtNanos =
-            (yield* Clock.monotonicTimeNanos) + EDITOR_DISCOVERY_CACHE_TTL_NANOS;
-          yield* Ref.update(editorDiscoveryCache, (current) =>
-            Option.isNone(current) || current.value.scan !== scan
-              ? current
-              : Exit.isSuccess(exit)
-                ? Option.some({ scan, expiresAtNanos })
-                : Option.none(),
-          );
-          yield* Deferred.done(scan, exit);
-        }),
-      ),
-      Effect.interruptible,
-      Effect.forkIn(scope),
-    );
-  // Claiming the cache entry and starting its scan must not be split by an
-  // interrupt, or the entry would wait on a scan that never runs.
-  const acquireEditorDiscovery = Effect.gen(function* () {
-    const nowNanos = yield* Clock.monotonicTimeNanos;
-    const [scan, isNewScan] = yield* Ref.modify(
-      editorDiscoveryCache,
-      (
-        current,
-      ): [
-        [EditorDiscoveryCacheEntry["scan"], boolean],
-        Option.Option<EditorDiscoveryCacheEntry>,
-      ] => {
-        if (
-          Option.isSome(current) &&
-          (current.value.expiresAtNanos === undefined || current.value.expiresAtNanos > nowNanos)
-        ) {
-          return [[current.value.scan, false], current];
-        }
-        const scan = Deferred.makeUnsafe<ReadonlyArray<EditorId>>();
-        return [[scan, true], Option.some({ scan, expiresAtNanos: undefined })];
-      },
-    );
-    if (isNewScan) {
-      yield* runEditorDiscovery(scan);
-    }
-    return scan;
-  }).pipe(Effect.uninterruptible);
-  const cachedAvailableEditors = Effect.flatMap(acquireEditorDiscovery, Deferred.await);
-
+    ),
+  );
+  const cachedRevealKind = yield* makeSharedDiscovery(
+    provideCommandResolutionServices(resolveFileManagerRevealKind()).pipe(
+      Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+    ),
+  );
   return ExternalLauncher.of({
     resolveAvailableEditors: () => cachedAvailableEditors,
-    resolveFileManagerRevealKind: () =>
-      provideCommandResolutionServices(resolveFileManagerRevealKind()).pipe(
-        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
-      ),
+    resolveFileManagerRevealKind: () => cachedRevealKind,
     launchBrowser: (target) =>
       launchBrowser(target).pipe(
         Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),

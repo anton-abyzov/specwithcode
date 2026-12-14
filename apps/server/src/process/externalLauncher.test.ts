@@ -590,14 +590,24 @@ it.effect.skipIf(windowsHost)(
       }
 
       const spawnedCommands: ChildProcess.StandardCommand[] = [];
+      let handler = "org.gnome.Nautilus.desktop\n";
       const kind = yield* Effect.gen(function* () {
         const launcher = yield* ExternalLauncher.ExternalLauncher;
         const revealKind = yield* launcher.resolveFileManagerRevealKind();
+        assert.equal(yield* launcher.resolveFileManagerRevealKind(), revealKind);
+        assert.equal(spawnedCommands.filter((c) => c.command === "xdg-mime").length, 1);
         yield* launcher.launchEditor({
           editor: "file-manager",
           cwd: "/home/studio/workspace/media/clip.mp4",
           reveal: true,
         });
+        // Refresh when the host changes, and cache the negative result too.
+        handler = "";
+        yield* TestClock.adjust("61 seconds");
+        const beforeMissing = spawnedCommands.length;
+        assert.isUndefined(yield* launcher.resolveFileManagerRevealKind());
+        assert.isUndefined(yield* launcher.resolveFileManagerRevealKind());
+        assert.equal(spawnedCommands.length, beforeMissing + 1);
         return revealKind;
       }).pipe(
         Effect.provide(
@@ -613,9 +623,7 @@ it.effect.skipIf(windowsHost)(
               spawnedCommands.push(command);
             },
             spawnResult: (command) =>
-              command.command === "xdg-mime"
-                ? { stdout: "org.gnome.Nautilus.desktop\n" }
-                : undefined,
+              command.command === "xdg-mime" ? { stdout: handler } : undefined,
           }),
         ),
       );
