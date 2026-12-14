@@ -34,10 +34,10 @@ describe("workerThreadsNeedingYou", () => {
         { environmentId: "env-2", threadId: "remote", title: "Fix", machineLabel: "m4" },
         {
           environmentId: "env-2",
-          threadId: "filed",
+          threadId: "muted",
           title: "Other",
           machineLabel: "m4",
-          filedElsewhere: true,
+          raised: false,
         },
       ],
     );

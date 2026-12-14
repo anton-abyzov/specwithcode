@@ -303,6 +303,8 @@ export interface AttentionMember {
         /** What the follower last saw of the run; "waiting_on_you" while it asks the person. */
         lastStatus?: string | null | undefined;
         title?: string | undefined;
+        /** False while the worker's machine does not answer: its status is its last word. */
+        reachable?: boolean | undefined;
         machineLabel?: string | undefined;
       }[]
     | undefined;
@@ -334,11 +336,6 @@ export interface RemoteAsk {
   readonly threadId: string;
   readonly title: string;
   readonly machineLabel: string | null;
-  /**
-   * Its thread is loaded here under another project, whose row counts it: listed here
-   * with a way to open it, never counted here.
-   */
-  readonly filedElsewhere?: boolean;
   /** False when another app raises this item: it is listed here, not counted. */
   readonly raised?: boolean;
 }
@@ -591,17 +588,18 @@ export function aggregateProjectAttention(input: {
         ? `${follower.environmentId}\u0000${follower.remoteThreadId}`
         : null;
       if (followed !== null && representedThreads.has(followed)) continue;
-      // Loaded here but filed under another project: that project's row counts it, so
-      // nothing is unknown and nothing is counted twice. It is still this project's
-      // worker, so a waiting one is listed here with a way to open it.
-      const filedElsewhere = followed !== null && uniqueByEnvironmentThread.has(followed);
-      // Only a run still followed, on a live member, can be said to wait now: a stopped
-      // row keeps its last status, and a stale member's rows are old news.
+      // Counted only when it is certain and nothing else can count it: a run still
+      // followed, on a live member, whose machine answers, and whose thread is not
+      // loaded here at all. A stopped row keeps its last status, a stale member's rows
+      // are old news, an unreachable machine's status is its last word, and a thread
+      // loaded here under another project is that project's row to count.
       const waits =
         followed !== null &&
         follower.state === "following" &&
         member.freshness === "live" &&
-        follower.lastStatus === REMOTE_WAITING_ON_YOU;
+        follower.reachable !== false &&
+        follower.lastStatus === REMOTE_WAITING_ON_YOU &&
+        !uniqueByEnvironmentThread.has(followed);
       if (waits && !askedRemotely.has(followed)) {
         askedRemotely.add(followed);
         const raised = input.raises?.(
@@ -613,11 +611,10 @@ export function aggregateProjectAttention(input: {
           threadId: follower.remoteThreadId!,
           title: follower.title?.trim() ?? "",
           machineLabel: follower.machineLabel ?? null,
-          ...(filedElsewhere ? { filedElsewhere } : {}),
           ...(raised === undefined ? {} : { raised }),
         });
       }
-      if (waits || filedElsewhere) continue;
+      if (waits) continue;
       complete = false;
       if (follower.machineLabel && member.freshness === "live")
         unreadMachines.add(follower.machineLabel);
@@ -637,8 +634,7 @@ export function aggregateProjectAttention(input: {
     (m) => m.freshness === "offline" || m.freshness === "unauthorized",
   );
   const needing = result.filter((root) => root.actions.length > 0);
-  const ownRemoteAsks = remoteAsks.filter((ask) => !ask.filedElsewhere);
-  const raisedRemoteAsks = ownRemoteAsks.filter((ask) => ask.raised !== false).length;
+  const raisedRemoteAsks = remoteAsks.filter((ask) => ask.raised !== false).length;
   const count = needing.filter((root) => root.raised !== false).length + raisedRemoteAsks;
   // Named only when those machines' workers are all that is missing: "partial" otherwise.
   const unread = otherGap ? [] : [...unreadMachines];
@@ -647,7 +643,7 @@ export function aggregateProjectAttention(input: {
     ...(remoteAsks.length > 0 ? { remoteAsks } : {}),
     ...(unread.length > 0 ? { unreadMachines: unread } : {}),
     count,
-    elsewhere: needing.length + ownRemoteAsks.length - count,
+    elsewhere: needing.length + remoteAsks.length - count,
     complete,
     staleCount: staleRoots.size,
     working: result.filter((root) => !root.coordinator && root.working && root.actions.length === 0)

@@ -733,34 +733,32 @@ describe("remote follower aliases", () => {
       }).label,
     ).toBe("1 needs you · partial");
   });
-  it("lists, never counts, a waiting remote worker filed under another project (1863)", () => {
+  it("leaves a remote worker loaded here under another project to that project's row (1863)", () => {
     const foreign = thread("remote", {
       projectId: "elsewhere" as never,
       hasPendingUserInput: true,
     });
-    const follower = {
-      environmentId: foreign.environmentId,
-      remoteThreadId: "remote",
-      state: "following",
-      lastStatus: "waiting_on_you",
-      title: "Fix the build",
-      machineLabel: "m4",
-    };
     const result = aggregateProjectAttention({
-      members: [{ ...member, remoteWorkers: [follower] }],
+      members: [
+        {
+          ...member,
+          remoteWorkers: [
+            {
+              environmentId: foreign.environmentId,
+              remoteThreadId: "remote",
+              state: "following",
+              lastStatus: "waiting_on_you",
+              machineLabel: "m4",
+            },
+          ],
+        },
+      ],
       roots: [],
       threads: [foreign],
     });
-    // Its own project's row counts it; here it is known, listed and not counted again.
-    expect(result).toMatchObject({ count: 0, elsewhere: 0, complete: true });
-    expect(result.remoteAsks).toMatchObject([{ threadId: "remote", filedElsewhere: true }]);
-    expect(
-      aggregateProjectAttention({
-        members: [{ ...member, remoteWorkers: [{ ...follower, lastStatus: "running" }] }],
-        roots: [],
-        threads: [foreign],
-      }),
-    ).toMatchObject({ count: 0, complete: true });
+    // Not counted here, and not claimed as read either.
+    expect(result).toMatchObject({ count: 0, complete: false, unreadMachines: ["m4"] });
+    expect(result.remoteAsks).toBeUndefined();
   });
   it("never counts a stopped row's last status, a stale member's, or one ask twice (1863)", () => {
     const waiting = {
@@ -778,6 +776,8 @@ describe("remote follower aliases", () => {
     const stale = of([{ ...member, freshness: "cached", remoteWorkers: [waiting] }]);
     expect(stale).toMatchObject({ count: 0, complete: false });
     expect(stale.unreadMachines).toBeUndefined();
+    const unreachable = of([{ ...member, remoteWorkers: [{ ...waiting, reachable: false }] }]);
+    expect(unreachable).toMatchObject({ count: 0, complete: false, unreadMachines: ["m4"] });
     const twice = of([
       { ...member, remoteWorkers: [waiting] },
       {

@@ -24,9 +24,7 @@ export interface NeedsYouTarget {
  */
 export function firstNeedsYouTarget(
   roots: ReadonlyArray<Pick<AttentionRoot, "coordinator" | "actions" | "raised">>,
-  remoteAsks: ReadonlyArray<
-    Pick<RemoteAsk, "environmentId" | "threadId" | "raised" | "filedElsewhere">
-  > = [],
+  remoteAsks: ReadonlyArray<Pick<RemoteAsk, "environmentId" | "threadId" | "raised">> = [],
 ): NeedsYouTarget | null {
   for (const root of roots) {
     if (root.coordinator || root.raised === false) continue;
@@ -35,7 +33,8 @@ export function firstNeedsYouTarget(
     return { environmentId: action.environmentId, threadId: action.threadId };
   }
   // Only when the coordinator asks nothing itself: its ask is on the page the row opens.
-  if (roots.some((root) => root.coordinator && root.actions.length > 0)) return null;
-  const remote = remoteAsks.find((ask) => ask.raised !== false && !ask.filedElsewhere);
+  if (roots.some((root) => root.coordinator && root.raised !== false && root.actions.length > 0))
+    return null;
+  const remote = remoteAsks.find((ask) => ask.raised !== false);
   return remote ? { environmentId: remote.environmentId, threadId: remote.threadId } : null;
 }

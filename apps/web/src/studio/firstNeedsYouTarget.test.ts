@@ -45,7 +45,6 @@ describe("firstNeedsYouTarget", () => {
 
   it("falls back to a counted remote worker when no loaded thread asks (1863)", () => {
     const remote = [
-      { environmentId: "env-b", threadId: "filed", filedElsewhere: true },
       { environmentId: "env-b", threadId: "muted", raised: false },
       { environmentId: "env-b", threadId: "remote" },
     ];

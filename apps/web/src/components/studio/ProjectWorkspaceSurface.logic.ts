@@ -26,7 +26,7 @@ export function workerThreadsNeedingYou(
   }));
   // A worker on another machine whose thread is not loaded here: counted, with no root.
   const remote = remoteAsks
-    .filter((ask) => ask.raised !== false && !ask.filedElsewhere)
+    .filter((ask) => ask.raised !== false)
     .map((ask): WorkerAsk => ({
       id: ask.threadId as EnvironmentThreadShell["id"],
       environmentId: ask.environmentId as EnvironmentThreadShell["environmentId"],
