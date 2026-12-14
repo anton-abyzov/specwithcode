@@ -55,6 +55,7 @@ export const ModelPickerProviderChips = memo(function ModelPickerProviderChips(p
   layout: ModelPickerProvidersLayout;
   selected: ModelPickerView;
   onSelect: (view: ModelPickerView) => void;
+  onDisabledSelect?: ((reason: string) => void) | undefined;
   onFocusSearch: () => void;
   /** One chip per entry, by `instanceId`, so a custom Codex sits apart from the default. */
   instanceEntries: ReadonlyArray<ProviderInstanceEntry>;
@@ -199,13 +200,15 @@ export const ModelPickerProviderChips = memo(function ModelPickerProviderChips(p
             <Toolbar.Button
               className={cn(
                 itemClass,
-                isDisabled && "cursor-not-allowed opacity-50 hover:bg-transparent",
+                isDisabled &&
+                  "pointer-events-none cursor-not-allowed opacity-50 hover:bg-transparent",
                 !isDisabled && noMatches(entry.instanceId) && "opacity-55",
               )}
               data-provider-accent-color={entry.accentColor}
               onClick={() => !isDisabled && props.onSelect(entry.instanceId)}
               disabled={isDisabled}
               focusableWhenDisabled={!isDisabled}
+              aria-hidden={isDisabled || undefined}
               aria-pressed={isSelected}
               type="button"
               aria-label={
@@ -262,7 +265,37 @@ export const ModelPickerProviderChips = memo(function ModelPickerProviderChips(p
             >
               <Tooltip>
                 <TooltipTrigger
-                  render={isDisabled ? <span className="relative block">{button}</span> : button}
+                  render={
+                    isDisabled ? (
+                      <span
+                        className="relative block cursor-not-allowed rounded-lg focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                        data-disabled-provider-trigger={entry.instanceId}
+                        role="button"
+                        tabIndex={0}
+                        aria-disabled="true"
+                        aria-label={tooltip}
+                        onClick={() => props.onDisabledSelect?.(tooltip)}
+                        onKeyDown={(event) => {
+                          if (event.key === "Enter") {
+                            event.preventDefault();
+                            props.onDisabledSelect?.(tooltip);
+                          } else if (event.key === " ") {
+                            event.preventDefault();
+                          }
+                        }}
+                        onKeyUp={(event) => {
+                          if (event.key === " ") {
+                            event.preventDefault();
+                            props.onDisabledSelect?.(tooltip);
+                          }
+                        }}
+                      >
+                        {button}
+                      </span>
+                    ) : (
+                      button
+                    )
+                  }
                 />
                 <TooltipPopup side={column ? "right" : "bottom"} align="center">
                   {tooltip}

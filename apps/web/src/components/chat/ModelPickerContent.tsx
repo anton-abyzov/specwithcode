@@ -205,6 +205,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
     usage,
   } = props;
   const [searchQuery, setSearchQuery] = useState("");
+  const [disabledNotice, setDisabledNotice] = useState<string | null>(null);
   const [showTopScrollFade, setShowTopScrollFade] = useState(false);
   const [showBottomScrollFade, setShowBottomScrollFade] = useState(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -297,6 +298,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
   const searching = searchQuery.trim().length > 0;
   const handleSelectInstance = useCallback(
     (instanceId: ModelPickerView) => {
+      setDisabledNotice(null);
       (searching ? setSearchScope : setSelectedInstanceId)(instanceId);
       window.requestAnimationFrame(() => {
         focusSearchInput();
@@ -677,11 +679,17 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
 
   const handleModelSelect = useCallback(
     (modelSlug: string, instanceId: ProviderInstanceId, additive = false) => {
-      if (getModelDisabledReason?.(instanceId, modelSlug)) {
+      const disabledReason = getModelDisabledReason?.(instanceId, modelSlug);
+      if (disabledReason) {
+        setDisabledNotice(disabledReason);
         return;
       }
       const options = modelOptionsByInstance.get(instanceId);
-      if (!options || options.some((option) => option.slug === modelSlug && option.isUnavailable)) {
+      if (!options) {
+        return;
+      }
+      if (options.some((option) => option.slug === modelSlug && option.isUnavailable)) {
+        setDisabledNotice(tx("This model is unavailable on this account."));
         return;
       }
       const entry = entryByInstanceId.get(instanceId);
@@ -697,6 +705,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
         options.filter((option) => !option.isUnavailable),
       );
       if (resolvedModel) {
+        setDisabledNotice(null);
         if (additive && onToggleModel) {
           onToggleModel(instanceId, resolvedModel);
         } else {
@@ -712,6 +721,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
       modelOptionsByInstance,
       onInstanceModelChange,
       onToggleModel,
+      tx,
     ],
   );
 
@@ -1135,6 +1145,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
                   aria-label={tx("Search models or providers")}
                   value={searchQuery}
                   onChange={(e) => {
+                    setDisabledNotice(null);
                     if (!isSearching) setSearchHeight(pickerContentRef.current?.offsetHeight ?? 0);
                     if (!isSearching) setSearchScope("all");
                     setSearchQuery(e.target.value);
@@ -1217,6 +1228,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
                 <ModelSearchCapabilityChips
                   capabilities={search.capabilities}
                   onRemove={(word) => {
+                    setDisabledNotice(null);
                     setSearchQuery(removeModelSearchWord(searchQuery, word));
                     focusSearchInput();
                   }}
@@ -1242,6 +1254,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
                     layout={providersColumn ? "column" : "wrap"}
                     selected={view}
                     onSelect={handleSelectInstance}
+                    onDisabledSelect={setDisabledNotice}
                     {...(searchCounts ? { counts: searchCounts } : {})}
                     {...(search ? { signInInstanceIds: search.signInInstanceIds } : {})}
                     onFocusSearch={focusSearchInput}
@@ -1298,6 +1311,15 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
                         onRequestClose={props.onRequestClose}
                         onOpenProviderSetup={props.onOpenProviderSetup}
                       />
+                    ) : null}
+                    {disabledNotice !== null ? (
+                      <p
+                        className="shrink-0 border-b border-border/70 bg-warning/10 px-3 py-1.5 text-xs leading-snug text-foreground"
+                        role="status"
+                        data-model-picker-disabled-notice="true"
+                      >
+                        {disabledNotice}
+                      </p>
                     ) : null}
                   </div>
 
@@ -1362,7 +1384,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
                           }
                           const usageState = usage?.availability(model.instanceId, model.slug);
                           const disabledReason = model.isUnavailable
-                            ? "This model is unavailable on this account."
+                            ? tx("This model is unavailable on this account.")
                             : (getModelDisabledReason?.(model.instanceId, model.slug) ?? null);
                           const rowEntry = entryByInstanceId.get(model.instanceId);
                           const runtimeModel = rowEntry?.models.find(
@@ -1433,6 +1455,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
                                 handAdded={isUnlistedCustomModel(rowEntry, runtimeModel)}
                                 jumpLabel={modelJumpLabelByKey.get(modelKey) ?? null}
                                 disabledReason={disabledReason}
+                                onDisabledClick={setDisabledNotice}
                                 warningReason={
                                   usage?.warningReason(model.instanceId, model.slug) ?? null
                                 }
