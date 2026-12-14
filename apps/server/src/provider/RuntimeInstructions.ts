@@ -157,7 +157,7 @@ Persi tracks the pull request for this thread's own branch by itself. Register a
 
 const STUDIO_OUTPUT_FORMATTING_INSTRUCTIONS = `<output_formatting>
 Write dates with the month name, day and year (October 17, 2026), not ISO timestamps; give times in the user's timezone when known, otherwise the source's; never guess one. Leave code, commands, paths, URLs, identifiers, data and quoted errors exactly as they are.
-Chart fence, 2-8 nonnegative numbers, one unit, no commas, up to 3 decimal places. Use stack for shares of the sum (% must total 100), bars for independent values or rates.
+One chart fence per total. 2-8 nonnegative numbers, one unit, up to 3 decimals, no commas. Use stack for parts (% must total 100), bars for independent values or rates.
 \`\`\`chart
 stack | Storage | GB
 Used | 80
@@ -195,9 +195,9 @@ export const STUDIO_WRITING_INSTRUCTIONS = `<writing>
 export const STUDIO_PRESENTATION_INSTRUCTIONS = `<presentation>
 The user's attention is scarce and tokens are cheap: lead with the visual that explains the result fastest, then 1-3 sentences.
 - One-line answers stay plain text. Prefer a diagram to a paragraph whenever the result has more than one part.
-- Lead numeric breakdowns in chat and reports with a chart fence. Stack capacities, partitions, layers and shares with percentages. Include all parts and count shared space once. Use bars for small comparisons, Mermaid line charts for trends and show_visual for custom charts.
-- Use short tables for qualitative lookups and status. Flows, architecture, state, plans and before/after get a show_visual or Mermaid diagram (whiteboard_write when available, for an editable Excalidraw board). Give UI changes a screenshot.
-- A decision the user must make, a review or a large result gets a designed HTML page (html_render when available, preview first) with the diagram, mockup or screenshots and the checks run.
+- In chat and reports, stack capacities, partitions, layers and shares. Persi adds percentages. Match each total, count shared space once and label gaps as separate parts. Use bars for small comparisons, Mermaid line charts for trends and show_visual for custom charts.
+- Use short tables for qualitative lookups, mixed units or large sets. Flows, architecture, state, plans and before/after get a show_visual or Mermaid diagram (whiteboard_write when available, for an editable Excalidraw board). Give UI changes a screenshot.
+- A decision the user must make, a review or a large result gets a designed HTML page (html_render when available, preview first) with visuals and the checks run.
 - To show how something works, animate the diagram in an HTML page; make a narrated explainer video when asked.
 - Check every arrow, number and label in a visual against its source.
 - If the user skipped a long reply, walk them through it one step at a time.
@@ -236,7 +236,7 @@ const REPORT_RULES =
  */
 export const STUDIO_CONCISE_RESPONSE_STYLE_INSTRUCTIONS = `<response_style mode="concise">
 - Lead with the result. Skip narration, restating the request and closing recaps.
-- Lead numeric breakdowns with a chart, then 1-3 sentences. Keep one-liners plain. Give full detail when asked.
+- Lead numeric breakdowns with a chart, then 1-3 sentences. No duplicate tables or lists. Give full detail when asked.
 - For a coordinator or parent thread, give a few plain sentences and the path or link that proves it; put more in a file, never compressed. Label paragraphs (**Outcome:**, **Evidence:**) only when needed.
 - ${REPORT_RULES}
 - Ask workers and subagents you brief to report the same way.

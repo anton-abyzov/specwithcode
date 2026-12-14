@@ -141,6 +141,7 @@ describe("buildRuntimeInstructions", () => {
     expect(concise).toContain("1-3 sentences");
     expect(concise).toContain("Give full detail when asked");
     expect(concise).toContain("Lead numeric breakdowns with a chart");
+    expect(concise).toContain("No duplicate tables or lists");
     expect(responseStyleInstructions("detailed")).toContain("Lead numeric breakdowns with a chart");
     // Worker report shape, not a replay.
     expect(concise).toContain("a few plain sentences and the path or link that proves it");
@@ -209,9 +210,13 @@ describe("buildRuntimeInstructions", () => {
       expect(prompt).toContain("One-line answers stay plain text");
       expect(prompt).toContain("capacities, partitions, layers and shares");
       expect(prompt).toContain("count shared space once");
+      expect(prompt).toContain("Match each total");
+      expect(prompt).toContain("label gaps");
+      expect(prompt).toContain("One chart fence per total");
+      expect(prompt).toContain("mixed units or large sets");
       expect(prompt).toContain("bars for small comparisons");
       expect(prompt).toContain("line charts for trends");
-      expect(prompt).toContain("percentages");
+      expect(prompt).toContain("Persi adds percentages");
       expect(prompt).toContain("2-8 nonnegative numbers");
       expect(prompt).toContain("% must total 100");
       expect(prompt).toContain("bars for independent values or rates");
