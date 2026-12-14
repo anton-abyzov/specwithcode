@@ -8,7 +8,7 @@ export const LOCK_UPSTREAM = "10f39eb9ac80c9a4b7f5097575dd2addc3b6f631";
 // A record edit is not an approval. This digest pins the reviewed closed set of
 // lock changes, so approving another one also takes a reviewed edit here.
 export const LOCK_REVIEW_SHA256 =
-  "3eae89e8c94816ceee766f46f0ed1dee9507981155a950d989a573f7340da147";
+  "92037d5ceb134b9838567e1ef637b3543b1105dbb3ab912249545d278f5d0ba0";
 const LOCK_REVIEW_PATH = "scripts/studio-toolchain/reviewed-lock-changes.json";
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const LAYOUT = "Pinned lock data must keep pnpm's two-space block layout";
@@ -141,7 +141,7 @@ function validateLockChange(change) {
   assert.ok(Array.isArray(text) && text.length > 0 && text.every(lineOk), `${where}: lines`);
   if (change.op === "remove") {
     assert.ok(
-      REMOVABLE_SECTIONS.has(section),
+      REMOVABLE_SECTIONS.has(section) || section === "patchedDependencies:",
       `${where}: section ${section} is not reviewable for a removal`,
     );
   }
@@ -214,7 +214,17 @@ function validateLockChange(change) {
     assert.ok(change.package === undefined && change.integrity === undefined, `${where}: package`);
     assert.deepEqual(resolutions, [], `${where}: resolution data belongs to a registry record`);
   }
-  if (section === "patchedDependencies:") {
+  if (section === "patchedDependencies:" && change.op === "remove") {
+    // An inherited patch entry leaves only with its patch file, ported to the
+    // version that replaced it (PORTED_INHERITED_PATCHES).
+    assert.ok(
+      change.parent.length === 1 &&
+        change.lines.length === 1 &&
+        /^[^\s:]+: [0-9a-f]{64}$/.test(change.lines[0]) &&
+        portedInheritedPatchKeys().has(keyOf(change.lines[0])),
+      `${where}: only a ported inherited patch entry can be removed`,
+    );
+  } else if (section === "patchedDependencies:") {
     const lines = change.op === "add" ? change.lines : [change.before, change.after];
     assert.ok(
       change.parent.length === 1 && lines.length === (change.op === "add" ? 1 : 2),
@@ -339,7 +349,22 @@ export function verifyReviewedPatches(root, changes) {
 export const PORTED_INHERITED_PATCHES = new Map([
   ["patches/expo-modules-core@57.0.14.patch", "patches/expo-modules-core@58.0.11.patch"],
   ["patches/expo-notifications@57.0.15.patch", "patches/expo-notifications@58.0.11.patch"],
+  [
+    "patches/@ff-labs__fff-node@0.9.4.patch",
+    "patches/@ff-labs__fff-node@0.11.1-nightly.eb58401.patch",
+  ],
 ]);
+
+// `patches/@scope__name@1.2.3.patch` is pnpm's file for `@scope/name@1.2.3`.
+const portedInheritedPatchKeys = () =>
+  new Set(
+    [...PORTED_INHERITED_PATCHES.keys()].map((path) =>
+      path
+        .replace(/^patches\//, "")
+        .replace(/\.patch$/, "")
+        .replace(/^@([^_]+)__/, "@$1/"),
+    ),
+  );
 
 // An inherited patch keeps upstream's bytes. The exceptions are closed: a
 // reviewed lock change that replaces the patch's hash, whose new bytes

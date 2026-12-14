@@ -504,7 +504,7 @@ for (const [name, edit, message] of [
     /not reviewable for a removal/,
   ],
   [
-    "a removed patch entry",
+    "a removed patch entry that no ported patch replaced",
     (c) =>
       c.patchFile && c.op === "add"
         ? {
@@ -516,7 +516,7 @@ for (const [name, edit, message] of [
             reason: c.reason,
           }
         : c,
-    /not reviewable for a removal/,
+    /only a ported inherited patch entry can be removed/,
   ],
   [
     "a removed registry record without its integrity",
