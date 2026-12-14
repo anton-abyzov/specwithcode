@@ -115,11 +115,19 @@ describe("server start", () => {
         expect(log).not.toContain("Service not found");
         expect(exited).toBeUndefined();
       } finally {
-        // Only the process this test started.
-        if (exited === undefined && child.pid !== undefined) child.kill();
-        await Promise.race([ended, new Promise((resolve) => setTimeout(resolve, 10_000))]);
-        if (exited === undefined) child.kill("SIGKILL");
-        NodeFS.rmSync(state, { recursive: true, force: true });
+        if (exited === undefined && child.pid !== undefined) {
+          child.kill();
+          const forceExit = setTimeout(() => {
+            if (exited === undefined) child.kill("SIGKILL");
+          }, 10_000);
+          try {
+            await ended;
+          } finally {
+            clearTimeout(forceExit);
+          }
+        }
+        // A late write can race the directory walk even after the server exits.
+        await NodeFS.promises.rm(state, { recursive: true, force: true, maxRetries: 5 });
       }
     },
     120_000,
