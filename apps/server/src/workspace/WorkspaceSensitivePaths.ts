@@ -662,6 +662,39 @@ const statIdentity = (target: string) => NodeFSP.stat(target, { bigint: true }).
 const listDirectory = (directory: string) =>
   NodeFSP.readdir(directory, { withFileTypes: true }).catch(() => [] as Array<NodeFS.Dirent>);
 
+/**
+ * Reads at most `maxNonDirectoryEntries` non-directory entries from `directory`
+ * without materialising thousands of Dirent objects in large folders like `secrets/`.
+ */
+async function listNonDirectoryEntriesBounded(
+  directory: string,
+  maxNonDirectoryEntries: number,
+): Promise<ReadonlyArray<NodeFS.Dirent>> {
+  let handle: NodeFS.Dir;
+  try {
+    handle = await NodeFSP.opendir(directory, {
+      bufferSize: Math.min(Math.max(maxNonDirectoryEntries, 32), 128),
+    });
+  } catch {
+    return [];
+  }
+  const out: Array<NodeFS.Dirent> = [];
+  try {
+    for (;;) {
+      const entry = await handle.read();
+      if (entry === null) break;
+      if (entry.isDirectory()) continue;
+      out.push(entry);
+      if (out.length >= maxNonDirectoryEntries) break;
+    }
+  } catch {
+    return out;
+  } finally {
+    await handle.close().catch(() => undefined);
+  }
+  return out;
+}
+
 /** The key `matchesProtectedIdentity` files the target's own stat under in a stat cache. */
 export const identityStatCacheKey = (resolvedPath: string) => NodePath.resolve(resolvedPath);
 
@@ -770,6 +803,8 @@ export function makeSensitivePathGuard(
   const environmentPaths = environmentProviderPaths(roots.environment ?? {}, homeDir);
   const identityIo = makeLimiter(IDENTITY_IO_CONCURRENCY);
   const list = (directory: string) => identityIo(() => listDirectory(directory));
+  const listNonDirsBounded = (directory: string, limit: number) =>
+    identityIo(() => listNonDirectoryEntriesBounded(directory, limit));
   const statLimited = (target: string) => identityIo(() => statIdentity(target));
 
   // A custom base folder that is, or holds, the user's home is not checked by
@@ -1082,8 +1117,16 @@ export function makeSensitivePathGuard(
     return out;
   };
 
-  // Per-directory stamp cache for regular (non-symlink) files inside read-refused
-  // folders so repeated TTL refreshes avoid re-statting thousands of unchanged files.
+  // Per-directory stamp caches for read-refused folders so repeated TTL refreshes
+  // skip re-enumerating unchanged directories while still re-statting symlink targets.
+  const dirEntryScanCache = new Map<
+    string,
+    {
+      readonly dirStamp: string;
+      readonly symlinkPaths: ReadonlyArray<string>;
+      readonly regularPaths: ReadonlyArray<string>;
+    }
+  >();
   const regularDirKeysCache = new Map<
     string,
     { readonly dirStamp: string; readonly keys: Set<string> }
@@ -1111,14 +1154,33 @@ export function makeSensitivePathGuard(
     const [dirScans, baseFiles] = await Promise.all([
       Promise.all(
         directoryPaths.map(async (directory) => {
-          const [dirStat, entries] = await Promise.all([statLimited(directory), list(directory)]);
+          const dirStat = await statLimited(directory);
+          if (!dirStat || !dirStat.isDirectory()) {
+            dirEntryScanCache.delete(directory);
+            return {
+              directory,
+              dirKey: null,
+              dirStamp: "",
+              symlinkPaths: [] as ReadonlyArray<string>,
+              regularPaths: [] as ReadonlyArray<string>,
+            };
+          }
+          const dirKey = identityKey(dirStat);
+          const dirStamp = `${dirStat.dev}:${dirStat.ino}:${dirStat.mtimeNs}:${dirStat.ctimeNs}`;
+          const cachedScan = dirEntryScanCache.get(directory);
+          if (cachedScan !== undefined && cachedScan.dirStamp === dirStamp) {
+            return {
+              directory,
+              dirKey,
+              dirStamp,
+              symlinkPaths: cachedScan.symlinkPaths,
+              regularPaths: cachedScan.regularPaths,
+            };
+          }
+          const entries = await listNonDirsBounded(directory, IDENTITY_FOLDER_FILE_LIMIT);
           const symlinkPaths: Array<string> = [];
           const regularPaths: Array<string> = [];
-          let count = 0;
           for (const entry of entries) {
-            if (entry.isDirectory()) continue;
-            if (count >= IDENTITY_FOLDER_FILE_LIMIT) break;
-            count += 1;
             const child = NodePath.join(directory, entry.name);
             // Symlinks (and entries with unknown d_type) can point to single-link targets
             // outside the refused folder, so always resolve and stat them on read checks.
@@ -1128,11 +1190,7 @@ export function makeSensitivePathGuard(
               regularPaths.push(child);
             }
           }
-          const dirKey = dirStat && dirStat.isDirectory() ? identityKey(dirStat) : null;
-          const dirStamp =
-            dirStat && dirStat.isDirectory()
-              ? `${dirStat.dev}:${dirStat.ino}:${dirStat.mtimeNs}:${dirStat.ctimeNs}`
-              : "";
+          dirEntryScanCache.set(directory, { dirStamp, symlinkPaths, regularPaths });
           return { directory, dirKey, dirStamp, symlinkPaths, regularPaths };
         }),
       ),
@@ -1211,6 +1269,7 @@ export function makeSensitivePathGuard(
   });
 
   const invalidateIdentities = () => {
+    dirEntryScanCache.clear();
     regularDirKeysCache.clear();
     readBaseCache.invalidate();
     readFolderFilesCache.invalidate();
