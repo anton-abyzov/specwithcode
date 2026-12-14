@@ -1188,7 +1188,7 @@ type PayloadRow = {
 };
 
 /** Threads read by one shell list statement; see `selectShellThreadRowPages`. */
-const SHELL_THREAD_ROWS_PAGE_SIZE = 200;
+const SHELL_THREAD_ROWS_PAGE_SIZE = 50;
 
 type ShellThreadRow = {
   readonly running_model_json: string | null;
@@ -6105,6 +6105,18 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
           : sql``
       }`;
 
+    // Most native children have no live root. Rule those out using the
+    // partial index from migration 071 before sorting their historical nodes.
+    // An older root can still be marked live after a newer one finishes, so
+    // both values below must still come from the newest root of any status.
+    const hasLiveRunlessRoot = sql`EXISTS (
+      SELECT 1 FROM orchestration_v2_projection_nodes live
+        INDEXED BY orchestration_v2_projection_nodes_active_root_idx
+      WHERE live.thread_id = t.thread_id AND live.run_id IS NULL
+        AND live.kind = 'root_turn'
+        AND live.status IN ('pending', 'running', 'waiting')
+    )`;
+
     // The run subqueries below are pinned to the partial indexes of migration
     // 074, which hold only live runs. Unpinned, the planner walks every run of
     // the thread on (thread_id, ordinal) to find that none is live.
@@ -6239,6 +6251,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
                 CASE
                   WHEN json_extract(t.payload_json, '$.creationSource') = 'provider'
                     AND json_extract(t.payload_json, '$.lineage.relationshipToParent') = 'subagent'
+                    AND ${hasLiveRunlessRoot}
                   THEN (
                     SELECT CASE
                       WHEN n.status = 'pending' THEN 'starting'
@@ -6272,6 +6285,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
                 CASE
                   WHEN json_extract(t.payload_json, '$.creationSource') = 'provider'
                     AND json_extract(t.payload_json, '$.lineage.relationshipToParent') = 'subagent'
+                    AND ${hasLiveRunlessRoot}
                   THEN (
                     SELECT CASE
                       WHEN n.status IN ('pending', 'running', 'waiting') THEN n.started_at
@@ -6527,11 +6541,9 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
             ORDER BY t.updated_at ASC, t.thread_id ASC
           `;
 
-    // The shell list in pages. One statement for every thread held the event
-    // loop for its whole duration (about 300 ms at 2,300 threads); a page is a
-    // few milliseconds and other work runs between pages. The ids are read in
-    // the list's order and each page is a contiguous slice of it, so the pages
-    // joined are the rows of the single statement. Call inside a transaction.
+    // SQLite runs synchronously. Even 200 rows can tie up the event loop
+    // for nearly a second on a cold start. Yield between smaller pages from
+    // the same transaction, in the same order as a single statement.
     const selectShellThreadRowPages = (location?: "active" | "archive", unsettledOnly = false) =>
       Effect.gen(function* () {
         const ordered = yield* sql<{ readonly thread_id: string }>`

@@ -29,11 +29,11 @@ import {
 // list. This builds a database of that size, checks the current reads return
 // the rows the previous statements returned, and guards their cost by what
 // decides it on every machine: the query plan (an index search per thread, no
-// table scan), with the list read a page of 200 threads to a statement. Elapsed
+// table scan), with the list read a page of 50 threads to a statement. Elapsed
 // time on a shared runner decides nothing and is not asserted.
 
 const THREAD_COUNT = 3_600;
-const PAGE_SIZE = 200;
+const PAGE_SIZE = 50;
 /** The only scans a per-thread read may plan: its id list, a constant row, its own co-routine. */
 const ALLOWED_SCAN = /^SCAN (json_each VIRTUAL TABLE|CONSTANT ROW|per_run)\b/;
 const INDEX_NAMES = [
@@ -335,6 +335,23 @@ const seed = Effect.gen(function* () {
   for (const statement of statements) yield* sql.unsafe(statement);
 });
 
+it.effect("yields the shell list in small ordered pages, including the last partial page", () =>
+  Effect.gen(function* () {
+    const store = yield* ProjectionStore.ProjectionStoreV2;
+    const ids = Array.from({ length: PAGE_SIZE + 1 }, (_, i) =>
+      ThreadId.make(`thread:page:${String(i).padStart(3, "0")}`),
+    );
+    for (const id of ids) yield* createThread(id);
+    const { statements, tracer } = traceSqlStatements();
+    const snapshot = yield* store.getShellSnapshot().pipe(Effect.withTracer(tracer));
+    assert.deepStrictEqual(
+      snapshot.threads.map((thread) => thread.id),
+      ids,
+    );
+    assert.lengthOf(statements.filter(isShellRowsStatement), 2);
+  }).pipe(Effect.provide(layerTest)),
+);
+
 it.effect(
   "returns the previous rows at 3,600 threads, reading each thread by index with no table scan",
   () =>
@@ -505,6 +522,18 @@ it.effect(
       const oneThreadPlan = yield* plan(oneThreadStatement as string, ["thread:slow:missing"]);
       for (const name of INDEX_NAMES.slice(1)) assert.include(oneThreadPlan, name);
       assert.match(oneThreadPlan, /SEARCH t USING INDEX \S+ \(thread_id=\?\)/);
+
+      // Both status and start should rule out idle native children before
+      // sorting runless history. A plain (thread_id, run_id) search still
+      // visits every matching old node and would pass the no-scan check.
+      for (const queryPlan of [pagePlan, oneThreadPlan]) {
+        assert.lengthOf(
+          queryPlan
+            .split("\n")
+            .filter((line) => line.includes("orchestration_v2_projection_nodes_active_root_idx")),
+          2,
+        );
+      }
 
       // Each page reads its threads by key and every per-thread part through an
       // index: no statement scans a table, whatever the install's size.
