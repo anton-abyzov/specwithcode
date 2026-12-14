@@ -569,11 +569,11 @@ export function createDurableDraftSync(options: {
     const state = stateFor(target.key, target.environmentId);
     if (state.saving > 0 || (!state.fromJournal && state.pending !== null) || state.holds > 0)
       return "kept";
-    // On a route return the composer still owns the File and its preview.
+    // A synced journal and a returning route both have the File and its preview.
     // Check metadata first, as for an open composer, so an unchanged image
     // needs neither a second download nor a new preview and upload.
     const open = local();
-    if (!state.fromJournal && open.attachments.length > 0 && state.sent === signatureOf(open)) {
+    if (!state.fromJournal && open.attachments.length > 0 && showsHostCopy(state, open)) {
       const result = await refresh(input);
       return result === "cleared" ? "none" : result === "replaced" ? "restored" : "kept";
     }
@@ -680,10 +680,28 @@ export function createDurableDraftSync(options: {
       clearToHost(key, state, input.apply);
       return "cleared";
     }
-    const metadata = metadataSnapshot(record);
-    if (signatureOf(metadata) === signatureOf(keepable(input.local()))) return "kept";
+    const signature = signatureOf(metadataSnapshot(record));
+    if (signature === signatureOf(keepable(input.local()))) {
+      // After a restart these fields are empty even for a confirmed local copy.
+      if (state.showsSyncedJournal) {
+        state.stored = new Set(record.attachments.map((attachment) => attachment.id));
+        state.sent = signature;
+        state.showsSyncedJournal = false;
+      }
+      return "kept";
+    }
     const edit = options.edits.read(key);
-    if (edit !== undefined && edit.at > record.editedAt) return "kept";
+    if (edit !== undefined && edit.at > record.editedAt) {
+      // As in restore, a newer journal must repair an older host draft.
+      if (state.showsSyncedJournal) {
+        state.showsSyncedJournal = false;
+        state.stored = new Set(record.attachments.map((attachment) => attachment.id));
+        state.sent = signature;
+        state.pending = keepable(input.local());
+        void drain(key, state);
+      }
+      return "kept";
+    }
     if (!hasBytes(record)) {
       // Another window changed it: now fetch the bytes.
       record = await options.transport.get(environmentId, key);

@@ -174,6 +174,45 @@ describe("durable composer drafts", () => {
     expect(host.puts).toHaveLength(0);
   });
 
+  it("reuses the journal preview and host bytes for a synced image after restart", async () => {
+    const host = makeHost();
+    const entries = new Map<string, DurableDraftJournalEntry>();
+    const edits = new Map<string, DurableDraftEdit>();
+    const openWindow = () =>
+      createDurableDraftSync({
+        transport: host.transport,
+        edits: { read: (key) => edits.get(key), write: (key, edit) => void edits.set(key, edit) },
+        journal: {
+          read: async (key) => entries.get(key),
+          write: async (entry) => void entries.set(entry.key, structuredClone(entry)),
+          remove: async (key) => void entries.delete(key),
+        },
+      });
+    const before = openWindow();
+    before.schedule(TARGET, text("Saved", [image("shot")]));
+    await before.flush();
+    await before.journalSettled();
+    expect(entries.get(KEY)?.synced).toBe(true);
+    const after = openWindow();
+    const get = vi.spyOn(host.transport, "get");
+    const peek = vi.spyOn(host.transport, "peek");
+    let current: DurableDraftSnapshot = text("");
+    const apply = vi.fn((snapshot: DurableDraftSnapshot) => {
+      current = snapshot;
+    });
+    const input = { target: TARGET, local: () => current, apply };
+    await after.restoreLocal(input);
+    await after.restore(input);
+    expect(get).not.toHaveBeenCalled();
+    expect(peek).toHaveBeenCalledOnce();
+    expect(apply).toHaveBeenCalledOnce();
+    after.schedule(TARGET, text("New words", current.attachments));
+    await after.flush();
+    expect(host.puts).toHaveLength(2);
+    expect(host.puts[1]!.attachments[0]!.dataBase64).toBeUndefined();
+    expect(host.drafts.get(KEY)?.attachments[0]?.dataBase64).toBe("AQID");
+  });
+
   it("persists metadata-only changes and restores snapshot context with the original bytes", async () => {
     const host = makeHost();
     const { sync, log } = makeSync(host);
