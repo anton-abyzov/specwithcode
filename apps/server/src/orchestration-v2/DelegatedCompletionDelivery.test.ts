@@ -908,6 +908,21 @@ const seedRestartCancelledChild = (input: {
     return { taskId, childThreadId, childRunId };
   });
 
+function traceDeliveryReads(queries: string[]) {
+  return Tracer.make({
+    span(options) {
+      const span = new Tracer.NativeSpan(options);
+      const end = span.end.bind(span);
+      span.end = (endTime, exit) => {
+        end(endTime, exit);
+        const query = span.attributes.get("db.query.text");
+        if (typeof query === "string") queries.push(query.replace(/\s+/g, " ").trim());
+      };
+      return span;
+    },
+  });
+}
+
 it.layer(layerTest)("delegated child recovery results", (it) => {
   for (const prior of ["acknowledged", "delivered", "disposed", "completed"] as const) {
     it.effect(`handles a newer child result after ${prior}`, () =>
@@ -1052,7 +1067,20 @@ it.layer(layerTest)("delegated child recovery results", (it) => {
             task,
           );
         }
-        yield* orchestrator.recoverDelegatedTask(child.childThreadId, nextRunId);
+        // Replaying an earlier transfer must not load the parent's node history.
+        const reads: string[] = [];
+        yield* orchestrator
+          .recoverDelegatedTask(child.childThreadId, nextRunId)
+          .pipe(Effect.withTracer(traceDeliveryReads(reads)));
+        assert.isTrue(
+          reads.some((sql) => sql.includes("FROM orchestration_v2_projection_context_transfers")),
+        );
+        assert.deepEqual(
+          reads.filter((sql) =>
+            sql.includes("SELECT payload_json FROM orchestration_v2_projection_nodes"),
+          ),
+          [],
+        );
         const replay = yield* orchestrator.getThreadProjection(threadId);
         assert.equal(replay.contextTransfers.length, recovered.contextTransfers.length);
         assert.deepEqual(
@@ -1665,28 +1693,14 @@ it.layer(layerTest)("delegated tasks across a server restart", (it) => {
       const stale = yield* seed("delivery-stale", false, true);
 
       // Historical attempts must not re-read the whole cohort on every restart.
-      let deliveryReads = 0;
-      const tracer = Tracer.make({
-        span(options) {
-          const span = new Tracer.NativeSpan(options);
-          const end = span.end.bind(span);
-          span.end = (endTime, exit) => {
-            end(endTime, exit);
-            const query = span.attributes.get("db.query.text");
-            if (
-              typeof query === "string" &&
-              query.includes(
-                "SELECT message.payload_json FROM orchestration_v2_projection_messages AS message",
-              )
-            ) {
-              deliveryReads++;
-            }
-          };
-          return span;
-        },
-      });
-      yield* orchestrator.recoverDelegatedTasks.pipe(Effect.withTracer(tracer));
-      assert.equal(deliveryReads, 4);
+      const reads: string[] = [];
+      yield* orchestrator.recoverDelegatedTasks.pipe(Effect.withTracer(traceDeliveryReads(reads)));
+      const deliveryReads = reads.filter((sql) =>
+        sql.includes(
+          "SELECT message.payload_json FROM orchestration_v2_projection_messages AS message",
+        ),
+      );
+      assert.lengthOf(deliveryReads, 4);
       const unchanged = yield* orchestrator.getThreadProjection(stale.threadId);
       const parent = unchanged.runs.find((run) => run.id === stale.runId);
       assert.equal(parent?.delegatedCompletion?.delivery?.generation, 2);
