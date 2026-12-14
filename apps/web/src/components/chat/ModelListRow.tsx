@@ -118,20 +118,7 @@ export const ModelListRow = memo(function ModelListRow(props: {
       index={props.index}
       value={modelPickerModelKey(props.instanceId, props.model.slug)}
       disabled={Boolean(disabledReason)}
-      className={cn(
-        "group relative w-full !min-w-0 max-w-full",
-        "cursor-pointer",
-        disabledReason && "data-disabled:pointer-events-auto data-disabled:cursor-not-allowed",
-      )}
-      onClick={
-        disabledReason
-          ? (event) => {
-              event.preventDefault();
-              event.stopPropagation();
-              props.onDisabledClick?.(disabledReason);
-            }
-          : undefined
-      }
+      className={cn("group relative w-full !min-w-0 max-w-full", "cursor-pointer")}
       data-model-usage-warning={props.warningReason ? "true" : undefined}
     >
       <div className="flex min-w-0 flex-1 items-center gap-2 text-left">
@@ -251,7 +238,21 @@ export const ModelListRow = memo(function ModelListRow(props: {
 
   return (
     <Tooltip>
-      <TooltipTrigger render={row} />
+      <TooltipTrigger
+        render={
+          <div
+            className="w-full cursor-not-allowed"
+            data-disabled-model-row-trigger=""
+            onClick={(event) => {
+              event.preventDefault();
+              event.stopPropagation();
+              props.onDisabledClick?.(disabledReason);
+            }}
+          >
+            {row}
+          </div>
+        }
+      />
       <TooltipPopup side="left" align="center">
         {disabledReason}
       </TooltipPopup>

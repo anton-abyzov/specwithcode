@@ -58,17 +58,21 @@ describe("ModelListRow disabled feedback", () => {
       );
     });
 
+    // The inner identity tooltip trigger must not wrap the lead when disabled,
+    // otherwise hovering the provider label shadows the outer disabledReason tooltip.
     const lead = container.querySelector<HTMLElement>("[data-model-row-lead]")!;
-    // The inner identity tooltip must not wrap the lead when the row is disabled,
-    // otherwise hovering the provider name shadows the outer disabledReason tooltip.
-    expect(lead.hasAttribute("data-popup-open")).toBe(false);
-    expect(lead.getAttribute("aria-describedby")).toBeNull();
+    expect(lead.getAttribute("data-slot")).toBeNull();
 
+    // The disabled ComboboxItem keeps its slot and disabled state, while the outer
+    // wrapper handles click feedback (Base UI's disabled item drops external onClick).
     const item = container.querySelector<HTMLElement>('[data-slot="combobox-item"]')!;
     expect(item.hasAttribute("data-disabled")).toBe(true);
 
+    const trigger = container.querySelector<HTMLElement>("[data-disabled-model-row-trigger]")!;
+    expect(trigger.getAttribute("data-slot")).toBe("tooltip-trigger");
+
     await act(async () => {
-      item.click();
+      trigger.click();
     });
     expect(onDisabledClick).toHaveBeenCalledTimes(1);
     expect(onDisabledClick).toHaveBeenCalledWith(reason);
@@ -100,6 +104,9 @@ describe("ModelListRow disabled feedback", () => {
       );
     });
 
+    const lead = container.querySelector<HTMLElement>("[data-model-row-lead]")!;
+    expect(lead.getAttribute("data-slot")).toBe("tooltip-trigger");
+
     const item = container.querySelector<HTMLElement>('[data-slot="combobox-item"]')!;
     expect(item.hasAttribute("data-disabled")).toBe(false);
 
@@ -122,7 +129,9 @@ describe("ModelPickerProviderChips disabled feedback", () => {
       status: "ready",
       auth: { status: "authenticated" },
       checkedAt: "2026-12-14T00:00:00.000Z",
-      models: [{ slug: "claude-opus-5-5", name: "Claude Opus 5.5", isCustom: false, capabilities: null }],
+      models: [
+        { slug: "claude-opus-5-5", name: "Claude Opus 5.5", isCustom: false, capabilities: null },
+      ],
       slashCommands: [],
       skills: [],
     },
@@ -136,16 +145,19 @@ describe("ModelPickerProviderChips disabled feedback", () => {
       status: "ready",
       auth: { status: "authenticated" },
       checkedAt: "2026-12-14T00:00:00.000Z",
-      models: [{ slug: "gpt-6.3-astra", name: "GPT-6.3-Astra", isCustom: false, capabilities: null }],
+      models: [
+        { slug: "gpt-6.3-astra", name: "GPT-6.3-Astra", isCustom: false, capabilities: null },
+      ],
       slashCommands: [],
       skills: [],
     },
   ]);
 
-  it("keeps locked provider buttons disabled while reporting the tooltip reason on click", async () => {
+  it("keeps locked provider buttons disabled while reporting the tooltip reason on click and keyboard activation", async () => {
     const onSelect = vi.fn();
     const onDisabledSelect = vi.fn();
-    const lockTooltip = "Codex is unavailable in this thread. Start a new thread to switch providers.";
+    const lockTooltip =
+      "Codex is unavailable in this thread. Start a new thread to switch providers.";
 
     await act(async () => {
       root.render(
@@ -168,16 +180,24 @@ describe("ModelPickerProviderChips disabled feedback", () => {
       `[data-model-picker-provider="${codexId}"] button`,
     )!;
     expect(codexButton.disabled).toBe(true);
-    expect(codexButton.className).toContain("pointer-events-none");
 
     const disabledTrigger = container.querySelector<HTMLElement>(
       `[data-disabled-provider-trigger="${codexId}"]`,
     )!;
+    expect(disabledTrigger.tabIndex).toBe(0);
+    expect(disabledTrigger.getAttribute("aria-disabled")).toBe("true");
+
     await act(async () => {
       disabledTrigger.click();
     });
     expect(onSelect).not.toHaveBeenCalled();
     expect(onDisabledSelect).toHaveBeenCalledTimes(1);
     expect(onDisabledSelect).toHaveBeenCalledWith(lockTooltip);
+
+    await act(async () => {
+      disabledTrigger.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    });
+    expect(onDisabledSelect).toHaveBeenCalledTimes(2);
+    expect(onDisabledSelect).toHaveBeenLastCalledWith(lockTooltip);
   });
 });

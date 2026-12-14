@@ -80,8 +80,22 @@ vi.mock("./ProviderGroupHeader", () => ({
   ),
 }));
 vi.mock("./ProviderInstanceIcon", () => ({ ProviderInstanceIcon: () => null }));
+const comboboxState = vi.hoisted(() => ({
+  onValueChange: null as
+    | ((value: string | string[], details: { event: Record<string, unknown> }) => void)
+    | null,
+}));
 vi.mock("../ui/combobox", () => ({
-  Combobox: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+  Combobox: ({
+    children,
+    onValueChange,
+  }: {
+    children: ReactNode;
+    onValueChange?: (value: string | string[], details: { event: Record<string, unknown> }) => void;
+  }) => {
+    comboboxState.onValueChange = onValueChange ?? null;
+    return <div>{children}</div>;
+  },
   ComboboxListVirtualized: ({ children }: { children: ReactNode }) => <div>{children}</div>,
   ComboboxEmpty: ({ children }: { children: ReactNode }) => <p>{children}</p>,
   ComboboxItem: ({ children }: { children: ReactNode }) => <div>{children}</div>,
@@ -877,5 +891,31 @@ describe("calm picker search", () => {
       allChip.click();
     });
     expect(container.querySelector("[data-model-picker-disabled-notice]")).toBeNull();
+
+    // Selecting a disabled row through handleModelSelect (e.g. keyboard Enter) also sets the notice.
+    await act(async () => {
+      comboboxState.onValueChange?.(`${claude.instanceId}:claude-fable-5`, { event: {} });
+    });
+    expect(container.querySelector("[data-model-picker-disabled-notice]")?.textContent).toBe(reason);
+    expect(onInstanceModelChange).not.toHaveBeenCalled();
+
+    // Selecting an unavailable model through handleModelSelect surfaces the unavailable notice.
+    await mountCatalog({
+      modelOptionsByInstance: new Map([
+        [
+          claude.instanceId,
+          [
+            { slug: "claude-opus-5-5", name: "Claude Opus 5.5" },
+            { slug: "claude-legacy", name: "Claude Legacy", isUnavailable: true },
+          ],
+        ],
+      ]),
+    });
+    await act(async () => {
+      comboboxState.onValueChange?.(`${claude.instanceId}:claude-legacy`, { event: {} });
+    });
+    expect(container.querySelector("[data-model-picker-disabled-notice]")?.textContent).toBe(
+      "This model is unavailable on this account.",
+    );
   });
 });

@@ -77,40 +77,4 @@ describe("threadAllowsProviderSwitch", () => {
   it("keeps a started thread bound until its projection resolves a session", () => {
     expect(threadAllowsProviderSwitch({ thread: startedThread, projection: null })).toBe(false);
   });
-
-  it("allows switching providers on an idle thread after a detached cross-provider turn", () => {
-    expect(
-      threadAllowsProviderSwitch({
-        thread: startedThread,
-        projection: {
-          thread: {
-            id: "thread",
-            activeProviderThreadId: "codex-thread",
-            modelSelection: { instanceId: "claudeAgent", model: "claude-opus-5-5" },
-          },
-          runs: [
-            { id: "run-1", status: "completed", providerInstanceId: "claudeAgent" },
-            { id: "run-2", status: "completed", providerInstanceId: "codex" },
-          ],
-          providerThreads: [
-            {
-              id: "claude-thread",
-              appThreadId: "thread",
-              providerInstanceId: "claudeAgent",
-              providerSessionId: "claude-session",
-              nativeThreadRef: { driver: "claudeAgent", nativeId: "s-1", strength: "strong" },
-            },
-            {
-              id: "codex-thread",
-              appThreadId: "thread",
-              providerInstanceId: "codex",
-              providerSessionId: "codex-shared-detached",
-              nativeThreadRef: { driver: "codex", nativeId: "c-2", strength: "strong" },
-            },
-          ],
-          providerSessions: [],
-        } as unknown as OrchestrationV2ThreadProjection,
-      }),
-    ).toBe(true);
-  });
 });

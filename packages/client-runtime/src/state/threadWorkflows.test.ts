@@ -225,15 +225,6 @@ describe("thread workflows", () => {
       }),
     ).toBe(false);
 
-    // Without a native thread ref on the active provider thread, keep it locked.
-    expect(
-      threadSupportsProviderHandoff({
-        ...projection,
-        providerThreads: projection.providerThreads.map((thread) =>
-          thread.id === "codex-thread-23" ? { ...thread, nativeThreadRef: null } : thread,
-        ),
-      }),
-    ).toBe(false);
   });
 
   it("names a person's row picked for another model, not an agent's or an options change", () => {

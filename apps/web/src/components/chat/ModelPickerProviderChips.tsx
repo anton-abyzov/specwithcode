@@ -267,9 +267,19 @@ export const ModelPickerProviderChips = memo(function ModelPickerProviderChips(p
                   render={
                     isDisabled ? (
                       <span
-                        className="relative block cursor-not-allowed"
+                        className="relative block cursor-not-allowed rounded-lg focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
                         data-disabled-provider-trigger={entry.instanceId}
+                        role="button"
+                        tabIndex={0}
+                        aria-disabled="true"
+                        aria-label={tooltip}
                         onClick={() => props.onDisabledSelect?.(tooltip)}
+                        onKeyDown={(event) => {
+                          if (event.key === "Enter" || event.key === " ") {
+                            event.preventDefault();
+                            props.onDisabledSelect?.(tooltip);
+                          }
+                        }}
                       >
                         {button}
                       </span>

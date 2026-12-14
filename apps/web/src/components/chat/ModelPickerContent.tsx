@@ -689,7 +689,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
         return;
       }
       if (options.some((option) => option.slug === modelSlug && option.isUnavailable)) {
-        setDisabledNotice("This model is unavailable on this account.");
+        setDisabledNotice(tx("This model is unavailable on this account."));
         return;
       }
       const entry = entryByInstanceId.get(instanceId);
@@ -721,6 +721,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
       modelOptionsByInstance,
       onInstanceModelChange,
       onToggleModel,
+      tx,
     ],
   );
 
@@ -1383,7 +1384,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
                           }
                           const usageState = usage?.availability(model.instanceId, model.slug);
                           const disabledReason = model.isUnavailable
-                            ? "This model is unavailable on this account."
+                            ? tx("This model is unavailable on this account.")
                             : (getModelDisabledReason?.(model.instanceId, model.slug) ?? null);
                           const rowEntry = entryByInstanceId.get(model.instanceId);
                           const runtimeModel = rowEntry?.models.find(
