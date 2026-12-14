@@ -368,6 +368,33 @@ const resolveDiscoveryForConfig = <A, E, R>(
 export const resolveConfigTargets = <A, E, R>(discovery: Effect.Effect<ReadonlyArray<A>, E, R>) =>
   resolveDiscoveryForConfig(discovery, () => []);
 
+// A thread opens while its history is loading on this same connection.
+// Resolving one worktree must not take a snapshot of every active thread.
+export const resolveTeamRulesFolder = (
+  {
+    projectId,
+    threadId,
+    workspaceRoot,
+  }: {
+    readonly projectId: ProjectId;
+    readonly threadId: ThreadId | undefined;
+    readonly workspaceRoot: string | null | undefined;
+  },
+  getThreadShell: ThreadManagementService.ThreadManagementServiceShape["getThreadShell"],
+) =>
+  Effect.gen(function* () {
+    // A missing project is distinct from a project with no folder of its own.
+    if (workspaceRoot === undefined || threadId === undefined) return workspaceRoot;
+    const thread = yield* getThreadShell(threadId);
+    return thread !== null &&
+      thread.id === threadId &&
+      thread.projectId === projectId &&
+      thread.archivedAt === null &&
+      thread.deletedAt === null
+      ? (thread.worktreePath ?? workspaceRoot)
+      : workspaceRoot;
+  });
+
 type EditorDiscovery = Pick<
   ExternalLauncher.ExternalLauncher["Service"],
   "resolveAvailableEditors" | "resolveFileManagerRevealKind"
@@ -3002,13 +3029,10 @@ const layerWsRpc = (
         [WS_METHODS.serverTeamRulesForFolder]: ({ projectId, threadId }) =>
           Effect.gen(function* () {
             const project = Option.getOrUndefined(yield* projectStore.get(projectId));
-            const thread =
-              threadId === undefined
-                ? undefined
-                : (yield* threadManagement.getShellSnapshot({ location: "active" })).threads.find(
-                    (candidate) => candidate.id === threadId && candidate.projectId === projectId,
-                  );
-            const folder = thread?.worktreePath ?? project?.workspaceRoot;
+            const folder = yield* resolveTeamRulesFolder(
+              { projectId, threadId, workspaceRoot: project?.workspaceRoot },
+              threadManagement.getThreadShell,
+            );
             const teamRules =
               folder === undefined || folder === null
                 ? undefined
