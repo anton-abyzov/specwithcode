@@ -196,8 +196,18 @@ describe("portable chart fences", () => {
     );
     const chart = doc.querySelector("[data-markdown-body] figure");
     expect(chart?.textContent).toContain("3 GB");
-    expect(chart?.textContent).toContain("33.4%");
-    expect(chart?.textContent?.match(/33\.3%/g)).toHaveLength(2);
+    const format = new Intl.NumberFormat();
+    expect(chart?.textContent).toContain(format.format(33.4) + "%");
+    expect(chart?.textContent?.split(format.format(33.3) + "%")).toHaveLength(3);
+  });
+
+  it("recognizes mixed-case chart fences only once closed, like both phone readers", () => {
+    const open =
+      "```Chart\nstack | Traffic | requests/sec (p99)\nProduction gateway | 12500\nStaging gateway | 2500";
+    expect(renderOutput(open).querySelector("figure")).toBeNull();
+    expect(renderOutput(open + "\n```").querySelector("figure")?.textContent).toContain(
+      "Production gateway",
+    );
   });
 
   it("keeps unfinished, malformed, and ordinary data as written", () => {
@@ -214,7 +224,9 @@ describe("portable chart fences", () => {
       "```chart\nstack | <img src=x> | GB\nTiny | 0.001\nData | 99.999\n```",
     );
     expect(doc.querySelector("img")).toBeNull();
-    expect(doc.querySelector("figure")?.textContent).toContain("<0.1%");
+    const format = new Intl.NumberFormat();
+    expect(doc.querySelector("figure")?.textContent).toContain("<" + format.format(0.1) + "%");
+    expect(doc.querySelector("figure")?.textContent).toContain(">" + format.format(99.9) + "%");
     const rates = renderOutput("```chart\nbars | Coverage | %\nA | 36\nB | 9\n```");
     expect(rates.querySelector("figure")?.textContent).toContain("36%");
     expect(rates.querySelector("figure")?.textContent).not.toContain("80%");

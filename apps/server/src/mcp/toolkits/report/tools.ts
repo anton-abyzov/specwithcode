@@ -15,7 +15,7 @@ export const REPORT_SAVE_TOOL_NAME = "studio_report_save";
  */
 const ReportSaveTool = Tool.make(REPORT_SAVE_TOOL_NAME, {
   description:
-    "Save a report or document as a Persi report: a Markdown file in this project's SpecWeave reports (the named increment's reports/ folder, else this thread's increment, else .specweave/reports/threads/). It opens in Persi's document viewer and lists on the project's Artifacts shelf, for every provider and machine. Use it for a report you wrote, and to bring in a document another tool made (Claude desktop, Codex, Cursor, ChatGPT): read it with your own access to that tool, pass its Markdown with source and original, then link the returned file in your reply, never the original page. Lead numeric breakdowns with a chart fence in the Markdown so the report keeps the visual. Flat front matter in the Markdown is kept. Saving the same text again returns the same file.",
+    "Save Markdown as a Persi report. Lead numeric breakdowns with a chart fence. Use the named increment's reports/ folder, else this thread's increment, else .specweave/reports/threads/. Reports open in Persi's document viewer and appear on the project's Artifacts shelf across providers and machines. For documents from other tools, read them with your own access and pass Markdown with source and original. Link the returned file, never the original page. Flat front matter is kept. Saving identical text returns the same file.",
   parameters: Schema.Struct({
     markdown: Schema.String.check(
       Schema.isMinLength(1),

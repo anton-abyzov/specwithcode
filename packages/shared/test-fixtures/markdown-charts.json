@@ -8,6 +8,14 @@
     "widths": [0.55, 0.25, 0.2]
   },
   {
+    "source": "stack | Peak load | requests per second (US)\nProduction gateway | 999999999.999\nStaging gateway | 999999999.999",
+    "widths": [0.5, 0.5]
+  },
+  {
+    "source": "stack | Split | GB\nA | 1\nB | 1\nC | 1",
+    "widths": [0.3333333333333333, 0.3333333333333333, 0.3333333333333333]
+  },
+  {
     "source": "bars | Latency | ms\nA | 12\nB | 48\nC | 0",
     "widths": [0.25, 1, 0]
   },

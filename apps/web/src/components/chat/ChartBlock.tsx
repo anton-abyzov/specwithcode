@@ -25,9 +25,9 @@ function shares(values: number[], total: number): string[] {
   const left = 1000 - tenths.reduce((a, b) => a + b, 0);
   for (const { i } of order.slice(0, left)) tenths[i] = tenths[i]! + 1;
   return tenths.map((value, i) => {
-    if (value === 0 && values[i] !== 0) return "<0.1%";
-    if (value === 1000 && values[i] !== total) return ">99.9%";
-    return `${value / 10}%`;
+    if (value === 0 && values[i] !== 0) return `<${amounts.format(0.1)}%`;
+    if (value === 1000 && values[i] !== total) return `>${amounts.format(99.9)}%`;
+    return `${amounts.format(value / 10)}%`;
   });
 }
 
@@ -114,7 +114,7 @@ export function ChartBlock({ chart }: { readonly chart: Chart }) {
         {chart.rows.map(({ label, amount, share }, i) => (
           <div role="listitem" key={i} className="flex flex-col gap-1.5">
             <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
-              <span className="flex min-w-0 flex-1 items-baseline gap-2">
+              <span className="flex min-w-0 flex-[1_1_8rem] items-baseline gap-2">
                 {stacked && (
                   <span
                     aria-hidden="true"

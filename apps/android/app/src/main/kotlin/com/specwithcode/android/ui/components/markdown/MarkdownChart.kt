@@ -6,11 +6,14 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -21,10 +24,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.specwithcode.android.ui.theme.Weave
 import com.specwithcode.android.ui.theme.WeaveRadius
+import com.specwithcode.android.ui.theme.WeaveSize
 import com.specwithcode.android.ui.theme.WeaveSpacing
 import java.text.NumberFormat
 import kotlin.math.roundToLong
@@ -71,8 +78,8 @@ data class MarkdownChart(val title: String, val total: String?, val rows: List<E
             for (index in order.take(1000 - tenths.sum())) tenths[index]++
             return tenths.mapIndexed { i, n ->
                 when {
-                    n == 0 && values[i] > 0 -> "<0.1%"
-                    n == 1000 && values[i] < sum -> ">99.9%"
+                    n == 0 && values[i] > 0 -> "<${format.format(0.1)}%"
+                    n == 1000 && values[i] < sum -> ">${format.format(99.9)}%"
                     else -> format.format(n / 10.0) + "%"
                 }
             }
@@ -82,23 +89,29 @@ data class MarkdownChart(val title: String, val total: String?, val rows: List<E
 
 private val series = listOf("indigo", "teal", "amber", "sky", "rose", "gray", "violet", "lime")
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun MarkdownChartView(chart: MarkdownChart) {
     val colors = Weave.colors
     val type = MaterialTheme.typography
+    val numericStyle = type.bodyMedium.copy(fontFeatureSettings = "tnum")
+    val shareWidth = with(LocalDensity.current) { 58.sp.toDp() }
     val shape = RoundedCornerShape(WeaveRadius.md)
     val palette = series.map { colors.tint(it) }
     val stacked = chart.total != null
     Column(
-        Modifier.fillMaxWidth().background(colors.panel, shape).border(1.dp, colors.line, shape).padding(WeaveSpacing.s3),
+        Modifier.fillMaxWidth().background(colors.panel, shape).border(WeaveSize.hairline, colors.line, shape).padding(WeaveSpacing.s3),
         verticalArrangement = Arrangement.spacedBy(WeaveSpacing.s2),
     ) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(WeaveSpacing.s2)) {
-            Text(chart.title, Modifier.weight(1f), style = type.titleMedium, color = colors.ink)
-            chart.total?.let { Text(it, style = type.bodyMedium, color = colors.muted) }
+        FlowRow(
+            Modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(chart.title, Modifier.padding(end = WeaveSpacing.s2), style = type.titleMedium, color = colors.ink)
+            chart.total?.let { Text(it, style = numericStyle, color = colors.muted) }
         }
         if (stacked) {
-            Canvas(Modifier.fillMaxWidth().height(20.dp).clip(RoundedCornerShape(WeaveRadius.sm))) {
+            Canvas(Modifier.fillMaxWidth().height(20.dp).clip(RoundedCornerShape(WeaveRadius.sm)).background(colors.sunken)) {
                 var left = 0f
                 chart.rows.forEachIndexed { i, row ->
                     val width = size.width * row.fraction.toFloat()
@@ -108,15 +121,27 @@ internal fun MarkdownChartView(chart: MarkdownChart) {
             }
         }
         chart.rows.forEachIndexed { i, row ->
-            Row(
+            // Keep the marker with its label and wrap the values as a group before
+            // breaking up the amount and its share at larger font scales.
+            FlowRow(
                 Modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(WeaveSpacing.s2),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = Arrangement.spacedBy(WeaveSpacing.s1),
             ) {
-                if (stacked) Box(Modifier.size(10.dp).background(palette[i], CircleShape))
-                Text(row.label, Modifier.weight(1f), style = type.bodyMedium, color = colors.ink)
-                Text(row.amount, style = type.bodyMedium, color = colors.ink)
-                row.share?.let { Text(it, style = type.bodyMedium, color = colors.muted) }
+                Row(
+                    Modifier.padding(end = WeaveSpacing.s2),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(WeaveSpacing.s2),
+                ) {
+                    if (stacked) Box(Modifier.size(10.dp).background(palette[i], CircleShape))
+                    Text(row.label, style = type.bodyMedium, color = colors.ink)
+                }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(WeaveSpacing.s2)) {
+                    Text(row.amount, style = numericStyle, color = colors.ink)
+                    row.share?.let {
+                        Text(it, Modifier.widthIn(min = shareWidth), style = numericStyle, color = colors.muted, textAlign = TextAlign.End)
+                    }
+                }
             }
             if (!stacked) {
                 Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(WeaveRadius.sm)).background(colors.sunken)) {

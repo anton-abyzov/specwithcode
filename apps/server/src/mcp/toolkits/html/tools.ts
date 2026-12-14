@@ -103,7 +103,7 @@ export const HtmlPreviewTool = Tool.make("html_preview", {
 // touches no workspace, so plan mode and read-only sandboxes can use it.
 // Open-world, since the page may load remote resources, as in a preview.
 const HtmlRenderTool = Tool.make(HTML_RENDER_TOOL_NAME, {
-  description: `Show a finished HTML page (chart, table, diagram, collage, mockup) inline in this thread, above your final text reply; call it before writing that reply. Lead quantitative pages with a chart. For simple layers or comparisons use a Markdown chart fence directly in the reply. The reader already sees the page, so the reply should not announce it, say where it is, or restate it: add only what the page doesn't say. Preview with html_preview first. To revise a page, publish it again with the same title: the thread then shows the earlier one as an earlier version, so do not publish drafts. Persi fits the frame to the page's height at each reader's width. A height below the page's contentHeight caps the frame there, and the rest scrolls inside it. ${PAGE_RULES} ${HTML_RENDER_LAYOUT_GUIDE} ${HTML_RENDER_THEME_GUIDE} ${APP_POWERS_GUIDE} ${STAGE_PAGES_GUIDE}`,
+  description: `Show a finished HTML page inline before your final reply. Lead quantitative pages with a chart. For simple layers or comparisons use a Markdown chart fence in the reply. Preview with html_preview first. Publish no drafts. Reuse the same title for revisions to keep earlier versions together. Persi fits the frame to the page at each reader's width. Set height below contentHeight for internal scrolling. Add only what the page omits. Don't announce or repeat it. ${PAGE_RULES} ${HTML_RENDER_LAYOUT_GUIDE} ${HTML_RENDER_THEME_GUIDE} ${APP_POWERS_GUIDE} ${STAGE_PAGES_GUIDE}`,
   parameters: Schema.Struct({
     html: Schema.optional(Html),
     path: Schema.optional(PagePath),
@@ -133,7 +133,7 @@ const HtmlRenderTool = Tool.make(HTML_RENDER_TOOL_NAME, {
 // A diagram or chart written as a fragment, shown in full in the reply with no
 // preview round trip: the server supplies the page, theme and classes.
 const ShowVisualTool = Tool.make(HTML_VISUAL_TOOL_NAME, {
-  description: `Show a quick visual inline in this thread, above your final text reply: a diagram, flowchart, architecture sketch, chart or small interactive widget, drawn as SVG or an HTML fragment. It appears in full under a collapsible "Made a visual" header and follows the reader's light or dark theme. Use it for custom charts and diagrams. A long report with evidence belongs in html_render. Call it before writing your reply, and don't describe the visual in the reply. ${HTML_VISUAL_GUIDE}`,
+  description: `Show a custom chart, flowchart, architecture sketch or small interactive widget inline as SVG or an HTML fragment. The full visual follows the reader's theme under a collapsible "Made a visual" header. Use html_render for long reports with evidence. Call before your reply and don't repeat the visual in prose. ${HTML_VISUAL_GUIDE}`,
   parameters: Schema.Struct({
     title: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(80)).annotate({
       description:

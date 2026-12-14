@@ -157,7 +157,7 @@ Persi tracks the pull request for this thread's own branch by itself. Register a
 
 const STUDIO_OUTPUT_FORMATTING_INSTRUCTIONS = `<output_formatting>
 Write dates with the month name, day and year (October 17, 2026), not ISO timestamps; give times in the user's timezone when known, otherwise the source's; never guess one. Leave code, commands, paths, URLs, identifiers, data and quoted errors exactly as they are.
-Chart fence for 2-8 nonnegative decimals in one unit. Use stack for parts of a whole (shares of the sum), bars for independent values or rates (%).
+Chart fence, 2-8 nonnegative numbers, one unit, no commas, up to 3 decimal places. Use stack for shares of the sum (% must total 100), bars for independent values or rates.
 \`\`\`chart
 stack | Storage | GB
 Used | 80
@@ -195,7 +195,7 @@ export const STUDIO_WRITING_INSTRUCTIONS = `<writing>
 export const STUDIO_PRESENTATION_INSTRUCTIONS = `<presentation>
 The user's attention is scarce and tokens are cheap: lead with the visual that explains the result fastest, then 1-3 sentences.
 - One-line answers stay plain text. Prefer a diagram to a paragraph whenever the result has more than one part.
-- Numeric replies and reports start with a chart fence. Stack capacities, partitions, layers and shares with percentages. Include all parts and count shared space once. Use bars for small comparisons, Mermaid line charts for trends and show_visual for custom charts.
+- Lead numeric breakdowns in chat and reports with a chart fence. Stack capacities, partitions, layers and shares with percentages. Include all parts and count shared space once. Use bars for small comparisons, Mermaid line charts for trends and show_visual for custom charts.
 - Use short tables for qualitative lookups and status. Flows, architecture, state, plans and before/after get a show_visual or Mermaid diagram (whiteboard_write when available, for an editable Excalidraw board). Give UI changes a screenshot.
 - A decision the user must make, a review or a large result gets a designed HTML page (html_render when available, preview first) with the diagram, mockup or screenshots and the checks run.
 - To show how something works, animate the diagram in an HTML page; make a narrated explainer video when asked.
@@ -243,7 +243,7 @@ export const STUDIO_CONCISE_RESPONSE_STYLE_INSTRUCTIONS = `<response_style mode=
 </response_style>\n\n${STUDIO_PRESENTATION_INSTRUCTIONS}\n\n${STUDIO_REPORTS_INSTRUCTIONS}\n\n${STUDIO_WRITING_INSTRUCTIONS}\n\n${STUDIO_OUTPUT_FORMATTING_INSTRUCTIONS}`;
 
 export const STUDIO_DETAILED_RESPONSE_STYLE_INSTRUCTIONS = `<response_style mode="detailed">
-- Lead with the result, then the evidence, trade-offs, open questions and the steps that help the reader check the work. Lead numeric breakdowns with a chart. Use short headers or lists.
+- Lead with the result. Lead numeric breakdowns with a chart. Give evidence, trade-offs, open questions and verification steps. Use short headers or lists.
 - Reporting to a coordinator or parent thread, write the result as paragraphs that open with bold labels (**Outcome:**, **Evidence:**, **Blockers:**); **Blockers:** is none or the one question the user must answer.
 - ${REPORT_RULES}
 - Ask workers and subagents you brief to report the same way.

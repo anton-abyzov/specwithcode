@@ -212,6 +212,9 @@ describe("buildRuntimeInstructions", () => {
       expect(prompt).toContain("bars for small comparisons");
       expect(prompt).toContain("line charts for trends");
       expect(prompt).toContain("percentages");
+      expect(prompt).toContain("2-8 nonnegative numbers");
+      expect(prompt).toContain("% must total 100");
+      expect(prompt).toContain("bars for independent values or rates");
       expect(prompt).toContain("Keep charts in saved reports");
       expect(prompt).toContain("```chart\nstack | Storage | GB\nUsed | 80\nFree | 20\n```");
       expect(prompt).not.toContain("diagram or table");

@@ -17,7 +17,7 @@ public nonisolated struct MarkdownChart: Hashable, Sendable {
     guard source.utf16.count <= 4096 else { return nil }
     let lines = source.trimmingCharacters(in: .whitespacesAndNewlines).components(separatedBy: "\n")
     func fields(_ line: String) -> [String] {
-      line.components(separatedBy: "|").map { $0.trimmingCharacters(in: .whitespaces) }
+      line.components(separatedBy: "|").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
     }
     guard (3...9).contains(lines.count) else { return nil }
     let header = fields(lines[0])
@@ -56,8 +56,8 @@ public nonisolated struct MarkdownChart: Hashable, Sendable {
     let order = values.indices.sorted { remainders[$0] > remainders[$1] }
     for i in order.prefix(1000 - tenths.reduce(0, +)) { tenths[i] += 1 }
     return tenths.enumerated().map { i, n in
-      if n == 0 && values[i] > 0 { return "<0.1%" }
-      if n == 1000 && values[i] < sum { return ">99.9%" }
+      if n == 0 && values[i] > 0 { return "<" + 0.1.formatted() + "%" }
+      if n == 1000 && values[i] < sum { return ">" + 99.9.formatted() + "%" }
       return (Double(n) / 10).formatted() + "%"
     }
   }
@@ -65,14 +65,15 @@ public nonisolated struct MarkdownChart: Hashable, Sendable {
 
 struct MarkdownChartView: View {
   let chart: MarkdownChart
+  @ScaledMetric(relativeTo: .callout) private var shareWidth: CGFloat = 58
   private let colors = ["indigo", "teal", "amber", "sky", "rose", "gray", "violet", "lime"]
 
   var body: some View {
     VStack(alignment: .leading, spacing: WeaveSpacing.s3) {
-      HStack(alignment: .firstTextBaseline) {
+      pair {
         Text(chart.title).weaveFont(.headline)
+      } value: {
         if let total = chart.total {
-          Spacer(minLength: WeaveSpacing.s2)
           Text(total).foregroundStyle(Color.weave.muted)
         }
       }.accessibilityElement(children: .combine)
@@ -80,14 +81,30 @@ struct MarkdownChartView: View {
       ForEach(chart.rows.indices, id: \.self) { i in
         let row = chart.rows[i]
         VStack(alignment: .leading, spacing: WeaveSpacing.s1) {
-          HStack(alignment: .firstTextBaseline, spacing: WeaveSpacing.s2) {
-            if chart.total != nil {
-              Circle().fill(Color.weave.tint(colors[i])).frame(width: 10, height: 10)
+          pair {
+            HStack(alignment: .firstTextBaseline, spacing: WeaveSpacing.s2) {
+              if chart.total != nil {
+                Circle().fill(Color.weave.tint(colors[i])).frame(width: 10, height: 10)
+              }
+              Text(row.label)
             }
-            Text(row.label)
-            Spacer(minLength: 0)
-            Text(row.amount).fontWeight(.medium)
-            if let share = row.share { Text(share).foregroundStyle(Color.weave.muted) }
+          } value: {
+            let amount = Text(row.amount).fontWeight(.medium)
+            if let share = row.share {
+              let percent = Text(share).foregroundStyle(Color.weave.muted)
+              ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline, spacing: WeaveSpacing.s2) {
+                  amount
+                  percent.frame(minWidth: shareWidth, alignment: .trailing)
+                }
+                VStack(alignment: .leading, spacing: WeaveSpacing.s1) {
+                  amount
+                  percent
+                }
+              }
+            } else {
+              amount
+            }
           }
           if chart.total == nil { bar(i) }
         }.accessibilityElement(children: .combine)
@@ -100,6 +117,24 @@ struct MarkdownChartView: View {
     .padding(WeaveSpacing.s3)
     .background(Color.weave.panel, in: RoundedRectangle(cornerRadius: WeaveRadius.md))
     .overlay(RoundedRectangle(cornerRadius: WeaveRadius.md).strokeBorder(Color.weave.line, lineWidth: WeaveSize.hairline))
+  }
+
+  // Let a long unit or a larger Dynamic Type size move the value below the
+  // label. Measure complete strings before offering a narrower line.
+  private func pair<Label: View, Value: View>(
+    @ViewBuilder _ label: () -> Label, @ViewBuilder value: () -> Value
+  ) -> some View {
+    ViewThatFits(in: .horizontal) {
+      HStack(alignment: .firstTextBaseline, spacing: 0) {
+        label().fixedSize()
+        Spacer(minLength: WeaveSpacing.s2)
+        value().fixedSize()
+      }
+      VStack(alignment: .leading, spacing: WeaveSpacing.s1) {
+        label()
+        value()
+      }
+    }
   }
 
   private func bar(_ index: Int?) -> some View {
