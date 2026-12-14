@@ -74,6 +74,48 @@ export function updaterFailureReason(cause: unknown): string | null {
     : reason;
 }
 
+/**
+ * The HTTP status behind an update failure: electron-updater's HttpError carries `statusCode`,
+ * the release feed's GitHubFeedError `status`. Follows `cause` a few levels, then reads the
+ * "HttpError: 401 ..." text electron-updater's private provider folds into its own error
+ * (ERR_UPDATER_LATEST_VERSION_NOT_FOUND). Null when the failure was not an HTTP answer.
+ */
+export function updaterFailureStatus(cause: unknown): number | null {
+  let current: unknown = cause;
+  for (let depth = 0; depth < 4 && current !== null && typeof current === "object"; depth += 1) {
+    const record = current as Record<string, unknown>;
+    for (const key of ["statusCode", "status"]) {
+      const value = record[key];
+      if (typeof value === "number" && Number.isInteger(value) && value >= 100 && value < 600) {
+        return value;
+      }
+    }
+    const message = typeof record.message === "string" ? record.message : "";
+    const match = /\bHttpError: ([1-5]\d{2})\b/.exec(message);
+    if (match?.[1] !== undefined) return Number(match[1]);
+    current = record.cause;
+  }
+  return null;
+}
+
+/** GitHub refused the sign-in the check sent: a revoked, expired or under-scoped token. */
+export function isTokenRejection(cause: unknown): boolean {
+  const status = updaterFailureStatus(cause);
+  return status === 401 || status === 403;
+}
+
+/**
+ * The HTTP status and the first line of an update failure's cause (with a nested cause, without
+ * query strings, tokens or URL credentials), for logs. The check error's own message names only
+ * the channel, so without this a trace shows the error tag and nothing about why.
+ */
+export function updaterFailureDetail(cause: unknown): {
+  readonly status: number | null;
+  readonly reason: string | null;
+} {
+  return { status: updaterFailureStatus(cause), reason: describeUpdaterCause(cause) };
+}
+
 export class DesktopUpdaterReportedError extends Schema.TaggedError<DesktopUpdaterReportedError>()(
   "DesktopUpdaterReportedError",
   {
@@ -117,9 +159,9 @@ export function describeUpdaterCause(cause: unknown): string | null {
   const own = firstLine(cause);
   if (own.length === 0) return null;
   const nested = cause instanceof Error ? firstLine(cause.cause) : "";
-  const text = (nested.length > 0 && nested !== own ? `${own} (${nested})` : own).replace(
-    /\?[^\s"')]*/g,
-    "",
+  // Scrubbed before it is cut, so a credential that straddles the cut cannot slip through.
+  const text = scrubUpdateText(
+    (nested.length > 0 && nested !== own ? `${own} (${nested})` : own).replace(/\?[^\s"')]*/g, ""),
   );
   return text.length > 300 ? `${text.slice(0, 299)}…` : text;
 }

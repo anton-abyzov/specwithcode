@@ -53,4 +53,26 @@ describe("updateToken", () => {
     const resolver = makeUpdateTokenResolver({ env: {}, runGh: async () => null });
     expect(await resolver.resolve()).toBeNull();
   });
+
+  it("holds back a token GitHub refused until gh hands out a different one", async () => {
+    let current = "gho_revoked_token_value_000";
+    const resolver = makeUpdateTokenResolver({ env: {}, runGh: async () => current });
+    expect(await resolver.resolve()).toBe(current);
+
+    resolver.reject("gho_revoked_token_value_000");
+    // gh still prints the revoked token: the check goes out without one.
+    expect(await resolver.resolve()).toBeNull();
+
+    current = "gho_fresh_token_value_00000";
+    expect(await resolver.resolve()).toBe("gho_fresh_token_value_00000");
+  });
+
+  it("holds back a refused environment token too", async () => {
+    const env: NodeJS.ProcessEnv = { GH_TOKEN: "env_revoked" };
+    const resolver = makeUpdateTokenResolver({ env, runGh: async () => null });
+    resolver.reject("env_revoked");
+    expect(await resolver.resolve()).toBeNull();
+    env.GH_TOKEN = "env_new";
+    expect(await resolver.resolve()).toBe("env_new");
+  });
 });

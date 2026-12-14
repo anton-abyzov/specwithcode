@@ -11,6 +11,7 @@ import * as Path from "node:path";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import { it as effectIt } from "@effect/vitest";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { makeMacSwapUpdater, STAGED_COMPLETE_FILE } from "./ElectronMacSwapUpdater.ts";
@@ -250,5 +251,100 @@ describe.skipIf(process.platform !== "darwin")("makeMacSwapUpdater", () => {
       expect(FS.existsSync(Path.join(dir, "pending-update", "swap.sh"))).toBe(false);
       expect(FS.existsSync(Path.join(stagedDir, "Studio.app"))).toBe(true);
     }
+  });
+});
+
+// GitHub answers 401 to any request that carries the revoked sign-in and the release list without one.
+const publicReleasesRefusingSignIn = (owner: string, repo: string) => {
+  const authorizations: Array<string | null> = [];
+  const manifest =
+    "version: 0.3.0\nfiles:\n  - url: Studio-0.3.0-arm64.zip\n    sha512: abc\n    size: 1\n";
+  const fetchImpl = (async (input: string | URL, init?: RequestInit) => {
+    const url = String(input);
+    const headers = (init?.headers ?? {}) as Record<string, string>;
+    const authorization = headers.Authorization ?? null;
+    authorizations.push(authorization);
+    if (authorization !== null) {
+      return Response.json({ message: "Bad credentials" }, { status: 401 });
+    }
+    if (!url.includes(`/repos/${owner}/${repo}/`)) return new Response(null, { status: 404 });
+    if (url.includes("/releases?")) {
+      return Response.json([
+        {
+          tag_name: "v0.3.0",
+          assets: [
+            { id: 20, name: "latest-mac.yml", size: manifest.length },
+            { id: 21, name: "Studio-0.3.0-arm64.zip", size: 1 },
+          ],
+        },
+      ]);
+    }
+    return new Response(manifest);
+  }) as typeof fetch;
+  return { authorizations, fetchImpl };
+};
+
+describe("makeMacSwapUpdater with a revoked gh sign-in", () => {
+  const swapUpdater = (fetchImpl: typeof fetch, resolveToken: () => Promise<string | null>) => {
+    const dir = FS.mkdtempSync(Path.join(OS.tmpdir(), "studio-swap-token-"));
+    scratch.push(dir);
+    return makeMacSwapUpdater({
+      app: {
+        getPath: () => dir,
+        getVersion: () => "0.2.8",
+        quit: () => undefined,
+        on: () => undefined as never,
+      },
+      fetch: fetchImpl,
+      resolveToken,
+      arch: "arm64",
+      execPath: Path.join(dir, "bin", "electron"),
+      pid: 999_999,
+    });
+  };
+
+  effectIt.effect("checks the product's public release repository without any token", () => {
+    const { authorizations, fetchImpl } = publicReleasesRefusingSignIn(
+      "anton-abyzov",
+      "specwithcode",
+    );
+    let asked = 0;
+    const updater = swapUpdater(fetchImpl, async () => {
+      asked += 1;
+      return "gho_revoked_token_value_000";
+    });
+    const available: unknown[] = [];
+    return Effect.scoped(
+      Effect.gen(function* () {
+        yield* updater.on("update-available", (info: unknown) => {
+          available.push(info);
+        });
+        yield* updater.setFeedURL({
+          provider: "github",
+          owner: "anton-abyzov",
+          repo: "specwithcode",
+        } as never);
+        yield* updater.checkForUpdates;
+        expect(available).toEqual([{ version: "0.3.0" }]);
+        expect(asked).toBe(0);
+        expect(authorizations.length).toBeGreaterThan(0);
+        expect(authorizations.every((value) => value === null)).toBe(true);
+      }),
+    );
+  });
+
+  effectIt.effect("still sends the sign-in to another repository's feed", () => {
+    const { authorizations, fetchImpl } = publicReleasesRefusingSignIn("company", "private-app");
+    const updater = swapUpdater(fetchImpl, async () => "gho_company_token_value_00");
+    return Effect.gen(function* () {
+      yield* updater.setFeedURL({
+        provider: "github",
+        owner: "company",
+        repo: "private-app",
+      } as never);
+      const exit = yield* Effect.exit(updater.checkForUpdates);
+      expect(Exit.isFailure(exit)).toBe(true);
+      expect(authorizations[0]).toBe("Bearer gho_company_token_value_00");
+    });
   });
 });
