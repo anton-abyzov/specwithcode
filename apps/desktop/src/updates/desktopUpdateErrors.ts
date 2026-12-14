@@ -91,7 +91,7 @@ export function updaterFailureStatus(cause: unknown): number | null {
       }
     }
     const message = typeof record.message === "string" ? record.message : "";
-    const match = /\bHttpError: (\d{3})\b/.exec(message);
+    const match = /\bHttpError: ([1-5]\d{2})\b/.exec(message);
     if (match?.[1] !== undefined) return Number(match[1]);
     current = record.cause;
   }
@@ -113,11 +113,7 @@ export function updaterFailureDetail(cause: unknown): {
   readonly status: number | null;
   readonly reason: string | null;
 } {
-  const described = describeUpdaterCause(cause);
-  return {
-    status: updaterFailureStatus(cause),
-    reason: described === null ? null : scrubUpdateText(described),
-  };
+  return { status: updaterFailureStatus(cause), reason: describeUpdaterCause(cause) };
 }
 
 export class DesktopUpdaterReportedError extends Schema.TaggedError<DesktopUpdaterReportedError>()(
@@ -163,9 +159,9 @@ export function describeUpdaterCause(cause: unknown): string | null {
   const own = firstLine(cause);
   if (own.length === 0) return null;
   const nested = cause instanceof Error ? firstLine(cause.cause) : "";
-  const text = (nested.length > 0 && nested !== own ? `${own} (${nested})` : own).replace(
-    /\?[^\s"')]*/g,
-    "",
+  // Scrubbed before it is cut, so a credential that straddles the cut cannot slip through.
+  const text = scrubUpdateText(
+    (nested.length > 0 && nested !== own ? `${own} (${nested})` : own).replace(/\?[^\s"')]*/g, ""),
   );
   return text.length > 300 ? `${text.slice(0, 299)}…` : text;
 }

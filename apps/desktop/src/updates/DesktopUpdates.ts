@@ -1582,7 +1582,14 @@ export const make = Effect.gen(function* () {
       }));
     }
 
-    yield* logUpdaterError(error.message, {
+    // electron-updater reports a refused check here before the check fails; checkForUpdates
+    // then retries without the token, so this is not yet an error.
+    const retriesWithoutToken =
+      Option.isSome(activeAction) &&
+      activeAction.value === "check" &&
+      (yield* Ref.get(feedTokenRef)) !== null &&
+      isTokenRejection(cause);
+    yield* (retriesWithoutToken ? logUpdaterWarning : logUpdaterError)(error.message, {
       errorTag: error._tag,
       operation: error.operation,
       ...updaterFailureDetail(cause),

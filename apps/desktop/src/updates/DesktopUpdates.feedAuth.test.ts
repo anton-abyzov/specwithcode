@@ -15,26 +15,26 @@ import { makeHarness } from "./updatesTestHarness.ts";
  */
 const REVOKED = "gho_revoked_token_value_000";
 
-// electron-updater's private provider folds the HttpError into its own error.
-const refusedSignIn = () => {
-  const http = Object.assign(new Error("401 Unauthorized"), {
-    name: "HttpError",
-    statusCode: 401,
-  });
-  return new ElectronUpdater.ElectronUpdaterCheckForUpdatesError({
-    channel: "latest",
-    cause: new Error(
-      `Unable to find latest version on GitHub (https://api.github.com/repos/company/app/releases/latest), please ensure a production release exists: HttpError: 401 Unauthorized\n${http.stack}`,
-    ),
-  });
-};
+// electron-updater's private provider folds the HttpError into its own error. The token is in
+// the text on purpose: no log may carry it.
+const refusedSignInCause = (status: 401 | 403) =>
+  new Error(
+    `Unable to find latest version on GitHub (https://api.github.com/repos/company/app/releases/latest), please ensure a production release exists: HttpError: ${status} ${status === 401 ? "Unauthorized" : "Forbidden"} token ${REVOKED}\n    at PrivateGitHubProvider.getLatestVersion`,
+  );
 
 const feedToken = (feed: ElectronUpdater.ElectronUpdaterFeedUrl | undefined) => {
   const token = (feed as unknown as Record<string, unknown> | undefined)?.token;
   return typeof token === "string" ? token : null;
 };
 
-const machine = (input: { platform: NodeJS.Platform; owner: string; repo: string }) => {
+const machine = (input: {
+  platform: NodeJS.Platform;
+  owner: string;
+  repo: string;
+  status?: 401 | 403;
+  /** GitHub refuses the anonymous retry too. */
+  refuseAll?: boolean;
+}) => {
   const asked: string[] = [];
   const rejected: string[] = [];
   const feedSource: DesktopUpdates.UpdateFeedSourceShape = {
@@ -63,7 +63,20 @@ const machine = (input: { platform: NodeJS.Platform; owner: string; repo: string
       ...(input.platform === "linux" ? { APPIMAGE: "/opt/Persi.AppImage" } : {}),
     },
     feedSource,
-    checkForFeed: (feed) => (feedToken(feed) === null ? Effect.void : Effect.fail(refusedSignIn())),
+    // As electron-updater does: an "error" event, then the rejected check; a check that works
+    // reports update-not-available.
+    checkForFeed: (feed) =>
+      Effect.suspend(() => {
+        if (feedToken(feed) === null && !input.refuseAll) {
+          harness.emit("update-not-available");
+          return Effect.void;
+        }
+        const cause = refusedSignInCause(input.status ?? 401);
+        harness.emit("error", cause);
+        return Effect.fail(
+          new ElectronUpdater.ElectronUpdaterCheckForUpdatesError({ channel: "latest", cause }),
+        );
+      }),
   });
   harness.files.set(
     "/missing/resources/app-update.yml",
@@ -74,9 +87,9 @@ const machine = (input: { platform: NodeJS.Platform; owner: string; repo: string
 
 const failureLogs = () => {
   const logged: Array<{ readonly message: string } & Record<string, unknown>> = [];
-  const logger = Logger.make(({ fiber, message }) => {
+  const logger = Logger.make(({ fiber, message, logLevel }) => {
     const annotations = fiber.getRef(References.CurrentLogAnnotations);
-    logged.push({ message: String(message), ...annotations });
+    logged.push({ message: String(message), logLevel: String(logLevel), ...annotations });
   });
   return { logged, layer: Logger.layer([logger], { mergeWithExisting: false }) };
 };
@@ -115,8 +128,11 @@ describe("DesktopUpdates with a revoked gh sign-in", () => {
           yield* updates.configure;
           yield* updates.check("manual");
 
+          yield* Effect.yieldNow;
           const state = yield* updates.getState;
-          assert.notEqual(state.status, "error");
+          assert.equal(state.status, "up-to-date");
+          // The refused attempt is a warning, not an error: the retry recovers it.
+          assert.isUndefined(logs.logged.find((entry) => entry.logLevel === "Error"));
           // One refused check with the token, then one without it.
           assert.equal(harness.checkCount(), 2);
           assert.deepEqual(harness.feedUrls().map(feedToken), [REVOKED, null]);
@@ -127,6 +143,7 @@ describe("DesktopUpdates with a revoked gh sign-in", () => {
           assert.isDefined(warning);
           assert.equal(warning.status, 401);
           assert.notInclude(JSON.stringify(logs.logged), REVOKED);
+          assert.include(JSON.stringify(logs.logged), "[token]");
 
           // The next check goes out without the refused token and needs no retry.
           yield* updates.check("manual");
@@ -136,6 +153,52 @@ describe("DesktopUpdates with a revoked gh sign-in", () => {
       ).pipe(Effect.provide(Layer.mergeAll(TestClock.layer(), harness.layer, logs.layer)));
     },
   );
+
+  it.effect("treats a 403 like a 401: one anonymous retry, then the token is held back", () => {
+    const { harness, rejected } = machine({
+      platform: "win32",
+      owner: "company",
+      repo: "app",
+      status: 403,
+    });
+    return Effect.scoped(
+      Effect.gen(function* () {
+        const updates = yield* DesktopUpdates.DesktopUpdates;
+        yield* updates.configure;
+        yield* updates.check("manual");
+        yield* Effect.yieldNow;
+        assert.equal((yield* updates.getState).status, "up-to-date");
+        assert.deepEqual(harness.feedUrls().map(feedToken), [REVOKED, null]);
+        assert.deepEqual(rejected, [REVOKED]);
+      }),
+    ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
+  });
+
+  it.effect("retries only once when GitHub refuses the anonymous check too", () => {
+    const { harness } = machine({
+      platform: "linux",
+      owner: "company",
+      repo: "app",
+      refuseAll: true,
+    });
+    const logs = failureLogs();
+    return Effect.scoped(
+      Effect.gen(function* () {
+        const updates = yield* DesktopUpdates.DesktopUpdates;
+        yield* updates.configure;
+        yield* updates.check("manual");
+
+        assert.equal((yield* updates.getState).status, "error");
+        assert.equal(harness.checkCount(), 2);
+        const failure = logs.logged.find(
+          (entry) => entry.errorTag === "ElectronUpdaterCheckForUpdatesError",
+        );
+        assert.isDefined(failure);
+        assert.equal(failure.status, 401);
+        assert.notInclude(JSON.stringify(logs.logged), REVOKED);
+      }),
+    ).pipe(Effect.provide(Layer.mergeAll(TestClock.layer(), harness.layer, logs.layer)));
+  });
 
   it.effect("logs the real reason when a check without a token fails, with no retry", () => {
     const cause = Object.assign(new Error("HttpError: 503 Service Unavailable"), {
