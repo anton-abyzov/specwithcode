@@ -158,29 +158,46 @@ function isSameViewerLinkTarget(a: ViewerLinkTarget, b: ViewerLinkTarget): boole
   return false;
 }
 
+function isHiddenInDom(element: HTMLElement | null | undefined): boolean {
+  if (!element) return true;
+  if (element.hidden) return true;
+  if (typeof element.closest === "function" && element.closest("[hidden], [inert]") !== null) {
+    return true;
+  }
+  return false;
+}
+
 function restoreFocus(
   element: HTMLElement | null | undefined,
   fallbackContainer?: HTMLElement | null,
 ): void {
   if (typeof requestAnimationFrame !== "function") return;
   requestAnimationFrame(() => {
-    if (element?.isConnected) {
+    if (element?.isConnected && !isHiddenInDom(element)) {
       element.focus({ preventScroll: true });
       return;
     }
     const container =
-      fallbackContainer?.isConnected === true
+      fallbackContainer?.isConnected === true && !isHiddenInDom(fallbackContainer)
         ? fallbackContainer
         : typeof document !== "undefined"
           ? document.querySelector<HTMLElement>("[data-viewer-overlay]")
           : null;
     if (!container) return;
-    const fallback =
-      container.querySelector<HTMLElement>(
-        ".viewer-overlay-back, .viewer-overlay-close, button, [tabindex]:not([tabindex='-1'])",
-      ) ?? container;
-    if (fallback.isConnected) {
-      fallback.focus({ preventScroll: true });
+    const candidates =
+      typeof container.querySelectorAll === "function"
+        ? container.querySelectorAll<HTMLElement>(
+            ".viewer-overlay-back, .viewer-overlay-close, button, [tabindex]:not([tabindex='-1'])",
+          )
+        : [];
+    for (const candidate of candidates) {
+      if (candidate.isConnected && !isHiddenInDom(candidate)) {
+        candidate.focus({ preventScroll: true });
+        return;
+      }
+    }
+    if (container.isConnected && !isHiddenInDom(container)) {
+      container.focus({ preventScroll: true });
     }
   });
 }
@@ -271,7 +288,8 @@ export const useViewerOverlayStore = create<ViewerOverlayState>()((set) => ({
         };
       }
       const poppedFocus = state.linkedFocusHistory.at(-1);
-      restoreFocus(poppedFocus, state.slot);
+      // Base slot stays hidden while an intermediate linked pane remains open.
+      restoreFocus(poppedFocus, null);
       const nextHistory = state.linkedHistory.slice(0, -1);
       const nextFocus = state.linkedFocusHistory.slice(0, -1);
       return {
@@ -293,7 +311,8 @@ export const useViewerOverlayStore = create<ViewerOverlayState>()((set) => ({
           linkedFrom: null,
         };
       }
-      restoreFocus(state.linkedFocusHistory[clamped], state.slot);
+      // Base slot stays hidden while an intermediate linked pane remains open.
+      restoreFocus(state.linkedFocusHistory[clamped], null);
       const nextHistory = state.linkedHistory.slice(0, clamped);
       const nextFocus = state.linkedFocusHistory.slice(0, clamped);
       return {

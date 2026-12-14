@@ -1808,6 +1808,29 @@ describe("makeSensitivePathGuard", () => {
       expect(await guard.matchesProtectedIdentity(secondTarget, new Map(), "read")).toBe(true);
       expect(await guard.matchesProtectedIdentity(secondTarget, new Map(), "write")).toBe(true);
       expect(await guard.isProtectedFileIdentity(secondStat)).toBe(true);
+      expect(await guard.isProtectedFileIdentity(secondStat, { verifiedSafePath: true })).toBe(
+        true,
+      );
+
+      // Direct regular file inside secretsDir (nlink === 1) must still be refused by default
+      // isProtectedFileIdentity (used on TOCTOU inode swaps and direct callers), and new regular
+      // files added to secretsDir must be detected after cache TTL expiry.
+      const regularSecret = NodePath.join(secretsDir, "regular-secret.bin");
+      await NodeFS.promises.writeFile(regularSecret, "top-secret");
+      await Effect.runPromise(Effect.sleep("40 millis"));
+      const regularSecretStat = await NodeFS.promises.stat(regularSecret, { bigint: true });
+      expect(Number(regularSecretStat.nlink)).toBe(1);
+      expect(await guard.isProtectedFileIdentity(regularSecretStat)).toBe(true);
+
+      // Hard link to a regular secret (nlink === 2) must be refused even with verifiedSafePath: true.
+      const hardLinkOutside = NodePath.join(NodePath.dirname(firstTarget), "leaked-hardlink.txt");
+      await NodeFS.promises.link(regularSecret, hardLinkOutside);
+      const hardLinkStat = await NodeFS.promises.stat(hardLinkOutside, { bigint: true });
+      expect(Number(hardLinkStat.nlink)).toBe(2);
+      expect(await guard.matchesProtectedIdentity(hardLinkOutside, new Map(), "read")).toBe(true);
+      expect(await guard.isProtectedFileIdentity(hardLinkStat, { verifiedSafePath: true })).toBe(
+        true,
+      );
     } finally {
       await NodeFS.promises.rm(temp, { recursive: true, force: true });
     }

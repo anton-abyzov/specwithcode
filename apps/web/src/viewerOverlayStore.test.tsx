@@ -172,3 +172,110 @@ it("maintains a bounded linked history stack with step-back and direct breadcrum
     vi.unstubAllGlobals();
   }
 });
+
+it("nested Back focuses a visible overlay control instead of the hidden base slot when the link trigger unmounted", () => {
+  const hiddenSlotFocus = vi.fn();
+  const visibleBackFocus = vi.fn();
+  const disconnectedTriggerFocus = vi.fn();
+
+  class MockElement {
+    isConnected: boolean;
+    hidden: boolean;
+    readonly focus: ReturnType<typeof vi.fn>;
+    private readonly candidates: ReadonlyArray<MockElement>;
+    constructor(opts: {
+      isConnected: boolean;
+      hidden?: boolean;
+      focus: ReturnType<typeof vi.fn>;
+      candidates?: ReadonlyArray<MockElement>;
+    }) {
+      this.isConnected = opts.isConnected;
+      this.hidden = opts.hidden ?? false;
+      this.focus = opts.focus;
+      this.candidates = opts.candidates ?? [];
+    }
+    closest(selector: string) {
+      return this.hidden && selector.includes("[hidden]") ? this : null;
+    }
+    querySelectorAll() {
+      return this.candidates;
+    }
+  }
+
+  const hiddenBaseSlot = new MockElement({
+    isConnected: true,
+    hidden: true,
+    focus: hiddenSlotFocus,
+  });
+  const unmountedTrigger = new MockElement({
+    isConnected: true,
+    focus: disconnectedTriggerFocus,
+  });
+  const hiddenInsideOverlay = new MockElement({
+    isConnected: true,
+    hidden: true,
+    focus: hiddenSlotFocus,
+  });
+  const visibleBackButton = new MockElement({
+    isConnected: true,
+    hidden: false,
+    focus: visibleBackFocus,
+  });
+  const overlayRoot = new MockElement({
+    isConnected: true,
+    focus: vi.fn(),
+    candidates: [hiddenInsideOverlay, visibleBackButton],
+  });
+
+  vi.stubGlobal("HTMLElement", MockElement);
+  vi.stubGlobal("document", {
+    activeElement: unmountedTrigger,
+    querySelector: (selector: string) =>
+      selector === "[data-viewer-overlay]" ? overlayRoot : null,
+  });
+  vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => {
+    cb(0);
+    return 0;
+  });
+
+  try {
+    useViewerOverlayStore.setState({
+      slot: hiddenBaseSlot as unknown as HTMLElement,
+    });
+    useViewerOverlayStore.getState().open({
+      key: "base",
+      title: "Report",
+      kind: "Report",
+      badge: "MD",
+      detail: null,
+      threadRef: null,
+      origin: "Library",
+      trail: [],
+      onBack: null,
+    });
+
+    const target = (path: string): ViewerLinkTarget => ({
+      kind: "file",
+      file: {
+        environmentId: "env-1" as EnvironmentId,
+        threadRef: null,
+        cwd: "/repo",
+        path,
+        line: undefined,
+      },
+    });
+
+    // Open A from base, then follow a link to B, then unmount A's link trigger.
+    useViewerOverlayStore.getState().showLinked(target("docs/a.md"));
+    useViewerOverlayStore.getState().showLinked(target("docs/b.md"));
+    unmountedTrigger.isConnected = false;
+
+    useViewerOverlayStore.getState().closeLinked();
+    expect(useViewerOverlayStore.getState().linked?.kind).toBe("file");
+    expect(hiddenSlotFocus).not.toHaveBeenCalled();
+    expect(disconnectedTriggerFocus).not.toHaveBeenCalled();
+    expect(visibleBackFocus).toHaveBeenCalledWith({ preventScroll: true });
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
