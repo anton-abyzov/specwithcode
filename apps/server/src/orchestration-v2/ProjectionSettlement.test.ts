@@ -365,17 +365,45 @@ const pullRequestLink = (number: number) => ({
   stack: null,
 });
 
+it.effect("a malformed thread does not prevent cleanup from remembering valid links", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const store = yield* ProjectionStore.ProjectionStoreV2;
+    const broken = yield* createThread("bad-record");
+    const good = yield* createThread("known-link", {
+      archivedAt: old,
+      pullRequests: [pullRequestLink(2)],
+    });
+    yield* sql`UPDATE orchestration_v2_projection_threads
+      SET payload_json = '{broken' WHERE thread_id = ${broken}`;
+    const links = yield* store.getThreadsWithPullRequests(undefined, { includeArchived: true });
+    assert.deepEqual(
+      links.map((thread) => thread.id),
+      [good],
+    );
+  }).pipe(Effect.provide(layerSql)),
+);
+
 it.effect.each([
   ["sql", layerSql],
   ["memory", ProjectionStore.layerMemory],
 ] as const)(
-  "%s: lists only active threads with pull request links, oldest first",
+  "%s: reads only active links for sync and includes the archive for startup",
   ([, testLayer]) =>
     Effect.gen(function* () {
       const store = yield* ProjectionStore.ProjectionStoreV2;
       yield* createThread("no-links");
       yield* createThread("empty-links", { pullRequests: [] });
-      yield* createThread("archived-link", {
+      yield* createThread("deleted-link", { deletedAt: now, pullRequests: [pullRequestLink(5)] });
+      yield* createThread("legacy-link", {
+        linkedPullRequest: {
+          projectId: ProjectId.make("project:settlement"),
+          repository: "owner/repository",
+          number: 6,
+          url: "https://github.com/owner/repository/pull/6",
+        },
+      });
+      const archived = yield* createThread("archived-link", {
         archivedAt: old,
         pullRequests: [pullRequestLink(1)],
       });
@@ -390,6 +418,19 @@ it.effect.each([
       });
 
       const threads = yield* store.getThreadsWithPullRequests();
+      // Startup also remembers merged links from the archive. Legacy links
+      // have no merge snapshot. They still count towards the boot total.
+      const startup = yield* store.getThreadsWithPullRequests(undefined, { includeArchived: true });
+      const snapshot = yield* store.getShellSnapshot();
+      const all = [...snapshot.threads, ...snapshot.archivedThreads];
+      assert.deepEqual(
+        startup.map((thread) => [thread.id, thread.pullRequests?.map((link) => link.number)]),
+        all
+          .filter((thread) => [settled, open, archived].includes(thread.id))
+          .map((thread) => [thread.id, thread.pullRequests?.map((link) => link.number)]),
+      );
+      assert.equal(all.length, 6);
+      assert.equal(yield* store.countThreads(), all.length);
       assert.deepEqual(
         threads.map((thread) => [thread.id, thread.settledOverride, thread.pullRequests?.length]),
         [

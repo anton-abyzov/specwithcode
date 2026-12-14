@@ -243,6 +243,7 @@ const cleanupFixture = Effect.gen(function* () {
     /** Times the worktree pass read the folder named by `watched`: once per sweep. */
     watched: null as string | null,
     watchedReads: 0,
+    startupReads: [] as string[],
     /** The chat list cannot be read, as when the projection store fails. */
     threadsUnreadable: false,
     settings: {
@@ -293,10 +294,24 @@ const cleanupFixture = Effect.gen(function* () {
             reportHomeUsage: () => Effect.void,
           }),
           Layer.mock(ProjectionStore.ProjectionStoreV2)({
-            getShellSnapshot: (options) =>
-              (hooks.threadsUnreadable
-                ? Effect.fail("projection store unavailable")
-                : Effect.void
+            getThreadsWithPullRequests: (_, options) =>
+              Effect.suspend(() => {
+                hooks.startupReads.push(options?.includeArchived ? "all links" : "active links");
+                if (hooks.threadsUnreadable)
+                  return Effect.fail(new ProjectionStore.ProjectionStoreSetupError({}));
+                return Effect.succeed(
+                  threads.filter(
+                    (thread) =>
+                      thread.deletedAt === null &&
+                      (options?.includeArchived || thread.archivedAt === null) &&
+                      (thread.pullRequests?.length ?? 0) > 0,
+                  ),
+                );
+              }),
+            getShellSnapshot: (options) => {
+              hooks.startupReads.push("full snapshot");
+              return (
+                hooks.threadsUnreadable ? Effect.fail("projection store unavailable") : Effect.void
               ).pipe(
                 Effect.as({
                   schemaVersion: 1,
@@ -308,7 +323,8 @@ const cleanupFixture = Effect.gen(function* () {
                       : threads.filter((thread) => thread.archivedAt === null),
                   archivedThreads: threads.filter((thread) => thread.archivedAt !== null),
                 }),
-              ) as never,
+              ) as never;
+            },
           }),
           Layer.mock(GitManager.GitManager)({
             branchPullRequest: (input) =>
@@ -1276,6 +1292,7 @@ describe("storage cleanup plan, Clean up now and the sweeps events ask for", () 
         f.threads[0] = { ...f.threads[0]!, pullRequests: [link(7, "merged")] as never };
 
         const cleanup = yield* f.started;
+        expect(f.hooks.startupReads).toEqual(["all links"]);
         yield* TestClock.adjust(StorageCleanup.STARTUP_SWEEP_DELAY_MS);
         yield* until(cleanup, () => sweeps() === 1);
         expect(sweeps()).toBe(1);
@@ -1446,8 +1463,9 @@ describe("storage cleanup Clean up now scope and plans that could not run", () =
       const f = yield* cleanupFixture;
       const finished = yield* f.addWorktree("unread-finished");
       yield* f.addThread("unread-finished", "unread-finished", finished, "settled");
-      const cleanup = yield* f.started;
       f.hooks.threadsUnreadable = true;
+      const cleanup = yield* f.started;
+      expect(f.hooks.startupReads).toEqual(["all links"]);
       const plan = yield* cleanup.plan;
       expect(plan.items).toEqual([]);
       expect(plan.complete).toBe(false);

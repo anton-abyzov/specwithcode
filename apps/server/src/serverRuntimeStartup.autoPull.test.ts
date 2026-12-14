@@ -29,6 +29,7 @@ import * as ProjectStore from "./orchestration-v2/ProjectStore.ts";
 import * as ProviderRuntimeRecovery from "./orchestration-v2/ProviderRuntimeRecoveryService.ts";
 import * as ProviderSessionManager from "./orchestration-v2/ProviderSessionManager.ts";
 import * as ThreadLaunch from "./orchestration-v2/ThreadLaunchService.ts";
+import * as ProjectionStore from "./orchestration-v2/ProjectionStore.ts";
 import * as ThreadManagement from "./orchestration-v2/ThreadManagementService.ts";
 import * as ExternalLauncher from "./process/externalLauncher.ts";
 import * as ProjectService from "./project/ProjectService.ts";
@@ -44,6 +45,7 @@ import * as GitVcsDriver from "./vcs/GitVcsDriver.ts";
 it.effect("parks pull and settings normalisation until activation, keeping readiness", () =>
   Effect.scoped(
     Effect.gen(function* () {
+      const heartbeat = yield* Deferred.make<Readonly<Record<string, unknown>> | undefined>();
       const activation = yield* Deferred.make<void>();
       const prepared = yield* Deferred.make<void>();
       const commitTrial = yield* Deferred.make<void>();
@@ -153,6 +155,9 @@ it.effect("parks pull and settings normalisation until activation, keeping readi
           listShells: () => Effect.succeed(snapshot.projects),
         }),
         Layer.mock(ProjectService.ProjectService)({ snapshot: Effect.succeed(snapshot) }),
+        Layer.mock(ProjectionStore.ProjectionStoreV2)({
+          countThreads: () => Effect.succeed(42),
+        }),
         Layer.mock(ThreadManagement.ThreadManagementService)({
           // Settings normalisation reads the bound coordinator thread; a failure there must only log.
           getThreadShell: () =>
@@ -185,7 +190,12 @@ it.effect("parks pull and settings normalisation until activation, keeping readi
               Effect.onInterrupt(() => Deferred.succeed(statusInterrupted, undefined)),
             ),
         }),
-        Layer.mock(AnalyticsService.AnalyticsService)({ record: () => Effect.void }),
+        Layer.mock(AnalyticsService.AnalyticsService)({
+          record: (event, fields) =>
+            event === "server.boot.heartbeat"
+              ? Deferred.succeed(heartbeat, fields).pipe(Effect.asVoid)
+              : Effect.void,
+        }),
         NodeCrypto.layer,
         Layer.mock(EnvironmentAuth.EnvironmentAuth)({}),
         Layer.mock(ExternalLauncher.ExternalLauncher)({}),
@@ -214,6 +224,7 @@ it.effect("parks pull and settings normalisation until activation, keeping readi
         yield* Deferred.await(normalizeStarted);
         // statusDetailsRemote can never finish; readiness must not depend on it.
         yield* startup.awaitCommandReady;
+        expect(yield* Deferred.await(heartbeat)).toEqual({ projectCount: 1, threadCount: 42 });
       }).pipe(
         Effect.provide(
           ServerRuntimeStartup.layerWithOptions({

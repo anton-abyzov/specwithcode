@@ -1381,10 +1381,10 @@ export const make = Effect.gen(function* () {
     );
     // Merges recorded before this start are old news; the first scheduled sweep
     // covers them. Unreadable, the set starts empty: at most one extra sweep.
-    const known = yield* readThreads().pipe(
-      Effect.map((read) => read.threads),
-      Effect.orElseSucceed(() => []),
-    );
+    // Restore just the links. Full worktree safety checks stay in the sweep.
+    const known = yield* projections
+      .getThreadsWithPullRequests(undefined, { includeArchived: true })
+      .pipe(Effect.orElseSucceed(() => []));
     for (const thread of known) mergedPullRequests.note(thread.id, thread.pullRequests ?? []);
     yield* forkParked(
       Stream.runForEach(events, (event) => {
