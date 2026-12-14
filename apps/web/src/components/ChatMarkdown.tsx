@@ -59,8 +59,10 @@ import {
 } from "@specweave-studio/client-runtime/markdown-images";
 import { inlineCodeFilePathCandidate } from "@specweave-studio/client-runtime/markdown-links";
 import {
+  draftWorkspaceFileResource,
   isWorkspaceRelativeMediaSource,
   markdownImageResource,
+  parentDirectoryForAssetCwd,
 } from "@specweave-studio/client-runtime/media-source";
 import {
   mediaFileReference,
@@ -342,12 +344,14 @@ export function hasMarkdownFilePrimaryAction(input: {
   canOpenInBrowser: boolean;
   canOpenInPanel: boolean;
   canOpenMedia?: boolean;
+  canOpenDocument?: boolean;
 }): boolean {
   return (
     input.canOpenInEditor ||
     input.canOpenInBrowser ||
     input.canOpenInPanel ||
-    input.canOpenMedia === true
+    input.canOpenMedia === true ||
+    input.canOpenDocument === true
   );
 }
 
@@ -356,11 +360,12 @@ export function shouldUseMarkdownFileBrowserPrimaryAction(input: {
   canOpenInEditor: boolean;
   canOpenInBrowser: boolean;
   canOpenInPanel: boolean;
+  canOpenDocument?: boolean;
 }): boolean {
   return (
     input.canOpenInBrowser &&
     (shouldOpenMarkdownFileLinkInBrowserByDefault(input.iconPath) ||
-      (!input.canOpenInEditor && !input.canOpenInPanel))
+      (!input.canOpenInEditor && !input.canOpenInPanel && input.canOpenDocument !== true))
   );
 }
 
@@ -1866,6 +1871,7 @@ export const ChatMarkdownAssetImage = memo(function ChatMarkdownAssetImage(props
       readonly _tag:
         | "attachment"
         | "workspace-file"
+        | "draft-workspace-file"
         | "media-file"
         | "github-media"
         | "tool-output-image";
@@ -1903,9 +1909,13 @@ export const ChatMarkdownAssetImage = memo(function ChatMarkdownAssetImage(props
   const path =
     resource._tag === "media-file"
       ? resource.path
-      : resource._tag === "workspace-file" && props.workspaceRoot
-        ? `${props.workspaceRoot.replace(/[\\/]+$/, "")}/${resource.path}`
-        : undefined;
+      : resource._tag === "draft-workspace-file"
+        ? isAbsolutePath(resource.path)
+          ? resource.path
+          : `${resource.cwd.replace(/[\\/]+$/, "")}/${resource.path}`
+        : resource._tag === "workspace-file" && props.workspaceRoot
+          ? `${props.workspaceRoot.replace(/[\\/]+$/, "")}/${resource.path}`
+          : undefined;
   const reference = path
     ? mediaFileReference(path, props.workspaceRoot)
     : props.originalUrl
@@ -2559,17 +2569,20 @@ const MarkdownFileLink = memo(function MarkdownFileLink({
   const canOpenInEditor = onOpen !== undefined;
   const canOpenInBrowser = onOpenInBrowser !== undefined;
   const canOpenInPanel = canOpenFiles && Boolean(panelPath);
+  const canOpenDocument = onOpenDocument !== undefined;
   const hasPrimaryAction = hasMarkdownFilePrimaryAction({
     canOpenInEditor,
     canOpenInBrowser,
     canOpenInPanel,
     canOpenMedia: onOpenMedia !== undefined,
+    canOpenDocument,
   });
   const useBrowserPrimaryAction = shouldUseMarkdownFileBrowserPrimaryAction({
     iconPath,
     canOpenInEditor,
     canOpenInBrowser,
     canOpenInPanel,
+    canOpenDocument,
   });
 
   // A file on another machine says which, and whether that machine is reachable.
@@ -2762,19 +2775,21 @@ function useChatMarkdownState({
         resolvedFileRelative,
         cwd,
         threadRef,
+        environmentId,
         httpBaseUrl:
           preparedConnection._tag === "Some" ? preparedConnection.value.httpBaseUrl : undefined,
         createAssetUrl,
-        onOpenFile: threadRef
-          ? (path) =>
-              openFileInFront({
-                environmentId: threadRef.environmentId,
-                threadRef,
-                cwd: cwd ?? "",
-                path,
-                line: undefined,
-              })
-          : undefined,
+        onOpenFile:
+          threadRef || environmentId !== null
+            ? (path) =>
+                openFileInFront({
+                  environmentId: threadRef?.environmentId ?? environmentId!,
+                  threadRef: threadRef ?? null,
+                  cwd: cwd ?? "",
+                  path,
+                  line: undefined,
+                })
+            : undefined,
       }).then(
         (preview) => {
           if (preview && mediaRequestId.current === requestId) {
@@ -2801,7 +2816,7 @@ function useChatMarkdownState({
         },
       );
     },
-    [createAssetUrl, cwd, expandMedia, preparedConnection, threadRef],
+    [createAssetUrl, cwd, environmentId, expandMedia, preparedConnection, threadRef],
   );
   const serverConfig = useAtomValue(serverEnvironment.configValueAtom(environmentId));
   const projects = useProjects();
@@ -3089,16 +3104,16 @@ function useChatMarkdownState({
   // Inside the viewer overlay, files open in the overlay, in the viewer's
   // place, rather than in the side panel behind it or as another viewer.
   const inViewerOverlay = use(InViewerOverlay);
-  // Where a file link opens from: the thread, or, for a document no thread
-  // owns (a Library file), the overlay it is shown in, read by its server.
+  // Where a file link opens from: the thread, or the owning environment when
+  // rendered outside a thread (Library, coordinator messages, project plan/memory).
   const fileOpensFrom = useMemo(
     () =>
       threadRef
         ? { environmentId: threadRef.environmentId, threadRef }
-        : inViewerOverlay && environmentId !== null
+        : environmentId !== null
           ? { environmentId, threadRef: null }
           : null,
-    [environmentId, inViewerOverlay, threadRef],
+    [environmentId, threadRef],
   );
   // A bare filename resolves to the workspace root, which is rarely where the
   // file is, so ask the index before opening. Absolute host paths open as-is.
@@ -3110,7 +3125,7 @@ function useChatMarkdownState({
       const isLatestLookup = claimWorkspaceBasenameLookup();
       const openAt = (path: string) => {
         const hostPath = cwd && !isAbsolutePath(path) ? resolvePathLinkTarget(path, cwd) : path;
-        openFileInFront({
+        const opened = openFileInFront({
           ...fileOpensFrom,
           cwd: cwd ?? "",
           path,
@@ -3125,6 +3140,9 @@ function useChatMarkdownState({
               }
             : {}),
         });
+        if (!opened && canUseShellActions) {
+          void openInPreferredEditor(hostPath);
+        }
       };
       if (!cwd || !needsWorkspaceBasenameLookup(panelPath)) {
         openAt(panelPath);
@@ -3285,7 +3303,7 @@ function useChatMarkdownState({
                     : undefined
           }
           onOpenMedia={
-            threadRef && canPreviewMedia
+            environmentId !== null && canPreviewMedia
               ? () =>
                   openMarkdownMedia(
                     mediaPath,
@@ -3327,6 +3345,7 @@ function useChatMarkdownState({
       canOperatePreview,
       canOpenWithDefaultApp,
       cwd,
+      environmentId,
       fileLinkParentSuffixByPath,
       openFileWithDefaultApp,
       remoteFileMachine,
@@ -4102,11 +4121,15 @@ const CHAT_MARKDOWN_COMPONENTS = {
         />
       );
     }
-    if (imageSource._tag === "WorkspaceFile" && threadRef) {
+    if (imageSource._tag === "WorkspaceFile" && (threadRef || environmentId !== null)) {
       return (
         <ChatMarkdownAssetImage
-          environmentId={threadRef.environmentId}
-          resource={markdownImageResource(threadRef.threadId, imageSource)}
+          environmentId={threadRef?.environmentId ?? environmentId!}
+          resource={
+            threadRef
+              ? markdownImageResource(threadRef.threadId, imageSource)
+              : draftWorkspaceFileResource(imageSource.path, cwd)
+          }
           alt={altText}
           kind={kind}
           copyMarkdown={copyMarkdown}
@@ -4398,10 +4421,10 @@ function ChatMarkdown({
           />
         </Suspense>
       ) : null}
-      {documentTarget && props.threadRef && props.cwd ? (
+      {documentTarget && props.threadRef ? (
         <MarkdownDocumentReader
           environmentId={props.threadRef.environmentId}
-          cwd={props.cwd}
+          cwd={props.cwd || parentDirectoryForAssetCwd(documentTarget.path)}
           target={documentTarget}
           onClose={() => setDocumentTarget(null)}
           onOpenExternally={() => void openFolder(documentTarget.path)}

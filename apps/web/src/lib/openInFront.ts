@@ -133,8 +133,9 @@ export function useFileReaderPlacement(threadRef: ScopedThreadRef | null): FileR
 
 /**
  * The workspace file a link opened in the focused viewer, because beside the
- * conversation it would crowd one or the other (D-05). It keeps all the link
- * knew: Open in editor, Reveal, the places it was looked for.
+ * conversation it would crowd one or the other (D-05), or because it was opened
+ * from a threadless surface (coordinator card, project memory/plan, README). It
+ * keeps all the link knew: Open in editor, Reveal, the places it was looked for.
  */
 export const useFocusedFileStore = create<{
   readonly file: ViewerFileTarget | null;
@@ -287,30 +288,31 @@ function opensFocused(
 
 /**
  * Opens a file where the reader sees it: in the overlay when it is in front;
- * else in the focused viewer when the right panel would leave the
+ * else in the focused viewer when the file has no thread (coordinator message
+ * card, project memory/plan, README) or when the right panel would leave the
  * conversation under 560 px or the reader under 480 px (D-05); else in the
- * thread's side panel. A file no thread owns (a link in a Library document)
- * opens only in the overlay: the panel and the focused viewer belong to a
- * thread. `opener` is the link that asked, when the caller has it; without it
- * the link is read now. Whatever else opens a file in the panel (the Files
- * tree, search, a menu, reopening a closed tab) calls the panel store itself
- * and opens it there.
+ * thread's side panel. Returns true when a surface accepted the file.
  */
-export function openFileInFront(target: ViewerFileTarget, opener?: HTMLElement | null): void {
+export function openFileInFront(target: ViewerFileTarget, opener?: HTMLElement | null): boolean {
   const overlay = useViewerOverlayStore.getState();
   if (overlay.active !== null) {
     overlay.showLinked({ kind: "file", file: target });
-    return;
+    return true;
   }
   const { threadRef } = target;
-  if (threadRef === null) return;
   const from = opener === undefined ? openingElement() : opener;
+  if (threadRef === null) {
+    if (focusedFileHosts === 0 || target.path === ".") return false;
+    useFocusedFileStore.setState({ file: target, from });
+    return true;
+  }
   if (opensFocused(threadRef, target, from)) {
     // The panel stays as it was, and nothing counts as the reader's choice there.
     useFocusedFileStore.setState({ file: target, from });
-    return;
+    return true;
   }
   openInPanel(threadRef, target, from);
+  return true;
 }
 
 /**

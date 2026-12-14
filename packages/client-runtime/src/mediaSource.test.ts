@@ -3,8 +3,10 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { classifyMarkdownImageSource } from "./markdownImages.ts";
 import {
+  draftWorkspaceFileResource,
   isWorkspaceRelativeMediaSource,
   markdownImageResource,
+  parentDirectoryForAssetCwd,
   resolveMediaSource,
 } from "./mediaSource.ts";
 
@@ -169,6 +171,24 @@ describe("resolveMediaSource", () => {
 
     it.each(["notes.txt", "/repo/README"])("returns null for the non-media path %s", (href) => {
       expect(resolveMediaSource(href, { threadId, workspaceRoot: "/repo" })).toBeNull();
+    });
+
+    it("derives a non-empty parent directory for draft-workspace-file resources", () => {
+      expect(parentDirectoryForAssetCwd("/tmp/videos/clip.mp4")).toBe("/tmp/videos");
+      expect(parentDirectoryForAssetCwd("/clip.mp4")).toBe("/");
+      expect(parentDirectoryForAssetCwd("C:\\Users\\demo\\clip.mov")).toBe("C:\\Users\\demo");
+      expect(parentDirectoryForAssetCwd("C:\\clip.mov")).toBe("C:\\");
+      expect(parentDirectoryForAssetCwd("")).toBe("/");
+      expect(draftWorkspaceFileResource("/tmp/videos/clip.mp4")).toEqual({
+        _tag: "draft-workspace-file",
+        cwd: "/tmp/videos",
+        path: "/tmp/videos/clip.mp4",
+      });
+      expect(draftWorkspaceFileResource("/tmp/videos/clip.mp4", "/repo")).toEqual({
+        _tag: "draft-workspace-file",
+        cwd: "/repo",
+        path: "/tmp/videos/clip.mp4",
+      });
     });
   });
 });

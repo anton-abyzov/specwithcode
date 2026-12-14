@@ -9,6 +9,7 @@ import {
   XIcon,
 } from "lucide-react";
 import { scopeProjectRef } from "@specweave-studio/client-runtime/environment";
+import { parentDirectoryForAssetCwd } from "@specweave-studio/client-runtime/media-source";
 import {
   Fragment,
   lazy,
@@ -375,7 +376,11 @@ function closeFocusedFile() {
 function FocusedFileActions(props: { readonly file: ViewerFileTarget }) {
   const { file } = props;
   const beside = useFileReaderPlacement(file.threadRef) === "beside";
-  const read = useProjectFileQuery(file.environmentId, file.cwd, file.path);
+  const isAbsolute =
+    file.path.startsWith("/") || /^[A-Za-z]:[\\/]/.test(file.path) || file.path.startsWith("\\\\");
+  const readCwd =
+    file.cwd.trim() !== "" ? file.cwd : isAbsolute ? parentDirectoryForAssetCwd(file.path) : "";
+  const read = useProjectFileQuery(file.environmentId, readCwd, readCwd === "" ? null : file.path);
   if (read.error !== null && (read.data?.contents ?? null) === null && mayBeMissing(read.readError))
     return null;
   return (
@@ -393,16 +398,18 @@ function FocusedFileActions(props: { readonly file: ViewerFileTarget }) {
           {file.revealLabel ?? "Reveal"}
         </Button>
       ) : null}
-      <Button
-        type="button"
-        size="xs"
-        variant="ghost"
-        onClick={moveFocusedFileToPanel}
-        data-focused-file-move=""
-      >
-        <PanelRightOpenIcon aria-hidden />
-        {beside ? "Open beside" : "Open in panel"}
-      </Button>
+      {file.threadRef ? (
+        <Button
+          type="button"
+          size="xs"
+          variant="ghost"
+          onClick={moveFocusedFileToPanel}
+          data-focused-file-move=""
+        >
+          <PanelRightOpenIcon aria-hidden />
+          {beside ? "Open beside" : "Open in panel"}
+        </Button>
+      ) : null}
     </>
   );
 }
@@ -420,7 +427,7 @@ export function FocusedFileViewer(): ReactNode {
   // Everything the link knew, with the thread's folder for a link that had none.
   const target = useMemo<Extract<ViewerLinkTarget, { kind: "file" }> | null>(
     () =>
-      focused !== null && threadRef !== null
+      focused !== null
         ? { kind: "file", file: { ...focused, threadRef, cwd: focused.cwd || cwd || "" } }
         : null,
     [cwd, focused, threadRef],

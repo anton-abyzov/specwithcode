@@ -17,6 +17,7 @@ import {
   type ViewerPullRequestTarget,
   viewerExtensionBadge,
 } from "~/viewerOverlayStore";
+import { parentDirectoryForAssetCwd } from "@specweave-studio/client-runtime/media-source";
 import { filePreviewDelimiter } from "@specweave-studio/shared/delimitedPreview";
 import { filePreviewKind } from "@specweave-studio/shared/filePreview";
 
@@ -36,6 +37,10 @@ import { mayBeMissing, MissingFileNotice } from "./MissingFileNotice";
 
 function fileName(target: ViewerFileTarget): string {
   return target.path.split(/[\\/]/).filter(Boolean).at(-1) ?? target.path;
+}
+
+function isAbsoluteHostPath(path: string): boolean {
+  return path.startsWith("/") || /^[A-Za-z]:[\\/]/.test(path) || path.startsWith("\\\\");
 }
 
 /** What the overlay header says about a link target: where you are now. */
@@ -116,17 +121,24 @@ function LinkedFile(props: {
     target.tried !== undefined &&
     target.tried.length > 0 &&
     !(target.tried.length === 1 && target.tried[0]!.startsWith("/"));
+  const absolutePath =
+    isAbsoluteHostPath(target.path) || target.cwd === ""
+      ? target.path
+      : `${target.cwd.replace(/\/+$/, "")}/${target.path}`;
+  // ProjectReadFileInput requires a non-empty cwd even when reading an absolute host path.
+  const readCwd =
+    target.cwd.trim() !== ""
+      ? target.cwd
+      : isAbsoluteHostPath(absolutePath)
+        ? parentDirectoryForAssetCwd(absolutePath)
+        : "";
   const file = useProjectFileQuery(
     target.environmentId,
-    target.cwd,
-    unresolved ? null : target.path,
+    readCwd,
+    unresolved || readCwd === "" ? null : target.path,
   );
   const name = fileName(target);
   const contents = file.data?.contents ?? null;
-  const absolutePath =
-    target.path.startsWith("/") || target.cwd === ""
-      ? target.path
-      : `${target.cwd.replace(/\/+$/, "")}/${target.path}`;
   const baseDir = target.path.startsWith("/")
     ? target.path.slice(0, target.path.lastIndexOf("/"))
     : undefined;
@@ -181,7 +193,7 @@ function LinkedFile(props: {
   const headerActions =
     unresolved || missing ? null : (
       <>
-        <HtmlSourceSwitch path={target.path} enabled={threadRef !== null} />
+        <HtmlSourceSwitch path={target.path} />
         {actions("ghost")}
         {threadRef ? (
           <Button

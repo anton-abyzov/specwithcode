@@ -116,7 +116,12 @@ it("keeps a file opened from another machine off the thread's panel and links", 
   const office = "office-host" as EnvironmentId;
   const fromOffice = { ...libraryFile, environmentId: office, threadRef, cwd: "" };
   await render({ ...fromOffice, path: "/Users/me/reports/notes.md" });
-  expect(state.read).toHaveBeenCalledWith(office, "", "/Users/me/reports/notes.md");
+  // ProjectReadFileInput.cwd requires a non-empty string even for absolute host paths.
+  expect(state.read).toHaveBeenCalledWith(
+    office,
+    "/Users/me/reports",
+    "/Users/me/reports/notes.md",
+  );
   expect(buttons()).not.toContain("Open in panel");
   // Its own links read the office machine, not the thread's.
   expect(state.markdown).toHaveBeenCalledWith(
@@ -126,4 +131,21 @@ it("keeps a file opened from another machine off the thread's panel and links", 
   expect(state.body).toHaveBeenCalledWith(
     expect.objectContaining({ environmentId: office, threadRef }),
   );
+});
+
+it("shows View source and derives a non-empty read cwd for a threadless local HTML file", async () => {
+  await render({
+    environmentId,
+    threadRef: null,
+    cwd: "",
+    path: "/tmp/gallery/gallery.html",
+    line: undefined,
+  });
+  expect(state.read).toHaveBeenCalledWith(
+    environmentId,
+    "/tmp/gallery",
+    "/tmp/gallery/gallery.html",
+  );
+  expect(buttons()).toContain("View source");
+  expect(buttons()).not.toContain("Open in panel");
 });
