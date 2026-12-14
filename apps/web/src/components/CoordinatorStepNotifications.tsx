@@ -78,8 +78,10 @@ export function CoordinatorStepNotifications({
     }
     return groups;
   }, [environmentId, projects]);
-  return batches.map((batch) => (
-    <StepBatch key={batch[0]!.id} projects={batch} connected={connected} />
+  // A batch is a fixed polling slot. Changing its first member must not
+  // remount the other project notifiers while delivery is in flight.
+  return batches.map((batch, slot) => (
+    <StepBatch key={`${environmentId}:${slot}`} projects={batch} connected={connected} />
   ));
 }
 
@@ -98,7 +100,9 @@ function StepBatch({
     projectId: first.id,
     enabled: connected,
     background: true,
-    otherStepProjectIds: projects.slice(1).map((project) => project.id),
+    ...(projects.length > 1
+      ? { otherStepProjectIds: projects.slice(1).map((project) => project.id) }
+      : {}),
   });
   return projects.map((project) => (
     <ProjectStepNotifications
