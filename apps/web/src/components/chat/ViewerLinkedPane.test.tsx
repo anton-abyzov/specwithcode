@@ -74,6 +74,7 @@ beforeEach(() => {
   state.read.mockClear();
   state.openFile.mockClear();
   state.markdown.mockClear();
+  state.body.mockClear();
   state.isNotFile = false;
   actions = document.createElement("div");
   document.body.append(actions);
@@ -116,7 +117,12 @@ it("keeps a file opened from another machine off the thread's panel and links", 
   const office = "office-host" as EnvironmentId;
   const fromOffice = { ...libraryFile, environmentId: office, threadRef, cwd: "" };
   await render({ ...fromOffice, path: "/Users/me/reports/notes.md" });
-  expect(state.read).toHaveBeenCalledWith(office, "", "/Users/me/reports/notes.md");
+  // ProjectReadFileInput.cwd requires a non-empty string even for absolute host paths.
+  expect(state.read).toHaveBeenCalledWith(
+    office,
+    "/Users/me/reports",
+    "/Users/me/reports/notes.md",
+  );
   expect(buttons()).not.toContain("Open in panel");
   // Its own links read the office machine, not the thread's.
   expect(state.markdown).toHaveBeenCalledWith(
@@ -125,5 +131,53 @@ it("keeps a file opened from another machine off the thread's panel and links", 
   // Previews keep the thread: an absolute path is signed by the office machine for it.
   expect(state.body).toHaveBeenCalledWith(
     expect.objectContaining({ environmentId: office, threadRef }),
+  );
+});
+
+it("shows View source and derives a non-empty read cwd for a threadless local HTML file", async () => {
+  await render({
+    environmentId,
+    threadRef: null,
+    cwd: "",
+    path: "/tmp/gallery/gallery.html",
+    line: undefined,
+  });
+  expect(state.read).toHaveBeenCalledWith(
+    environmentId,
+    "/tmp/gallery",
+    "/tmp/gallery/gallery.html",
+  );
+  expect(buttons()).toContain("View source");
+  expect(buttons()).not.toContain("Open in panel");
+});
+
+it("treats a relative file with no folder as unresolved instead of spinning forever", async () => {
+  await render({
+    environmentId,
+    threadRef: null,
+    cwd: "",
+    path: "docs/notes.md",
+    line: undefined,
+  });
+  expect(state.read).toHaveBeenCalledWith(environmentId, "", null);
+  expect(state.body).not.toHaveBeenCalled();
+  expect(content.textContent).toContain("docs/notes.md");
+});
+
+it("passes imageBaseDir for Windows-host absolute markdown files opened without a thread", async () => {
+  await render({
+    environmentId,
+    threadRef: null,
+    cwd: "",
+    path: "C:\\Users\\demo\\notes.md",
+    line: undefined,
+  });
+  expect(state.read).toHaveBeenCalledWith(
+    environmentId,
+    "C:\\Users\\demo",
+    "C:\\Users\\demo\\notes.md",
+  );
+  expect(state.markdown).toHaveBeenCalledWith(
+    expect.objectContaining({ imageBaseDir: "C:\\Users\\demo" }),
   );
 });

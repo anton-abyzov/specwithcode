@@ -1,5 +1,6 @@
-import type { EnvironmentId, ScopedThreadRef } from "@specweave-studio/contracts";
+import type { AssetResource, EnvironmentId, ScopedThreadRef } from "@specweave-studio/contracts";
 import { mediaFileReference } from "@specweave-studio/client-runtime/media-reference";
+import { draftWorkspaceFileResource } from "@specweave-studio/client-runtime/media-source";
 import { filePreviewDelimiter } from "@specweave-studio/shared/delimitedPreview";
 import { filePreviewKind, type FilePreviewKind } from "@specweave-studio/shared/filePreview";
 import { createContext, type ReactNode, useContext, useMemo, useState } from "react";
@@ -96,13 +97,30 @@ export function HtmlSourceSwitch(props: { readonly path: string; readonly enable
   );
 }
 
-function previewResource(threadId: ScopedThreadRef["threadId"], absolutePath: string, cwd: string) {
-  const inside = mediaFileReference(absolutePath, cwd).relativePath !== undefined;
-  return {
-    _tag: inside ? ("workspace-file" as const) : ("media-file" as const),
-    threadId,
-    path: absolutePath,
-  };
+function previewResource(
+  threadId: ScopedThreadRef["threadId"] | null,
+  absolutePath: string,
+  cwd: string,
+  kind: FilePreviewKind,
+): AssetResource | null {
+  const relativePath = cwd ? mediaFileReference(absolutePath, cwd).relativePath : undefined;
+  if (threadId !== null) {
+    return {
+      _tag: relativePath !== undefined ? ("workspace-file" as const) : ("media-file" as const),
+      threadId,
+      path: absolutePath,
+    };
+  }
+  // HTML inside the workspace uses its workspace-relative path so its own
+  // stylesheets and images resolve; all other files sign directly by host path.
+  if (kind === "html" && relativePath !== undefined) {
+    return {
+      _tag: "draft-workspace-file",
+      cwd,
+      path: relativePath,
+    };
+  }
+  return draftWorkspaceFileResource(absolutePath, cwd);
 }
 
 function LinkedAssetPreview(props: {
@@ -110,16 +128,17 @@ function LinkedAssetPreview(props: {
   readonly name: string;
   readonly absolutePath: string;
   readonly environmentId: EnvironmentId;
-  readonly threadRef: ScopedThreadRef;
+  readonly threadRef: ScopedThreadRef | null;
   readonly cwd: string;
 }) {
   const tx = useTx();
+  const threadId = props.threadRef?.threadId ?? null;
   const resource = useMemo(
-    () => previewResource(props.threadRef.threadId, props.absolutePath, props.cwd),
-    [props.absolutePath, props.cwd, props.threadRef.threadId],
+    () => previewResource(threadId, props.absolutePath, props.cwd, props.kind),
+    [props.absolutePath, props.cwd, props.kind, threadId],
   );
   const asset = useAssetUrlState(props.environmentId, resource);
-  if (asset._tag === "Failure") {
+  if (resource === null || asset._tag === "Failure") {
     return (
       <p className="p-4 text-destructive-foreground text-sm" role="alert">
         Unable to load file preview.
@@ -168,9 +187,9 @@ function LinkedAssetPreview(props: {
 }
 
 /**
- * One body for a linked file. Media and documents load through a signed URL.
- * Text kinds use the file's text. A file no thread owns keeps the text view;
- * media and HTML say to open them from a thread.
+ * One body for a linked file. Media and documents load through a signed URL
+ * (from the thread when owned by one, or directly from the host environment
+ * when opened from a Library document, coordinator card, or plan).
  */
 export function LinkedFileBody(props: {
   readonly name: string;
@@ -197,17 +216,7 @@ export function LinkedFileBody(props: {
       <ReadOnlySourcePreview name={props.name} text={props.text} revealLine={props.revealLine} />
     );
   }
-  if (NATIVE_KINDS.has(kind) && props.threadRef === null) {
-    return (
-      <FilePreviewCard
-        environmentId={props.environmentId}
-        path={props.absolutePath}
-        name={props.name}
-        reason={tx("Open this file from a thread to preview it.")}
-      />
-    );
-  }
-  if (NATIVE_KINDS.has(kind) && props.threadRef !== null) {
+  if (NATIVE_KINDS.has(kind)) {
     return (
       <LinkedAssetPreview
         kind={kind}

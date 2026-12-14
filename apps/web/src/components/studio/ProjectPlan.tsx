@@ -470,6 +470,7 @@ export function ProjectPlan({
                         <ChatMarkdown
                           text={snapshot.native.spec}
                           cwd={project.workspaceRoot ?? undefined}
+                          environmentId={project.environmentId}
                         />
                       </section>
                     ) : (
@@ -723,6 +724,7 @@ export function ProjectPlan({
                         <ChatMarkdown
                           text={snapshot.external.spec}
                           cwd={project.workspaceRoot ?? undefined}
+                          environmentId={project.environmentId}
                         />
                       </section>
                       <p className="project-notice">
