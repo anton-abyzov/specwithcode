@@ -362,19 +362,11 @@ const isProviderUploadFeedbackError = Schema.is(ProviderUploadFeedbackError);
 const resolveDiscoveryForConfig = <A, E, R>(
   discovery: Effect.Effect<A, E, R>,
   onTimeout: () => A,
-) =>
-  discovery.pipe(
-    Effect.timeoutOption(CONFIG_DISCOVERY_TIMEOUT),
-    Effect.map(Option.getOrElse(onTimeout)),
-  );
+  timeout = CONFIG_DISCOVERY_TIMEOUT,
+) => discovery.pipe(Effect.timeoutOption(timeout), Effect.map(Option.getOrElse(onTimeout)));
 
-export const resolveAvailableEditorsForConfig = <A, E, R>(
-  discovery: Effect.Effect<ReadonlyArray<A>, E, R>,
-) => resolveDiscoveryForConfig(discovery, () => []);
-
-const resolveFileManagerRevealKindForConfig = <E, R>(
-  discovery: Effect.Effect<FileManagerRevealKind | undefined, E, R>,
-) => resolveDiscoveryForConfig(discovery, () => undefined);
+export const resolveConfigTargets = <A, E, R>(discovery: Effect.Effect<ReadonlyArray<A>, E, R>) =>
+  resolveDiscoveryForConfig(discovery, () => []);
 
 type EditorDiscovery = Pick<
   ExternalLauncher.ExternalLauncher["Service"],
@@ -401,6 +393,61 @@ const resolveEditorConfig = <E, R>(
     };
   });
 
+// Session readiness waits for the first snapshot. A subscription can pick
+// up slow probes through withLateEditorConfig. A one-shot request cannot.
+const STREAM_EDITOR_PROBE_TIMEOUT = Duration.millis(40);
+
+export const resolveInitialEditorConfig = (
+  launcher: EditorDiscovery,
+  source: "subscription" | "request",
+) => {
+  const timeout =
+    source === "subscription" ? STREAM_EDITOR_PROBE_TIMEOUT : CONFIG_DISCOVERY_TIMEOUT;
+  return resolveDiscoveryForConfig(launcher.resolveAvailableEditors(), () => [], timeout).pipe(
+    Effect.flatMap((editors) =>
+      resolveEditorConfig(
+        editors,
+        resolveDiscoveryForConfig(
+          launcher.resolveFileManagerRevealKind(),
+          () => undefined,
+          timeout,
+        ),
+      ),
+    ),
+  );
+};
+
+// Let a live connection use the time spent loading required fields for
+// discovery. Read the result at the last moment before sending the snapshot.
+// The two waiters belong to this request. Only the shared OS probes outlive it.
+export const withInitialEditorConfig = <A, E, R>(
+  launcher: EditorDiscovery,
+  source: "subscription" | "request",
+  fields: Effect.Effect<A, E, R>,
+) =>
+  Effect.gen(function* () {
+    let probes = launcher;
+    if (source === "subscription") {
+      const list = yield* Effect.forkScoped(launcher.resolveAvailableEditors());
+      const reveal = yield* Effect.forkScoped(
+        Fiber.join(list).pipe(
+          Effect.flatMap((editors) =>
+            editors.includes("file-manager")
+              ? launcher.resolveFileManagerRevealKind()
+              : Effect.succeed(undefined),
+          ),
+        ),
+      );
+      probes = {
+        resolveAvailableEditors: () => Fiber.join(list),
+        resolveFileManagerRevealKind: () => Fiber.join(reveal),
+      };
+    }
+    const config = yield* fields;
+    const editorConfig = yield* resolveInitialEditorConfig(probes, source);
+    return { ...config, ...editorConfig };
+  }).pipe(Effect.scoped);
+
 /**
  * Live config updates that follow a snapshot of `config`. A busy host can
  * outlast the snapshot's discovery timeouts, which send no editors, or no
@@ -426,8 +473,7 @@ export const withLateEditorConfig = <E, R>(
         editors.join() !== config.availableEditors.join() ||
         (editors.includes("file-manager") && config.shellRevealInFileManagerKind === undefined),
     ),
-    // Unbounded, unlike the snapshot: the reveal-kind probe is not shared, so
-    // a timeout here would cancel a probe that outlasts it every time.
+    // Join the same service-scoped probe even if the first snapshot timed out.
     Stream.mapEffect((editors) =>
       resolveEditorConfig(editors, launcher.resolveFileManagerRevealKind()),
     ),
@@ -470,8 +516,12 @@ export const withLateEditorConfig = <E, R>(
           }
           case "keybindingsUpdated":
             return [{ ...current, ...event.payload }, [event]];
-          case "providerStatuses":
-            return [{ ...current, providers: event.payload.providers }, [event]];
+          case "providerStatuses": {
+            // The absence of teamRules clears a previous hold. A later
+            // editor or storage snapshot must keep that change.
+            const { teamRules: _previous, ...config } = current;
+            return [{ ...config, ...event.payload }, [event]];
+          }
           case "settingsUpdated":
             return [{ ...current, settings: event.payload.settings }, [event]];
           // Themes and usage-limit sources never ride in a snapshot; clients
@@ -2047,7 +2097,7 @@ const layerWsRpc = (
           ),
         );
 
-      const loadServerConfig = (options: { readonly usageLimitsCommand: boolean }) =>
+      const loadConfigFields = (options: { readonly usageLimitsCommand: boolean }) =>
         Effect.gen(function* () {
           const storage = yield* diskSpace.current;
           const keybindingsConfig = yield* keybindings.loadConfigState;
@@ -2072,10 +2122,6 @@ const layerWsRpc = (
               }).pipe(Effect.as(false)),
             ),
           );
-          const editorConfig = yield* resolveEditorConfig(
-            yield* resolveAvailableEditorsForConfig(externalLauncher.resolveAvailableEditors()),
-            resolveFileManagerRevealKindForConfig(externalLauncher.resolveFileManagerRevealKind()),
-          );
 
           return {
             ...(teamRules === undefined ? {} : { teamRules }),
@@ -2086,13 +2132,10 @@ const layerWsRpc = (
             keybindings: keybindingsConfig.keybindings,
             issues: keybindingsConfig.issues,
             providers,
-            ...editorConfig,
             // Same discovery-with-timeout treatment as editors: a slow probe
             // must not stall server.getConfig, so it degrades to no targets.
-            remoteOpenTargets: yield* resolveAvailableEditorsForConfig(
-              remoteOpenTargets.resolveTargets(),
-            ),
-            directEndpoints: yield* resolveAvailableEditorsForConfig(directEndpoints.resolve()),
+            remoteOpenTargets: yield* resolveConfigTargets(remoteOpenTargets.resolveTargets()),
+            directEndpoints: yield* resolveConfigTargets(directEndpoints.resolve()),
             observability: {
               ...analytics.configuration,
               ...(yield* crashReportObservability),
@@ -2131,6 +2174,11 @@ const layerWsRpc = (
             }),
           };
         });
+
+      const loadServerConfig = (options: {
+        readonly usageLimitsCommand: boolean;
+        readonly source: "subscription" | "request";
+      }) => withInitialEditorConfig(externalLauncher, options.source, loadConfigFields(options));
 
       const refreshGitStatus = (cwd: string) =>
         vcsStatusBroadcaster
@@ -2592,7 +2640,8 @@ const layerWsRpc = (
         [WS_METHODS.accessListGrants]: (_input) => accessRequests.listMachineGrants,
         [WS_METHODS.accessRevokeGrant]: (input) => accessRequests.revokeMachineGrant(input.key),
         [WS_METHODS.serverProbe]: (_input) => Effect.succeed({}),
-        [WS_METHODS.serverGetConfig]: (_input) => loadServerConfig({ usageLimitsCommand: false }),
+        [WS_METHODS.serverGetConfig]: (_input) =>
+          loadServerConfig({ usageLimitsCommand: false, source: "request" }),
         [WS_METHODS.serverSearchAcpRegistry]: (input) =>
           acpRegistryCatalog
             .search(input)
@@ -3614,7 +3663,10 @@ const layerWsRpc = (
           Stream.unwrap(
             Effect.gen(function* () {
               const usageLimitsCommand = input.usageLimitsCommand === true;
-              const config = yield* loadServerConfig({ usageLimitsCommand });
+              const config = yield* loadServerConfig({
+                usageLimitsCommand,
+                source: "subscription",
+              });
               const keybindingsUpdates = keybindings.streamChanges.pipe(
                 Stream.map((event) => ({
                   version: 1 as const,
@@ -3643,18 +3695,24 @@ const layerWsRpc = (
                 (providers, sources) =>
                   usageLimitsCommand ? withUsageLimitsCommands(providers, sources) : providers,
               ).pipe(
-                // Both sides replay their current value, so the first pairing normally
-                // repeats the snapshot the client already holds. Compare against that
-                // snapshot rather than dropping blindly: a refresh that landed between
-                // the snapshot and the subscription still goes out.
-                (updates) => Stream.concat(rpcInitialItems([config.providers]), updates),
-                // Rules can change with the provider list unchanged, so they count here.
+                // Compare the replay with the exact providers and rules already sent.
+                // Re-reading rules for the seed would hide changes during discovery.
                 Stream.mapEffect((providers) =>
                   Effect.map(ServerSettings.currentTeamRulesSummary, (teamRules) => ({
                     providers,
                     ...(teamRules === undefined ? {} : { teamRules }),
                   })),
                 ),
+                (updates) =>
+                  Stream.concat(
+                    rpcInitialItems([
+                      {
+                        providers: config.providers,
+                        ...(config.teamRules === undefined ? {} : { teamRules: config.teamRules }),
+                      },
+                    ]),
+                    updates,
+                  ),
                 Stream.changesWith(
                   (previous, next) => JSON.stringify(previous) === JSON.stringify(next),
                 ),
