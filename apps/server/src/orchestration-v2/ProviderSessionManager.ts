@@ -251,7 +251,10 @@ export interface ProviderSessionManagerV2Shape {
    * (`replaceWhenIdle`) but cannot be yet, because a turn or background work
    * still runs on it. A new turn opened now would still run on it.
    */
-  readonly replacementPending?: (instanceId: ProviderInstanceId) => Effect.Effect<boolean>;
+  readonly replacementPending?: (
+    instanceId: ProviderInstanceId,
+    threadId?: ThreadId,
+  ) => Effect.Effect<boolean>;
   readonly releaseIdle: (input: {
     readonly detail: string;
     readonly includeBusy?: boolean;
@@ -2352,10 +2355,16 @@ export const layerWithOptions = (
               Effect.catchCause(() => Effect.void),
               Effect.andThen(entry.runtime.hasPendingBackgroundWork ?? Effect.succeed(false)),
             );
-      const replacementPending = (instanceId: ProviderInstanceId) =>
+      const replacementPending = (instanceId: ProviderInstanceId, threadId?: ThreadId) =>
         Effect.gen(function* () {
           for (const entry of (yield* Ref.get(sessions)).values()) {
             if (entry.runtime.instanceId !== instanceId) continue;
+            if (
+              threadId !== undefined &&
+              !entry.supportsMultipleProviderThreads &&
+              !entry.attachedThreadIds.has(threadId)
+            )
+              continue;
             const needsRestart =
               entry.runtime.restartRequired !== undefined &&
               (yield* entry.runtime.restartRequired) !== null;

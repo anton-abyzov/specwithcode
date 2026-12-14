@@ -293,6 +293,7 @@ describe("usage-limit recovery after a same-CLI subscription change", () => {
             armedAffinity: affinity,
             availability: {
               checkedAt: iso(RESET + 60_000),
+              retryAt: iso(RESET + 60_000),
               status: "allowed",
               affinity,
               threadUpdatedAt: DateTime.formatIso(baseThread.updatedAt),

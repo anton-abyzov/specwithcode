@@ -6460,7 +6460,6 @@ it.effect(
               capabilities: CodexProviderCapabilitiesV2,
               createdAt: DateTime.makeUnsafe(nowIso),
               updatedAt: DateTime.makeUnsafe(nowIso),
-              closedAt: null,
               lastError: null,
             },
             events: Stream.never,
@@ -6518,8 +6517,8 @@ it.effect(
               Effect.context().pipe(
                 Effect.map((context) => {
                   registeredSweep = runDueWork.pipe(
-                    Effect.provide(context),
-                    Effect.catchCause(() => Effect.void),
+                    Effect.provide(context as never),
+                    Effect.ignoreCause,
                   );
                 }),
               ),

@@ -6208,9 +6208,18 @@ it.effect(
         yield* open;
         assert.equal((yield* Ref.get(state)).openCount, 1);
 
-        // Even without replaceWhenIdle, restartRequired + live background work sets replacementPending.
+        // Even without replaceWhenIdle, restartRequired + live background work sets replacementPending
+        // for this thread (and instance-wide when no threadId is passed), without blocking unrelated
+        // threads on a per-thread session provider.
         yield* Ref.set(restartReason, SIGN_IN_CHANGED);
         assert.isTrue(yield* manager.replacementPending!(modelSelection.instanceId));
+        assert.isTrue(yield* manager.replacementPending!(modelSelection.instanceId, threadId));
+        assert.isFalse(
+          yield* manager.replacementPending!(
+            modelSelection.instanceId,
+            ThreadId.make("unrelated-per-thread-session"),
+          ),
+        );
         assert.isAtLeast(reconciles, 1);
 
         // Once reconciliation confirms the background command is dead, replacementPending clears

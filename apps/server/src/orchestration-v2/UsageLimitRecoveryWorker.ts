@@ -1198,7 +1198,7 @@ export const makeSweep = Effect.gen(function* () {
               const pending = Option.isSome(sessionManager)
                 ? sessionManager.value.replacementPending
                 : undefined;
-              if (pending && (yield* pending(thread.providerInstanceId))) return;
+              if (pending && (yield* pending(thread.providerInstanceId, thread.id))) return;
             }
             // Persisted recovery remains authoritative; never hold the settings
             // lock across continuation admission or provider work.
