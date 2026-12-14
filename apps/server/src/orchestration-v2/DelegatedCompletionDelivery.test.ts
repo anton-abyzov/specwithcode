@@ -22,6 +22,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
+import * as Tracer from "effect/Tracer";
 
 import * as CheckpointStore from "../checkpointing/CheckpointStore.ts";
 import * as ServerConfig from "../config.ts";
@@ -1601,19 +1602,18 @@ it.layer(layerTest)("delegated tasks across a server restart", (it) => {
             deliveryTaskIds: [taskId],
             now,
           });
-          yield* eventSink.writeWithEffects({
-            commandId: reconcileCommandId(name),
-            events: [
+          const attempt = (id: MessageId, attemptId: RunId, ordinal: number) =>
+            [
               {
-                id: EventId.make(`event:${name}:delivery-message`),
+                id: EventId.make(`event:${attemptId}:delivery-message`),
                 type: "message.updated",
                 threadId,
-                runId: deliveryRunId,
+                runId: attemptId,
                 occurredAt: now,
                 payload: {
-                  id: messageId,
+                  id,
                   threadId,
-                  runId: deliveryRunId,
+                  runId: attemptId,
                   nodeId: null,
                   role: "user",
                   text: `Delegated task ${taskId} reached a terminal state.`,
@@ -1628,13 +1628,19 @@ it.layer(layerTest)("delegated tasks across a server restart", (it) => {
               },
               runEvent({
                 threadId,
-                runId: deliveryRunId,
-                ordinal: 2,
+                runId: attemptId,
+                ordinal,
                 status: "cancelled",
                 now,
                 providerThreadId: parentProviderThreadId(threadId),
-                userMessageId: messageId,
+                userMessageId: id,
               }),
+            ] as const;
+          yield* eventSink.writeWithEffects({
+            commandId: reconcileCommandId(name),
+            events: [
+              ...attempt(MessageId.make(`message:${name}:old`), RunId.make(`run:${name}:old`), 2),
+              ...attempt(messageId, deliveryRunId, 3),
             ],
             effects: continuationPending
               ? [
@@ -1652,7 +1658,29 @@ it.layer(layerTest)("delegated tasks across a server restart", (it) => {
       const cut = yield* seed("delivery-cut", false);
       const resumed = yield* seed("delivery-resumed", true);
 
-      yield* orchestrator.recoverDelegatedTasks;
+      // Historical attempts must not re-read the whole cohort on every restart.
+      let deliveryReads = 0;
+      const tracer = Tracer.make({
+        span(options) {
+          const span = new Tracer.NativeSpan(options);
+          const end = span.end.bind(span);
+          span.end = (endTime, exit) => {
+            end(endTime, exit);
+            const query = span.attributes.get("db.query.text");
+            if (
+              typeof query === "string" &&
+              query.includes(
+                "SELECT message.payload_json FROM orchestration_v2_projection_messages AS message",
+              )
+            ) {
+              deliveryReads++;
+            }
+          };
+          return span;
+        },
+      });
+      yield* orchestrator.recoverDelegatedTasks.pipe(Effect.withTracer(tracer));
+      assert.equal(deliveryReads, 2);
 
       for (const seeded of [cut, resumed]) {
         const projection = yield* orchestrator.getThreadProjection(seeded.threadId);

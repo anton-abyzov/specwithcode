@@ -539,6 +539,20 @@ describe("LeakedNodeSettlement", () => {
           LeakedNodeSettlement.LEAKED_NODE_MIN_AGE,
         ),
       );
+      const [statement, params] = LeakedNodeSettlement.selectLeakedOpenItems(sql, {
+        olderThan,
+        limit: 50,
+        environmentId: LOCAL,
+      }).compile();
+      const plan = yield* sql.unsafe<{ readonly detail: string }>(
+        `EXPLAIN QUERY PLAN ${statement}`,
+        params,
+      );
+      assert.isTrue(
+        plan.some((row) =>
+          row.detail.includes("orchestration_v2_projection_turn_items_active_ordinal_idx"),
+        ),
+      );
       const selectedThreads = (environmentId: EnvironmentId) =>
         Effect.all([
           LeakedNodeSettlement.selectLeakedOpenNodes(sql, { olderThan, limit: 50, environmentId }),
