@@ -5,6 +5,7 @@ import {
   type ModelSelection,
   ProjectId,
   ProviderInstanceId,
+  ProviderThreadId,
   RunId,
   ThreadId,
 } from "@specweave-studio/contracts";
@@ -677,9 +678,42 @@ it.effect(
         [],
       );
 
+      // A provider conversation can belong directly to one thread, to a node
+      // in a second and to a subagent of a third. A miss must not walk history.
+      const providerId = ProviderThreadId.make("provider-thread:thread:slow:00006");
+      const providerRead = (yield* capture(
+        store.getThreadRecords(templateId, ["providerThreads"], { providerThreadId: providerId }),
+      )).find((query) =>
+        squash(query).startsWith(
+          "SELECT payload_json FROM orchestration_v2_projection_provider_threads ",
+        ),
+      );
+      assert.isDefined(providerRead);
+      yield* sql`
+        UPDATE orchestration_v2_projection_provider_threads
+        SET owner_node_id = 'node:run:slow:00002:001'
+        WHERE provider_thread_id = ${providerId}
+      `;
+      yield* sql`
+        UPDATE orchestration_v2_projection_subagents SET provider_thread_id = ${providerId}
+        WHERE subagent_id = 'subagent:thread:slow:00006'
+      `;
+      const providerArgs = (id: string) => [id, id, id, providerId];
+      for (const id of ["thread:slow:00006", "thread:slow:00002", "thread:slow:00005"]) {
+        const rows = yield* rowsOf(providerRead!, providerArgs(id));
+        assert.lengthOf(rows, 1);
+        assert.equal(JSON.parse(String(rows[0]?.payload_json)).id, providerId);
+      }
+      assert.isEmpty(yield* rowsOf(providerRead!, providerArgs(templateId)));
+
       // With real table statistics a load probe must still start from candidates.
       const beforeAnalysis = yield* store.countActiveOrRunnableThreads();
       yield* sql`ANALYZE`;
+      const providerPlan = yield* plan(providerRead!, providerArgs(templateId));
+      assert.include(providerPlan, "(node_id=?)");
+      assert.include(providerPlan, "orchestration_v2_projection_subagents_provider_thread_idx");
+      assert.notMatch(providerPlan, /LIST SUBQUERY|^SCAN /m);
+
       const loadQueries = yield* capture(store.countActiveOrRunnableThreads());
       const loadSql = loadQueries.find((query) => query.includes("COUNT(*) AS count"));
       assert.isDefined(loadSql);

@@ -3806,14 +3806,32 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
                 OR threads.provider_thread_id IN (SELECT value FROM json_each(${cohortProviderThreadIds})))
             ORDER BY sessions.updated_at ASC, sessions.provider_session_id ASC
           `,
+          // For one provider ID, probe its owner node and subagent by key.
+          // The list query below would build both sets for the whole parent.
           fields !== undefined && !fields.includes("providerThreads")
             ? Effect.succeed([])
-            : window === undefined
+            : window === undefined && filter?.providerThreadId !== undefined
               ? sql<PayloadRow>`
             SELECT payload_json
-            FROM orchestration_v2_projection_provider_threads
+            FROM orchestration_v2_projection_provider_threads AS pt
             WHERE (
-              thread_id = ${threadId}
+              pt.thread_id = ${threadId}
+              OR EXISTS (
+                SELECT 1 FROM orchestration_v2_projection_nodes AS n
+                WHERE n.node_id = pt.owner_node_id AND n.thread_id = ${threadId}
+              )
+              OR EXISTS (
+                SELECT 1 FROM orchestration_v2_projection_subagents AS s
+                  INDEXED BY orchestration_v2_projection_subagents_provider_thread_idx
+                WHERE s.provider_thread_id = pt.provider_thread_id AND s.thread_id = ${threadId}
+              )
+            ) AND pt.provider_thread_id = ${filter.providerThreadId}
+          `
+              : window === undefined
+                ? sql<PayloadRow>`
+            SELECT payload_json
+            FROM orchestration_v2_projection_provider_threads
+            WHERE thread_id = ${threadId}
               OR owner_node_id IN (
                 SELECT node_id
                 FROM orchestration_v2_projection_nodes
@@ -3825,11 +3843,9 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
                 WHERE thread_id = ${threadId}
                   AND provider_thread_id IS NOT NULL
               )
-            )
-              ${filter?.providerThreadId === undefined ? sql`` : sql`AND provider_thread_id = ${filter.providerThreadId}`}
             ORDER BY COALESCE(first_run_ordinal, 0), provider_thread_id ASC
           `
-              : sql<PayloadRow>`
+                : sql<PayloadRow>`
             SELECT payload_json FROM orchestration_v2_projection_provider_threads
             WHERE (thread_id = ${threadId} AND status = 'active')
               OR provider_thread_id IN (SELECT value FROM json_each(${cohortProviderThreadIds}))

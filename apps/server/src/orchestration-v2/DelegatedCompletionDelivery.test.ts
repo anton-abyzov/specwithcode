@@ -12,6 +12,7 @@ import {
   ProviderDriverKind,
   ProviderInstanceId,
   ProviderThreadId,
+  RunAttemptId,
   RunId,
   ThreadId,
   TurnItemId,
@@ -42,6 +43,7 @@ import * as EventSink from "./EventSink.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import type { ProviderAdapterV2Shape } from "./ProviderAdapter.ts";
 import { continueRestartedRun } from "./RestartContinuation.ts";
+import * as ProviderContinuationRequests from "./ProviderContinuationRequests.ts";
 import * as RuntimeLayer from "./runtimeLayer.ts";
 import * as ProviderTurnStartServiceTestkit from "./ProviderTurnStartService.testkit.ts";
 
@@ -295,6 +297,36 @@ const seedParentWithTerminalTask = (input: {
     });
   });
 
+const mailboxSteer = (
+  threadId: ThreadId,
+  runId: RunId,
+  taskId: NodeId,
+  rootNodeId: NodeId,
+  messageId: MessageId,
+  now: DateTime.Utc,
+) => ({
+  id: EventId.make(`event:${messageId}`),
+  type: "message.updated" as const,
+  threadId,
+  runId,
+  occurredAt: now,
+  payload: {
+    id: messageId,
+    threadId,
+    runId,
+    nodeId: rootNodeId,
+    role: "user" as const,
+    text: "Background task finished",
+    attachments: [],
+    streaming: false,
+    createdBy: "agent" as const,
+    creationSource: "server" as const,
+    createdAt: now,
+    updatedAt: now,
+    delegatedCompletion: { parentRunId: runId, generation: 1, taskIds: [taskId] },
+  },
+});
+
 it.layer(layerTest)("delegated completion delivery repairs", (it) => {
   it.effect("acceptance batches pending siblings without acknowledging their results", () =>
     Effect.gen(function* () {
@@ -321,28 +353,7 @@ it.layer(layerTest)("delegated completion delivery repairs", (it) => {
       const pendingIds = [NodeId.make("mailbox-second"), NodeId.make("mailbox-third")];
       yield* sink.write({
         events: [
-          {
-            id: EventId.make("mailbox-message"),
-            type: "message.updated",
-            threadId,
-            runId,
-            occurredAt: now,
-            payload: {
-              id: messageId,
-              threadId,
-              runId,
-              nodeId: task.parentNodeId,
-              role: "user",
-              text: "Background task finished",
-              attachments: [],
-              streaming: false,
-              createdBy: "agent",
-              creationSource: "server",
-              createdAt: now,
-              updatedAt: now,
-              delegatedCompletion: { parentRunId: runId, generation: 1, taskIds: [taskId] },
-            },
-          },
+          mailboxSteer(threadId, runId, taskId, task.parentNodeId, messageId, now),
           ...pendingIds.map((id) => ({
             id: EventId.make(`event:${id}`),
             type: "subagent.updated" as const,
@@ -1605,6 +1616,88 @@ it.layer(layerTest)("delegated tasks across a server restart", (it) => {
     }),
   );
 });
+
+// Only an unfinished run needs its provider turn checked. The status of
+// a finished run is enough to retry a steer without an acceptance receipt.
+it.effect("retries a terminal mailbox steer and checks only the live attempt", () =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const sink = yield* EventSink.EventSinkV2;
+    const requests = yield* ProviderContinuationRequests.ProviderContinuationRequests;
+    const now = yield* DateTime.now;
+    const threadId = ThreadId.make("thread:restart-steer");
+    const runId = RunId.make("run:restart-steer");
+    const taskId = NodeId.make("node:restart-steer-task");
+    const rootNodeId = NodeId.make("node:restart-steer-root");
+    const messageId = MessageId.make(`message:delegated-delivery:${threadId}`);
+    yield* seedParentWithTerminalTask({
+      threadId,
+      runId,
+      rootNodeId,
+      taskId,
+      now,
+      projectId: ProjectId.make("project:restart-steer"),
+      deliveryState: "claimed",
+      completionWake: "always",
+      deliveryTaskIds: [taskId],
+    });
+    const parent = (yield* orchestrator.getThreadProjection(threadId)).runs[0]!;
+    const recover = (status: "running" | "completed") =>
+      Effect.gen(function* () {
+        yield* sink.write({
+          commandId: reconcileCommandId(`restart-steer:${status}`),
+          events: [
+            ...(status === "running"
+              ? [mailboxSteer(threadId, runId, taskId, rootNodeId, messageId, now)]
+              : []),
+            {
+              id: EventId.make(`event:restart-steer:${status}`),
+              type: "run.updated",
+              threadId,
+              runId,
+              providerInstanceId: modelSelection.instanceId,
+              occurredAt: now,
+              payload: {
+                ...parent,
+                status,
+                activeAttemptId: RunAttemptId.make("attempt:steer"),
+                completedAt: status === "completed" ? now : null,
+              },
+            },
+          ],
+        });
+        const reads: string[] = [];
+        yield* orchestrator.recoverDelegatedTasks.pipe(
+          Effect.withTracer(traceDeliveryReads(reads)),
+        );
+        return reads.filter((query) =>
+          query.startsWith("SELECT payload_json FROM orchestration_v2_projection_provider_turns "),
+        );
+      });
+    const live = yield* recover("running");
+    assert.lengthOf(live, 1);
+    assert.include(live[0]!, "run_attempt_id = ?");
+    // Put a marker behind any unexpected early offer so a missed retry also
+    // fails by value instead of waiting for a request that never arrives.
+    const marker = {
+      threadId,
+      providerThreadId: parentProviderThreadId(threadId),
+      driver,
+      detail: "marker",
+    };
+    yield* requests.offer(marker);
+    assert.deepEqual(yield* requests.take, marker);
+    const finished = yield* recover("completed");
+    yield* requests.offer(marker);
+    assert.deepEqual((yield* requests.take).delegatedCompletion, {
+      parentRunId: runId,
+      messageId,
+      generation: 1,
+    });
+    assert.deepEqual(yield* requests.take, marker);
+    assert.isEmpty(finished);
+  }).pipe(Effect.provide(Layer.merge(layerTest, ProviderContinuationRequests.layer))),
+);
 
 // Recovery visits every thread. Keep unrelated restart fixtures out of the SQL counts.
 it.layer(layerTest)("outstanding deliveries across a server restart", (it) => {

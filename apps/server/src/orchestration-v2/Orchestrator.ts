@@ -1630,10 +1630,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         const run = deliveryRuns.find((candidate) => candidate.id === message.runId);
         if (run === undefined || run.userMessageId === message.id) return;
 
-        // A steer can be retried after its provider turn ended. Other attempts
-        // on the same thread have no bearing on that decision.
+        // A terminal run is enough to retry an unaccepted steer. Only a
+        // live run needs the last provider turn of its current attempt.
         const providerTurns =
-          run.activeAttemptId === null
+          run.activeAttemptId === null || delegatedTaskTerminalStatus(run.status) !== null
             ? []
             : (yield* projectionStore.getThreadRecords(threadId, ["providerTurns"], {
                 providerTurnAttemptId: run.activeAttemptId,
