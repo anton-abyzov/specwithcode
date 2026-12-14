@@ -1933,6 +1933,7 @@ export function threadShellFromProjection(
         latestUserMessage === null ? null : DateTime.formatIso(latestUserMessage.updatedAt),
       dismissedAt: dismissedAtOf(projection.thread),
       carries: !reportGoesToParentAgent(projection.thread),
+      coordinator: isCoordinatorThread(projection.thread.id),
     }),
     reportedWait: shellReportedWait({
       text: latestAssistantMessage?.text ?? null,
@@ -2158,6 +2159,13 @@ function newestBlockerVerdictMessage(
   return null;
 }
 
+/**
+ * A project's default coordinator, by its ID. One under a custom
+ * coordinatorThreadId is not known here, as in reportGoesToParentAgent.
+ */
+const isCoordinatorThread = (threadId: string): boolean =>
+  threadId.startsWith("project-coordinator:");
+
 const dismissedAtOf = (thread: {
   readonly reportBlockerDismissedAt?: DateTime.Utc | null | undefined;
 }): string | null =>
@@ -2176,6 +2184,7 @@ function shellRowReportedBlocker(
     | "latest_user_message_at"
   >,
   thread: Parameters<typeof reportGoesToParentAgent>[0] & {
+    readonly id: string;
     readonly reportBlockerDismissedAt?: DateTime.Utc | null | undefined;
   },
 ): string | null {
@@ -2191,6 +2200,7 @@ function shellRowReportedBlocker(
     latestUserMessageAt: row.latest_user_message_at,
     dismissedAt: dismissedAtOf(thread),
     carries: !reportGoesToParentAgent(thread),
+    coordinator: isCoordinatorThread(thread.id),
   });
 }
 

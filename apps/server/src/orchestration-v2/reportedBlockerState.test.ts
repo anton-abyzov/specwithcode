@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   REPORT_BLOCKER_CARRY_SINCE,
+  blockerPointsAtThread,
   reportedBlockerState,
   storedBlockerVerdict,
 } from "./reportedBlockerState.ts";
@@ -203,5 +204,70 @@ describe("storedBlockerVerdict", () => {
     expect(storedBlockerVerdict({ ...base, text: sideAnswer })).toBeNull();
     expect(storedBlockerVerdict({ ...base, streaming: true, text: decisions })).toBeNull();
     expect(storedBlockerVerdict({ role: "user", streaming: false, text: decisions })).toBeNull();
+  });
+});
+
+describe("a coordinator's blocker that links a thread (1863)", () => {
+  const relayed =
+    "**Blockers:** On M4, open [KINGSTON backup check](studio://thread/env-m4/thread%3Aworker) and approve the command request.";
+  const own = "**Blockers:** Hero: Glass, Molten or Metal?";
+  const state = (text: string, coordinator: boolean, minute = 3) =>
+    reportedBlockerState({
+      latest: report(text, minute),
+      verdictReport: report(text, minute),
+      latestUserMessageAt: at(1),
+      dismissedAt: null,
+      carries: true,
+      coordinator,
+    });
+
+  it("is a pointer on a coordinator: nothing is open there", () => {
+    expect(state(relayed, true)).toBeNull();
+  });
+
+  it("stays closed through a later turn that says nothing of it", () => {
+    expect(
+      reportedBlockerState({
+        latest: report("Still waiting.", 20),
+        verdictReport: report(relayed, 3),
+        latestUserMessageAt: at(19),
+        dismissedAt: null,
+        carries: true,
+        coordinator: true,
+      }),
+    ).toBeNull();
+  });
+
+  it("is still a worker's own decision when a worker links a thread", () => {
+    expect(state(relayed, false)).toContain("approve the command request");
+  });
+
+  it("keeps a coordinator's own decision, which links no thread", () => {
+    expect(state(own, true)).toBe("Hero: Glass, Molten or Metal?");
+  });
+
+  it("reads a report from before verdicts were stored the same way", () => {
+    const input = {
+      latest: report(relayed, 3),
+      verdictReport: null,
+      latestUserMessageAt: at(1),
+      dismissedAt: null,
+      carries: true,
+    };
+    expect(reportedBlockerState({ ...input, coordinator: true })).toBeNull();
+    expect(reportedBlockerState({ ...input, coordinator: false })).not.toBeNull();
+  });
+
+  it("finds the link in the report when the verdict text dropped it", () => {
+    expect(blockerPointsAtThread(relayed, "On M4, open KINGSTON backup check and approve.")).toBe(
+      true,
+    );
+    // A thread linked above the Blockers part is not what the blocker asks.
+    expect(
+      blockerPointsAtThread(
+        `Started [Docs](studio://thread/thread%3Adocs).\n\n${own}`,
+        "Hero: Glass, Molten or Metal?",
+      ),
+    ).toBe(false);
   });
 });

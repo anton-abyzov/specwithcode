@@ -9,6 +9,8 @@
 | Idle        | No current execution, dependency wait, or user request is known. A failed run keeps its failure label.                                   |
 | Resolved    | The conversation is settled.                                                                                                             |
 
+A request has one owner: the thread that holds it. A project coordinator's report whose Blockers part links another thread points at that thread's request, so it does not put the coordinator under Needs you and does not carry across turns; the linked thread shows it. A coordinator's own decision, with no thread link, still does.
+
 A dependency never adds to the user-attention count or creates an input notification. A genuine unanswered child request still does. Expand a row's requests to open the child that owns the current card.
 
 The subagent chip's total includes history. Its breakdown distinguishes working, queued, waiting on work, completed, failed, stopped, interrupted, unknown, and requests for the person. Only running execution counts as working. An unreachable child stays unknown.
