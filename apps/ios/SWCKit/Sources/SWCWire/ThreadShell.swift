@@ -366,6 +366,8 @@ public struct PendingRuntimeRequestSummary: Codable, Hashable, Sendable, Identif
   public var id: String
   public var kind: RuntimeRequestKind
   public var createdAt: Date
+  /// A request restored after an update keeps the original question's date.
+  public var reopenedFromAskedAt: Date?
   /// What an access request card asks for. Older servers leave it out.
   public var access: PendingAccessSummary?
 
@@ -376,13 +378,14 @@ public struct PendingRuntimeRequestSummary: Codable, Hashable, Sendable, Identif
     self.access = access
   }
 
-  enum CodingKeys: String, CodingKey { case id, kind, createdAt, access }
+  enum CodingKeys: String, CodingKey { case id, kind, createdAt, reopenedFromAskedAt, access }
 
   public init(from decoder: Decoder) throws {
     let c = try decoder.container(keyedBy: CodingKeys.self)
     id = try c.decode(String.self, forKey: .id)
     kind = try c.decode(RuntimeRequestKind.self, forKey: .kind)
     createdAt = try c.decode(Date.self, forKey: .createdAt)
+    reopenedFromAskedAt = try? c.decode(Date.self, forKey: .reopenedFromAskedAt)
     // A summary this build cannot read leaves the generic wording, never fails the thread.
     access = (try? c.decodeIfPresent(PendingAccessSummary.self, forKey: .access)) ?? nil
   }

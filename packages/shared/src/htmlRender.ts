@@ -548,6 +548,7 @@ export function htmlVisualDocument(code: string): string {
 
 /** Agent-facing rules for a `show_visual` fragment, used in its tool description. */
 export const HTML_VISUAL_GUIDE = [
+  "Prefer a Markdown chart fence for simple stacks and bars. For custom charts use proportional widths, --chart-1 through --chart-6, and wrapping labels with values and percentages outside narrow slices.",
   "widget_code is an SVG starting with <svg>, or an HTML fragment with no DOCTYPE, html, head or body tags; Persi wraps it in a page with the theme.",
   "Leave the background transparent and never hard-code a hex or rgb color for text or a background.",
   "In HTML use color: var(--text-primary), var(--text-secondary) or var(--text-muted); var(--text-success), var(--text-warning), var(--text-danger) or var(--text-accent) for status (as text, or the fill of a bar or dot); background: var(--surface-1) or var(--surface-2) for a panel, and var(--border) for lines.",

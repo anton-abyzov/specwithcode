@@ -380,6 +380,7 @@ export async function readIncrementReviews(
   const value = records
     .slice(0, PROJECT_BOARD_CARD_REVIEWS)
     .map((record): ProjectBoardCardReview => ({
+      ...(record.repo ? { repo: record.repo } : {}),
       model: record.model ?? null,
       family: canonicalOr(record.family),
       author: record.author === null ? null : canonicalOr(record.author),
@@ -432,11 +433,21 @@ export async function readIncrementRepos(specPath: string): Promise<ReadonlyArra
 /** Every review record of an increment that names its reviewed commit, newest first. */
 export async function readIncrementReviewRecords(
   specPath: string,
+  alsoFrom: ReadonlyArray<string> = [],
 ): Promise<ReadonlyArray<ReviewRecord & { readonly head: string }>> {
-  const records = await readReviewRecords(
-    await listReviewFilesOf(NodePath.dirname(specPath), []),
-    null,
-  );
+  const folder = NodePath.dirname(specPath);
+  const [files, ledger] = await Promise.all([
+    listReviewFilesOf(folder, alsoFrom),
+    readSmall(NodePath.join(folder, "ledger.jsonl"), 4_194_304),
+  ]);
+  let author = ledgerAuthorFamily(ledger);
+  for (const other of alsoFrom) {
+    if (author) break;
+    const path = NodePath.join(other, "ledger.jsonl");
+    if ((await NodeFSP.lstat(path).catch(() => null))?.isFile())
+      author = ledgerAuthorFamily(await readSmall(path, 4_194_304));
+  }
+  const records = await readReviewRecords(files, author);
   return records.filter(
     (record): record is ReviewRecord & { readonly head: string } => record.head !== null,
   );

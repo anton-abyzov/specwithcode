@@ -17,6 +17,11 @@ public enum FixtureScenario: String, Sendable, CaseIterable {
   /// Like `default`, but every opened chat streams one long reply, for
   /// checks of what stays put while the transcript keeps changing.
   case streaming
+  /// Like `streaming`, but the run thinks and calls tools instead of
+  /// replying: a reasoning row grows behind the "Working" fold while tool
+  /// steps come and go, and a thread's summary changes on every delta, as
+  /// the server's updatedAt does during a live run.
+  case streamingWork = "streaming-work"
   /// One project linked across M4 and Minis; one thread lives on M4 and runs
   /// on Minis.
   case fleet
@@ -472,6 +477,10 @@ public final class FixtureEngine: AppEngine {
       running.insert(target)
       startReply((1...900).map { "tick \($0)" }.joined(separator: " "), in: target)
     }
+    if scenario == .streamingWork, replies[target] == nil, !running.contains(target) {
+      running.insert(target)
+      replies[target] = Task { [weak self] in await self?.work(in: target) }
+    }
     if case let .thread(ref) = target { updateThread(ref) { $0.isUnread = false } }
     refresh(target)
   }
@@ -924,6 +933,39 @@ public final class FixtureEngine: AppEngine {
       touch(target, preview: text, activity: .idle)
       refresh(target)
     }
+  }
+
+  /// A run that only thinks and calls tools, for `streamingWork`.
+  private func work(in target: ChatTarget) async {
+    guard !Task.isCancelled else { return }
+    let busy = model?.recentThreads.first?.ref
+    for step in 1...40 {
+      let id = nextId("r")
+      transcripts[target, default: []].append(TranscriptRow(id: id, kind: .reasoning(text: "", streaming: true, seconds: nil)))
+      var text = ""
+      for word in 1...40 {
+        text += "thought \(step).\(word) "
+        guard let index = transcripts[target]?.firstIndex(where: { $0.id == id }) else { return }
+        transcripts[target]?[index].kind = .reasoning(text: text, streaming: true, seconds: nil)
+        if let busy { updateThread(busy) { $0.updatedAt = Date() } }
+        refresh(target)
+        guard await pause(streamDelay) else { return }
+      }
+      if let index = transcripts[target]?.firstIndex(where: { $0.id == id }) {
+        transcripts[target]?[index].kind = .reasoning(text: text, streaming: false, seconds: 2)
+      }
+      let tool = row("t", .tool(title: "Running step \(step)", detail: nil, symbol: "terminal", status: .running))
+      transcripts[target, default: []].append(tool)
+      refresh(target)
+      guard await pause(streamDelay * 10) else { return }
+      if let index = transcripts[target]?.firstIndex(where: { $0.id == tool.id }) {
+        transcripts[target]?[index].kind = .tool(title: "Ran step \(step)", detail: nil, symbol: "terminal", status: .completed)
+      }
+      refresh(target)
+    }
+    replies[target] = nil
+    running.remove(target)
+    refresh(target)
   }
 
   /// The oldest queued message's run starts.

@@ -71,6 +71,7 @@ private struct ChatScreen: View {
   @State private var composerSelection: TextSelection?
   @AppStorage(AppDefaults.dictationLanguage) private var dictationLanguage = ""
   @State private var choosingAttachment = false
+  @State private var showingMemo = false
   /// Turn folds the person opened, by fold row id.
   @State private var expandedFolds: Set<String> = []
 
@@ -305,7 +306,7 @@ private struct ChatScreen: View {
     }
     .onChange(of: tailSignature) {
       guard isNearBottom else { return }
-      withAnimation(.easeOut(duration: 0.2)) { position.scrollTo(edge: .bottom) }
+      withTransaction(TranscriptTail.follow) { position.scrollTo(edge: .bottom) }
     }
   }
 
@@ -588,16 +589,7 @@ private struct ChatScreen: View {
 
   /// Changes whenever the bottom of the transcript changes.
   private var tailSignature: String {
-    var length = 0
-    if let last = session.rows.last {
-      switch last.kind {
-      case let .assistant(markdown, _): length = markdown.count
-      case let .reasoning(text, _, _): length = text.count
-      case let .plan(steps): length = steps.filter { $0.status == .completed }.count
-      default: length = 0
-      }
-    }
-    return "\(session.rows.count)-\(session.rows.last?.id ?? "")-\(length)-\(showsTyping)"
+    TranscriptTail.signature(session.rows, showsTyping: showsTyping)
   }
 
   // MARK: Header
@@ -1057,10 +1049,19 @@ private struct ChatScreen: View {
         WeaveIconButton("plus", label: "Attach", style: .sunken, size: WeaveSize.innerControl) {
           choosingAttachment = true
         }
-        .attachmentPickers(isChoosing: $choosingAttachment, onLoading: { loading in
+        .attachmentPickers(isChoosing: $choosingAttachment, memo: memoAction, onLoading: { loading in
           if loading { router.beginPhotoBatch(for: target) }
           else { router.finishPhotoBatch(for: target) }
         }) { addPhotos($0, failed: $1) }
+        #if os(iOS)
+        .sheet(isPresented: $showingMemo) {
+          if let engine = model.engine as? LiveEngine {
+            RecordedMemo(engine: engine, target: target) { words in
+              draft.wrappedValue += (draft.wrappedValue.isEmpty ? "" : "\n") + words
+            }
+          }
+        }
+        #endif
       }
     }
     .frame(maxWidth: WeaveSize.readableColumn)
@@ -1147,6 +1148,15 @@ private struct ChatScreen: View {
       return ConnectionNotice(message: "Showing saved messages. Live updates resume when \(label) reconnects.", kind: .info, action: nil)
     }
     return nil
+  }
+
+  private var memoAction: (() -> Void)? {
+    #if os(iOS)
+    guard model.engine is LiveEngine else { return nil }
+    return { dictation.stop(); showingMemo = true }
+    #else
+    return nil
+    #endif
   }
 
   private var draft: Binding<String> {

@@ -5,6 +5,7 @@ import * as Option from "effect/Option";
 import {
   applyServerConfigProjection,
   type ServerConfigProjection,
+  stripServerConfigForCache,
   withCopilotProviderIcons,
 } from "./serverConfigProjection.ts";
 
@@ -128,4 +129,90 @@ describe("storage status", () => {
     ).toBeUndefined();
     expect(storageAfter([snapshot({ storage: low }), snapshot({}, "env-other")])).toBeUndefined();
   });
+});
+
+describe("stripServerConfigForCache", () => {
+  it("drops ephemeral themes, usage sources, and workspace snapshots while keeping provider skills", () => {
+    const base = {
+      providers: [
+        {
+          instanceId: "claude",
+          driver: "claudeAgent",
+          skills: [{ name: "machine-skill", path: "/skills/SKILL.md", enabled: true }],
+          slashCommands: [{ name: "compact" }],
+          workspaceSnapshots: [
+            {
+              cwd: "/repo-a",
+              checkedAt: "2026-12-11T00:00:00.000Z",
+              skills: [],
+              slashCommands: [],
+            },
+          ],
+        },
+        { instanceId: "codex", driver: "codex", skills: [], slashCommands: [] },
+      ],
+      environmentThemes: [{ id: "t1" }],
+      usageLimitSources: [{ id: "u1" }],
+    } as unknown as ServerConfig;
+
+    const stripped = stripServerConfigForCache(base);
+    expect(stripped.environmentThemes).toBeUndefined();
+    expect(stripped.usageLimitSources).toBeUndefined();
+    expect(stripped.providers[0]?.workspaceSnapshots).toBeUndefined();
+    expect(stripped.providers[0]?.skills).toEqual(base.providers[0]?.skills);
+    expect(stripped.providers[0]?.slashCommands).toEqual(base.providers[0]?.slashCommands);
+    expect(stripped.providers[1]).toBe(base.providers[1]);
+    expect(stripServerConfigForCache(stripped)).toBe(stripped);
+  });
+});
+
+it("shares unchanged catalogs across quota refreshes but keeps new workspace metadata and edits", () => {
+  const skills = [{ name: "build", description: "first" }];
+  const previous = config([
+    {
+      ...provider("gemini"),
+      ...{
+        models: [{ id: "a" }],
+        skills,
+        workspaceSnapshots: [
+          { cwd: "/a", skills, checkedAt: "before", slashCommands: [] },
+          { cwd: "/b", skills, checkedAt: "before", slashCommands: [] },
+        ],
+      },
+    },
+  ]);
+  const fresh = config([
+    {
+      ...provider("gemini"),
+      ...{
+        models: [{ id: "a" }],
+        skills: structuredClone(skills),
+        workspaceSnapshots: [
+          {
+            cwd: "/b",
+            skills: [{ name: "build", description: "edited" }],
+            checkedAt: "after",
+            slashCommands: [],
+          },
+          { cwd: "/a", skills: structuredClone(skills), checkedAt: "after", slashCommands: [] },
+        ],
+      },
+    },
+  ]);
+  const next = Option.getOrThrow(
+    applyServerConfigProjection(
+      Option.some({
+        config: previous,
+        latestEvent: { type: "snapshot", version: 1, config: previous },
+        source: "live",
+      }),
+      { type: "providerStatuses", version: 1, payload: { providers: fresh.providers } },
+    ),
+  );
+  const result = next.config.providers[0]!;
+  expect(result.models).toBe(previous.providers[0]!.models);
+  expect(result.skills).toBe(skills);
+  expect(result.workspaceSnapshots?.[0]?.skills[0]?.description).toBe("edited");
+  expect(result.workspaceSnapshots?.[1]?.skills).toBe(skills);
+  expect(result.workspaceSnapshots?.[1]?.checkedAt).toBe("after");
 });

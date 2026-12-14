@@ -2,10 +2,12 @@ import {
   ANTIGRAVITY_DEFAULT_MODEL,
   ProviderDriverKind,
   type AntigravitySettings,
+  type ProviderOptionDescriptor,
   type ProviderSetupError,
   type ServerProvider,
   type ServerProviderModel,
   type ServerProviderSlashCommand,
+  type ServerProviderUsageLimits,
 } from "@specweave-studio/contracts";
 import { createModelCapabilities } from "@specweave-studio/shared/model";
 import * as DateTime from "effect/DateTime";
@@ -19,9 +21,13 @@ import type * as EffectAcpErrors from "@specweave-studio/effect-acp/errors";
 import type * as EffectAcpSchema from "@specweave-studio/effect-acp/compat";
 
 import type { AcpSessionRuntimeStartResult } from "./acp/AcpSessionRuntime.ts";
+import { ANTIGRAVITY_CLI_SIGN_IN_MESSAGE } from "./AntigravityAuth.ts";
+import { isAntigravityDefaultIneligibleModel } from "./acp/AntigravityAcpSupport.ts";
+import type { AntigravityLauncher } from "./antigravityAuthSupport.ts";
 import {
   antigravityPlanLabel,
   attachAntigravityModelSlugs,
+  bindAntigravityDefaultAlias,
   parseAntigravityQuota,
 } from "./antigravityUsageLimits.ts";
 import { makeUnavailableUsageLimits } from "./providerUsageLimits.ts";
@@ -46,20 +52,66 @@ const AUTH_UNCHECKED_MESSAGE =
 // An API key or Agent Platform method signs in with the settings' credential, not Google.
 const CREDENTIAL_MESSAGE = "Antigravity needs the credential set in its provider settings.";
 const CREDENTIAL_UNCHECKED_MESSAGE = "Antigravity is installed. Its credential is not checked yet.";
+const CLI_UNCHECKED_MESSAGE =
+  "The Antigravity CLI is installed. Its sign-in is checked when a session opens.";
 
 type SessionSetupResult = Pick<
   AcpSessionRuntimeStartResult["sessionSetupResult"],
   "configOptions" | "models"
 >;
 
-/** Keep the native model IDs, including model-specific thinking levels. */
+type AvailableModels = NonNullable<SessionSetupResult["models"]>["availableModels"];
+
+const THOUGHT_LEVEL_OPTION_ID = "thought_level";
+
+/**
+ * The Antigravity CLI has one session-wide `thought_level` select, but lists
+ * each model once per level it accepts (`claude-opus-5-5-high`). A model gets
+ * only the levels listed for it, so Claude never offers `xhigh`. No listing
+ * (the bundle's models carry the level in their own ID) means no descriptor.
+ */
+function thinkingLevelDescriptor(
+  slug: string,
+  levelConfig: EffectAcpSchema.SessionConfigOption | undefined,
+  availableModels: AvailableModels | undefined,
+): ProviderOptionDescriptor | undefined {
+  if (levelConfig?.type !== "select" || !availableModels?.length) return undefined;
+  const listed = new Set(availableModels.map((model) => model.modelId));
+  const levels = levelConfig.options
+    .flatMap((entry) => ("value" in entry ? [entry] : entry.options))
+    .filter((level) => level.value.trim() && listed.has(`${slug}-${level.value}`));
+  if (levels.length === 0) return undefined;
+  // The session's level when this model accepts it, else the highest it does.
+  const current = levels.some((level) => level.value === levelConfig.currentValue)
+    ? levelConfig.currentValue
+    : levels[levels.length - 1]!.value;
+  return {
+    id: levelConfig.id,
+    label: levelConfig.name.trim() || "Thinking Level",
+    type: "select",
+    options: levels.map((level) => ({
+      id: level.value,
+      label: level.name.trim() || level.value,
+      ...(level.value === current ? { isDefault: true } : {}),
+    })),
+    currentValue: current,
+  };
+}
+
+/**
+ * Keep the native model IDs, including model-specific thinking levels.
+ * `availableModels` overrides the setup's own list, for a catalog read or
+ * config update that carries only config options.
+ */
 export function buildAntigravityModelsFromSession(
   setup: SessionSetupResult,
+  availableModels: AvailableModels | undefined = setup.models?.availableModels,
 ): ReadonlyArray<ServerProviderModel> {
   const config = setup.configOptions?.find(
     (option) => option.id === "model" || option.category === "model",
   );
-  const currentValue =
+  const levelConfig = setup.configOptions?.find((option) => option.id === THOUGHT_LEVEL_OPTION_ID);
+  const agentCurrent =
     config?.type === "select" ? config.currentValue : setup.models?.currentModelId;
   const entries =
     config?.type === "select"
@@ -70,10 +122,18 @@ export function buildAntigravityModelsFromSession(
             name: model.name,
           })) ?? [])
         : [];
+  // The default alias never lands on Claude or an orchestrator. The manifest
+  // default, when offered, takes the alias over later (applyManifestDefault).
+  const currentValue = isAntigravityDefaultIneligibleModel(agentCurrent)
+    ? entries.find(
+        (entry) => entry.value.trim() && !isAntigravityDefaultIneligibleModel(entry.value),
+      )?.value
+    : agentCurrent;
   const seen = new Set<string>();
   return entries.flatMap((entry): ServerProviderModel[] => {
     if (!entry.value.trim() || seen.has(entry.value)) return [];
     seen.add(entry.value);
+    const thinkingLevel = thinkingLevelDescriptor(entry.value, levelConfig, availableModels);
     return [
       {
         slug: entry.value,
@@ -82,7 +142,9 @@ export function buildAntigravityModelsFromSession(
         ...(entry.value === currentValue
           ? { isDefault: true, aliases: [ANTIGRAVITY_DEFAULT_MODEL] }
           : {}),
-        capabilities: EMPTY_MODEL_CAPABILITIES,
+        capabilities: thinkingLevel
+          ? createModelCapabilities({ optionDescriptors: [thinkingLevel] })
+          : EMPTY_MODEL_CAPABILITIES,
       },
     ];
   });
@@ -125,6 +187,12 @@ interface AntigravityProviderState {
   readonly draft: ServerProviderDraft;
   readonly authRevision: number;
   readonly lastClearRevision: number;
+  /**
+   * The last session's model listing. A catalog read and a config update
+   * carry config options only; this keeps their per-model thinking levels.
+   * Cleared with the account.
+   */
+  readonly availableModels?: AvailableModels;
 }
 
 interface AntigravityProviderOptions {
@@ -141,6 +209,8 @@ interface AntigravityProviderOptions {
     readonly label: string;
     /** Change account starts without the saved Google sign-in (browser methods only). */
     readonly freshSignIn?: boolean;
+    /** The CLI uses the machine's shared sign-in, which only the CLI or the app changes. */
+    readonly launcher?: AntigravityLauncher;
   };
   /** The executable looked for on this machine, so one installed later shows without a click. */
   readonly installProbe?: CommandProbe;
@@ -155,13 +225,25 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
   // A Google sign-in lives in the instance's profile, which the app moves to a
   // backup on sign-out and Change account. An API key or Agent Platform method
   // is the settings' credential, so neither is promised for it.
-  const signInCapabilities = options.auth?.freshSignIn
-    ? { signOut: "app" as const, freshSignIn: true }
-    : {};
+  // The CLI's sign-in is the machine's, so it is signed in and out outside Persi.
+  const cli = options.auth?.launcher === "cli";
+  const signInCapabilities = cli
+    ? { signOut: "external" as const }
+    : options.auth?.freshSignIn
+      ? { signOut: "app" as const, freshSignIn: true }
+      : {};
   // No method configured is the default Google sign-in.
   const usesGoogle = options.auth === undefined || options.auth.freshSignIn === true;
-  const signInMessage = usesGoogle ? SIGN_IN_MESSAGE : CREDENTIAL_MESSAGE;
-  const uncheckedMessage = usesGoogle ? AUTH_UNCHECKED_MESSAGE : CREDENTIAL_UNCHECKED_MESSAGE;
+  const signInMessage = cli
+    ? ANTIGRAVITY_CLI_SIGN_IN_MESSAGE
+    : usesGoogle
+      ? SIGN_IN_MESSAGE
+      : CREDENTIAL_MESSAGE;
+  const uncheckedMessage = cli
+    ? CLI_UNCHECKED_MESSAGE
+    : usesGoogle
+      ? AUTH_UNCHECKED_MESSAGE
+      : CREDENTIAL_UNCHECKED_MESSAGE;
   const initialDraft = {
     ...buildServerProvider({
       presentation: { displayName: "Antigravity", showInteractionModeToggle: false },
@@ -184,7 +266,10 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
           : "Antigravity is disabled in Persi settings.",
       },
     }),
-    setup: { canAuthenticate: true, canInstall: true },
+    // Persi neither signs in nor installs the CLI.
+    setup: cli
+      ? { canAuthenticate: false, canInstall: false }
+      : { canAuthenticate: true, canInstall: true },
     supportsConversationRollback: false,
     supportsTextGeneration: false,
     workspaceSnapshots: [],
@@ -198,8 +283,23 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
   // rewrite the workspace entry with native commands and must keep these, or
   // the registry drops the suggestions and never re-reads the workspace.
   const discoveredSkills = new Map<string, ServerProvider["skills"]>();
+  // The manifest may move the default alias off the session's current model
+  // while stamping, so windows bind the alias only once the final models are known.
+  const withDefaultAliasWindows = (provider: ServerProvider): ServerProvider =>
+    provider.usageLimits
+      ? {
+          ...provider,
+          usageLimits: bindAntigravityDefaultAlias(
+            provider.usageLimits,
+            provider.models,
+            ANTIGRAVITY_DEFAULT_MODEL,
+          ),
+        }
+      : provider;
+  const stamp = (draft: ServerProviderDraft) =>
+    options.stampIdentity(draft).pipe(Effect.map(withDefaultAliasWindows));
   const getSnapshot = SubscriptionRef.get(metadata).pipe(
-    Effect.flatMap((state) => options.stampIdentity(state.draft)),
+    Effect.flatMap((state) => stamp(state.draft)),
   );
 
   const checkProvider = Effect.fn("checkAntigravityProvider")(function* () {
@@ -264,7 +364,7 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
         },
       } satisfies AntigravityProviderState;
     });
-    return yield* options.stampIdentity(next.draft);
+    return yield* stamp(next.draft);
   });
 
   const maintenanceCapabilities =
@@ -283,9 +383,7 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
     ...(options.installProbe ? { installProbe: options.installProbe } : {}),
     enrichSnapshot: ({ publishSnapshot }) =>
       SubscriptionRef.changes(metadata).pipe(
-        Stream.runForEach((state) =>
-          options.stampIdentity(state.draft).pipe(Effect.flatMap(publishSnapshot)),
-        ),
+        Stream.runForEach((state) => stamp(state.draft).pipe(Effect.flatMap(publishSnapshot))),
       ),
   });
   // Session metadata owns the plan and quota: the managed health snapshot has
@@ -296,7 +394,7 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
       Effect.map((state): ServerProvider => {
         const { usageLimits: _managed, ...rest } = provider;
         const usageLimits = state.draft.usageLimits;
-        return usageLimits ? { ...rest, usageLimits } : rest;
+        return usageLimits ? withDefaultAliasWindows({ ...rest, usageLimits }) : rest;
       }),
     );
 
@@ -306,6 +404,8 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
     cwd?: string,
     readCatalog?: Effect.Effect<{
       readonly report?: string;
+      /** Limits the Antigravity CLI's `agy usage --json` already parsed. */
+      readonly limits?: ServerProviderUsageLimits;
       /** Why no `/usage` report was read, for the unavailable message. */
       readonly quotaNote?: string;
       readonly commands?: ReadonlyArray<EffectAcpSchema.AvailableCommand>;
@@ -333,15 +433,20 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
         (!planLabel || planLabel === draft.usageLimits?.planLabel)
           ? draft.usageLimits
           : undefined;
+      const availableModels =
+        started.sessionSetupResult.models?.availableModels ?? state.availableModels;
       const models = buildAntigravityModelsFromSession(
         catalog?.configOptions
           ? { configOptions: catalog.configOptions }
           : started.sessionSetupResult,
+        availableModels,
       );
-      const observed =
-        catalog?.report === undefined
+      const read =
+        catalog?.limits ??
+        (catalog?.report === undefined
           ? undefined
-          : attachAntigravityModelSlugs(parseAntigravityQuota(catalog.report, updatedAt), models);
+          : parseAntigravityQuota(catalog.report, updatedAt));
+      const observed = read ? attachAntigravityModelSlugs(read, models) : undefined;
       // A failed or skipped read cannot renew the observation time of a prior balance.
       // A session that read nothing (an ordinary turn, or the first after a
       // restart) says nothing about quota: it is unread, not unsupported, so
@@ -363,6 +468,7 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
       return {
         authRevision: state.authRevision + 1,
         lastClearRevision: state.lastClearRevision,
+        ...(availableModels ? { availableModels } : {}),
         draft: {
           ...draft,
           installed: true,
@@ -403,9 +509,9 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
   const onConfigOptionsUpdated = Effect.fn("AntigravityProvider.onConfigOptionsUpdated")(function* (
     configOptions: ReadonlyArray<EffectAcpSchema.SessionConfigOption>,
   ) {
-    const models = buildAntigravityModelsFromSession({ configOptions });
     yield* SubscriptionRef.update(metadata, (state) => {
       if (state.draft.auth.status !== "authenticated") return state;
+      const models = buildAntigravityModelsFromSession({ configOptions }, state.availableModels);
       return { ...state, draft: { ...state.draft, models } };
     });
   });

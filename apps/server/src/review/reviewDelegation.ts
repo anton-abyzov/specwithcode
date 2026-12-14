@@ -43,6 +43,8 @@ export interface ReviewDelegationInput {
   readonly policy: IncrementReviewPolicy | null;
   readonly nowMs: number;
   readonly limitedInstanceIds?: ReadonlySet<string> | undefined;
+  /** A turn refused on this exact account and model overrides an account-wide reading. */
+  readonly heldSelections?: ReadonlySet<string> | undefined;
 }
 
 export interface ReviewDelegationSkip {
@@ -195,6 +197,7 @@ export function reviewDelegationTarget(input: ReviewDelegationInput): ReviewDele
     sourceOrder: input.sourceOrder,
     nowMs: input.nowMs,
     limitedInstanceIds: input.limitedInstanceIds,
+    heldSelections: input.heldSelections,
   });
   const skipped = describeSkips(resolution.skipped);
   if (resolution.reviewer === null) return refuse(skipped);

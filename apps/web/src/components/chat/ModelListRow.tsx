@@ -57,6 +57,7 @@ export const ModelListRow = memo(function ModelListRow(props: {
   unavailable?: boolean;
   jumpLabel?: string | null;
   disabledReason?: string | null;
+  onDisabledClick?: ((reason: string) => void) | undefined;
   /** A usage warning stays readable without blocking deliberate selection. */
   warningReason?: string | null;
   /** Added by hand and missing from the agent's own list for this sign-in. */
@@ -66,6 +67,7 @@ export const ModelListRow = memo(function ModelListRow(props: {
   onToggleFavorite: () => void;
 }) {
   const tx = useTx();
+  const disabledReason = props.disabledReason ?? null;
   const providerLabel = props.model.subProvider
     ? `${props.providerDisplayName} · ${props.model.subProvider}`
     : props.providerDisplayName;
@@ -115,17 +117,12 @@ export const ModelListRow = memo(function ModelListRow(props: {
       hideIndicator
       index={props.index}
       value={modelPickerModelKey(props.instanceId, props.model.slug)}
-      disabled={Boolean(props.disabledReason)}
-      className={cn(
-        "group relative w-full !min-w-0 max-w-full",
-        "cursor-pointer",
-        props.disabledReason &&
-          "data-disabled:pointer-events-auto data-disabled:cursor-not-allowed",
-      )}
+      disabled={Boolean(disabledReason)}
+      className={cn("group relative w-full !min-w-0 max-w-full", "cursor-pointer")}
       data-model-usage-warning={props.warningReason ? "true" : undefined}
     >
       <div className="flex min-w-0 flex-1 items-center gap-2 text-left">
-        {props.identity ? (
+        {props.identity && !disabledReason ? (
           <Tooltip>
             <TooltipTrigger
               render={<span className="flex min-w-0 items-center gap-2" data-model-row-lead="" />}
@@ -211,7 +208,7 @@ export const ModelListRow = memo(function ModelListRow(props: {
                     event.stopPropagation();
                   }}
                   // A usage limit is temporary; favorites stay editable through it.
-                  disabled={Boolean(props.disabledReason)}
+                  disabled={Boolean(disabledReason)}
                   aria-label={
                     props.isFavorite ? tx("Remove from favorites") : tx("Add to favorites")
                   }
@@ -235,15 +232,29 @@ export const ModelListRow = memo(function ModelListRow(props: {
     </ComboboxItem>
   );
 
-  if (!props.disabledReason) {
+  if (!disabledReason) {
     return row;
   }
 
   return (
     <Tooltip>
-      <TooltipTrigger render={row} />
+      <TooltipTrigger
+        render={
+          <div
+            className="w-full cursor-not-allowed"
+            data-disabled-model-row-trigger=""
+            onClick={(event) => {
+              event.preventDefault();
+              event.stopPropagation();
+              props.onDisabledClick?.(disabledReason);
+            }}
+          >
+            {row}
+          </div>
+        }
+      />
       <TooltipPopup side="left" align="center">
-        {props.disabledReason}
+        {disabledReason}
       </TooltipPopup>
     </Tooltip>
   );

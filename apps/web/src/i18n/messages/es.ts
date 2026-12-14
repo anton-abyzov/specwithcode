@@ -179,6 +179,7 @@ export const es: Messages = {
   "limit.sentenceJoin": ". ",
   "limit.reset.unavailable": "Hora de reinicio no disponible",
   "limit.reset.in": "Se reinicia en {duration} ({clock})",
+  "limit.reset.monthlyEstimate": "Reinicio mensual estimado el {clock}",
   "limit.reset.at": "Se reinició a las {clock}",
   "limit.next.waiting":
     "El reinicio está cerca, así que este hilo espera y continúa aquí en lugar de cambiar.",
@@ -186,7 +187,7 @@ export const es: Messages = {
   "limit.next.continuesAtReset":
     "Este hilo continúa por sí solo al reiniciarse, o antes si el límite se libera antes.",
   "limit.next.continuingNow": "Continuando ahora que el límite se reinició.",
-  "limit.next.byRule": "Continuando con {label} según la regla del proyecto.",
+  "limit.next.byRule": "El proyecto probará {label} si está disponible.",
   "limit.title.credits": "Créditos de API agotados",
   "limit.title.included": "Se alcanzó el límite de uso incluido",
   "limit.title.usage": "Se alcanzó el límite de uso",

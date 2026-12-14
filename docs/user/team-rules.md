@@ -30,7 +30,13 @@ variable names that look like credentials are an error.
   },
   "agents": { "ceiling": "auto-accept-edits", "routines": "approval-required" },
   "reach": { "phones": false, "connect": false, "machines": "same-rules", "webhooks": false },
-  "tools": { "chrome": false, "computerUse": false, "google": false, "telegram": false },
+  "tools": {
+    "chrome": false,
+    "computerUse": false,
+    "google": false,
+    "telegram": false,
+    "slack": false
+  },
   "telemetry": { "export": false }
 }
 ```
@@ -47,7 +53,7 @@ variable names that look like credentials are an error.
 | `reach.connect`     | `false` refuses Persi Connect and stops a running tunnel                    |
 | `reach.machines`    | `any`, `same-rules` or `none`: which machines this one works with           |
 | `reach.webhooks`    | `false` refuses webhooks and webhook routines                               |
-| `tools.*`           | `false` turns off `chrome`, `computerUse`, `google` or `telegram`           |
+| `tools.*`           | `false` turns off `chrome`, `computerUse`, `google`, `telegram` or `slack`  |
 | `telemetry.export`  | `false` turns off OTLP export                                               |
 | `connections.allow` | Connection names agents may use; `*` matches any text                       |
 | `updates.automatic` | `true` or `false` locks automatic updates on or off                         |
@@ -186,8 +192,8 @@ specweave-studio rules records --output records.jsonl
 - **Machines**: each reachable machine shows its rule fingerprint, and a machine with different rules,
   no rules or a broken file is flagged.
 - **Phones, Connect, webhooks and tools**: the rows the rules turn off say "Set by Acme Engineering", and
-  older clients get a refusal naming the owner. Disconnecting a Google account or unpairing Telegram
-  stays available.
+  older clients get a refusal naming the owner. Disconnecting a Google account or Slack, or unpairing
+  Telegram, stays available.
 
 - **Projects**: Project settings and the chat notice name the zone or repository that set a limit.
 - **Connections and updates**: a connection off the list says who refused it, and locked update switches

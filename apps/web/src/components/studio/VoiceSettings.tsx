@@ -88,6 +88,9 @@ export function VoiceSettings({
   const [error, setError] = useState<string | null>(null);
   const [vocabulary, setVocabulary] = useState("");
   const savedVocabulary = useRef("");
+  const [watchLive, setWatchLive] = useState(false);
+  const savedWatchLive = useRef(false);
+  const [canUseWatch, setCanUseWatch] = useState(false);
   const [builtInWords, setBuiltInWords] = useState<readonly string[]>([]);
   const preview = useRef<AbortController | null>(null);
   // Waits for the server's real settings, so defaults are never mistaken for "untouched".
@@ -119,6 +122,7 @@ export function VoiceSettings({
   useEffect(() => {
     if (!open || !bridge) return;
     let alive = true;
+    setCanUseWatch(false);
     void bridge
       .readVoiceVocabulary?.()
       .then((stored) => {
@@ -126,6 +130,9 @@ export function VoiceSettings({
         savedVocabulary.current = stored.text;
         setVocabulary(stored.text);
         setBuiltInWords(stored.builtIn ?? []);
+        setCanUseWatch(stored.watchLive !== undefined);
+        savedWatchLive.current = stored.watchLive === true;
+        setWatchLive(savedWatchLive.current);
       })
       .catch(() => undefined);
     void bridge
@@ -194,14 +201,20 @@ export function VoiceSettings({
         return;
       }
       setApiKey("");
-      if (vocabulary !== savedVocabulary.current && bridge.saveVoiceVocabulary) {
-        const stored = await bridge.saveVoiceVocabulary({ text: vocabulary }).catch(() => null);
+      if (
+        (vocabulary !== savedVocabulary.current || watchLive !== savedWatchLive.current) &&
+        bridge.saveVoiceVocabulary
+      ) {
+        const stored = await bridge
+          .saveVoiceVocabulary({ text: vocabulary, ...(canUseWatch ? { watchLive } : {}) })
+          .catch(() => null);
         if (stored === null) {
           setError("Could not save your vocabulary. Try again.");
           return;
         }
         savedVocabulary.current = stored.text;
         setVocabulary(stored.text);
+        savedWatchLive.current = stored.watchLive === true;
         if (stored.refused > 0) {
           // The refused lines are gone from the box; keep the dialog open to say so.
           setError(
@@ -407,6 +420,23 @@ export function VoiceSettings({
                   wins.
                 </span>
               ) : null}
+            </label>
+          ) : null}
+          {canUseWatch && bridge.saveVoiceVocabulary ? (
+            <label className="flex items-start gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={watchLive}
+                onChange={(event) => setWatchLive(event.target.checked)}
+              />
+              <span>
+                Use my vocabulary for Apple Watch live requests on {host}
+                <span className="block text-xs text-muted-foreground">
+                  Applies from the next call served here, including while locked. Matching words
+                  become part of requests sent to Persi and saved in transcripts. The list stays
+                  here.
+                </span>
+              </span>
             </label>
           ) : null}
           <div className="rounded-lg border border-border p-3 text-sm">

@@ -8,7 +8,8 @@ import type {
 } from "@specweave-studio/contracts";
 import {
   TEAM_RULES_NONE,
-  teamRulesCarriedRefusal,
+  carriedModeLimitLabel,
+  workerPickerCeiling,
   teamRulesCeiling,
   teamRulesClampRoutineMode,
   teamRulesMachines,
@@ -40,16 +41,32 @@ export function threadCarriedCeiling(
     ?.carried;
 }
 
+// Both mobile send checks can see the pre-sync shell. Validate the requested
+// choice against the picker policy. Dispatch still requires the server to
+// accept the mode change before the outbox can send a turn.
+function requestedModeCeiling(thread: object | null | undefined) {
+  const shell = thread as
+    | {
+        readonly origin?: OrchestrationV2ThreadOrigin;
+        readonly lineage?: { readonly parentThreadId?: string | null };
+      }
+    | null
+    | undefined;
+  return workerPickerCeiling(shell?.origin, shell?.lineage?.parentThreadId);
+}
+
 /** The lock for a thread's picker. Undefined when nothing limits it, so the picker is unchanged. */
 export function threadRuntimeModeLock(
   config: TeamRulesConfig,
   thread: object | null | undefined,
 ): RuntimeModeLock | undefined {
   const state = teamRulesStateOf(config);
-  const carried = threadCarriedCeiling(thread);
+  const carried = requestedModeCeiling(thread);
   if (teamRulesCeiling(state) === undefined && carried === undefined) return undefined;
   return (mode) => {
-    const refused = teamRulesModeRefusal(state, mode) ?? teamRulesCarriedRefusal(carried, mode);
+    const label = carriedModeLimitLabel(state, carried, mode);
+    if (label !== undefined) return label;
+    const refused = teamRulesModeRefusal(state, mode);
     return refused === null ? null : teamRulesSetByLabel(refused.owner);
   };
 }
@@ -95,7 +112,10 @@ export function queuedTurnTeamRulesRefusal(
       runtimeMode: settings.runtimeMode,
       driver,
       model,
-      carried: threadCarriedCeiling(thread),
+      carried:
+        (thread as { runtimeMode?: RuntimeMode } | null)?.runtimeMode === settings.runtimeMode
+          ? threadCarriedCeiling(thread)
+          : requestedModeCeiling(thread),
     })?.message ?? null
   );
 }
@@ -164,6 +184,7 @@ export function teamRulesRows(summary: TeamRulesSummary): ReadonlyArray<TeamRule
     ...off("Agent use of this computer", teamRulesToolOff(state, "computerUse")),
     ...off("Google accounts", teamRulesToolOff(state, "google")),
     ...off("Telegram", teamRulesToolOff(state, "telegram")),
+    ...off("Slack", teamRulesToolOff(state, "slack")),
     ...(summary.connections === undefined
       ? []
       : [{ title: "Approved connections", value: listed(summary.connections) ?? "None" }]),

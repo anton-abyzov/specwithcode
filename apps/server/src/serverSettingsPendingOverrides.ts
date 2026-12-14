@@ -99,14 +99,9 @@ export const makePendingProjectOverrides = (settingsPath: string) =>
     // when the next seed starts a new journal, or for a journal left by an
     // older app, which has no header.
     let journalId: string | undefined;
-    // The journal id the settings file records as saved. Every later write
-    // keeps it, so a journal that outlives its save stays recognisable. Read
-    // before anything can write the file, and only when a journal is there.
-    let recordedJournalId: string | undefined = (yield* fs
-      .exists(journalPath)
-      .pipe(Effect.orElseSucceed(() => true)))
-      ? yield* readRecordedJournalId(fs, settingsPath)
-      : undefined;
+    // A successful save normally removes the journal. Keep its id across
+    // restarts so even a migration before recovery preserves the saved marker.
+    let recordedJournalId = yield* readRecordedJournalId(fs, settingsPath);
     let failedSaves = 0;
     let saveScheduled = false;
 

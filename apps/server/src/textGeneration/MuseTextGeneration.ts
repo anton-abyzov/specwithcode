@@ -9,9 +9,13 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
-import { TextGenerationError, type MuseSettings } from "@specweave-studio/contracts";
+import { TextGenerationError } from "@specweave-studio/contracts";
 
-import { connectMuse, museControl } from "../provider/muse/MuseConnection.ts";
+import {
+  connectMuse,
+  museControl,
+  type MuseLaunchSettings,
+} from "../provider/muse/MuseConnection.ts";
 import { museFullEntitled, museModels } from "../provider/muse/MuseDiscovery.ts";
 import { MUSE_ASK_PROFILE } from "../provider/muse/MuseRequests.ts";
 import * as TextGenerationOperations from "./TextGenerationOperations.ts";
@@ -21,7 +25,7 @@ const MUSE_TIMEOUT_MS = 180_000;
 const isTextGenerationError = Schema.is(TextGenerationError);
 
 export const makeMuseTextGeneration = (
-  settings: MuseSettings,
+  settings: MuseLaunchSettings,
   environment: NodeJS.ProcessEnv = process.env,
   connect: typeof connectMuse = connectMuse,
 ) => {

@@ -39,6 +39,7 @@ import {
   type FleetSkillAsk,
   type FleetSkillLockEntry,
   type FleetSkillWorkerDeps,
+  FLEET_VSKILL_VERSION,
   fleetSkillInstallArgs,
   fleetSkillsAllowed,
   FleetSkillWorker,
@@ -358,9 +359,12 @@ function worker(
     readonly prepareDelayMs?: number;
     readonly fingerprint?: () => string;
     readonly verifyFiles?: boolean;
+    /** What the installed vskill answers to `--version`; the pinned version by default. */
+    readonly vskillVersion?: string;
   } = {},
 ) {
   const calls: RunCall[] = [];
+  const probes: RunCall[] = [];
   const lockReads: string[] = [];
   const pinDrops: Array<{ readonly dir: string; readonly name: string }> = [];
   let unpinned = false;
@@ -383,6 +387,15 @@ function worker(
       ),
     run: ({ command, args, cwd }) =>
       Effect.gen(function* () {
+        if (args[0] === "--version") {
+          probes.push({ command, args, cwd });
+          return {
+            exitCode: 0,
+            stdout: `${options.vskillVersion ?? FLEET_VSKILL_VERSION}\n`,
+            stderr: "",
+            timedOut: false,
+          };
+        }
         calls.push({ command, args, cwd });
         if (options.installDelayMs !== undefined)
           yield* Effect.sleep(`${options.installDelayMs} millis`);
@@ -412,6 +425,7 @@ function worker(
   };
   return Effect.map(makeFleetSkillWorker(deps), (service) => ({
     calls,
+    probes,
     lockReads,
     pinDrops,
     service,
@@ -615,7 +629,7 @@ describe("a fleet machine taking its primary's skill install", () => {
           command: "/usr/local/bin/npx",
           args: [
             "--yes",
-            "vskill@latest",
+            `vskill@${FLEET_VSKILL_VERSION}`,
             "install",
             "anton-abyzov/vskill/sw-do@1.2.3",
             "-y",
@@ -624,11 +638,29 @@ describe("a fleet machine taking its primary's skill install", () => {
           cwd: "/Users/me",
         },
       ]);
-      // An installed vskill still wins over npx.
+      // An installed vskill at the pinned version still wins over npx.
       const both = yield* worker({ npx: "/usr/local/bin/npx" });
       yield* both.service.request(userAsk);
       yield* settled(both.service);
+      expect(both.probes.map((probe) => probe.command)).toEqual(["/opt/homebrew/bin/vskill"]);
       expect(both.calls[0]?.command).toBe("/opt/homebrew/bin/vskill");
+    }),
+  );
+
+  it.live("runs the pinned vskill through npx when the installed one is older", () =>
+    Effect.gen(function* () {
+      const old = yield* worker({ npx: "/usr/local/bin/npx", vskillVersion: "1.2.10" });
+      yield* old.service.request(userAsk);
+      yield* settled(old.service);
+      expect(old.calls[0]?.command).toBe("/usr/local/bin/npx");
+      expect(old.calls[0]?.args.slice(0, 2)).toEqual(["--yes", `vskill@${FLEET_VSKILL_VERSION}`]);
+      // No npx to fall back to: refused, never run at an older version.
+      const stuck = yield* worker({ npx: null, vskillVersion: "1.2.10" });
+      expect(yield* Effect.flip(stuck.service.request(userAsk))).toMatchObject({
+        reason: "vskill-missing",
+        message: `vskill on this machine is older than ${FLEET_VSKILL_VERSION} and npx is missing. Update vskill there.`,
+      });
+      expect(stuck.calls).toEqual([]);
     }),
   );
 
@@ -758,7 +790,12 @@ describe("the live fleet skill worker", () => {
                 calls.push(input);
                 return {
                   code: 0,
-                  stdout: input.command === npm ? `${prefix}\r\n` : "",
+                  stdout:
+                    input.command === npm
+                      ? `${prefix}\r\n`
+                      : input.args[0] === "--version"
+                        ? `${FLEET_VSKILL_VERSION}\r\n`
+                        : "",
                   stderr: "",
                   timedOut: false,
                   stdoutTruncated: false,
@@ -788,7 +825,10 @@ describe("the live fleet skill worker", () => {
         phase: "installed",
         installedVersion: "1.2.3",
       });
-      expect(calls.map((call) => call.command)).toEqual(fallback ? [npm, vskill] : [vskill]);
+      expect(calls.map((call) => call.command)).toEqual(
+        fallback ? [npm, vskill, vskill] : [vskill, vskill],
+      );
+      expect(calls.at(-2)?.args).toEqual(["--version"]);
       expect(calls.at(-1)).toMatchObject({
         command: vskill,
         cwd: project,
@@ -813,6 +853,7 @@ describe("the live fleet skill worker", () => {
             name: "vskill",
             source: [
               'import { mkdirSync, writeFileSync } from "node:fs";',
+              `if (process.argv[2] === "--version") { console.log(${JSON.stringify(FLEET_VSKILL_VERSION)}); process.exit(0); }`,
               'mkdirSync(".claude/skills/sw-do", {recursive:true});',
               `writeFileSync(".claude/skills/sw-do/SKILL.md", ${JSON.stringify(content)});`,
               `writeFileSync("vskill.lock", JSON.stringify({skills:{"sw-do":{version:"1.2.3",pinnedVersion:"1.2.3",sha:${JSON.stringify(contentHash)}}}}));`,
@@ -902,6 +943,7 @@ describe("the live fleet skill worker", () => {
           name: "vskill",
           source: [
             'import { appendFileSync, writeFileSync } from "node:fs";',
+            `if (process.argv[2] === "--version") { console.log(${JSON.stringify(FLEET_VSKILL_VERSION)}); process.exit(0); }`,
             'appendFileSync("argv.txt", process.argv.slice(2).join(" ") + "\\n");',
             'writeFileSync("vskill.lock", JSON.stringify({version:1,agents:["claude-code"],skills:{"sw-do":{version:"1.2.3",pinnedVersion:"1.2.3",sha:"x"},other:{version:"2.0.0",pinnedVersion:"2.0.0"}}}));',
           ].join("\n"),

@@ -223,6 +223,15 @@ describe("BoardPane", () => {
         specweave={props.specweave ?? true}
         setup={<button type="button">Set up SpecWeave</button>}
         threads={[]}
+        reviewCandidates={[
+          {
+            id: "archived-review",
+            title: "Independent review",
+            environmentId: "host",
+            archivedAt: "2026-11-14",
+            source: { reviewOf: { incrementId: "0018-review" }, deletedAt: null },
+          } as never,
+        ]}
         onOpenThread={(thread) => opened.push(thread.id)}
         onAsk={props.canAsk === false ? undefined : (prompt) => asked.push(prompt)}
         openIncrement={open}
@@ -264,6 +273,17 @@ describe("BoardPane", () => {
   const article = (id: string) =>
     container.querySelector<HTMLElement>(`article[data-increment="${id}"]`)!;
   const view = () => container.querySelector<HTMLElement>("section.sws-board-view");
+
+  it("opens an archived review that is absent from the worker list", async () => {
+    runtime.reply = board([card("0018-review", "active")]);
+    await render();
+    await act(async () => button("Open 0018 Title 0018-review")!.click());
+    const link = [...view()!.querySelectorAll("button")].find((b) =>
+      b.textContent?.includes("Independent review"),
+    );
+    await act(async () => link!.click());
+    expect(opened).toEqual(["archived-review"]);
+  });
 
   it("opens the increment view from a card and the pull request from its chip", async () => {
     runtime.reply = board([
@@ -381,7 +401,7 @@ describe("BoardPane", () => {
       button("Review and close 0003 Title 0003-check with the coordinator")!.click(),
     );
     expect(asked).toEqual([
-      "Start increment 0001-plan and pick up its next open task.",
+      "Start increment 0001-plan and complete every remaining task.",
       "Continue increment 0002-build: pick up its next open task.",
       "Verify, review and close increment 0003-check.",
     ]);

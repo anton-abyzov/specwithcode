@@ -93,15 +93,33 @@ export class ProviderMaintenanceCommandError extends Data.TaggedError(
 )<{
   readonly message: string;
   readonly cause?: unknown;
+  /** Captured installer stderr/stdout when a staged or helper command threw. */
+  readonly output?: string | null;
   /** Refused only because a matching CLI process is running; a forced retry may proceed. */
   readonly inUse?: boolean;
 }> {}
 
+function extractCauseOutput(cause: unknown): string | null {
+  if (cause === null || typeof cause !== "object") {
+    return null;
+  }
+  const record = cause as { readonly stderr?: unknown; readonly stdout?: unknown };
+  const parts = [record.stderr, record.stdout].filter(
+    (part): part is string => typeof part === "string" && part.trim().length > 0,
+  );
+  if (parts.length === 0) {
+    return null;
+  }
+  return truncateText(parts.join("\n\n").trim(), UPDATE_OUTPUT_MAX_BYTES);
+}
+
 /** Maps an installer failure; only a `ProviderInUseError` refusal is marked `inUse`. */
 export function maintenanceCommandError(cause: unknown): ProviderMaintenanceCommandError {
+  const output = extractCauseOutput(cause);
   return new ProviderMaintenanceCommandError({
     message: cause instanceof Error ? cause.message : "Provider maintenance failed.",
     cause,
+    ...(output ? { output } : {}),
     ...(cause instanceof ProviderInUseError ? { inUse: true } : {}),
   });
 }
@@ -218,12 +236,45 @@ function commandOutput(result: ProviderMaintenanceCommandResult): string | null 
   return truncateText(output, UPDATE_OUTPUT_MAX_BYTES);
 }
 
+const FAILURE_SUMMARY_MAX_CHARS = 180;
+const DIAGNOSTIC_LINE_PATTERN =
+  /\b(?:npm error|ERR!|EACCES|ENOENT|ENOTEMPTY|EPERM|EEXIST|ECONNREFUSED|ENOTFOUND|ETIMEDOUT|Error:|permission denied|command not found|not found|failed|cannot|unable to)\b/iu;
+const LOW_SIGNAL_LINE_PATTERN =
+  /^(?:npm (?:notice|warn)|added \d+ packages|up to date|changed \d+ packages|\s*$)/iu;
+
+/**
+ * Picks one concise diagnostic line from installer output so failure toasts
+ * explain why an update exited non-zero without dumping the full log.
+ */
+export function extractFailureSummary(output: string | null | undefined): string | null {
+  if (!output) {
+    return null;
+  }
+  const lines = output
+    .split(/\r?\n/u)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0);
+  if (lines.length === 0) {
+    return null;
+  }
+  const diagnostic =
+    lines.find((line) => DIAGNOSTIC_LINE_PATTERN.test(line)) ??
+    lines.find((line) => !LOW_SIGNAL_LINE_PATTERN.test(line)) ??
+    lines[0]!;
+  return diagnostic.length <= FAILURE_SUMMARY_MAX_CHARS
+    ? diagnostic
+    : `${diagnostic.slice(0, FAILURE_SUMMARY_MAX_CHARS - 1).trimEnd()}…`;
+}
+
 function failureMessage(result: ProviderMaintenanceCommandResult): string {
   if (result.timedOut) {
     return "Update timed out.";
   }
   if (result.exitCode !== null && result.exitCode !== 0) {
-    return `Update command exited with code ${result.exitCode}.`;
+    const summary = extractFailureSummary(commandOutput(result));
+    return summary
+      ? `Update command exited with code ${result.exitCode}: ${summary}`
+      : `Update command exited with code ${result.exitCode}.`;
   }
   return "Update command failed.";
 }
@@ -437,8 +488,29 @@ export const make = Effect.fn("ProviderMaintenanceRunner.make")(function* () {
 
     const runProviderUpdate = Effect.fn("ProviderMaintenanceRunner.runProviderUpdate")(
       function* () {
-        const finish = (state: ServerProviderUpdateState) =>
-          setUpdateState(state).pipe(Effect.map((providers) => ({ providers })));
+        const finish = (state: ServerProviderUpdateState, loggedCommand: string = update.command) =>
+          (state.status === "failed" || state.status === "unchanged"
+            ? Effect.logWarning("Provider update did not succeed", {
+                provider,
+                instanceId,
+                status: state.status,
+                command: loggedCommand,
+                message: state.message,
+                inUse: state.inUse === true,
+                outputPreview: state.output ? truncateText(state.output, 1500) : null,
+              })
+            : state.status === "succeeded"
+              ? Effect.logInfo("Provider update succeeded", {
+                  provider,
+                  instanceId,
+                  command: loggedCommand,
+                  message: state.message,
+                })
+              : Effect.void
+          ).pipe(
+            Effect.andThen(setUpdateState(state)),
+            Effect.map((providers) => ({ providers })),
+          );
         const startedAtRef = yield* Ref.make<string | null>(null);
 
         const runCommandAndVerify = Effect.fn("ProviderMaintenanceRunner.runCommandAndVerify")(
@@ -541,6 +613,7 @@ export const make = Effect.fn("ProviderMaintenanceRunner.make")(function* () {
                   message: failureMessage(result),
                   output: commandOutput(result),
                 }),
+                command.command,
               );
             }
 
@@ -585,6 +658,7 @@ export const make = Effect.fn("ProviderMaintenanceRunner.make")(function* () {
                 ),
                 output: commandOutput(result),
               }),
+              command.command,
             );
           },
         );
@@ -599,7 +673,10 @@ export const make = Effect.fn("ProviderMaintenanceRunner.make")(function* () {
                 startedAt,
                 finishedAt: yield* nowIso,
                 message: failure instanceof Error ? failure.message : "Update command failed.",
-                output: null,
+                output:
+                  failure instanceof ProviderMaintenanceCommandError
+                    ? (failure.output ?? null)
+                    : null,
                 inUse: failure instanceof ProviderMaintenanceCommandError && failure.inUse === true,
               }),
             );

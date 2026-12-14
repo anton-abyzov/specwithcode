@@ -193,6 +193,7 @@ export const setup = (
   fleet: {
     /** More rows in this machine's fleet file, after M1. */
     readonly extraTargets?: ReadonlyArray<typeof target>;
+    readonly singleHopWorkers?: boolean;
     /** What this machine lets other machines do here ("Who can run work here"). */
     readonly workGrants?: Partial<WorkGrants.WorkGrantsShape>;
     /** Machines named by role instead of the shared names. */
@@ -264,6 +265,7 @@ export const setup = (
     origin,
     environmentId: first.environmentId,
     tokens,
+    singleHopWorkers: fleet.singleHopWorkers === true,
     tools: live(() => world.tools),
   });
   const others = (fleet.roles?.more ?? []).map((other) => ({
@@ -426,6 +428,7 @@ export const setup = (
   });
   const timings = Layer.succeed(RemoteWorkerFollower.RemoteWorkerFollowerTimings, {
     waitMs: 50,
+    confirmWaitingMs: 5,
     backoffStartMs: 5,
     backoffMaxMs: 20,
     lostContactMs: 60_000,

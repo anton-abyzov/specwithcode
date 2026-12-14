@@ -39,7 +39,12 @@ import {
   namedFallbackOrder,
 } from "./modelTiers.ts";
 import { namedReviewSourceKeys, reviewerChain, usageNeverRead } from "./adversarialReview.ts";
-import { isHeldSource, trackEntryOffersUltracode, withTrackRowOptions } from "./modelTracks.ts";
+import {
+  isHeldSource,
+  trackEntryOffersUltracode,
+  withRunnableTrackOptions,
+  withTrackRowOptions,
+} from "./modelTracks.ts";
 import { providerSetupProblem } from "./providerSetup.ts";
 import {
   denialSparesModel,
@@ -864,9 +869,14 @@ export function resolveProviderFallback(
     resolveProviderFallbackPass({ ...input, verifiedOnly: false, allowLastResort: true });
   if (target === null) return null;
   const moved = withMovedEffort(target, input);
-  return input.rowUltracode === true
-    ? withMovedRowUltracode(moved, input)
-    : withKeptUltracodeOff(moved, input);
+  // The same model on another account of the harness keeps the thread's options;
+  // an Ultracode or speed that account does not list is dropped (1807).
+  return withRunnableTrackOptions(
+    input.rowUltracode === true
+      ? withMovedRowUltracode(moved, input)
+      : withKeptUltracodeOff(moved, input),
+    input.providers,
+  );
 }
 
 /**
@@ -1054,12 +1064,14 @@ function resolveProviderFallbackPass(input: {
         allow(entry.selection),
     )?.selection;
   if (input.rule.threadModelMode === "tracks") {
-    if (input.currentModel !== undefined) {
-      const same = resolveSameModelElsewhere({
+    const currentModel = input.currentModel;
+    const sameModelElsewhere = () => {
+      if (currentModel === undefined) return null;
+      return resolveSameModelElsewhere({
         providers: input.providers,
         current: {
           instanceId: input.currentInstanceId,
-          model: input.currentModel,
+          model: currentModel,
           ...(input.currentOptions === undefined ? {} : { options: input.currentOptions }),
         },
         order: input.rule.defaultModelProviders,
@@ -1070,25 +1082,40 @@ function resolveProviderFallbackPass(input: {
         excludedModels: input.rule.providerLimitExcludedModels,
         contextFit: input.contextFit,
       });
-      if (same !== null) return same;
-    }
+    };
     if (input.review === true) {
       const reviewers = input.rule.adversarialReview?.reviewers ?? [];
       const explicitlyNamed = namedReviewSourceKeys(reviewers, input.providers);
-      const order = reviewerChain({
+      const chain = reviewerChain({
         providers: input.providers,
         reviewers,
         trackOnly: true,
         tier: "regular",
         sourceOrder: input.rule.defaultModelProviders,
-      }).filter((selection) => {
-        const provider = input.providers.find((item) => item.instanceId === selection.instanceId);
-        return (
-          provider !== undefined &&
-          (explicitlyNamed.has(fallbackSelectionKey(selection)) ||
-            !isHeldSource(provider, selection.model))
-        );
       });
+      // Match the expanded rows: built-in and fitted models may have no
+      // literal saved entry. Keep the running model first in Sources order.
+      const current = input.providers.find((p) => p.instanceId === input.currentInstanceId);
+      const names = currentModel === undefined ? null : describeModel(current, currentModel);
+      const same: ModelSelection[] = [];
+      const others: ModelSelection[] = [];
+      for (const row of chain) {
+        const source = input.providers.find((p) => p.instanceId === row.instanceId);
+        if (
+          !source ||
+          isPaidModelOn(source, row.model) ||
+          (!explicitlyNamed.has(fallbackSelectionKey(row)) && isHeldSource(source, row.model))
+        )
+          continue;
+        if (names && isSameModel(describeModel(source, row.model), names)) same.push(row);
+        else others.push(row);
+      }
+      // A caller can pin a reviewer outside the track.
+      if (same.length === 0) {
+        const alternate = sameModelElsewhere();
+        if (alternate !== null) return alternate;
+      }
+      const order = [...same, ...others];
       if (order.length === 0) return null;
       return (
         describeFallbackOrder({
@@ -1107,6 +1134,8 @@ function resolveProviderFallbackPass(input: {
         )?.selection ?? null
       );
     }
+    const alternate = sameModelElsewhere();
+    if (alternate !== null) return alternate;
     const reserved = reviewOnlyModel({ adversarialReview: input.rule.adversarialReview });
     const own =
       firstAvailable((selection) => !reserved(selection)) ??

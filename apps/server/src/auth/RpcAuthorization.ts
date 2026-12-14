@@ -1,4 +1,5 @@
 import * as ConnectDeviceTrust from "../fleet/ConnectDeviceTrust.ts";
+import * as Context from "effect/Context";
 import { VoiceOnlyCaller } from "./voiceOnlyCaller.ts";
 import {
   DOCUMENT_SESSION_RPC_METHODS,
@@ -193,6 +194,8 @@ export const RPC_REQUIRED_SCOPES = {
   // Status carries no token, only the paired person's display name.
   [WS_METHODS.telegramChannelStatus]: AuthOrchestrationReadScope,
   [WS_METHODS.googleAccountStatus]: AuthOrchestrationReadScope,
+  // Carries no token: the workspace and user names, scopes and project access.
+  [WS_METHODS.slackStatus]: AuthOrchestrationReadScope,
   [WS_METHODS.serverGetProcessDiagnostics]: AuthDiagnosticsReadScope,
   // Load-balancing new threads reads host load; that is part of operating
   // threads, not of inspecting diagnostics.
@@ -417,9 +420,10 @@ const requiredScopesForRpcCall = (
  * The owner's personal data and the accounts behind it: which machines may
  * read mail, calendar and files here, linking the personal assistant across
  * the owner's machines (1448), the Google accounts and each project's
- * use of them, and the Telegram chat that reaches the assistant. Another
- * machine's key could otherwise allow itself, switch a project's Google use
- * on, read the account addresses or re-point the chat.
+ * use of them, the Telegram chat that reaches the assistant, and the Slack
+ * workspace (1769). Another machine's key could otherwise allow itself,
+ * switch a project's Google or Slack use on, read the account addresses or
+ * re-point the chat.
  */
 export const PERSONAL_DATA_RPC_METHODS: ReadonlyArray<string> = [
   WS_METHODS.personalDataStatus,
@@ -443,6 +447,13 @@ export const PERSONAL_DATA_RPC_METHODS: ReadonlyArray<string> = [
   WS_METHODS.telegramChannelConfigure,
   WS_METHODS.telegramChannelUnpair,
   WS_METHODS.telegramChannelRemove,
+  WS_METHODS.slackStatus,
+  WS_METHODS.slackConfigureClient,
+  WS_METHODS.slackStartSignIn,
+  WS_METHODS.slackCompleteSignIn,
+  WS_METHODS.slackSetProjectAccess,
+  WS_METHODS.slackDisconnect,
+  WS_METHODS.slackRemove,
 ];
 
 /**
@@ -483,7 +494,16 @@ const VOICE_OWNER_RPC_METHODS: ReadonlyArray<string> = [
   VOICE_RPC_METHODS.updatePreferences,
 ];
 
+/** The snapshot calls that change something; reads stay open to any reader of this machine. */
+const ARTIFACT_SNAPSHOT_PERSON_RPC_METHODS: ReadonlyArray<string> = [
+  WS_METHODS.artifactSnapshotsOpen,
+  WS_METHODS.artifactSnapshotsCreate,
+  WS_METHODS.artifactSnapshotsDelete,
+  WS_METHODS.artifactSnapshotsCopyToProject,
+];
+
 const OWNER_ONLY_RPC_METHODS: ReadonlySet<string> = new Set([
+  WS_METHODS.clearCopilotSignInFailure,
   WS_METHODS.awayDecideAccess,
   // Away moves this machine's threads, routines and coordinator to another
   // machine, asks that machine for access, or changes when that happens: the
@@ -506,6 +526,9 @@ const OWNER_ONLY_RPC_METHODS: ReadonlySet<string> = new Set([
   // Approving a mod lets its code run in every window of this machine: a person's
   // call, never another machine's key that learned the mod's name and hash.
   WS_METHODS.modsApprove,
+  // A snapshot is made, removed or written into a project only by a person here (1747 AC-03);
+  // the handlers also check that this connection is a person.
+  ...ARTIFACT_SNAPSHOT_PERSON_RPC_METHODS,
   ...SIGN_IN_VIEW_RPC_METHODS,
   ...PERSONAL_DATA_RPC_METHODS,
   ...TEAM_USAGE_OWNER_RPC_METHODS,
@@ -513,25 +536,34 @@ const OWNER_ONLY_RPC_METHODS: ReadonlySet<string> = new Set([
 ]);
 
 const ownerOnlyRpcMessage = (method: string) =>
-  method === WS_METHODS.awayDecideAccess
-    ? "Only this machine's owner can approve access here."
-    : method === WS_METHODS.machineHandoffCopySealedSecrets
-      ? "Only a person running the copy can send this machine's secret files."
-      : method === WS_METHODS.projectsCoordinatorMessages
-        ? "Only this machine's owner can read the messages between its coordinators."
-        : method === WS_METHODS.projectsAssistantReachPropose
-          ? "Only this machine's owner can raise the assistant's all-projects card."
-          : method === WS_METHODS.modsApprove
-            ? "Only a person using this machine can approve a mod."
-            : SIGN_IN_VIEW_RPC_METHODS.includes(method)
-              ? "Only this machine's owner can open or drive a sign-in view here."
-              : TEAM_USAGE_OWNER_RPC_METHODS.includes(method)
-                ? "Only a person on this machine can change what it shares with a team."
-                : PERSONAL_DATA_RPC_METHODS.includes(method)
-                  ? "Only this machine's owner can see or change personal data access here."
-                  : VOICE_OWNER_RPC_METHODS.includes(method)
-                    ? "Only this machine's owner can talk to its Persi by voice or change its voice settings."
-                    : "Only this machine's owner can start, stop or change Away here.";
+  method === WS_METHODS.clearCopilotSignInFailure
+    ? "Only this machine's owner can retry Copilot sign-in."
+    : method === WS_METHODS.awayDecideAccess
+      ? "Only this machine's owner can approve access here."
+      : method === WS_METHODS.machineHandoffCopySealedSecrets
+        ? "Only a person running the copy can send this machine's secret files."
+        : method === WS_METHODS.projectsCoordinatorMessages
+          ? "Only this machine's owner can read the messages between its coordinators."
+          : method === WS_METHODS.projectsAssistantReachPropose
+            ? "Only this machine's owner can raise the assistant's all-projects card."
+            : method === WS_METHODS.modsApprove
+              ? "Only a person using this machine can approve a mod."
+              : ARTIFACT_SNAPSHOT_PERSON_RPC_METHODS.includes(method)
+                ? "Only a person using this machine can open, make, delete or copy a snapshot."
+                : SIGN_IN_VIEW_RPC_METHODS.includes(method)
+                  ? "Only this machine's owner can open or drive a sign-in view here."
+                  : TEAM_USAGE_OWNER_RPC_METHODS.includes(method)
+                    ? "Only a person on this machine can change what it shares with a team."
+                    : PERSONAL_DATA_RPC_METHODS.includes(method)
+                      ? "Only this machine's owner can see or change personal data access here."
+                      : VOICE_OWNER_RPC_METHODS.includes(method)
+                        ? "Only this machine's owner can talk to its Persi by voice or change its voice settings."
+                        : "Only this machine's owner can start, stop or change Away here.";
+
+export const CanRetryCopilot = Context.Reference<boolean>(
+  "specweave-studio/auth/RpcAuthorization/CanRetryCopilot",
+  { defaultValue: () => false },
+);
 
 export const refusesOwnerOnlyRpc = (method: string, principal: AuthPrincipal | undefined) =>
   principal?.kind === "coordinator" && OWNER_ONLY_RPC_METHODS.has(method);
@@ -678,7 +710,11 @@ export const layer = (
       deviceKey === undefined
         ? call
         : call.pipe(Effect.provideService(ConnectDeviceTrust.RequestDevice, deviceKey));
-    if (refusesOwnerOnlyRpc(rpc._tag, principal)) {
+    const canRetry = ownAppHere === true && !principal && deviceKey === undefined;
+    if (
+      refusesOwnerOnlyRpc(rpc._tag, principal) ||
+      (rpc._tag === WS_METHODS.clearCopilotSignInFailure && !canRetry)
+    ) {
       return Effect.fail(
         new EnvironmentAuthorizationError({
           message: ownerOnlyRpcMessage(rpc._tag),
@@ -716,7 +752,10 @@ export const layer = (
     if (voice === "refuse") return Effect.fail(rpcAuthorizationError(AuthOrchestrationReadScope));
     const requiredScopes = requiredScopesForRpcCall(rpc._tag, payload);
     const requiredScope = requiredScopes.find((scope) => !scopes.includes(scope));
-    return requiredScope === undefined ? effect : Effect.fail(rpcAuthorizationError(requiredScope));
+    if (requiredScope !== undefined) return Effect.fail(rpcAuthorizationError(requiredScope));
+    return rpc._tag === WS_METHODS.mcpSignInStatus
+      ? effect.pipe(Effect.provideService(CanRetryCopilot, canRetry))
+      : effect;
   });
 
 /** Retrying can install or restart tools even though ordinary listing is readable. */

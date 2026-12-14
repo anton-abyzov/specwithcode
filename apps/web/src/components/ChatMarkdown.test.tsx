@@ -939,6 +939,33 @@ describe("shouldUseMarkdownFileBrowserPrimaryAction", () => {
         canOpenInEditor: true,
         canOpenInBrowser: true,
         canOpenInPanel: true,
+        canOpenDocument: true,
+      }),
+    ).toBe(true);
+  });
+
+  it("preserves in-app document opening for HTML files when canOpenDocument is true", () => {
+    expect(
+      shouldUseMarkdownFileBrowserPrimaryAction({
+        iconPath: "/tmp/gallery.html",
+        canOpenInEditor: false,
+        canOpenInBrowser: true,
+        canOpenInPanel: false,
+        canOpenDocument: true,
+      }),
+    ).toBe(false);
+  });
+});
+
+describe("hasMarkdownFilePrimaryAction", () => {
+  it("treats canOpenDocument as a primary action even without shell or panel access", () => {
+    expect(
+      hasMarkdownFilePrimaryAction({
+        canOpenInEditor: false,
+        canOpenInBrowser: false,
+        canOpenInPanel: false,
+        canOpenMedia: false,
+        canOpenDocument: true,
       }),
     ).toBe(true);
   });

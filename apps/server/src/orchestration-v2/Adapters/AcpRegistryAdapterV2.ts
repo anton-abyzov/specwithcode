@@ -1,4 +1,12 @@
 import {
+  copilotHome,
+  isCopilotStart,
+  readCopilotFailures,
+  readCopilotSessionSignInFailures,
+  updateCopilotFailures,
+  withDisabledMcpServers,
+} from "../../provider/acp/CopilotMcpSignInGuard.ts";
+import {
   normalizeDevinSessionUpdate,
   normalizeDevinToolCall,
   extractDevinSubagentUpdate,
@@ -20,8 +28,9 @@ import {
 import { HostProcessEnvironment } from "@specweave-studio/shared/hostProcess";
 import { resolveSelfInvocation, type SelfInvocation } from "@specweave-studio/shared/nodeRuntime";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- A synchronous error mapper checks whether a spawn ENOENT came from a missing cwd.
-import { existsSync } from "node:fs";
+import * as NodeFS from "node:fs";
 
+import * as Clock from "effect/Clock";
 import * as Crypto from "effect/Crypto";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -51,6 +60,7 @@ import { makeAcpNativeLoggerFactory } from "../../provider/acp/AcpNativeLogging.
 import * as ProviderEventLoggers from "../../provider/ProviderEventLoggers.ts";
 import { isCommandMissingCause } from "../../provider/providerSnapshot.ts";
 import { mergeProviderInstanceEnvironment } from "../../provider/ProviderInstanceEnvironment.ts";
+import { withCopilotPersonalSkillDirsFor } from "../../provider/acp/CopilotPersonalSkillDirs.ts";
 import { isSignedOut, signedOutMessage } from "../../provider/acp/AcpSignedOutRecord.ts";
 import {
   COPILOT_USAGE_AGENT_ID,
@@ -62,6 +72,14 @@ import {
   copilotAccountSpawnEnvironment,
 } from "../../provider/acp/CopilotAccountPin.ts";
 import * as IdAllocator from "../IdAllocator.ts";
+import {
+  providerAccountRefusal,
+  providerAccountRefusalMessage,
+} from "../../provider/providerAccountRefusal.ts";
+import {
+  ProviderAdapterOpenSessionError,
+  type ProviderAdapterV2Shape,
+} from "../ProviderAdapter.ts";
 import { makeProviderFailure } from "../ProviderFailure.ts";
 import {
   ProviderAdapterDriverCreateError,
@@ -157,6 +175,8 @@ export function acpRegistryPromptFailure(
   cause: unknown,
   environment?: Readonly<Record<string, string | undefined>>,
 ) {
+  const refusal = providerAccountRefusal(cause, agentId);
+  if (refusal) return makeProviderFailure({ cause, refusal, class: "provider_error" });
   return makeProviderFailure({
     cause,
     ...(isAcpRequestError(cause)
@@ -238,7 +258,7 @@ function acpRegistryMissingCommand(
   cwd: string | undefined,
 ): EffectAcpErrors.AcpError {
   if (!isAcpSpawnError(error) || !isCommandMissingCause(error.cause)) return error;
-  if (cwd !== undefined && !existsSync(cwd)) return error;
+  if (cwd !== undefined && !NodeFS.existsSync(cwd)) return error;
   return new EffectAcpErrors.AcpSpawnError({
     ...(error.command === undefined ? {} : { command: error.command }),
     cause: new ProviderSetupError({
@@ -298,6 +318,28 @@ const pinCopilotAccount = (
         }),
     ),
   );
+
+export function trackCopilotSessions<
+  T extends Pick<
+    AcpSessionRuntime.AcpSessionRuntime["Service"],
+    "start" | "loadSession" | "resumeSession" | "forkSession"
+  >,
+>(runtime: T, ids: Set<string>) {
+  const remember = (activation: ReturnType<typeof runtime.start>) =>
+    Effect.tap(activation, (result) =>
+      Effect.sync(() => {
+        ids.add(result.sessionId);
+      }),
+    );
+  type Activation = Parameters<typeof runtime.loadSession>;
+  return {
+    ...runtime,
+    start: () => runtime.start().pipe(remember),
+    loadSession: (...args: Activation) => runtime.loadSession(...args).pipe(remember),
+    resumeSession: (...args: Activation) => runtime.resumeSession(...args).pipe(remember),
+    forkSession: (...args: Activation) => runtime.forkSession(...args).pipe(remember),
+  };
+}
 
 function makeAcpRegistryRuntime(options: AcpRegistryAdapterV2Options) {
   return (
@@ -381,10 +423,32 @@ function makeAcpRegistryRuntime(options: AcpRegistryAdapterV2Options) {
         fileSystem: options.fileSystem,
       });
       // GitHub access is resolved per spawn, so a copy or removal reaches the next session.
-      const spawn =
+      let spawn =
         pinnedSpawn === resolvedSpawn && !hasGitHubSpawnToken()
           ? resolvedSpawn
           : { ...pinnedSpawn, env: withGitHubSpawnEnvironment({ ...pinnedSpawn.env }) };
+      const sessionIds = new Set<string>();
+      const guarded = isCopilotStart(options.settings, resolved);
+      if (guarded) {
+        const home = copilotHome({ ...options.environment, ...spawn.env }, spawn.cwd ?? input.cwd);
+        const stateDir = options.serverConfig.stateDir;
+        const failures = yield* Effect.tryPromise({
+          try: () => readCopilotFailures(stateDir, home),
+          catch: (cause) => new EffectAcpErrors.AcpSpawnError({ command: spawn.command, cause }),
+        });
+        spawn = withDisabledMcpServers(spawn, Object.keys(failures));
+        const since = yield* Clock.currentTimeMillis;
+        // Registered before the child scope so its process has closed and flushed the log.
+        yield* Effect.addFinalizer(() =>
+          Effect.promise(async () => {
+            if (!sessionIds.size) return;
+            const rows = await readCopilotSessionSignInFailures(home, [...sessionIds], since);
+            for (const [name, row] of Object.entries(rows))
+              rows[name] = { ...row, instanceId: options.instanceId };
+            if (Object.keys(rows).length) await updateCopilotFailures(stateDir, home, rows);
+          }).pipe(Effect.catchCause(Effect.logWarning)),
+        );
+      }
       const context = yield* Layer.build(
         AcpSessionRuntime.layer({
           ...runtimeInput,
@@ -403,7 +467,8 @@ function makeAcpRegistryRuntime(options: AcpRegistryAdapterV2Options) {
       const runtime = yield* Effect.service(AcpSessionRuntime.AcpSessionRuntime).pipe(
         Effect.provide(context),
       );
-      return startupModel?.acknowledge(runtime) ?? runtime;
+      const tracked = guarded ? trackCopilotSessions(runtime, sessionIds) : runtime;
+      return startupModel?.acknowledge(tracked) ?? tracked;
     });
 }
 
@@ -425,7 +490,9 @@ export function specweaveToolForAcpAgent(registryAgentId: string): string {
     : "";
 }
 
-export function makeAcpRegistryAdapterV2(options: AcpRegistryAdapterV2Options) {
+export function makeAcpRegistryAdapterV2(
+  options: AcpRegistryAdapterV2Options,
+): ProviderAdapterV2Shape {
   const runtimeCoordinator = options.runtimeCoordinator;
   const registryAgentId = options.settings.source === "local" ? "" : options.settings.agentId;
   const startupKey =
@@ -513,7 +580,7 @@ export function makeAcpRegistryAdapterV2(options: AcpRegistryAdapterV2Options) {
         }),
     ...(options.assertComplete === undefined ? {} : { assertComplete: options.assertComplete }),
   };
-  return makeAcpAdapterV2({
+  const adapter = makeAcpAdapterV2({
     instanceId: options.instanceId,
     flavor,
     crypto: options.crypto,
@@ -535,6 +602,28 @@ export function makeAcpRegistryAdapterV2(options: AcpRegistryAdapterV2Options) {
       : {}),
     ...(options.nativeLogging === undefined ? {} : { nativeLogging: options.nativeLogging }),
   });
+  return {
+    ...adapter,
+    openSession: (input) =>
+      adapter.openSession(input).pipe(
+        Effect.mapError((error) => {
+          if (error._tag !== "ProviderAdapterOpenSessionError") return error;
+          const refusal = providerAccountRefusal(error.cause, registryAgentId);
+          if (!refusal) return error;
+          return new ProviderAdapterOpenSessionError({
+            driver: error.driver,
+            providerSessionId: error.providerSessionId,
+            cause: new ProviderSetupError({
+              instanceId: options.instanceId,
+              operation: "start",
+              refusal,
+              detail: providerAccountRefusalMessage(refusal, error.cause),
+              cause: error.cause,
+            }),
+          });
+        }),
+      ),
+  };
 }
 
 export type AcpRegistryAdapterV2DriverEnv =
@@ -572,7 +661,10 @@ export const AcpRegistryAdapterV2Driver: ProviderAdapterDriver<
       return makeAcpRegistryAdapterV2({
         instanceId: input.instanceId,
         settings: { ...input.config, enabled: input.enabled },
-        environment: mergeProviderInstanceEnvironment(input.environment, hostEnvironment),
+        environment: withCopilotPersonalSkillDirsFor(
+          input.config,
+          mergeProviderInstanceEnvironment(input.environment, hostEnvironment),
+        ),
         childProcessSpawner,
         crypto,
         fileSystem,

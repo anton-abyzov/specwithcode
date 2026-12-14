@@ -5,7 +5,8 @@
  * The rule the worker resolves with excludes what the lock forbids, and every
  * step it then returns is checked again: the selection it would dispatch must
  * be a model the lock permits on a sign-in this machine has, else the review
- * waits. The same model through the same driver keeps the review's effort.
+ * waits. The same model through the same driver keeps the review's effort,
+ * and its Ultracode and speed where that account offers them.
  */
 import type {
   ModelSelection,
@@ -13,6 +14,7 @@ import type {
   TaskRoutingDecision,
 } from "@specweave-studio/contracts";
 import { selectionFamily } from "@specweave-studio/shared/adversarialReview";
+import { withRunnableTrackOptions } from "@specweave-studio/shared/modelTracks";
 import type { ProviderFallbackRule } from "@specweave-studio/shared/providerFallback";
 import {
   reviewConstrainedRule,
@@ -53,14 +55,6 @@ export function lockedRule<R extends ProviderFallbackRule>(
   const lock = lockOf(routing);
   const authorFamily = lock === null ? routing?.reviewAuthorFamily : undefined;
   if (lock === null && authorFamily === undefined) return constrained;
-  const authorModels =
-    authorFamily === undefined
-      ? []
-      : providers.flatMap((provider) =>
-          provider.models
-            .map((model) => ({ instanceId: provider.instanceId, model: model.slug }))
-            .filter((selection) => selectionFamily(providers, selection) === authorFamily),
-        );
   const named = [
     rule.providerLimitFallbackModelSelection,
     rule.defaultModelSelection,
@@ -75,11 +69,7 @@ export function lockedRule<R extends ProviderFallbackRule>(
   );
   return {
     ...constrained,
-    providerLimitExcludedModels: [
-      ...(constrained.providerLimitExcludedModels ?? []),
-      ...authorModels,
-      ...named,
-    ],
+    providerLimitExcludedModels: [...(constrained.providerLimitExcludedModels ?? []), ...named],
   };
 }
 
@@ -118,7 +108,11 @@ export function lockedSelection(
     target.model !== thread.modelSelection.model ||
     from !== provider.driver
     ? target
-    : { ...target, options: reviewEffortOver(target.options, effort) };
+    : // The review's own Ultracode and speed only where this account offers them (1807).
+      withRunnableTrackOptions(
+        { ...target, options: reviewEffortOver(target.options, effort) },
+        providers,
+      );
 }
 
 /**

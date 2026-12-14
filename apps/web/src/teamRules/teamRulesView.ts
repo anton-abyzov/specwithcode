@@ -7,6 +7,7 @@ import type {
 } from "@specweave-studio/contracts";
 import {
   TEAM_RULES_NONE,
+  carriedModeLimitLabel,
   teamRulesCarriedRefusal,
   teamRulesCeiling,
   teamRulesClampMode,
@@ -15,7 +16,6 @@ import {
   teamRulesHoldRefusal,
   teamRulesMachineLinkRefusal,
   teamRulesMachineRefusal,
-  teamRulesModeAllowed,
   teamRulesModeRefusal,
   teamRulesModeLabel,
   teamRulesModelAllowed,
@@ -35,6 +35,16 @@ import {
 } from "@specweave-studio/shared/teamRules";
 
 export const TEAM_RULES_ABOVE_LIMIT = "Above your team's limit";
+
+/** A carried limit can come from a worker launch even without a team policy. */
+export function threadModeLimitLabel(
+  state: TeamRulesState,
+  carried: TeamRulesCarried | undefined,
+  mode: RuntimeMode,
+): string | undefined {
+  if (teamRulesThreadModeAllowed(state, carried, mode)) return undefined;
+  return carriedModeLimitLabel(state, carried, mode) ?? TEAM_RULES_ABOVE_LIMIT;
+}
 
 /** Repository rules are committed text anyone with write access can change. */
 export const TEAM_RULES_REPOSITORY_LABEL = "A team agreement, not a security boundary.";
@@ -115,19 +125,21 @@ export function teamRulesThreadNotice(
       description: `${issue === undefined ? "The team rules file has an error." : issue} Fixing the file resumes agents without a restart.${contact}`,
     };
   }
-  if (teamRulesThreadModeAllowed(state, carried, mode)) return null;
+  const title = threadModeLimitLabel(state, carried, mode);
+  if (title === undefined) return null;
   const switchTo = teamRulesClampToCarried(teamRulesClampMode(state, mode), carried);
   return {
     kind: "above-ceiling",
-    title: TEAM_RULES_ABOVE_LIMIT,
-    description: teamRulesModeAllowed(state, mode)
-      ? (teamRulesCarriedRefusal(carried, mode)?.message ?? "")
-      : summary?.ceilingBy !== undefined
-        ? [
-            teamRulesModeRefusal(state, mode)?.message ?? "",
-            ...(summary.ceilingBy.source === "repository" ? [TEAM_RULES_REPOSITORY_LABEL] : []),
-          ].join(" ")
-        : `${teamRulesSetByLabel(summary?.owner)}. This chat uses ${teamRulesModeLabel(mode)}.`,
+    title,
+    description:
+      switchTo !== teamRulesClampMode(state, mode)
+        ? (teamRulesCarriedRefusal(carried, mode)?.message ?? "")
+        : summary?.ceilingBy !== undefined
+          ? [
+              teamRulesModeRefusal(state, mode)?.message ?? "",
+              ...(summary.ceilingBy.source === "repository" ? [TEAM_RULES_REPOSITORY_LABEL] : []),
+            ].join(" ")
+          : `${teamRulesSetByLabel(summary?.owner)}. This chat uses ${teamRulesModeLabel(mode)}.`,
     switchTo,
     switchLabel: `Switch to ${teamRulesModeLabel(switchTo)}`,
   };
@@ -338,6 +350,9 @@ export function teamRulesRows(summary: TeamRulesSummary): readonly TeamRulesRow[
       : []),
     ...(summary.tools?.telegram === false
       ? [{ title: "Telegram", value: "Off. The channel stops listening; unpair stays." }]
+      : []),
+    ...(summary.tools?.slack === false
+      ? [{ title: "Slack", value: "Off. Signing in and agent access stop; disconnect stays." }]
       : []),
     ...(summary.connections === undefined
       ? []

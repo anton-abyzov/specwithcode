@@ -1,8 +1,10 @@
 /**
- * The one-time choice on the shared model setup card (1711 AC-05): which
- * machine's setup every machine shares. Each machine shows what the chosen
- * setup changes on it as one chip per part; the rows are behind "Show
- * changes" (1732). Nothing changes until it is applied.
+ * The sharing setup choice on the shared model setup card (1711 AC-05, 1808):
+ * pick which machine's setup to start from and whether to share it with all
+ * paired machines or a chosen subset (one machine, two machines, etc.). Each
+ * included machine shows what the chosen setup changes on it as one chip per
+ * part; the rows are behind "Show changes" (1732). Nothing changes until it is
+ * applied.
  */
 import { type EnvironmentId, MACHINE_SETUP_SECTIONS } from "@specweave-studio/contracts";
 import { machineSetupValues } from "@specweave-studio/shared/sharedModelSetup";
@@ -11,6 +13,7 @@ import { useState } from "react";
 import { type TranslatePhrase, useTx } from "../../i18n";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
+import { Checkbox } from "../ui/checkbox";
 import { Radio, RadioGroup } from "../ui/radio-group";
 import {
   diffSetupValues,
@@ -235,24 +238,98 @@ function ChangeDetail(props: { readonly diff: Diff; readonly machine: string }) 
   );
 }
 
+function applyLabel(
+  tx: TranslatePhrase,
+  chosenLabel: string,
+  scope: "all" | "selected",
+  recipients: ReadonlyArray<SetupEnvironment>,
+): string {
+  if (scope === "all") {
+    return tx("Share {machine}'s setup with all machines", { machine: chosenLabel });
+  }
+  if (recipients.length === 0) {
+    return tx("Pick at least one machine");
+  }
+  if (recipients.length === 1) {
+    return tx("Share {machine}'s setup with {target}", {
+      machine: chosenLabel,
+      target: recipients[0]!.label,
+    });
+  }
+  if (recipients.length === 2) {
+    return tx("Share {machine}'s setup with {first} and {second}", {
+      machine: chosenLabel,
+      first: recipients[0]!.label,
+      second: recipients[1]!.label,
+    });
+  }
+  return tx("Share {machine}'s setup with {count} machines", {
+    machine: chosenLabel,
+    count: recipients.length,
+  });
+}
+
 export function ShareSetupChoice(props: {
   readonly environments: ReadonlyArray<SetupEnvironment>;
   readonly thisId: EnvironmentId;
   readonly writable: ReadonlySet<EnvironmentId>;
   readonly busy?: boolean;
-  readonly onApply: (chosen: SetupEnvironment) => void;
+  readonly onCancel?: () => void;
+  readonly onApply: (
+    chosen: SetupEnvironment,
+    target: "all" | ReadonlyArray<EnvironmentId>,
+  ) => void;
 }) {
   const tx = useTx();
   const readable = props.environments.filter(
     (e) => e.connection.phase === "connected" && e.serverConfig !== null,
   );
   const [chosenId, setChosenId] = useState<string>(props.thisId);
+  const [scope, setScope] = useState<"all" | "selected">("all");
+  const [selectedIds, setSelectedIds] = useState<ReadonlySet<EnvironmentId>>(() => new Set());
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
   const chosen = readable.find((e) => e.environmentId === chosenId) ?? readable[0];
   if (chosen === undefined || chosen.serverConfig === null) return null;
   const chosenConfig = chosen.serverConfig;
   const values = machineSetupValues(chosenConfig.settings);
   const closest = closestMachine(props.environments, props.thisId);
+  const otherEnvironments = props.environments.filter(
+    (e) => e.environmentId !== chosen.environmentId,
+  );
+  const recipients =
+    scope === "all"
+      ? otherEnvironments
+      : otherEnvironments.filter((e) => selectedIds.has(e.environmentId));
+  const hasWritableMember = [chosen, ...recipients].some(
+    (e) =>
+      e.connection.phase === "connected" &&
+      e.serverConfig !== null &&
+      props.writable.has(e.environmentId),
+  );
+  const canApply = props.busy !== true && recipients.length > 0 && hasWritableMember;
+
+  const toggleRecipient = (environmentId: EnvironmentId, checked: boolean) => {
+    if (scope === "all") {
+      if (checked) return;
+      // Unchecking one machine while on "All machines" narrows cleanly to the remaining machines.
+      setScope("selected");
+      setSelectedIds(
+        new Set(
+          otherEnvironments
+            .filter((e) => e.environmentId !== environmentId)
+            .map((e) => e.environmentId),
+        ),
+      );
+      return;
+    }
+    setSelectedIds((current) => {
+      const next = new Set(current);
+      if (checked) next.add(environmentId);
+      else next.delete(environmentId);
+      return next;
+    });
+  };
+
   return (
     <section
       id="shared-model-setup"
@@ -260,29 +337,109 @@ export function ShareSetupChoice(props: {
       className="flex flex-col gap-3 rounded-lg border border-border bg-card p-4"
     >
       <div>
-        <h3 className="text-sm font-semibold">{tx("Use one model setup on all your machines")}</h3>
+        <h3 className="text-sm font-semibold">{tx("Share a model setup across machines")}</h3>
         <p className="mt-1 text-xs text-muted-foreground">
           {tx(
-            "Tracks, the Sources order, Review, the advisor and fallback are then the same on every paired machine, and an edit on any of them reaches the rest. Each machine can still keep a section as its own. Pick the setup to start from:",
+            "Tracks, the Sources order, Review, the advisor and fallback stay the same on the machines you choose, and an edit on any of them reaches the rest. Each machine can still keep a section as its own.",
           )}
         </p>
       </div>
-      <RadioGroup
-        aria-label={tx("Start from")}
-        value={chosen.environmentId}
-        onValueChange={(value) => {
-          // Another setup means other differences: start from the short view again.
-          setChosenId(String(value));
-          setOpen(new Set());
-        }}
-      >
+
+      <div className="flex flex-col gap-1.5">
+        <span className="text-xs font-medium text-muted-foreground">{tx("Start from")}</span>
+        <RadioGroup
+          aria-label={tx("Start from")}
+          value={chosen.environmentId}
+          onValueChange={(value) => {
+            const nextChosen = String(value) as EnvironmentId;
+            // Another setup means other differences: start from the short view again.
+            setChosenId(nextChosen);
+            setSelectedIds((current) => {
+              if (!current.has(nextChosen)) return current;
+              const next = new Set(current);
+              next.delete(nextChosen);
+              return next;
+            });
+            setOpen(new Set());
+          }}
+        >
+          <ul className="flex flex-wrap gap-2">
+            {props.environments.map((environment) => {
+              const connected =
+                environment.connection.phase === "connected" && environment.serverConfig !== null;
+              const isChosen = environment.environmentId === chosen.environmentId;
+              return (
+                <li key={environment.environmentId} data-source-machine={environment.label}>
+                  <label
+                    className={`flex cursor-pointer items-center gap-2 rounded-md border px-2.5 py-1.5 text-sm ${
+                      isChosen
+                        ? "border-primary/60 bg-primary/5"
+                        : "border-border/70 bg-background/40"
+                    } ${connected ? "" : "cursor-not-allowed opacity-60"}`}
+                  >
+                    <Radio value={environment.environmentId} disabled={!connected} />
+                    <span className="font-medium">{environment.label}</span>
+                    {environment.environmentId === props.thisId ? (
+                      <Badge variant="outline" size="sm">
+                        {tx("This machine")}
+                      </Badge>
+                    ) : null}
+                    {isChosen ? (
+                      <Badge variant="info" size="sm">
+                        {tx("Shared setup")}
+                      </Badge>
+                    ) : !connected ? (
+                      <Badge variant="warning" size="sm">
+                        {tx("Offline")}
+                      </Badge>
+                    ) : null}
+                  </label>
+                </li>
+              );
+            })}
+          </ul>
+        </RadioGroup>
+      </div>
+
+      <div className="flex flex-col gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="text-xs font-medium text-muted-foreground">{tx("Share with")}</span>
+          <div className="flex items-center gap-1.5" role="group" aria-label={tx("Share scope")}>
+            <Button
+              size="xs"
+              variant={scope === "all" ? "secondary" : "outline"}
+              aria-pressed={scope === "all"}
+              onClick={() => setScope("all")}
+            >
+              {tx("All machines")}
+            </Button>
+            <Button
+              size="xs"
+              variant={scope === "selected" ? "secondary" : "outline"}
+              aria-pressed={scope === "selected"}
+              onClick={() => {
+                if (scope === "selected") return;
+                setScope("selected");
+                // With 2+ other machines, start blank so picking one or two machines takes 1-2 clicks.
+                setSelectedIds(
+                  otherEnvironments.length === 1
+                    ? new Set([otherEnvironments[0]!.environmentId])
+                    : new Set(),
+                );
+              }}
+            >
+              {tx("Choose machines")}
+            </Button>
+          </div>
+        </div>
+
         <ul className="flex flex-col gap-2">
-          {props.environments.map((environment) => {
+          {otherEnvironments.map((environment) => {
             const config = environment.serverConfig;
             const connected = environment.connection.phase === "connected" && config !== null;
-            const isChosen = environment.environmentId === chosen.environmentId;
+            const included = scope === "all" || selectedIds.has(environment.environmentId);
             const diff =
-              connected && !isChosen
+              included && connected
                 ? diffSetupValues(
                     machineSetupValues(config.settings),
                     values,
@@ -315,11 +472,19 @@ export function ShareSetupChoice(props: {
               <li
                 key={environment.environmentId}
                 data-machine={environment.label}
-                className="rounded-md border border-border/70 px-3 py-2 text-sm"
+                className={`rounded-md border border-border/70 px-3 py-2 text-sm ${
+                  included ? "" : "opacity-70"
+                }`}
               >
                 <div className="flex flex-wrap items-center gap-2">
-                  <label className="flex items-center gap-2">
-                    <Radio value={environment.environmentId} disabled={!connected} />
+                  <label className="flex cursor-pointer items-center gap-2">
+                    <Checkbox
+                      checked={included}
+                      aria-label={tx("Share with {machine}", { machine: environment.label })}
+                      onCheckedChange={(checked) =>
+                        toggleRecipient(environment.environmentId, checked === true)
+                      }
+                    />
                     <span className="font-medium">{environment.label}</span>
                   </label>
                   {environment.environmentId === props.thisId ? (
@@ -327,9 +492,9 @@ export function ShareSetupChoice(props: {
                       {tx("This machine")}
                     </Badge>
                   ) : null}
-                  {isChosen ? (
-                    <Badge variant="info" size="sm">
-                      {tx("Shared setup")}
+                  {!included ? (
+                    <Badge variant="outline" size="sm">
+                      {tx("Keeps its own setup")}
                     </Badge>
                   ) : !connected ? (
                     <Badge variant="warning" size="sm">
@@ -346,7 +511,7 @@ export function ShareSetupChoice(props: {
                     </Badge>
                   ) : null}
                   <span className="flex-1" />
-                  {hasDetail ? (
+                  {included && hasDetail ? (
                     <Button
                       size="xs"
                       variant="outline"
@@ -364,11 +529,13 @@ export function ShareSetupChoice(props: {
                     </Button>
                   ) : null}
                 </div>
-                {!connected ? (
+                {included && !connected ? (
                   <p className="mt-1 text-xs text-muted-foreground">
-                    {tx("Takes the shared setup from a paired machine when it is back online.")}
+                    {tx(
+                      "Takes the shared setup from a paired machine when it is back online (no backup saved here while offline).",
+                    )}
                   </p>
-                ) : !isChosen && !props.writable.has(environment.environmentId) ? (
+                ) : included && !props.writable.has(environment.environmentId) ? (
                   <p className="mt-1 text-xs text-warning-foreground">
                     {tx(
                       "This window cannot change settings on {machine}. It takes the shared setup from a paired machine that may; allow it on {machine} in Settings > Machines > Who can run work here.",
@@ -413,7 +580,7 @@ export function ShareSetupChoice(props: {
                     ) : null}
                   </div>
                 ) : null}
-                {hasDetail && isOpen ? (
+                {included && hasDetail && isOpen ? (
                   <ChangeDetail
                     key={chosen.environmentId}
                     diff={diff}
@@ -424,13 +591,35 @@ export function ShareSetupChoice(props: {
             );
           })}
         </ul>
-      </RadioGroup>
+      </div>
+
       <div className="flex flex-wrap items-center gap-2">
-        <Button size="sm" disabled={props.busy === true} onClick={() => props.onApply(chosen)}>
-          {tx("Share {machine}'s setup with every machine", { machine: chosen.label })}
+        <Button
+          size="sm"
+          disabled={!canApply}
+          onClick={() =>
+            props.onApply(
+              chosen,
+              scope === "all" ? "all" : recipients.map((environment) => environment.environmentId),
+            )
+          }
+        >
+          {applyLabel(tx, chosen.label, scope, recipients)}
         </Button>
+        {props.onCancel !== undefined ? (
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={props.busy === true}
+            onClick={props.onCancel}
+          >
+            {tx("Cancel")}
+          </Button>
+        ) : null}
         <span className="text-xs text-muted-foreground">
-          {tx("Each machine's current setup is kept on this device, so it can be put back.")}
+          {tx(
+            "Each connected machine's current setup is kept on this device, so it can be put back.",
+          )}
         </span>
       </div>
     </section>

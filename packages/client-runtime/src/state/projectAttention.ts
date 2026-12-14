@@ -296,7 +296,17 @@ export interface AttentionMember {
   readonly freshness: AttentionFreshness;
   readonly includeUserRoots?: boolean | undefined;
   readonly remoteWorkers?:
-    | readonly { environmentId: string; remoteThreadId: string | null; state: string }[]
+    | readonly {
+        environmentId: string;
+        remoteThreadId: string | null;
+        state: string;
+        /** What the follower last saw of the run; "waiting_on_you" while it asks the person. */
+        lastStatus?: string | null | undefined;
+        title?: string | undefined;
+        /** False while the worker's machine does not answer: its status is its last word. */
+        reachable?: boolean | undefined;
+        machineLabel?: string | undefined;
+      }[]
     | undefined;
   readonly remoteWorkersComplete?: boolean | undefined;
 }
@@ -316,8 +326,25 @@ export interface AttentionRoot {
   /** False when another app raises this item: it is listed here, not counted. */
   readonly raised?: boolean;
 }
+/**
+ * A worker this project started on another machine that waits on the person,
+ * known only from its follower: its thread is not loaded here, so it is no
+ * root. It is that worker's ask, counted once, under the project that started it.
+ */
+export interface RemoteAsk {
+  readonly environmentId: string;
+  readonly threadId: string;
+  readonly title: string;
+  readonly machineLabel: string | null;
+  /** False when another app raises this item: it is listed here, not counted. */
+  readonly raised?: boolean;
+}
 export interface ProjectAttention {
   readonly roots: readonly AttentionRoot[];
+  /** Workers on other machines that wait on the person and are not among the roots. */
+  readonly remoteAsks?: readonly RemoteAsk[];
+  /** Machines whose followed workers could not be read, when that is all that is missing. */
+  readonly unreadMachines?: readonly string[];
   /** Items this app raises. */
   readonly count: number;
   /** Items that need the person but are raised by the app on another machine. */
@@ -335,7 +362,7 @@ interface AttentionThreadKeys {
   readonly parent: string | null;
 }
 const memberKey = (environmentId: string, projectId: string) =>
-  JSON.stringify([environmentId, projectId]);
+  `${environmentId}\u0000${projectId}`;
 const threadKeys = new WeakMap<EnvironmentThreadShell, AttentionThreadKeys>();
 function keysOf(thread: EnvironmentThreadShell): AttentionThreadKeys {
   let keys = threadKeys.get(thread);
@@ -348,8 +375,8 @@ function keysOf(thread: EnvironmentThreadShell): AttentionThreadKeys {
         threadId: thread.id,
       }),
       member: memberKey(thread.environmentId, thread.projectId),
-      environmentThread: JSON.stringify([thread.environmentId, thread.id]),
-      parent: parentId ? JSON.stringify([thread.environmentId, parentId]) : null,
+      environmentThread: `${thread.environmentId}\u0000${thread.id}`,
+      parent: parentId ? `${thread.environmentId}\u0000${parentId}` : null,
     };
     threadKeys.set(thread, keys);
   }
@@ -359,28 +386,56 @@ function keysOf(thread: EnvironmentThreadShell): AttentionThreadKeys {
  * A thread list by identity and by machine. Every project on screen aggregates
  * the same list, and an update replaces the list instead of changing it, so
  * the index is built once per list, not once per project.
+ * Keep a tiny bounded MRU cache (not an unbounded WeakMap) so old thread arrays
+ * retained briefly by hidden React Activity trees do not pin multiple full Maps.
  */
 interface AttentionThreadIndex {
-  readonly byKey: ReadonlyMap<string, EnvironmentThreadShell>;
-  readonly byEnvironmentThread: ReadonlyMap<string, readonly EnvironmentThreadShell[]>;
+  readonly activeThreads: readonly EnvironmentThreadShell[];
+  /** Unique thread for `(environmentId, threadId)`, or `null` when ambiguous (>1). */
+  readonly uniqueByEnvironmentThread: ReadonlyMap<string, EnvironmentThreadShell | null>;
 }
-const threadIndexes = new WeakMap<readonly EnvironmentThreadShell[], AttentionThreadIndex>();
+const MAX_CACHED_THREAD_INDEXES = 1;
+const cachedThreadIndexes: Array<{
+  readonly threads: readonly EnvironmentThreadShell[];
+  readonly index: AttentionThreadIndex;
+}> = [];
 function indexThreads(threads: readonly EnvironmentThreadShell[]): AttentionThreadIndex {
-  let index = threadIndexes.get(threads);
-  if (index === undefined) {
-    const byKey = new Map(threads.map((t) => [keysOf(t).identity, t]));
-    const byEnvironmentThread = new Map<string, EnvironmentThreadShell[]>();
-    for (const thread of byKey.values()) {
-      const key = keysOf(thread).environmentThread;
-      const sameThread = byEnvironmentThread.get(key);
-      if (sameThread) sameThread.push(thread);
-      else byEnvironmentThread.set(key, [thread]);
+  for (let i = 0; i < cachedThreadIndexes.length; i += 1) {
+    const entry = cachedThreadIndexes[i]!;
+    if (entry.threads === threads) {
+      if (i > 0) {
+        cachedThreadIndexes.splice(i, 1);
+        cachedThreadIndexes.unshift(entry);
+      }
+      return entry.index;
     }
-    index = { byKey, byEnvironmentThread };
-    threadIndexes.set(threads, index);
+  }
+  const byKey = new Map<string, EnvironmentThreadShell>();
+  for (const t of threads) {
+    byKey.set(keysOf(t).identity, t);
+  }
+  const activeThreads: EnvironmentThreadShell[] = [];
+  const uniqueByEnvironmentThread = new Map<string, EnvironmentThreadShell | null>();
+  for (const thread of byKey.values()) {
+    if (thread.archivedAt == null && thread.deletedAt == null) {
+      activeThreads.push(thread);
+    }
+    const key = keysOf(thread).environmentThread;
+    if (uniqueByEnvironmentThread.has(key)) {
+      uniqueByEnvironmentThread.set(key, null);
+    } else {
+      uniqueByEnvironmentThread.set(key, thread);
+    }
+  }
+  const index: AttentionThreadIndex = { activeThreads, uniqueByEnvironmentThread };
+  cachedThreadIndexes.unshift({ threads, index });
+  if (cachedThreadIndexes.length > MAX_CACHED_THREAD_INDEXES) {
+    cachedThreadIndexes.length = MAX_CACHED_THREAD_INDEXES;
   }
   return index;
 }
+/** The follower's word for a run blocked on the person on its own machine. */
+const REMOTE_WAITING_ON_YOU = "waiting_on_you";
 /** Roots are the explicit visible conversations, never inferred from a title or Git remote. */
 export function aggregateProjectAttention(input: {
   readonly members: readonly AttentionMember[];
@@ -391,7 +446,11 @@ export function aggregateProjectAttention(input: {
    * every item counts, as before.
    */
   readonly raises?:
-    | ((thread: EnvironmentThreadShell, ownerMachineId: string) => boolean)
+    | ((
+        // A worker known only from its follower has no thread here, only its machine.
+        thread: EnvironmentThreadShell | { readonly environmentId: string },
+        ownerMachineId: string,
+      ) => boolean)
     | undefined;
   /**
    * The time to judge a descendant's heartbeat by: a subagent whose run went
@@ -402,7 +461,7 @@ export function aggregateProjectAttention(input: {
 }): ProjectAttention {
   const members = new Map(input.members.map((m) => [memberKey(m.environmentId, m.projectId), m]));
   const keyOf = (t: EnvironmentThreadShell) => keysOf(t).identity;
-  const { byKey, byEnvironmentThread } = indexThreads(input.threads);
+  const { activeThreads, uniqueByEnvironmentThread } = indexThreads(input.threads);
   const roots = new Map<
     string,
     {
@@ -432,13 +491,14 @@ export function aggregateProjectAttention(input: {
     });
   }
   let complete = input.members.length > 0 && input.members.every((m) => m.freshness === "live");
+  // Whether anything but a named machine's unread workers is missing.
+  let otherGap = !complete;
   const staleRoots = new Set<string>();
   const representedThreads = new Set<string>();
-  for (const thread of byKey.values()) {
+  for (const thread of activeThreads) {
     const initialMember = members.get(keysOf(thread).member);
-    if (thread.archivedAt != null || thread.deletedAt != null) continue;
     let current = thread;
-    const visited = new Set<string>();
+    let visited: Set<string> | undefined;
     let root = roots.get(keyOf(current));
     while (
       !root &&
@@ -447,16 +507,24 @@ export function aggregateProjectAttention(input: {
         current.forkedFrom?.type === "run")
     ) {
       const key = keyOf(current);
+      visited ??= new Set<string>();
       if (visited.has(key)) {
-        if (initialMember) complete = false;
+        if (initialMember) {
+          complete = false;
+          otherGap = true;
+        }
         break;
       }
       visited.add(key);
       const parentKey = keysOf(current).parent;
-      const candidates = parentKey ? (byEnvironmentThread.get(parentKey) ?? []) : [];
-      const parent = candidates.length === 1 ? candidates[0] : undefined;
+      const parent = parentKey
+        ? (uniqueByEnvironmentThread.get(parentKey) ?? undefined)
+        : undefined;
       if (!parent) {
-        if (initialMember) complete = false;
+        if (initialMember) {
+          complete = false;
+          otherGap = true;
+        }
         break;
       }
       if (parent.archivedAt != null || parent.deletedAt != null) break;
@@ -468,12 +536,8 @@ export function aggregateProjectAttention(input: {
     representedThreads.add(keysOf(thread).environmentThread);
     const member = members.get(keysOf(root.thread).member)!;
     const leadKey = keysOf(thread).parent;
-    const leads = leadKey ? (byEnvironmentThread.get(leadKey) ?? []) : [];
-    const question = subagentQuestionWait(
-      thread,
-      leads.length === 1 ? leads[0] : undefined,
-      member.coordinatorThreadId,
-    );
+    const lead = leadKey ? (uniqueByEnvironmentThread.get(leadKey) ?? undefined) : undefined;
+    const question = subagentQuestionWait(thread, lead, member.coordinatorThreadId);
     const observation = inheritRootSettlement(
       observeProjectThread(thread, member.freshness, question !== null),
       root.thread,
@@ -504,20 +568,57 @@ export function aggregateProjectAttention(input: {
       else root.descendantWorking ||= live;
     } else if (actions.length) staleRoots.add(root.key);
   }
+  const remoteAsks: RemoteAsk[] = [];
+  const askedRemotely = new Set<string>();
+  const unreadMachines = new Set<string>();
   for (const member of input.members) {
-    if (member.remoteWorkersComplete === false) complete = false;
+    if (member.remoteWorkersComplete === false) {
+      complete = false;
+      otherGap = true;
+    }
     for (const follower of member.remoteWorkers ?? []) {
       // A finished run whose wake is pending has nothing more to ask; its card says Done.
       if (["disposed", "idle", "wake_pending"].includes(follower.state)) continue;
       if (follower.state === "paused_auth") {
         complete = false;
+        otherGap = true;
         continue;
       }
-      if (
-        !follower.remoteThreadId ||
-        !representedThreads.has(JSON.stringify([follower.environmentId, follower.remoteThreadId]))
-      )
-        complete = false;
+      const followed = follower.remoteThreadId
+        ? `${follower.environmentId}\u0000${follower.remoteThreadId}`
+        : null;
+      if (followed !== null && representedThreads.has(followed)) continue;
+      // Counted only when it is certain and nothing else can count it: a run still
+      // followed, on a live member, whose machine answers, and whose thread is not
+      // loaded here at all. A stopped row keeps its last status, a stale member's rows
+      // are old news, an unreachable machine's status is its last word, and a thread
+      // loaded here under another project is that project's row to count.
+      const waits =
+        followed !== null &&
+        follower.state === "following" &&
+        member.freshness === "live" &&
+        follower.reachable !== false &&
+        follower.lastStatus === REMOTE_WAITING_ON_YOU &&
+        !uniqueByEnvironmentThread.has(followed);
+      if (waits && !askedRemotely.has(followed)) {
+        askedRemotely.add(followed);
+        const raised = input.raises?.(
+          { environmentId: follower.environmentId },
+          member.environmentId,
+        );
+        remoteAsks.push({
+          environmentId: follower.environmentId,
+          threadId: follower.remoteThreadId!,
+          title: follower.title?.trim() ?? "",
+          machineLabel: follower.machineLabel ?? null,
+          ...(raised === undefined ? {} : { raised }),
+        });
+      }
+      if (waits) continue;
+      complete = false;
+      if (follower.machineLabel && member.freshness === "live")
+        unreadMachines.add(follower.machineLabel);
+      else otherGap = true;
     }
   }
   const launchers = input.raises ? remoteWorkerLaunchers(input.members) : null;
@@ -533,11 +634,16 @@ export function aggregateProjectAttention(input: {
     (m) => m.freshness === "offline" || m.freshness === "unauthorized",
   );
   const needing = result.filter((root) => root.actions.length > 0);
-  const count = needing.filter((root) => root.raised !== false).length;
+  const raisedRemoteAsks = remoteAsks.filter((ask) => ask.raised !== false).length;
+  const count = needing.filter((root) => root.raised !== false).length + raisedRemoteAsks;
+  // Named only when those machines' workers are all that is missing: "partial" otherwise.
+  const unread = otherGap ? [] : [...unreadMachines];
   return {
     roots: result,
+    ...(remoteAsks.length > 0 ? { remoteAsks } : {}),
+    ...(unread.length > 0 ? { unreadMachines: unread } : {}),
     count,
-    elsewhere: needing.length - count,
+    elsewhere: needing.length + remoteAsks.length - count,
     complete,
     staleCount: staleRoots.size,
     working: result.filter((root) => !root.coordinator && root.working && root.actions.length === 0)
@@ -545,7 +651,7 @@ export function aggregateProjectAttention(input: {
     label: complete
       ? needsYouLabel(count)
       : count > 0
-        ? `${needsYouLabel(count)} · partial`
+        ? `${needsYouLabel(count)} · ${unread.length > 0 ? `${unread.join(", ")} not fully read` : "partial"}`
         : everyMemberLive && input.members.length > 0
           ? "Some threads could not be read"
           : someMemberDown || input.members.length === 0

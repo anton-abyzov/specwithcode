@@ -47,6 +47,7 @@ import {
   resolveCopilotHome,
 } from "../copilotUsageLimits.ts";
 import { mergeProviderInstanceEnvironment } from "../ProviderInstanceEnvironment.ts";
+import { withCopilotPersonalSkillDirsFor } from "../acp/CopilotPersonalSkillDirs.ts";
 import {
   defaultProviderContinuationIdentity,
   type ProviderDriver,
@@ -594,7 +595,9 @@ export const checkAcpRegistryProviderStatus = Effect.fn("AcpRegistryDriver.check
       return yield* buildInitialAcpRegistrySnapshot(input);
     }
     const catalog = yield* AcpRegistrySupport.AcpRegistryCatalog;
-    const inspected = yield* Effect.result(catalog.inspect(input.settings, input.environment));
+    const inspected = yield* Effect.result(
+      catalog.inspect(input.settings, input.environment, { refreshIfStale: true }),
+    );
     if (Result.isFailure(inspected)) {
       return buildCheckedAcpRegistrySnapshot({
         ...input,
@@ -643,10 +646,20 @@ export const checkAcpRegistryProviderStatus = Effect.fn("AcpRegistryDriver.check
  */
 export function withLastProbedSignOut(
   placeholder: ServerProvider,
-  lastProbedAuth: ServerProvider["auth"]["status"] | null,
+  lastProbedAuth: ServerProvider["auth"] | null,
 ): ServerProvider {
-  return placeholder.auth.status === "unknown" && lastProbedAuth === "unauthenticated"
-    ? { ...placeholder, auth: { ...placeholder.auth, status: "unauthenticated" } }
+  return placeholder.auth.status === "unknown" && lastProbedAuth?.status === "unauthenticated"
+    ? {
+        ...placeholder,
+        auth: {
+          ...placeholder.auth,
+          status: "unauthenticated",
+          ...(lastProbedAuth.refusal ? { refusal: lastProbedAuth.refusal } : {}),
+          ...(lastProbedAuth.suspendedProject
+            ? { suspendedProject: lastProbedAuth.suspendedProject }
+            : {}),
+        },
+      }
     : placeholder;
 }
 
@@ -766,7 +779,10 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
         continuationKey: continuationIdentity.continuationKey,
       };
       const effectiveConfig = { ...config, enabled } satisfies AcpRegistrySettings;
-      const processEnvironment = mergeProviderInstanceEnvironment(environment, hostEnvironment);
+      const processEnvironment = withCopilotPersonalSkillDirsFor(
+        effectiveConfig,
+        mergeProviderInstanceEnvironment(environment, hostEnvironment),
+      );
       const orchestrationAdapter = yield* AcpRegistryAdapterV2Driver.create({
         instanceId,
         displayName,
@@ -959,7 +975,7 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
                 }),
               );
         }).pipe(Effect.flatMap(withCurrentCopilotAccountWarning));
-      const lastProbedAuth = yield* Ref.make<ServerProvider["auth"]["status"] | null>(null);
+      const lastProbedAuth = yield* Ref.make<ServerProvider["auth"] | null>(null);
       const checkProvider = refreshCopilotLogin.pipe(
         Effect.andThen(checkAcpRegistryProviderReadiness(readinessInput)),
         Effect.provideService(AcpRegistrySupport.AcpRegistryCatalog, catalog),
@@ -1137,7 +1153,7 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
                           Ref.get(enrichmentCache).pipe(
                             Effect.flatMap((current) =>
                               current.generation === answer.generation
-                                ? Ref.set(lastProbedAuth, answer.provider.auth.status).pipe(
+                                ? Ref.set(lastProbedAuth, answer.provider.auth).pipe(
                                     Effect.andThen(withLiveRuntimeState(answer.provider)),
                                     Effect.flatMap(publishSnapshot),
                                   )

@@ -22,6 +22,22 @@ const laptopOffline: ReadonlySet<string> = new Set(["laptop"]);
 
 describe("thread links inside the project", () => {
   const openThread = (id: string) => container.querySelector(`[data-native-thread="${id}"]`);
+  it("mounts the first thread reader with its header instead of committing a blank chat", async () => {
+    await render();
+    let firstReader: boolean | undefined;
+    const commits = new MutationObserver(() => {
+      if (firstReader === undefined && container.querySelector(".sws-thread-head")) {
+        firstReader = openThread("worker") !== null;
+      }
+    });
+    commits.observe(container, { childList: true, subtree: true });
+    try {
+      await openFirstThread();
+      expect(firstReader).toBe(true);
+    } finally {
+      commits.disconnect();
+    }
+  });
   it.each(["user", undefined] as const)(
     "keeps %s-owned independent chats outside the worker pane",
     async (createdBy) => {
@@ -959,7 +975,7 @@ describe("the project folder's health", () => {
     await act(async () => {});
     expect(state.send).toHaveBeenCalledWith({
       environmentId: "host",
-      input: { projectId: "project", workspaceRoot: "/scratch/atlas" },
+      input: { projectId: "project", workspaceRoot: "/scratch/atlas", healthOnly: true },
     });
     expect(
       container.querySelector('[data-project-folder-health="missing"]')?.textContent,

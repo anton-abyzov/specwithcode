@@ -20,6 +20,8 @@ import * as AcpErrors from "@specweave-studio/effect-acp/errors";
 import type * as AcpSchema from "@specweave-studio/effect-acp/compat";
 
 import {
+  ANTIGRAVITY_CLI_SIGN_IN_MESSAGE,
+  ANTIGRAVITY_CLI_SIGN_OUT_MESSAGE,
   makeAntigravityAuth,
   type AntigravityAuth,
   type AntigravityAuthRuntime,
@@ -67,6 +69,7 @@ const makeHarness = Effect.fn("makeAuthTestHarness")(function* (
     readonly forwardCallback?: Effect.Effect<void, ProviderSetupError>;
     /** Record the profile backup and restore instead of touching a folder. */
     readonly resetProfile?: boolean;
+    readonly launcher?: "bundle" | "cli";
   } = {},
 ) {
   const authenticated = yield* Deferred.make<void, AcpErrors.AcpError>();
@@ -138,6 +141,7 @@ const makeHarness = Effect.fn("makeAuthTestHarness")(function* (
           }),
         }
       : {}),
+    ...(options.launcher ? { launcher: options.launcher } : {}),
     forwardCallback: () =>
       options.forwardCallback ??
       Effect.sync(() => {
@@ -632,6 +636,47 @@ it.layer(NodeServices.layer)("AntigravityAuth", (it) => {
         harness.events.indexOf("profile-reset"),
       );
       assert.include(harness.events, "catalog-cleared");
+    }),
+  );
+
+  it.effect("under the CLI, sign-out never sends logout and never moves the profile", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness({ resetProfile: true, launcher: "cli" });
+      let sessionsStopped = false;
+      const result = yield* harness.auth.controller
+        .logout(
+          Effect.sync(() => {
+            sessionsStopped = true;
+          }),
+        )
+        .pipe(Effect.flip);
+      assert.equal(result.detail, ANTIGRAVITY_CLI_SIGN_OUT_MESSAGE);
+      assert.include(result.detail, "Antigravity CLI and app");
+      assert.deepEqual(harness.events, []);
+      assert.isFalse(sessionsStopped);
+      assert.deepEqual(harness.catalog(), ["previous-account-model"]);
+    }),
+  );
+
+  it.effect("under the CLI, sign-in and Change account point to a terminal", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness({ resetProfile: true, launcher: "cli" });
+      for (const fresh of [false, true]) {
+        const error = yield* harness.auth.controller
+          .start(owner, Effect.void, undefined, undefined, undefined, undefined, fresh)
+          .pipe(Effect.flip);
+        assert.equal(error.detail, ANTIGRAVITY_CLI_SIGN_IN_MESSAGE);
+        assert.include(error.detail, "Run `agy` once in a terminal");
+      }
+      const completed = yield* harness.auth.controller
+        .complete(owner, { flowId: "any", callbackUrl })
+        .pipe(Effect.flip);
+      assert.equal(completed.detail, ANTIGRAVITY_CLI_SIGN_IN_MESSAGE);
+      assert.deepEqual(harness.events, []);
+      const state = yield* harness.auth.controller
+        .subscribe(owner)
+        .pipe(Stream.runHead, Effect.map(Option.getOrThrow));
+      assert.equal(state.phase, "idle");
     }),
   );
 

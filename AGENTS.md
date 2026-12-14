@@ -29,12 +29,15 @@ WebSocket request -> command -> pure orchestrator -> events -> atomic sink (even
 
 ## Commands
 
-| Check                       | Command                                                                             |
-| --------------------------- | ----------------------------------------------------------------------------------- |
-| Web typecheck               | `node node_modules/typescript/bin/tsc --noEmit --project apps/web/tsconfig.json`    |
-| Server typecheck            | `node node_modules/typescript/bin/tsc --noEmit --project apps/server/tsconfig.json` |
-| Web build (from `apps/web`) | `node ../../node_modules/vite-plus/bin/vp build`                                    |
-| Server build                | `node apps/server/scripts/cli.ts build`                                             |
-| One test file               | `node node_modules/vite-plus/bin/vp test run <file>`                                |
+| Check                       | Command                                                                                            |
+| --------------------------- | -------------------------------------------------------------------------------------------------- |
+| Web typecheck               | `node node_modules/typescript/bin/tsc --noEmit --project apps/web/tsconfig.json`                   |
+| Server typecheck            | `node node_modules/typescript/bin/tsc --noEmit --project apps/server/tsconfig.json`                |
+| Web build (from `apps/web`) | `node ../../node_modules/vite-plus/bin/vp build`                                                   |
+| Server build                | `node apps/server/scripts/cli.ts build`                                                            |
+| Chart fences and fallback   | `node node_modules/vite-plus/bin/vp test run apps/web/src/components/ChatMarkdown.output.test.tsx` |
+| One test file               | `node node_modules/vite-plus/bin/vp test run <file>`                                               |
+
+The thread activity fixture builds with `node node_modules/vite-plus/bin/vp build --config apps/web/tests/skills-used/vite.config.ts`. Check it headless with `node apps/web/tests/skills-used/verify.mjs <absolute-evidence-directory>`.
 
 Headless fixtures and live verifiers: `docs/operations/checks.md`. Working copies: `docs/operations/worktree-cleanup.md`. Runtime identity and defaults: `docs/operations/development.md`.

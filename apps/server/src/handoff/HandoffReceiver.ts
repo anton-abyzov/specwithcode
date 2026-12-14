@@ -80,6 +80,7 @@ import {
 } from "./bundleGit.ts";
 import { makeBundleReceiver } from "./handoffBundleReceiver.ts";
 import { refComponent } from "./checkpointGit.ts";
+import { makePullLimits } from "./handoffPullLimits.ts";
 import { HandoffMode } from "./HandoffMode.ts";
 import * as HandoffTransferStore from "./HandoffTransferStore.ts";
 import { makeSetReceiver } from "./HandoffSetReceiver.ts";
@@ -334,6 +335,7 @@ export class HandoffReceiver extends Context.Service<
       sourceEnvironmentId: EnvironmentId,
       sourceThreadId: string,
     ) => Effect.Effect<ContinuationEvidence>;
+    readonly withPullLimits?: ReturnType<typeof makePullLimits>["withLimits"];
   }
 >()("specweave-studio/handoff/HandoffReceiver") {}
 
@@ -353,6 +355,7 @@ export const make = Effect.gen(function* () {
   // Read where the server provides it; without it a thread's existence is unknown.
   const projections = yield* Effect.serviceOption(ProjectionStore.ProjectionStoreV2);
   let pullHandler: TransferPullHandler | null = null;
+  const pullLimits = makePullLimits();
   const label = handoff.machineLabel;
   const at = (message: string) => `${label}: ${message}`;
   const nowIso = Effect.map(DateTime.now, DateTime.formatIso);
@@ -1043,6 +1046,8 @@ export const make = Effect.gen(function* () {
         ),
         carried,
       );
+      const pullRefusal = pullLimits.check(caller, request, runtimeMode, detail);
+      if (pullRefusal) return yield* refuse(409, "invalid", pullRefusal);
       const loweredFrom =
         runtimeMode !== detail.runtimeMode
           ? detail.runtimeMode
@@ -1486,6 +1491,7 @@ export const make = Effect.gen(function* () {
     transferPull,
     attachPull: (handler) => Effect.sync(() => void (pullHandler = handler)),
     continuation,
+    withPullLimits: pullLimits.withLimits,
   });
 });
 

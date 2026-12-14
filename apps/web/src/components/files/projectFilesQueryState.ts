@@ -309,19 +309,21 @@ export function useProjectFileQuery(
   // named `assets.png` is only knowable as a folder from the read failure.
   const fileAccess = useFilesystemReadAccess(environmentId);
   const { canReadFiles } = fileAccess;
-  const isQueryEnabled = enabled;
+  const normalizedRelativePath =
+    relativePath !== null && relativePath.trim().length > 0 ? relativePath : null;
+  const isQueryEnabled = enabled && normalizedRelativePath !== null;
   const atom =
-    enabled && canReadFiles
-      ? getProjectFileQueryAtom(environmentId, cwd, relativePath)
+    isQueryEnabled && canReadFiles
+      ? getProjectFileQueryAtom(environmentId, cwd, normalizedRelativePath)
       : EMPTY_PROJECT_FILE_QUERY_ATOM;
   const result = useAtomValue(atom);
   const refreshAtom = useAtomRefresh(atom);
   const refresh = useCallback(() => refreshAtom(), [refreshAtom]);
   const data = Option.getOrNull(AsyncResult.value(result));
   const optimisticResult = useAtomValue(
-    optimisticFileAtom(environmentId, cwd, relativePath ?? EMPTY_PROJECT_FILE_PATH),
+    optimisticFileAtom(environmentId, cwd, normalizedRelativePath ?? EMPTY_PROJECT_FILE_PATH),
   );
-  const optimisticFile = relativePath === null ? null : optimisticResult;
+  const optimisticFile = normalizedRelativePath === null ? null : optimisticResult;
   const cause = failureCause(result);
   const readError = isProjectReadFileError(cause) ? cause : null;
 

@@ -1469,4 +1469,21 @@ describe("takeover and the project's Use worktrees switch", () => {
       expect(response.notice).toBeNull();
     }),
   );
+
+  it.effect("withPullLimits refuses an incoming takeover above the pulling caller's modes", () =>
+    Effect.gen(function* () {
+      const { receiver, replicate, takeOver, launches } = yield* receiving();
+      const caller = peer();
+      yield* replicate(caller, claude);
+      expect(receiver.withPullLimits).toBeDefined();
+      const refused = yield* receiver.withPullLimits!(
+        { sourceEnvironmentId: caller.sourceEnvironmentId, sourceThreadId: sourceThread },
+        { runtimeMode: "approval-required", interactionMode: "default" },
+        takeOver(caller),
+      ).pipe(Effect.flip);
+      expect(refused).toMatchObject({ status: 409, code: "invalid" });
+      expect(refused.message).toContain("exceeds this caller's approval-required/default limits");
+      expect(launches).toHaveLength(0);
+    }),
+  );
 });

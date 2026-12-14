@@ -19,6 +19,7 @@ import { MACHINE_TOOLS_RPC_METHODS } from "./machineTools.ts";
 import { CLOUD_ENVIRONMENT_RPC_METHODS } from "./cloudEnvironment.ts";
 import { PROJECT_CREDENTIALS_RPC_METHODS } from "./projectCredentials.ts";
 import { PROJECT_SYNC_RPC_METHODS } from "./projectSync.ts";
+import { SLACK_RPC_METHODS } from "./slack.ts";
 import { DOCUMENT_SESSION_RPC_METHODS } from "./documentSession.ts";
 import { VOICE_CONVERSE_RPC_METHODS, VOICE_RPC_SCOPES } from "./voiceMethods.ts";
 
@@ -289,6 +290,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   // Listing the account's connectors makes Claude Code contact every server it has there
   // and start the local ones, so it takes the check's scope and not a read scope.
   [WS_METHODS.mcpAccountConnectors]: AuthSettingsWriteScope,
+  [WS_METHODS.clearCopilotSignInFailure]: AuthSettingsWriteScope,
   [WS_METHODS.mcpSignInCheck]: AuthSettingsWriteScope,
   [WS_METHODS.mcpSignInStart]: AuthSettingsWriteScope,
   [WS_METHODS.mcpSignInStatus]: AuthSettingsWriteScope,
@@ -329,6 +331,14 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.scheduledTasksRunNow]: AuthOrchestrationOperateScope,
   [WS_METHODS.scheduledTasksRotateWebhookToken]: AuthOrchestrationOperateScope,
 
+  // Artifact snapshots (1747 AC-03): a copy of a page kept outside the project, and one written into it.
+  [WS_METHODS.artifactSnapshotsList]: AuthFilesystemReadScope,
+  [WS_METHODS.artifactSnapshotsRead]: AuthFilesystemReadScope,
+  [WS_METHODS.artifactSnapshotsOpen]: AuthFilesystemReadScope,
+  [WS_METHODS.artifactSnapshotsCreate]: AuthFilesystemWriteScope,
+  [WS_METHODS.artifactSnapshotsDelete]: AuthFilesystemWriteScope,
+  [WS_METHODS.artifactSnapshotsCopyToProject]: AuthFilesystemWriteScope,
+
   // Approving a mod lets its code run in every client of this host.
   [WS_METHODS.modsApprove]: AuthSettingsWriteScope,
   [WS_METHODS.modsDisable]: AuthSettingsWriteScope,
@@ -348,6 +358,13 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.googleAccountRemove]: AuthSettingsWriteScope,
   [WS_METHODS.googleAccountSetLabel]: AuthSettingsWriteScope,
   [WS_METHODS.googleAccountDrivePicker]: AuthSettingsWriteScope,
+  // Slack (1769): every change to the sign-in or a project's access; status is a read.
+  [SLACK_RPC_METHODS.slackConfigureClient]: AuthSettingsWriteScope,
+  [SLACK_RPC_METHODS.slackStartSignIn]: AuthSettingsWriteScope,
+  [SLACK_RPC_METHODS.slackCompleteSignIn]: AuthSettingsWriteScope,
+  [SLACK_RPC_METHODS.slackSetProjectAccess]: AuthSettingsWriteScope,
+  [SLACK_RPC_METHODS.slackDisconnect]: AuthSettingsWriteScope,
+  [SLACK_RPC_METHODS.slackRemove]: AuthSettingsWriteScope,
   // "Use my Persi on this machine" (1448 D-12): the switch, what it shows and its undo.
   [WS_METHODS.personalLinkSetShared]: AuthSettingsWriteScope,
   [WS_METHODS.personalLinkShareStatus]: AuthSettingsWriteScope,

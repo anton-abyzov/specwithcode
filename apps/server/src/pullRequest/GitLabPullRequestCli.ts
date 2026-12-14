@@ -325,6 +325,7 @@ export class GitLabPullRequestCli extends Context.Service<
       readonly number: number;
       readonly action: PullRequestAction;
       readonly mergeMethod?: PullRequestMergeMethod;
+      readonly expectedHeadSha?: string;
     }) => Effect.Effect<void, GitLabPullRequestCliError>;
 
     /** Whichever of the two is given is sent. GitLab calls a merge request's body its description. */
@@ -1363,6 +1364,21 @@ export const make = Effect.gen(function* () {
       ),
 
     runMergeRequestAction: (input) => {
+      if (
+        input.expectedHeadSha !== undefined &&
+        (input.action === "merge" || input.action === "enable-auto-merge")
+      ) {
+        return api({
+          cwd: input.cwd,
+          path: `projects/${projectPath(input.repository)}/merge_requests/${input.number}/merge`,
+          method: "PUT",
+          stdin: JSON.stringify({
+            sha: input.expectedHeadSha,
+            auto_merge: input.action === "enable-auto-merge",
+            ...(input.mergeMethod === "squash" ? { squash: true } : {}),
+          }),
+        }).pipe(Effect.asVoid);
+      }
       // `glab mr merge` arms auto-merge and never disarms it, so the one direction the CLI has
       // no flag for is asked of GitLab directly through the same `api` passthrough the rest of
       // this module writes with.

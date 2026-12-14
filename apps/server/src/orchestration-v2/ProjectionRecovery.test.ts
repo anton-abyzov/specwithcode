@@ -207,9 +207,15 @@ it.effect("selects unfinished recovery work without reading settled thread histo
       WHERE thread_id = ${queued} AND ordinal = 1
     `;
     assert.deepEqual(yield* projections.getRecoveryThreadIds("queued-runs"), [queued]);
+    // Sharing the live-run index must not wake a held queue or suppress the
+    // same thread once an active run exists alongside the hold.
+    const held = yield* createThread("held");
+    yield* createRun(held, "queued", { queueHeld: true });
+    assert.notInclude(yield* projections.getRecoveryThreadIds("runtime"), held);
+    yield* createRun(held, "running", { ordinal: 2 });
     assert.deepEqual(
       new Set(yield* projections.getRecoveryThreadIds("runtime")),
-      new Set([queued, archived, blocked, background, outboxOnly, requestOnly]),
+      new Set([queued, archived, blocked, background, outboxOnly, requestOnly, held]),
     );
     assert.deepEqual(yield* projections.getRecoveryThreadIds("delegated-completions"), [delivery]);
     assert.deepEqual(yield* projections.getRecoveryThreadIds("subagent-results"), []);
@@ -396,11 +402,16 @@ it.effect("skips subagent results that recovery would leave as they are", () =>
     });
     yield* createRun(disposedFirst, "completed");
 
+    // Put the two results in different ID pages, with the later page due first.
+    for (let i = 0; i < 130; i++) yield* createThread(`final-cover-${i}`);
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`UPDATE orchestration_v2_projection_threads
+      SET updated_at = '1960-01-01T00:00:00.000Z' WHERE thread_id = ${disposedFirst}`;
     const projections = yield* ProjectionStore.ProjectionStoreV2;
-    assert.deepEqual(
-      new Set(yield* projections.getRecoveryThreadIds("subagent-results")),
-      new Set([continued, disposedFirst]),
-    );
+    assert.deepEqual(yield* projections.getRecoveryThreadIds("subagent-results"), [
+      disposedFirst,
+      continued,
+    ]);
   }).pipe(Effect.provide(layerTest)),
 );
 

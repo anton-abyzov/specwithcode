@@ -1,9 +1,12 @@
 import { assert, it } from "@effect/vitest";
 import {
   EventId,
+  MessageId,
   type ModelSelection,
   ProjectId,
   ProviderInstanceId,
+  ProviderThreadId,
+  RunId,
   ThreadId,
 } from "@specweave-studio/contracts";
 import * as DateTime from "effect/DateTime";
@@ -14,7 +17,7 @@ import * as Tracer from "effect/Tracer";
 
 import Migration0074 from "../persistence/Migrations/074_ShellReadIndexes.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
-import { selectBackgroundBusyThreads } from "../serviceUpdate/ServiceUpdatePreparation.ts";
+import { selectBackgroundBusyThreads } from "../serviceUpdate/ServiceUpdateBackgroundWork.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import {
   PREVIOUS_ACTIVE_LOCATION_FILTER,
@@ -29,11 +32,11 @@ import {
 // list. This builds a database of that size, checks the current reads return
 // the rows the previous statements returned, and guards their cost by what
 // decides it on every machine: the query plan (an index search per thread, no
-// table scan), with the list read a page of 200 threads to a statement. Elapsed
+// table scan), with the list read a page of 50 threads to a statement. Elapsed
 // time on a shared runner decides nothing and is not asserted.
 
 const THREAD_COUNT = 3_600;
-const PAGE_SIZE = 200;
+const PAGE_SIZE = 50;
 /** The only scans a per-thread read may plan: its id list, a constant row, its own co-routine. */
 const ALLOWED_SCAN = /^SCAN (json_each VIRTUAL TABLE|CONSTANT ROW|per_run)\b/;
 const INDEX_NAMES = [
@@ -335,6 +338,159 @@ const seed = Effect.gen(function* () {
   for (const statement of statements) yield* sql.unsafe(statement);
 });
 
+it.effect("single-run reads seek both keys for singular, singleton and repeated IDs", () =>
+  Effect.gen(function* () {
+    const store = yield* ProjectionStore.ProjectionStoreV2;
+    const sql = yield* SqlClient.SqlClient;
+    const threadId = ThreadId.make("thread:one-run");
+    const runId = RunId.make("run:one");
+    yield* createThread(threadId);
+    const messageId = MessageId.make("message:one");
+    const lookups = traceSqlStatements();
+    yield* store
+      .getThreadRecords(threadId, ["runs", "messages"], {
+        runIds: [runId],
+        messageIds: [messageId],
+        messageRoles: ["user"],
+      })
+      .pipe(Effect.withTracer(lookups.tracer));
+    for (const [table, key, args] of [
+      ["runs", "run_id", [threadId, runId]],
+      ["messages", "message_id", [threadId, messageId, '["user"]']],
+    ] as const) {
+      const query = lookups.statements.find((text) =>
+        squash(text).startsWith(`SELECT payload_json FROM orchestration_v2_projection_${table} `),
+      );
+      assert.isDefined(query);
+      const plan = yield* sql.unsafe<{ readonly detail: string }>(
+        `EXPLAIN QUERY PLAN ${query!}`,
+        args,
+      );
+      assert.include(plan.map((row) => row.detail).join("\n"), `(${key}=?)`);
+    }
+
+    for (const filter of [
+      { turnItemRunId: runId },
+      { turnItemRunIds: [runId] },
+      { turnItemRunIds: [runId, runId] },
+    ]) {
+      const { statements, tracer } = traceSqlStatements();
+      yield* store
+        .getThreadRecords(threadId, ["turnItems"], filter)
+        .pipe(Effect.withTracer(tracer));
+      const statement = statements.find((query) =>
+        squash(query).startsWith(
+          "SELECT payload_json FROM orchestration_v2_projection_turn_items ",
+        ),
+      );
+      assert.isDefined(statement);
+      const plan = yield* sql.unsafe<{ readonly detail: string }>(
+        `EXPLAIN QUERY PLAN ${statement!}`,
+        [threadId, runId],
+      );
+      assert.include(
+        plan.map((row) => row.detail).join("\n"),
+        "orchestration_v2_projection_turn_items_thread_run_idx (thread_id=? AND run_id=?)",
+      );
+    }
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("machine load starts at active indexes and checks the newest native root", () =>
+  Effect.gen(function* () {
+    const store = yield* ProjectionStore.ProjectionStoreV2;
+    const sql = yield* SqlClient.SqlClient;
+    const threadId = ThreadId.make("thread:child");
+    yield* createThread(threadId);
+    yield* sql`UPDATE orchestration_v2_projection_threads SET payload_json =
+      json_set(payload_json, '$.creationSource', 'provider', '$.lineage.relationshipToParent', 'subagent')
+      WHERE thread_id = ${threadId}`;
+    const { statements, tracer } = traceSqlStatements();
+    assert.equal(yield* store.countActiveOrRunnableThreads().pipe(Effect.withTracer(tracer)), 0);
+    const statement = statements.find((query) => query.includes("COUNT(*) AS count"));
+    assert.isDefined(statement);
+    const plan = yield* sql.unsafe<{ readonly detail: string }>(`EXPLAIN QUERY PLAN ${statement!}`);
+    const detail = plan.map((row) => row.detail).join("\n");
+    assert.include(detail, "orchestration_v2_projection_runs_recovery_idx");
+    assert.include(detail, "orchestration_v2_projection_nodes_active_root_idx");
+    assert.notMatch(detail, /^SCAN t\b/m);
+    yield* sql`INSERT INTO orchestration_v2_projection_nodes
+      (node_id, thread_id, root_node_id, kind, status, started_at, payload_json)
+      VALUES ('old', ${threadId}, 'old', 'root_turn', 'running', '1', '{}'),
+             ('new', ${threadId}, 'new', 'root_turn', 'completed', '2', '{}')`;
+    // A stale running root is only a candidate. The newest one decides.
+    for (const status of ["completed", "running", "waiting", "pending"]) {
+      yield* sql`UPDATE orchestration_v2_projection_nodes SET status = ${status} WHERE node_id = 'new'`;
+      assert.equal(
+        yield* store.countActiveOrRunnableThreads(),
+        ["pending", "running"].includes(status) ? 1 : 0,
+      );
+    }
+    // The same thread can qualify through several runs and a native root.
+    yield* sql`INSERT INTO orchestration_v2_projection_runs
+      (run_id, thread_id, ordinal, provider, status, requested_at, payload_json, provider_instance_id)
+      VALUES ('live', ${threadId}, 1, 'codex', 'running', '1', '{}', 'codex'),
+             ('next', ${threadId}, 2, 'codex', 'queued', '2', '{}', 'codex')`;
+    assert.equal(yield* store.countActiveOrRunnableThreads(), 1);
+    yield* sql`UPDATE orchestration_v2_projection_nodes SET status = 'completed'`;
+    yield* sql`UPDATE orchestration_v2_projection_threads SET archived_at = '3' WHERE thread_id = ${threadId}`;
+    // Archiving hides queued work, but a run already in progress still counts.
+    assert.equal(yield* store.countActiveOrRunnableThreads(), 1);
+    yield* sql`UPDATE orchestration_v2_projection_runs SET status = 'completed' WHERE run_id = 'live'`;
+    assert.equal(yield* store.countActiveOrRunnableThreads(), 0);
+    yield* sql`UPDATE orchestration_v2_projection_threads SET archived_at = NULL WHERE thread_id = ${threadId}`;
+    assert.equal(yield* store.countActiveOrRunnableThreads(), 1);
+    yield* sql`UPDATE orchestration_v2_projection_runs SET status = 'waiting' WHERE run_id = 'live'`;
+    assert.equal(yield* store.countActiveOrRunnableThreads(), 0);
+    yield* sql`UPDATE orchestration_v2_projection_runs
+      SET status = 'queued', payload_json = '{"queueHeld":true}' WHERE run_id = 'live'`;
+    assert.equal(yield* store.countActiveOrRunnableThreads(), 0);
+    yield* sql`UPDATE orchestration_v2_projection_runs SET payload_json = '{}' WHERE run_id = 'live'`;
+    assert.equal(yield* store.countActiveOrRunnableThreads(), 1);
+    yield* sql`UPDATE orchestration_v2_projection_threads SET deleted_at = '3' WHERE thread_id = ${threadId}`;
+    assert.equal(yield* store.countActiveOrRunnableThreads(), 0);
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("yields the shell list in small ordered pages, including the last partial page", () =>
+  Effect.gen(function* () {
+    const store = yield* ProjectionStore.ProjectionStoreV2;
+    const ids = Array.from({ length: PAGE_SIZE + 1 }, (_, i) =>
+      ThreadId.make(`thread:page:${String(i).padStart(3, "0")}`),
+    );
+    for (const id of ids) yield* createThread(id);
+    const { statements, tracer } = traceSqlStatements();
+    const snapshot = yield* store.getShellSnapshot().pipe(Effect.withTracer(tracer));
+    assert.deepStrictEqual(
+      snapshot.threads.map((thread) => thread.id),
+      ids,
+    );
+    assert.lengthOf(statements.filter(isShellRowsStatement), 2);
+
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`UPDATE orchestration_v2_projection_threads SET archived_at = updated_at,
+      payload_json = json_set(payload_json, '$.archivedAt', json_extract(payload_json, '$.updatedAt'),
+        '$.lineage.parentThreadId', 'host', '$.lineage.relationshipToParent', 'subagent')`;
+    const archive = { location: "archive", compactArchiveProjects: [] } as const;
+    const hidden = yield* store.getShellSnapshot(archive).pipe(Effect.withTracer(tracer));
+    assert.isEmpty(hidden.archivedThreads);
+    // No per-thread summaries for the hidden page, even though a full scan
+    // followed by wire compaction would give the same empty response.
+    assert.lengthOf(statements.filter(isShellRowsStatement), 2);
+    yield* sql`UPDATE orchestration_v2_projection_threads SET payload_json =
+      json_set(payload_json, '$.pinnedAt', json_extract(payload_json, '$.updatedAt'))
+      WHERE thread_id = ${ids[0]!}`;
+    const pinned = yield* store.getShellSnapshot(archive).pipe(Effect.withTracer(tracer));
+    assert.deepEqual(
+      pinned.archivedThreads.map((t) => t.id),
+      [ids[0]],
+    );
+    assert.lengthOf(statements.filter(isShellRowsStatement), 3);
+    const full = yield* store.getShellSnapshot({ location: "archive" });
+    assert.lengthOf(full.archivedThreads, ids.length);
+  }).pipe(Effect.provide(layerTest)),
+);
+
 it.effect(
   "returns the previous rows at 3,600 threads, reading each thread by index with no table scan",
   () =>
@@ -382,6 +538,12 @@ it.effect(
         isShellRowsStatement,
       );
       assert.isDefined(oneThreadStatement);
+
+      const settlementReads = [
+        [yield* capture(store.getSettlementCandidates()), []],
+        [yield* capture(store.getSettlementCandidates(undefined, { receiptsOnly: true })), []],
+        [yield* capture(store.getSettlementCandidates(templateId)), [templateId]],
+      ] as const;
 
       yield* seed;
       const [sizes] = yield* sql<{
@@ -473,21 +635,59 @@ it.effect(
           id,
         );
       }
-      assert.deepStrictEqual(busyIds(yield* selectBackgroundBusyThreads(sql)), previousBusy);
+      const allIds = (yield* rowsOf(
+        "SELECT thread_id FROM orchestration_v2_projection_threads",
+      )).map((row) => String(row.thread_id));
+      assert.deepStrictEqual(
+        busyIds(yield* selectBackgroundBusyThreads(sql, new Set(allIds))),
+        previousBusy,
+      );
+      const candidates = new Set([...sampleIds, ...previousBusy.slice(1)]);
+      const busyQuery = selectBackgroundBusyThreads(sql, candidates);
+      assert.deepStrictEqual(
+        busyIds(yield* busyQuery),
+        previousBusy.filter((id) => candidates.has(id)),
+      );
 
-      const plan = (statement: string, params: ReadonlyArray<string> = []) =>
+      const plan = (statement: string, params: ReadonlyArray<unknown> = []) =>
         sql
           .unsafe<{ readonly detail: string }>(`EXPLAIN QUERY PLAN ${statement}`, params)
           .pipe(Effect.map((rows) => rows.map((row) => row.detail).join("\n")));
-      const busyPlan = yield* plan(PREVIOUS_BACKGROUND_BUSY_SQL);
+      const [busySql, busyParams] = busyQuery.compile();
+      const busyPlan = yield* plan(busySql, busyParams);
       assert.include(busyPlan, "orchestration_v2_projection_nodes_live_subagent_idx");
       assert.notMatch(busyPlan, /SCAN n$/m);
+      assert.include(
+        busyPlan,
+        "orchestration_v2_projection_provider_threads_thread_idx (thread_id=?)",
+      );
       const pagePlan = yield* plan(pageStatement as string, ["[]"]);
       for (const name of INDEX_NAMES.slice(1)) assert.include(pagePlan, name);
       assert.match(pagePlan, /SEARCH t USING INDEX \S+ \(thread_id=\?\)/);
       const oneThreadPlan = yield* plan(oneThreadStatement as string, ["thread:slow:missing"]);
       for (const name of INDEX_NAMES.slice(1)) assert.include(oneThreadPlan, name);
       assert.match(oneThreadPlan, /SEARCH t USING INDEX \S+ \(thread_id=\?\)/);
+
+      // Both status and start should rule out idle native children before
+      // sorting runless history. A plain (thread_id, run_id) search still
+      // visits every matching old node and would pass the no-scan check.
+      for (const queryPlan of [pagePlan, oneThreadPlan]) {
+        assert.lengthOf(
+          queryPlan
+            .split("\n")
+            .filter((line) => line.includes("orchestration_v2_projection_nodes_active_root_idx")),
+          2,
+        );
+      }
+
+      // Skipping idle root reads in the shell must not just defer the same
+      // search until the settlement sweep runs alongside sign-in.
+      for (const [queries, params] of settlementReads) {
+        const statement = queries.find((query) => query.includes("AS latest_user_message_at"));
+        assert.isDefined(statement);
+        const settlementPlan = yield* plan(statement!, params);
+        assert.include(settlementPlan, "orchestration_v2_projection_nodes_active_root_idx");
+      }
 
       // Each page reads its threads by key and every per-thread part through an
       // index: no statement scans a table, whatever the install's size.
@@ -499,6 +699,72 @@ it.effect(
         scans(oneThreadPlan).filter((line) => !ALLOWED_SCAN.test(line)),
         [],
       );
+
+      // A provider conversation can belong directly to one thread, to a node
+      // in a second and to a subagent of a third. A miss must not walk history.
+      const providerId = ProviderThreadId.make("provider-thread:thread:slow:00006");
+      const providerRead = (yield* capture(
+        store.getThreadRecords(templateId, ["providerThreads"], { providerThreadId: providerId }),
+      )).find((query) =>
+        squash(query).startsWith(
+          "SELECT payload_json FROM orchestration_v2_projection_provider_threads ",
+        ),
+      );
+      assert.isDefined(providerRead);
+      yield* sql`
+        UPDATE orchestration_v2_projection_provider_threads
+        SET owner_node_id = 'node:run:slow:00002:001'
+        WHERE provider_thread_id = ${providerId}
+      `;
+      yield* sql`
+        UPDATE orchestration_v2_projection_subagents SET provider_thread_id = ${providerId}
+        WHERE subagent_id = 'subagent:thread:slow:00006'
+      `;
+      const providerArgs = (id: string) => [id, id, id, providerId];
+      for (const id of ["thread:slow:00006", "thread:slow:00002", "thread:slow:00005"]) {
+        const rows = yield* rowsOf(providerRead!, providerArgs(id));
+        assert.lengthOf(rows, 1);
+        assert.equal(JSON.parse(String(rows[0]?.payload_json)).id, providerId);
+      }
+      assert.isEmpty(yield* rowsOf(providerRead!, providerArgs(templateId)));
+
+      // Startup checks queued and in-flight runs in the same small index.
+      // Child lookups stay on the source, even when many have the same parent.
+      const runtime = (yield* capture(store.getRecoveryThreadIds("runtime"))).find((query) =>
+        query.includes("WITH pending_provider_threads"),
+      );
+      assert.isDefined(runtime);
+      const resultPages = (yield* capture(store.getRecoveryThreadIds("subagent-results"))).filter(
+        (query) => query.includes("SELECT child.thread_id"),
+      );
+      assert.lengthOf(resultPages, Math.ceil(sizes.threads / 128));
+      assert.include(resultPages[0]!, "child.deleted_at IS NULL");
+      const checkRecovery = Effect.gen(function* () {
+        const runtimePlan = yield* plan(runtime!);
+        assert.include(runtimePlan, "orchestration_v2_projection_runs_recovery_idx");
+        assert.notMatch(runtimePlan, /^SCAN orchestration_v2_projection_runs$/m);
+        const resultPlan = yield* plan(resultPages[0]!, [templateId, templateId]);
+        assert.match(resultPlan, /SEARCH child USING INDEX \S+ \(thread_id>\? AND thread_id<\?\)/);
+        assert.lengthOf(resultPlan.match(/context_transfers_source_thread_idx/g) ?? [], 2);
+      });
+      yield* checkRecovery;
+      // With real table statistics a load probe must still start from candidates.
+      const beforeAnalysis = yield* store.countActiveOrRunnableThreads();
+      yield* sql`ANALYZE`;
+      yield* checkRecovery;
+      const providerPlan = yield* plan(providerRead!, providerArgs(templateId));
+      assert.include(providerPlan, "(node_id=?)");
+      assert.include(providerPlan, "orchestration_v2_projection_subagents_provider_thread_idx");
+      assert.notMatch(providerPlan, /LIST SUBQUERY|^SCAN /m);
+
+      const loadQueries = yield* capture(store.countActiveOrRunnableThreads());
+      const loadSql = loadQueries.find((query) => query.includes("COUNT(*) AS count"));
+      assert.isDefined(loadSql);
+      const loadPlan = yield* plan(loadSql!);
+      assert.notMatch(loadPlan, /^SCAN t\b/m);
+      assert.include(loadPlan, "orchestration_v2_projection_runs_recovery_idx");
+      assert.include(loadPlan, "orchestration_v2_projection_nodes_active_root_idx");
+      assert.equal(yield* store.countActiveOrRunnableThreads(), beforeAnalysis);
     }).pipe(Effect.provide(layerTest)),
   { timeout: 300_000 },
 );

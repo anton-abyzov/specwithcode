@@ -86,6 +86,7 @@ public struct TeamRulesInfo: Hashable, Sendable {
     add("Agent use of this computer", off(summary.tools?.computerUse))
     add("Google accounts", off(summary.tools?.google))
     add("Telegram", off(summary.tools?.telegram))
+    add("Slack", off(summary.tools?.slack))
     return rows
   }
 }
@@ -122,13 +123,14 @@ public struct ChatTeamRulesNotice: Hashable, Sendable {
     let limit = [rules?.ceiling, brought].compactMap(\.self).min { $0.rank < $1.rank }
     guard let limit, mode.rank > limit.rank else { return nil }
     let setBy: String
-    if let carried, brought == limit, rules?.ceiling != limit {
+    let fromSender = brought == limit && rules?.ceiling != limit
+    if let carried, fromSender {
       setBy = "\(TeamRulesInfo.setByLabel(carried.owner)), on the machine this work came from"
     } else {
       setBy = rules?.setByLabel ?? TeamRulesInfo.setByLabel(carried?.owner)
     }
     return ChatTeamRulesNotice(
-      title: "Above your team's limit",
+      title: fromSender ? "Sending machine limits access to \(limit.label)" : "Above your team's limit",
       message: "\(setBy). This thread uses \(mode.label).",
       thread: thread,
       switchTo: thread == nil ? nil : limit

@@ -1483,6 +1483,32 @@ export const MessagesTimeline = memo(function MessagesTimeline({
     });
   }, [measureContentOverflow, onContentOverflowChange]);
   useEffect(() => cancelContentOverflowFrame, [cancelContentOverflowFrame]);
+  const layoutEndCheckFrameRef = useRef<number | null>(null);
+  const syncIsAtEndAfterLayout = useCallback(() => {
+    if (layoutEndCheckFrameRef.current !== null) return;
+    layoutEndCheckFrameRef.current = requestAnimationFrame(() => {
+      layoutEndCheckFrameRef.current = null;
+      const state = listRef.current?.getState?.();
+      if (restoringThreadPosition || citationPositioning || state?.data !== rows) return;
+      const isAtEnd = resolveTimelineIsAtEnd(state);
+      if (isAtEnd !== undefined) {
+        onIsAtEndChange(isAtEnd, false);
+      }
+    });
+  }, [citationPositioning, listRef, onIsAtEndChange, restoringThreadPosition, rows]);
+  useEffect(
+    () => () => {
+      if (layoutEndCheckFrameRef.current !== null) {
+        cancelAnimationFrame(layoutEndCheckFrameRef.current);
+        layoutEndCheckFrameRef.current = null;
+      }
+    },
+    [],
+  );
+  const handleItemSizeChanged = useCallback(() => {
+    reportContentOverflow();
+    syncIsAtEndAfterLayout();
+  }, [reportContentOverflow, syncIsAtEndAfterLayout]);
   // The list's own layout effects have already run here, so estimated row
   // positions are in place. Reporting before the first paint lets a thread
   // open in its final composer layout instead of correcting it a frame later.
@@ -1613,6 +1639,7 @@ export const MessagesTimeline = memo(function MessagesTimeline({
       );
       setMinimapHitStripWidth(resolveTimelineMinimapHitStripWidth(viewportWidth, contentWidth));
       reportContentOverflow();
+      syncIsAtEndAfterLayout();
     };
 
     const frame = requestAnimationFrame(measure);
@@ -1624,7 +1651,13 @@ export const MessagesTimeline = memo(function MessagesTimeline({
       cancelAnimationFrame(frame);
       observer.disconnect();
     };
-  }, [timelineViewportElement, rows.length, reportContentOverflow, chatWidth]);
+  }, [
+    timelineViewportElement,
+    rows.length,
+    reportContentOverflow,
+    syncIsAtEndAfterLayout,
+    chatWidth,
+  ]);
 
   const fileFolders = useThreadFileFolders(rows, markdownCwd);
   const localLastVisitedAt = useUiStateStore((store) =>
@@ -1919,7 +1952,7 @@ export const MessagesTimeline = memo(function MessagesTimeline({
               // the growth, so a reader further up is outside it.
               maintainScrollAtEndThreshold={liveFollowEnabled ? 1 : 0}
               onScroll={handleScroll}
-              onItemSizeChanged={reportContentOverflow}
+              onItemSizeChanged={handleItemSizeChanged}
               className={cn(
                 "messages-timeline-scroll scrollbar-gutter-both scroll-pt-[calc(var(--timeline-banner-inset,0px)+0.75rem)] h-full min-h-0 overflow-x-hidden overscroll-y-contain [overflow-anchor:none]",
                 topFadeEnabled && "topbar-scroll-fade",

@@ -404,7 +404,6 @@ function run(argv) {
         }
       }
     }
-    maybeRestoreCursor();
     if (unicodeActive && unicodeDispatched) {
       throw new Error("type-uncertain: " + reason);
     }
@@ -480,6 +479,7 @@ function run(argv) {
       idx = end;
     }
   }
+  try {
   var pinnedKeyPid = 0;
   for (var i = 0; i < steps.length; i++) {
     var step = steps[i];
@@ -629,7 +629,9 @@ function run(argv) {
   if (unicodeActive) {
     postUnicodeText(opts.unicodeText);
   }
-  maybeRestoreCursor();
+  } finally {
+    maybeRestoreCursor();
+  }
   var front = $.NSWorkspace.sharedWorkspace.frontmostApplication;
   return JSON.stringify({ frontmostApplication: front.isNil() ? null : front.localizedName.js });
 }
@@ -731,7 +733,7 @@ function isAttrSettable(el, name) {
   return err === 0 && Boolean(settableRef[0]);
 }
 var B64_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-function decodeTwoFloat64LE(b64) {
+function decodeAxPair(b64, valueType) {
   var bytes = new Uint8Array(16);
   var out = 0;
   var buf = 0;
@@ -750,15 +752,24 @@ function decodeTwoFloat64LE(b64) {
   }
   if (out < 16) return null;
   var view = new DataView(bytes.buffer);
+  // kAXValueCFRangeType uses two signed 64-bit CFIndex values on macOS.
+  if (valueType === 4) {
+    if (view.getInt32(4, true) !== 0 || view.getInt32(12, true) !== 0) return null;
+    return [view.getUint32(0, true), view.getUint32(8, true)];
+  }
   return [view.getFloat64(0, true), view.getFloat64(8, true)];
 }
 function readAxPair(axWin, attrName, valueType) {
   var valRef = Ref();
   if ($.AXUIElementCopyAttributeValue(axWin, $(attrName), valRef) !== 0 || !valRef[0]) return null;
-  var buf = $.NSMutableData.dataWithLength(16);
-  var ok = $.AXValueGetValue(valRef[0], valueType, buf.mutableBytes);
-  if (!ok) return null;
-  return decodeTwoFloat64LE(buf.base64EncodedStringWithOptions(0).js);
+  try {
+    var buf = $.NSMutableData.dataWithLength(16);
+    var ok = $.AXValueGetValue(valRef[0], valueType, buf.mutableBytes);
+    if (!ok) return null;
+    return decodeAxPair(buf.base64EncodedStringWithOptions(0).js, valueType);
+  } finally {
+    $.CFRelease(valRef[0]);
+  }
 }
 function readElementWindowInfo(el, role) {
   var axWin = null;
@@ -932,6 +943,14 @@ function run(argv) {
         }
       } else if (currentSel.err !== -25212) {
         return JSON.stringify({ ok: false, reason: "ax-selection-unreadable", err: currentSel.err, role: role, frontmostApplication: frontName() });
+      }
+      // A missing selected string does not establish an empty selection.
+      var selection = readAxPair(el, "AXSelectedTextRange", 4);
+      if (!selection || selection[0] > beforeVal.value.length) {
+        return JSON.stringify({ ok: false, reason: "ax-selection-unreadable", role: role, frontmostApplication: frontName() });
+      }
+      if (selection[1] !== 0) {
+        return JSON.stringify({ ok: false, reason: "ax-selection-nonempty", role: role, frontmostApplication: frontName() });
       }
       var preWriteFrontPid = frontPid();
       if (!(preWriteFrontPid > 0 && preWriteFrontPid !== req.pid)) {

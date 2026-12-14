@@ -1,4 +1,8 @@
-import type { UserInputAttachmentAnswerPayload } from "@specweave-studio/contracts";
+import {
+  readBlockedPreviewQuestion,
+  type UserInputAttachmentAnswerPayload,
+} from "@specweave-studio/contracts";
+import type { PendingUserInput } from "../../session-logic";
 import {
   isRecommendedOption,
   questionAnswerValues,
@@ -6,6 +10,12 @@ import {
   stripRecommendedSuffix,
   type QuestionRecommendation,
 } from "@specweave-studio/shared/questionRecommendation";
+
+export function blockedPreviewCard(input: PendingUserInput) {
+  return input.dismissible && input.responseCapability === "message"
+    ? readBlockedPreviewQuestion(input.requestId, input.questions)
+    : null;
+}
 
 interface QuestionOptionLike {
   readonly label: string;

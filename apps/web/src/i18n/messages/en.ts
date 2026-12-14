@@ -185,6 +185,7 @@ export const en = {
   "limit.sentenceJoin": ". ",
   "limit.reset.unavailable": "Reset time unavailable",
   "limit.reset.in": "Resets in {duration} ({clock})",
+  "limit.reset.monthlyEstimate": "Estimated monthly reset on {clock}",
   "limit.reset.at": "Reset at {clock}",
   "limit.next.waiting":
     "The reset is close, so this thread waits and resumes here instead of switching.",
@@ -192,7 +193,7 @@ export const en = {
   "limit.next.continuesAtReset":
     "This thread continues by itself at the reset, or sooner if the limit clears early.",
   "limit.next.continuingNow": "Continuing now that the limit has reset.",
-  "limit.next.byRule": "Continuing with {label} by project rule.",
+  "limit.next.byRule": "The project will try {label} if available.",
   "limit.title.credits": "API credits used up",
   "limit.title.included": "Included usage limit reached",
   "limit.title.usage": "Usage limit reached",

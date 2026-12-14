@@ -323,13 +323,13 @@ export function WhiteboardView(props: {
       return;
     }
     const api = apiRef.current;
-    if (api === null) return;
+    if (!ready || api === null) return;
     api.load(props.text);
     current.base = incomingRevision;
     setBaseRevision(incomingRevision);
     current.loaded = parsed.file;
     current.own = new Set<string>();
-  }, [incomingRevision, parsed, props.text]);
+  }, [incomingRevision, parsed, props.text, ready]);
 
   useEffect(() => {
     apiRef.current?.setTheme(props.mode);

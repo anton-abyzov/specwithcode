@@ -78,6 +78,34 @@ describe("work grant policy", () => {
     expect(delegationRefusal(refused, labels, M1)).toContain("M4MAX → M3 → M1");
   });
 
+  it("explains the extra hop when a return shortened the displayed route", () => {
+    const back = outgoingDelegation({
+      localEnvironmentId: M4,
+      targetEnvironmentId: M3,
+      origin: { coordinatorEnvironmentId: M3, path: [M3], hops: 1 },
+      returnToOrigin: true,
+    });
+    if (!back.ok) throw new Error("Expected a return");
+    const sent = outgoingDelegation({
+      localEnvironmentId: M3,
+      targetEnvironmentId: M1,
+      origin: { coordinatorEnvironmentId: M4, ...back.delegation },
+    });
+    if (!sent.ok) throw new Error("Expected a launch attempt");
+    const result = checkIncomingDelegation({
+      ownEnvironmentId: M1,
+      coordinatorEnvironmentId: M3,
+      delegation: sent.delegation,
+      hopLimit: 2,
+    });
+    if (result.ok) throw new Error("Expected the third hop to be refused");
+    const message = delegationRefusal(result, labels, M1);
+    expect(message).toContain("M4MAX → M3 → M1");
+    expect(message).toContain("3 hops in total");
+    expect(message).toContain("limit for this launch is 2");
+    expect(message).toContain("omits 1 earlier hop");
+  });
+
   it("keeps a single-hop worker on its destination even with an owner grant", () => {
     const admitted = checkIncomingDelegation({
       ownEnvironmentId: M3,

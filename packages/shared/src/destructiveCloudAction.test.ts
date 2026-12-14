@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { classifyDestructiveCloudClick } from "./destructiveCloudAction.ts";
+import {
+  classifyDestructiveCloudClick,
+  DESTRUCTIVE_CLOUD_CLICK_SOURCE,
+  heldCloudClickMessage,
+  parseHeldCloudClick,
+  withoutHeldMark,
+} from "./destructiveCloudAction.ts";
 
 const GCP = "https://console.cloud.google.com/iam-admin/settings?project=example-project";
 const CLOUDFLARE = "https://dash.cloudflare.com/abc/example.com";
@@ -125,5 +131,48 @@ describe("classifyDestructiveCloudClick", () => {
     ["https://github.com/example/repo/issues/1", "Close issue", ""],
   ])("passes %s › %s", (url, label, context) => {
     expect(classify(url, label, context)).toBeNull();
+  });
+});
+
+describe("DESTRUCTIVE_CLOUD_CLICK_SOURCE and held-action messages", () => {
+  it("matches classifyDestructiveCloudClick on guarded and allowed controls", () => {
+    const pageClassify = new Function(`return ${DESTRUCTIVE_CLOUD_CLICK_SOURCE}`)() as (
+      url: string,
+      label: string,
+      context?: string,
+    ) => ReturnType<typeof classifyDestructiveCloudClick>;
+    for (const [url, label, context] of [
+      [GCP, "Shut down", ""],
+      [GCP, "Delete", "Delete project example-project?"],
+      [GCP, "Close billing account", ""],
+      [GCP, "Delete API key", ""],
+      [CLOUDFLARE, "Delete account", ""],
+      [CLOUDFLARE, "Delete", "Delete DNS record api.example.com?"],
+      ["https://console.hetzner.cloud/projects", "Delete project", ""],
+      ["https://example.com/admin", "Delete project", ""],
+    ] as const) {
+      expect(pageClassify(url, label, context)).toEqual(
+        classifyDestructiveCloudClick({ url, label, context }),
+      );
+    }
+  });
+
+  it("round-trips click, key and script holds and rejects forged marks", () => {
+    const base = classifyDestructiveCloudClick({ url: GCP, label: "Shut down" })!;
+    for (const via of [undefined, "key", "script"] as const) {
+      const held = { ...base, label: "Shut down", ...(via === undefined ? {} : { via }) };
+      expect(parseHeldCloudClick(heldCloudClickMessage(held))).toEqual(held);
+    }
+    const forged = `[held-cloud-click:${JSON.stringify({
+      provider: "Google Cloud",
+      host: "example.com",
+      action: "Delete project",
+      key: "example.com|project",
+      label: "Delete project",
+    })}]`;
+    expect(parseHeldCloudClick(forged)).toBeNull();
+    expect(
+      parseHeldCloudClick(withoutHeldMark(heldCloudClickMessage({ ...base, label: "Shut down" }))),
+    ).toBeNull();
   });
 });

@@ -62,6 +62,8 @@ const SETTINGS_SEARCH_SYNONYMS: ReadonlyMap<string, readonly string[]> = new Map
   ["sharing", ["machines", "file transfer", "sharing"]],
   ["share", ["machines", "file transfer", "sharing"]],
   ["transfer", ["file transfer", "machines"]],
+  ["drive", ["volume"]],
+  ["volume", ["drive"]],
   ["transfers", ["file transfer", "machines"]],
   ["keybinding", ["keybindings"]],
   ["shortcut", ["keybindings"]],

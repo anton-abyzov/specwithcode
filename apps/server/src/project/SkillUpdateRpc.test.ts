@@ -1,7 +1,9 @@
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it } from "@effect/vitest";
+import { ProviderDriverKind, ProviderInstanceId } from "@specweave-studio/contracts";
+import * as Effect from "effect/Effect";
 
 import { isVersionAtLeast } from "./SkillUpdate.ts";
-import { isGitHubReadUrl, openLinkCommand } from "./SkillUpdateRpc.ts";
+import { isGitHubReadUrl, openLinkCommand, selectOpenFoldersForRescan } from "./SkillUpdateRpc.ts";
 import { windowsSystem32Path } from "../process/windowsSystemTools.ts";
 
 describe("anonymous repo reads", () => {
@@ -43,4 +45,69 @@ describe("vskill version gate", () => {
     expect(isVersionAtLeast("0.9.99", "1.2.10")).toBe(false);
     expect(isVersionAtLeast("garbage", "1.2.10")).toBe(false);
   });
+});
+
+describe("rescanOpenFolders target selection", () => {
+  it.effect("prefers listRecentWorkspaceSnapshots over checkedAt ordering", () =>
+    Effect.gen(function* () {
+      const instanceId = ProviderInstanceId.make("codex");
+      let requestedLimit = 0;
+      const targets = yield* selectOpenFoldersForRescan(
+        {
+          getProviders: Effect.succeed([]),
+          listRecentWorkspaceSnapshots: ({ limitPerInstance }) => {
+            requestedLimit = limitPerInstance;
+            return Effect.succeed([{ instanceId, cwd: "/active-stable-folder" }]);
+          },
+        },
+        [instanceId],
+      );
+      expect(requestedLimit).toBe(12);
+      expect(targets).toEqual([{ instanceId, cwd: "/active-stable-folder" }]);
+    }),
+  );
+
+  it.effect("falls back to checkedAt ordering when listRecentWorkspaceSnapshots is absent", () =>
+    Effect.gen(function* () {
+      const instanceId = ProviderInstanceId.make("codex");
+      const targets = yield* selectOpenFoldersForRescan(
+        {
+          getProviders: Effect.succeed([
+            {
+              instanceId,
+              driver: ProviderDriverKind.make("codex"),
+              status: "ready",
+              enabled: true,
+              installed: true,
+              version: null,
+              auth: { status: "authenticated" },
+              checkedAt: "2026-12-11T00:00:00.000Z",
+              models: [],
+              slashCommands: [],
+              skills: [],
+              workspaceSnapshots: [
+                {
+                  cwd: "/older",
+                  checkedAt: "2026-12-11T00:01:00.000Z",
+                  slashCommands: [],
+                  skills: [],
+                },
+                {
+                  cwd: "/newer",
+                  checkedAt: "2026-12-11T00:02:00.000Z",
+                  slashCommands: [],
+                  skills: [],
+                },
+              ],
+            },
+          ]),
+        },
+        [instanceId],
+      );
+      expect(targets).toEqual([
+        { instanceId, cwd: "/newer" },
+        { instanceId, cwd: "/older" },
+      ]);
+    }),
+  );
 });

@@ -1,6 +1,6 @@
 import type { PhraseCatalog } from "../../phrases";
 
-/** The shared model setup card on Settings > Models > Tracks (1711). */
+/** The shared model setup card on Settings > Models > Tracks (1711, 1808). */
 export const sharedModelSetupZh: PhraseCatalog = {
   Advisor: "顾问",
   "Advisor brief budget": "顾问简报预算",
@@ -15,8 +15,6 @@ export const sharedModelSetupZh: PhraseCatalog = {
   Complex: "复杂",
   Daily: "日常",
   Dismiss: "关闭",
-  "Each machine's current setup is kept on this device, so it can be put back.":
-    "每台机器当前的设置会保存在这台设备上，可以恢复。",
   "Fallback order": "后备顺序",
   "Fallback order and exclusions": "后备顺序和排除项",
   "In sync": "已同步",
@@ -26,7 +24,6 @@ export const sharedModelSetupZh: PhraseCatalog = {
   "Keep for this machine only": "仅保留给这台机器",
   "Last changed on {machine}, {time}": "最后修改于 {machine}，{time}",
   Machines: "机器",
-  "Machines that were offline take it when they are back.": "离线的机器回来后会收到。",
   "Model setup saved": "模型设置已保存",
   "Never continue on": "永不改用",
   Offline: "离线",
@@ -38,23 +35,17 @@ export const sharedModelSetupZh: PhraseCatalog = {
   "Review finished work automatically": "自动审查完成的工作",
   "Review tier": "审查等级",
   "Share one model setup": "共享一套模型设置",
-  "Share {machine}'s setup with every machine": "把 {machine} 的设置共享给每台机器",
   Shared: "共享",
   "Shared model setup": "共享的模型设置",
   "Shared setup": "共享设置",
   "Sources order": "来源顺序",
   "Start from": "起点",
-  "Takes the shared setup from a paired machine when it is back online.":
-    "重新上线后会从已配对的机器获取共享设置。",
   "This machine": "这台机器",
   "This machine only": "仅这台机器",
   "This window cannot change settings on {machine}. It takes the shared setup from a paired machine that may; allow it on {machine} in Settings > Machines > Who can run work here.":
     "此窗口无法更改 {machine} 上的设置。{machine} 会从有权限的已配对机器获取共享设置；请在 {machine} 的 设置 > 机器 > 谁可以在这里运行工作 中允许。",
   "Tracks and Sources order": "轨道和来源顺序",
-  "Tracks, the Sources order, Review, the advisor and fallback are then the same on every paired machine, and an edit on any of them reaches the rest. Each machine can still keep a section as its own. Pick the setup to start from:":
-    "之后轨道、来源顺序、审查、顾问和后备在每台已配对的机器上都相同，任何一台上的修改都会同步到其余机器。每台机器仍可把某个部分保留为自己的设置。选择作为起点的设置：",
   "Use its old setup there only": "在那台机器上只为它恢复旧设置",
-  "Use one model setup on all your machines": "所有机器使用同一套模型设置",
   "Use the shared setup": "使用共享设置",
   "Your edit from {time} was replaced by a newer one from {machine}.":
     "你在 {time} 的修改已被 {machine} 上更新的修改取代。",
@@ -99,4 +90,41 @@ export const sharedModelSetupZh: PhraseCatalog = {
   "this source has another id there": "此来源在那台机器上使用另一个 ID",
   changed: "有更改",
   "Show models": "显示模型",
+  "An edit here reaches the selected machines within a minute; other machines keep their own setup.":
+    "这里的修改会在一分钟内同步到所选机器；其他机器保留各自的设置。",
+  "Choose machines": "选择机器",
+  "Each connected machine's current setup is kept on this device, so it can be put back.":
+    "每台已连接机器当前的设置都会保留在这台设备上，方便随时恢复。",
+  "Include {machine} in shared setup": "将 {machine} 加入共享设置",
+  "Included machines that were offline take it when they are back.":
+    "之前离线的目标机器在重新上线后会自动同步。",
+  "Join shared setup": "加入共享设置",
+  "Keeps its own setup": "保留自己的设置",
+  "Leave shared setup": "退出共享设置",
+  "Model setup sharing turned off": "已关闭模型设置共享",
+  "Not included": "未包含",
+  "Pick at least one machine": "至少选择一台机器",
+  "Selected machines": "已选机器",
+  "Share a model setup across machines": "在机器间共享模型设置",
+  "Share scope": "共享范围",
+  "Share with": "共享给",
+  "Share with {machine}": "共享给 {machine}",
+  "Share {machine}'s setup instead": "改为共享 {machine} 的设置",
+  "Share {machine}'s setup with all machines": "把 {machine} 的设置共享给所有机器",
+  "Share {machine}'s setup with {count} machines": "把 {machine} 的设置共享给 {count} 台机器",
+  "Share {machine}'s setup with {first} and {second}":
+    "把 {machine} 的设置共享给 {first} 和 {second}",
+  "Share {machine}'s setup with {target}": "把 {machine} 的设置共享给 {target}",
+  "Shared machines updated": "共享机器已更新",
+  "Shared model setup across {count} machines": "{count} 台机器共享同一套模型设置",
+  "Shared model setup: {first} and {second}": "共享模型设置：{first} 和 {second}",
+  "Takes the shared setup from a paired machine when it is back online (no backup saved here while offline).":
+    "重新上线后会从已配对的机器同步共享设置（离线期间不会在此处保存备份）。",
+  "This machine keeps its own model setup": "这台机器保留自己的模型设置",
+  "Tracks, the Sources order, Review, the advisor and fallback stay the same on the machines you choose, and an edit on any of them reaches the rest. Each machine can still keep a section as its own.":
+    "路线、来源顺序、审查、顾问和回退设置会在所选机器上保持一致，任意一台的修改都会同步给其余机器。每台机器仍可单独保留某个部分。",
+  "{first} and {second}": "{first} 和 {second}",
+  "{machine} joined the shared model setup": "{machine} 已加入共享模型设置",
+  "{machines} share one model setup. {machine} is not included.":
+    "{machines} 共享同一套模型设置。{machine} 未包含在内。",
 };

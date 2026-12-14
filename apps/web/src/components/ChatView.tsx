@@ -66,6 +66,8 @@ import {
   limitRecommendedChoice,
   recommendedLimitChoice,
 } from "./chat/limitCardChoices";
+import { reviewConstrainedRule } from "@specweave-studio/shared/reviewPolicy";
+import { MONTHLY_QUOTA_NOTICE } from "@specweave-studio/shared/usageLimitReply";
 import { isReviewWork } from "@specweave-studio/shared/dailyContinuation";
 import {
   accountChangeAutoContinues,
@@ -662,7 +664,11 @@ import {
 import { JumpToLatestButton, JumpToLatestSlot } from "./chat/JumpToLatestButton";
 import { ProviderSubagentBar } from "./chat/ProviderSubagentBar";
 import { getTriggerDisplayModelName } from "./chat/providerIconUtils";
-import { resolveTimelineIsAtEnd, worktreeSetupAgentStarted } from "./chat/MessagesTimeline.logic";
+import {
+  resolveTimelineEndTransition,
+  resolveTimelineIsAtEnd,
+  worktreeSetupAgentStarted,
+} from "./chat/MessagesTimeline.logic";
 import {
   overlayComposerIsResting,
   resolveComposerTimelineInset,
@@ -2145,9 +2151,13 @@ function useChatViewState(props: ChatViewProps) {
   });
   const serverThreadProjection = useThreadProjection(routeThreadDetailTarget);
   const serverProjection = serverThreadProjection?.projection ?? null;
-  // A subagent's bar reads its parent's record too, so it says what the parent's list says.
+  const isProviderSubagent =
+    serverThread !== null && isProviderNativeSubagentThread(serverThread.source);
+  // A provider-native subagent's bar reads its parent's record too, so it says what the
+  // parent's list says. App-owned delegates (including coordinator workers) never use the
+  // parent's projection here, so skip subscribing to the parent's detail snapshot for them.
   const subagentParentId =
-    serverThread?.lineage.relationshipToParent === "subagent"
+    isProviderSubagent && serverThread.lineage.relationshipToParent === "subagent"
       ? serverThread.lineage.parentThreadId
       : null;
   const subagentParentRef = useMemo(
@@ -2482,6 +2492,7 @@ function useChatViewState(props: ChatViewProps) {
   const composerMountedRef = useRef(true);
   const [scrollToEndClearance, setScrollToEndClearance] = useState(0);
   const isAtEndRef = useRef(true);
+  const clampedAtEndRef = useRef(false);
   const isTimelineAtLogicalEnd = useCallback(
     () => resolveTimelineIsAtEnd(legendListRef.current?.getState()) ?? isAtEndRef.current,
     [],
@@ -2651,8 +2662,6 @@ function useChatViewState(props: ChatViewProps) {
         : latestWorkStep(serverProjection.turnItems),
     [serverProjection, providerSubagentStatus],
   );
-  const isProviderSubagent =
-    serverThread !== null && isProviderNativeSubagentThread(serverThread.source);
   const activeLatestRun = isServerThread ? serverLatestRun : (activeThread?.latestRun ?? null);
   // Opening a thread first draws its cached copy, which can still show a turn
   // that ended while it was closed. Until fresh detail lands, the live shell
@@ -2855,7 +2864,24 @@ function useChatViewState(props: ChatViewProps) {
     containerWidth: workspaceLayoutWidth ?? undefined,
     widthStorageKey: `studio:preview-panel-width:${activeThreadKey}`,
   });
-  const activeThreadShell = useThreadShell(isServerThread ? activeThreadTarget : null);
+  const rawActiveThreadShell = useThreadShell(isServerThread ? activeThreadTarget : null);
+  const activeThreadShell = useMemo(() => {
+    if (rawActiveThreadShell === null) return null;
+    const routing = serverProjection?.thread.routing ?? rawActiveThreadShell.routing ?? null;
+    const limitRecovery =
+      serverProjection?.thread.limitRecovery ?? rawActiveThreadShell.limitRecovery ?? null;
+    if (
+      routing === rawActiveThreadShell.routing &&
+      limitRecovery === rawActiveThreadShell.limitRecovery
+    ) {
+      return rawActiveThreadShell;
+    }
+    return { ...rawActiveThreadShell, routing, limitRecovery };
+  }, [
+    rawActiveThreadShell,
+    serverProjection?.thread.limitRecovery,
+    serverProjection?.thread.routing,
+  ]);
   // A switch the server made (the project's limit rule, or a continuation on
   // another provider) moves the composer with the thread, so the picker shows
   // the provider the next message goes to. A provider the user picked in the
@@ -5531,6 +5557,7 @@ function useChatViewState(props: ChatViewProps) {
     interactionModeEnabled,
     interruptThreadTurn,
     isAtEndRef,
+    clampedAtEndRef,
     isCompacting,
     isConnecting,
     isDraftHeroState,
@@ -5808,6 +5835,7 @@ function useChatViewActions(
   chatViewState: ReturnType<typeof useChatViewState>,
 ) {
   const {
+    personOnlyAnswerMachine,
     activeActivityRun,
     activeContextWindow,
     activeCoordinatorShell,
@@ -5877,6 +5905,7 @@ function useChatViewActions(
     interactionModeEnabled,
     interruptThreadTurn,
     isAtEndRef,
+    clampedAtEndRef,
     isGitRepo,
     folderlessProject,
     isLocalDraftThread,
@@ -6967,7 +6996,10 @@ function useChatViewActions(
             toastManager.add({
               type: "error",
               title: "Could not change access",
-              description: "The chat keeps its current access. Try again.",
+              description:
+                personOnlyAnswerMachine !== null && mode === "full-access"
+                  ? `Choose access over Persi Connect or in ${personOnlyAnswerMachine}'s own app.`
+                  : "The chat keeps its current access. Try again.",
             });
           }
         });
@@ -6980,6 +7012,7 @@ function useChatViewActions(
       runtimeMode,
       scheduleComposerFocus,
       composerDraftTarget,
+      personOnlyAnswerMachine,
       serverThread,
       setComposerDraftRuntimeMode,
       setDraftThreadContext,
@@ -8092,6 +8125,7 @@ function useChatViewActions(
     }
 
     isAtEndRef.current = true;
+    clampedAtEndRef.current = false;
     timelineScrollModeRef.current = "anchoring-new-turn";
     liveFollowUserScrollGenerationRef.current = anchorUserScrollGenerationRef.current;
     pendingTimelineAnchorRef.current = messageId;
@@ -8148,6 +8182,7 @@ function useChatViewActions(
     (animated = false) => {
       cancelPositionRestoreRef.current?.();
       isAtEndRef.current = true;
+      clampedAtEndRef.current = false;
       timelineScrollModeRef.current = "following-end";
       liveFollowUserScrollGenerationRef.current = anchorUserScrollGenerationRef.current;
       setTimelineLiveFollowEnabled(true);
@@ -8485,21 +8520,27 @@ function useChatViewActions(
 
   const onIsAtEndChange = useCallback(
     (isAtEnd: boolean, reachedByScrolling: boolean) => {
-      if (
-        !isAtEnd &&
-        liveFollowUserScrollGenerationRef.current === anchorUserScrollGenerationRef.current
-      ) {
+      const transition = resolveTimelineEndTransition({
+        isAtEnd,
+        reachedByScrolling,
+        liveFollowMatchesAnchor:
+          liveFollowUserScrollGenerationRef.current === anchorUserScrollGenerationRef.current,
+        currentIsAtEnd: isAtEndRef.current,
+        clampedAtEnd: clampedAtEndRef.current,
+      });
+      if (transition.action === "noop") return;
+      clampedAtEndRef.current = transition.nextClampedAtEnd;
+      if (transition.action === "hide-scroll-to-bottom") {
         showScrollDebouncer.current.cancel();
         setShowScrollToBottom(false);
         return;
       }
-      if (isAtEndRef.current === isAtEnd) return;
-      // A paused reader resumes only by moving down to the end. A taller window
-      // or folded rows clamp the list there too; following then would pin it to
-      // the end when the window shrinks back.
-      if (isAtEnd && !reachedByScrolling) return;
+      if (transition.action === "show-scroll-to-bottom") {
+        showScrollDebouncer.current.maybeExecute();
+        return;
+      }
       isAtEndRef.current = isAtEnd;
-      if (isAtEnd) {
+      if (transition.action === "resume-follow") {
         if (timelineScrollIntentRef.current === "toward-end") {
           composerRef.current?.restoreAfterTimelineReachedEnd();
         }
@@ -8552,6 +8593,7 @@ function useChatViewActions(
     setPullRequestDialogState(null);
     const followEnd = readTimelinePosition(routeThreadKey)?.atEnd !== false;
     isAtEndRef.current = followEnd;
+    clampedAtEndRef.current = false;
     timelineScrollIntentRef.current = null;
     timelineScrollModeRef.current = followEnd ? "following-end" : "free-scrolling";
     liveFollowUserScrollGenerationRef.current = followEnd
@@ -9768,21 +9810,45 @@ function useChatViewActions(
       }),
     [feedbackSubmissions, routeThreadKey, setFeedbackSubmissionsByThreadKey],
   );
+  const limitStopped =
+    serverRuntime?.status === "failed" && serverRuntime.lastErrorClass === "usage_limit";
+  // The failed run owns its limit even if the person has since picked a different model.
+  const stoppedLimitRun = limitStopped
+    ? serverProjection?.runs.find(
+        (run) => run.id === activeThreadShell?.latestRun?.runId && run.status === "failed",
+      )
+    : undefined;
+  const limitProvider = providerStatuses.find(
+    (provider) => provider.instanceId === stoppedLimitRun?.providerInstanceId,
+  );
+  const changedSinceLimit =
+    stoppedLimitRun != null &&
+    (activeThreadShell?.providerInstanceId !== stoppedLimitRun.providerInstanceId ||
+      activeThreadShell.modelSelection.model !== stoppedLimitRun.modelSelection.model);
+  const limitSource = stoppedLimitRun ?? activeThreadShell;
+  const recoveryRule = limitStopped
+    ? reviewConstrainedRule(
+        activeProjectSettings.settings,
+        activeThreadShell?.routing,
+        providerStatuses,
+      )
+    : activeProjectSettings.settings;
   // The provider the stopped thread can continue on: the project's fallback,
   // its default model, or any other ready provider.
   const limitFallbackResolved =
-    serverRuntime?.status === "failed" &&
-    serverRuntime.lastErrorClass === "usage_limit" &&
+    limitStopped &&
     activeThreadShell &&
+    limitSource &&
     resumableRunId !== null &&
     supportsProviderSwitchingViaHandoff &&
+    !changedSinceLimit &&
     activeProjectSettings.settings.providerLimitAction !== "wait"
       ? resolveProviderFallback({
           providers: providerStatuses,
-          currentInstanceId: activeThreadShell.providerInstanceId,
-          currentModel: activeThreadShell.modelSelection.model,
-          currentOptions: activeThreadShell.modelSelection.options,
-          rule: activeProjectSettings.settings,
+          currentInstanceId: limitSource.providerInstanceId,
+          currentModel: limitSource.modelSelection.model,
+          currentOptions: limitSource.modelSelection.options,
+          rule: recoveryRule,
           nowMs: renderNowMs,
           // The worker's own cutoff and review reading: the card never promises
           // a move the server declines (1579).
@@ -9810,25 +9876,25 @@ function useChatViewActions(
   // usage was not read: the start's own admission check still applies.
   // A Complex thread on Tracks lists the Daily track too (1579).
   const limitFallbackOrder =
-    serverRuntime?.status === "failed" &&
-    serverRuntime.lastErrorClass === "usage_limit" &&
+    limitStopped &&
     activeThreadShell &&
+    limitSource &&
     resumableRunId !== null &&
     supportsProviderSwitchingViaHandoff
       ? limitCardOrder({
           providers: providerStatuses,
-          currentInstanceId: activeThreadShell.providerInstanceId,
-          currentModel: activeThreadShell.modelSelection.model,
+          currentInstanceId: limitSource.providerInstanceId,
+          currentModel: limitSource.modelSelection.model,
           lane: activeThreadShell.routing?.lane,
           review: isReviewWork(activeThreadShell),
-          rule: activeProjectSettings.settings,
+          rule: recoveryRule,
           nowMs: renderNowMs,
           belowPercent: 100,
         })
       : [];
   // With no automatic fallback the card still preselects one: never a silent wait (1579).
   const limitFallbackRecommended =
-    limitFallbackSelection === null
+    limitFallbackSelection === null && !changedSinceLimit
       ? (recommendedLimitChoice(limitFallbackOrder, canSelectManualFallback, {
           providers: providerStatuses,
           review: activeThreadShell != null && isReviewWork(activeThreadShell),
@@ -9852,8 +9918,6 @@ function useChatViewActions(
         })
       : null;
   const limitRule = activeProjectSettings.settings;
-  const limitStopped =
-    serverRuntime?.status === "failed" && serverRuntime.lastErrorClass === "usage_limit";
   // The reset is within the project's wait and the rule would otherwise act by
   // itself: the server holds the switch and resumes the thread at the reset.
   const limitWaiting =
@@ -9977,6 +10041,8 @@ function useChatViewActions(
     limitFallbackProvider,
     limitFallbackRecommended,
     limitFallbackSelection,
+    limitProvider,
+    changedSinceLimit,
     limitRestart,
     limitRule,
     limitStopped,
@@ -10576,6 +10642,8 @@ export default function ChatView(props: ChatViewProps) {
     limitFallbackProvider,
     limitFallbackRecommended,
     limitFallbackSelection,
+    limitProvider,
+    changedSinceLimit,
     limitRestart,
     limitRule,
     limitStopped,
@@ -10958,6 +11026,9 @@ export default function ChatView(props: ChatViewProps) {
       const primary = limitFallbackSelection ?? limitFallbackRecommended;
       if (
         entry.unavailable === "current" ||
+        (changedSinceLimit &&
+          entry.selection.instanceId === activeThreadShell?.providerInstanceId &&
+          entry.selection.model === activeThreadShell?.modelSelection.model) ||
         (primary !== null &&
           entry.selection.instanceId === primary.instanceId &&
           entry.selection.model === primary.model)
@@ -10992,19 +11063,17 @@ export default function ChatView(props: ChatViewProps) {
     usageLimitRecoveryBannerItem,
     limitStopped && activeThreadShell?.latestRun
       ? {
-          provider:
-            providerStatuses.find(
-              (provider) => provider.instanceId === activeThreadShell.providerInstanceId,
-            ) ?? null,
-          canCheck: providerStatuses.some(
-            (provider) =>
-              provider.instanceId === activeThreadShell.providerInstanceId &&
-              provider.driver === "codex",
-          ),
+          provider: limitProvider
+            ? { ...limitProvider, displayName: resolveProviderInstanceDisplayName(limitProvider) }
+            : null,
+          changedSinceLimit,
+          estimatedMonthlyReset:
+            serverRuntime?.lastError === MONTHLY_QUOTA_NOTICE &&
+            serverRuntime.usageLimitResetAt != null,
+          canCheck: !changedSinceLimit && limitProvider?.driver === "codex",
           credits: (() => {
-            const provider = providerStatuses.find(
-              (p) => p.instanceId === activeThreadShell.providerInstanceId,
-            );
+            const provider = limitProvider;
+            if (changedSinceLimit) return null;
             if (
               !activeThread ||
               provider?.driver !== "codex" ||
@@ -11022,10 +11091,8 @@ export default function ChatView(props: ChatViewProps) {
           })(),
           creditsExhausted: isApiCreditExhaustedMessage(serverRuntime?.lastError),
           apiCredits: (() => {
-            const current = providerStatuses.find(
-              (p) => p.instanceId === activeThreadShell.providerInstanceId,
-            );
-            if (!activeThread || current === undefined) return null;
+            const current = limitProvider;
+            if (changedSinceLimit || !activeThread || current === undefined) return null;
             const targets = resolveApiCreditSelections({
               providers: providerStatuses,
               current: activeThreadShell.modelSelection,
@@ -11505,9 +11572,13 @@ export default function ChatView(props: ChatViewProps) {
     isServerThread ? activeThread?.id : null,
   );
   const carriedTeamRules = activeThreadShell?.source?.origin?.carried;
+  // Compare the ceiling and mode from the same snapshot while a picker change is in flight.
+  const noticeMode = carriedTeamRules
+    ? (activeThreadShell?.runtimeMode ?? runtimeMode)
+    : runtimeMode;
   const teamRulesNotice = useMemo(
-    () => teamRulesThreadNotice(teamRulesSummary, runtimeMode, carriedTeamRules),
-    [carriedTeamRules, runtimeMode, teamRulesSummary],
+    () => teamRulesThreadNotice(teamRulesSummary, noticeMode, carriedTeamRules),
+    [carriedTeamRules, noticeMode, teamRulesSummary],
   );
   const composerBannerItems = useMemo<ComposerBannerStackItem[]>(() => {
     const teamRulesItems: ComposerBannerStackItem[] =
@@ -14803,7 +14874,12 @@ export default function ChatView(props: ChatViewProps) {
   // the dismissal so every client releases the composer.
   const onDismissUserInput = useCallback(
     async (requestId: RuntimeRequestId) => {
-      if (!activeThreadId) return;
+      if (!activeThreadId || !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope))
+        return;
+      const responseKey = JSON.stringify([environmentId, activeThreadId, requestId]);
+      // Share the answer lock. Two gestures can arrive before React paints the busy state.
+      if (userInputResponsesInFlight.current.has(responseKey)) return;
+      userInputResponsesInFlight.current.add(responseKey);
       answerSettle.claim(requestId);
 
       setRespondingUserInputRequestIds((existing) =>
@@ -14823,7 +14899,10 @@ export default function ChatView(props: ChatViewProps) {
           waitForHost: () => whenHostReady(environmentId, { cancelled: false }),
           retryable: isUnsentHostFailure,
         },
-      );
+      ).finally(() => {
+        userInputResponsesInFlight.current.delete(responseKey);
+        setRespondingUserInputRequestIds((existing) => existing.filter((id) => id !== requestId));
+      });
       const problem = settleQuestionDismiss({
         result: questionSendResult(
           result,
@@ -14838,7 +14917,6 @@ export default function ChatView(props: ChatViewProps) {
           showSendProblem(threadId, requestId, settled, waitingAtSend),
       });
       if (problem !== null && !problem.settled) showSendProblem(threadId, requestId, problem);
-      setRespondingUserInputRequestIds((existing) => existing.filter((id) => id !== requestId));
       return result;
     },
     [
@@ -14848,6 +14926,7 @@ export default function ChatView(props: ChatViewProps) {
       answerSettle,
       dismissThreadUserInput,
       environmentId,
+      userInputResponsesInFlight,
       pendingUserInputIdsRef,
       serverProjectionRef,
       setRespondingUserInputRequestIds,
@@ -16798,6 +16877,7 @@ export default function ChatView(props: ChatViewProps) {
                                   activePendingApproval={activePendingApproval}
                                   pendingApprovals={pendingApprovals}
                                   pendingUserInputs={pendingUserInputs}
+                                  respondingUserInputRequestIds={respondingUserInputRequestIds}
                                   answerProblem={shownAnswerProblem}
                                   onDismissAnswerProblem={dismissAnswerProblem}
                                   activePendingProgress={activePendingProgress}

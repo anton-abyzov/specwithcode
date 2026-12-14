@@ -1,4 +1,8 @@
-import { PROVIDER_DISPLAY_NAMES, type UsageProviderKind } from "@specweave-studio/contracts";
+import {
+  PROVIDER_DISPLAY_NAMES,
+  type UsageBucket,
+  type UsageProviderKind,
+} from "@specweave-studio/contracts";
 
 import { PROVIDER_ORDER, PROVIDER_PRESENTATION } from "./usageProviders";
 import type { UsageMetric } from "./usageShortcuts";
@@ -57,7 +61,14 @@ export const SCOPE_FILTER_LABEL: Record<UsageScopeFilter, string> = {
 };
 
 const DRIVER_BY_KIND = Object.fromEntries(
-  PROVIDER_ORDER.map((kind) => [kind, String(PROVIDER_PRESENTATION[kind].driverKind)]),
+  PROVIDER_ORDER.map((kind) => [
+    kind,
+    kind === "copilot" || kind === "gemini"
+      ? "acpRegistry:" + kind
+      : kind === "devin"
+        ? "acpRegistry:agent:devin"
+        : String(PROVIDER_PRESENTATION[kind].driverKind),
+  ]),
 ) as Record<UsageProviderKind, string>;
 
 export function driverOfUsageKind(kind: UsageProviderKind): string {
@@ -79,16 +90,24 @@ export function driverLabel(driver: string): string {
 /** Selected drivers that Cost and Tokens can show, as transcript kinds. */
 export function usageKindsOfDrivers(drivers: ReadonlySet<string>): ReadonlySet<UsageProviderKind> {
   const kinds = new Set<UsageProviderKind>();
-  for (const driver of drivers) {
-    const kind = usageKindOfDriver(driver);
-    if (kind !== null) kinds.add(kind);
+  if (drivers.size > 0) {
+    for (const kind of PROVIDER_ORDER) {
+      if (keepsDriver(drivers, driverOfUsageKind(kind))) kinds.add(kind);
+    }
   }
   return kinds;
 }
 
 /** Empty selection keeps everything. */
 export function keepsDriver(drivers: ReadonlySet<string>, driver: string): boolean {
-  return drivers.size === 0 || drivers.has(driver);
+  // The bare saved selection includes every agent. As a row key it means
+  // the registry had no agent identity to report.
+  return (
+    drivers.size === 0 ||
+    drivers.has(driver) ||
+    (driver === "acpRegistry" && drivers.has("acpRegistry:other")) ||
+    (driver.startsWith("acpRegistry:") && drivers.has("acpRegistry"))
+  );
 }
 
 export function keepsProject(
@@ -142,7 +161,49 @@ export function notAppliedNotes(metric: UsageMetric, scope: ActiveScope): string
 export function driversWithoutCost(
   drivers: ReadonlySet<string>,
   kindsWithCost: Iterable<UsageProviderKind>,
+  otherKeys: readonly string[] = [],
 ): string[] {
   const measured = new Set([...kindsWithCost].map(driverOfUsageKind));
-  return sortDrivers([...drivers].filter((driver) => !measured.has(driver)));
+  if (measured.has("other")) for (const key of otherKeys) measured.add(key);
+  return sortDrivers(
+    [...drivers].filter((driver) => {
+      const selected = new Set([driver]);
+      return ![...measured].some((key) => keepsDriver(selected, key));
+    }),
+  );
+}
+
+/** An unpriced record contributes tokens but no measured cost. Keep Other sources separate. */
+export function unmeasuredDrivers(
+  selected: ReadonlySet<string>,
+  metric: "cost" | "tokens",
+  environments: readonly {
+    summary?:
+      | {
+          buckets: readonly Pick<
+            UsageBucket,
+            "provider" | "records" | "unpricedRecords" | "sourcePath"
+          >[];
+        }
+      | null
+      | undefined;
+  }[],
+  other: ReadonlyMap<string, string>,
+) {
+  if (!selected.size) return [];
+  const measured = new Set<string>();
+  for (const env of environments)
+    for (const bucket of env.summary?.buckets ?? []) {
+      if (bucket.records <= (metric === "cost" ? bucket.unpricedRecords : 0)) continue;
+      measured.add(
+        bucket.provider === "other"
+          ? (other.get(bucket.sourcePath ?? "") ?? "other")
+          : driverOfUsageKind(bucket.provider),
+      );
+    }
+  return sortDrivers(
+    [...selected].filter(
+      (driver) => ![...measured].some((key) => keepsDriver(new Set([driver]), key)),
+    ),
+  );
 }

@@ -14,6 +14,7 @@ import {
   laneEntryLabel,
   laneEntryUnavailable,
   LANE_LABELS,
+  unlistedModelReason,
 } from "@specweave-studio/shared/modelLanes";
 import { ArrowDownIcon, ArrowUpIcon, SparklesIcon, Trash2Icon, XIcon } from "lucide-react";
 import { useMemo } from "react";
@@ -96,7 +97,7 @@ function LaneList(props: {
           provider === undefined
             ? "not on this machine"
             : !provider.models.some((m) => m.slug === entry.model)
-              ? "not offered by this account"
+              ? unlistedModelReason(provider)
               : null;
         // Workers start on the newest release of the family the provider lists.
         const newer =

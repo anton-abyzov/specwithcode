@@ -50,7 +50,8 @@ export function parseSkillRepoRef(input: string): SkillRepoId | null {
 
 /**
  * Why a repo could not be read.
- * `needs-sign-in`: GitHub does not show it without a sign-in, and this machine has none.
+ * `needs-sign-in`: GitHub does not show it without a sign-in, and this machine has none,
+ * or the repo was saved as private and the account signed in here cannot see it.
  * `not-found`: the signed-in account cannot see it, or it does not exist.
  */
 export const SkillRepoRefusalReason = Schema.Literals([
@@ -72,7 +73,7 @@ export function skillRepoRefusalMessage(
     case "invalid":
       return "Name the repo as owner/repo or paste its GitHub link.";
     case "needs-sign-in":
-      return `Sign in to GitHub on ${machine} to read ${repo}`;
+      return `Sign in to GitHub on ${machine} with an account that can read ${repo}`;
     case "not-found":
       return `GitHub has no ${repo} for the account signed in on ${machine}.`;
     case "rate-limited":

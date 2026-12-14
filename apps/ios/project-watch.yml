@@ -45,7 +45,7 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: Persi
         INFOPLIST_KEY_WKApplication: YES
-        INFOPLIST_KEY_NSMicrophoneUsageDescription: Dictate messages through your iPhone or talk live with Persi using OpenAI through your computer.
+        INFOPLIST_KEY_NSMicrophoneUsageDescription: Dictate messages through your iPhone or talk live with Persi using OpenAI through your computer. Send a memo to your iPhone for optional analysis by OpenAI through your Mac.
         INFOPLIST_KEY_WKCompanionAppBundleIdentifier: com.specwithcode.ios
         INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
         CODE_SIGN_ENTITLEMENTS: ""
@@ -60,6 +60,8 @@ targets:
     deploymentTarget: "26.0"
     sources:
       - path: WatchWidgets
+      # The Persi mark's outlines, shared with the watch app's state mark.
+      - path: Watch/PersiMarkOutlines.swift
     info:
       path: WatchWidgets/Info.plist
       properties:

@@ -6,7 +6,7 @@
  * all 18 cores for 18 hours. Every process an agent starts inherits
  * `SPECWEAVE_STUDIO_THREAD_ID`, so an orphan that carries it belongs to a
  * thread; once that thread is gone or idle past a grace period, the orphan
- * and everything under it is stopped.
+ * and its eligible same-thread descendants are stopped.
  *
  * @module resourceTelemetry/LeftoverProcesses
  */
@@ -68,10 +68,12 @@ export function parseElapsed(text: string): number | null {
   );
 }
 
-const envValue = (text: string, name: string): string | undefined => {
-  const match = new RegExp(`(?:^|[\\s\\0])${name}=([^\\s\\0]*)`).exec(text);
-  return match?.[1] === undefined || match[1] === "" ? undefined : match[1];
-};
+// Linux values may contain spaces and assignment-like text. Only NUL separates entries.
+const envValue = (text: string, name: string): string | undefined =>
+  text
+    .split("\0")
+    .find((entry) => entry.startsWith(name + "="))
+    ?.slice(name.length + 1) || undefined;
 
 /**
  * Rows of `ps -o pid=,ppid=,uid=,etime=,lstart=,command=`. `environOf` gives a
@@ -81,7 +83,7 @@ const envValue = (text: string, name: string): string | undefined => {
  */
 export function parsePs(
   stdout: string,
-  environOf: (pid: number) => string | undefined,
+  environOf: (pid: number, command: string) => string | undefined,
 ): ReadonlyArray<ListedProcess> {
   const rows: ListedProcess[] = [];
   for (const line of stdout.split("\n")) {
@@ -91,7 +93,7 @@ export function parsePs(
     const [, pid, ppid, uid, elapsed, started, rest] = match as unknown as ReadonlyArray<string>;
     const ageMs = parseElapsed(elapsed!);
     if (ageMs === null) continue;
-    const environment = environOf(Number(pid)) ?? "";
+    const environment = environOf(Number(pid), rest!) ?? "";
     rows.push({
       pid: Number(pid),
       ppid: Number(ppid),
@@ -123,24 +125,39 @@ export function selectLeftovers(input: {
     siblings.push(entry);
     children.set(entry.ppid, siblings);
   }
-  const treeOf = (root: ListedProcess): ListedProcess[] => {
-    const tree = [root];
-    for (let index = 0; index < tree.length; index++)
-      for (const child of children.get(tree[index]!.pid) ?? [])
-        if (!tree.includes(child)) tree.push(child);
-    return tree;
-  };
+  // An orphaned wrapper may have launched the server through several helpers.
+  const parents = new Map(input.processes.map((entry) => [entry.pid, entry.ppid]));
+  const protectedPids = new Set<number>();
+  for (const own of input.ownPids) {
+    let pid: number | undefined = own;
+    while (pid !== undefined && !protectedPids.has(pid)) {
+      protectedPids.add(pid);
+      pid = parents.get(pid);
+    }
+  }
+  const eligible = (member: ListedProcess) =>
+    member.uid === input.uid &&
+    !member.keep &&
+    !protectedPids.has(member.pid) &&
+    !PROTECTED_PREFIXES.some((prefix) => member.command.startsWith(prefix));
+
   const leftovers: Leftover[] = [];
   for (const entry of input.processes) {
-    if (entry.ppid !== 1 || entry.uid !== input.uid) continue;
-    if (entry.threadId === undefined || entry.keep || entry.ageMs < MIN_AGE_MS) continue;
-    if (input.ownPids.has(entry.pid)) continue;
-    if (PROTECTED_PREFIXES.some((prefix) => entry.command.startsWith(prefix))) continue;
+    if (entry.ppid !== 1 || !entry.threadId || entry.ageMs < MIN_AGE_MS || !eligible(entry))
+      continue;
     const state = input.threadState.get(entry.threadId);
-    if (state === undefined || state === "active" || state === "recent") continue;
-    const tree = treeOf(entry).filter(
-      (member) => member.uid === input.uid && !member.keep && !input.ownPids.has(member.pid),
-    );
+    if (state !== "unknown" && state !== "finished") continue;
+
+    // Never cross a protection or ownership boundary, even to reach a tagged grandchild.
+    const tree = [entry];
+    const seen = new Set([entry.pid]);
+    for (const parent of tree) {
+      for (const child of children.get(parent.pid) ?? []) {
+        if (seen.has(child.pid) || child.threadId !== entry.threadId || !eligible(child)) continue;
+        seen.add(child.pid);
+        tree.push(child);
+      }
+    }
     leftovers.push({ root: entry, tree, reason: state });
   }
   return leftovers;
@@ -158,8 +175,8 @@ export function threadStateOf(
   nowMs: number,
 ): ThreadState | "unknown" {
   if (shell === null) return "unknown";
-  if (shell.deletedAt !== null || shell.archivedAt !== null) return "finished";
   if (shell.activeRunId !== null) return "active";
+  if (shell.deletedAt !== null || shell.archivedAt !== null) return "finished";
   const last = shell.latestRunCompletedAt ?? shell.latestRunRequestedAt ?? null;
   if (last === null) return "finished";
   return nowMs - DateTime.toEpochMillis(last) >= IDLE_GRACE_MS ? "finished" : "recent";
@@ -167,12 +184,12 @@ export function threadStateOf(
 
 const PS_COLUMNS = "pid=,ppid=,uid=,etime=,lstart=,command=";
 
-const runPs = (args: ReadonlyArray<string>) =>
+const runPs = (args: ReadonlyArray<string>, env: NodeJS.ProcessEnv) =>
   Effect.callback<string | null>((resume) => {
     const child = NodeChildProcess.execFile(
       "ps",
       [...args],
-      { timeout: PS_TIMEOUT_MS, maxBuffer: PS_MAX_OUTPUT_BYTES, encoding: "utf8" },
+      { env, timeout: PS_TIMEOUT_MS, maxBuffer: PS_MAX_OUTPUT_BYTES, encoding: "utf8" },
       (error, stdout) => resume(Effect.succeed(error === null ? stdout : null)),
     );
     return Effect.sync(() => {
@@ -189,29 +206,38 @@ const procEnviron = (pid: number): string | undefined => {
 };
 
 /** macOS `ps -E` rows by pid: the command line followed by the environment. */
-export function environmentsFromPsE(stdout: string): ReadonlyMap<number, string> {
+function environmentsFromPsE(stdout: string) {
   const byPid = new Map<number, string>();
   for (const line of stdout.split("\n")) {
     const match = /^\s*(\d+)\s+(.*)$/.exec(line);
     if (match !== null) byPid.set(Number(match[1]), match[2]!);
   }
-  return byPid;
+  return (pid: number, command: string) => {
+    // Match the entire untruncated argv before accepting any environment tokens.
+    const row = byPid.get(pid);
+    if (!command || !row?.startsWith(command + " ")) return undefined;
+    return row
+      .slice(command.length + 1)
+      .split(/\s+/)
+      .join("\0");
+  };
 }
 
 /** Null when ps fails: an unknown list stops nothing. */
 export const listProcesses = (
   platform: NodeJS.Platform,
+  readPs = runPs,
 ): Effect.Effect<ReadonlyArray<ListedProcess> | null> =>
   Effect.gen(function* () {
     const columns =
       platform === "darwin" ? ["-axww", "-o", PS_COLUMNS] : ["-e", "-ww", "-o", PS_COLUMNS];
-    const stdout = yield* runPs(columns);
+    const env = { ...process.env, LC_ALL: "C" };
+    const stdout = yield* readPs(columns, env);
     if (stdout === null) return null;
     if (platform === "linux") return parsePs(stdout, procEnviron);
-    const withEnvironment = yield* runPs(["-axww", "-E", "-o", "pid=,command="]);
+    const withEnvironment = yield* readPs(["-axww", "-E", "-o", "pid=,command="], env);
     if (withEnvironment === null) return null;
-    const environments = environmentsFromPsE(withEnvironment);
-    return parsePs(stdout, (pid) => environments.get(pid));
+    return parsePs(stdout, environmentsFromPsE(withEnvironment));
   });
 
 const signal = (pid: number, name: NodeJS.Signals) => {
@@ -229,6 +255,7 @@ export const stopLeftover = (
   options: {
     readonly signal?: (pid: number, name: NodeJS.Signals) => void;
     readonly wait?: Effect.Effect<void>;
+    readonly threadState?: (threadId: string) => Effect.Effect<ThreadState | "unknown">;
   } = {},
 ) =>
   Effect.gen(function* () {
@@ -237,9 +264,23 @@ export const stopLeftover = (
     yield* options.wait ?? Effect.sleep(KILL_AFTER_MS);
     const now = yield* relist();
     if (now === null) return;
-    const alive = new Map(now.map((entry) => [entry.pid, entry.started]));
-    for (const member of leftover.tree)
-      if (alive.get(member.pid) === member.started) send(member.pid, "SIGKILL");
+    if (options.threadState && leftover.root.threadId) {
+      const state = yield* options.threadState(leftover.root.threadId);
+      if (state === "active" || state === "recent") return;
+    }
+    const alive = new Map(now.map((entry) => [entry.pid, entry]));
+    for (const member of leftover.tree) {
+      const current = alive.get(member.pid);
+      if (
+        current &&
+        current.started === member.started &&
+        current.uid === member.uid &&
+        current.command === member.command &&
+        current.threadId === member.threadId &&
+        !current.keep
+      )
+        send(member.pid, "SIGKILL");
+    }
   });
 
 export const sweep = (input: {
@@ -267,7 +308,26 @@ export const sweep = (input: {
       ownPids: input.ownPids,
       threadState,
     });
-    for (const leftover of leftovers) {
+    const stopped: Leftover[] = [];
+    for (const candidate of leftovers) {
+      let leftover = candidate;
+      // Each previous stop waited ten seconds. Rebuild stale trees before signaling.
+      if (stopped.length > 0) {
+        const current = yield* input.list();
+        if (current === null) break;
+        const id = candidate.root.threadId!;
+        const state = yield* input.threadState(id);
+        const fresh = selectLeftovers({
+          processes: current,
+          uid: input.uid,
+          ownPids: input.ownPids,
+          threadState: new Map([[id, state]]),
+        }).find(
+          ({ root }) => root.pid === candidate.root.pid && root.started === candidate.root.started,
+        );
+        if (!fresh) continue;
+        leftover = fresh;
+      }
       yield* Effect.logWarning("stopping processes a finished thread left behind", {
         pid: leftover.root.pid,
         command: leftover.root.command,
@@ -276,8 +336,9 @@ export const sweep = (input: {
         processes: leftover.tree.length,
       });
       yield* input.stop(leftover);
+      stopped.push(leftover);
     }
-    return leftovers;
+    return stopped;
   });
 
 export const start = Effect.gen(function* () {
@@ -297,7 +358,7 @@ export const start = Effect.gen(function* () {
   const once = sweep({
     list,
     threadState,
-    stop: (leftover) => stopLeftover(leftover, list),
+    stop: (leftover) => stopLeftover(leftover, list, { threadState }),
     uid,
     ownPids: new Set([process.pid, process.ppid]),
   }).pipe(

@@ -18,6 +18,7 @@ import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
+import * as Tracer from "effect/Tracer";
 import { vi } from "vite-plus/test";
 
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
@@ -479,14 +480,93 @@ it.layer(layerTest)("ThreadIncrementProgressService", (it) => {
         const thread = yield* addThread("reports");
         yield* addRun(thread, { changed: false });
         unbound.add(thread);
+        const sparse = yield* addThread("rare-edit");
+        yield* addRun(sparse);
+        unbound.add(sparse);
         const sql = yield* SqlClient.SqlClient;
         yield* sql`INSERT INTO orchestration_v2_projection_turn_items (turn_item_id, thread_id, run_id, ordinal, type, status, updated_at, payload_json) VALUES ('reports:data', ${thread}, ${`${thread}:run:1`}, 1, 'file_change', 'completed', '2026-10-22T10:00:00Z', ${JSON.stringify({ fileName: "/work/reports/data.json" })})`;
-        for (let ordinal = 2; ordinal <= 60; ordinal++) {
-          yield* sql`INSERT INTO orchestration_v2_projection_turn_items (turn_item_id, thread_id, run_id, ordinal, type, status, updated_at, payload_json) VALUES (${`reports:doc:${ordinal}`}, ${thread}, ${`${thread}:run:1`}, ${ordinal}, 'file_change', 'completed', '2026-10-22T10:00:00Z', ${JSON.stringify({ fileName: `/work/reports/docs/${ordinal}.md` })})`;
+        // Both query plans must find the oldest code change past pages of
+        // documentation with the same ordinal. Bury the longer history in
+        // unrelated tool output, beyond the two-page threshold.
+        for (const [id, count] of [
+          [thread, 59],
+          [sparse, 29],
+        ] as const) {
+          yield* sql`WITH RECURSIVE docs(n) AS (
+            VALUES(1) UNION ALL SELECT n + 1 FROM docs WHERE n < ${count}
+          )
+          INSERT INTO orchestration_v2_projection_turn_items
+            (turn_item_id, thread_id, run_id, ordinal, type, status, updated_at, payload_json)
+          SELECT ${id} || ':z:' || n, ${id}, ${`${id}:run:1`}, 1, 'file_change', 'completed',
+            '2026-10-22T10:00:00Z', '{"fileName":"docs/guide.md"}' FROM docs`;
         }
+        yield* sql`WITH RECURSIVE tools(n) AS (
+          VALUES(1) UNION ALL SELECT n + 1 FROM tools WHERE n < 5000
+        )
+        INSERT INTO orchestration_v2_projection_turn_items
+          (turn_item_id, thread_id, run_id, ordinal, type, status, updated_at, payload_json)
+        SELECT 'reports:tool:' || n, ${thread}, NULL, n + 1, 'command_execution', 'completed',
+          '2026-10-22T10:00:00Z', '{}' FROM tools`;
         const { service } = yield* makeService(root);
-        const snapshot = yield* service.read({ projectId: PROJECT, threadIds: [thread] });
-        assert.deepStrictEqual(snapshot.unplanned, [thread]);
+        const statements: string[] = [];
+        const tracer = Tracer.make({
+          span(options) {
+            const span = new Tracer.NativeSpan(options);
+            const end = span.end.bind(span);
+            span.end = (time, exit) => {
+              end(time, exit);
+              const text = span.attributes.get("db.query.text");
+              if (
+                typeof text === "string" &&
+                (text.includes('item.turn_item_id AS "itemId"') ||
+                  text.includes("GROUP BY item.thread_id"))
+              )
+                statements.push(text);
+            };
+            return span;
+          },
+        });
+        const snapshot = yield* service
+          .read({ projectId: PROJECT, threadIds: [thread, sparse] })
+          .pipe(Effect.withTracer(tracer));
+        assert.deepStrictEqual(snapshot.unplanned, [sparse, thread]);
+        // A long history must not rebuild the full set of edits for every page.
+        assert.lengthOf(
+          statements.filter((text) => text.includes("item.rowid IN")),
+          1,
+        );
+        assert.equal(new Set(statements).size, 4);
+        for (const statistics of [false, true]) {
+          if (statistics) {
+            yield* sql`ANALYZE orchestration_v2_projection_turn_items`;
+            yield* sql`ANALYZE orchestration_v2_projection_runs`;
+          }
+          for (const statement of new Set(statements)) {
+            const count = statement.includes("GROUP BY");
+            const filtered = statement.includes("item.rowid IN");
+            const ordered = statement.includes("thread_ordinal_idx");
+            const plan = yield* sql.unsafe<{ readonly detail: string }>(
+              `EXPLAIN QUERY PLAN ${statement}`,
+              count
+                ? [thread, sparse]
+                : [thread, ...(filtered ? [thread] : []), 1, "reports:z:9", 25],
+            );
+            const details = plan.map((row) => row.detail).join("\n");
+            if (ordered) assert.include(details, "(thread_id=? AND (ordinal,turn_item_id)<(?,?))");
+            if (!ordered || filtered)
+              assert.include(details, "(thread_id=? AND type=? AND status=?)");
+            if (count || filtered)
+              assert.include(details, "COVERING INDEX project_context_compaction_lookup");
+            if (count) assert.notInclude(details, "TEMP B-TREE");
+          }
+        }
+        // Leave the documents in place but undo the code edit on the last page.
+        yield* addRun(thread, { ordinal: 2, status: "rolled_back", changed: false });
+        yield* sql`UPDATE orchestration_v2_projection_turn_items SET run_id = ${`${thread}:run:2`} WHERE turn_item_id = 'reports:data'`;
+        const fresh = yield* makeService(root);
+        const remaining = yield* fresh.service.read({ projectId: PROJECT, threadIds: [thread] });
+        assert.deepStrictEqual(remaining.unplanned, []);
+        assert.deepStrictEqual(remaining.documentation, [thread]);
       } finally {
         NodeFS.rmSync(root, { recursive: true, force: true });
       }

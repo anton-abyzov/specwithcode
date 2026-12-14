@@ -384,6 +384,44 @@ describe("Antigravity setup", () => {
     expect(setup.startAuth).not.toHaveBeenCalled();
   });
 
+  it("shows the Antigravity CLI as found, with no managed runtime actions", () => {
+    setup.auth = authState({ phase: "idle", flowId: null, authorizationUrl: null });
+    setup.installation = {
+      ...setup.installation!,
+      phase: "failed",
+      installedVersion: "test-version",
+      canRemove: true,
+      message: "The managed runtime is damaged.",
+    };
+    const cliProvider: ServerProvider = {
+      ...provider,
+      version: "1.5.29",
+      auth: { status: "authenticated", signOut: "external" },
+      setup: { canAuthenticate: false, canInstall: false },
+    };
+    const texts = (view: unknown) => {
+      const found: unknown[] = [];
+      visitElements(view, (element) => {
+        found.push(element.props.children);
+        return false;
+      });
+      return found;
+    };
+    const view = renderSetup({ provider: cliProvider, binaryPath: "agy" });
+    expect(texts(view)).toContain("Antigravity CLI 1.5.29.");
+    expect(texts(view)).not.toContain("The managed runtime is damaged.");
+    expect(button(view, "Remove downloaded runtime")).toBeNull();
+    expect(button(view, "Reinstall Antigravity")).toBeNull();
+    expect(button(view, "Retry installation")).toBeNull();
+
+    const missing = renderSetup({
+      provider: { ...cliProvider, installed: false },
+      binaryPath: "agy",
+    });
+    expect(texts(missing)).toContain("The Antigravity CLI was not found at this path.");
+    expect(texts(missing)).not.toContain("The configured Antigravity runtime is unavailable.");
+  });
+
   it.each(["read-only", "older-server"] as const)(
     "does not open private setup subscriptions for a %s view",
     (mode) => {

@@ -419,6 +419,12 @@ export type ProjectMutation = typeof ProjectMutation.Type;
 export const ProjectFolderCheckInput = Schema.Struct({
   projectId: ProjectId,
   workspaceRoot: TrimmedNonEmptyString,
+  /**
+   * Only existence, refusal and layout are needed for the current folder.
+   * Move counts, blockers and remotes are not populated in this mode.
+   * Older servers and checks of a different destination return the full preview.
+   */
+  healthOnly: Schema.optionalKey(Schema.Boolean),
 });
 export type ProjectFolderCheckInput = typeof ProjectFolderCheckInput.Type;
 

@@ -100,6 +100,18 @@ export function threadActivityAt(
   return latest;
 }
 
+// The shell is an immutable snapshot. A new turn replaces it, and discarding a
+// shell releases its sort key. Sharing the key across views keeps timestamp
+// parsing out of the sort's inner loop.
+const activityTimes = new WeakMap<EnvironmentThreadShell, number>();
+export function threadActivityMs(thread: EnvironmentThreadShell): number {
+  const cached = activityTimes.get(thread);
+  if (cached !== undefined) return cached;
+  const time = Date.parse(threadActivityAt(thread));
+  activityTimes.set(thread, time);
+  return time;
+}
+
 export function projectThreads(
   threads: readonly EnvironmentThreadShell[],
   environmentId: string,
@@ -127,7 +139,7 @@ export function projectThreads(
       (a, b) =>
         PROJECT_THREAD_GROUPS.indexOf(projectThreadGroup(a)) -
           PROJECT_THREAD_GROUPS.indexOf(projectThreadGroup(b)) ||
-        Date.parse(threadActivityAt(b)) - Date.parse(threadActivityAt(a)) ||
+        threadActivityMs(b) - threadActivityMs(a) ||
         a.id.localeCompare(b.id),
     );
 }

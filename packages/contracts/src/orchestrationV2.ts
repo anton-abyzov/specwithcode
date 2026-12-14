@@ -2434,6 +2434,7 @@ export const OrchestrationV2ThreadPlanProgress = Schema.Struct({
 export type OrchestrationV2ThreadPlanProgress = typeof OrchestrationV2ThreadPlanProgress.Type;
 
 export const OrchestrationV2ThreadShell = Schema.Struct({
+  reviewOf: Schema.optional(OrchestrationV2ReviewOf),
   /** Authoritative current and preferred models, independent of client drafts. */
   modelIdentity: Schema.optional(
     Schema.Struct({
@@ -2519,8 +2520,10 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
    */
   planProgress: Schema.optional(Schema.NullOr(OrchestrationV2ThreadPlanProgress)),
   /**
-   * What the thread's last report says stops the work (its Blockers part),
-   * while nobody has written to the thread since. Null when it names none.
+   * The decision the thread's newest report with a Blockers part still asks
+   * the person for. It stays through later turns until a report says none or
+   * the person dismisses it. Null when none is open, and for a project
+   * coordinator's blocker that links a thread: that thread holds the ask.
    */
   reportedBlocker: Schema.optional(Schema.NullOr(Schema.String)),
   /** Explicit dependency named by the latest report; never user attention. */
@@ -2648,6 +2651,12 @@ export const OrchestrationV2ShellStreamItem = Schema.Union([
     sequence: NonNegativeInt,
     location: Schema.Literals(["active", "archive"]),
     thread: OrchestrationV2ThreadShell,
+    /**
+     * Omitted nested-subagent ancestors restored atomically alongside a live
+     * delta when subscribed in compact mode. Older clients never request
+     * compact mode and never receive this field.
+     */
+    ancestors: Schema.optionalKey(Schema.Array(OrchestrationV2ThreadShell)),
   }),
   Schema.Struct({
     kind: Schema.Literal("thread.removed"),
@@ -4056,6 +4065,7 @@ export type OrchestrationV2ServerCommand =
         readonly type:
           | "thread.metadata.update"
           | "thread.create"
+          | "delegated_task.request"
           | "thread.auto-settle"
           | "thread.runtime-mode.set"
           | "runtime-request.respond"
@@ -4071,6 +4081,8 @@ export type OrchestrationV2ServerCommand =
        * that waited from before the raise stays with the person.
        */
       readonly raisedBy?: CardAnswerProvenance;
+      /** Server only. Direct single-hop origin verified on the destination for this owner action. */
+      readonly ownerWorkerFrom?: EnvironmentId;
     })
   | (Extract<
       OrchestrationV2Command,
@@ -4088,6 +4100,10 @@ export type OrchestrationV2ServerCommand =
   | (Extract<OrchestrationV2Command, { readonly type: "thread.auto-settle" }> & {
       /** Server only: retry a recorded receipt independently of the PR merge setting. */
       readonly fromDeliveryReceipt?: true;
+    })
+  | (Extract<OrchestrationV2Command, { readonly type: "delegated_task.request" }> & {
+      /** Only the host can bind a review to the resolved increment. */
+      readonly reviewOf?: OrchestrationV2ReviewOf;
     })
   | (Extract<OrchestrationV2Command, { readonly type: "thread.create" }> & {
       /**
@@ -4240,8 +4256,25 @@ export const OrchestrationV2SubscribeShellInput = Schema.Struct({
   afterSequence: Schema.optionalKey(NonNegativeInt),
   /** Requests a marker between initial catch-up and live delivery. */
   requestCompletionMarker: Schema.optionalKey(Schema.Boolean),
+  /**
+   * Requests compact shell snapshots and deltas: historical idle nested
+   * subagents and stale or non-essential shell fields are omitted until live
+   * activity brings them back (with omitted ancestors attached). Older servers
+   * ignore it.
+   */
+  compact: Schema.optionalKey(Schema.Boolean),
 });
 export type OrchestrationV2SubscribeShellInput = typeof OrchestrationV2SubscribeShellInput.Type;
+
+export const OrchestrationV2ArchivedShellInput = Schema.Struct({
+  /**
+   * Requests compact archived shell snapshots and deltas: archived nested
+   * subagents and stale or non-essential shell fields are omitted. Older
+   * servers ignore it.
+   */
+  compact: Schema.optionalKey(Schema.Boolean),
+});
+export type OrchestrationV2ArchivedShellInput = typeof OrchestrationV2ArchivedShellInput.Type;
 
 export const OrchestrationV2SubscribeThreadInput = Schema.Struct({
   threadId: ThreadId,
@@ -4596,7 +4629,7 @@ export const OrchestrationV2RpcSchemas = {
     output: OrchestrationGetFullThreadDiffResult,
   },
   getArchivedShellSnapshot: {
-    input: Schema.Struct({}),
+    input: OrchestrationV2ArchivedShellInput,
     output: OrchestrationV2ArchivedShellSnapshot,
   },
   getThreadProjection: {
@@ -4620,7 +4653,7 @@ export const OrchestrationV2RpcSchemas = {
     output: StartAdversarialReviewResult,
   },
   subscribeArchivedShell: {
-    input: Schema.Struct({}),
+    input: OrchestrationV2ArchivedShellInput,
     output: OrchestrationV2ArchivedShellStreamItem,
   },
   subscribeShell: {

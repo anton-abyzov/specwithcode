@@ -601,3 +601,303 @@ it.effect("keeps file bytes out of the trace, for a refused or malformed call to
     ]);
   }),
 );
+
+it.effect("resumes nested folders from verified files and preserves empty directories", () =>
+  Effect.gen(function* () {
+    const destinationPath = NodePath.join(remoteProject, "received");
+    NodeFS.mkdirSync(NodePath.join(localProject, "empty"));
+    NodeFS.mkdirSync(NodePath.join(localProject, "nested"));
+    NodeFS.writeFileSync(NodePath.join(localProject, "a"), "complete");
+    NodeFS.writeFileSync(NodePath.join(localProject, "nested", "b"), Buffer.alloc(3145728, 9));
+
+    const seen: Array<Record<string, unknown>> = [];
+    const send = caller({ proxy: overTheFleet(seen), runtimeMode: "full-access" });
+    const args = {
+      machine: "m1",
+      direction: "send",
+      path: localProject,
+      folder: true,
+      destinationPath,
+    };
+    const connected = overTheFleet();
+    const interrupted = caller({
+      runtimeMode: "full-access",
+      proxy: (request) =>
+        request.arguments.index === 1 && request.arguments.data !== undefined
+          ? Effect.fail(
+              new OrchestratorMcpFailure({ code: "orchestration_error", message: "interrupted" }),
+            )
+          : connected(request),
+    });
+    expect((yield* interrupted("studio_file_transfer", args)).message).toContain("interrupted");
+    expect(NodeFS.readFileSync(NodePath.join(destinationPath, "a"), "utf8")).toBe("complete");
+    expect(NodeFS.existsSync(NodePath.join(destinationPath, "nested", "b"))).toBe(false);
+    const result = yield* send("studio_file_transfer", args);
+    expect(result).toMatchObject({ status: "done", sizeBytes: 3145736 });
+    expect(NodeFS.statSync(NodePath.join(destinationPath, "empty")).isDirectory()).toBe(true);
+    expect(
+      NodeFS.readFileSync(NodePath.join(destinationPath, "nested", "b")).equals(
+        Buffer.alloc(3145728, 9),
+      ),
+    ).toBe(true);
+    expect(seen.filter((x) => x.data)).toHaveLength(2);
+    seen.length = 0;
+    const again = yield* send("studio_file_transfer", args);
+    expect(again.sha256).toBe(result.sha256);
+    expect(seen.filter((x) => x.data)).toHaveLength(0);
+  }),
+);
+
+it.effect("refuses folder links and secrets before opening a remote offer", () =>
+  Effect.gen(function* () {
+    const seen: Array<Record<string, unknown>> = [];
+    const send = caller({ proxy: overTheFleet(seen), runtimeMode: "full-access" });
+    const args = {
+      machine: "m1",
+      direction: "send",
+      path: localProject,
+      folder: true,
+      destinationPath: remoteProject,
+    };
+    NodeFS.writeFileSync(NodePath.join(localProject, ".env"), "private");
+    expect((yield* send("studio_file_transfer", args)).message).toContain("secret");
+    NodeFS.unlinkSync(NodePath.join(localProject, ".env"));
+    NodeFS.symlinkSync(remoteProject, NodePath.join(localProject, "link"), "dir");
+    expect((yield* send("studio_file_transfer", args)).message).toContain("link");
+    expect(seen).toHaveLength(0);
+  }),
+);
+
+it.effect("refuses a different file with the same length and a linked destination", () =>
+  Effect.gen(function* () {
+    const target = toolkitFor(remoteMachine(), {
+      scope: { client: { sessionId: "s", label: "M4", access: "full-access" } },
+      grant: unscopedGrant(EnvironmentId.make("env-m4")),
+    });
+    const destinationPath = NodePath.join(remoteProject, "original");
+    NodeFS.writeFileSync(destinationPath, "keep");
+    const args = {
+      direction: "send",
+      entryKind: "file",
+      name: "original",
+      sizeBytes: 4,
+      sha256: "a".repeat(64),
+      destinationPath,
+    };
+    expect((yield* target("studio_file_offer", args)).message).toContain("differs");
+    expect(NodeFS.readFileSync(destinationPath, "utf8")).toBe("keep");
+    const link = NodePath.join(remoteProject, "link");
+    NodeFS.symlinkSync(remoteProject, link, "dir");
+    expect(
+      (yield* target("studio_file_offer", { ...args, destinationPath: NodePath.join(link, "new") }))
+        .message,
+    ).toContain("link");
+  }),
+);
+
+it.effect("reclaims completed offers under pressure without blocking file 65", () =>
+  Effect.gen(function* () {
+    const destinationPath = NodePath.join(remoteProject, "many");
+    for (let i = 0; i < 66; i++) NodeFS.writeFileSync(NodePath.join(localProject, String(i)), "x");
+    const result = yield* caller({ runtimeMode: "full-access" })("studio_file_transfer", {
+      machine: "m1",
+      direction: "send",
+      path: localProject,
+      folder: true,
+      destinationPath,
+    });
+    expect(result.status).toBe("done");
+    expect(NodeFS.readdirSync(destinationPath)).toHaveLength(66);
+  }),
+);
+
+it.effect("blocks shared staging and credentials across a chunk boundary before sending", () =>
+  Effect.gen(function* () {
+    const seen: Array<Record<string, unknown>> = [];
+    const send = caller({ proxy: overTheFleet(seen), runtimeMode: "full-access" });
+    const staging = NodePath.join(local, "userdata", "transfers", ".staging");
+    NodeFS.mkdirSync(staging, { recursive: true });
+    NodeFS.writeFileSync(NodePath.join(staging, "random"), "synthetic");
+    const args = {
+      machine: "m1",
+      direction: "send",
+      folder: true,
+      destinationPath: NodePath.join(remoteProject, "dest"),
+    };
+    for (const path of [staging, NodePath.dirname(staging)]) {
+      expect((yield* send("studio_file_transfer", { ...args, path })).message).toContain("inbox");
+    }
+    NodeFS.writeFileSync(NodePath.join(localProject, "a"), "ordinary");
+    for (const offset of [70000, 2097148]) {
+      NodeFS.writeFileSync(
+        NodePath.join(localProject, "z"),
+        " ".repeat(offset) + '"client_secret":',
+      );
+      expect(
+        (yield* send("studio_file_transfer", { ...args, path: localProject })).message,
+      ).toMatch(/credential|secret/);
+    }
+    const header = "-----BEGIN " + "A".repeat(260) + "PRIVATE KEY----";
+    NodeFS.writeFileSync(
+      NodePath.join(localProject, "z"),
+      " ".repeat(2097152 - header.length) + header + "-",
+    );
+    expect((yield* send("studio_file_transfer", { ...args, path: localProject })).message).toMatch(
+      /credential|secret/,
+    );
+    expect(seen).toHaveLength(0);
+  }),
+);
+
+it.effect("releases unexpected offers on older receivers", () =>
+  Effect.gen(function* () {
+    const seen: Array<Record<string, unknown>> = [];
+    const send = caller({
+      runtimeMode: "full-access",
+      proxy: (request) => {
+        seen.push(request.arguments);
+        return Effect.succeed({
+          offerId: "legacy",
+          path: null,
+          name: "folder",
+          sizeBytes: 0,
+          sha256: null,
+          secret: false,
+          sealed: null,
+          recipientKey: null,
+        });
+      },
+    });
+    const result = yield* send("studio_file_transfer", {
+      machine: "m1",
+      direction: "send",
+      folder: true,
+      path: localProject,
+      destinationPath: remoteProject,
+    });
+    expect(seen.at(-1)).toMatchObject({ offerId: "legacy", abort: true });
+    expect(result.message).toMatch(/update it/i);
+  }),
+);
+
+it.effect("accepts an alias for a granted root but refuses a missing source", () =>
+  Effect.gen(function* () {
+    const alias = NodePath.join(root, "granted-alias");
+    NodeFS.symlinkSync(remoteProject, alias, "dir");
+    const send = caller({ runtimeMode: "full-access" });
+    const args = {
+      machine: "m1",
+      direction: "send",
+      folder: true,
+      destinationPath: NodePath.join(alias, "copy"),
+    };
+    const missing = NodePath.join(localProject, "missing");
+    expect((yield* send("studio_file_transfer", { ...args, path: missing })).message).toContain(
+      missing,
+    );
+    NodeFS.writeFileSync(NodePath.join(localProject, "file"), "contents");
+    expect((yield* send("studio_file_transfer", { ...args, path: localProject })).status).toBe(
+      "done",
+    );
+    expect(NodeFS.readFileSync(NodePath.join(remoteProject, "copy", "file"), "utf8")).toBe(
+      "contents",
+    );
+  }),
+);
+
+it.effect("explains a labeled older peer refusal without allocating a file", () =>
+  Effect.gen(function* () {
+    const send = caller({
+      runtimeMode: "full-access",
+      proxy: (request) => {
+        expect(request.arguments.name).toBeUndefined();
+        return Effect.fail(
+          new OrchestratorMcpFailure({
+            code: "invalid_request",
+            message: "M1: Pass name and sizeBytes.",
+          }),
+        );
+      },
+    });
+    const result = yield* send("studio_file_transfer", {
+      machine: "m1",
+      direction: "send",
+      folder: true,
+      path: localProject,
+      destinationPath: remoteProject,
+    });
+    expect(result.message).toMatch(/update it/i);
+  }),
+);
+
+it.live("auto-detects a folder and moves verified batches both ways through granted toolkits", () =>
+  Effect.gen(function* () {
+    const source = NodePath.join(localProject, "input");
+    NodeFS.mkdirSync(source);
+    NodeFS.writeFileSync(NodePath.join(source, "first"), "one");
+    NodeFS.writeFileSync(NodePath.join(source, "second"), "two");
+    NodeFS.writeFileSync(NodePath.join(source, "third"), Buffer.alloc(2097163, 9));
+    NodeFS.writeFileSync(NodePath.join(source, ".env"), "synthetic");
+    const seen: Array<Record<string, unknown>> = [];
+    const send = caller({ runtimeMode: "full-access", proxy: overTheFleet(seen) });
+    const there = NodePath.join(remoteProject, "received");
+    const sent = yield* send("studio_file_transfer", {
+      machine: "m1",
+      direction: "send",
+      path: source,
+      destinationPath: there,
+    });
+    expect(sent).toMatchObject({
+      status: "done",
+      copied: 3,
+      skipped: 1,
+      failed: 0,
+      bytesDone: 2097169,
+    });
+    expect(seen.filter((r) => String(r.offerId).startsWith("small:"))).toHaveLength(1);
+    expect(NodeFS.existsSync(NodePath.join(there, ".env"))).toBe(false);
+    const back = yield* send("studio_file_transfer", {
+      machine: "m1",
+      direction: "get",
+      path: there,
+    });
+    expect(back).toMatchObject({ status: "done", copied: 3, failed: 0 });
+    expect(NodeFS.readFileSync(NodePath.join(String(back.path), "first"), "utf8")).toBe("one");
+    expect(
+      NodeFS.readFileSync(NodePath.join(String(back.path), "third")).equals(
+        Buffer.alloc(2097163, 9),
+      ),
+    ).toBe(true);
+    expect((yield* send("studio_file_transfer", { transferId: sent.transferId })).status).toBe(
+      "done",
+    );
+    expect((yield* send("studio_file_bulk", { request: "{}" })).code).toBe("capability_denied");
+  }),
+);
+
+it.effect("asks for an update when an older machine cannot serve a folder or large file", () =>
+  Effect.gen(function* () {
+    for (const message of [
+      "M1: source is not a regular file.",
+      "M1: source is 5 GB; the limit is 4 GB.",
+    ]) {
+      const get = caller({
+        runtimeMode: "full-access",
+        proxy: (request) =>
+          Effect.fail(
+            new OrchestratorMcpFailure(
+              request.tool === "studio_file_bulk"
+                ? { code: "machine_unsupported", message: "Unsupported" }
+                : { code: "invalid_request", message },
+            ),
+          ),
+      });
+      const result = yield* get("studio_file_transfer", {
+        machine: "m1",
+        direction: "get",
+        path: remoteProject,
+      });
+      expect(result.message).toMatch(/update it/i);
+    }
+  }),
+);

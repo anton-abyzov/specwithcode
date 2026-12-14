@@ -19,6 +19,11 @@ import * as Path from "effect/Path";
 
 import { scanSkillRoots } from "../provider/Drivers/CursorSkills.ts";
 import {
+  copilotSkillsDirEntries,
+  hasOwnCopilotHome,
+  resolveCopilotHomeDir,
+} from "../provider/acp/CopilotPersonalSkillDirs.ts";
+import {
   isNativeSkillOff,
   isPiUserSkill,
   type NativeSkillHarness,
@@ -80,6 +85,7 @@ function cliSkillRoots(
   home: string,
   environment: NodeJS.ProcessEnv,
   join: (...parts: ReadonlyArray<string>) => string,
+  isAbsolute: (path: string) => boolean,
 ) {
   if (harness === "gemini") {
     const geminiHome = environment.GEMINI_CLI_HOME?.trim() || home;
@@ -90,14 +96,23 @@ function cliSkillRoots(
       { directory: join(geminiHome, ".agents", "skills"), scope: "user" as const },
     ];
   }
-  const copilotHome = environment.COPILOT_HOME?.trim() || join(home, ".copilot");
-  return [
+  const copilotHome = resolveCopilotHomeDir(environment, home, join);
+  const roots = [
     { directory: join(cwd, ".github", "skills"), scope: "project" as const },
     { directory: join(cwd, ".agents", "skills"), scope: "project" as const },
     { directory: join(cwd, ".claude", "skills"), scope: "project" as const },
     { directory: join(copilotHome, "skills"), scope: "user" as const },
-    { directory: join(home, ".agents", "skills"), scope: "user" as const },
+    // Copilot CLI reads ~/.agents/skills only while COPILOT_HOME is the default.
+    ...(hasOwnCopilotHome(environment, home, join)
+      ? []
+      : [{ directory: join(home, ".agents", "skills"), scope: "user" as const }]),
+    // Added folders; a relative one depends on the CLI's own folder, so it is not scanned.
+    ...copilotSkillsDirEntries(environment, home, join)
+      .filter(isAbsolute)
+      .map((directory) => ({ directory, scope: "user" as const })),
   ];
+  const seen = new Set<string>();
+  return roots.filter((root) => !seen.has(root.directory) && seen.add(root.directory));
 }
 
 /** The folders OpenCode reads skills from, project first, minus the ones its environment turns off. */
@@ -175,7 +190,14 @@ export const applyNativeSkillSwitches = Effect.fn("projectSkills.applyNativeSkil
             // Keyed by the name the CLI uses, so same-named folders that declare
             // different names stay two skills.
             const scanned = yield* scanSkillRoots(
-              cliSkillRoots(harness, input.cwd, input.home, control.environment, path.join),
+              cliSkillRoots(
+                harness,
+                input.cwd,
+                input.home,
+                control.environment,
+                path.join,
+                path.isAbsolute,
+              ),
               named,
               // These rows say which files exist; the CLIs load a file this parser rejects.
               { keepUnparsed: true },

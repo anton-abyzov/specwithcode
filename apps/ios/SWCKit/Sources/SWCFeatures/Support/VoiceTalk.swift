@@ -183,10 +183,12 @@ public final class VoiceTalk {
         surface: surface, voice: settings.liveVoiceId
       )
       _ = try await turn.start(request)
-    } catch let reason as LiveUnavailable {
-      return reason
     } catch {
-      return .unreachable
+      // Give the audio session back before built-in voice runs.
+      #if os(iOS)
+      try? VoiceAudioPolicy.apply(.idle)
+      #endif
+      return error as? LiveUnavailable ?? .unreachable
     }
     liveTurn = turn
     setPhase(.listening)
@@ -260,6 +262,12 @@ public final class VoiceTalk {
     return aide.ref.environmentId
   }
 
+  /// The machine the full (`locked: false`) or voice-only (`locked: true`)
+  /// route reaches now, for moving a Watch session at the lock (1795 D-02).
+  public static func voiceMachine(_ model: AppModel, locked: Bool) -> String? {
+    voiceEnvironment(model, locked: locked)
+  }
+
   /// Asks Persi's online machines at once which have GPT-Live ready, and talks
   /// to the first of them, Persi's own first. Callers at the same time share
   /// one ask; `ifOlderThan` reuses a recent answer. Takes at most 3 seconds:
@@ -309,8 +317,10 @@ public final class VoiceTalk {
     return true
   }
 
-  /// Persi's machine on the live engine.
-  static func machineRoute(_ model: AppModel) -> (any VoiceRpc)? {
+  /// The voice machine's calls on the live engine: the picked one (1719),
+  /// else Persi's own. Voice status is read here, never from Persi's own
+  /// machine alone (1795 AC-02).
+  public static func machineRoute(_ model: AppModel) -> (any VoiceRpc)? {
     guard let engine = model.engine as? LiveEngine, let environmentId = voiceEnvironment(model) else { return nil }
     return engine.voiceRpc(environmentId)
   }

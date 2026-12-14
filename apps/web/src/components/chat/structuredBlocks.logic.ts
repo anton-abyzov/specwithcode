@@ -9,7 +9,14 @@ export type JsonData = Record<string, unknown> | ReadonlyArray<unknown>;
 /** Beyond this the grid costs more than it helps; the code view stays. */
 const MAX_JSON_CHARS = 200_000;
 
-export const STRUCTURED_FENCE_LANGUAGES = new Set(["json", "jsonc", "json5", "status", "kv"]);
+export const STRUCTURED_FENCE_LANGUAGES = new Set([
+  "json",
+  "jsonc",
+  "json5",
+  "status",
+  "kv",
+  "chart",
+]);
 
 export function parseJsonData(text: string): JsonData | null {
   const trimmed = text.trim();

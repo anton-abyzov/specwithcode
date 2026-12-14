@@ -412,7 +412,7 @@ function fake(input: {
       Effect.sync(() => {
         calls.archived.push(ids);
       }),
-    blocked: (childThreadId) => Effect.succeed(input.blocked?.has(childThreadId) ?? false),
+    blocked: (childThreadId) => Effect.succeed(input.blocked?.has(childThreadId) ? fable : null),
     serialize: (effect) => effect,
     abandon: (task) =>
       Effect.sync(() => {
@@ -423,6 +423,25 @@ function fake(input: {
 }
 
 describe("consultAdvisor", () => {
+  it("attributes the answer to the fallback without charging another consult", async () => {
+    const { calls, ports } = fake({
+      driver: "codex",
+      results: [
+        {
+          ...taskResult("a1", "completed", "ok"),
+          providerInstanceId: ProviderInstanceId.make("muse"),
+          model: "muse-wonder-1.0",
+        },
+      ],
+    });
+    expect(await Effect.runPromise(consultAdvisor(ports, {}))).toMatchObject({
+      status: "advice",
+      advisorModel: { instanceId: "muse", model: "muse-wonder-1.0" },
+      consultsRemaining: 2,
+    });
+    expect(calls.starts).toBe(1);
+    expect(calls.waits).toHaveLength(1);
+  });
   it("advises a Codex-shaped caller inside a 45 second wait and archives the child", async () => {
     const { calls, ports } = fake({
       driver: "codex",
@@ -609,10 +628,16 @@ describe("consultAdvisor", () => {
     let checks = 0;
     const blockedLater: typeof ports = {
       ...ports,
-      blocked: () => Effect.sync(() => ++checks > 1),
+      blocked: () =>
+        Effect.sync(() =>
+          ++checks > 1
+            ? { instanceId: ProviderInstanceId.make("muse"), model: "muse-wonder-1.0" }
+            : null,
+        ),
     };
     const result = await Effect.runPromise(consultAdvisor(blockedLater, {}));
     expect(result.status).toBe("failed");
+    expect(result.advisorModel).toEqual({ instanceId: "muse", model: "muse-wonder-1.0" });
     expect(calls.waits.map((wait) => wait.taskId)).toEqual(["a1"]);
     expect(calls.abandoned).toEqual([{ taskId: "a1", childThreadId: "thread:child:a1" }]);
   });

@@ -25,6 +25,9 @@ const KNOWN_FAILURE_CODES = new Set<string>(
   OrchestratorMcpFailure.fields.code.literals as ReadonlyArray<string>,
 );
 
+export const allowWorkersStep = (here: string, label: string) =>
+  `On ${here}, open Settings > Machines, expand ${label}’s card and choose Set up… for work from ${here} to ${label}. In Connection details, choose Allow under “Most access for agents from ${here}”. This requires Manage access.`;
+
 /** A remote call's error in the words an agent can act on. */
 export function remoteFailure(
   machine: Pick<OrchestratorMcpMachineRef, "id" | "label">,
@@ -35,15 +38,15 @@ export function remoteFailure(
   switch (error.reason) {
     case "unknown_machine":
       return noMachines(machine.id);
-    case "not_authorized":
-      return failure(
-        "machine_not_authorized",
+    case "not_authorized": {
+      const reason =
         error.grant === "revoked"
-          ? `${label} revoked ${here}'s worker access. If it was revoked under "Who can run work here" there, allow ${here} again on ${label} first. Then, on ${here}, the user opens Settings > Machines and chooses Allow on ${label}'s card, on the line "Agents on … can start work on ${label}".`
+          ? `${label} revoked ${here}'s worker access. If it was revoked under "Who can run work here" there, allow ${here} again on ${label} first.`
           : error.grant === "expired"
-            ? `Worker access on ${label} expired. On ${here}, the user opens Settings > Machines and chooses Allow on ${label}'s card, on the line "Agents on … can start work on ${label}".`
-            : `Workers are not allowed on ${label} yet. On ${here} (not on ${label}), the user opens Settings > Machines and chooses Allow on ${label}'s card, on the line "Agents on … can start work on ${label}".`,
-      );
+            ? `Worker access on ${label} expired.`
+            : `Workers are not allowed on ${label} yet.`;
+      return failure("machine_not_authorized", `${reason} ${allowWorkersStep(here, label)}`);
+    }
     case "unreachable":
       return failure("machine_unreachable", `${label} is unavailable right now.`);
     case "identity_mismatch":

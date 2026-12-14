@@ -50,7 +50,10 @@ import {
   SelectValue,
 } from "../../ui/select";
 import { keepsProviderSource } from "../../usage/usageProviderFilter";
-import { providerDisplayLabel } from "../../usage/subscriptions/providerGroups";
+import {
+  providerDisplayLabel,
+  UNNAMED_REGISTRY_AGENT,
+} from "../../usage/subscriptions/providerGroups";
 import { Tip } from "./Tip";
 import "./host-limits.css";
 
@@ -346,7 +349,12 @@ export function MachineLimitBlocks({
           providers: block.providers.filter((row) =>
             keepsProviderSource(drivers, {
               driver: row.driver,
-              displayName: row.label,
+              displayName:
+                row.displayName === undefined
+                  ? row.label === UNNAMED_REGISTRY_AGENT
+                    ? null
+                    : row.label
+                  : row.displayName,
               iconUrl: row.iconUrl ?? null,
             }),
           ),

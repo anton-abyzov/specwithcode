@@ -145,6 +145,8 @@ const PRESENCE_RANGE_CELLS = 2000;
  */
 export function SheetView(props: {
   readonly text: string;
+  /** The workbook changed on disk after a rejected save, even if its sheet JSON did not. */
+  readonly workbookRefreshed?: boolean | undefined;
   readonly mode: OfficeThemeMode;
   readonly themeSource?: OfficeThemeSource | null | undefined;
   /** Writes the new file contents; resolves false on failure or "conflict" on revision mismatch. */
@@ -168,6 +170,7 @@ export function SheetView(props: {
   const live = props.live ?? null;
   const fileDraft = useSheetDraft({
     text: props.text,
+    workbookRefreshed: props.workbookRefreshed,
     onSave: live ? undefined : props.onSave,
     onReload: props.onReload,
   });
@@ -660,7 +663,7 @@ export function SheetView(props: {
       {hasExternalConflict && draft ? (
         <SheetConflictBanner
           canKeep={canSave}
-          refreshing={incomingRevision === draft.baseRevision}
+          refreshing={fileDraft.waitingForRevision}
           saving={saving}
           onReload={() => {
             discard();

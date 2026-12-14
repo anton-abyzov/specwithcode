@@ -246,6 +246,29 @@ describe("drafts across an update restart", () => {
     expect(host.drafts.get(KEY)?.prompt).toBe("newer text from the web");
   });
 
+  it("repairs an older host copy without losing the confirmed journal image", async () => {
+    const host = makeHost();
+    const { journal } = makeJournal();
+    const before = openWindow(host, journal);
+    before.schedule(TARGET, text("Older"));
+    await before.flush();
+    const older = host.drafts.get(KEY)!;
+    before.schedule(TARGET, text("Newer", [image("shot")]));
+    await before.flush();
+    await before.journalSettled();
+    host.drafts.set(KEY, older);
+
+    const after = openWindow(host, journal);
+    const restored = composer();
+    const input = { target: TARGET, ...restored };
+    await after.restoreLocal(input);
+    await after.restore(input);
+    await after.flush();
+    expect(restored.read().prompt).toBe("Newer");
+    expect(host.drafts.get(KEY)?.prompt).toBe("Newer");
+    expect(host.drafts.get(KEY)?.attachments[0]?.dataBase64).toBe("AQID");
+  });
+
   it("restores from the journal when a remote host stays offline", async () => {
     const host = makeHost();
     const { journal } = makeJournal();

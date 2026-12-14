@@ -24,4 +24,13 @@ export const allowedDevicesJa: PhraseCatalog = {
   "{count} need a check": "{count} 台は確認が必要",
   "Remove {device}": "{device} を削除",
   "No Hetzner token on this machine yet.": "このマシンにはまだ Hetzner トークンがありません。",
+  "On {device}, find the code for {machine}": "{device} で {machine} 用のコードを探してください",
+  "Use the code for {machine} on the device you want to allow":
+    "許可するデバイスに表示された {machine} 用のコードを入力してください",
+  "Each machine needs its own approval. Review other requests in Settings > Machines.":
+    "マシンごとに承認が必要です。ほかのリクエストは「設定 > マシン」で確認できます。",
+  "Later hides this request for {machine} across devices.":
+    "「あとで」を選ぶと、すべてのデバイスで {machine} へのこのリクエストが非表示になります。",
+  "Hidden here only. Could not save Later on {machine}.":
+    "ここでのみ非表示にしました。{machine} に「あとで」を保存できませんでした。",
 };

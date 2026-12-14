@@ -74,6 +74,7 @@ import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 import { writeFileStringAtomically } from "./atomicWrite.ts";
 import { makePendingProjectOverrides } from "./serverSettingsPendingOverrides.ts";
+import { migrateThreadModelMode } from "./threadModelModeMigration.ts";
 import { settingsFileEvents } from "./settingsFileWatcher.ts";
 import * as ServerConfig from "./config.ts";
 import { type DeepPartial, deepMerge } from "@specweave-studio/shared/Struct";
@@ -1378,15 +1379,6 @@ const make = Effect.gen(function* () {
   const writeSettingsAtomically = Effect.fnUntraced(
     // `holdsPending`: written from the cached settings, so it saves every pending seed.
     function* (settings: ServerSettings, holdsPending: boolean) {
-      yield* Ref.set(
-        lastWrittenDiscoverableFlagsRef,
-        Object.fromEntries(
-          DISCOVERABLE_PROVIDER_DRIVERS.map((driver) => [
-            driver,
-            settings.providers[driver].enabled,
-          ]),
-        ),
-      );
       // Every load folds and cleans up an older app's project settings before
       // anything is saved, so a file this server writes is already in the
       // current shape. Marked so: otherwise the next reload would read a new
@@ -1395,9 +1387,22 @@ const make = Effect.gen(function* () {
       const current: ServerSettings = settings.projectSettingsSimplified
         ? settings
         : { ...settings, projectSettingsSimplified: true };
-      const sparseSettingsJson = yield* encodeServerSettingsJson(
-        stripDefaultServerSettings(current, PERSISTED_SERVER_SETTINGS_DEFAULTS) ?? {},
+      const sparse = stripDefaultServerSettings(current, PERSISTED_SERVER_SETTINGS_DEFAULTS) ?? {};
+      // Record only flags the sparse file really carries: a stripped default
+      // false is absent on disk, and an explicit false a user writes there
+      // later must still read as their choice, not as our own write.
+      yield* Ref.set(
+        lastWrittenDiscoverableFlagsRef,
+        Object.fromEntries(
+          DISCOVERABLE_PROVIDER_DRIVERS.flatMap((driver) => {
+            const written = (
+              sparse as { providers?: Record<string, { enabled?: boolean | undefined }> }
+            ).providers?.[driver]?.enabled;
+            return written === undefined ? [] : [[driver, written]];
+          }),
+        ),
       );
+      const sparseSettingsJson = yield* encodeServerSettingsJson(sparse);
 
       return yield* writeFileStringAtomically({
         filePath: settingsPath,
@@ -1639,11 +1644,71 @@ const make = Effect.gen(function* () {
         ? simplifyProjectSettingsOverrides(folded, liveProjectIds)
         : folded;
     // Only rewrite a file that decoded cleanly; an untrusted one stays for the user to repair.
-    const migrated = settingsFileTrusted
+    const tokensMoved = settingsFileTrusted
       ? yield* moveInlineBitbucketTokens(simplified)
       : simplified;
+    const migrated =
+      !settingsFileTrusted || tokensMoved.threadModelModeMigrated
+        ? tokensMoved
+        : migrateThreadModelMode(
+            tokensMoved,
+            (yield* sql<{
+              readonly projectId: string;
+              readonly kind: string | null;
+              readonly defaultModelSelection: string | null;
+            }>`
+              SELECT
+                project_id AS "projectId",
+                json_extract(workspace_settings_json, '$.kind') AS "kind",
+                default_model_selection_json AS "defaultModelSelection"
+              FROM projection_projects
+              WHERE deleted_at IS NULL
+            `.pipe(
+              Effect.mapError(
+                (cause) =>
+                  new ServerSettingsError({
+                    settingsPath,
+                    operation: "read-project-settings",
+                    cause,
+                  }),
+              ),
+            )).map((row) => ({
+              projectId: ProjectId.make(row.projectId),
+              kind: row.kind,
+              defaultModelSelection:
+                row.defaultModelSelection === null
+                  ? null
+                  : Option.getOrNull(decodeModelSelectionJson(row.defaultModelSelection)),
+            })),
+          );
     if (migrated !== loaded) {
-      yield* writeSettingsAtomically(migrated, false);
+      // Best effort: a file this server cannot write back still loads, and the
+      // next load repeats the idempotent migrations. A file someone edited
+      // since this load started is left alone: writing the migrated snapshot
+      // over it would lose their edit, and the reload it triggers re-migrates.
+      // While provider discovery is still undecided, a write-back whose only
+      // change is the thread-model migration waits: a write now would persist
+      // each candidate's default `enabled: false`, and an off the user writes
+      // during the probes would then read as this server's own flag instead
+      // of their decision. Secret moves and cleanups never wait.
+      const undecided = yield* Ref.get(discoveryCandidatesRef);
+      const migrationCanWrite =
+        tokensMoved !== loaded || undecided === null || undecided.size === 0;
+      const rawNow = yield* readConfigExists.pipe(
+        Effect.flatMap((exists) =>
+          exists ? readRawConfig : Effect.succeed(Option.none<string>()),
+        ),
+        Effect.catch(() => Effect.succeed(Option.none<string>())),
+      );
+      if (migrationCanWrite && Option.getOrUndefined(rawNow) === Option.getOrUndefined(rawConfig)) {
+        yield* writeSettingsAtomically(migrated, false).pipe(
+          Effect.catch((error) =>
+            Effect.logWarning("failed to write migrated settings back to settings.json", {
+              cause: error.cause,
+            }),
+          ),
+        );
+      }
     }
     return migrated;
   });

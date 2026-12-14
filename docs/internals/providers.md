@@ -67,6 +67,8 @@ otherwise be shared across instances. The launch environment removes ambient Goo
 so an instance cannot silently use another account or billing project. The agent also resolves
 its user-global skill directories under that profile, so the profile links those two directories
 back to the user's real `~/.gemini`; MCP servers, hooks, and rules there stay out of the profile.
+An instance whose executable is the Antigravity CLI (`agy`) keeps its own `--gemini-dir`, but signs
+in with the machine's shared login, so Persi never signs it in or out.
 See [profile isolation](../../apps/server/src/provider/antigravityAuthSupport.ts).
 
 The [Antigravity installer](../../apps/server/src/provider/AntigravityInstallation.ts) outlives

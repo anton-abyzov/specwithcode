@@ -122,6 +122,21 @@ it.layer(NodeServices.layer)("listMuseSkills", (it) => {
     }),
   );
 
+  it.effect("passes --trust-workspace only for a listed folder", () =>
+    Effect.gen(function* () {
+      const calls: string[][] = [];
+      const run = runner({ exitCode: 0, stdout: JSON.stringify({ skills: [] }) }, calls);
+      yield* listMuseSkills({ cwd: CWD, environment: { HOME }, run, trusted: true });
+      yield* listMuseSkills({ cwd: CWD, environment: { HOME }, run, trusted: false });
+      yield* listMuseSkills({ cwd: CWD, environment: { HOME }, run });
+      assert.deepEqual(calls, [
+        ["skills", "list", "--workspace", CWD, "--json", "--trust-workspace"],
+        ["skills", "list", "--workspace", CWD, "--json"],
+        ["skills", "list", "--workspace", CWD, "--json"],
+      ]);
+    }),
+  );
+
   it.effect("reports an untrusted folder", () =>
     Effect.gen(function* () {
       const listing = yield* listMuseSkills({

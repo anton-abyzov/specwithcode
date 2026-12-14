@@ -1709,7 +1709,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
     }),
   );
 
-  it.effect("scopes actionable provider state to the requested bounded thread", () =>
+  const scopedProviderState = () =>
     Effect.gen(function* () {
       const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
       const now = yield* DateTime.now;
@@ -1794,6 +1794,16 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         });
       }
 
+      const requested = (id: ThreadId) =>
+        projectionStore.getThreadRecords(targetThreadId, ["providerThreads"], {
+          providerThreadId: ProviderThreadId.make(`provider-thread:${id}`),
+        });
+      assert.deepEqual((yield* requested(unrelatedThreadId)).providerThreads, []);
+      assert.deepEqual(
+        (yield* requested(targetThreadId)).providerThreads.map((thread) => thread.id),
+        [ProviderThreadId.make(`provider-thread:${targetThreadId}`)],
+      );
+
       const snapshot = yield* projectionStore.getThreadSnapshotWindow(targetThreadId, {
         rowLimit: 10,
       });
@@ -1806,7 +1816,14 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         snapshot.projection.providerThreads.map((thread) => thread.id),
         [ProviderThreadId.make(`provider-thread:${targetThreadId}`)],
       );
-    }),
+    });
+
+  it.effect(
+    "scopes actionable provider state to the requested bounded thread",
+    scopedProviderState,
+  );
+  it.effect("memory replay isolates provider lookups between threads", () =>
+    scopedProviderState().pipe(Effect.provide(ProjectionStore.layerMemory)),
   );
 
   it.effect("projects root provider owners into the shell in first-use order", () =>
@@ -1887,6 +1904,15 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
           },
         });
       }
+
+      const selected = ProviderThreadId.make("provider-thread:provider-history:claude");
+      const records = yield* projectionStore.getThreadRecords(threadId, ["providerThreads"], {
+        providerThreadId: selected,
+      });
+      assert.deepEqual(
+        records.providerThreads.map((thread) => thread.id),
+        [selected],
+      );
 
       const shell = (yield* projectionStore.getShellSnapshot()).threads.find(
         (thread) => thread.id === threadId,
@@ -2471,24 +2497,23 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         return [sql, ProjectionStore.threadShellFromProjection(projection)] as const;
       };
       for (const shell of yield* shells()) assert.isNull(shell.activityRunStatus);
-      for (const [status, expected] of [
-        ["pending", "starting"],
-        ["running", "running"],
-        ["waiting", "waiting"],
-        ["completed", null],
-      ] as const) {
-        yield* projectionStore.apply({
-          id: EventId.make(`event:native-subagent-shell:node:${status}`),
+      const updateRoot = (
+        id: NodeId,
+        status: "pending" | "running" | "waiting" | "completed",
+        startedAt: DateTime.Utc,
+      ) =>
+        projectionStore.apply({
+          id: EventId.make(`event:native-subagent-shell:node:${id}:${status}`),
           type: "node.updated",
           threadId,
-          nodeId: rootNodeId,
+          nodeId: id,
           driver,
-          occurredAt: now,
+          occurredAt: startedAt,
           payload: {
-            id: rootNodeId,
+            id,
             threadId,
             runId: null,
-            rootNodeId,
+            rootNodeId: id,
             parentNodeId: null,
             kind: "root_turn",
             status,
@@ -2498,10 +2523,17 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
             nativeItemRef: null,
             runtimeRequestId: null,
             checkpointScopeId: null,
-            startedAt: now,
-            completedAt: status === "completed" ? now : null,
+            startedAt,
+            completedAt: status === "completed" ? startedAt : null,
           },
         });
+      for (const [status, expected] of [
+        ["pending", "starting"],
+        ["running", "running"],
+        ["waiting", "waiting"],
+        ["completed", null],
+      ] as const) {
+        yield* updateRoot(rootNodeId, status, now);
         for (const shell of yield* shells()) {
           assert.equal(shell.activityRunStatus, expected);
           assert.isNull(shell.activeRunId);
@@ -2518,6 +2550,30 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         );
         if (expected === null) assert.isDefined(candidate);
         else assert.isTrue(candidate === undefined || candidate.activityRunStatus != null);
+      }
+      // A stale active turn can outlive a newer, finished turn. An index hit
+      // alone does not mean the newest turn still needs attention.
+      yield* updateRoot(
+        NodeId.make("node:older"),
+        "waiting",
+        DateTime.subtract(now, { seconds: 1 }),
+      );
+      const allCandidates = yield* projectionStore.getSettlementCandidates();
+      assert.isTrue(allCandidates.some((candidate) => candidate.id === threadId));
+      const oneCandidate = yield* projectionStore.getSettlementCandidates(threadId);
+      assert.deepStrictEqual(
+        oneCandidate.map((candidate) => candidate.id),
+        [threadId],
+      );
+      const receipts = yield* projectionStore.getSettlementCandidates(threadId, {
+        receiptsOnly: true,
+      });
+      assert.isEmpty(receipts);
+      const individual = yield* projectionStore.getThreadShell(threadId);
+      assert.isDefined(individual);
+      for (const shell of [...(yield* shells()), individual!]) {
+        assert.isNull(shell.activityRunStatus);
+        assert.isNull(shell.activityRunStartedAt);
       }
     }),
   );
@@ -3680,6 +3736,22 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
       assert.equal(targetShell.itemCount, 0);
       assert.equal(targetShell.visibleItemCount, 4);
       assert.equal(targetProjection.visibleTurnItems.length, 4);
+      yield* projectionStore.apply({
+        id: EventId.make("event:projection-imported-fork-shell:archive"),
+        type: "thread.archived",
+        threadId: targetThreadId,
+        providerInstanceId,
+        occurredAt: now,
+        payload: { ...targetProjection.thread, archivedAt: now },
+      });
+      const archive = yield* projectionStore.getShellSnapshot({
+        location: "archive",
+        compactArchiveProjects: [],
+      });
+      assert.deepEqual(
+        archive.archivedThreads.map((t) => [t.id, t.visibleItemCount]),
+        [[targetThreadId, 4]],
+      );
     }),
   );
 
@@ -3880,6 +3952,15 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
           completedAt: now,
         },
       });
+      const turnsFor = (id: RunAttemptId) =>
+        projectionStore.getThreadRecords(threadId, ["providerTurns"], {
+          providerTurnAttemptId: id,
+        });
+      assert.deepEqual(
+        (yield* turnsFor(attemptId)).providerTurns.map((turn) => turn.id),
+        [providerTurnId],
+      );
+      assert.deepEqual((yield* turnsFor(RunAttemptId.make("other-attempt"))).providerTurns, []);
       yield* projectionStore.apply({
         id: EventId.make("event:projection-rollback-prune:user-message"),
         type: "message.updated",
@@ -3926,6 +4007,30 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
           updatedAt: now,
         },
       });
+      // The primary-key seek must still intersect with the role and run filters.
+      const one = { messageIds: [userMessageId] };
+      const selected = yield* projectionStore.getThreadRecords(threadId, ["messages"], one);
+      assert.deepEqual(
+        selected.messages.map((message) => message.id),
+        [userMessageId],
+      );
+      for (const filter of [
+        { ...one, messageRoles: ["assistant"] },
+        { ...one, messageRunIds: [RunId.make("unrelated")] },
+        { messageIds: [] },
+      ] as const) {
+        assert.deepEqual(
+          (yield* projectionStore.getThreadRecords(threadId, ["messages"], filter)).messages,
+          [],
+        );
+      }
+      const both = yield* projectionStore.getThreadRecords(threadId, ["messages"], {
+        messageIds: [assistantMessageId, userMessageId, assistantMessageId],
+      });
+      assert.deepEqual(
+        both.messages,
+        (yield* projectionStore.getThreadRecords(threadId, ["messages"])).messages,
+      );
       yield* projectionStore.apply({
         id: EventId.make("event:projection-rollback-prune:user-item"),
         type: "turn-item.updated",
@@ -4324,6 +4429,11 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         sourceMessages,
         (yield* projectionStore.getThreadProjection(sourceThreadId)).messages,
       );
+      // The fork can display its source history but does not own those runs.
+      const own = yield* projectionStore.getThreadRecords(targetThreadId, ["runs"], {
+        runIds: [sourceRun2Id],
+      });
+      assert.deepEqual(own.runs, []);
       const targetAfterRollback = yield* projectionStore.getThreadProjection(targetThreadId);
       // Both shell reads drop the rolled-back run from the source count, while
       // the fork keeps the prefix it inherited.

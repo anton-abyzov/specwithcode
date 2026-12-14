@@ -20,10 +20,11 @@ import type {
 } from "@specweave-studio/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
-import { AsyncResult, Atom } from "effect/reactivity";
+import { AsyncResult, Atom, type AtomRegistry } from "effect/reactivity";
 
 import { environmentCatalog } from "../connection/catalog";
 import { connectionAtomRuntime } from "../connection/runtime";
+import { hiddenPageCounts } from "./pageRetention";
 import { environmentSnapshotAtom } from "./shell";
 
 export const threadEnvironment = createThreadEnvironmentAtoms(
@@ -232,3 +233,16 @@ export const runningThreadKeepAliveAtom = createRunningThreadKeepAliveAtom({
   threadsAtom: environmentThreadShells.environmentThreadsAtom,
   stateAtom: environmentThreads.stateAtom,
 });
+
+// Called only while the desktop keep-alive is mounted. Running threads can
+// also appear on a page, so these counts are overlapping, not additive.
+export function threadRetentionCounts(registry: AtomRegistry.AtomRegistry) {
+  const kept = registry.get(runningThreadKeepAliveAtom);
+  let runningKeepAlive = 0;
+  for (const threads of kept.values()) runningKeepAlive += threads.size;
+  return {
+    ...environmentThreads.retentionCounts(registry),
+    runningKeepAlive,
+    ...hiddenPageCounts(),
+  };
+}

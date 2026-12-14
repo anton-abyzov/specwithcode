@@ -92,6 +92,8 @@ const pick = (
             Layer.mock(ServerSettings.ServerSettingsService)({
               getSettings: Effect.succeed({
                 ...DEFAULT_SERVER_SETTINGS,
+                // Explicit one-model mode, as the 1653 migration leaves pinned projects.
+                threadModelMode: "model",
                 projectSettingsOverrides: { [projectId]: overrides },
               } as never),
             }),
@@ -215,6 +217,15 @@ it.effect("follows the caller's work grant as a launch here does", () =>
       yield* pick({ projectModel: fable, caller, grant: listed(claude) }),
       fable,
     );
+    // A restricted launch with no caller model must not select the dormant One-model default.
+    for (const isCoordinator of [true, false]) {
+      assert.isUndefined(
+        yield* pick(
+          { projectModel: fable, isCoordinator, grant: listed(claude) },
+          { threadModelMode: "tracks", modelLanes: lanes },
+        ),
+      );
+    }
     // A grant that lists accounts is never routed, lane hint or not.
     assert.deepStrictEqual(
       yield* pick({ caller: opus, taskLane: "routine", grant: listed(claude) }, withLanes),

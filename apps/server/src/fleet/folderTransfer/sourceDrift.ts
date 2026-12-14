@@ -372,6 +372,8 @@ async function settingsDiffer(
     if (safe === undefined) return true;
     // An empty safe config the copy left out is no change either.
     if (copied === null && (safe === null || safe.length === 0)) continue;
+    if (safe === null && path.endsWith("/config.worktree") && copied === sha256Hex(Buffer.alloc(0)))
+      continue;
     if ((safe === null ? null : sha256Hex(safe)) !== copied) return true;
   }
   for (const path of rules)

@@ -10,12 +10,14 @@ import { actionMachineFr } from "./actionMachine/fr";
 import { coordinatorMessagesFr } from "./coordinatorMessages/fr";
 import { providerSignInFr } from "./providerSignIn/fr";
 import { limitHopsFr } from "./limitHops/fr";
+import { modelUsageCardsFr } from "./modelUsageCards/fr";
 import { installedPagesFr } from "./installedPages/fr";
 import { guidedTourFr } from "./guidedTour/fr";
 import { helperChatsFr } from "./helperChats/fr";
 import { skillInstallScopeFr } from "./skillInstallScope/fr";
 import { accountConnectorsFr } from "./accountConnectors/fr";
 import { mcpSignInFr } from "./mcpSignIn/fr";
+import { slackFr } from "./slack/fr";
 import { deviceStepsFr } from "./deviceSteps/fr";
 import { previewUnreachableFr } from "./previewUnreachable/fr";
 import { guidedAddFr } from "./guidedAdd/fr";
@@ -36,6 +38,7 @@ export const fr: PhraseCatalog = {
   ...skillInstallScopeFr,
   ...accountConnectorsFr,
   ...mcpSignInFr,
+  ...slackFr,
   ...deviceStepsFr,
   ...previewUnreachableFr,
   ...guidedAddFr,
@@ -53,6 +56,7 @@ export const fr: PhraseCatalog = {
   ...coordinatorMessagesFr,
   ...providerSignInFr,
   ...limitHopsFr,
+  ...modelUsageCardsFr,
   ...installedPagesFr,
   ...guidedTourFr,
   ...helperChatsFr,
@@ -551,8 +555,8 @@ export const fr: PhraseCatalog = {
   "Pushes each sync to origin under refs/specwithcode/handoff, including uncommitted and untracked files. Moves don't need it. Your branches are never pushed.":
     "Pousse chaque synchronisation vers origin sous refs/specwithcode/handoff, y compris les fichiers non commités et non suivis. Les déplacements n’en ont pas besoin. Vos branches ne sont jamais poussées.",
   Query: "Requête",
-  "Show Cursor plan limits and history by reading this machine's Cursor sign-in. Cursor has no public usage API, so this stays off until you turn it on.":
-    "Affiche les limites du forfait et l’historique Cursor en lisant la connexion Cursor de cette machine. Cursor n’a pas d’API d’utilisation publique, donc cette option reste désactivée tant que vous ne l’activez pas.",
+  "Show Cursor plan limits and history by reading this machine's Cursor sign-in. Off by default: Cursor has no public usage API and says calling its private endpoints breaks its terms and can get your account banned.":
+    "Affiche les limites du forfait et l’historique Cursor en lisant la connexion Cursor de cette machine. Désactivé par défaut : Cursor n’a pas d’API d’utilisation publique et indique qu’appeler ses points d’accès privés enfreint ses conditions et peut entraîner le bannissement de votre compte.",
   "Turn on Cursor account usage?": "Activer l’utilisation du compte Cursor ?",
   "Cursor has no public usage API. The app reads your Cursor sign-in and calls Cursor's private endpoints, which Cursor says breaks its terms and can get your account banned.":
     "Cursor n’a pas d’API d’utilisation publique. L’app lit votre connexion Cursor et appelle des points d’accès privés de Cursor, ce qui, selon Cursor, enfreint ses conditions et peut entraîner le bannissement de votre compte.",
@@ -1029,16 +1033,35 @@ export const fr: PhraseCatalog = {
   "e.g. Personal or Work": "p. ex. Personnel ou Travail",
   "Add an account or configure a provider on {environmentLabel}.":
     "Ajoutez un compte ou configurez un fournisseur sur {environmentLabel}.",
-  "Built-in providers": "Fournisseurs intégrés",
-  "Grok Build CLI runs the grok CLI already on {environmentLabel}. No CLI there? Add the Grok Build registry agent below instead; it installs its own copy.":
-    "Grok Build CLI exécute la CLI grok déjà présente sur {environmentLabel}. Pas de CLI là-bas ? Ajoutez plutôt l’agent de registre Grok Build ci-dessous ; il installe sa propre copie.",
-  "How to connect": "Mode de connexion",
-  "Grok Build CLI": "Grok Build CLI",
-  "Cursor account (SDK)": "Compte Cursor (SDK)",
-  "Runs the grok command on this machine, with its own sign-in or an xAI API key.":
-    "Exécute la commande grok sur cette machine, avec sa propre connexion ou une clé API xAI.",
-  "For a Cursor plan or a Cursor API key. Uses the Cursor SDK; no CLI needed.":
-    "Pour un forfait Cursor ou une clé API Cursor. Utilise le SDK Cursor ; aucune CLI requise.",
+  "Choose a provider for {environmentLabel}.": "Choisissez un fournisseur pour {environmentLabel}.",
+  "Search providers and models": "Rechercher des fournisseurs et des modèles",
+  "Coding agents": "Agents de programmation",
+  "API keys and local models": "Clés API et modèles locaux",
+  "No matching providers or models.": "Aucun fournisseur ou modèle correspondant.",
+  "Show all providers": "Afficher tous les fournisseurs",
+  "ChatGPT or Codex CLI": "ChatGPT ou Codex CLI",
+  "Claude account or CLI": "Compte Claude ou CLI",
+  "Sign in or use an API key": "Connexion ou clé API",
+  "Use or install the CLI": "Utiliser ou installer la CLI",
+  "Meta \u00b7 Preview": "Meta · Aperçu",
+  "Pi coding agent": "Agent de programmation Pi",
+  "Local runtime": "Environnement local",
+  "Add Cursor": "Ajouter Cursor",
+  "Cursor added": "Cursor ajouté",
+  "Go back to Add provider and search by name.":
+    "Revenez à Ajouter un fournisseur et recherchez son nom.",
+  "Choose models for Claude Code from your local runtime.":
+    "Choisissez des modèles locaux pour Claude Code.",
+  "Use your own API key with Claude Code. The provider bills you for usage.":
+    "Utilisez votre clé API avec Claude Code. Le fournisseur facture votre consommation.",
+  "Connect ChatGPT or configure an existing Codex CLI.":
+    "Connectez ChatGPT ou configurez la CLI Codex existante.",
+  "Add a Claude account or configure Claude Code manually.":
+    "Ajoutez un compte Claude ou configurez Claude Code manuellement.",
+  "Choose Next to use the installed Grok Build CLI, or install the registry agent below.":
+    "Cliquez sur Suivant pour utiliser la CLI Grok Build installée ou installez l’agent du registre ci-dessous.",
+  "After adding Cursor, sign in or enter your Cursor API key in Providers. Choose this account in the chat model picker. Usage reporting is optional.":
+    "Une fois Cursor ajouté, connectez-vous ou saisissez votre clé API Cursor dans Fournisseurs. Sélectionnez ce compte dans le sélecteur de modèles du chat. Le suivi de consommation est facultatif.",
   "Enter an official registry ID and any local executable or auth override.":
     "Saisissez un ID de registre officiel et, au besoin, un exécutable local ou une surcharge d'authentification.",
   "Search registry": "Rechercher dans le registre",
@@ -2921,10 +2944,6 @@ export const fr: PhraseCatalog = {
   idle: "inactif",
   "{value} is built in": "{value} est déjà intégré",
   "{value} are built in": "{value} sont déjà intégrés",
-  "Choose it under Built-in providers above.":
-    "Choisissez-le ci-dessus dans Fournisseurs intégrés.",
-  "Choose them under Built-in providers above.":
-    "Choisissez-les ci-dessus dans Fournisseurs intégrés.",
   "Sign in above, or with {code} on {environmentLabel}, then rescan to choose accounts here. A saved token above also works.":
     "Connectez-vous ci-dessus, ou avec {code} sur {environmentLabel}, puis relancez l’analyse pour choisir des comptes ici. Un jeton enregistré ci-dessus fonctionne aussi.",
   "Sign in with {code} on {environmentLabel}, then rescan to choose accounts here. A saved token above also works.":
@@ -3447,7 +3466,6 @@ export const fr: PhraseCatalog = {
   "Previous artifact": "Artefact précédent",
   "Next artifact": "Artefact suivant",
   "Open in panel": "Ouvrir dans le panneau",
-  "Open this file from a thread to preview it.": "Ouvre ce fichier depuis un fil pour l'afficher.",
   "Open in browser": "Ouvrir dans le navigateur",
   "{name} could not be loaded from the host.": "Impossible de charger {name} depuis l’hôte.",
   Attachments: "Pièces jointes",
@@ -4681,7 +4699,6 @@ export const fr: PhraseCatalog = {
     "Cette machine n'est joignable que par Persi Connect, et le compte Connect de cette app ne la liste pas encore. Connectez-vous ici à Persi Connect avec le même compte, patientez un instant, puis appuyez de nouveau sur Connecter.",
   "1 chosen project (could not read this machine's projects)":
     "1 projet choisi (impossible de lire les projets de cette machine)",
-  "1 more machine": "1 machine de plus",
   "1 running thread": "1 fil en cours",
   "1 running thread stops at {time}": "1 fil en cours s’arrête à {time}",
   "Active until {time}": "Actif jusqu’à {time}",
@@ -4827,12 +4844,10 @@ export const fr: PhraseCatalog = {
   "Who is it for": "Pour qui",
   "Whose machine {machine} is": "À qui appartient {machine}",
   "Work from {machine}": "Travail venant de {machine}",
-  "Work {machine} starts here may itself start work on one more machine, and no further. It can never loop back to {machine}.":
-    "Le travail que {machine} lance ici peut lui-même lancer du travail sur une machine de plus, et pas au-delà. Il ne peut jamais revenir vers {machine}.",
-  "Work {machine} starts here may itself start work on {count} more machines, and no further. It can never loop back to {machine}.":
-    "Le travail que {machine} lance ici peut lui-même lancer du travail sur {count} machines de plus, et pas au-delà. Il ne peut jamais revenir vers {machine}.",
-  "Work {machine} starts here stays here: it cannot start work on another machine from this one.":
-    "Le travail que {machine} lance ici reste ici : il ne peut pas lancer de travail sur une autre machine depuis celle-ci.",
+  "Only work started on {machine} can arrive here through it. The limit is one hop.":
+    "Seul le travail lancé sur {machine} peut arriver ici par son intermédiaire. La limite est d’un saut.",
+  "Work from {machine} can arrive here directly or after one earlier hop. A return trip counts toward the two-hop limit.":
+    "Le travail de {machine} peut arriver ici directement ou après un saut préalable. Le retour compte dans la limite de deux sauts.",
   "archived, uncheck to remove": "archivé, décochez pour retirer",
   "automated, uncheck to remove": "automatisé, décochez pour retirer",
   "checking…": "vérification…",
@@ -4846,7 +4861,6 @@ export const fr: PhraseCatalog = {
   "up to {access}": "jusqu’à {access}",
   "{count} chosen projects (could not read this machine's projects)":
     "{count} projets choisis (impossible de lire les projets de cette machine)",
-  "{count} more machines": "{count} machines de plus",
   "{count} running threads": "{count} fils en cours",
   "{count} running threads stop at {time}": "{count} fils en cours s’arrêtent à {time}",
   "{machine} sets it the next time it starts work here. It is the most a thread it starts here may do without asking.":
@@ -5399,7 +5413,6 @@ export const fr: PhraseCatalog = {
   "Try again.": "Réessayez.",
   "Turning away…": "Refus…",
   "6 characters": "6 caractères",
-  "Type the code shown on {device}": "Saisissez le code affiché sur {device}",
   "another device": "un autre appareil",
   "the update": "la mise à jour",
   "{coordinatorLabel} receives a key to {hereLabel} for a year: terminals, files, settings and sign-ins, plus access, updates and skills. Its work is capped at {cap}. Project limits stay in force. Each secret transfer asks first, on {coordinatorLabel}.":
@@ -6106,8 +6119,6 @@ export const fr: PhraseCatalog = {
     "Le code s’affiche là où {machine} est indiquée en attente d’approbation.",
   "Each device shows its code where it lists {machine} as waiting for approval. On an iPhone, look at the top of the screen or in a chat on {machine}.":
     "Chaque appareil affiche son code là où {machine} est indiquée en attente d’approbation. Sur un iPhone, regardez en haut de l’écran ou dans une discussion sur {machine}.",
-  "Later hides it in every window of this machine.":
-    "« Plus tard » le masque dans toutes les fenêtres de cette machine.",
   // Quick guides on Overview.
   "Plan an increment": "Planifier un incrément",
   "Open your project's Board and select Set up SpecWeave if needed. Ask the coordinator to plan one feature. The increment records what to build, how to check it, and the tasks.":

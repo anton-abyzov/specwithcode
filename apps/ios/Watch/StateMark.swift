@@ -1,9 +1,9 @@
 import SwiftUI
 import SWCWatchCore
 
-/// The Persi tile (a prompt chevron and its underscore) as the session's
-/// state: still when ready, the underscore sweeping while thinking, and level
-/// bars while talking.
+/// The Persi tile as the session's state: the Persi mark (the prompt in its
+/// orbit, with the moon and the gold planet) when ready, its underscore
+/// sweeping like a cursor while thinking, and level bars while talking.
 struct StateMark: View {
   let phase: SessionPhase
   var size: CGFloat = 76
@@ -92,18 +92,29 @@ struct StateMark: View {
       canvas.fill(Path(ellipseIn: CGRect(x: side / 2 - dot / 2, y: side * 0.69, width: dot, height: dot)), with: white)
 
     case .ready, .heard, .thinking:
-      var chevron = Path()
-      chevron.move(to: CGPoint(x: side * 0.26, y: side * 0.3))
-      chevron.addLine(to: CGPoint(x: side * 0.48, y: side * 0.5))
-      chevron.addLine(to: CGPoint(x: side * 0.26, y: side * 0.7))
-      canvas.stroke(chevron, with: white, style: stroke)
-      // The underscore; while thinking it grows and shrinks like a cursor.
+      // The Persi mark, from assets/brand/persi-mark-dark.svg. Small marks fill
+      // more of the tile so the orbit and the planet stay legible.
+      let inset = side * (side < 44 ? 0.07 : 0.11)
+      let fit = PersiMarkOutlines.transform(fitting: CGRect(x: inset, y: inset, width: side - inset * 2, height: side - inset * 2))
+      let fill = FillStyle(eoFill: true)
+      // A near-white lavender orbit, as on the app icon: the master's #A88CF6 would vanish on this tile.
+      let orbit = GraphicsContext.Shading.color(Color(red: 0xe6 / 255, green: 0xdc / 255, blue: 0xff / 255))
+      canvas.fill(PersiMarkOutlines.path(PersiMarkOutlines.orbit).applying(fit), with: orbit, style: fill)
+      canvas.fill(PersiMarkOutlines.path(PersiMarkOutlines.moon).applying(fit), with: orbit, style: fill)
+      canvas.fill(PersiMarkOutlines.path(PersiMarkOutlines.chevron).applying(fit), with: white, style: fill)
+      // The underscore; while thinking it grows and shrinks from its left end like a cursor.
       let grow = phase == .thinking ? CGFloat(sin(time * 3.2) * 0.5 + 0.5) : 1
-      let length = side * (0.06 + 0.16 * grow)
-      var line = Path()
-      line.move(to: CGPoint(x: side * 0.56, y: side * 0.7))
-      line.addLine(to: CGPoint(x: side * 0.56 + length, y: side * 0.7))
-      canvas.stroke(line, with: .color(.white.opacity(0.92)), style: stroke)
+      let underscore = PersiMarkOutlines.path(PersiMarkOutlines.underscore)
+      let left = underscore.boundingRect.minX
+      let cursor = CGAffineTransform(translationX: left, y: 0).scaledBy(x: 0.3 + 0.7 * grow, y: 1).translatedBy(x: -left, y: 0)
+      canvas.fill(underscore.applying(cursor).applying(fit), with: .color(.white.opacity(0.92)), style: fill)
+      canvas.fill(PersiMarkOutlines.path(PersiMarkOutlines.planet).applying(fit), with: .color(PersiMarkColors.planet), style: fill)
     }
   }
+}
+
+/// The mark's own colours that do not come from the watch theme.
+enum PersiMarkColors {
+  /// The gold planet, #FFC24D.
+  static let planet = Color(red: 0xff / 255, green: 0xc2 / 255, blue: 0x4d / 255)
 }

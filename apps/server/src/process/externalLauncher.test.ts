@@ -13,6 +13,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as PlatformError from "effect/PlatformError";
+import * as Schema from "effect/Schema";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
@@ -299,29 +300,38 @@ it.effect.skipIf(windowsHost)("reveals a file in Finder with open -R on macOS", 
     yield* fileSystem.writeFileString(openPath, "#!/bin/sh\n");
     yield* fileSystem.chmod(openPath, 0o755);
 
-    let spawned: ChildProcess.StandardCommand | undefined;
+    const calls: ChildProcess.StandardCommand[] = [];
+    const cwd = "/Volumes/Test Drive/Sample file.bin";
     yield* Effect.gen(function* () {
       const launcher = yield* ExternalLauncher.ExternalLauncher;
+      yield* launcher.launchEditor({ editor: "file-manager", cwd });
       yield* launcher.launchEditor({
         editor: "file-manager",
-        cwd: "/workspace/media/linux-mini-v2.mp4",
+        cwd,
         reveal: true,
       });
+      const error = yield* Effect.flip(launcher.launchEditor({ editor: "file-manager", cwd }));
+      assert.ok(Schema.is(ExternalLauncher.ExternalLauncherEditorSpawnError)(error));
+      assert.deepEqual(error.cause, { _tag: "OpenExitError", code: 1 });
     }).pipe(
       Effect.provide(
         layerTest({
           platform: "darwin",
           env: { PATH: binDir },
-          onSpawn: (command) => {
-            spawned = command;
-          },
+          onSpawn: (command) => calls.push(command),
+          spawnResult: () => ({ exitCode: calls.length === 3 ? 1 : 0 }),
         }),
       ),
     );
 
-    assert.ok(spawned);
-    assert.equal(spawned.command, "open");
-    assert.deepEqual(spawned.args, ["-R", "/workspace/media/linux-mini-v2.mp4"]);
+    assert.deepEqual(
+      calls.map(({ command, args }) => [command, args]),
+      [
+        ["open", [cwd]],
+        ["open", ["-R", cwd]],
+        ["open", [cwd]],
+      ],
+    );
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
@@ -580,14 +590,24 @@ it.effect.skipIf(windowsHost)(
       }
 
       const spawnedCommands: ChildProcess.StandardCommand[] = [];
+      let handler = "org.gnome.Nautilus.desktop\n";
       const kind = yield* Effect.gen(function* () {
         const launcher = yield* ExternalLauncher.ExternalLauncher;
         const revealKind = yield* launcher.resolveFileManagerRevealKind();
+        assert.equal(yield* launcher.resolveFileManagerRevealKind(), revealKind);
+        assert.equal(spawnedCommands.filter((c) => c.command === "xdg-mime").length, 1);
         yield* launcher.launchEditor({
           editor: "file-manager",
           cwd: "/home/studio/workspace/media/clip.mp4",
           reveal: true,
         });
+        // Refresh when the host changes, and cache the negative result too.
+        handler = "";
+        yield* TestClock.adjust("61 seconds");
+        const beforeMissing = spawnedCommands.length;
+        assert.isUndefined(yield* launcher.resolveFileManagerRevealKind());
+        assert.isUndefined(yield* launcher.resolveFileManagerRevealKind());
+        assert.equal(spawnedCommands.length, beforeMissing + 1);
         return revealKind;
       }).pipe(
         Effect.provide(
@@ -603,9 +623,7 @@ it.effect.skipIf(windowsHost)(
               spawnedCommands.push(command);
             },
             spawnResult: (command) =>
-              command.command === "xdg-mime"
-                ? { stdout: "org.gnome.Nautilus.desktop\n" }
-                : undefined,
+              command.command === "xdg-mime" ? { stdout: handler } : undefined,
           }),
         ),
       );

@@ -3,6 +3,7 @@ import { CreditRecoveryAction, type CreditRecoveryProps } from "./CreditRecovery
 import { useClientSettings } from "../../hooks/useSettings";
 import { formatDisplayDate } from "../../lib/displayDates";
 import {
+  isGitHubCopilotIcon,
   type EnvironmentId,
   type OrchestrationV2LimitRecovery,
   type OrchestrationV2LimitRecoveryUpdate,
@@ -65,6 +66,9 @@ function bannerIcon(provider: BannerProvider | null | undefined) {
 type RecoveryProps = {
   /** Whose limit stopped the turn. */
   provider?: BannerProvider | null;
+  estimatedMonthlyReset?: boolean;
+  /** The person already picked a new account or model after this stop. */
+  changedSinceLimit?: boolean;
   canCheck?: boolean;
   credits?: CreditRecoveryProps | null;
   /** API accounts the stopped turn can continue on, or the way to add one. */
@@ -228,7 +232,9 @@ export function ResetCountdown({
   waiting,
   autoContinuing,
   automaticLabel,
+  estimatedMonthlyReset,
 }: {
+  estimatedMonthlyReset?: boolean | undefined;
   resetAt: string | null;
   waiting?: boolean;
   /** The thread's auto-continue box is ticked. */
@@ -242,49 +248,65 @@ export function ResetCountdown({
   const nowMs = useNowUntil(resetMs);
   const when = !Number.isFinite(resetMs)
     ? tr("limit.reset.unavailable")
-    : resetMs > nowMs
-      ? tr("limit.reset.in", { duration: formatResetIn(resetMs, nowMs, tr), clock: clock ?? "" })
-      : tr("limit.reset.at", { clock: clock ?? "" });
+    : estimatedMonthlyReset
+      ? tr("limit.reset.monthlyEstimate", { clock: clock ?? "" })
+      : resetMs > nowMs
+        ? tr("limit.reset.in", { duration: formatResetIn(resetMs, nowMs, tr), clock: clock ?? "" })
+        : tr("limit.reset.at", { clock: clock ?? "" });
   const next = waiting
     ? resetMs > nowMs
       ? tr("limit.next.waiting")
       : tr("limit.next.resumingNow")
-    : autoContinuing && Number.isFinite(resetMs)
-      ? resetMs > nowMs
-        ? tr("limit.next.continuesAtReset")
-        : tr("limit.next.continuingNow")
-      : automaticLabel
-        ? tr("limit.next.byRule", { label: automaticLabel })
+    : automaticLabel
+      ? tr("limit.next.byRule", { label: automaticLabel })
+      : autoContinuing && Number.isFinite(resetMs)
+        ? resetMs > nowMs
+          ? tr("limit.next.continuesAtReset")
+          : tr("limit.next.continuingNow")
         : null;
   return <>{[when, next].filter(Boolean).join(tr("limit.sentenceJoin"))}</>;
 }
 
 export function usageLimitRecoveryBannerItem(props: RecoveryProps): ComposerBannerStackItem {
-  const { runId, resetAt, recovery } = props;
+  const { runId, resetAt, recovery, provider } = props;
+  const name = provider?.displayName?.trim();
+  const account =
+    provider?.driver === "acpRegistry" &&
+    isGitHubCopilotIcon(provider.acpRegistryAgentId, provider.iconUrl)
+      ? name && !/^(github )?copilot$/i.test(name)
+        ? `GitHub Copilot · ${name}`
+        : "GitHub Copilot"
+      : name;
+  const title = props.creditsExhausted
+    ? t("limit.title.credits")
+    : props.credits
+      ? t("limit.title.included")
+      : t("limit.title.usage");
+  const fallback = props.changedSinceLimit ? null : props.fallback;
   const autoContinuing =
-    recovery?.runId === runId && recovery.resetAt === resetAt && recovery.autoResume;
+    !props.changedSinceLimit &&
+    recovery?.runId === runId &&
+    recovery.resetAt === resetAt &&
+    recovery.autoResume;
   return {
     id: `usage-limit-recovery:${runId}`,
     variant: "warning",
     priority: "urgent",
     icon: bannerIcon(props.provider),
-    title: props.creditsExhausted
-      ? t("limit.title.credits")
-      : props.credits
-        ? t("limit.title.included")
-        : t("limit.title.usage"),
+    title: account ? `${account} · ${title}` : title,
     description: props.creditsExhausted ? (
       t("limit.creditsExhausted")
     ) : (
       <ResetCountdown
         resetAt={resetAt}
-        waiting={props.waiting === true}
+        estimatedMonthlyReset={props.estimatedMonthlyReset}
+        waiting={!props.changedSinceLimit && props.waiting === true}
         autoContinuing={autoContinuing}
-        automaticLabel={props.fallback?.automatic ? props.fallback.label : null}
+        automaticLabel={fallback?.automatic ? fallback.label : null}
       />
     ),
     // The auto-continue checkbox always shows; without a reset time it says why it is off.
-    actions: <RecoveryActions key={`${runId}:${resetAt}`} {...props} />,
+    actions: <RecoveryActions key={`${runId}:${resetAt}`} {...props} fallback={fallback ?? null} />,
     // Up to four buttons plus a status line: beside the title they squeezed it to 0 px.
     actionsLayout: "wrap-below",
   };

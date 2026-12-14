@@ -261,6 +261,7 @@ export type OrchestratorFixtureInputStep =
       readonly type: "interrupt";
       readonly targetRunIndex: number;
       readonly waitForTurnItemType?: OrchestrationV2TurnItem["type"];
+      readonly waitForTurnItemCount?: number;
       /**
        * A live process reports its background roster cleared after the run reads interrupted:
        * wait for that report before the result is read.
@@ -856,6 +857,9 @@ export function materializeFixtureInput(input: {
               threadId: ids.threadId,
               runId: runIdFor(step.targetRunIndex),
               itemType: step.waitForTurnItemType,
+              ...(step.waitForTurnItemCount === undefined
+                ? {}
+                : { minCount: step.waitForTurnItemCount }),
             });
           }
           pushDispatch(

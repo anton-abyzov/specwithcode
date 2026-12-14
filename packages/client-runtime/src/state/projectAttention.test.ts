@@ -662,6 +662,133 @@ describe("remote follower aliases", () => {
       }),
     ).toMatchObject({ count: 0, complete: false });
   });
+  it("counts an unloaded remote worker that waits on the person, once, with its machine (1863)", () => {
+    const waiting = {
+      environmentId: "host",
+      remoteThreadId: "remote",
+      state: "following",
+      lastStatus: "waiting_on_you",
+      title: "Fix the build",
+      machineLabel: "m4",
+    };
+    const unloaded = aggregateProjectAttention({
+      members: [{ ...member, remoteWorkers: [waiting] }],
+      roots: [],
+      threads: [],
+    });
+    expect(unloaded).toMatchObject({ count: 1, complete: true, label: "1 needs you" });
+    expect(unloaded.remoteAsks).toEqual([
+      {
+        environmentId: "host",
+        threadId: "remote",
+        title: "Fix the build",
+        machineLabel: "m4",
+      },
+    ]);
+    // Loaded here, the thread itself is the row: the follower adds nothing.
+    const root = thread("remote", { hasPendingUserInput: true });
+    const loaded = aggregateProjectAttention({
+      members: [{ ...member, remoteWorkers: [waiting] }],
+      roots: [root],
+      threads: [root],
+    });
+    expect(loaded).toMatchObject({ count: 1, complete: true });
+    expect(loaded.remoteAsks).toBeUndefined();
+    // Another app raises it: listed, not counted.
+    expect(
+      aggregateProjectAttention({
+        members: [{ ...member, remoteWorkers: [waiting] }],
+        roots: [],
+        threads: [],
+        raises: () => false,
+      }),
+    ).toMatchObject({ count: 0, elsewhere: 1 });
+  });
+  it("names the machine whose worker could not be read instead of partial (1863)", () => {
+    const running = {
+      environmentId: "host",
+      remoteThreadId: "remote",
+      state: "following",
+      lastStatus: "running",
+      machineLabel: "m4",
+    };
+    const asking = thread("local", { hasPendingUserInput: true });
+    const result = aggregateProjectAttention({
+      members: [{ ...member, remoteWorkers: [running] }],
+      roots: [asking],
+      threads: [asking],
+    });
+    expect(result).toMatchObject({
+      count: 1,
+      complete: false,
+      unreadMachines: ["m4"],
+      label: "1 needs you · m4 not fully read",
+    });
+    // Anything else missing keeps the plain word.
+    expect(
+      aggregateProjectAttention({
+        members: [{ ...member, remoteWorkers: [running], remoteWorkersComplete: false }],
+        roots: [asking],
+        threads: [asking],
+      }).label,
+    ).toBe("1 needs you · partial");
+  });
+  it("leaves a remote worker loaded here under another project to that project's row (1863)", () => {
+    const foreign = thread("remote", {
+      projectId: "elsewhere" as never,
+      hasPendingUserInput: true,
+    });
+    const result = aggregateProjectAttention({
+      members: [
+        {
+          ...member,
+          remoteWorkers: [
+            {
+              environmentId: foreign.environmentId,
+              remoteThreadId: "remote",
+              state: "following",
+              lastStatus: "waiting_on_you",
+              machineLabel: "m4",
+            },
+          ],
+        },
+      ],
+      roots: [],
+      threads: [foreign],
+    });
+    // Not counted here, and not claimed as read either.
+    expect(result).toMatchObject({ count: 0, complete: false, unreadMachines: ["m4"] });
+    expect(result.remoteAsks).toBeUndefined();
+  });
+  it("never counts a stopped row's last status, a stale member's, or one ask twice (1863)", () => {
+    const waiting = {
+      environmentId: "host",
+      remoteThreadId: "remote",
+      state: "following",
+      lastStatus: "waiting_on_you",
+      machineLabel: "m4",
+    };
+    const of = (members: AttentionMember[]) =>
+      aggregateProjectAttention({ members, roots: [], threads: [] });
+    const stopped = of([{ ...member, remoteWorkers: [{ ...waiting, state: "stopped" }] }]);
+    expect(stopped).toMatchObject({ count: 0, complete: false });
+    expect(stopped.remoteAsks).toBeUndefined();
+    const stale = of([{ ...member, freshness: "cached", remoteWorkers: [waiting] }]);
+    expect(stale).toMatchObject({ count: 0, complete: false });
+    expect(stale.unreadMachines).toBeUndefined();
+    const unreachable = of([{ ...member, remoteWorkers: [{ ...waiting, reachable: false }] }]);
+    expect(unreachable).toMatchObject({ count: 0, complete: false, unreadMachines: ["m4"] });
+    const twice = of([
+      { ...member, remoteWorkers: [waiting] },
+      {
+        ...member,
+        projectId: "other" as never,
+        coordinatorThreadId: null,
+        remoteWorkers: [waiting],
+      },
+    ]);
+    expect(twice.count).toBe(1);
+  });
   it.each([
     ["wake_pending", true],
     ["stopped", false],

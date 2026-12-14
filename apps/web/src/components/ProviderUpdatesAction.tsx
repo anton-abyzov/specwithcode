@@ -9,6 +9,7 @@ import {
   describeProviderVersionChange,
   describeQuietProviderRows,
   isNotApplicableRow,
+  liveProviderUpdateRowResult,
   providerUpdateRowGroup,
   sortProviderUpdateRows,
   summarizeProviderUpdateBatch,
@@ -65,10 +66,16 @@ export function ProviderUpdatePlan({
   const eligible = sorted.filter((row) => !row.reason);
   // A row this batch touched stays in view even once it reads current.
   const visible = sorted.filter(
-    (row) => providerUpdateRowGroup(row) !== "quiet" || results[row.key] !== undefined,
+    (row) =>
+      providerUpdateRowGroup(row) !== "quiet" ||
+      results[row.key] !== undefined ||
+      liveProviderUpdateRowResult(row.provider) !== null,
   );
   const quiet = sorted.filter(
-    (row) => providerUpdateRowGroup(row) === "quiet" && results[row.key] === undefined,
+    (row) =>
+      providerUpdateRowGroup(row) === "quiet" &&
+      results[row.key] === undefined &&
+      liveProviderUpdateRowResult(row.provider) === null,
   );
   const quietLabel = describeQuietProviderRows(quiet);
   const chosen = eligible.filter((row) => selected.has(row.key));
@@ -153,7 +160,7 @@ export function ProviderUpdatePlan({
         )}
         <div className="space-y-2">
           {visible.map((row) => {
-            const result = results[row.key];
+            const result = results[row.key] ?? liveProviderUpdateRowResult(row.provider);
             const command = row.provider.versionAdvisory?.updateCommand;
             return (
               <div

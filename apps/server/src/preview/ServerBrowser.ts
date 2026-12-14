@@ -37,7 +37,6 @@ import {
   type PreviewAppearancePreference,
 } from "@specweave-studio/contracts";
 import { HostProcessEnvironment } from "@specweave-studio/shared/hostProcess";
-import { normalizePreviewUrl } from "@specweave-studio/shared/preview";
 import {
   hasProjectSettingsOverrides,
   resolveProjectSettings,
@@ -86,6 +85,7 @@ import * as ServerBrowserPage from "./ServerBrowserPage.ts";
 import * as PreviewBrowser from "./PreviewBrowser.ts";
 import * as PreviewBrowserHost from "./PreviewBrowserHost.ts";
 import { ServerBrowserContexts } from "./ServerBrowserContexts.ts";
+import { checkedPreviewUrl, makePreviewEgressProxy } from "./previewEgressProxy.ts";
 import { BrowserControlInterrupted, SessionControl } from "./SessionControl.ts";
 import { isMainFrameNavigation } from "./mainFrameNavigation.ts";
 
@@ -550,6 +550,8 @@ const make = Effect.gen(function* () {
           sandboxOff,
         }),
       ),
+    // Refuses link-local and cloud metadata destinations at connection time.
+    egressProxy: makePreviewEgressProxy(),
     onContextClose: (context) => {
       for (const tab of tabs.values()) {
         if (tab.page.context() === context) dropTab(tab, true);
@@ -1246,9 +1248,9 @@ const make = Effect.gen(function* () {
   };
 
   const resolveNavigationUrl = (input: PreviewAutomationNavigateInput) => {
-    if (input.url !== undefined) return normalizePreviewUrl(input.url);
+    if (input.url !== undefined) return checkedPreviewUrl(input.url);
     const target = input.target!;
-    if (target.kind === "url") return normalizePreviewUrl(target.url);
+    if (target.kind === "url") return checkedPreviewUrl(target.url);
     // The browser runs inside the environment, so its ports are loopback.
     const path = target.path ?? "";
     return `${target.protocol ?? "http"}://localhost:${target.port}${path.startsWith("/") || path === "" ? path : `/${path}`}`;
@@ -1562,7 +1564,7 @@ const make = Effect.gen(function* () {
             "The agent session is missing. Reconnect the provider.",
           );
         const open = input as PreviewAutomationOpenInput;
-        const url = open.url === undefined ? undefined : normalizePreviewUrl(open.url);
+        const url = open.url === undefined ? undefined : checkedPreviewUrl(open.url);
         const reuse = open.reuseExistingTab ?? true;
         if (
           reuse &&
@@ -1976,7 +1978,7 @@ const make = Effect.gen(function* () {
       }
       case "navigate":
         if (typeof message.url === "string") {
-          const url = normalizePreviewUrl(message.url);
+          const url = checkedPreviewUrl(message.url);
           await tab.page.goto(url, VIEWER_NAVIGATION_OPTIONS);
         }
         return;

@@ -191,14 +191,19 @@ export const make = Effect.gen(function* () {
       "connection.route.count": connectionRoutes(entry).length,
     });
     yield* reportProgress({ stage: "preparing" });
+    let firstRoute = true;
     return yield* connectOverRoutes(
       entry,
       (route) => checkRoute(entry, route),
       Effect.fnUntraced(function* (route) {
+        // A failed route must not leave the next one looking like an open socket.
+        if (!firstRoute) yield* reportProgress({ stage: "preparing" });
+        firstRoute = false;
         const thisMachine = isThisMachineRoute(options.thisMachine === true, route);
         const prepared = yield* resolver.prepare(routeEntry(entry, route), { thisMachine });
         yield* reportProgress({ stage: "opening", prepared });
         const session = yield* sessions.connect(prepared, { thisMachine });
+        if (session.opened) yield* session.opened;
         yield* reportProgress({ stage: "synchronizing", prepared });
         yield* session.ready;
         return { prepared, session } satisfies EnvironmentConnectionLease;

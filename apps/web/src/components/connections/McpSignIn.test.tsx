@@ -20,6 +20,7 @@ vi.mock("../../state/session", () => ({ useEnvironmentScope: () => state.allowed
 vi.mock("../../studio/mcpSignIn", () => ({
   useMcpSignInSupported: () => state.supported,
   mcpSignIn: {
+    clearCopilotFailure: "clearCopilotFailure",
     check: "check",
     start: "start",
     status: "status",
@@ -217,7 +218,7 @@ it("checks on demand and shows each tool's state, with instructions for the othe
   await act(async () => copy?.click());
   await settle();
   expect(state.copied).toEqual(["/mcp auth hf"]);
-  expect(cell("hf:copilot")).toContain("Not checked");
+  expect(cell("hf:copilot")).toContain("/mcp auth hf");
   expect(container.querySelector('[data-cell="hf:copilot"] button')).toBeNull();
 });
 
@@ -376,4 +377,80 @@ it("highlights the link's host and warns about a lookalike", () => {
   expect(linkParts("http://auth.example/x")).toBeNull();
   expect(lookalikeHost("xn--hggsfield-x0a.ai")).toBe(true);
   expect(lookalikeHost("higgsfield.ai")).toBe(false);
+});
+
+it("shows the recorded Copilot reason and clears it only when the owner retries", async () => {
+  state.server = flow({
+    phase: "idle",
+    flowId: null,
+    canRetryCopilot: true,
+    copilotFailures: [
+      { homeId: "first", name: "hf", reason: "Cancelled by owner", failedAt: 1234 },
+    ],
+  });
+  await mount();
+  expect(cell("hf:copilot")).toContain("Sign-in did not finish");
+  expect(cell("hf:copilot")).toContain("Cancelled by owner");
+  expect(state.calls.map((c) => c.command)).toEqual(["status"]);
+  await act(async () => button("Try again").click());
+  expect(cell("hf:copilot")).toContain("/mcp auth hf");
+  expect(state.calls.at(-1)).toEqual({
+    command: "clearCopilotFailure",
+    request: { environmentId: "m1", input: { name: "hf", homeId: "first" } },
+  });
+});
+
+it("shows separate homes and withholds retry from a delegated settings session", async () => {
+  state.server = flow({
+    phase: "idle",
+    flowId: null,
+    canRetryCopilot: false,
+    copilotFailures: [
+      { name: "hf", homeId: "first", instanceId: "work", reason: "Denied", failedAt: 1234 },
+      { name: "hf", homeId: "second", instanceId: "personal", reason: "Cancelled", failedAt: 1235 },
+      {
+        name: "extra",
+        homeId: "second",
+        instanceId: "personal",
+        reason: "Expired",
+        failedAt: 1236,
+      },
+    ],
+  });
+  await mount();
+  expect(cell("hf:copilot")).toContain("work");
+  expect(cell("hf:copilot")).toContain("personal");
+  expect(container.textContent).toContain("extra");
+  expect(container.textContent).not.toContain("Try again");
+});
+
+it("keeps displayed Copilot failure rows when a later poll omits the snapshot", async () => {
+  state.server = flow({
+    phase: "idle",
+    flowId: null,
+    canRetryCopilot: true,
+    copilotFailures: [
+      { homeId: "first", name: "hf", reason: "Cancelled by owner", failedAt: 1234 },
+      { homeId: "second", name: "extra", reason: "Expired", failedAt: 1235 },
+    ],
+  });
+  await mount();
+  expect(cell("hf:copilot")).toContain("Cancelled by owner");
+  expect(container.textContent).toContain("extra");
+  expect(button("Try again")).toBeTruthy();
+
+  state.replies.status = [flow({ phase: "idle", flowId: null })];
+  await act(async () => vi.advanceTimersByTime(10_000));
+  await settle();
+  expect(cell("hf:copilot")).toContain("Cancelled by owner");
+  expect(container.textContent).toContain("extra");
+  expect(button("Try again")).toBeTruthy();
+
+  state.replies.status = [
+    flow({ phase: "idle", flowId: null, canRetryCopilot: true, copilotFailures: [] }),
+  ];
+  await act(async () => vi.advanceTimersByTime(10_000));
+  await settle();
+  expect(cell("hf:copilot")).toContain("/mcp auth hf");
+  expect(container.textContent).not.toContain("extra");
 });

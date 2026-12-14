@@ -294,8 +294,11 @@ import {
   type EnvironmentQueryTarget,
 } from "~/state/pullRequests";
 import { useEnvironmentQuery } from "~/state/query";
-import { teamRulesThreadModeAllowed } from "@specweave-studio/shared/teamRules";
-import { TEAM_RULES_ABOVE_LIMIT, teamRulesFromSummary } from "~/teamRules/teamRulesView";
+import {
+  teamRulesThreadModeAllowed,
+  workerPickerCeiling,
+} from "@specweave-studio/shared/teamRules";
+import { threadModeLimitLabel, teamRulesFromSummary } from "~/teamRules/teamRulesView";
 import { useDebouncedValue } from "~/state/queries";
 import { ProviderModelPicker } from "./ProviderModelPicker";
 import { ModelChipFitContext, type ModelChipFit } from "./modelChipFit";
@@ -327,7 +330,7 @@ import {
   type QuestionTextRenderer,
 } from "./ComposerPendingUserInputPanel";
 import ChatMarkdown from "../ChatMarkdown";
-import { linkifyQuestionPaths } from "./questionCard.logic";
+import { blockedPreviewCard, linkifyQuestionPaths } from "./questionCard.logic";
 import { ComposerPlanFollowUpBanner } from "./ComposerPlanFollowUpBanner";
 import {
   ComposerControl,
@@ -1216,6 +1219,11 @@ import { serverEnvironment } from "../../state/server";
 import type { ReviewCommentContext } from "../../reviewCommentContext";
 import { isAppSheetOpen } from "../ui/appSheetState";
 import { composerDraftStartOptions } from "./composerModelPick";
+import {
+  clearWorkspaceProviderRefresh,
+  isWorkspaceProviderRefreshFresh,
+  recordWorkspaceProviderRefresh,
+} from "./workspaceProviderRefreshCache";
 
 const WORKSPACE_SNAPSHOT_RETRY_COOLDOWN_MS = 10_000;
 
@@ -1315,6 +1323,7 @@ function useRestingComposerControlsLayout(host: HTMLDivElement | null, useContro
 type RuntimeModeOption = {
   mode: RuntimeMode;
   aboveTeamLimit?: boolean;
+  limitLabel?: string | undefined;
 } & (typeof runtimeModeConfig)[RuntimeMode];
 const runtimeModeOptions = runtimeModes.map((mode) => ({ mode, ...runtimeModeConfig[mode] }));
 const supervisedRuntimeModeOption = {
@@ -1430,7 +1439,7 @@ const ComposerFooterModeControls = memo(function ComposerFooterModeControls(prop
                       {option.label}
                     </span>
                     <span className="text-muted-foreground text-xs leading-4">
-                      {option.aboveTeamLimit === true ? TEAM_RULES_ABOVE_LIMIT : option.description}
+                      {option.limitLabel ?? option.description}
                     </span>
                   </div>
                 </div>
@@ -1714,6 +1723,7 @@ export interface ChatComposerProps {
   activePendingDraftAnswers: Record<string, PendingUserInputDraftAnswer>;
   activePendingQuestionIndex: number;
   respondingRequestIds: RuntimeRequestId[];
+  respondingUserInputRequestIds?: RuntimeRequestId[];
 
   // Plan
   showPlanFollowUpPrompt: boolean;
@@ -1896,6 +1906,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     activePendingDraftAnswers,
     activePendingQuestionIndex,
     respondingRequestIds,
+    respondingUserInputRequestIds = [],
     showPlanFollowUpPrompt,
     activeProposedPlan,
     runtimeMode,
@@ -2320,17 +2331,26 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     [props.teamRulesSummary],
   );
   // Work from another machine keeps that machine's ceiling, even with no rules here.
-  const carriedTeamRules = props.activeThreadShell?.source?.origin?.carried;
+  const threadOrigin = props.activeThreadShell?.source?.origin;
+  const carriedTeamRules = threadOrigin?.carried;
+  // A menu click is an explicit request. Recommendations and automatic paths keep the launch cap.
+  const parentThreadId = props.activeThreadShell?.lineage?.parentThreadId;
+  const pickerCeiling = useMemo(
+    () => workerPickerCeiling(threadOrigin, parentThreadId),
+    [threadOrigin, parentThreadId],
+  );
   const runtimeModeMenuOptions = useMemo(
     () =>
-      compatibleRuntimeModeOptions.map((option) => ({
-        ...option,
-        aboveTeamLimit: !teamRulesThreadModeAllowed(teamRules.state, carriedTeamRules, option.mode),
-      })),
-    [carriedTeamRules, compatibleRuntimeModeOptions, teamRules.state],
+      compatibleRuntimeModeOptions.map((option) => {
+        const limitLabel = threadModeLimitLabel(teamRules.state, pickerCeiling, option.mode);
+        return { ...option, limitLabel, aboveTeamLimit: limitLabel !== undefined };
+      }),
+    [pickerCeiling, compatibleRuntimeModeOptions, teamRules.state],
   );
   const accessRecommendation = composerAccessRecommendationFor(
-    props.accessRecommendation,
+    teamRulesThreadModeAllowed(teamRules.state, carriedTeamRules, "full-access")
+      ? props.accessRecommendation
+      : undefined,
     compatibleRuntimeMode,
     runtimeModeMenuOptions,
   );
@@ -2408,12 +2428,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     key: string;
     notBefore: number;
   } | null>(null);
-  // Per thread: opening a thread checks again for skills installed outside
-  // the app. The server scans only a snapshot older than a minute.
-  const workspaceRefreshScopeKey =
+  // Per workspace+provider: opening a thread checks for skills installed outside
+  // the app at most once per minute (matching the server's snapshot freshness window).
+  const workspaceRefreshTtlKey =
     gitCwd && selectedProviderEntry
-      ? `${environmentId}:${selectedProviderEntry.instanceId}:${gitCwd}:${activeThreadId ?? ""}`
+      ? `${environmentId}:${selectedProviderEntry.instanceId}:${gitCwd}`
       : null;
+  const workspaceRefreshScopeKey =
+    workspaceRefreshTtlKey !== null ? `${workspaceRefreshTtlKey}:${activeThreadId ?? ""}` : null;
   const workspaceSlashCommandsPending =
     selectedProviderStatus?.workspaceSnapshots?.some(
       (snapshot) => snapshot.cwd === gitCwd && snapshot.slashCommandsPending === true,
@@ -2440,14 +2462,18 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       gitCwd,
     );
     if (hadWorkspaceSnapshotRef.current && !hasWorkspaceSnapshot) {
+      if (workspaceRefreshTtlKey !== null) {
+        clearWorkspaceProviderRefresh(workspaceRefreshTtlKey);
+      }
       workspaceRefreshKeyRef.current = null;
       setWorkspaceRefreshRetry(null);
     }
     hadWorkspaceSnapshotRef.current = hasWorkspaceSnapshot;
-  }, [gitCwd, selectedProviderStatus]);
+  }, [gitCwd, selectedProviderStatus, workspaceRefreshTtlKey]);
   useEffect(() => {
     const key = workspaceRefreshScopeKey;
-    if (!key || !gitCwd || !selectedProviderEntry) return;
+    const ttlKey = workspaceRefreshTtlKey;
+    if (!key || !ttlKey || !gitCwd || !selectedProviderEntry) return;
     const hasWorkspaceSnapshot = hasCompleteProviderWorkspaceSnapshot(
       selectedProviderStatus,
       gitCwd,
@@ -2456,10 +2482,23 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     if (hasWorkspaceSnapshot) {
       workspaceRefreshKeyRef.current = key;
       setWorkspaceRefreshRetry(null);
-      void refreshProviders({
-        environmentId,
-        input: { instanceId: selectedProviderEntry.instanceId, cwd: gitCwd },
-      });
+      if (!isWorkspaceProviderRefreshFresh(ttlKey)) {
+        const startedAt = Date.now();
+        recordWorkspaceProviderRefresh(ttlKey, startedAt);
+        void refreshProviders({
+          environmentId,
+          input: { instanceId: selectedProviderEntry.instanceId, cwd: gitCwd },
+        }).then(
+          (result) => {
+            if (result._tag !== "Success") {
+              clearWorkspaceProviderRefresh(ttlKey, startedAt);
+            }
+          },
+          () => {
+            clearWorkspaceProviderRefresh(ttlKey, startedAt);
+          },
+        );
+      }
       return;
     }
     const retry = workspaceRefreshRetry;
@@ -2485,7 +2524,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           ),
           gitCwd,
         );
-      if (!hasWorkspaceSnapshot && workspaceRefreshKeyRef.current === key) {
+      if (hasWorkspaceSnapshot) {
+        recordWorkspaceProviderRefresh(ttlKey);
+      } else if (workspaceRefreshKeyRef.current === key) {
         retryLater();
       }
     }, retryLater);
@@ -2497,6 +2538,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     selectedProviderEntry,
     workspaceRefreshRetry,
     workspaceRefreshScopeKey,
+    workspaceRefreshTtlKey,
   ]);
   const selectedProviderModels = useMemo<ReadonlyArray<ServerProvider["models"][number]>>(
     () => selectedProviderEntry?.models ?? [],
@@ -3317,6 +3359,51 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     activeThreadId === null ? undefined : `${environmentId}:${activeThreadId}`;
   const isChoiceOnlyPendingQuestion =
     activePendingProgress?.activeQuestion?.allowCustomAnswer === false;
+  const respondingQuestions =
+    activePendingIsResponding && activePendingUserInput
+      ? [...respondingUserInputRequestIds, activePendingUserInput.requestId]
+      : respondingUserInputRequestIds;
+  // Wait for the host to remove the last card. A switch of thread, another
+  // question or a user who moved focus elsewhere takes precedence.
+  const dismissingPreviewIn = useRef<string | undefined>(undefined);
+  const dismissQuestion = (id: RuntimeRequestId) => {
+    if (activePendingUserInput && blockedPreviewCard(activePendingUserInput)) {
+      dismissingPreviewIn.current = pendingQuestionCollapseKey;
+    }
+    onDismissActivePendingUserInput(id);
+  };
+  useEffect(() => {
+    const target = dismissingPreviewIn.current;
+    if (!target) return;
+    if (
+      target === pendingQuestionCollapseKey &&
+      activePendingUserInput &&
+      blockedPreviewCard(activePendingUserInput)
+    )
+      return;
+    dismissingPreviewIn.current = undefined;
+    if (
+      target !== pendingQuestionCollapseKey ||
+      activePendingUserInput ||
+      isComposerApprovalState ||
+      isPhoneKeyboard ||
+      isConnecting ||
+      projectSelectionRequired
+    )
+      return;
+    const frame = requestAnimationFrame(() => {
+      if (document.hasFocus() && document.activeElement === document.body)
+        composerEditorRef.current?.focusAtEnd();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [
+    pendingQuestionCollapseKey,
+    activePendingUserInput,
+    isComposerApprovalState,
+    isPhoneKeyboard,
+    isConnecting,
+    projectSelectionRequired,
+  ]);
   const showComposerTopDrawer =
     isComposerApprovalState ||
     pendingUserInputs.length > 0 ||
@@ -7401,17 +7488,13 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   <ComposerPendingUserInputPanel
                     pendingUserInputs={pendingUserInputs}
                     disabled={!canOperateThread}
-                    respondingRequestIds={
-                      activePendingIsResponding && activePendingUserInput
-                        ? [...respondingRequestIds, activePendingUserInput.requestId]
-                        : respondingRequestIds
-                    }
+                    respondingRequestIds={respondingQuestions}
                     answers={activePendingDraftAnswers}
                     questionIndex={activePendingQuestionIndex}
                     onToggleOption={onSelectActivePendingUserInputOption}
                     onAdvance={onAdvanceActivePendingUserInput}
                     onPrevious={onPreviousActivePendingUserInputQuestion}
-                    onDismiss={onDismissActivePendingUserInput}
+                    onDismiss={dismissQuestion}
                     onReplyInChat={replyToPendingQuestionInChat}
                     askedBy={pendingQuestionAsker}
                     machine={actionMachine}
@@ -7428,17 +7511,13 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     <ComposerPendingUserInputPanel
                       pendingUserInputs={pendingUserInputs}
                       disabled={!canOperateThread}
-                      respondingRequestIds={
-                        activePendingIsResponding && activePendingUserInput
-                          ? [...respondingRequestIds, activePendingUserInput.requestId]
-                          : respondingRequestIds
-                      }
+                      respondingRequestIds={respondingQuestions}
                       answers={activePendingDraftAnswers}
                       questionIndex={activePendingQuestionIndex}
                       onToggleOption={onSelectActivePendingUserInputOption}
                       onAdvance={onAdvanceActivePendingUserInput}
                       onPrevious={onPreviousActivePendingUserInputQuestion}
-                      onDismiss={onDismissActivePendingUserInput}
+                      onDismiss={dismissQuestion}
                       onReplyInChat={replyToPendingQuestionInChat}
                       askedBy={pendingQuestionAsker}
                       machine={actionMachine}

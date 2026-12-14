@@ -379,6 +379,9 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   /** Server connects a Google account for read-only Gmail, Calendar and Drive
       (`googleAccount.*`). Absent on older servers. */
   googleAccount: Schema.optionalKey(Schema.Boolean),
+  /** Server connects a Slack workspace for agents to search, read and, after a
+      person approves each message, send (`slack.*`). Absent on older servers. */
+  slack: Schema.optionalKey(Schema.Boolean),
   /** Server links a project with its copy on another machine (`projectLink.*`,
       `projects.fingerprint`). Absent on older servers, which reject those calls,
       so clients ask to update that machine first. */

@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   // What this window knows, and what every window's saves left in the store.
   dismissed: false,
   stored: false,
+  read: vi.fn<() => Promise<boolean>>(),
   listeners: new Set<() => void>(),
   openExternal: vi.fn(async () => undefined),
   update: vi.fn(),
@@ -27,7 +28,7 @@ vi.mock("../../hooks/useSettings", async () => {
         () => select({ starOnGitHubDismissed: mocks.dismissed }),
       ),
     useUpdateClientSettings: () => mocks.update,
-    readStoredClientSetting: async () => mocks.stored,
+    readStoredClientSetting: mocks.read,
   };
 });
 
@@ -150,6 +151,7 @@ describe("useStarOnGitHubNotice", () => {
     (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
     mocks.dismissed = false;
     mocks.stored = false;
+    mocks.read.mockReset().mockImplementation(async () => mocks.stored);
     mocks.openExternal.mockClear();
     mocks.update.mockReset();
     mocks.update.mockImplementation(async (patch: { starOnGitHubDismissed: boolean }) => {
@@ -201,6 +203,56 @@ describe("useStarOnGitHubNotice", () => {
     expect(isShown()).toBe(false);
   });
 
+  async function focusWithPendingRead() {
+    let resolve!: (answered: boolean) => void;
+    const pending = new Promise<boolean>((finish) => {
+      resolve = finish;
+    });
+    mocks.read.mockReturnValueOnce(pending);
+    focused = true;
+    await act(async () => window.dispatchEvent(new Event("focus")));
+    expect(mocks.read.mock.results.at(-1)?.value).toBe(pending);
+    return { resolve };
+  }
+
+  async function pendingVisibilityRead() {
+    focused = false;
+    await render();
+    expect(isShown()).toBe(true);
+    return focusWithPendingRead();
+  }
+
+  it("ignores a stale visibility read after Not now", async () => {
+    const pending = await pendingVisibilityRead();
+    await click("Not now");
+    expect(isShown()).toBe(false);
+    await act(async () => pending.resolve(false));
+    expect(isShown()).toBe(false);
+    expect(mocks.stored).toBe(true);
+  });
+
+  it("does not count a stale impression when the run changes", async () => {
+    const pending = await pendingVisibilityRead();
+    await render({ latestRun: { runId: "run-2", status: "running" } });
+    await act(async () => pending.resolve(false));
+    expect(mocks.stored).toBe(false);
+  });
+
+  it("lets a newer focus check see a dismissal from another window", async () => {
+    const first = await pendingVisibilityRead();
+    const second = await focusWithPendingRead();
+    await act(async () => first.resolve(false));
+    await act(async () => second.resolve(true));
+    expect(isShown()).toBe(false);
+  });
+
+  it("ignores a late store answer after leaving the view", async () => {
+    const pending = await pendingVisibilityRead();
+    await act(async () => root.render(null));
+    await act(async () => pending.resolve(true));
+    expect(mocks.update).not.toHaveBeenCalled();
+  });
+
   it("hides for good on dismiss", async () => {
     await render();
     await act(async () => shown[0]!.onDismiss!());
@@ -246,16 +298,35 @@ describe("useStarOnGitHubNotice", () => {
     expect(isShown()).toBe(false);
   });
 
-  it("ends when another thread opens beside it", async () => {
-    await render();
+  async function openBeside() {
     const beside = createRoot(document.createElement("div"));
     function Beside() {
       useStarOnGitHubNotice(NONE, input({ threadKey: "machine:thread-2" }));
       return null;
     }
     await act(async () => beside.render(<Beside />));
+    return beside;
+  }
+
+  it("ends when another thread opens beside it", async () => {
+    await render();
+    const beside = await openBeside();
     expect(isShown()).toBe(false);
     await act(async () => beside.unmount());
+  });
+
+  it("rechecks an unseen notice on focus after a sibling pane opens", async () => {
+    const pending = await pendingVisibilityRead();
+    const beside = await openBeside();
+    try {
+      await act(async () => pending.resolve(false));
+      expect(mocks.stored).toBe(false);
+      mocks.stored = true;
+      await act(async () => window.dispatchEvent(new Event("focus")));
+      expect(isShown()).toBe(false);
+    } finally {
+      await act(async () => beside.unmount());
+    }
   });
 
   it("stays away after a reload", async () => {

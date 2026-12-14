@@ -2,6 +2,13 @@
 // the server's layer graph in, and further down the checker reports `ProjectService` as
 // unprovided at `runServer`, which it does not for the same graph in this order.
 import * as LooseFileGrantHttp from "./project/LooseFileGrantHttp.ts";
+// Slack (1769) for the same reason: imported further down, the checker reports
+// `ProjectActionRequests` and `ProjectService` as unprovided at `runServer`.
+import * as SlackAccountService from "./integrations/slack/SlackAccountService.ts";
+import * as SlackApi from "./integrations/slack/SlackApi.ts";
+import * as SlackOAuthRoute from "./integrations/slack/slackOAuthRoute.ts";
+import * as SlackSendApproval from "./integrations/slack/SlackSendApproval.ts";
+import * as SlackSendCards from "./mcp/toolkits/slack/sendApproval.ts";
 import * as CoordinatorMessageOutbox from "./project/CoordinatorMessageOutbox.ts";
 import * as CoordinatorMessageRpc from "./project/CoordinatorMessageRpc.ts";
 import * as AssistantReachRpc from "./project/AssistantReachRpc.ts";
@@ -123,6 +130,10 @@ import * as GitManager from "./git/GitManager.ts";
 import * as EnvironmentTheme from "./environmentTheme.ts";
 import * as StudioMods from "./mods/StudioMods.ts";
 import * as ComposerDrafts from "./composerDrafts/ComposerDrafts.ts";
+import * as SnapshotViewHttp from "./artifactSnapshots/SnapshotViewHttp.ts";
+import * as SnapshotStore from "./artifactSnapshots/SnapshotStore.ts";
+import * as SnapshotService from "./artifactSnapshots/SnapshotService.ts";
+import * as HtmlRender from "./htmlRender/HtmlRender.ts";
 import * as TelegramBotApi from "./channels/TelegramBotApi.ts";
 import * as TelegramChannel from "./channels/TelegramChannel.ts";
 import * as StatusMonitor from "./statusPage/StatusMonitor.ts";
@@ -836,7 +847,9 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   // Suggested next prompts: Claude's own (same offers layer as the adapters') or generated.
   Layer.effectDiscard(PromptSuggestionReactor.start).pipe(Layer.provide(PromptSuggestions.layer)),
   // Reviews a finished feature on another model family, when the project turns that on.
-  Layer.effectDiscard(AdversarialReviewReactor.start),
+  Layer.effectDiscard(AdversarialReviewReactor.start).pipe(
+    Layer.provide(Layer.mergeAll(RuntimeLayer.layerEventSink, IdAllocator.layer)),
+  ),
   // Records a routine turn that fails after its message was dispatched.
   Layer.effectDiscard(ScheduledTaskRunReactor.start),
   // Wakes the thread that launched a worker on this machine when the worker's run ends.
@@ -1055,6 +1068,18 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
     Layer.provide(ProjectionStoreV2.layer),
     Layer.provide(RuntimeLayer.layerEventSink),
   ),
+  // Slack (1769): search, read and approved sends in the person's own workspace, for the
+  // projects they turn it on for. Its RPC handlers are registered here, not in ws.ts.
+  // The frozen copies behind send cards go when their card closes or after two days.
+  Layer.merge(
+    SlackAccountService.layerRpcHandlers,
+    Layer.effectDiscard(SlackSendCards.startSendApprovalCleanup),
+  ).pipe(
+    Layer.provideMerge(SlackSendApproval.layer),
+    Layer.provideMerge(SlackAccountService.layer.pipe(Layer.provide(SlackApi.layer))),
+    Layer.provide(ProjectionStoreV2.layer),
+    Layer.provide(RuntimeLayer.layerEventSink),
+  ),
   // Subscribes to `account.rate-limits.updated` so usage bars track live
   // telemetry instead of waiting for the next status probe.
   ProviderUsageLimitsIngestion.layer,
@@ -1084,12 +1109,16 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   layerProviderInstallationRefresh,
   // Looks for installed agents once at start, and turns on the signed-in ones nobody decided on.
   ProviderDiscovery.layer,
-  ReplayMarkers.layer,
+  // The assistant's "Use all my projects" button (1687) needs the same
+  // ProjectActionRequests and ProjectService instances layerOrchestrationApplication provides below.
+  Layer.merge(ReplayMarkers.layer, AssistantReachRpc.layerRpcHandlers),
 ).pipe(
   // Core Services
   Layer.provideMerge(layerOrchestrationApplication),
   Layer.provideMerge(RuntimeLayer.layerEventInfrastructure),
-  Layer.provideMerge(Layer.merge(ProjectStore.layer, ThreadSearch.layer)),
+  Layer.provideMerge(
+    Layer.mergeAll(ProjectStore.layer, ProjectionStoreV2.layer, ThreadSearch.layer),
+  ),
   Layer.provideMerge(layerServerSettings),
   // The asset route uses the registry's GitHub credential for private PR media.
   Layer.provideMerge(layerSourceControlProviderRegistry),
@@ -1210,10 +1239,6 @@ const layerRuntimeDependencies = layerRuntimeCoreDependencies.pipe(
   Layer.provideMerge(PersonalDataStatus.layerRpcHandlers),
   Layer.provideMerge(AppVersionsRpc.layerRpcHandlers),
   Layer.provideMerge(CoordinatorMessageRpc.layerRpcHandlers),
-  // The assistant's "Use all my projects" button (1687). Requirements left open:
-  // the runtime graph below provides the same ProjectActionRequests instance
-  // the orchestrator and the MCP tools use.
-  Layer.provideMerge(AssistantReachRpc.layerRpcHandlers),
   Layer.provideMerge(ComputerUseBroker.layer),
   Layer.provide(NetService.layer),
 );
@@ -1266,6 +1291,7 @@ const layerMakeRoutes = Layer.mergeAll(
     ),
     ServerHttp.layerOtlpTracesProxyRoute,
     ServerHttp.layerAssetRoute,
+    SnapshotViewHttp.layer.pipe(Layer.provide(SnapshotStore.layer)),
     ServerHttp.layerAttachmentUploadRoute,
     FolderTransferRoute.layer,
     HandoffRoute.layer,
@@ -1284,7 +1310,8 @@ const layerMakeRoutes = Layer.mergeAll(
     WindowVouchHttp.routeLayer,
     GitHubCredentialRoute.routeLayer,
     GoogleOAuthRoute.layer,
-    GoogleOAuthRoute.pickerLayer,
+    // Slack's sign-in callback beside Google's picker, as one entry (see the note below).
+    Layer.merge(GoogleOAuthRoute.pickerLayer, SlackOAuthRoute.layer),
     DeviceHubProxy.layer,
     ServerBrowserStream.routeLayer,
     // Two routes that answer only the desktop app, as one entry: this list is at the
@@ -1321,7 +1348,14 @@ const layerMakeRoutes = Layer.mergeAll(
   // Both transports consume the same service instance, so caches single-flight across clients
   // and mutations observed on WebSocket invalidate patches subsequently read over HTTP.
   Layer.provide(layerPullRequestService),
-  Layer.provide(DesignRpc.layerWsHandlers),
+  // Artifact snapshots (1747) share the step: the HTML render service under both needs the
+  // preview browser provided below.
+  Layer.provide(
+    Layer.merge(
+      DesignRpc.layerWsHandlers,
+      SnapshotService.layer.pipe(Layer.provide(HtmlRender.layer)),
+    ),
+  ),
   // Design-system proposals made over MCP are the ones Settings reviews over WebSocket.
   Layer.provide(DesignSystemProposals.layer),
   // The relay route, the Settings RPCs and the chrome_* MCP tools share one hub.

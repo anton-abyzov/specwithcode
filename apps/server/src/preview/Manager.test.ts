@@ -430,4 +430,20 @@ it.layer(layer)("PreviewManager", (it) => {
       expect(list.sessions.map((s) => s.tabId)).toEqual([b.tabId]);
     }),
   );
+
+  it.effect("refuses blocked link-local and metadata destinations with a clear reason", () =>
+    Effect.gen(function* () {
+      const threadId = freshThreadId();
+      const manager = yield* PreviewManager.PreviewManager;
+      const error = yield* manager
+        .open({ threadId, url: "http://169.254.169.254/latest/meta-data/" })
+        .pipe(Effect.flip);
+      expect(error._tag).toBe("PreviewInvalidUrlError");
+      if (error._tag !== "PreviewInvalidUrlError") {
+        throw new Error(`Expected PreviewInvalidUrlError, got ${error._tag}`);
+      }
+      expect(error.reason).toBe("blocked-destination");
+      expect(error.message).toBe("This address is not available in the preview browser.");
+    }),
+  );
 });

@@ -14,12 +14,14 @@ import { LINKED_MEMORY_RPC_METHODS, linkedMemoryRpcs } from "./linkedMemoryRpc.t
 import { HANDOFF_MODE_RPC_METHODS, handoffModeRpcs } from "./handoffModeRpc.ts";
 import { AWAY_RPC_METHODS, awayRpcs } from "./awayRpc.ts";
 import { HANDOFF_BATCH_RPC_METHODS, handoffBatchRpcs } from "./handoffBatchRpc.ts";
+import { ARTIFACT_SNAPSHOTS_RPC_METHODS, artifactSnapshotsRpcs } from "./artifactSnapshotsRpc.ts";
 import { projectSyncRpcs } from "./projectSync.ts";
 import { documentSessionRpcs } from "./documentSession.ts";
 import { PROJECT_PLAN_LINK_RPC_METHODS, projectPlanLinkRpcs } from "./projectPlanLinkRpc.ts";
 import { LIMIT_HANDOFF_RPC_METHODS, limitHandoffRpcs } from "./limitHandoff.ts";
 import { USAGE_LIMIT_HISTORY_RPC_METHODS, usageLimitHistoryRpcs } from "./usageLimitHistory.ts";
 import { TEAM_USAGE_RPC_METHODS, teamUsageRpcs } from "./teamUsage.ts";
+import { SLACK_RPC_METHODS, slackRpcs } from "./slack.ts";
 import { USAGE_MACHINE_REPORT_RPC_METHODS, usageMachineReportRpcs } from "./usageMachineReport.ts";
 import { USAGE_DELIVERED_RPC_METHODS, usageDeliveredRpcs } from "./usageDelivered.ts";
 import { USAGE_RESET_LEDGER_RPC_METHODS, usageResetLedgerRpcs } from "./usageResetLedger.ts";
@@ -492,11 +494,13 @@ export const WS_METHODS = {
   ...HANDOFF_MODE_RPC_METHODS,
   ...AWAY_RPC_METHODS,
   ...HANDOFF_BATCH_RPC_METHODS,
+  ...ARTIFACT_SNAPSHOTS_RPC_METHODS,
   ...PROJECT_PLAN_LINK_RPC_METHODS,
   ...LIMIT_HANDOFF_RPC_METHODS,
   ...USAGE_LIMIT_HISTORY_RPC_METHODS,
   ...MOD_SUMMARY_RPC_METHODS,
   ...TEAM_USAGE_RPC_METHODS,
+  ...SLACK_RPC_METHODS,
   ...USAGE_MACHINE_REPORT_RPC_METHODS,
   ...USAGE_DELIVERED_RPC_METHODS,
   ...USAGE_RESET_LEDGER_RPC_METHODS,
@@ -2568,6 +2572,9 @@ export const WsTeamUsageRpcGroup = RpcGroup.make(...teamUsageRpcs).middleware(
   RpcScopeAuthorization,
 );
 
+/** Slack (1769): sign-in, project access and disconnect; its own group for the same depth reason. */
+export const WsSlackRpcGroup = RpcGroup.make(...slackRpcs).middleware(RpcScopeAuthorization);
+
 /** Recorded usage per account on one machine (1357); its own group for the same depth reason. */
 export const WsUsageMachineReportRpcGroup = RpcGroup.make(...usageMachineReportRpcs).middleware(
   RpcScopeAuthorization,
@@ -2648,6 +2655,11 @@ export const WsHandoffModeRpcGroup = RpcGroup.make(...handoffModeRpcs).middlewar
  * its own group for the same depth reason.
  */
 export const WsAwayRpcGroup = RpcGroup.make(...awayRpcs, ...handoffBatchRpcs).middleware(
+  RpcScopeAuthorization,
+);
+
+/** Artifact snapshots (1747); its own group for the same depth reason. */
+export const WsArtifactSnapshotsRpcGroup = RpcGroup.make(...artifactSnapshotsRpcs).middleware(
   RpcScopeAuthorization,
 );
 
@@ -2737,6 +2749,7 @@ export const WsRpcGroup = WsCoreRpcGroup.merge(WsComposerDraftsRpcGroup)
   .merge(WsUsageLimitHistoryRpcGroup)
   .merge(WsModSummariesRpcGroup)
   .merge(WsTeamUsageRpcGroup)
+  .merge(WsSlackRpcGroup)
   .merge(WsUsageMachineReportRpcGroup)
   .merge(WsUsageDeliveredRpcGroup)
   .merge(WsUsageResetLedgerRpcGroup)
@@ -2748,6 +2761,7 @@ export const WsRpcGroup = WsCoreRpcGroup.merge(WsComposerDraftsRpcGroup)
   .merge(WsProjectFilesRpcGroup)
   .merge(WsHandoffModeRpcGroup)
   .merge(WsAwayRpcGroup)
+  .merge(WsArtifactSnapshotsRpcGroup)
   .merge(WsProjectSyncRpcGroup)
   .merge(WsCloneDestinationRpcGroup)
   .merge(WsOpenModelsRpcGroup)

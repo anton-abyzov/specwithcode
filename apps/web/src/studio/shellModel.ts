@@ -24,8 +24,10 @@ import {
 import { isSidebarSubagentThread, resolveSidebarThreadStatus } from "../components/Sidebar.logic";
 import { isOrchestratorThreadId } from "./projectCoordinatorThreads";
 import {
+  PROJECT_THREAD_GROUPS,
   projectThreadGroup,
   threadActivityAt,
+  threadActivityMs,
   type ProjectThreadGroup,
   threadBlocker,
   threadHeldQueue,
@@ -343,9 +345,7 @@ function matchesStatus(thread: EnvironmentThreadShell, status: ChatStatusFilter)
 
 /** Newest work first; a turn streaming its items does not move its row. */
 export function compareByActivity(a: EnvironmentThreadShell, b: EnvironmentThreadShell): number {
-  return (
-    Date.parse(threadActivityAt(b)) - Date.parse(threadActivityAt(a)) || a.id.localeCompare(b.id)
-  );
+  return threadActivityMs(b) - threadActivityMs(a) || a.id.localeCompare(b.id);
 }
 
 /**
@@ -421,7 +421,7 @@ export function buildChatGroups(
         !isSidebarSubagentThread(thread) &&
         (ownedByProject === null || !ownedByProject(thread)) &&
         matchesStatus(thread, options.status) &&
-        (since === null || Date.parse(threadActivityAt(thread)) >= since) &&
+        (since === null || threadActivityMs(thread) >= since) &&
         (query === "" || thread.title.toLowerCase().includes(query)),
     )
     .sort(compareChats(options.sortBy));
@@ -543,7 +543,7 @@ export function buildThreadPaneGroups(
   /** Each thread's direct children (listedThreadDelegation), by `environmentId:threadId`. */
   delegation?: ReadonlyMap<string, ThreadDelegationState>,
 ): ThreadPaneGroup[] {
-  const groupOf = (thread: EnvironmentThreadShell) => {
+  const groupOf = (thread: EnvironmentThreadShell): ProjectThreadGroup => {
     const key = `${thread.environmentId}:${thread.id}`;
     const root = attentionRootOf(attention, thread);
     if (root?.actions.length) return "Needs you";
@@ -574,18 +574,18 @@ export function buildThreadPaneGroups(
       : sortBy === "activity"
         ? compareByActivity
         : compareChats(sortBy);
-  const groups: ThreadPaneGroup[] = [];
-  for (const group of ["Needs you", "Working", "Offline", "Idle", "Resolved"] as const) {
-    const rows = threads
-      .filter(
-        (thread) =>
-          groupOf(thread) === group &&
-          (needle === "" || thread.title.toLowerCase().includes(needle)),
-      )
-      .sort(compare);
-    groups.push({ group, threads: rows });
+  const rows: Record<ProjectThreadGroup, EnvironmentThreadShell[]> = {
+    "Needs you": [],
+    Working: [],
+    Offline: [],
+    Idle: [],
+    Resolved: [],
+  };
+  for (const thread of threads) {
+    if (needle !== "" && !thread.title.toLowerCase().includes(needle)) continue;
+    rows[groupOf(thread)].push(thread);
   }
-  return groups;
+  return PROJECT_THREAD_GROUPS.map((group) => ({ group, threads: rows[group].sort(compare) }));
 }
 
 /**

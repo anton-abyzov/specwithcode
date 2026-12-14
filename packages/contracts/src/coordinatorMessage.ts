@@ -210,8 +210,16 @@ export const CoordinatorPeerMessage = Schema.Struct({
 });
 export type CoordinatorPeerMessage = typeof CoordinatorPeerMessage.Type;
 
-/** The project whose kept coordinator messages a window reads (`projects.coordinatorMessages`). */
-export const ProjectCoordinatorMessagesInput = Schema.Struct({ projectId: ProjectId });
+/** One bounded notification read per group of linked projects on the same machine. */
+export const COORDINATOR_STEP_BATCH_SIZE = 64;
+
+export const ProjectCoordinatorMessagesInput = Schema.Struct({
+  projectId: ProjectId,
+  /** Present only for notifications. Older servers ignore it and answer for projectId. */
+  otherStepProjectIds: Schema.optional(
+    Schema.Array(ProjectId).check(Schema.isMaxLength(COORDINATOR_STEP_BATCH_SIZE - 1)),
+  ),
+});
 export type ProjectCoordinatorMessagesInput = typeof ProjectCoordinatorMessagesInput.Type;
 
 /**
@@ -246,5 +254,11 @@ export type CoordinatorMessageView = typeof CoordinatorMessageView.Type;
 
 export const ProjectCoordinatorMessagesSnapshot = Schema.Struct({
   messages: Schema.Array(CoordinatorMessageView),
+  /** Absent on older servers. An empty array means no other project has steps. */
+  otherSteps: Schema.optional(
+    Schema.Array(
+      Schema.Struct({ projectId: ProjectId, messages: Schema.Array(CoordinatorMessageView) }),
+    ),
+  ),
 });
 export type ProjectCoordinatorMessagesSnapshot = typeof ProjectCoordinatorMessagesSnapshot.Type;

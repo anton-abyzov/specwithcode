@@ -131,12 +131,16 @@ function ProviderSetupActions({
     installation?.phase === "extracting" ||
     installation?.phase === "verifying";
   const usesCustomBinary = Boolean(binaryPath?.trim());
+  // Only the Antigravity CLI launcher leaves sign-out to a tool outside Persi.
+  // It is not a managed runtime, so install and removal do not apply to it.
+  const usesCli = provider.auth.signOut === "external";
   const installed =
     provider.installed || (!usesCustomBinary && installation?.installedVersion != null);
   const queryError = authQuery.error ?? installQuery.error;
   const actionsDisabled = pendingLabel !== null || queryError !== null;
-  const installationStatusMessage =
-    installation?.phase === "downloading"
+  const installationStatusMessage = usesCli
+    ? cliStatusMessage(provider, enabled)
+    : installation?.phase === "downloading"
       ? `Downloading ${(installation.downloadedBytes / 1_000_000).toFixed(1)} MB${installation.totalBytes === null ? "" : ` of ${(installation.totalBytes / 1_000_000).toFixed(1)} MB`}.`
       : installation?.phase === "extracting"
         ? "Extracting Antigravity."
@@ -193,15 +197,19 @@ function ProviderSetupActions({
       <SettingsRow
         title="Runtime"
         className="@max-lg/setup:[&>div:first-child]:flex @max-lg/setup:[&>div:first-child]:items-stretch @max-lg/setup:[&>div:first-child]:gap-3"
-        description="Install and manage Antigravity."
+        description={
+          usesCli
+            ? "Persi runs the Antigravity CLI at the binary path below."
+            : "Install and manage Antigravity."
+        }
         status={
           <div className="space-y-2">
-            {usesCustomBinary ? (
+            {usesCli ? null : usesCustomBinary ? (
               <p className="text-muted-foreground">
                 {tx("Uses the custom binary path below. Installation keeps that path.")}
               </p>
             ) : null}
-            {!installed && !provider.setup?.canInstall ? (
+            {!usesCli && !installed && !provider.setup?.canInstall ? (
               <p className="text-muted-foreground">
                 {tx(
                   "Automatic installation unavailable. Set a binary path or use another environment.",
@@ -216,7 +224,8 @@ function ProviderSetupActions({
               {installationStatusMessage}
             </p>
             <div className="h-1">
-              {installation?.phase === "downloading" &&
+              {!usesCli &&
+              installation?.phase === "downloading" &&
               installation.totalBytes !== null &&
               installation.totalBytes > 0 ? (
                 <progress
@@ -227,72 +236,75 @@ function ProviderSetupActions({
                 />
               ) : null}
             </div>
-            {!installActive &&
+            {!usesCli &&
+            !installActive &&
             installation?.message &&
             installation.message !== installationStatusMessage ? (
               <p className="text-muted-foreground [overflow-wrap:anywhere]">
                 {installation.message}
               </p>
             ) : null}
-            <div className="grid min-h-7 grid-cols-[1.75rem_minmax(0,1fr)] gap-2">
-              <div className="col-start-2 row-start-1 grid">
-                {installActive && installation.operationId ? (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={actionsDisabled}
-                    onClick={() => {
-                      const operationId = installation.operationId;
-                      if (!operationId) return;
-                      void runCommand("Cancelling installation", () =>
-                        cancelInstall({ environmentId, input: { instanceId, operationId } }),
-                      );
-                    }}
-                  >
-                    {tx("Cancel installation")}
-                  </Button>
-                ) : !installActive && provider.setup?.canInstall ? (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={actionsDisabled || installation === null || authActive}
-                    onClick={() =>
-                      void runCommand("Starting installation", () => startInstall(target))
-                    }
-                  >
-                    {installation?.installedVersion
-                      ? installation.version &&
-                        installation.version !== installation.installedVersion
-                        ? tx("Update Antigravity")
-                        : tx("Reinstall Antigravity")
-                      : installation?.phase === "failed" || installation?.phase === "cancelled"
-                        ? tx("Retry installation")
-                        : installed
-                          ? tx("Install managed runtime")
-                          : tx("Install Antigravity")}
-                  </Button>
+            {usesCli ? null : (
+              <div className="grid min-h-7 grid-cols-[1.75rem_minmax(0,1fr)] gap-2">
+                <div className="col-start-2 row-start-1 grid">
+                  {installActive && installation.operationId ? (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={actionsDisabled}
+                      onClick={() => {
+                        const operationId = installation.operationId;
+                        if (!operationId) return;
+                        void runCommand("Cancelling installation", () =>
+                          cancelInstall({ environmentId, input: { instanceId, operationId } }),
+                        );
+                      }}
+                    >
+                      {tx("Cancel installation")}
+                    </Button>
+                  ) : !installActive && provider.setup?.canInstall ? (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={actionsDisabled || installation === null || authActive}
+                      onClick={() =>
+                        void runCommand("Starting installation", () => startInstall(target))
+                      }
+                    >
+                      {installation?.installedVersion
+                        ? installation.version &&
+                          installation.version !== installation.installedVersion
+                          ? tx("Update Antigravity")
+                          : tx("Reinstall Antigravity")
+                        : installation?.phase === "failed" || installation?.phase === "cancelled"
+                          ? tx("Retry installation")
+                          : installed
+                            ? tx("Install managed runtime")
+                            : tx("Install Antigravity")}
+                    </Button>
+                  ) : null}
+                </div>
+                {installation?.canRemove && !installActive ? (
+                  <Tooltip>
+                    <TooltipTrigger
+                      render={
+                        <Button
+                          size="icon-sm"
+                          variant="ghost"
+                          className="col-start-1 row-start-1"
+                          aria-label={tx("Remove downloaded runtime")}
+                          disabled={actionsDisabled || authActive}
+                          onClick={() => void removeRuntime()}
+                        />
+                      }
+                    >
+                      <Trash2Icon className="size-3.5" />
+                    </TooltipTrigger>
+                    <TooltipPopup>{tx("Remove downloaded runtime")}</TooltipPopup>
+                  </Tooltip>
                 ) : null}
               </div>
-              {installation?.canRemove && !installActive ? (
-                <Tooltip>
-                  <TooltipTrigger
-                    render={
-                      <Button
-                        size="icon-sm"
-                        variant="ghost"
-                        className="col-start-1 row-start-1"
-                        aria-label={tx("Remove downloaded runtime")}
-                        disabled={actionsDisabled || authActive}
-                        onClick={() => void removeRuntime()}
-                      />
-                    }
-                  >
-                    <Trash2Icon className="size-3.5" />
-                  </TooltipTrigger>
-                  <TooltipPopup>{tx("Remove downloaded runtime")}</TooltipPopup>
-                </Tooltip>
-              ) : null}
-            </div>
+            )}
           </div>
         }
       />
@@ -331,4 +343,14 @@ function ProviderSetupActions({
       ) : null}
     </div>
   );
+}
+
+/** The CLI is the user's own install, so its state is found or not, never broken. */
+function cliStatusMessage(provider: ServerProvider, enabled: boolean): string {
+  if (provider.installed) {
+    return provider.version ? `Antigravity CLI ${provider.version}.` : "Antigravity CLI found.";
+  }
+  return enabled
+    ? "The Antigravity CLI was not found at this path."
+    : "The Antigravity CLI has not been checked.";
 }

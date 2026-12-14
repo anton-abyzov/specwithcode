@@ -223,7 +223,7 @@ environment_ok() {
   done
   STUB_ENV=(HOME="$ARGS_HOME" RELEASE_STUB= RELEASE_STAGING_ROOT= RELEASE_TREES= RELEASE_ENV=
     RELEASE_SERVER_SHARDS=6 RELEASE_RETRY_MAX_JOBS=3 RELEASE_RETRY_MAX_FILES=0)
-  run 0 9.9.9 --dry-run && has 'test-sharded.mjs --shards 6' && has '(at most 3 in the stage)' &&
+  run 0 9.9.9 --dry-run && has 'test-sharded.mjs --shards 6 --timeout-minutes 100' && has '(at most 3 in the stage)' &&
     has 'when at most 0 files failed'
 }
 check 'RELEASE_SERVER_SHARDS outside 1 to 6 and retry caps that are not numbers exit 2; good ones are used' environment_ok

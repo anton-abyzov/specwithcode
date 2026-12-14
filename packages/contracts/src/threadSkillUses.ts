@@ -1,6 +1,12 @@
 import * as Schema from "effect/Schema";
 
-import { IsoDateTime, PositiveInt, ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import {
+  IsoDateTime,
+  NonNegativeInt,
+  PositiveInt,
+  ThreadId,
+  TrimmedNonEmptyString,
+} from "./baseSchemas.ts";
 import { SkillUseKind } from "./skillUse.ts";
 
 /**
@@ -12,6 +18,8 @@ import { SkillUseKind } from "./skillUse.ts";
 export const THREAD_SKILL_USES_MAX_THREADS = 100;
 
 export const ThreadSkillUsesInput = Schema.Struct({
+  /** Include model history and linked reviews for the thread header and reports. */
+  includeActivity: Schema.optional(Schema.Boolean),
   /** Threads to read. Ids that are not live threads are left out of the answer. */
   threadIds: Schema.Array(ThreadId).check(
     Schema.isMinLength(1),
@@ -58,8 +66,38 @@ export const ThreadSkillUse = Schema.Struct({
 });
 export type ThreadSkillUse = typeof ThreadSkillUse.Type;
 
+/** One recorded model on one provider. A fallback run is also a run. */
+export const ThreadActivityModel = Schema.Struct({
+  provider: TrimmedNonEmptyString,
+  model: TrimmedNonEmptyString,
+  family: Schema.NullOr(TrimmedNonEmptyString),
+  runs: NonNegativeInt,
+  fallbackRuns: NonNegativeInt,
+  /** Provider-native tasks may have a recorded model but no app run. */
+  nativeTasks: NonNegativeInt,
+});
+export type ThreadActivityModel = typeof ThreadActivityModel.Type;
+
+/** Join skills by sourceThreadId. A thread reached by several links contributes once per root. */
+export const ThreadActivitySource = Schema.Struct({
+  threadId: ThreadId,
+  role: Schema.Literals(["implementation", "review", "advisor"]),
+  history: Schema.Literals(["complete", "partial", "unrecorded"]),
+  models: Schema.Array(ThreadActivityModel),
+});
+export type ThreadActivitySource = typeof ThreadActivitySource.Type;
+
+export const ThreadActivity = Schema.Struct({
+  /** False on traversal or run limits. Each source also says whether its history was recorded. */
+  complete: Schema.Boolean,
+  sources: Schema.Array(ThreadActivitySource),
+});
+export type ThreadActivity = typeof ThreadActivity.Type;
+
 export const ThreadSkillUses = Schema.Struct({
   threadId: ThreadId,
+  /** Absent for skill-only reads and older servers. */
+  activity: Schema.optional(ThreadActivity),
   /** False when the read stopped at its item cap, so older uses may be missing. */
   complete: Schema.Boolean,
   /** Certain uses first, then the most recent. */

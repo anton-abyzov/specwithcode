@@ -66,7 +66,7 @@ const UPDATE: ProviderMaintenanceCapabilitiesResolver = {
             provider: DRIVER_KIND,
             packageName: null,
             updateExecutable: context.resolvedCommandPath,
-            updateArgs: ["update", "--channel", "unified"],
+            updateArgs: ["update"],
             updateLockKey: "grok",
             platform: context.platform,
             env: context.env,

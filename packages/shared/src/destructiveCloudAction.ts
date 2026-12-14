@@ -2,7 +2,8 @@
  * Which clicks in a cloud console delete, shut down or close a project,
  * account, billing account, organization, domain or OAuth app (1679). On
  * December 6, 2026 an agent shut down the owner's Google Cloud project as
- * "cleanup"; `chrome_click` now holds such a click for the person's answer.
+ * "cleanup"; `chrome_click` now holds such a click for the person's answer,
+ * and so do a key press, a typed submit and a script's click on the same control.
  *
  * Deliberately narrow: only known console hosts, only those resources. Every
  * other delete (a server, an API key, a DNS record, a member) passes with no
@@ -96,7 +97,8 @@ const normalize = (text: string) =>
     .replace(/\.(?= |$)/g, "")
     .trim();
 
-const consoleOf = (url: string): { provider: string; host: string } | null => {
+/** The guarded console a page address belongs to, or null for any other page. */
+export const cloudConsoleOf = (url: string): { provider: string; host: string } | null => {
   let host: string;
   try {
     const parsed = new URL(url);
@@ -132,7 +134,7 @@ export function classifyDestructiveCloudClick(input: {
   readonly label: string;
   readonly context?: string | undefined;
 }): DestructiveCloudClick | null {
-  const site = consoleOf(input.url);
+  const site = cloudConsoleOf(input.url);
   if (site === null) return null;
   const label = normalize(input.label);
   if (label.length === 0) return null;
@@ -152,16 +154,79 @@ export function classifyDestructiveCloudClick(input: {
   };
 }
 
-/** What `chrome_click` was asked to click when the guard held it. */
+/**
+ * The same classification as page JavaScript, built from the same tables, for
+ * the guard that runs inside a console page (`chrome_evaluate`). An expression
+ * whose value is `(url, label, context) => ({ provider, host, action, key }) | null`.
+ * A test checks it agrees with {@link classifyDestructiveCloudClick}.
+ */
+export const DESTRUCTIVE_CLOUD_CLICK_SOURCE: string = String.raw`(() => {
+  const consoles = ${JSON.stringify(CONSOLES)};
+  const phrases = ${JSON.stringify(PHRASES.map((phrase) => [phrase.verb, phrase.resource, phrase.pattern.source]))}.map(([verb, resource, source]) => ({ verb, resource, pattern: new RegExp(source) }));
+  const bareConfirm = new RegExp(${JSON.stringify(BARE_CONFIRM.source)});
+  const normalize = (text) => String(text).toLowerCase().replace(/[^a-z0-9.'-]+/g, ' ').replace(/\.(?= |$)/g, '').trim();
+  const consoleOf = (url) => {
+    let host;
+    try {
+      const parsed = new URL(url);
+      if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null;
+      host = parsed.hostname.toLowerCase();
+    } catch (error) {
+      return null;
+    }
+    for (const [provider, hosts] of consoles)
+      if (hosts.some((entry) => host === entry || host.endsWith('.' + entry))) return { provider, host };
+    return null;
+  };
+  const phraseIn = (text) => {
+    let best = null;
+    for (const phrase of phrases) {
+      const match = phrase.pattern.exec(text);
+      if (match !== null && (best === null || match.index < best.index))
+        best = { verb: phrase.verb, resource: phrase.resource, index: match.index };
+    }
+    return best;
+  };
+  return (url, label, context) => {
+    const site = consoleOf(url);
+    if (site === null) return null;
+    const name = normalize(label);
+    if (name.length === 0) return null;
+    const found =
+      phraseIn(name) ??
+      (bareConfirm.test(name) ? phraseIn(normalize(context || '')) : null) ??
+      (site.provider === 'Google Cloud' && /^shut ?down(?: |$)/.test(name) ? { verb: 'Shut down', resource: 'project' } : null);
+    if (found === null) return null;
+    return { provider: site.provider, host: site.host, action: found.verb + ' ' + found.resource, key: site.host + '|' + found.resource.toLowerCase() };
+  };
+})()`;
+
+/** How the agent reached the control: a click (the default), a key press or a script. */
+export type HeldCloudVia = "click" | "key" | "script";
+
+/** What `chrome_click`, `chrome_press`, `chrome_type` or `chrome_evaluate` would have pressed when the guard held it. */
 export interface HeldCloudClick extends DestructiveCloudClick {
   /** The element's own name, e.g. "Shut down". */
   readonly label: string;
+  /** Left out for a click, so a click's refusal reads as it always did. */
+  readonly via?: HeldCloudVia | undefined;
 }
 
 const HELD_MARK = "[held-cloud-click:";
 
+/** Page text with the mark broken, so only the server's own refusal carries it. */
+export const withoutHeldMark = (text: string): string =>
+  text.replaceAll(HELD_MARK, "[held-cloud-click :");
+
+const heldLead = (data: HeldCloudClick) =>
+  data.via === "key"
+    ? `This key press would activate a control that reads as "${data.action}" on ${data.host}, so it waits for the user's approval.`
+    : data.via === "script"
+      ? `This script clicked a control that reads as "${data.action}" on ${data.host}. The app stopped that click; it waits for the user's approval.`
+      : `This click reads as "${data.action}" on ${data.host}, so it waits for the user's approval.`;
+
 /**
- * The refusal a held click fails with. The machine with the Chrome writes it
+ * The refusal a held action fails with. The machine with the Chrome writes it
  * and the machine with the thread reads it back, so the match rides in the
  * text: an error's message is all that crosses between machines.
  */
@@ -172,13 +237,18 @@ export function heldCloudClickMessage(held: HeldCloudClick): string {
     action: held.action,
     key: held.key,
     label: held.label.slice(0, 120),
+    ...(held.via === undefined || held.via === "click" ? {} : { via: held.via }),
   };
   // The label is the page's own text: it stays inside the JSON, after the mark,
   // so the first mark in the message is always this one.
-  return `This click reads as "${data.action}" on ${data.host}, so it waits for the user's approval. ${HELD_MARK}${JSON.stringify(data)}]`;
+  return `${heldLead(data)} ${HELD_MARK}${JSON.stringify(data)}]`;
 }
 
-/** The held click a refusal names, or null when the text is another error. */
+/**
+ * The held action a refusal names, or null when the text is another error.
+ * The action and key must be what the classifier itself gives for that host,
+ * so a mark written by a page or a script can only ask about a real action.
+ */
 export function parseHeldCloudClick(message: string): HeldCloudClick | null {
   const start = message.indexOf(HELD_MARK);
   const end = message.lastIndexOf("}]");
@@ -186,7 +256,7 @@ export function parseHeldCloudClick(message: string): HeldCloudClick | null {
   try {
     const data: unknown = JSON.parse(message.slice(start + HELD_MARK.length, end + 1));
     if (typeof data !== "object" || data === null) return null;
-    const { provider, host, action, key, label } = data as Record<string, unknown>;
+    const { provider, host, action, key, label, via } = data as Record<string, unknown>;
     if (
       typeof provider !== "string" ||
       typeof host !== "string" ||
@@ -196,7 +266,23 @@ export function parseHeldCloudClick(message: string): HeldCloudClick | null {
       key.length === 0
     )
       return null;
-    return { provider, host, action, key, label };
+    const again = classifyDestructiveCloudClick({ url: `https://${host}/`, label: action });
+    if (
+      again === null ||
+      again.provider !== provider ||
+      again.host !== host ||
+      again.action !== action ||
+      again.key !== key
+    )
+      return null;
+    return {
+      provider,
+      host,
+      action,
+      key,
+      label,
+      ...(via === "key" || via === "script" ? { via } : {}),
+    };
   } catch {
     return null;
   }

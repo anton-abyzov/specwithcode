@@ -26,6 +26,7 @@ import {
   liveWorkEntryLabel,
   normalizeCompactToolLabel,
   resolveAssistantMessageCopyState,
+  resolveTimelineEndTransition,
   type MessagesTimelineRow,
   workEntryDisplayLabel,
   workEntryReadOutput,
@@ -93,11 +94,9 @@ describe("work entry labels", () => {
     expect(liveWorkEntryLabel(commandEntry, undefined, false)).toBe("Ran vp");
     expect(workEntryDisplayLabel(commandEntry, undefined)).toBe("vp test run");
   });
-
 });
 
 describe("computeMessageDurationStart", () => {
-
   it("uses the user message createdAt for the first assistant response", () => {
     const result = computeMessageDurationStart([
       {
@@ -5151,5 +5150,43 @@ describe("thread repository rows", () => {
     expect(deriveMessagesTimelineRows(base).some((row) => row.kind === "thread-repositories")).toBe(
       false,
     );
+  });
+});
+
+describe("resolveTimelineEndTransition", () => {
+  it("hides Jump to latest when a report collapse clamps a paused reader to the bottom without resuming follow", () => {
+    expect(
+      resolveTimelineEndTransition({
+        isAtEnd: true,
+        reachedByScrolling: false,
+        liveFollowMatchesAnchor: false,
+        currentIsAtEnd: false,
+        clampedAtEnd: false,
+      }),
+    ).toEqual({ action: "hide-scroll-to-bottom", nextClampedAtEnd: true });
+  });
+
+  it("re-shows Jump to latest when content grows past the bottom after a clamp", () => {
+    expect(
+      resolveTimelineEndTransition({
+        isAtEnd: false,
+        reachedByScrolling: false,
+        liveFollowMatchesAnchor: false,
+        currentIsAtEnd: false,
+        clampedAtEnd: true,
+      }),
+    ).toEqual({ action: "show-scroll-to-bottom", nextClampedAtEnd: false });
+  });
+
+  it("resumes follow only when the reader scrolls down to the end", () => {
+    expect(
+      resolveTimelineEndTransition({
+        isAtEnd: true,
+        reachedByScrolling: true,
+        liveFollowMatchesAnchor: false,
+        currentIsAtEnd: false,
+        clampedAtEnd: true,
+      }),
+    ).toEqual({ action: "resume-follow", nextClampedAtEnd: false });
   });
 });

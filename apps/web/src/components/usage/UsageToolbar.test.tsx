@@ -168,6 +168,32 @@ describe("UsageScopeBar", () => {
     expect(host.textContent).toContain("Clear filters");
   });
 
+  it("clears a machine-only selection without resetting the range", () => {
+    const clear = vi.fn();
+    const reset = vi.fn();
+    act(() =>
+      root.render(
+        <UsageScopeBar
+          metric="delivered"
+          filters={NO_USAGE_FILTERS}
+          setFilters={reset}
+          onClearMachines={clear}
+          driverOptions={[]}
+          projectOptions={[]}
+          periodLabel={null}
+          notes={[]}
+        />,
+      ),
+    );
+    const button = [...host.querySelectorAll("button")].find(
+      (el) => el.textContent === "Clear filters",
+    );
+    expect(button).toBeDefined();
+    act(() => button!.click());
+    expect(clear).toHaveBeenCalledOnce();
+    expect(reset).toHaveBeenCalledWith(NO_USAGE_FILTERS);
+  });
+
   it("offers the Project menu on Delivered", () => {
     act(() =>
       root.render(

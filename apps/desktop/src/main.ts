@@ -94,6 +94,12 @@ import * as ArtifactAppWindows from "./artifactApps/ArtifactAppWindows.ts";
 import { configureDesktopOffscreenTest } from "./electron/DesktopOffscreen.ts";
 import { installDesktopProcessErrorGuards } from "./electron/DesktopProcessErrorGuard.ts";
 
+// Older desktops may launch this executable as a standalone pairing CLI.
+// Fail before starting a window or attempting another local service attach.
+if (process.argv[1] === "pair" && process.argv.includes("--base-dir")) {
+  Electron.app.exit(1);
+}
+
 configureDesktopOffscreenTest();
 installDesktopProcessErrorGuards();
 // Before anything yields: the open-url that launched the app is dropped unless someone listens.

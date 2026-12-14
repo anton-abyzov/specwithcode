@@ -1403,7 +1403,10 @@ export interface DesktopBridge extends DesktopUpdateBridge, DesktopArtifactAppsB
   previewLocalVoice?: (input: { voiceId: string; rate: number }) => Promise<Uint8Array>;
   /** The user's own words for speech recognition, kept on this machine only. */
   readVoiceVocabulary?: () => Promise<DesktopVoiceVocabulary>;
-  saveVoiceVocabulary?: (input: { text: string }) => Promise<DesktopVoiceVocabulary>;
+  saveVoiceVocabulary?: (input: {
+    text: string;
+    watchLive?: boolean;
+  }) => Promise<DesktopVoiceVocabulary>;
   /** On-device speech. ElevenLabs replies come from the server (`voice.synthesize`). */
   synthesizeVoice?: (input: {
     text: string;

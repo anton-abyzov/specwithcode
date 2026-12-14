@@ -18,7 +18,6 @@ import {
   type OrchestrationV2CreationSource,
   type OrchestrationV2Notification,
   type OrchestrationV2Run,
-  type OrchestrationV2ThreadShellSnapshot,
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2ThreadShell,
   type OrchestrationV2TurnItem,
@@ -323,11 +322,7 @@ export interface ThreadManagementServiceShape {
     readonly projectId: ProjectId;
     readonly threadId: ThreadId;
   }) => Effect.Effect<OrchestrationV2ThreadProjection, ThreadManagementError>;
-  readonly getShellSnapshot: (options?: {
-    readonly location?: "active" | "archive";
-    /** Background sweeps only: accept a shared snapshot this recent. */
-    readonly maxAgeMs?: number;
-  }) => Effect.Effect<OrchestrationV2ThreadShellSnapshot, Orchestrator.OrchestratorV2Error>;
+  readonly getShellSnapshot: Orchestrator.OrchestratorV2["Service"]["getShellSnapshot"];
   readonly countActiveOrRunnableThreads?: () => Effect.Effect<
     number,
     Orchestrator.OrchestratorV2Error

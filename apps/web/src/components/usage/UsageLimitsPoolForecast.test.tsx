@@ -3,9 +3,11 @@ import {
   EnvironmentId,
   ProviderDriverKind,
   ProviderInstanceId,
+  UsageLimitSourceId,
   type ServerProvider,
   type UsageLimitHistorySeries,
 } from "@specweave-studio/contracts";
+import { maskedAccountText } from "@specweave-studio/shared/accountIdentity";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
@@ -56,6 +58,7 @@ vi.mock("../../state/presentation", () => ({
 }));
 vi.mock("../../localApi", () => ({ ensureLocalApi: () => ({ shell: { openExternal: vi.fn() } }) }));
 
+import { selectLimitProviders } from "./usageLimitSelection";
 import { UsageLimitsPooled } from "./UsageLimitsPooled";
 
 const HOUR = 3_600_000;
@@ -150,6 +153,79 @@ describe("pooled limits show burn, run-out and a quota chart", () => {
   }
 
   const panel = () => container.querySelector<HTMLElement>("[data-pool-forecast]");
+
+  it("filters mixed hubs and history using the agents known before selection", async () => {
+    const driver = ProviderDriverKind.make("acpRegistry");
+    const gemini = {
+      ...claudeOn("gemini@example.com", 20),
+      instanceId: ProviderInstanceId.make("gemini"),
+      driver,
+      displayName: "Gemini CLI",
+      enabled: false,
+    };
+    const hub = {
+      id: UsageLimitSourceId.make("hub"),
+      kind: "cliproxy" as const,
+      label: "Hub",
+      checkedAt: iso(now),
+      accounts: [
+        { id: "work", driver: claude, email: "work@example.com", usageLimits: gemini.usageLimits! },
+        {
+          id: "extra",
+          driver: ProviderDriverKind.make("codex"),
+          email: "extra@example.com",
+          usageLimits: gemini.usageLimits!,
+        },
+      ],
+    };
+    const id = EnvironmentId.make("m1");
+    const machines = new Map([
+      [
+        id,
+        {
+          entry: { target: { label: "Mac" } },
+          serverConfig: { providers: [gemini], usageLimitSources: [hub] },
+        },
+      ],
+    ]);
+    history.series = [
+      recorded("old@example.com", 12),
+      ...["gemini", "unknown"].map((name) => ({
+        ...recorded(name + "@example.com", 20),
+        driver,
+        accountKey: "acpRegistry:" + name + "@example.com",
+      })),
+    ];
+    const show = async (key: string) => {
+      const drivers = new Set([key]);
+      const { selected, resolveAccount } = selectLimitProviders(machines, drivers);
+      await act(async () =>
+        root.render(
+          <UsageLimitsPooled
+            presentations={selected}
+            now={now}
+            drivers={drivers}
+            resolveAccount={resolveAccount}
+          />,
+        ),
+      );
+      return selected
+        .get(id)
+        ?.serverConfig.usageLimitSources.flatMap((source) => source.accounts.map((a) => a.id));
+    };
+    const recent = () => container.querySelectorAll("[data-limit-recent]");
+    expect(await show("claudeAgent")).toEqual(["work"]);
+    expect(recent()).toHaveLength(1);
+    expect(await show("acpRegistry:other")).toEqual([]);
+    expect(recent()).toHaveLength(1);
+    expect(recent()[0]?.textContent).toContain(maskedAccountText("unknown@example.com"));
+    expect(container.textContent).not.toContain("No accounts reported");
+    await show("acpRegistry:gemini");
+    expect(recent()).toHaveLength(1);
+    expect(container.textContent).toContain("Gemini CLI");
+    await show("acpRegistry");
+    expect(recent()).toHaveLength(2);
+  });
 
   it("adds the accounts up, measures the burn and names the first account to run dry", async () => {
     history.series = [recorded("work@example.com", 34), recorded("home@example.com", 95)];

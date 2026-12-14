@@ -14,6 +14,7 @@ export interface EnvironmentQueryView<A, E = unknown> {
   readonly error: string | null;
   readonly failure: E | null;
   readonly isPending: boolean;
+  readonly isFailure: boolean;
   readonly isSuccess: boolean;
   readonly refresh: () => void;
 }
@@ -79,6 +80,7 @@ export function useEnvironmentQuery<A, E>(
     failure:
       result._tag === "Failure" ? Option.getOrNull(Cause.findErrorOption(result.cause)) : null,
     isPending: atom !== null && result.waiting,
+    isFailure: result._tag === "Failure",
     isSuccess: result._tag === "Success",
     refresh,
   };

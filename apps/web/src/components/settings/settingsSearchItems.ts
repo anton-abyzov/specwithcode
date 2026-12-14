@@ -208,6 +208,12 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: ["colors borders interface"],
   },
   {
+    id: "ambient-glow",
+    title: "Ambient glow",
+    to: "/settings/appearance",
+    searchTerms: ["desktop light background subtle rich transparency"],
+  },
+  {
     // Prefixed because the slider control already owns the `glass-opacity` id.
     id: "setting-glass-opacity",
     title: "Glass opacity",
@@ -807,7 +813,7 @@ export const SETTINGS_SEARCH_ITEMS = [
     id: "cursor-keychain-usage",
     title: "Cursor account usage",
     to: "/settings/providers",
-    searchTerms: ["cursor sign-in login keychain usage tokens cost limits permission terms"],
+    searchTerms: ["cursor sign-in login keychain usage tokens cost limits permission terms ban"],
     providerSettingsOnly: true,
   },
   {
@@ -962,6 +968,22 @@ export const SETTINGS_SEARCH_ITEMS = [
     title: "Auto-show floating preview",
     to: "/settings/integrations",
     searchTerms: ["agent opens browser device simulator pop into view hide"],
+  },
+  {
+    id: "slack",
+    title: "Slack",
+    to: "/settings/integrations",
+    searchTerms: [
+      "slack workspace channels threads messages search read send team chat oauth sign in client id app manifest",
+    ],
+  },
+  {
+    id: "slack-project-access",
+    title: "Slack project access",
+    to: "/settings/integrations",
+    // The project switches show only once a workspace is connected.
+    targetId: "slack",
+    searchTerms: ["slack projects agents search read send approval switches"],
   },
   {
     id: "automatic-pull",
@@ -1158,7 +1180,7 @@ export const SETTINGS_SEARCH_ITEMS = [
     title: "Add a machine",
     to: "/settings/machines",
     searchTerms: [
-      "fleet invite add machine worker tailscale connect another computer mac linux vps network",
+      "fleet invite link add machine worker tailscale connect another computer mac linux vps network",
       "vps linux server rent hetzner",
     ],
   },
@@ -1255,10 +1277,24 @@ export const SETTINGS_SEARCH_ITEMS = [
     title: "Machines",
     to: "/settings/machines",
     targetId: "machines",
-    primaryTerms: ["sharing", "share", "remote login", "ssh", "file transfer"],
+    primaryTerms: [
+      "sharing",
+      "share",
+      "remote login",
+      "ssh",
+      "file transfer",
+      "copy files",
+      "move files",
+      "move files to another machine",
+      "external drive",
+      "transfer folder",
+      "big file",
+      "large file",
+    ],
     searchTerms: [
-      "machines fleet see connect both ways pairing link workers allowed shared projects coordinator runs workers folder accounts also on",
+      "machines fleet see connect both ways pairing workers allowed shared projects coordinator runs workers folder accounts also on",
       "file transfer send move share files between machines sharing remote login ssh scp rsync sftp airdrop",
+      "copy files move files to another machine external drive volume transfer folder big file large files resume",
     ],
   },
   {

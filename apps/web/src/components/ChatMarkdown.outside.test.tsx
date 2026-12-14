@@ -25,6 +25,23 @@ vi.mock("./ui/toast", async (importOriginal) => {
 vi.mock("../rightPanelStore", () => ({
   useRightPanelStore: { getState: () => ({ openFile: state.openFile }) },
 }));
+vi.mock("./chat/ExpandedImageDialog", () => ({
+  ExpandedImageDialog: (props: {
+    preview: {
+      images: ReadonlyArray<{ src: string | null; type?: string; name: string }>;
+      index: number;
+    };
+  }) => {
+    const item = props.preview.images[props.preview.index];
+    return (
+      <div
+        data-expanded-media={item?.src ?? ""}
+        data-expanded-media-type={item?.type ?? "image"}
+        data-expanded-media-name={item?.name ?? ""}
+      />
+    );
+  },
+}));
 vi.mock("./chat/MarkdownDocumentReader", () => ({
   MARKDOWN_DOCUMENT_PATTERN: /\.(?:md|mdx|markdown)$/i,
   MarkdownDocumentReader: (props: { target: { path: string } }) => (
@@ -132,6 +149,7 @@ vi.mock("~/lib/openPullRequestLink", () => ({
   useOpenChangeRequestLink: () => vi.fn(),
 }));
 
+import { hostFocusedFiles, useFocusedFileStore } from "~/lib/openInFront";
 import { InViewerOverlay, useViewerOverlayStore } from "~/viewerOverlayStore";
 import ChatMarkdown from "./ChatMarkdown";
 import { clearSettledFileLinkCache } from "./chat/useExistingFileLinks";
@@ -449,18 +467,38 @@ it("opens a file link in a Library document in the overlay, with no thread", asy
   }
 });
 
-it("offers only the file menu for a thread-less link outside the overlay", async () => {
-  await renderLibrary(false);
-  expect(renderer!.root.findAllByType("a")).toHaveLength(0);
-  expect(
-    renderer!.root.findAll(
-      (node) =>
-        node.type === "button" && node.props["aria-label"] === "File options for code.tsx · L42",
-    ),
-  ).toHaveLength(1);
+it("opens a thread-less local HTML or code link outside the overlay in the focused viewer", async () => {
+  const release = hostFocusedFiles();
+  try {
+    await renderLibrary(
+      false,
+      "Open [Library](file:///Users/me/work/gallery.html) or `docs-site/src/pages/code.tsx:42`.",
+    );
+    await click("gallery.html");
+    expect(useFocusedFileStore.getState().file).toMatchObject({
+      environmentId: threadRef.environmentId,
+      threadRef: null,
+      cwd: WORKTREE,
+      path: "/Users/me/work/gallery.html",
+    });
+    await click("code.tsx · L42");
+    expect(useFocusedFileStore.getState().file).toMatchObject({
+      environmentId: threadRef.environmentId,
+      threadRef: null,
+      cwd: WORKTREE,
+      path: "docs-site/src/pages/code.tsx",
+      line: 42,
+    });
+  } finally {
+    useFocusedFileStore.setState({ file: null, from: null });
+    release();
+  }
 });
 
-it("leaves a media link in a Library document to the file menu, not the text pane", async () => {
+it("plays local file:// videos and images in a Library document via draft-workspace-file", async () => {
+  state.mint.mockResolvedValue(
+    AsyncResult.success({ relativeUrl: "/api/assets/video-1", expiresAt: 1 }),
+  );
   useViewerOverlayStore.getState().open({
     key: "library",
     title: "report.md",
@@ -473,16 +511,33 @@ it("leaves a media link in a Library document to the file menu, not the text pan
     onBack: null,
   });
   try {
-    await renderLibrary(true, "The hero is `docs-site/static/img/studio/hero.png`.");
-    expect(renderer!.root.findAllByType("a")).toHaveLength(0);
+    await renderLibrary(
+      true,
+      "Watch [Wide v10](file:///Users/me/renders/demo-v10.mp4) and `docs-site/static/img/studio/hero.png`.",
+    );
+    expect(renderer!.root.findAllByType("a")).toHaveLength(2);
+    await click("demo-v10.mp4");
+    expect(state.mint).toHaveBeenCalledWith({
+      environmentId: threadRef.environmentId,
+      input: {
+        resource: {
+          _tag: "draft-workspace-file",
+          cwd: WORKTREE,
+          path: "/Users/me/renders/demo-v10.mp4",
+        },
+      },
+    });
+    // Media opens in its lightbox rather than replacing the open document with raw text.
+    expect(useViewerOverlayStore.getState().linked).toBeNull();
     expect(
       renderer!.root.findAll(
         (node) =>
-          node.type === "button" && node.props["aria-label"] === "File options for hero.png",
+          node.props["data-expanded-media"] === "https://host.test/api/assets/video-1" &&
+          node.props["data-expanded-media-type"] === "video",
       ),
     ).toHaveLength(1);
-    expect(useViewerOverlayStore.getState().linked).toBeNull();
   } finally {
+    state.mint.mockReset();
     useViewerOverlayStore.getState().close("library");
   }
 });

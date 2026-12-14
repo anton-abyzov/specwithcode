@@ -41,7 +41,10 @@ afterEach(() => {
 
 const NOW = Date.parse("2026-10-05T12:00:00.000Z");
 
-function harness(respond: (request: HttpClientRequest.HttpClientRequest) => Response) {
+function harness(
+  respond: (request: HttpClientRequest.HttpClientRequest) => Response,
+  ownerLogin?: string,
+) {
   const requests: Array<HttpClientRequest.HttpClientRequest> = [];
   let tokens = ["first", "second"];
   let invalidations = 0;
@@ -52,11 +55,12 @@ function harness(respond: (request: HttpClientRequest.HttpClientRequest) => Resp
       get: (host, options) =>
         Effect.sync(() => {
           owners.push(options?.owner);
+          const token = ownerLogin && options?.owner === ownerLogin ? "owner-token" : tokens[0]!;
           return {
             host,
-            token: Redacted.make(tokens[0]!),
+            token: Redacted.make(token),
             source: "gh" as const,
-            fingerprint: `${host}:${tokens[0]}`,
+            fingerprint: `${host}:${token}`,
           };
         }),
       logins: () => Effect.succeed([]),
@@ -154,11 +158,39 @@ describe("GitHubApi", () => {
         operation: "q",
         query: "query { viewer { login } }",
       });
-      // GraphQL names no repository in its path, so it never asks for an owner.
+      // A viewer query has no repository owner.
       expect(owners.slice(0, 2)).toEqual(["acme", undefined]);
       expect(owners.slice(2).every((owner) => owner === undefined)).toBe(true);
     }).pipe(Effect.provide(layer));
   });
+
+  it.effect(
+    "uses the owner for both the PR lookup budget and the private repository request",
+    () => {
+      const { layer, owners } = harness(
+        (request) =>
+          json({
+            data: {
+              repository:
+                request.headers.authorization === "Bearer owner-token" ? { name: "web" } : null,
+            },
+          }),
+        "acme",
+      );
+      return Effect.gen(function* () {
+        const api = yield* GitHubApi.GitHubApi;
+        const body = yield* api.graphql({
+          host: "github.com",
+          operation: "PullRequestsByHead",
+          query:
+            "query PullRequestsByHead($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { name } }",
+          variables: { owner: "acme", name: "web" },
+        });
+        expect(owners).toEqual(["acme", "acme"]);
+        expect(JSON.parse(body).data.repository).toEqual({ name: "web" });
+      }).pipe(Effect.provide(layer));
+    },
+  );
 
   it.effect("sends GraphQL with the token and records the reported budget", () => {
     const { layer, requests } = harness(() =>

@@ -65,9 +65,10 @@ export const REMOTE_TOOL_ALLOWLIST = [
   "studio_thread_interrupt",
   // chrome_* calls for a thread here, run in the Chrome paired on that machine.
   "chrome_peer",
-  // studio_file_transfer: this machine drives each file through these two.
+  // studio_file_transfer: this machine drives each file through these tools.
   "studio_file_offer",
   "studio_file_chunk",
+  "studio_file_bulk",
   // After an automatic takeover: claims the project's coordinator epoch there.
   "studio_coordinator_claim_epoch",
   // Routines there, refused unless that machine's grant allows routines in the project.
@@ -88,6 +89,7 @@ const REMOTE_WORK_TOOLS: ReadonlySet<string> = new Set<RemoteTool>([
   "studio_thread_send",
   "studio_file_offer",
   "studio_file_chunk",
+  "studio_file_bulk",
   "schedule_task",
   "update_scheduled_task",
   "run_scheduled_task_now",

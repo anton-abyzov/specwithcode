@@ -122,6 +122,18 @@ describe("AccessGrantsList", () => {
     expect(text(tree)).toContain("Finder");
   });
 
+  it("reports a failed lookup instead of saying no apps have access", async () => {
+    commands.list.mockResolvedValue({
+      _tag: "Failure",
+      cause: Cause.fail(new AccessRequestError({ reason: "load_failed" })),
+    });
+
+    const tree = await mount("app");
+    const alert = visitElements(tree, (element) => element.props.role === "alert");
+    expect(alert?.props.children).toBe("Could not load the apps allowed on this machine.");
+    expect(text(tree)).not.toContain("No apps allowed");
+  });
+
   it("shows a failed removal inline and keeps the grant", async () => {
     commands.revoke.mockResolvedValue({
       _tag: "Failure",

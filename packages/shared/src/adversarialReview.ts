@@ -24,6 +24,7 @@ import {
   providersForModel,
   trackAlternate,
   trackStartEffort,
+  withRunnableTrackOptions,
   withTrackEffort,
 } from "./modelTracks.ts";
 import { type ModelFamily, modelFamily } from "./fallbackOptions.ts";
@@ -203,9 +204,11 @@ export function reviewerOrderGroups(input: {
         input.providers,
       );
       if (listed.has(fallbackSelectionKey(alternate))) continue;
-      if (claim(alternate)) alternates.push(alternate);
+      if (claim(alternate)) alternates.push(withRunnableTrackOptions(alternate, input.providers));
     }
-    groups.push({ primary: entry, alternates });
+    // The row's Ultracode and speed go only where the model that runs offers them (1807).
+    // Alternates are taken from the saved entry, so another account keeps a speed it lists.
+    groups.push({ primary: withRunnableTrackOptions(entry, input.providers), alternates });
   }
   return groups;
 }
@@ -247,6 +250,8 @@ export function resolveReviewer(input: {
   readonly excludedModels?: ReadonlyArray<ExcludedFallbackModel> | undefined;
   readonly nowMs: number;
   readonly limitedInstanceIds?: ReadonlySet<string> | undefined;
+  /** A turn refused on this exact account and model overrides an account-wide reading. */
+  readonly heldSelections?: ReadonlySet<string> | undefined;
   /**
    * The models a person chose, when `reviewers` is an order already expanded
    * from them (review delegation). Only these are consent to unknown billing
@@ -300,11 +305,13 @@ export function resolveReviewer(input: {
     // replaces "has room" and "usage unknown".
     const reason: ReviewerSkipReason | null = sameFamily
       ? "same-family"
-      : unnamedSpend
-        ? "per-token"
-        : unconsented && (entry.unavailable === null || entry.unavailable === "unverified")
-          ? "unknown-billing"
-          : entry.unavailable;
+      : input.heldSelections?.has(fallbackSelectionKey(entry.selection))
+        ? "limited"
+        : unnamedSpend
+          ? "per-token"
+          : unconsented && (entry.unavailable === null || entry.unavailable === "unverified")
+            ? "unknown-billing"
+            : entry.unavailable;
     // Usage never read here keeps the entry's place, and so does a stale
     // reading that showed room; a reading near full, an old one or one a later
     // denial overtook does not, since the account may be at its limit.

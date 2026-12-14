@@ -1,4 +1,5 @@
 import { FAVICON_DATA_URL_MAX_LENGTH } from "@specweave-studio/contracts";
+import { isBlockedPreviewUrl } from "@specweave-studio/shared/preview";
 
 export const MAX_FAVICON_RESPONSE_BYTES = 100_000;
 export const MAX_FAVICON_CANDIDATES = 8;
@@ -114,7 +115,8 @@ async function captureCandidate(input: {
     }
 
     const candidateOrigin = safeHttpOrigin(input.candidate);
-    if (!candidateOrigin) return { kind: "none" };
+    // The main process fetches this, so it gets the preview's destination check too.
+    if (!candidateOrigin || isBlockedPreviewUrl(input.candidate)) return { kind: "none" };
     const response = await input.webContents.session.fetch(input.candidate, {
       credentials: candidateOrigin === input.pageOrigin ? "include" : "omit",
       redirect: "error",

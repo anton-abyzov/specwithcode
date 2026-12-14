@@ -142,6 +142,7 @@ export const makeManagedCodexProvider = Effect.fn("makeManagedCodexProvider")(fu
           const models = yield* chatGptModels(
             effective.environment.ACCESS_TOKEN!,
             draft.models,
+            draft.version ?? executable.value.version,
           ).pipe(Effect.provideService(HttpClient.HttpClient, http));
           return { ...draft, models };
         }),

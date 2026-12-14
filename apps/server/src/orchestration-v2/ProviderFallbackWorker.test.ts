@@ -19,6 +19,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import * as Instances from "../provider/ProviderInstanceRegistry.ts";
 import * as Providers from "../provider/ProviderRegistry.ts";
+import { MachineLimitHandoff } from "./MachineLimitHandoff.ts";
 import { fallbackPolicyTestLayer } from "./providerFallbackPolicyTestHelpers.ts";
 import * as Projects from "../project/ProjectService.ts";
 import { provider } from "../studio/fixtures.ts";
@@ -1192,6 +1193,7 @@ describe("sweep redeem path", () => {
   };
   const settings = {
     ...DEFAULT_SERVER_SETTINGS,
+    threadModelMode: "model" as const,
     providerLimitRedeemResets: true,
     providerLimitAction: "ask" as const,
   };
@@ -1462,6 +1464,7 @@ describe("sweep API credit path", () => {
   };
   const ruleOn = {
     ...DEFAULT_SERVER_SETTINGS,
+    threadModelMode: "model" as const,
     providerLimitUseApiCredits: true,
     providerLimitAction: "ask" as const,
   };
@@ -2051,6 +2054,7 @@ describe("sweep switch path with a stale fallback read", () => {
   };
   const settings = {
     ...DEFAULT_SERVER_SETTINGS,
+    threadModelMode: "model" as const,
     providerLimitAction: "switch" as const,
     providerLimitFallbackModelSelection: null,
   };
@@ -2063,25 +2067,46 @@ describe("sweep switch path with a stale fallback read", () => {
     return { ...codex, usageLimits: { ...codex.usageLimits!, windows } };
   };
 
-  function harness(fresh: (at: number) => ServerProvider) {
+  function harness(fresh: (at: number) => ServerProvider, withPeer = false) {
     const state = {
       providers: [
         withUsage(provider(claudeId, "claudeAgent", stoppedAt), 100),
         codexAt(stoppedAt - 20 * 60_000),
       ],
       refreshed: [] as string[],
+      probes: [] as number[],
       dispatched: [] as OrchestrationV2ServerCommand[],
     };
     const deps = Layer.mergeAll(
       Layer.mock(Projects.ProjectService)({
         getById: () => Effect.succeed(Option.some(legacyProject)),
       }),
-      fallbackPolicyTestLayer(settings),
+      fallbackPolicyTestLayer(
+        withPeer
+          ? {
+              ...settings,
+              threadModelMode: "tracks",
+              modelLanes: {
+                routine: [limited.modelSelection, { instanceId: codexId, model: "gpt-6" }],
+                complex: [],
+              },
+              providerLimitMachineTargets: [
+                {
+                  environmentId: "other" as never,
+                  label: "Peer",
+                  modelSelection: limited.modelSelection,
+                },
+              ],
+            }
+          : settings,
+      ),
       Layer.mock(Providers.ProviderRegistry)({
         getProviders: Effect.sync(() => state.providers),
         refreshInstance: (id) =>
           Effect.gen(function* () {
             state.refreshed.push(id);
+            // A real usage probe never finishes at the instant the sweep started.
+            yield* TestClock.adjust("1 millis");
             const at = DateTime.toEpochMillis(yield* DateTime.now);
             state.providers = state.providers.map((entry) =>
               entry.instanceId === id ? fresh(at) : entry,
@@ -2107,8 +2132,36 @@ describe("sweep switch path with a stale fallback read", () => {
       yield* TestClock.setTime(stoppedAt + 30_000);
       const sweep = yield* makeSweep;
       return { state, sweep };
-    }).pipe(Effect.provide(deps), Effect.provideService(ProviderFallbackEnv, {}));
+    }).pipe(
+      Effect.provide(deps),
+      Effect.provideService(ProviderFallbackEnv, {}),
+      Effect.provideService(MachineLimitHandoff, {
+        bind: () => Effect.void,
+        consider: ({ nowMs }) =>
+          Effect.sync(() => {
+            state.probes.push(nowMs);
+            return "skipped" as const;
+          }),
+        holds: () => Effect.succeed(false),
+        localTurnBlocked: () => Effect.succeed(false),
+        candidates: () => Effect.die("No live peers"),
+      }),
+    );
   }
+
+  itEffect.effect("checks the local track after the read before asking a peer", () =>
+    Effect.gen(function* () {
+      const open = yield* harness(codexAt, true);
+      yield* open.sweep();
+      expect(open.state.refreshed).toEqual([codexId]);
+      expect(open.state.probes).toEqual([]);
+      expect(open.state.dispatched).toHaveLength(1);
+
+      const stale = yield* harness((at) => codexAt(at - 20 * 60_000), true);
+      yield* stale.sweep();
+      expect(stale.state.probes).toEqual([stoppedAt + 30_001]);
+    }),
+  );
 
   itEffect.effect("reads the signed-in fallback and moves the stopped thread to it", () =>
     Effect.gen(function* () {
@@ -2142,6 +2195,7 @@ describe("sweep switch path with a stale fallback read", () => {
 describe("sweep over threads with nothing to do", () => {
   const settings = {
     ...DEFAULT_SERVER_SETTINGS,
+    threadModelMode: "model" as const,
     providerLimitAction: "switch" as const,
     providerLimitFallbackModelSelection: { instanceId: codexId, model: "gpt-6" },
   };
@@ -2243,6 +2297,7 @@ describe("sweep switch path to a named provider not checked since restart", () =
   };
   const settings = {
     ...DEFAULT_SERVER_SETTINGS,
+    threadModelMode: "model" as const,
     providerLimitAction: "switch" as const,
     providerLimitFallbackModelSelection: { instanceId: openCodeId, model: zenFree },
     providerLimitFallbackModels: [{ instanceId: openCodeId, model: zenFree }],
@@ -2343,6 +2398,7 @@ describe("sweep switch path down the fallback order", () => {
   };
   const settings = {
     ...DEFAULT_SERVER_SETTINGS,
+    threadModelMode: "model" as const,
     providerLimitAction: "switch" as const,
     providerLimitFallbackModelSelection: null,
     providerLimitFallbackModels: [
@@ -2358,6 +2414,59 @@ describe("sweep switch path down the fallback order", () => {
     }));
     return { ...codex, instanceId: id, usageLimits: { ...codex.usageLimits!, windows } };
   };
+
+  itEffect.effect("leaves idle and failed advisor children to the consult", () =>
+    Effect.gen(function* () {
+      const reads: string[] = [];
+      const children = [idle, limited, { ...limited, lastErrorClass: "provider_error" }].map(
+        (thread, i) => ({
+          ...thread,
+          id: ThreadId.make("advisor-" + i),
+          purpose: "advisor",
+          projectId: legacyProject.id,
+        }),
+      );
+      const deps = Layer.mergeAll(
+        Layer.mock(Projects.ProjectService)({
+          getById: (id) => {
+            reads.push(id);
+            return Effect.succeed(Option.some(legacyProject));
+          },
+        }),
+        fallbackPolicyTestLayer(settings),
+        Layer.mock(Providers.ProviderRegistry)({
+          getProviders: Effect.succeed([
+            withUsage(provider(claudeId, "claudeAgent", stoppedAt), 100),
+            codexWithRoom(codexId, stoppedAt),
+          ]),
+        }),
+        Layer.mock(Instances.ProviderInstanceRegistry)({
+          getInstance: () => Effect.succeed(undefined),
+        }),
+        Layer.mock(ProjectionStore.ProjectionStoreV2)({
+          getShellSnapshot: () => Effect.succeed({ threads: children } as never),
+          getThreadRecords: (threadId, fields) => {
+            if (fields.some((field) => field === "turnItems")) reads.push(threadId);
+            return Effect.fail(
+              new ProjectionStore.ProjectionStoreThreadNotFoundError({ threadId }),
+            );
+          },
+        }),
+        Layer.mock(ThreadManagement.ThreadManagementService)({
+          dispatch: (command) => {
+            reads.push(command.type);
+            return Effect.succeed({ sequence: 1, storedEvents: [] });
+          },
+        }),
+      );
+      yield* TestClock.setTime(stoppedAt + 30000);
+      yield* Effect.flatMap(makeSweep, (sweep) => sweep()).pipe(
+        Effect.provide(deps),
+        Effect.provideService(ProviderFallbackEnv, {}),
+      );
+      expect(reads).toEqual([]);
+    }),
+  );
 
   itEffect.effect("tries the next model in the order after a failed dispatch", () =>
     Effect.gen(function* () {
@@ -2649,7 +2758,11 @@ describe("a stopped worker and its coordinator", () => {
     };
     const deps = Layer.mergeAll(
       Layer.mock(Projects.ProjectService)({ getById: () => Effect.succeed(Option.some(project)) }),
-      fallbackPolicyTestLayer({ ...DEFAULT_SERVER_SETTINGS, providerLimitAction: "switch" }),
+      fallbackPolicyTestLayer({
+        ...DEFAULT_SERVER_SETTINGS,
+        threadModelMode: "model" as const,
+        providerLimitAction: "switch",
+      }),
       Layer.mock(Providers.ProviderRegistry)({
         getProviders: Effect.succeed([claudeSpent, copilot]),
       }),

@@ -45,7 +45,7 @@ import {
   type TaskClassification,
 } from "./taskRouting.ts";
 import { followNewestReleases, MODEL_TIER_LABELS } from "./modelTiers.ts";
-import { withRunnableTrackUltracode, withTrackEntryUltracode } from "./modelTracks.ts";
+import { movedTrackUltracode, withTrackEntryUltracode } from "./modelTracks.ts";
 import { isOpenModelRoute } from "./openModelPresets.ts";
 
 /** The lanes as the person ranks them: model tiers (see `modelTiers`). */
@@ -90,6 +90,14 @@ const COMPLEX_SIGNALS: ReadonlyArray<readonly [RegExp, string]> = [
   [
     /\b(?:multi-?(?:repo|service|step)|across (?:the )?(?:codebase|repos|services)|cross-cutting)\b/i,
     "broad change",
+  ],
+  [
+    /\b(?:motion guides?|animatics?|gr[ae]y[\s-]?box (?:animat(?:ion|ic)s?|motion(?: guides?)?|guides?|videos?|trailers?|blocking|pre-?viz|cuts?|renders?|scenes?)|3d (?:render(?:ing|er)?|scenes?|models?|model(?:ing|ling)|engines?|pipelines?|blocking|pre-?viz|animat(?:ion|ic)s?)|(?:blender|three\.?js|unity|unreal)\s+(?:3d|scenes?|render(?:er|ing)?|shaders?|pipelines?|mesh(?:es)?|rigs?|models?|cameras?|lighting|materials?|animat(?:ion|ic)s?|physics|simulations?|scripts?|guides?)|(?:render|animate|sculpt|rig|model)\s+(?:in|with|using)\s+(?:blender|three\.?js|unity|unreal))\b/i,
+    "3D or motion guide",
+  ],
+  [
+    /\b(?:(?:vertex|fragment|pixel|compute|geometry|surface|custom|metal|wgsl|glsl|hlsl|webgl2?|webgpu|gpu)\s+shaders?|(?:write|build|create|author|compile|debug|optimize)\s+(?:a\s+|an\s+|the\s+)?(?:custom\s+)?shaders?|metal\s+(?:shader|renderer|compute|pipeline|backend|gpu)|hlsl|glsl|wgsl|webgpu|webgl2?|opengl|direct(?:3d|x)|d3d1[12]|vulkan|ray[\s-]?trac(?:er|ing)|physics simulations?|custom (?:3d )?renderers?)\b/i,
+    "GPU or shaders",
   ],
 ];
 
@@ -288,6 +296,7 @@ export interface ResolveLaneRoutingInput {
   readonly policy: Pick<TaskRoutingSettings, "excludedProviders" | "escalate"> &
     Partial<Pick<TaskRoutingSettings, "minimumTier" | "paidApi" | "mode" | "spendExpiringQuota">>;
   readonly switchAtPercent?: number | null | undefined;
+  readonly heldSelections?: ReadonlySet<string> | undefined;
   readonly limitedInstanceIds?: ReadonlySet<string> | undefined;
   readonly runnableInstanceIds?: ReadonlySet<string> | undefined;
 }
@@ -308,6 +317,26 @@ export function laneEntryLabel(
   return `${providerLabel(provider, selection.instanceId)} · ${findModel(provider, selection.model)?.name ?? selection.model}`;
 }
 
+/**
+ * Why a configured lane model is absent from `provider.models`: when the local
+ * CLI is behind latest, say so instead of blaming account entitlements.
+ */
+export function unlistedModelReason(
+  provider: Pick<ServerProvider, "version" | "versionAdvisory">,
+): string {
+  if (provider.versionAdvisory?.status === "behind_latest") {
+    const current = (provider.version ?? provider.versionAdvisory.currentVersion)
+      ?.replace(/^v/i, "")
+      .trim();
+    const latest = provider.versionAdvisory.latestVersion?.replace(/^v/i, "").trim();
+    if (current && latest) {
+      return `not listed by installed CLI v${current} (update to v${latest})`;
+    }
+    return "not listed by installed CLI (update available)";
+  }
+  return "not offered by this account";
+}
+
 /** Why a lane entry cannot take a new worker now, or null when it can. */
 export function laneEntryUnavailable(
   selection: ModelSelection,
@@ -317,6 +346,7 @@ export function laneEntryUnavailable(
     | "nowMs"
     | "policy"
     | "switchAtPercent"
+    | "heldSelections"
     | "limitedInstanceIds"
     | "runnableInstanceIds"
   >,
@@ -324,7 +354,7 @@ export function laneEntryUnavailable(
   const provider = input.providers.find((entry) => entry.instanceId === selection.instanceId);
   if (provider === undefined) return "not on this machine";
   const model = findModel(provider, selection.model);
-  if (model === undefined) return "not offered by this account";
+  if (model === undefined) return unlistedModelReason(provider);
   const floor = input.policy.minimumTier;
   const tier = modelTier(model);
   if (floor != null && (tier === null || tierRank(tier) < tierRank(floor)))
@@ -333,6 +363,11 @@ export function laneEntryUnavailable(
   if (input.runnableInstanceIds && !input.runnableInstanceIds.has(provider.instanceId))
     return "cannot run workers here";
   if (isGeminiSpendProvider(provider)) return "Gemini and Vertex are never picked automatically";
+  if (
+    input.heldSelections?.has(selectionKey(selection)) ||
+    input.heldSelections?.has(selectionKey({ instanceId: provider.instanceId, model: model.slug }))
+  )
+    return "model at its usage limit";
   if (input.limitedInstanceIds?.has(provider.instanceId)) return "at its usage limit";
   if (!canTakeTurn(provider))
     return provider.auth.status === "unauthenticated" ? "signed out" : "not ready";
@@ -576,10 +611,10 @@ export function resolveLaneRouting(input: ResolveLaneRoutingInput): LaneRoutingR
     ...common,
     moved,
     tier: model ? modelTier(model) : modelTier({ slug: chosen.model }),
-    // A moved launch uses the row's options. An unchanged model keeps its own
+    // A move keeps the launch's Ultracode on a compatible row. An unchanged model keeps its own
     // settings and takes saved speed and Ultracode where neither was selected.
     selection: moved
-      ? withRunnableTrackUltracode(
+      ? movedTrackUltracode(
           fitCodexSpeed(
             {
               instanceId: chosen.instanceId,
@@ -588,6 +623,7 @@ export function resolveLaneRouting(input: ResolveLaneRoutingInput): LaneRoutingR
             },
             input.providers,
           ),
+          input.baseline,
           input.providers,
         )
       : withTrackEntryCodexSpeed(

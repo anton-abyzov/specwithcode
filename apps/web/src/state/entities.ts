@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { threadKey } from "@specweave-studio/client-runtime/state/entities";
 import type {
   EnvironmentProject,
   EnvironmentThread,
@@ -16,6 +17,7 @@ import { Atom } from "effect/reactivity";
 import { useContext } from "react";
 import { SelectedThreadShell, resolveSelectedThreadShell } from "./selectedThreadShell";
 import { appAtomRegistry } from "../rpc/atomRegistry";
+import { useProjectionReader } from "./pageRetention";
 import { environmentProjects } from "./projects";
 import { environmentServerConfigsAtom } from "./server";
 import {
@@ -165,10 +167,16 @@ export function useThreadShell(ref: ScopedThreadRef | null): EnvironmentThreadSh
 }
 
 export function useThreadProjection(ref: ScopedThreadRef | null): EnvironmentThread | null {
-  return useAtomValueWhileShown(
+  const thread = useAtomValueWhileShown(
     ref === null ? EMPTY_THREAD_PROJECTION_ATOM : environmentThreadDetails.threadAtom(ref),
     null,
   );
+  useProjectionReader(
+    thread === null
+      ? null
+      : threadKey({ environmentId: thread.environmentId, threadId: thread.projection.thread.id }),
+  );
+  return thread;
 }
 
 export function useThreadStatus(ref: ScopedThreadRef | null): EnvironmentThreadStatus {

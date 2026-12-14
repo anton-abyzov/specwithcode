@@ -251,10 +251,20 @@ export function resolveServiceCliCommand(input: {
   const executable = input.executable ?? argv[0];
   if (!executable || !input.exists(executable)) return null;
 
+  // A packaged Electron server is named after the app. Its first script
+  // can be a --require preload, which is not a CLI entry point.
+  const entry = argv
+    .slice(1)
+    .find((arg) => /[\\/]apps[\\/]server[\\/]dist[\\/]bin\.mjs$/.test(arg));
+  if (entry) {
+    return input.exists(entry) ? { command: executable, args: [entry], viaRuntime: true } : null;
+  }
   if (NODE_LIKE.test(executable)) {
     const script = argv.slice(1).find((arg) => SCRIPT_ENTRY.test(arg) && input.exists(arg));
     return script ? { command: executable, args: [script], viaRuntime: true } : null;
   }
+  // Never run an unidentified GUI executable with bare "pair" arguments.
+  if (!/(?:^|[\\/])specweave-studio(?:\.exe)?$/i.test(executable)) return null;
   return { command: executable, args: [], viaRuntime: false };
 }
 

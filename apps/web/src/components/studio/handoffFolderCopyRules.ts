@@ -15,7 +15,7 @@ import {
   setCopyActivity,
 } from "../../studio/folderCopyActivity";
 import { copiedProjectFolder } from "../../studio/folderCopy";
-import { movingProgressView } from "../../studio/copyProgress";
+import { comparingProgressView, movingProgressView } from "../../studio/copyProgress";
 import { CLOSABLE_WHILE_WORKING, type CopyStage } from "./handoffCopySteps";
 import type { PendingCopy, SecretsChoice } from "./handoffFolderCopyPending";
 
@@ -99,6 +99,7 @@ export function useCopyReporting({
   environmentId,
   projectId,
   stage,
+  replanning,
   working,
   mode,
   machine,
@@ -114,6 +115,7 @@ export function useCopyReporting({
   readonly environmentId: EnvironmentId;
   readonly projectId: string;
   readonly stage: CopyStage;
+  readonly replanning: boolean;
   readonly working: boolean;
   readonly mode: FolderCopyMode;
   readonly machine: EnvironmentId | null;
@@ -146,9 +148,11 @@ export function useCopyReporting({
     stage === "planning" ||
     stage === "copying" ||
     stage === "moving";
-  useEffect(() => onBusyChange(busy), [busy, onBusyChange]);
+  // Keep repository choices editable while the parent follows a running comparison.
+  const running = busy || replanning;
+  useEffect(() => onBusyChange(running), [running, onBusyChange]);
   const done = stage === "done";
-  const review = stage === "preview";
+  const review = stage === "preview" && !replanning;
   const doneAt = done ? (copy?.finishedAt ?? null) : null;
   const doneProject = done ? (copy?.projectId ?? null) : null;
   useEffect(
@@ -172,7 +176,7 @@ export function useCopyReporting({
   );
   const activityKey = copyActivityKey(environmentId, projectId);
   useEffect(() => {
-    if (!busy) return setCopyActivity(activityKey, null);
+    if (!running) return setCopyActivity(activityKey, null);
     const fromCopy = copy
       ? copyActivityFromStatus(copy, machineName, undefined, false, sourceName)
       : null;
@@ -181,6 +185,16 @@ export function useCopyReporting({
       : null;
     const label = STAGE_ACTIVITY[stage];
     const activity =
+      (replanning
+        ? {
+            machine: machineName,
+            label: "Comparing again with your choices",
+            fraction: null,
+            waiting: false,
+            progress: comparingProgressView(machineName, "Comparing again with your choices"),
+            ...(sourceName ? { source: sourceName } : {}),
+          }
+        : null) ??
       // Comparing waits on the source reading files: its counts say more than "Comparing".
       (stage === "planning" && fromSource && !fromSource.waiting ? fromSource : null) ??
       fromCopy ??
@@ -209,7 +223,8 @@ export function useCopyReporting({
     );
   }, [
     activityKey,
-    busy,
+    replanning,
+    running,
     copy,
     existingDestination,
     scanStatus,

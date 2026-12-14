@@ -123,6 +123,10 @@ export const project = {
   title: "Atlas Studio",
   workspaceRoot: "/scratch/atlas",
   defaultModelSelection: legacy !== null ? null : { instanceId: "codex", model: "Codex worker" },
+  // The project record says it is the assistant too, as a thread's own menu reads it.
+  ...(new URLSearchParams(window.location.search).has("personal")
+    ? { workspaceSettings: { kind: "personal" } }
+    : {}),
 };
 export const settings = {
   revision: 7,

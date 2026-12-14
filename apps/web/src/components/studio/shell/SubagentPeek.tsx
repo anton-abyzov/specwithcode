@@ -3,35 +3,101 @@
  * a thread: there is no composer, no resolve and no list entry. Esc or the close
  * button returns to the parent.
  */
+import { scopeThreadRef } from "@specweave-studio/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@specweave-studio/client-runtime/state/shell";
+import type { EnvironmentId, ProjectId, ThreadId } from "@specweave-studio/contracts";
 import { ArrowLeftIcon, XIcon } from "lucide-react";
-import { useEffect } from "react";
+import { useEffect, useMemo } from "react";
 
+import { useThreadProjection } from "../../../state/entities";
 import { SelectedThreadShell } from "../../../state/selectedThreadShell";
 import {
   subagentEntryLabel,
   subagentStatusTone,
+  threadSubagentEntries,
+  threadWorkflowEntries,
   type SubagentEntry,
 } from "../../../studio/threadSubagents";
 import { AgentElapsed } from "../../chat/AgentElapsed";
 import ChatView from "../../ChatView";
 import { ModelBadge, useProviderEntriesByEnvironment } from "./ModelBadge";
 import { RoutingDecisionChip } from "./RoutingDecisionChip";
+import { SubagentsChip } from "./SubagentsChip";
 import { Tip } from "./Tip";
+
+const EMPTY_IDS: ReadonlySet<string> = new Set();
+const NO_CHILD_SUBAGENTS: SubagentEntry[] = [];
 import { isAppSheetOpen } from "../../ui/appSheetState";
 
 export function SubagentPeek(props: {
-  readonly thread: EnvironmentThreadShell;
+  readonly thread: EnvironmentThreadShell | null;
+  readonly environmentId?: EnvironmentId;
+  readonly threadId?: ThreadId;
+  readonly projectId?: ProjectId;
   readonly entry: SubagentEntry | null;
+  readonly shells?: readonly EnvironmentThreadShell[] | undefined;
+  readonly coordinatorIds?: ReadonlySet<string> | undefined;
+  readonly unreachable?: ReadonlySet<string> | undefined;
+  readonly onPeekSubagent?: ((subagentThreadId: ThreadId) => void) | undefined;
   readonly parentTitle: string;
   readonly onClose: () => void;
 }) {
   const { thread, entry, onClose } = props;
-  const providerEntries = useProviderEntriesByEnvironment().get(thread.environmentId);
-  const instanceId = entry?.providerInstanceId ?? thread.modelSelection.instanceId;
-  const model = entry?.model ?? thread.modelSelection.model;
+  const environmentId = thread?.environmentId ?? props.environmentId;
+  const threadId = thread?.id ?? props.threadId;
+  const peekRef = useMemo(
+    () => (environmentId && threadId ? scopeThreadRef(environmentId, threadId) : null),
+    [environmentId, threadId],
+  );
+  const projection = useThreadProjection(peekRef)?.projection ?? null;
+  const providerEntries = useProviderEntriesByEnvironment().get(environmentId ?? "");
+  const title = entry?.title ?? thread?.title ?? projection?.thread.title ?? "Subagent";
+  const instanceId =
+    entry?.providerInstanceId ??
+    thread?.modelSelection.instanceId ??
+    projection?.thread.modelSelection.instanceId ??
+    "";
+  const model =
+    entry?.model ?? thread?.modelSelection.model ?? projection?.thread.modelSelection.model ?? "";
+  const routing = projection?.thread.routing ?? thread?.routing ?? null;
+  const projectId = thread?.projectId ?? projection?.thread.projectId ?? props.projectId;
   const status = entry?.status ?? null;
   const tone = status ? subagentStatusTone(status) : "idle";
+  const childSubagents = useMemo(() => {
+    if (!environmentId || !threadId || !props.onPeekSubagent) return NO_CHILD_SUBAGENTS;
+    const subagents = threadSubagentEntries({
+      parent: { environmentId, id: threadId },
+      projected: projection?.subagents ?? [],
+      shells: props.shells ?? [],
+      coordinatorIds: props.coordinatorIds ?? EMPTY_IDS,
+      unreachable: props.unreachable,
+    });
+    const workflows = threadWorkflowEntries({
+      parentThreadId: threadId,
+      turnItems: projection?.turnItems ?? [],
+      pendingBackgroundTasks: (projection?.providerThreads ?? [])
+        .filter(
+          (providerThread) =>
+            providerThread.appThreadId == null || providerThread.appThreadId === threadId,
+        )
+        .flatMap((providerThread) => providerThread.pendingBackgroundTasks ?? []),
+    });
+    return workflows.length === 0
+      ? subagents.length === 0
+        ? NO_CHILD_SUBAGENTS
+        : subagents
+      : [...workflows, ...subagents];
+  }, [
+    environmentId,
+    threadId,
+    projection?.subagents,
+    projection?.turnItems,
+    projection?.providerThreads,
+    props.shells,
+    props.coordinatorIds,
+    props.unreachable,
+    props.onPeekSubagent,
+  ]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -45,13 +111,15 @@ export function SubagentPeek(props: {
     return () => window.removeEventListener("keydown", onKey, true);
   }, [onClose]);
 
+  if (!environmentId || !threadId) return null;
+
   return (
     <section
       className="sws-subagent-peek"
       role="dialog"
       aria-modal="false"
-      aria-label={`Subagent ${thread.title}`}
-      data-subagent-peek={thread.id}
+      aria-label={`Subagent ${title}`}
+      data-subagent-peek={threadId}
     >
       <header className="sws-subagent-peek-head">
         <Tip label={`Back to ${props.parentTitle}`}>
@@ -65,7 +133,7 @@ export function SubagentPeek(props: {
           </button>
         </Tip>
         <div className="sws-subagent-peek-text">
-          <h3>{entry?.title ?? thread.title}</h3>
+          <h3>{title}</h3>
           <span className="sws-subagent-meta">
             <span className="sws-subagent-kind">
               {entry?.origin === "app_owned" ? "Delegated task" : "Subagent"} of {props.parentTitle}
@@ -76,16 +144,18 @@ export function SubagentPeek(props: {
                 {subagentEntryLabel(entry)}
               </span>
             ) : null}
-            <ModelBadge
-              entry={providerEntries?.get(instanceId) ?? null}
-              instanceId={instanceId}
-              model={model}
-            />
+            {model ? (
+              <ModelBadge
+                entry={providerEntries?.get(instanceId) ?? null}
+                instanceId={instanceId}
+                model={model}
+              />
+            ) : null}
             <RoutingDecisionChip
-              routing={thread.routing}
+              routing={routing}
               entries={providerEntries}
-              projectId={thread.projectId}
-              environmentId={thread.environmentId}
+              projectId={projectId}
+              environmentId={environmentId}
             />
             {entry?.startedAt && status && status !== "unknown" ? (
               <AgentElapsed
@@ -94,6 +164,13 @@ export function SubagentPeek(props: {
             ) : null}
           </span>
         </div>
+        {childSubagents.length > 0 && props.onPeekSubagent ? (
+          <SubagentsChip
+            environmentId={environmentId}
+            entries={childSubagents}
+            onPeek={props.onPeekSubagent}
+          />
+        ) : null}
         <Tip label="Close">
           <button
             type="button"
@@ -108,9 +185,9 @@ export function SubagentPeek(props: {
       <div className="sws-subagent-peek-body project-native-thread">
         <SelectedThreadShell value={thread}>
           <ChatView
-            key={`${thread.environmentId}:${thread.id}`}
-            environmentId={thread.environmentId}
-            threadId={thread.id}
+            key={`${environmentId}:${threadId}`}
+            environmentId={environmentId}
+            threadId={threadId}
             routeKind="server"
             layoutMode="embedded"
             transcriptOnly

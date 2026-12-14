@@ -2,6 +2,7 @@ import { describe, expect, it } from "@effect/vitest";
 
 import {
   AuthFilesystemReadScope,
+  AuthSettingsWriteScope,
   AuthFilesystemWriteScope,
   AuthOrchestrationOperateScope,
   AuthSourceControlWriteScope,
@@ -17,6 +18,7 @@ import {
   type ProjectSyncRepositoryFacts,
   projectSyncRpcs,
 } from "./projectSync.ts";
+import { SLACK_RPC_METHODS, slackRpcs } from "./slack.ts";
 
 const facts = (change: Partial<ProjectSyncRepositoryFacts> = {}): ProjectSyncRepositoryFacts => ({
   path: ".",
@@ -95,6 +97,35 @@ describe("hand off batch scopes (1390 AC-33)", () => {
       expected["handoffBatch.start"],
     );
     expect(CLIENT_GUARDED_RPC_SCOPES["projectSync.status"]).toBe(expected["handoffBatch.read"]);
+  });
+});
+
+describe("Slack scopes (1769 AC-06)", () => {
+  const expected = {
+    [SLACK_RPC_METHODS.slackConfigureClient]: AuthSettingsWriteScope,
+    [SLACK_RPC_METHODS.slackStartSignIn]: AuthSettingsWriteScope,
+    [SLACK_RPC_METHODS.slackCompleteSignIn]: AuthSettingsWriteScope,
+    [SLACK_RPC_METHODS.slackSetProjectAccess]: AuthSettingsWriteScope,
+    [SLACK_RPC_METHODS.slackDisconnect]: AuthSettingsWriteScope,
+    [SLACK_RPC_METHODS.slackRemove]: AuthSettingsWriteScope,
+  };
+
+  it("needs settings access in the window for every change", () => {
+    for (const [method, scope] of Object.entries(expected)) {
+      expect(clientRpcRequiredScopes(method, undefined), method).toEqual([scope]);
+      expect(CLIENT_GUARDED_RPC_SCOPES[method as keyof typeof expected]).toBe(scope);
+    }
+  });
+
+  it("guards every call the contract defines except the status read", () => {
+    expect(
+      slackRpcs
+        .map((rpc) => rpc._tag)
+        .filter((method) => method !== SLACK_RPC_METHODS.slackStatus)
+        .toSorted(),
+    ).toEqual(Object.keys(expected).toSorted());
+    const guarded = Object.keys(CLIENT_GUARDED_RPC_SCOPES);
+    expect(guarded.filter((method) => method.startsWith("slack."))).toHaveLength(6);
   });
 });
 

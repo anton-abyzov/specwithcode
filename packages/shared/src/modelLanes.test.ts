@@ -16,6 +16,7 @@ import {
   learnedPreferenceBillingBlock,
   preferenceMatch,
   resolveLaneRouting,
+  unlistedModelReason,
   withLearnedPreference,
 } from "./modelLanes.ts";
 import { classifyTask } from "./taskRouting.ts";
@@ -173,6 +174,42 @@ describe("classifyLaneByRules", () => {
     const text = "Translate the creative brief into Spanish";
     expect(classifyLaneByRules({ text }, classifyTask({ text })).lane).toBe("routine");
   });
+
+  it("routes 3D, shader, motion-guide and physics simulation work to the complex lane", () => {
+    for (const text of [
+      "Build a C++ Metal motion guide for a 25-second trailer",
+      "Build a grey box animatic for the launch video",
+      "Build a 3D rendering pipeline in OpenGL",
+      "Write a Metal compute shader for a 3D model",
+      "Port the WebGL2 renderer to DirectX and D3D12",
+      "Write a custom WGSL shader and Three.js physics simulation, then run the tests",
+      "Build a Blender 3D scene for the product reveal",
+      "Build an Unreal rendering pipeline for the launch reel",
+    ]) {
+      const result = classifyLaneByRules({ text }, classifyTask({ text }));
+      expect(result.lane).toBe("complex");
+      expect(
+        result.signals.some(
+          (signal) => signal === "3D or motion guide" || signal === "GPU or shaders",
+        ),
+      ).toBe(true);
+    }
+  });
+
+  it("keeps routine 3D-tool chores, non-3D UI tasks and plain 2D storyboard drafts in the routine lane", () => {
+    for (const text of [
+      "Fix a typo in the Blender README",
+      "Bump the Three.js dependency version",
+      "Translate the Blender tutorial into Spanish",
+      "Add a Blender export button to the toolbar",
+      "Add a dark mode toggle on the Three.js demo page",
+      "Write unit tests for the shader cache",
+      "Set up greybox fuzzing for the parser",
+      "First draft of the explainer animation storyboard",
+    ]) {
+      expect(classifyLaneByRules({ text }, classifyTask({ text })).lane).toBe("routine");
+    }
+  });
 });
 
 describe("classifyLane", () => {
@@ -232,6 +269,8 @@ describe("resolveLaneRouting", () => {
     const complex = route("Design a new architecture for offline sync from scratch");
     expect(complex).toMatchObject({ lane: "complex", moved: true, selection: sol });
     expect(complex?.escalation).toEqual(fable);
+    const graphics = route("Build a C++ Metal motion guide for a 25-second trailer");
+    expect(graphics).toMatchObject({ lane: "complex", moved: true, selection: sol });
     const routine = route("Update the changelog for 1.0.73");
     expect(routine).toMatchObject({ lane: "routine", moved: true, selection: copilotOpus });
   });
@@ -386,6 +425,20 @@ describe("resolveLaneRouting", () => {
     });
     const off = { ...opus, options: [{ id: "ultracode", value: false }] };
     expect(route("Fix the typo", { ...over, baseline: off })?.selection).toEqual(off);
+    // The launch's explicit switch survives a move, but unrelated options do not.
+    const movedOff = { ...sonnet, options: [thinking, ...off.options] };
+    expect(route("Fix the typo", { ...over, baseline: movedOff })?.selection).toEqual(off);
+    const movedOn = { ...sonnet, options: [on] };
+    expect(
+      route("Fix the typo", {
+        ...over,
+        baseline: movedOn,
+        lanes: { complex: [], routine: [opus] },
+      })?.selection,
+    ).toEqual({ ...opus, options: [on] });
+    expect(route("Fix the typo", { lanes: over.lanes, baseline: movedOff })?.selection).toEqual(
+      opus,
+    );
     // Moved onto the entry: its options go along whole.
     expect(route("Fix the typo", over)).toMatchObject({
       moved: true,
@@ -702,5 +755,41 @@ describe("spending quota about to reset unused", () => {
       ],
     });
     expect(decision?.selection).toEqual(sol);
+  });
+});
+
+describe("unlistedModelReason", () => {
+  it("reports a CLI update gap instead of account entitlements when the CLI is behind latest", () => {
+    expect(
+      unlistedModelReason({
+        version: "0.172.0",
+        versionAdvisory: {
+          status: "behind_latest",
+          currentVersion: "0.172.0",
+          latestVersion: "0.177.1",
+          updateCommand: "npm install -g @openai/codex@latest",
+          canUpdate: true,
+          canInstallVersion: true,
+          checkedAt: "2026-12-11T20:00:00.000Z",
+          message: null,
+        },
+      }),
+    ).toBe("not listed by installed CLI v0.172.0 (update to v0.177.1)");
+
+    expect(
+      unlistedModelReason({
+        version: "0.177.1",
+        versionAdvisory: {
+          status: "current",
+          currentVersion: "0.177.1",
+          latestVersion: "0.177.1",
+          updateCommand: null,
+          canUpdate: false,
+          canInstallVersion: false,
+          checkedAt: "2026-12-11T20:00:00.000Z",
+          message: null,
+        },
+      }),
+    ).toBe("not offered by this account");
   });
 });

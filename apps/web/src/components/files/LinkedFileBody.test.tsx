@@ -86,7 +86,7 @@ function renderBody(props: {
   return act(() =>
     root.render(
       <HtmlSourceModeProvider path={pathKey} initialSource={props.initialSource ?? false}>
-        <HtmlSourceSwitch path={pathKey} enabled={props.threadRef !== null} />
+        <HtmlSourceSwitch path={pathKey} />
         <LinkedFileBody
           name={props.name}
           absolutePath={props.absolutePath}
@@ -143,17 +143,40 @@ it("uses a host file url for a page outside the project", async () => {
   expect(minted[0]?._tag).toBe("media-file");
 });
 
-it("tells a file with no thread to be opened from one", async () => {
+it("previews local HTML and video files without a thread using draft-workspace-file", async () => {
   await renderBody({
-    name: "page.html",
-    absolutePath: "/repo/page.html",
-    text: "<p>x</p>",
+    name: "gallery.html",
+    absolutePath: "/repo/gallery.html",
+    text: "<h1>Gallery</h1>",
     threadRef: null,
+    cwd: "/repo",
   });
-  expect(container.querySelector("[data-file-card]")?.textContent).toBe(
-    "Open this file from a thread to preview it.",
-  );
-  expect(container.querySelector("[data-html-source-switch]")).toBeNull();
+  expect(container.querySelector("[data-file-card]")).toBeNull();
+  expect(container.querySelector("iframe")?.getAttribute("src")).toContain("draft-workspace-file");
+  expect(minted[0]).toEqual({
+    _tag: "draft-workspace-file",
+    cwd: "/repo",
+    path: "gallery.html",
+  });
+  expect(container.querySelector("[data-html-source-switch]")?.textContent).toBe("View source");
+  await act(() => container.querySelector<HTMLButtonElement>("[data-html-source-switch]")!.click());
+  expect(container.querySelector("[data-source]")?.textContent).toBe("<h1>Gallery</h1>");
+
+  minted.length = 0;
+  await renderBody({
+    name: "clip.mp4",
+    absolutePath: "/tmp/videos/clip.mp4",
+    text: null,
+    threadRef: null,
+    cwd: "",
+  });
+  const video = container.querySelector('video[data-linked-video="clip.mp4"]');
+  expect(video?.getAttribute("src")).toContain("draft-workspace-file");
+  expect(minted[0]).toEqual({
+    _tag: "draft-workspace-file",
+    cwd: "/tmp/videos",
+    path: "/tmp/videos/clip.mp4",
+  });
 });
 
 it("renders markdown, a csv table, a deck and source", async () => {

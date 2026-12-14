@@ -28,6 +28,7 @@ export interface ProviderGroup {
 }
 
 export interface ProviderGroupSource {
+  readonly openModelPreset?: string | null | undefined;
   readonly driver: ServerProvider["driver"];
   readonly displayName?: string | null | undefined;
   readonly iconUrl?: string | null | undefined;
@@ -62,6 +63,8 @@ export function providerGroupOf(source: ProviderGroupSource): ProviderGroup {
   const driver = source.driver;
   const name = source.displayName?.trim() || null;
   const iconUrl = source.iconUrl?.trim() || null;
+  if (driver === "claudeAgent" && source.openModelPreset === "deepseek")
+    return { key: "deepseek", label: "DeepSeek", driver, iconUrl: null };
   if (driver !== REGISTRY_DRIVER) {
     return {
       key: String(driver),
@@ -76,6 +79,9 @@ export function providerGroupOf(source: ProviderGroupSource): ProviderGroup {
   const iconBrand = providerBrandFor({ driverKind: REGISTRY_DRIVER, acpRegistryIconUrl: iconUrl });
   const agentId = acpAgentIdFromIconUrl(iconUrl);
   const brand = iconBrand ?? (agentId === null ? providerBrandForName(name ?? undefined) : null);
+  if (brand === "deepseek") return { key: "deepseek", label: "DeepSeek", driver, iconUrl };
+  if (agentId === "devin" || (!agentId && name?.toLowerCase() === "devin"))
+    return { key: "acpRegistry:agent:devin", label: "Devin", driver, iconUrl };
   if (brand !== null) {
     return {
       key: `${REGISTRY_DRIVER}:${brand}`,
@@ -102,10 +108,8 @@ export const UNNAMED_REGISTRY_AGENT = "Registry agent";
  * driver by its own label.
  */
 export function providerDisplayLabel(source: ProviderGroupSource): string {
-  if (source.driver !== REGISTRY_DRIVER) {
-    return getDriverOption(source.driver)?.label ?? String(source.driver);
-  }
   const group = providerGroupOf(source);
+  if (group.key === "deepseek") return "DeepSeek";
   return group.key === REGISTRY_DRIVER ? UNNAMED_REGISTRY_AGENT : group.label;
 }
 

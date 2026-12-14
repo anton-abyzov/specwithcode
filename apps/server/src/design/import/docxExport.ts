@@ -258,13 +258,39 @@ interface NumberingPlan {
   readonly orderedNums: number[];
 }
 
-function numberingXml(
-  plan: NumberingPlan,
-  abstracts: boolean,
-): { abstracts: string; nums: string } {
+// Only reuse definitions emitted by this writer. Foreign lists and definitions
+// changed by Word may also be referenced by headers, footers or styles.
+function reusableNumbering(xml: string, count: number, nextId: number) {
+  const marker = xml.lastIndexOf("<!--persi-lists ");
+  if (marker < 0) return undefined;
+  const ids = /^<!--persi-lists (\d+) (\d+)-->/.exec(xml.slice(marker));
+  if (!ids) return undefined;
+  const bulletAbstract = Number(ids[1]);
+  const bulletNum = Number(ids[2]);
+  const plan = {
+    bulletAbstract,
+    orderedAbstract: bulletAbstract + 1,
+    bulletNum,
+    orderedNums: Array.from({ length: count }, (_, i) => bulletNum + 1 + i),
+  };
+  // Grow the existing sequence by just the new lists. Never repurpose a
+  // foreign numId or a list whose numbering Word has since changed.
+  const existing = nextId - bulletNum - 1;
+  if (existing < 0) return undefined;
+  const { abstracts, nums } = numberingXml({
+    ...plan,
+    orderedNums: plan.orderedNums.slice(0, existing),
+  });
+  return xml.startsWith(abstracts, marker) && xml.includes(nums) ? { plan, existing } : undefined;
+}
+
+function numberingXml(plan: NumberingPlan, startAt?: number): { abstracts: string; nums: string } {
   const nums =
-    `<w:num w:numId="${plan.bulletNum}"><w:abstractNumId w:val="${plan.bulletAbstract}"/></w:num>` +
+    (startAt === undefined
+      ? `<w:num w:numId="${plan.bulletNum}"><w:abstractNumId w:val="${plan.bulletAbstract}"/></w:num>`
+      : "") +
     plan.orderedNums
+      .slice(startAt)
       .map(
         (numId) =>
           `<w:num w:numId="${numId}"><w:abstractNumId w:val="${plan.orderedAbstract}"/>` +
@@ -272,9 +298,12 @@ function numberingXml(
       )
       .join("");
   return {
-    abstracts: abstracts
-      ? abstractNum(plan.bulletAbstract, false) + abstractNum(plan.orderedAbstract, true)
-      : "",
+    abstracts:
+      startAt === undefined
+        ? `<!--persi-lists ${plan.bulletAbstract} ${plan.bulletNum}-->` +
+          abstractNum(plan.bulletAbstract, false) +
+          abstractNum(plan.orderedAbstract, true)
+        : "",
     nums,
   };
 }
@@ -963,6 +992,9 @@ export async function buildDocx(
   const absBase =
     existingNumbering === null ? 0 : maxAttr(existingNumbering, "w:abstractNumId") + 1;
   const numBase = existingNumbering === null ? 1 : maxAttr(existingNumbering, "w:numId") + 1;
+  const reused = existingNumbering
+    ? reusableNumbering(existingNumbering, orderedLists, numBase)
+    : undefined;
   const ctx: BodyContext = {
     relIds: new Set(baseRels.map((rel) => rel.id)),
     newRels: [],
@@ -974,7 +1006,7 @@ export async function buildDocx(
     imageBytes: 0,
     drawingId: 1000,
     bookmarkId: 9000,
-    numbering: {
+    numbering: reused?.plan ?? {
       bulletAbstract: absBase,
       orderedAbstract: absBase + 1,
       bulletNum: numBase,
@@ -1032,7 +1064,7 @@ export async function buildDocx(
       );
     }
     if (existingNumbering === null) {
-      const { abstracts, nums } = numberingXml(ctx.numbering, true);
+      const { abstracts, nums } = numberingXml(ctx.numbering);
       entries.set(
         "word/numbering.xml",
         encoder.encode(
@@ -1040,8 +1072,8 @@ export async function buildDocx(
         ),
       );
       addedParts.push(["/word/numbering.xml", CONTENT_TYPE.numbering]);
-    } else {
-      const { abstracts, nums } = numberingXml(ctx.numbering, true);
+    } else if (!reused || reused.existing < orderedLists) {
+      const { abstracts, nums } = numberingXml(ctx.numbering, reused?.existing);
       let xml = existingNumbering;
       const firstNum = /<w:num[\s>]/.exec(xml);
       const cleanup = xml.indexOf("<w:numIdMacAtCleanup");

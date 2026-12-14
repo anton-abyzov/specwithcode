@@ -321,6 +321,7 @@ struct SidebarSelectionTests {
   @Test func everyThreadStateHasItsOwnMark() throws {
     var thread = try #require(model().recentThreads.first)
     thread.machineOnline = true
+    thread.isResolved = false
     thread.waitsOnUser = false
     thread.isDone = false
     thread.activity = .needsYou
@@ -329,12 +330,22 @@ struct SidebarSelectionTests {
     #expect(ThreadStatusMark.state(of: thread) == .working)
     thread.activity = .failed
     #expect(ThreadStatusMark.state(of: thread) == .failed)
+    #expect(!thread.needsAttention)
+    thread.waitsOnUser = true
+    #expect(ThreadStatusMark.state(of: thread) == .needsYou)
+    #expect(thread.needsAttention)
+    thread.waitsOnUser = false
     thread.activity = .idle
     #expect(ThreadStatusMark.state(of: thread) == .idle)
     thread.isDone = true
     #expect(ThreadStatusMark.state(of: thread) == .done)
     thread.waitsOnUser = true
     #expect(ThreadStatusMark.state(of: thread) == .needsYou)
+
+    #expect(thread.needsAttention)
+    thread.machineOnline = false
+    #expect(!thread.needsAttention)
+    thread.machineOnline = true
 
     // A dependency wait is working, in the mark and the group alike.
     thread.waitsOnUser = false

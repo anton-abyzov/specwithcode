@@ -162,6 +162,9 @@ export const readSkillFileFacts = Effect.fn("projectSkills.readSkillFileFacts")(
           ),
           frontmatterName: frontmatter.name,
           fileVersion: frontmatter.version,
+          ...(frontmatter.declaredVersions.length > 1
+            ? { declaredVersions: frontmatter.declaredVersions }
+            : {}),
           pluginVersion,
           modifiedAtMs,
         };
@@ -211,6 +214,7 @@ export const readLocksOnDisk = Effect.fn("projectSkills.readLocksOnDisk")(functi
     path.join(root, ".agents", "skills"),
     path.join(root, ".claude", "skills"),
     path.join(root, ".codex", "skills"),
+    ...[".github", ".gemini", ".cursor", ".opencode"].map((dir) => path.join(root, dir, "skills")),
   ];
   const checks = input.locks.flatMap((source) =>
     [...source.entries].map(([key, entry]) => ({ source, key, entry })),
@@ -290,7 +294,16 @@ export const gatherProjectSkills = Effect.fn("projectSkills.gather")(function* (
   // Trash folders and plugin command files are not skills an agent loads.
   const providers = input.providers.map((provider) => ({
     ...provider,
-    skills: provider.skills.filter((skill) => isListableSkillPath(skill.path)),
+    skills: provider.skills
+      .filter((skill) => isListableSkillPath(skill.path))
+      .map((skill) =>
+        skill.otherCopies
+          ? {
+              ...skill,
+              otherCopies: skill.otherCopies.filter((copy) => isListableSkillPath(copy.path)),
+            }
+          : skill,
+      ),
   }));
   const [locks, files, doctor] = yield* Effect.all(
     [
@@ -307,6 +320,11 @@ export const gatherProjectSkills = Effect.fn("projectSkills.gather")(function* (
   const lockOnDisk = yield* readLocksOnDisk({ locks, homeDir });
   const lockFolders = yield* readLockFolders(locks);
   const rows = buildProjectSkillRows({
+    readIncomplete:
+      input.providerStates.length === 0 ||
+      input.providerStates.some(
+        (state) => state.incomplete || state.state !== "ok" || state.discovery === "folder-scan",
+      ),
     cwd: input.cwd,
     providers,
     locks,

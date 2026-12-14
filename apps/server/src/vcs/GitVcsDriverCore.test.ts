@@ -192,7 +192,7 @@ describe("lastGitFatalLine", () => {
   it("returns the last fatal line without URL credentials", () => {
     assert.equal(
       lastGitFatalLine(
-        "Preparing worktree\nfatal: first\nfatal: unable to access 'https://user:tok3n@example.invalid/r.git/'\n",
+        "Preparing worktree\nfatal: first\nfatal: unable to access 'https://user:t@k3n@example.invalid/r.git/'\n",
       ),
       "fatal: unable to access 'https://example.invalid/r.git/'",
     );
@@ -1382,7 +1382,7 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
         yield* writeTextFile(
           cwd,
           ".git/hooks/pre-push",
-          `#!/bin/sh\n${lines.map((line) => `echo "${line}" >&2`).join("\n")}\nexit 1\n`,
+          `#!/bin/sh\n[ "$LC_ALL" = C ] || exit 1\n${lines.map((line) => `echo "${line}" >&2`).join("\n")}\nexit 1\n`,
         );
         yield* fileSystem.chmod(pathService.join(cwd, ".git/hooks/pre-push"), 0o755);
         const error = yield* driver.pushCurrentBranch(cwd, null).pipe(Effect.flip);

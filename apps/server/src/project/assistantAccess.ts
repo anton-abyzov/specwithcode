@@ -91,14 +91,14 @@ export const assertAssistantMayReadId = Effect.fn("project.assertAssistantMayRea
 });
 
 /**
- * Message a Percy worker gets instead of the Google and connection tools while
- * the narrow mode is on: the conversation holds the personal data.
+ * Message a Percy worker gets instead of the Google, Slack and connection tools
+ * while the narrow mode is on: the conversation holds the personal data.
  */
 export const NARROW_WORKER_TOOLS_MESSAGE =
-  "This worker runs for the personal assistant, whose narrow mode keeps Google and project connections in the conversation. Finish the file or repository work and report; the assistant reads mail, calendar and Drive itself.";
+  "This worker runs for the personal assistant, whose narrow mode keeps Google, Slack and project connections in the conversation. Finish the file or repository work and report; the assistant reads mail, calendar, Drive and Slack itself.";
 
 /**
- * Refuses the Google and connection tools to a `delegate_task` worker of a
+ * Refuses the Google, Slack and connection tools to a `delegate_task` worker of a
  * personal project whose narrow mode is on (1687 AC-05). Fails closed: a
  * worker whose project cannot be read is refused all the same.
  */

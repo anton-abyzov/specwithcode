@@ -32,7 +32,7 @@ import {
   makeAntigravityAdapterV2,
 } from "./AntigravityAdapterV2.ts";
 
-const flavor = makeAntigravityAcpAdapterFlavor({
+const flavorOptions = {
   instanceId: ProviderInstanceId.make("antigravity-test"),
   crypto: undefined as never,
   fileSystem: undefined as never,
@@ -43,7 +43,8 @@ const flavor = makeAntigravityAcpAdapterFlavor({
   makeRuntime: () => Effect.die("not spawned in this test"),
   withProcess: (_stop, task) => task,
   defaultModel: Effect.succeed(undefined),
-});
+} satisfies Parameters<typeof makeAntigravityAcpAdapterFlavor>[0];
+const flavor = makeAntigravityAcpAdapterFlavor(flavorOptions);
 
 function permissionRequest(
   toolCallId: string,
@@ -57,6 +58,29 @@ function permissionRequest(
 }
 
 describe("AntigravityAdapterV2 flavor", () => {
+  it("selects session modes the running launcher accepts", () => {
+    const policy = (runtimeMode: "approval-required" | "auto-accept-edits" | "full-access") =>
+      ProviderAdapterV2RuntimePolicy.make({
+        runtimeMode,
+        interactionMode: "default",
+        cwd: "/workspace",
+      });
+    const modes = (target: ReturnType<typeof makeAntigravityAcpAdapterFlavor>) =>
+      (["approval-required", "auto-accept-edits", "full-access"] as const).map((mode) =>
+        target.sessionModeForPolicy?.(policy(mode)),
+      );
+    // The bundle's mode ids are unchanged.
+    assert.deepEqual(modes(flavor), ["default", "auto_edit", "yolo"]);
+    let launcher: "bundle" | "cli" = "cli";
+    const cliFlavor = makeAntigravityAcpAdapterFlavor({
+      ...flavorOptions,
+      launcher: () => launcher,
+    });
+    assert.deepEqual(modes(cliFlavor), ["default", "accept-edits", "auto"]);
+    launcher = "bundle";
+    assert.deepEqual(modes(cliFlavor), ["default", "auto_edit", "yolo"]);
+  });
+
   it("keeps a successful subagent launch running until the parent turn becomes idle", () => {
     const batch = flavor.extractSubagentUpdate?.({
       toolCallId: "trajectory:4",

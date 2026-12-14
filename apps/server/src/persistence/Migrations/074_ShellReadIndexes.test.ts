@@ -3,6 +3,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { selectBackgroundBusyThreads } from "../../serviceUpdate/ServiceUpdateBackgroundWork.ts";
 import { runMigrations } from "../Migrations.ts";
 import Migration0074 from "./074_ShellReadIndexes.ts";
 import * as NodeSqliteClient from "@specweave-studio/shared/nodeSqliteClient";
@@ -20,9 +21,8 @@ const INDEXES = {
   orchestration_v2_projection_runs_working_latest_idx: ["thread_id", "ordinal", "run_id"],
 };
 
-// The read shapes below repeat ServiceUpdatePreparation.ts and
-// ProjectionStore.ts: a partial index is used only when the query repeats its
-// WHERE.
+// The shell reads below repeat ProjectionStore.ts. A partial index is used
+// only when the query repeats its WHERE.
 layer("074_ShellReadIndexes", (it) => {
   it.effect("adds partial indexes that the readiness look and the shell list use", () =>
     Effect.gen(function* () {
@@ -59,17 +59,12 @@ layer("074_ShellReadIndexes", (it) => {
       const plan = (rows: ReadonlyArray<{ readonly detail: string }>) =>
         rows.map((row) => row.detail).join("\n");
 
-      // ServiceUpdatePreparation selectBackgroundBusyThreads.
+      const [busySql, busyParams] = selectBackgroundBusyThreads(
+        sql,
+        new Set(["thread-a"]),
+      ).compile();
       const busy = plan(
-        yield* sql<{ readonly detail: string }>`EXPLAIN QUERY PLAN
-          SELECT n.thread_id AS thread_id FROM orchestration_v2_projection_nodes n
-            JOIN orchestration_v2_projection_runs r ON r.run_id = n.run_id
-           WHERE n.kind = 'subagent' AND n.status IN ('pending', 'running', 'waiting')
-             AND r.status IN ('preparing', 'starting', 'running', 'waiting')
-          UNION
-          SELECT thread_id FROM orchestration_v2_projection_provider_threads
-           WHERE thread_id IS NOT NULL
-             AND json_array_length(payload_json, '$.pendingBackgroundTasks') > 0`,
+        yield* sql.unsafe<{ readonly detail: string }>(`EXPLAIN QUERY PLAN ${busySql}`, busyParams),
       );
       assert.include(busy, "orchestration_v2_projection_nodes_live_subagent_idx");
 

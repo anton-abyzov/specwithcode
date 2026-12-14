@@ -14,10 +14,26 @@ import { limitAccountKey } from "./usageLimits.ts";
 
 export type UsageAccountKeyProvider = Pick<ServerProvider, "driver" | "instanceId"> & {
   readonly auth: Pick<ServerProvider["auth"], "email" | "login">;
+  readonly openModelPreset?: string | null | undefined;
+  readonly iconUrl?: string | null | undefined;
+  readonly displayName?: string | null | undefined;
   readonly usageLimits?: ServerProvider["usageLimits"];
 };
 
+export function isDeepSeekUsageSource(
+  provider: Pick<UsageAccountKeyProvider, "driver" | "openModelPreset" | "iconUrl" | "displayName">,
+): boolean {
+  return (
+    (provider.driver === "claudeAgent" && provider.openModelPreset === "deepseek") ||
+    (provider.driver === "acpRegistry" &&
+      (provider.iconUrl
+        ? /\/deepseek(?:-harness)?\.svg(?:[?#]|$)/i.test(provider.iconUrl)
+        : /\bdeepseek\b/i.test(provider.displayName ?? "")))
+  );
+}
+
 export function usageAccountKey(provider: UsageAccountKeyProvider): string {
+  if (isDeepSeekUsageSource(provider)) return `deepseek:instance:${provider.instanceId}`;
   const limitKey = limitAccountKey(provider.driver, provider.auth.email, provider.usageLimits);
   if (limitKey !== null) return limitKey;
   const login = provider.auth.login?.trim().toLowerCase();

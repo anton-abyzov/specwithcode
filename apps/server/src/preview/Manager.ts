@@ -27,9 +27,11 @@ import {
   type PreviewSessionSnapshot,
 } from "@specweave-studio/contracts";
 import {
+  isBlockedPreviewUrl,
   isPreviewUrlNormalizationError,
   newPreviewTabId,
   normalizePreviewUrl,
+  PREVIEW_BLOCKED_DESTINATION_MESSAGE,
 } from "@specweave-studio/shared/preview";
 import * as Context from "effect/Context";
 import * as Crypto from "effect/Crypto";
@@ -133,7 +135,19 @@ const normalizeUrl = (rawUrl: string): Effect.Effect<string, PreviewInvalidUrlEr
         cause,
       });
     },
-  });
+  }).pipe(
+    Effect.flatMap((url) =>
+      isBlockedPreviewUrl(url)
+        ? Effect.fail(
+            new PreviewInvalidUrlError({
+              inputLength: rawUrl.length,
+              reason: "blocked-destination",
+              cause: new Error(PREVIEW_BLOCKED_DESTINATION_MESSAGE),
+            }),
+          )
+        : Effect.succeed(url),
+    ),
+  );
 
 const currentIsoTimestamp = DateTime.now.pipe(Effect.map(DateTime.formatIso));
 

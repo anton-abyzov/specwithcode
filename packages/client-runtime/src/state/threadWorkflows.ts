@@ -197,14 +197,30 @@ export function threadSupportsProviderHandoff(
     return true;
 
   // Detaching a stopped session removes it from the projection, but its native
-  // provider thread remains available for the next turn's portable handoff.
-  return projection.providerThreads.some(
-    (thread) =>
-      thread.id === projection.thread.activeProviderThreadId &&
-      thread.appThreadId === projection.thread.id &&
-      thread.providerInstanceId === projection.thread.modelSelection.instanceId &&
-      thread.nativeThreadRef !== null,
+  // provider thread remains available for the next turn's portable handoff —
+  // including when the latest turn ran on another provider (e.g. a fallback or
+  // handoff turn) while `modelSelection.instanceId` still names the preferred one.
+  const activeProviderThread =
+    projection.thread.activeProviderThreadId === null
+      ? null
+      : (projection.providerThreads.find(
+          (thread) =>
+            thread.id === projection.thread.activeProviderThreadId &&
+            thread.appThreadId === projection.thread.id,
+        ) ?? null);
+  if (activeProviderThread === null || activeProviderThread.nativeThreadRef === null) {
+    return false;
+  }
+  const latestProviderSession = projection.providerSessions.findLast(
+    (candidate) => candidate.providerInstanceId === activeProviderThread.providerInstanceId,
   );
+  if (
+    latestProviderSession !== undefined &&
+    !latestProviderSession.capabilities.sessions.supportsProviderSwitchingViaHandoff
+  ) {
+    return false;
+  }
+  return true;
 }
 
 function isAutomaticDelivery(message: Message | undefined): boolean {

@@ -229,8 +229,15 @@ export function skipUnchangedThreadShells<A extends OrchestrationV2ShellStreamIt
             return true;
           }
           if (item.kind !== "thread.updated") return true;
+          const hasAncestors = item.ancestors !== undefined && item.ancestors.length > 0;
+          if (hasAncestors) {
+            for (const ancestor of item.ancestors!) {
+              lastSent.set(ancestor.id, { thread: ancestor, sentAt: now });
+            }
+          }
           const previous = lastSent.get(item.thread.id);
           if (
+            !hasAncestors &&
             previous !== undefined &&
             now - previous.sentAt < UNCHANGED_THREAD_SHELL_RESEND_MS &&
             sameThreadShell(
@@ -268,9 +275,11 @@ export function coalesceStoredThreadEvents(
 export function shellStreamItemFromThreadShell(input: {
   readonly stored: Extract<ShellApplicationEvent, { readonly event: unknown }>;
   readonly shell: OrchestrationV2ThreadShell | null;
+  readonly ancestors?: ReadonlyArray<OrchestrationV2ThreadShell>;
+  readonly keepArchivedBridge?: boolean;
 }): Exclude<OrchestrationV2ShellStreamItem, { readonly kind: "snapshot" }> {
   if (input.shell !== null) {
-    if (input.shell.archivedAt !== null) {
+    if (input.shell.archivedAt !== null && input.keepArchivedBridge !== true) {
       return {
         kind: "thread.removed",
         sequence: input.stored.sequence,
@@ -283,6 +292,9 @@ export function shellStreamItemFromThreadShell(input: {
       sequence: input.stored.sequence,
       location: "active",
       thread: input.shell,
+      ...(input.ancestors !== undefined && input.ancestors.length > 0
+        ? { ancestors: input.ancestors }
+        : {}),
     };
   }
 
@@ -298,8 +310,12 @@ export function shellStreamItemFromThreadShell(input: {
 export function archivedShellStreamItemFromThreadShell(input: {
   readonly stored: OrchestrationV2StoredEvent;
   readonly shell: OrchestrationV2ThreadShell | null;
+  readonly keepActiveBridge?: boolean;
 }): Exclude<OrchestrationV2ArchivedShellStreamItem, { readonly kind: "snapshot" }> | null {
-  if (input.shell !== null && input.shell.archivedAt !== null) {
+  if (
+    input.shell !== null &&
+    (input.shell.archivedAt !== null || input.keepActiveBridge === true)
+  ) {
     return {
       kind: "thread.updated",
       sequence: input.stored.sequence,

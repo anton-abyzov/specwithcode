@@ -3661,3 +3661,367 @@ it.effect(
       }).pipe(Effect.provide(registryLayer));
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
+
+it.effect(
+  "refreshWorkspaceSnapshot suppresses no-op broadcasts across timestamp-only rescans while refreshing scan recency",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const directory = yield* fs.makeTempDirectoryScoped();
+      const plainPath = path.join(directory, "plain.md");
+      const declaredPath = path.join(directory, "declared.md");
+      yield* fs.writeFileString(plainPath, "---\nname: plain\n---\n");
+      yield* fs.writeFileString(
+        declaredPath,
+        "---\nmetadata:\n  specwithcode:\n    requires:\n      binaries: [missing-noop-bin]\n---\n",
+      );
+      const snapshotCalls = yield* Ref.make(0);
+      const provider: ServerProvider = {
+        instanceId: ProviderInstanceId.make("codex"),
+        driver: ProviderDriverKind.make("codex"),
+        status: "ready",
+        enabled: true,
+        installed: true,
+        version: null,
+        auth: { status: "authenticated" },
+        checkedAt: "2026-12-11T00:00:00.000Z",
+        models: [],
+        slashCommands: [{ name: "compact" }],
+        skills: [
+          { name: "plain", path: plainPath, enabled: true },
+          { name: "declared", path: declaredPath, enabled: true },
+        ],
+      };
+      const instance: ProviderInstance = {
+        instanceId: provider.instanceId,
+        driverKind: provider.driver,
+        displayName: undefined,
+        enabled: true,
+        continuationIdentity: {
+          driverKind: provider.driver,
+          continuationKey: "codex:instance:codex",
+        },
+        workflowExecutionPath: directory,
+        snapshot: {
+          getSnapshot: Effect.succeed(provider),
+          refresh: Effect.succeed(provider),
+          streamChanges: Stream.empty,
+          applyUsageLimits: () => Effect.void,
+          resolveMaintenance: () =>
+            Effect.succeed(
+              makeManualOnlyProviderMaintenanceCapabilities({
+                provider: provider.driver,
+                packageName: null,
+              }),
+            ),
+        },
+        snapshotForCwd: () =>
+          Effect.gen(function* () {
+            const call = yield* Ref.updateAndGet(snapshotCalls, (n) => n + 1);
+            return {
+              ...provider,
+              checkedAt: `2026-12-11T00:0${call}:00.000Z`,
+            };
+          }),
+        orchestrationAdapter: {} as ProviderInstance["orchestrationAdapter"],
+        textGeneration: {} as ProviderInstance["textGeneration"],
+      };
+      const registryLayer = ProviderRegistry.layer.pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            Layer.succeed(ProviderInstanceRegistry.ProviderInstanceRegistry, {
+              getInstance: () => Effect.succeed(instance),
+              listInstances: Effect.succeed([instance]),
+              listUnavailable: Effect.succeed([]),
+              streamChanges: Stream.never,
+              subscribeChanges: Effect.flatMap(PubSub.unbounded<void>(), PubSub.subscribe),
+            }),
+            ModelManifest.layerTest,
+            layerBackgroundPolicyAlwaysRun,
+            ServerConfig.layerTest(process.cwd(), { prefix: "workspace-noop-suppress-" }),
+          ).pipe(Layer.provideMerge(NodeServices.layer)),
+        ),
+      );
+
+      yield* Effect.gen(function* () {
+        const registry = yield* ProviderRegistry.ProviderRegistry;
+        yield* registry.refreshWorkspaceSnapshot({
+          instanceId: provider.instanceId,
+          cwd: directory,
+        });
+        const firstScoped = (yield* registry.getProviders)[0]?.workspaceSnapshots?.find(
+          (entry) => entry.cwd === directory,
+        );
+        assert.strictEqual(firstScoped?.skills[0]?.workflow, undefined);
+        assert.strictEqual(firstScoped?.skills[1]?.workflow?.status, "blocked");
+        const firstCheckedAt = firstScoped?.checkedAt;
+
+        const broadcasts = yield* Ref.make(0);
+        const listener = yield* registry.streamChanges.pipe(
+          Stream.runForEach(() => Ref.update(broadcasts, (n) => n + 1)),
+          Effect.forkChild,
+        );
+        yield* Effect.yieldNow;
+
+        yield* TestClock.adjust("61 seconds");
+        yield* registry.refreshWorkspaceSnapshot({
+          instanceId: provider.instanceId,
+          cwd: directory,
+        });
+        yield* Effect.yieldNow;
+        assert.strictEqual(yield* Ref.get(snapshotCalls), 2);
+        assert.strictEqual(yield* Ref.get(broadcasts), 0);
+        assert.strictEqual(
+          (yield* registry.getProviders)[0]?.workspaceSnapshots?.find(
+            (entry) => entry.cwd === directory,
+          )?.checkedAt,
+          firstCheckedAt,
+        );
+
+        // Scan recency was updated despite keeping the existing snapshot.
+        yield* registry.refreshWorkspaceSnapshot({
+          instanceId: provider.instanceId,
+          cwd: directory,
+        });
+        assert.strictEqual(yield* Ref.get(snapshotCalls), 2);
+        yield* Fiber.interrupt(listener);
+      }).pipe(Effect.provide(registryLayer));
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect(
+  "evicts workspace snapshots and orders listRecentWorkspaceSnapshots by last scan time across no-op rescans",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fs.makeTempDirectoryScoped();
+      const plainPath = path.join(root, "plain.md");
+      yield* fs.writeFileString(plainPath, "---\nname: plain\n---\n");
+
+      const provider: ServerProvider = {
+        instanceId: ProviderInstanceId.make("codex"),
+        driver: ProviderDriverKind.make("codex"),
+        status: "ready",
+        enabled: true,
+        installed: true,
+        version: null,
+        auth: { status: "authenticated" },
+        checkedAt: "2026-12-11T00:00:00.000Z",
+        models: [],
+        slashCommands: [{ name: "compact" }],
+        skills: [{ name: "plain", path: plainPath, enabled: true }],
+      };
+      const instance: ProviderInstance = {
+        instanceId: provider.instanceId,
+        driverKind: provider.driver,
+        displayName: undefined,
+        enabled: true,
+        continuationIdentity: {
+          driverKind: provider.driver,
+          continuationKey: "codex:instance:codex",
+        },
+        workflowExecutionPath: root,
+        snapshot: {
+          getSnapshot: Effect.succeed(provider),
+          refresh: Effect.succeed(provider),
+          streamChanges: Stream.empty,
+          applyUsageLimits: () => Effect.void,
+          resolveMaintenance: () =>
+            Effect.succeed(
+              makeManualOnlyProviderMaintenanceCapabilities({
+                provider: provider.driver,
+                packageName: null,
+              }),
+            ),
+        },
+        snapshotForCwd: () =>
+          Effect.gen(function* () {
+            const checkedAt = DateTime.formatIso(yield* DateTime.now);
+            return {
+              ...provider,
+              checkedAt,
+            };
+          }),
+        orchestrationAdapter: {} as ProviderInstance["orchestrationAdapter"],
+        textGeneration: {} as ProviderInstance["textGeneration"],
+      };
+      const registryLayer = ProviderRegistry.layer.pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            Layer.succeed(ProviderInstanceRegistry.ProviderInstanceRegistry, {
+              getInstance: () => Effect.succeed(instance),
+              listInstances: Effect.succeed([instance]),
+              listUnavailable: Effect.succeed([]),
+              streamChanges: Stream.never,
+              subscribeChanges: Effect.flatMap(PubSub.unbounded<void>(), PubSub.subscribe),
+            }),
+            ModelManifest.layerTest,
+            layerBackgroundPolicyAlwaysRun,
+            ServerConfig.layerTest(process.cwd(), { prefix: "workspace-recency-evict-" }),
+          ).pipe(Layer.provideMerge(NodeServices.layer)),
+        ),
+      );
+
+      yield* Effect.gen(function* () {
+        const registry = yield* ProviderRegistry.ProviderRegistry;
+        for (let i = 0; i < 16; i++) {
+          yield* TestClock.adjust("1 second");
+          yield* registry.refreshWorkspaceSnapshot({
+            instanceId: provider.instanceId,
+            cwd: path.join(root, `cwd-${String(i).padStart(2, "0")}`),
+          });
+        }
+        const cwd0 = path.join(root, "cwd-00");
+        const cwd1 = path.join(root, "cwd-01");
+        const cwd16 = path.join(root, "cwd-16");
+
+        // Stable active folder cwd-00 is rescanned with identical content.
+        yield* TestClock.adjust("61 seconds");
+        const broadcasts = yield* Ref.make(0);
+        const listener = yield* registry.streamChanges.pipe(
+          Stream.runForEach(() => Ref.update(broadcasts, (n) => n + 1)),
+          Effect.forkChild,
+        );
+        yield* Effect.yieldNow;
+        yield* registry.refreshWorkspaceSnapshot({
+          instanceId: provider.instanceId,
+          cwd: cwd0,
+        });
+        yield* Effect.yieldNow;
+        assert.strictEqual(yield* Ref.get(broadcasts), 0);
+        yield* Fiber.interrupt(listener);
+
+        // Adding a 17th folder must evict least-recently-scanned cwd-01, keeping active cwd-00.
+        yield* TestClock.adjust("1 second");
+        yield* registry.refreshWorkspaceSnapshot({
+          instanceId: provider.instanceId,
+          cwd: cwd16,
+        });
+        const snapshots = (yield* registry.getProviders)[0]?.workspaceSnapshots ?? [];
+        assert.strictEqual(snapshots.length, 16);
+        assert.strictEqual(
+          snapshots.some((entry) => entry.cwd === cwd0),
+          true,
+        );
+        assert.strictEqual(
+          snapshots.some((entry) => entry.cwd === cwd1),
+          false,
+        );
+        assert.strictEqual(
+          snapshots.some((entry) => entry.cwd === cwd16),
+          true,
+        );
+
+        // Post-install rescan ordering ranks recently scanned cwd-16 and cwd-00 first despite cwd-00's old checkedAt.
+        const recent = yield* registry.listRecentWorkspaceSnapshots!({
+          instanceIds: [provider.instanceId],
+          limitPerInstance: 12,
+        });
+        assert.strictEqual(recent.length, 12);
+        assert.strictEqual(recent[0]?.cwd, cwd16);
+        assert.strictEqual(recent[1]?.cwd, cwd0);
+        assert.strictEqual(
+          recent.some((entry) => entry.cwd === path.join(root, "cwd-02")),
+          false,
+        );
+      }).pipe(Effect.provide(registryLayer));
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect("evicts machine-scoped workspace snapshots by last scan time across no-op rescans", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const root = yield* fs.makeTempDirectoryScoped();
+    const skillPath = path.join(root, "machine.md");
+    yield* fs.writeFileString(skillPath, "---\nname: machine\n---\n");
+
+    const provider: ServerProvider = {
+      instanceId: ProviderInstanceId.make("pi"),
+      driver: ProviderDriverKind.make("pi"),
+      status: "ready",
+      enabled: true,
+      installed: true,
+      version: null,
+      auth: { status: "authenticated" },
+      checkedAt: "2026-12-11T00:00:00.000Z",
+      models: [],
+      slashCommands: [],
+      skills: [{ name: "machine", path: skillPath, enabled: true, scope: "user" }],
+    };
+    const instance: ProviderInstance = {
+      instanceId: provider.instanceId,
+      driverKind: provider.driver,
+      displayName: undefined,
+      enabled: true,
+      continuationIdentity: { driverKind: provider.driver, continuationKey: "fixture-pi" },
+      workflowExecutionPath: root,
+      snapshot: {
+        getSnapshot: Effect.succeed(provider),
+        refresh: Effect.succeed(provider),
+        streamChanges: Stream.empty,
+        applyUsageLimits: () => Effect.void,
+        resolveMaintenance: () =>
+          Effect.succeed(
+            makeManualOnlyProviderMaintenanceCapabilities({
+              provider: provider.driver,
+              packageName: null,
+            }),
+          ),
+      },
+      orchestrationAdapter: {} as ProviderInstance["orchestrationAdapter"],
+      textGeneration: {} as ProviderInstance["textGeneration"],
+    };
+    const registryLayer = ProviderRegistry.layer.pipe(
+      Layer.provide(
+        Layer.mergeAll(
+          Layer.succeed(ProviderInstanceRegistry.ProviderInstanceRegistry, {
+            getInstance: () => Effect.succeed(instance),
+            listInstances: Effect.succeed([instance]),
+            listUnavailable: Effect.succeed([]),
+            streamChanges: Stream.never,
+            subscribeChanges: Effect.flatMap(PubSub.unbounded<void>(), PubSub.subscribe),
+          }),
+          ModelManifest.layerTest,
+          layerBackgroundPolicyAlwaysRun,
+          ServerConfig.layerTest(process.cwd(), { prefix: "workspace-machine-evict-" }),
+        ).pipe(Layer.provideMerge(NodeServices.layer)),
+      ),
+    );
+
+    yield* Effect.gen(function* () {
+      const registry = yield* ProviderRegistry.ProviderRegistry;
+      for (let i = 0; i < 16; i++) {
+        yield* TestClock.adjust("1 second");
+        yield* registry.refreshWorkspaceSnapshot({
+          instanceId: provider.instanceId,
+          cwd: path.join(root, `cwd-${String(i).padStart(2, "0")}`),
+        });
+      }
+      const cwd0 = path.join(root, "cwd-00");
+      const cwd1 = path.join(root, "cwd-01");
+      const cwd16 = path.join(root, "cwd-16");
+
+      const cwd0CheckedAtBefore = (yield* registry.getProviders)[0]?.workspaceSnapshots?.find(
+        (entry) => entry.cwd === cwd0,
+      )?.checkedAt;
+      assert.ok(cwd0CheckedAtBefore);
+
+      yield* TestClock.adjust("61 seconds");
+      yield* registry.refreshWorkspaceSnapshot({ instanceId: provider.instanceId, cwd: cwd0 });
+      yield* TestClock.adjust("1 second");
+      yield* registry.refreshWorkspaceSnapshot({ instanceId: provider.instanceId, cwd: cwd16 });
+
+      const snapshots = (yield* registry.getProviders)[0]?.workspaceSnapshots ?? [];
+      assert.strictEqual(snapshots.length, 16);
+      const cwd0After = snapshots.find((entry) => entry.cwd === cwd0);
+      assert.strictEqual(cwd0After?.checkedAt, cwd0CheckedAtBefore);
+      assert.strictEqual(
+        snapshots.some((entry) => entry.cwd === cwd1),
+        false,
+      );
+    }).pipe(Effect.provide(registryLayer));
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);

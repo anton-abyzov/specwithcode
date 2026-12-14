@@ -40,11 +40,12 @@ export function useConversationCoordinatorMessages(
   readonly card: CoordinatorMessageCardProps;
 } {
   const members = project.workspaceSettings?.logicalProject?.members;
-  const { list, byId } = useCoordinatorMessages({
+  const { list } = useCoordinatorMessages({
     environmentId: project.environmentId,
     projectId: project.id,
     enabled: members !== undefined,
   });
+  const byId = useMemo(() => new Map(list.map((message) => [message.id, message])), [list]);
   const peerCoordinator = useCallback(
     (environmentId: string) =>
       members?.find((member) => member.environmentId === environmentId)?.coordinatorThreadId ??
@@ -67,19 +68,42 @@ export function useConversationCoordinatorMessages(
     (epochMs: number) => formatShortTimestamp(new Date(epochMs).toISOString(), timestampFormat),
     [timestampFormat],
   );
-  // Keyed by text so the cards rebuild only when a status they could show changes.
-  const statusKey = threads
-    .map((thread) => `${thread.environmentId}:${thread.id}=${thread.runtime?.status ?? ""}`)
-    .join("\n");
+  // Collect only threads actually referenced by coordinator message chips so large
+  // projects never serialize thousands of unrelated thread statuses on every render.
+  const referencedThreadKeys = useMemo(() => {
+    if (list.length === 0) return null;
+    const keys = new Set<string>();
+    for (const message of list) {
+      for (const ref of message.refs) {
+        if (ref.kind === "thread") {
+          keys.add(`${ref.environmentId}:${ref.threadId}`);
+        }
+      }
+    }
+    return keys.size > 0 ? keys : null;
+  }, [list]);
+  const statusKey =
+    referencedThreadKeys === null
+      ? ""
+      : (() => {
+          const lines: string[] = [];
+          for (const thread of threads) {
+            const key = `${thread.environmentId}:${thread.id}`;
+            if (referencedThreadKeys.has(key)) {
+              lines.push(`${key}=${thread.runtime?.status ?? ""}`);
+            }
+          }
+          return lines.join("\n");
+        })();
   const threadStatus = useMemo(() => {
+    if (statusKey === "") {
+      return () => null;
+    }
     const statuses = new Map(
-      statusKey
-        .split("\n")
-        .filter((line) => line !== "")
-        .map((line) => {
-          const at = line.lastIndexOf("=");
-          return [line.slice(0, at), line.slice(at + 1)] as const;
-        }),
+      statusKey.split("\n").map((line) => {
+        const at = line.lastIndexOf("=");
+        return [line.slice(0, at), line.slice(at + 1)] as const;
+      }),
     );
     return (threadId: string, environmentId: string) => {
       const status = statuses.get(`${environmentId}:${threadId}`);
@@ -124,10 +148,25 @@ export function usePeerMessagePlacement(
   }[],
   firstShown: number,
   moreHistory = false,
+  ready = true,
 ) {
   const { byId } = peer;
   const { all } = peer.card;
   return useMemo(() => {
+    // Wait until the thread's own rows have hydrated before dumping unplaced
+    // peer messages into the fallback tail; otherwise initial open flashes a
+    // dense stack of To/From coordinator rows that pops apart 1-2s later.
+    if (!ready) {
+      return {
+        cards: new Map<string, CoordinatorMessageView[]>(),
+        outgoing: {
+          byRow: new Map<string, CoordinatorMessageView[]>(),
+          rest: [] as CoordinatorMessageView[],
+        },
+        incomingRest: [] as CoordinatorMessageView[],
+        card: peer.card,
+      };
+    }
     const shown = rows.slice(firstShown).map(({ message }) => message);
     const cards = new Map<string, CoordinatorMessageView[]>();
     for (const message of shown) {
@@ -180,7 +219,7 @@ export function usePeerMessagePlacement(
     // Incoming messages never nest our replies here: those sit under the turn that sent them.
     const card = { ...peer.card, nestReplies: nests };
     return { cards, outgoing, incomingRest, card };
-  }, [rows, firstShown, moreHistory, byId, all, peer.card]);
+  }, [ready, rows, firstShown, moreHistory, byId, all, peer.card]);
 }
 
 /** The filter's switch, shown once a message was sent or received here. */

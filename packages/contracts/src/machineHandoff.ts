@@ -2,6 +2,7 @@ import { TeamRulesCarried } from "./teamRules.ts";
 import { LogicalProject, ProjectCoordinatorBinding } from "./logicalProject.ts";
 import { ModelSelection } from "./modelSelection.ts";
 import { RuntimeMode } from "./providerPolicy.ts";
+import { ThreadModelMode } from "./settings.ts";
 import * as Schema from "effect/Schema";
 import { EnvironmentId, ProjectId, ThreadId } from "./baseSchemas.ts";
 import {
@@ -182,6 +183,12 @@ export const MachineHandoffContext = Schema.Struct({
    * keep the destination's own default.
    */
   runtimeMode: Schema.optional(RuntimeMode),
+  /**
+   * The thread-model mode the project resolved to on the source. The
+   * destination saves it as the project's own mode; older bundles omit it and
+   * the destination writes its own resolved mode explicitly.
+   */
+  threadModelMode: Schema.optional(ThreadModelMode),
   /** The ceiling the work carries. The destination's new coordinator keeps it. */
   carried: Schema.optional(TeamRulesCarried),
   notes: Schema.Array(

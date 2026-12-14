@@ -38,7 +38,7 @@ import { simulatedUsageLimitInstances } from "../orchestration-v2/ProviderFailur
 import { ProviderFallbackEnv } from "../orchestration-v2/ProviderFallbackWorker.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
-import { usageLimitHeldInstances } from "../orchestration-v2/UnopenableHolds.ts";
+import { heldInstances, heldLimitSources } from "../orchestration-v2/UnopenableHolds.ts";
 import { projectCompatibleProviders } from "../project/ProjectProviderCompatibility.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ThreadIncrementProgressService from "../project/ThreadIncrementProgressService.ts";
@@ -47,7 +47,7 @@ import * as ServerSettings from "../serverSettings.ts";
 import { adversarialReviewPrompt } from "./adversarialReviewPrompt.ts";
 import { readBranchReviewRounds, type ReviewedHead } from "./reviewBranch.ts";
 import { refreshReviewerUsage } from "./reviewerUsageRefresh.ts";
-import { isReviewDelegation, reviewDeltaLines } from "./reviewRounds.ts";
+import { isReviewDelegation, reviewDeltaLines, hasRunningReview } from "./reviewRounds.ts";
 
 /**
  * Every review thread's title starts with this (shared, so the composer can
@@ -171,7 +171,7 @@ const make = Effect.gen(function* () {
     nowMs: number,
   ) {
     const limited = new Set<string>(simulatedUsageLimitInstances(yield* ProviderFallbackEnv));
-    for (const instanceId of yield* usageLimitHeldInstances(nowMs)) limited.add(instanceId);
+    for (const instanceId of yield* heldInstances(nowMs)) limited.add(instanceId);
     return limited;
   });
 
@@ -190,11 +190,24 @@ const make = Effect.gen(function* () {
     if (records.subagents.some((task) => task.status === "running" && isReviewDelegation(task)))
       return { kind: "running" } satisfies StandingReview;
     const increment = yield* sourceIncrement(source);
+    if (
+      increment &&
+      hasRunningReview(
+        yield* threads.listProjectThreads({ projectId: source.projectId, includeSubagents: true }),
+        increment.incrementId,
+      )
+    )
+      return { kind: "running" } satisfies StandingReview;
     const project = Option.getOrUndefined(yield* projects.getById(source.projectId));
     const root = source.worktreePath ?? project?.workspaceRoot ?? null;
     if (increment?.specPath == null || root === null) return null;
     const rounds = yield* Effect.promise(() =>
-      readBranchReviewRounds({ specPath: increment.specPath!, root, branch: source.branch }),
+      readBranchReviewRounds({
+        specPath: increment.specPath!,
+        root,
+        projectRoot: project?.workspaceRoot,
+        branch: source.branch,
+      }),
     );
     const authorFamily = selectionFamily(
       yield* providerRegistry.getProviders,
@@ -301,6 +314,7 @@ const make = Effect.gen(function* () {
       sourceOrder: settings.defaultModelProviders,
       nowMs,
       limitedInstanceIds: yield* limitedInstances(nowMs),
+      heldSelections: yield* heldLimitSources(nowMs),
     });
     const skipped: ReadonlyArray<AdversarialReviewSkip> = resolution.skipped;
     if (resolution.reviewer === null) {
@@ -323,6 +337,7 @@ const make = Effect.gen(function* () {
             readBranchReviewRounds({
               specPath: increment.specPath!,
               root: roundsRoot,
+              projectRoot: project?.workspaceRoot,
               branch: source.branch,
             }),
           );

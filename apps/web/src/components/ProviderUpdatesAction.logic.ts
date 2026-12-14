@@ -173,6 +173,39 @@ export function summarizeProviderUpdateBatch(
   };
 }
 
+/**
+ * Hydrates a row's display from the server's live `updateState` when the user
+ * opens the Updates dialog after an update started or failed elsewhere (such
+ * as from the launch toast or another window).
+ */
+export function liveProviderUpdateRowResult(
+  provider: ServerProvider,
+): ProviderUpdateRowResult | null {
+  const state = provider.updateState;
+  if (!state || state.status === "idle" || state.status === "succeeded") {
+    return null;
+  }
+  if (state.status === "queued") {
+    return { text: "Queued", tone: "progress" };
+  }
+  if (state.status === "running") {
+    return { text: "Updating…", tone: "progress" };
+  }
+  if (state.status === "failed") {
+    return {
+      text: state.message?.trim() || "Provider update failed.",
+      tone: "error",
+      output: state.output ?? null,
+      ...(isProviderUpdateBlockedInUse(provider) ? { inUse: true } : {}),
+    };
+  }
+  return {
+    text: state.message?.trim() || "Provider still needs an update.",
+    tone: "warning",
+    output: state.output ?? null,
+  };
+}
+
 export function describeProviderUpdateResult(
   result: AtomCommandResult<{ readonly providers: ReadonlyArray<ServerProvider> }, unknown>,
   instanceId: ProviderInstanceId,

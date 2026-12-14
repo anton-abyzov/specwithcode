@@ -1,3 +1,4 @@
+import { keepsProviderKey } from "../usageProviderFilter";
 import { accountMaskNumbers } from "@specweave-studio/shared/maskEmail";
 /**
  * Which account each machine is signed in to, per provider: the grid at the
@@ -99,6 +100,7 @@ function labelOfDriver(driver: string): string {
  */
 function columnOf(source: ProviderGroupSource): GridColumn {
   const group = providerGroupOf(source);
+  if (group.key === "deepseek") return { key: "deepseek", label: "DeepSeek" };
   return {
     key: group.key,
     label:
@@ -116,7 +118,8 @@ function entryOfProvider(provider: ServerProvider): GridEntry {
   const signIn: GridSignIn =
     auth.status === "authenticated" ? "in" : auth.status === "unauthenticated" ? "out" : "unknown";
   const name = auth.email ?? auth.login ?? null;
-  const driver = String(provider.driver);
+  const driver =
+    providerGroupOf(provider).key === "deepseek" ? "deepseek" : String(provider.driver);
   const instanceName = provider.displayName?.trim() || String(provider.instanceId);
   return {
     column: columnOf(provider),
@@ -128,7 +131,10 @@ function entryOfProvider(provider: ServerProvider): GridEntry {
       instance: maskedAccountText(instanceName),
     },
     // Keyed by the sign-in shown, so a machine's last known account still finds its use.
-    accountKey: usageAccountKey({ ...provider, auth }),
+    accountKey:
+      driver === "deepseek"
+        ? `deepseek:instance:${provider.instanceId}`
+        : usageAccountKey({ ...provider, auth }),
   };
 }
 
@@ -159,13 +165,21 @@ function entriesOfReport(report: ShareReport): GridEntry[] {
 
 const SIGN_IN_ORDER: Record<GridSignIn, number> = { in: 0, unknown: 1, out: 2 };
 
-export function buildAccountGrid(input: {
-  readonly machines: readonly GridMachineSource[];
-  /** The page's Providers filter keys; empty keeps every provider. */
-  readonly drivers: ReadonlySet<string>;
+interface GridPeriod {
   readonly sinceDay: string;
   readonly untilDay: string;
-}): AccountGrid {
+  readonly resetUsage?:
+    | readonly (GridUse & { readonly machineId: string; readonly accountKey: string })[]
+    | undefined;
+}
+
+export function buildAccountGrid(
+  input: GridPeriod & {
+    readonly machines: readonly GridMachineSource[];
+    /** The page's Providers filter keys; empty keeps every provider. */
+    readonly drivers: ReadonlySet<string>;
+  },
+): AccountGrid {
   const columns = new Map<string, GridColumn>();
   const perMachine = input.machines.map((machine) => {
     const fromSnapshot = machine.providers.length > 0;
@@ -176,7 +190,7 @@ export function buildAccountGrid(input: {
         : entriesOfReport(machine.report);
     const byColumn = new Map<string, GridEntry[]>();
     for (const entry of entries) {
-      if (input.drivers.size > 0 && !input.drivers.has(entry.column.key)) continue;
+      if (!keepsProviderKey(input.drivers, entry.column.key)) continue;
       if (!columns.has(entry.column.key)) columns.set(entry.column.key, entry.column);
       const list = byColumn.get(entry.column.key) ?? [];
       list.push(entry);
@@ -209,7 +223,7 @@ export function buildAccountGrid(input: {
         instance: several ? entry.account.instance : null,
       }))
       .toSorted((a, b) => SIGN_IN_ORDER[a.signIn] - SIGN_IN_ORDER[b.signIn]);
-    const use = usageOf(machine.report, entries, input);
+    const use = usageOf(machine, entries, input);
     return { accounts, usage: use?.own ?? null, otherUsage: use?.other ?? null };
   };
   const grid = perMachine.map(({ machine, byColumn, readAt }) => ({
@@ -259,18 +273,21 @@ function latest(instants: readonly string[]): string | null {
  * none known). A hosted agent counts only its own accounts.
  */
 function usageOf(
-  report: ShareReport | null,
+  machine: GridMachineSource,
   entries: readonly GridEntry[],
-  range: { readonly sinceDay: string; readonly untilDay: string },
+  range: GridPeriod,
 ): { readonly own: GridUse; readonly other: GridUse } | null {
+  const report = machine.report;
   if (report === null) return null;
   const driver = entries[0]!.driver;
   const hosted = HOST_DRIVERS.has(driver);
   const keys = new Set(entries.map((entry) => entry.accountKey));
   const own = { costUsd: 0, tokens: 0 };
   const other = { costUsd: 0, tokens: 0 };
-  for (const cell of report.cells) {
-    if (cell.day < range.sinceDay || cell.day > range.untilDay) continue;
+  const cells =
+    range.resetUsage?.filter((cell) => cell.machineId === machine.machineId) ??
+    report.cells.filter((cell) => cell.day >= range.sinceDay && cell.day <= range.untilDay);
+  for (const cell of cells) {
     const target = keys.has(cell.accountKey)
       ? own
       : !hosted && usageAccountKeyDriver(cell.accountKey) === driver

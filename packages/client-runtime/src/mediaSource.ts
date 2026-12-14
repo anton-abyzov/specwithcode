@@ -19,6 +19,49 @@ import {
 } from "./mediaReference.ts";
 
 export type MediaSourceResource = Extract<AssetResource, { readonly _tag: "media-file" }>;
+export type DraftWorkspaceFileResource = Extract<
+  AssetResource,
+  { readonly _tag: "draft-workspace-file" }
+>;
+
+/** Whether a path names an absolute host file on POSIX, Windows drive, or UNC. */
+export function isAbsoluteHostPath(path: string): boolean {
+  return path.startsWith("/") || /^[A-Za-z]:[\\/]/.test(path) || path.startsWith("\\\\");
+}
+
+/**
+ * A non-empty folder path for RPCs and asset resources whose contract requires
+ * a workspace root even when reading an absolute host path outside a workspace.
+ */
+export function parentDirectoryForAssetCwd(path: string): string {
+  const trimmed = path.trim().replace(/[\\/]+$/, "");
+  if (trimmed === "") return "/";
+  const lastSlash = Math.max(trimmed.lastIndexOf("/"), trimmed.lastIndexOf("\\"));
+  if (lastSlash < 0) return "/";
+  if (lastSlash === 0) return "/";
+  if (lastSlash === 2 && /^[A-Za-z]:/.test(trimmed)) return trimmed.slice(0, 3);
+  return trimmed.slice(0, lastSlash);
+}
+
+/**
+ * The resource for a host or workspace file read without a thread (Library
+ * documents, coordinator messages, project memory/plans, and linked overlays).
+ * Returns null for relative paths with no workspace root so we never synthesize
+ * a root like `/` or resolve against the server process directory.
+ */
+export function draftWorkspaceFileResource(
+  path: string,
+  workspaceRoot?: string | null,
+): DraftWorkspaceFileResource | null {
+  const trimmedRoot = workspaceRoot?.trim() ?? "";
+  if (trimmedRoot === "" && !isAbsoluteHostPath(path)) return null;
+  const cwd = trimmedRoot || parentDirectoryForAssetCwd(path);
+  return {
+    _tag: "draft-workspace-file",
+    cwd,
+    path,
+  };
+}
 
 /** What a piece of authored media is and how its bytes can be reached. */
 export type ResolvedMediaSource = {

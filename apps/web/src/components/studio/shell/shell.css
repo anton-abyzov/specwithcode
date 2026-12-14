@@ -227,6 +227,7 @@ html.dark[data-theme-id=""] [data-app-sidebar] {
   .sws-side-subheading button,
   .sws-thread-open,
   .sws-thread-action,
+  .sws-thread-pin-action,
   .sws-show-more,
   .sws-top-button,
   .sws-state,
@@ -2687,6 +2688,16 @@ html.dark[data-theme-id]:not([data-theme-id=""])
   margin-top: 7px;
   font-weight: 400;
   color: var(--muted-foreground);
+}
+/* A figure in the summary line that opens what it counts. It reads as the line's text. */
+.sws-threads-figure {
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  border-radius: 4px;
+}
+.sws-threads-figure:hover {
+  text-decoration: underline;
 }
 /* A question the coordinator asks; it has no row in the list below. */
 .sws-threads-ask {

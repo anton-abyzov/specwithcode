@@ -61,7 +61,11 @@ export function AddOpenModelDialog({
   onOpenChange,
   environmentId,
   onCreated,
+  initialPresetId,
+  onBack,
 }: {
+  readonly initialPresetId?: OpenModelPresetId;
+  readonly onBack?: () => void;
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly environmentId: EnvironmentId;
@@ -169,6 +173,11 @@ export function AddOpenModelDialog({
     if (next && (next.kind === "local" || next.id === "openrouter")) void load(next, "", "");
   };
 
+  // Directory entries mount a fresh dialog. Use the same discovery path as a tile click.
+  useEffect(() => {
+    if (open && initialPresetId) choose(initialPresetId);
+  }, [open, initialPresetId]);
+
   const changeKey = (value: string) => {
     if (!preset) return;
     setKey(value);
@@ -231,11 +240,19 @@ export function AddOpenModelDialog({
     <Dialog open={open} onOpenChange={(next) => (next ? onOpenChange(true) : close())}>
       <DialogPopup>
         <DialogHeader>
-          <DialogTitle>{tx("Add an open model")}</DialogTitle>
+          <DialogTitle>
+            {initialPresetId
+              ? openModelPresetById(initialPresetId)?.label
+              : tx("Add an open model")}
+          </DialogTitle>
           <DialogDescription>
-            {tx(
-              "Runs Claude Code on an open model: a vendor's endpoint with your own key, or a runtime on this machine.",
-            )}
+            {initialPresetId
+              ? openModelPresetById(initialPresetId)?.kind === "local"
+                ? tx("Choose models for Claude Code from your local runtime.")
+                : tx("Use your own API key with Claude Code. The provider bills you for usage.")
+              : tx(
+                  "Runs Claude Code on an open model: a vendor's endpoint with your own key, or a runtime on this machine.",
+                )}
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>
@@ -246,39 +263,43 @@ export function AddOpenModelDialog({
               void save();
             }}
           >
-            <div className="grid gap-2">
-              <div
-                role="group"
-                aria-label={tx("Open model")}
-                className="grid grid-cols-2 gap-2 sm:grid-cols-3"
-              >
-                {OPEN_MODEL_PRESETS.map((option) => {
-                  const selected = option.id === presetId;
-                  return (
-                    <button
-                      key={option.id}
-                      type="button"
-                      data-open-model-preset={option.id}
-                      aria-pressed={selected}
-                      onClick={() => choose(option.id)}
-                      className={cn(
-                        "flex items-center gap-2 rounded-lg bg-card px-3 py-2.5 text-left text-sm font-medium text-foreground outline-none ring-1 ring-black/5 hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring dark:bg-white/3 dark:ring-white/5 dark:hover:bg-white/5",
-                        selected &&
-                          "bg-primary/8 ring-2 ring-primary hover:bg-primary/8 dark:bg-primary/15 dark:ring-primary dark:hover:bg-primary/15",
-                      )}
-                    >
-                      {isProviderBrand(option.brand) ? <ProviderLogo brand={option.brand} /> : null}
-                      <span className="min-w-0 flex-1 truncate">{option.label}</span>
-                    </button>
-                  );
-                })}
+            {!initialPresetId && (
+              <div className="grid gap-2">
+                <div
+                  role="group"
+                  aria-label={tx("Open model")}
+                  className="grid grid-cols-2 gap-2 sm:grid-cols-3"
+                >
+                  {OPEN_MODEL_PRESETS.map((option) => {
+                    const selected = option.id === presetId;
+                    return (
+                      <button
+                        key={option.id}
+                        type="button"
+                        data-open-model-preset={option.id}
+                        aria-pressed={selected}
+                        onClick={() => choose(option.id)}
+                        className={cn(
+                          "flex items-center gap-2 rounded-lg bg-card px-3 py-2.5 text-left text-sm font-medium text-foreground outline-none ring-1 ring-black/5 hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring dark:bg-white/3 dark:ring-white/5 dark:hover:bg-white/5",
+                          selected &&
+                            "bg-primary/8 ring-2 ring-primary hover:bg-primary/8 dark:bg-primary/15 dark:ring-primary dark:hover:bg-primary/15",
+                        )}
+                      >
+                        {isProviderBrand(option.brand) ? (
+                          <ProviderLogo brand={option.brand} />
+                        ) : null}
+                        <span className="min-w-0 flex-1 truncate">{option.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  {tx(
+                    "Your key goes from this machine straight to the vendor. Persi never sells, pools or resells model access.",
+                  )}
+                </p>
               </div>
-              <p className="text-xs text-muted-foreground">
-                {tx(
-                  "Your key goes from this machine straight to the vendor. Persi never sells, pools or resells model access.",
-                )}
-              </p>
-            </div>
+            )}
 
             {preset && !local ? (
               <div className="grid gap-1.5">
@@ -369,8 +390,8 @@ export function AddOpenModelDialog({
           </form>
         </DialogPanel>
         <DialogFooter variant="bare">
-          <Button variant="outline" onClick={close}>
-            {tx("Cancel")}
+          <Button variant="outline" disabled={saving} onClick={onBack ?? close}>
+            {onBack ? tx("Back") : tx("Cancel")}
           </Button>
           <Button onClick={() => void save()} disabled={!canSave}>
             {saving ? tx("Adding…") : tx("Add model")}

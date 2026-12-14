@@ -108,6 +108,11 @@ final class LivePhoneLink: NSObject, PhoneLinking, WCSessionDelegate {
     }
   }
 
+  nonisolated func session(_ session: WCSession, didFinish fileTransfer: WCSessionFileTransfer, error: (any Error)?) {
+    guard fileTransfer.file.metadata?["persiMemo"] as? Bool == true else { return }
+    try? FileManager.default.removeItem(at: fileTransfer.file.fileURL)
+  }
+
   nonisolated func sessionReachabilityDidChange(_ session: WCSession) {
     Task { @MainActor in self.updateReachability() }
   }

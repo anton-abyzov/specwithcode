@@ -413,12 +413,21 @@ export class PreviewInvalidUrlError extends Schema.TaggedError<PreviewInvalidUrl
   "PreviewInvalidUrlError",
   {
     inputLength: Schema.Number,
-    reason: Schema.Literals(["empty", "parse", "unsupported-protocol", "unexpected"]),
+    reason: Schema.Literals([
+      "empty",
+      "parse",
+      "unsupported-protocol",
+      "blocked-destination",
+      "unexpected",
+    ]),
     protocol: Schema.optional(Schema.String),
     cause: Schema.Defect(),
   },
 ) {
   override get message() {
+    if (this.reason === "blocked-destination") {
+      return "This address is not available in the preview browser.";
+    }
     const protocol = this.protocol === undefined ? "" : `: ${this.protocol}`;
     return `Invalid preview URL (${this.reason}${protocol}; input length ${this.inputLength}).`;
   }

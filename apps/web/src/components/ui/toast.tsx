@@ -23,6 +23,7 @@ import { MorphIcon } from "~/components/MorphIcon";
 import { useComposerDraftStore } from "~/composerDraftStore";
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import { resolveThreadRouteTarget } from "~/threadRoutes";
+import { useViewerOverlayStore } from "~/viewerOverlayStore";
 import {
   buildVisibleToastLayout,
   hasVisibleToastAction,
@@ -565,6 +566,11 @@ function Toasts({ position }: { position: ToastPosition }) {
   );
   const visibleToastLayout = buildVisibleToastLayout(visibleToasts);
   const aboveSignInDialog = visibleToasts.some((toast) => toast.data?.aboveSignInDialog === true);
+  const viewerOverlayOpen = useViewerOverlayStore((state) => state.active !== null);
+  const viewerThreadVisible = useViewerOverlayStore(
+    (state) => state.active !== null && state.active.threadRef !== null && !state.threadCollapsed,
+  );
+  const offsetForViewerOverlay = viewerOverlayOpen && isTop && !aboveSignInDialog;
 
   useEffect(() => {
     const activeToastIds = new Set(toasts.map((toast) => toast.id));
@@ -582,15 +588,22 @@ function Toasts({ position }: { position: ToastPosition }) {
           "fixed mx-auto flex w-[calc(100%-var(--toast-inset)*2)] max-w-90 [--toast-header-offset:var(--workspace-topbar-height)] [--toast-inset:--spacing(4)] sm:[--toast-inset:--spacing(8)]",
           // Above the sign-in dialog (10000), below its menus (11000).
           aboveSignInDialog ? "z-[10500]" : "z-100",
-          // Vertical positioning
-          "data-[position*=top]:top-[calc(var(--toast-inset)+var(--toast-header-offset))]",
+          // Vertical positioning (clear of the viewer overlay header and artifact strip when open)
+          offsetForViewerOverlay
+            ? viewerThreadVisible
+              ? "top-[8.75rem]"
+              : "top-[6.5rem]"
+            : "data-[position*=top]:top-[calc(var(--toast-inset)+var(--toast-header-offset))]",
           "data-[position*=bottom]:bottom-(--toast-inset)",
           // Horizontal positioning
           "data-[position*=left]:left-(--toast-inset)",
-          "data-[position*=right]:right-(--toast-inset)",
+          offsetForViewerOverlay
+            ? "data-[position*=right]:right-6"
+            : "data-[position*=right]:right-(--toast-inset)",
           "data-[position*=center]:-translate-x-1/2 data-[position*=center]:left-1/2",
         )}
         data-position={position}
+        data-viewer-overlay-open={offsetForViewerOverlay ? "true" : undefined}
         data-slot="toast-viewport"
         style={
           {

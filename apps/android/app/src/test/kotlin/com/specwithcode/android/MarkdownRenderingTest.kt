@@ -14,6 +14,12 @@ import com.specwithcode.android.ui.components.markdown.MarkdownThreadLink
 import com.specwithcode.android.ui.components.markdown.MermaidConfig
 import com.specwithcode.android.ui.components.markdown.MermaidOutcome
 import com.specwithcode.sync.TranscriptRow
+import java.io.File
+import java.text.NumberFormat
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.double
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Test
@@ -47,6 +53,38 @@ class MarkdownRenderingTest {
         assertEquals(listOf(Block.Diagram("flowchart TD\n  A --> B")), MarkdownParser.parse("```mermaid\nflowchart TD\n  A --> B\n```"))
         assertEquals(listOf(Block.Code("mermaid", "flowchart TD\n  A --> B")), MarkdownParser.parse("```mermaid\nflowchart TD\n  A --> B"))
         assertEquals(listOf(Block.Code("mermaid", "")), MarkdownParser.parse("```mermaid\n```"))
+    }
+
+    @Test fun chartTotalsAndSharesReflectTheAmounts() {
+        val number = NumberFormat.getNumberInstance()
+        val split = "```Chart\nstack | Split | GB\nA | 1\nB | 1\nC | 1\n```"
+        val chart = assertIs<Block.Chart>(MarkdownParser.parse(split).single()).chart
+        assertEquals(number.format(3) + " GB", chart.total)
+        assertEquals(number.format(1) + " GB", chart.rows.first().amount)
+        assertEquals(listOf(33.4, 33.3, 33.3).map { number.format(it) + "%" }, chart.rows.mapNotNull { it.share })
+        val tiny = "```chart\nstack | Tiny | GB\nA | 0.001\nB | 99.999\n```"
+        val rows = assertIs<Block.Chart>(MarkdownParser.parse(tiny).single()).chart.rows
+        assertEquals("<" + number.format(0.1) + "%", rows.first().share)
+        assertEquals(">" + number.format(99.9) + "%", rows.last().share)
+    }
+
+    @Test fun chartFencesMatchWebAndIPhoneAndStayCodeUntilClosed() {
+        val vectors = File("../../../packages/shared/test-fixtures/markdown-charts.json").readText()
+        for (vector in Json.parseToJsonElement(vectors).jsonArray) {
+            val source = vector.jsonObject.getValue("source").jsonPrimitive.content
+            val widths = vector.jsonObject.getValue("widths").jsonArray.map { it.jsonPrimitive.double }
+            val open = "```chart\n" + source
+            val raw = Block.Code("chart", source)
+            assertEquals(raw, MarkdownParser.parse(open).single())
+            val block = MarkdownParser.parse(open + "\n```").single()
+            if (widths.isEmpty()) {
+                assertEquals(raw, block)
+            } else {
+                val rows = assertIs<Block.Chart>(block).chart.rows
+                assertEquals(widths.size, rows.size)
+                rows.zip(widths).forEach { (row, width) -> assertEquals(width, row.fraction, 0.0000001) }
+            }
+        }
     }
 
     @Test fun nestedListsAndTaskMarkers() {

@@ -70,6 +70,7 @@ const setup = (
     /** Only these machines refuse the launch (with `remoteFails`, or machine_unreachable). */
     readonly failingMachines?: ReadonlyArray<string>;
     readonly outsideClient?: boolean;
+    readonly noDefaultModel?: boolean;
     /** The outside client's approved access, full access unless given. */
     readonly clientAccess?: "read-only" | "approval-required" | "auto" | "full-access";
     /** The worker machine was saved for another environment than "m1" has now. */
@@ -84,6 +85,7 @@ const setup = (
     readonly remoteFails?: OrchestratorMcpFailure["code"];
     /** The caller's project is this machine's personal assistant. */
     readonly personal?: boolean;
+    readonly narrow?: boolean;
     /** The calling thread is a scratch chat here, outside every project. */
     readonly callerInScratch?: boolean;
     /**
@@ -161,13 +163,14 @@ const setup = (
   };
   const localLaunches: ThreadLaunch.ThreadLaunchInput[] = [];
   const project = projectFixture(projectId, {
-    defaultModelSelection: workerModel,
+    defaultModelSelection: options.noDefaultModel ? null : workerModel,
     ...(options.personal
       ? { title: "Example Household", workspaceRoot: "/fixtures/example-household" }
       : {}),
     workspaceSettings: {
       ...DEFAULT_PROJECT_WORKSPACE_SETTINGS,
       ...(options.personal ? { kind: "personal" as const } : {}),
+      ...(options.narrow ? { narrowConversations: true } : {}),
       coordinatorThreadId: options.workerCaller ? ThreadId.make("project-coordinator") : callerId,
       ...(options.workerMachine
         ? {
@@ -434,6 +437,8 @@ const setup = (
       : Layer.mock(ServerSettings.ServerSettingsService)({
           getSettings: Effect.succeed({
             ...DEFAULT_SERVER_SETTINGS,
+            // Explicit one-model mode, as the 1653 migration leaves pinned projects.
+            threadModelMode: "model",
             projectSettingsOverrides: { [projectId]: options.projectSettings.overrides },
           } as never),
         }),
@@ -866,7 +871,10 @@ it.effect("starts a separate supervised worker for the assistant", () => {
     expect(household.remoteLaunches[0]).toMatchObject({
       localProject: undefined,
       listedUnder: projectId,
-      delegation: { singleHop: true, carried: { ceiling: "approval-required" } },
+      delegation: {
+        singleHop: true,
+        carried: { ceiling: "approval-required", workerPolicyCeiling: null },
+      },
     });
     const refused = yield* household.launch({
       title: "Fix CI",
@@ -892,8 +900,36 @@ it.effect("starts a separate supervised worker for the assistant", () => {
       }),
     ).toMatchObject({ threadId: "b-thread", machine: M1 });
     expect(code.remoteLaunches).toHaveLength(1);
+    expect(code.remoteLaunches[0]?.runtimeMode).toBe("full-access");
+    expect(code.remoteLaunches[0]?.delegation.carried).toBeUndefined();
+    expect(code.remoteLaunches[0]?.delegation.singleHop).toBeUndefined();
   });
 });
+
+it.effect(
+  "a Full access assistant adds its launch cap even when explicitly requesting scratch",
+  () => {
+    const assistant = setup({ personal: true });
+    return Effect.gen(function* () {
+      yield* assistant.launch({
+        title: "Check",
+        message: "go",
+        machine: "M1",
+        scratch: true,
+        runtimeMode: "full-access",
+      });
+      expect(assistant.remoteLaunches[0]).toMatchObject({
+        runtimeMode: "full-access",
+        requestedRuntimeMode: "full-access",
+        localProject: undefined,
+        delegation: {
+          singleHop: true,
+          carried: { owner: "Persi", ceiling: "approval-required", workerPolicyCeiling: null },
+        },
+      });
+    });
+  },
+);
 
 it.effect("refuses a project not on this machine instead of a scratch launch there", () => {
   const outside = setup({ outsideClient: true });
@@ -933,6 +969,12 @@ it.effect("keeps a project thread's scratch work elsewhere to projectless, as he
     // A scratch chat here, and an outside client, have no project to stay in.
     yield* scratchChat.launch(params);
     expect(scratchChat.remoteLaunches).toHaveLength(1);
+    for (const launch of [inside.remoteLaunches[0], scratchChat.remoteLaunches[0]]) {
+      expect(launch?.runtimeMode).toBe("full-access");
+      expect(launch?.localProject).toBeUndefined();
+      expect(launch?.delegation.carried).toBeUndefined();
+      expect(launch?.delegation.singleHop).toBeUndefined();
+    }
     yield* outside.launch(params);
     expect(outside.remoteLaunches).toHaveLength(1);
   });
@@ -1400,6 +1442,35 @@ it.effect("picks an unnamed remote thread's model as a thread started here would
       taskLane: "routine",
     });
     expect(tracks.remoteLaunches[0]?.pickedModelSelection).toMatchObject(routine);
+    const narrow = setup({
+      personal: true,
+      narrow: true,
+      outsideClient: true,
+      projectSettings: {
+        overrides: { threadModelMode: "tracks", modelLanes: { complex: [], routine: [routine] } },
+        providers,
+      },
+    });
+    yield* narrow.launch({ projectId, title: "Check", message: "Check it" });
+    expect(narrow.localLaunches[0]?.modelSelection).toMatchObject(workerModel);
+    const unseeded = setup({
+      outsideClient: true,
+      noDefaultModel: true,
+      projectSettings: {
+        overrides: { threadModelMode: "tracks", modelLanes: { complex: [], routine: [routine] } },
+        providers,
+      },
+    });
+    yield* unseeded.launch({
+      projectId,
+      title: "Check",
+      message: "Check it",
+      machine: "M1",
+      taskLane: "routine",
+    });
+    expect(unseeded.remoteLaunches[0]?.pickedModelSelection).toMatchObject(routine);
+    yield* unseeded.launch({ projectId, title: "Check", message: "Check it", taskLane: "routine" });
+    expect(unseeded.localLaunches[0]?.modelSelection).toMatchObject(routine);
     // A named model is sent as named and nothing is picked for it.
     const named = { instanceId: providerInstanceId, model: "gpt-5" };
     yield* tracks.launch({

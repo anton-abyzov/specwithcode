@@ -2342,6 +2342,102 @@ describe("AcpRegistrySupport", () => {
     );
   });
 
+  it.effect("refreshes a stale cached registry index when inspect requests refreshIfStale", () => {
+    const staleAgent = makeAgent({ npx: { package: "@example/acp@1.2.3" } });
+    const freshAgent: AcpRegistrySupport.AcpRegistryAgent = {
+      ...staleAgent,
+      version: "1.4.0",
+      distribution: { npx: { package: "@example/acp@1.4.0" } },
+    };
+    let requests = 0;
+    return Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const cacheDir = yield* fileSystem.makeTempDirectoryScoped({
+        prefix: "studio-acp-registry-stale-inspect-",
+      });
+      const registryDirectory = `${cacheDir}/acp-registry`;
+      const registryPath = `${registryDirectory}/registry.json`;
+      yield* fileSystem.makeDirectory(registryDirectory, { recursive: true });
+      yield* fileSystem.writeFileString(registryPath, makeRegistry(staleAgent));
+      // Age the cached file past the 6-hour TTL against the test clock.
+      yield* TestClock.setTime(AcpRegistrySupport.REGISTRY_CACHE_TTL_MS + 60_000);
+      yield* fileSystem.utimes(registryPath, 0, 0);
+
+      const resolver = yield* AcpRegistrySupport.makeAcpRegistryCatalog({
+        cacheDir,
+        toolsDir: `${cacheDir}/tools`,
+        registryUrl,
+      }).pipe(Effect.provideService(SpawnExecutableResolution, resolveOnlyNpm));
+
+      // Default inspect stays offline-fast; refreshIfStale refreshes once and picks up 1.4.0.
+      const cachedInspection = yield* resolver.inspect(settings());
+      expect(cachedInspection).toMatchObject({ status: "ready", version: "1.2.3" });
+      expect(requests).toBe(0);
+
+      const refreshed = yield* resolver.inspect(settings(), undefined, { refreshIfStale: true });
+      expect(refreshed).toMatchObject({ status: "ready", version: "1.4.0" });
+      expect(requests).toBe(1);
+
+      // Within TTL, subsequent refreshIfStale reuses the fresh in-memory index without another fetch.
+      const withinTtl = yield* resolver.inspect(settings(), undefined, { refreshIfStale: true });
+      expect(withinTtl).toMatchObject({ status: "ready", version: "1.4.0" });
+      expect(requests).toBe(1);
+
+      // Once the in-memory TTL elapses, refreshIfStale fetches again.
+      yield* TestClock.adjust(`${AcpRegistrySupport.REGISTRY_CACHE_TTL_MS + 1_000} millis`);
+      const afterTtl = yield* resolver.inspect(settings(), undefined, { refreshIfStale: true });
+      expect(afterTtl).toMatchObject({ status: "ready", version: "1.4.0" });
+      expect(requests).toBe(2);
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        layerResolver((request) => {
+          requests += 1;
+          return Effect.succeed(
+            HttpClientResponse.fromWeb(request, new Response(makeRegistry(freshAgent))),
+          );
+        }),
+      ),
+    );
+  });
+
+  it.effect("falls back to stale cached registry when refreshIfStale fails offline", () => {
+    const staleAgent = makeAgent({ npx: { package: "@example/acp@1.2.3" } });
+    let requests = 0;
+    return Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const cacheDir = yield* fileSystem.makeTempDirectoryScoped({
+        prefix: "studio-acp-registry-stale-offline-",
+      });
+      const registryDirectory = `${cacheDir}/acp-registry`;
+      const registryPath = `${registryDirectory}/registry.json`;
+      yield* fileSystem.makeDirectory(registryDirectory, { recursive: true });
+      yield* fileSystem.writeFileString(registryPath, makeRegistry(staleAgent));
+      yield* TestClock.setTime(AcpRegistrySupport.REGISTRY_CACHE_TTL_MS + 60_000);
+      yield* fileSystem.utimes(registryPath, 0, 0);
+
+      const resolver = yield* AcpRegistrySupport.makeAcpRegistryCatalog({
+        cacheDir,
+        toolsDir: `${cacheDir}/tools`,
+        registryUrl,
+      }).pipe(Effect.provideService(SpawnExecutableResolution, resolveOnlyNpm));
+
+      const inspection = yield* resolver.inspect(settings(), undefined, { refreshIfStale: true });
+      expect(inspection).toMatchObject({ status: "ready", version: "1.2.3" });
+      expect(requests).toBe(1);
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        layerResolver((request) => {
+          requests += 1;
+          return Effect.succeed(
+            HttpClientResponse.fromWeb(request, new Response("unavailable", { status: 503 })),
+          );
+        }),
+      ),
+    );
+  });
+
   it.effect("fails a cold inspection immediately when no local registry is available", () => {
     let requests = 0;
     return Effect.gen(function* () {

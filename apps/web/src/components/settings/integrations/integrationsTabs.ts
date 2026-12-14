@@ -10,17 +10,22 @@ export const INTEGRATIONS_TABS = [
   { id: "mcp", path: "/settings/integrations/mcp", label: "MCP servers" },
   { id: "devices", path: "/settings/integrations/devices", label: "Devices" },
   { id: "preview", path: "/settings/integrations/preview", label: "Preview and recording" },
+  { id: "slack", path: "/settings/integrations/slack", label: "Slack" },
 ] as const;
 
 export type IntegrationsTab = (typeof INTEGRATIONS_TABS)[number];
 export type IntegrationsTabId = IntegrationsTab["id"];
 export type IntegrationsTabPath = IntegrationsTab["path"];
 
-/** Tabs whose rows are saved on one machine; the preview tab is saved in this app window. */
+/**
+ * Tabs whose rows are saved on one machine; the preview tab is saved in this
+ * app window. Slack signs in one workspace per machine.
+ */
 export const INTEGRATIONS_MACHINE_TAB_PATHS: ReadonlyArray<IntegrationsTabPath> = [
   "/settings/integrations/access",
   "/settings/integrations/mcp",
   "/settings/integrations/devices",
+  "/settings/integrations/slack",
 ];
 
 export const INTEGRATIONS_PREVIEW_TAB_PATH: IntegrationsTabPath = "/settings/integrations/preview";
@@ -49,6 +54,7 @@ const TAB_BY_ANCHOR: Readonly<Record<string, IntegrationsTabId>> = {
   "max-booted-devices": "devices",
   devices: "devices",
   browser: "preview",
+  slack: "slack",
 };
 
 /**
@@ -63,6 +69,7 @@ export function integrationsTabForAnchor(hash: string): IntegrationsTabId {
   if (anchor.startsWith("device-")) return "devices";
   if (anchor.startsWith("browser-")) return "preview";
   if (anchor.startsWith("mcp-")) return "mcp";
+  if (anchor.startsWith("slack-")) return "slack";
   return "access";
 }
 

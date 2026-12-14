@@ -75,6 +75,14 @@ import {
   type ProviderMaintenanceCapabilities,
 } from "./providerMaintenance.ts";
 import type { ProviderSnapshotSource } from "./builtInProviderCatalog.ts";
+import {
+  recordWorkspaceScanTime,
+  sameWorkspaceSnapshotContent,
+  selectRecentWorkspaceSnapshots,
+  trimWorkspaceSnapshots,
+  workspaceSnapshotScanKey,
+  type WorkspaceSnapshotEntry,
+} from "./workspaceSnapshotRecency.ts";
 
 export type ProviderMaintenanceActionKind = "update";
 
@@ -139,6 +147,17 @@ export class ProviderRegistry extends Context.Service<
       readonly cwd: string;
       readonly fresh?: boolean;
     }) => Effect.Effect<ReadonlyArray<ServerProvider>>;
+
+    /**
+     * List recently scanned workspace snapshots per instance, ordered by last
+     * scan time (newest first, falling back to snapshot `checkedAt`).
+     */
+    readonly listRecentWorkspaceSnapshots?: (input: {
+      readonly instanceIds: ReadonlyArray<ProviderInstanceId>;
+      readonly limitPerInstance: number;
+    }) => Effect.Effect<
+      ReadonlyArray<{ readonly instanceId: ProviderInstanceId; readonly cwd: string }>
+    >;
 
     /**
      * Resolve the maintenance capabilities owned by one live provider instance.
@@ -213,8 +232,6 @@ const makeManualProviderMaintenanceCapabilities = (provider: ProviderDriverKind)
 const hasModelCapabilities = (model: ServerProvider["models"][number]): boolean =>
   (model.capabilities?.optionDescriptors?.length ?? 0) > 0;
 
-const MAX_WORKSPACE_SNAPSHOTS_PER_PROVIDER = 16;
-
 function dropProviderWorkspaceSnapshot(provider: ServerProvider, cwd: string): ServerProvider {
   return provider.workspaceSnapshots?.some((snapshot) => snapshot.cwd === cwd)
     ? {
@@ -228,25 +245,33 @@ export function upsertProviderWorkspaceSnapshot(
   provider: ServerProvider,
   cwd: string,
   scopedSnapshot: ProviderWorkspaceSnapshot,
+  scannedAt?: ReadonlyMap<string, number>,
 ): ServerProvider {
+  const existing = provider.workspaceSnapshots?.find((snapshot) => snapshot.cwd === cwd);
   const workspaceSnapshot = {
     cwd,
     checkedAt: scopedSnapshot.checkedAt,
     slashCommands: scopedSnapshot.slashCommandsPending
-      ? (provider.workspaceSnapshots?.find((snapshot) => snapshot.cwd === cwd)?.slashCommands ??
-        scopedSnapshot.slashCommands)
+      ? (existing?.slashCommands ?? scopedSnapshot.slashCommands)
       : scopedSnapshot.slashCommands,
     ...(scopedSnapshot.slashCommandsPending ? { slashCommandsPending: true } : {}),
     skills: scopedSnapshot.skills,
     ...(scopedSnapshot.skillsIncomplete ? { skillsIncomplete: true } : {}),
     ...(scopedSnapshot.projectSkillsUntrusted ? { projectSkillsUntrusted: true } : {}),
-  } satisfies NonNullable<ServerProvider["workspaceSnapshots"]>[number];
+  } satisfies WorkspaceSnapshotEntry;
+  if (existing && sameWorkspaceSnapshotContent(existing, workspaceSnapshot)) {
+    return provider;
+  }
   return {
     ...provider,
-    workspaceSnapshots: [
-      ...(provider.workspaceSnapshots ?? []).filter((snapshot) => snapshot.cwd !== cwd),
-      workspaceSnapshot,
-    ].slice(-MAX_WORKSPACE_SNAPSHOTS_PER_PROVIDER),
+    workspaceSnapshots: trimWorkspaceSnapshots(
+      provider.instanceId,
+      [
+        ...(provider.workspaceSnapshots ?? []).filter((snapshot) => snapshot.cwd !== cwd),
+        workspaceSnapshot,
+      ],
+      scannedAt,
+    ),
   };
 }
 
@@ -1165,7 +1190,7 @@ export const layer = Layer.effect(
       const workspaceSnapshotOf = (candidate: ServerProvider | undefined) =>
         candidate?.workspaceSnapshots?.find((s) => s.cwd === input.cwd);
       const scannedFrom = workspaceSnapshotOf(provider);
-      const scanKey = `${input.instanceId}\0${input.cwd}`;
+      const scanKey = workspaceSnapshotScanKey(input.instanceId, input.cwd);
       const scannedAt = (yield* Ref.get(workspaceScannedAtRef)).get(scanKey);
       const now = yield* Clock.currentTimeMillis;
       const recent = scannedAt !== undefined && now - scannedAt < WORKSPACE_SNAPSHOT_MAX_AGE_MS;
@@ -1204,29 +1229,48 @@ export const layer = Layer.effect(
         );
         if ((yield* instanceRegistry.getInstance(input.instanceId)) !== instance)
           return yield* Ref.get(providersRef);
-        const result = yield* updateProviders((current) =>
-          current.map((candidate) =>
-            candidate.instanceId === input.instanceId &&
-            Equal.equals(candidate.skills, provider.skills)
-              ? {
-                  ...candidate,
-                  workspaceSnapshots: [
-                    ...(candidate.workspaceSnapshots ?? []).filter(
-                      (entry) => entry.cwd !== input.cwd,
-                    ),
-                    {
-                      cwd: input.cwd,
-                      checkedAt: DateTime.formatIso(DateTime.makeUnsafe(now)),
-                      skills,
-                      slashCommands: candidate.slashCommands,
-                      skillsDiscovery: "machine" as const,
-                    },
-                  ].slice(-MAX_WORKSPACE_SNAPSHOTS_PER_PROVIDER),
-                }
-              : candidate,
-          ),
+        const scanTimes = recordWorkspaceScanTime(
+          yield* Ref.get(workspaceScannedAtRef),
+          scanKey,
+          now,
         );
-        yield* Ref.update(workspaceScannedAtRef, (current) => new Map(current).set(scanKey, now));
+        const result = yield* updateProviders((current) =>
+          current.map((candidate) => {
+            if (
+              candidate.instanceId !== input.instanceId ||
+              !Equal.equals(candidate.skills, provider.skills)
+            ) {
+              return candidate;
+            }
+            const existing = candidate.workspaceSnapshots?.find((entry) => entry.cwd === input.cwd);
+            const nextEntry: WorkspaceSnapshotEntry = {
+              cwd: input.cwd,
+              checkedAt: DateTime.formatIso(DateTime.makeUnsafe(now)),
+              skills,
+              slashCommands: candidate.slashCommands,
+              skillsDiscovery: "machine" as const,
+            };
+            if (existing && sameWorkspaceSnapshotContent(existing, nextEntry)) {
+              return candidate;
+            }
+            return {
+              ...candidate,
+              workspaceSnapshots: trimWorkspaceSnapshots(
+                candidate.instanceId,
+                [
+                  ...(candidate.workspaceSnapshots ?? []).filter(
+                    (entry) => entry.cwd !== input.cwd,
+                  ),
+                  nextEntry,
+                ],
+                scanTimes,
+              ),
+            };
+          }),
+        );
+        yield* Ref.update(workspaceScannedAtRef, (current) =>
+          recordWorkspaceScanTime(current, scanKey, now),
+        );
         return result;
       }
       const claimed = yield* Ref.modify(workspaceRefreshesRef, (refreshes) => {
@@ -1273,17 +1317,26 @@ export const layer = Layer.effect(
                   if (currentInstance !== instance) return Ref.get(providersRef);
                   // Write only if the cwd's snapshot did not change during the
                   // scan. A session event or another scan that landed first is newer.
-                  return updateProviders((currentProviders) =>
-                    currentProviders.map((candidate) =>
-                      candidate.instanceId === input.instanceId &&
-                      Equal.equals(workspaceSnapshotOf(candidate), scannedFrom)
-                        ? upsertProviderWorkspaceSnapshot(candidate, input.cwd, scopedSnapshot)
-                        : candidate,
-                    ),
-                  ).pipe(
+                  return Ref.get(workspaceScannedAtRef).pipe(
+                    Effect.flatMap((existingScans) => {
+                      const scanTimes = recordWorkspaceScanTime(existingScans, scanKey, now);
+                      return updateProviders((currentProviders) =>
+                        currentProviders.map((candidate) =>
+                          candidate.instanceId === input.instanceId &&
+                          Equal.equals(workspaceSnapshotOf(candidate), scannedFrom)
+                            ? upsertProviderWorkspaceSnapshot(
+                                candidate,
+                                input.cwd,
+                                scopedSnapshot,
+                                scanTimes,
+                              )
+                            : candidate,
+                        ),
+                      );
+                    }),
                     Effect.tap(() =>
                       Ref.update(workspaceScannedAtRef, (scans) =>
-                        new Map(scans).set(scanKey, now),
+                        recordWorkspaceScanTime(scans, scanKey, now),
                       ),
                     ),
                   );
@@ -1354,6 +1407,17 @@ export const layer = Layer.effect(
         refreshWorkspaceSnapshot(input).pipe(
           Effect.catchCause(recoverRefreshFailure),
           Effect.flatMap(ruled),
+        ),
+      listRecentWorkspaceSnapshots: (input) =>
+        Effect.all([Ref.get(providersRef), Ref.get(workspaceScannedAtRef)]).pipe(
+          Effect.map(([providers, scanTimes]) =>
+            selectRecentWorkspaceSnapshots(
+              providers,
+              input.instanceIds,
+              input.limitPerInstance,
+              scanTimes,
+            ),
+          ),
         ),
       getProviderMaintenanceCapabilitiesForInstance,
       setProviderMaintenanceActionState,

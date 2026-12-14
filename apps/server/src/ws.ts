@@ -39,6 +39,10 @@ import {
 import * as Crypto from "effect/Crypto";
 import * as Orchestrator from "./orchestration-v2/Orchestrator.ts";
 
+import { withReadSnapshot } from "@specweave-studio/shared/nodeSqliteClient";
+import * as Cause from "effect/Cause";
+import * as Deferred from "effect/Deferred";
+import * as Exit from "effect/Exit";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Base64 from "effect/encoding/Base64";
@@ -97,6 +101,7 @@ import {
   OrchestrationV2GetThreadProjectionError,
   OrchestrationV2ThreadLaunchError,
   type OrchestrationProjectShell,
+  type OrchestrationV2ArchivedShellStreamItem,
   type OrchestrationV2ShellSnapshot,
   type ProjectEntriesFailure,
   type ProjectFileFailure,
@@ -174,6 +179,8 @@ import * as ConnectDeviceTrust from "./fleet/ConnectDeviceTrust.ts";
 import { arrivedFromThisMachine } from "./auth/deviceApprover.ts";
 import * as IdAllocator from "./orchestration-v2/IdAllocator.ts";
 import * as ScheduledTaskRpc from "./scheduledTasks/ScheduledTaskRpc.ts";
+import * as SnapshotService from "./artifactSnapshots/SnapshotService.ts";
+import * as SnapshotRpc from "./artifactSnapshots/SnapshotRpc.ts";
 import * as SecretRequests from "./secrets/SecretRequests.ts";
 import * as AccessRequests from "./access/AccessRequests.ts";
 import {
@@ -191,6 +198,16 @@ import {
   toShellApplicationEvent,
   type ShellApplicationEvent,
 } from "./orchestration-v2/ShellStream.ts";
+import {
+  compactActiveThreadShellsWithAncestors,
+  compactArchivedThreadShellsWithAncestors,
+  hasKnownChild,
+  indexProjectsById,
+  isNestedSubagentShell,
+  loadActiveSubagentChildIds,
+  resolveCompactArchivedBatchThreadShells,
+  resolveCompactBatchThreadShells,
+} from "./orchestration-v2/ShellCompaction.ts";
 import { ORCHESTRATION_V2_PROJECTION_SCHEMA_VERSION } from "./orchestration-v2/ProjectionStore.ts";
 import { bufferLiveStream } from "./orchestration-v2/LiveStreamBudget.ts";
 import {
@@ -349,19 +366,38 @@ const isProviderUploadFeedbackError = Schema.is(ProviderUploadFeedbackError);
 const resolveDiscoveryForConfig = <A, E, R>(
   discovery: Effect.Effect<A, E, R>,
   onTimeout: () => A,
+  timeout = CONFIG_DISCOVERY_TIMEOUT,
+) => discovery.pipe(Effect.timeoutOption(timeout), Effect.map(Option.getOrElse(onTimeout)));
+
+export const resolveConfigTargets = <A, E, R>(discovery: Effect.Effect<ReadonlyArray<A>, E, R>) =>
+  resolveDiscoveryForConfig(discovery, () => []);
+
+// A thread opens while its history is loading on this same connection.
+// Resolving one worktree must not take a snapshot of every active thread.
+export const resolveTeamRulesFolder = (
+  {
+    projectId,
+    threadId,
+    workspaceRoot,
+  }: {
+    readonly projectId: ProjectId;
+    readonly threadId: ThreadId | undefined;
+    readonly workspaceRoot: string | null | undefined;
+  },
+  getThreadShell: ThreadManagementService.ThreadManagementServiceShape["getThreadShell"],
 ) =>
-  discovery.pipe(
-    Effect.timeoutOption(CONFIG_DISCOVERY_TIMEOUT),
-    Effect.map(Option.getOrElse(onTimeout)),
-  );
-
-export const resolveAvailableEditorsForConfig = <A, E, R>(
-  discovery: Effect.Effect<ReadonlyArray<A>, E, R>,
-) => resolveDiscoveryForConfig(discovery, () => []);
-
-const resolveFileManagerRevealKindForConfig = <E, R>(
-  discovery: Effect.Effect<FileManagerRevealKind | undefined, E, R>,
-) => resolveDiscoveryForConfig(discovery, () => undefined);
+  Effect.gen(function* () {
+    // A missing project is distinct from a project with no folder of its own.
+    if (workspaceRoot === undefined || threadId === undefined) return workspaceRoot;
+    const thread = yield* getThreadShell(threadId);
+    return thread !== null &&
+      thread.id === threadId &&
+      thread.projectId === projectId &&
+      thread.archivedAt === null &&
+      thread.deletedAt === null
+      ? (thread.worktreePath ?? workspaceRoot)
+      : workspaceRoot;
+  });
 
 type EditorDiscovery = Pick<
   ExternalLauncher.ExternalLauncher["Service"],
@@ -388,6 +424,61 @@ const resolveEditorConfig = <E, R>(
     };
   });
 
+// Session readiness waits for the first snapshot. A subscription can pick
+// up slow probes through withLateEditorConfig. A one-shot request cannot.
+const STREAM_EDITOR_PROBE_TIMEOUT = Duration.millis(40);
+
+export const resolveInitialEditorConfig = (
+  launcher: EditorDiscovery,
+  source: "subscription" | "request",
+) => {
+  const timeout =
+    source === "subscription" ? STREAM_EDITOR_PROBE_TIMEOUT : CONFIG_DISCOVERY_TIMEOUT;
+  return resolveDiscoveryForConfig(launcher.resolveAvailableEditors(), () => [], timeout).pipe(
+    Effect.flatMap((editors) =>
+      resolveEditorConfig(
+        editors,
+        resolveDiscoveryForConfig(
+          launcher.resolveFileManagerRevealKind(),
+          () => undefined,
+          timeout,
+        ),
+      ),
+    ),
+  );
+};
+
+// Let a live connection use the time spent loading required fields for
+// discovery. Read the result at the last moment before sending the snapshot.
+// The two waiters belong to this request. Only the shared OS probes outlive it.
+export const withInitialEditorConfig = <A, E, R>(
+  launcher: EditorDiscovery,
+  source: "subscription" | "request",
+  fields: Effect.Effect<A, E, R>,
+) =>
+  Effect.gen(function* () {
+    let probes = launcher;
+    if (source === "subscription") {
+      const list = yield* Effect.forkScoped(launcher.resolveAvailableEditors());
+      const reveal = yield* Effect.forkScoped(
+        Fiber.join(list).pipe(
+          Effect.flatMap((editors) =>
+            editors.includes("file-manager")
+              ? launcher.resolveFileManagerRevealKind()
+              : Effect.succeed(undefined),
+          ),
+        ),
+      );
+      probes = {
+        resolveAvailableEditors: () => Fiber.join(list),
+        resolveFileManagerRevealKind: () => Fiber.join(reveal),
+      };
+    }
+    const config = yield* fields;
+    const editorConfig = yield* resolveInitialEditorConfig(probes, source);
+    return { ...config, ...editorConfig };
+  }).pipe(Effect.scoped);
+
 /**
  * Live config updates that follow a snapshot of `config`. A busy host can
  * outlast the snapshot's discovery timeouts, which send no editors, or no
@@ -413,8 +504,7 @@ export const withLateEditorConfig = <E, R>(
         editors.join() !== config.availableEditors.join() ||
         (editors.includes("file-manager") && config.shellRevealInFileManagerKind === undefined),
     ),
-    // Unbounded, unlike the snapshot: the reveal-kind probe is not shared, so
-    // a timeout here would cancel a probe that outlasts it every time.
+    // Join the same service-scoped probe even if the first snapshot timed out.
     Stream.mapEffect((editors) =>
       resolveEditorConfig(editors, launcher.resolveFileManagerRevealKind()),
     ),
@@ -457,8 +547,12 @@ export const withLateEditorConfig = <E, R>(
           }
           case "keybindingsUpdated":
             return [{ ...current, ...event.payload }, [event]];
-          case "providerStatuses":
-            return [{ ...current, providers: event.payload.providers }, [event]];
+          case "providerStatuses": {
+            // The absence of teamRules clears a previous hold. A later
+            // editor or storage snapshot must keep that change.
+            const { teamRules: _previous, ...config } = current;
+            return [{ ...config, ...event.payload }, [event]];
+          }
           case "settingsUpdated":
             return [{ ...current, settings: event.payload.settings }, [event]];
           // Themes and usage-limit sources never ride in a snapshot; clients
@@ -1110,10 +1204,76 @@ export const subscribeOrchestrationV2Thread = Effect.fn("ws.orchestrationV2.subs
   },
 );
 
+const RETRY_COALESCED_THREAD_SHELL = Symbol("retry-coalesced-thread-shell");
+
+type CoalescedThreadShellResult = Effect.Success<
+  ReturnType<ThreadManagementService.ThreadManagementServiceShape["getThreadShell"]>
+>;
+type CoalescedThreadShellError = Effect.Error<
+  ReturnType<ThreadManagementService.ThreadManagementServiceShape["getThreadShell"]>
+>;
+type CoalescedThreadShellDeferred = Deferred.Deferred<
+  CoalescedThreadShellResult | typeof RETRY_COALESCED_THREAD_SHELL,
+  CoalescedThreadShellError
+>;
+
+const inFlightThreadShellReads = new WeakMap<object, Map<string, CoalescedThreadShellDeferred>>();
+
+/**
+ * Coalesces concurrent `getThreadShell` reads across live WS subscribers for the
+ * same `(threadId, sequence)` event without caching past completion. Keying by
+ * `sequence` guarantees a newer event never joins a read that started before it
+ * committed, and leader interruption signals followers to re-issue cleanly.
+ */
+export const loadCoalescedThreadShell = (
+  threadManagement: Pick<ThreadManagementService.ThreadManagementServiceShape, "getThreadShell">,
+  threadId: ThreadId,
+  sequence: number,
+): Effect.Effect<CoalescedThreadShellResult, CoalescedThreadShellError> =>
+  Effect.uninterruptibleMask((restore) =>
+    Effect.gen(function* () {
+      let byKey = inFlightThreadShellReads.get(threadManagement);
+      if (byKey === undefined) {
+        byKey = new Map();
+        inFlightThreadShellReads.set(threadManagement, byKey);
+      }
+      const key = `${threadId}:${sequence}`;
+      const existing = byKey.get(key);
+      if (existing !== undefined) {
+        const shared = yield* restore(Deferred.await(existing));
+        if (shared === RETRY_COALESCED_THREAD_SHELL) {
+          return yield* restore(loadCoalescedThreadShell(threadManagement, threadId, sequence));
+        }
+        return shared;
+      }
+      const deferred = yield* Deferred.make<
+        CoalescedThreadShellResult | typeof RETRY_COALESCED_THREAD_SHELL,
+        CoalescedThreadShellError
+      >();
+      byKey.set(key, deferred);
+      const exit = yield* Effect.exit(restore(threadManagement.getThreadShell(threadId))).pipe(
+        Effect.ensuring(
+          Effect.sync(() => {
+            if (byKey.get(key) === deferred) {
+              byKey.delete(key);
+            }
+          }),
+        ),
+      );
+      if (Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)) {
+        yield* Deferred.succeed(deferred, RETRY_COALESCED_THREAD_SHELL);
+        return yield* exit;
+      }
+      yield* Deferred.done(deferred, exit);
+      return yield* exit;
+    }),
+  );
+
 export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subscribeShell")(
   function* (input: {
     readonly afterSequence?: number;
     readonly requestCompletionMarker?: boolean;
+    readonly compact?: boolean;
   }) {
     const sql = yield* SqlClient.SqlClient;
     const threadManagement = yield* ThreadManagementService.ThreadManagementService;
@@ -1121,11 +1281,24 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
     const projects = yield* ProjectStore.ProjectStoreV2;
     const projectService = yield* ProjectService.ProjectService;
     const projectEnrichment = yield* ProjectEnrichmentService.ProjectEnrichmentService;
+    const compact = input.compact === true;
+    const knownThreadIds = compact ? new Set<ThreadId>() : null;
+    const knownParents = compact ? new Map<ThreadId, ThreadId | null>() : null;
+    let knownParentsSeeded = false;
+    let projectsByIdCache: Map<string, OrchestrationProjectShell> | null = null;
+    const getProjectsById = Effect.fn("ws.orchestrationV2.compactProjectsById")(function* () {
+      if (projectsByIdCache !== null) return projectsByIdCache;
+      const list = yield* projects.listShells();
+      projectsByIdCache = new Map(indexProjectsById(list));
+      return projectsByIdCache;
+    });
 
     const enrichmentChanges = yield* projectEnrichment.subscribeChanges;
     const loadProjectMetadataSnapshot = Effect.fn("ws.orchestrationV2.loadProjectMetadataSnapshot")(
       function* (snapshotSequence: number) {
-        const enriched = yield* enrichProjectShells(yield* projects.listShells());
+        const list = yield* projects.listShells();
+        if (compact) projectsByIdCache = new Map(indexProjectsById(list));
+        const enriched = yield* enrichProjectShells(list);
         return {
           snapshot: {
             schemaVersion: ORCHESTRATION_V2_PROJECTION_SCHEMA_VERSION,
@@ -1139,13 +1312,37 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
       },
     );
     const loadSnapshot = Effect.fn("ws.orchestrationV2.loadShellSnapshot")(function* () {
-      const base = yield* sql.withTransaction(
+      const base = yield* withReadSnapshot(
+        sql,
         Effect.gen(function* () {
           const threads = yield* threadManagement.getShellSnapshot({ location: "active" });
+          const projectShells = yield* projects.listShells();
+          const snapshotSequence = yield* applicationEvents.latestApplicationSequence;
+          const activeThreads = compact
+            ? yield* compactActiveThreadShellsWithAncestors({
+                threads: threads.threads,
+                projects: projectShells,
+                activeSubagentChildIds: yield* loadActiveSubagentChildIds(sql),
+                loadThreadShell: (threadId) => threadManagement.getThreadShell(threadId),
+              })
+            : threads.threads;
+          if (compact) {
+            const projectMap = indexProjectsById(projectShells);
+            projectsByIdCache = new Map(projectMap);
+            knownThreadIds?.clear();
+            knownParents?.clear();
+            for (const thread of activeThreads) {
+              knownThreadIds?.add(thread.id);
+              if (isNestedSubagentShell(thread, projectMap)) {
+                knownParents?.set(thread.id, thread.lineage.parentThreadId);
+              }
+            }
+            knownParentsSeeded = true;
+          }
           return buildActiveShellSnapshot({
-            projects: yield* projects.listShells(),
-            threads,
-            snapshotSequence: yield* applicationEvents.latestApplicationSequence,
+            projects: projectShells,
+            threads: { ...threads, threads: activeThreads },
+            snapshotSequence,
           });
         }),
       );
@@ -1159,6 +1356,7 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
       stored: Extract<ShellApplicationEvent, { readonly aggregateKind: "project" }>,
     ) {
       if (stored.type === "project.deleted") {
+        projectsByIdCache?.delete(stored.aggregateId);
         return {
           kind: "project.removed" as const,
           sequence: stored.sequence,
@@ -1167,16 +1365,22 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
       }
       const project = yield* projectService.getShell(stored.aggregateId);
       return Option.match(project, {
-        onNone: () => ({
-          kind: "project.removed" as const,
-          sequence: stored.sequence,
-          projectId: stored.aggregateId,
-        }),
-        onSome: (value) => ({
-          kind: "project.updated" as const,
-          sequence: stored.sequence,
-          project: value,
-        }),
+        onNone: () => {
+          projectsByIdCache?.delete(stored.aggregateId);
+          return {
+            kind: "project.removed" as const,
+            sequence: stored.sequence,
+            projectId: stored.aggregateId,
+          };
+        },
+        onSome: (value) => {
+          projectsByIdCache?.set(value.id, value);
+          return {
+            kind: "project.updated" as const,
+            sequence: stored.sequence,
+            project: value,
+          };
+        },
       });
     });
 
@@ -1187,18 +1391,84 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
     const projectShellItems = Effect.fn("ws.orchestrationV2.projectShellItems")(function* (
       events: ReadonlyArray<ShellApplicationEvent>,
     ) {
-      return yield* Effect.forEach(
-        coalesceShellApplicationEvents(events),
+      const coalesced = coalesceShellApplicationEvents(events);
+      // Read affected shells/projects concurrently without mutating stream state.
+      const loaded = yield* Effect.forEach(
+        coalesced,
         (stored) =>
           Effect.gen(function* () {
             if ("aggregateKind" in stored) {
-              return yield* projectItem(stored);
+              const item = yield* projectItem(stored);
+              return { kind: "project" as const, item };
             }
-            const shell = yield* threadManagement.getThreadShell(stored.event.threadId);
-            return shellStreamItemFromThreadShell({ stored, shell });
+            const shell = yield* loadCoalescedThreadShell(
+              threadManagement,
+              stored.event.threadId,
+              stored.sequence,
+            );
+            return { kind: "thread" as const, stored, shell };
           }),
         { concurrency: 8 },
       );
+      if (!compact || knownThreadIds === null) {
+        return loaded.map((entry) =>
+          entry.kind === "project"
+            ? entry.item
+            : shellStreamItemFromThreadShell({ stored: entry.stored, shell: entry.shell }),
+        );
+      }
+      // Resolve omitted ancestors and advance knownThreadIds strictly in
+      // delivery order so concurrent reads cannot attach a shared ancestor
+      // only to a later sibling.
+      const threadEntries = loaded.filter((entry) => entry.kind === "thread");
+      const hasRetainedDescendant = (threadId: ThreadId) =>
+        Effect.gen(function* () {
+          if (knownParents === null) return false;
+          if (!knownParentsSeeded) {
+            const [threads, projectShells, activeSubagentChildIds] = yield* Effect.all([
+              threadManagement.getShellSnapshot({ location: "active" }),
+              projects.listShells(),
+              loadActiveSubagentChildIds(sql),
+            ]);
+            const projectMap = indexProjectsById(projectShells);
+            projectsByIdCache = new Map(projectMap);
+            const activeThreads = yield* compactActiveThreadShellsWithAncestors({
+              threads: threads.threads,
+              projects: projectShells,
+              activeSubagentChildIds,
+              loadThreadShell: (id) => threadManagement.getThreadShell(id),
+            });
+            for (const thread of activeThreads) {
+              if (isNestedSubagentShell(thread, projectMap) && !knownParents.has(thread.id)) {
+                knownParents.set(thread.id, thread.lineage.parentThreadId);
+              }
+            }
+            knownParentsSeeded = true;
+          }
+          return hasKnownChild(knownParents, threadId);
+        });
+      const resolved = yield* resolveCompactBatchThreadShells({
+        entries: threadEntries.map((entry) => ({
+          threadId: entry.stored.event.threadId,
+          shell: entry.shell,
+        })),
+        knownThreadIds,
+        ...(knownParents === null ? {} : { knownParents }),
+        getProjectsById,
+        loadThreadShell: (threadId) => threadManagement.getThreadShell(threadId),
+        hasRetainedDescendant,
+      });
+      let threadIndex = 0;
+      return loaded.map((entry) => {
+        if (entry.kind === "project") return entry.item;
+        const next = resolved[threadIndex++]!;
+        return shellStreamItemFromThreadShell({
+          stored: entry.stored,
+          shell: next.shell,
+          ...(next.ancestors === undefined ? {} : { ancestors: next.ancestors }),
+          ...(next.keepArchivedBridge === true ? { keepArchivedBridge: true } : {}),
+        });
+      });
     });
 
     const toShellStream = <E, R>(stream: Stream.Stream<ShellApplicationEvent, E, R>) =>
@@ -1928,7 +2198,7 @@ const layerWsRpc = (
           ),
         );
 
-      const loadServerConfig = (options: { readonly usageLimitsCommand: boolean }) =>
+      const loadConfigFields = (options: { readonly usageLimitsCommand: boolean }) =>
         Effect.gen(function* () {
           const storage = yield* diskSpace.current;
           const keybindingsConfig = yield* keybindings.loadConfigState;
@@ -1953,10 +2223,6 @@ const layerWsRpc = (
               }).pipe(Effect.as(false)),
             ),
           );
-          const editorConfig = yield* resolveEditorConfig(
-            yield* resolveAvailableEditorsForConfig(externalLauncher.resolveAvailableEditors()),
-            resolveFileManagerRevealKindForConfig(externalLauncher.resolveFileManagerRevealKind()),
-          );
 
           return {
             ...(teamRules === undefined ? {} : { teamRules }),
@@ -1967,13 +2233,10 @@ const layerWsRpc = (
             keybindings: keybindingsConfig.keybindings,
             issues: keybindingsConfig.issues,
             providers,
-            ...editorConfig,
             // Same discovery-with-timeout treatment as editors: a slow probe
             // must not stall server.getConfig, so it degrades to no targets.
-            remoteOpenTargets: yield* resolveAvailableEditorsForConfig(
-              remoteOpenTargets.resolveTargets(),
-            ),
-            directEndpoints: yield* resolveAvailableEditorsForConfig(directEndpoints.resolve()),
+            remoteOpenTargets: yield* resolveConfigTargets(remoteOpenTargets.resolveTargets()),
+            directEndpoints: yield* resolveConfigTargets(directEndpoints.resolve()),
             observability: {
               ...analytics.configuration,
               ...(yield* crashReportObservability),
@@ -2013,29 +2276,40 @@ const layerWsRpc = (
           };
         });
 
+      const loadServerConfig = (options: {
+        readonly usageLimitsCommand: boolean;
+        readonly source: "subscription" | "request";
+      }) => withInitialEditorConfig(externalLauncher, options.source, loadConfigFields(options));
+
       const refreshGitStatus = (cwd: string) =>
         vcsStatusBroadcaster
           .refreshStatus(cwd)
           .pipe(Effect.ignoreCause({ log: true }), Effect.forkDetach, Effect.asVoid);
 
-      const getOrchestrationV2ArchivedShellSnapshot = sql
-        .withTransaction(
+      const getOrchestrationV2ArchivedShellSnapshot = (input?: { readonly compact?: boolean }) =>
+        withReadSnapshot(
+          sql,
           Effect.gen(function* () {
-            const threads = yield* threadManagement.getShellSnapshot({ location: "archive" });
+            const projects = yield* projectStore.listShells();
+            const threads = yield* threadManagement.getShellSnapshot({
+              location: "archive",
+              ...(input?.compact === true ? { compactArchiveProjects: projects } : {}),
+            });
             return {
               schemaVersion: threads.schemaVersion,
               snapshotSequence: yield* applicationEvents.latestApplicationSequence,
-              projects: yield* projectStore.listShells(),
-              threads: threads.archivedThreads,
+              projects,
+              threads:
+                input?.compact === true
+                  ? yield* compactArchivedThreadShellsWithAncestors({
+                      threads: threads.archivedThreads,
+                      projects,
+                      loadThreadShell: (threadId) => threadManagement.getThreadShell(threadId),
+                    })
+                  : threads.archivedThreads,
             } as const;
           }),
-        )
-        .pipe(
-          Effect.flatMap((snapshot) =>
-            enrichProjectShells(snapshot.projects).pipe(
-              Effect.map(({ projects }) => ({ ...snapshot, projects })),
-            ),
-          ),
+        ).pipe(
           Effect.mapError(
             (cause) =>
               new OrchestrationV2GetShellSnapshotError({
@@ -2047,28 +2321,77 @@ const layerWsRpc = (
 
       const subscribeOrchestrationV2ArchivedShell = Effect.fn(
         "ws.orchestrationV2.subscribeArchivedShell",
-      )(function* () {
-        const snapshot = yield* getOrchestrationV2ArchivedShellSnapshot;
+      )(function* (input?: { readonly compact?: boolean }) {
+        const compact = input?.compact === true;
+        const snapshot = yield* getOrchestrationV2ArchivedShellSnapshot(input);
+        const projectsById = compact ? indexProjectsById(snapshot.projects) : null;
+        const knownArchivedParents =
+          compact && projectsById !== null
+            ? new Map<ThreadId, ThreadId | null>(
+                snapshot.threads
+                  .filter((thread) => isNestedSubagentShell(thread, projectsById))
+                  .map((thread) => [thread.id, thread.lineage.parentThreadId] as const),
+              )
+            : null;
         const live = threadManagement
           .streamStoredEventsFrom({ afterSequence: snapshot.snapshotSequence })
           .pipe(
             Stream.groupedWithin(512, Duration.millis(50)),
             Stream.mapEffect((events) =>
-              Effect.forEach(
-                coalesceStoredThreadEvents(Array.from(events)),
-                (stored) =>
-                  threadManagement
-                    .getThreadShell(stored.event.threadId)
-                    .pipe(
-                      Effect.map((shell) =>
-                        archivedShellStreamItemFromThreadShell({ stored, shell }),
-                      ),
-                    ),
-                { concurrency: 8 },
-              ),
+              Effect.gen(function* () {
+                const coalesced = coalesceStoredThreadEvents(Array.from(events));
+                const loaded = yield* Effect.forEach(
+                  coalesced,
+                  (stored) =>
+                    loadCoalescedThreadShell(
+                      threadManagement,
+                      stored.event.threadId,
+                      stored.sequence,
+                    ).pipe(Effect.map((shell) => ({ stored, shell }))),
+                  { concurrency: 8 },
+                );
+                if (!compact || projectsById === null || knownArchivedParents === null) {
+                  return loaded.flatMap(({ stored, shell }) => {
+                    const item = archivedShellStreamItemFromThreadShell({ stored, shell });
+                    return item === null ? [] : [item];
+                  });
+                }
+                const resolved = yield* resolveCompactArchivedBatchThreadShells({
+                  entries: loaded.map(({ stored, shell }) => ({
+                    threadId: stored.event.threadId,
+                    shell,
+                  })),
+                  projectsById,
+                  knownArchivedParents,
+                  loadThreadShell: (threadId) => threadManagement.getThreadShell(threadId),
+                });
+                const items: Array<
+                  Exclude<OrchestrationV2ArchivedShellStreamItem, { readonly kind: "snapshot" }>
+                > = [];
+                for (let index = 0; index < loaded.length; index += 1) {
+                  const { stored } = loaded[index]!;
+                  const next = resolved[index]!;
+                  if (next.omit === true) continue;
+                  if (next.ancestors !== undefined) {
+                    for (const ancestor of next.ancestors) {
+                      items.push({
+                        kind: "thread.updated",
+                        sequence: stored.sequence,
+                        thread: ancestor,
+                      });
+                    }
+                  }
+                  const item = archivedShellStreamItemFromThreadShell({
+                    stored,
+                    shell: next.shell,
+                    ...(next.keepActiveBridge === true ? { keepActiveBridge: true } : {}),
+                  });
+                  if (item !== null) items.push(item);
+                }
+                return items;
+              }),
             ),
             Stream.flatMap(Stream.fromIterable),
-            Stream.filterMap((item) => (item === null ? Result.failVoid : Result.succeed(item))),
             (stream) => bufferLiveStream(stream),
             Stream.mapError(
               (cause) =>
@@ -2242,8 +2565,8 @@ const layerWsRpc = (
                 }),
             ),
           ),
-        [ORCHESTRATION_V2_WS_METHODS.getArchivedShellSnapshot]: (_input) =>
-          getOrchestrationV2ArchivedShellSnapshot,
+        [ORCHESTRATION_V2_WS_METHODS.getArchivedShellSnapshot]: (input) =>
+          getOrchestrationV2ArchivedShellSnapshot(input),
         [ORCHESTRATION_V2_WS_METHODS.getThreadProjection]: (input) =>
           Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
             Effect.andThen(
@@ -2399,8 +2722,8 @@ const layerWsRpc = (
                 }),
             }),
           ),
-        [ORCHESTRATION_V2_WS_METHODS.subscribeArchivedShell]: (_input) =>
-          Stream.unwrap(subscribeOrchestrationV2ArchivedShell()),
+        [ORCHESTRATION_V2_WS_METHODS.subscribeArchivedShell]: (input) =>
+          Stream.unwrap(subscribeOrchestrationV2ArchivedShell(input)),
         [ORCHESTRATION_V2_WS_METHODS.subscribeShell]: (input) =>
           Stream.unwrap(subscribeOrchestrationV2Shell(input)),
         [ORCHESTRATION_V2_WS_METHODS.subscribeThread]: (input) =>
@@ -2422,7 +2745,8 @@ const layerWsRpc = (
         [WS_METHODS.accessListGrants]: (_input) => accessRequests.listMachineGrants,
         [WS_METHODS.accessRevokeGrant]: (input) => accessRequests.revokeMachineGrant(input.key),
         [WS_METHODS.serverProbe]: (_input) => Effect.succeed({}),
-        [WS_METHODS.serverGetConfig]: (_input) => loadServerConfig({ usageLimitsCommand: false }),
+        [WS_METHODS.serverGetConfig]: (_input) =>
+          loadServerConfig({ usageLimitsCommand: false, source: "request" }),
         [WS_METHODS.serverSearchAcpRegistry]: (input) =>
           acpRegistryCatalog
             .search(input)
@@ -2783,13 +3107,10 @@ const layerWsRpc = (
         [WS_METHODS.serverTeamRulesForFolder]: ({ projectId, threadId }) =>
           Effect.gen(function* () {
             const project = Option.getOrUndefined(yield* projectStore.get(projectId));
-            const thread =
-              threadId === undefined
-                ? undefined
-                : (yield* threadManagement.getShellSnapshot({ location: "active" })).threads.find(
-                    (candidate) => candidate.id === threadId && candidate.projectId === projectId,
-                  );
-            const folder = thread?.worktreePath ?? project?.workspaceRoot;
+            const folder = yield* resolveTeamRulesFolder(
+              { projectId, threadId, workspaceRoot: project?.workspaceRoot },
+              threadManagement.getThreadShell,
+            );
             const teamRules =
               folder === undefined || folder === null
                 ? undefined
@@ -3444,7 +3765,10 @@ const layerWsRpc = (
           Stream.unwrap(
             Effect.gen(function* () {
               const usageLimitsCommand = input.usageLimitsCommand === true;
-              const config = yield* loadServerConfig({ usageLimitsCommand });
+              const config = yield* loadServerConfig({
+                usageLimitsCommand,
+                source: "subscription",
+              });
               const keybindingsUpdates = keybindings.streamChanges.pipe(
                 Stream.map((event) => ({
                   version: 1 as const,
@@ -3473,18 +3797,24 @@ const layerWsRpc = (
                 (providers, sources) =>
                   usageLimitsCommand ? withUsageLimitsCommands(providers, sources) : providers,
               ).pipe(
-                // Both sides replay their current value, so the first pairing normally
-                // repeats the snapshot the client already holds. Compare against that
-                // snapshot rather than dropping blindly: a refresh that landed between
-                // the snapshot and the subscription still goes out.
-                (updates) => Stream.concat(rpcInitialItems([config.providers]), updates),
-                // Rules can change with the provider list unchanged, so they count here.
+                // Compare the replay with the exact providers and rules already sent.
+                // Re-reading rules for the seed would hide changes during discovery.
                 Stream.mapEffect((providers) =>
                   Effect.map(ServerSettings.currentTeamRulesSummary, (teamRules) => ({
                     providers,
                     ...(teamRules === undefined ? {} : { teamRules }),
                   })),
                 ),
+                (updates) =>
+                  Stream.concat(
+                    rpcInitialItems([
+                      {
+                        providers: config.providers,
+                        ...(config.teamRules === undefined ? {} : { teamRules: config.teamRules }),
+                      },
+                    ]),
+                    updates,
+                  ),
                 Stream.changesWith(
                   (previous, next) => JSON.stringify(previous) === JSON.stringify(next),
                 ),
@@ -3618,6 +3948,7 @@ const layerWsRpc = (
     }),
   ).pipe(
     Layer.merge(ScheduledTaskRpc.layerRpcHandlers(currentSession.scopes, answeredBy)),
+    Layer.merge(SnapshotRpc.layerRpcHandlers(answeredBy)),
     Layer.merge(
       ServerWsRpcGroup.toLayerHandler(
         WS_METHODS.pullRequestsCheckFailureLog,
@@ -3798,6 +4129,7 @@ const inferredWebSocketLayer = Layer.unwrap(
     const previewAutomationBroker = yield* PreviewAutomationBroker.PreviewAutomationBroker;
     const serverBrowser = yield* ServerBrowser.ServerBrowser;
     const serverSelfUpdate = yield* ServerSelfUpdate.ServerSelfUpdate;
+    const snapshots = yield* SnapshotService.SnapshotService;
     const pullRequests = yield* PullRequestService.PullRequestService;
     const sql = yield* SqlClient.SqlClient;
     const browserExtension = yield* BrowserExtension.BrowserExtension;
@@ -3898,9 +4230,13 @@ const inferredWebSocketLayer = Layer.unwrap(
               Layer.provide(AgentSessionScanner.layer),
               Layer.provide(ProviderMaintenanceRunner.layer),
               Layer.provide(Layer.succeed(ServerSelfUpdate.ServerSelfUpdate, serverSelfUpdate)),
-              // One server-lifetime service means clients share the same PR caches, and a WS
-              // mutation invalidates the HTTP diff cache that every client reads from.
-              Layer.provide(Layer.succeed(PullRequestService.PullRequestService, pullRequests)),
+              // Share server-lifetime services across connections in one of pipe's 20 steps.
+              Layer.provide(
+                Layer.merge(
+                  Layer.succeed(PullRequestService.PullRequestService, pullRequests),
+                  Layer.succeed(SnapshotService.SnapshotService, snapshots),
+                ),
+              ),
               Layer.provide(
                 SourceControlDiscovery.layer.pipe(
                   Layer.provide(

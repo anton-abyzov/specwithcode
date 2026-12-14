@@ -98,6 +98,17 @@ describe("resolveSidebarRowAccessibility", () => {
       expected: { label: "The audit is done, Persi", current: undefined },
     },
     {
+      title: "Second account task",
+      statusLabel: "Working",
+      projectDisplayName: "Persi",
+      isActive: false,
+      accountLabel: "Claude Code · account: Claude Work",
+      expected: {
+        label: "Second account task, Working, Claude Code · account: Claude Work, Persi",
+        current: undefined,
+      },
+    },
+    {
       title: "Untitled task",
       statusLabel: null,
       projectDisplayName: null,

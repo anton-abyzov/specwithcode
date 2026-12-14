@@ -252,6 +252,19 @@ it("ignores a change to an origin the copy left behind, but not one to a carried
   expect(await rows()).toMatchObject([{ path: ".", kind: "repository" }]);
 });
 
+it("treats a stripped optional config and its absence as equivalent", async () => {
+  git(folder, "config", "extensions.worktreeConfig", "true");
+  const file = Path.join(folder, ".git/config.worktree");
+  write(file, '[remote "origin"]\n\turl = /local/only\n');
+  await committed();
+  await FSP.rm(file);
+  expect((await sources.driftSince(id)).rows).toEqual([]);
+  write(file, "[core]\n\tautocrlf = input\n");
+  expect((await sources.driftSince(id)).rows).toMatchObject([
+    { path: ".", repository: { settingsChanged: true } },
+  ]);
+});
+
 it("lists a carried origin pointed at another repository", async () => {
   git(folder, "remote", "add", "origin", "https://example.invalid/team/app.git");
   await committed();

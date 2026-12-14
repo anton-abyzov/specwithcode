@@ -14,6 +14,7 @@ import type {
 } from "@specweave-studio/contracts";
 import { selectionFamily, usageNeverRead } from "@specweave-studio/shared/adversarialReview";
 import {
+  fallbackSelectionKey,
   hasUsableFallbackCapacity,
   usageUnknownReason,
 } from "@specweave-studio/shared/providerFallback";
@@ -21,6 +22,7 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 
+import { heldInstances, heldLimitSources } from "../orchestration-v2/UnopenableHolds.ts";
 import type * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 
 /** How long a reviewer pick waits for fresh usage. */
@@ -41,6 +43,8 @@ export function staleReviewerInstances(input: {
   /** The model whose work is reviewed. */
   readonly author?: Pick<ModelSelection, "instanceId" | "model"> | undefined;
   readonly nowMs: number;
+  readonly heldSelections?: ReadonlySet<string>;
+  readonly limitedInstanceIds?: ReadonlySet<string>;
 }): ReadonlyArray<ProviderInstanceId> {
   const authorFamily =
     input.author === undefined ? "other" : selectionFamily(input.providers, input.author);
@@ -50,6 +54,12 @@ export function staleReviewerInstances(input: {
     const provider = input.providers.find((entry) => entry.instanceId === candidate.instanceId);
     if (provider === undefined) continue;
     if (authorFamily !== "other" && selectionFamily(input.providers, candidate) === authorFamily)
+      continue;
+    // A healthy account reading cannot end the search on a refused model.
+    if (
+      input.limitedInstanceIds?.has(candidate.instanceId) ||
+      input.heldSelections?.has(fallbackSelectionKey(candidate))
+    )
       continue;
     if (usageNeverRead(provider)) continue;
     // The pick ends at the first reviewer with known room.
@@ -80,7 +90,11 @@ export const refreshReviewerUsage = (input: {
   readonly limit?: Duration.Input | undefined;
 }): Effect.Effect<ReadonlyArray<ServerProvider>> =>
   Effect.gen(function* () {
-    const stale = staleReviewerInstances(input);
+    const stale = staleReviewerInstances({
+      ...input,
+      heldSelections: yield* heldLimitSources(input.nowMs),
+      limitedInstanceIds: yield* heldInstances(input.nowMs),
+    });
     if (stale.length === 0) return input.providers;
     // Detached: the bound ends the wait, not the read.
     const reads = yield* Effect.forEach(stale, (instanceId) =>

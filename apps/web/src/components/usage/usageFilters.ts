@@ -42,12 +42,18 @@ export function hasUsageFilters(filters: UsageFilters): boolean {
 export function usageBucketFilter(
   filters: UsageFilters,
   includePeriod: boolean,
+  otherDrivers?: ReadonlyMap<string, string>,
 ): ((bucket: UsageBucket) => boolean) | undefined {
   const period = includePeriod ? filters.period : null;
   const query = filters.modelQuery.trim();
   if (filters.drivers.size === 0 && period === null && query === "") return undefined;
   return (bucket) =>
-    keepsDriver(filters.drivers, driverOfUsageKind(bucket.provider)) &&
+    keepsDriver(
+      filters.drivers,
+      bucket.provider === "other"
+        ? (otherDrivers?.get(bucket.sourcePath ?? "") ?? "other")
+        : driverOfUsageKind(bucket.provider),
+    ) &&
     (query === "" || matchesModelQuery(bucket.model, query)) &&
     (period === null ||
       (period.kind === "day" ? bucket.day === period.day : bucket.hourStart === period.hourStart));
@@ -110,4 +116,18 @@ export function costText(
       return { text: value, label: value, tone: "value" };
     }
   }
+}
+
+/** Expand the chart's combined Other button into the real cross-tab provider keys. */
+export function toggleUsageGroup(
+  selected: ReadonlySet<string>,
+  group: readonly string[],
+  available: readonly string[],
+) {
+  const next = new Set(selected);
+  const remove = group.every((key) => next.has(key));
+  for (const key of group)
+    if (remove) next.delete(key);
+    else next.add(key);
+  return available.length > 0 && available.every((key) => next.has(key)) ? new Set<string>() : next;
 }

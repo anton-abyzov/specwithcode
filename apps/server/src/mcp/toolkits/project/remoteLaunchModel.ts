@@ -97,10 +97,16 @@ export const remotePickedModel = Effect.fn("mcp.remotePickedModel")(function* (i
     input.grantAccounts,
   );
   const tracks = projectUsesTracks(settings, project);
+  // On Tracks a saved One-model default is dormant. Use a worker's own
+  // selection if present, otherwise the same eligible seed as a local launch.
+  const routesTracks =
+    tracks && (input.grantAccounts === undefined || input.grantAccounts.kind === "all");
   const baseline =
     projectModel ??
-    inherited ??
-    (input.isCoordinator ? (defaultWorkerModelSelection(providers) ?? undefined) : undefined);
+    (tracks ? (input.isCoordinator ? undefined : input.callerModel) : inherited) ??
+    ((!tracks && input.isCoordinator) || routesTracks
+      ? (defaultWorkerModelSelection(providers) ?? undefined)
+      : undefined);
   if (baseline === undefined) return undefined;
   if (
     // As here: work under a grant that lists accounts is never routed.

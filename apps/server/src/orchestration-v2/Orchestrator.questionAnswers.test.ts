@@ -1,6 +1,8 @@
 import { fixtureProjectDatabase } from "../project/ProjectWorkspace.testkit.ts";
 import { assert, it } from "@effect/vitest";
 import {
+  blockedPreviewQuestion,
+  PAYMENT_DECLINE,
   CommandId,
   EventId,
   MessageId,
@@ -81,12 +83,12 @@ const askUser = (
   name: string,
   questions: ReadonlyArray<UserInputQuestion>,
   existingThreadId?: ThreadId,
+  requestId = RuntimeRequestId.make(`ask-user:${name}`),
 ) =>
   Effect.gen(function* () {
     const orchestrator = yield* Orchestrator.OrchestratorV2;
     const projections = yield* ProjectionStore.ProjectionStoreV2;
     const threadId = existingThreadId ?? (yield* createThread(name));
-    const requestId = RuntimeRequestId.make(`ask-user:${name}`);
     const nodeId = NodeId.make(`node:${name}`);
     const now = yield* DateTime.now;
     yield* projections.apply({
@@ -326,6 +328,34 @@ it.effect("the agent reads that an answer went against its recommendation", () =
         "You recommended: A, Compact. Their answer differs from your recommendation.",
       ].join("\n"),
     );
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("a blocked Preview decline keeps its wire value and sends the displayed label", () =>
+  Effect.gen(function* () {
+    const question = blockedPreviewQuestion("preview_click");
+    const { orchestrator, projections, threadId, requestId } = yield* askUser(
+      "preview-stop",
+      [question],
+      undefined,
+      RuntimeRequestId.make("payment:v1:" + "a".repeat(64) + ":1"),
+    );
+    yield* orchestrator.dispatch({
+      type: "runtime-request.respond",
+      commandId: CommandId.make("respond:preview-stop"),
+      answeredBy: { presence: "person", route: "own-app" },
+      threadId,
+      requestId,
+      answers: { allow: PAYMENT_DECLINE },
+    });
+    const projection = yield* projections.getThreadProjection(threadId);
+    const reply = projection.messages.find(
+      (message) => message.id === MessageId.make(`async-answer:${requestId}`),
+    );
+    assert.ok(reply);
+    assert.equal(reply.text, question.options[0].label);
+    assert.notInclude(yield* withAskedQuestions(projections, reply, reply.text), "payment");
+    assert.deepEqual(projection.runtimeRequests[0]?.answers, { allow: PAYMENT_DECLINE });
   }).pipe(Effect.provide(layerTest)),
 );
 

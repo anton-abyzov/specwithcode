@@ -1,4 +1,5 @@
-import type { TeamRulesSummary } from "@specweave-studio/contracts";
+import { workerPickerCeiling } from "@specweave-studio/shared/teamRules";
+import { EnvironmentId, ThreadId, type TeamRulesSummary } from "@specweave-studio/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -13,6 +14,8 @@ import {
   teamRulesReachLock,
   teamRulesRows,
   teamRulesThreadNotice,
+  threadModeLimitLabel,
+  teamRulesFromSummary,
   teamRulesToolLock,
 } from "./teamRulesView";
 
@@ -112,6 +115,11 @@ describe("team rules view", () => {
     expect(teamRulesReachLock(summary, "webhooks")).toBeNull();
     expect(teamRulesToolLock(summary, "computerUse")?.setBy).toBe("Set by Acme");
     expect(teamRulesToolLock(summary, "telegram")).toBeNull();
+    expect(teamRulesToolLock(summary, "slack")).toBeNull();
+    expect(
+      teamRulesToolLock({ status: "active", owner: "Acme", tools: { slack: false } }, "slack")
+        ?.message,
+    ).toContain("Acme");
   });
 
   it("refuses what is new during a hold, because the file could be hiding a false", () => {
@@ -143,7 +151,7 @@ describe("team rules view", () => {
       status: "active",
       owner: "Acme",
       reach: { phones: false, connect: true, machines: "same-rules", webhooks: false },
-      tools: { chrome: false, computerUse: true, google: false, telegram: false },
+      tools: { chrome: false, computerUse: true, google: false, telegram: false, slack: false },
     }).map((row) => row.title);
     expect(titles).toEqual([
       "Phones",
@@ -152,8 +160,54 @@ describe("team rules view", () => {
       "Chrome",
       "Google account",
       "Telegram",
+      "Slack",
     ]);
     expect(teamRulesRows({ status: "active", reach: { machines: "any" } })).toEqual([]);
+  });
+
+  it("offers higher choices on a legacy personal worker while respecting actual rules", () => {
+    const from = EnvironmentId.make("sender");
+    const origin = {
+      kind: "fleet_machine",
+      label: "Persi",
+      environmentId: from,
+      parentThreadRef: { environmentId: from, threadId: ThreadId.make("parent") },
+      carried: { from, owner: "Persi", ceiling: "approval-required" },
+    } as const;
+    const picker = workerPickerCeiling(origin);
+    expect(workerPickerCeiling(origin, "local-parent")).toBe(origin.carried);
+    for (const mode of ["auto-accept-edits", "auto", "full-access"] as const) {
+      expect(
+        threadModeLimitLabel(teamRulesFromSummary(undefined).state, picker, mode),
+      ).toBeUndefined();
+      expect(threadModeLimitLabel(teamRulesFromSummary(active).state, picker, mode)).toBe(
+        TEAM_RULES_ABOVE_LIMIT,
+      );
+    }
+    expect(
+      workerPickerCeiling({ ...origin, carried: { ...origin.carried, owner: "Acme" } })?.ceiling,
+    ).toBe("approval-required");
+    expect(
+      workerPickerCeiling({
+        ...origin,
+        carried: { ...origin.carried, workerPolicyCeiling: "auto" },
+      })?.ceiling,
+    ).toBe("auto");
+  });
+
+  it("names the sending limit only when it binds, even if the owner could be a team", () => {
+    const carried = { ceiling: "approval-required", owner: "Persi" } as const;
+    const local = teamRulesFromSummary(undefined).state;
+    const limit = { ...carried, from: "env-a" as never };
+    expect(threadModeLimitLabel(local, undefined, "full-access")).toBeUndefined();
+    expect(threadModeLimitLabel(local, limit, "approval-required")).toBeUndefined();
+    for (const mode of ["auto-accept-edits", "auto", "full-access"] as const) {
+      expect(threadModeLimitLabel(local, limit, mode)).toBe(
+        "Limited to Supervised by Persi on the sending machine",
+      );
+    }
+    const tied = teamRulesFromSummary({ status: "active", ...carried }).state;
+    expect(threadModeLimitLabel(tied, limit, "full-access")).toBe(TEAM_RULES_ABOVE_LIMIT);
   });
 
   it("applies a carried ceiling to a chat, even with no rules here", () => {
@@ -176,6 +230,8 @@ describe("team rules view", () => {
       ceiling: "auto-accept-edits",
     };
     expect(teamRulesThreadNotice(local, "full-access", carried)).toMatchObject({
+      title: "Limited to Supervised by Acme on the sending machine",
+      description: expect.stringContaining("Acme"),
       switchTo: "approval-required",
     });
   });

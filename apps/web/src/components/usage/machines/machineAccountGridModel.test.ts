@@ -41,6 +41,59 @@ const codex = (email: string) =>
 const range = { drivers: new Set<string>(), sinceDay: "2026-11-01", untilDay: "2026-11-30" };
 
 describe("buildAccountGrid", () => {
+  it("uses only the selected days or this machine's per-account reset totals", () => {
+    const accountKey = "claudeAgent:test@example.com";
+    const machines = [
+      {
+        machineId: "a",
+        name: "A",
+        online: true,
+        providers: [claude("test@example.com")],
+        report: report([
+          { accountKey, day: "2026-11-01", costUsd: 80 },
+          { accountKey, day: "2026-11-30", costUsd: 5 },
+        ]),
+      },
+    ];
+    const input = { ...range, sinceDay: "2026-11-30", machines };
+    expect(buildAccountGrid(input).rows[0]?.cells[0]?.usage?.costUsd).toBe(5);
+    expect(
+      buildAccountGrid({
+        ...input,
+        resetUsage: [
+          { accountKey, machineId: "a", tokens: 20, costUsd: 2 },
+          { accountKey, machineId: "b", tokens: 100, costUsd: 10 },
+        ],
+      }).rows[0]?.cells[0]?.usage?.costUsd,
+    ).toBe(2);
+  });
+  it("keeps a DeepSeek preset out of the Claude account and column", () => {
+    const deep = provider({
+      instanceId: "claudeAgent_deepseek",
+      openModelPreset: "deepseek",
+      displayName: "DeepSeek",
+    } as never);
+    const grid = buildAccountGrid({
+      ...range,
+      machines: [
+        {
+          machineId: "one",
+          name: "Machine",
+          online: true,
+          providers: [deep, claude("test@example.com")],
+          report: report([
+            { accountKey: "claudeAgent:test@example.com", day: "2026-11-20", costUsd: 5 },
+            { accountKey: "deepseek:instance:claudeAgent_deepseek", day: "2026-11-20", costUsd: 8 },
+          ]),
+        },
+      ],
+    });
+    expect(grid.columns.map((c) => c.label)).toEqual(["Claude", "DeepSeek"]);
+    expect(grid.rows[0]?.cells.map((c) => [c?.usage?.costUsd, c?.otherUsage?.costUsd])).toEqual([
+      [5, 0],
+      [8, 0],
+    ]);
+  });
   it("lays machines against providers with account, plan, sign-in and the period's use", () => {
     const machines: GridMachineSource[] = [
       {
@@ -255,6 +308,7 @@ describe("buildAccountGrid", () => {
       );
     expect(only("acpRegistry:copilot")).toEqual(["acpRegistry:copilot"]);
     expect(only("claudeAgent")).toEqual(["claudeAgent"]);
-    expect(only("acpRegistry")).toEqual([]);
+    expect(only("acpRegistry")).toEqual(["acpRegistry:copilot"]);
+    expect(only("acpRegistry:other")).toEqual([]);
   });
 });

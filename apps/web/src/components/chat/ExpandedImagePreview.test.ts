@@ -12,6 +12,7 @@ import type { ComposerFileAttachment } from "../../composerDraftStore";
 import {
   wrapExpandedImageIndex,
   attachVideoThumbnail,
+  buildAttachmentVideoPreview,
   buildExpandedImagePreview,
   resolveMarkdownMediaPreview,
 } from "./ExpandedImagePreview";
@@ -74,6 +75,75 @@ describe("resolveMarkdownMediaPreview", () => {
         hostOnly: true,
       },
     ]);
+  });
+
+  it("resolves local file:// videos via draft-workspace-file when opened with environmentId and no thread", async () => {
+    const environmentId = EnvironmentId.make("remote");
+    const resources: AssetResource[] = [];
+    const preview = await resolveMarkdownMediaPreview({
+      source: "file:///srv/media/demo-v10.mp4",
+      resolvedFilePath: "/srv/media/demo-v10.mp4",
+      environmentId,
+      httpBaseUrl: "https://remote.test",
+      createAssetUrl: async ({ input }) => {
+        resources.push(input.resource);
+        return AsyncResult.success<AssetCreateUrlResult, unknown>({
+          relativeUrl: "/api/assets/demo-v10",
+          expiresAt: 1,
+        });
+      },
+    });
+
+    expect(resources).toEqual([
+      {
+        _tag: "draft-workspace-file",
+        cwd: "/srv/media",
+        path: "/srv/media/demo-v10.mp4",
+      },
+    ]);
+    expect(preview?.images[0]).toMatchObject({
+      type: "video",
+      name: "demo-v10.mp4",
+      src: "https://remote.test/api/assets/demo-v10",
+      actionsSource: {
+        kind: "video",
+        asset: {
+          environmentId,
+          resource: {
+            _tag: "draft-workspace-file",
+            cwd: "/srv/media",
+            path: "/srv/media/demo-v10.mp4",
+          },
+        },
+      },
+    });
+  });
+});
+
+describe("buildAttachmentVideoPreview", () => {
+  it("uses the owning machine for a saved video and skips unavailable downloads", () => {
+    const environmentId = EnvironmentId.make("remote");
+    const video = {
+      type: "file" as const,
+      id: "video-1",
+      name: "demo.mp4",
+      mimeType: "video/mp4",
+      sizeBytes: 42,
+    };
+
+    expect(buildAttachmentVideoPreview(environmentId, video)?.images[0]).toMatchObject({
+      src: null,
+      type: "video",
+      actionsSource: {
+        asset: {
+          environmentId,
+          resource: { _tag: "attachment", attachmentId: video.id, fileName: video.name },
+        },
+      },
+    });
+    expect(
+      buildAttachmentVideoPreview(environmentId, { ...video, downloadable: false }),
+    ).toBeNull();
   });
 });
 

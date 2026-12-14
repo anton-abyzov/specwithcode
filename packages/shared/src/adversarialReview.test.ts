@@ -288,6 +288,59 @@ describe("resolveReviewer", () => {
     ]);
   });
 
+  it("keeps a reviewer's Ultracode and speed only where the model that runs offers them", () => {
+    const listing = (
+      id: string,
+      driver: string,
+      slug: string,
+      optionDescriptors: ReadonlyArray<object>,
+    ) =>
+      provider(id, driver, [slug], 5, {
+        models: [{ slug, name: slug, isCustom: false, capabilities: { optionDescriptors } }],
+      } as Partial<ServerProvider>);
+    const effort = { id: "effort", label: "Effort", type: "select", options: [{ id: "high" }] };
+    const ultracode = { id: "ultracode", label: "Ultracode", type: "boolean" };
+    const speed = (ids: ReadonlyArray<string>) => ({
+      id: "serviceTier",
+      label: "Speed",
+      type: "select",
+      options: ids.map((id) => ({ id, label: id })),
+    });
+    // One Claude account lists Opus with Ultracode, the other without it.
+    const claude = listing("claudeAgent", "claudeAgent", "claude-opus-5-5", [effort, ultracode]);
+    const claude2 = listing("claudeAgent_2", "claudeAgent", "claude-opus-5-5", [effort]);
+    // One Codex account lists Ultrafast for Sol, the other only Standard.
+    const fast = listing("codex", "codex", "gpt-6.1-sol", [speed(["default", "ultrafast"])]);
+    const plain = listing("codex2", "codex", "gpt-6.1-sol", [speed(["default"])]);
+    const high = { id: "effort", value: "high" };
+    const opus = {
+      ...sel("claudeAgent", "claude-opus-5-5"),
+      options: [high, { id: "ultracode", value: true }],
+    };
+    const sol = {
+      ...sel("codex", "gpt-6.1-sol"),
+      options: [{ id: "serviceTier", value: "ultrafast" }],
+    };
+    const chain = reviewerChain({
+      providers: [claude, claude2, fast, plain],
+      reviewers: [opus, sol],
+      tier: "regular",
+    });
+    expect(chain).toContainEqual(opus);
+    expect(chain).toContainEqual({ ...sel("claudeAgent_2", "claude-opus-5-5"), options: [high] });
+    expect(chain).toContainEqual(sol);
+    const solOnPlain = chain.find((entry) => entry.instanceId === "codex2");
+    expect(solOnPlain?.options?.some((option) => option.id === "serviceTier") ?? false).toBe(false);
+    // A saved entry whose own account no longer offers Ultracode launches without it.
+    expect(
+      reviewerChain({
+        providers: [claude2],
+        reviewers: [{ ...opus, instanceId: claude2.instanceId }],
+        tier: "regular",
+      })[0]?.options,
+    ).toEqual([high]);
+  });
+
   it("falls through to Sol on Copilot when Codex is limited", () => {
     const result = resolveReviewer({
       providers,

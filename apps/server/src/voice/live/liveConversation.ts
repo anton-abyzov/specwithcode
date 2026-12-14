@@ -258,6 +258,7 @@ const onEvent = (
 };
 
 const onSettle = (
+  correct: ((text: string) => string) | undefined,
   state: LiveConversationState,
   delegationId: string,
   at: number,
@@ -294,10 +295,12 @@ const onSettle = (
       commands: [said.command],
     };
   }
+  // Keep raw history for reconnects. Only the request sent to Persi is corrected.
+  const resolved = correct?.(heard) ?? heard;
   const request =
     delegation.corrects === null
-      ? heard
-      : `${heard}\n\n(This corrects an earlier voice request: "${delegation.corrects}")`;
+      ? resolved
+      : `${resolved}\n\n(This corrects an earlier voice request: "${delegation.corrects}")`;
   return {
     state: withDelegation(
       { ...state, previousHeard: heard, heard: "", lastHeardAt: null, modelSpokeSinceHeard: false },
@@ -344,12 +347,13 @@ const onPercy = (
 export const stepLiveConversation = (
   state: LiveConversationState,
   input: LiveConversationInput,
+  correct?: (text: string) => string,
 ): LiveConversationStep => {
   switch (input.type) {
     case "event":
       return onEvent(state, input.event, input.at);
     case "settle":
-      return onSettle(state, input.delegationId, input.at);
+      return onSettle(correct, state, input.delegationId, input.at);
     case "percy":
       return onPercy(state, input.delegationId, input.outcome);
     case "close":

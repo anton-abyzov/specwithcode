@@ -5,6 +5,7 @@ import {
   getProviderOptionCurrentValue,
 } from "@specweave-studio/shared/model";
 import { useTx } from "../../i18n";
+import { Badge } from "../ui/badge";
 import { CodexSpeedAvailability } from "../chat/CodexSpeedAvailability";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
@@ -37,26 +38,33 @@ export function TrackCodexSpeed({
     ? saved
     : getProviderOptionCurrentValue(speed);
   if (!speed || typeof value !== "string") {
+    // No speed choice: the same compact Standard chip on every row, the reason in its tooltip (1807).
     const unavailable = model?.capabilities?.unavailableSpeed;
-    if (unavailable)
-      return (
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <span
-                className="text-xs text-muted-foreground"
-                aria-label={`${tx("Speed for")} ${name}: ${tx("Standard")}. ${tx(unavailable.reason)}`}
-              />
-            }
-          >
-            {tx("Standard")}
-          </TooltipTrigger>
-          <TooltipPopup side="top" className="max-w-72">
-            {tx(unavailable.reason)} {tx(unavailable.fix)}
-          </TooltipPopup>
-        </Tooltip>
-      );
-    return <CodexSpeedAvailability className="max-w-32 text-xs text-muted-foreground" />;
+    const reason =
+      model === undefined
+        ? tx("Set once a source on this machine lists it")
+        : unavailable
+          ? `${tx(unavailable.reason)} ${tx(unavailable.fix)}`
+          : tx("Ultrafast is unavailable for this model or sign-in.");
+    return (
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <Badge
+              variant="outline"
+              size="sm"
+              aria-label={`${tx("Speed for")} ${name}: ${tx("Standard")}. ${reason}`}
+              data-track-speed="standard"
+            />
+          }
+        >
+          {tx("Standard")}
+        </TooltipTrigger>
+        <TooltipPopup side="top" className="max-w-72">
+          {reason}
+        </TooltipPopup>
+      </Tooltip>
+    );
   }
   return (
     <Select

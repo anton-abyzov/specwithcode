@@ -210,3 +210,21 @@ describe("AttachmentUpload", () => {
     }).pipe(Effect.provide(layerTest)),
   );
 });
+
+it.effect("consumes a signed memo only once", () =>
+  Effect.gen(function* () {
+    const issued = yield* issueAttachmentUploadUrl({
+      type: "audio",
+      consent: true,
+      mimeType: "audio/mp4",
+      name: "memo.m4a",
+      sizeBytes: 16,
+    });
+    const token = issued.relativeUrl.slice(ATTACHMENT_UPLOAD_ROUTE_PREFIX.length + 1);
+    expect(yield* validateAttachmentUploadToken(token)).toMatchObject({
+      type: "audio",
+      consent: true,
+    });
+    expect(yield* validateAttachmentUploadToken(token)).toBeNull();
+  }).pipe(Effect.provide(layerTest)),
+);

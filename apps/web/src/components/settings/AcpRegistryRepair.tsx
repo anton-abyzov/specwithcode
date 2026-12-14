@@ -24,13 +24,23 @@ import { Spinner } from "../ui/spinner";
 /** The last result per machine and agent, so a remount after the refresh keeps it on screen. */
 const lastResults = new Map<string, { readonly error: boolean; readonly message: string }>();
 
-export function repairableAcpRegistryAgentId(instance: ProviderInstanceConfig): string | null {
+export function repairableAcpRegistryAgentId(
+  instance: ProviderInstanceConfig,
+  provider?: Pick<ServerProvider, "installed" | "registryAvailableVersion"> | undefined,
+): string | null {
   if (instance.driver !== "acpRegistry" || !instance.config || typeof instance.config !== "object")
     return null;
   const config = instance.config as Record<string, unknown>;
   if (config.source !== undefined && config.source !== "registry") return null;
   if (typeof config.commandPath === "string" && config.commandPath.trim()) return null;
-  return FEATURED_ACP_AGENT_IDS.find((id) => id === config.agentId) ?? null;
+  const agentId = typeof config.agentId === "string" ? config.agentId.trim() : "";
+  if (!agentId) return null;
+  if (FEATURED_ACP_AGENT_IDS.some((id) => id === agentId)) return agentId;
+  // Non-featured official registry agents (e.g. Devin, DeepSeek, Qwen) become
+  // updatable/repairable once the server snapshot confirms an installed or
+  // registry-advertised version on this machine.
+  if (provider?.registryAvailableVersion?.trim() || provider?.installed) return agentId;
+  return null;
 }
 
 /** Explicit package preparation; opening Settings never installs or changes an account. */
@@ -49,7 +59,7 @@ export function AcpRegistryRepair({
   readonly readOnly: boolean;
 }) {
   const tx = useTx();
-  const agentId = repairableAcpRegistryAgentId(instance);
+  const agentId = repairableAcpRegistryAgentId(instance, provider);
   const canManage = useEnvironmentScope(environmentId, AuthProvidersManageScope);
   const prepare = useAtomCommand(serverEnvironment.prepareAcpRegistryAgent, {
     reportFailure: false,

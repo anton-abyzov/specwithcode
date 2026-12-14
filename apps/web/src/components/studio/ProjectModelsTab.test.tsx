@@ -375,6 +375,17 @@ describe("Project settings > Models", () => {
     expect((state.run.mock.calls[0]![1] as { description: string }).description).toContain("m3");
   });
 
+  it("shows the project mode even when the machine uses the opposite mode", async () => {
+    await render([machine("M5", { own: { threadModelMode: "model" } })]);
+    expect(container.textContent).toContain("Recommended model for threads");
+    expect(container.querySelector('[data-project-model-part="daily"]')).toBeNull();
+    await render([
+      machine("M5", { global: { threadModelMode: "model" }, own: { threadModelMode: "tracks" } }),
+    ]);
+    expect(container.textContent).not.toContain("Recommended model for threads");
+    expect(part("daily")).toBeTruthy();
+  });
+
   it("drops the tracks in One model mode and automatic review for the assistant", async () => {
     await render([machine("M5", { global: { threadModelMode: "model" } })], true);
     expect(

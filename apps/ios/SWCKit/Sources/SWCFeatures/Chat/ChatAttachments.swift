@@ -282,13 +282,14 @@ private func PlatformImage(_ data: Data) -> Image? {
 extension View {
   /// The Attach button's choices: the system Photos picker, which runs out of
   /// process and needs no photo library permission, and the camera where there is one.
-  func attachmentPickers(isChoosing: Binding<Bool>, onLoading: @escaping (Bool) -> Void, onPicked: @escaping (_ photos: [Data], _ failed: Int) -> Void) -> some View {
-    modifier(AttachmentPickers(isChoosing: isChoosing, onLoading: onLoading, onPicked: onPicked))
+  func attachmentPickers(isChoosing: Binding<Bool>, memo: (() -> Void)? = nil, onLoading: @escaping (Bool) -> Void, onPicked: @escaping (_ photos: [Data], _ failed: Int) -> Void) -> some View {
+    modifier(AttachmentPickers(isChoosing: isChoosing, memo: memo, onLoading: onLoading, onPicked: onPicked))
   }
 }
 
 private struct AttachmentPickers: ViewModifier {
   @Binding var isChoosing: Bool
+  let memo: (() -> Void)?
   let onLoading: (Bool) -> Void
   let onPicked: ([Data], Int) -> Void
 
@@ -301,6 +302,7 @@ private struct AttachmentPickers: ViewModifier {
   func body(content: Content) -> some View {
     content
       .confirmationDialog("Attach", isPresented: showingChoice, titleVisibility: .hidden) {
+        if let memo { Button("Voice or Video Memo", action: memo) }
         Button("Photo Library") { showingPhotos = true }
         Button("Take Photo") { showingCamera = true }.disabled(!Self.hasCamera)
         Button("Cancel", role: .cancel) {}
@@ -308,7 +310,7 @@ private struct AttachmentPickers: ViewModifier {
       .onChange(of: isChoosing) { _, choosing in
         guard choosing else { return }
         // Without a camera the only choice is the library, so skip the question.
-        if !Self.offersChoices { isChoosing = false; showingPhotos = true }
+        if memo == nil && !Self.offersChoices { isChoosing = false; showingPhotos = true }
       }
       .photosPicker(isPresented: $showingPhotos, selection: $selection, maxSelectionCount: Self.maximumAtOnce, matching: .images, preferredItemEncoding: .current)
       .onChange(of: selection) { _, items in
@@ -334,7 +336,7 @@ private struct AttachmentPickers: ViewModifier {
   }
 
   private var showingChoice: Binding<Bool> {
-    Binding(get: { isChoosing && Self.offersChoices }, set: { isChoosing = $0 })
+    Binding(get: { isChoosing && (memo != nil || Self.offersChoices) }, set: { isChoosing = $0 })
   }
 
   private static var offersChoices: Bool {

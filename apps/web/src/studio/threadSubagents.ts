@@ -79,7 +79,7 @@ export function subagentHostThread<T extends LineageShell>(
  * it, so the index is built once per list, not once per thread.
  */
 interface LineageIndex<T> {
-  readonly byId: ReadonlyMap<string, T>;
+  readonly parents: ReadonlyMap<string, T>;
   readonly children: ReadonlyMap<string, readonly T[]>;
 }
 const lineageIndexes = new WeakMap<
@@ -97,18 +97,25 @@ function lineageIndex<T extends LineageShell & Pick<EnvironmentThreadShell, "del
   if (!byEnvironment) byCoordinators.set(coordinatorIds, (byEnvironment = new Map()));
   let index = byEnvironment.get(environmentId) as LineageIndex<T> | undefined;
   if (!index) {
-    const byId = new Map<string, T>();
     const children = new Map<string, T[]>();
     for (const shell of shells) {
       if (shell.environmentId !== environmentId) continue;
-      byId.set(String(shell.id), shell);
       if (shell.deletedAt !== null || !isNestedSubagentThread(shell, coordinatorIds)) continue;
       const key = shell.lineage.parentThreadId!;
       const list = children.get(key);
       if (list) list.push(shell);
       else children.set(key, [shell]);
     }
-    index = { byId, children };
+    // Only retain shells that actually parent a nested subagent rather than indexing every host thread.
+    const parents = new Map<string, T>();
+    if (children.size > 0) {
+      for (const shell of shells) {
+        if (shell.environmentId !== environmentId) continue;
+        const id = String(shell.id);
+        if (children.has(id)) parents.set(id, shell);
+      }
+    }
+    index = { parents, children };
     byEnvironment.set(environmentId, index);
   }
   return index;
@@ -159,6 +166,8 @@ export interface SubagentEntry {
   readonly kind?: "subagent" | "workflow";
   /** Set while its run is blocked on the person; the row then reads waiting, not working. */
   readonly awaitingPerson?: SubagentAwaitingPerson;
+  /** False when the entry came from a parent record whose backing shell was omitted on the wire. */
+  readonly shellLoaded?: boolean;
 }
 
 export type SubagentAwaitingPerson = NonNullable<ReturnType<typeof threadAwaitingPerson>>["kind"];
@@ -214,7 +223,7 @@ export function threadSubagentEntries(input: {
   );
   const entries: SubagentEntry[] = [];
   const listed = new Set<string>();
-  const sameHost = lineageIndex(input.shells, input.parent.environmentId, coordinatorIds).byId;
+  const sameHost = lineageIndex(input.shells, input.parent.environmentId, coordinatorIds).parents;
   for (const { thread, depth } of subagentDescendants(input.shells, input.parent, coordinatorIds)) {
     const agent = byChild.get(thread.id);
     listed.add(thread.id);
@@ -252,13 +261,22 @@ export function threadSubagentEntries(input: {
     if (listedRecords.has(String(agent.id))) continue;
     listedRecords.add(String(agent.id));
     if (agent.childThreadId !== null) {
-      if (listed.has(String(agent.childThreadId)) || sameHost.has(String(agent.childThreadId)))
+      if (
+        listed.has(String(agent.childThreadId)) ||
+        sameHost.has(String(agent.childThreadId)) ||
+        input.shells.some(
+          (shell) =>
+            shell.environmentId === input.parent.environmentId &&
+            String(shell.id) === String(agent.childThreadId),
+        )
+      )
         continue;
       listed.add(String(agent.childThreadId));
     }
     entries.push({
       key: agent.id,
-      childThreadId: null,
+      childThreadId: agent.childThreadId,
+      shellLoaded: false,
       title: agent.title?.trim() || firstLine(agent.prompt) || "Subagent",
       status: input.unreachable?.has(input.parent.environmentId)
         ? "unknown"
@@ -300,6 +318,14 @@ export function runningSubagentCount(
   projected: readonly ProjectedSubagent[] = [],
   unreachable?: ReadonlySet<string>,
 ): number {
+  const backedProjected =
+    projected.length === 0 ? projected : projected.filter((agent) => agent.childThreadId !== null);
+  if (
+    backedProjected.length === 0 &&
+    !lineageIndex(shells, parent.environmentId, coordinatorIds).children.has(parent.id)
+  ) {
+    return 0;
+  }
   return workingSubagentEntryCount(
     threadSubagentEntries({
       parent,
@@ -307,8 +333,8 @@ export function runningSubagentCount(
       coordinatorIds,
       unreachable,
       // Records without a loaded backing thread are counted by the popover, not the list.
-      projected: projected.filter((agent) => agent.childThreadId !== null),
-    }).filter((entry) => entry.childThreadId !== null),
+      projected: backedProjected,
+    }).filter((entry) => entry.childThreadId !== null && entry.shellLoaded !== false),
   );
 }
 

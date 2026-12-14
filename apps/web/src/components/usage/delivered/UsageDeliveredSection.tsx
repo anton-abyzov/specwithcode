@@ -17,7 +17,12 @@ import { Skeleton } from "../../ui/skeleton";
 import type { UsageFilters } from "../usageFilters";
 import { DeliveredTable } from "./DeliveredTable";
 import { deliveredCostText, deliveredReportMarkdown } from "./deliveredReport";
-import { mergeDelivered, type DeliveredAnswer, type DeliveredView } from "./usageDeliveredMerge";
+import {
+  deliveredProviders,
+  mergeDelivered,
+  type DeliveredAnswer,
+  type DeliveredView,
+} from "./usageDeliveredMerge";
 
 const SHORT_DAY = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" });
 
@@ -98,6 +103,7 @@ export function UsageDeliveredSection({
   filterLabels,
   refreshKey,
   onProjectsChange,
+  onProvidersChange,
 }: {
   readonly selectedEnvironmentIds: ReadonlySet<EnvironmentId> | null;
   readonly range: {
@@ -110,6 +116,7 @@ export function UsageDeliveredSection({
   /** The active filters in words, for the copied report. */
   readonly filterLabels: readonly string[];
   readonly refreshKey: number;
+  readonly onProvidersChange: (providers: ReturnType<typeof deliveredProviders>) => void;
   readonly onProjectsChange: (projects: readonly string[]) => void;
 }) {
   const presentations = useAtomValue(environmentPresentations.presentationsAtom);
@@ -154,7 +161,10 @@ export function UsageDeliveredSection({
   };
   const askKey = machineIds.filter((id) => status(id) === "ask").join("\n");
   const readKey = `${askKey}|${range.sinceDay}|${range.untilDay}|${range.timeZone}|${refreshKey}`;
-  const answers = read?.answers ?? null;
+  const answers = read?.key === readKey ? read.answers : null;
+  useEffect(() => {
+    onProvidersChange(deliveredProviders(answers?.values() ?? []));
+  }, [answers, onProvidersChange]);
 
   useEffect(() => {
     let cancelled = false;

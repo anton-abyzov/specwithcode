@@ -10,12 +10,14 @@ import { actionMachineRu } from "./actionMachine/ru";
 import { coordinatorMessagesRu } from "./coordinatorMessages/ru";
 import { providerSignInRu } from "./providerSignIn/ru";
 import { limitHopsRu } from "./limitHops/ru";
+import { modelUsageCardsRu } from "./modelUsageCards/ru";
 import { installedPagesRu } from "./installedPages/ru";
 import { guidedTourRu } from "./guidedTour/ru";
 import { helperChatsRu } from "./helperChats/ru";
 import { skillInstallScopeRu } from "./skillInstallScope/ru";
 import { accountConnectorsRu } from "./accountConnectors/ru";
 import { mcpSignInRu } from "./mcpSignIn/ru";
+import { slackRu } from "./slack/ru";
 import { deviceStepsRu } from "./deviceSteps/ru";
 import { previewUnreachableRu } from "./previewUnreachable/ru";
 import { guidedAddRu } from "./guidedAdd/ru";
@@ -36,6 +38,7 @@ export const ru: PhraseCatalog = {
   ...skillInstallScopeRu,
   ...accountConnectorsRu,
   ...mcpSignInRu,
+  ...slackRu,
   ...deviceStepsRu,
   ...previewUnreachableRu,
   ...guidedAddRu,
@@ -53,6 +56,7 @@ export const ru: PhraseCatalog = {
   ...coordinatorMessagesRu,
   ...providerSignInRu,
   ...limitHopsRu,
+  ...modelUsageCardsRu,
   ...installedPagesRu,
   ...guidedTourRu,
   ...helperChatsRu,
@@ -549,8 +553,8 @@ export const ru: PhraseCatalog = {
   "Pushes each sync to origin under refs/specwithcode/handoff, including uncommitted and untracked files. Moves don't need it. Your branches are never pushed.":
     "Отправляет каждую синхронизацию в origin в refs/specwithcode/handoff, включая незакоммиченные и неотслеживаемые файлы. Для переноса это не нужно. Ваши ветки никогда не отправляются.",
   Query: "Запрос",
-  "Show Cursor plan limits and history by reading this machine's Cursor sign-in. Cursor has no public usage API, so this stays off until you turn it on.":
-    "Показывает лимиты плана и историю Cursor, читая вход в Cursor на этой машине. У Cursor нет публичного API использования, поэтому это выключено, пока вы не включите.",
+  "Show Cursor plan limits and history by reading this machine's Cursor sign-in. Off by default: Cursor has no public usage API and says calling its private endpoints breaks its terms and can get your account banned.":
+    "Показывает лимиты плана и историю Cursor, читая вход в Cursor на этой машине. По умолчанию выключено: у Cursor нет публичного API использования, и Cursor заявляет, что вызов его закрытых эндпоинтов нарушает условия и может привести к блокировке аккаунта.",
   "Turn on Cursor account usage?": "Включить использование аккаунта Cursor?",
   "Cursor has no public usage API. The app reads your Cursor sign-in and calls Cursor's private endpoints, which Cursor says breaks its terms and can get your account banned.":
     "У Cursor нет публичного API использования. Приложение читает ваш вход в Cursor и вызывает закрытые эндпоинты Cursor. По словам Cursor, это нарушает его условия и может привести к блокировке аккаунта.",
@@ -1025,16 +1029,35 @@ export const ru: PhraseCatalog = {
   "e.g. Personal or Work": "например, Личный или Рабочий",
   "Add an account or configure a provider on {environmentLabel}.":
     "Добавьте аккаунт или настройте провайдера на {environmentLabel}.",
-  "Built-in providers": "Встроенные провайдеры",
-  "Grok Build CLI runs the grok CLI already on {environmentLabel}. No CLI there? Add the Grok Build registry agent below instead; it installs its own copy.":
-    "Grok Build CLI запускает grok CLI, уже установленный на {environmentLabel}. Там нет CLI? Добавьте ниже агента Grok Build из реестра: он установит собственную копию.",
-  "How to connect": "Способ подключения",
-  "Grok Build CLI": "Grok Build CLI",
-  "Cursor account (SDK)": "Аккаунт Cursor (SDK)",
-  "Runs the grok command on this machine, with its own sign-in or an xAI API key.":
-    "Запускает команду grok на этой машине с её собственным входом или API-ключом xAI.",
-  "For a Cursor plan or a Cursor API key. Uses the Cursor SDK; no CLI needed.":
-    "Для тарифа Cursor или API-ключа Cursor. Использует Cursor SDK; CLI не нужен.",
+  "Choose a provider for {environmentLabel}.": "Выберите провайдера для {environmentLabel}.",
+  "Search providers and models": "Поиск провайдеров и моделей",
+  "Coding agents": "Агенты для программирования",
+  "API keys and local models": "Ключи API и локальные модели",
+  "No matching providers or models.": "Провайдеры и модели не найдены.",
+  "Show all providers": "Все провайдеры",
+  "ChatGPT or Codex CLI": "ChatGPT или Codex CLI",
+  "Claude account or CLI": "Аккаунт Claude или CLI",
+  "Sign in or use an API key": "Вход или ключ API",
+  "Use or install the CLI": "Запустить или установить CLI",
+  "Meta \u00b7 Preview": "Meta · Предпросмотр",
+  "Pi coding agent": "Агент разработки Pi",
+  "Local runtime": "Локальная среда",
+  "Add Cursor": "Добавить Cursor",
+  "Cursor added": "Cursor добавлен",
+  "Go back to Add provider and search by name.":
+    "Вернитесь к добавлению провайдера и найдите его по имени.",
+  "Choose models for Claude Code from your local runtime.":
+    "Выберите локальные модели для Claude Code.",
+  "Use your own API key with Claude Code. The provider bills you for usage.":
+    "Используйте свой ключ API с Claude Code. Провайдер взимает плату за использование.",
+  "Connect ChatGPT or configure an existing Codex CLI.":
+    "Подключите ChatGPT или настройте установленный Codex CLI.",
+  "Add a Claude account or configure Claude Code manually.":
+    "Добавьте аккаунт Claude или настройте Claude Code вручную.",
+  "Choose Next to use the installed Grok Build CLI, or install the registry agent below.":
+    "Нажмите «Далее», чтобы использовать установленный Grok Build CLI, или установите агента из реестра ниже.",
+  "After adding Cursor, sign in or enter your Cursor API key in Providers. Choose this account in the chat model picker. Usage reporting is optional.":
+    "Добавив Cursor, войдите в аккаунт или укажите ключ API Cursor в разделе «Провайдеры». Выберите этот аккаунт в меню моделей чата. Отчёты об использовании можно включить по желанию.",
   "Enter an official registry ID and any local executable or auth override.":
     "Введите официальный ID из реестра и, при необходимости, локальный исполняемый файл или переопределение авторизации.",
   "Search registry": "Искать в реестре",
@@ -2896,10 +2919,6 @@ export const ru: PhraseCatalog = {
   idle: "простаивает",
   "{value} is built in": "{value} уже встроен",
   "{value} are built in": "{value} уже встроены",
-  "Choose it under Built-in providers above.":
-    "Выберите его выше в разделе «Встроенные провайдеры».",
-  "Choose them under Built-in providers above.":
-    "Выберите их выше в разделе «Встроенные провайдеры».",
   "Sign in above, or with {code} on {environmentLabel}, then rescan to choose accounts here. A saved token above also works.":
     "Войдите выше или через {code} на {environmentLabel}, затем пересканируйте, чтобы выбрать аккаунты здесь. Подойдёт и сохранённый выше токен.",
   "Sign in with {code} on {environmentLabel}, then rescan to choose accounts here. A saved token above also works.":
@@ -3417,8 +3436,6 @@ export const ru: PhraseCatalog = {
   "Previous artifact": "Предыдущий артефакт",
   "Next artifact": "Следующий артефакт",
   "Open in panel": "Открыть в панели",
-  "Open this file from a thread to preview it.":
-    "Откройте этот файл из треда, чтобы посмотреть его.",
   "Open in browser": "Открыть в браузере",
   "{name} could not be loaded from the host.": "Не удалось загрузить {name} с хоста.",
   Attachments: "Вложения",
@@ -4640,7 +4657,6 @@ export const ru: PhraseCatalog = {
     "Эта машина доступна только через Persi Connect, а аккаунт Connect в этом приложении её пока не показывает. Войдите здесь в Persi Connect тем же аккаунтом, подождите немного и снова нажмите «Подключить».",
   "1 chosen project (could not read this machine's projects)":
     "1 выбранный проект (не удалось прочитать проекты этой машины)",
-  "1 more machine": "Ещё 1 машина",
   "1 running thread": "1 запущенный тред",
   "1 running thread stops at {time}": "1 запущенный тред остановится в {time}",
   "Active until {time}": "Активно до {time}",
@@ -4787,12 +4803,10 @@ export const ru: PhraseCatalog = {
   "Who is it for": "Для кого это",
   "Whose machine {machine} is": "Чья машина {machine}",
   "Work from {machine}": "Работа с {machine}",
-  "Work {machine} starts here may itself start work on one more machine, and no further. It can never loop back to {machine}.":
-    "Работа, которую {machine} запускает здесь, может сама запустить работу ещё на одной машине, но не дальше. Вернуться к {machine} она никогда не может.",
-  "Work {machine} starts here may itself start work on {count} more machines, and no further. It can never loop back to {machine}.":
-    "Работа, которую {machine} запускает здесь, может сама запускать работу ещё на {count} машинах, но не дальше. Вернуться к {machine} она никогда не может.",
-  "Work {machine} starts here stays here: it cannot start work on another machine from this one.":
-    "Работа, которую {machine} запускает здесь, остаётся здесь: с этой машины она не может запускать работу на другой.",
+  "Only work started on {machine} can arrive here through it. The limit is one hop.":
+    "Через {machine} сюда можно передать только работу, начатую на этой машине. Разрешён один переход.",
+  "Work from {machine} can arrive here directly or after one earlier hop. A return trip counts toward the two-hop limit.":
+    "Работа с {machine} может поступить сюда напрямую или после одного предыдущего перехода. Возврат тоже входит в лимит из двух переходов.",
   "archived, uncheck to remove": "в архиве, снимите отметку, чтобы убрать",
   "automated, uncheck to remove": "автоматический, снимите отметку, чтобы убрать",
   "checking…": "проверка…",
@@ -4806,7 +4820,6 @@ export const ru: PhraseCatalog = {
   "up to {access}": "не больше чем {access}",
   "{count} chosen projects (could not read this machine's projects)":
     "Выбрано проектов: {count} (не удалось прочитать проекты этой машины)",
-  "{count} more machines": "Ещё машин: {count}",
   "{count} running threads": "Запущено тредов: {count}",
   "{count} running threads stop at {time}": "Запущенные треды ({count}) остановятся в {time}",
   "{machine} sets it the next time it starts work here. It is the most a thread it starts here may do without asking.":
@@ -5357,7 +5370,6 @@ export const ru: PhraseCatalog = {
   "Try again.": "Попробуйте ещё раз.",
   "Turning away…": "Отклоняем…",
   "6 characters": "6 символов",
-  "Type the code shown on {device}": "Введите код, который показывает {device}",
   "another device": "другое устройство",
   "the update": "обновление",
   "{coordinatorLabel} receives a key to {hereLabel} for a year: terminals, files, settings and sign-ins, plus access, updates and skills. Its work is capped at {cap}. Project limits stay in force. Each secret transfer asks first, on {coordinatorLabel}.":
@@ -6057,8 +6069,6 @@ export const ru: PhraseCatalog = {
     "Код показан там, где {machine} значится как ожидающая одобрения.",
   "Each device shows its code where it lists {machine} as waiting for approval. On an iPhone, look at the top of the screen or in a chat on {machine}.":
     "Каждое устройство показывает свой код там, где {machine} значится как ожидающая одобрения. На iPhone смотрите вверху экрана или в чате на {machine}.",
-  "Later hides it in every window of this machine.":
-    "«Позже» скрывает его во всех окнах этой машины.",
   // Quick guides on Overview.
   "Plan an increment": "Запланируйте инкремент",
   "Open your project's Board and select Set up SpecWeave if needed. Ask the coordinator to plan one feature. The increment records what to build, how to check it, and the tasks.":

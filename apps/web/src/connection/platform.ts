@@ -201,16 +201,16 @@ export const systemResumes = Stream.callback<"application-active-probe">((queue)
 export const layerWakeups = Wakeups.layer({
   changes: Stream.mergeAll(
     [
-      Stream.callback<"application-active" | "retry-hint">((queue) =>
+      Stream.callback<"application-active" | "desktop-window-active" | "retry-hint">((queue) =>
         Effect.acquireRelease(
           Effect.sync(() => {
-            const gate = createApplicationActiveGate({
-              desktop: typeof window !== "undefined" && window.desktopBridge !== undefined,
-            });
+            const desktop = typeof window !== "undefined" && window.desktopBridge !== undefined;
+            const gate = createApplicationActiveGate({ desktop });
             const listener = () => {
               if (document.visibilityState !== "visible") gate.hidden();
-              else if (gate.shown()) Queue.offerUnsafe(queue, "application-active");
-              else if (gate.hinted()) Queue.offerUnsafe(queue, "retry-hint");
+              else if (gate.shown()) {
+                Queue.offerUnsafe(queue, desktop ? "desktop-window-active" : "application-active");
+              } else if (gate.hinted()) Queue.offerUnsafe(queue, "retry-hint");
             };
             // Moving between windows, or back to a window that stayed visible,
             // fires no visibility change. Focus only cuts short a pending retry

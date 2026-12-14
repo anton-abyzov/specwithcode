@@ -51,6 +51,11 @@ export const ProviderInstanceIcon = memo(function ProviderInstanceIcon(props: {
    */
   openModelPreset?: string | undefined;
   showBadge?: boolean;
+  /**
+   * What the badge means, as a native hover title. Only for hosts without a
+   * tooltip of their own; inside a tooltip trigger it would show a second one (1798).
+   */
+  label?: string | undefined;
   badgeContent?: "initials" | "none";
   className?: string;
   iconClassName?: string;
@@ -85,6 +90,7 @@ export const ProviderInstanceIcon = memo(function ProviderInstanceIcon(props: {
         props.className,
       )}
       style={accentStyle}
+      title={props.label}
       data-provider-accent-color={props.accentColor}
     >
       {brand ? (

@@ -1,6 +1,6 @@
 import type { PhraseCatalog } from "../../phrases";
 
-/** The shared model setup card on Settings > Models > Tracks (1711). */
+/** The shared model setup card on Settings > Models > Tracks (1711, 1808). */
 export const sharedModelSetupJa: PhraseCatalog = {
   Advisor: "アドバイザー",
   "Advisor brief budget": "アドバイザーへの要約の上限",
@@ -15,8 +15,6 @@ export const sharedModelSetupJa: PhraseCatalog = {
   Complex: "複雑",
   Daily: "日常",
   Dismiss: "閉じる",
-  "Each machine's current setup is kept on this device, so it can be put back.":
-    "各マシンの現在の設定はこのデバイスに保存され、元に戻せます。",
   "Fallback order": "フォールバックの順序",
   "Fallback order and exclusions": "フォールバックの順序と除外",
   "In sync": "同期済み",
@@ -26,8 +24,6 @@ export const sharedModelSetupJa: PhraseCatalog = {
   "Keep for this machine only": "このマシンだけにする",
   "Last changed on {machine}, {time}": "最終変更: {machine}、{time}",
   Machines: "マシン",
-  "Machines that were offline take it when they are back.":
-    "オフラインだったマシンは戻ったときに受け取ります。",
   "Model setup saved": "モデル設定を保存しました",
   "Never continue on": "続行に使わない",
   Offline: "オフライン",
@@ -39,23 +35,17 @@ export const sharedModelSetupJa: PhraseCatalog = {
   "Review finished work automatically": "完了した作業を自動でレビュー",
   "Review tier": "レビューのティア",
   "Share one model setup": "1 つのモデル設定を共有",
-  "Share {machine}'s setup with every machine": "{machine} の設定をすべてのマシンと共有",
   Shared: "共有",
   "Shared model setup": "共有モデル設定",
   "Shared setup": "共有設定",
   "Sources order": "ソースの順序",
   "Start from": "開始元",
-  "Takes the shared setup from a paired machine when it is back online.":
-    "オンラインに戻ると、ペアリング済みのマシンから共有設定を受け取ります。",
   "This machine": "このマシン",
   "This machine only": "このマシンのみ",
   "This window cannot change settings on {machine}. It takes the shared setup from a paired machine that may; allow it on {machine} in Settings > Machines > Who can run work here.":
     "このウィンドウは {machine} の設定を変更できません。{machine} は変更できるペアリング済みのマシンから共有設定を受け取ります。{machine} の 設定 > マシン > ここで作業を実行できる人 で許可してください。",
   "Tracks and Sources order": "トラックとソースの順序",
-  "Tracks, the Sources order, Review, the advisor and fallback are then the same on every paired machine, and an edit on any of them reaches the rest. Each machine can still keep a section as its own. Pick the setup to start from:":
-    "トラック、ソースの順序、レビュー、アドバイザー、フォールバックがペアリング済みのすべてのマシンで同じになり、どのマシンでの変更も他のマシンに届きます。各マシンはセクションを独自に保つこともできます。基にする設定を選んでください:",
   "Use its old setup there only": "そのマシンだけ以前の設定を使う",
-  "Use one model setup on all your machines": "すべてのマシンで 1 つのモデル設定を使う",
   "Use the shared setup": "共有設定を使う",
   "Your edit from {time} was replaced by a newer one from {machine}.":
     "{time} のあなたの変更は、{machine} のより新しい変更に置き換えられました。",
@@ -101,4 +91,41 @@ export const sharedModelSetupJa: PhraseCatalog = {
   "this source has another id there": "このソースは向こうでは別の ID です",
   changed: "変更",
   "Show models": "モデルを表示",
+  "An edit here reaches the selected machines within a minute; other machines keep their own setup.":
+    "ここでの変更は1分以内に選択したマシンへ届きます。他のマシンは独自の設定を維持します。",
+  "Choose machines": "マシンを選択",
+  "Each connected machine's current setup is kept on this device, so it can be put back.":
+    "接続中の各マシンの現在の設定はこのデバイスに保存されるため、元に戻せます。",
+  "Include {machine} in shared setup": "{machine} を共有設定に含める",
+  "Included machines that were offline take it when they are back.":
+    "オフラインだった対象マシンは、戻ったときに設定を取り込みます。",
+  "Join shared setup": "共有設定に参加",
+  "Keeps its own setup": "独自の設定を維持",
+  "Leave shared setup": "共有設定から抜ける",
+  "Model setup sharing turned off": "モデル設定の共有をオフにしました",
+  "Not included": "対象外",
+  "Pick at least one machine": "少なくとも1台のマシンを選択してください",
+  "Selected machines": "選択したマシン",
+  "Share a model setup across machines": "モデル設定をマシン間で共有",
+  "Share scope": "共有範囲",
+  "Share with": "共有先",
+  "Share with {machine}": "{machine} と共有",
+  "Share {machine}'s setup instead": "代わりに {machine} の設定を共有",
+  "Share {machine}'s setup with all machines": "{machine} の設定をすべてのマシンと共有",
+  "Share {machine}'s setup with {count} machines": "{machine} の設定を {count} 台のマシンと共有",
+  "Share {machine}'s setup with {first} and {second}":
+    "{machine} の設定を {first} と {second} に共有",
+  "Share {machine}'s setup with {target}": "{machine} の設定を {target} と共有",
+  "Shared machines updated": "共有対象のマシンを更新しました",
+  "Shared model setup across {count} machines": "{count} 台のマシンでモデル設定を共有中",
+  "Shared model setup: {first} and {second}": "共有モデル設定: {first} と {second}",
+  "Takes the shared setup from a paired machine when it is back online (no backup saved here while offline).":
+    "オンラインに戻るとペアリング済みマシンから共有設定を取得します（オフライン中はバックアップを保存しません）。",
+  "This machine keeps its own model setup": "このマシンは独自のモデル設定を維持しています",
+  "Tracks, the Sources order, Review, the advisor and fallback stay the same on the machines you choose, and an edit on any of them reaches the rest. Each machine can still keep a section as its own.":
+    "トラック、ソースの順序、レビュー、アドバイザー、フォールバックは選択したマシン間で同じになり、どこで編集しても他に届きます。各マシンはセクションごとに独自設定を残せます。",
+  "{first} and {second}": "{first} と {second}",
+  "{machine} joined the shared model setup": "{machine} が共有モデル設定に参加しました",
+  "{machines} share one model setup. {machine} is not included.":
+    "{machines} は1つのモデル設定を共有しています。{machine} は含まれていません。",
 };

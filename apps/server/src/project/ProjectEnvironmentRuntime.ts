@@ -30,6 +30,7 @@ import {
 import * as ServerConfig from "../config.ts";
 import { readWorktreeSet, worktreeSetManifestPath } from "../worktreeSet.ts";
 import { managedCloneOfProject } from "./DeclaredRepositories.ts";
+import { linkProjectSkillsOnce } from "./worktreeProjectSkills.ts";
 
 /** Capture filesystem services once; dispatch effects run after layer construction. */
 /**
@@ -176,6 +177,7 @@ export const makeEnvironmentRuntime = Effect.gen(function* () {
         // A thread in a folder of its own (worktreeSet.ts) reads the project folder: its
         // repositories and instruction files are there, not in the thread's folder.
         const cwd = input.runtimePolicy.cwd;
+        yield* linkProjectSkillsOnce(project.workspaceRoot, cwd);
         const managedClones = yield* managedClonesOf(cwd, project.id, project.workspaceRoot);
         const ownFolder =
           emptyEnvironment &&

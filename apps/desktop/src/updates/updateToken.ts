@@ -50,22 +50,42 @@ export function makeUpdateTokenResolver(
   const runGh = options.runGh ?? runGhAuthToken;
   const now = options.now ?? Date.now;
   let cached: { readonly token: string | null; readonly at: number } | null = null;
+  // Tokens GitHub refused. `gh auth token` keeps printing a revoked token, so
+  // one is held back until the source hands out a different value.
+  const rejected = new Set<string>();
+  const usable = (token: string | null): string | null => {
+    if (token === null || !rejected.has(token)) return token;
+    // Not kept, so the next check asks the source again and sees a new sign-in at once.
+    cached = null;
+    return null;
+  };
+
+  const read = async (): Promise<string | null> => {
+    const fromEnv = readEnvironmentUpdateToken(env);
+    if (fromEnv) return fromEnv;
+    if (cached && now() - cached.at < TOKEN_CACHE_MS) return cached.token;
+    let token: string | null = null;
+    for (const candidate of GH_CANDIDATES) {
+      token = await runGh(candidate);
+      if (token) break;
+    }
+    cached = { token, at: now() };
+    return token;
+  };
 
   return {
-    resolve: async (): Promise<string | null> => {
-      const fromEnv = readEnvironmentUpdateToken(env);
-      if (fromEnv) return fromEnv;
-      if (cached && now() - cached.at < TOKEN_CACHE_MS) return cached.token;
-      let token: string | null = null;
-      for (const candidate of GH_CANDIDATES) {
-        token = await runGh(candidate);
-        if (token) break;
-      }
-      cached = { token, at: now() };
-      return token;
-    },
-    /** Forget the cached value, for example after GitHub rejects it. */
+    resolve: async (): Promise<string | null> => usable(await read()),
+    /** Forget the cached value, so the next check asks again. */
     invalidate: () => {
+      cached = null;
+    },
+    /**
+     * GitHub refused `token` (401 or 403): never answer it again, and ask the
+     * source again so a new sign-in is picked up at the next check.
+     */
+    reject: (token: string) => {
+      if (rejected.size >= 16) rejected.clear();
+      rejected.add(token);
       cached = null;
     },
   };

@@ -31,12 +31,9 @@ struct WatchLiveView: View {
       run.start()
     }
     .onDisappear { run.end(.leftScreen) }
-    // A lowered wrist no longer ends a running conversation (1742 AC-05):
-    // background audio keeps the app going. Only a start still waiting ends.
-    // `.inactive` is a permission sheet, a notification or a glance away,
-    // and ends nothing.
-    .onChange(of: phase) { _, value in
-      if value == .background { run.wentToBackground() } else if value == .active { run.cameBack() }
+    // Audio can keep running after the companion stops accepting messages.
+    .onChange(of: phase, initial: true) { _, value in
+      run.sceneChanged(value)
     }
     // The system posts this on its own thread; the closure runs on the main actor.
     .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification).receive(on: DispatchQueue.main)) { note in
@@ -54,6 +51,7 @@ private final class WatchLiveRun {
   var status = "Talk through OpenAI using your Mac’s voice budget."
   var busy = false
   var listening = false
+  var trace: WatchTraceRecorder?
   private var attempt = UUID()
   private var turn: LiveTurn?
   private var channel: WatchLiveChannel?
@@ -61,16 +59,22 @@ private final class WatchLiveRun {
   /// The screen is off now, with the conversation still running.
   private var wentDark = false
 
+  private var active = true
+  private var pausedInBackground = false
+
   func start() {
-    guard !busy else { return }
+    guard active, !busy else { return }
     let id = UUID()
     attempt = id
+    let trace = WatchTraceRecorder(check: false)
+    self.trace = trace
     busy = true
     wentDark = false
+    pausedInBackground = false
     began = .now
     status = "Connecting…"
     Self.log.info("live start")
-    Task {
+    Task { [self] in
       let allowed = await AVAudioApplication.requestRecordPermission()
       guard attempt == id else { return }
       guard allowed else { return finish(.unsupported, "Allow microphone access for Persi on your Watch.") }
@@ -83,8 +87,31 @@ private final class WatchLiveRun {
           guard let self, self.attempt == id else { return }
           self.finish(.audioInterrupted, "\(what) Start again to continue.")
         }
-        let channel = WatchLiveChannel(exchange: WatchLiveConnection.exchange)
-        let turn = LiveTurn(transport: RelayLiveTransport(channel: channel), microphone: audio, playback: audio)
+        let connection = WatchLiveConnection()
+        let channel = WatchLiveChannel { try await connection.exchange($0) }
+        WatchLiveConnection.active = channel
+        channel.record = trace.add
+        channel.sceneChanged(active: active)
+        channel.onRecoveryChange = { [weak self, weak audio] recovering in
+          guard let self, self.attempt == id, self.busy else { return }
+          if recovering {
+            self.listening = false
+            self.turn?.pauseForLink()
+            self.showPause()
+          } else {
+            do { try self.turn?.resumeAfterLink() } catch { return }
+            guard self.attempt == id else { return }
+            self.turn?.allowLevelInterrupt = audio?.echoCancelled == true
+            self.pausedInBackground = false
+            self.listening = true
+            self.status = "Listening again. Repeat anything missed."
+          }
+          Self.log.notice("live reconnecting: \(recovering, privacy: .public) after \(self.seconds, privacy: .public) s")
+        }
+        let playback = WatchBufferedPlayback(audio)
+        playback.record = trace.add
+        let turn = LiveTurn(transport: RelayLiveTransport(channel: channel), microphone: audio, playback: playback)
+        turn.onInterrupt = { local in trace.add(local ? .localInterrupt : .serviceInterrupt, 1) }
         self.turn = turn
         self.channel = channel
         turn.onEnd = { [weak self] problem in
@@ -93,6 +120,11 @@ private final class WatchLiveRun {
         }
         _ = try await turn.start(.init(turnId: id.uuidString, locale: Locale.current.identifier, surface: .watch))
         guard attempt == id else { turn.stop(); return }
+        // A speaker without echo cancellation can interrupt its own answer.
+        // Keep service speech detection and explicit Stop available.
+        turn.allowLevelInterrupt = audio.echoCancelled
+        trace.add(.processing, audio.echoCancelled ? 1 : 0)
+        trace.add(.route, session.currentRoute.outputs.first?.portType == .builtInSpeaker ? 1 : 0)
         listening = true
         status = "Listening. Speak anytime, even while Persi answers."
         Self.log.info("live listening after \(self.seconds, privacy: .public) s")
@@ -105,7 +137,7 @@ private final class WatchLiveRun {
             let detail = system is LiveUnavailable ? ". Start again." : ": \(system.localizedDescription)"
             finish(.unsupported, "The Watch’s microphone could not start\(detail)")
           } else {
-            finish(LiveEndCause(ended: problem), Self.message(problem, stall: channel?.stall))
+            finish(LiveEndCause(ended: problem), WatchLiveCopy.message(problem, stall: channel?.stall))
           }
         } else {
           // The audio session or engine refused: say what the system said.
@@ -123,37 +155,35 @@ private final class WatchLiveRun {
     }
   }
 
-  func wentToBackground() {
-    guard busy else { return }
-    // Still connecting with the screen off: nothing is running to keep.
-    if listening { wentDark = true } else { finish(.leftScreen, "The Watch screen turned off before live voice connected. Start again.") }
+  private func showPause() {
+    if !active, !pausedInBackground {
+      pausedInBackground = true
+      Haptics.play(.needsYou)
+    }
+    status = active ? "Reconnecting. Microphone paused." : "Raise your wrist to continue. Microphone paused."
   }
 
-  func cameBack() { wentDark = false }
+  func sceneChanged(_ phase: ScenePhase) {
+    active = phase == .active
+    trace?.add(.scene, active ? 1 : phase == .background ? 0 : 2)
+    channel?.sceneChanged(active: active)
+    guard busy else { return }
+    if phase == .background, turn?.isRunning != true {
+      finish(.leftScreen, "The Watch screen turned off before live voice connected. Start again.")
+      return
+    }
+    if turn?.isRunning == true, !listening { showPause() }
+    if active { wentDark = false } else if phase == .background { wentDark = true }
+  }
 
   private var seconds: Int { began.map { Int((ContinuousClock.now - $0).components.seconds) } ?? 0 }
 
-  /// What to say when a running session's last message arrived. A session
-  /// that was running did reach the Mac, so these do not reuse the start's
-  /// "the Mac did not answer".
+  /// What to say when a running session's last message arrived (`WatchLiveCopy`).
   private func ended(_ problem: LiveUnavailable?) -> String {
-    let stall = channel?.stall
-    switch problem {
-    case nil:
-      // The Mac gives no reason for its 2 minute quiet window, nor for a
-      // session another start replaced; this does not claim which.
-      return "Persi’s Mac closed the conversation. That is usually its 2 minute quiet pause. Start again to continue."
-    case .phoneUnreachable, .unreachable:
-      if wentDark { return "The conversation stopped while the Watch screen was off\(Self.code(stall)). Start again to continue." }
-      if stall != nil { return Self.message(.phoneUnreachable, stall: stall) }
-      return problem == .unreachable
-        ? "Persi’s Mac ended the conversation or went offline. Start again to continue."
-        : "The Watch and your iPhone lost touch for a few seconds, so the conversation ended. Start again to continue."
-    case .needsUnlock:
-      return "Your iPhone locked, so the conversation ended. Unlock it, or start again to talk with it locked."
-    case let problem?:
-      return Self.message(problem, stall: stall)
+    if pausedInBackground, problem == .phoneUnreachable {
+      return "The iPhone link dropped while the Watch was inactive. Start again with the screen awake."
     }
+    return WatchLiveCopy.ended(problem, stall: channel?.stall, wentDark: wentDark)
   }
 
   private func finish(_ cause: LiveEndCause, _ message: String) {
@@ -164,43 +194,14 @@ private final class WatchLiveRun {
     turn?.onEnd = nil
     if turn?.isRunning == true { turn?.stop() } else { channel?.cancel() }
     turn = nil
+    if WatchLiveConnection.active === channel { WatchLiveConnection.active = nil }
     channel = nil
+    trace?.finish()
+    trace = nil
     try? AVAudioSession.sharedInstance().setActive(false)
     listening = false
     busy = false
     began = nil
     status = message
-  }
-
-  private static func code(_ stall: WatchLiveStall?) -> String {
-    if case let .link(_, code) = stall { " (WatchConnectivity error \(code))" } else { "" }
-  }
-
-  private static func message(_ problem: LiveUnavailable, stall: WatchLiveStall? = nil) -> String {
-    // The Watch's own link failed: name the step, with the system's code (1742 AC-02).
-    switch stall {
-    case let .noReply(seconds): return "Your iPhone did not answer in \(seconds) seconds. Open Persi on it and try again."
-    case .notActivated: return "The Watch’s link to your iPhone has not started. Open Persi on your iPhone and try again."
-    case let .link(_, code):
-      // 7007: the companion app is not reachable.
-      return code == 7007
-        ? "Your iPhone is out of reach (WatchConnectivity error 7007). Bring it near and open Persi."
-        : "The Watch could not reach your iPhone (WatchConnectivity error \(code)). Open Persi on it and try again."
-    case nil: break
-    }
-    return switch problem {
-    case .notSetUp: "No live voice key on Persi’s Mac. Add one in Voice settings."
-    case .phoneUnreachable: "Your iPhone didn’t answer. Bring it nearby and open Persi."
-    case .phoneIncompatible: "Update Persi on your iPhone and Watch."
-    case .spendLimit: "Your Mac’s monthly voice budget is used up."
-    case .sessionLimit: "The session reached its time limit."
-    // Each says what to do; built-in Talk on Home still works (1702 T-08).
-    case .lockedDisabled: "Talk while locked is off on your iPhone. Unlock it, or turn it on in Persi’s voice settings."
-    case .lockedOff: "Locked-phone voice is off on the Mac. Unlock your iPhone, or turn it on in Persi on the Mac."
-    case .needsUnlock: "Locked voice needs renewing. Unlock your iPhone and open Persi once."
-    case .phoneSuspended: "Your iPhone paused live voice in the background. Start again to continue."
-    case .unreachable: "Your iPhone answered, but Persi’s Mac did not. It may be offline or out of date."
-    case .unsupported: "Live audio is unavailable. Check your audio route and your Mac’s app version."
-    }
   }
 }

@@ -428,10 +428,32 @@ export function withTrackEntryUltracode<S extends ModelSelection>(
   entry: Pick<ModelSelection, "options">,
   providers: ReadonlyArray<Pick<TrackProvider, "instanceId" | "models">>,
 ): S {
-  if (!trackEntryUltracode(entry)) return selection;
+  // A resolved routing decision can carry an explicit off, even though a
+  // saved row represents off by omitting the option.
+  const option = entry.options?.find((item) => item.id === ULTRACODE_OPTION);
+  if (typeof option?.value !== "boolean") return selection;
   if (selection.options?.some((option) => option.id === ULTRACODE_OPTION)) return selection;
   if (!trackEntryOffersUltracode(selection, providers)) return selection;
-  return withTrackUltracode(selection, true);
+  return { ...selection, options: [...(selection.options ?? []), option] };
+}
+
+/** A fallback model chosen by the app is a routing seed, not a caller preference. */
+export function trackLaunchBaseline(selection: ModelSelection, appPicked: boolean): ModelSelection {
+  return appPicked ? withTrackUltracode(selection, false) : selection;
+}
+
+/** A model move takes the destination row's options except for a launch's own switch. */
+export function movedTrackUltracode(
+  destination: ModelSelection,
+  baseline: ModelSelection,
+  providers: ReadonlyArray<Pick<TrackProvider, "instanceId" | "models">>,
+): ModelSelection {
+  if (!trackEntryOffersUltracode(destination, providers))
+    return withTrackUltracode(destination, false);
+  const choice = baseline.options?.find((item) => item.id === ULTRACODE_OPTION);
+  if (typeof choice?.value !== "boolean") return destination;
+  const others = (destination.options ?? []).filter((item) => item.id !== ULTRACODE_OPTION);
+  return { ...destination, options: [...others, choice] };
 }
 
 /**
@@ -484,6 +506,20 @@ export function withRunnableTrackUltracode<S extends ModelSelection>(
   return trackEntryOffersUltracode(selection, providers)
     ? selection
     : withoutTrackUltracode(selection);
+}
+
+/**
+ * A selection as it runs on its own model and account: Ultracode and Codex
+ * speed stay only where that model offers them. A reviewer picked from the
+ * Review order, a review continued after a limit, and a fallback onto another
+ * account of the same harness all carry options chosen for another account
+ * (1807); the other options are left as they are.
+ */
+export function withRunnableTrackOptions<S extends ModelSelection>(
+  selection: S,
+  providers: ReadonlyArray<ServerProvider>,
+): S {
+  return withRunnableTrackUltracode(fitCodexSpeed(selection, providers), providers);
 }
 
 /**

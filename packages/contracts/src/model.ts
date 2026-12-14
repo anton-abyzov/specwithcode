@@ -165,7 +165,7 @@ const PI_DRIVER_KIND = ProviderDriverKind.make("pi");
 const ACP_REGISTRY_DRIVER_KIND = ProviderDriverKind.make("acpRegistry");
 const OPENCODE_DRIVER_KIND = ProviderDriverKind.make("opencode");
 
-export const DEFAULT_MODEL = "gpt-6.2-astra";
+export const DEFAULT_MODEL = "gpt-6.3-astra";
 
 /**
  * Codex default-model preference, most preferred first. The provider snapshot
@@ -174,7 +174,9 @@ export const DEFAULT_MODEL = "gpt-6.2-astra";
  */
 export const PREFERRED_DEFAULT_CODEX_MODELS: ReadonlyArray<string> = [
   DEFAULT_MODEL,
-  // A Codex build that predates GPT-6.2 Astra keeps the release before it.
+  // A Codex build that predates GPT-6.3 Astra (below 0.177.0) keeps the
+  // releases before it.
+  "gpt-6.2-astra",
   "gpt-6-astra",
   "gpt-5.6-sol",
   "gpt-5.6-terra",

@@ -40,10 +40,6 @@ import {
 
 const REF_HINT = 'an open NNNN, a full increment folder name, "new" or "none"';
 
-/** The one sentence the orchestration block and the three launch tools carry. */
-export const INCREMENT_LAUNCH_INSTRUCTION =
-  'In a SpecWeave project, for feature work pass increment (NNNN, "new" or "none") to delegate_task, create_threads and studio_thread_launch: "new" for anything past a small fix, "none" only for a question, review or small fix; workers inherit yours when omitted; post the returned spec as [NNNN](<specPath>).';
-
 export const ENFORCED_INCREMENT_MESSAGE =
   'This project requires an increment for each worker: pass increment (an open NNNN, "new", or "none").';
 export const REMINDED_INCREMENT_MESSAGE =

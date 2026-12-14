@@ -91,7 +91,7 @@ const TOKEN_SHAPES: ReadonlyArray<RegExp> = [
   /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/u,
   /\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})/u,
   /\bglpat-[A-Za-z0-9_-]{20}/u,
-  /\bxox[abposr]-[A-Za-z0-9-]{10,}/u,
+  /\bxox[abposre]-[A-Za-z0-9-]{10,}/u,
   /\bsk-[A-Za-z0-9_-]{16,}/u,
   /\b[sr]k_(?:live|test)_[A-Za-z0-9]{16,}/u,
   /\b(?:A3T[A-Z0-9]|AKIA|ASIA|ABIA|ACCA)[A-Z2-7]{16}\b/u,

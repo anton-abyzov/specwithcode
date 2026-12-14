@@ -13,7 +13,17 @@ import {
   useRouterState,
 } from "@tanstack/react-router";
 import { Check, Copy } from "lucide";
-import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 
 import { APP_BASE_NAME, APP_DISPLAY_NAME, APP_STAGE_LABEL, APP_VERSION } from "../branding";
 import { resolveServerBackedAppDisplayName } from "../branding.logic";
@@ -21,6 +31,7 @@ import { AppSidebarLayout } from "../components/AppSidebarLayout";
 import { CommandPalette } from "../components/CommandPalette";
 import { GuidedTourHost } from "../components/studio/guidedTour/GuidedTour";
 import { ConversationFindBar } from "../components/find/ConversationFindBar";
+import { installConversationSelection } from "../lib/conversationSelection";
 import { ModsHost } from "../mods/ModsHost";
 import { CustomSnoozeDialogHost } from "../components/CustomSnoozeDialog";
 import { ThreadMoveDialogHost } from "../components/ThreadMoveDialog";
@@ -74,7 +85,11 @@ import { Button } from "../components/ui/button";
 import { MorphIcon } from "~/components/MorphIcon";
 import { StandalonePage, StandalonePageHeader } from "../components/ui/standalone-page";
 import { isArtifactAppWindow, isQuickAskWindow, isScreenViewerWindow } from "../lib/projectWindow";
-import { QuickAskLayout } from "../components/quickAsk/QuickAskLayout";
+const QuickAskLayout = lazy(() =>
+  import("../components/quickAsk/QuickAskLayout").then((module) => ({
+    default: module.QuickAskLayout,
+  })),
+);
 import { SidebarProvider } from "../components/ui/sidebar";
 import { UnreachableHostsProvider } from "../studio/unreachableHosts";
 import {
@@ -194,6 +209,7 @@ function RootRouteNotFoundView() {
 }
 
 function RootRouteView() {
+  useEffect(() => installConversationSelection(document), []);
   useEffect(() => installDesktopPasteAsText(window.desktopBridge, window), []);
   const pathname = useLocation({ select: (location) => location.pathname });
   const { authGateState } = Route.useRouteContext();
@@ -477,9 +493,11 @@ function QuickAskWindowLayout({ authenticated }: { readonly authenticated: boole
         <EventRouter skipInitialBootstrapNavigation />
         <UnreachableHostsProvider>
           <SidebarProvider defaultOpen={false}>
-            <QuickAskLayout>
-              <Outlet />
-            </QuickAskLayout>
+            <Suspense fallback={null}>
+              <QuickAskLayout>
+                <Outlet />
+              </QuickAskLayout>
+            </Suspense>
           </SidebarProvider>
         </UnreachableHostsProvider>
       </AnchoredToastProvider>
@@ -516,7 +534,21 @@ function ContrastAppearanceSync() {
 }
 
 function GlassAppearanceSync() {
+  const ambientGlow = useClientSettings((settings) => settings.ambientGlow);
   const glassOpacity = useClientSettings((settings) => settings.glassOpacity);
+
+  const contrast = useClientSettings((settings) => settings.appearanceContrast);
+  useLayoutEffect(() => {
+    const root = document.documentElement;
+    if (!ambientGlow || ambientGlow === "off" || glassOpacity === 100 || contrast > 100) {
+      delete root.dataset.ambientGlow;
+    } else {
+      root.dataset.ambientGlow = ambientGlow;
+    }
+    return () => {
+      delete root.dataset.ambientGlow;
+    };
+  }, [ambientGlow, glassOpacity, contrast]);
 
   useEffect(() => {
     const style = document.documentElement.style;

@@ -65,6 +65,7 @@ const project = {
 };
 const settings: ServerSettings = {
   ...DEFAULT_SERVER_SETTINGS,
+  threadModelMode: "model" as const,
   providerLimitAction: "switch",
   providerLimitFallbackModelSelection: { instanceId: codexId, model: "gpt-6" },
   providerLimitSwitchAtPercent: 90,

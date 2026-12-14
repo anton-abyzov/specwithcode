@@ -75,7 +75,7 @@ import * as ProjectEnrichmentService from "./ProjectEnrichmentService.ts";
 import * as ProjectAdmission from "./ProjectAdmission.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
-import * as FirstFeatureSample from "./firstFeatureSample.ts";
+
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 import { machineAssistantOf } from "@specweave-studio/shared/personalAssistant";
 
@@ -711,11 +711,15 @@ export const make = Effect.gen(function* () {
         entry.defaultThreadEnvMode === undefined
           ? { defaultThreadEnvMode: "worktree" as const }
           : {}),
-        // A new project starts its threads on the tracks. One created with a
-        // model named for it, or arriving from another machine, keeps one model,
-        // as every project that existed before tracks does.
-        ...(kind !== "personal" && !arriving && !namedModel && entry.threadModelMode === undefined
-          ? { threadModelMode: "tracks" as const }
+        // A new project starts its threads on the tracks, the recommendation.
+        // One created with a model named for it keeps one model, written
+        // explicitly so the saved mode survives any later default change. One
+        // arriving from another machine carries its own mode in the bundle.
+        ...(!arriving && entry.threadModelMode === undefined
+          ? {
+              threadModelMode:
+                kind !== "personal" && !namedModel ? ("tracks" as const) : ("model" as const),
+            }
           : {}),
       };
       if (Object.keys(set).length === 0) return;
@@ -1248,6 +1252,19 @@ export const make = Effect.gen(function* () {
       return index === -1 ? times : [...times.slice(0, index), ...times.slice(index + 1)];
     });
 
+  const removeOverrides = (projectId: ProjectId) =>
+    Effect.gen(function* () {
+      const service = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
+      if (Option.isNone(service)) return;
+      const settings = yield* service.value.getSettings;
+      if (settings.projectSettingsOverrides[projectId] === undefined) return;
+      yield* service.value.updateSettings({ projectSettingsOverrides: { [projectId]: null } });
+    }).pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning("Could not remove deleted project settings", { projectId, cause }),
+      ),
+    );
+
   const deleteProject: ProjectService["Service"]["delete"] = Effect.fn("ProjectService.delete")(
     function* (input) {
       const { projectId } = input;
@@ -1261,6 +1278,7 @@ export const make = Effect.gen(function* () {
       const project = existing.value;
       if (project.deletedAt !== null) {
         yield* commit({ type: "project.delete", commandId: input.commandId, projectId });
+        yield* removeOverrides(projectId);
         if (project.workspaceRoot !== null)
           yield* projectEnrichment.invalidate([project.workspaceRoot]);
         return yield* readCommitted(projectId);
@@ -1293,10 +1311,7 @@ export const make = Effect.gen(function* () {
       yield* slot === undefined
         ? remove
         : remove.pipe(Effect.onError(() => releaseClientDelete(slot)));
-      // The sample's own review switch goes with it (1398 AC-21).
-      if (FirstFeatureSample.isFirstFeatureSample(project)) {
-        yield* FirstFeatureSample.dropSampleAutoReview(projectId);
-      }
+      yield* removeOverrides(projectId);
       // Deletion cannot be undone; this line is how the next incident shows who and what.
       yield* Effect.logInfo("project.deleted", {
         projectId,

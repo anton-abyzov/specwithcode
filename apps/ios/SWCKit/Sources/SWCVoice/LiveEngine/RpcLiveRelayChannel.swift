@@ -241,14 +241,22 @@ public final class RpcVoiceStatusSource: VoiceStatusSource {
   public init(rpc: any VoiceRpc) { self.rpc = rpc }
 
   public func voiceStatus() async -> VoiceStatus? {
+    switch await voiceAnswer() {
+    case let .answered(status): status
+    case .failed: .unavailable
+    case .none: nil
+    }
+  }
+
+  public func voiceAnswer() async -> VoiceStatusAnswer {
     do {
-      return try await rpc.call(VoiceMethod.status, .object([:])).decode(VoiceStatus.self)
+      return .answered(try await rpc.call(VoiceMethod.status, .object([:])).decode(VoiceStatus.self))
     } catch is ServerError {
-      return .unavailable
+      return .failed
     } catch is DecodingError {
-      return .unavailable
+      return .failed
     } catch {
-      return nil
+      return .none
     }
   }
 }

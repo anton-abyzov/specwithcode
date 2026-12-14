@@ -4,6 +4,10 @@
   "license": "MIT",
   "type": "module",
   "exports": {
+    "./voiceVocabulary": {
+      "types": "./src/voiceVocabulary.ts",
+      "import": "./src/voiceVocabulary.ts"
+    },
     "./destructiveCloudAction": {
       "types": "./src/destructiveCloudAction.ts",
       "import": "./src/destructiveCloudAction.ts"
@@ -331,6 +335,10 @@
     "./providerFallback": {
       "types": "./src/providerFallback.ts",
       "import": "./src/providerFallback.ts"
+    },
+    "./providerUsageReading": {
+      "types": "./src/providerUsageReading.ts",
+      "import": "./src/providerUsageReading.ts"
     },
     "./regularTrack": {
       "types": "./src/regularTrack.ts",
@@ -845,6 +853,10 @@
     "./meaningfulSearch": {
       "types": "./src/meaningfulSearch.ts",
       "import": "./src/meaningfulSearch.ts"
+    },
+    "./previewEgressProxy": {
+      "types": "./src/previewEgressProxy.ts",
+      "import": "./src/previewEgressProxy.ts"
     }
   },
   "scripts": {

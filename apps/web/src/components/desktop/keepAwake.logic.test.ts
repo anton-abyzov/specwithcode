@@ -2,6 +2,9 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   countLocalWorking,
+  batteryReading,
+  batteryNoticeReady,
+  showsBatteryNotice,
   keepAwakeBatteryNotice,
   keepAwakeBatteryOption,
   makeBatteryNoticeMemory,
@@ -97,4 +100,30 @@ describe("keepAwakeBatteryOption", () => {
     expect(keepAwakeBatteryOption("until-low", 45).value).toBe("until-low-50");
     expect(keepAwakeBatteryOption("until-low", 10).value).toBe("until-low-20");
   });
+});
+
+it("allows each project window to speak and excludes standalone viewers", () => {
+  expect(showsBatteryNotice("project")).toBe(true);
+  expect(showsBatteryNotice(undefined)).toBe(true);
+  expect(showsBatteryNotice("artifact-app")).toBe(false);
+  expect(showsBatteryNotice("screen-viewer")).toBe(false);
+});
+it("does not treat the unavailable battery fallback as a usable full charge", () => {
+  expect(batteryReading(1, true)).toBeNull();
+  expect(batteryReading(1, true, true)).toBe(1);
+  expect(batteryReading(NaN, false)).toBeNull();
+  expect(batteryReading(1, false)).toBe(1);
+  expect(batteryReading(0.25, false)).toBe(0.25);
+});
+
+it("keeps a stale initial reply from consuming the later release notice", () => {
+  const first = { onBattery: "until-low", charging: true, batteryLevel: null };
+  const delayed = { report: first, first: true, holding: false };
+  const reading = { ...first, charging: false, batteryLevel: 0.8 };
+  expect(batteryNoticeReady(first, delayed)).toBe(false);
+  expect(batteryNoticeReady(reading, delayed)).toBe(false);
+  expect(batteryNoticeReady(first, { ...delayed, first: false })).toBe(true);
+  expect(batteryNoticeReady(reading, { report: reading, first: true, holding: true })).toBe(true);
+  const low = { ...reading, batteryLevel: 0.2 };
+  expect(batteryNoticeReady(low, { report: low, first: true, holding: false })).toBe(true);
 });

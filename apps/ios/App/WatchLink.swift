@@ -1,6 +1,7 @@
 // Compiled only into the build that carries the watch app (project-watch.yml).
 #if SWC_WATCH
 import Foundation
+import OSLog
 import SWCFeatures
 import SWCSync
 import SWCVoice
@@ -14,6 +15,7 @@ import WatchConnectivity
 final class WatchLink: NSObject {
   static let shared = WatchLink()
 
+  private var deferredRefresh = false
   private var live: WatchLiveBridge?
   /// Persi's chat while this iPhone is locked, over the voice-only login (1702 AC-07).
   private var locked: LockedWatchPersi?
@@ -21,6 +23,7 @@ final class WatchLink: NSObject {
   private var engine: (any AppEngine)?
   private var backgroundTask: UIBackgroundTaskIdentifier = .invalid
   private var windDown: Task<Void, Never>?
+  private var lockWatch: [any NSObjectProtocol] = []
   /// How long the engine stays up for the watch after its last command
   /// while the app is in the background.
   private static let backgroundWindow: Duration = .seconds(25)
@@ -37,8 +40,10 @@ final class WatchLink: NSObject {
       // The voice list comes over the full session, so never while locked:
       // the watch keeps the last list and the chosen voice (1702 T-08).
       guard !VoiceTalk.shared.isLocked() else { return }
-      guard let model, let seat = model.aide, let engine = model.engine as? LiveEngine else { return }
-      await VoiceSettings.shared.refresh(from: RpcVoiceStatusSource(rpc: engine.voiceRpc(seat.ref.environmentId)))
+      // The voice machine (1719), as the settings card reads it: Persi's own
+      // may run an older app that answers no or fails (1795 AC-02).
+      guard let model, let rpc = VoiceTalk.machineRoute(model) else { return }
+      await VoiceSettings.shared.refresh(from: RpcVoiceStatusSource(rpc: rpc))
     }
     bridge.synthesizeReply = { [weak model] environment, words in
       guard let engine = model?.engine as? LiveEngine, !VoiceTalk.shared.isLocked() else { return nil }
@@ -46,6 +51,31 @@ final class WatchLink: NSObject {
                                                    unlocked: { !VoiceTalk.shared.isLocked() })
     }
     self.live = WatchLiveBridge(model: model)
+    live?.onIdle = { [weak self] in
+      guard let self, self.deferredRefresh else { return }
+      self.deferredRefresh = false
+      self.sendEverything()
+    }
+    // Locking: the watch's engine holds go before the full session's
+    // logins become unreadable, and are not taken again until unlocked (1795 AC-04).
+    lockWatch = [
+      NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
+        MainActor.assumeIsolated {
+          guard let self, self.live?.isActive == true else { return }
+          self.keepEngineUpInBackground()
+          if self.backgroundTask == .invalid { self.live?.suspend() }
+        }
+      },
+      NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+        MainActor.assumeIsolated { self?.endBackgroundWindow() }
+      },
+      NotificationCenter.default.addObserver(forName: UIApplication.protectedDataWillBecomeUnavailableNotification, object: nil, queue: .main) { _ in
+        MainActor.assumeIsolated { EngineHolds.shared.protectedData(going: true) }
+      },
+      NotificationCenter.default.addObserver(forName: UIApplication.protectedDataDidBecomeAvailableNotification, object: nil, queue: .main) { _ in
+        MainActor.assumeIsolated { EngineHolds.shared.protectedData(going: false) }
+      },
+    ]
     let talk = VoiceTalk.shared
     let locked = LockedWatchPersi(
       isLocked: { talk.isLocked() },
@@ -65,6 +95,12 @@ final class WatchLink: NSObject {
   private func push(_ push: WatchPush) {
     let session = WCSession.default
     guard session.activationState == .activated, session.isPaired else { return }
+    if live?.isActive == true {
+      switch push {
+      case .snapshot, .conversation: deferredRefresh = true; return
+      case .closed: break
+      }
+    }
     let data = WatchCoding.encode(push)
     // The lists also wait in the context for a watch app that is not running.
     if case .snapshot = push { try? session.updateApplicationContext([WatchCoding.contextKey: data]) }
@@ -79,9 +115,17 @@ final class WatchLink: NSObject {
       keepEngineUpInBackground()
       return await bridge.replyAudio(packet, unlocked: { !VoiceTalk.shared.isLocked() })
     }
-    if let live, data.starts(with: Data("bplist".utf8)), let packet = try? PropertyListDecoder().decode(WatchLivePacket.self, from: data) {
-      keepEngineUpInBackground()
-      return (try? PropertyListEncoder().encode(await live.handle(packet))) ?? Data()
+    if WatchSoundPacket.valid(data) { return data }
+    if let live, let (packet, number) = try? WatchLiveWire.read(data) {
+      // The Watch acknowledges a pause with End. Never open a new window for it.
+      switch packet {
+      case .end: break
+      case .start, .exchange: keepEngineUpInBackground()
+      }
+      let app = UIApplication.shared
+      let canRun = app.applicationState != .background || (backgroundTask != .invalid && app.backgroundTimeRemaining > 1)
+      let answer = await live.handle(packet, canRun: canRun, number: number)
+      return (try? WatchLiveWire.reply(answer, number: number)) ?? Data()
     }
     guard let command = WatchCoding.decode(WatchCommand.self, from: data) else {
       return WatchCoding.encode(WatchReply.refused("Update Persi on your iPhone."))
@@ -101,13 +145,17 @@ final class WatchLink: NSObject {
       // iOS takes the time back when it ends: a live session says so to the
       // watch, which can start again; the time is never extended (1702 T-08).
       backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "watch") { [weak self] in
-        MainActor.assumeIsolated { self?.live?.suspend(); self?.endBackgroundWindow() }
+        MainActor.assumeIsolated {
+          // Never extend a grant or use phone audio to keep a Watch call alive.
+          if UIApplication.shared.applicationState == .background { self?.live?.suspend() }
+          self?.endBackgroundWindow()
+        }
       }
       // No background time granted: leave the engine as the scene left it.
       guard backgroundTask != .invalid else { return }
-      // Locked, the full session's logins are unreadable: its machines stay
-      // parked; locked requests open only the voice-only connection.
-      if !VoiceTalk.shared.isLocked() { EngineHolds.shared.hold("watch") }
+      // Locked or locking, the full session's logins are unreadable: its
+      // machines stay parked; locked requests open only the voice-only connection.
+      EngineHolds.shared.holdUnlocked("watch", locked: VoiceTalk.shared.isLocked())
     }
     windDown?.cancel()
     windDown = Task { [weak self] in
@@ -140,6 +188,26 @@ private nonisolated struct ReplyHandler: @unchecked Sendable {
 }
 
 extension WatchLink: WCSessionDelegate {
+  nonisolated func session(_ session: WCSession, didReceiveApplicationContext context: [String: Any]) {
+    guard let data = context["watchLiveTrace"] as? Data, data.count < 32768,
+          let trace = try? JSONDecoder().decode(WatchLiveTrace.self, from: data),
+          trace.events.count <= 192, let clean = try? JSONEncoder().encode(trace) else { return }
+    UserDefaults.standard.set(clean, forKey: "lastWatchLiveTrace")
+    let log = Logger(subsystem: "com.specwithcode.live", category: "watch-trace")
+    for group in stride(from: 0, to: trace.events.count, by: 12) {
+      let line = trace.events.dropFirst(group).prefix(12).map { "\($0.ms) \($0.kind.rawValue) \($0.value)" }.joined(separator: ", ")
+      log.notice("Watch trace \(group, privacy: .public) \(line, privacy: .public)")
+    }
+  }
+
+  nonisolated func session(_ session: WCSession, didReceive file: WCSessionFile) {
+    guard file.metadata?["persiMemo"] as? Bool == true,
+          let size = try? file.fileURL.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+          size > 0, size <= 10 * 1024 * 1024,
+          let data = try? Data(contentsOf: file.fileURL) else { return }
+    Task { @MainActor in WatchMemo.shared.replace(data) }
+  }
+
   nonisolated func session(_ session: WCSession, activationDidCompleteWith activationState: WCSessionActivationState, error: (any Error)?) {
     Task { @MainActor in self.sendEverything() }
   }

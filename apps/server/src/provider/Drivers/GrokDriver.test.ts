@@ -72,9 +72,9 @@ it.layer(layerTest)("GrokDriver", (it) => {
       const capabilities = yield* instance.snapshot.resolveMaintenance();
       expect(capabilities.packageName).toBeNull();
       expect(capabilities.update).toMatchObject({
-        command: `'${binaryPath}' update --channel unified`,
+        command: `'${binaryPath}' update`,
         executable: binaryPath,
-        args: ["update", "--channel", "unified"],
+        args: ["update"],
       });
       // `grok update` installs under GROK_HOME, so it must target this instance's home.
       expect(capabilities.update?.env?.GROK_HOME).toBe(grokHome);

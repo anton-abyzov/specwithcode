@@ -10,12 +10,14 @@ import { actionMachineJa } from "./actionMachine/ja";
 import { coordinatorMessagesJa } from "./coordinatorMessages/ja";
 import { providerSignInJa } from "./providerSignIn/ja";
 import { limitHopsJa } from "./limitHops/ja";
+import { modelUsageCardsJa } from "./modelUsageCards/ja";
 import { installedPagesJa } from "./installedPages/ja";
 import { guidedTourJa } from "./guidedTour/ja";
 import { helperChatsJa } from "./helperChats/ja";
 import { skillInstallScopeJa } from "./skillInstallScope/ja";
 import { accountConnectorsJa } from "./accountConnectors/ja";
 import { mcpSignInJa } from "./mcpSignIn/ja";
+import { slackJa } from "./slack/ja";
 import { deviceStepsJa } from "./deviceSteps/ja";
 import { previewUnreachableJa } from "./previewUnreachable/ja";
 import { guidedAddJa } from "./guidedAdd/ja";
@@ -36,6 +38,7 @@ export const ja: PhraseCatalog = {
   ...skillInstallScopeJa,
   ...accountConnectorsJa,
   ...mcpSignInJa,
+  ...slackJa,
   ...deviceStepsJa,
   ...previewUnreachableJa,
   ...guidedAddJa,
@@ -53,6 +56,7 @@ export const ja: PhraseCatalog = {
   ...coordinatorMessagesJa,
   ...providerSignInJa,
   ...limitHopsJa,
+  ...modelUsageCardsJa,
   ...installedPagesJa,
   ...guidedTourJa,
   ...helperChatsJa,
@@ -549,8 +553,8 @@ export const ja: PhraseCatalog = {
   "Pushes each sync to origin under refs/specwithcode/handoff, including uncommitted and untracked files. Moves don't need it. Your branches are never pushed.":
     "各同期を origin の refs/specwithcode/handoff にプッシュします。未コミットや未追跡のファイルも含みます。移動には不要です。あなたのブランチがプッシュされることはありません。",
   Query: "クエリ",
-  "Show Cursor plan limits and history by reading this machine's Cursor sign-in. Cursor has no public usage API, so this stays off until you turn it on.":
-    "このマシンの Cursor のサインイン情報を読み取り、Cursor のプランの上限と履歴を表示します。Cursor には公開の使用量 API がないため、オンにするまではオフのままです。",
+  "Show Cursor plan limits and history by reading this machine's Cursor sign-in. Off by default: Cursor has no public usage API and says calling its private endpoints breaks its terms and can get your account banned.":
+    "このマシンの Cursor のサインイン情報を読み取り、Cursor のプランの上限と履歴を表示します。既定ではオフです。Cursor には公開の使用量 API がなく、非公開エンドポイントの呼び出しは利用規約違反でアカウント停止につながる可能性があるとしています。",
   "Turn on Cursor account usage?": "Cursor アカウントの使用量をオンにしますか？",
   "Cursor has no public usage API. The app reads your Cursor sign-in and calls Cursor's private endpoints, which Cursor says breaks its terms and can get your account banned.":
     "Cursor には公開の使用量 API がありません。アプリはあなたの Cursor のサインイン情報を読み取り、Cursor の非公開エンドポイントを呼び出します。Cursor はこれが利用規約違反であり、アカウント停止につながる可能性があるとしています。",
@@ -1027,16 +1031,36 @@ export const ja: PhraseCatalog = {
   "e.g. Personal or Work": "例: 個人、仕事",
   "Add an account or configure a provider on {environmentLabel}.":
     "{environmentLabel} にアカウントを追加するか、プロバイダーを設定します。",
-  "Built-in providers": "組み込みプロバイダー",
-  "Grok Build CLI runs the grok CLI already on {environmentLabel}. No CLI there? Add the Grok Build registry agent below instead; it installs its own copy.":
-    "Grok Build CLI は {environmentLabel} にすでにある grok CLI を実行します。CLI がない場合は、下のレジストリ エージェント Grok Build を追加してください。専用のコピーをインストールします。",
-  "How to connect": "接続方法",
-  "Grok Build CLI": "Grok Build CLI",
-  "Cursor account (SDK)": "Cursor アカウント (SDK)",
-  "Runs the grok command on this machine, with its own sign-in or an xAI API key.":
-    "このマシンで grok コマンドを実行します。独自のサインインまたは xAI の API キーを使います。",
-  "For a Cursor plan or a Cursor API key. Uses the Cursor SDK; no CLI needed.":
-    "Cursor のプランまたは Cursor の API キー向け。Cursor SDK を使うため、CLI は不要です。",
+  "Choose a provider for {environmentLabel}.":
+    "{environmentLabel} のプロバイダーを選択してください。",
+  "Search providers and models": "プロバイダーとモデルを検索",
+  "Coding agents": "コーディングエージェント",
+  "API keys and local models": "API キーとローカルモデル",
+  "No matching providers or models.": "一致するプロバイダーやモデルはありません。",
+  "Show all providers": "すべてのプロバイダーを表示",
+  "ChatGPT or Codex CLI": "ChatGPT または Codex CLI",
+  "Claude account or CLI": "Claude アカウントまたは CLI",
+  "Sign in or use an API key": "ログインまたは API キー",
+  "Use or install the CLI": "CLI を使用またはインストール",
+  "Meta \u00b7 Preview": "Meta · プレビュー",
+  "Pi coding agent": "Pi コーディングエージェント",
+  "Local runtime": "ローカルランタイム",
+  "Add Cursor": "Cursor を追加",
+  "Cursor added": "Cursor を追加しました",
+  "Go back to Add provider and search by name.":
+    "「プロバイダーを追加」に戻り、名前で検索してください。",
+  "Choose models for Claude Code from your local runtime.":
+    "Claude Code で使うローカルモデルを選択してください。",
+  "Use your own API key with Claude Code. The provider bills you for usage.":
+    "Claude Code で自分の API キーを使用します。料金は使用量に応じてプロバイダーが請求します。",
+  "Connect ChatGPT or configure an existing Codex CLI.":
+    "ChatGPT を接続するか、既存の Codex CLI を設定してください。",
+  "Add a Claude account or configure Claude Code manually.":
+    "Claude アカウントを追加するか、Claude Code を手動で設定してください。",
+  "Choose Next to use the installed Grok Build CLI, or install the registry agent below.":
+    "「次へ」で既存の Grok Build CLI を使用するか、下のレジストリエージェントをインストールしてください。",
+  "After adding Cursor, sign in or enter your Cursor API key in Providers. Choose this account in the chat model picker. Usage reporting is optional.":
+    "追加後に「プロバイダー」でログインするか、Cursor API キーを入力します。チャットのモデル選択でこのアカウントを選びます。使用状況の表示は任意です。",
   "Enter an official registry ID and any local executable or auth override.":
     "公式のレジストリ ID と、必要ならローカルの実行ファイルや認証の上書きを入力してください。",
   "Search registry": "レジストリを検索",
@@ -2900,8 +2924,6 @@ export const ja: PhraseCatalog = {
   idle: "アイドル",
   "{value} is built in": "{value} は組み込み済みです",
   "{value} are built in": "{value} は組み込み済みです",
-  "Choose it under Built-in providers above.": "上の「組み込みプロバイダー」で選択してください。",
-  "Choose them under Built-in providers above.": "上の「組み込みプロバイダー」で選択してください。",
   "Sign in above, or with {code} on {environmentLabel}, then rescan to choose accounts here. A saved token above also works.":
     "上でサインインするか、{environmentLabel} で {code} を実行してから再スキャンし、ここでアカウントを選んでください。上で保存したトークンも使えます。",
   "Sign in with {code} on {environmentLabel}, then rescan to choose accounts here. A saved token above also works.":
@@ -3420,8 +3442,6 @@ export const ja: PhraseCatalog = {
   "Previous artifact": "前の成果物",
   "Next artifact": "次の成果物",
   "Open in panel": "パネルで開く",
-  "Open this file from a thread to preview it.":
-    "プレビューするには、スレッドからこのファイルを開いてください。",
   "Open in browser": "ブラウザーで開く",
   "{name} could not be loaded from the host.": "ホストから {name} を読み込めませんでした。",
   Attachments: "添付ファイル",
@@ -4640,7 +4660,6 @@ export const ja: PhraseCatalog = {
     "このマシンには Persi Connect 経由でしか接続できず、このアプリの Connect アカウントにはまだ表示されていません。ここで同じアカウントで Persi Connect にサインインし、少し待ってからもう一度「接続」を押してください。",
   "1 chosen project (could not read this machine's projects)":
     "選択したプロジェクト 1 件（このマシンのプロジェクトを読み取れませんでした）",
-  "1 more machine": "ほかに 1 台のマシン",
   "1 running thread": "実行中のスレッド 1 件",
   "1 running thread stops at {time}": "実行中のスレッド 1 件は {time} に停止します",
   "Active until {time}": "{time} まで有効",
@@ -4785,12 +4804,10 @@ export const ja: PhraseCatalog = {
   "Who is it for": "対象者",
   "Whose machine {machine} is": "{machine} の所有者",
   "Work from {machine}": "{machine} からの作業",
-  "Work {machine} starts here may itself start work on one more machine, and no further. It can never loop back to {machine}.":
-    "{machine} がここで開始した作業は、さらにもう 1 台のマシンで作業を開始できますが、それ以上はできません。{machine} に戻ることはありません。",
-  "Work {machine} starts here may itself start work on {count} more machines, and no further. It can never loop back to {machine}.":
-    "{machine} がここで開始した作業は、さらに {count} 台のマシンで作業を開始できますが、それ以上はできません。{machine} に戻ることはありません。",
-  "Work {machine} starts here stays here: it cannot start work on another machine from this one.":
-    "{machine} がここで開始した作業はここにとどまります。このマシンから別のマシンで作業を開始することはできません。",
+  "Only work started on {machine} can arrive here through it. The limit is one hop.":
+    "{machine} 経由でここに届くのは、そのマシンで開始した作業だけです。上限は 1 ホップです。",
+  "Work from {machine} can arrive here directly or after one earlier hop. A return trip counts toward the two-hop limit.":
+    "{machine} からここに届く作業は、直接送られたものか、すでに 1 ホップ経由したものに限られます。元のマシンに戻る場合も上限の 2 ホップに含まれます。",
   "archived, uncheck to remove": "アーカイブ済み、チェックを外すと削除",
   "automated, uncheck to remove": "自動化、チェックを外すと削除",
   "checking…": "確認中…",
@@ -4804,7 +4821,6 @@ export const ja: PhraseCatalog = {
   "up to {access}": "最大 {access}",
   "{count} chosen projects (could not read this machine's projects)":
     "選択したプロジェクト {count} 件（このマシンのプロジェクトを読み取れませんでした）",
-  "{count} more machines": "ほかに {count} 台のマシン",
   "{count} running threads": "実行中のスレッド {count} 件",
   "{count} running threads stop at {time}": "実行中のスレッド {count} 件は {time} に停止します",
   "{machine} sets it the next time it starts work here. It is the most a thread it starts here may do without asking.":
@@ -5352,7 +5368,6 @@ export const ja: PhraseCatalog = {
   "Try again.": "もう一度お試しください。",
   "Turning away…": "拒否しています…",
   "6 characters": "6文字",
-  "Type the code shown on {device}": "{device} に表示されたコードを入力",
   "another device": "別のデバイス",
   "the update": "アップデート",
   "{coordinatorLabel} receives a key to {hereLabel} for a year: terminals, files, settings and sign-ins, plus access, updates and skills. Its work is capped at {cap}. Project limits stay in force. Each secret transfer asks first, on {coordinatorLabel}.":
@@ -6060,8 +6075,6 @@ export const ja: PhraseCatalog = {
     "コードは、{machine} が承認待ちと表示されている場所にあります。",
   "Each device shows its code where it lists {machine} as waiting for approval. On an iPhone, look at the top of the screen or in a chat on {machine}.":
     "各デバイスは、{machine} が承認待ちと表示されている場所にコードを表示します。iPhone では画面上部、または {machine} のチャットを確認してください。",
-  "Later hides it in every window of this machine.":
-    "「あとで」を押すと、このマシンのすべてのウィンドウで非表示になります。",
   // Quick guides on Overview.
   "Plan an increment": "インクリメントを計画する",
   "Open your project's Board and select Set up SpecWeave if needed. Ask the coordinator to plan one feature. The increment records what to build, how to check it, and the tasks.":

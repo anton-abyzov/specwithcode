@@ -15,6 +15,7 @@ import {
   collectProviderUpdateOutcomeSnapshots,
   collectUpdatedProviderSnapshots,
   environmentGroupsWithUpdates,
+  filterFreshProviderUpdateSnapshots,
   firstFailedProviderUpdateMessage,
   firstRejectedProviderUpdateMessage,
   getProviderUpdateProgressToastView,
@@ -767,5 +768,43 @@ describe("getProviderUpdateRunToastView", () => {
       title: "2 of 3 provider updates failed",
       description: "Mac Studio · Claude: npm exited with code 1.\nLaptop · Codex: WebSocket closed",
     });
+  });
+});
+
+describe("filterFreshProviderUpdateSnapshots and failure output summaries", () => {
+  it("ignores stale prior failed updateState snapshots from before dispatch", () => {
+    const stale = provider({
+      driver: driver("codex"),
+      updateState: {
+        status: "failed",
+        startedAt: "2026-12-11T15:00:00.000Z",
+        finishedAt: "2026-12-11T15:00:05.000Z",
+        message: "Update command exited with code 1.",
+        output: "npm error EACCES: permission denied",
+      },
+    });
+    const fresh = filterFreshProviderUpdateSnapshots([stale], "2026-12-11T15:10:00.000Z");
+    const view = getProviderUpdateProgressToastView({ providers: fresh, providerCount: 1 });
+    expect(view.phase).toBe("running");
+
+    const afterRun = provider({
+      driver: driver("codex"),
+      updateState: {
+        status: "failed",
+        startedAt: "2026-12-11T15:10:01.000Z",
+        finishedAt: "2026-12-11T15:10:06.000Z",
+        message: "Update command exited with code 1.",
+        output: "npm notice New version\nnpm error EACCES: permission denied",
+      },
+    });
+    const freshAfter = filterFreshProviderUpdateSnapshots([afterRun], "2026-12-11T15:10:00.000Z");
+    const failedView = getProviderUpdateProgressToastView({
+      providers: freshAfter,
+      providerCount: 1,
+    });
+    expect(failedView.phase).toBe("failed");
+    expect(failedView.description).toBe(
+      "Update command exited with code 1: npm error EACCES: permission denied",
+    );
   });
 });

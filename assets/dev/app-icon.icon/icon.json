@@ -7,11 +7,38 @@
       "layers": [
         {
           "glass": false,
-          "image-name": "mark.svg",
-          "name": "Mark",
+          "image-name": "channel.png",
+          "name": "Channel",
           "position": {
             "scale": 1,
-            "translation-in-points": [0, 0]
+            "translation-in-points": [
+              0,
+              0
+            ]
+          }
+        }
+      ],
+      "shadow": {
+        "kind": "none",
+        "opacity": 0
+      },
+      "translucency": {
+        "enabled": false,
+        "value": 0
+      }
+    },
+    {
+      "layers": [
+        {
+          "glass": false,
+          "image-name": "emblem.png",
+          "name": "Emblem",
+          "position": {
+            "scale": 1,
+            "translation-in-points": [
+              0,
+              0
+            ]
           }
         }
       ],
@@ -32,7 +59,10 @@
           "name": "Background",
           "position": {
             "scale": 8.1,
-            "translation-in-points": [0, 0]
+            "translation-in-points": [
+              0,
+              0
+            ]
           }
         }
       ],
@@ -47,7 +77,9 @@
     }
   ],
   "supported-platforms": {
-    "circles": ["watchOS"],
+    "circles": [
+      "watchOS"
+    ],
     "squares": "shared"
   }
 }

@@ -3,7 +3,10 @@ import { MACHINE_USAGE_MAX_AGE_MS } from "@specweave-studio/shared/machineFallba
 import { billingOf } from "@specweave-studio/shared/taskRouting";
 import { isLiveWindow, windowModelScope } from "@specweave-studio/shared/usageWindows";
 
-import { PROVIDER_ORDER, PROVIDER_PRESENTATION } from "./usageProviders";
+import { PROVIDER_ORDER } from "./usageProviders";
+import { providerGroupOf } from "./subscriptions/providerGroups";
+import { usageKindOfDriver } from "./usageScope";
+import { usageAccountKey } from "@specweave-studio/shared/usageAccountKey";
 
 /**
  * How a provider's turns are paid for right now, from its current sign-ins.
@@ -45,14 +48,6 @@ export type UsageBillingPresentations = ReadonlyMap<
     readonly serverConfig: { readonly providers?: readonly ServerProvider[] | undefined } | null;
   }
 >;
-
-const DRIVER_BY_PROVIDER = Object.fromEntries(
-  PROVIDER_ORDER.map((provider) => [provider, String(PROVIDER_PRESENTATION[provider].driverKind)]),
-) as Record<UsageProviderKind, string>;
-
-const PROVIDER_BY_DRIVER = new Map(
-  PROVIDER_ORDER.map((provider) => [DRIVER_BY_PROVIDER[provider], provider] as const),
-);
 
 export const USAGE_ALLOWANCE_FRESH_MS = MACHINE_USAGE_MAX_AGE_MS;
 
@@ -99,7 +94,7 @@ function allowanceOf(
   nowMs: number,
 ): UsageAllowance {
   let tightest: PlanRead | null = null;
-  let accounts = 0;
+  const accounts = new Map<string, { at: number; read: PlanRead }>();
   let staleAt: string | null = null;
   for (const { provider, connected } of plans) {
     const limits = provider.usageLimits;
@@ -116,10 +111,14 @@ function allowanceOf(
       if (staleAt === null || limits.checkedAt > staleAt) staleAt = limits.checkedAt;
       continue;
     }
-    accounts += 1;
-    if (tightest === null || read.leftPercent < tightest.leftPercent) tightest = read;
+    const key = provider.usageLimits?.subscriptionKey?.startsWith("copilot:sha256:")
+      ? usageAccountKey(provider)
+      : String(accounts.size);
+    if ((accounts.get(key)?.at ?? -Infinity) < checked) accounts.set(key, { at: checked, read });
   }
-  if (tightest !== null) return { kind: "left", ...tightest, accounts };
+  for (const { read } of accounts.values())
+    if (tightest === null || read.leftPercent < tightest.leftPercent) tightest = read;
+  if (tightest !== null) return { kind: "left", ...tightest, accounts: accounts.size };
   if (staleAt !== null) return { kind: "stale", checkedAt: staleAt };
   return { kind: "notReported" };
 }
@@ -142,12 +141,15 @@ export function usageBillingPicture(
     const connected = (presentation.connection?.phase ?? "connected") === "connected";
     for (const provider of presentation.serverConfig?.providers ?? []) {
       if (!isActive(provider)) continue;
-      const kind = PROVIDER_BY_DRIVER.get(String(provider.driver));
-      if (kind === undefined) {
+      const kind = usageKindOfDriver(providerGroupOf(provider).key);
+      if (kind === null) {
         if (connected) untracked.add(provider.displayName?.trim() || String(provider.instanceId));
         continue;
       }
-      const mode = modeOf(provider);
+      const mode =
+        kind === "copilot" && provider.usageLimits?.subscriptionKey?.startsWith("copilot:sha256:")
+          ? "plan"
+          : modeOf(provider);
       const set = modes.get(kind) ?? new Set();
       set.add(mode);
       modes.set(kind, set);

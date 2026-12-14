@@ -150,7 +150,8 @@ const QueueEditTool = Tool.make("studio_queue_edit", {
 }).annotate(Tool.Destructive, true);
 const QueueCancelTool = Tool.make("studio_queue_cancel", {
   ...commandTool,
-  description: "Cancel a queued run using the existing queue command.",
+  description:
+    "Cancel a queued message so it is not delivered. Omit threadId for this thread. Get queuedRunId from studio_queue_list. The service rejects a run that is no longer queued.",
   parameters: Schema.Struct(queueTarget),
 }).annotate(Tool.Destructive, true);
 const QueueReorderTool = Tool.make("studio_queue_reorder", {
@@ -161,7 +162,7 @@ const QueueReorderTool = Tool.make("studio_queue_reorder", {
 const QueuePromoteTool = Tool.make("studio_queue_promote_to_steer", {
   ...commandTool,
   description:
-    "Deliver a queued message as steering to the specified active run. Existing provider and run-state rules apply. A person's message queued for another model cannot join the turn: this stops the turn and runs that message next on its model, in this thread.",
+    "Deliver a queued message as steering to the specified active run. A person's message queued for another model cannot join the turn: this stops the turn and runs that message next on its model, in this thread.",
   parameters: Schema.Struct({ ...queueTarget, targetRunId: RunId }),
 }).annotate(Tool.Destructive, true);
 
@@ -204,8 +205,7 @@ const PendingRequestListTool = Tool.make("studio_pending_request_list", {
   .annotate(Tool.Destructive, false);
 const PendingRequestReadTool = Tool.make("studio_pending_request_read", {
   ...commandTool,
-  description:
-    "Read a pending user question. Answer with studio_pending_request_respond; existing live or message response handling is used.",
+  description: "Read a pending user question. Answer it with studio_pending_request_respond.",
   parameters: Schema.Struct(requestTarget),
   success: pendingRequest,
 })
@@ -213,8 +213,7 @@ const PendingRequestReadTool = Tool.make("studio_pending_request_read", {
   .annotate(Tool.Destructive, false);
 const PendingRequestRespondTool = Tool.make("studio_pending_request_respond", {
   ...commandTool,
-  description:
-    "Answer a pending user-input request using the existing runtime response command. This cannot approve a permission request.",
+  description: "Answer a pending user-input request. This cannot approve a permission request.",
   parameters: Schema.Struct({ ...requestTarget, answers: ProviderUserInputAnswers }),
 })
   .annotate(Tool.Destructive, true)
@@ -237,7 +236,7 @@ const ThreadConfigurationTool = Tool.make("studio_thread_configuration", {
 const ThreadConfigureTool = Tool.make("studio_thread_configure", {
   ...commandTool,
   description:
-    "Set a thread's provider, model and options with the existing selection command. Omit threadId for this thread. This does not change permission modes. Use orchestrator_capabilities to choose a selection. When the user asks you to switch this thread's model, this is the way, not delegate_task: pass continueWith with what the next turn should do, then end your turn. Your turn finishes, and the next one runs on the new model in this same thread with the context handed over. Moving your own running turn to another provider without continueWith is refused, because it would stop you.",
+    "Set a thread's provider, model and options. Omit threadId for this thread. This does not change permission modes. Use orchestrator_capabilities to choose a selection. When the user asks you to switch this thread's model, this is the way, not delegate_task: pass continueWith with what the next turn should do, then end your turn. Your turn finishes, and the next one runs on the new model in this same thread with the context handed over. Moving your own running turn to another provider without continueWith is refused, because it would stop you.",
   parameters: Schema.Struct({
     threadId: Schema.optional(ThreadId),
     modelSelection: ModelSelection,
@@ -253,7 +252,7 @@ const transferResult = Schema.Struct({ sequence: NonNegativeInt, targetThreadId:
 const ThreadForkTool = Tool.make("studio_thread_fork", {
   ...commandTool,
   description:
-    "Fork a thread from a stable run or checkpoint using the existing fork command. Omit threadId to fork this thread. The fork inherits the source configuration. Acceptance does not mean a provider turn has completed.",
+    "Fork a thread from a stable run or checkpoint. Omit threadId to fork this thread. The fork inherits the source configuration. Acceptance does not mean a provider turn has completed.",
   parameters: Schema.Struct({
     threadId: Schema.optional(ThreadId),
     sourcePoint: OrchestrationV2ThreadForkSourcePoint,
@@ -264,7 +263,7 @@ const ThreadForkTool = Tool.make("studio_thread_fork", {
 const ThreadMergeBackTool = Tool.make("studio_thread_merge_back", {
   ...commandTool,
   description:
-    "Merge context from a thread back to a related thread in the same project. Omit sourceThreadId to merge from this thread. Existing lineage and transfer rules apply.",
+    "Merge context from a thread back to a related thread in the same project. Omit sourceThreadId to merge from this thread.",
   parameters: Schema.Struct({
     sourceThreadId: Schema.optional(ThreadId),
     targetThreadId: ThreadId,
@@ -308,7 +307,7 @@ const ThreadSearchTool = Tool.make("studio_thread_search", {
 const ScheduledTaskRunTool = Tool.make("run_scheduled_task_now", {
   ...commandTool,
   description:
-    "Run a scheduled task now through the existing scheduler. Requires a full-access/default caller. Each call is a new manual run; completion means dispatch/bookkeeping completed, not that the provider turn finished.",
+    "Run a scheduled task now through the scheduler. Requires a full-access/default caller. Each call is a new manual run; completion means dispatch/bookkeeping completed, not that the provider turn finished.",
   parameters: Schema.Struct({ taskId: ScheduledTaskId }),
   success: Schema.Struct({
     taskId: ScheduledTaskId,

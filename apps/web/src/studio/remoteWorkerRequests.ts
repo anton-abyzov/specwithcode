@@ -9,7 +9,12 @@ import { Atom, type AsyncResult } from "effect/reactivity";
 
 export const REMOTE_WORKER_INTERVAL_MS = 10_000;
 
-/** Leave queued or in-flight reads alone until they have an answer. */
+const documentHidden = () => typeof document !== "undefined" && document.hidden;
+
+/**
+ * Leave queued or in-flight reads alone until they have an answer. While the
+ * window is hidden the next read waits, and runs as soon as it is visible.
+ */
 export function refreshRemoteWorkersAfterSettled<A, E>(
   source: Atom.Atom<AsyncResult.AsyncResult<A, E>>,
 ) {
@@ -18,8 +23,22 @@ export function refreshRemoteWorkersAfterSettled<A, E>(
     (get) => {
       const result = get(source);
       if (!result.waiting) {
-        const timer = setTimeout(() => get.refresh(source), REMOTE_WORKER_INTERVAL_MS);
-        get.addFinalizer(() => clearTimeout(timer));
+        let stopWaiting: (() => void) | undefined;
+        const timer = setTimeout(() => {
+          if (!documentHidden()) return get.refresh(source);
+          const onVisible = () => {
+            if (documentHidden()) return;
+            document.removeEventListener("visibilitychange", onVisible);
+            stopWaiting = undefined;
+            get.refresh(source);
+          };
+          document.addEventListener("visibilitychange", onVisible);
+          stopWaiting = () => document.removeEventListener("visibilitychange", onVisible);
+        }, REMOTE_WORKER_INTERVAL_MS);
+        get.addFinalizer(() => {
+          clearTimeout(timer);
+          stopWaiting?.();
+        });
       }
       return result;
     },

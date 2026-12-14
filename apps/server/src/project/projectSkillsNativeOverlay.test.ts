@@ -44,6 +44,7 @@ const run = (
   root: string,
   sources: ReadonlyArray<ProviderSkillSource>,
   controls: Readonly<Record<string, NativeSkillControl["harness"]>>,
+  environment: NodeJS.ProcessEnv = {},
 ) =>
   applyNativeSkillSwitches({
     cwd: join(root, "work"),
@@ -52,7 +53,7 @@ const run = (
     controls: new Map(
       Object.entries(controls).map(([instance, harness]) => [
         ProviderInstanceId.make(instance),
-        { harness, environment: {} },
+        { harness, environment },
       ]),
     ),
   });
@@ -369,6 +370,47 @@ describe("agents' own skill switches in the Skills view", () => {
       expect(grok!.skills[0]).not.toHaveProperty("otherCopies");
       expect(grok).not.toHaveProperty("folderScanned");
     }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.live(
+    "Copilot: a home of its own reads ~/.agents/skills only through COPILOT_SKILLS_DIRS",
+    () =>
+      Effect.gen(function* () {
+        const root = yield* setup({
+          "home/.agents/skills/shared/SKILL.md": skillFile("shared"),
+          "home/.copilot/skills/personal/SKILL.md": skillFile("personal"),
+          "second/skills/own/SKILL.md": skillFile("own"),
+        });
+        const home = join(root, "home");
+        const list = (environment: NodeJS.ProcessEnv) =>
+          run(
+            root,
+            [source("acpRegistry", [], "copilot")],
+            { copilot: "copilot" },
+            environment,
+          ).pipe(Effect.map(([copilot]) => copilot!.skills.map((skill) => skill.name).toSorted()));
+        // The default home: both personal folders, as the CLI reads them.
+        expect(yield* list({})).toEqual(["personal", "shared"]);
+        expect(yield* list({ COPILOT_HOME: join(home, ".copilot/") })).toEqual([
+          "personal",
+          "shared",
+        ]);
+        // A home of its own: the CLI skips ~/.agents/skills, so the page does too.
+        const second = { COPILOT_HOME: join(root, "second") };
+        expect(yield* list(second)).toEqual(["own"]);
+        // The folders the app adds for that home are listed once each.
+        expect(
+          yield* list({
+            ...second,
+            COPILOT_SKILLS_DIRS: [
+              join(home, ".agents/skills"),
+              join(home, ".copilot/skills"),
+              join(root, "second/skills"),
+              "relative/skills",
+            ].join(","),
+          }),
+        ).toEqual(["own", "personal", "shared"]);
+      }).pipe(Effect.provide(NodeServices.layer)),
   );
 
   it.live("Copilot: a skill folder that cannot be opened marks the scan incomplete", () =>

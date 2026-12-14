@@ -20,6 +20,7 @@ public nonisolated enum MarkdownBlock: Hashable, Sendable {
   case properties([MarkdownProperty])
   /// A closed ```` ```mermaid ```` fence. One still streaming stays `.code`.
   case diagram(source: String)
+  case chart(MarkdownChart)
 }
 
 public nonisolated struct MarkdownListItem: Hashable, Sendable {
@@ -201,6 +202,9 @@ public nonisolated enum MarkdownParser {
         i += 1
       }
       let text = body.joined(separator: "\n")
+      if closed, fence.language?.lowercased() == "chart", let chart = MarkdownChart.parse(text) {
+        return .chart(chart)
+      }
       if closed, fence.language?.lowercased() == "mermaid", !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
         return .diagram(source: text.trimmingCharacters(in: .whitespacesAndNewlines))
       }

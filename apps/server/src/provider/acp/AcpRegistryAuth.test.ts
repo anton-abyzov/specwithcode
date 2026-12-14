@@ -13,6 +13,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as PlatformError from "effect/PlatformError";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
@@ -30,6 +31,8 @@ import {
   COPILOT_SIGN_IN_TIMEOUT_MS,
   makeAcpRegistryAuth,
   sanitizeAcpAgentReason,
+  acpAgentSignInFailureMessage,
+  acpAgentSignInReason,
   type AcpRegistryCredential,
 } from "./AcpRegistryAuth.ts";
 import * as AcpRegistrySupport from "./AcpRegistrySupport.ts";
@@ -88,7 +91,13 @@ const makeHarness = (
   failVerification = false,
   settings = decodeSettings({ agentId: "test-agent" }),
   providerInstanceId = instanceId,
-  preflight: { help?: string; version?: string; hang?: boolean; noopExit?: number } = {},
+  preflight: {
+    help?: string;
+    version?: string;
+    hang?: boolean;
+    noopExit?: number;
+    spawnError?: "PermissionDenied" | "NotFound" | "MissingCwd";
+  } = {},
   credentials = false,
   extra: {
     environment?: NodeJS.ProcessEnv;
@@ -129,6 +138,12 @@ const makeHarness = (
         if (!ChildProcess.isStandardCommand(command))
           return yield* Effect.die("invalid fixture command");
         assert.strictEqual(command.options.forceKillAfter, "1 second");
+        if (preflight.spawnError)
+          return yield* PlatformError.systemError({
+            _tag: preflight.spawnError === "MissingCwd" ? "NotFound" : preflight.spawnError,
+            module: preflight.spawnError === "MissingCwd" ? "FileSystem" : "ChildProcess",
+            method: preflight.spawnError === "MissingCwd" ? "access" : "spawn",
+          });
         preflightCommands.push(command.args);
         yield* Deferred.succeed(preflightStarted, undefined);
         const help = command.args.includes("--help");
@@ -1270,6 +1285,31 @@ it.effect("names Google's refusal of a personal account and offers no retry", ()
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
+it.effect("classifies structured refusals using the configured Gemini agent", () =>
+  Effect.gen(function* () {
+    const h = yield* makeHarness(
+      geminiLogin,
+      false,
+      decodeSettings({ agentId: "gemini" }),
+      undefined,
+      {},
+      false,
+      {
+        authenticateError: new AcpRequestError({
+          method: "authenticate",
+          code: -32000,
+          errorMessage: "Access refused",
+          data: { reason: "UNSUPPORTED_CLIENT" },
+        }),
+      },
+    );
+    yield* h.controller.start("owner", Effect.void, "oauth-personal");
+    const failed = yield* h.phase("failed");
+    assert.strictEqual(failed.refusal, "personal_account_unsupported");
+    assert.strictEqual(failed.retryable, false);
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
 it.effect("never shows process output when the agent stops during sign-in", () =>
   Effect.gen(function* () {
     const h = yield* makeHarness(geminiLogin, false, undefined, undefined, {}, false, {
@@ -1294,13 +1334,39 @@ it("keeps an agent reason to one bounded line", () => {
     ),
     "Open vscode://auth/callback with Bearer [hidden] or [hidden] now",
   );
+  assert.strictEqual(
+    sanitizeAcpAgentReason("Try 李@例子.测试 or mailto:élève@example.com?subject=private"),
+    "Try [email] or mailto:[email]",
+  );
   const long = sanitizeAcpAgentReason(`${"word ".repeat(100)}end`)!;
   assert.strictEqual(long.length <= 300, true);
   assert.strictEqual(long.endsWith("…"), true);
+  const rejected = { _tag: "AcpRequestError", errorMessage: "word ".repeat(100) };
+  const message = acpAgentSignInFailureMessage("Test", rejected);
+  assert.isAtMost(message.length, 300);
+  assert.isAtMost(acpAgentSignInFailureMessage("", rejected).length, 300);
+  assert.strictEqual(
+    sanitizeAcpAgentReason('Account "alice smith"@example.com is blocked'),
+    "Account [email] is blocked",
+  );
+  assert.strictEqual(
+    message,
+    "Test did not accept the sign-in: " + acpAgentSignInReason(rejected, "Test"),
+  );
 });
 
 it.effect("marks a failure only an update can fix as not worth retrying", () =>
   Effect.gen(function* () {
+    for (const spawnError of ["PermissionDenied", "NotFound", "MissingCwd"] as const) {
+      const h = yield* makeHarness(copilotMethod, false, copilotSettings, instanceId, {
+        spawnError,
+      });
+      yield* h.controller.start("owner");
+      const failed = yield* h.phase("failed");
+      assert.strictEqual(failed.retryable, spawnError === "NotFound" ? false : undefined);
+      if (spawnError === "PermissionDenied")
+        assert.include(failed.message ?? "", "Could not start Copilot CLI");
+    }
     const old = yield* makeHarness(copilotMethod, false, copilotSettings, instanceId, {
       version: "1.0.94",
     });

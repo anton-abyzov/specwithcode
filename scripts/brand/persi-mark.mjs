@@ -134,6 +134,87 @@ function widgetSvg(dark, d) {
     .join("")}</svg>\n`;
 }
 
+/** The rings of a path's `d` (only M, L and Z), each a flat list of x, y pairs. */
+function rings(d) {
+  return d
+    .split("M")
+    .filter((part) => part.trim() !== "")
+    .map((part) => {
+      const numbers = part.replace(/[LZ]/g, " ").trim().split(/\s+/).map(Number);
+      if (numbers.length % 2 !== 0 || numbers.some((n) => !Number.isFinite(n))) {
+        throw new Error("Mark outlines must be straight segments (M, L and Z) only");
+      }
+      return numbers;
+    });
+}
+
+function swiftRings(name, list) {
+  return `  static let ${name}: [[CGFloat]] = [\n${list
+    .map((ring) => `    [${ring.join(", ")}],`)
+    .join("\n")}\n  ]`;
+}
+
+/**
+ * The outlines for the Apple Watch (the state mark and the Talk complication), in the masters' view
+ * box. The prompt's chevron and underscore are separate, so the underscore can move like a cursor.
+ */
+function watchOutlines(dark) {
+  const [orbit, prompt, moon, planet] = dark.paths.map((p) => rings(p.d));
+  if (prompt.length !== 2 || moon.length !== 1 || planet.length !== 1) {
+    throw new Error("persi-mark-dark.svg must hold orbit, prompt (chevron, underscore), moon, planet");
+  }
+  return `import CoreGraphics
+import SwiftUI
+
+// The Persi mark's outlines, from assets/brand/persi-mark-dark.svg. ${MARK_GENERATED}
+// Each ring is a closed outline of x, y pairs; fill them even-odd.
+enum PersiMarkOutlines {
+  static let viewBox = CGRect(x: ${dark.x}, y: ${dark.y}, width: ${dark.width}, height: ${dark.height})
+${swiftRings("orbit", orbit)}
+${swiftRings("chevron", [prompt[0]])}
+${swiftRings("underscore", [prompt[1]])}
+${swiftRings("moon", moon)}
+${swiftRings("planet", planet)}
+  /// Maps view box units into rect, centred, keeping the mark's proportions.
+  static func transform(fitting rect: CGRect) -> CGAffineTransform {
+    let scale = min(rect.width / viewBox.width, rect.height / viewBox.height)
+    let x = rect.midX - viewBox.midX * scale
+    let y = rect.midY - viewBox.midY * scale
+    return CGAffineTransform(a: scale, b: 0, c: 0, d: scale, tx: x, ty: y)
+  }
+
+  /// The rings as one path in view box units.
+  static func path(_ rings: [[CGFloat]]) -> Path {
+    var path = Path()
+    for ring in rings where ring.count >= 6 {
+      path.move(to: CGPoint(x: ring[0], y: ring[1]))
+      var index = 2
+      while index + 1 < ring.count {
+        path.addLine(to: CGPoint(x: ring[index], y: ring[index + 1]))
+        index += 2
+      }
+      path.closeSubpath()
+    }
+    return path
+  }
+}
+`;
+}
+
+/**
+ * The two-tone mark for the Live Activity banner, in the master's own colours (original rendering,
+ * not a template). Same 3:2 frame as the template image, so AgentActivity.tsx frames both alike.
+ */
+function bannerSvg(master) {
+  const height = Math.max(master.height, master.width / 1.5);
+  const width = height * 1.5;
+  const x = round(master.x + master.width / 2 - width / 2);
+  const y = round(master.y + master.height / 2 - height / 2);
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="64" viewBox="${x} ${y} ${round(width)} ${round(height)}"><title>Persi</title>${master.paths
+    .map((p) => `<path fill="${p.fill}" fill-rule="evenodd" d="${p.d}"/>`)
+    .join("")}</svg>\n`;
+}
+
 /** Android status bar icon: a white silhouette, 24dp square, with 2dp of padding. */
 function androidNotificationVector(dark, d) {
   const pad = (Math.max(dark.width, dark.height) * 2) / 20;
@@ -173,8 +254,11 @@ export function markMasters(root) {
 }
 
 export function markOutputs(root) {
-  const { dark, d } = markMasters(root);
+  const { dark, light, d } = markMasters(root);
   return [
+    ["apps/ios/Watch/PersiMarkOutlines.swift", watchOutlines(dark)],
+    ["apps/mobile/assets/widget/PersiMark-light.svg", bannerSvg(light)],
+    ["apps/mobile/assets/widget/PersiMark-dark.svg", bannerSvg(dark)],
     ["apps/web/src/components/StudioWordmark.tsx", webComponent(dark, d)],
     ["apps/mobile/src/components/StudioWordmark.tsx", mobileComponent(dark, d)],
     ["apps/mobile/assets/widget/StudioMark.svg", widgetSvg(dark, d)],

@@ -66,12 +66,26 @@ export function reorderFallbackEntry(
 /** Whether a step can take work now: the same words for the fallback and reviewer orders. */
 export type ModelOrderStatus = ReviewerStepStatus;
 
-/** "3:30 PM" today, else "Fri 3:30 PM": a weekly reset is days away. */
-export const clock = (ms: number) => {
+/** Past this, a weekday alone could name this week or next, so the date is added. */
+const WEEKDAY_ONLY_MS = 6 * 24 * 60 * 60 * 1000;
+
+/**
+ * "3:30 PM" today, "Fri 3:30 PM" within 6 days, else "Thu, Dec 31, 7:00 PM":
+ * a monthly reset can be weeks away. `nowMs` is for tests.
+ */
+export const clock = (ms: number, nowMs: number = Date.now()) => {
   const at = new Date(ms);
-  return at.toDateString() === new Date().toDateString()
-    ? at.toLocaleTimeString(getLocale(), { hour: "numeric", minute: "2-digit" })
-    : at.toLocaleString(getLocale(), { weekday: "short", hour: "numeric", minute: "2-digit" });
+  if (at.toDateString() === new Date(nowMs).toDateString())
+    return at.toLocaleTimeString(getLocale(), { hour: "numeric", minute: "2-digit" });
+  if (ms - nowMs > WEEKDAY_ONLY_MS)
+    return at.toLocaleString(getLocale(), {
+      weekday: "short",
+      month: "short",
+      day: "numeric",
+      hour: "numeric",
+      minute: "2-digit",
+    });
+  return at.toLocaleString(getLocale(), { weekday: "short", hour: "numeric", minute: "2-digit" });
 };
 
 export function modelOrderStatusChip(

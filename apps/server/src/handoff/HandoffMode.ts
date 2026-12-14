@@ -112,6 +112,11 @@ export interface SideEffectInput {
 /** Who asks to continue a replica here: an agent needs more shown than the user. */
 export interface HandoffContinueHereOptions {
   readonly byAgent?: boolean;
+  /** Mode ceiling when an agent calls studio_thread_continue_here: never exceed the caller. */
+  readonly callerLimits?: {
+    readonly runtimeMode: import("@specweave-studio/contracts").RuntimeMode;
+    readonly interactionMode: import("@specweave-studio/contracts").ProviderInteractionMode;
+  };
 }
 
 /** What a window is shown of the transfer records: this machine's own moves and their batches. */

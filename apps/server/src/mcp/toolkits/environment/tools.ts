@@ -41,7 +41,7 @@ const shared = {
 const EnvironmentReadTool = Tool.make("studio_environment_read", {
   ...shared,
   description:
-    "Read this server's identity and selected environment preferences, and from a thread the Git repositories found in its project folder (at most 50, then a count). Provider/model availability is exposed by orchestrator_capabilities. Writing instructions are limited to 4,000 characters.",
+    "Read this server's identity and selected environment preferences, and from a thread the Git repositories found in its project folder (at most 50, then a count). Provider/model availability is exposed by orchestrator_capabilities. preferences.sourceControlWritingStyle.customInstructions returns at most its first 4,000 characters; truncated is true when more are stored.",
   success: Schema.Struct({
     environmentId: ExecutionEnvironmentDescriptor.fields.environmentId,
     label: Schema.String,

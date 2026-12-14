@@ -47,7 +47,7 @@ export function updateProviderIdentityDraft(
 export const BUILT_IN_ACP_REGISTRY_AGENTS: Readonly<Record<string, string>> = {
   "codex-acp": "Codex",
   "claude-acp": "Claude",
-  cursor: "Grok Build",
+  cursor: "Cursor",
   "grok-build": "Grok Build",
   opencode: "OpenCode",
   "opencode-v2": "OpenCode",

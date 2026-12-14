@@ -178,6 +178,28 @@ describe("classifyTask", () => {
       taskClass: "animation-final",
     });
     expect(classifyTask({ text: "Animate the logo" }).taskClass).toBe("animation-final");
+    expect(
+      classifyTask({ text: "Draft a greybox motion guide for the product trailer" }),
+    ).toMatchObject({
+      taskClass: "animation-draft",
+      confidence: "high",
+    });
+    expect(
+      classifyTask({ text: "Build a 25-second grey box animatic" }),
+    ).toMatchObject({
+      taskClass: "animation-draft",
+      confidence: "high",
+    });
+    expect(
+      classifyTask({ text: "Render the final greybox motion guide for production" }),
+    ).toMatchObject({
+      taskClass: "animation-final",
+      confidence: "high",
+    });
+    expect(classifyTask({ text: "Set up greybox fuzzing for the parser" })).toMatchObject({
+      taskClass: "general",
+      confidence: "uncertain",
+    });
   });
 
   it("marks mixed or high-risk signals uncertain", () => {

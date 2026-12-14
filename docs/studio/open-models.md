@@ -28,8 +28,8 @@ For which models actually finish agent tasks, see the [AnyModel bench](https://a
 ## Add one
 
 1. Open **Settings > Providers > Add provider** on the machine where the threads will run.
-2. Choose **Add an open model**, then pick a preset.
-3. For DeepSeek, Kimi, Z.ai or OpenRouter, paste your API key. For OpenRouter, also enter the model id you want.
+2. Search for the provider by name or choose it under **API keys and local models**.
+3. For DeepSeek, Kimi, Z.ai or OpenRouter, paste your API key. Choose the models you want in the picker.
 4. For Ollama or LM Studio, start the runtime first. Change the address if it does not listen on the default port. The app lists the models it finds there; if it finds none, the instance shows "No models found at" and the address.
 
 The new instance is an ordinary Claude provider instance with the preset's environment rows. It uses your default Claude home, so your skills and settings apply. The preset sets its own token and blanks `ANTHROPIC_API_KEY` and `CLAUDE_CODE_OAUTH_TOKEN`, so a claude.ai sign-in or an Anthropic key on this machine is not sent to the vendor.

@@ -88,6 +88,9 @@ const LOGO_BY_BRAND: Readonly<Record<ProviderBrand, Icon>> = {
 };
 
 const BRAND_BY_DRIVER: Readonly<Record<string, ProviderBrand>> = {
+  deepseek: "deepseek",
+  gemini: "gemini",
+  copilot: "copilot",
   claudeAgent: "claude",
   codex: "openai",
   grok: "grok",

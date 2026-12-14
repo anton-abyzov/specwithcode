@@ -106,6 +106,26 @@ describe("resolveThreadCurrentPullRequest", () => {
     expect(resolveThreadCurrentPullRequest([link(1, { source: "stack-dismissed" })])).toBeNull();
   });
 
+  it("needs no stack or URL resolution for a single visible completed link in a thread list", () => {
+    let parsed = 0;
+    for (let index = 1; index <= 300; index++) {
+      const completed = link(index, { snapshot: snapshot({ state: "merged" }) });
+      const only = {
+        ...completed,
+        get url() {
+          parsed++;
+          return completed.url;
+        },
+      };
+      const current = resolveThreadCurrentPullRequest([
+        link(0, { source: "stack-dismissed" }),
+        only,
+      ]);
+      expect(current?.kind === "single" && current.link).toBe(only);
+    }
+    expect(parsed).toBe(0);
+  });
+
   it("treats an unsynced link as open", () => {
     expect(resolveThreadCurrentPullRequest([link(1)])).toMatchObject({
       kind: "single",

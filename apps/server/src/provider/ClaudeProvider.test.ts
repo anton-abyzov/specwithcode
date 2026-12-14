@@ -344,7 +344,10 @@ it.layer(NodeServices.layer)("native subscription status corroboration", (it) =>
             typeof nativeCapabilities
           >,
         });
-      const personal = yield* read({});
+      const usageObservedAt = "2026-10-25T04:00:00.000Z";
+      const personal = yield* read({ usageObservedAt });
+      expect(personal.usageLimits?.nativeAllowanceObservedAt).toBe(usageObservedAt);
+      expect(personal.usageLimits?.checkedAt).toBe(usageObservedAt);
       const team = yield* read({ organization: "Team" });
       const apiKey = yield* read({
         subscriptionType: undefined,

@@ -96,6 +96,18 @@ export function useMcpSignIn({
   const allowed = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
   const enabled = supported && allowed;
   const options = { reportFailure: false } as const;
+  const clearCopilotFailure = useAtomCommand(mcpSignIn.clearCopilotFailure, options);
+  const [copilot, setCopilot] = useState<{
+    machine: EnvironmentId;
+    canRetry: boolean;
+    rows: readonly {
+      homeId: string;
+      instanceId?: string;
+      name: string;
+      reason: string;
+      failedAt: number;
+    }[];
+  }>();
   const check = useAtomCommand(mcpSignIn.check, options);
   const start = useAtomCommand(mcpSignIn.start, options);
   const status = useAtomCommand(mcpSignIn.status, options);
@@ -114,6 +126,8 @@ export function useMcpSignIn({
   const [busy, setBusy] = useState(false);
   const verified = useRef<string | null>(null);
   const byKey = useMemo(() => entriesByKey(result?.entries ?? []), [result]);
+  const failures = enabled && copilot?.machine === environmentId ? copilot.rows : [];
+  const unlisted = failures.filter((row) => !servers.get("copilot")?.has(row.name));
   const hasRemote = servers.size > 0;
 
   const runCheck = useCallback(async () => {
@@ -138,7 +152,7 @@ export function useMcpSignIn({
   const phase = flow?.phase ?? "idle";
   const heldFlowId = flow?.flowId ?? null;
   useEffect(() => {
-    if (!enabled || !hasRemote) return;
+    if (!enabled) return;
     let live = true;
     let misses = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -149,7 +163,10 @@ export function useMcpSignIn({
     };
     const tick = () => {
       if (!active && document.visibilityState === "hidden") return schedule();
-      void status({ environmentId, input: {} }).then((read) => {
+      void status({
+        environmentId,
+        input: { includeCopilotFailures: true },
+      }).then((read) => {
         if (!live) return;
         if (read._tag !== "Success") {
           misses += 1;
@@ -164,6 +181,14 @@ export function useMcpSignIn({
         if (misses >= MAX_MISSES) setError(null);
         misses = 0;
         const next = read.value;
+        // Preserve the last readable Copilot snapshot when a poll omits it on read failure.
+        if (next.copilotFailures !== undefined) {
+          setCopilot({
+            canRetry: next.canRetryCopilot === true,
+            machine: environmentId,
+            rows: next.copilotFailures,
+          });
+        }
         const held = heldFlowId !== null && next.flowId === heldFlowId;
         if (ACTIVE.has(next.phase) || held) setFlow(next);
         else if (active)
@@ -194,17 +219,7 @@ export function useMcpSignIn({
       live = false;
       clearTimeout(timer);
     };
-  }, [
-    enabled,
-    environmentId,
-    environmentLabel,
-    hasRemote,
-    heldFlowId,
-    phase,
-    runCheck,
-    status,
-    tx,
-  ]);
+  }, [enabled, environmentId, environmentLabel, heldFlowId, phase, runCheck, status, tx]);
 
   const begin = async (tool: McpSignInTool, name: string) => {
     setBusy(true);
@@ -280,61 +295,123 @@ export function useMcpSignIn({
       />
     ) : null;
 
-  const bar = !hasRemote ? null : (
-    <div className="grid min-w-0 gap-2 text-xs" data-slot="mcp-sign-in-bar">
-      {!supported ? (
-        <p className="text-muted-foreground">
-          {tx("Update Persi on {machine} to check sign-in from here.", {
-            machine: environmentLabel,
-          })}
-        </p>
-      ) : !allowed ? (
-        <p className="text-muted-foreground">
-          {tx("Checking sign-in needs permission to change settings on {machine}.", {
-            machine: environmentLabel,
-          })}
-        </p>
-      ) : (
-        <>
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              size="xs"
-              variant="outline"
-              disabled={checking || targets.length === 0}
-              onClick={() => void runCheck()}
-            >
-              {checking ? tx("Checking sign-in…") : tx("Check sign-in")}
-            </Button>
-            {result ? (
-              <span className="text-muted-foreground" role="status">
-                {tx("Checked at {time}", {
-                  time: new Date(result.checkedAt).toLocaleTimeString([], {
-                    hour: "numeric",
-                    minute: "2-digit",
-                  }),
-                })}
-              </span>
-            ) : null}
-          </div>
+  const failureRow = (row: (typeof failures)[number]) => {
+    const { name } = row;
+    return (
+      <span key={row.homeId + ":" + name} className={cellClass("failed")}>
+        <span>
+          {row.instanceId ? row.instanceId + " · " : ""}
+          {tx("Sign-in did not finish")} · {new Date(row.failedAt).toLocaleString()} · {row.reason}
+        </span>
+        {copilot?.canRetry && (
+          <Button
+            size="xs"
+            variant="outline"
+            disabled={busy}
+            onClick={async () => {
+              setBusy(true);
+              try {
+                const done = await clearCopilotFailure({
+                  environmentId,
+                  input: { name, homeId: row.homeId },
+                });
+                if (done._tag === "Success")
+                  setCopilot((current) =>
+                    current?.machine === environmentId
+                      ? {
+                          ...current,
+                          rows: current.rows.filter(
+                            (r) => r.name !== name || r.homeId !== row.homeId,
+                          ),
+                        }
+                      : current,
+                  );
+                else setError(reason(done, tx("Sign-in did not finish")));
+              } finally {
+                setBusy(false);
+              }
+            }}
+          >
+            {tx("Try again")}
+          </Button>
+        )}
+      </span>
+    );
+  };
+  const bar =
+    !hasRemote && !unlisted.length ? null : (
+      <div className="grid min-w-0 gap-2 text-xs" data-slot="mcp-sign-in-bar">
+        {!supported ? (
           <p className="text-muted-foreground">
-            {tx(
-              "Each AI tool signs in to a web-address server on its own. Check asks Claude Code and Codex on {machine}; each sign-in stays in that tool.",
-              { machine: environmentLabel },
-            )}
+            {tx("Update Persi on {machine} to check sign-in from here.", {
+              machine: environmentLabel,
+            })}
           </p>
-        </>
-      )}
-      {error ? (
-        <p role="alert" className="text-destructive-foreground">
-          {error}
-        </p>
-      ) : null}
-      {card}
-    </div>
-  );
+        ) : !allowed ? (
+          <p className="text-muted-foreground">
+            {tx("Checking sign-in needs permission to change settings on {machine}.", {
+              machine: environmentLabel,
+            })}
+          </p>
+        ) : (
+          <>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                size="xs"
+                variant="outline"
+                disabled={checking || targets.length === 0}
+                onClick={() => void runCheck()}
+              >
+                {checking ? tx("Checking sign-in…") : tx("Check sign-in")}
+              </Button>
+              {result ? (
+                <span className="text-muted-foreground" role="status">
+                  {tx("Checked at {time}", {
+                    time: new Date(result.checkedAt).toLocaleTimeString([], {
+                      hour: "numeric",
+                      minute: "2-digit",
+                    }),
+                  })}
+                </span>
+              ) : null}
+            </div>
+            <p className="text-muted-foreground">
+              {tx(
+                "Each AI tool signs in to a web-address server on its own. Check asks Claude Code and Codex on {machine}; each sign-in stays in that tool.",
+                { machine: environmentLabel },
+              )}
+            </p>
+          </>
+        )}
+        {error ? (
+          <p role="alert" className="text-destructive-foreground">
+            {error}
+          </p>
+        ) : null}
+        {unlisted.map((row) => (
+          <div key={row.homeId + ":" + row.name}>
+            Copilot · {row.name} {failureRow(row)}
+          </div>
+        ))}
+        {card}
+      </div>
+    );
 
   const cell = (name: string, tool: NativeTool): ReactNode => {
     if (!servers.get(tool)?.has(name)) return null;
+    if (tool === "copilot") {
+      const rows = failures.filter((r) => r.name === name);
+      if (!rows.length)
+        return (
+          <span className={cellClass("not-checked")}>
+            {tx(
+              "In a terminal on {machine}: run copilot, then /mcp auth {name}. Keep it open until the browser says you are signed in.",
+              { machine: environmentLabel, name },
+            )}
+          </span>
+        );
+      return rows.map(failureRow);
+    }
     if (!isSignInTool(tool)) {
       const hint = elsewhere(tool, name);
       if (!hint) return null;

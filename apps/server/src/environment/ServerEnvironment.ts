@@ -400,6 +400,7 @@ export const make = Effect.gen(function* () {
       studioModsSummaries: true,
       telegramChannel: true,
       googleAccount: true,
+      slack: true,
       linkedMemorySync: true,
       linkedMemoryPeerSync: true,
       serverLinkedSync: true,

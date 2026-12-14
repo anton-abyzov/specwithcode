@@ -228,6 +228,15 @@ describe("searchSettings", () => {
     );
   });
 
+  it("finds Slack and opens it on its Integrations tab", () => {
+    const found = searchSettings("slack channels", SETTINGS_SEARCH_ITEMS);
+    expect(found[0]?.id).toBe("slack");
+    expect(found[0]?.to).toBe("/settings/integrations");
+    expect(
+      searchSettings("slack project access", SETTINGS_SEARCH_ITEMS).map((i) => i.id),
+    ).toContain("slack-project-access");
+  });
+
   it("keeps catalog result ids unique", () => {
     const ids = SETTINGS_SEARCH_ITEMS.map((item) => item.id);
     expect(new Set(ids).size).toBe(ids.length);

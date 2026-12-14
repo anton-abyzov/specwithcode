@@ -226,7 +226,8 @@ const run = <A, E>(
       ...DEFAULT_SERVER_SETTINGS,
       taskRouting: { ...DEFAULT_TASK_ROUTING_SETTINGS, ...harness.policy },
       ...(harness.modelLanes !== undefined ? { modelLanes: harness.modelLanes } : {}),
-      ...(harness.tracks === true ? { threadModelMode: "tracks" as const } : {}),
+      // Explicit, as the 1653 migration leaves every machine.
+      threadModelMode: harness.tracks === true ? ("tracks" as const) : ("model" as const),
       ...(harness.learnedModelPreferences !== undefined
         ? { learnedModelPreferences: harness.learnedModelPreferences }
         : {}),
@@ -448,6 +449,33 @@ describe("OrchestratorMcpService task routing", () => {
           return (yield* delegated(dispatched)).modelSelection?.options ?? [];
         }),
       );
+
+    it.effect(
+      "keeps the caller's top-level Ultracode effort when routing stays on an off row",
+      () =>
+        run(
+          {
+            ...tracks,
+            providers: withSwitch.filter((p) => p.instanceId === claude),
+            modelLanes: { routine: [opus], complex: [] },
+          },
+          (service, dispatched) =>
+            Effect.gen(function* () {
+              launchedOrThrow(
+                yield* service.delegateTask(scope, {
+                  task: "Fix a typo",
+                  taskLane: "routine",
+                  target: { effort: "Ultracode" },
+                  mode: "async",
+                  clientRequestId: "legacy-ultracode-effort",
+                }),
+              );
+              const request = yield* delegated(dispatched);
+              assert.isFalse(request.routing?.moved);
+              assert.deepInclude(request.modelSelection?.options ?? [], on);
+            }),
+        ),
+    );
 
     it.effect("takes the Ultracode of the row it matches", () =>
       Effect.gen(function* () {

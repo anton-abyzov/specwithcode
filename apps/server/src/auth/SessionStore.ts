@@ -15,6 +15,7 @@ import {
   RuntimeMode,
   type ServerAuthSessionMethod,
 } from "@specweave-studio/contracts";
+import { withReadConnection } from "@specweave-studio/shared/nodeSqliteClient";
 import * as Context from "effect/Context";
 import * as Crypto from "effect/Crypto";
 import * as DateTime from "effect/DateTime";
@@ -670,7 +671,7 @@ export const make = Effect.gen(function* () {
   const getSessionRow = (input: { readonly sessionId: AuthSessionId }) => {
     const kept = inMemorySessions.get(input.sessionId);
     return kept === undefined
-      ? authSessions.getById(input)
+      ? withReadConnection(authSessions.getById(input))
       : Effect.succeedSome<AuthSessions.AuthSessionRecord>(kept);
   };
   // Connect sessions stored before keys were recorded learn theirs on first use,
@@ -763,7 +764,7 @@ export const make = Effect.gen(function* () {
 
   const loadActiveSession = (sessionId: AuthSessionId) =>
     Effect.gen(function* () {
-      const row = yield* authSessions.getById({ sessionId });
+      const row = yield* withReadConnection(authSessions.getById({ sessionId }));
       if (Option.isNone(row) || row.value.revokedAt !== null) {
         return Option.none<AuthClientSession>();
       }
@@ -1174,7 +1175,7 @@ export const make = Effect.gen(function* () {
       return yield* invalid();
     }
     const getOriginal = () =>
-      authSessions.getById({ sessionId: claims.sid }).pipe(
+      withReadConnection(authSessions.getById({ sessionId: claims.sid })).pipe(
         Effect.mapError(
           (cause) => new SessionCredentialVerificationError({ sessionId: claims.sid, cause }),
         ),

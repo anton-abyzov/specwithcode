@@ -7,7 +7,6 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 
 import {
-  environmentsFromPsE,
   IDLE_GRACE_MS,
   type ListedProcess,
   listProcesses,
@@ -62,7 +61,7 @@ describe("parsing ps", () => {
         "  590     1     0 05-22:42:37 Thu Dec  4 10:45:00 2026 /usr/sbin/coreaudiod\n",
       (pid) =>
         pid === 60232
-          ? "/bin/bash stress.sh stress.on TOKEN=secret SPECWEAVE_STUDIO_THREAD_ID=thread:x PERSI_KEEP_PROCESS=1"
+          ? "TOKEN=secret\0SPECWEAVE_STUDIO_THREAD_ID=thread:x\0PERSI_KEEP_PROCESS=1"
           : undefined,
     );
     assert.equal(rows.length, 2);
@@ -79,10 +78,42 @@ describe("parsing ps", () => {
     assert.equal(rows[1]!.threadId, undefined);
   });
 
-  it("reads environments from ps -E by pid", () => {
-    const map = environmentsFromPsE(" 42 node x A=1 SPECWEAVE_STUDIO_THREAD_ID=t\n");
-    assert.equal(map.get(42), "node x A=1 SPECWEAVE_STUDIO_THREAD_ID=t");
+  it("does not attribute Linux processes from assignments inside other values", () => {
+    const note = "NOTE=x SPECWEAVE_STUDIO_THREAD_ID=fake PERSI_KEEP_PROCESS=1\0";
+    const rows = parsePs(
+      "42 1 501 17:54:54 Wed Dec  9 15:32:00 2026 node\n" +
+        "43 1 501 17:54:54 Wed Dec  9 15:32:00 2026 node",
+      (pid) => (pid === 42 ? note : note + "SPECWEAVE_STUDIO_THREAD_ID=real\0"),
+    );
+    assert.deepStrictEqual(
+      rows.map((row) => [row.threadId, row.keep]),
+      [
+        [undefined, false],
+        ["real", false],
+      ],
+    );
   });
+
+  it.effect("uses C locale and attributes macOS rows only after matching full argv", () =>
+    Effect.gen(function* () {
+      const command = "node " + "x".repeat(200) + " SPECWEAVE_STUDIO_THREAD_ID=fake";
+      const rows = yield* listProcesses("darwin", (args, env) => {
+        assert.equal(env.LC_ALL, "C");
+        return Effect.succeed(
+          args.includes("-E")
+            ? `42 ${command} A=1\n43 ${command} SPECWEAVE_STUDIO_THREAD_ID=real PERSI_KEEP_PROCESS=1\n44 changed SPECWEAVE_STUDIO_THREAD_ID=fake`
+            : [42, 43, 44]
+                .map((pid) => `${pid} 1 501 17:54:54 Wed Dec  9 15:32:00 2026 ${command}`)
+                .join("\n"),
+        );
+      });
+      assert.deepStrictEqual(
+        rows?.map((row) => row.threadId),
+        [undefined, "real", undefined],
+      );
+      assert.equal(rows?.[1]?.keep, true);
+    }),
+  );
 });
 
 describe("choosing leftovers", () => {
@@ -118,6 +149,44 @@ describe("choosing leftovers", () => {
     );
   });
 
+  it("prunes protected branches without losing eligible siblings", () => {
+    for (const protection of [
+      { command: "/Applications/Persi.app/Contents/MacOS/Persi" },
+      { command: "/System/Library/helper" },
+      { threadId: undefined },
+      { threadId: "active" },
+      { threadId: "recent" },
+      { threadId: "unresolved" },
+      { uid: 0 },
+      { keep: true },
+    ]) {
+      const [leftover] = selectLeftovers({
+        processes: [
+          proc({}),
+          proc({ pid: 101, ppid: 100, ...protection }),
+          proc({ pid: 102, ppid: 101 }),
+          proc({ pid: 103, ppid: 100 }),
+        ],
+        uid: UID,
+        ownPids: new Set(),
+        threadState: new Map([
+          [THREAD, "finished"],
+          ["active", "active"],
+          ["recent", "recent"],
+        ]),
+      });
+      assert.deepStrictEqual(
+        leftover!.tree.map((entry) => entry.pid),
+        [100, 103],
+      );
+    }
+  });
+
+  it("protects the server's launcher chain and everything below it", () => {
+    const chain = [proc({}), ...[101, 102, 103, 104].map((pid) => proc({ pid, ppid: pid - 1 }))];
+    assert.deepStrictEqual(select(chain, "finished", [102, 103]), []);
+  });
+
   it("leaves a kept child out of its parent's tree", () => {
     const [leftover] = select([proc({}), proc({ pid: 101, ppid: 100, keep: true })]);
     assert.deepStrictEqual(
@@ -145,6 +214,10 @@ describe("thread state", () => {
   });
 
   it("keeps a running or recently active thread", () => {
+    assert.equal(
+      threadStateOf({ ...shell, archivedAt: at(now), activeRunId: "run:1" }, now),
+      "active",
+    );
     assert.equal(threadStateOf({ ...shell, activeRunId: "run:1" }, now), "active");
     assert.equal(
       threadStateOf({ ...shell, latestRunCompletedAt: at(now - IDLE_GRACE_MS + 1) }, now),
@@ -169,28 +242,60 @@ describe("sweep", () => {
     }),
   );
 
-  it.effect("asks each orphan's thread once and stops only finished ones", () =>
+  it.effect("rechecks queued orphans after waiting for a previous stop", () =>
     Effect.gen(function* () {
       const asked: string[] = [];
       const stopped: number[] = [];
       yield* sweep({
         list: () =>
           Effect.succeed([
-            proc({ pid: 1 }),
-            proc({ pid: 2 }),
+            proc({ pid: 10 }),
+            proc({ pid: 20 }),
+            proc({ pid: 30, threadId: "thread:resumes" }),
             proc({ pid: 3, threadId: "thread:busy" }),
           ]),
         threadState: (threadId) =>
           Effect.sync(() => {
             asked.push(threadId);
+            if (threadId === "thread:resumes") return stopped.length ? "active" : "finished";
             return threadId === THREAD ? "finished" : "active";
           }),
         stop: (leftover) => Effect.sync(() => void stopped.push(leftover.root.pid)),
         uid: UID,
         ownPids: new Set(),
       });
-      assert.deepStrictEqual(asked.toSorted(), ["thread:busy", THREAD]);
-      assert.deepStrictEqual(stopped, [1, 2]);
+      assert.deepStrictEqual(asked, [
+        THREAD,
+        "thread:resumes",
+        "thread:busy",
+        THREAD,
+        "thread:resumes",
+      ]);
+      assert.deepStrictEqual(stopped, [10, 20]);
+    }),
+  );
+
+  it.effect("withholds escalation when a thread resumes or its process becomes protected", () =>
+    Effect.gen(function* () {
+      const root = proc({});
+      for (const change of [
+        { keep: true },
+        { command: "/System/helper" },
+        { threadId: undefined },
+        {},
+      ]) {
+        const sent: string[] = [];
+        yield* stopLeftover(
+          { root, tree: [root], reason: "finished" },
+          () => Effect.succeed([{ ...root, ...change }]),
+          {
+            signal: (_, name) => void sent.push(name),
+            wait: Effect.void,
+            threadState: () => Effect.succeed(Object.keys(change).length ? "finished" : "active"),
+          },
+        );
+        assert.deepStrictEqual(sent, ["SIGTERM"]);
+      }
     }),
   );
 

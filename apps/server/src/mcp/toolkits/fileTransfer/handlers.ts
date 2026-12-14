@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off - paths on this machine, and transfer ids.
+import { parseJson, stringifyJson } from "../../../json.ts";
 import * as NodeCrypto from "node:crypto";
 import * as NodePath from "node:path";
 
@@ -33,6 +34,18 @@ import {
   safeFileName,
   sha256Pinned,
 } from "../../../fleet/fileTransfer/files.ts";
+import { bulkRemote, control, endpoint } from "./bulkRemote.ts";
+import {
+  jobId,
+  needsBulk,
+  progress,
+  readJob,
+  runBulk,
+  type Progress,
+  type TransferArgs,
+} from "../../../fleet/fileTransfer/bulkJob.ts";
+import type { BulkScope } from "../../../fleet/fileTransfer/bulkFiles.ts";
+import { inventory, prepareEntry } from "../../../fleet/fileTransfer/folder.ts";
 import { FileOffers, type OfferCaller } from "../../../fleet/fileTransfer/offers.ts";
 import { newReceivingKey, seal, unseal } from "../../../fleet/fileTransfer/seal.ts";
 import * as RemoteWorkers from "../../../fleet/RemoteWorkers.ts";
@@ -92,6 +105,7 @@ interface Job {
   readonly threadId: ThreadId;
   readonly done: Deferred.Deferred<Result, OrchestratorMcpFailure>;
   bytes: number;
+  progress?: Progress;
 }
 const jobs = new Map<string, Job>();
 
@@ -130,6 +144,7 @@ const offerCaller = Effect.gen(function* () {
   );
   return {
     offers: offersFor(config.baseDir, config.stateDir),
+    config,
     caller: {
       coordinatorEnvironmentId: work.grant.coordinatorEnvironmentId,
       coordinatorLabel: work.coordinatorLabel,
@@ -142,10 +157,13 @@ const offerCaller = Effect.gen(function* () {
 });
 
 /** What the calling thread may read and write on this machine, real paths. */
-const localRoots = (thread: {
-  readonly projectId: ProjectId;
-  readonly worktreePath?: string | null | undefined;
-}) =>
+const localRoots = (
+  thread: {
+    readonly projectId: ProjectId;
+    readonly worktreePath?: string | null | undefined;
+  },
+  includeInbox: boolean,
+) =>
   Effect.gen(function* () {
     const config = yield* ServerConfig.ServerConfig;
     const projects = yield* ProjectService.ProjectService;
@@ -162,7 +180,7 @@ const localRoots = (thread: {
               ...(project.workspaceSettings?.environment?.additionalFolders ?? []),
             ]),
         ...(thread.worktreePath ? [thread.worktreePath] : []),
-        inboxFolder(config.stateDir),
+        ...(includeInbox ? [inboxFolder(config.stateDir)] : []),
       ]),
     );
   });
@@ -326,19 +344,38 @@ const pull = Effect.fn("mcp.fileTransfer.pull")(function* (
   };
 });
 
+const unsupportedFolder = (plan: TransferPlan, offerId: string | null) =>
+  Effect.gen(function* () {
+    if (offerId !== null)
+      yield* call(
+        plan,
+        "studio_file_chunk",
+        { offerId, index: 0, abort: true },
+        CHUNK_TIMEOUT_MS,
+      ).pipe(Effect.ignore);
+    return yield* invalid(
+      "The receiving machine lacks folder support. Please update it and try again.",
+    );
+  });
+
 const push = Effect.fn("mcp.fileTransfer.push")(function* (
   plan: TransferPlan,
   file: PinnedFile,
+  digest?: string,
 ): Effect.fn.Return<Result, OrchestratorMcpFailure> {
-  const sha256 = file.secret ? undefined : yield* io(() => sha256Pinned(file));
+  const sha256 = file.secret ? undefined : (digest ?? (yield* io(() => sha256Pinned(file))));
   const offer = yield* call(plan, "studio_file_offer", {
     direction: "send",
     name: safeFileName(file.real),
+    ...(digest ? { entryKind: "file" } : {}),
     sizeBytes: file.size,
     secret: file.secret,
     ...(sha256 === undefined ? {} : { sha256 }),
     ...(plan.destinationPath === undefined ? {} : { destinationPath: plan.destinationPath }),
   }).pipe(Effect.flatMap((answer) => decodeOffer(plan.machine.label, answer)));
+  if (digest && offer.entryStatus === "verified" && offer.sha256 === digest && offer.path)
+    return { status: "done", path: offer.path, message: "Already verified." };
+  if (digest && offer.entryStatus !== "ready") return yield* unsupportedFolder(plan, offer.offerId);
   if (offer.offerId === null)
     return yield* invalid(`${plan.machine.label} did not open the transfer.`);
   const offerId = offer.offerId;
@@ -401,9 +438,10 @@ const answerWithin = (transferId: string, job: Job) =>
     Effect.timeoutOption(`${ANSWER_WITHIN_MS} millis`),
     Effect.map(
       Option.getOrElse((): Result => ({
+        ...job.progress,
         status: "running",
         transferId,
-        message: `${Math.floor(job.bytes / (1024 * 1024))} MB moved so far. Call again with transferId alone to read it.`,
+        message: `${Math.floor((job.progress?.bytesDone ?? job.bytes) / (1024 * 1024))} MB moved so far. Call again with transferId alone to read it.`,
       })),
     ),
   );
@@ -437,14 +475,79 @@ const askOwner = (
     } satisfies Result;
   });
 
+const pushFolder = Effect.fn("mcp.fileTransfer.folder")(function* (
+  plan: TransferPlan,
+  path: string,
+  destination: string,
+): Effect.fn.Return<Result, OrchestratorMcpFailure> {
+  const tree = yield* io(() => inventory(path, plan));
+  let count = 0;
+  for (const entry of tree.entries) {
+    const destinationPath = entry.relative
+      ? destination.replace(/[\\/]+$/, "") + "/" + entry.relative
+      : destination;
+    if (entry.file) {
+      yield* push({ ...plan, destinationPath }, entry.file, entry.digest);
+      count++;
+    } else {
+      const answer = yield* call(plan, "studio_file_offer", {
+        direction: "send",
+        entryKind: "directory",
+        // Omit name so an older peer refuses before allocating a file offer.
+        destinationPath,
+        sizeBytes: 0,
+      }).pipe(
+        Effect.mapError((error) =>
+          error.message === "Pass name and sizeBytes." ||
+          error.message.endsWith(": Pass name and sizeBytes.")
+            ? invalid("The receiving machine lacks folder support. Please update it and try again.")
+            : error,
+        ),
+        Effect.flatMap((value) => decodeOffer(plan.machine.label, value)),
+      );
+      if (answer.entryStatus !== "verified") return yield* unsupportedFolder(plan, answer.offerId);
+    }
+  }
+  return {
+    status: "done",
+    transferId: plan.transferId,
+    machine: plan.machine.label,
+    path: destination,
+    sizeBytes: tree.size,
+    sha256: tree.digest,
+    secret: false,
+    message: `Verified ${count} files on ${plan.machine.label}. SHA-256 covers the folder manifest.`,
+  };
+});
+
 export const layer = McpToolAccess.toLayer(FileTransferToolkit, {
-  studio_file_transfer: McpToolAccess.actsAsCaller((input) =>
+  studio_file_transfer: McpToolAccess.actsAsCaller((given) =>
     Effect.gen(function* () {
       const context = yield* readCaller();
       yield* fleetPrincipalOf(context, "act");
       const thread = context.caller;
       if (thread === undefined)
         return yield* invalid("Only an agent in a Persi thread can move a file this way.");
+      const config = yield* ServerConfig.ServerConfig;
+      let resume: TransferArgs | undefined;
+      if (given.transferId?.startsWith("bulk-")) {
+        const active = jobs.get(given.transferId);
+        if (active?.threadId === thread.id) return yield* answerWithin(given.transferId, active);
+        const id = given.transferId;
+        const record = yield* io(() => readJob(config.stateDir, id, thread.id));
+        if (record.complete && !record.progress.failed)
+          return {
+            ...record.progress,
+            status: "done" as const,
+            transferId: id,
+            path: record.target ?? "",
+            message: "Transfer finished.",
+          };
+        resume = record.args;
+      }
+      const input = resume
+        ? { ...given, ...resume, transferId: undefined, approvalId: undefined, folder: false }
+        : given;
       if (input.transferId !== undefined) {
         const running = jobs.get(input.transferId);
         if (running === undefined || running.threadId !== thread.id)
@@ -485,8 +588,6 @@ export const layer = McpToolAccess.toLayer(FileTransferToolkit, {
         })
       )
         return yield* coordinatorOnly(work.coordinatorLabel);
-      const config = yield* ServerConfig.ServerConfig;
-      const roots = yield* localRoots(thread);
       // Writing into a project can change what agents there run, so the caller's own limits apply.
       if (input.destinationPath !== undefined)
         yield* assertFullAccess(
@@ -494,7 +595,76 @@ export const layer = McpToolAccess.toLayer(FileTransferToolkit, {
           "Only a full-access thread can choose where a transferred file lands. Omit destinationPath to receive it in the transfer inbox.",
         );
       // The card and the approval name the file itself: a link could lead anywhere, or change later.
-      const sending = direction === "send" ? yield* io(() => resolveFile(path)) : null;
+      if (resume && machine.environmentId !== resume.environment)
+        return yield* invalid("The transfer belongs to a different machine.");
+      const args: TransferArgs = {
+        threadId: thread.id,
+        environment: machine.environmentId,
+        machine: machine.id,
+        path,
+        direction,
+        destinationPath: input.destinationPath,
+      };
+      const peer = bulkRemote(remote, machine);
+      // Explicit legacy send retains the original strict preflight contract.
+      const folder =
+        input.folder === true && direction === "send" && input.destinationPath !== undefined;
+      let legacyPeer = false;
+      const bulk =
+        !!resume ||
+        (!folder &&
+          input.approvalId === undefined &&
+          (direction === "send"
+            ? yield* io(() => needsBulk(path))
+            : (yield* peer({ action: "probe", id: jobId(args).slice(5), path }).pipe(
+                Effect.catch((error) =>
+                  error.code === "machine_unsupported"
+                    ? Effect.sync(() => {
+                        legacyPeer = true;
+                        return { bulk: false };
+                      })
+                    : Effect.fail(error),
+                ),
+              )).bulk === true));
+      const roots = yield* localRoots(thread, !bulk);
+      if (bulk) {
+        yield* refuseNarrowProjectFileTransfer(thread.projectId, false);
+        const transferId = jobId(args);
+        const existing = jobs.get(transferId);
+        if (existing) return yield* answerWithin(transferId, existing);
+        const done = yield* Deferred.make<Result, OrchestratorMcpFailure>();
+        const stats = progress();
+        const job: Job = { threadId: thread.id, done, bytes: 0, progress: stats };
+        const scope: BulkScope = {
+          owner: thread.id,
+          baseDir: config.baseDir,
+          stateDir: config.stateDir,
+          roots,
+          canChoose: input.destinationPath !== undefined,
+        };
+        jobs.set(transferId, job);
+        yield* runBulk(
+          args,
+          config.stateDir,
+          stats,
+          (request) => io(() => endpoint(scope, request)),
+          peer,
+        ).pipe(
+          Effect.exit,
+          Effect.flatMap((exit) => Deferred.done(done, exit)),
+          Effect.ensuring(Effect.sync(() => jobs.delete(transferId))),
+          Effect.forkDetach,
+        );
+        return yield* answerWithin(transferId, job);
+      }
+      if (
+        folder &&
+        (direction !== "send" || !input.destinationPath || input.approvalId !== undefined)
+      )
+        return yield* invalid(
+          "Send folders with direction send and destinationPath, without approvalId.",
+        );
+      const sending = !folder && direction === "send" ? yield* io(() => resolveFile(path)) : null;
       let approved = false;
       let approvedPath: string | null = null;
       if (input.approvalId !== undefined) {
@@ -551,7 +721,9 @@ export const layer = McpToolAccess.toLayer(FileTransferToolkit, {
           },
         });
       let moving: Effect.Effect<Result, OrchestratorMcpFailure>;
-      if (sending !== null) {
+      if (folder) {
+        moving = pushFolder(plan, path, input.destinationPath!);
+      } else if (sending !== null) {
         const { real } = sending;
         yield* refuseProtected(real, path);
         const file = yield* io(() => pinResolved(real));
@@ -567,6 +739,14 @@ export const layer = McpToolAccess.toLayer(FileTransferToolkit, {
       } else {
         // Only the machine holding the file can say whether it is a secret.
         moving = pull(plan, path, approvedPath).pipe(
+          Effect.mapError((error) =>
+            legacyPeer && /is not a regular file|the limit is 4 GB/u.test(error.message)
+              ? invalid(
+                  machine.label +
+                    " needs a newer Persi for folders and large files. Please update it.",
+                )
+              : error,
+          ),
           Effect.flatMap((pulled): Effect.Effect<Result, OrchestratorMcpFailure> =>
             pulled.kind === "done"
               ? Effect.succeed(pulled.result)
@@ -574,7 +754,13 @@ export const layer = McpToolAccess.toLayer(FileTransferToolkit, {
           ),
         );
       }
-      if (jobs.size >= MAX_REMEMBERED_JOBS) jobs.delete(jobs.keys().next().value!);
+      if (jobs.size >= MAX_REMEMBERED_JOBS) {
+        for (const [id, previous] of jobs)
+          if (!previous.progress) {
+            jobs.delete(id);
+            break;
+          }
+      }
       jobs.set(transferId, job);
       yield* moving.pipe(
         Effect.exit,
@@ -586,7 +772,7 @@ export const layer = McpToolAccess.toLayer(FileTransferToolkit, {
   ),
   studio_file_offer: McpToolAccess.writes((input) =>
     Effect.gen(function* () {
-      const { offers, caller } = yield* offerCaller;
+      const { offers, caller, config } = yield* offerCaller;
       if (input.direction === "get") {
         if (input.path === undefined) return yield* invalid("Pass path.");
         const path = input.path;
@@ -595,11 +781,47 @@ export const layer = McpToolAccess.toLayer(FileTransferToolkit, {
         );
         return { ...answer, recipientKey: null };
       }
-      if (input.name === undefined || input.sizeBytes === undefined)
+      const name = input.entryKind === "directory" ? "folder" : input.name;
+      if (name === undefined || input.sizeBytes === undefined)
         return yield* invalid("Pass name and sizeBytes.");
-      const { name, sizeBytes } = input;
+      const { sizeBytes } = input;
+      let folderFile: string | undefined;
+      if (input.entryKind) {
+        const destination = input.destinationPath;
+        if (!caller.mayCarrySecrets || !destination || input.secret)
+          return yield* invalid(
+            "Folder delivery needs a full-access owner grant and an explicit destination.",
+          );
+        const prepared = yield* io(() =>
+          prepareEntry(
+            {
+              roots: caller.roots,
+              baseDir: config.baseDir,
+              stateDir: config.stateDir,
+            },
+            destination,
+            input.entryKind === "directory",
+            sizeBytes,
+            input.sha256,
+          ),
+        );
+        if (prepared.verified)
+          return {
+            entryStatus: "verified" as const,
+            offerId: null,
+            path: prepared.final,
+            name,
+            sizeBytes,
+            sha256: input.sha256 ?? null,
+            secret: false,
+            sealed: null,
+            recipientKey: null,
+          };
+        folderFile = prepared.final;
+      }
       const answer = yield* io(() =>
         offers.offerSend(caller, {
+          folderFile,
           name,
           sizeBytes,
           sha256: input.sha256,
@@ -608,6 +830,7 @@ export const layer = McpToolAccess.toLayer(FileTransferToolkit, {
         }),
       );
       return {
+        ...(input.entryKind ? { entryStatus: "ready" as const } : {}),
         offerId: answer.offerId,
         path: answer.path,
         name,
@@ -619,9 +842,68 @@ export const layer = McpToolAccess.toLayer(FileTransferToolkit, {
       };
     }),
   ),
+  studio_file_bulk: McpToolAccess.writes((input) =>
+    Effect.gen(function* () {
+      const { config, caller } = yield* offerCaller;
+      const answer = yield* io(async () =>
+        endpoint(
+          {
+            roots: caller.roots,
+            baseDir: config.baseDir,
+            stateDir: config.stateDir,
+            owner: caller.coordinatorEnvironmentId,
+            canChoose: caller.mayCarrySecrets,
+          },
+          control(input.request),
+        ),
+      );
+      return { answer: stringifyJson(answer) };
+    }),
+  ),
   studio_file_chunk: McpToolAccess.writes((input) =>
     Effect.gen(function* () {
-      const { offers, caller } = yield* offerCaller;
+      const { offers, caller, config } = yield* offerCaller;
+      if (input.offerId.startsWith("small:") && input.data !== undefined) {
+        const data = input.data;
+        if (data.length > 4 * 1024 * 1024) return yield* invalid("Oversized file batch.");
+        const receipt = yield* io(async () =>
+          endpoint(
+            {
+              roots: caller.roots,
+              baseDir: config.baseDir,
+              stateDir: config.stateDir,
+              owner: caller.coordinatorEnvironmentId,
+              canChoose: caller.mayCarrySecrets,
+            },
+            {
+              action: "writeSmall",
+              id: input.offerId.slice(6),
+              batch: parseJson(
+                data,
+              ) as import("../../../fleet/fileTransfer/bulkFiles.ts").SmallItem[],
+            },
+          ),
+        );
+        return { data: stringifyJson(receipt), last: false, path: null };
+      }
+      if (input.offerId.startsWith("bulk:") && input.data !== undefined) {
+        const [, id, digest] = input.offerId.split(":");
+        if (!id || !digest) return yield* invalid("Missing transfer piece identity.");
+        const data = input.data;
+        const receipt = yield* io(() =>
+          endpoint(
+            {
+              roots: caller.roots,
+              baseDir: config.baseDir,
+              stateDir: config.stateDir,
+              owner: caller.coordinatorEnvironmentId,
+              canChoose: caller.mayCarrySecrets,
+            },
+            { action: "write", id, digest, index: input.index, data },
+          ),
+        );
+        return { data: stringifyJson(receipt), last: false, path: null };
+      }
       if (input.abort === true) {
         yield* io(() => offers.abort(caller, input.offerId));
         return { data: null, last: true, path: null };

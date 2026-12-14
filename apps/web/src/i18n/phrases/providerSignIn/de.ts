@@ -17,6 +17,8 @@ export const providerSignInDe: PhraseCatalog = {
     "Überspringen lässt diesen Anbieter ohne Anmeldung auf {environmentLabel}. Er kann dort keine Threads ausführen, bis du dich unter Einstellungen > Anbieter anmeldest.",
   "Installed on {environmentLabel}. Google refused this account for Gemini CLI.":
     "Auf {environmentLabel} installiert. Google hat dieses Konto für Gemini CLI abgelehnt.",
+  "Google accepted the sign-in, but no longer serves Gemini CLI on personal Google accounts (free, Google AI Pro or Ultra). Sign in with a Gemini API key, Vertex AI, or a Gemini Code Assist Standard or Enterprise licence.":
+    "Google hat die Anmeldung akzeptiert, unterstützt Gemini CLI aber nicht mehr für private Google-Konten (kostenlos, Google AI Pro oder Ultra). Melde dich mit einem Gemini-API-Schlüssel, Vertex AI oder einer Lizenz für Gemini Code Assist Standard oder Enterprise an.",
   "Use an API key": "API-Schlüssel verwenden",
   "The check did not finish. Try again in a moment.":
     "Die Prüfung wurde nicht abgeschlossen. Versuche es gleich noch einmal.",

@@ -67,6 +67,7 @@ export const TeamRulesTools = Schema.Struct({
   computerUse: Schema.optionalKey(Schema.Boolean),
   google: Schema.optionalKey(Schema.Boolean),
   telegram: Schema.optionalKey(Schema.Boolean),
+  slack: Schema.optionalKey(Schema.Boolean),
 });
 export type TeamRulesTools = typeof TeamRulesTools.Type;
 
@@ -200,6 +201,8 @@ export type TeamRulesRefusal = typeof TeamRulesRefusal.Type;
  */
 export const TeamRulesCarried = Schema.Struct({
   ceiling: RuntimeMode,
+  /** On personal workers, the real sending policy before the launch cap. Null means no policy. */
+  workerPolicyCeiling: Schema.optional(Schema.NullOr(RuntimeMode)),
   /** Who set it, for the refusal's wording. */
   owner: RuleText,
   contact: Schema.optional(RuleText),

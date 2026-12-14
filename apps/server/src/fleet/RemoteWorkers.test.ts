@@ -60,6 +60,37 @@ describe("RemoteWorkers", () => {
     }).pipe(Effect.provide(layer));
   });
 
+  it.live("names the assistant launch cap when the destination grants Full access", () => {
+    const { remote, layer } = setup({}, {}, { singleHopWorkers: true });
+    return Effect.gen(function* () {
+      yield* allow("full-access");
+      const workers = yield* RemoteWorkers.RemoteWorkers;
+      const from = EnvironmentId.make("env-m4");
+      const refused = yield* workers
+        .launch(
+          launchInput({
+            runtimeMode: "full-access",
+            requestedRuntimeMode: "full-access",
+            delegation: {
+              path: [from],
+              hops: 1,
+              singleHop: true,
+              carried: {
+                from,
+                owner: "Persi",
+                ceiling: "approval-required",
+                workerPolicyCeiling: null,
+              },
+            },
+          }),
+        )
+        .pipe(Effect.flip);
+      expect(refused.code).toBe("runtime_mode_escalation_denied");
+      expect(refused.message).toContain("Persi starts personal assistant workers in Supervised");
+      expect(remote.toolCalls.some((call) => call.name === "studio_thread_launch")).toBe(false);
+    }).pipe(Effect.provide(layer));
+  });
+
   it.live("sends no work during a hold", () => {
     const { remote, layer } = setup({ studio_thread_launch: () => ({ result: launchAnswer }) });
     return Effect.gen(function* () {
@@ -973,17 +1004,15 @@ describe("RemoteWorkers", () => {
         .pipe(Effect.flip);
       expect(missing.code).toBe("machine_not_authorized");
       // A relayed error keeps the step on the machine it is done on: this one, not the target.
-      expect(missing.message).toContain(
-        'Workers are not allowed on Machine B yet. On Machine A (not on Machine B), the user opens Settings > Machines and chooses Allow on Machine B\'s card, on the line "Agents on … can start work on Machine B".',
-      );
+      const step =
+        "On Machine A, open Settings > Machines, expand Machine B’s card and choose Set up… for work from Machine A to Machine B. In Connection details, choose Allow under “Most access for agents from Machine A”. This requires Manage access.";
+      expect(missing.message).toContain(`Workers are not allowed on Machine B yet. ${step}`);
       expect(missing.message).not.toContain("this machine");
       const personal = launchInput({ machine: { ...M1, label: "Machine B" } });
       const denied = yield* workers
         .launch({ ...personal, delegation: { ...personal.delegation, singleHop: true } })
         .pipe(Effect.flip);
-      expect(denied.message).toBe(
-        "I don’t have access to Machine B. On Machine A, open Settings > Machines and choose Allow on Machine B’s card to let agents start work there.",
-      );
+      expect(denied.message).toBe(`I don’t have access to Machine B. ${step}`);
     }).pipe(Effect.provide(layer.pipe(Layer.provide(named))));
   });
 

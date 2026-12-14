@@ -1,7 +1,13 @@
 import { renderRich } from "../../i18n/rich";
 import { useTx } from "../../i18n";
-import { ExternalLinkIcon, FolderOpenIcon, PanelRightOpenIcon, SquarePenIcon } from "lucide-react";
-import { type ReactNode, useCallback, useEffect, useRef } from "react";
+import {
+  ExternalLinkIcon,
+  FolderOpenIcon,
+  PanelRightOpenIcon,
+  RefreshCwIcon,
+  SquarePenIcon,
+} from "lucide-react";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 import ChatMarkdown from "~/components/ChatMarkdown";
@@ -17,6 +23,10 @@ import {
   type ViewerPullRequestTarget,
   viewerExtensionBadge,
 } from "~/viewerOverlayStore";
+import {
+  isAbsoluteHostPath,
+  parentDirectoryForAssetCwd,
+} from "@specweave-studio/client-runtime/media-source";
 import { filePreviewDelimiter } from "@specweave-studio/shared/delimitedPreview";
 import { filePreviewKind } from "@specweave-studio/shared/filePreview";
 
@@ -110,25 +120,30 @@ function LinkedFile(props: {
   const outerSource = useHtmlSourceMode();
   const tx = useTx();
   const { target } = props;
-  // One full path is read anyway: a listing leaves out symlinks, and the read
-  // says plainly whether the file is there.
-  const unresolved =
-    target.tried !== undefined &&
-    target.tried.length > 0 &&
-    !(target.tried.length === 1 && target.tried[0]!.startsWith("/"));
-  const file = useProjectFileQuery(
-    target.environmentId,
-    target.cwd,
-    unresolved ? null : target.path,
-  );
-  const name = fileName(target);
-  const contents = file.data?.contents ?? null;
   const absolutePath =
-    target.path.startsWith("/") || target.cwd === ""
+    isAbsoluteHostPath(target.path) || target.cwd === ""
       ? target.path
       : `${target.cwd.replace(/\/+$/, "")}/${target.path}`;
-  const baseDir = target.path.startsWith("/")
-    ? target.path.slice(0, target.path.lastIndexOf("/"))
+  // ProjectReadFileInput requires a non-empty cwd even when reading an absolute host path.
+  const readCwd =
+    target.cwd.trim() !== ""
+      ? target.cwd
+      : isAbsoluteHostPath(absolutePath)
+        ? parentDirectoryForAssetCwd(absolutePath)
+        : "";
+  // One full path is read anyway: a listing leaves out symlinks, and the read
+  // says plainly whether the file is there. A relative path without a folder
+  // cannot be read at all, so show the missing notice instead of loading forever.
+  const unresolved =
+    readCwd === "" ||
+    (target.tried !== undefined &&
+      target.tried.length > 0 &&
+      !(target.tried.length === 1 && isAbsoluteHostPath(target.tried[0]!)));
+  const file = useProjectFileQuery(target.environmentId, readCwd, unresolved ? null : target.path);
+  const name = fileName(target);
+  const contents = file.data?.contents ?? null;
+  const baseDir = isAbsoluteHostPath(target.path)
+    ? parentDirectoryForAssetCwd(target.path)
     : undefined;
   // The thread, when the file is on the thread's machine. Its panel and its
   // links read that machine; a file opened from another machine has none.
@@ -178,10 +193,30 @@ function LinkedFile(props: {
     hostFilePreview(absolutePath) !== "text" ||
     filePreviewDelimiter({ name }) !== null;
   const binaryRead = file.readError?.failure === "binary_file";
+  const waitingForText =
+    !unresolved &&
+    missingPath === null &&
+    !file.isNotFile &&
+    file.error === null &&
+    contents === null &&
+    !canPreviewWithoutText;
+  const [slowLoad, setSlowLoad] = useState(false);
+  const [retryAttempt, setRetryAttempt] = useState(0);
+  useEffect(() => {
+    setSlowLoad(false);
+    if (!waitingForText || !file.isPending) return;
+    const timer = window.setTimeout(() => setSlowLoad(true), 10_000);
+    return () => window.clearTimeout(timer);
+  }, [waitingForText, file.isPending, target.environmentId, readCwd, target.path, retryAttempt]);
+  const handleRetry = useCallback(() => {
+    setSlowLoad(false);
+    setRetryAttempt((attempt) => attempt + 1);
+    file.refresh();
+  }, [file.refresh]);
   const headerActions =
     unresolved || missing ? null : (
       <>
-        <HtmlSourceSwitch path={target.path} enabled={threadRef !== null} />
+        <HtmlSourceSwitch path={target.path} />
         {actions("ghost")}
         {threadRef ? (
           <Button
@@ -237,11 +272,13 @@ function LinkedFile(props: {
               )}
             </p>
             <ul className="flex flex-col gap-1 font-mono text-muted-foreground text-xs">
-              {target.tried!.map((path) => (
-                <li key={path} className="break-all">
-                  {path}
-                </li>
-              ))}
+              {(target.tried && target.tried.length > 0 ? target.tried : [target.path]).map(
+                (path) => (
+                  <li key={path} className="break-all">
+                    {path}
+                  </li>
+                ),
+              )}
             </ul>
             <p className="text-muted-foreground">
               {tx("Ask the worker for its full path, or look in its worktree.")}
@@ -259,10 +296,37 @@ function LinkedFile(props: {
         ) : file.error !== null && contents === null && !(binaryRead && canPreviewWithoutText) ? (
           <div className="flex flex-col items-start gap-2 p-4 text-sm" role="alert">
             <p className="text-destructive-foreground">{file.error}</p>
-            <div className="flex gap-1">{actions("outline")}</div>
+            <div className="flex gap-1">
+              <Button type="button" size="xs" variant="outline" onClick={handleRetry}>
+                <RefreshCwIcon aria-hidden />
+                {tx("Retry")}
+              </Button>
+              {actions("outline")}
+            </div>
           </div>
         ) : contents === null && !canPreviewWithoutText ? (
-          <p className="p-4 text-muted-foreground text-sm">{tx("Loading…")}</p>
+          slowLoad || !file.isPending ? (
+            <div
+              className="flex flex-col items-start gap-2 p-4 text-sm"
+              role="status"
+              data-report-file-stalled="true"
+            >
+              <p className="text-muted-foreground">
+                {file.isPending
+                  ? tx("This document is taking longer than expected to load.")
+                  : tx("This document did not load.")}
+              </p>
+              <div className="flex gap-1">
+                <Button type="button" size="xs" variant="outline" onClick={handleRetry}>
+                  <RefreshCwIcon aria-hidden />
+                  {tx("Retry")}
+                </Button>
+                {actions("outline")}
+              </div>
+            </div>
+          ) : (
+            <p className="p-4 text-muted-foreground text-sm">{tx("Loading…")}</p>
+          )
         ) : (
           <LinkedFileBody
             name={name}

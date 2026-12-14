@@ -531,6 +531,15 @@ it("excludes other-thread projection records and duplicate child identities", ()
     ] as never,
   });
   expect(entries.map((e) => e.key)).toEqual(["own", "unloaded", "runless"]);
+  expect(entries.find((e) => e.key === "unloaded")).toMatchObject({
+    childThreadId: "new",
+    shellLoaded: false,
+  });
+  expect(
+    runningSubagentCount([worker, own, other], worker, new Set(), [
+      { ...record("unloaded-running", "new"), status: "running" },
+    ] as never),
+  ).toBe(0);
 });
 
 it("keeps completed ancestors above active descendants and collapses only older whole branches", () => {
@@ -825,4 +834,28 @@ describe("a listed thread whose own run is over", () => {
       tip: "Results not read: Wordmark",
     });
   });
+});
+
+it("returns 0 immediately from runningSubagentCount when a parent has no child shells or backed projected records", () => {
+  const lone = shell("lone", COORDINATOR);
+  const unrelated = shell("other", COORDINATOR);
+  expect(runningSubagentCount([lone, unrelated], lone)).toBe(0);
+  expect(
+    runningSubagentCount([lone, unrelated], lone, undefined, [
+      {
+        id: "runless",
+        childThreadId: null,
+        threadId: "lone",
+        title: "Starting",
+        prompt: "",
+        status: "running",
+        origin: "provider_native",
+        providerInstanceId: "codex",
+        model: null,
+        result: null,
+        startedAt: null,
+        completedAt: null,
+      } as never,
+    ]),
+  ).toBe(0);
 });

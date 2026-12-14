@@ -10,12 +10,14 @@ import { actionMachineKo } from "./actionMachine/ko";
 import { coordinatorMessagesKo } from "./coordinatorMessages/ko";
 import { providerSignInKo } from "./providerSignIn/ko";
 import { limitHopsKo } from "./limitHops/ko";
+import { modelUsageCardsKo } from "./modelUsageCards/ko";
 import { installedPagesKo } from "./installedPages/ko";
 import { guidedTourKo } from "./guidedTour/ko";
 import { helperChatsKo } from "./helperChats/ko";
 import { skillInstallScopeKo } from "./skillInstallScope/ko";
 import { accountConnectorsKo } from "./accountConnectors/ko";
 import { mcpSignInKo } from "./mcpSignIn/ko";
+import { slackKo } from "./slack/ko";
 import { deviceStepsKo } from "./deviceSteps/ko";
 import { previewUnreachableKo } from "./previewUnreachable/ko";
 import { guidedAddKo } from "./guidedAdd/ko";
@@ -36,6 +38,7 @@ export const ko: PhraseCatalog = {
   ...skillInstallScopeKo,
   ...accountConnectorsKo,
   ...mcpSignInKo,
+  ...slackKo,
   ...deviceStepsKo,
   ...previewUnreachableKo,
   ...guidedAddKo,
@@ -53,6 +56,7 @@ export const ko: PhraseCatalog = {
   ...coordinatorMessagesKo,
   ...providerSignInKo,
   ...limitHopsKo,
+  ...modelUsageCardsKo,
   ...installedPagesKo,
   ...guidedTourKo,
   ...helperChatsKo,
@@ -548,8 +552,8 @@ export const ko: PhraseCatalog = {
   "Pushes each sync to origin under refs/specwithcode/handoff, including uncommitted and untracked files. Moves don't need it. Your branches are never pushed.":
     "각 동기화를 origin의 refs/specwithcode/handoff로 푸시하며, 커밋하지 않은 파일과 추적하지 않는 파일도 포함합니다. 이동에는 필요하지 않습니다. 내 브랜치는 절대 푸시되지 않습니다.",
   Query: "쿼리",
-  "Show Cursor plan limits and history by reading this machine's Cursor sign-in. Cursor has no public usage API, so this stays off until you turn it on.":
-    "이 기기의 Cursor 로그인을 읽어 Cursor 요금제 한도와 기록을 표시합니다. Cursor에는 공개 사용량 API가 없으므로 직접 켜기 전까지는 꺼져 있습니다.",
+  "Show Cursor plan limits and history by reading this machine's Cursor sign-in. Off by default: Cursor has no public usage API and says calling its private endpoints breaks its terms and can get your account banned.":
+    "이 기기의 Cursor 로그인을 읽어 Cursor 요금제 한도와 기록을 표시합니다. 기본값은 꺼짐입니다. Cursor에는 공개 사용량 API가 없으며, 비공개 엔드포인트 호출은 약관 위반으로 계정이 차단될 수 있다고 밝혔습니다.",
   "Turn on Cursor account usage?": "Cursor 계정 사용량을 켤까요?",
   "Cursor has no public usage API. The app reads your Cursor sign-in and calls Cursor's private endpoints, which Cursor says breaks its terms and can get your account banned.":
     "Cursor에는 공개 사용량 API가 없습니다. 앱이 Cursor 로그인을 읽고 Cursor의 비공개 엔드포인트를 호출하는데, Cursor는 이것이 약관 위반이며 계정이 차단될 수 있다고 밝혔습니다.",
@@ -1019,16 +1023,34 @@ export const ko: PhraseCatalog = {
   "e.g. Personal or Work": "예: 개인 또는 업무",
   "Add an account or configure a provider on {environmentLabel}.":
     "{environmentLabel}에 계정을 추가하거나 제공업체를 구성하세요.",
-  "Built-in providers": "기본 제공 제공업체",
-  "Grok Build CLI runs the grok CLI already on {environmentLabel}. No CLI there? Add the Grok Build registry agent below instead; it installs its own copy.":
-    "Grok Build CLI는 {environmentLabel}에 이미 있는 grok CLI를 실행합니다. CLI가 없나요? 아래에서 레지스트리 에이전트 Grok Build를 추가하세요. 자체 사본을 설치합니다.",
-  "How to connect": "연결 방법",
-  "Grok Build CLI": "Grok Build CLI",
-  "Cursor account (SDK)": "Cursor 계정 (SDK)",
-  "Runs the grok command on this machine, with its own sign-in or an xAI API key.":
-    "이 컴퓨터에서 grok 명령을 실행합니다. 자체 로그인이나 xAI API 키를 사용합니다.",
-  "For a Cursor plan or a Cursor API key. Uses the Cursor SDK; no CLI needed.":
-    "Cursor 요금제나 Cursor API 키용입니다. Cursor SDK를 사용하므로 CLI가 필요 없습니다.",
+  "Choose a provider for {environmentLabel}.": "{environmentLabel}에서 사용할 공급자를 선택하세요.",
+  "Search providers and models": "공급자 및 모델 검색",
+  "Coding agents": "코딩 에이전트",
+  "API keys and local models": "API 키 및 로컬 모델",
+  "No matching providers or models.": "일치하는 공급자나 모델이 없습니다.",
+  "Show all providers": "모든 공급자 표시",
+  "ChatGPT or Codex CLI": "ChatGPT 또는 Codex CLI",
+  "Claude account or CLI": "Claude 계정 또는 CLI",
+  "Sign in or use an API key": "로그인 또는 API 키 사용",
+  "Use or install the CLI": "CLI 사용 또는 설치",
+  "Meta \u00b7 Preview": "Meta · 미리 보기",
+  "Pi coding agent": "Pi 코딩 에이전트",
+  "Local runtime": "로컬 런타임",
+  "Add Cursor": "Cursor 추가",
+  "Cursor added": "Cursor 추가됨",
+  "Go back to Add provider and search by name.": "공급자 추가로 돌아가 이름으로 검색하세요.",
+  "Choose models for Claude Code from your local runtime.":
+    "Claude Code에서 사용할 로컬 모델을 선택하세요.",
+  "Use your own API key with Claude Code. The provider bills you for usage.":
+    "Claude Code에 본인의 API 키를 사용하세요. 공급자가 사용량에 따라 요금을 청구합니다.",
+  "Connect ChatGPT or configure an existing Codex CLI.":
+    "ChatGPT를 연결하거나 기존 Codex CLI를 설정하세요.",
+  "Add a Claude account or configure Claude Code manually.":
+    "Claude 계정을 추가하거나 Claude Code를 직접 설정하세요.",
+  "Choose Next to use the installed Grok Build CLI, or install the registry agent below.":
+    "다음을 눌러 설치된 Grok Build CLI를 사용하거나 아래 레지스트리 에이전트를 설치하세요.",
+  "After adding Cursor, sign in or enter your Cursor API key in Providers. Choose this account in the chat model picker. Usage reporting is optional.":
+    "Cursor를 추가한 후 공급자에서 로그인하거나 Cursor API 키를 입력하세요. 채팅 모델 선택기에서 이 계정을 선택하세요. 사용량 보고는 선택 사항입니다.",
   "Enter an official registry ID and any local executable or auth override.":
     "공식 레지스트리 ID와 필요한 경우 로컬 실행 파일 또는 인증 재정의를 입력하세요.",
   "Search registry": "레지스트리 검색",
@@ -2875,8 +2897,6 @@ export const ko: PhraseCatalog = {
   idle: "유휴",
   "{value} is built in": "{value}은(는) 기본 제공됩니다",
   "{value} are built in": "{value}은(는) 기본 제공됩니다",
-  "Choose it under Built-in providers above.": "위의 기본 제공업체에서 선택하세요.",
-  "Choose them under Built-in providers above.": "위의 기본 제공업체에서 선택하세요.",
   "Sign in above, or with {code} on {environmentLabel}, then rescan to choose accounts here. A saved token above also works.":
     "위에서 로그인하거나 {environmentLabel}에서 {code}로 로그인한 뒤 다시 스캔해 여기에서 계정을 선택하세요. 위에 저장한 토큰도 사용할 수 있습니다.",
   "Sign in with {code} on {environmentLabel}, then rescan to choose accounts here. A saved token above also works.":
@@ -3393,7 +3413,6 @@ export const ko: PhraseCatalog = {
   "Previous artifact": "이전 아티팩트",
   "Next artifact": "다음 아티팩트",
   "Open in panel": "패널에서 열기",
-  "Open this file from a thread to preview it.": "미리 보려면 스레드에서 이 파일을 여세요.",
   "Open in browser": "브라우저에서 열기",
   "{name} could not be loaded from the host.": "호스트에서 {name}을(를) 불러올 수 없습니다.",
   Attachments: "첨부 파일",
@@ -4593,7 +4612,6 @@ export const ko: PhraseCatalog = {
     "이 기기는 Persi Connect로만 연결되며, 이 앱의 Connect 계정에는 아직 표시되지 않습니다. 여기서 같은 계정으로 Persi Connect에 로그인하고 잠시 기다린 뒤 연결을 다시 누르세요.",
   "1 chosen project (could not read this machine's projects)":
     "선택한 프로젝트 1개 (이 컴퓨터의 프로젝트를 읽지 못함)",
-  "1 more machine": "컴퓨터 1대 더",
   "1 running thread": "실행 중인 스레드 1개",
   "1 running thread stops at {time}": "실행 중인 스레드 1개가 {time}에 중지됩니다",
   "Active until {time}": "{time}까지 활성",
@@ -4737,12 +4755,10 @@ export const ko: PhraseCatalog = {
   "Who is it for": "누구를 위한 것인가요",
   "Whose machine {machine} is": "{machine}의 소유자",
   "Work from {machine}": "{machine}의 작업",
-  "Work {machine} starts here may itself start work on one more machine, and no further. It can never loop back to {machine}.":
-    "{machine}이(가) 여기서 시작한 작업은 컴퓨터 1대에서만 더 작업을 시작할 수 있으며 그 이상은 안 됩니다. {machine}(으)로 되돌아갈 수는 없습니다.",
-  "Work {machine} starts here may itself start work on {count} more machines, and no further. It can never loop back to {machine}.":
-    "{machine}이(가) 여기서 시작한 작업은 컴퓨터 {count}대에서만 더 작업을 시작할 수 있으며 그 이상은 안 됩니다. {machine}(으)로 되돌아갈 수는 없습니다.",
-  "Work {machine} starts here stays here: it cannot start work on another machine from this one.":
-    "{machine}이(가) 여기서 시작한 작업은 여기에 머뭅니다. 이 컴퓨터에서 다른 컴퓨터로 작업을 시작할 수 없습니다.",
+  "Only work started on {machine} can arrive here through it. The limit is one hop.":
+    "{machine}에서 시작한 작업만 해당 기기를 통해 여기에 도착할 수 있습니다. 한도는 1홉입니다.",
+  "Work from {machine} can arrive here directly or after one earlier hop. A return trip counts toward the two-hop limit.":
+    "{machine}에서 보내는 작업은 직접 오거나 이전에 1홉을 거친 경우에만 여기에 도착할 수 있습니다. 돌아가는 경로도 2홉 한도에 포함됩니다.",
   "archived, uncheck to remove": "보관됨, 체크 해제하여 제거",
   "automated, uncheck to remove": "자동화됨, 체크 해제하여 제거",
   "checking…": "확인 중…",
@@ -4756,7 +4772,6 @@ export const ko: PhraseCatalog = {
   "up to {access}": "최대 {access}",
   "{count} chosen projects (could not read this machine's projects)":
     "선택한 프로젝트 {count}개 (이 컴퓨터의 프로젝트를 읽지 못함)",
-  "{count} more machines": "컴퓨터 {count}대 더",
   "{count} running threads": "실행 중인 스레드 {count}개",
   "{count} running threads stop at {time}": "실행 중인 스레드 {count}개가 {time}에 중지됩니다",
   "{machine} sets it the next time it starts work here. It is the most a thread it starts here may do without asking.":
@@ -5294,7 +5309,6 @@ export const ko: PhraseCatalog = {
   "Try again.": "다시 시도하세요.",
   "Turning away…": "거부 중…",
   "6 characters": "6자",
-  "Type the code shown on {device}": "{device}에 표시된 코드를 입력하세요",
   "another device": "다른 기기",
   "the update": "업데이트",
   "{coordinatorLabel} receives a key to {hereLabel} for a year: terminals, files, settings and sign-ins, plus access, updates and skills. Its work is capped at {cap}. Project limits stay in force. Each secret transfer asks first, on {coordinatorLabel}.":
@@ -5994,7 +6008,6 @@ export const ko: PhraseCatalog = {
     "코드는 {machine}이(가) 승인 대기 중으로 표시된 곳에 있습니다.",
   "Each device shows its code where it lists {machine} as waiting for approval. On an iPhone, look at the top of the screen or in a chat on {machine}.":
     "각 기기는 {machine}이(가) 승인 대기 중으로 표시된 곳에 코드를 보여 줍니다. iPhone에서는 화면 상단이나 {machine}의 채팅을 확인하세요.",
-  "Later hides it in every window of this machine.": "“나중에”는 이 머신의 모든 창에서 숨깁니다.",
   // Quick guides on Overview.
   "Plan an increment": "증분 계획하기",
   "Open your project's Board and select Set up SpecWeave if needed. Ask the coordinator to plan one feature. The increment records what to build, how to check it, and the tasks.":

@@ -26,12 +26,21 @@ import {
   type ServerProviderState,
 } from "@specweave-studio/contracts";
 import {
+  isDefaultProviderInstance,
+  isProviderInstanceAmbiguous,
   normalizeProviderAccentColor,
+  providerInstanceAccountLabel,
   resolveProviderInstanceDisplayName,
   shouldShowInstanceBadge,
 } from "@specweave-studio/client-runtime/state/provider-instance-display";
 
-export { normalizeProviderAccentColor, shouldShowInstanceBadge };
+export {
+  isDefaultProviderInstance,
+  isProviderInstanceAmbiguous,
+  normalizeProviderAccentColor,
+  providerInstanceAccountLabel,
+  shouldShowInstanceBadge,
+};
 
 /**
  * Local-only placeholder used while a draft has no provider it can safely

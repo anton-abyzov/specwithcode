@@ -63,7 +63,12 @@ function rect(this: HTMLElement): DOMRect {
   return nativeRect.call(this);
 }
 
-type View = { readonly away: boolean; readonly unseen: boolean; readonly jumpToLatest: () => void };
+type View = {
+  readonly away: boolean;
+  readonly atEnd: boolean;
+  readonly unseen: boolean;
+  readonly jumpToLatest: () => void;
+};
 let view: View;
 let scroller: HTMLDivElement | null = null;
 
@@ -336,6 +341,7 @@ describe("useConversationFollow through a window resize", () => {
     await resizeWindow(400);
     expect(scroller!.scrollTop).toBe(600);
     expect(view.away).toBe(true);
+    expect(view.atEnd).toBe(true);
     // Shrinking back and new rows leave them on the same message.
     await resizeWindow(300);
     await show({ count: 12, conversationKey: "resize-clamp" });
@@ -354,6 +360,20 @@ describe("useConversationFollow through a window resize", () => {
     expect(view.away).toBe(false);
     await show({ count: 12, conversationKey: "resize-resume" });
     expect(scroller!.scrollTop).toBe(12 * ROW - VIEW);
+  });
+
+  it("marks atEnd true even when unseen messages arrived before clamping to the bottom", async () => {
+    await show({ count: 10, conversationKey: "unseen-clamp" });
+    await scrollTo(650);
+    expect(view.away).toBe(true);
+    await show({ count: 11, conversationKey: "unseen-clamp" });
+    expect(view.unseen).toBe(true);
+    expect(view.atEnd).toBe(false);
+    // Clamping to the bottom (e.g. collapsing a report / taller window) leaves reader paused with atEnd true.
+    await resizeWindow(500);
+    expect(view.away).toBe(true);
+    expect(view.unseen).toBe(true);
+    expect(view.atEnd).toBe(true);
   });
 
   it("keeps a following reader at the end through a resize", async () => {

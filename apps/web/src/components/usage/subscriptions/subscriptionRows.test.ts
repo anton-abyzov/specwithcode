@@ -271,7 +271,7 @@ describe("renewal", () => {
 
   it("keys Copilot's day by its subscription and finds it after a sign-out, a sign-in and a new reading", () => {
     const [first] = subscriptionRows([copilot(now - DAY, 10)], [], {}, now);
-    expect(first?.accountKey).toBeNull();
+    expect(first?.accountKey).toBe(`acpRegistry:subscription:${copilotKey}`);
     expect(first?.renewalKey).toBe(`acpRegistry:subscription:${copilotKey}`);
     const saved = { [first!.renewalKey!]: 9 };
     // Signed out: no reading, so no row; the saved day stays in settings.

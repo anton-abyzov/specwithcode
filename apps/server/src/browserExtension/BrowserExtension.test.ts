@@ -8,6 +8,7 @@ import {
   type ServerSettings,
   ServerSettingsError,
 } from "@specweave-studio/contracts";
+import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -294,9 +295,12 @@ async function withLayer(
         } as unknown as ServerSettingsModule.ServerSettingsService["Service"];
         const deps = Layer.mergeAll(
           Layer.succeed(ServerConfig.ServerConfig, {
+            baseDir: NodePath.dirname(stateDir),
             stateDir,
+            secretsDir: NodePath.join(stateDir, "secrets"),
             port: 8319,
           } as unknown as ServerConfig.ServerConfig["Service"]),
+          NodeFileSystem.layer,
           Layer.succeed(ServerEnvironment.ServerEnvironment, {
             getDescriptor: Effect.succeed({ label: "mac" }),
           } as unknown as ServerEnvironment.ServerEnvironment["Service"]),

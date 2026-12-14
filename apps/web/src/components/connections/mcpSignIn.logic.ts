@@ -101,10 +101,6 @@ const ELSEWHERE: Partial<
 > = {
   gemini: { kind: "command", text: "/mcp auth {name}" },
   opencode: { kind: "command", text: "opencode mcp auth {name}" },
-  copilot: {
-    kind: "note",
-    text: "Not checked. Sign in to this server from Copilot CLI itself.",
-  },
 };
 
 /** For tools with no sign-in command: the instruction, with the server's name filled in. */

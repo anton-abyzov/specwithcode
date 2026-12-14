@@ -154,9 +154,7 @@ export function FilePreviewCard(props: {
 }) {
   const files = useFileContextMenu(props.environmentId);
   const target =
-    props.path === null
-      ? null
-      : { environmentId: props.environmentId, filePath: props.path, workspaceRoot: undefined };
+    props.path === null ? null : { environmentId: props.environmentId, hostPath: props.path };
   const reveal = target ? files.capabilities.revealLabel : undefined;
   return (
     <div className="m-auto flex w-full max-w-md flex-col items-center gap-4 p-6 text-center">

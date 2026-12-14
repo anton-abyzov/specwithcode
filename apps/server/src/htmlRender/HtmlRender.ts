@@ -136,7 +136,10 @@ export class HtmlRender extends Context.Service<
      */
     readonly readPageFile: (path: string) => Effect.Effect<string, HtmlRenderPageFileError>;
     /** The self-contained page that gets stored: local images inlined, theme bootstrap injected. */
-    readonly prepare: (html: string) => Effect.Effect<string, HtmlRenderPrepareError>;
+    readonly prepare: (
+      html: string,
+      projectImage?: ProjectImageReader,
+    ) => Effect.Effect<string, HtmlRenderPrepareError>;
     /**
      * Stores a prepared page as a thread attachment for clients to show inline,
      * measuring its height at each client width when the preview browser is
@@ -321,30 +324,42 @@ const afterDoctype = (text: string, from: number) => {
   return -1;
 };
 
+// Snapshot pages supply a confined reader for both the size probe and the bytes.
+// A refused project read must never fall back to the general host reader.
+export type ProjectImageReader = (
+  path: string,
+  probe: boolean,
+) => Effect.Effect<{ readonly size: number; readonly bytes: Uint8Array } | undefined>;
+
 /** Replaces every local image reference with a data URI; unreadable paths stay as written. */
 const inlineLocalImages = Effect.fn("HtmlRender.inlineLocalImages")(function* (
   html: string,
   agentPathGuard: AgentPathGuard,
+  projectImage?: ProjectImageReader,
 ) {
   const fileSystem = yield* FileSystem.FileSystem;
   const references = findLocalImages(html);
   const files = yield* Effect.forEach(
     [...new Set(references.map((reference) => reference.path))],
     (path) =>
-      // A credential store never reaches the page, also through a link named *.png.
-      agentPathGuard.isProtected(filePathFor(path)).pipe(
-        Effect.flatMap((isProtected) =>
-          isProtected
-            ? Effect.succeed({ path, size: undefined })
-            : fileSystem.stat(filePathFor(path)).pipe(
-                Effect.map((info) => ({
-                  path,
-                  size: info.type === "File" ? Number(info.size) : undefined,
-                })),
-                Effect.orElseSucceed(() => ({ path, size: undefined })),
-              ),
-        ),
-      ),
+      projectImage
+        ? projectImage(filePathFor(path), true).pipe(
+            Effect.map((file) => ({ path, size: file?.size })),
+          )
+        : // A credential store never reaches the page, also through a link named *.png.
+          agentPathGuard.isProtected(filePathFor(path)).pipe(
+            Effect.flatMap((isProtected) =>
+              isProtected
+                ? Effect.succeed({ path, size: undefined })
+                : fileSystem.stat(filePathFor(path)).pipe(
+                    Effect.map((info) => ({
+                      path,
+                      size: info.type === "File" ? Number(info.size) : undefined,
+                    })),
+                    Effect.orElseSucceed(() => ({ path, size: undefined })),
+                  ),
+            ),
+          ),
     { concurrency: 8 },
   );
   const oversized = files.find((file) => file.size !== undefined && file.size > MAX_IMAGE_BYTES);
@@ -374,9 +389,13 @@ const inlineLocalImages = Effect.fn("HtmlRender.inlineLocalImages")(function* (
     files.filter((file) => file.size !== undefined),
     (file) =>
       Effect.gen(function* () {
-        const read = yield* fileSystem
-          .stream(filePathFor(file.path), { bytesToRead: MAX_IMAGE_BYTES + 1 })
-          .pipe(Stream.mkUint8Array, Effect.option);
+        const read = yield* projectImage
+          ? projectImage(filePathFor(file.path), false).pipe(
+              Effect.map((image) => Option.fromNullishOr(image?.bytes)),
+            )
+          : fileSystem
+              .stream(filePathFor(file.path), { bytesToRead: MAX_IMAGE_BYTES + 1 })
+              .pipe(Stream.mkUint8Array, Effect.option);
         if (Option.isNone(read) || !isImageBytes(read.value)) return [];
         const bytes = read.value;
         if (bytes.byteLength > MAX_IMAGE_BYTES) {
@@ -515,8 +534,8 @@ const make = Effect.gen(function* () {
     );
 
   // The bootstrap goes in first so its head scan never runs over inlined image or library data.
-  const inline = (html: string) =>
-    inlineLocalImages(injectHtmlRenderBootstrap(html), agentPathGuard).pipe(
+  const inline = (html: string, projectImage?: ProjectImageReader) =>
+    inlineLocalImages(injectHtmlRenderBootstrap(html), agentPathGuard, projectImage).pipe(
       Effect.flatMap(
         (result: {
           readonly html: string;
@@ -619,8 +638,11 @@ const make = Effect.gen(function* () {
     (effect) => Effect.scoped(effect),
   );
 
-  const prepare = Effect.fn("HtmlRender.prepare")(function* (html: string) {
-    const inlined = yield* inline(html);
+  const prepare = Effect.fn("HtmlRender.prepare")(function* (
+    html: string,
+    projectImage?: ProjectImageReader,
+  ) {
+    const inlined = yield* inline(html, projectImage);
     if (inlined.missing.length > 0) {
       return yield* new HtmlRenderImagesNotFoundError({ paths: inlined.missing });
     }

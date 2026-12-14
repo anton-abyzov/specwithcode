@@ -59,9 +59,7 @@ export function limitRuntimeModeChoices<
   if (lock === undefined) return choices;
   return choices.map((choice) => {
     const lockedBy = lock(choice.mode);
-    return lockedBy === null
-      ? choice
-      : { ...choice, lockedBy, description: `${lockedBy}. Above your team's limit.` };
+    return lockedBy === null ? choice : { ...choice, lockedBy, description: `${lockedBy}.` };
   });
 }
 

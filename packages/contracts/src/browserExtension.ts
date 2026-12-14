@@ -21,7 +21,7 @@ export const BROWSER_EXTENSION_RPC_METHODS = {
 
 /** The extension's Chrome Web Store item; a copy loaded by hand gets another id. */
 export const BROWSER_EXTENSION_STORE_ID = "okoinngelinfjfkmkcnbgndapeiofgbb";
-export const BROWSER_EXTENSION_STORE_URL = `https://chromewebstore.google.com/detail/specwithcode-browser/${BROWSER_EXTENSION_STORE_ID}`;
+export const BROWSER_EXTENSION_STORE_URL = `https://chromewebstore.google.com/detail/persi-browser/${BROWSER_EXTENSION_STORE_ID}`;
 
 /** Where agents' Chrome tools send people when no profile answers. */
 export const BROWSER_EXTENSION_NOT_CONNECTED_MESSAGE =
@@ -277,6 +277,7 @@ export const ChromeOpenInput = Schema.Struct({
   machine: MachineParam,
 });
 export const ChromePageResult = Schema.Struct({
+  linkCheck: Schema.optional(Schema.String),
   profile: Schema.String,
   tabId: Schema.Int,
   title: Schema.String,

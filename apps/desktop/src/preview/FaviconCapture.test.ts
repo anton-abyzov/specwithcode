@@ -419,6 +419,19 @@ describe("captureFavicon", () => {
     expect(executeJavaScriptInIsolatedWorld).toHaveBeenCalledTimes(2);
   });
 
+  it("never fetches a candidate at a link-local or metadata address", async () => {
+    const { webContents, fetch } = makeWebContents();
+    expect(
+      await captureFavicon({
+        webContents,
+        pageUrl: "https://example.com/page",
+        candidates: ["http://169.254.169.254/favicon.png", "http://[fd00:ec2::254]/favicon.png"],
+        signal: new AbortController().signal,
+      }),
+    ).toEqual({ kind: "none" });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
   it("tries the next candidate after an ordinary rejection", async () => {
     const { webContents, fetch } = makeWebContents({
       fetch: async (url) =>

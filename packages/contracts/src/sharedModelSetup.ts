@@ -1,9 +1,9 @@
 /**
- * One model setup shared by all of a person's paired machines (1711): the
- * tracks, Sources order, Review, advisor and fallback, kept the same on each
- * machine. Every machine stores the shared copy in its own settings and
- * writes it into its own settings file; paired servers swap the copy and the
- * newer stamp of each section wins.
+ * One model setup shared across all or a selected subset of paired machines
+ * (1711, 1808): the tracks, Sources order, Review, advisor and fallback, kept
+ * the same on each machine in the target set. Every machine stores the shared
+ * copy in its own settings and writes it into its own settings file; paired
+ * servers swap the copy and the newer stamp of each section and target wins.
  *
  * @module sharedModelSetup
  */
@@ -67,7 +67,7 @@ export const MACHINE_SETUP_SECTION_KEYS: Readonly<
   fallback: ["providerLimitFallbackModels", "providerLimitExcludedModels"],
 };
 
-/** Who changed a section, and when. */
+/** Who changed a section or target set, and when. */
 export const SharedSetupStamp = Schema.Struct({
   /** ISO time of the change. */
   updatedAt: TrimmedNonEmptyString,
@@ -76,6 +76,25 @@ export const SharedSetupStamp = Schema.Struct({
   label: Schema.String,
 });
 export type SharedSetupStamp = typeof SharedSetupStamp.Type;
+
+/**
+ * Which paired machines share the model setup (1808).
+ * - `all`: every paired machine (current and future). Legacy setups with
+ *   `enabled: true` and no `target` behave as `{ mode: "all" }`.
+ * - `selected`: only the listed `environmentIds` (full member list including
+ *   the origin; fewer than 2 means sharing is off).
+ */
+export const SharedSetupTargetMode = Schema.Literals(["all", "selected"]);
+export type SharedSetupTargetMode = typeof SharedSetupTargetMode.Type;
+
+export const SharedSetupTarget = Schema.Struct({
+  mode: SharedSetupTargetMode,
+  environmentIds: Schema.Array(TrimmedNonEmptyString)
+    .check(Schema.isMaxLength(64))
+    .pipe(Schema.withDecodingDefault(Effect.succeed([]))),
+  stamp: SharedSetupStamp,
+});
+export type SharedSetupTarget = typeof SharedSetupTarget.Type;
 
 /** Machine id to the ISO time of its latest edit that a section's value includes. */
 export const SharedSetupSeen = Schema.Record(Schema.String, Schema.String).check(
@@ -117,12 +136,15 @@ export type SharedSetupSections = typeof SharedSetupSections.Type;
 
 /**
  * This machine's copy of the shared setup. Off until a person chooses which
- * machine's setup is shared; then it spreads to every paired machine.
+ * machine's setup is shared and with which machines; then it spreads across
+ * the target set.
  */
 export const SharedModelSetup = Schema.Struct({
   enabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   /** When sharing was turned on; a later choice wins over an earlier one. */
   enabledAt: Schema.optionalKey(TrimmedNonEmptyString),
+  /** Which machines participate; omitted on legacy setups (treated as all). */
+  target: Schema.optionalKey(SharedSetupTarget),
   sections: SharedSetupSections.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
   /** Sections this machine keeps as its own: never written from, nor sent to, the others. */
   localOnly: Schema.Array(MachineSetupSection).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
@@ -130,16 +152,20 @@ export const SharedModelSetup = Schema.Struct({
 export type SharedModelSetup = typeof SharedModelSetup.Type;
 
 /**
- * A change to this machine's copy. Each section is taken only when its stamp
- * is at least as new as the stored one, so a write built from an older read
- * never undoes a newer section. `addLocalOnly` and `removeLocalOnly` change
- * one section each, so two quick clicks never undo each other.
+ * A change to this machine's copy. Each section and `target` is taken only
+ * when its stamp is at least as new as the stored one, so a write built from
+ * an older read never undoes a newer edit or membership change. `addLocalOnly`
+ * and `removeLocalOnly` change one section each, so two quick clicks never
+ * undo each other.
  */
 export const SharedModelSetupPatch = Schema.Struct({
   enabled: Schema.optionalKey(Schema.Boolean),
   enabledAt: Schema.optionalKey(TrimmedNonEmptyString),
+  target: Schema.optionalKey(SharedSetupTarget),
   sections: Schema.optionalKey(SharedSetupSections),
-  /** Replaces the whole list; only turning sharing on sends it. */
+  /** Drops previously stored sections before applying `sections` (when `target` is not stale). */
+  clearSections: Schema.optionalKey(Schema.Boolean),
+  /** Replaces the whole list; only turning sharing on/off or joining sends it. */
   localOnly: Schema.optionalKey(Schema.Array(MachineSetupSection)),
   addLocalOnly: Schema.optionalKey(Schema.Array(MachineSetupSection)),
   removeLocalOnly: Schema.optionalKey(Schema.Array(MachineSetupSection)),
@@ -154,10 +180,13 @@ export const DEFAULT_SHARED_MODEL_SETUP: SharedModelSetup = {
   localOnly: [],
 };
 
-/** What paired servers swap: the shared sections, never a machine's own choices. */
+/** What paired servers swap: the shared sections and target, never a machine's own choices. */
 export const SharedModelSetupExchange = Schema.Struct({
   enabled: Schema.Boolean,
   enabledAt: Schema.optionalKey(TrimmedNonEmptyString),
+  target: Schema.optionalKey(SharedSetupTarget),
+  /** Optional sender machine id for response shaping on updated servers; omitted by older builds. */
+  fromEnvironmentId: Schema.optionalKey(TrimmedNonEmptyString),
   sections: Schema.Struct({
     tracks: Schema.optionalKey(SharedSetupSectionValue),
     review: Schema.optionalKey(SharedSetupSectionValue),

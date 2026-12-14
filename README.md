@@ -52,7 +52,7 @@ curl -fsSL https://specwithcode.com/install.sh | bash
 <td colspan="2">
 <h3>A personal assistant in the same app</h3>
 <p>Persi briefs you each morning on the mail that needs a reply and on your day, with drafts ready, and sends only the replies you approve. Talk to it on the desktop, on your phone (iPhone or Android) or through your own Telegram bot. It runs on your computer, so it answers while that computer is awake.</p>
-<p><a href="docs/studio/google-account.md">Docs</a> · <a href="docs/studio/telegram-channel.md">Telegram</a></p>
+<p><a href="docs/studio/google-account.md">Docs</a> · <a href="docs/studio/telegram-channel.md">Telegram</a> · <a href="docs/studio/slack.md">Slack</a></p>
 </td>
 </tr>
 <tr>
@@ -69,7 +69,7 @@ curl -fsSL https://specwithcode.com/install.sh | bash
 <tr>
 <td width="42%" valign="top">
 <h3>Review by another model family</h3>
-<p>Start a review from the thread menu, or let one start when an increment finishes (off by default). A reviewer from the author's own model family is refused when the app can tell the family.</p>
+<p>Start a review from the thread menu, or let one start when an increment finishes (off by default). A reviewer from the author's own model family is refused when the app can tell the family. Open the sparkles in the thread header to see which models worked and reviewed, and which skills they used.</p>
 <p><a href="docs/studio/adversarial-review.md">Docs</a></p>
 </td>
 <td width="58%">
@@ -130,6 +130,18 @@ The pictures on this page are headless captures of the released 1.1.28 app runni
 </tr>
 </table>
 
+### Charts in replies and reports
+
+Persi asks agents to lead small numeric comparisons with charts. A Markdown `chart` fence works in replies and saved reports, even offline. Use `stack` for parts of a whole. Count a shared pool once. The bar shows each part’s share of the sum.
+
+```chart
+stack | Storage | GB
+Used | 80
+Free | 20
+```
+
+Use `bars` in the first line for independent values. These bars start at zero and extend to the largest value, or to 100 for rates in `%`. Give 2–8 labels, one unit and nonnegative numbers with up to nine whole digits and three decimal places. A percentage stack must total 100. Incomplete or invalid data stays readable as code.
+
 ### The command line
 
 The `thread`, `worktree`, `routine` and `agent-context` commands in this section are on `main` and ship in the release after 1.1.28. The 1.1.28 CLI does not have these commands yet.
@@ -161,6 +173,7 @@ specwithcode apply           # make the machine match the file
 - **Review** is started by hand or turned on per project. It needs a signed-in reviewer from another family.
 - **The record in git** needs SpecWeave set up in the project, and you commit the files.
 - **The mail briefing** reads Gmail only through your own Google OAuth client; the built-in client can send a reply you approve but cannot read mail. Replies are approved in the app, not from Telegram. [Google setup](docs/studio/google-account.md).
+- **Slack** needs a Slack app of your own, made from a prefilled manifest in a few clicks; a workspace admin may have to approve it. Agents read the channels you can see, never direct messages, and post only a message you approve. [Slack setup](docs/studio/slack.md).
 - **Other machines** are each paired separately. Being reachable is not permission.
 
 ## How it compares

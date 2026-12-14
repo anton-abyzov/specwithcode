@@ -2,7 +2,9 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as Tracer from "effect/Tracer";
 
 import {
   decodeWorktreeBindings,
@@ -237,5 +239,71 @@ describe("worktree ownership", () => {
       });
       expect(marked.threads.map(worktreeThreadState)).toEqual(["settled", "settled"]);
     }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect(
+    "memoizes repeated worktree paths and emits at most one span in decodeWorktreeBindings",
+    () =>
+      Effect.gen(function* () {
+        const { fs, path, root } = yield* fixture;
+        const dirs = [
+          path.join(root, "wt-a"),
+          path.join(root, "wt-b"),
+          path.join(root, "wt-c"),
+          path.join(root, "wt-d"),
+        ];
+        for (const dir of dirs) {
+          yield* fs.makeDirectory(dir, { recursive: true });
+        }
+        const missingDir = path.join(root, "wt-missing", "nested");
+
+        let realPathCalls = 0;
+        let existsCalls = 0;
+        const countedFs = FileSystem.FileSystem.of({
+          ...fs,
+          realPath: (target) => {
+            realPathCalls += 1;
+            return fs.realPath(target);
+          },
+          exists: (target) => {
+            existsCalls += 1;
+            return fs.exists(target);
+          },
+        });
+
+        const spanNames: Array<string> = [];
+        const countingTracer = Tracer.make({
+          span: (options) => {
+            spanNames.push(options.name);
+            return new Tracer.NativeSpan(options);
+          },
+        });
+
+        const threads = Array.from({ length: 200 }, (_, index) =>
+          threadRow(`thread-${index}`, index % 5 === 4 ? missingDir : dirs[index % 4]!),
+        );
+
+        const bindings = yield* decodeWorktreeBindings({
+          projects: [{ workspace_root: dirs[0]! }],
+          threads,
+          sessions: Array.from({ length: 40 }, (_, index) => ({
+            thread_id: `thread-${index}`,
+            status: "ready",
+            payload_json: JSON.stringify({ cwd: dirs[index % 4]! }),
+          })),
+        }).pipe(
+          Effect.provide(Layer.succeed(FileSystem.FileSystem, countedFs)),
+          Effect.withTracer(countingTracer),
+        );
+
+        expect(bindings.threads).toHaveLength(200);
+        expect(bindings.sessions).toHaveLength(40);
+        // 4 existing dirs + 1 existing root for missingDir = 5 unique realPath calls (not 241!)
+        expect(realPathCalls).toBe(5);
+        // 4 existing dirs + 3 checks for missingDir/wt-missing/root = 7 unique exists calls
+        expect(existsCalls).toBe(7);
+        // Only the single outer decodeBindings span (no per-row pathSpellings/canonicalPath spans!)
+        expect(spanNames).toEqual(["WorktreeOwnership.decodeBindings"]);
+      }).pipe(Effect.provide(NodeServices.layer)),
   );
 });

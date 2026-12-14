@@ -387,9 +387,7 @@
 .sws-hl-compact-window-label {
   grid-column: 2;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
   color: var(--muted-foreground);
 }
 .sws-hl-compact-window[data-tone="warn"] .sws-hl-compact-value {
@@ -491,7 +489,23 @@
 .sws-hl-compact-row > .sws-account-header {
   grid-column: 1 / -1;
   justify-self: stretch;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  overflow-wrap: anywhere;
+}
+/* Keep the logo beside the provider. Long machine names can move below the account. */
+.sws-hl-compact-row .sws-account-main {
+  flex-basis: 9rem;
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
+.sws-hl-compact-row .sws-account-marks,
+.sws-hl-compact-row .sws-account-plan {
+  max-width: 100%;
+}
+.sws-hl-compact-row .sws-account-machine svg,
+.sws-hl-compact-row .sws-account-link {
+  flex-shrink: 0;
 }
 .sws-hl-compact-row > .sws-account-header .sws-account-logo {
   width: 16px;

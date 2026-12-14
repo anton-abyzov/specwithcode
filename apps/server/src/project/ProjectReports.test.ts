@@ -1,13 +1,19 @@
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import { it as effectIt } from "@effect/vitest";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
 import * as SqlClient from "effect/sql/SqlClient";
 import { describe, expect, it } from "vite-plus/test";
 
 import * as Persistence from "../persistence/Sqlite.ts";
 import {
+  forgetProjectReports,
   projectReportsFromRows,
   PROJECT_REPORT_ROWS_PER_THREAD,
   readProjectReportRows,
+  readProjectReports,
   type ProjectReportRow,
 } from "./ProjectReports.ts";
 
@@ -217,5 +223,62 @@ describe("readProjectReportRows", () => {
       );
       expect(rows.filter((r) => r.threadId === "quiet")).toHaveLength(1);
     }).pipe(Effect.provide(Persistence.layerMemory)),
+  );
+
+  effectIt.effect(
+    "pre-filters by on-disk -html.html attachments and short-circuits when none exist",
+    () =>
+      Effect.gen(function* () {
+        forgetProjectReports();
+        const sql = yield* SqlClient.SqlClient;
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const dir = yield* fs.makeTempDirectoryScoped({ prefix: "project-reports-" });
+        yield* Effect.addFinalizer(() => Effect.sync(() => forgetProjectReports()));
+
+        yield* sql`INSERT INTO orchestration_v2_projection_threads
+          (thread_id, project_id, title, default_provider, runtime_mode, interaction_mode, created_at, updated_at, deleted_at, payload_json)
+          VALUES ('archived-author', 'p1', 'Quarterly Review', 'codex', 'full-access', 'default', '2026-12-10T00:00:00.000Z', '2026-12-10T00:00:00.000Z', NULL, '{}')`;
+        yield* sql`INSERT INTO orchestration_v2_projection_turn_items
+          (turn_item_id, thread_id, ordinal, type, status, updated_at, payload_json)
+          VALUES ('item-1', 'archived-author', 1, 'dynamic_tool', 'completed', '2026-12-10T01:00:00.000Z',
+            ${JSON.stringify({ toolName: TOOL, completedAt: "2026-12-10T01:00:00.000Z", output: { htmlRender: { attachmentId: pageId("archived-author", 1), title: "Q4 Deck", height: 400 } } })})`;
+
+        // Empty attachmentsDir short-circuits without returning missing pages.
+        const emptyReports = yield* readProjectReports({
+          projectId: "p1",
+          attachmentsDir: dir,
+        });
+        expect(emptyReports).toEqual([]);
+
+        // Missing attachmentsDir also short-circuits cleanly.
+        const missingReports = yield* readProjectReports({
+          projectId: "p1",
+          attachmentsDir: path.join(dir, "does-not-exist"),
+        });
+        expect(missingReports).toEqual([]);
+
+        // Writing the on-disk html attachment returns the matching report.
+        forgetProjectReports();
+        yield* fs.writeFileString(
+          path.join(dir, `${pageId("archived-author", 1)}.html`),
+          "<html></html>",
+        );
+        const found = yield* readProjectReports({
+          projectId: "p1",
+          attachmentsDir: dir,
+        });
+        expect(found).toEqual([
+          {
+            threadId: "archived-author",
+            attachmentId: pageId("archived-author", 1),
+            title: "Q4 Deck",
+            publishedAt: "2026-12-10T01:00:00.000Z",
+          },
+        ]);
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(Layer.mergeAll(Persistence.layerMemory, NodeServices.layer)),
+      ),
   );
 });

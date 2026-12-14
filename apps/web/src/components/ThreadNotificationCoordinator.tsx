@@ -1,4 +1,8 @@
-import { observeNotificationEpisode } from "../notificationEpisodes";
+import {
+  endNotificationEpisodesBatch,
+  hasTrackedNotificationEpisodes,
+  observeNotificationEpisode,
+} from "../notificationEpisodes";
 import {
   attentionLeadThreadId,
   attentionOwnerMachine,
@@ -259,6 +263,7 @@ export function ThreadNotificationCoordinator() {
 }
 
 interface NotificationState {
+  readonly observedMinute: number;
   readonly raw: OrchestrationV2ThreadShell;
   readonly attention: string | null;
   readonly actions: readonly { action: ProjectAction; deliveryKey: string | null }[];
@@ -393,6 +398,8 @@ function EnvironmentNotifications({
     const threadById = new Map<string, (typeof threads)[number]>(
       threads.map((rawThread) => [rawThread.id, rawThread]),
     );
+    const trackBaselineAbsence = hasTrackedNotificationEpisodes();
+    const endedEpisodes: Array<{ readonly scope: string; readonly revision: string }> = [];
     for (const rawThread of threads) {
       // A provider's own subagents are part of their parent's turn. A worker a
       // coordinator delegated is its own thread: its status and this alert
@@ -402,6 +409,18 @@ function EnvironmentNotifications({
       // of the next state, its earlier entries are withdrawn below.
       if (isStaleExecutionCopy(rawThread, environmentId)) continue;
       const prior = previous.current.get(rawThread.id);
+      // Navigation may retry a request suppressed while its thread was on screen.
+      // Quiet, unchanged shells have no actions to retry. Recheck on the minute
+      // for stalls, and always reconsider a question when its lead may have changed.
+      if (
+        prior?.raw === rawThread &&
+        prior.observedMinute === nowMinute &&
+        prior.actions.length === 0 &&
+        rawThread.pendingRuntimeRequest === null
+      ) {
+        next.set(rawThread.id, prior);
+        continue;
+      }
       const thread = presentThreadShell(environmentId, rawThread);
       let status = resolveThreadAlertStatus(thread);
       if (status === "ready" && thread.latestRun?.status === "failed") status = "failed";
@@ -421,19 +440,21 @@ function EnvironmentNotifications({
         (action) => action.reason !== "limit",
       );
       // Baseline absence must end persisted episodes too, including after every client restarted.
-      for (const reason of ["plan", "held"] as const) {
-        if (
-          (!prior || prior.raw !== rawThread) &&
-          !observedActions.some((action) => action.reason === reason)
-        ) {
-          const scope = JSON.stringify([
-            environmentId,
-            thread.projectId,
-            thread.id,
-            observation.generation,
-            reason,
-          ]);
-          void observeNotificationEpisode(scope, false, observation.revision, false);
+      if (trackBaselineAbsence) {
+        for (const reason of ["plan", "held"] as const) {
+          if (
+            (!prior || prior.raw !== rawThread) &&
+            !observedActions.some((action) => action.reason === reason)
+          ) {
+            const scope = JSON.stringify([
+              environmentId,
+              thread.projectId,
+              thread.id,
+              observation.generation,
+              reason,
+            ]);
+            endedEpisodes.push({ scope, revision: observation.revision });
+          }
         }
       }
       const episodeIds = new Map<string, Promise<string | null>>();
@@ -479,7 +500,14 @@ function EnvironmentNotifications({
           : prior?.stalled === (thread.latestRun?.runId ?? thread.id)
             ? prior.stalled
             : null;
-      next.set(thread.id, { raw: rawThread, attention, actions, completion, stalled });
+      next.set(thread.id, {
+        raw: rawThread,
+        observedMinute: nowMinute,
+        attention,
+        actions,
+        completion,
+        stalled,
+      });
       if (prior?.attention && prior.attention !== attention)
         onWithdraw(`${environmentId}:${thread.id}`, null);
       for (const previousAction of prior?.actions ?? []) {
@@ -503,7 +531,7 @@ function EnvironmentNotifications({
             previousAction.action.generation,
             previousAction.action.reason,
           ]);
-          void observeNotificationEpisode(scope, false, thread.updatedAt, false);
+          endedEpisodes.push({ scope, revision: thread.updatedAt });
         }
       }
       if (thread.archivedAt !== null || thread.deletedAt != null) continue;
@@ -941,6 +969,9 @@ function EnvironmentNotifications({
         };
         void dispatch();
       }
+    }
+    if (endedEpisodes.length > 0) {
+      void endNotificationEpisodesBatch(endedEpisodes);
     }
     for (const id of previous.current.keys()) {
       if (!next.has(id)) onWithdraw(`${environmentId}:${id}`);

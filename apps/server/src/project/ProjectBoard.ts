@@ -49,7 +49,13 @@ import {
   type SpecweaveTaskHolder,
 } from "../mods/SpecweaveProgress.ts";
 import { nodePath as NodePath } from "../nodePath.ts";
-import { ledgerAuthorFamily, readIncrementReviews } from "../review/incrementReview.ts";
+import { shippedReview } from "../review/reviewRounds.ts";
+import { boardReviewHeads } from "../review/reviewBranch.ts";
+import {
+  ledgerAuthorFamily,
+  readIncrementReviews,
+  readIncrementReviewPolicy,
+} from "../review/incrementReview.ts";
 import {
   boardStatus,
   chooseCopy,
@@ -390,6 +396,24 @@ async function buildCard(
     incrementId: id,
     title: meta.title,
   };
+  // Only cards about to close need Git. History alone cannot prove the
+  // latest changes have been reviewed. Remote snapshots have no checkout.
+  let reviewComplete = false;
+  if (
+    column === "review" &&
+    detail.hasSpec &&
+    reviews.some((r) => r.verdict === "ship") &&
+    root &&
+    folder &&
+    copy.kind !== "remote"
+  ) {
+    const specPath = NodePath.join(folder, "spec.md");
+    const [heads, policy] = await Promise.all([
+      boardReviewHeads(specPath, root, projectFolder ? [projectFolder] : []).catch(() => null),
+      readIncrementReviewPolicy(specPath),
+    ]);
+    reviewComplete = shippedReview(heads, detail.authorFamily, policy) !== null;
+  }
   const card: ProjectBoardCard = {
     incrementId: id,
     title: meta.title,
@@ -416,6 +440,7 @@ async function buildCard(
     hasTaskEvents: detail.hasTaskEvents,
     pullRequests: [...detail.pullRequests],
     specPath: detail.hasSpec && folder !== null ? NodePath.join(folder, "spec.md") : null,
+    ...(reviewComplete ? { reviewComplete } : {}),
     ...(reviews.length === 0 ? {} : { reviews: [...reviews] }),
     ...(copy.kind === "project" || copy.name === null
       ? {}

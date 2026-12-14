@@ -165,6 +165,7 @@ export const ko: Messages = {
   "limit.sentenceJoin": ". ",
   "limit.reset.unavailable": "초기화 시간을 알 수 없음",
   "limit.reset.in": "{duration} 후 초기화({clock})",
+  "limit.reset.monthlyEstimate": "월간 한도 초기화 예상 시각은 {clock}입니다",
   "limit.reset.at": "{clock}에 초기화",
   "limit.next.waiting":
     "초기화가 가까워서 이 스레드는 전환하지 않고 기다렸다가 여기서 다시 시작합니다.",
@@ -172,7 +173,7 @@ export const ko: Messages = {
   "limit.next.continuesAtReset":
     "이 스레드는 초기화되면 자동으로 계속되며, 한도가 먼저 풀리면 더 일찍 계속됩니다.",
   "limit.next.continuingNow": "한도가 초기화되어 계속 진행합니다.",
-  "limit.next.byRule": "프로젝트 규칙에 따라 {label}에서 계속합니다.",
+  "limit.next.byRule": "사용 가능한 경우 프로젝트에서 {label}을 시도합니다.",
   "limit.title.credits": "API 크레딧을 모두 사용했습니다",
   "limit.title.included": "포함된 사용량 한도에 도달했습니다",
   "limit.title.usage": "사용량 한도에 도달했습니다",

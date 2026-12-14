@@ -10,7 +10,7 @@ const MEMORY_SECRET_PATTERNS: ReadonlyArray<RegExp> = [
   /\bsk-(?:proj-|ant-|live-|test-)?[A-Za-z0-9_-]{20,}\b/,
   /\bgh[pousr]_[A-Za-z0-9]{20,}\b/,
   /\bgithub_pat_[A-Za-z0-9_]{20,}\b/,
-  /\bxox[baprs]-[A-Za-z0-9-]{10,}\b/,
+  /\bxox[baprse]-[A-Za-z0-9-]{10,}\b/,
   /\bAIza[0-9A-Za-z_-]{30,}\b/,
   /\bAKIA[0-9A-Z]{16}\b/,
   /\bya29\.[0-9A-Za-z_-]{20,}\b/,

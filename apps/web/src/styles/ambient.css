@@ -1,0 +1,293 @@
+/* The fixed rail and main pane share one static field. Keep native title bar
+   controls, the resize rail and machine identity stripes in their own layers. */
+@media (min-width: 48rem) and (not (forced-colors: active)) and (not (prefers-contrast: more)) and (not (prefers-reduced-transparency: reduce)) {
+  @supports (background: color-mix(in srgb, white, transparent)) {
+    html[data-ambient-glow]:not([data-quick-ask="true"]):is(
+        :not([data-theme-id]),
+        [data-theme-id=""]
+      ):has([data-slot="sidebar-inset"]) {
+      --ambient-strength: 55%;
+      --ambient-paper: color-mix(in srgb, var(--background) 92%, var(--primary-foreground));
+      --ambient-rail: color-mix(in srgb, var(--sidebar) 90%, var(--primary-foreground));
+
+      &.dark {
+        --ambient-paper: color-mix(in srgb, var(--background) 48%, var(--primary-foreground));
+        --ambient-rail: color-mix(in srgb, var(--sidebar) 60%, var(--primary-foreground));
+      }
+
+      /* The chrome sync writes its previous sample inline. The body fallback
+         must follow the current palette even when switching light to dark. */
+      & body {
+        background-color: var(--app-chrome-background) !important;
+      }
+
+      --ambient-top: 8px;
+      /* Electron and overlay title bars center native buttons at their own
+         coordinates. Leave the top row flush in those windows. */
+      &:is(.electron, .wco) {
+        --ambient-top: 0px;
+
+        & [data-app-sidebar] > [data-slot="sidebar-inner"],
+        & [data-slot="sidebar-inset"] {
+          border-top-left-radius: 0;
+          border-top-right-radius: 0;
+        }
+      }
+
+      &:not(.electron, .wco) {
+        --workspace-controls-top: var(--ambient-top);
+
+        /* This inline control already sits inside the inset header. */
+        & [data-chat-header] > [data-workspace-titlebar-controls].absolute {
+          --workspace-controls-top: 0px;
+        }
+      }
+
+      --ambient-edge: color-mix(in srgb, var(--contrast-foreground) 18%, transparent);
+      --ambient-wash: color-mix(in srgb, var(--primary) var(--ambient-strength), transparent);
+      --ambient-warm: color-mix(in srgb, var(--gold-fill) var(--ambient-strength), transparent);
+
+      &[data-ambient-glow="rich"] {
+        --ambient-strength: 100%;
+      }
+
+      & [data-slot="sidebar-wrapper"]:has(> [data-slot="sidebar"] > [data-app-sidebar]) {
+        background:
+          radial-gradient(ellipse 44% 54% at 3% -6%, var(--ambient-wash), transparent),
+          radial-gradient(ellipse 30% 32% at 30% -16%, var(--ambient-warm), transparent),
+          radial-gradient(ellipse 47% 52% at 94% 108%, var(--ambient-wash), transparent),
+          radial-gradient(ellipse 36% 26% at 52% 118%, var(--ambient-warm), transparent),
+          var(--background);
+      }
+
+      & [data-app-sidebar] {
+        padding: var(--ambient-top) 4px 8px 8px;
+        border-inline-end: none;
+        --sidebar-muted-foreground: color-mix(
+          in srgb,
+          var(--sidebar-foreground) 82%,
+          var(--sidebar)
+        );
+      }
+
+      & [data-app-sidebar] > [data-slot="sidebar-inner"],
+      & [data-slot="sidebar-inset"] {
+        border-radius: var(--radius-xl);
+        box-shadow: inset 0 0 0 1px var(--ambient-edge);
+      }
+
+      & [data-app-sidebar] > [data-slot="sidebar-inner"] {
+        background-color: color-mix(in srgb, var(--ambient-rail) 67%, transparent);
+      }
+
+      & [data-slot="sidebar-inset"] {
+        margin: var(--ambient-top) 8px 8px 4px;
+        height: auto;
+        align-self: stretch;
+        /* Chrome samples background-color. Leave it transparent so it falls
+           back to the opaque body, and paint the tint beneath the grain. */
+        --ambient-pane: color-mix(in srgb, var(--ambient-paper) 81%, transparent);
+        background-color: transparent;
+        background-image:
+          var(--surface-grain, none), linear-gradient(var(--ambient-pane), var(--ambient-pane));
+        background-size:
+          var(--surface-grain-size, auto),
+          100% 100%;
+      }
+
+      & [data-slot="sidebar"][data-state="collapsed"] ~ [data-slot="sidebar-inset"] {
+        margin-inline-start: 8px;
+      }
+
+      & [data-chat-layout="workspace"],
+      & [data-chat-layout="workspace"] [data-chat-header],
+      &
+        [data-chat-layout="workspace"]
+        [data-chat-canvas]
+        > .bg-background:has(> [data-conversation-find-scope]) {
+        background-color: transparent;
+      }
+
+      & .sws-side-row {
+        min-height: max(32px, 2rem);
+        color: var(--contrast-sidebar-foreground);
+      }
+
+      & .sws-side-row > svg.lucide:not([data-offline]) {
+        stroke-width: 1.75;
+        color: var(--contrast-sidebar-muted-foreground);
+      }
+
+      & .sws-side-row[aria-current="page"] {
+        box-shadow: inset 3px 0 var(--gold);
+        font-weight: 600;
+      }
+
+      /* The breadcrumb sits over the brightest part of the field when the
+         sidebar is collapsed. Use the same contrast source as the title. */
+      & [data-chat-header] {
+        --contrast-muted-foreground: color-mix(
+          in srgb,
+          var(--contrast-foreground) 86%,
+          var(--background)
+        );
+      }
+
+      /* The interface scale goes down to 12px. Keep controls operable even
+         when their rem-sized icons shrink below the 24 CSS pixel target. */
+      @layer base {
+        &
+          :is(
+            [data-chat-header],
+            [data-workspace-titlebar-controls],
+            [data-sidebar-control],
+            [data-right-panel-tabbar],
+            [data-thread-header-line],
+            [data-slot="composer-shell"],
+            [data-surface-launcher-keys]
+          )
+          button,
+        &
+          .messages-timeline-scroll
+          button:is([data-scroll-anchor-ignore], [data-slot="tooltip-trigger"]) {
+          min-width: 24px;
+          min-height: 24px;
+        }
+      }
+
+      /* The tab and its individual controls must fit even at 12px scale.
+         Short labels otherwise shrink below the hit area via min-w-0. */
+      & [data-right-panel-tabbar] [data-active-tab] {
+        min-height: 24px;
+      }
+
+      & :is([data-right-panel-tabbar] [data-active-tab], [data-chat-header]) button.min-w-0 {
+        min-width: 24px;
+      }
+
+      & [data-app-sidebar] [data-sidebar="footer"] [data-sidebar="menu-button"] {
+        min-height: 32px;
+        padding-block: 0.25rem;
+      }
+
+      & .sws-side-section {
+        margin-top: 16px;
+      }
+
+      &
+        [data-chat-canvas]
+        .messages-timeline-scroll
+        [data-message-role]
+        .chat-markdown:not(
+          .report-document-prose *,
+          .text-muted-foreground,
+          .text-muted-foreground *,
+          [data-v2-item-inspector] *,
+          .text-xs *
+        ) {
+        color: var(--contrast-foreground);
+        font-size: var(--text-base);
+        line-height: 1.6;
+      }
+
+      & [data-chat-thread] time {
+        font-variant-numeric: tabular-nums;
+      }
+
+      & :is(.dialog-glass, .dropdown-glass, [data-slot="composer-shell"]) {
+        --glass-opacity: 100%;
+        --glass-blur: 0px;
+      }
+
+      & [data-slot="composer-shell"] {
+        --chat-composer-outline: color-mix(in srgb, var(--contrast-foreground) 60%, var(--card));
+      }
+
+      &
+        :is(
+          .sws-side-row,
+          [data-chat-header] button,
+          [data-slot="composer-shell"] button
+        ):focus-visible {
+        outline: 2px solid var(--ring);
+        outline-offset: -2px;
+      }
+    }
+  }
+}
+
+/* OS accessibility choices override the normal inline glass preference. */
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+  :root {
+    --glass-opacity: 100% !important;
+    --glass-blur: 0px !important;
+    --glass-saturation: 1;
+  }
+}
+
+/* Unavailable destinations still describe their prerequisites on focus.
+   Keep their labels legible and reserve the faded treatment for the icon. */
+[data-surface-launcher-keys] {
+  & [aria-disabled="true"] {
+    color: var(--contrast-muted-foreground);
+    opacity: 1;
+  }
+
+  & [aria-disabled="true"] svg {
+    opacity: 0.65;
+  }
+
+  &:focus-visible h3,
+  & button:focus-visible,
+  & [aria-disabled="true"]:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: -2px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-ambient-glow]
+    :is(
+      [data-sidebar-control],
+      [data-app-sidebar],
+      [data-right-panel-tabbar],
+      [data-chat-header],
+      [data-workspace-titlebar-controls],
+      [data-slot="composer-shell"],
+      [data-surface-launcher-keys]
+    )
+    :is(button, [role="button"], [aria-disabled="true"]) {
+    transition: none;
+  }
+}
+
+/* Settings stays operable when lighting is off or overridden by the OS.
+   The options live in a portal outside the settings row. */
+#ambient-glow button:not([data-slot="select-trigger"]),
+.ambient-glow-choices [role="option"] {
+  min-width: 24px;
+  min-height: 24px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #ambient-glow button,
+  [data-slot="select-popup"]:has(.ambient-glow-choices) {
+    transition: none;
+  }
+}
+
+/* Disabled starter cards still explain what each action would do. */
+html .sws-starter:disabled:not([data-started]) {
+  opacity: 1;
+
+  & .sws-starter-icon {
+    opacity: var(--disabled-opacity);
+  }
+}
+
+html .sws-starters .sws-starter .sws-starter-text > span {
+  color: var(--contrast-muted-foreground);
+  display: block;
+  overflow-wrap: anywhere;
+  -webkit-line-clamp: unset;
+}

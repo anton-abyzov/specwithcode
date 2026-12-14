@@ -22,6 +22,7 @@ import { makeEnvironmentSkipNotice } from "../project/ProjectEnvironmentNotice.t
 import * as ServerConfig from "../config.ts";
 import { makeRepositorySyncRuntime } from "../project/ProjectRepositorySync.ts";
 import { makeEnvironmentRuntime } from "../project/ProjectEnvironmentRuntime.ts";
+import { linkProjectSkillsBeforeSession } from "../project/worktreeProjectSkills.ts";
 import * as ProjectContextDelivery from "../project/ProjectContextDelivery.ts";
 import * as AgentSessionScanner from "../project/AgentSessionScanner.ts";
 import { withProjectContext } from "../project/ProjectContextRuntime.ts";
@@ -90,6 +91,7 @@ import {
   type ProviderAdapterV2HistoricalContext,
   type ProviderAdapterV2SessionRuntime,
 } from "./ProviderAdapter.ts";
+import { providerAccountRefusal } from "../provider/providerAccountRefusal.ts";
 import * as IdAllocator from "./IdAllocator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderSessionManager from "./ProviderSessionManager.ts";
@@ -804,6 +806,8 @@ export const layer: Layer.Layer<
             )
           : Effect.void,
       );
+      // Before the session opens: a provider reads its skills when it starts.
+      yield* linkProjectSkillsBeforeSession(projects.getById, projection.thread.projectId, turnCwd);
       const existingSessionProjection = projection.providerSessions.find(
         (candidate) => candidate.id === providerSessionId,
       );
@@ -902,6 +906,7 @@ export const layer: Layer.Layer<
       // already left `starting` is not overwritten, and a failed write returns
       // its error to the effect worker.
       const settleStartFailure = (failed: {
+        readonly refusal?: ReturnType<typeof providerAccountRefusal>;
         readonly signal: string;
         readonly title: string;
         readonly error: Error;
@@ -920,6 +925,7 @@ export const layer: Layer.Layer<
               title: failed.title,
               failure: makeProviderFailure({
                 cause: failed.error,
+                refusal: failed.refusal,
                 message: startFailureMessage(failed.error),
                 class: "provider_error",
                 ...(failed.code === undefined ? {} : { code: failed.code }),
@@ -973,21 +979,20 @@ export const layer: Layer.Layer<
         // immediately reopening the same native session five times; settling
         // now also lets the limit fallback move the thread elsewhere.
         const setupFailure = providerSetupFailure(sessionResult.failure);
-        if (
-          input.willRetry === true &&
+        const refusal = setupFailure?.refusal ?? providerAccountRefusal(sessionResult.failure);
+        const transient =
           setupFailure?.usageLimit === undefined &&
-          setupFailure?.unavailable === undefined
-        )
-          return yield* sessionResult.failure;
+          setupFailure?.unavailable === undefined &&
+          refusal === undefined;
+        if (input.willRetry === true && transient) return yield* sessionResult.failure;
         // Every retry failed to open the session for some other reason: a
         // stable code lets the fallback see it. A setup failure keeps its own.
         yield* settleStartFailure({
           signal: "provider-session-open-failure",
           title: "Provider session failed to open",
           error: sessionResult.failure,
-          ...(setupFailure?.usageLimit === undefined && setupFailure?.unavailable === undefined
-            ? { code: ORCHESTRATION_V2_PROVIDER_OPEN_FAILED_FAILURE_CODE }
-            : {}),
+          refusal,
+          ...(transient ? { code: ORCHESTRATION_V2_PROVIDER_OPEN_FAILED_FAILURE_CODE } : {}),
         });
         return;
       }

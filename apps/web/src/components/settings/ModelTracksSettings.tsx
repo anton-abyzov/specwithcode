@@ -157,10 +157,14 @@ const SOURCE_REFUSALS: Record<SourceMoveRefusal, string> = {
   "into-held": "Sources picked automatically stay above the ones that are not.",
 };
 
-function statusChip(
-  status: SourceStatus,
-  tx: Tx,
-): { readonly label: string; readonly variant: "success" | "warning" | "outline" } {
+/** A chip, and for a spent source that still runs its included models, the note that says so. */
+interface StatusChip {
+  readonly label: string;
+  readonly variant: "success" | "warning" | "outline";
+  readonly note?: string | undefined;
+}
+
+function statusChip(status: SourceStatus, tx: Tx, nowMs: number): StatusChip {
   switch (status.state) {
     case "ready":
       return { label: tx("Ready"), variant: "success" };
@@ -169,8 +173,9 @@ function statusChip(
         label:
           status.until === null
             ? tx("Limit reached")
-            : `${tx("Limit until")} ${clock(status.until)}`,
+            : `${tx("Limit until")} ${clock(status.until, nowMs)}`,
         variant: "warning",
+        note: status.stillRuns ? tx("included models still run") : undefined,
       };
     case "sign-in":
       return { label: tx("Sign in"), variant: "warning" };
@@ -179,6 +184,20 @@ function statusChip(
     case "not-ready":
       return { label: tx("Not ready"), variant: "outline" };
   }
+}
+
+/** The chip's words with its note, for labels and tooltips. */
+const chipText = (chip: StatusChip) => (chip.note ? `${chip.label}, ${chip.note}` : chip.label);
+
+/** The chip, its note on hover and read out after the label. */
+function StatusBadge(props: { readonly chip: StatusChip }) {
+  const { chip } = props;
+  return (
+    <Badge variant={chip.variant} size="sm" title={chip.note}>
+      {chip.label}
+      {chip.note ? <span className="sr-only">{`, ${chip.note}`}</span> : null}
+    </Badge>
+  );
 }
 
 /** What the top entry of each track is for; the entries under it are its fallbacks. */
@@ -292,13 +311,13 @@ export function TrackEffortSelect(props: {
     >
       <SelectTrigger size="xs" className="w-auto min-w-0" aria-label={props.label}>
         <SelectValue>
-          {descriptor.options.find((choice) => choice.id === value)?.label ?? effortLabel(value)}
+          {levelLabel(descriptor.options.find((choice) => choice.id === value) ?? { id: value })}
         </SelectValue>
       </SelectTrigger>
       <SelectPopup align="end" alignItemWithTrigger={false}>
         {descriptor.options.map((choice) => (
           <SelectItem key={choice.id} value={choice.id}>
-            {choice.label}
+            {levelLabel(choice)}
           </SelectItem>
         ))}
       </SelectPopup>
@@ -307,12 +326,30 @@ export function TrackEffortSelect(props: {
 }
 
 /**
+ * An effort level's name as every track row shows it. GitHub Copilot and other
+ * ACP agents name a level by its id ("xhigh"); those read as the shared ladder
+ * names ("Extra High"), so one level reads the same on every row (1807). A
+ * level a source names in its own words keeps them.
+ */
+function levelLabel(choice: { readonly id: string; readonly label?: string }): string {
+  const own = choice.label?.trim();
+  const plain = (text: string) => text.toLowerCase().replace(/[^a-z0-9]/g, "");
+  return own === undefined || own.length === 0 || plain(own) === plain(choice.id)
+    ? effortLabel(choice.id)
+    : own;
+}
+
+/**
  * Ultracode for the threads that start on one track entry, saved in the
  * entry's options beside its effort. Shown only where the entry's own source
- * lists the model with the switch (Claude Code models with Extra High); off
- * removes the option, so such a thread follows the Claude workflow mode.
+ * lists the model with the switch (Claude Code models with Extra High), on
+ * every track: a review picked from the Review order launches with its row's
+ * options too, fitted to the model that runs (1807). Off removes the option,
+ * so such a thread follows the Claude workflow mode.
  */
 export function TrackUltracodeToggle(props: {
+  /** Review rows say which reviews take the switch. */
+  readonly track?: ModelTrack;
   readonly selection: ModelSelection | null;
   readonly providers: ReadonlyArray<ServerProvider>;
   /** Where the row runs (`TrackRow.sources`): a saved row can run on a newer release of its family. */
@@ -363,9 +400,13 @@ export function TrackUltracodeToggle(props: {
         }
       />
       <TooltipPopup>
-        {tx(
-          "Threads that start on this model run multi-agent workflows on every task. Uses more of your Claude limit. Each thread can still change its own.",
-        )}
+        {props.track === "review"
+          ? tx(
+              "Reviews this row runs use multi-agent workflows on every task. Uses more of your Claude limit. A review that names its model keeps its own.",
+            )
+          : tx(
+              "Threads that start on this model run multi-agent workflows on every task. Uses more of your Claude limit. Each thread can still change its own.",
+            )}
       </TooltipPopup>
     </Tooltip>
   );
@@ -470,6 +511,7 @@ function TrackRouteChain(props: {
   readonly note: string | null;
   /** The page changes several machines that differ: nothing moves. */
   readonly locked?: boolean;
+  readonly nowMs: number;
 }) {
   const tx = useTx();
   const { row } = props;
@@ -483,15 +525,15 @@ function TrackRouteChain(props: {
       </p>
     );
   }
-  const chip = (source: TrackSource) =>
+  const chip = (source: TrackSource): StatusChip =>
     source.used && source.usage !== null && source.status.state === "ready"
-      ? { label: tx("Usage unknown"), variant: "outline" as const }
-      : statusChip(source.status, tx);
+      ? { label: tx("Usage unknown"), variant: "outline" }
+      : statusChip(source.status, tx, props.nowMs);
   const [first, ...rest] = row.sources;
   const firstChip = chip(first!);
   const hold = holdNote(first!, props.track, tx);
   const chainLabel = row.sources
-    .map((source) => `${props.sourceName(source.provider)} ${chip(source).label}`)
+    .map((source) => `${props.sourceName(source.provider)} ${chipText(chip(source))}`)
     .join(` ${tx("then")} `);
   return (
     <div className="mt-0.5 min-w-0">
@@ -501,9 +543,7 @@ function TrackRouteChain(props: {
       >
         <SourceIcon provider={first!.provider} name={props.sourceName(first!.provider)} />
         <span className="truncate text-foreground">{props.sourceName(first!.provider)}</span>
-        <Badge variant={firstChip.variant} size="sm">
-          {firstChip.label}
-        </Badge>
+        <StatusBadge chip={firstChip} />
         {hold !== null ? (
           <Badge variant="warning" size="sm">
             {hold}
@@ -535,7 +575,7 @@ function TrackRouteChain(props: {
                       )}
                     />
                   </TooltipTrigger>
-                  <TooltipPopup side="top">{`${name}: ${chip(source).label}`}</TooltipPopup>
+                  <TooltipPopup side="top">{`${name}: ${chipText(chip(source))}`}</TooltipPopup>
                 </Tooltip>
               );
             })}
@@ -582,9 +622,7 @@ function TrackRouteChain(props: {
                   <span className="min-w-0 flex-1 truncate text-xs text-foreground">
                     {props.sourceName(source.provider)}
                   </span>
-                  <Badge variant={status.variant} size="sm">
-                    {status.label}
-                  </Badge>
+                  <StatusBadge chip={status} />
                   {sourceHold !== null ? (
                     <Badge variant="warning" size="sm">
                       {sourceHold}
@@ -782,6 +820,7 @@ function TrackCard(props: {
                 sourceName={props.sourceName}
                 note={expanded === key(row) ? chainNote : null}
                 locked={props.mixed}
+                nowMs={props.nowMs}
                 onReorder={(from, to) => {
                   const arranged = [...row.sources];
                   const [moved] = arranged.splice(from, 1);
@@ -815,17 +854,16 @@ function TrackCard(props: {
                 onCheckUsage={props.onCheckUsage}
               />
             </div>
-            {/* A review launch takes only the model and effort from its row. */}
-            {track === "review" ? null : (
-              <TrackUltracodeToggle
-                selection={row.selection}
-                providers={providers}
-                sources={row.sources}
-                name={row.name}
-                disabled={props.mixed}
-                onChange={(selection) => saveRow(row, index, selection)}
-              />
-            )}
+            {/* The same controls on every track: a review launches with its row's options (1807). */}
+            <TrackUltracodeToggle
+              track={track}
+              selection={row.selection}
+              providers={providers}
+              sources={row.sources}
+              name={row.name}
+              disabled={props.mixed}
+              onChange={(selection) => saveRow(row, index, selection)}
+            />
             <TrackEffortSelect
               selection={row.selection}
               effort={row.effort}
@@ -1017,6 +1055,7 @@ function SourcesCard(props: {
   readonly saved: boolean;
   readonly sourceName: (provider: ServerProvider) => string;
   readonly onSave: (order: ReadonlyArray<ProviderInstanceId>) => void;
+  readonly nowMs: number;
 }) {
   const tx = useTx();
   const [refusal, setRefusal] = useState<SourceMoveRefusal | null>(null);
@@ -1055,7 +1094,7 @@ function SourcesCard(props: {
         onMove={move}
       >
         {rows.map((row, index) => {
-          const chip = statusChip(row.status, tx);
+          const chip = statusChip(row.status, tx, props.nowMs);
           const name = props.sourceName(row.provider);
           return (
             <SortableOrderRow
@@ -1067,9 +1106,11 @@ function SourcesCard(props: {
               <SourceIcon provider={row.provider} name={name} />
               <div className="min-w-0 flex-1">
                 <span className="truncate text-sm font-medium">{name}</span>
-                <p className="text-xs text-muted-foreground">{sourceKind(row, tx)}</p>
+                <p className="text-xs text-muted-foreground">
+                  {chip.note ? `${sourceKind(row, tx)} · ${chip.note}` : sourceKind(row, tx)}
+                </p>
               </div>
-              <Badge variant={chip.variant} size="sm">
+              <Badge variant={chip.variant} size="sm" title={chip.note}>
                 {chip.label}
               </Badge>
             </SortableOrderRow>
@@ -1306,6 +1347,7 @@ export function ModelTracksSettings(
           saved={sourceOrder.length > 0}
           sourceName={sourceName}
           onSave={(order) => updateSettings({ defaultModelProviders: [...order] })}
+          nowMs={nowMs}
         />
       )}
     </div>

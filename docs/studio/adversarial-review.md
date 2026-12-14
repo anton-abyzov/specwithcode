@@ -27,10 +27,34 @@ own review is **On** is reviewed whoever started its run, and one set to **Off**
 It is one review per increment. Nothing starts while a review the thread handed out is still
 running, or when the commit under review already has a recorded review by another model family.
 
-Review threads are never reviewed themselves, whatever they are renamed to, and they are not linked to the increment. A thread
+Review threads are never reviewed themselves, whatever they are renamed to, and the app records which thread and increment they review when known. A thread
 that only names an increment in its title or branch does not start a review of it; it must claim,
 be linked to, or work on the increment's branch. A review of work in the project root does not
 switch the root's branch; the reviewer diffs the branch from where it is.
+
+## See which models ran
+
+Open **Models, reviews and skills** (the sparkles in the thread header). The number on
+the button counts distinct confirmed skills across the thread, its workers and linked
+reviews. The panel separates implementation, adversarial
+review and advisor runs. Each model shows its provider. A fallback counts once in the total.
+A provider-native task without its own app run is counted as a task. Reading a skill file
+is listed separately from invoking the skill.
+
+The panel follows delegated work and linked reviews, including archived threads. Two links
+to one review still count once. A run can start and later fail, so these counts cannot tell
+you whether a review approved a commit. Check the review report for the verdict. **No linked
+review** means there is no recorded link. Imported history can lack model records entirely.
+
+For reports, request `projects.threadSkillUsesRead` with `threadIds` and `includeActivity: true`.
+Each thread returns `activity.sources` by thread ID and role. Join skills on `sourceThreadId`.
+When combining overlapping roots, count each source thread once. Models retain raw provider
+and model IDs, the family where known, run and native task counts, and the subset of runs
+marked as fallbacks. These include launch substitutions and continuations after a provider
+failure or usage limit, including a switch to API credit. Each model and provider counts
+once per run. If steering starts a second model, both models appear for that run.
+Use the source's `history` and the separate model and skill `complete`
+flags to qualify totals. Older servers omit `activity`.
 
 ## Who reviews
 

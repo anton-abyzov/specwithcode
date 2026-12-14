@@ -381,3 +381,69 @@ describe("resolveUpdateFeed across the repository rename", () => {
     expect(calls.some((url) => url.includes("persi"))).toBe(false);
   });
 });
+
+describe("resolveUpdateFeed with a revoked gh sign-in", () => {
+  // The product's release repository is public: GitHub answers it without a sign-in and with
+  // 401 to a revoked one, so the feed must never carry the token on any platform.
+  const product = { owner: "anton-abyzov", repo: "specwithcode", isDebPackage: false };
+  const revoked = "gho_revoked_token_value_000";
+  const listing = (manifest: string) =>
+    answering(200, [apiRelease("v1.1.86", ["latest-mac.yml", manifest])]);
+
+  it.each([
+    ["win32", "x64", "latest.yml"],
+    ["linux", "x64", "latest-linux.yml"],
+    ["linux", "arm64", "latest-linux-arm64.yml"],
+    ["darwin", "arm64", "latest-mac.yml"],
+  ])("leaves the token out of the product's feed on %s %s", async (platform, arch, manifest) => {
+    const { calls, fetchImpl } = listing(manifest);
+    const result = await resolveUpdateFeed({
+      ...product,
+      platform,
+      arch,
+      token: revoked,
+      fetchImpl,
+      cache: createReleaseFeedCache(),
+      repositoryCache: createReleaseRepositoryCache(),
+    });
+    expect(result.feed).not.toHaveProperty("token");
+    expect(result.feed).not.toHaveProperty("private");
+    for (const call of calls) {
+      const headers = (call.init?.headers ?? {}) as Record<string, string>;
+      expect(headers.Authorization).toBeUndefined();
+    }
+  });
+
+  it("leaves the token out after the rename too", async () => {
+    const { fetchImpl } = listing("latest.yml");
+    const result = await resolveUpdateFeed({
+      owner: "anton-abyzov",
+      repo: "persi",
+      isDebPackage: false,
+      platform: "win32",
+      arch: "x64",
+      token: revoked,
+      fetchImpl,
+      cache: createReleaseFeedCache(),
+    });
+    expect(result.feed).toEqual({ provider: "github", owner: "anton-abyzov", repo: "persi" });
+  });
+
+  it("builds the same feed with no token as before", async () => {
+    const { fetchImpl } = listing("latest.yml");
+    const result = await resolveUpdateFeed({
+      ...product,
+      platform: "win32",
+      arch: "x64",
+      token: null,
+      fetchImpl,
+      cache: createReleaseFeedCache(),
+      repositoryCache: createReleaseRepositoryCache(),
+    });
+    expect(result.feed).toEqual({
+      provider: "github",
+      owner: "anton-abyzov",
+      repo: "persi",
+    });
+  });
+});

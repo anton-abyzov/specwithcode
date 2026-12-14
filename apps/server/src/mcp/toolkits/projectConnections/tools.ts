@@ -26,10 +26,15 @@ export const ProjectConnectionsToolkit = Toolkit.make(
     ...shared,
     dependencies: [...shared.dependencies, Skills.ProjectSkillsService],
     description:
-      "Read dependency evidence for one skill in this calling project's execution folder. Separates configuration, discovery, registered session tools and local checks. Does not start provider turns, test external actions, install, sign in or grant access. Unknown or another machine's evidence cannot establish readiness; registered tools do not prove service authentication.",
+      "Check whether a skill's dependencies (configuration, installed tools, registered MCP tools) are present here before you rely on the skill. Read dependency evidence for one skill in this calling project's execution folder. Separates configuration, discovery, registered session tools and local checks. Does not start provider turns, test external actions, install, sign in or grant access. Unknown or another machine's evidence cannot establish readiness; registered tools do not prove service authentication.",
     parameters: Schema.Struct({
-      skill: Schema.String.check(Schema.isMinLength(1)).check(Schema.isMaxLength(160)),
-      projectId: Schema.optional(ProjectId),
+      skill: Schema.String.check(Schema.isMinLength(1)).check(Schema.isMaxLength(160)).annotate({
+        description:
+          "Skill name, alias or a provider's name for it, as the project's skill list shows it.",
+      }),
+      projectId: Schema.optional(ProjectId).annotate({
+        description: "Omitted means the calling thread's project; another project's id is refused.",
+      }),
     }),
     success: Schema.Array(
       Schema.Struct({

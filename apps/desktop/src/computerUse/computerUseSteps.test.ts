@@ -949,6 +949,44 @@ describe("background computer use helpers", () => {
     expect(posted.at(-1)).toEqual({ type: 5, x: 900, y: 600 });
   });
 
+  it("restores the cursor when the bridge throws after a synthetic move", () => {
+    let cursor = { x: 900, y: 600 };
+    const context = NodeVM.createContext({
+      ObjC: { import: () => undefined },
+      delay: () => undefined,
+      $: {
+        NSWorkspace: {
+          sharedWorkspace: {
+            frontmostApplication: {
+              isNil: () => false,
+              localizedName: { js: "Notes" },
+              processIdentifier: 100,
+            },
+          },
+        },
+        CGEventCreate: () => ({}),
+        CGEventGetLocation: () => ({ ...cursor }),
+        CGEventCreateMouseEvent: (_: unknown, type: number, point: { x: number; y: number }) => {
+          if (type !== 5) throw new Error("bridge failed");
+          return point;
+        },
+        CGEventSetIntegerValueField: () => undefined,
+        CGEventSetFlags: () => undefined,
+        CGEventPost: (_: number, event: { x: number; y: number }) => {
+          cursor = { ...event };
+        },
+      },
+    });
+    NodeVM.runInContext(JXA_INPUT_SCRIPT, context);
+    expect(() =>
+      (context.run as (argv: string[]) => string)([
+        JSON.stringify(clickStepsAtPoint({ x: 100, y: 200 })),
+        JSON.stringify({ restoreCursor: true }),
+      ]),
+    ).toThrow("bridge failed");
+    expect(cursor).toEqual({ x: 900, y: 600 });
+  });
+
   it("skips cursor restore if the human moved the pointer during replay, and aborts on forbidden PID", () => {
     const posted: Array<{ type: number; x?: number; y?: number }> = [];
     let cursorPos = { x: 900, y: 600 };

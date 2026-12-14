@@ -80,6 +80,25 @@ function soffice(): string | null {
 }
 
 describe("xlsx export", () => {
+  it("keeps hidden columns, gridlines, number formats and gaps between painted cells", async () => {
+    const tab = {
+      name: "Data",
+      cells: { A1: -10, A3: -20, B1: "001" },
+      formats: {
+        A1: { kind: "number", decimals: 0, thousands: false, negative: "parens" },
+        B1: { kind: "text" },
+      },
+      styles: { A1: { fill: true, borderLeft: true }, A3: { fill: true, borderLeft: true } },
+      hiddenColumns: ["C"],
+      gridlines: false,
+    } as const;
+    const result = await readXlsxWorkbook(writeXlsxWorkbook({ ...BOOK, tabs: [tab] }), "Data");
+    const parsed = parseSheetDocument(result.sheetJson);
+    if (!parsed.ok) throw new Error(parsed.error);
+    expect(parsed.document.tabs[0]).toMatchObject(tab);
+    expect(parsed.document.tabs[0]?.styles).not.toHaveProperty("A1:A3");
+  });
+
   it("reads back through the importer with values, formulas, formats and styles", async () => {
     const bytes = writeXlsxWorkbook(BOOK);
     expect(writeXlsxWorkbook(BOOK)).toEqual(bytes);

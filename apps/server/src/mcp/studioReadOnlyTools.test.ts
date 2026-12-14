@@ -18,6 +18,7 @@ import { ProjectToolkit } from "./toolkits/project/tools.ts";
 import { ProjectKnowledgeToolkit } from "./toolkits/projectKnowledge/tools.ts";
 import { ProjectMemoryToolkit } from "./toolkits/projectMemory/tools.ts";
 import { ProjectPlanToolkit } from "./toolkits/projectPlan/tools.ts";
+import { SlackToolkit } from "./toolkits/slack/tools.ts";
 import { SpecweaveToolkit } from "./toolkits/specweave/tools.ts";
 import { ThreadToolkit } from "./toolkits/thread/tools.ts";
 import { WorktreeToolkit } from "./toolkits/worktree/tools.ts";
@@ -47,6 +48,7 @@ const TOOLS = [
   DesignToolkit,
   DesignScreenshotToolkit,
   GoogleToolkit,
+  SlackToolkit,
   SpecweaveToolkit,
 ].flatMap((toolkit) => Object.values(toolkit.tools));
 
@@ -71,6 +73,14 @@ describe("STUDIO_READ_ONLY_TOOLS", () => {
     assert.deepEqual(
       google.filter((name) => STUDIO_READ_ONLY_TOOLS.has(name)),
       ["studio_google_status"],
+    );
+  });
+
+  it("takes only Slack's status, never messages or a send (1769)", () => {
+    const slack = Object.values(SlackToolkit.tools).map((tool) => tool.name);
+    assert.deepEqual(
+      slack.filter((name) => STUDIO_READ_ONLY_TOOLS.has(name)),
+      ["studio_slack_status"],
     );
   });
 

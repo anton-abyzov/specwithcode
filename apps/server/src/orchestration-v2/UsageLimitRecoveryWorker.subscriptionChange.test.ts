@@ -1,5 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
 import {
+  CommandId,
   ProviderInstanceId,
   type OrchestrationV2ServerCommand,
   type ServerProvider,
@@ -266,6 +267,60 @@ describe("usage-limit recovery after a same-CLI subscription change", () => {
       h.state.snapshot = read({ driver: "codex" })(SIGN_IN + 65_000);
       yield* h.sweep;
       assert.lengthOf(resumes(h.state.commands), 1);
+    }),
+  );
+
+  it.effect("holds a regular limit resume while replacementPending is true", () =>
+    Effect.gen(function* () {
+      const affinity = {
+        instanceId: ProviderInstanceId.make("codex"),
+        quotaPoolId: "pool-1",
+        continuationKey: "key-1",
+      };
+      const baseThread = claudeLimitStop(RESET);
+      const h = claudeSweepHarness({
+        thread: {
+          ...baseThread,
+          providerInstanceId: ProviderInstanceId.make("codex"),
+          limitRecovery: {
+            runId: baseThread.latestRunId,
+            resetAt: baseThread.usageLimitResetAt,
+            autoResume: true,
+            snooze: false,
+            checkNow: false,
+            explicitArm: true,
+            requestId: CommandId.make("user-arm-regular-resume"),
+            armedAffinity: affinity,
+            availability: {
+              checkedAt: iso(RESET + 60_000),
+              retryAt: iso(RESET + 60_000),
+              status: "allowed",
+              affinity,
+              threadUpdatedAt: DateTime.formatIso(baseThread.updatedAt),
+            },
+          },
+        },
+        globalAutoResume: true,
+        provider: (nowMs) => {
+          const base = read({ driver: "codex" })(nowMs);
+          const { accountChangedAt: _ignored, ...restLimits } = base.usageLimits!;
+          return { ...base, usageLimits: restLimits };
+        },
+        availability: {
+          codex: true,
+          mayResume: true,
+          observation: null,
+        },
+      });
+      yield* TestClock.adjust(RESET + 60_000);
+      h.state.replacementPending = true;
+      yield* h.sweep;
+      assert.deepEqual(resumes(h.state.commands), []);
+      h.state.replacementPending = false;
+      yield* h.sweep;
+      const sent = resumes(h.state.commands);
+      assert.lengthOf(sent, 1);
+      assert.notInclude(sent[0], ":acct:");
     }),
   );
 

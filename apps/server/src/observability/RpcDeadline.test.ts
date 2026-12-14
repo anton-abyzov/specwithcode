@@ -171,4 +171,47 @@ describe("WS RPC deadline middleware", () => {
       assert.isTrue(Exit.hasDies(yield* Fiber.join(read)));
     }).pipe(Effect.scoped),
   );
+
+  it.effect("answers stalled projects.readFile and assets.createUrl calls at the deadline", () =>
+    Effect.gen(function* () {
+      const group = groupOf(WS_METHODS.projectsReadFile, WS_METHODS.assetsCreateUrl);
+      const client = yield* RpcTest.makeClient(group).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            group.toLayerHandler(WS_METHODS.projectsReadFile, () => Effect.never),
+            group.toLayerHandler(WS_METHODS.assetsCreateUrl, () => Effect.never),
+            connection,
+          ),
+        ),
+      );
+
+      const readFile = yield* client[WS_METHODS.projectsReadFile]({
+        cwd: "/repo",
+        relativePath: "docs/guide.md",
+      }).pipe(Effect.exit, Effect.forkChild);
+      const createAsset = yield* client[WS_METHODS.assetsCreateUrl]({
+        resource: {
+          _tag: "workspace-file",
+          threadId: ThreadId.make("thread-1"),
+          path: "docs/preview.html",
+        },
+      }).pipe(Effect.exit, Effect.forkChild);
+
+      yield* TestClock.adjust(RPC_DEADLINE);
+      const readExit = yield* Fiber.join(readFile);
+      const assetExit = yield* Fiber.join(createAsset);
+      const readFailure = failureOf(readExit) as Record<string, unknown> | null;
+      assert.isNotNull(readFailure);
+      assert.strictEqual(readFailure?._tag, "ProjectReadFileError");
+      assert.strictEqual(readFailure?.cwd, "/repo");
+      assert.strictEqual(readFailure?.relativePath, "docs/guide.md");
+      assert.strictEqual(readFailure?.failure, "operation_failed");
+      assert.strictEqual(readFailure?.operation, "read");
+      const assetFailure = failureOf(assetExit) as Record<string, unknown> | null;
+      assert.isNotNull(assetFailure);
+      assert.strictEqual(assetFailure?._tag, "AssetWorkspaceResolutionError");
+      encodesForClient(WS_METHODS.projectsReadFile, readExit);
+      encodesForClient(WS_METHODS.assetsCreateUrl, assetExit);
+    }).pipe(Effect.scoped),
+  );
 });

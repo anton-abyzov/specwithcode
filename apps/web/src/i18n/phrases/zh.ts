@@ -10,12 +10,14 @@ import { actionMachineZh } from "./actionMachine/zh";
 import { coordinatorMessagesZh } from "./coordinatorMessages/zh";
 import { providerSignInZh } from "./providerSignIn/zh";
 import { limitHopsZh } from "./limitHops/zh";
+import { modelUsageCardsZh } from "./modelUsageCards/zh";
 import { installedPagesZh } from "./installedPages/zh";
 import { guidedTourZh } from "./guidedTour/zh";
 import { helperChatsZh } from "./helperChats/zh";
 import { skillInstallScopeZh } from "./skillInstallScope/zh";
 import { accountConnectorsZh } from "./accountConnectors/zh";
 import { mcpSignInZh } from "./mcpSignIn/zh";
+import { slackZh } from "./slack/zh";
 import { deviceStepsZh } from "./deviceSteps/zh";
 import { previewUnreachableZh } from "./previewUnreachable/zh";
 import { guidedAddZh } from "./guidedAdd/zh";
@@ -36,6 +38,7 @@ export const zh: PhraseCatalog = {
   ...skillInstallScopeZh,
   ...accountConnectorsZh,
   ...mcpSignInZh,
+  ...slackZh,
   ...deviceStepsZh,
   ...previewUnreachableZh,
   ...guidedAddZh,
@@ -53,6 +56,7 @@ export const zh: PhraseCatalog = {
   ...coordinatorMessagesZh,
   ...providerSignInZh,
   ...limitHopsZh,
+  ...modelUsageCardsZh,
   ...installedPagesZh,
   ...guidedTourZh,
   ...helperChatsZh,
@@ -534,8 +538,8 @@ export const zh: PhraseCatalog = {
   "Pushes each sync to origin under refs/specwithcode/handoff, including uncommitted and untracked files. Moves don't need it. Your branches are never pushed.":
     "将每次同步推送到 origin 的 refs/specwithcode/handoff 下，包括未提交和未跟踪的文件。迁移不需要它。你的分支永远不会被推送。",
   Query: "查询",
-  "Show Cursor plan limits and history by reading this machine's Cursor sign-in. Cursor has no public usage API, so this stays off until you turn it on.":
-    "读取这台机器上的 Cursor 登录，以显示 Cursor 套餐限制和历史。Cursor 没有公开的用量 API，因此在你开启之前保持关闭。",
+  "Show Cursor plan limits and history by reading this machine's Cursor sign-in. Off by default: Cursor has no public usage API and says calling its private endpoints breaks its terms and can get your account banned.":
+    "读取这台机器上的 Cursor 登录，以显示 Cursor 套餐限制和历史。默认关闭：Cursor 没有公开的用量 API，且表示调用其私有接口违反其条款，可能导致你的账户被封禁。",
   "Turn on Cursor account usage?": "开启 Cursor 账户用量？",
   "Cursor has no public usage API. The app reads your Cursor sign-in and calls Cursor's private endpoints, which Cursor says breaks its terms and can get your account banned.":
     "Cursor 没有公开的用量 API。应用会读取你的 Cursor 登录并调用 Cursor 的私有接口，Cursor 表示这违反其条款，可能导致你的账户被封禁。",
@@ -996,16 +1000,32 @@ export const zh: PhraseCatalog = {
   "e.g. Personal or Work": "例如：个人或工作",
   "Add an account or configure a provider on {environmentLabel}.":
     "在 {environmentLabel} 上添加账户或配置提供方。",
-  "Built-in providers": "内置提供方",
-  "Grok Build CLI runs the grok CLI already on {environmentLabel}. No CLI there? Add the Grok Build registry agent below instead; it installs its own copy.":
-    "Grok Build CLI 运行 {environmentLabel} 上已安装的 grok CLI。那里没有 CLI？请在下方添加注册表智能体 Grok Build，它会安装自己的副本。",
-  "How to connect": "连接方式",
-  "Grok Build CLI": "Grok Build CLI",
-  "Cursor account (SDK)": "Cursor 账号 (SDK)",
-  "Runs the grok command on this machine, with its own sign-in or an xAI API key.":
-    "在这台电脑上运行 grok 命令，使用它自己的登录或 xAI API 密钥。",
-  "For a Cursor plan or a Cursor API key. Uses the Cursor SDK; no CLI needed.":
-    "适用于 Cursor 套餐或 Cursor API 密钥。使用 Cursor SDK，无需 CLI。",
+  "Choose a provider for {environmentLabel}.": "为 {environmentLabel} 选择提供商。",
+  "Search providers and models": "搜索提供商和模型",
+  "Coding agents": "编程智能体",
+  "API keys and local models": "API 密钥和本地模型",
+  "No matching providers or models.": "未找到匹配的提供商或模型。",
+  "Show all providers": "显示所有提供商",
+  "ChatGPT or Codex CLI": "ChatGPT 或 Codex CLI",
+  "Claude account or CLI": "Claude 账号或 CLI",
+  "Sign in or use an API key": "登录或使用 API 密钥",
+  "Use or install the CLI": "使用或安装 CLI",
+  "Meta \u00b7 Preview": "Meta · 预览",
+  "Pi coding agent": "Pi 编程智能体",
+  "Local runtime": "本地运行环境",
+  "Add Cursor": "添加 Cursor",
+  "Cursor added": "已添加 Cursor",
+  "Go back to Add provider and search by name.": "返回“添加提供商”并按名称搜索。",
+  "Choose models for Claude Code from your local runtime.": "为 Claude Code 选择本地模型。",
+  "Use your own API key with Claude Code. The provider bills you for usage.":
+    "在 Claude Code 中使用自己的 API 密钥。提供商按用量收费。",
+  "Connect ChatGPT or configure an existing Codex CLI.": "连接 ChatGPT 或配置已有的 Codex CLI。",
+  "Add a Claude account or configure Claude Code manually.":
+    "添加 Claude 账号或手动配置 Claude Code。",
+  "Choose Next to use the installed Grok Build CLI, or install the registry agent below.":
+    "选择“下一步”使用已安装的 Grok Build CLI，或安装下方注册表中的智能体。",
+  "After adding Cursor, sign in or enter your Cursor API key in Providers. Choose this account in the chat model picker. Usage reporting is optional.":
+    "添加 Cursor 后，在“提供商”中登录或输入 Cursor API 密钥。在聊天模型选择器中选择此账号。用量报告为可选功能。",
   "Enter an official registry ID and any local executable or auth override.":
     "输入官方注册表 ID，以及任何本地可执行文件或认证覆盖设置。",
   "Search registry": "搜索注册表",
@@ -2800,8 +2820,6 @@ export const zh: PhraseCatalog = {
   idle: "空闲",
   "{value} is built in": "{value} 已内置",
   "{value} are built in": "{value} 已内置",
-  "Choose it under Built-in providers above.": "请在上方“内置提供方”中选择它。",
-  "Choose them under Built-in providers above.": "请在上方“内置提供方”中选择它们。",
   "Sign in above, or with {code} on {environmentLabel}, then rescan to choose accounts here. A saved token above also works.":
     "在上方登录，或在 {environmentLabel} 上运行 {code}，然后重新扫描以在此选择账户。上方保存的令牌也可以使用。",
   "Sign in with {code} on {environmentLabel}, then rescan to choose accounts here. A saved token above also works.":
@@ -3307,7 +3325,6 @@ export const zh: PhraseCatalog = {
   "Previous artifact": "上一个产物",
   "Next artifact": "下一个产物",
   "Open in panel": "在面板中打开",
-  "Open this file from a thread to preview it.": "从对话中打开此文件即可预览。",
   "Open in browser": "在浏览器中打开",
   "{name} could not be loaded from the host.": "无法从主机加载 {name}。",
   Attachments: "附件",
@@ -4467,7 +4484,6 @@ export const zh: PhraseCatalog = {
     "这台机器只能通过 Persi Connect 访问，而此应用的 Connect 账户还未列出它。请在这里用同一账户登录 Persi Connect，稍等片刻，然后再次点击“连接”。",
   "1 chosen project (could not read this machine's projects)":
     "已选 1 个项目（无法读取这台电脑的项目）",
-  "1 more machine": "另外 1 台电脑",
   "1 running thread": "1 个运行中的会话",
   "1 running thread stops at {time}": "1 个运行中的会话将于 {time} 停止",
   "Active until {time}": "有效至 {time}",
@@ -4607,12 +4623,10 @@ export const zh: PhraseCatalog = {
   "Who is it for": "给谁用",
   "Whose machine {machine} is": "{machine} 属于谁",
   "Work from {machine}": "来自 {machine} 的工作",
-  "Work {machine} starts here may itself start work on one more machine, and no further. It can never loop back to {machine}.":
-    "{machine} 在这里启动的工作，自身最多还能在另外 1 台电脑上开始工作，不能更远。它绝不能绕回 {machine}。",
-  "Work {machine} starts here may itself start work on {count} more machines, and no further. It can never loop back to {machine}.":
-    "{machine} 在这里启动的工作，自身最多还能在另外 {count} 台电脑上开始工作，不能更远。它绝不能绕回 {machine}。",
-  "Work {machine} starts here stays here: it cannot start work on another machine from this one.":
-    "{machine} 在这里启动的工作只留在这里：它不能从这台电脑在另一台电脑上开始工作。",
+  "Only work started on {machine} can arrive here through it. The limit is one hop.":
+    "只有在 {machine} 上启动的工作才能通过该设备到达这里。最多允许一跳。",
+  "Work from {machine} can arrive here directly or after one earlier hop. A return trip counts toward the two-hop limit.":
+    "来自 {machine} 的工作可以直接到达这里，也可以在此前经过一跳。返回原设备也计入两跳上限。",
   "archived, uncheck to remove": "已归档，取消勾选即可移除",
   "automated, uncheck to remove": "自动项目，取消勾选即可移除",
   "checking…": "正在检查…",
@@ -4626,7 +4640,6 @@ export const zh: PhraseCatalog = {
   "up to {access}": "最高 {access}",
   "{count} chosen projects (could not read this machine's projects)":
     "已选 {count} 个项目（无法读取这台电脑的项目）",
-  "{count} more machines": "另外 {count} 台电脑",
   "{count} running threads": "{count} 个运行中的会话",
   "{count} running threads stop at {time}": "{count} 个运行中的会话将于 {time} 停止",
   "{machine} sets it the next time it starts work here. It is the most a thread it starts here may do without asking.":
@@ -5147,7 +5160,6 @@ export const zh: PhraseCatalog = {
   "Try again.": "请重试。",
   "Turning away…": "正在拒绝…",
   "6 characters": "6 个字符",
-  "Type the code shown on {device}": "输入 {device} 上显示的代码",
   "another device": "另一台设备",
   "the update": "更新",
   "{coordinatorLabel} receives a key to {hereLabel} for a year: terminals, files, settings and sign-ins, plus access, updates and skills. Its work is capped at {cap}. Project limits stay in force. Each secret transfer asks first, on {coordinatorLabel}.":
@@ -5810,7 +5822,6 @@ export const zh: PhraseCatalog = {
     "代码显示在将 {machine} 列为等待批准的位置。",
   "Each device shows its code where it lists {machine} as waiting for approval. On an iPhone, look at the top of the screen or in a chat on {machine}.":
     "每台设备都会在将 {machine} 列为等待批准的位置显示其代码。在 iPhone 上，请查看屏幕顶部或 {machine} 上的聊天。",
-  "Later hides it in every window of this machine.": "“稍后”会在这台机器的所有窗口中隐藏它。",
   // Quick guides on Overview.
   "Plan an increment": "规划一个增量",
   "Open your project's Board and select Set up SpecWeave if needed. Ask the coordinator to plan one feature. The increment records what to build, how to check it, and the tasks.":

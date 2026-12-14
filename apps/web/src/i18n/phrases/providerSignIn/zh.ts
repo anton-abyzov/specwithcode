@@ -17,6 +17,8 @@ export const providerSignInZh: PhraseCatalog = {
     "跳过会让此提供方留在 {environmentLabel} 上但不登录。在设置 > 提供方 中登录之前，它无法在那里运行会话。",
   "Installed on {environmentLabel}. Google refused this account for Gemini CLI.":
     "已安装在 {environmentLabel}。Google 拒绝此账号使用 Gemini CLI。",
+  "Google accepted the sign-in, but no longer serves Gemini CLI on personal Google accounts (free, Google AI Pro or Ultra). Sign in with a Gemini API key, Vertex AI, or a Gemini Code Assist Standard or Enterprise licence.":
+    "Google 已接受登录，但 Gemini CLI 不再支持个人 Google 账号（免费版、Google AI Pro 或 Ultra）。请使用 Gemini API 密钥、Vertex AI 或 Gemini Code Assist Standard 或 Enterprise 许可证登录。",
   "Use an API key": "使用 API 密钥",
   "The check did not finish. Try again in a moment.": "检查未完成。请稍后重试。",
   "Check status": "检查状态",

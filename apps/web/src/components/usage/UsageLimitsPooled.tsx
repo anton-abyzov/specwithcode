@@ -17,6 +17,7 @@ import {
   formatDuration,
   formatResetsIn,
   limitAccountKey,
+  reportedSubscriptionKeys,
   type LimitAccount,
   type LimitPool,
   type LimitPoolMember,
@@ -36,11 +37,14 @@ import { formatUpcomingTimestamp } from "../../timestampFormat";
 import {
   accountProviderKeyResolver,
   driverOfProviderKey,
+  keepsProviderKey,
   limitEntryProviderKey,
+  providerFilterCatalog,
   providerKeyLabel,
 } from "./usageProviderFilter";
 import { providerGroupOf } from "./subscriptions/providerGroups";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
+import { shouldShowInstanceBadge } from "../../providerInstances";
 import { getDriverOption } from "../settings/providerDriverMeta";
 import { Button } from "../ui/button";
 import { OpenAI } from "../Icons";
@@ -79,7 +83,20 @@ function AccountAvatar({
           account.displayName ?? getDriverOption(account.driver)?.label ?? String(account.driver)
         }
         accentColor={account.accentColor}
-        showBadge={Boolean(account.displayName)}
+        // The shared rule (1798). The account's name sits beside the mark, so only an
+        // accent badges it; the default instance and hub-redeemed accounts never do.
+        showBadge={
+          Boolean(account.displayName) &&
+          "instanceId" in account.redeem.input &&
+          shouldShowInstanceBadge(
+            {
+              instanceId: account.redeem.input.instanceId,
+              driverKind: account.driver,
+              accentColor: account.accentColor,
+            },
+            [],
+          )
+        }
         indicatorBackground="var(--popover)"
         className={cn("size-5", className)}
         iconClassName="size-4 text-foreground/80"
@@ -565,7 +582,11 @@ export function UsageLimitsPooled({
   presentations,
   now,
   cursorPrompt,
+  drivers = new Set<string>(),
+  resolveAccount: resolveSelectedAccount,
 }: {
+  readonly drivers?: ReadonlySet<string>;
+  readonly resolveAccount?: ReturnType<typeof accountProviderKeyResolver>;
   readonly presentations: Parameters<typeof collectLimitAccounts>[0];
   readonly now: number;
   readonly cursorPrompt?: ReactNode;
@@ -573,11 +594,11 @@ export function UsageLimitsPooled({
   const nickname = useMachineNicknames();
   const accounts = collectLimitAccounts(presentations, { machineName: nickname });
   // Registry agents pool apart: Copilot's limits never add up with Gemini's (1571).
-  const resolveAccount = accountProviderKeyResolver(
-    [...presentations.values()].flatMap(
-      (presentation) => presentation.serverConfig?.providers ?? [],
-    ),
+  const providers = [...presentations.values()].flatMap(
+    (presentation) => presentation.serverConfig?.providers ?? [],
   );
+  const resolveAccount = resolveSelectedAccount ?? accountProviderKeyResolver(providers);
+  const catalog = providerFilterCatalog(providers);
   const accountsByProvider = new Map<string, LimitAccount[]>();
   for (const account of accounts) {
     const key = limitEntryProviderKey(
@@ -592,7 +613,7 @@ export function UsageLimitsPooled({
       ...pool,
       key,
       label: key.startsWith("acpRegistry:")
-        ? providerKeyLabel(key)
+        ? (catalog.get(key)?.label ?? providerKeyLabel(key))
         : members[0]
           ? providerGroupOf(members[0]).label
           : String(pool.driver),
@@ -616,12 +637,7 @@ export function UsageLimitsPooled({
     excludeSubscriptionAgents: true,
     machineName: nickname,
   });
-  const reported = new Set(
-    [
-      ...accounts.map((account) => limitAccountKey(account.driver, account.email, account.limits)),
-      ...unreported.map((entry) => limitAccountKey(entry.driver, entry.email)),
-    ].filter((key): key is string => key !== null),
-  );
+  const reported = reportedSubscriptionKeys(accounts, unreported);
   const recent = history ? recentLimitAccounts(history, reported) : [];
   // A provider shows when it has pooled accounts, or only accounts it cannot pool.
   const keyOfEntry = (entry: {
@@ -629,9 +645,14 @@ export function UsageLimitsPooled({
     readonly displayName?: string | undefined;
     readonly email?: string | undefined;
     readonly accountKey?: string | undefined;
+    readonly iconUrl?: string | undefined;
   }) =>
     limitEntryProviderKey(
-      { driver: entry.driver as LimitAccount["driver"], displayName: entry.displayName ?? null },
+      {
+        driver: entry.driver as LimitAccount["driver"],
+        displayName: entry.displayName ?? null,
+        iconUrl: entry.iconUrl ?? null,
+      },
       entry.accountKey ?? limitAccountKey(entry.driver as LimitAccount["driver"], entry.email),
       resolveAccount,
     );
@@ -641,7 +662,7 @@ export function UsageLimitsPooled({
       ...unreported.map(keyOfEntry),
       ...recent.map(keyOfEntry),
     ]),
-  ];
+  ].filter((key) => keepsProviderKey(drivers, key));
   const sections = keys.map((key) => {
     const pool = pools.find((entry) => entry.key === key) ?? null;
     const driver = (pool?.driver ?? driverOfProviderKey(key)) as LimitAccount["driver"];
@@ -651,9 +672,9 @@ export function UsageLimitsPooled({
       label:
         pool?.label ??
         (driver === "acpRegistry"
-          ? providerKeyLabel(key)
+          ? (catalog.get(key)?.label ?? providerKeyLabel(key))
           : (getDriverOption(driver)?.label ?? String(driver))),
-      iconUrl: pool?.iconUrl ?? null,
+      iconUrl: pool?.iconUrl ?? catalog.get(key)?.iconUrl ?? null,
       pool,
       unreported: unreported.filter((entry) => keyOfEntry(entry) === key),
       recent: recent.filter((entry) => keyOfEntry(entry) === key),
@@ -675,8 +696,8 @@ export function UsageLimitsPooled({
           No provider on the selected environments reports subscription limits.
         </p>
       ) : null}
-      {sections.map((section, index) => (
-        <Fragment key={section.key}>
+      {sections.map(({ key, ...section }, index) => (
+        <Fragment key={key}>
           {index === cursorPromptAt ? cursorPrompt : null}
           <PoolSection {...section} history={history} now={now} />
         </Fragment>

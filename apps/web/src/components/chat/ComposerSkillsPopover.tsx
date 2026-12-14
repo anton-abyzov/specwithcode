@@ -31,6 +31,7 @@ import {
   buildComposerSkillGroups,
   composerSkillCatalog,
   collectSessionSkillUses,
+  composerInventoryRead,
   COMPOSER_SKILLS_SEARCH_THRESHOLD,
   composerSkillsDiscoveryError,
   composerSkillsFailureReason,
@@ -94,7 +95,8 @@ export const ComposerSkillsPopover = memo(function ComposerSkillsPopover(
     snapshot: ProjectSkillsSnapshot;
   } | null>(null);
   const setSnapshot = useCallback(
-    (snapshot: ProjectSkillsSnapshot) => setResolved({ context, snapshot }),
+    (snapshot: ProjectSkillsSnapshot | null) =>
+      setResolved(snapshot ? { context, snapshot } : null),
     [context],
   );
   const catalog = composerSkillCatalog(
@@ -179,7 +181,7 @@ const retainedSkillSearch = new Map<string, string>();
 function ComposerSkillsPanel(
   props: ComposerSkillsPopoverProps & {
     onCreate: () => void;
-    onSnapshot: (snapshot: ProjectSkillsSnapshot) => void;
+    onSnapshot: (snapshot: ProjectSkillsSnapshot | null) => void;
   },
 ) {
   const tx = useTx();
@@ -209,12 +211,14 @@ function ComposerSkillsPanel(
         })
       : null,
   );
-  // The first Rescan switches the query key; keep the last answer while it scans.
-  const lastSnapshot = useRef(query.data);
-  if (query.data) lastSnapshot.current = query.data;
-  const snapshot = query.data ?? lastSnapshot.current;
+  const [awaitingSince, setAwaitingSince] = useState<number | null>(null);
+  const { snapshot, snapshotPending, awaitingServer } = composerInventoryRead(
+    query,
+    awaitingSince,
+    props.projectId !== null,
+  );
   useEffect(() => {
-    if (snapshot) props.onSnapshot(snapshot);
+    props.onSnapshot(snapshot ?? null);
   }, [snapshot, props.onSnapshot]);
   const catalog = useMemo(
     () => composerSkillCatalog(props.skills, props.provider?.instanceId ?? null, snapshot ?? null),
@@ -248,16 +252,15 @@ function ComposerSkillsPanel(
   const [refreshing, setRefreshing] = useState(false);
   // A repeat Rescan revalidates a key that already has data, which the query
   // may not report as pending; stay busy until an answer newer than the click.
-  const [awaitingSince, setAwaitingSince] = useState<number | null>(null);
-  const awaitingServer =
-    awaitingSince !== null && query.error === null && query.dataUpdatedAt < awaitingSince;
+  useEffect(() => {
+    if (query.isFailure) setAwaitingSince(null);
+  }, [query.isFailure]);
   const failureReason = composerSkillsFailureReason(query.failure);
 
   const instanceId = props.provider?.instanceId ?? null;
   const agent = props.provider?.displayName ?? "Agent";
   const uses = props.uses ?? EMPTY_USES;
-  // No project, or a failed read: the inventory will not answer, so nothing is "checking".
-  const snapshotPending = props.projectId !== null && query.error === null;
+
   // Search every skill first; the page is cut from what matched.
   const allGroups = useMemo(
     () =>
@@ -316,7 +319,7 @@ function ComposerSkillsPanel(
     machine: props.machineLabel.trim() || null,
     cwd: props.cwd,
   });
-  const showSearch = props.skills.length > COMPOSER_SKILLS_SEARCH_THRESHOLD;
+  const showSearch = search.length > 0 || catalog.length > COMPOSER_SKILLS_SEARCH_THRESHOLD;
   const empty = groups.length === 0;
   const total = catalog.length;
   const enabled = catalog.filter((skill) => skill.enabled).length;
@@ -353,7 +356,7 @@ function ComposerSkillsPanel(
           {` · ${enabled} enabled${total > enabled ? ` · ${total - enabled} off` : ""}`}
           {usedCount > 0 ? ` · ${usedCount} used` : ""}
         </div>
-        {total > 0 ? (
+        {sourceLine ? (
           <div
             className="text-2xs text-muted-foreground text-pretty"
             data-testid="composer-skills-source"

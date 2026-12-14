@@ -95,6 +95,31 @@ const fakeMuse = Effect.gen(function* () {
 });
 
 it.layer(layerTest)("MuseDriver account", (it) => {
+  it.effect.each(["META_API_KEY", "MODEL_API_KEY"])(
+    "warms an empty API catalog for %s without a CLI login or subscription models",
+    (name) =>
+      Effect.gen(function* () {
+        if (process.platform === "win32") return;
+        const muse = yield* fakeMuse;
+        const instance = yield* MuseDriver.create({
+          instanceId: ProviderInstanceId.make("muse"),
+          displayName: undefined,
+          enabled: true,
+          environment: [...muse.environment, { name, value: "fixture", sensitive: true }],
+          config: { ...MuseDriver.defaultConfig(), binaryPath: muse.binary },
+        });
+        const first = yield* instance.snapshot.refresh;
+        expect(first.auth.type).toBe("api_key");
+        expect(first.usageLimits).toBeUndefined();
+        expect(first.models.every((model) => model.billing === "api")).toBe(true);
+        expect(first.models.map((model) => model.slug)).toContain("muse-wonder-1.0");
+        expect(first.models.map((model) => model.slug)).not.toContain("muse-wonder-full");
+        yield* muse.dropCatalog;
+        yield* instance.snapshot.refresh;
+        expect(yield* muse.runs).toHaveLength(1);
+      }).pipe(Effect.scoped),
+  );
+
   it.effect("is signed in with its plan and models on a machine with no model list yet", () =>
     Effect.gen(function* () {
       if (process.platform === "win32") return;
@@ -130,6 +155,21 @@ it.layer(layerTest)("MuseDriver account", (it) => {
       // In a folder of the app's own, never a project.
       const own = path.join(path.basename(config.stateDir), "muse-model-list");
       expect(ran.every((folder) => folder.endsWith(own))).toBe(true);
+
+      expect(first.models.map((model) => model.slug)).toContain("muse-wonder-full");
+      const fs = yield* FileSystem.FileSystem;
+      const usage = path.join(muse.dir, "usage.json");
+      const subscribed = yield* fs.readFileString(usage);
+      yield* fs.writeFileString(usage, JSON.stringify({ allowance: null, reason: "no_plan" }));
+      expect(yield* instance.snapshot.refresh).toMatchObject({
+        status: "warning",
+        auth: { status: "authenticated" },
+        models: [],
+      });
+      yield* fs.writeFileString(usage, subscribed);
+      expect((yield* instance.snapshot.refresh).models.map((model) => model.slug)).toContain(
+        "muse-wonder-full",
+      );
 
       // Signed out in a terminal: one line, no install step.
       yield* muse.signOut;

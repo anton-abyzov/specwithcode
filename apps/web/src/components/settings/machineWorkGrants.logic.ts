@@ -329,15 +329,10 @@ export function signInChoices(
 
 export interface WorkGrantHopStop {
   readonly label: string;
-  /** sender: where the work starts. here: this machine. onward: a further machine. blocked: not allowed. */
-  readonly kind: "sender" | "here" | "onward" | "blocked";
+  readonly kind: "sender" | "here" | "earlier" | "blocked";
 }
 
-/**
- * How far work from a machine may travel, as stops and one plain sentence.
- * The hop limit counts machines after the sender: 1 ends here, 2 lets the work
- * it starts here start work on one more machine.
- */
+/** The receiving grant limits the whole incoming route, including earlier hops. */
 export function workGrantHopPath(
   grant: Pick<StudioWorkGrant, "machineLabel" | "hopLimit">,
   tx: TranslatePhrase = englishPhrase,
@@ -346,37 +341,21 @@ export function workGrantHopPath(
   readonly text: string;
 } {
   const machine = grant.machineLabel;
-  const further = Math.max(0, grant.hopLimit - 1);
-  const sender: WorkGrantHopStop = { label: machine, kind: "sender" };
-  const here: WorkGrantHopStop = { label: tx("This machine"), kind: "here" };
-  if (further === 0)
-    return {
-      stops: [sender, here, { label: tx("Another machine"), kind: "blocked" }],
-      text: tx(
-        "Work {machine} starts here stays here: it cannot start work on another machine from this one.",
-        { machine },
-      ),
-    };
+  const direct = grant.hopLimit === 1;
   return {
     stops: [
-      sender,
-      here,
-      {
-        label:
-          further === 1 ? tx("1 more machine") : tx("{count} more machines", { count: further }),
-        kind: "onward",
-      },
+      { label: tx("Another machine"), kind: direct ? "blocked" : "earlier" },
+      { label: machine, kind: "sender" },
+      { label: tx("This machine"), kind: "here" },
     ],
-    text:
-      further === 1
-        ? tx(
-            "Work {machine} starts here may itself start work on one more machine, and no further. It can never loop back to {machine}.",
-            { machine },
-          )
-        : tx(
-            "Work {machine} starts here may itself start work on {count} more machines, and no further. It can never loop back to {machine}.",
-            { machine, count: further },
-          ),
+    text: direct
+      ? tx("Only work started on {machine} can arrive here through it. The limit is one hop.", {
+          machine,
+        })
+      : tx(
+          "Work from {machine} can arrive here directly or after one earlier hop. A return trip counts toward the two-hop limit.",
+          { machine },
+        ),
   };
 }
 

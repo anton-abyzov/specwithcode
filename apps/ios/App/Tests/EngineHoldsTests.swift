@@ -76,4 +76,30 @@ nonisolated final class EngineHoldsTests: XCTestCase {
     holds.release("never-held")
     XCTAssertEqual(told(), [false])
   }
+
+  /// 1795 AC-04: the watch's holds need the full session's logins, so they
+  /// go the moment the iPhone starts locking and are not taken again.
+  @MainActor func testUnlockedHoldsGoWhenTheIPhoneStartsLocking() {
+    let (holds, told) = make()
+    holds.scene(.background)
+    XCTAssertTrue(holds.holdUnlocked("watch", locked: false))
+    XCTAssertTrue(holds.holdUnlocked("watch-live", locked: false))
+    holds.hold("voice")
+    holds.protectedData(going: true)
+    XCTAssertEqual(holds.holds, ["voice"], "A voice turn's hold stays")
+    holds.release("voice")
+    XCTAssertEqual(told(), [false, true, false])
+    XCTAssertFalse(holds.holdUnlocked("watch", locked: false), "Not taken again while locking")
+    XCTAssertFalse(holds.isActive)
+    holds.protectedData(going: false)
+    XCTAssertTrue(holds.holdUnlocked("watch", locked: false), "Unlocked again")
+  }
+
+  @MainActor func testAnUnlockedHoldIsRefusedAndLetGoWhileLocked() {
+    let (holds, _) = make()
+    holds.scene(.background)
+    XCTAssertTrue(holds.holdUnlocked("watch-live", locked: false))
+    XCTAssertFalse(holds.holdUnlocked("watch-live", locked: true))
+    XCTAssertTrue(holds.holds.isEmpty)
+  }
 }

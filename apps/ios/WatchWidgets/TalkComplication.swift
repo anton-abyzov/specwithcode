@@ -14,23 +14,17 @@ struct TalkProvider: TimelineProvider {
   }
 }
 
-/// The Persi prompt, a chevron and its underscore, in the face's own tint.
+/// The Persi mark (the prompt in its orbit, the moon and the planet) as one
+/// silhouette in the face's own tint: the watch face tints complications, so it
+/// stays one colour. Outlines from Watch/PersiMarkOutlines.swift.
 struct TalkGlyph: View {
   var body: some View {
     Canvas { canvas, area in
-      let side = min(area.width, area.height)
-      let origin = CGPoint(x: (area.width - side) / 2, y: (area.height - side) / 2)
-      func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: origin.x + side * x, y: origin.y + side * y) }
-      let style = StrokeStyle(lineWidth: side * 0.11, lineCap: .round, lineJoin: .round)
-      var chevron = Path()
-      chevron.move(to: point(0.2, 0.3))
-      chevron.addLine(to: point(0.42, 0.5))
-      chevron.addLine(to: point(0.2, 0.7))
-      canvas.stroke(chevron, with: .foreground, style: style)
-      var line = Path()
-      line.move(to: point(0.56, 0.7))
-      line.addLine(to: point(0.8, 0.7))
-      canvas.stroke(line, with: .foreground, style: style)
+      let fit = PersiMarkOutlines.transform(fitting: CGRect(origin: .zero, size: area))
+      let fill = FillStyle(eoFill: true)
+      for rings in [PersiMarkOutlines.orbit, PersiMarkOutlines.moon, PersiMarkOutlines.chevron, PersiMarkOutlines.underscore, PersiMarkOutlines.planet] {
+        canvas.fill(PersiMarkOutlines.path(rings).applying(fit), with: .foreground, style: fill)
+      }
     }
   }
 }
@@ -44,7 +38,7 @@ struct TalkComplicationView: View {
       Label("Talk to Persi", systemImage: "waveform")
     case .accessoryRectangular:
       HStack(spacing: 8) {
-        TalkGlyph().frame(width: 30, height: 30)
+        TalkGlyph().frame(width: 40, height: 30)
         VStack(alignment: .leading, spacing: 1) {
           Text("Persi").font(.headline).widgetAccentable()
           Text("Talk to your coordinator").font(.caption).foregroundStyle(.secondary)

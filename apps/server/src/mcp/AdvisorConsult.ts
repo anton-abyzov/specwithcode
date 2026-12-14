@@ -411,10 +411,10 @@ export interface AdvisorConsultPorts<C, S extends { readonly advisor: AdvisorSet
   /** Best effort; never fails the consult. */
   readonly archive: (childThreadIds: ReadonlyArray<ThreadId>) => Effect.Effect<void, never, R>;
   /**
-   * Whether the child waits on an approval or a question (its thread's
+   * The current model if the child waits on an approval or a question (its
    * pending runtime request). An unreadable child counts as not blocked.
    */
-  readonly blocked: (childThreadId: ThreadId) => Effect.Effect<boolean, never, R>;
+  readonly blocked: (childThreadId: ThreadId) => Effect.Effect<ModelSelection | null, never, R>;
   /**
    * Ends a blocked consult: drops its wake-up so the stop does not wake the
    * caller, stops the child and archives it. Best effort; never fails.
@@ -440,6 +440,7 @@ type Prepared<T extends SubagentRecord> =
       readonly advisorModel: ModelSelection | undefined;
       readonly consultsRemaining: number;
       readonly waitMs: number;
+      readonly label: (selection: ModelSelection) => string;
     }
   | {
       readonly kind: "started";
@@ -448,6 +449,7 @@ type Prepared<T extends SubagentRecord> =
       readonly brief: AdvisorBrief;
       readonly consultsRemaining: number;
       readonly waitMs: number;
+      readonly label: (selection: ModelSelection) => string;
     };
 
 /** Runs one `advisor` call. Refusals are results; only faults fail. */
@@ -477,6 +479,7 @@ export const consultAdvisor = <C, S extends { readonly advisor: AdvisorSettings 
           runId: caller.runId,
         });
         const waitMs = advisorWaitMs(caller.driver);
+        const label = (selection: ModelSelection) => ports.label(caller, selection);
         if (gate.kind === "refused") return { kind: "done", result: gate.result } as const;
         if (gate.kind === "pick-up") {
           const advisorModel =
@@ -493,6 +496,7 @@ export const consultAdvisor = <C, S extends { readonly advisor: AdvisorSettings 
             advisorModel,
             consultsRemaining: gate.consultsRemaining,
             waitMs,
+            label,
           } as const;
         }
         const picked = yield* ports.pickAdvisor(caller, settings);
@@ -513,41 +517,52 @@ export const consultAdvisor = <C, S extends { readonly advisor: AdvisorSettings 
           brief,
           consultsRemaining: gate.consultsRemaining,
           waitMs,
+          label,
         } as const;
       }),
     );
     if (prepared.kind === "done") return prepared.result;
     const { consultsRemaining } = prepared;
+    const actualAdvisor = (
+      task: OrchestratorMcpDelegateTaskResult,
+      label: string,
+      selection: ModelSelection | undefined,
+    ) => {
+      if (
+        task.model === null ||
+        (selection?.instanceId === task.providerInstanceId && selection.model === task.model)
+      )
+        return { advisor: label, advisorModel: selection };
+      const advisorModel = { instanceId: task.providerInstanceId, model: task.model };
+      return { advisor: prepared.label(advisorModel), advisorModel };
+    };
     /** A consult still working whose child waits on a request: end it instead of waiting on. */
-    const endIfBlocked = (about: {
-      readonly taskId: NodeId;
-      readonly childThreadId: ThreadId | null;
-      readonly advisor: string;
-      readonly advisorModel: ModelSelection | undefined;
-    }) =>
+    const endIfBlocked = (taskId: NodeId, childThreadId: ThreadId | null) =>
       Effect.gen(function* () {
-        if (about.childThreadId === null || !(yield* ports.blocked(about.childThreadId)))
-          return undefined;
-        yield* ports.abandon({ taskId: about.taskId, childThreadId: about.childThreadId });
-        return advisorBlockedResult({ ...about, consultsRemaining });
+        if (childThreadId === null) return undefined;
+        const advisorModel = yield* ports.blocked(childThreadId);
+        if (!advisorModel) return undefined;
+        yield* ports.abandon({ taskId, childThreadId });
+        return advisorBlockedResult({
+          taskId,
+          advisor: prepared.label(advisorModel),
+          advisorModel,
+          consultsRemaining,
+        });
       });
     if (prepared.kind === "pick-up") {
       const { task: picked, advisor, advisorModel } = prepared;
-      const about = {
-        taskId: picked.id,
-        childThreadId: picked.childThreadId,
-        advisor,
-        advisorModel,
-      };
       // A consult left blocked by an earlier call ends here rather than
       // holding every later call on the same wait.
       if (!isTerminalAdvisorTask(picked)) {
-        const ended = yield* endIfBlocked(about);
+        const ended = yield* endIfBlocked(picked.id, picked.childThreadId);
         if (ended !== undefined) return ended;
       }
       const task = yield* ports.wait(picked.id, prepared.waitMs);
-      const result = advisorConsultResult({ task, advisor, advisorModel, consultsRemaining });
-      if (result.status === "working") return (yield* endIfBlocked(about)) ?? result;
+      const actual = actualAdvisor(task, advisor, advisorModel);
+      const result = advisorConsultResult({ task, ...actual, consultsRemaining });
+      if (result.status === "working")
+        return (yield* endIfBlocked(picked.id, picked.childThreadId)) ?? result;
       // A failed consult has ended too; only a working one keeps its child.
       if (result.status !== "refused" && picked.childThreadId !== null)
         yield* ports.archive([picked.childThreadId]);
@@ -557,14 +572,14 @@ export const consultAdvisor = <C, S extends { readonly advisor: AdvisorSettings 
       if (picked.completionDelivery?.state === "acknowledged")
         return {
           ...result,
-          message: `${advisor} gave this advice to your previous call; no new consult was started.`,
+          message: `${actual.advisor} gave this advice to your previous call; no new consult was started.`,
         };
       // A consult that finished after its call said working: its wake-up may
       // be sent already, so the message holds whether or not it was.
       return isTerminalAdvisorTask(picked)
         ? {
             ...result,
-            message: `${advisor} answered the consult your earlier call left working; no new consult was started.`,
+            message: `${actual.advisor} answered the consult your earlier call left working; no new consult was started.`,
           }
         : result;
     }
@@ -572,21 +587,13 @@ export const consultAdvisor = <C, S extends { readonly advisor: AdvisorSettings 
     const task = yield* ports.wait(prepared.taskId, prepared.waitMs);
     const result = advisorConsultResult({
       task,
-      advisor: advisor.label,
-      advisorModel: advisor.selection,
+      ...actualAdvisor(task, advisor.label, advisor.selection),
       consultsRemaining,
       briefTokens: brief.tokens,
       leftOut: brief.leftOut,
     });
     if (result.status === "working")
-      return (
-        (yield* endIfBlocked({
-          taskId: task.taskId,
-          childThreadId: task.childThreadId,
-          advisor: advisor.label,
-          advisorModel: advisor.selection,
-        })) ?? result
-      );
+      return (yield* endIfBlocked(task.taskId, task.childThreadId)) ?? result;
     if (result.status !== "refused") yield* ports.archive([task.childThreadId]);
     return result;
   });
