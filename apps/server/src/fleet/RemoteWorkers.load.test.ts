@@ -69,6 +69,39 @@ describe("RemoteWorkers hardware and load piggybacking", () => {
     );
   });
 
+  it.live("serves local machine data while a paired capability probe has no answer", () => {
+    let release!: () => void;
+    let entered!: () => void;
+    const started = new Promise<void>((resolve) => {
+      entered = resolve;
+    });
+    const pending = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const env = setup({
+      orchestrator_capabilities: async () => {
+        entered();
+        await pending;
+        return { result: { ...capabilities, hardware: remoteHardware } };
+      },
+    });
+
+    return Effect.gen(function* () {
+      yield* allow();
+      const workers = yield* RemoteWorkers.RemoteWorkers;
+      const probe = yield* Effect.forkChild(
+        workers.listMachines({ projectId: undefined, probe: true, fresh: true }),
+      );
+      yield* Effect.promise(() => started);
+      const local = yield* workers.listMachines({ projectId: undefined, probe: false });
+      expect(local.local.hardware).toBeDefined();
+      expect(local.machines[0]?.hardware).toBeUndefined();
+      expect(probe.pollUnsafe()).toBeUndefined();
+      release();
+      expect((yield* Fiber.join(probe)).machines[0]?.hardware).toEqual(remoteHardware);
+    }).pipe(Effect.ensuring(Effect.sync(release)), Effect.provide(env.layer));
+  });
+
   it.live(
     "piggybacks peer hardware + live load on capability probe, evaluates locally, and persists hardware across restarts",
     () => {
