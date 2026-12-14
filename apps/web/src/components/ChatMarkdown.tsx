@@ -2779,17 +2779,18 @@ function useChatMarkdownState({
         httpBaseUrl:
           preparedConnection._tag === "Some" ? preparedConnection.value.httpBaseUrl : undefined,
         createAssetUrl,
-        onOpenFile:
-          threadRef || environmentId !== null
-            ? (path) =>
-                openFileInFront({
-                  environmentId: threadRef?.environmentId ?? environmentId!,
-                  threadRef: threadRef ?? null,
-                  cwd: cwd ?? "",
-                  path,
-                  line: undefined,
-                })
-            : undefined,
+        onOpenFile: (() => {
+          const targetEnvironmentId = threadRef?.environmentId ?? environmentId;
+          if (targetEnvironmentId === null) return undefined;
+          return (path: string) =>
+            openFileInFront({
+              environmentId: targetEnvironmentId,
+              threadRef: threadRef ?? null,
+              cwd: cwd ?? "",
+              path,
+              line: undefined,
+            });
+        })(),
       }).then(
         (preview) => {
           if (preview && mediaRequestId.current === requestId) {
@@ -4121,25 +4122,27 @@ const CHAT_MARKDOWN_COMPONENTS = {
         />
       );
     }
-    if (imageSource._tag === "WorkspaceFile" && (threadRef || environmentId !== null)) {
-      return (
-        <ChatMarkdownAssetImage
-          environmentId={threadRef?.environmentId ?? environmentId!}
-          resource={
-            threadRef
-              ? markdownImageResource(threadRef.threadId, imageSource)
-              : draftWorkspaceFileResource(imageSource.path, cwd)
-          }
-          alt={altText}
-          kind={kind}
-          copyMarkdown={copyMarkdown}
-          srcFragment={markdownImageSourceFragment(classifiedSrc)}
-          standalone={standalone}
-          style={authoredSizeStyle}
-          workspaceRoot={cwd}
-          onImageExpand={imageExpand}
-        />
-      );
+    const imageEnvironmentId = threadRef?.environmentId ?? environmentId;
+    if (imageSource._tag === "WorkspaceFile" && imageEnvironmentId !== null) {
+      const resource = threadRef
+        ? markdownImageResource(threadRef.threadId, imageSource)
+        : draftWorkspaceFileResource(imageSource.path, cwd);
+      if (resource !== null) {
+        return (
+          <ChatMarkdownAssetImage
+            environmentId={imageEnvironmentId}
+            resource={resource}
+            alt={altText}
+            kind={kind}
+            copyMarkdown={copyMarkdown}
+            srcFragment={markdownImageSourceFragment(classifiedSrc)}
+            standalone={standalone}
+            style={authoredSizeStyle}
+            workspaceRoot={cwd}
+            onImageExpand={imageExpand}
+          />
+        );
+      }
     }
     return <ChatMarkdownImageFallback alt={altText} copyMarkdown={copyMarkdown} kind={kind} />;
   },

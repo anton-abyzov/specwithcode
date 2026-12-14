@@ -17,7 +17,10 @@ import {
   type ViewerPullRequestTarget,
   viewerExtensionBadge,
 } from "~/viewerOverlayStore";
-import { parentDirectoryForAssetCwd } from "@specweave-studio/client-runtime/media-source";
+import {
+  isAbsoluteHostPath,
+  parentDirectoryForAssetCwd,
+} from "@specweave-studio/client-runtime/media-source";
 import { filePreviewDelimiter } from "@specweave-studio/shared/delimitedPreview";
 import { filePreviewKind } from "@specweave-studio/shared/filePreview";
 
@@ -37,10 +40,6 @@ import { mayBeMissing, MissingFileNotice } from "./MissingFileNotice";
 
 function fileName(target: ViewerFileTarget): string {
   return target.path.split(/[\\/]/).filter(Boolean).at(-1) ?? target.path;
-}
-
-function isAbsoluteHostPath(path: string): boolean {
-  return path.startsWith("/") || /^[A-Za-z]:[\\/]/.test(path) || path.startsWith("\\\\");
 }
 
 /** What the overlay header says about a link target: where you are now. */
@@ -115,12 +114,6 @@ function LinkedFile(props: {
   const outerSource = useHtmlSourceMode();
   const tx = useTx();
   const { target } = props;
-  // One full path is read anyway: a listing leaves out symlinks, and the read
-  // says plainly whether the file is there.
-  const unresolved =
-    target.tried !== undefined &&
-    target.tried.length > 0 &&
-    !(target.tried.length === 1 && target.tried[0]!.startsWith("/"));
   const absolutePath =
     isAbsoluteHostPath(target.path) || target.cwd === ""
       ? target.path
@@ -132,15 +125,19 @@ function LinkedFile(props: {
       : isAbsoluteHostPath(absolutePath)
         ? parentDirectoryForAssetCwd(absolutePath)
         : "";
-  const file = useProjectFileQuery(
-    target.environmentId,
-    readCwd,
-    unresolved || readCwd === "" ? null : target.path,
-  );
+  // One full path is read anyway: a listing leaves out symlinks, and the read
+  // says plainly whether the file is there. A relative path without a folder
+  // cannot be read at all, so show the missing notice instead of loading forever.
+  const unresolved =
+    readCwd === "" ||
+    (target.tried !== undefined &&
+      target.tried.length > 0 &&
+      !(target.tried.length === 1 && isAbsoluteHostPath(target.tried[0]!)));
+  const file = useProjectFileQuery(target.environmentId, readCwd, unresolved ? null : target.path);
   const name = fileName(target);
   const contents = file.data?.contents ?? null;
-  const baseDir = target.path.startsWith("/")
-    ? target.path.slice(0, target.path.lastIndexOf("/"))
+  const baseDir = isAbsoluteHostPath(target.path)
+    ? parentDirectoryForAssetCwd(target.path)
     : undefined;
   // The thread, when the file is on the thread's machine. Its panel and its
   // links read that machine; a file opened from another machine has none.
@@ -249,11 +246,13 @@ function LinkedFile(props: {
               )}
             </p>
             <ul className="flex flex-col gap-1 font-mono text-muted-foreground text-xs">
-              {target.tried!.map((path) => (
-                <li key={path} className="break-all">
-                  {path}
-                </li>
-              ))}
+              {(target.tried && target.tried.length > 0 ? target.tried : [target.path]).map(
+                (path) => (
+                  <li key={path} className="break-all">
+                    {path}
+                  </li>
+                ),
+              )}
             </ul>
             <p className="text-muted-foreground">
               {tx("Ask the worker for its full path, or look in its worktree.")}

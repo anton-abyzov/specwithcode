@@ -9,7 +9,10 @@ import {
   XIcon,
 } from "lucide-react";
 import { scopeProjectRef } from "@specweave-studio/client-runtime/environment";
-import { parentDirectoryForAssetCwd } from "@specweave-studio/client-runtime/media-source";
+import {
+  isAbsoluteHostPath,
+  parentDirectoryForAssetCwd,
+} from "@specweave-studio/client-runtime/media-source";
 import {
   Fragment,
   lazy,
@@ -376,10 +379,12 @@ function closeFocusedFile() {
 function FocusedFileActions(props: { readonly file: ViewerFileTarget }) {
   const { file } = props;
   const beside = useFileReaderPlacement(file.threadRef) === "beside";
-  const isAbsolute =
-    file.path.startsWith("/") || /^[A-Za-z]:[\\/]/.test(file.path) || file.path.startsWith("\\\\");
   const readCwd =
-    file.cwd.trim() !== "" ? file.cwd : isAbsolute ? parentDirectoryForAssetCwd(file.path) : "";
+    file.cwd.trim() !== ""
+      ? file.cwd
+      : isAbsoluteHostPath(file.path)
+        ? parentDirectoryForAssetCwd(file.path)
+        : "";
   const read = useProjectFileQuery(file.environmentId, readCwd, readCwd === "" ? null : file.path);
   if (read.error !== null && (read.data?.contents ?? null) === null && mayBeMissing(read.readError))
     return null;

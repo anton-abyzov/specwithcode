@@ -74,6 +74,7 @@ beforeEach(() => {
   state.read.mockClear();
   state.openFile.mockClear();
   state.markdown.mockClear();
+  state.body.mockClear();
   state.isNotFile = false;
   actions = document.createElement("div");
   document.body.append(actions);
@@ -148,4 +149,35 @@ it("shows View source and derives a non-empty read cwd for a threadless local HT
   );
   expect(buttons()).toContain("View source");
   expect(buttons()).not.toContain("Open in panel");
+});
+
+it("treats a relative file with no folder as unresolved instead of spinning forever", async () => {
+  await render({
+    environmentId,
+    threadRef: null,
+    cwd: "",
+    path: "docs/notes.md",
+    line: undefined,
+  });
+  expect(state.read).toHaveBeenCalledWith(environmentId, "", null);
+  expect(state.body).not.toHaveBeenCalled();
+  expect(content.textContent).toContain("docs/notes.md");
+});
+
+it("passes imageBaseDir for Windows-host absolute markdown files opened without a thread", async () => {
+  await render({
+    environmentId,
+    threadRef: null,
+    cwd: "",
+    path: "C:\\Users\\demo\\notes.md",
+    line: undefined,
+  });
+  expect(state.read).toHaveBeenCalledWith(
+    environmentId,
+    "C:\\Users\\demo",
+    "C:\\Users\\demo\\notes.md",
+  );
+  expect(state.markdown).toHaveBeenCalledWith(
+    expect.objectContaining({ imageBaseDir: "C:\\Users\\demo" }),
+  );
 });

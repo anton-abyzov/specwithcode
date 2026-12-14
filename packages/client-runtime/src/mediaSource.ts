@@ -24,6 +24,11 @@ export type DraftWorkspaceFileResource = Extract<
   { readonly _tag: "draft-workspace-file" }
 >;
 
+/** Whether a path names an absolute host file on POSIX, Windows drive, or UNC. */
+export function isAbsoluteHostPath(path: string): boolean {
+  return path.startsWith("/") || /^[A-Za-z]:[\\/]/.test(path) || path.startsWith("\\\\");
+}
+
 /**
  * A non-empty folder path for RPCs and asset resources whose contract requires
  * a workspace root even when reading an absolute host path outside a workspace.
@@ -41,12 +46,16 @@ export function parentDirectoryForAssetCwd(path: string): string {
 /**
  * The resource for a host or workspace file read without a thread (Library
  * documents, coordinator messages, project memory/plans, and linked overlays).
+ * Returns null for relative paths with no workspace root so we never synthesize
+ * a root like `/` or resolve against the server process directory.
  */
 export function draftWorkspaceFileResource(
   path: string,
   workspaceRoot?: string | null,
-): DraftWorkspaceFileResource {
-  const cwd = workspaceRoot?.trim() || parentDirectoryForAssetCwd(path);
+): DraftWorkspaceFileResource | null {
+  const trimmedRoot = workspaceRoot?.trim() ?? "";
+  if (trimmedRoot === "" && !isAbsoluteHostPath(path)) return null;
+  const cwd = trimmedRoot || parentDirectoryForAssetCwd(path);
   return {
     _tag: "draft-workspace-file",
     cwd,

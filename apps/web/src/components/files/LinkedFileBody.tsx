@@ -102,7 +102,7 @@ function previewResource(
   absolutePath: string,
   cwd: string,
   kind: FilePreviewKind,
-): AssetResource {
+): AssetResource | null {
   const relativePath = cwd ? mediaFileReference(absolutePath, cwd).relativePath : undefined;
   if (threadId !== null) {
     return {
@@ -138,7 +138,7 @@ function LinkedAssetPreview(props: {
     [props.absolutePath, props.cwd, props.kind, threadId],
   );
   const asset = useAssetUrlState(props.environmentId, resource);
-  if (asset._tag === "Failure") {
+  if (resource === null || asset._tag === "Failure") {
     return (
       <p className="p-4 text-destructive-foreground text-sm" role="alert">
         Unable to load file preview.
