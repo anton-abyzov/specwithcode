@@ -150,10 +150,12 @@ function mockThreadShell() {
   };
 }
 
+let liveRows: ReturnType<typeof mockThreadShell>[] | undefined;
+
 vi.mock("@effect/atom-react", () => ({
   useAtomValue: () => ({
     status: state.live ? "live" : "disconnected",
-    snapshot: Option.some({ threads: state.present ? [mockThreadShell()] : [] }),
+    snapshot: Option.some({ threads: liveRows ?? (state.present ? [mockThreadShell()] : []) }),
   }),
 }));
 vi.mock("@tanstack/react-router", () => ({
@@ -269,6 +271,7 @@ async function complete() {
 }
 
 beforeEach(() => {
+  liveRows = undefined;
   vi.clearAllMocks();
   __resetNotificationOwnerForTests();
   __resetNotificationHistoryForTests();
@@ -515,6 +518,46 @@ describe("thread notifications", () => {
     state.input = true;
     await render();
     expect(state.add).toHaveBeenCalledTimes(environmentId === "env-1" ? 0 : 1);
+  });
+
+  it("retries a visible request after the user leaves its unchanged thread", async () => {
+    state.input = true;
+    state.active = { environmentId: "env-1", threadId: "thread-1" };
+    liveRows = [mockThreadShell()];
+    await render();
+    expect(state.add).not.toHaveBeenCalled();
+    state.active = { environmentId: "env-1", threadId: "thread-2" };
+    await render();
+    expect(state.add).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not present every unchanged thread again on navigation and still announces a new request", async () => {
+    state.idle = true;
+    let reads = 0;
+    liveRows = Array.from({ length: 300 }, (_, index) => {
+      const row = mockThreadShell();
+      return {
+        ...row,
+        id: `thread-${index}`,
+        get updatedAt() {
+          reads++;
+          return row.updatedAt;
+        },
+      };
+    });
+    await render();
+    expect(reads).toBeGreaterThanOrEqual(300);
+    reads = 0;
+    state.active = { environmentId: "env-1", threadId: "thread-4" };
+    await render();
+    expect(reads).toBe(0);
+
+    state.idle = false;
+    state.input = true;
+    liveRows = liveRows.map((row) => (row.id === "thread-1" ? mockThreadShell() : row));
+    await render();
+    expect(state.add).toHaveBeenCalledTimes(1);
+    expect(reads).toBe(0);
   });
 
   it("stays quiet in the app about the thread open in a project's right panel", async () => {
@@ -861,6 +904,7 @@ describe("a quiet run waiting on the person", () => {
   });
 
   it("still flags the same quiet run once nothing is asked of the person", async () => {
+    liveRows = [mockThreadShell()];
     await render();
     await passTime(minutes(3 * 60));
     expect(titles()).toEqual(["No activity in thread"]);

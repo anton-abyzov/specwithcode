@@ -263,6 +263,7 @@ export function ThreadNotificationCoordinator() {
 }
 
 interface NotificationState {
+  readonly observedMinute: number;
   readonly raw: OrchestrationV2ThreadShell;
   readonly attention: string | null;
   readonly actions: readonly { action: ProjectAction; deliveryKey: string | null }[];
@@ -408,6 +409,18 @@ function EnvironmentNotifications({
       // of the next state, its earlier entries are withdrawn below.
       if (isStaleExecutionCopy(rawThread, environmentId)) continue;
       const prior = previous.current.get(rawThread.id);
+      // Navigation may retry a request suppressed while its thread was on screen.
+      // Quiet, unchanged shells have no actions to retry. Recheck on the minute
+      // for stalls, and always reconsider a question when its lead may have changed.
+      if (
+        prior?.raw === rawThread &&
+        prior.observedMinute === nowMinute &&
+        prior.actions.length === 0 &&
+        rawThread.pendingRuntimeRequest === null
+      ) {
+        next.set(rawThread.id, prior);
+        continue;
+      }
       const thread = presentThreadShell(environmentId, rawThread);
       let status = resolveThreadAlertStatus(thread);
       if (status === "ready" && thread.latestRun?.status === "failed") status = "failed";
@@ -487,7 +500,14 @@ function EnvironmentNotifications({
           : prior?.stalled === (thread.latestRun?.runId ?? thread.id)
             ? prior.stalled
             : null;
-      next.set(thread.id, { raw: rawThread, attention, actions, completion, stalled });
+      next.set(thread.id, {
+        raw: rawThread,
+        observedMinute: nowMinute,
+        attention,
+        actions,
+        completion,
+        stalled,
+      });
       if (prior?.attention && prior.attention !== attention)
         onWithdraw(`${environmentId}:${thread.id}`, null);
       for (const previousAction of prior?.actions ?? []) {
