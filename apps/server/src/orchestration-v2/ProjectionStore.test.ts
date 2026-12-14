@@ -1794,6 +1794,16 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         });
       }
 
+      const requested = (id: ThreadId) =>
+        projectionStore.getThreadRecords(targetThreadId, ["providerThreads"], {
+          providerThreadId: ProviderThreadId.make(`provider-thread:${id}`),
+        });
+      assert.deepEqual((yield* requested(unrelatedThreadId)).providerThreads, []);
+      assert.deepEqual(
+        (yield* requested(targetThreadId)).providerThreads.map((thread) => thread.id),
+        [ProviderThreadId.make(`provider-thread:${targetThreadId}`)],
+      );
+
       const snapshot = yield* projectionStore.getThreadSnapshotWindow(targetThreadId, {
         rowLimit: 10,
       });
@@ -1887,6 +1897,15 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
           },
         });
       }
+
+      const selected = ProviderThreadId.make("provider-thread:provider-history:claude");
+      const records = yield* projectionStore.getThreadRecords(threadId, ["providerThreads"], {
+        providerThreadId: selected,
+      });
+      assert.deepEqual(
+        records.providerThreads.map((thread) => thread.id),
+        [selected],
+      );
 
       const shell = (yield* projectionStore.getShellSnapshot()).threads.find(
         (thread) => thread.id === threadId,
@@ -3910,6 +3929,15 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
           completedAt: now,
         },
       });
+      const turnsFor = (id: RunAttemptId) =>
+        projectionStore.getThreadRecords(threadId, ["providerTurns"], {
+          providerTurnAttemptId: id,
+        });
+      assert.deepEqual(
+        (yield* turnsFor(attemptId)).providerTurns.map((turn) => turn.id),
+        [providerTurnId],
+      );
+      assert.deepEqual((yield* turnsFor(RunAttemptId.make("other-attempt"))).providerTurns, []);
       yield* projectionStore.apply({
         id: EventId.make("event:projection-rollback-prune:user-message"),
         type: "message.updated",

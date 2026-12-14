@@ -1598,36 +1598,64 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
 
   const offerDelegatedCompletionDelivery = (threadId: ThreadId, parentRunId: RunId) =>
     Effect.gen(function* () {
-      const projection = yield* projectionStore.getThreadRecords(
-        threadId,
-        ["runs", "messages", "providerTurns", "providerThreads"],
-        { messageRoles: ["user"] },
-      );
-      const parentRun = projection.runs.find((candidate) => candidate.id === parentRunId);
+      // All callers hold the thread lock. Read the current reservation, then
+      // only its message. Most replays already have their own delivery run.
+      const { thread, runs } = yield* projectionStore.getThreadRecords(threadId, ["runs"], {
+        runIds: [parentRunId],
+      });
+      const parentRun = runs.find((candidate) => candidate.id === parentRunId);
       const cohort = parentRun?.delegatedCompletion;
       const delivery = cohort?.delivery;
       if (
         parentRun === undefined ||
+        parentRun.providerThreadId === null ||
         cohort?.disposition !== "open" ||
-        delivery === null ||
-        delivery === undefined ||
+        delivery == null ||
         delivery.taskIds.length === 0 ||
-        projection.thread.archivedAt !== null ||
-        projection.thread.deletedAt !== null ||
-        (completionDeliveryMessage(projection, delivery) !== undefined &&
-          !isUndeliveredMailboxSteer(projection, delivery.messageId))
+        thread.archivedAt !== null ||
+        thread.deletedAt !== null
       ) {
         return;
       }
-      const providerThread =
-        parentRun.providerThreadId === null
-          ? undefined
-          : projection.providerThreads.find(
-              (candidate) => candidate.id === parentRun.providerThreadId,
-            );
-      if (providerThread === undefined) {
-        return;
+      const { messages } = yield* projectionStore.getThreadRecords(threadId, ["messages"], {
+        messageRoles: ["user"],
+        messageIds: [delivery.messageId],
+      });
+      const message = messages.find((candidate) => candidate.id === delivery.messageId);
+      if (message !== undefined) {
+        if (message.delegatedCompletion === undefined || message.runId === null) return;
+        const { runs: deliveryRuns } = yield* projectionStore.getThreadRecords(threadId, ["runs"], {
+          runIds: [message.runId],
+        });
+        const run = deliveryRuns.find((candidate) => candidate.id === message.runId);
+        if (run === undefined || run.userMessageId === message.id) return;
+
+        // A steer can be retried after its provider turn ended. Other attempts
+        // on the same thread have no bearing on that decision.
+        const providerTurns =
+          run.activeAttemptId === null
+            ? []
+            : (yield* projectionStore.getThreadRecords(threadId, ["providerTurns"], {
+                providerTurnAttemptId: run.activeAttemptId,
+              })).providerTurns;
+        if (
+          !isUndeliveredMailboxSteer({ messages, runs: deliveryRuns, providerTurns }, message.id)
+        ) {
+          return;
+        }
       }
+
+      const { providerThreads } = yield* projectionStore.getThreadRecords(
+        threadId,
+        ["providerThreads"],
+        {
+          providerThreadId: parentRun.providerThreadId,
+        },
+      );
+      const providerThread = providerThreads.find(
+        (candidate) => candidate.id === parentRun.providerThreadId,
+      );
+      if (providerThread === undefined) return;
       yield* continuationRequests.offer({
         threadId,
         providerThreadId: providerThread.id,

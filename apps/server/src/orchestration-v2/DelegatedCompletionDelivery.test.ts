@@ -1604,7 +1604,10 @@ it.layer(layerTest)("delegated tasks across a server restart", (it) => {
       assert.equal(task?.completionDelivery?.state, "claimed");
     }),
   );
+});
 
+// Recovery visits every thread. Keep unrelated restart fixtures out of the SQL counts.
+it.layer(layerTest)("outstanding deliveries across a server restart", (it) => {
   // A running provider turn does not prove the provider consumed the delivery
   // (Claude marks the turn running before it reads the prompt), so a cut
   // delivery is offered again even when a continuation resumes that turn.
@@ -1701,6 +1704,18 @@ it.layer(layerTest)("delegated tasks across a server restart", (it) => {
         ),
       );
       assert.lengthOf(deliveryReads, 4);
+      // A claimed message that already started its own run is not a steer.
+      // Startup must not read its entire provider history to find that out.
+      const providerReads = reads.filter((sql) =>
+        sql.startsWith("SELECT payload_json FROM orchestration_v2_projection_provider_threads "),
+      );
+      assert.isNotEmpty(providerReads);
+      for (const sql of providerReads) assert.include(sql, "provider_thread_id = ?");
+      assert.isFalse(
+        reads.some((sql) =>
+          sql.startsWith("SELECT payload_json FROM orchestration_v2_projection_provider_turns "),
+        ),
+      );
       const unchanged = yield* orchestrator.getThreadProjection(stale.threadId);
       const parent = unchanged.runs.find((run) => run.id === stale.runId);
       assert.equal(parent?.delegatedCompletion?.delivery?.generation, 2);
