@@ -504,12 +504,13 @@ export interface ProjectionStoreV2Shape {
     options?: { readonly receiptsOnly: boolean },
   ) => Effect.Effect<ReadonlyArray<ProjectionSettlementCandidate>, ProjectionStoreV2Error>;
   /**
-   * Active (not deleted, not archived) threads with at least one pull request
-   * link, in shell snapshot order, or only `threadId` when given. Skips run,
-   * message and item reads.
+   * Active threads with pull request links, or only `threadId` when given.
+   * Cleanup also needs archived links, after active ones as in a shell snapshot.
+   * Neither mode reads deleted threads, runs, messages or turn items.
    */
   readonly getThreadsWithPullRequests: (
     threadId?: ThreadId,
+    options?: { readonly includeArchived: boolean },
   ) => Effect.Effect<ReadonlyArray<ProjectionThreadPullRequests>, ProjectionStoreV2Error>;
   readonly getTurnStartContext: (
     threadId: ThreadId,
@@ -611,6 +612,8 @@ export interface ProjectionStoreV2Shape {
   readonly canStartQueuedRun: (
     threadId: ThreadId,
   ) => Effect.Effect<boolean, ProjectionStoreV2Error>;
+  /** All threads visible in an unfiltered snapshot, including the archive. */
+  readonly countThreads: () => Effect.Effect<number, ProjectionStoreV2Error>;
   /** Count of live threads that have an active run, active runless subagent turn, or runnable queued run. */
   readonly countActiveOrRunnableThreads: () => Effect.Effect<number, ProjectionStoreV2Error>;
   /** The thread's held queued runs, in queue order. */
@@ -6921,15 +6924,19 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
 
     const getThreadsWithPullRequests: ProjectionStoreV2Shape["getThreadsWithPullRequests"] = (
       threadId,
+      options,
     ) =>
       Effect.gen(function* () {
         const rows = yield* sql<PayloadRow>`
           SELECT payload_json
           FROM orchestration_v2_projection_threads
           WHERE deleted_at IS NULL${threadId === undefined ? sql`` : sql` AND thread_id = ${threadId}`}
-            AND json_extract(payload_json, '$.archivedAt') IS NULL
             AND json_array_length(payload_json, '$.pullRequests') > 0
-          ORDER BY updated_at ASC, thread_id ASC
+            ${
+              options?.includeArchived
+                ? sql`ORDER BY json_extract(payload_json, '$.archivedAt') IS NOT NULL, updated_at ASC, thread_id ASC`
+                : sql`AND json_extract(payload_json, '$.archivedAt') IS NULL ORDER BY updated_at ASC, thread_id ASC`
+            }
         `;
         return yield* Effect.forEach(rows, (row) =>
           decodeThreadPayload(row.payload_json).pipe(
@@ -7377,6 +7384,13 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
       getCheckpointCaptureContext,
       getRunMessage,
       canStartQueuedRun,
+      countThreads: () =>
+        sql<{ readonly count: number }>`
+          SELECT COUNT(*) AS count FROM orchestration_v2_projection_threads WHERE deleted_at IS NULL
+        `.pipe(
+          Effect.map((rows) => Number(rows[0]?.count ?? 0)),
+          Effect.mapError((cause) => new ProjectionStoreSetupError({ cause })),
+        ),
       countActiveOrRunnableThreads,
       getHeldQueuedRuns,
       getPendingNativeUserInputs,
@@ -7555,7 +7569,17 @@ export const layerMemory: Layer.Layer<ProjectionStoreV2> = Layer.effect(
                 left.id.localeCompare(right.id),
             );
         }),
-      getThreadsWithPullRequests: (threadId) =>
+      countThreads: () =>
+        Ref.get(replayState).pipe(
+          Effect.map(({ projections }) => {
+            let count = 0;
+            for (const { thread } of projections.values()) {
+              if (thread.deletedAt === null) count++;
+            }
+            return count;
+          }),
+        ),
+      getThreadsWithPullRequests: (threadId, options) =>
         Ref.get(replayState).pipe(
           Effect.map((state) =>
             [...state.projections.values()]
@@ -7564,14 +7588,17 @@ export const layerMemory: Layer.Layer<ProjectionStoreV2> = Layer.effect(
                 (thread) =>
                   (threadId === undefined || thread.id === threadId) &&
                   thread.deletedAt === null &&
-                  thread.archivedAt === null &&
+                  (options?.includeArchived || thread.archivedAt === null) &&
                   (thread.pullRequests ?? []).length > 0,
               )
-              .toSorted(
-                (left, right) =>
-                  DateTime.toEpochMillis(left.updatedAt) -
-                    DateTime.toEpochMillis(right.updatedAt) || left.id.localeCompare(right.id),
-              )
+              .toSorted((left, right) => {
+                // In-memory snapshots list each group by ID.
+                const order = options?.includeArchived
+                  ? Number(left.archivedAt !== null) - Number(right.archivedAt !== null)
+                  : DateTime.toEpochMillis(left.updatedAt) -
+                    DateTime.toEpochMillis(right.updatedAt);
+                return order || left.id.localeCompare(right.id);
+              })
               .map((thread): ProjectionThreadPullRequests => ({
                 id: thread.id,
                 projectId: thread.projectId,
