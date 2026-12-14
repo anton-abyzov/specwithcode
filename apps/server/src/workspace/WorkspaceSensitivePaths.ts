@@ -1025,7 +1025,7 @@ export function makeSensitivePathGuard(
   type RegularFolderFilesEntry = {
     readonly directory: string;
     readonly dirStamp: string;
-    readonly paths: ReadonlyArray<string>;
+    readonly names: ReadonlyArray<string>;
   };
   type ReadBaseIdentities = {
     readonly directories: Set<string>;
@@ -1150,7 +1150,7 @@ export function makeSensitivePathGuard(
     {
       readonly dirStamp: string;
       readonly symlinkPaths: ReadonlyArray<string>;
-      readonly regularPaths: ReadonlyArray<string>;
+      readonly regularNames: ReadonlyArray<string>;
     }
   >();
   const regularDirKeysCache = new Map<
@@ -1169,7 +1169,7 @@ export function makeSensitivePathGuard(
       dirKey: null as string | null,
       dirStamp: "",
       symlinkPaths: [] as ReadonlyArray<string>,
-      regularPaths: [] as ReadonlyArray<string>,
+      regularNames: [] as ReadonlyArray<string>,
       incomplete,
     });
     const cachedScan = dirEntryScanCache.get(directory);
@@ -1200,7 +1200,7 @@ export function makeSensitivePathGuard(
           dirKey,
           dirStamp,
           symlinkPaths: cachedScan.symlinkPaths,
-          regularPaths: cachedScan.regularPaths,
+          regularNames: cachedScan.regularNames,
           incomplete: false,
         };
       }
@@ -1237,26 +1237,25 @@ export function makeSensitivePathGuard(
         dirKey,
         dirStamp: "",
         symlinkPaths: [] as ReadonlyArray<string>,
-        regularPaths: [] as ReadonlyArray<string>,
+        regularNames: [] as ReadonlyArray<string>,
         incomplete: true,
       };
     }
 
     const symlinkPaths: Array<string> = [];
-    const regularPaths: Array<string> = [];
+    const regularNames: Array<string> = [];
     for (const entry of listRes.entries) {
       if (entry.isDirectory()) continue;
-      const child = NodePath.join(directory, entry.name);
       // Symlinks (and entries with unknown d_type) can point to single-link targets
       // outside the refused folder, so always resolve and stat all of them on read checks.
       if (entry.isSymbolicLink() || !entry.isFile()) {
-        symlinkPaths.push(child);
+        symlinkPaths.push(NodePath.join(directory, entry.name));
       } else {
-        regularPaths.push(child);
+        regularNames.push(entry.name);
       }
     }
-    dirEntryScanCache.set(directory, { dirStamp, symlinkPaths, regularPaths });
-    return { directory, dirKey, dirStamp, symlinkPaths, regularPaths, incomplete: false };
+    dirEntryScanCache.set(directory, { dirStamp, symlinkPaths, regularNames });
+    return { directory, dirKey, dirStamp, symlinkPaths, regularNames, incomplete: false };
   };
 
   const readBaseCache = makeTimedSingleFlight<ReadBaseIdentities>(
@@ -1264,9 +1263,11 @@ export function makeSensitivePathGuard(
       const credentialFiles = providerHomePaths.flatMap((home) =>
         [...PROVIDER_HOME_CREDENTIAL_FILES].map((name) => NodePath.join(home, name)),
       );
-      const staticDirList = [...new Set(identityDirectories)];
+      const staticDirList = [...new Set(identityDirectories.map((dir) => NodePath.resolve(dir)))];
       const staticDirSet = new Set(staticDirList);
-      const staticBaseFileList = [...new Set([...identityFiles, ...credentialFiles])];
+      const staticBaseFileList = [
+        ...new Set([...identityFiles, ...credentialFiles].map((file) => NodePath.resolve(file))),
+      ];
       const staticBaseFileSet = new Set(staticBaseFileList);
       const found: IdentityPaths = {
         directories: [],
@@ -1283,8 +1284,10 @@ export function makeSensitivePathGuard(
         Promise.all([addAppHomes(found), addAccountProfileCredentials(found)]),
       ]);
 
-      const extraDirs = [...new Set(found.directories)].filter((dir) => !staticDirSet.has(dir));
-      const extraBaseFiles = [...new Set(found.files)].filter(
+      const extraDirs = [...new Set(found.directories.map((dir) => NodePath.resolve(dir)))].filter(
+        (dir) => !staticDirSet.has(dir),
+      );
+      const extraBaseFiles = [...new Set(found.files.map((file) => NodePath.resolve(file)))].filter(
         (file) => !staticBaseFileSet.has(file),
       );
 
@@ -1308,11 +1311,11 @@ export function makeSensitivePathGuard(
         if (scan.incomplete) incomplete = true;
         if (scan.dirKey !== null) directories.add(scan.dirKey);
         for (const linkPath of scan.symlinkPaths) symlinkPaths.push(linkPath);
-        if (scan.regularPaths.length > 0) {
+        if (scan.regularNames.length > 0) {
           regularFolderFiles.push({
             directory: scan.directory,
             dirStamp: scan.dirStamp,
-            paths: scan.regularPaths,
+            names: scan.regularNames,
           });
         }
       }
@@ -1345,7 +1348,7 @@ export function makeSensitivePathGuard(
       const combined = new Set<string>();
       let incomplete = base.incomplete;
       const perDir = await Promise.all(
-        base.regularFolderFiles.map(async ({ directory, dirStamp, paths }) => {
+        base.regularFolderFiles.map(async ({ directory, dirStamp, names }) => {
           if (dirStamp !== "") {
             const cached = regularDirKeysCache.get(directory);
             if (cached !== undefined && cached.dirStamp === dirStamp) {
@@ -1353,13 +1356,12 @@ export function makeSensitivePathGuard(
             }
           }
           const dirKeys = new Set<string>();
-          let dirIncomplete = paths.length > MAX_REGULAR_FOLDER_SCAN_FILES;
-          const scanLimit = Math.min(paths.length, MAX_REGULAR_FOLDER_SCAN_FILES);
+          let dirIncomplete = names.length > MAX_REGULAR_FOLDER_SCAN_FILES;
+          const scanLimit = Math.min(names.length, MAX_REGULAR_FOLDER_SCAN_FILES);
           for (let offset = 0; offset < scanLimit; offset += IDENTITY_FOLDER_FILE_LIMIT) {
-            const batch = paths.slice(
-              offset,
-              Math.min(offset + IDENTITY_FOLDER_FILE_LIMIT, scanLimit),
-            );
+            const batch = names
+              .slice(offset, Math.min(offset + IDENTITY_FOLDER_FILE_LIMIT, scanLimit))
+              .map((name) => NodePath.join(directory, name));
             const batchResult = await keysOfWithStatus(batch, "file");
             if (batchResult.incomplete) dirIncomplete = true;
             for (const key of batchResult.keys) dirKeys.add(key);
