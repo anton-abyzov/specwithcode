@@ -148,10 +148,25 @@ export function usePeerMessagePlacement(
   }[],
   firstShown: number,
   moreHistory = false,
+  ready = true,
 ) {
   const { byId } = peer;
   const { all } = peer.card;
   return useMemo(() => {
+    // Wait until the thread's own rows have hydrated before dumping unplaced
+    // peer messages into the fallback tail; otherwise initial open flashes a
+    // dense stack of To/From coordinator rows that pops apart 1-2s later.
+    if (!ready) {
+      return {
+        cards: new Map<string, CoordinatorMessageView[]>(),
+        outgoing: {
+          byRow: new Map<string, CoordinatorMessageView[]>(),
+          rest: [] as CoordinatorMessageView[],
+        },
+        incomingRest: [] as CoordinatorMessageView[],
+        card: peer.card,
+      };
+    }
     const shown = rows.slice(firstShown).map(({ message }) => message);
     const cards = new Map<string, CoordinatorMessageView[]>();
     for (const message of shown) {
@@ -204,7 +219,7 @@ export function usePeerMessagePlacement(
     // Incoming messages never nest our replies here: those sit under the turn that sent them.
     const card = { ...peer.card, nestReplies: nests };
     return { cards, outgoing, incomingRest, card };
-  }, [rows, firstShown, moreHistory, byId, all, peer.card]);
+  }, [ready, rows, firstShown, moreHistory, byId, all, peer.card]);
 }
 
 /** The filter's switch, shown once a message was sent or received here. */

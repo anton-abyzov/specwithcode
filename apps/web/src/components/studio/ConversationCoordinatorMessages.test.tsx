@@ -32,6 +32,7 @@ function place(
   rows: { message: { id: string; runId?: string | null; createdAt?: string } }[],
   firstShown: number,
   moreHistory = false,
+  ready = true,
 ) {
   let result: ReturnType<typeof usePeerMessagePlacement> | undefined;
   function Probe() {
@@ -40,6 +41,7 @@ function place(
       rows,
       firstShown,
       moreHistory,
+      ready,
     );
     return null;
   }
@@ -86,5 +88,20 @@ describe("usePeerMessagePlacement (1427 AC-18)", () => {
     expect(incomingRest).toEqual([]);
     const html = renderToStaticMarkup(<CoordinatorOutgoingMessages {...card} messages={[sent]} />);
     expect(html.match(/data-direction="incoming"/g)).toHaveLength(1);
+  });
+});
+
+describe("usePeerMessagePlacement hydration guard", () => {
+  it("withholds unplaced peer rows until thread hydration finishes", () => {
+    const incoming = message("e");
+    const outgoing = message("f", { direction: "outgoing" });
+    const loading = place([incoming, outgoing], [], 0, false, false);
+    expect(loading.cards.size).toBe(0);
+    expect(loading.outgoing.rest).toEqual([]);
+    expect(loading.incomingRest).toEqual([]);
+
+    const hydrated = place([incoming, outgoing], [], 0, false, true);
+    expect(hydrated.outgoing.rest.map((each) => each.id)).toEqual([outgoing.id]);
+    expect(hydrated.incomingRest.map((each) => each.id)).toEqual([incoming.id]);
   });
 });

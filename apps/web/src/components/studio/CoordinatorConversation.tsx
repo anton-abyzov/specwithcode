@@ -688,7 +688,17 @@ export function CoordinatorConversation({
       ),
     [remote.workers, rows, firstShown, coordinatorId],
   );
-  const placement = usePeerMessagePlacement(peer, rows, firstShown, history.hasMoreHistory);
+  const threadRowsReady =
+    thread !== null &&
+    thread !== undefined &&
+    !(rows.length === 0 && (status === "empty" || status === "synchronizing"));
+  const placement = usePeerMessagePlacement(
+    peer,
+    rows,
+    firstShown,
+    history.hasMoreHistory,
+    threadRowsReady,
+  );
   const { cards: peerCards, outgoing, incomingRest, card: peerCard } = placement;
   // Where the reader was, measured from the end, while older messages are on their
   // way, and how many messages the window held when they were asked for.
