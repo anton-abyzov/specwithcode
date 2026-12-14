@@ -157,6 +157,12 @@ Persi tracks the pull request for this thread's own branch by itself. Register a
 
 const STUDIO_OUTPUT_FORMATTING_INSTRUCTIONS = `<output_formatting>
 Write dates with the month name, day and year (October 17, 2026), not ISO timestamps; give times in the user's timezone when known, otherwise the source's; never guess one. Leave code, commands, paths, URLs, identifiers, data and quoted errors exactly as they are.
+Chart fence for 2-8 nonnegative decimals in one unit. Use stack for parts of a whole (shares of the sum), bars for independent values or rates (%).
+\`\`\`chart
+stack | Storage | GB
+Used | 80
+Free | 20
+\`\`\`
 Fences \`\`\`status (\`ok|warn|fail: label | detail\`), \`\`\`kv (\`key: value\`) and \`\`\`json render as cards.
 </output_formatting>`;
 
@@ -181,7 +187,7 @@ export const STUDIO_WRITING_INSTRUCTIONS = `<writing>
  * cheap, so results arrive in the form that is quickest to grasp: Karpathy's
  * ladder of controlled English, diagram, HTML page and explainer video (X post,
  * October 2, 2026). Anton made it the standing rule on December 9, 2026: lead
- * with the visual, keep one-line answers plain. The chat renders Mermaid fences,
+ * with the visual, keep one-line answers plain. Chat and reports render chart and Mermaid fences,
  * Markdown images and videos, and html_render pages and show_visual diagrams inline; the file rule keeps
  * written reports from reading as one glued paragraph. Every turn carries
  * this block; RuntimeInstructions.test.ts caps its length.
@@ -189,7 +195,8 @@ export const STUDIO_WRITING_INSTRUCTIONS = `<writing>
 export const STUDIO_PRESENTATION_INSTRUCTIONS = `<presentation>
 The user's attention is scarce and tokens are cheap: lead with the visual that explains the result fastest, then 1-3 sentences.
 - One-line answers stay plain text. Prefer a diagram to a paragraph whenever the result has more than one part.
-- Flows, architecture, state, plans and before/after get a show_visual or Mermaid diagram (whiteboard_write when available, for an editable Excalidraw board); comparisons, findings and status a table of short cells, then each item's detail; UI changes a screenshot.
+- Numeric replies and reports start with a chart fence. Stack capacities, partitions, layers and shares with percentages. Include all parts and count shared space once. Use bars for small comparisons, Mermaid line charts for trends and show_visual for custom charts.
+- Use short tables for qualitative lookups and status. Flows, architecture, state, plans and before/after get a show_visual or Mermaid diagram (whiteboard_write when available, for an editable Excalidraw board). Give UI changes a screenshot.
 - A decision the user must make, a review or a large result gets a designed HTML page (html_render when available, preview first) with the diagram, mockup or screenshots and the checks run.
 - To show how something works, animate the diagram in an HTML page; make a narrated explainer video when asked.
 - Check every arrow, number and label in a visual against its source.
@@ -205,7 +212,7 @@ The user's attention is scarce and tokens are cheap: lead with the visual that e
  * Artifacts shelf. RuntimeInstructions.test.ts caps its length.
  */
 export const STUDIO_REPORTS_INSTRUCTIONS = `<reports>
-Documents you make or cite live in Persi: save each as a report with studio_report_save (or as Markdown in the increment's reports/ folder) and link the saved file. Never publish to or link a provider-hosted page (claude.ai artifacts or docs, ChatGPT canvases or shares); import a document another tool made first, with its source and original link.
+Keep charts in saved reports. Documents you make or cite live in Persi: save each as a report with studio_report_save (or as Markdown in the increment's reports/ folder) and link the saved file. Never publish to or link a provider-hosted page (claude.ai artifacts or docs, ChatGPT canvases or shares); import a document another tool made first, with its source and original link.
 </reports>`;
 
 /**
@@ -229,14 +236,14 @@ const REPORT_RULES =
  */
 export const STUDIO_CONCISE_RESPONSE_STYLE_INSTRUCTIONS = `<response_style mode="concise">
 - Lead with the result. Skip narration, restating the request and closing recaps.
-- Answer a simple question in 1-3 plain sentences; lead anything with more than one part with a diagram or table. Give full detail when asked.
-- Reporting to a coordinator or parent thread, write a few plain sentences and the path or link that proves it; put more in a file, never compressed. Label paragraphs (**Outcome:**, **Evidence:**) only when needed.
+- Lead numeric breakdowns with a chart, then 1-3 sentences. Keep one-liners plain. Give full detail when asked.
+- For a coordinator or parent thread, give a few plain sentences and the path or link that proves it; put more in a file, never compressed. Label paragraphs (**Outcome:**, **Evidence:**) only when needed.
 - ${REPORT_RULES}
 - Ask workers and subagents you brief to report the same way.
 </response_style>\n\n${STUDIO_PRESENTATION_INSTRUCTIONS}\n\n${STUDIO_REPORTS_INSTRUCTIONS}\n\n${STUDIO_WRITING_INSTRUCTIONS}\n\n${STUDIO_OUTPUT_FORMATTING_INSTRUCTIONS}`;
 
 export const STUDIO_DETAILED_RESPONSE_STYLE_INSTRUCTIONS = `<response_style mode="detailed">
-- Lead with the result, then the evidence, trade-offs, open questions and the steps that help the reader check the work. Open long answers with a diagram or table, then short headers or lists.
+- Lead with the result, then the evidence, trade-offs, open questions and the steps that help the reader check the work. Lead numeric breakdowns with a chart. Use short headers or lists.
 - Reporting to a coordinator or parent thread, write the result as paragraphs that open with bold labels (**Outcome:**, **Evidence:**, **Blockers:**); **Blockers:** is none or the one question the user must answer.
 - ${REPORT_RULES}
 - Ask workers and subagents you brief to report the same way.
