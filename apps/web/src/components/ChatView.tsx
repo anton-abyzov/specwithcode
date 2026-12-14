@@ -82,6 +82,7 @@ import {
   type ContinueTarget,
 } from "./chat/deviceHandoff";
 import {
+  accessChangeFailureMessage,
   formatOutgoingPrompt,
   resolveBackgroundDraftWorkspaceOptions,
   resolveDraftHeroState,
@@ -6992,7 +6993,7 @@ function useChatViewActions(
               description:
                 personOnlyAnswerMachine !== null && mode === "full-access"
                   ? `Choose access over Persi Connect or in ${personOnlyAnswerMachine}'s own app.`
-                  : "The chat keeps its current access. Try again.",
+                  : accessChangeFailureMessage(squashAtomCommandFailure(result)),
             });
           }
         });

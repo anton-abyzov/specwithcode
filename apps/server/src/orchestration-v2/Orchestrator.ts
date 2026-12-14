@@ -4881,18 +4881,34 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const state =
       shell === null ? yield* currentTeamRules : yield* teamRulesForThread(projects, shell);
     switch (command.type) {
-      case "thread.runtime-mode.set":
-        // A carried ceiling holds with no rules file here, since the work came from one.
+      case "thread.runtime-mode.set": {
+        const origin = shell?.origin;
+        const ceiling = modeChangeCeiling(origin, command);
+        const refusal = teamRulesCarriedRefusal(ceiling, command.runtimeMode);
+        // Distinguish a missing or mismatched worker record from a real policy.
+        // The picker is a hint only. The same server-side refusal still applies.
+        const unverifiedWorker =
+          refusal !== null &&
+          command.raisedBy?.presence === "person" &&
+          ceiling === origin?.carried &&
+          teamRulesCarriedRefusal(workerPickerCeiling(origin), command.runtimeMode) === null;
         yield* refuseByTeamRules(
           command,
           threadId,
-          teamRulesCarriedRefusal(modeChangeCeiling(shell?.origin, command), command.runtimeMode),
+          unverifiedWorker && refusal !== null
+            ? {
+                ...refusal,
+                message:
+                  "The machine running this chat could not verify its original worker record. Access is unchanged. Keep this chat for its history.",
+              }
+            : refusal,
         );
         return yield* refuseByTeamRules(
           command,
           threadId,
           teamRulesModeRefusal(state, command.runtimeMode),
         );
+      }
       case "thread.model-selection.set":
       case "provider.switch":
         if (state.status === "none") return;

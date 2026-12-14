@@ -1,4 +1,5 @@
 import {
+  accessChangeFailureMessage,
   findRecordedWorktreeSetup,
   isSettledRunStatus,
   resolveVisibleWorktreeSetup,
@@ -22,6 +23,7 @@ import { deriveProviderInstanceEntries, NO_PROVIDER_MODEL_SELECTION } from "../p
 import type { RightPanelSurface } from "../rightPanelStore";
 import {
   CommandId,
+  OrchestrationV2DispatchCommandError,
   EnvironmentId,
   EventId,
   MessageId,
@@ -2079,5 +2081,23 @@ describe("shouldSaveComposerPick", () => {
     expect(
       shouldSaveComposerPick({ isServerThread: true, isWorking: false, current: opus, next: opus }),
     ).toBe(false);
+  });
+});
+
+describe("accessChangeFailureMessage", () => {
+  it("shows the destination's refusal instead of advising the same request again", () => {
+    const message =
+      "This work came from a machine where Persi's rules allow up to Supervised, so Full access is not available.";
+    const denial = new OrchestrationV2DispatchCommandError({
+      commandId: CommandId.make("set-access"),
+      commandType: "thread.runtime-mode.set",
+      message,
+    });
+    expect(accessChangeFailureMessage(Cause.squash(Cause.fail(denial)))).toBe(message);
+  });
+  it("keeps transport details private", () => {
+    expect(accessChangeFailureMessage(new Error("private route"))).toBe(
+      "The chat keeps its current access. Try again.",
+    );
   });
 });

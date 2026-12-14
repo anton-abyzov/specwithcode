@@ -1506,3 +1506,17 @@ export async function saveThreadModel(
     ? { ok: false, error: squashAtomCommandFailure(result) }
     : { ok: true };
 }
+
+/** A policy denial won't change on retry. Avoid surfacing raw transport errors. */
+export function accessChangeFailureMessage(error: unknown): string {
+  if (
+    error instanceof Error &&
+    "_tag" in error &&
+    (error._tag === "OrchestrationV2DispatchCommandError" ||
+      error._tag === "EnvironmentAuthorizationError") &&
+    error.message.trim()
+  ) {
+    return error.message;
+  }
+  return "The chat keeps its current access. Try again.";
+}
