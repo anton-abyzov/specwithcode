@@ -4,6 +4,7 @@ import {
   type ModelSelection,
   ProjectId,
   ProviderInstanceId,
+  RunId,
   ThreadId,
 } from "@specweave-studio/contracts";
 import * as DateTime from "effect/DateTime";
@@ -334,6 +335,32 @@ const seed = Effect.gen(function* () {
   ];
   for (const statement of statements) yield* sql.unsafe(statement);
 });
+
+it.effect("a one-run item list seeks both the thread and run keys", () =>
+  Effect.gen(function* () {
+    const store = yield* ProjectionStore.ProjectionStoreV2;
+    const sql = yield* SqlClient.SqlClient;
+    const threadId = ThreadId.make("thread:one-run");
+    const runId = RunId.make("run:one");
+    yield* createThread(threadId);
+    const { statements, tracer } = traceSqlStatements();
+    yield* store
+      .getThreadRecords(threadId, ["turnItems"], { turnItemRunIds: [runId] })
+      .pipe(Effect.withTracer(tracer));
+    const statement = statements.find((query) =>
+      squash(query).startsWith("SELECT payload_json FROM orchestration_v2_projection_turn_items "),
+    );
+    assert.isDefined(statement);
+    const plan = yield* sql.unsafe<{ readonly detail: string }>(
+      `EXPLAIN QUERY PLAN ${statement!}`,
+      statement!.includes("json_each") ? [threadId, JSON.stringify([runId]), 0] : [threadId, runId],
+    );
+    assert.include(
+      plan.map((row) => row.detail).join("\n"),
+      "orchestration_v2_projection_turn_items_thread_run_idx (thread_id=? AND run_id=?)",
+    );
+  }).pipe(Effect.provide(layerTest)),
+);
 
 it.effect("yields the shell list in small ordered pages, including the last partial page", () =>
   Effect.gen(function* () {

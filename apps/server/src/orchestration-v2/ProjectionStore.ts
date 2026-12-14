@@ -3392,6 +3392,11 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
           return yield* new ProjectionStoreThreadNotFoundError({ threadId });
         }
 
+        // A caller asking about just one run can otherwise walk the entire
+        // thread to satisfy ORDER BY. Keep the general list and runless
+        // cases separate so the two-column seek can use a plain equality.
+        const itemRuns = filter?.turnItemRunIds;
+        const onlyRunId = itemRuns?.length === 1 ? itemRuns[0] : undefined;
         const boundedTurnItemRows =
           fields !== undefined && !fields.includes("turnItems")
             ? []
@@ -3399,12 +3404,24 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
               ? yield* sql<PayloadRow>`
                 SELECT payload_json
                 FROM orchestration_v2_projection_turn_items
-                ${turnItemsByType(filter) ? sql`INDEXED BY project_context_compaction_lookup` : sql``}
+                ${
+                  onlyRunId != null
+                    ? sql`INDEXED BY orchestration_v2_projection_turn_items_thread_run_idx`
+                    : turnItemsByType(filter)
+                      ? sql`INDEXED BY project_context_compaction_lookup`
+                      : sql``
+                }
                 WHERE thread_id = ${threadId}
                   ${filter?.turnItemTypes === undefined ? sql`` : sql`AND type IN (SELECT value FROM json_each(${encodeIdList(filter.turnItemTypes)}))`}
                   ${filter?.turnItemStatuses === undefined ? sql`` : sql`AND status IN (SELECT value FROM json_each(${encodeIdList(filter.turnItemStatuses)}))`}
                   ${filter?.turnItemRunId === undefined ? sql`` : sql`AND run_id = ${filter.turnItemRunId}`}
-                  ${filter?.turnItemRunIds === undefined ? sql`` : sql`AND (run_id IN (SELECT value FROM json_each(${encodeIdList(filter.turnItemRunIds.filter((id): id is RunId => id !== null))})) OR (${filter.turnItemRunIds.includes(null) ? 1 : 0} = 1 AND run_id IS NULL))`}
+                  ${
+                    onlyRunId != null
+                      ? sql`AND run_id = ${onlyRunId}`
+                      : itemRuns === undefined
+                        ? sql``
+                        : sql`AND (run_id IN (SELECT value FROM json_each(${encodeIdList(itemRuns.filter((id): id is RunId => id !== null))})) OR (${itemRuns.includes(null) ? 1 : 0} = 1 AND run_id IS NULL))`
+                  }
                 ORDER BY ordinal ASC, turn_item_id ASC
               `
               : yield* sql<WindowPayloadRow>`
