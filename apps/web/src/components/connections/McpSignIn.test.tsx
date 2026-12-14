@@ -423,3 +423,34 @@ it("shows separate homes and withholds retry from a delegated settings session",
   expect(container.textContent).toContain("extra");
   expect(container.textContent).not.toContain("Try again");
 });
+
+it("keeps displayed Copilot failure rows when a later poll omits the snapshot", async () => {
+  state.server = flow({
+    phase: "idle",
+    flowId: null,
+    canRetryCopilot: true,
+    copilotFailures: [
+      { homeId: "first", name: "hf", reason: "Cancelled by owner", failedAt: 1234 },
+      { homeId: "second", name: "extra", reason: "Expired", failedAt: 1235 },
+    ],
+  });
+  await mount();
+  expect(cell("hf:copilot")).toContain("Cancelled by owner");
+  expect(container.textContent).toContain("extra");
+  expect(button("Try again")).toBeTruthy();
+
+  state.replies.status = [flow({ phase: "idle", flowId: null })];
+  await act(async () => vi.advanceTimersByTime(10_000));
+  await settle();
+  expect(cell("hf:copilot")).toContain("Cancelled by owner");
+  expect(container.textContent).toContain("extra");
+  expect(button("Try again")).toBeTruthy();
+
+  state.replies.status = [
+    flow({ phase: "idle", flowId: null, canRetryCopilot: true, copilotFailures: [] }),
+  ];
+  await act(async () => vi.advanceTimersByTime(10_000));
+  await settle();
+  expect(cell("hf:copilot")).toContain("/mcp auth hf");
+  expect(container.textContent).not.toContain("extra");
+});

@@ -181,11 +181,14 @@ export function useMcpSignIn({
         if (misses >= MAX_MISSES) setError(null);
         misses = 0;
         const next = read.value;
-        setCopilot({
-          canRetry: next.canRetryCopilot === true,
-          machine: environmentId,
-          rows: next.copilotFailures ?? [],
-        });
+        // Preserve the last readable Copilot snapshot when a poll omits it on read failure.
+        if (next.copilotFailures !== undefined) {
+          setCopilot({
+            canRetry: next.canRetryCopilot === true,
+            machine: environmentId,
+            rows: next.copilotFailures,
+          });
+        }
         const held = heldFlowId !== null && next.flowId === heldFlowId;
         if (ACTIVE.has(next.phase) || held) setFlow(next);
         else if (active)
