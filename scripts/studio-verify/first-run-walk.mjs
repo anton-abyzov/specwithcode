@@ -55,6 +55,8 @@ const NAVIGATED = /Execution context was destroyed|Cannot find context with spec
  *   project link). Until setup shows or this holds, the walk waits up to
  *   `appearTimeoutMs`; with no `until`, a setup that never shows in that time
  *   is not an error.
+ * - `requireSetup`: a fresh profile must show setup. Ignore early app readiness
+ *   because the sidebar can mount before the welcome dialog covers it.
  * - `stepTimeoutMs` (60 s): how long a step may take to offer its neutral action
  *   and to move on after it.
  * - `timeoutMs`: the whole walk's budget, so a caller's own deadline holds; every
@@ -65,6 +67,7 @@ export async function walkFirstRun(
   page,
   {
     until,
+    requireSetup = false,
     appearTimeoutMs = STEP_TIMEOUT_MS,
     stepTimeoutMs = STEP_TIMEOUT_MS,
     maxSteps = MAX_STEPS,
@@ -108,6 +111,8 @@ export async function walkFirstRun(
   for (const deadline = by(appearTimeoutMs); state.step === null;) {
     // Checked first, so a ready check that keeps flipping cannot outlast the deadline.
     if (Date.now() >= deadline) {
+      if (requireSetup)
+        fail(`required setup did not appear within ${late(deadline, appearTimeoutMs)}`, state);
       if (until)
         fail(
           `neither setup nor the ready app showed within ${late(deadline, appearTimeoutMs)}`,
@@ -115,7 +120,7 @@ export async function walkFirstRun(
         );
       return steps;
     }
-    if (until && (await until().catch(() => false))) {
+    if (!requireSetup && until && (await until().catch(() => false))) {
       // The app can draw before setup opens over it: ready twice in a row counts.
       await pause(pollMs);
       state = await read();
