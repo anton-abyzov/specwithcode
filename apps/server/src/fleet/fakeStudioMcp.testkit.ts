@@ -37,6 +37,7 @@ export function fakeStudioMcp(input: {
   readonly origin: string;
   /** More addresses the machine answers on (its Persi Connect address). */
   readonly alsoAnswersOn?: ReadonlyArray<string>;
+  readonly singleHopWorkers?: boolean;
   /** What the machine's identity says about its Team rules. */
   readonly teamRules?: { readonly status: "active"; readonly fingerprint: string };
   /** Addresses that throw like a network that is down. */
@@ -131,7 +132,10 @@ export function fakeStudioMcp(input: {
         label: "Remote",
         platform: { os: "darwin", arch: "arm64" },
         serverVersion: "0.2.11",
-        capabilities: { repositoryIdentity: true },
+        capabilities: {
+          repositoryIdentity: true,
+          ...(input.singleHopWorkers ? { singleHopWorkers: true, teamRulesCarried: true } : {}),
+        },
         ...(input.teamRules ? { teamRules: input.teamRules } : {}),
       });
     if (url.pathname !== "/mcp") return new Response("not found", { status: 404 });

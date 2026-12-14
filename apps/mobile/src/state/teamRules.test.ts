@@ -131,6 +131,23 @@ describe("permission pickers", () => {
     };
     expect(threadRuntimeModeLock({}, thread)).toBeUndefined();
     expect(threadCarriedCeiling(thread)?.ceiling).toBe("approval-required");
+    const settings = { runtimeMode: "full-access", modelSelection: selection } as const;
+    const stale = { ...thread, runtimeMode: "approval-required" };
+    expect(queuedTurnTeamRulesRefusal(configWith(), stale, settings)).toBeNull();
+    expect(
+      queuedTurnTeamRulesRefusal(configWith(active({ ceiling: "auto" })), stale, settings),
+    ).toContain("Acme IT");
+    const child = { ...stale, lineage: { parentThreadId: "parent" } };
+    expect(threadRuntimeModeLock({}, child)?.("full-access")).toContain("Supervised");
+    expect(queuedTurnTeamRulesRefusal(configWith(), child, settings)).toContain("Supervised");
+    const governed = {
+      ...stale,
+      origin: {
+        ...thread.origin,
+        carried: { ...thread.origin.carried, workerPolicyCeiling: "auto" },
+      },
+    };
+    expect(queuedTurnTeamRulesRefusal(configWith(), governed, settings)).toContain("Auto");
   });
 
   it("respects a carried ceiling on a machine with no rules", () => {

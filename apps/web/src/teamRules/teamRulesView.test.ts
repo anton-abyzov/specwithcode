@@ -175,6 +175,7 @@ describe("team rules view", () => {
       carried: { from, owner: "Persi", ceiling: "approval-required" },
     } as const;
     const picker = workerPickerCeiling(origin);
+    expect(workerPickerCeiling(origin, "local-parent")).toBe(origin.carried);
     for (const mode of ["auto-accept-edits", "auto", "full-access"] as const) {
       expect(
         threadModeLimitLabel(teamRulesFromSummary(undefined).state, picker, mode),

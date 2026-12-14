@@ -814,8 +814,11 @@ export function teamRulesArrivingCarried(
  */
 export function workerPickerCeiling(
   origin: OrchestrationV2ThreadOrigin | undefined,
+  parentThreadId?: string | null,
 ): TeamRulesCarried | undefined {
   const carried = origin?.carried;
+  // A local child copies the origin, but the single-hop record belongs to its parent.
+  if (parentThreadId != null) return carried;
   if (!carried || origin?.kind !== "fleet_machine") return carried;
   if (carried.workerPolicyCeiling !== undefined)
     return carried.workerPolicyCeiling === null

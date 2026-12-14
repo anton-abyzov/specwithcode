@@ -2334,7 +2334,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const threadOrigin = props.activeThreadShell?.source?.origin;
   const carriedTeamRules = threadOrigin?.carried;
   // A menu click is an explicit request. Recommendations and automatic paths keep the launch cap.
-  const pickerCeiling = useMemo(() => workerPickerCeiling(threadOrigin), [threadOrigin]);
+  const parentThreadId = props.activeThreadShell?.lineage?.parentThreadId;
+  const pickerCeiling = useMemo(
+    () => workerPickerCeiling(threadOrigin, parentThreadId),
+    [threadOrigin, parentThreadId],
+  );
   const runtimeModeMenuOptions = useMemo(
     () =>
       compatibleRuntimeModeOptions.map((option) => {

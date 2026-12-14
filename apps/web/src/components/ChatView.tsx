@@ -6990,7 +6990,7 @@ function useChatViewActions(
               type: "error",
               title: "Could not change access",
               description:
-                personOnlyAnswerMachine !== null && mode !== "approval-required"
+                personOnlyAnswerMachine !== null && mode === "full-access"
                   ? `Choose access over Persi Connect or in ${personOnlyAnswerMachine}'s own app.`
                   : "The chat keeps its current access. Try again.",
             });
@@ -11556,9 +11556,13 @@ export default function ChatView(props: ChatViewProps) {
     isServerThread ? activeThread?.id : null,
   );
   const carriedTeamRules = activeThreadShell?.source?.origin?.carried;
+  // Compare the ceiling and mode from the same snapshot while a picker change is in flight.
+  const noticeMode = carriedTeamRules
+    ? (activeThreadShell?.runtimeMode ?? runtimeMode)
+    : runtimeMode;
   const teamRulesNotice = useMemo(
-    () => teamRulesThreadNotice(teamRulesSummary, runtimeMode, carriedTeamRules),
-    [carriedTeamRules, runtimeMode, teamRulesSummary],
+    () => teamRulesThreadNotice(teamRulesSummary, noticeMode, carriedTeamRules),
+    [carriedTeamRules, noticeMode, teamRulesSummary],
   );
   const composerBannerItems = useMemo<ComposerBannerStackItem[]>(() => {
     const teamRulesItems: ComposerBannerStackItem[] =
