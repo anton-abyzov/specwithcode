@@ -706,9 +706,29 @@ it.effect(
       }
       assert.isEmpty(yield* rowsOf(providerRead!, providerArgs(templateId)));
 
+      // Startup checks queued and in-flight runs in the same small index.
+      // Child lookups stay on the source, even when many have the same parent.
+      const runtime = (yield* capture(store.getRecoveryThreadIds("runtime"))).find((query) =>
+        query.includes("WITH pending_provider_threads"),
+      );
+      assert.isDefined(runtime);
+      const resultPages = (yield* capture(store.getRecoveryThreadIds("subagent-results"))).filter(
+        (query) => query.includes("SELECT child.thread_id"),
+      );
+      assert.lengthOf(resultPages, Math.ceil(sizes.threads / 128));
+      const checkRecovery = Effect.gen(function* () {
+        const runtimePlan = yield* plan(runtime!);
+        assert.include(runtimePlan, "orchestration_v2_projection_runs_recovery_idx");
+        assert.notMatch(runtimePlan, /^SCAN orchestration_v2_projection_runs$/m);
+        const resultPlan = yield* plan(resultPages[0]!, [templateId, templateId]);
+        assert.match(resultPlan, /SEARCH child USING INDEX \S+ \(thread_id>\? AND thread_id<\?\)/);
+        assert.lengthOf(resultPlan.match(/context_transfers_source_thread_idx/g) ?? [], 2);
+      });
+      yield* checkRecovery;
       // With real table statistics a load probe must still start from candidates.
       const beforeAnalysis = yield* store.countActiveOrRunnableThreads();
       yield* sql`ANALYZE`;
+      yield* checkRecovery;
       const providerPlan = yield* plan(providerRead!, providerArgs(templateId));
       assert.include(providerPlan, "(node_id=?)");
       assert.include(providerPlan, "orchestration_v2_projection_subagents_provider_thread_idx");
