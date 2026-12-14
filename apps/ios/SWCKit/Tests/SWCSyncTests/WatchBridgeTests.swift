@@ -184,6 +184,8 @@ import SWCWatchCore
     _ = await bridge.handle(.snapshot)
     await wait { pushed.contains { $0.voices?.first?.id == "gpt:cedar" } }
     #expect(pushed.contains { $0.voices?.first?.id == "gpt:cedar" })
+    bridge.pushChanges()
+    #expect(pushed.count == 1)
   }
 
   @Test func emptyPhoneSaysToAddAComputer() async {

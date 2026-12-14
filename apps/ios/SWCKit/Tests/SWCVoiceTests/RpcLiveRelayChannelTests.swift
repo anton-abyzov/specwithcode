@@ -9,6 +9,7 @@ import SWCTransport
   var calls: [(method: String, payload: JSONValue)] = []
   var streams: [(payload: JSONValue, continuation: AsyncThrowingStream<JSONValue, Error>.Continuation)] = []
   var answer: @MainActor (String, JSONValue) throws -> JSONValue = { _, _ in .object([:]) }
+  var rejectStream = false
   /// While set, `voice.liveSend` waits here.
   var holdSends = false
   var stopped = false
@@ -23,6 +24,7 @@ import SWCTransport
   }
 
   func stream(_ method: String, _ payload: JSONValue) async throws -> AsyncThrowingStream<JSONValue, Error> {
+    if rejectStream { throw CancellationError() }
     let (stream, continuation) = AsyncThrowingStream.makeStream(of: JSONValue.self)
     streams.append((payload, continuation))
     return stream
@@ -100,6 +102,39 @@ func settle(_ condition: @MainActor () -> Bool) async {
     #expect(attempts == 1)
     #expect(rpc.stopped)
     #expect(heard == (closing ? [] : [.ended(reason: LiveUnavailable.unreachable.rawValue)]))
+  }
+
+  @Test func losingALockedLoginEndsAQuietTurnWithoutWaitingForAudio() async throws {
+    let rpc = scripted()
+    let channel = makeChannel(rpc)
+    defer { channel.cancel() }
+    var heard: [LiveDownlink] = []
+    _ = try await channel.open(LiveSessionRequest(turnId: "quiet-release")) { heard.append($0) }
+    await settle { !rpc.streams.isEmpty }
+    let stream = try #require(rpc.streams.first)
+    rpc.rejectStream = true
+    stream.continuation.finish(throwing: TransportError.closed)
+    await settle { !heard.isEmpty }
+    #expect(heard == [.ended(reason: LiveUnavailable.unreachable.rawValue)])
+    #expect(rpc.sends.isEmpty)
+  }
+
+  @Test func cancelledStreamDuringHangupDoesNotAnnounceFailure() async throws {
+    let rpc = scripted()
+    let channel = makeChannel(rpc)
+    defer { channel.cancel() }
+    var heard: [LiveDownlink] = []
+    _ = try await channel.open(LiveSessionRequest(turnId: "quiet-close")) { heard.append($0) }
+    await settle { !rpc.streams.isEmpty }
+    let stream = try #require(rpc.streams.first)
+    rpc.holdSends = true
+    channel.send(.close)
+    await settle { !rpc.sends.isEmpty }
+    stream.continuation.finish(throwing: CancellationError())
+    for _ in 0..<20 { await Task.yield() }
+    rpc.release()
+    #expect(heard.isEmpty)
+    #expect(rpc.sends == [[.close]])
   }
 
   @Test func startsThenListensOnTheSameSession() async throws {
