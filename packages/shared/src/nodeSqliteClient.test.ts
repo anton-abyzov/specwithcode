@@ -1,7 +1,9 @@
 import * as NodeSqlite from "node:sqlite";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it, vi } from "@effect/vitest";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
@@ -446,4 +448,81 @@ it.effect("uses uncached statements for large bindings without invoking named ge
       assert.deepEqual(yield* values, [[1, value.length]]);
     }
   }).pipe(Effect.provide(SqliteClient.layer({ filename: ":memory:" }))),
+);
+
+it.effect(
+  "routes withReadConnection and withReadSnapshot onto a dedicated WAL reader without waiting on active writers",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const dir = yield* fs.makeTempDirectoryScoped({ prefix: "node-sqlite-wal-reader-" });
+      const filename = path.join(dir, "state.sqlite");
+
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`PRAGMA journal_mode = WAL;`;
+        yield* sql`CREATE TABLE sessions (id TEXT PRIMARY KEY, revoked_at TEXT)`;
+        yield* sql`INSERT INTO sessions (id, revoked_at) VALUES ('s-1', NULL)`;
+
+        const writerEntered = yield* Deferred.make<void>();
+        const releaseWriter = yield* Deferred.make<void>();
+
+        // Hold the writer semaphore and BEGIN IMMEDIATE open across an async pause.
+        const writerFiber = yield* sql
+          .withTransaction(
+            Effect.gen(function* () {
+              yield* sql`UPDATE sessions SET revoked_at = '2026-12-14T12:00:00Z' WHERE id = 's-1'`;
+              // Inside an outer write transaction, withReadConnection stays on the writer
+              // connection and observes the uncommitted write.
+              const uncommitted = yield* SqliteClient.withReadConnection(
+                sql<{ readonly revoked_at: string | null }>`
+                  SELECT revoked_at FROM sessions WHERE id = 's-1'
+                `,
+              );
+              assert.strictEqual(uncommitted[0]?.revoked_at, "2026-12-14T12:00:00Z");
+              yield* Deferred.succeed(writerEntered, undefined);
+              yield* Deferred.await(releaseWriter);
+            }),
+          )
+          .pipe(Effect.forkChild);
+
+        yield* Deferred.await(writerEntered);
+
+        // While the writer holds the writer semaphore, concurrent reads on the
+        // dedicated WAL reader complete immediately and see the committed snapshot.
+        const standaloneRead = yield* SqliteClient.withReadConnection(
+          sql<{ readonly revoked_at: string | null }>`
+            SELECT revoked_at FROM sessions WHERE id = 's-1'
+          `,
+        );
+        assert.strictEqual(standaloneRead[0]?.revoked_at, null);
+
+        const snapshotRead = yield* SqliteClient.withReadSnapshot(
+          sql,
+          sql<{ readonly revoked_at: string | null }>`
+            SELECT revoked_at FROM sessions WHERE id = 's-1'
+          `,
+        );
+        assert.strictEqual(snapshotRead[0]?.revoked_at, null);
+
+        // Attempting a write inside withReadSnapshot fails loudly on query_only reader.
+        const writeError = yield* SqliteClient.withReadSnapshot(
+          sql,
+          sql`INSERT INTO sessions (id, revoked_at) VALUES ('s-bad', NULL)`,
+        ).pipe(Effect.flip);
+        assert.include(String(writeError.message), "execute");
+
+        // Commit the writer; subsequent reader calls observe the revocation immediately.
+        yield* Deferred.succeed(releaseWriter, undefined);
+        yield* Fiber.join(writerFiber);
+
+        const afterCommit = yield* SqliteClient.withReadConnection(
+          sql<{ readonly revoked_at: string | null }>`
+            SELECT revoked_at FROM sessions WHERE id = 's-1'
+          `,
+        );
+        assert.strictEqual(afterCommit[0]?.revoked_at, "2026-12-14T12:00:00Z");
+      }).pipe(Effect.provide(SqliteClient.layer({ filename })));
+    }).pipe(Effect.provide(NodeServices.layer)),
 );

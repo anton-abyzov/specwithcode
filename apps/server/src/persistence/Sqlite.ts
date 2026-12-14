@@ -19,6 +19,9 @@ export const WAL_SIZE_LIMIT_BYTES = 32 * 1024 * 1024;
 // SQLite page cache for the server connection: 64 MiB.
 export const PAGE_CACHE_KIB = 64 * 1024;
 
+// SQLite memory-mapped I/O window for hot page reads: 256 MiB.
+export const MMAP_SIZE_BYTES = 256 * 1024 * 1024;
+
 /**
  * Whether a database created from nothing starts with `auto_vacuum =
  * INCREMENTAL`, so StorageMaintenance can return freed pages to the file
@@ -64,6 +67,8 @@ const layerSetupWith = <R>(afterOpen: Effect.Effect<void, never, R>) =>
       // The default 2 MiB page cache cannot hold one full shell scan, so every
       // scan read its pages back from the file. A negative value is in KiB.
       yield* sql.unsafe(`PRAGMA cache_size = -${PAGE_CACHE_KIB};`);
+      // Memory-map hot B-tree pages so read-heavy scans avoid repeated read(2) syscalls.
+      yield* sql.unsafe(`PRAGMA mmap_size = ${MMAP_SIZE_BYTES};`);
       yield* runMigrations();
     }),
   );

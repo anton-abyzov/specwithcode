@@ -21,6 +21,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
+import { withReadSnapshot } from "@specweave-studio/shared/nodeSqliteClient";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { withWorkspaceLease } from "../workspace/workspaceLease.ts";
@@ -217,23 +218,82 @@ function withEffectiveStates(
   return threads.map((owner) => ({ ...owner, effectiveState: resolve(owner, new Set()) }));
 }
 
-/** The real path of an existing folder, else the resolved spelling. */
-export const canonicalPath = Effect.fn("WorktreeOwnership.canonicalPath")(function* (
+const canonicalPathUntraced = Effect.fnUntraced(function* (
   value: string,
+  cache?: {
+    readonly canonical: Map<string, string>;
+    readonly exists: Map<string, boolean>;
+    readonly real: Map<string, string>;
+  },
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const resolved = path.resolve(value);
+  const cached = cache?.canonical.get(resolved);
+  if (cached !== undefined) return cached;
   // A missing folder (a deleted checkout) keeps the real path of its nearest
   // existing parent, so it still matches folders reached through a symlink.
   let existing = resolved;
-  while (!(yield* fs.exists(existing))) {
+  const missing: Array<string> = [];
+  while (true) {
+    const knownExists = cache?.exists.get(existing);
+    const doesExist = knownExists ?? (yield* fs.exists(existing));
+    cache?.exists.set(existing, doesExist);
+    if (doesExist) break;
+    missing.push(existing);
     const parent = path.dirname(existing);
-    if (parent === existing) return resolved;
+    if (parent === existing) {
+      cache?.canonical.set(resolved, resolved);
+      return resolved;
+    }
     existing = parent;
   }
-  const real = yield* fs.realPath(existing);
-  return existing === resolved ? real : path.join(real, path.relative(existing, resolved));
+  let real = cache?.real.get(existing);
+  if (real === undefined) {
+    real = yield* fs.realPath(existing);
+    cache?.real.set(existing, real);
+  }
+  const result = existing === resolved ? real : path.join(real, path.relative(existing, resolved));
+  cache?.canonical.set(resolved, result);
+  for (const dir of missing) {
+    if (dir !== resolved) {
+      cache?.canonical.set(dir, path.join(real, path.relative(existing, dir)));
+    }
+  }
+  return result;
+});
+
+const pathSpellingsUntraced = Effect.fnUntraced(function* (
+  value: string,
+  cache?: {
+    readonly canonical: Map<string, string>;
+    readonly exists: Map<string, boolean>;
+    readonly real: Map<string, string>;
+    readonly spellings: Map<string, ReadonlyArray<string>>;
+  },
+) {
+  const path = yield* Path.Path;
+  const resolved = path.resolve(value);
+  const cached = cache?.spellings.get(resolved);
+  if (cached !== undefined) return cached;
+  const canonical = yield* canonicalPathUntraced(resolved, cache);
+  const result = canonical === resolved ? [canonical] : [canonical, resolved];
+  cache?.spellings.set(resolved, result);
+  return result;
+});
+
+const makePathResolutionCache = () => ({
+  canonical: new Map<string, string>(),
+  exists: new Map<string, boolean>(),
+  real: new Map<string, string>(),
+  spellings: new Map<string, ReadonlyArray<string>>(),
+});
+
+/** The real path of an existing folder, else the resolved spelling. */
+export const canonicalPath = Effect.fn("WorktreeOwnership.canonicalPath")(function* (
+  value: string,
+) {
+  return yield* canonicalPathUntraced(value);
 });
 
 /**
@@ -263,10 +323,7 @@ export const withWorktreeFolderLease = <A, E, R>(
 export const pathSpellings = Effect.fn("WorktreeOwnership.pathSpellings")(function* (
   value: string,
 ) {
-  const path = yield* Path.Path;
-  const canonical = yield* canonicalPath(value);
-  const resolved = path.resolve(value);
-  return canonical === resolved ? [canonical] : [canonical, resolved];
+  return yield* pathSpellingsUntraced(value);
 });
 
 /** `candidate` is `root` or inside it. Both paths are canonical. */
@@ -293,28 +350,38 @@ export function withBusyThreads(
 
 export const readWorktreeOwnerRows = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
-  const threads = yield* sql.unsafe<WorktreeOwnerRows["threads"][number]>(
-    WORKTREE_OWNER_THREADS_SQL,
+  return yield* withReadSnapshot(
+    sql,
+    Effect.gen(function* () {
+      const threads = yield* sql.unsafe<WorktreeOwnerRows["threads"][number]>(
+        WORKTREE_OWNER_THREADS_SQL,
+      );
+      const busy = yield* sql
+        .unsafe<{ readonly thread_id: string }>(WORKTREE_OWNER_BUSY_SQL)
+        .pipe(Effect.orElseSucceed(() => null));
+      return {
+        projects: yield* sql.unsafe<WorktreeOwnerRows["projects"][number]>(
+          WORKTREE_OWNER_PROJECTS_SQL,
+        ),
+        threads: withBusyThreads(threads, busy),
+        sessions: yield* sql.unsafe<WorktreeOwnerRows["sessions"][number]>(
+          WORKTREE_OWNER_SESSIONS_SQL,
+        ),
+      } satisfies WorktreeOwnerRows;
+    }),
   );
-  const busy = yield* sql
-    .unsafe<{ readonly thread_id: string }>(WORKTREE_OWNER_BUSY_SQL)
-    .pipe(Effect.orElseSucceed(() => null));
-  return {
-    projects: yield* sql.unsafe<WorktreeOwnerRows["projects"][number]>(WORKTREE_OWNER_PROJECTS_SQL),
-    threads: withBusyThreads(threads, busy),
-    sessions: yield* sql.unsafe<WorktreeOwnerRows["sessions"][number]>(WORKTREE_OWNER_SESSIONS_SQL),
-  } satisfies WorktreeOwnerRows;
 });
 
 /** Decodes owner rows and canonicalizes their paths. Any unreadable row fails the whole read. */
 export const decodeWorktreeBindings = Effect.fn("WorktreeOwnership.decodeBindings")(function* (
   rows: WorktreeOwnerRows,
 ) {
+  const pathCache = makePathResolutionCache();
   const projects: Array<WorktreeProjectOwner> = [];
   for (const row of rows.projects) {
     // A project with no folder owns no checkout.
     if (row.workspace_root === null) continue;
-    const paths = yield* pathSpellings(row.workspace_root);
+    const paths = yield* pathSpellingsUntraced(row.workspace_root, pathCache);
     projects.push({ kind: "project", workspaceRoot: row.workspace_root, path: paths[0]!, paths });
   }
   const threads: Array<WorktreeThreadOwner> = [];
@@ -322,7 +389,7 @@ export const decodeWorktreeBindings = Effect.fn("WorktreeOwnership.decodeBinding
     const thread = yield* decodeThread(row.payload_json);
     if (thread.worktreePath === null) continue;
     const deleted = row.deleted_at !== null;
-    const paths = yield* pathSpellings(thread.worktreePath);
+    const paths = yield* pathSpellingsUntraced(thread.worktreePath, pathCache);
     threads.push({
       kind: "thread",
       threadId: row.thread_id,
@@ -345,7 +412,7 @@ export const decodeWorktreeBindings = Effect.fn("WorktreeOwnership.decodeBinding
   const sessions: Array<WorktreeSessionOwner> = [];
   for (const row of rows.sessions) {
     const cwd = (yield* decodeSession(row.payload_json)).cwd;
-    const paths = yield* pathSpellings(cwd);
+    const paths = yield* pathSpellingsUntraced(cwd, pathCache);
     sessions.push({
       kind: "session",
       threadId: row.thread_id,
@@ -400,12 +467,13 @@ export const worktreeOwnersOf = Effect.fn("WorktreeOwnership.ownersOf")(function
         (options.match === "overlapping" && pathWithin(path, owned, spelling)),
     );
   const ownsTarget = (owner: { readonly paths: ReadonlyArray<string> }) => owner.paths.some(bound);
+  const pathCache = makePathResolutionCache();
   const terminals: Array<WorktreeTerminalOwner> = [];
   for (const terminal of options.terminals ?? []) {
     if (terminal.status !== "starting" && terminal.status !== "running") continue;
-    const paths = [...(yield* pathSpellings(terminal.cwd))];
+    const paths = [...(yield* pathSpellingsUntraced(terminal.cwd, pathCache))];
     if (terminal.worktreePath !== null)
-      paths.push(...(yield* pathSpellings(terminal.worktreePath)));
+      paths.push(...(yield* pathSpellingsUntraced(terminal.worktreePath, pathCache)));
     if (paths.some(bound))
       terminals.push({
         kind: "terminal",

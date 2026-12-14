@@ -173,6 +173,18 @@ DECLARED = {
          "CREATE INDEX orchestration_v2_projection_blocker_verdicts_thread_idx ON "
          "orchestration_v2_projection_blocker_verdicts (thread_id, created_at DESC, message_id DESC)"),
     )),
+    # 081_ShellThreadArchiveIndexes.ts
+    81: ('ShellThreadArchiveIndexes', (
+        ('index', 'orchestration_v2_projection_threads_active_updated_idx', 'orchestration_v2_projection_threads',
+         "CREATE INDEX orchestration_v2_projection_threads_active_updated_idx ON "
+         "orchestration_v2_projection_threads(updated_at ASC, thread_id ASC) WHERE deleted_at IS NULL AND archived_at IS NULL"),
+        ('index', 'orchestration_v2_projection_threads_archived_updated_idx', 'orchestration_v2_projection_threads',
+         "CREATE INDEX orchestration_v2_projection_threads_archived_updated_idx ON "
+         "orchestration_v2_projection_threads(updated_at ASC, thread_id ASC) WHERE deleted_at IS NULL AND archived_at IS NOT NULL"),
+        ('index', 'orchestration_v2_projection_threads_live_updated_idx', 'orchestration_v2_projection_threads',
+         "CREATE INDEX orchestration_v2_projection_threads_live_updated_idx ON "
+         "orchestration_v2_projection_threads(updated_at ASC, thread_id ASC) WHERE deleted_at IS NULL"),
+    )),
 }
 
 # Server migrations the page proof refuses (a rebuild, alter, drop or rename): an update that runs
