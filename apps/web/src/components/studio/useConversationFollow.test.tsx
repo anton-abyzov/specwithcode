@@ -336,6 +336,7 @@ describe("useConversationFollow through a window resize", () => {
     await resizeWindow(400);
     expect(scroller!.scrollTop).toBe(600);
     expect(view.away).toBe(true);
+    expect(view.atEnd).toBe(true);
     // Shrinking back and new rows leave them on the same message.
     await resizeWindow(300);
     await show({ count: 12, conversationKey: "resize-clamp" });

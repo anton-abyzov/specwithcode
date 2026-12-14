@@ -110,7 +110,12 @@ import {
   useConversationCoordinatorMessages,
   usePeerMessagePlacement,
 } from "./ConversationCoordinatorMessages";
-import { forgetReadingPlaces, useConversationFollow } from "./useConversationFollow";
+import {
+  CONVERSATION_END_BAND_PX,
+  conversationIsAtEnd,
+  forgetReadingPlaces,
+  useConversationFollow,
+} from "./useConversationFollow";
 import { JumpToLatestButton } from "../chat/JumpToLatestButton";
 import { linkedThreadIds, newThreadsByMessage } from "../../studio/projectThreadMentions";
 import { resolveStudioThreadLink } from "../../studio/studioThreadLinks";
@@ -784,14 +789,21 @@ export function CoordinatorConversation({
   const observeEarlier = useCallback(
     (sentinel: HTMLDivElement) => {
       if (typeof IntersectionObserver === "undefined") return;
+      const root = sentinel.parentElement;
+      if (root === null) return;
       const observer = new IntersectionObserver(
         (entries) => {
           // A page kept hidden for another project reads as scrolled to its top;
           // mounting older messages then would push the reader back on return.
-          if (sentinel.parentElement?.clientHeight === 0) return;
+          if (root.clientHeight === 0) return;
+          // Do not auto-cascade earlier messages when content fits in the viewport
+          // or the reader is still at the bottom; they can click the button or
+          // scroll up toward the top to load more.
+          const overflows = root.scrollHeight > root.clientHeight + CONVERSATION_END_BAND_PX;
+          if (!overflows || conversationIsAtEnd(root)) return;
           if (entries.some((entry) => entry.isIntersecting)) showEarlier();
         },
-        { root: sentinel.parentElement, rootMargin: "400px 0px 0px 0px" },
+        { root, rootMargin: "400px 0px 0px 0px" },
       );
       observer.observe(sentinel);
       return () => observer.disconnect();
@@ -980,7 +992,7 @@ export function CoordinatorConversation({
             fix={fix ?? null}
           />
         )}
-        {latest.away ? (
+        {latest.away && (!latest.atEnd || latest.unseen) ? (
           <div className="project-conversation-latest" data-coordinator-latest="">
             <JumpToLatestButton unseen={latest.unseen} onJump={latest.jumpToLatest} />
           </div>

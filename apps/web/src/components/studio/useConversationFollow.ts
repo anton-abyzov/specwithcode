@@ -116,13 +116,20 @@ export function useConversationFollow(
     readonly ownSendKey: string | null;
     readonly resetKey: string;
   },
-): { readonly away: boolean; readonly unseen: boolean; readonly jumpToLatest: () => void } {
+): {
+  readonly away: boolean;
+  readonly atEnd: boolean;
+  readonly unseen: boolean;
+  readonly jumpToLatest: () => void;
+} {
   const following = useRef(true);
   const [away, setAway] = useState(false);
+  const [atEnd, setAtEnd] = useState(true);
   const [unseen, setUnseen] = useState(false);
   // Moving to the end fires a scroll event, which clears "away" and "unseen".
   const returnToEnd = useCallback(() => {
     following.current = true;
+    setAtEnd(true);
     if (scroller !== null) stickToEnd(scroller);
   }, [scroller]);
 
@@ -137,7 +144,9 @@ export function useConversationFollow(
       stickToEnd(scroller);
     }
     pendingPlace.current = null;
-    following.current = place.following || conversationIsAtEnd(scroller);
+    const isAtBottom = conversationIsAtEnd(scroller);
+    following.current = place.following || isAtBottom;
+    setAtEnd(isAtBottom);
     setAway(!following.current);
   }, [scroller]);
 
@@ -155,6 +164,7 @@ export function useConversationFollow(
       seenContent.current = latestContent.current;
       setUnseen(false);
       setAway(false);
+      setAtEnd(true);
       pendingPlace.current = readingPlaces.get(resetKey) ?? null;
       if (pendingPlace.current === null) returnToEnd();
       else following.current = pendingPlace.current.following;
@@ -216,6 +226,7 @@ export function useConversationFollow(
     const resumeAtEnd = () => {
       if (following.current || !conversationIsAtEnd(scroller)) return;
       following.current = true;
+      setAtEnd(true);
       setUnseen(false);
       setAway(false);
     };
@@ -308,7 +319,8 @@ export function useConversationFollow(
       if (!isShown(scroller)) return;
       const movedDown = scroller.scrollTop > lastScrollTop + 0.5;
       lastScrollTop = scroller.scrollTop;
-      if (conversationIsAtEnd(scroller)) {
+      let isAtBottom = conversationIsAtEnd(scroller);
+      if (isAtBottom) {
         // A paused reader resumes only by moving down to the end.
         if (following.current || movedDown) {
           following.current = true;
@@ -316,9 +328,11 @@ export function useConversationFollow(
         }
       } else if (following.current && !readerIsScrolling()) {
         stickToEnd(scroller);
+        isAtBottom = true;
       } else {
         following.current = false;
       }
+      setAtEnd(isAtBottom);
       setAway(!following.current);
       keepFrame ??= requestAnimationFrame(keepPlace);
     };
@@ -356,7 +370,12 @@ export function useConversationFollow(
   useEffect(() => {
     if (scroller === null || typeof ResizeObserver === "undefined") return;
     const resize = new ResizeObserver(() => {
-      if (following.current) stickToEnd(scroller);
+      if (following.current) {
+        stickToEnd(scroller);
+        setAtEnd(true);
+      } else if (isShown(scroller)) {
+        setAtEnd(conversationIsAtEnd(scroller));
+      }
     });
     const observeChildren = () => {
       for (const child of scroller.children) resize.observe(child);
@@ -373,9 +392,10 @@ export function useConversationFollow(
 
   const jumpToLatest = useCallback(() => {
     setAway(false);
+    setAtEnd(true);
     setUnseen(false);
     returnToEnd();
   }, [returnToEnd]);
 
-  return { away, unseen, jumpToLatest };
+  return { away, atEnd, unseen, jumpToLatest };
 }
