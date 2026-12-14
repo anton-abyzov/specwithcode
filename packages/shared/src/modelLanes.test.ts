@@ -174,6 +174,30 @@ describe("classifyLaneByRules", () => {
     const text = "Translate the creative brief into Spanish";
     expect(classifyLaneByRules({ text }, classifyTask({ text })).lane).toBe("routine");
   });
+
+  it("routes 3D, shader, motion-guide and physics simulation work to the complex lane", () => {
+    for (const text of [
+      "Build a C++ Metal motion guide for a 25-second trailer",
+      "Draft a greybox animatic for the launch video",
+      "Write a custom WGSL shader and Three.js physics simulation",
+      "Build a Blender 3D scene for the product reveal",
+    ]) {
+      const result = classifyLaneByRules({ text }, classifyTask({ text }));
+      expect(result.lane).toBe("complex");
+      expect(result.signals).toContain("3D or graphics");
+    }
+  });
+
+  it("keeps routine 3D-tool chores and plain 2D storyboard drafts in the routine lane", () => {
+    for (const text of [
+      "Fix a typo in the Blender README",
+      "Bump the Three.js dependency version",
+      "Translate the Blender tutorial into Spanish",
+      "First draft of the explainer animation storyboard",
+    ]) {
+      expect(classifyLaneByRules({ text }, classifyTask({ text })).lane).toBe("routine");
+    }
+  });
 });
 
 describe("classifyLane", () => {
@@ -233,6 +257,8 @@ describe("resolveLaneRouting", () => {
     const complex = route("Design a new architecture for offline sync from scratch");
     expect(complex).toMatchObject({ lane: "complex", moved: true, selection: sol });
     expect(complex?.escalation).toEqual(fable);
+    const graphics = route("Build a C++ Metal motion guide for a 25-second trailer");
+    expect(graphics).toMatchObject({ lane: "complex", moved: true, selection: sol });
     const routine = route("Update the changelog for 1.0.73");
     expect(routine).toMatchObject({ lane: "routine", moved: true, selection: copilotOpus });
   });

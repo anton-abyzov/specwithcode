@@ -166,7 +166,7 @@ const CLASS_SIGNALS: ReadonlyArray<readonly [TaskClass | "animation", RegExp, st
   ],
   [
     "animation",
-    /\b(?:animat(?:e|ion|ions|ed)|motion graphics?|storyboard|explainer video|promo video|video draft|hyperframes|remotion|lottie)\b/i,
+    /\b(?:animat(?:e|ion|ions|ed)|motion graphics?|motion guides?|gr[ae]y-?box|animatics?|storyboard|explainer video|promo video|video draft|hyperframes|remotion|lottie)\b/i,
     "animation",
   ],
   [

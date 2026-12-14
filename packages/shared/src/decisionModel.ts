@@ -78,7 +78,7 @@ export function parseDecisionResponse(body: unknown): DecisionResponse | null {
 
 const LANE_CRITERIA: Record<ModelLane, string> = {
   complex:
-    "Hard, open-ended or creative work: architecture or system design, a new approach, hard debugging (race conditions, data loss, root cause), algorithms, security, strategy and trade-offs, or a long brief with many requirements. Needs the strongest model.",
+    "Hard, open-ended or creative work: architecture or system design, a new approach, hard debugging (race conditions, data loss, root cause), algorithms, security, 3D scenes, shaders, custom renderers, motion guides, physics simulations, strategy and trade-offs, or a long brief with many requirements. Needs the strongest model.",
   routine:
     "Clear, well-scoped work: a small fix or change, a rename, tests for existing code, docs, a summary, translation, a transcript, research with a known answer, or following an existing pattern. A fast, cheaper model does it well.",
 };
@@ -88,7 +88,7 @@ const TASK_CLASS_CRITERIA: Record<TaskClass, string> = {
   transcript: "Transcribe audio or clean up a transcript.",
   summary: "Summarize or condense existing material.",
   research: "Look things up and report findings, without building anything.",
-  "animation-draft": "A rough or draft animation, storyboard or motion test.",
+  "animation-draft": "A rough or draft animation, storyboard, greybox animatic or motion test.",
   "animation-final": "A final, polished animation or video.",
   code: "Write, change, fix or test software.",
   review: "Review code, a document or a design and give feedback.",

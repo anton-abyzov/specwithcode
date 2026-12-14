@@ -91,6 +91,10 @@ const COMPLEX_SIGNALS: ReadonlyArray<readonly [RegExp, string]> = [
     /\b(?:multi-?(?:repo|service|step)|across (?:the )?(?:codebase|repos|services)|cross-cutting)\b/i,
     "broad change",
   ],
+  [
+    /\b(?:motion guides?|gr[ae]y-?box|animatics?|3d (?:scene|renderer|engine|pipeline|blocking|pre-?viz|animat(?:ion|ic)|model(?:ing|ling))|shaders?|metal (?:shader|renderer|pipeline|backend|gpu)|hlsl|glsl|wgsl|webgpu|direct3d|d3d11|vulkan|webgl|three\.?js|blender|ray ?trac(?:er|ing)|physics simulation|custom (?:3d )?renderer)\b/i,
+    "3D or graphics",
+  ],
 ];
 
 const ROUTINE_SIGNALS: ReadonlyArray<readonly [RegExp, string]> = [
