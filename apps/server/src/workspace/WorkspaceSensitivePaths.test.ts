@@ -1802,7 +1802,7 @@ describe("makeSensitivePathGuard", () => {
       await NodeFS.promises.unlink(secretLink);
       await NodeFS.promises.symlink(secondTarget, secretLink);
       // Warm cache still remembers the previous snapshot; once expired, the new canonical target is refused.
-      await new Promise((resolve) => setTimeout(resolve, 40));
+      await Effect.runPromise(Effect.sleep("40 millis"));
       const secondStat = await NodeFS.promises.stat(secondTarget, { bigint: true });
       expect(Number(secondStat.nlink)).toBe(1);
       expect(await guard.matchesProtectedIdentity(secondTarget, new Map(), "read")).toBe(true);
