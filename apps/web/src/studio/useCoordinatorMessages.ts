@@ -16,30 +16,41 @@ export const COORDINATOR_MESSAGES_HIDDEN_REFRESH_MS = 60_000;
 
 const NONE: readonly CoordinatorMessageView[] = [];
 
+// The atom family keys by environment and exact request. A visible conversation
+// and its notifier can have offset timers for the same atom. Record starts,
+// not response times, so a slow answer does not skip the next scheduled read.
+const lastPoll = new WeakMap<object, { at: number; owner: object }>();
+
 export function useCoordinatorMessages(input: {
   readonly environmentId: EnvironmentId;
   readonly projectId: ProjectId;
   readonly enabled: boolean;
   readonly background?: boolean;
   readonly otherStepProjectIds?: readonly ProjectId[];
+  /** Followers observe the batch atom without arming another timer. */
+  readonly observeStepsFor?: ProjectId;
 }): {
   readonly list: readonly CoordinatorMessageView[];
   readonly byId: ReadonlyMap<string, CoordinatorMessageView>;
-  readonly otherSteps: ReadonlyMap<ProjectId, readonly CoordinatorMessageView[]>;
   readonly needsIndividualReads: boolean;
 } {
   const { environmentId, projectId, enabled, background = false } = input;
-  const query = useEnvironmentQuery(
-    enabled
-      ? projectWorkspace.coordinatorMessages({
-          environmentId,
-          input:
-            input.otherStepProjectIds === undefined
-              ? { projectId }
-              : { projectId, otherStepProjectIds: input.otherStepProjectIds },
-        })
-      : null,
+  const { otherStepProjectIds, observeStepsFor } = input;
+  const polling = enabled && observeStepsFor === undefined;
+  const atom = useMemo(
+    () =>
+      enabled
+        ? projectWorkspace.coordinatorMessages({
+            environmentId,
+            input:
+              otherStepProjectIds === undefined
+                ? { projectId }
+                : { projectId, otherStepProjectIds },
+          })
+        : null,
+    [enabled, environmentId, projectId, otherStepProjectIds],
   );
+  const query = useEnvironmentQuery(atom);
   const { refresh } = query;
   const isPendingRef = useRef(query.isPending);
   useEffect(() => {
@@ -47,17 +58,28 @@ export function useCoordinatorMessages(input: {
   }, [query.isPending]);
   const lastRefreshedAtRef = useRef(0);
   const refreshIfIdle = useCallback(() => {
-    if (isPendingRef.current) return;
-    lastRefreshedAtRef.current = Date.now();
+    if (isPendingRef.current || !atom) return;
+    const now = Date.now();
+    const previous = lastPoll.get(atom);
+    if (
+      previous !== undefined &&
+      previous.owner !== lastRefreshedAtRef &&
+      now >= previous.at &&
+      now - previous.at < COORDINATOR_MESSAGES_REFRESH_MS
+    ) {
+      return;
+    }
+    lastPoll.set(atom, { at: now, owner: lastRefreshedAtRef });
+    lastRefreshedAtRef.current = now;
     refresh();
-  }, [refresh]);
+  }, [atom, refresh]);
   useLiveRefresh(refreshIfIdle, {
-    enabled: enabled && !background,
+    enabled: polling && !background,
     key: `coordinator-messages:${environmentId}:${projectId}`,
     intervalMs: COORDINATOR_MESSAGES_REFRESH_MS,
   });
   useEffect(() => {
-    if (!enabled || !background) return;
+    if (!polling || !background) return;
     lastRefreshedAtRef.current = Date.now();
     let timer: number | undefined;
     const isHidden = () => typeof document !== "undefined" && document.visibilityState === "hidden";
@@ -87,16 +109,15 @@ export function useCoordinatorMessages(input: {
         document.removeEventListener("visibilitychange", onVisibilityChange);
       }
     };
-  }, [background, enabled, refreshIfIdle]);
-  const list = query.data?.messages ?? NONE;
-  const byId = useMemo(() => new Map(list.map((message) => [message.id, message])), [list]);
+  }, [background, polling, refreshIfIdle]);
   const groups = query.data?.otherSteps;
-  const otherSteps = useMemo(
-    () => new Map(groups?.map((group) => [group.projectId, group.messages] as const)),
-    [groups],
-  );
+  const list =
+    observeStepsFor === undefined
+      ? (query.data?.messages ?? NONE)
+      : (groups?.find((group) => group.projectId === observeStepsFor)?.messages ?? NONE);
+  const byId = useMemo(() => new Map(list.map((message) => [message.id, message])), [list]);
   // A pending read is not evidence that a peer needs one query per project.
   const needsIndividualReads =
-    input.otherStepProjectIds !== undefined && query.data !== null && groups === undefined;
-  return { list, byId, otherSteps, needsIndividualReads };
+    otherStepProjectIds !== undefined && query.data !== null && groups === undefined;
+  return { list, byId, needsIndividualReads };
 }

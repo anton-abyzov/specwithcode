@@ -7,13 +7,9 @@
  * shown, raise nothing. A step counts as raised only once it was delivered or
  * deliberately skipped, so a failed attempt is retried on the next read.
  */
-import {
-  COORDINATOR_STEP_BATCH_SIZE,
-  type CoordinatorMessageView,
-  projectDisplayTitle,
-} from "@specweave-studio/contracts";
+import { COORDINATOR_STEP_BATCH_SIZE, projectDisplayTitle } from "@specweave-studio/contracts";
 import type { EnvironmentProject } from "@specweave-studio/client-runtime/state/shell";
-import type { EnvironmentId, ThreadId } from "@specweave-studio/contracts";
+import type { EnvironmentId, ProjectId, ThreadId } from "@specweave-studio/contracts";
 import {
   projectAlertAllowed,
   projectNotificationLevel,
@@ -76,42 +72,25 @@ export function CoordinatorStepNotifications({
     for (let i = 0; i < linked.length; i += COORDINATOR_STEP_BATCH_SIZE) {
       groups.push(linked.slice(i, i + COORDINATOR_STEP_BATCH_SIZE));
     }
-    return groups;
+    return groups.map((batch) => ({
+      batch,
+      firstProjectId: batch[0]!.id,
+      otherStepProjectIds: batch.length > 1 ? batch.slice(1).map((p) => p.id) : undefined,
+    }));
   }, [environmentId, projects]);
-  // A batch is a fixed polling slot. Changing its first member must not
-  // remount the other project notifiers while delivery is in flight.
-  return batches.map((batch, slot) => (
-    <StepBatch key={`${environmentId}:${slot}`} projects={batch} connected={connected} />
-  ));
-}
-
-const NO_STEPS: readonly CoordinatorMessageView[] = [];
-
-function StepBatch({
-  projects,
-  connected,
-}: {
-  readonly projects: readonly EnvironmentProject[];
-  readonly connected: boolean;
-}) {
-  const first = projects[0]!;
-  const { list, otherSteps, needsIndividualReads } = useCoordinatorMessages({
-    environmentId: first.environmentId,
-    projectId: first.id,
-    enabled: connected,
-    background: true,
-    ...(projects.length > 1
-      ? { otherStepProjectIds: projects.slice(1).map((project) => project.id) }
-      : {}),
-  });
-  return projects.map((project) => (
-    <ProjectStepNotifications
-      key={project.id}
-      project={project}
-      steps={project === first ? list : (otherSteps.get(project.id) ?? NO_STEPS)}
-      readIndividually={connected && project !== first && needsIndividualReads}
-    />
-  ));
+  // Keep project owners in a single keyed list. A mute or unlink can move
+  // a sibling across a batch boundary while its alert is still being delivered.
+  return batches.flatMap(({ batch, firstProjectId, otherStepProjectIds }) =>
+    batch.map((project) => (
+      <ProjectStepNotifications
+        key={`${environmentId}:${project.id}`}
+        project={project}
+        connected={connected}
+        firstProjectId={firstProjectId}
+        otherStepProjectIds={otherStepProjectIds}
+      />
+    )),
+  );
 }
 
 function playStepSound() {
@@ -122,13 +101,25 @@ function playStepSound() {
 
 function ProjectStepNotifications({
   project,
-  steps,
-  readIndividually,
+  connected,
+  firstProjectId,
+  otherStepProjectIds,
 }: {
   readonly project: EnvironmentProject;
-  readonly steps: readonly CoordinatorMessageView[];
-  readonly readIndividually: boolean;
+  readonly connected: boolean;
+  readonly firstProjectId: ProjectId;
+  readonly otherStepProjectIds: readonly ProjectId[] | undefined;
 }) {
+  const first = project.id === firstProjectId;
+  const batch = useCoordinatorMessages({
+    environmentId: project.environmentId,
+    projectId: firstProjectId,
+    enabled: connected,
+    background: true,
+    ...(otherStepProjectIds ? { otherStepProjectIds } : {}),
+    ...(first ? {} : { observeStepsFor: project.id }),
+  });
+  const readIndividually = connected && !first && batch.needsIndividualReads;
   // Older peers return the first project's conversation without a batch marker.
   const individual = useCoordinatorMessages({
     environmentId: project.environmentId,
@@ -136,7 +127,7 @@ function ProjectStepNotifications({
     enabled: readIndividually,
     background: true,
   });
-  const list = readIndividually ? individual.list : steps;
+  const list = readIndividually ? individual.list : batch.list;
   const tx = useTx();
   const identityOf = useMachineIdentities();
   const openChat = useOpenChat();
