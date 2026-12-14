@@ -38,14 +38,39 @@ vi.mock("./ModelPickerProviderChips", () => ({
   ModelPickerProviderChips: ({
     selected,
     onSelect,
+    onDisabledSelect,
+    instanceEntries,
+    disabledInstanceIds,
+    getDisabledInstanceTooltip,
   }: {
     selected: string;
     onSelect: (view: string) => void;
+    onDisabledSelect?: (reason: string) => void;
+    instanceEntries: ReadonlyArray<{ instanceId: ProviderInstanceId; displayName: string }>;
+    disabledInstanceIds?: ReadonlySet<ProviderInstanceId>;
+    getDisabledInstanceTooltip?: (entry: {
+      instanceId: ProviderInstanceId;
+      displayName: string;
+    }) => string;
   }) => (
     <div data-model-picker-chips data-selected-view={selected}>
       <button type="button" data-view="all" onClick={() => onSelect("all")}>
         All chip
       </button>
+      {instanceEntries
+        .filter((entry) => disabledInstanceIds?.has(entry.instanceId))
+        .map((entry) => (
+          <button
+            key={entry.instanceId}
+            type="button"
+            data-disabled-chip={entry.instanceId}
+            onClick={() =>
+              onDisabledSelect?.(getDisabledInstanceTooltip?.(entry) ?? entry.displayName)
+            }
+          >
+            {entry.displayName}
+          </button>
+        ))}
     </div>
   ),
 }));
@@ -68,6 +93,7 @@ vi.mock("./ModelListRow", () => ({
   ModelListRow: ({
     model,
     disabledReason,
+    onDisabledClick,
     warningReason,
     handAdded,
     providerAsTitle,
@@ -77,6 +103,7 @@ vi.mock("./ModelListRow", () => ({
     model: { name: string };
     handAdded?: boolean;
     disabledReason?: string | null;
+    onDisabledClick?: (reason: string) => void;
     warningReason?: string | null;
     providerAsTitle?: { label: string | null };
     status?: ReadonlyArray<{ kind: string }>;
@@ -89,6 +116,9 @@ vi.mock("./ModelListRow", () => ({
       data-effort={"effort" in rest ? "" : undefined}
       data-provider-as-title={providerAsTitle ? (providerAsTitle.label ?? "") : undefined}
       data-status={status?.map((icon) => icon.kind).join(" ")}
+      onClick={() => {
+        if (disabledReason) onDisabledClick?.(disabledReason);
+      }}
     >
       {model.name}
     </div>
@@ -805,5 +835,47 @@ describe("calm picker search", () => {
     await act(async () => chip.click());
     expect(container.querySelector("input")!.value).toBe("opus");
     expect(rows()).toEqual(["Claude Opus 5.5", "Claude Opus 5.5"]);
+  });
+
+  it("shows an inline notice when clicking a disabled model row or locked provider chip and clears it on navigation", async () => {
+    const reason =
+      "Antigravity cannot open extra folders added to this project. Remove the extra folders or choose another provider.";
+    const { onInstanceModelChange } = await mountCatalog({
+      lockedProvider: ProviderDriverKind.make("claudeAgent"),
+      getModelDisabledReason: (_id, slug) => (slug === "claude-fable-5" ? reason : null),
+    });
+
+    expect(container.querySelector("[data-model-picker-disabled-notice]")).toBeNull();
+
+    const disabledRow = container.querySelector<HTMLElement>(
+      `[data-model-row][data-disabled-reason]`,
+    )!;
+    await act(async () => {
+      disabledRow.click();
+    });
+    expect(onInstanceModelChange).not.toHaveBeenCalled();
+    expect(container.querySelector("[data-model-picker-disabled-notice]")?.textContent).toBe(reason);
+
+    // Changing search clears the stale disabled notice.
+    await type("opus");
+    expect(container.querySelector("[data-model-picker-disabled-notice]")).toBeNull();
+
+    // Clicking a locked provider chip surfaces why that provider is disabled.
+    const lockedChip = container.querySelector<HTMLButtonElement>(
+      `[data-disabled-chip="${enterprise.instanceId}"]`,
+    )!;
+    await act(async () => {
+      lockedChip.click();
+    });
+    expect(container.querySelector("[data-model-picker-disabled-notice]")?.textContent).toBe(
+      `${enterprise.displayName} is unavailable in this thread. Start a new thread to switch providers.`,
+    );
+
+    // Switching to an available view clears the notice.
+    const allChip = container.querySelector<HTMLButtonElement>('[data-view="all"]')!;
+    await act(async () => {
+      allChip.click();
+    });
+    expect(container.querySelector("[data-model-picker-disabled-notice]")).toBeNull();
   });
 });

@@ -55,6 +55,7 @@ export const ModelPickerProviderChips = memo(function ModelPickerProviderChips(p
   layout: ModelPickerProvidersLayout;
   selected: ModelPickerView;
   onSelect: (view: ModelPickerView) => void;
+  onDisabledSelect?: ((reason: string) => void) | undefined;
   onFocusSearch: () => void;
   /** One chip per entry, by `instanceId`, so a custom Codex sits apart from the default. */
   instanceEntries: ReadonlyArray<ProviderInstanceEntry>;
@@ -199,7 +200,8 @@ export const ModelPickerProviderChips = memo(function ModelPickerProviderChips(p
             <Toolbar.Button
               className={cn(
                 itemClass,
-                isDisabled && "cursor-not-allowed opacity-50 hover:bg-transparent",
+                isDisabled &&
+                  "pointer-events-none cursor-not-allowed opacity-50 hover:bg-transparent",
                 !isDisabled && noMatches(entry.instanceId) && "opacity-55",
               )}
               data-provider-accent-color={entry.accentColor}
@@ -262,7 +264,19 @@ export const ModelPickerProviderChips = memo(function ModelPickerProviderChips(p
             >
               <Tooltip>
                 <TooltipTrigger
-                  render={isDisabled ? <span className="relative block">{button}</span> : button}
+                  render={
+                    isDisabled ? (
+                      <span
+                        className="relative block cursor-not-allowed"
+                        data-disabled-provider-trigger={entry.instanceId}
+                        onClick={() => props.onDisabledSelect?.(tooltip)}
+                      >
+                        {button}
+                      </span>
+                    ) : (
+                      button
+                    )
+                  }
                 />
                 <TooltipPopup side={column ? "right" : "bottom"} align="center">
                   {tooltip}
