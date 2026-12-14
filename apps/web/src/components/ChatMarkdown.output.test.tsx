@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import vectors from "../../../../packages/shared/test-fixtures/markdown-charts.json?raw";
 import { EnvironmentId, type AuthEnvironmentScope } from "@specweave-studio/contracts";
 import { type ComponentProps, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -166,5 +167,68 @@ describe("human-readable structured chat output", () => {
     expect(document.querySelector("a")?.getAttribute("href")).toBe(
       "https://example.com/2026-10-13",
     );
+  });
+});
+
+describe("portable chart fences", () => {
+  it("renders the prompt example with amounts, percentages and the original source controls", () => {
+    const doc = renderOutput("```chart\nstack | Storage | GB\nUsed | 80\nFree | 20\n```");
+    const chart = doc.querySelector("figure");
+    expect(chart?.textContent).toContain("Storage");
+    expect(chart?.textContent).toContain("100 GB");
+    expect(chart?.textContent).toContain("80 GB");
+    expect(chart?.textContent).toContain("20%");
+    expect(doc.querySelector('[aria-label="Show raw"]')).not.toBeNull();
+    expect(doc.querySelector('[aria-label*="Copy"]')).not.toBeNull();
+  });
+
+  it("preserves a saved report's chart and apportions rounding without changing the values", async () => {
+    const { MarkdownDocumentView } = await import("./chat/ReportReader");
+    const text = "# Space\n\n" + "```chart\nstack | Pool | GB\nA | 1\nB | 1\nC | 1\n```";
+    const doc = new DOMParser().parseFromString(
+      renderToStaticMarkup(
+        <MarkdownDocumentView
+          text={text}
+          renderMarkdown={(body) => <ChatMarkdown cwd="/example" text={body} />}
+        />,
+      ),
+      "text/html",
+    );
+    const chart = doc.querySelector("[data-markdown-body] figure");
+    expect(chart?.textContent).toContain("3 GB");
+    expect(chart?.textContent).toContain("33.4%");
+    expect(chart?.textContent?.match(/33\.3%/g)).toHaveLength(2);
+  });
+
+  it("keeps unfinished, malformed, and ordinary data as written", () => {
+    for (const text of [
+      "```chart\nstack | A | GB\nx | 1\ny | 2",
+      "```chart\nstack | A | GB\nx | 1\ny | oops\n```",
+      "| Name | Size |\n| --- | --- |\n| A | 1 |\n| B | 2 |",
+    ])
+      expect(renderOutput(text).querySelector("figure")).toBeNull();
+  });
+
+  it("keeps labels inert, accounts for tiny slices and distinguishes independent rates", () => {
+    const doc = renderOutput(
+      "```chart\nstack | <img src=x> | GB\nTiny | 0.001\nData | 99.999\n```",
+    );
+    expect(doc.querySelector("img")).toBeNull();
+    expect(doc.querySelector("figure")?.textContent).toContain("<0.1%");
+    const rates = renderOutput("```chart\nbars | Coverage | %\nA | 36\nB | 9\n```");
+    expect(rates.querySelector("figure")?.textContent).toContain("36%");
+    expect(rates.querySelector("figure")?.textContent).not.toContain("80%");
+  });
+
+  it("uses the same geometry and fallback as both native readers", () => {
+    const cases = JSON.parse(vectors) as Array<{ source: string; widths: number[] }>;
+    for (const { source, widths } of cases) {
+      const doc = renderOutput("```chart\n" + source + "\n```");
+      const segments = doc.querySelectorAll<HTMLElement>("[data-chart-segment]");
+      expect(segments.length, source).toBe(widths.length);
+      widths.forEach((width, i) =>
+        expect(parseFloat(segments[i]!.style.width)).toBeCloseTo(width * 100, 6),
+      );
+    }
   });
 });

@@ -14,6 +14,11 @@ import com.specwithcode.android.ui.components.markdown.MarkdownThreadLink
 import com.specwithcode.android.ui.components.markdown.MermaidConfig
 import com.specwithcode.android.ui.components.markdown.MermaidOutcome
 import com.specwithcode.sync.TranscriptRow
+import java.io.File
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.double
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Test
@@ -47,6 +52,25 @@ class MarkdownRenderingTest {
         assertEquals(listOf(Block.Diagram("flowchart TD\n  A --> B")), MarkdownParser.parse("```mermaid\nflowchart TD\n  A --> B\n```"))
         assertEquals(listOf(Block.Code("mermaid", "flowchart TD\n  A --> B")), MarkdownParser.parse("```mermaid\nflowchart TD\n  A --> B"))
         assertEquals(listOf(Block.Code("mermaid", "")), MarkdownParser.parse("```mermaid\n```"))
+    }
+
+    @Test fun chartFencesMatchWebAndIPhoneAndStayCodeUntilClosed() {
+        val vectors = File("../../../packages/shared/test-fixtures/markdown-charts.json").readText()
+        for (vector in Json.parseToJsonElement(vectors).jsonArray) {
+            val source = vector.jsonObject.getValue("source").jsonPrimitive.content
+            val widths = vector.jsonObject.getValue("widths").jsonArray.map { it.jsonPrimitive.double }
+            val open = "```chart\n" + source
+            val raw = Block.Code("chart", source)
+            assertEquals(raw, MarkdownParser.parse(open).single())
+            val block = MarkdownParser.parse(open + "\n```").single()
+            if (widths.isEmpty()) {
+                assertEquals(raw, block)
+            } else {
+                val rows = assertIs<Block.Chart>(block).chart.rows
+                assertEquals(widths.size, rows.size)
+                rows.zip(widths).forEach { (row, width) -> assertEquals(width, row.fraction, 0.0000001) }
+            }
+        }
     }
 
     @Test fun nestedListsAndTaskMarkers() {

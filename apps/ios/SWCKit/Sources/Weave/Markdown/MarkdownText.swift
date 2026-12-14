@@ -179,6 +179,8 @@ struct MarkdownBlockView: View, Equatable {
         .padding(.vertical, WeaveSpacing.s1)
     case let .properties(items):
       MarkdownPropertiesView(properties: items)
+    case let .chart(chart):
+      MarkdownChartView(chart: chart)
     case let .diagram(source):
       MermaidDiagramView(source: source)
     }
@@ -509,7 +511,7 @@ public nonisolated enum MarkdownCollapse {
     case let .properties(items): items.reduce(0) { $0 + $1.label.count + MarkdownPropertiesView.plain($1.value).count }
     // A picture takes about a third of a collapsed reply.
     case .image: 500
-    case .diagram: 700
+    case .diagram, .chart: 700
     }
   }
 
@@ -522,6 +524,7 @@ public nonisolated enum MarkdownCollapse {
     case .rule: ""
     case let .image(alt, _): alt
     case let .diagram(source): source
+    case let .chart(chart): chart.source
     case let .properties(items): items.map { "\($0.label): \(MarkdownPropertiesView.plain($0.value))" }.joined(separator: "\n")
     }
   }

@@ -1,5 +1,6 @@
 package com.specwithcode.android.ui.components
 
+import com.specwithcode.android.ui.components.markdown.MarkdownChart
 import com.specwithcode.android.ui.components.markdown.MarkdownImageSource
 import com.specwithcode.android.ui.components.markdown.MarkdownMedia
 
@@ -24,6 +25,7 @@ object MarkdownParser {
 
         /** A closed ```` ```mermaid ```` fence. One still streaming stays [Code]. */
         data class Diagram(val source: String) : Block
+        data class Chart(val chart: MarkdownChart) : Block
         data object Rule : Block
     }
 
@@ -176,6 +178,9 @@ object MarkdownParser {
                 i++
             }
             val text = body.joinToString("\n")
+            if (closed && fence.language.equals("chart", ignoreCase = true)) {
+                MarkdownChart.parse(text)?.let { return Block.Chart(it) }
+            }
             if (closed && fence.language?.lowercase() == "mermaid" && text.isNotBlank()) return Block.Diagram(text.trim())
             return Block.Code(fence.language, text)
         }

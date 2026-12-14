@@ -212,3 +212,28 @@ struct MarkdownDocumentTests {
     #expect(MarkdownDocument.page("---\ntitle: A\n---\n\nBody.").title == "A")
   }
 }
+
+extension MarkdownDocumentTests {
+  @Test("Chart fences agree with the web and Android readers and never draw unfinished data")
+  func charts() throws {
+    struct Vector: Decodable { let source: String; let widths: [Double] }
+    let root = (0..<6).reduce(URL(fileURLWithPath: #filePath)) { url, _ in url.deletingLastPathComponent() }
+    let data = try Data(contentsOf: root.appendingPathComponent("packages/shared/test-fixtures/markdown-charts.json"))
+    for vector in try JSONDecoder().decode([Vector].self, from: data) {
+      let open = "```chart\n" + vector.source
+      let raw = MarkdownBlock.code(language: "chart", text: vector.source)
+      #expect(MarkdownParser.parse(open) == [raw])
+      let blocks = MarkdownParser.parse(open + "\n```")
+      if vector.widths.isEmpty {
+        #expect(blocks == [raw])
+      } else if case let .chart(chart) = blocks.first {
+        #expect(chart.rows.count == vector.widths.count)
+        for (row, width) in zip(chart.rows, vector.widths) {
+          #expect(abs(row.fraction - width) < 0.0000001)
+        }
+      } else {
+        Issue.record("Chart did not render: \(vector.source)")
+      }
+    }
+  }
+}

@@ -1236,7 +1236,7 @@ function MarkdownMermaidCodeBlock({
 }
 
 /**
- * `json`, `status` and `kv` fences render as a grid, a status card or key/value
+ * Structured fences render as charts, data grids, status cards or key/value
  * facts once the response settles. Text the block cannot read keeps the code view,
  * and the toggle always reaches the source.
  */
@@ -4246,7 +4246,10 @@ const CHAT_MARKDOWN_COMPONENTS = {
         </MarkdownMermaidCodeBlock>
       );
     }
-    if (STRUCTURED_FENCE_LANGUAGES.has(language)) {
+    if (
+      STRUCTURED_FENCE_LANGUAGES.has(language) &&
+      (language !== "chart" || isClosedCodeFence(node, text))
+    ) {
       return (
         <MarkdownStructuredCodeBlock
           code={codeBlock.code}
