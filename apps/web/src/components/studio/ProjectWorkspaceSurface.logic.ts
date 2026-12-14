@@ -1,0 +1,33 @@
+import type { AttentionRoot } from "@specweave-studio/client-runtime/state/projectAttention";
+import type { EnvironmentThreadShell } from "@specweave-studio/client-runtime/state/shell";
+
+/**
+ * The worker threads that hold an ask of their own while the coordinator holds none.
+ * An ask counts only on the thread that holds it, so the coordinator's chip points
+ * at these instead of turning into "Needs you" itself. Empty while the coordinator
+ * asks something: its own ask leads, as before.
+ */
+export function workerThreadsNeedingYou(roots: readonly AttentionRoot[]): WorkerAsk[] {
+  const asking = roots.filter((root) => root.actions.length > 0 && root.raised !== false);
+  if (asking.some((root) => root.coordinator)) return [];
+  // The ask may be held by a subagent folded into its worker: open the holder, where
+  // the card is, and name the worker the person knows.
+  return asking.map((root) => ({
+    id: (root.actions[0]?.threadId ?? root.thread.id) as EnvironmentThreadShell["id"],
+    environmentId: (root.actions[0]?.environmentId ??
+      root.thread.environmentId) as EnvironmentThreadShell["environmentId"],
+    title: root.thread.title?.trim() ?? "",
+  }));
+}
+
+/** The thread to open for a worker's ask, and the worker's title. */
+export interface WorkerAsk {
+  readonly id: EnvironmentThreadShell["id"];
+  readonly environmentId: EnvironmentThreadShell["environmentId"];
+  readonly title: string;
+}
+
+/** The chip's added words, before the assistant's rewording: " · 2 threads need you". */
+export function workersNeedYouText(count: number): string {
+  return count === 1 ? " · 1 thread needs you" : ` · ${count} threads need you`;
+}

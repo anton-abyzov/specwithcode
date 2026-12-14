@@ -7,6 +7,7 @@ import {
 } from "../../../studio/useProjectAttention";
 import { usePublishRemoteWorkerLaunchers } from "../../../studio/remoteWorkerLaunchers";
 import { useAttentionRaise } from "../../../studio/attentionRaise";
+import { firstNeedsYouTarget } from "../../../studio/firstNeedsYouTarget";
 /**
  * The default sidebar: the personal assistant under Overview, then projects, then a
  * separate Chats section. A project
@@ -447,6 +448,22 @@ export default function StudioSidebar() {
   const waitingByProject = useMemo(
     () => new Map([...attentionByProject].map(([key, attention]) => [key, attention.count])),
     [attentionByProject],
+  );
+  // A row's needs-you count opens the worker that asks, not the project page: an ask
+  // counts only on the thread that holds it. Absent when only the coordinator asks,
+  // or the asking thread is not loaded here, so the count opens the project as before.
+  const openNeedsYouByProject = useMemo(
+    () =>
+      new Map(
+        [...attentionByProject].flatMap(([key, attention]) => {
+          const target = firstNeedsYouTarget(attention.roots);
+          const thread = target
+            ? threadByKey.get(`${target.environmentId}:${target.threadId}`)
+            : undefined;
+          return thread ? [[key, () => navigateToChat(thread)] as const] : [];
+        }),
+      ),
+    [attentionByProject, threadByKey, navigateToChat],
   );
   // The machines' "No project" folders are not projects. Archived projects are listed
   // only under Archived, even while open, and never carry a waiting count: the
@@ -1040,6 +1057,7 @@ export default function StudioSidebar() {
                     }
                     attentionLabel={attentionByProject.get(group.projectKey)?.label}
                     attentionComplete={attentionByProject.get(group.projectKey)?.complete}
+                    onOpenNeedsYou={openNeedsYouByProject.get(group.projectKey)}
                     current={group.projectKey === activeProjectKey}
                     hint={assistantHint(group)}
                     label={assistantLabel(group)}
@@ -1103,6 +1121,7 @@ export default function StudioSidebar() {
                   waiting: waitingByProject.get(group.projectKey) ?? 0,
                   attentionLabel: attentionByProject.get(group.projectKey)?.label,
                   attentionComplete: attentionByProject.get(group.projectKey)?.complete,
+                  onOpenNeedsYou: openNeedsYouByProject.get(group.projectKey),
                   current: group.projectKey === activeProjectKey,
                   hint: nameHints.get(group.projectKey),
                   linkSuggestion: linkSuggestions.suggestionFor(group),
@@ -1164,6 +1183,9 @@ export default function StudioSidebar() {
                     }
                     attentionComplete={
                       archived ? undefined : attentionByProject.get(group.projectKey)?.complete
+                    }
+                    onOpenNeedsYou={
+                      archived ? undefined : openNeedsYouByProject.get(group.projectKey)
                     }
                     current={group.projectKey === activeProjectKey}
                     onOpen={closeMobile}

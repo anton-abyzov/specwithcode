@@ -60,7 +60,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { ChevronRightIcon } from "lucide-react";
+import { ChevronRightIcon, MessagesSquareIcon } from "lucide-react";
 import {
   coordinatorTurnLayout,
   formatConversationSeparator,
@@ -1419,7 +1419,22 @@ function CoordinatorWorkerChip({
   onOpenThread: (id: ThreadId) => void;
 }) {
   const thread = useContext(CoordinatorThreadsContext).get(threadId);
-  if (!thread) return <span>{label}</span>;
+  // Not loaded here yet (or listed elsewhere): the link still names a thread on the
+  // coordinator's machine, so it opens there. No dot, since its state is unknown.
+  if (!thread)
+    return (
+      <button
+        type="button"
+        className={announced ? "sws-thread-link sws-thread-mention" : "sws-thread-link"}
+        title={`Open ${label}`}
+        aria-label={`Open thread ${label}`}
+        data-thread-chip={threadId}
+        onClick={() => onOpenThread(threadId)}
+      >
+        <MessagesSquareIcon className="sws-thread-link-icon" aria-hidden />
+        <span className="sws-thread-link-title">{label}</span>
+      </button>
+    );
   return (
     <ProjectThreadChip
       thread={thread}

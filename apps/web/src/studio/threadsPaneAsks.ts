@@ -1,0 +1,42 @@
+/**
+ * Worker asks in the threads pane header (increment 1863). An approval, question or
+ * blocker counts on the thread that holds it, so each worker that needs the person gets
+ * a pill that opens that worker, not the coordinator.
+ */
+
+/** More pills than this crowd the header; the rest are one press away under "Needs you". */
+export const WORKER_ASK_LIMIT = 3;
+const WORKER_ASK_TITLE_CHARS = 40;
+
+/** The header has no room for a long title; the full one stays in the pill's tooltip. */
+export function shortAskTitle(title: string, max = WORKER_ASK_TITLE_CHARS): string {
+  const trimmed = title.trim();
+  return trimmed.length <= max ? trimmed : `${trimmed.slice(0, max - 1).trimEnd()}…`;
+}
+
+interface AskRoot {
+  readonly coordinator: boolean;
+  readonly actions: readonly unknown[];
+  readonly raised?: boolean | undefined;
+}
+
+/**
+ * The worker roots that need the person, as the pane's count sees them: an item another
+ * machine's app raises is listed there, not counted, so it gets no pill here either. A
+ * machine filter keeps the pills to that machine, as it does the rows.
+ */
+export function workerAsks<Root extends AskRoot>(
+  roots: readonly Root[],
+  machineOf: (root: Root) => string,
+  machineFilter: string | null,
+  limit = WORKER_ASK_LIMIT,
+): { shown: Root[]; more: number } {
+  const asking = roots.filter(
+    (root) =>
+      !root.coordinator &&
+      root.actions.length > 0 &&
+      root.raised !== false &&
+      (machineFilter === null || machineOf(root) === machineFilter),
+  );
+  return { shown: asking.slice(0, limit), more: Math.max(0, asking.length - limit) };
+}
