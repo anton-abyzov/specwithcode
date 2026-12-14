@@ -2068,8 +2068,8 @@ describe("makeSensitivePathGuard", () => {
           return resultPromise.then(async (entries) => {
             await NodeFS.promises.writeFile(markerPath, "new-secret");
             // Ensure directory mtime advances cleanly across filesystems with coarse timestamp granularity.
-            const bumped = new Date(Date.now() + 2_000);
-            await NodeFS.promises.utimes(secretsDir, bumped, bumped);
+            const bumpedSeconds = (fakeNow + 2_000) / 1_000;
+            await NodeFS.promises.utimes(secretsDir, bumpedSeconds, bumpedSeconds);
             return entries;
           });
         }
