@@ -485,13 +485,29 @@ it.layer(layerTest)("ThreadIncrementProgressService", (it) => {
         unbound.add(sparse);
         const sql = yield* SqlClient.SqlClient;
         yield* sql`INSERT INTO orchestration_v2_projection_turn_items (turn_item_id, thread_id, run_id, ordinal, type, status, updated_at, payload_json) VALUES ('reports:data', ${thread}, ${`${thread}:run:1`}, 1, 'file_change', 'completed', '2026-10-22T10:00:00Z', ${JSON.stringify({ fileName: "/work/reports/data.json" })})`;
-        // The same ordinal spans page boundaries, so the id must break ties.
-        for (let ordinal = 2; ordinal <= 60; ordinal++) {
-          yield* sql`INSERT INTO orchestration_v2_projection_turn_items (turn_item_id, thread_id, run_id, ordinal, type, status, updated_at, payload_json) VALUES (${`reports:doc:${ordinal}`}, ${thread}, ${`${thread}:run:1`}, ${Math.ceil(ordinal / 10)}, 'file_change', 'completed', '2026-10-22T10:00:00Z', ${JSON.stringify({ fileName: `/work/reports/docs/${ordinal}.md` })})`;
+        // Both query plans must find the oldest code change past pages of
+        // documentation with the same ordinal. Bury the longer history in
+        // unrelated tool output, beyond the two-page threshold.
+        for (const [id, count] of [
+          [thread, 59],
+          [sparse, 29],
+        ] as const) {
+          yield* sql`WITH RECURSIVE docs(n) AS (
+            VALUES(1) UNION ALL SELECT n + 1 FROM docs WHERE n < ${count}
+          )
+          INSERT INTO orchestration_v2_projection_turn_items
+            (turn_item_id, thread_id, run_id, ordinal, type, status, updated_at, payload_json)
+          SELECT ${id} || ':z:' || n, ${id}, ${`${id}:run:1`}, 1, 'file_change', 'completed',
+            '2026-10-22T10:00:00Z', '{"fileName":"docs/guide.md"}' FROM docs`;
         }
+        yield* sql`WITH RECURSIVE tools(n) AS (
+          VALUES(1) UNION ALL SELECT n + 1 FROM tools WHERE n < 5000
+        )
+        INSERT INTO orchestration_v2_projection_turn_items
+          (turn_item_id, thread_id, run_id, ordinal, type, status, updated_at, payload_json)
+        SELECT 'reports:tool:' || n, ${thread}, NULL, n + 1, 'command_execution', 'completed',
+          '2026-10-22T10:00:00Z', '{}' FROM tools`;
         const { service } = yield* makeService(root);
-        // Check both query plans. An ordinal scan walks every
-        // unrelated tool result in a long thread with just one file change.
         const statements = new Set<string>();
         const tracer = Tracer.make({
           span(options) {
@@ -500,7 +516,11 @@ it.layer(layerTest)("ThreadIncrementProgressService", (it) => {
             span.end = (time, exit) => {
               end(time, exit);
               const text = span.attributes.get("db.query.text");
-              if (typeof text === "string" && text.includes('item.turn_item_id AS "itemId"'))
+              if (
+                typeof text === "string" &&
+                (text.includes('item.turn_item_id AS "itemId"') ||
+                  text.includes("GROUP BY item.thread_id"))
+              )
                 statements.add(text);
             };
             return span;
@@ -510,16 +530,25 @@ it.layer(layerTest)("ThreadIncrementProgressService", (it) => {
           .read({ projectId: PROJECT, threadIds: [thread, sparse] })
           .pipe(Effect.withTracer(tracer));
         assert.deepStrictEqual(snapshot.unplanned, [sparse, thread]);
-        const plans: string[] = [];
-        for (const statement of statements) {
-          const plan = yield* sql.unsafe<{ readonly detail: string }>(
-            `EXPLAIN QUERY PLAN ${statement}`,
-            [thread, 1, "reports:doc:60", 25],
-          );
-          plans.push(...plan.map((row) => row.detail));
+        assert.equal(statements.size, 3);
+        for (const statistics of [false, true]) {
+          if (statistics) yield* sql`ANALYZE orchestration_v2_projection_turn_items`;
+          for (const statement of statements) {
+            const plan = yield* sql.unsafe<{ readonly detail: string }>(
+              `EXPLAIN QUERY PLAN ${statement}`,
+              Array.from(statement.matchAll(/\?/g), () => thread),
+            );
+            const details = plan.map((row) => row.detail).join("\n");
+            assert.include(details, "(thread_id=? AND type=? AND status=?)");
+            if (statement.includes("GROUP BY")) {
+              assert.include(details, "COVERING INDEX project_context_compaction_lookup");
+              assert.notInclude(details, "TEMP B-TREE");
+            } else if (statement.includes("thread_ordinal_idx")) {
+              assert.include(details, "(thread_id=? AND (ordinal,turn_item_id)<(?,?))");
+              assert.include(details, "COVERING INDEX project_context_compaction_lookup");
+            }
+          }
         }
-        assert.include(plans.join("\n"), "(thread_id=? AND type=? AND status=?)");
-        assert.include(plans.join("\n"), "(thread_id=? AND (ordinal,turn_item_id)<(?,?))");
       } finally {
         NodeFS.rmSync(root, { recursive: true, force: true });
       }

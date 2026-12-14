@@ -749,14 +749,20 @@ export const make = Effect.gen(function* () {
   /** One thread's own non-rolled-back file changes, newest first, until the first code change. */
   const changeKindOf = (threadId: string, roots: ReadonlyArray<string>, edits: number) =>
     Effect.gen(function* () {
-      // Even two pages of edits can be scattered across thousands of unrelated
-      // tool results. Sort that small set directly. For longer edit histories
-      // seek in order to avoid sorting all edits again for each page.
-      // The count chooses the plan only. The cursor still determines when to stop.
-      const index =
-        edits <= 2 * FILE_CHANGE_PAGE
-          ? sql`INDEXED BY project_context_compaction_lookup`
-          : sql`INDEXED BY orchestration_v2_projection_turn_items_thread_ordinal_idx`;
+      // Sort a small set of edits directly. For more pages seek in order,
+      // using the type index to reject unrelated rows before reading their
+      // payloads. A long thread may have thousands of tool results per edit.
+      const short = edits <= 2 * FILE_CHANGE_PAGE;
+      const index = short
+        ? sql`INDEXED BY project_context_compaction_lookup`
+        : sql`INDEXED BY orchestration_v2_projection_turn_items_thread_ordinal_idx`;
+      const completed = short
+        ? sql`item.type = 'file_change' AND item.status = 'completed'`
+        : sql`item.rowid IN (
+            SELECT rowid FROM orchestration_v2_projection_turn_items
+              INDEXED BY project_context_compaction_lookup
+            WHERE thread_id = ${threadId} AND type = 'file_change' AND status = 'completed'
+          )`;
       let kind: ChangeKind = null;
       let before: { readonly ordinal: number; readonly itemId: string } | null = null;
       for (;;) {
@@ -776,7 +782,7 @@ export const make = Effect.gen(function* () {
           FROM orchestration_v2_projection_turn_items item ${index}
           LEFT JOIN orchestration_v2_projection_runs run ON run.run_id = item.run_id
           WHERE item.thread_id = ${threadId}
-            AND item.type = 'file_change' AND item.status = 'completed'
+            AND ${completed}
             AND (run.status IS NULL OR run.status <> 'rolled_back')
             AND (item.ordinal, item.turn_item_id) <
               (${before?.ordinal ?? Number.MAX_SAFE_INTEGER}, ${before?.itemId ?? ""})
@@ -870,8 +876,8 @@ export const make = Effect.gen(function* () {
         withChildren.add(child.parentThreadId);
         if (!child.undone) sourcesOf.get(child.parentThreadId)?.push(child.childThreadId);
       }
-      // Count changes per source, from the index alone. Edits of a
-      // rolled-back run were reverted; runless items have no run to undo.
+      // Count changes without loading item payloads. A rolled-back run
+      // reverted its edits. Runless items have no run to undo.
       const edits = new Map(
         (yield* sql<{ readonly threadId: string; readonly count: number }>`
           SELECT item.thread_id AS "threadId", COUNT(*) AS count
@@ -926,7 +932,10 @@ export const make = Effect.gen(function* () {
           .toSorted()
           .map((threadId) => ThreadId.make(threadId));
       return { unplanned: listed("code"), documentation: listed("documentation") };
-    }).pipe(Effect.orElseSucceed(() => ({ unplanned: [] as ThreadId[], documentation: [] })));
+    }).pipe(
+      Effect.tapError((cause) => Effect.logDebug("thread file change lookup failed", cause)),
+      Effect.orElseSucceed(() => ({ unplanned: [] as ThreadId[], documentation: [] })),
+    );
 
   const read = (input: ThreadIncrementProgressInput) =>
     Effect.gen(function* () {

@@ -27,6 +27,7 @@ import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import { ChildProcessSpawner } from "effect/process";
 
+import { OrchestratorProjectionError } from "./orchestration-v2/Orchestrator.ts";
 import * as ProjectStore from "./orchestration-v2/ProjectStore.ts";
 import * as ThreadManagementService from "./orchestration-v2/ThreadManagementService.ts";
 import * as OrchestrationEventStore from "./persistence/OrchestrationEventStore.ts";
@@ -523,6 +524,7 @@ it.effect(
       assert.equal(yield* resolve(thread), thread.worktreePath);
       for (const row of [
         null,
+        { ...thread, id: ThreadId.make("unrelated") },
         { ...thread, projectId: ProjectId.make("other") },
         { ...thread, archivedAt },
         { ...thread, deletedAt: archivedAt },
@@ -530,6 +532,28 @@ it.effect(
       ]) {
         assert.equal(yield* resolve(row), "/project");
       }
+      const failure = new OrchestratorProjectionError({ threadId: thread.id });
+      assert.strictEqual(
+        yield* Effect.flip(
+          resolveTeamRulesFolder(
+            { projectId, threadId: thread.id, workspaceRoot: "/project" },
+            () => Effect.fail(failure),
+          ),
+        ),
+        failure,
+      );
+      assert.isUndefined(
+        yield* resolveTeamRulesFolder(
+          { projectId, threadId: thread.id, workspaceRoot: undefined },
+          () => Effect.die("A missing project cannot read an orphaned thread"),
+        ),
+      );
+      assert.equal(
+        yield* resolveTeamRulesFolder({ projectId, threadId: thread.id, workspaceRoot: null }, () =>
+          Effect.succeed(thread),
+        ),
+        thread.worktreePath,
+      );
       assert.equal(
         yield* resolveTeamRulesFolder({ projectId, threadId: undefined, workspaceRoot: null }, () =>
           Effect.die("A project-only request cannot read thread history"),

@@ -383,7 +383,8 @@ export const resolveTeamRulesFolder = (
   getThreadShell: ThreadManagementService.ThreadManagementServiceShape["getThreadShell"],
 ) =>
   Effect.gen(function* () {
-    if (threadId === undefined) return workspaceRoot;
+    // A missing project is distinct from a project with no folder of its own.
+    if (workspaceRoot === undefined || threadId === undefined) return workspaceRoot;
     const thread = yield* getThreadShell(threadId);
     return thread !== null &&
       thread.id === threadId &&
