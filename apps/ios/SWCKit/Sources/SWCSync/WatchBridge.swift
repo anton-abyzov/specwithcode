@@ -157,7 +157,7 @@ public final class WatchBridge {
         Task { [weak self] in
           await refreshVoices()
           guard let self, self.voices?().choices != before else { return }
-          self.onPush?(.snapshot(self.snapshot()))
+          self.onPush?(.snapshot(self.snapshotForDelivery()))
         }
       }
       return WatchReply(ok: true, snapshot: snapshot(), conversation: conversation())

@@ -11,6 +11,7 @@ import SWCTransport
   var answer: @MainActor (String, JSONValue) throws -> JSONValue = { _, _ in .object([:]) }
   /// While set, `voice.liveSend` waits here.
   var holdSends = false
+  var stopped = false
   private var held: [CheckedContinuation<Void, Never>] = []
 
   func call(_ method: String, _ payload: JSONValue) async throws -> JSONValue {
@@ -73,6 +74,33 @@ func settle(_ condition: @MainActor () -> Bool) async {
   }
 
   func frame(_ seq: Int) -> LiveUplink { .audio(seq: seq, pcm: Data(repeating: UInt8(seq % 256), count: 960)) }
+
+  @Test(arguments: [true, false])
+  func releasedVoiceLoginNeverRetriesCancelledSends(closing: Bool) async throws {
+    let rpc = scripted()
+    let answer = rpc.answer
+    var attempts = 0
+    rpc.answer = { method, payload in
+      if method == VoiceMethod.liveSend {
+        attempts += 1
+        if attempts == 1 { throw CancellationError() }
+      }
+      return try answer(method, payload)
+    }
+    let channel = makeChannel(rpc)
+    defer { channel.cancel() }
+    var heard: [LiveDownlink] = []
+    _ = try await channel.open(LiveSessionRequest(turnId: "turn-release")) { heard.append($0) }
+    await settle { !rpc.streams.isEmpty }
+    let stream = try #require(rpc.streams.first)
+    stream.continuation.onTermination = { _ in Task { @MainActor in rpc.stopped = true } }
+    if closing { channel.send(.close) }
+    else { for seq in 0..<5 { channel.send(frame(seq)) } }
+    await settle { rpc.stopped || attempts > 1 }
+    #expect(attempts == 1)
+    #expect(rpc.stopped)
+    #expect(heard == (closing ? [] : [.ended(reason: LiveUnavailable.unreachable.rawValue)]))
+  }
 
   @Test func startsThenListensOnTheSameSession() async throws {
     let rpc = scripted()

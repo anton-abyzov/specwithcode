@@ -171,6 +171,13 @@ public final class RpcLiveRelayChannel: LiveRelayChannel {
         if batch.contains(.close) { return finish() }
         queue.removeAll { if case let .audio(seq, _) = $0 { seq < result.nextSeq } else { false } }
         return pump()
+      } catch is CancellationError {
+        // A released voice login cannot recover. Never spend the network
+        // grace period retrying it. End any turn still capturing audio.
+        sending = false
+        guard sessionId == id else { return }
+        if batch.contains(.close) { return finish() }
+        return deliver(.ended(reason: LiveUnavailable.unreachable.rawValue))
       } catch let error as ServerError {
         sending = false
         guard sessionId == id else { return }
