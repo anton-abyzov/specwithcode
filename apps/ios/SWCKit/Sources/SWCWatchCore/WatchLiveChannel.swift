@@ -125,6 +125,7 @@ public final class WatchLiveChannel: LiveRelayChannel {
     loop = Task {
       do {
         var delay = pollInterval
+        var lastTraffic = ContinuousClock.now
         while !Task.isCancelled {
           try await Task.sleep(for: delay)
           let began = ContinuousClock.now
@@ -136,9 +137,14 @@ public final class WatchLiveChannel: LiveRelayChannel {
           guard !closed else { return }
           let elapsed = ContinuousClock.now - began
           record?(.exchangeMS, WatchLiveTrace.milliseconds(elapsed))
-          delay = max(.milliseconds(10), pollInterval - elapsed)
           if case let .failed(problem) = result { throw problem }
           guard case let .messages(messages) = result else { throw LiveUnavailable.unreachable }
+          if !batch.isEmpty || !messages.isEmpty || !queue.isEmpty { lastTraffic = .now }
+          // Downlink arrives only in a reply. Bound the extra wait to 40 ms
+          // until a companion can signal when the first audio is ready.
+          let quiet = began - lastTraffic >= .seconds(2)
+          let interval = quiet && pollInterval == .milliseconds(60) ? Duration.milliseconds(100) : pollInterval
+          delay = max(.milliseconds(10), interval - elapsed)
           for event in messages {
             guard !closed else { return }
             if case .audio = event, generation != sent { continue }

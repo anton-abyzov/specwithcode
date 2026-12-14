@@ -98,6 +98,7 @@ import SWCWire
   var live = true
   var streams: [AsyncThrowingStream<JSONValue, Error>.Continuation] = []
   var startedSurface: String?
+  var duringStart: (() -> Void)?
 
   func call(_ method: String, _ payload: JSONValue) async throws -> JSONValue {
     methods.append(method)
@@ -105,6 +106,7 @@ import SWCWire
     case VoiceMethod.status:
       return try .from(VoiceStatus(liveKeySaved: true, liveAvailable: live, monthlySpentUsd: 1, monthlyCapUsd: 10, sessionLimitMinutes: 20, lockedPhoneVoice: true))
     case VoiceMethod.liveStart:
+      duringStart?()
       startedSurface = payload["surface"]?.stringValue
       return try .from(LiveSessionInfo(sessionId: "live-1", secondsLeft: 1200))
     case VoiceMethod.liveSend: return .object(["nextSeq": .number(0)])
@@ -123,7 +125,8 @@ import SWCWire
 @MainActor final class SilentLiveAudio: LiveMicrophone, LivePlayback {
   var isPlaying: Bool { false }
   var listening = false
-  func start(_ onSamples: @escaping @MainActor ([Int16]) -> Void) throws { listening = true }
+  var starts = 0
+  func start(_ onSamples: @escaping @MainActor ([Int16]) -> Void) throws { starts += 1; listening = true }
   func stop() { listening = false }
   func play(_ pcm: Data) {}
   func flush() {}
@@ -146,6 +149,18 @@ import SWCWire
     talk.liveRoute = { _ in rpc }
     talk.liveAudio = { audio }
     return talk
+  }
+
+  @Test func stopDuringOpenCannotStartTheMicrophone() async {
+    let rpc = ScriptedVoiceRpc()
+    let audio = SilentLiveAudio()
+    let talk = talk(rpc, audio: audio)
+    rpc.duringStart = { [weak talk] in talk?.stop() }
+    _ = await talk.talk(model: await model())
+    #expect(!talk.isRunning && !audio.listening)
+    #expect(audio.starts == 0)
+    for _ in 0..<1000 where !rpc.methods.contains(VoiceMethod.liveSend) { await Task.yield() }
+    #expect(rpc.methods.contains(VoiceMethod.liveSend))
   }
 
   @Test func aReadyMachineRunsTheTurnLiveUntilItEnds() async throws {

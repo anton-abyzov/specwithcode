@@ -1,4 +1,5 @@
 #if canImport(AVFAudio)
+import Accelerate
 import AVFoundation
 import Foundation
 import OSLog
@@ -15,7 +16,7 @@ import OSLog
 /// closures are therefore built in `nonisolated` functions below and only
 /// hop to the main actor inside a `Task`.
 @MainActor
-public final class EngineLiveAudio: LiveMicrophone, LivePlayback {
+public final class EngineLiveAudio: QuietFilteringMicrophone, LivePlayback {
   private static let log = Logger(subsystem: "com.specwithcode.live", category: "audio")
   private let engine = AVAudioEngine()
   private let player = AVAudioPlayerNode()
@@ -129,10 +130,13 @@ public final class EngineLiveAudio: LiveMicrophone, LivePlayback {
   /// that arrive, which is not always the one the node reported.
   nonisolated static func tapBlock(wire: AVAudioFormat, deliver: @escaping @MainActor ([Int16]) -> Void) -> AVAudioNodeTapBlock {
     nonisolated(unsafe) var converter: AVAudioConverter?
+    // Owned only by this serial AVFAudio tap. A new capture (including
+    // recovery) starts with a fresh framer and no samples from the gap.
+    nonisolated(unsafe) var input = TapFrames()
     return { buffer, _ in
       if converter?.inputFormat != buffer.format { converter = AVAudioConverter(from: buffer.format, to: wire) }
       guard let converter else { return }
-      let samples = convert(buffer, with: converter, to: wire)
+      let samples = input.push(convert(buffer, with: converter, to: wire))
       guard !samples.isEmpty else { return }
       Task { @MainActor in deliver(samples) }
     }
@@ -166,7 +170,10 @@ public final class EngineLiveAudio: LiveMicrophone, LivePlayback {
     guard !samples.isEmpty, let buffer = AVAudioPCMBuffer(pcmFormat: playFormat, frameCapacity: AVAudioFrameCount(samples.count)) else { return }
     buffer.frameLength = AVAudioFrameCount(samples.count)
     let channel = buffer.floatChannelData![0]
-    for (index, sample) in samples.enumerated() { channel[index] = Float(sample) / Float(Int16.max) }
+    let count = vDSP_Length(samples.count)
+    var scale = 1 / Float(Int16.max)
+    vDSP_vflt16(samples, 1, channel, 1, count)
+    vDSP_vsmul(channel, 1, &scale, channel, 1, count)
     queued += 1
     let started = generation
     player.scheduleBuffer(buffer, completionCallbackType: .dataPlayedBack, completionHandler: Self.played { [weak self] in
@@ -182,6 +189,22 @@ public final class EngineLiveAudio: LiveMicrophone, LivePlayback {
     queued = 0
     player.stop()
     if engine.isRunning { player.play() }
+  }
+}
+
+/// Batch the onset and its preroll into a single main-actor delivery.
+struct TapFrames {
+  private var framer = PCMFramer()
+  private var gate = QuietFrames()
+
+  mutating func push(_ samples: [Int16]) -> [Int16] {
+    var output: [Int16] = []
+    for frame in framer.push(samples) {
+      gate.forward(frame) { next in
+        if output.isEmpty { output = next } else { output.append(contentsOf: next) }
+      }
+    }
+    return output
   }
 }
 #endif

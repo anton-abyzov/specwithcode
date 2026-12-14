@@ -65,14 +65,16 @@ struct HeardView: View {
 /// The Send button's fill. With a pause running, a lighter band grows across
 /// it until the words send themselves.
 private struct SendFill: View {
+  @Environment(\.isLuminanceReduced) private var dimmed
+  @Environment(\.scenePhase) private var scene
   let sendsAt: Date?
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   var body: some View {
     ZStack(alignment: .leading) {
       WatchTheme.tile
-      if let sendsAt, !reduceMotion {
-        TimelineView(.animation(minimumInterval: 1 / 30)) { context in
+      if let sendsAt, !reduceMotion, !dimmed, scene == .active {
+        TimelineView(.animation(minimumInterval: 1 / 10)) { context in
           GeometryReader { area in
             let left = max(0, sendsAt.timeIntervalSince(context.date))
             Color.white.opacity(0.22)

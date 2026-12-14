@@ -7,6 +7,9 @@ public protocol LiveMicrophone: AnyObject {
   func stop()
 }
 
+/// Hardware taps that already filter quiet input before the main actor.
+protocol QuietFilteringMicrophone: LiveMicrophone {}
+
 /// Plays Persi's answer as it arrives.
 @MainActor
 public protocol LivePlayback: LiveAudioOutput {
@@ -24,6 +27,7 @@ public final class LiveTurn {
   private let playback: any LivePlayback
   private let bargeIn: BargeInFlush
   private var framer = PCMFramer()
+  private var gate = QuietFrames()
   private var running = false
   private var paused = false
   private var capture = 0
@@ -50,8 +54,18 @@ public final class LiveTurn {
   /// Opens the session, then the microphone. Throws `LiveUnavailable`, and
   /// the caller falls back to built-in voice.
   public func start(_ request: LiveSessionRequest) async throws -> LiveSessionInfo {
+    try await start(request, canCapture: { true })
+  }
+
+  public func start(_ request: LiveSessionRequest, canCapture: () -> Bool) async throws -> LiveSessionInfo {
     transport.onEvent = { [weak self] event in self?.receive(event) }
     let info = try await transport.start(request)
+    // A late server reply must not reopen the mic after the owner stopped.
+    guard canCapture() else {
+      transport.onEvent = nil
+      transport.stop()
+      throw CancellationError()
+    }
     do {
       try startCapture()
     } catch {
@@ -79,6 +93,7 @@ public final class LiveTurn {
     playback.flush()
     microphone.stop()
     framer.reset()
+    gate = QuietFrames()
     bargeIn.microphone([], duration: .zero)
   }
 
@@ -107,7 +122,13 @@ public final class LiveTurn {
         bargeIn.microphone(frame, duration: PCMFramer.frameDuration)
         if previous != bargeIn.lastFlush { onInterrupt?(true) }
       }
-      transport.send(PCMFramer.data(frame))
+      // The hardware tap filters before the main actor. Other microphones
+      // can provide raw frames and use the same gate here.
+      if microphone is any QuietFilteringMicrophone {
+        transport.send(PCMFramer.data(frame))
+      } else {
+        gate.forward(frame) { [transport] in transport.send(PCMFramer.data($0)) }
+      }
     }
   }
 
@@ -128,8 +149,32 @@ public final class LiveTurn {
     microphone.stop()
     playback.stop()
     framer.reset()
+    gate = QuietFrames()
     if closeTransport { transport.stop() }
     transport.onEvent = nil
     onEnd?(problem)
+  }
+}
+
+/// Match the server relay's -45 dBFS, 300 ms preroll and 1.5 s hangover.
+/// Begin with an open gate for mic startup and reset across every link gap.
+/// Sequence numbers are allocated downstream, only for frames actually sent.
+struct QuietFrames {
+  private var remaining = 75
+  private var recent: [[Int16]] = []
+
+  mutating func forward(_ frame: [Int16], send: ([Int16]) -> Void) {
+    if BargeInDetector.level(frame) >= -45 {
+      for held in recent { send(held) }
+      recent.removeAll(keepingCapacity: true)
+      remaining = 75
+    } else if remaining > 0 {
+      remaining -= 1
+    } else {
+      if recent.count == 15 { recent.removeFirst() }
+      recent.append(frame)
+      return
+    }
+    send(frame)
   }
 }

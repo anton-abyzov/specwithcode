@@ -99,7 +99,7 @@ public final class WatchLiveRelay {
   // survives a change of login, Stop, suspension or a new conversation.
   private var terminal: (id: UUID, number: Int, event: LiveDownlink, deadline: ContinuousClock.Instant)?
   private var pending: [LiveDownlink] = []
-  private var expiry: Task<Void, Never>?
+  private let expiry = WatchDeadline()
   private var quietUntil = ContinuousClock.now
   /// The session iOS suspended, reported once on its next exchange.
   private var suspended: UUID?
@@ -447,12 +447,8 @@ public final class WatchLiveRelay {
   }
 
   private func armExpiry(_ duration: Duration) {
-    expiry?.cancel()
-    expiry = Task { [weak self] in
-      do { try await Task.sleep(for: duration) } catch { return }
-      // The Watch stopped asking: out of reach, asleep or closed. Not when
-      // the sleep finished just as an exchange re-armed it.
-      guard !Task.isCancelled, let self else { return }
+    expiry.arm(after: duration) { [weak self] in
+      guard let self else { return }
       let id = self.active
       self.end(.watchSilent)
       self.lapsed = id
@@ -507,8 +503,7 @@ public final class WatchLiveRelay {
     let openInFlight = opening != nil && openingId == active
     opening?.cancel()
     starting = nil
-    expiry?.cancel()
-    expiry = nil
+    expiry.cancel()
     let ended = active
     channel?.send(.close)
     channel = nil

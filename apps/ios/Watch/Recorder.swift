@@ -39,6 +39,14 @@ final class MicrophoneRecorder: VoiceRecording {
       let audio = AVAudioSession.sharedInstance()
       try audio.setCategory(.record, mode: .measurement)
       try audio.setActive(true)
+      // Recorder construction can throw after the session is already active.
+      var started = false
+      defer {
+        if !started {
+          try? audio.setActive(false, options: .notifyOthersOnDeactivation)
+          try? FileManager.default.removeItem(at: file)
+        }
+      }
       try? FileManager.default.removeItem(at: file)
       let recorder = try AVAudioRecorder(url: file, settings: [
         AVFormatIDKey: kAudioFormatMPEG4AAC,
@@ -48,6 +56,7 @@ final class MicrophoneRecorder: VoiceRecording {
       ])
       recorder.isMeteringEnabled = true
       guard recorder.record(forDuration: WatchLimits.listenSeconds) else { return false }
+      started = true
       self.recorder = recorder
       spoke = false
       follow()

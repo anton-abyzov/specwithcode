@@ -50,7 +50,7 @@ public actor RpcSocket {
     /// Consecutive unanswered pings before the socket is closed.
     public var maxMissedPongs: Int
 
-    public init(callTimeout: Duration = .seconds(30), pingInterval: Duration = .seconds(5), maxMissedPongs: Int = 3) {
+    public init(callTimeout: Duration = .seconds(30), pingInterval: Duration = .seconds(10), maxMissedPongs: Int = 2) {
       self.callTimeout = callTimeout
       self.pingInterval = pingInterval
       self.maxMissedPongs = maxMissedPongs
@@ -77,6 +77,8 @@ public actor RpcSocket {
   private let outgoing: AsyncStream<RpcClientMessage>
   private var pending: [RpcRequestID: Pending] = [:]
   private var nextId: RpcRequestID = 1
+  private static let heartbeatOrigin = ContinuousClock.now
+  private var inboundActivity = false
   private var awaitingPong = false
   private var missedPongs = 0
   private var tasks: [Task<Void, Never>] = []
@@ -139,8 +141,17 @@ public actor RpcSocket {
 
     let interval = configuration.pingInterval
     tasks.append(Task.detached { [weak self] in
+      // All default connections share a monotonic phase. Keep explicit
+      // test and custom intervals independent of that phase.
       while !Task.isCancelled {
-        do { try await Task.sleep(for: interval) } catch { return }
+        let delay: Duration
+        if interval == .seconds(10) {
+          let origin = RpcSocket.heartbeatOrigin
+          let now = ContinuousClock.now
+          let periods = (now - origin).components.seconds / 10
+          delay = origin + .seconds((periods + 1) * 10) - now
+        } else { delay = interval }
+        do { try await Task.sleep(for: delay) } catch { return }
         guard let self, await self.pingTick() else { return }
       }
     })
@@ -235,11 +246,13 @@ public actor RpcSocket {
         awaitingPong = false
         missedPongs = 0
       case let .chunk(requestId, values):
+        inboundActivity = true
         guard case let .stream(continuation)? = pending[requestId] else { continue }
         let outbox = self.outbox
         let acker = Acker { outbox.yield(.ack(requestId: requestId)) }
         continuation.yield(RpcChunk(requestId: requestId, values: values, acker: acker))
       case let .exit(requestId, exit):
+        inboundActivity = true
         guard let entry = pending.removeValue(forKey: requestId) else { continue }
         switch (entry, exit) {
         case let (.call(continuation, timeout), .success(value)):
@@ -264,6 +277,11 @@ public actor RpcSocket {
 
   private func pingTick() -> Bool {
     guard closeReason == nil else { return false }
+    // Only received RPC traffic proves the peer is alive. Once probing,
+    // require an actual pong so a one-way link cannot mask a stalled send.
+    let busy = inboundActivity
+    inboundActivity = false
+    if busy && !awaitingPong { return true }
     if awaitingPong {
       missedPongs += 1
       if missedPongs >= configuration.maxMissedPongs {

@@ -79,6 +79,23 @@ nonisolated final class CarPlaySceneTests: XCTestCase {
     XCTAssertNil(delegate.templates)
   }
 
+  @MainActor func testIdleCarReleasesItsHoldWithoutDisconnecting() async throws {
+    guard #available(iOS 26.4, *) else { throw XCTSkip("CarPlay voice needs iOS 26.4") }
+    let delegate = CarPlaySceneDelegate()
+    let model = await loadedModel()
+    delegate.model = { model }
+    delegate.voiceTalk = VoiceTalk()
+    delegate.holds = EngineHolds()
+    delegate.idleLimit = .milliseconds(10)
+    let car = RecordingCar()
+    delegate.connect(car)
+    XCTAssertTrue(delegate.holds.isActive)
+    for _ in 0..<100 where delegate.holds.isActive { try await Task.sleep(for: .milliseconds(5)) }
+    XCTAssertFalse(delegate.holds.isActive)
+    XCTAssertNotNil(delegate.templates)
+    delegate.disconnect()
+  }
+
   @MainActor func testTheAdapterPresentsUpdatesAndDismissesTheVoiceTemplate() throws {
     guard #available(iOS 26.4, *) else { throw XCTSkip("CarPlay voice needs iOS 26.4") }
     let car = RecordingCar()

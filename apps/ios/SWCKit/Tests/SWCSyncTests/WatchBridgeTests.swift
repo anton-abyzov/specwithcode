@@ -19,6 +19,68 @@ import SWCWatchCore
     for _ in 0..<400 where !check() { try? await Task.sleep(for: .milliseconds(5)) }
   }
 
+  @Test func repeatedOpensAndBurstUseOneProjection() async throws {
+    let (model, bridge, _) = await make()
+    let target = try #require(bridge.snapshot().coordinators.first?.target)
+    bridge.pushDelay = .milliseconds(200)
+    var reads = 0
+    bridge.voices = { reads += 1; return ([], nil) }
+    for _ in 0..<20 {
+      bridge.start()
+      _ = await bridge.handle(.open(target))
+      _ = await bridge.handle(.close(target))
+    }
+    var pushes: [WatchSnapshot] = []
+    bridge.onPush = { if case let .snapshot(value) = $0 { pushes.append(value) } }
+    reads = 0
+    for i in 0..<100 {
+      model.recentThreads = [ThreadSummary(ref: ThreadRef(environmentId: "home", threadId: "row-\(i)"),
+        title: "latest", activity: .needsYou, updatedAt: Date(), machineLabel: "Mac", machineOnline: true)]
+    }
+    await wait { !pushes.isEmpty }
+    #expect(reads == 1)
+    #expect(pushes.last?.needsYou.contains { $0.target.itemId == "row-99" } == true)
+    model.recentThreads = []
+    await wait { pushes.count > 1 }
+    #expect(reads == 2)
+    #expect(pushes.last?.needsYou.contains { $0.target.itemId == "row-99" } == false)
+  }
+
+  @Test func removalCancelsQueuedPushAndReinstallFollowsAgain() async throws {
+    let (model, bridge, _) = await make()
+    var reads = 0
+    bridge.voices = { reads += 1; return ([], nil) }
+    bridge.start()
+    model.aideEnabled.toggle()
+    bridge.stopFollowing()
+    try await Task.sleep(for: .milliseconds(20))
+    #expect(reads == 1)
+    bridge.start()
+    model.aideEnabled.toggle()
+    await wait { reads >= 3 }
+    #expect(reads == 3)
+  }
+
+  @Test func subMinuteActivityDoesNotResendAnUnchangedRow() async {
+    let (model, bridge, _) = await make()
+    let base = Date(timeIntervalSince1970: 1_800_000_000)
+    var row = ThreadSummary(ref: ThreadRef(environmentId: "home", threadId: "tick"), title: "row",
+                            activity: .idle, updatedAt: base, machineLabel: "Mac", machineOnline: true)
+    model.threadsByProject = [:]
+    var sent = 0
+    bridge.onPush = { if case .snapshot = $0 { sent += 1 } }
+    for second in 0..<60 {
+      row.activityAt = base.addingTimeInterval(Double(second))
+      model.recentThreads = [row]
+      bridge.pushChanges()
+    }
+    #expect(sent == 1)
+    row.activity = .needsYou
+    model.recentThreads = [row]
+    bridge.pushChanges()
+    #expect(sent == 2)
+  }
+
   @Test func snapshotListsCoordinatorsAndThreads() async {
     let (model, bridge, _) = await make()
     let snapshot = bridge.snapshot()

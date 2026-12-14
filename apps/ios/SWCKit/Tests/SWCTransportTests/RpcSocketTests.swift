@@ -166,6 +166,19 @@ import Testing
     await socket.close()
   }
 
+  @Test func validTrafficSkipsOneHeartbeatThenIdleProbesResume() async throws {
+    let connection = ScriptedConnection(responder: ScriptedConnection.pongs)
+    let socket = await makeSocket(connection, .init(pingInterval: .milliseconds(250)))
+    async let call = socket.call(tag: "server.probe")
+    #expect(await eventually { requestIds(connection) == [1] })
+    connection.push(#"{"_tag":"Exit","requestId":1,"exit":{"_tag":"Success","value":null}}"#)
+    #expect(try await call == .null)
+    try await Task.sleep(for: .milliseconds(320))
+    #expect(connection.sentFrames(tag: "Ping").isEmpty)
+    #expect(await eventually { !connection.sentFrames(tag: "Ping").isEmpty })
+    await socket.close()
+  }
+
   @Test func missedPongsCloseTheSocket() async throws {
     let connection = ScriptedConnection()
     let socket = await makeSocket(connection, .init(pingInterval: .milliseconds(20), maxMissedPongs: 3))

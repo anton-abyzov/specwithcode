@@ -16,13 +16,17 @@ final class WatchLink: NSObject {
   static let shared = WatchLink()
 
   private var deferredRefresh = false
+  private var lastContext: WatchSnapshot?
+  private var contextTime: ContinuousClock.Instant?
+  private var queuedContext: Task<Void, Never>?
+  private var snapshotRevision = 0
   private var live: WatchLiveBridge?
   /// Persi's chat while this iPhone is locked, over the voice-only login (1702 AC-07).
   private var locked: LockedWatchPersi?
   private var bridge: WatchBridge?
   private var engine: (any AppEngine)?
   private var backgroundTask: UIBackgroundTaskIdentifier = .invalid
-  private var windDown: Task<Void, Never>?
+  private let windDown = WatchDeadline()
   private var lockWatch: [any NSObjectProtocol] = []
   /// How long the engine stays up for the watch after its last command
   /// while the app is in the background.
@@ -87,24 +91,65 @@ final class WatchLink: NSObject {
     self.locked = locked
     self.bridge = bridge
     engine = model.engine
-    bridge.start()
     WCSession.default.delegate = self
     WCSession.default.activate()
   }
 
   private func push(_ push: WatchPush) {
     let session = WCSession.default
-    guard session.activationState == .activated, session.isPaired else { return }
+    guard session.activationState == .activated, session.isPaired, session.isWatchAppInstalled else { return }
     if live?.isActive == true {
       switch push {
       case .snapshot, .conversation: deferredRefresh = true; return
       case .closed: break
       }
     }
-    let data = WatchCoding.encode(push)
-    // The lists also wait in the context for a watch app that is not running.
-    if case .snapshot = push { try? session.updateApplicationContext([WatchCoding.contextKey: data]) }
-    if session.isReachable { session.sendMessageData(data, replyHandler: nil, errorHandler: nil) }
+    if case let .snapshot(value) = push {
+      snapshotRevision += 1
+      let revision = snapshotRevision
+      if session.isReachable {
+        queuedContext?.cancel()
+        queuedContext = nil
+        session.sendMessageData(WatchCoding.encode(push), replyHandler: nil) { [weak self] _ in
+          Task { @MainActor in
+            guard let self, self.snapshotRevision == revision else { return }
+            self.storeContext(value)
+          }
+        }
+      } else {
+        storeContext(value)
+      }
+    } else if session.isReachable {
+      session.sendMessageData(WatchCoding.encode(push), replyHandler: nil, errorHandler: nil)
+    }
+  }
+
+  /// Keep the latest lists for a sleeping Watch. Urgent changes bypass
+  /// the throttle. A delayed flush reads fresh state instead of stale data.
+  private func storeContext(_ value: WatchSnapshot) {
+    let session = WCSession.default
+    guard session.activationState == .activated, session.isPaired, session.isWatchAppInstalled else { return }
+    if let old = lastContext, let time = contextTime,
+       old.needsYou.map(\.target) == value.needsYou.map(\.target),
+       old.machinesOnline == value.machinesOnline, old.machinesTotal == value.machinesTotal,
+       old.signedOut == value.signedOut, old.isLoading == value.isLoading,
+       ContinuousClock.now < time + .seconds(30) {
+      guard queuedContext == nil else { return }
+      queuedContext = Task { [weak self] in
+        do { try await Task.sleep(until: time + .seconds(30), clock: .continuous) } catch { return }
+        guard !Task.isCancelled, let self, let bridge = self.bridge else { return }
+        self.queuedContext = nil
+        self.push(.snapshot(bridge.snapshot()))
+      }
+      return
+    }
+    queuedContext?.cancel()
+    queuedContext = nil
+    do {
+      try session.updateApplicationContext([WatchCoding.contextKey: WatchCoding.encode(WatchPush.snapshot(value))])
+      lastContext = value
+      contextTime = .now
+    } catch { contextTime = nil }
   }
 
   private func answer(_ data: Data) async -> Data {
@@ -157,17 +202,13 @@ final class WatchLink: NSObject {
       // machines stay parked; locked requests open only the voice-only connection.
       EngineHolds.shared.holdUnlocked("watch", locked: VoiceTalk.shared.isLocked())
     }
-    windDown?.cancel()
-    windDown = Task { [weak self] in
-      try? await Task.sleep(for: Self.backgroundWindow)
-      guard !Task.isCancelled else { return }
+    windDown.arm(after: Self.backgroundWindow) { [weak self] in
       self?.endBackgroundWindow()
     }
   }
 
   private func endBackgroundWindow() {
-    windDown?.cancel()
-    windDown = nil
+    windDown.cancel()
     guard backgroundTask != .invalid else { return }
     // A no-op when the window opened locked and took no hold.
     EngineHolds.shared.release("watch")
@@ -176,7 +217,18 @@ final class WatchLink: NSObject {
   }
 
   private func sendEverything() {
-    guard let bridge else { return }
+    let session = WCSession.default
+    guard let bridge, session.activationState == .activated else { return }
+    guard session.isPaired, session.isWatchAppInstalled else {
+      snapshotRevision += 1
+      queuedContext?.cancel()
+      queuedContext = nil
+      lastContext = nil
+      contextTime = nil
+      bridge.stopFollowing()
+      return
+    }
+    bridge.start()
     push(.snapshot(bridge.snapshot()))
     if let chat = bridge.numberedConversation() { push(.conversation(chat)) }
   }
@@ -212,6 +264,10 @@ extension WatchLink: WCSessionDelegate {
     Task { @MainActor in self.sendEverything() }
   }
 
+  nonisolated func sessionWatchStateDidChange(_ session: WCSession) {
+    Task { @MainActor in self.sendEverything() }
+  }
+
   nonisolated func sessionDidBecomeInactive(_ session: WCSession) {}
 
   // Another watch took over: activate again for it.
@@ -221,7 +277,6 @@ extension WatchLink: WCSessionDelegate {
   }
 
   nonisolated func sessionReachabilityDidChange(_ session: WCSession) {
-    guard session.isReachable else { return }
     Task { @MainActor in self.sendEverything() }
   }
 

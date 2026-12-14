@@ -47,7 +47,18 @@ public final class WatchBridge {
     return response
   }
 
-  private var session: ChatSession?
+  // Track replacement of the chat in the same one-shot observation as
+  // changes to its rows. Opening another chat must not add a new chain.
+  @MainActor @Observable fileprivate final class Selection {
+    var session: ChatSession?
+  }
+  private let selection = Selection()
+  private var following = false
+  private var generation = 0
+  private var session: ChatSession? {
+    get { selection.session }
+    set { selection.session = newValue }
+  }
   private var lastSnapshot: WatchSnapshot?
   private var lastConversation: WatchConversation?
   private var pending: Task<Void, Never>?
@@ -109,7 +120,20 @@ public final class WatchBridge {
 
   /// Starts following the model. Safe to call again.
   public func start() {
-    observe()
+    guard !following else { return }
+    following = true
+    observe(push: false)
+  }
+
+  /// Discard the remaining one-shot callback when the companion is removed.
+  public func stopFollowing() {
+    guard following else { return }
+    following = false
+    generation += 1
+    pending?.cancel()
+    pending = nil
+    close()
+    lastSnapshot = nil
   }
 
   // MARK: Commands
@@ -334,7 +358,7 @@ public final class WatchBridge {
     model.openSession(next, startingCoordinator: false)
     session = next
     commandProblem = nil
-    observe()
+    start()
   }
 
   private func close() {
@@ -362,6 +386,7 @@ public final class WatchBridge {
     let waiting = all.filter(\.needsAttention)
     let recent = all.filter { !$0.needsAttention && !$0.isCoordinatorWorker }
 
+    let voice = voices?()
     return WatchSnapshot(
       machinesOnline: model.machines.filter(\.status.isOnline).count,
       machinesTotal: model.machines.count,
@@ -370,8 +395,8 @@ public final class WatchBridge {
       needsYou: waiting.prefix(WatchLimits.listRows).map(Self.row),
       recent: recent.prefix(WatchLimits.listRows).map(Self.row),
       signedOut: model.connect.map { !$0.isSignedIn },
-      voices: voices.map { Array($0().choices.prefix(WatchLimits.voices)) },
-      voiceId: voices?().chosen
+      voices: voice.map { Array($0.choices.prefix(WatchLimits.voices)) },
+      voiceId: voice?.chosen
     )
   }
 
@@ -520,36 +545,61 @@ public final class WatchBridge {
 
   // MARK: Following changes
 
-  private func observe() {
-    withObservationTracking {
-      _ = snapshot()
-      _ = conversation()
+  private func observe(push: Bool) {
+    if push { dropChatIfGone() }
+    let token = generation
+    let (now, chat) = withObservationTracking {
+      (snapshot(), conversation())
     } onChange: { [weak self] in
-      Task { @MainActor [weak self] in self?.changed() }
+      Task { @MainActor [weak self] in
+        guard let self, self.generation == token else { return }
+        self.changed()
+      }
     }
+    if push { publish(now, chat) }
   }
 
   private func changed() {
-    observe()
+    // Observation fires once. Re-arm only when reading the latest values
+    // at the end of the window, so bursts pay for one sort and projection.
     guard pending == nil else { return }
     pending = Task { [weak self] in
       try? await Task.sleep(for: self?.pushDelay ?? .zero)
+      guard !Task.isCancelled else { return }
       self?.pending = nil
-      self?.pushChanges()
+      self?.observe(push: true)
     }
   }
 
   /// Sends whatever differs from what the watch last got.
   public func pushChanges() {
     dropChatIfGone()
-    let now = snapshot()
-    if now != lastSnapshot {
+    publish(snapshot(), conversation())
+  }
+
+  private func publish(_ now: WatchSnapshot, _ chat: WatchConversation?) {
+    if lastSnapshot?.displayKey != now.displayKey {
       lastSnapshot = now
       onPush?(.snapshot(now))
     }
-    if let chat = conversation(), chat != lastConversation {
+    if let chat, chat != lastConversation {
       lastConversation = chat
       if let numbered = stamped(chat) { onPush?(.conversation(numbered)) }
     }
+  }
+}
+
+private extension WatchSnapshot {
+  /// Keep full dates on the wire. Relative labels need no sub-minute ticks.
+  var displayKey: WatchSnapshot {
+    var key = self
+    func rounded(_ row: WatchThread) -> WatchThread {
+      var result = row
+      result.updatedAt = Date(timeIntervalSince1970: floor(row.updatedAt.timeIntervalSince1970 / 60) * 60)
+      return result
+    }
+    key.recent = recent.map(rounded)
+    key.needsYou = needsYou.map(rounded)
+    return key
   }
 }

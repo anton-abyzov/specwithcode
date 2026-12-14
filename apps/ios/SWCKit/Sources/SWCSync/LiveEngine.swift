@@ -56,7 +56,7 @@ public final class LiveEngine: AppEngine {
       resubscribeDelay: Duration = .milliseconds(250),
       resubscribeMaximum: Duration = .seconds(30),
       fleetLinkInterval: Duration = .seconds(600),
-      shellSaveInterval: Duration = .seconds(30),
+      shellSaveInterval: Duration = .seconds(120),
       staleThreadGrace: Duration = .seconds(3),
       resyncInterval: Duration = .seconds(10),
       connectingGrace: Duration = .seconds(3),
@@ -135,7 +135,7 @@ public final class LiveEngine: AppEngine {
   /// Publishes again when the earliest connecting grace runs out.
   private var graceTask: Task<Void, Never>?
   private var pathMonitor: NWPathMonitor?
-  private var lastPathSatisfied: Bool?
+  private var lastPath: NWPath?
 
   public init(
     registry: MachineRegistry,
@@ -660,16 +660,17 @@ public final class LiveEngine: AppEngine {
   private func startPathMonitor() {
     let monitor = NWPathMonitor()
     monitor.pathUpdateHandler = { [weak self] path in
-      let satisfied = path.status == .satisfied
-      Task { @MainActor in self?.pathChanged(satisfied: satisfied) }
+      Task { @MainActor in self?.pathChanged(path) }
     }
     monitor.start(queue: DispatchQueue(label: "com.specwithcode.ios.path"))
     pathMonitor = monitor
   }
 
-  private func pathChanged(satisfied: Bool) {
-    defer { lastPathSatisfied = satisfied }
-    guard let last = lastPathSatisfied, last != satisfied || satisfied else { return }
+  private func pathChanged(_ path: NWPath) {
+    defer { lastPath = path }
+    // Equality includes the effective route, so a Wi-Fi to cellular switch
+    // still interrupts backoff even when both paths are satisfied.
+    guard let lastPath, path.status == .satisfied, path != lastPath else { return }
     for entry in machines.values {
       let connection = entry.connection
       Task { await connection.networkChanged() }
