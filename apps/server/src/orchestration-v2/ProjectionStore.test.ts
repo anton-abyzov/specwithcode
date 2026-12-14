@@ -1709,7 +1709,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
     }),
   );
 
-  it.effect("scopes actionable provider state to the requested bounded thread", () =>
+  const scopedProviderState = () =>
     Effect.gen(function* () {
       const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
       const now = yield* DateTime.now;
@@ -1816,7 +1816,14 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         snapshot.projection.providerThreads.map((thread) => thread.id),
         [ProviderThreadId.make(`provider-thread:${targetThreadId}`)],
       );
-    }),
+    });
+
+  it.effect(
+    "scopes actionable provider state to the requested bounded thread",
+    scopedProviderState,
+  );
+  it.effect("memory replay isolates provider lookups between threads", () =>
+    scopedProviderState().pipe(Effect.provide(ProjectionStore.layerMemory)),
   );
 
   it.effect("projects root provider owners into the shell in first-use order", () =>
