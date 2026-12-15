@@ -1,5 +1,5 @@
 #!/bin/bash
-# One-command SpecWithCode release: bump, test, build, sign, publish and roll out, in resumable stages.
+# One-command Persi release: bump, test, build, sign, publish and roll out, in resumable stages.
 #
 #   bash scripts/release/release.sh <version> [--resume] [--dry-run] [--stop-after STAGE]
 #                                   [--previous X.Y.Z] [--no-project-migrations] [--jobs N] [--ci]
@@ -67,7 +67,7 @@
 # (default 4), RELEASE_RETRY_MAX_JOBS (2), RELEASE_RETRY_MAX_FILES (5), RELEASE_BUILD_HEADROOM_GIB
 # (10: M4's free disk kept for the build by preflight_fleet.py; it never turns that check off).
 # RELEASE_FLEET_SSH=1 passes --ssh-fallback to preflight_fleet.py (disk-room) and to fleet-workers:
-# M1 and M3 are otherwise asked over SpecWithCode Connect only, and their desktop apps are left to
+# M1 and M3 are otherwise asked over Persi Connect only, and their desktop apps are left to
 # their own updaters. Use it once for the release that first ships `fleet room` (the disk check
 # reports `unsupported` until M4 and a worker run it), or when Connect is down.
 # RELEASE_STUB=1 (with RELEASE_STAGING_ROOT and RELEASE_TREES) records commands instead of
@@ -167,7 +167,7 @@ stage_preflight() {
       [ -e "$var" ] || check_fail "missing $var"
     done
     # Disk for this version's update on M4 (+ build headroom), M1 and M3 (update.py room); 1.0.184.
-    # M1 and M3 over SpecWithCode Connect; pinned SSH only with RELEASE_FLEET_SSH=1.
+    # M1 and M3 over Persi Connect; pinned SSH only with RELEASE_FLEET_SSH=1.
     [ "$MODE" != dry ] || say "    disk-room: python3 -B $HERE/preflight_fleet.py --version $VERSION${FLEET_SSH:+ $FLEET_SSH}"
     # shellcheck disable=SC2086 # FLEET_SSH is one flag or nothing.
     t disk-room -- python3 -B "$HERE/preflight_fleet.py" --version "$VERSION" $FLEET_SSH ||
@@ -274,7 +274,7 @@ discard_failed_ci_branch() {
   subjects="$(q stale-commits -C "$BUILD" -- git log --format=%s refs/release-ci/main..refs/release-ci/stale --)"
   while IFS= read -r subject; do
     case "$subject" in
-      "" | "Prepare SpecWithCode $VERSION release") ;;
+      "" | "Prepare Persi $VERSION release" | "Prepare SpecWithCode $VERSION release") ;;
       *) die "release/$VERSION on $PRIVATE_REPO has commits other than the bump; merge or remove them first" ;;
     esac
   done << EOF
@@ -296,7 +296,7 @@ stage_bump() {
   extra="$(q local-release-branch -C "$BUILD" --may-fail -- git log --format=%s "FETCH_HEAD..refs/heads/release/$VERSION" --)"
   while IFS= read -r subject; do
     case "$subject" in
-      "" | "Prepare SpecWithCode $VERSION release") ;;
+      "" | "Prepare Persi $VERSION release" | "Prepare SpecWithCode $VERSION release") ;;
       *) die "the local branch release/$VERSION has commits that are not on main; push them or delete the branch first" ;;
     esac
   done << EOF
@@ -307,7 +307,7 @@ EOF
   x install -C "$BUILD" -- "${NO_GH_TOKEN[@]}" pnpm install --frozen-lockfile
   x bump -C "$BUILD" -- node scripts/update-release-package-versions.ts "$VERSION"
   if ! t bump-unchanged -C "$BUILD" -- git diff --quiet; then
-    x commit -C "$BUILD" -- git commit -qam "Prepare SpecWithCode $VERSION release"
+    x commit -C "$BUILD" -- git commit -qam "Prepare Persi $VERSION release"
   fi
 }
 
@@ -788,7 +788,7 @@ load_google_pair() {  # Exports only the two Google OAuth variables; never evalu
   done < "$GOOGLE_OAUTH_ENV_FILE"
 }
 
-# SpecWithCode Connect ships on only when all four public values are set (release.env, or the
+# Persi Connect ships on only when all four public values are set (release.env, or the
 # STUDIO_* repository variables in release-macos.yml). Then the build bakes hosted services on
 # for the server and the web client; with any value missing the gate stays off and the values
 # are not passed, so the build matches a release without Connect.
@@ -804,11 +804,11 @@ load_connect_public_config() {
   if connect_public_config_complete; then
     for key in $CONNECT_PUBLIC_KEYS; do export "$key=${!key}"; done
     export STUDIO_ENABLE_HOSTED_SERVICES=true VITE_STUDIO_ENABLE_HOSTED_SERVICES=true
-    say "build: SpecWithCode Connect on (relay $STUDIO_RELAY_URL)"
+    say "build: Persi Connect on (relay $STUDIO_RELAY_URL)"
   else
     for key in $CONNECT_PUBLIC_KEYS; do unset "$key"; done
     unset STUDIO_ENABLE_HOSTED_SERVICES VITE_STUDIO_ENABLE_HOSTED_SERVICES
-    say "build: SpecWithCode Connect off (public values not configured)"
+    say "build: Persi Connect off (public values not configured)"
   fi
 }
 
@@ -979,7 +979,7 @@ replace_draft() {  # replace_draft REPO TARGET NOTES LABEL: a fresh draft for th
     true) x "delete-old-draft-$label" -- gh release delete "v$VERSION" -R "$repo" --yes ;;
   esac
   x "draft-$label" -- gh release create "v$VERSION" -R "$repo" --draft --target "$target" \
-    --title "SpecWithCode $VERSION" --notes-file "$notes" ${FLAGS[@]+"${FLAGS[@]}"}
+    --title "Persi $VERSION" --notes-file "$notes" ${FLAGS[@]+"${FLAGS[@]}"}
 }
 
 # A gate failed after the drafts were made: delete both (drafts only) so nothing half-made is left.
@@ -1187,8 +1187,8 @@ merge_release_pr() {
       return 0
     fi
     x pr-create -- gh pr create -R "$PRIVATE_REPO" --base main --head "release/$VERSION" \
-      --title "Release SpecWithCode $VERSION" \
-      --body "Version bump and release fixes for SpecWithCode $VERSION, published as v$VERSION from $SHA12."
+      --title "Release Persi $VERSION" \
+      --body "Version bump and release fixes for Persi $VERSION, published as v$VERSION from $SHA12."
   fi
   required_checks_settled
   x pr-merge -- gh pr merge "release/$VERSION" -R "$PRIVATE_REPO" --merge
@@ -1310,11 +1310,11 @@ main() {
   stage_entry
   trap on_exit EXIT
   if [ "$MODE" = dry ]; then
-    say "Dry-run of SpecWithCode $VERSION: every command is printed, nothing runs or is written."
+    say "Dry-run of Persi $VERSION: every command is printed, nothing runs or is written."
     say "Query results are stand-ins (candidate <candidate>, previous ${PREV_OVERRIDE:-<previous>})."
   fi
   init_state
-  say "SpecWithCode $VERSION (previous $PREV), state in $STAGE"
+  say "Persi $VERSION (previous $PREV), state in $STAGE"
   run_stage preflight always
   run_stage trees always
   run_stage prev once
@@ -1355,7 +1355,7 @@ main() {
     return 0
   fi
   if [ -n "$STAGE_ONLY" ]; then say "Stage $STAGE_ONLY of $VERSION: done." && return 0; fi
-  say "SpecWithCode $VERSION is released."
+  say "Persi $VERSION is released."
   print_timings
 }
 

@@ -34,6 +34,7 @@ import sys
 import tempfile
 
 SEMVER = re.compile(r'(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)')
+BUMP_SUBJECT = re.compile(r'Prepare (?:Persi|SpecWithCode) %s release' % SEMVER.pattern)
 GOOGLE_KEYS = ('STUDIO_GOOGLE_OAUTH_CLIENT_ID', 'STUDIO_GOOGLE_OAUTH_CLIENT_SECRET')
 # One repository, developed and released in public, as release.sh: RELEASE_PRIVATE_REPO and
 # RELEASE_PUBLIC_REPO set apart bring back the mirror's name mapping in the public notes.
@@ -252,7 +253,7 @@ def google_copy(source, target):
 # ---------------------------------------------------------------- release notes
 
 def notes(repo, to, release, base=None):
-    lines = ['## SpecWithCode %s' % release, '']
+    lines = ['## Persi %s' % release, '']
     if base:
         log = subprocess.run(['git', '-C', str(repo), 'log', '--no-merges', '--format=%s', '%s..%s' % (base, to)],
                              capture_output=True, text=True, env=dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull))
@@ -262,7 +263,7 @@ def notes(repo, to, release, base=None):
     else:
         subjects = []
     for subject in subjects:
-        if subject.startswith('Prepare SpecWithCode ') or not subject.strip():
+        if not subject.strip() or BUMP_SUBJECT.fullmatch(subject):
             continue
         # A subject the public notes check would refuse stays out of the draft: a release cut by a
         # workflow has nobody to edit notes.md, and the commit keeps its own subject in the log.

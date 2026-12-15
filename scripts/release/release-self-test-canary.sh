@@ -113,7 +113,7 @@ stub_set RELEASE_STUB_SHA="$SHA_A"
 BEFORE="$(lines)"
 candidate_finish_ok() {
   run 0 1.7.0 --resume || return 1
-  has 'SpecWithCode 1.7.0 is released.' || return 1
+  has 'Persi 1.7.0 is released.' || return 1
   [ "$(stages_after "$BEFORE")" = "fleet-workers publish-private publish-public promote-stable merge fleet-linux " ] || return 1
   local order
   order="$(awk -F '\t' '{ printf "%s ", $2 }' "$STUB_LOG")"
