@@ -2006,12 +2006,8 @@ export const ja: PhraseCatalog = {
   "Stopped with an error: {runtimeError}": "エラーで停止しました: {runtimeError}",
   "Mods add commands, panes and status to the workbench. Each runs in a sandbox with no network, files or credentials, and only after you approve its exact contents. Any edit pauses it until you approve again.":
     "Mod はワークベンチにコマンド、ペイン、ステータスを追加します。それぞれネットワーク、ファイル、認証情報のないサンドボックスで、内容をそのまま承認した後にだけ実行されます。編集すると、再び承認するまで一時停止します。",
-  "{value} {span}. Check a mod with {span2}.":
-    "{value} {span}。{span2} で Mod をチェックしてください。",
-  "Folder on this host:": "このホストのフォルダー:",
   "The Persi service this app is connected to{value} is older than Mods, so it has no mods to show. Update that service to list, approve and run mods.":
     "このアプリが接続している Persi サービス{value}は Mod に対応する前のものなので、表示できる Mod がありません。Mod の一覧表示、承認、実行にはそのサービスを更新してください。",
-  "No mods on this host yet.": "このホストにはまだ Mod がありません。",
   "Approve {name}?": "{name} を承認しますか？",
   "Read the files in {value}/{name} first. This approves exactly the contents with this fingerprint; the CLI's validate command prints the same one.":
     "まず {value}/{name} のファイルを読んでください。このフィンガープリントを持つ内容だけを承認します。CLI の validate コマンドも同じ値を出力します。",

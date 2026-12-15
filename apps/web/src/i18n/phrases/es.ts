@@ -2010,11 +2010,8 @@ export const es: PhraseCatalog = {
   "Stopped with an error: {runtimeError}": "Se detuvo con un error: {runtimeError}",
   "Mods add commands, panes and status to the workbench. Each runs in a sandbox with no network, files or credentials, and only after you approve its exact contents. Any edit pauses it until you approve again.":
     "Los mods añaden comandos, paneles y estado al banco de trabajo. Cada uno se ejecuta en un sandbox sin red, archivos ni credenciales, y solo después de que apruebes su contenido exacto. Cualquier edición lo pausa hasta que vuelvas a aprobarlo.",
-  "{value} {span}. Check a mod with {span2}.": "{value} {span}. Comprueba un mod con {span2}.",
-  "Folder on this host:": "Carpeta en este host:",
   "The Persi service this app is connected to{value} is older than Mods, so it has no mods to show. Update that service to list, approve and run mods.":
     "El servicio de Persi al que está conectada esta app{value} es anterior a los mods, así que no tiene mods que mostrar. Actualiza ese servicio para listar, aprobar y ejecutar mods.",
-  "No mods on this host yet.": "Aún no hay mods en este host.",
   "Approve {name}?": "¿Aprobar {name}?",
   "Read the files in {value}/{name} first. This approves exactly the contents with this fingerprint; the CLI's validate command prints the same one.":
     "Lee primero los archivos de {value}/{name}. Esto aprueba exactamente el contenido con esta huella; el comando validate de la CLI muestra la misma.",

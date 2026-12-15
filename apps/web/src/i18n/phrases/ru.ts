@@ -2003,11 +2003,8 @@ export const ru: PhraseCatalog = {
   "Stopped with an error: {runtimeError}": "Остановлен с ошибкой: {runtimeError}",
   "Mods add commands, panes and status to the workbench. Each runs in a sandbox with no network, files or credentials, and only after you approve its exact contents. Any edit pauses it until you approve again.":
     "Моды добавляют в рабочее место команды, панели и статус. Каждый работает в песочнице без сети, файлов и учётных данных, и только после того, как вы одобрите его точное содержимое. Любая правка приостанавливает его до нового одобрения.",
-  "{value} {span}. Check a mod with {span2}.": "{value} {span}. Проверьте мод с помощью {span2}.",
-  "Folder on this host:": "Папка на этом хосте:",
   "The Persi service this app is connected to{value} is older than Mods, so it has no mods to show. Update that service to list, approve and run mods.":
     "Сервис Persi, к которому подключено это приложение{value}, старше модов, поэтому показывать нечего. Обновите этот сервис, чтобы видеть, одобрять и запускать моды.",
-  "No mods on this host yet.": "На этом хосте пока нет модов.",
   "Approve {name}?": "Одобрить {name}?",
   "Read the files in {value}/{name} first. This approves exactly the contents with this fingerprint; the CLI's validate command prints the same one.":
     "Сначала прочитайте файлы в {value}/{name}. Одобряется ровно содержимое с этим отпечатком; команда validate в CLI выводит тот же.",
