@@ -88,6 +88,8 @@ public final class RelayLiveTransport: LiveVoiceTransport {
     case .speechStarted: onEvent?(.inputSpeechStarted)
     case .interrupted: onEvent?(.outputInterrupted)
     case let .heard(text): onEvent?(.heard(text))
+    // Which voice a reply is in; the turn does not show it yet (1886).
+    case .voice: break
     case let .ended(reason):
       open = false
       onEvent?(.ended(LiveUnavailable.ended(reason)))

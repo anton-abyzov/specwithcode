@@ -162,6 +162,8 @@ export interface LiveSession {
   readonly turnId: string;
   /** The voice the session speaks in (1705), as `VoiceLiveStartResult.voice`. */
   readonly voice: VoiceLiveVoiceId;
+  /** GPT-Live's own voice, which an answer ElevenLabs could not speak is heard in. */
+  readonly ownVoice: VoiceLiveVoiceId;
   /** Set when ElevenLabs speaks the answers; the key stays in this process. */
   readonly elevenLabs: {
     readonly apiKey: string;
@@ -206,6 +208,7 @@ export const makeLiveSession = (input: {
   readonly device: string;
   readonly turnId: string;
   readonly voice?: VoiceLiveVoiceId;
+  readonly ownVoice?: VoiceLiveVoiceId;
   readonly elevenLabs?: LiveSession["elevenLabs"];
   readonly startedAt: number;
   readonly reservation: VoiceLiveReservation;
@@ -220,6 +223,7 @@ export const makeLiveSession = (input: {
       sessionId: input.connection.sessionId,
       turnId: input.turnId,
       voice: input.voice ?? "gpt:marin",
+      ownVoice: input.ownVoice ?? "gpt:marin",
       elevenLabs: input.elevenLabs ?? null,
       startedAt: input.startedAt,
       grantedSeconds: input.reservation.grantedSeconds,
@@ -324,6 +328,20 @@ const stepVoiceOut = (
               break;
             case "cancel":
               out.speaker.cancel();
+              // Those answers only; the next one is ElevenLabs again (1886).
+              if (action.reason !== undefined) {
+                yield* Effect.logInfo("voice.live.elevenlabs.answer-fallback", {
+                  reason: action.reason,
+                });
+              }
+              break;
+            case "voice":
+              // The phone says which voice it hears when it is not the chosen one (1886 AC-13).
+              if (session.relay.attached && !session.relay.finished) {
+                yield* Queue.offer(session.downlink, {
+                  voice: { id: action.own ? session.ownVoice : session.voice },
+                });
+              }
               break;
             case "stop":
               // GPT-Live's voice from here on; the reason never carries provider text.
@@ -751,7 +769,7 @@ export const runLiveSession = (session: LiveSession, deps: LiveSessionDeps) =>
           send((next) => next.elDrained(answer, pushes, from));
         },
         idle: () => undefined,
-        failed: (reason) => send((next) => next.elFailed(reason)),
+        failed: (reason, fatal) => send((next) => next.elFailed(reason, fatal)),
       });
       relay.voiceOut = { speaker, voice, lock: yield* Semaphore.make(1) };
       yield* Scope.addFinalizer(

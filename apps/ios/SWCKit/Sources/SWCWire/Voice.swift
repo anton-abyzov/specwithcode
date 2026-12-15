@@ -173,6 +173,10 @@ public enum LiveDownlink: Hashable, Sendable {
   /// The computer dropped the reply it was sending: audio after this is a new
   /// reply (1886 AC-04). Older computers never send it.
   case interrupted
+  /// The audio after this is in this voice (`gpt:<name>` or
+  /// `elevenlabs:<id>`), sent when it changes: a reply ElevenLabs could not
+  /// speak plays in GPT-Live's voice (1886). Older computers never send it.
+  case voice(id: String)
   /// nil is a normal end; otherwise a `LiveUnavailable` raw value.
   case ended(reason: String?)
 }
@@ -359,8 +363,8 @@ public struct VoiceReplyResult: Codable, Hashable, Sendable {
 
 // MARK: - Coding: `{"audio": {...}}`, `{"interrupt": {}}`, PCM as base64
 
-private enum CaseKey: String, CodingKey { case audio, interrupt, close, speechStarted, heard, interrupted, ended }
-private enum FieldKey: String, CodingKey { case seq, pcm, text, reason }
+private enum CaseKey: String, CodingKey { case audio, interrupt, close, speechStarted, heard, interrupted, voice, ended }
+private enum FieldKey: String, CodingKey { case seq, pcm, text, reason, id }
 private struct Empty: Codable {}
 
 /// Only negotiated Watch property lists opt in. RPC and older peers use base64.
@@ -417,6 +421,7 @@ extension LiveDownlink: Codable {
     case .speechStarted: self = .speechStarted
     case .interrupted: self = .interrupted
     case .heard: self = .heard(text: try c.nestedContainer(keyedBy: FieldKey.self, forKey: .heard).decode(String.self, forKey: .text))
+    case .voice: self = .voice(id: try c.nestedContainer(keyedBy: FieldKey.self, forKey: .voice).decode(String.self, forKey: .id))
     case .ended: self = .ended(reason: try c.nestedContainer(keyedBy: FieldKey.self, forKey: .ended).decodeIfPresent(String.self, forKey: .reason))
     default: throw DecodingError.dataCorrupted(.init(codingPath: c.codingPath, debugDescription: "not a downlink message"))
     }
@@ -434,6 +439,9 @@ extension LiveDownlink: Codable {
     case let .heard(text):
       var f = c.nestedContainer(keyedBy: FieldKey.self, forKey: .heard)
       try f.encode(text, forKey: .text)
+    case let .voice(id):
+      var f = c.nestedContainer(keyedBy: FieldKey.self, forKey: .voice)
+      try f.encode(id, forKey: .id)
     case let .ended(reason):
       var f = c.nestedContainer(keyedBy: FieldKey.self, forKey: .ended)
       try f.encodeIfPresent(reason, forKey: .reason)

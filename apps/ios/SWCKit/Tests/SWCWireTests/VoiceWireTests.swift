@@ -14,7 +14,7 @@ struct VoiceWireTests {
     "live-send.request", "live-send.result", "live-start.error.monthly-cap", "live-start.error.no-live-key",
     "live-start.request", "live-start.result", "live-stream.request", "reply.request", "reply.result",
     "status.result", "uplink.audio", "uplink.close", "uplink.interrupt",
-    "live-start.request.voice", "live-start.result.voice", "status.result.voices",
+    "live-start.request.voice", "live-start.result.voice", "status.result.voices", "downlink.voice",
   ]
 
   func decode<T: Decodable>(_ type: T.Type, _ name: String) throws -> T {
@@ -30,7 +30,7 @@ struct VoiceWireTests {
 
   @Test func everyServerFixtureIsHere() throws {
     for name in Self.names { _ = try Fixture.data("voice.\(name).json") }
-    #expect(Self.names.count == 27)
+    #expect(Self.names.count == 28)
   }
 
   @Test func uplinkDecodesAndEncodesUnchanged() throws {
@@ -51,7 +51,8 @@ struct VoiceWireTests {
     #expect(try decode(LiveDownlink.self, "downlink.heard") == .heard(text: "Is the release green?"))
     #expect(try decode(LiveDownlink.self, "downlink.ended") == .ended(reason: nil))
     #expect(try decode(LiveDownlink.self, "downlink.ended.spend-limit") == .ended(reason: "spendLimit"))
-    for name in ["downlink.audio", "downlink.speech-started", "downlink.heard", "downlink.ended", "downlink.ended.spend-limit"] {
+    #expect(try decode(LiveDownlink.self, "downlink.voice") == .voice(id: "gpt:marin"))
+    for name in ["downlink.audio", "downlink.speech-started", "downlink.heard", "downlink.voice", "downlink.ended", "downlink.ended.spend-limit"] {
       #expect(try roundTrips(LiveDownlink.self, name), "\(name) encodes differently")
     }
   }

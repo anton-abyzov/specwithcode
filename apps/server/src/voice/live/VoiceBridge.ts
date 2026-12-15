@@ -438,6 +438,7 @@ const make = Effect.gen(function* () {
                     device,
                     turnId: input.turnId,
                     voice: voice.id,
+                    ownVoice: `gpt:${voice.gptVoice}`,
                     elevenLabs:
                       voice.elevenLabsVoiceId === null || elevenLabsKey === null
                         ? null

@@ -169,6 +169,10 @@ describe("ElevenLabs speaks the answers", () => {
         );
         yield* settle();
         expect(audioFills(phone.heard)).toEqual([7]);
+        // The phone is told before the audio that this is GPT-Live's voice (1886).
+        const told = phone.heard.findIndex((item) => "voice" in item);
+        expect(phone.heard[told]).toEqual({ voice: { id: "gpt:marin" } });
+        expect(told).toBeLessThan(phone.heard.findIndex((item) => "audio" in item));
         // From now on GPT-Live's audio goes straight through.
         yield* Queue.offer(
           harness.openAi(),

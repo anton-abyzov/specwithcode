@@ -31,6 +31,7 @@ import downlinkEndedLockedPhoneOff from "./voice.fixtures/downlink.ended.locked-
 import downlinkEndedSpendLimit from "./voice.fixtures/downlink.ended.spend-limit.json" with { type: "json" };
 import downlinkHeard from "./voice.fixtures/downlink.heard.json" with { type: "json" };
 import downlinkSpeechStarted from "./voice.fixtures/downlink.speech-started.json" with { type: "json" };
+import downlinkVoice from "./voice.fixtures/downlink.voice.json" with { type: "json" };
 import liveEndRequest from "./voice.fixtures/live-end.request.json" with { type: "json" };
 import liveEndResult from "./voice.fixtures/live-end.result.json" with { type: "json" };
 import liveEndResultLockedPhoneOff from "./voice.fixtures/live-end.result.locked-phone-off.json" with { type: "json" };
@@ -60,6 +61,7 @@ const fixtures: ReadonlyArray<readonly [string, Schema.Top, unknown]> = [
   ["downlink.ended.spend-limit.json", VoiceLiveDownlink, downlinkEndedSpendLimit],
   ["downlink.heard.json", VoiceLiveDownlink, downlinkHeard],
   ["downlink.speech-started.json", VoiceLiveDownlink, downlinkSpeechStarted],
+  ["downlink.voice.json", VoiceLiveDownlink, downlinkVoice],
   ["live-end.request.json", VoiceLiveEndInput, liveEndRequest],
   ["live-end.result.json", VoiceLiveEndResult, liveEndResult],
   ["live-end.result.locked-phone-off.json", VoiceLiveEndResult, liveEndResultLockedPhoneOff],
@@ -95,7 +97,7 @@ describe("voice wire fixtures", () => {
         .map(([, , fixture]) => Object.keys(fixture as object)[0]);
     expect(new Set(kinds("uplink."))).toEqual(new Set(["audio", "interrupt", "close"]));
     expect(new Set(kinds("downlink."))).toEqual(
-      new Set(["audio", "speechStarted", "heard", "ended"]),
+      new Set(["audio", "speechStarted", "heard", "voice", "ended"]),
     );
   });
 
