@@ -62,12 +62,17 @@ test("an answer with no text, or text that came to nothing, plays in GPT-Live's 
   NodeAssert.deepEqual(plays(voice.tick(5_000 + NO_TEXT_MS + 1)), ["p"]);
 });
 
-test("text in the interrupt squelch makes its answer GPT-Live's voice", () => {
+test("late words of an interrupted answer never take the next answer's voice", () => {
   const voice = makeVoiceOut();
   NodeAssert.deepEqual(voice.personSpoke(), [{ type: "cancel" }]);
-  NodeAssert.deepEqual(voice.gptText("Fresh. ", 900, true), []);
-  NodeAssert.deepEqual(plays(voice.gptAudio("g", 1_100, false)), ["g"]);
-  NodeAssert.deepEqual(voice.gptText("More. ", 1_200, false), []);
+  // Dropped by the squelch 50 ms after the interrupt.
+  NodeAssert.deepEqual(voice.gptText("Old words. ", 50, true), []);
+  NodeAssert.deepEqual(voice.gptAudio("old", 60, true), []);
+  // The answer to the person starts 200 ms later: ElevenLabs speaks it.
+  NodeAssert.deepEqual(voice.gptAudio("g", 250, false), []);
+  NodeAssert.deepEqual(voice.gptText("Fresh. ", 260, false), [
+    { type: "speak", text: "Fresh. ", answer: 1 },
+  ]);
 });
 
 test("audio during the squelch is neither played nor held", () => {

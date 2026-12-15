@@ -209,6 +209,7 @@ export const onInterrupt = (state: DownlinkState, at: number, heard = false): Do
  * heard the driver first: that echo, inside `INTERRUPT_ECHO_MS`, changes
  * nothing, because a second squelch started there would swallow the start of
  * the next answer. Only the first interrupt after the service's counts as one.
+ * So does a repeat before any new output reached the phone (a retried send).
  */
 export const onPhoneInterrupt = (
   state: DownlinkState,
@@ -218,6 +219,10 @@ export const onPhoneInterrupt = (
   if (heardAt !== null && at - heardAt < INTERRUPT_ECHO_MS) {
     return { state: { ...state, heardInterruptAt: null }, echo: true };
   }
+  // Nothing of the model's has gone to the phone since the last interrupt:
+  // there is nothing new to stop, and starting over would forget that the
+  // driver's words were heard.
+  if (state.squelch !== null) return { state, echo: true };
   return { state: onInterrupt(state, at), echo: false };
 };
 

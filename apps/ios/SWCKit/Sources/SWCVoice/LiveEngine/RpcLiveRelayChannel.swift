@@ -70,19 +70,29 @@ public final class RpcLiveRelayChannel: LiveRelayChannel {
     pump()
   }
 
-  /// An interrupt on its own call while audio is in flight. The machine takes
-  /// it twice without harm, so a failed one just joins the queue's front.
+  /// An interrupt on its own call while audio is in flight. One that fails
+  /// is tried again only while it is still about the same reply: a late one
+  /// would stop the answer that came after.
   private func sendInterrupt(_ id: String) {
+    let asked = ContinuousClock.now
     Task { [weak self, rpc] in
       do {
         _ = try await rpc.call(VoiceMethod.liveSend, LiveSendInput(sessionId: id, messages: [.interrupt]), as: LiveSendResult.self)
       } catch {
         guard let self, self.sessionId == id, !self.ended, !self.closing else { return }
-        self.queue.insert(.interrupt, at: 0)
-        self.pump()
+        switch error {
+        case is CancellationError: self.endAfterCancellation()
+        case let error as ServerError: self.deliver(.ended(reason: Self.cause(error).rawValue))
+        case TransportError.needsRepair: self.deliver(.ended(reason: LiveUnavailable.needsUnlock.rawValue))
+        default:
+          guard ContinuousClock.now - asked < Self.interruptRetryWindow else { return }
+          self.queue.insert(.interrupt, at: 0)
+          self.pump()
+        }
       }
     }
   }
+  static let interruptRetryWindow: Duration = .seconds(1)
 
   public func cancel() {
     finish()

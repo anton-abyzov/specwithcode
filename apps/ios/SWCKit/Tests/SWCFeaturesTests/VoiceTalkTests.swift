@@ -275,6 +275,7 @@ import SWCWire
     talk.statusWait = .milliseconds(30)
     _ = await talk.talk(model: await model())
     #expect(talk.lastPath == "live" && audio.listening, "the start went out without the status")
+    #expect(rpc.methods.filter { $0 == VoiceMethod.status }.count == 1, "one wait, not a second read of the same computer")
     talk.stop()
     rpc.releaseStatus()
   }

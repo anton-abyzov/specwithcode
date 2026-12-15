@@ -41,7 +41,9 @@ public final class LiveTurn {
   /// (1886 AC-04).
   public static let holdAfterFlush: Duration = .milliseconds(1200)
   private var holdUntil: ContinuousClock.Instant?
-  private var lastAudioAt: ContinuousClock.Instant?
+  /// From the first loud frame to the flush, for the last interruption by
+  /// voice; zero for a tap, nil when the computer heard it first.
+  public private(set) var lastInterruptDelay: Duration?
 
   /// What the service heard, in order.
   public private(set) var heard: [String] = []
@@ -69,10 +71,12 @@ public final class LiveTurn {
     guard running, !paused else { return }
     bargeIn.stopNow()
     hold()
+    lastInterruptDelay = .zero
     onInterrupt?(true)
   }
 
   private func hold() { holdUntil = now() + Self.holdAfterFlush }
+  private var held: Bool { holdUntil.map { now() < $0 } ?? false }
 
   /// Opens the session, then the microphone. Throws `LiveUnavailable`, and
   /// the caller falls back to built-in voice.
@@ -141,10 +145,9 @@ public final class LiveTurn {
     guard running else { return }
     for frame in framer.push(samples) {
       if allowLevelInterrupt {
-        let previous = bargeIn.lastFlush
-        bargeIn.microphone(frame, duration: PCMFramer.frameDuration)
-        if previous != bargeIn.lastFlush {
+        if bargeIn.microphone(frame, duration: PCMFramer.frameDuration) {
           hold()
+          if let onset = bargeIn.lastOnset, let flush = bargeIn.lastFlush { lastInterruptDelay = flush - onset } else { lastInterruptDelay = nil }
           onInterrupt?(true)
         }
       }
@@ -168,20 +171,21 @@ public final class LiveTurn {
         self.holdUntil = nil
       }
       let starting = !playback.isPlaying
-      lastAudioAt = at
       playback.play(pcm)
       if starting { onReplyStarted?() }
     case .inputSpeechStarted:
-      // A reply still arriving can have a gap between two pieces.
-      let recent = lastAudioAt.map { now() - $0 < .seconds(1) } ?? false
-      guard playback.isPlaying || recent else { return }
+      // Only a reply that is playing is stopped, and only once: after the
+      // phone's own flush the computer already knows. Words heard just after
+      // a reply ended are a normal turn, and stopping there would drop the
+      // start of the answer to them.
+      guard playback.isPlaying, !held else { return }
+      lastInterruptDelay = nil
       onInterrupt?(false)
-      bargeIn.serviceHeardSpeech(recent: recent)
+      bargeIn.serviceHeardSpeech()
       hold()
     case .outputInterrupted:
       // In order on the stream: everything after it is a new reply.
       holdUntil = nil
-      lastAudioAt = nil
     case let .heard(text): heard.append(text)
     case let .ended(problem): finish(problem, closeTransport: false)
     }

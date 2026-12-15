@@ -83,12 +83,13 @@ public final class BargeInFlush {
     self.now = now
   }
 
-  /// A microphone frame arrived.
-  public func microphone(_ samples: [Int16], duration: Duration) {
+  /// A microphone frame arrived. True when it stopped the answer.
+  @discardableResult
+  public func microphone(_ samples: [Int16], duration: Duration) -> Bool {
     guard output.isPlaying else {
       detector.reset()
       speechStart = nil
-      return
+      return false
     }
     let loud = BargeInDetector.level(samples) >= detector.threshold
     if loud, speechStart == nil { speechStart = now() }
@@ -101,13 +102,14 @@ public final class BargeInFlush {
       // Armed again at once: late audio that starts playing while the person
       // still speaks is flushed too (1886 AC-05).
       detector.reset()
+      return true
     }
+    return false
   }
 
   /// The service heard speech before the phone did: stop just the same.
-  /// `recent` covers a gap between two pieces of a reply still arriving.
-  public func serviceHeardSpeech(recent: Bool = false) {
-    guard output.isPlaying || recent else { return }
+  public func serviceHeardSpeech() {
+    guard output.isPlaying else { return }
     stopNow()
   }
 

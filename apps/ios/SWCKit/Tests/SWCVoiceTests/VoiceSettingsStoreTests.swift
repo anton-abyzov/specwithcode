@@ -162,18 +162,6 @@ import SWCWire
     await settings.refresh(from: nil)
     #expect(settings.status == .unavailable)
   }
-}
-
-@MainActor final class FixedStatus: VoiceStatusSource {
-  let status: VoiceStatus?
-  init(_ status: VoiceStatus?) { self.status = status }
-  func voiceStatus() async -> VoiceStatus? { status }
-}
-
-/// A machine whose `voice.status` call fails.
-@MainActor final class FailingStatus: VoiceStatusSource {
-  func voiceStatus() async -> VoiceStatus? { .unavailable }
-  func voiceAnswer() async -> VoiceStatusAnswer { .failed }
 
   @Test func anEngineNeverChosenBecomesLiveOnceTheComputerHasItAndAChoiceStays() {
     let ready = VoiceStatus(liveKeySaved: true, liveAvailable: true, monthlySpentUsd: 0, monthlyCapUsd: 10, sessionLimitMinutes: 20, lockedPhoneVoice: false)
@@ -189,4 +177,17 @@ import SWCWire
     #expect(chosen.engine == .builtIn, "a person's Built-in choice stays")
     #expect(VoiceSettings(defaults: UserDefaults(suiteName: suite)!).engineChosen)
   }
+}
+
+@MainActor final class FixedStatus: VoiceStatusSource {
+  let status: VoiceStatus?
+  init(_ status: VoiceStatus?) { self.status = status }
+  func voiceStatus() async -> VoiceStatus? { status }
+}
+
+/// A machine whose `voice.status` call fails.
+@MainActor final class FailingStatus: VoiceStatusSource {
+  func voiceStatus() async -> VoiceStatus? { .unavailable }
+  func voiceAnswer() async -> VoiceStatusAnswer { .failed }
+
 }

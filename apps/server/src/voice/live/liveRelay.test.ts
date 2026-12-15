@@ -215,10 +215,22 @@ describe("the phone's own interrupt", () => {
     expect(onAnswerAudio(echoed.state, 4_800, 1_900).forward).toBe(true);
   });
 
-  it("counts a second phone interrupt, and one long after, as its own", () => {
-    const stopped = onInterrupt(initialDownlink, 1_500, true);
+  it("takes a repeat before any new output as the same interruption", () => {
+    const first = onPhoneInterrupt(initialDownlink, 1_000).state;
+    const heard = onHeard(first).state;
+    const again = onPhoneInterrupt(heard, 1_200);
+    expect(again.echo).toBe(true);
+    expect(again.state).toBe(heard);
+    // The driver's words were heard: the answer 200 ms later is not dropped.
+    expect(onAnswerAudio(again.state, 4_800, 1_400).forward).toBe(true);
+  });
+
+  it("counts an interrupt of the next answer, or long after the service's, as its own", () => {
+    const stopped = onHeard(onInterrupt(initialDownlink, 1_500, true)).state;
     const echoed = onPhoneInterrupt(stopped, 1_700).state;
-    expect(onPhoneInterrupt(echoed, 1_900).echo).toBe(false);
-    expect(onPhoneInterrupt(stopped, 1_500 + INTERRUPT_ECHO_MS).echo).toBe(false);
+    const answering = onAnswerAudio(echoed, 48_000, 2_000).state;
+    expect(onPhoneInterrupt(answering, 2_300).echo).toBe(false);
+    const late = onAnswerAudio(stopped, 48_000, 2_000).state;
+    expect(onPhoneInterrupt(late, 1_500 + INTERRUPT_ECHO_MS).echo).toBe(false);
   });
 });

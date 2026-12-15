@@ -98,18 +98,45 @@ import Testing
     for _ in 0..<8 { mic.feed?(loud) }
     #expect(playback.flushes == 2)
     #expect(channel.sent.filter { $0 == .interrupt }.count == 2)
+    channel.deliver?(.audio(pcm: piece))
+    #expect(playback.played.count == 2, "held after the second stop too, on the same clock tick")
   }
 
-  @Test func theComputerHearingSpeechInAGapBetweenPiecesStillStopsTheReply() async throws {
+  @Test func wordsHeardJustAfterAReplyEndedAreANormalTurn() async throws {
     let (channel, _, playback, turn, clock) = parts()
-    _ = try await turn.start(LiveSessionRequest(turnId: "gap", locale: "en-US"))
+    _ = try await turn.start(LiveSessionRequest(turnId: "turn-taking", locale: "en-US"))
     channel.deliver?(.audio(pcm: piece))
     playback.playing = false
     clock.advance(.milliseconds(300))
     channel.deliver?(.speechStarted)
-    #expect(channel.sent.contains(.interrupt))
+    #expect(!channel.sent.contains(.interrupt), "nothing was playing: no interrupt goes up")
     channel.deliver?(.audio(pcm: piece))
-    #expect(playback.played.count == 1, "held after the service-side stop too")
+    #expect(playback.played.count == 2, "the answer to them plays from its first piece")
+  }
+
+  @Test func theComputerHearingWhatThePhoneAlreadyStoppedSendsNoSecondInterrupt() async throws {
+    let (channel, mic, playback, turn, _) = parts()
+    _ = try await turn.start(LiveSessionRequest(turnId: "both", locale: "en-US"))
+    channel.deliver?(.audio(pcm: piece))
+    for _ in 0..<8 { mic.feed?(frame(dbfs: -18)) }
+    // Late audio starts the player again inside the hold on some routes.
+    playback.playing = true
+    channel.deliver?(.speechStarted)
+    #expect(channel.sent.filter { $0 == .interrupt }.count == 1)
+    #expect(playback.flushes == 1)
+  }
+
+  @Test func theComputerHearingSpeechOverAPlayingReplyStopsItOnce() async throws {
+    let (channel, _, playback, turn, _) = parts()
+    _ = try await turn.start(LiveSessionRequest(turnId: "service", locale: "en-US"))
+    channel.deliver?(.audio(pcm: piece))
+    channel.deliver?(.speechStarted)
+    #expect(playback.flushes == 1 && channel.sent.filter { $0 == .interrupt }.count == 1)
+    channel.deliver?(.audio(pcm: piece))
+    #expect(playback.played.count == 1, "held until the computer confirms")
+    channel.deliver?(.interrupted)
+    channel.deliver?(.audio(pcm: piece))
+    #expect(playback.played.count == 2)
   }
 
   @Test func theComputerHearingSpeechWithNothingPlayedChangesNothing() async throws {

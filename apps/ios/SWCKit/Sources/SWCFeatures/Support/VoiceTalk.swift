@@ -64,7 +64,6 @@ public final class VoiceTalk {
     // conversation open (1886 AC-03).
     if isRunning, let liveTurn, liveTurn.isSpeaking {
       liveTurn.interrupt()
-      Self.log.info("interrupt: tap")
       return ""
     }
     // A second tap while the microphone is open ends the turn; during a
@@ -165,6 +164,7 @@ public final class VoiceTalk {
       let start = lockedStart(model)
       guard case let .lockedBuiltIn(rpc, _) = start, settings.engine == .gptLive else {
         lastPath = "built-in: locked"
+        Self.log.info("turn path: built-in (locked) after \(self.sinceTap, privacy: .public) ms")
         return start
       }
       // No status read: the Mac answers liveStart with the reason if it can't.
@@ -172,6 +172,8 @@ public final class VoiceTalk {
       case nil: return .running
       case let problem? where problem == .notSetUp || problem == .spendLimit || problem == .unsupported:
         // GPT-Live cannot run, built-in can: carry on over the same login.
+        lastPath = "built-in: locked, start failed: \(problem.rawValue)"
+        Self.log.info("turn path: built-in (locked, start failed: \(problem.rawValue, privacy: .public)) after \(self.sinceTap, privacy: .public) ms")
         return .lockedBuiltIn(rpc, notice: Self.notice(problem))
       case let problem?:
         lockedEnded(model, problem)
@@ -193,11 +195,16 @@ public final class VoiceTalk {
       answered = await readStatus(rpc)
     }
     guard starting == attempt else { return .running }
-    // Persi's machine cannot run it: another of its machines may (1719).
-    if !settings.gptLiveReady {
+    // Persi's machine said it cannot run it: another of its machines may
+    // (1719). One that did not answer in time is not asked twice: the start
+    // goes out after the one wait (1886 AC-02).
+    if !settings.gptLiveReady, answered || rpc == nil {
+      let before = voiceMachineId
       await pickVoiceMachine(model)
-      rpc = liveRoute(model)
-      if let rpc { answered = await readStatus(rpc) }
+      if rpc == nil || voiceMachineId != before {
+        rpc = liveRoute(model)
+        if let rpc { answered = await readStatus(rpc) }
+      }
     }
     guard starting == attempt else { return .running }
     guard settings.engine == .gptLive else { return builtIn("not ready, never chosen", notice: nil) }
@@ -309,8 +316,12 @@ public final class VoiceTalk {
       first = false
       Self.log.info("first reply audio \(self.sinceTap, privacy: .public) ms after the tap")
     }
-    turn.onInterrupt = { local in
-      Self.log.info("interrupt: \(local ? "phone" : "computer heard speech", privacy: .public)")
+    turn.onInterrupt = { [weak turn] local in
+      // Silence follows the flush at once; for speech the time is from the
+      // first loud frame to the flush (1886 AC-09).
+      let delay = turn?.lastInterruptDelay.map { Int($0.components.seconds * 1000 + $0.components.attoseconds / 1_000_000_000_000_000) }
+      let source = !local ? "computer heard speech" : delay == 0 ? "tap" : "speech"
+      Self.log.info("interrupt: \(source, privacy: .public), silent after \(delay ?? -1, privacy: .public) ms")
     }
     setPhase(.listening)
     return nil
