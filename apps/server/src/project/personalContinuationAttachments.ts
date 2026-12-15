@@ -68,7 +68,7 @@ function portableDescription(
   );
 }
 
-function validateBytes(item: PortableAttachment, data: Buffer) {
+export function validateBytes(item: PortableAttachment, data: Buffer) {
   if (!portableDescription(item) || !data.length || data.toString("base64") !== item.data)
     return unsafe();
   if (containsMemorySecret(item.name)) return secretFound();
