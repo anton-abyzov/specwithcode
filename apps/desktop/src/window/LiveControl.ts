@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Own the native helper's stdin and keep its lifetime outside renderer IPC.
+// @effect-diagnostics globalTimers:off -- Electron must terminate a hung native child even during Effect runtime shutdown.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";

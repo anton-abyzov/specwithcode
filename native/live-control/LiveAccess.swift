@@ -26,10 +26,10 @@ enum LiveAccessError: LocalizedError {
     switch self {
     case .permission: return "Allow Persi in System Settings > Privacy & Security > Accessibility, then try again."
     case .unavailable: return "Unlock this Mac and leave secure input before using Live Control."
-    case .changed: return "Bring the selected window to the front, close any dialog and try again."
+    case .changed: return "Bring the selected window forward and close any dialog or popover."
     case .noControls: return "No named controls are visible. Move the panel aside or try a different window."
     case .guidance: return "This control is for guidance only. Use it yourself in the app."
-    case .uncertain: return "The app did not confirm the press. Check what changed before trying again."
+    case .uncertain: return "The app may still apply the press. Wait and check before trying again."
     }
   }
 }
@@ -76,9 +76,13 @@ enum LiveControlPolicy {
     String(UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(12))
   }
 
+  static func blocksWindow(_ role: String) -> Bool {
+    role == kAXSheetRole || role == kAXPopoverRole
+  }
+
   static func sheetFree(count: Int, roles: [String?], expired: Bool) -> Bool {
     !expired && (1...64).contains(count) && roles.count == count &&
-      roles.allSatisfy { $0 != nil && $0 != kAXSheetRole }
+      roles.allSatisfy { $0.map(blocksWindow) == false }
   }
 
   private static let arithmetic: Set<String> = [
@@ -472,7 +476,7 @@ final class LiveAccess {
       index += 1
       guard visited.insert(element).inserted,
         let role = focus.read.attribute(element, kAXRoleAttribute) as? String else { continue }
-      if role == kAXSheetRole { throw LiveAccessError.changed }
+      if LiveControlPolicy.blocksWindow(role) { throw LiveAccessError.changed }
       if LiveControlPolicy.containers.contains(role) {
         if pending.count < 320 { pending += focus.read.children(element).prefix(320 - pending.count) }
       } else if let control = Control(element, role: role, window: window, focus: focus) {

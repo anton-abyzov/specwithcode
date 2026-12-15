@@ -15,6 +15,9 @@ enum AccessTests {
     let calculator = "com.apple.calculator"
     precondition(Policy.sheetFree(count: 2, roles: ["AXToolbar", "AXGroup"], expired: false))
     precondition(!Policy.sheetFree(count: 2, roles: ["AXToolbar", "AXSheet"], expired: false))
+    precondition(!Policy.sheetFree(count: 2, roles: ["AXToolbar", "AXPopover"], expired: false))
+    precondition(Policy.blocksWindow("AXSheet") && Policy.blocksWindow("AXPopover"))
+    precondition(!Policy.blocksWindow("AXPopUpButton"))
     precondition(!Policy.sheetFree(count: 2, roles: ["AXToolbar", nil], expired: false))
     precondition(!Policy.sheetFree(count: 2, roles: ["AXToolbar"], expired: false))
     precondition(!Policy.sheetFree(count: 1, roles: ["AXToolbar"], expired: true))
