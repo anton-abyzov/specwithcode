@@ -315,19 +315,25 @@ export function useCoordinatorQuestion(input: {
       // A typed answer gives way to the option, back into the composer, never lost.
       const displaced = answersByRequest[active.requestId]?.[questionId]?.customAnswer;
       composer.setPrompt((prompt) => carryDisplacedCustomAnswerIntoPrompt(prompt, displaced));
+      const shownAttachmentCount = answers[questionId]?.attachmentCount ?? 0;
       setAnswersByRequest((current) => ({
         ...current,
         [active.requestId]: {
           ...current[active.requestId],
+          // The stored draft with the attachment state the card showed, so
+          // the toggle starts from the ticks that were on screen.
           [questionId]: togglePendingUserInputOptionSelection(
             question,
-            current[active.requestId]?.[questionId],
+            {
+              ...current[active.requestId]?.[questionId],
+              ...(shownAttachmentCount > 0 ? { attachmentCount: shownAttachmentCount } : {}),
+            },
             optionValue,
           ),
         },
       }));
     },
-    [active, answersByRequest, composer],
+    [active, answers, answersByRequest, composer],
   );
 
   const advance = useCallback(() => {

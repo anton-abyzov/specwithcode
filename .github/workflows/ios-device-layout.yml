@@ -78,7 +78,7 @@ jobs:
 
       - name: Width class and thread attention tests
         working-directory: apps/ios/SWCKit
-        run: swift test --filter "LayoutClassTests|ChatKindTests|ConnectTests|ConnectEngineTests|PhoneRemoval|NotificationReconcileTests|DeliveredNotificationsTests|ThreadListCasesTests|SidebarSelectionTests|OverviewSpeechTests|FleetRowTests|WatchBridgeTests|ActivityTests|LogicTests|ModelChoicesTests|ThreadIdentityTests"
+        run: swift test --filter "LayoutClassTests|ChatKindTests|ConnectTests|ConnectEngineTests|PhoneRemoval|NotificationReconcileTests|DeliveredNotificationsTests|ThreadListCasesTests|SidebarSelectionTests|OverviewSpeechTests|FleetRowTests|WatchBridgeTests|ActivityTests|LogicTests|ModelChoicesTests|ThreadIdentityTests|WatchWireTests"
 
       - name: Layout tests at every phone width
         id: layout

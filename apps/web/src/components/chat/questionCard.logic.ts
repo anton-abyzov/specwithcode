@@ -58,6 +58,64 @@ export function questionOptionIndexForKey(key: string, optionCount: number): num
 }
 
 /**
+ * How long a card ignores pointer presses after it moved on to another
+ * question. A double click, or a second click sent before the eye caught up,
+ * would otherwise land on whatever now sits under the pointer: the next
+ * question's option in the same row, or the next waiting card's.
+ */
+export const QUESTION_STEP_GUARD_MS = 400;
+
+let lastQuestionStep: { readonly from: string; readonly at: number } | null = null;
+
+/** Records that the card showing `from` (request and question) just moved on. */
+export function noteQuestionStep(from: string, at: number): void {
+  lastQuestionStep = { from, at };
+}
+
+/**
+ * Whether a pointer press on `target` (request and question) is the tail of
+ * the press that answered the question before it, not a choice made here.
+ */
+export function isCarriedOverQuestionPress(target: string, at: number): boolean {
+  if (lastQuestionStep === null || lastQuestionStep.from === target) return false;
+  const elapsed = at - lastQuestionStep.at;
+  return elapsed >= 0 && elapsed < QUESTION_STEP_GUARD_MS;
+}
+
+/** Tests only: forgets the last step. */
+export function resetQuestionStepGuard(): void {
+  lastQuestionStep = null;
+  lastUsedQuestionCard = null;
+}
+
+const ANSWERABLE_CARD = "[data-question-card-root='answerable']";
+let lastUsedQuestionCard: Element | null = null;
+
+/** Records the card the person last pressed or focused into. */
+export function noteQuestionCardUse(card: Element | null): void {
+  if (card !== null) lastUsedQuestionCard = card;
+}
+
+/**
+ * Whether `card` is the one a letter, number or step shortcut is meant for.
+ * A key pressed inside a card belongs to that card. Pressed anywhere else, it
+ * goes to the only answerable card on screen; with several (a coordinator's
+ * card beside a thread's), to the one the person last used, and to none when
+ * they have used neither, since the key names no card.
+ */
+export function ownsQuestionShortcut(card: Element | null, target: EventTarget | null): boolean {
+  if (card === null) return false;
+  const inside =
+    typeof Element !== "undefined" && target instanceof Element
+      ? target.closest("[data-question-card-root]")
+      : null;
+  if (inside !== null) return inside === card;
+  const answerable = card.ownerDocument.querySelectorAll(ANSWERABLE_CARD);
+  if (answerable.length <= 1) return true;
+  return lastUsedQuestionCard === card;
+}
+
+/**
  * The step a multi-select card's own footer offers. Multi-select options never
  * auto-advance, so the card carries the Next/Submit control beside its choices.
  */

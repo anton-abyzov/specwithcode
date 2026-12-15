@@ -576,6 +576,15 @@ public struct UserInputQuestion: Codable, Hashable, Sendable, Identifiable {
     self.required = required
   }
 
+  /// The answer values a card opens with ticked, by the rule every client
+  /// uses: only an optional multi-select has any, and they are the asker's
+  /// recommended options. Everywhere else "Recommended" is a label and
+  /// nothing is chosen until the person picks.
+  public var openingChoices: [String] {
+    guard multiSelect == true, required == false else { return [] }
+    return options.filter { $0.recommended == true }.map(\.answerValue)
+  }
+
   enum CodingKeys: String, CodingKey { case id, header, question, options, multiSelect, allowCustomAnswer, required }
 
   public init(from decoder: Decoder) throws {

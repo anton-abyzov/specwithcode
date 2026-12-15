@@ -20,6 +20,20 @@ import Testing
     #expect(WatchCoding.decode(WatchCommand.self, from: WatchCoding.encode(command)) == command)
   }
 
+  @Test func onlyAnOptionalMultiSelectOpensWithItsRecommendedOptionsTicked() {
+    let options: [WatchQuestion.Option] = [
+      .init(label: "Alpha", description: "Reachable.", value: "a", recommended: true),
+      .init(label: "Beta", description: "Reachable.", recommended: true),
+      .init(label: "Gamma", description: "Stays off."),
+    ]
+    let optional = WatchQuestion(id: "q", header: "", question: "Which?", options: options, multiSelect: true, required: false)
+    #expect(optional.openingChoices == ["a", "Beta"])
+    // Recommended is only a label on every other card: a first tap ticks what was tapped.
+    #expect(WatchQuestion(id: "q", header: "", question: "Which?", options: options, multiSelect: true).openingChoices.isEmpty)
+    #expect(WatchQuestion(id: "q", header: "", question: "Which?", options: options, multiSelect: true, required: true).openingChoices.isEmpty)
+    #expect(WatchQuestion(id: "q", header: "", question: "Which?", options: options, required: false).openingChoices.isEmpty)
+  }
+
   @Test func commandsSurviveCoding() {
     let commands: [WatchCommand] = [
       .snapshot, .open(thread), .close(thread), .say(text: "Ship it", to: thread, spoken: true),

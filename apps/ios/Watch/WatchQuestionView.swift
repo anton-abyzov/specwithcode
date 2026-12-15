@@ -28,8 +28,9 @@ struct WatchQuestionView: View {
           .id("top")
           Text(question.question).font(.headline).fixedSize(horizontal: false, vertical: true)
           if question.multiSelect == true { Text("Choose any that apply").font(.caption) }
-          ForEach(question.options, id: \.answerValue) { option in
-            let selected = selections[question.id, default: []].contains(option.answerValue) && custom[question.id, default: ""].isEmpty
+          // By position: two options may carry the same answer value.
+          ForEach(Array(question.options.enumerated()), id: \.offset) { _, option in
+            let selected = chosen(for: question).contains(option.answerValue) && custom[question.id, default: ""].isEmpty
             Button {
               choose(option.answerValue)
             } label: {
@@ -79,7 +80,7 @@ struct WatchQuestionView: View {
         VStack(alignment: .leading, spacing: 12) {
           Text(question.header.isEmpty ? "Question details" : question.header).font(.headline)
           Text(question.question).font(.body)
-          ForEach(question.options, id: \.answerValue) { option in
+          ForEach(Array(question.options.enumerated()), id: \.offset) { _, option in
             VStack(alignment: .leading, spacing: 3) {
               Text(option.label).font(.headline)
               if !option.description.isEmpty { Text(option.description).font(.body) }
@@ -111,9 +112,16 @@ struct WatchQuestionView: View {
     .accessibilityLabel("Show details")
   }
 
+  /// What the card shows ticked, what a tap changes and what Send answer
+  /// sends: the person's own picks once they tapped or typed, the card's
+  /// opening ticks until then.
+  private func chosen(for question: WatchQuestion) -> [String] {
+    selections[question.id] ?? question.openingChoices
+  }
+
   private func choose(_ value: String) {
     custom[question.id] = nil
-    var selected = selections[question.id, default: []]
+    var selected = chosen(for: question)
     if question.multiSelect != true { selected = [value] }
     else if selected.contains(value) { selected.removeAll { $0 == value } }
     else { selected.append(value) }
@@ -123,7 +131,7 @@ struct WatchQuestionView: View {
   private func answer(for question: WatchQuestion) -> WatchAnswer? {
     let text = custom[question.id, default: ""].trimmingCharacters(in: .whitespacesAndNewlines)
     if !text.isEmpty { return .text(text) }
-    let selected = selections[question.id, default: []]
+    let selected = chosen(for: question)
     if question.multiSelect == true { return selected.isEmpty && question.required != false ? nil : .choices(selected) }
     return selected.first.map { .text($0) }
   }

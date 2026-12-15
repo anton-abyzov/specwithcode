@@ -1,4 +1,7 @@
 import type { UserInputQuestion } from "@specweave-studio/contracts";
+import { openingSelectedOptionValues } from "@specweave-studio/shared/questionRecommendation";
+
+export { openingSelectedOptionValues };
 
 export interface PendingUserInputDraftAnswer {
   selectedOptionValues?: string[];
@@ -40,19 +43,36 @@ function normalizeSelectedOptionValues(value: string[] | undefined): string[] {
 }
 
 /**
- * An untouched multi-select starts with the asker's recommended options ticked
- * (the all-projects card pre-ticks reachable projects, 1687 AC-07). Any touch
- * yields a defined draft, so unticking everything does not resurrect the seed.
+ * A draft the person has not answered through: no option picked or unpicked,
+ * nothing typed and no file attached. Hosts wrap a stored draft with
+ * attachment state before showing it, so an absent draft and a wrapper that
+ * holds nothing must read the same here. A toggle always writes
+ * `customAnswer`, so a touched draft never reads as untouched again.
  */
-function effectivePendingUserInputDraft(
+export function isUntouchedPendingUserInputDraft(
+  draft: PendingUserInputDraftAnswer | undefined,
+): boolean {
+  return (
+    draft === undefined ||
+    (draft.selectedOptionValues === undefined &&
+      draft.customAnswer === undefined &&
+      !((draft.attachmentCount ?? 0) > 0))
+  );
+}
+
+/**
+ * The draft every reader works from: what the card shows ticked, what a
+ * toggle changes and what Submit sends. An untouched draft takes the opening
+ * ticks; any touch yields a draft that keeps its own selection, so unticking
+ * everything does not bring the opening ticks back.
+ */
+export function effectivePendingUserInputDraft(
   question: UserInputQuestion,
   draft: PendingUserInputDraftAnswer | undefined,
 ): PendingUserInputDraftAnswer | undefined {
-  if (draft !== undefined || !question.multiSelect) return draft;
-  const recommended = question.options
-    .filter((option) => option.recommended === true)
-    .map((option) => option.value ?? option.label);
-  return recommended.length > 0 ? { selectedOptionValues: recommended } : undefined;
+  if (!isUntouchedPendingUserInputDraft(draft)) return draft;
+  const opening = openingSelectedOptionValues(question);
+  return opening.length > 0 ? { ...draft, selectedOptionValues: opening } : draft;
 }
 
 export function resolvePendingUserInputAnswer(

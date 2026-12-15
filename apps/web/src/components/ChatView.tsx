@@ -14969,6 +14969,7 @@ export default function ChatView(props: ChatViewProps) {
       if (nextPrompt !== currentPrompt) {
         setComposerDraftPrompt(composerDraftTarget, nextPrompt);
       }
+      const shownAttachmentCount = activePendingDraftAnswers[questionId]?.attachmentCount ?? 0;
       setPendingUserInputAnswersByRequestId((existing) => {
         const question =
           (activePendingProgress?.activeQuestion?.id === questionId
@@ -14983,9 +14984,14 @@ export default function ChatView(props: ChatViewProps) {
           ...existing,
           [activePendingRequestKey]: {
             ...existing[activePendingRequestKey],
+            // The stored draft with the attachment state the card showed, so
+            // the toggle starts from the ticks that were on screen.
             [questionId]: togglePendingUserInputOptionSelection(
               question,
-              existing[activePendingRequestKey]?.[questionId],
+              {
+                ...existing[activePendingRequestKey]?.[questionId],
+                ...(shownAttachmentCount > 0 ? { attachmentCount: shownAttachmentCount } : {}),
+              },
               optionValue,
             ),
           },
@@ -14993,6 +14999,7 @@ export default function ChatView(props: ChatViewProps) {
       });
     },
     [
+      activePendingDraftAnswers,
       activePendingProgress?.activeQuestion,
       activePendingUserInput,
       activePendingRequestKey,

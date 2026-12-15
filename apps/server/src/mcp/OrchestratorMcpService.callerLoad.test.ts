@@ -241,3 +241,26 @@ describe("caller load", () => {
     expect(kinds.filter((kind) => HEAVY_KINDS.includes(kind) && !needs.includes(kind))).toEqual([]);
   });
 });
+
+describe("ask_user option labels (1883)", () => {
+  it("refuses two options that would be stored as the same answer", async () => {
+    const refused = await Effect.gen(function* () {
+      const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+      return yield* Effect.flip(
+        service.askUser(scope, {
+          questions: [
+            { question: "Ship it?", options: [{ label: "Yes" }, { label: "No" }] },
+            {
+              question: "Which copy stays?",
+              options: [{ label: "Keep" }, { label: "Drop" }, { label: "Keep" }],
+            },
+          ],
+        } as never),
+      );
+    }).pipe(Effect.provide(harness([])), Effect.runPromise);
+    expect(refused.code).toBe("invalid_request");
+    expect(refused.message).toBe(
+      'Question 2 has two options labelled "Keep" (options 1 and 3). Give every option its own label, then ask again.',
+    );
+  });
+});

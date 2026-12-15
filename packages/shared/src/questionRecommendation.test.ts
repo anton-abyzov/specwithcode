@@ -2,7 +2,10 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   isRecommendedOption,
+  openingSelectedOptionValues,
+  questionAnswerLabels,
   questionAnswerValues,
+  repeatedOptionValue,
   questionRecommendation,
   stripRecommendedSuffix,
 } from "./questionRecommendation.ts";
@@ -79,5 +82,58 @@ describe("questionRecommendation", () => {
     );
     expect(questionRecommendation(undefined, "A").status).toBe("none");
     expect(questionAnswerValues([" a ", "", 3])).toEqual(["a"]);
+  });
+});
+
+describe("what a card opens with and shows afterwards (1883)", () => {
+  const options = [
+    { label: "Alpha", value: "a", recommended: true },
+    { label: "Beta (Recommended)", value: "b", recommended: true },
+    { label: "Gamma" },
+  ];
+
+  it("opens only an optional multi-select with its recommended options ticked", () => {
+    expect(openingSelectedOptionValues({ options, multiSelect: true, required: false })).toEqual([
+      "a",
+      "b",
+    ]);
+    expect(openingSelectedOptionValues({ options, multiSelect: true })).toEqual([]);
+    expect(openingSelectedOptionValues({ options, multiSelect: true, required: true })).toEqual([]);
+    expect(openingSelectedOptionValues({ options, multiSelect: false, required: false })).toEqual(
+      [],
+    );
+  });
+
+  it("shows an answer by the labels that were pressed, and typed words as typed", () => {
+    expect(questionAnswerLabels({ options }, ["b", "Gamma", "my own words"])).toEqual([
+      "Beta",
+      "Gamma",
+      "my own words",
+    ]);
+    expect(questionAnswerLabels(undefined, "a")).toEqual(["a"]);
+    expect(questionAnswerLabels({ options }, { answers: ["a"] })).toEqual(["Alpha"]);
+  });
+
+  it("finds two options that would be stored as the same answer", () => {
+    expect(repeatedOptionValue(options)).toBeNull();
+    expect(repeatedOptionValue([{ label: "Keep" }, { label: "Drop" }, { label: "Keep" }])).toEqual({
+      first: 0,
+      second: 2,
+      value: "Keep",
+    });
+    expect(
+      repeatedOptionValue([{ label: "Postgres" }, { label: "Other", value: "Postgres" }]),
+    ).toEqual({
+      first: 0,
+      second: 1,
+      value: "Postgres",
+    });
+    // Same label, different values: each row keeps its own answer.
+    expect(
+      repeatedOptionValue([
+        { label: "Result", value: "first" },
+        { label: "Result", value: "second" },
+      ]),
+    ).toBeNull();
   });
 });

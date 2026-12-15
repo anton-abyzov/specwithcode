@@ -58,6 +58,7 @@ import {
 } from "@specweave-studio/shared/toolActivity";
 import { formatDuration, thoughtLabel } from "@specweave-studio/shared/orchestrationTiming";
 import type { HtmlRenderReference } from "@specweave-studio/shared/htmlRender";
+import { openingSelectedOptionValues } from "@specweave-studio/shared/questionRecommendation";
 import {
   compactDynamicToolOutput,
   htmlRenderFromToolItem,
@@ -382,10 +383,32 @@ function normalizeSelectedOptionValues(
   );
 }
 
-function resolvePendingUserInputAnswer(
+/**
+ * The draft every reader works from: what the card shows ticked, what a tap
+ * changes and what Submit sends. A draft nobody answered through (no option
+ * tapped, nothing typed, no file attached) takes the card's opening ticks,
+ * by the rule the web card uses. Any tap writes `customAnswer`, so unticking
+ * everything does not bring the opening ticks back.
+ */
+function effectivePendingUserInputDraft(
   question: ThreadUserInputQuestion,
   draft: PendingUserInputDraftAnswer | undefined,
+): PendingUserInputDraftAnswer | undefined {
+  const untouched =
+    draft === undefined ||
+    (draft.selectedOptionValues === undefined &&
+      draft.customAnswer === undefined &&
+      !((draft.attachmentCount ?? 0) > 0));
+  if (!untouched) return draft;
+  const opening = openingSelectedOptionValues(question);
+  return opening.length > 0 ? { ...draft, selectedOptionValues: opening } : draft;
+}
+
+function resolvePendingUserInputAnswer(
+  question: ThreadUserInputQuestion,
+  rawDraft: PendingUserInputDraftAnswer | undefined,
 ): string | ReadonlyArray<string> | null {
+  const draft = effectivePendingUserInputDraft(question, rawDraft);
   if (draft?.attachmentsBlocked) return null;
   const customAnswer =
     question.allowCustomAnswer === false ? null : normalizeDraftAnswer(draft?.customAnswer);
@@ -395,6 +418,8 @@ function resolvePendingUserInputAnswer(
 
   const selectedOptionValues = normalizeSelectedOptionValues(question, draft?.selectedOptionValues);
   if (question.multiSelect) {
+    // An optional multi-select is answered even with nothing ticked.
+    if (selectedOptionValues.length === 0 && question.required === false) return [];
     return selectedOptionValues.length > 0
       ? selectedOptionValues
       : question.allowCustomAnswer !== false && (draft?.attachmentCount ?? 0) > 0
@@ -1630,9 +1655,10 @@ export function setPendingUserInputCustomAnswer(
 
 export function isPendingUserInputOptionSelected(
   question: ThreadUserInputQuestion,
-  draft: PendingUserInputDraftAnswer | undefined,
+  rawDraft: PendingUserInputDraftAnswer | undefined,
   optionValue: string,
 ): boolean {
+  const draft = effectivePendingUserInputDraft(question, rawDraft);
   if (question.allowCustomAnswer !== false && normalizeDraftAnswer(draft?.customAnswer)) {
     return false;
   }
@@ -1648,13 +1674,14 @@ export function isPendingUserInputOptionSelected(
 
 export function togglePendingUserInputOptionSelection(
   question: ThreadUserInputQuestion,
-  draft: PendingUserInputDraftAnswer | undefined,
+  rawDraft: PendingUserInputDraftAnswer | undefined,
   optionValue: string,
 ): PendingUserInputDraftAnswer {
   const resolvedOptionValue = resolvePendingUserInputOptionValue(question, optionValue);
   if (resolvedOptionValue === null) {
-    return draft ?? {};
+    return rawDraft ?? {};
   }
+  const draft = effectivePendingUserInputDraft(question, rawDraft);
 
   if (question.multiSelect) {
     const selectedOptionValues = normalizeSelectedOptionValues(

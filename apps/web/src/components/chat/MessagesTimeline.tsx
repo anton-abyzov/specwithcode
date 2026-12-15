@@ -54,6 +54,10 @@ import {
   hasQuestionAnswer,
 } from "@specweave-studio/client-runtime/work-log/user-input";
 import {
+  questionAnswerLabels,
+  type RecommendationQuestionLike,
+} from "@specweave-studio/shared/questionRecommendation";
+import {
   deriveTimelineMinimapItems,
   resolveTimelineMinimapPreview,
   type TimelineMinimapItem,
@@ -7560,7 +7564,14 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
         </WorkLogDetails>
       ) : null}
       {expanded && workEntry.questionAnswer ? (
-        <QuestionAnswerHistory answer={workEntry.questionAnswer} />
+        <QuestionAnswerHistory
+          answer={workEntry.questionAnswer}
+          questions={
+            workEntry.structuredPayload?.type === "user_input_request"
+              ? workEntry.structuredPayload.questions
+              : undefined
+          }
+        />
       ) : null}
       {expanded && isReasoning ? <ReasoningTraceContent entries={[workEntry]} /> : null}
       {expanded &&
@@ -7610,9 +7621,13 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
 
 function QuestionAnswerHistory({
   answer,
+  questions,
 }: {
   answer: import("@specweave-studio/contracts").UserInputAttachmentAnswerPayload;
+  /** The card's questions, so an answer reads by the labels that were pressed. */
+  questions?: ReadonlyArray<RecommendationQuestionLike & { readonly id: string }> | undefined;
 }) {
+  const questionById = new Map((questions ?? []).map((question) => [question.id, question]));
   const { activeThreadEnvironmentId } = use(TimelineRowCtx);
   const attachments = useMemo(() => Object.values(answer.attachmentsByQuestionId).flat(), [answer]);
   const resources = useMemo(
@@ -7641,7 +7656,9 @@ function QuestionAnswerHistory({
           ) : null}
           {getQuestionAnswerText(answer.answers[questionId]) ? (
             <p className="ms-3 whitespace-pre-wrap text-sm text-muted-foreground">
-              {getQuestionAnswerText(answer.answers[questionId])}
+              {questionAnswerLabels(questionById.get(questionId), answer.answers[questionId]).join(
+                ", ",
+              )}
             </p>
           ) : null}
           <div className="flex flex-wrap gap-2">
