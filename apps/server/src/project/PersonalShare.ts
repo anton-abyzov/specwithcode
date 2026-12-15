@@ -32,6 +32,7 @@ import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Layer from "effect/Layer";
 
 import * as CloudLink from "../cloud/CloudLink.ts";
@@ -423,7 +424,21 @@ export const layerRpcHandlers = (owner: OwnerCheck) =>
   WsPersonalShareRpcGroup.middleware(RpcInstrumentation).toLayer(
     Effect.gen(function* () {
       const service = yield* PersonalShare;
-      const continuation = yield* PersonalContinuation;
+      // Servers exposing just the switch and status still answer those calls.
+      // A missing continuation service cannot grant permission or start a copy.
+      const available = yield* Effect.serviceOption(PersonalContinuation);
+      const unavailable = () =>
+        Effect.fail(
+          new PersonalLinkError({
+            code: "version_skew",
+            message: "Update Persi on both machines to continue this conversation.",
+          }),
+        );
+      const continuation = Option.getOrElse(available, () => ({
+        preview: unavailable,
+        prepare: unavailable,
+        send: unavailable,
+      }));
       return {
         [WS_METHODS.personalLinkPreviewContinuation]: (input) => continuation.preview(input, owner),
         [WS_METHODS.personalLinkPrepareContinuation]: (input) => continuation.prepare(input, owner),

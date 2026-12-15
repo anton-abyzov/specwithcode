@@ -259,7 +259,17 @@ const startService = (baseDir: string, answers: Answers = {}) =>
         });
       }).pipe(Effect.orElseSucceed(() => HttpServerResponse.text("failed", { status: 500 }))),
     );
+    const refuseCopy = () =>
+      Effect.fail(
+        new PersonalLinkError({
+          code: "approval_required",
+          message: "Continuing a conversation requires an approved personal device.",
+        }),
+      );
     const handlers = WsPersonalShareRpcGroup.toLayer({
+      [WS_METHODS.personalLinkPreviewContinuation]: refuseCopy,
+      [WS_METHODS.personalLinkPrepareContinuation]: refuseCopy,
+      [WS_METHODS.personalLinkSendContinuation]: refuseCopy,
       [WS_METHODS.personalLinkSetShared]: (input) => {
         seen.setShared.push(input);
         return (
