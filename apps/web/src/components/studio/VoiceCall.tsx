@@ -35,6 +35,7 @@ import {
   usePrimarySettings,
   useUpdateClientSettings,
 } from "../../hooks/useSettings";
+import { randomUUID } from "../../lib/utils";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { usePrimaryEnvironmentId } from "../../state/environments";
 import { CoordinatorReplyWaiter, type CoordinatorReplySnapshot } from "../../studio/voiceCallReply";
@@ -430,7 +431,7 @@ export function useVoiceCall(
     try {
       const projectCall =
         projectName && bridge.updateProjectCall && !isLinuxVoiceHost()
-          ? { id: crypto.randomUUID(), name: projectName.slice(0, 80) }
+          ? { id: randomUUID(), name: projectName.slice(0, 80) }
           : undefined;
       mirror.current = projectCall?.id ?? null;
       await bridge.setVoiceCallActive({ active: true, ...(projectCall ? { projectCall } : {}) });

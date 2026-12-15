@@ -1,4 +1,5 @@
 import * as NodeEvents from "node:events";
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- The child descriptor must pass the same Node Duplex identity check as the real Mac helper.
 import * as NodeStream from "node:stream";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { liveControlGate } from "./liveControlGate.ts";
