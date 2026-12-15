@@ -163,6 +163,21 @@ import Testing
     #expect(seqs == [0, 1, 2], "in order, from the first frame")
   }
 
+  @Test func aStopWhileTheSessionOpensClosesTheMicrophoneAtOnceAndSendsNothingSaid() async throws {
+    let (channel, mic, _, turn, _) = parts()
+    turn.captureEarly = true
+    channel.holdOpen = true
+    let start = Task { try await turn.start(LiveSessionRequest(turnId: "stopped", locale: "en-US")) }
+    for _ in 0..<1000 where mic.feed == nil { await Task.yield() }
+    for _ in 0..<3 { mic.feed?(frame(dbfs: -18)) }
+    turn.stop()
+    #expect(mic.stops == 1, "before the session answers, so the audio session can be given back")
+    channel.releaseOpen()
+    await #expect(throws: CancellationError.self) { try await start.value }
+    #expect(channel.sent == [.close], "nothing said before the stop is sent")
+    #expect(mic.stops == 1 && !turn.isRunning)
+  }
+
   @Test func aSessionThatFailsToOpenClosesTheEarlyMicrophone() async throws {
     let (channel, mic, _, turn, _) = parts()
     turn.captureEarly = true

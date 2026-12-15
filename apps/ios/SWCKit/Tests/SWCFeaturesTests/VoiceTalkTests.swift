@@ -667,6 +667,12 @@ import SWCWire
     #expect(voiced.decide(ids, waiting: false) == .machine("own"), "out of time: ready beats nothing")
     voiced.ready["m4"] = true; voiced.voiced["m4"] = true
     #expect(voiced.decide(ids, waiting: true) == .machine("m4"), "the one with the voice wins over the first ready")
+    // A faster peer never takes Persi's own place before it has answered.
+    let fast = VoiceMachineAnswers()
+    fast.ready["m4"] = true; fast.voiced["m4"] = true
+    #expect(fast.decide(ids, waiting: true) == nil, "Persi's own machine has not answered yet")
+    fast.ready["own"] = true; fast.voiced["own"] = true
+    #expect(fast.decide(ids, waiting: true) == .machine("own"))
     let none = VoiceMachineAnswers()
     none.ready = ["own": false, "m4": false, "m3": false]
     #expect(none.decide(ids, waiting: true) == .noneReady)

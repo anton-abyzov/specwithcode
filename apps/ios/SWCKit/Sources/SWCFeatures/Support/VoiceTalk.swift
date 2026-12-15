@@ -342,8 +342,10 @@ public final class VoiceTalk {
         let info = try await turn.start(request, canCapture: { self.starting == attempt })
         self.voiceInUse = info.voice
       }
-      releaseOpeningAudio = { [weak self] in
+      releaseOpeningAudio = { [weak self, weak turn] in
         task.cancel()
+        // The microphone closes before the audio session is given back.
+        turn?.stop()
         #if os(iOS)
         try? VoiceAudioPolicy.apply(.idle)
         #endif
@@ -765,8 +767,12 @@ final class VoiceMachineAnswers {
   enum Pick: Equatable { case machine(String), noneReady }
 
   func decide(_ ids: [String], waiting: Bool) -> Pick? {
-    // The first machine that is ready and has the voice wins outright.
-    if let id = ids.first(where: { ready[$0] == true && voiced[$0] == true }) { return .machine(id) }
+    // The first machine that is ready and has the voice wins, once every one
+    // before it has answered: a faster peer never takes Persi's own place.
+    if let id = ids.first(where: { ready[$0] == true && voiced[$0] == true }) {
+      if !waiting || ids.prefix(while: { $0 != id }).allSatisfy({ ready[$0] != nil }) { return .machine(id) }
+      return nil
+    }
     // A ready one without the voice is second best: wait for the others first.
     if waiting, ids.contains(where: { ready[$0] == nil }), ids.contains(where: { ready[$0] == true && voiced[$0] == false }) { return nil }
     for id in ids {

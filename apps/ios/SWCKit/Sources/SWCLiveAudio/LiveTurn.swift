@@ -36,6 +36,8 @@ public final class LiveTurn {
   /// after the tap are kept and sent once it is (1886 AC-11).
   public var captureEarly = false
   private var opening = false
+  /// Stop arrived while the session was opening.
+  private var abandoned = false
   public var onInterrupt: ((_ local: Bool) -> Void)?
   /// Called when a reply's first piece of audio starts playing.
   public var onReplyStarted: (() -> Void)?
@@ -96,14 +98,7 @@ public final class LiveTurn {
       early = (try? startCapture()) != nil
       opening = early
     }
-    let closeEarly = { [self] in
-      guard early else { return }
-      opening = false
-      capture += 1
-      microphone.stop()
-      framer.reset()
-      gate = QuietFrames()
-    }
+    abandoned = false
     let info: LiveSessionInfo
     do {
       info = try await transport.start(request)
@@ -112,7 +107,7 @@ public final class LiveTurn {
       throw error
     }
     // A late server reply must not reopen the mic after the owner stopped.
-    guard canCapture() else {
+    guard canCapture(), !abandoned else {
       closeEarly()
       transport.onEvent = nil
       transport.stop()
@@ -131,6 +126,16 @@ public final class LiveTurn {
     opening = false
     running = true
     return info
+  }
+
+  /// Lets go of a microphone opened before the session was.
+  private func closeEarly() {
+    guard opening else { return }
+    opening = false
+    capture += 1
+    microphone.stop()
+    framer.reset()
+    gate = QuietFrames()
   }
 
   private func startCapture() throws {
@@ -166,6 +171,13 @@ public final class LiveTurn {
 
   /// The driver ended the turn.
   public func stop() {
+    // Stopped while the session opens: the microphone closes now, so the
+    // caller can give the audio session back, and nothing said is sent.
+    if !running {
+      abandoned = true
+      closeEarly()
+      transport.stop()
+    }
     finish(nil, closeTransport: true)
   }
 

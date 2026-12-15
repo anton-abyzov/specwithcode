@@ -40,6 +40,8 @@ public final class RelayLiveTransport: LiveVoiceTransport {
       let info = try await channel.open(request) { [weak self] message in self?.receive(message) }
       seq = info.nextSeq
       open = true
+      // Stopped while it opened: what was said before the stop is not sent.
+      guard opening else { return info }
       for audio in early {
         channel.send(.audio(seq: seq, pcm: audio))
         seq += 1
@@ -71,6 +73,10 @@ public final class RelayLiveTransport: LiveVoiceTransport {
   }
 
   public func stop() {
+    if opening {
+      opening = false
+      early.removeAll()
+    }
     guard open else { return }
     open = false
     channel.send(.close)

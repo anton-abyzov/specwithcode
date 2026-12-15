@@ -71,7 +71,13 @@ public enum SpokenText {
   /// A voice message as the person said it: without the note for the agent
   /// that it carries at its end, from any surface, in English or Russian.
   public static func withoutListeningNote(_ text: String) -> String {
-    text.replacing(/\s*\((Sent by voice from [^.()]+|Сказано голосом с [^.()]+)\. [^()]*\)\s*$/, with: "")
+    // Found from the end and matched once there: a long message costs no scan.
+    guard let open = text.range(of: "(Sent by voice from ", options: .backwards) ?? text.range(of: "(Сказано голосом с ", options: .backwards),
+          text[open.lowerBound...].wholeMatch(of: /\((Sent by voice from [^.()]+|Сказано голосом с [^.()]+)\. [^()]*\)\s*/) != nil
+    else { return text }
+    var words = text[..<open.lowerBound]
+    while words.last?.isWhitespace == true { words.removeLast() }
+    return String(words)
   }
 
   /// What a spoken message carries so the answer suits the ear, in the language of the message.
