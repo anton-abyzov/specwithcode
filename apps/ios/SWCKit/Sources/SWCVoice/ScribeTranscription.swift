@@ -30,21 +30,65 @@ public enum ScribeChoice {
   }
 
   /// Sends once and waits at most until `deadline` returns; nil when the
-  /// send failed or the deadline came first (the send is then cancelled).
+  /// send failed or the deadline came first. Returns at the deadline even
+  /// when the send ignores cancellation: the send then runs on unawaited
+  /// and its answer is dropped.
   public static func race(
     send: @escaping @Sendable () async throws -> String?,
     deadline: @escaping @Sendable () async -> Void = { try? await Task.sleep(for: ScribeChoice.wait) }
   ) async -> String? {
-    await withTaskGroup(of: String??.self) { group in
-      group.addTask { .some(try? await send()) }
-      group.addTask {
-        await deadline()
-        return .none
+    let once = FirstAnswer()
+    return await withTaskCancellationHandler {
+      await withCheckedContinuation { continuation in
+        once.start(continuation)
+        once.hold(Task { once.finish(try? await send()) })
+        once.hold(Task {
+          await deadline()
+          once.finish(nil)
+        })
       }
-      let first = await group.next() ?? nil
-      group.cancelAll()
-      return first ?? nil
+    } onCancel: {
+      once.finish(nil)
     }
+  }
+}
+
+/// The first answer of a race, given once; the losers are cancelled.
+private final class FirstAnswer: @unchecked Sendable {
+  private let lock = NSLock()
+  private var continuation: CheckedContinuation<String?, Never>?
+  private var done = false
+  private var early: String??
+  private var tasks: [Task<Void, Never>] = []
+
+  func start(_ continuation: CheckedContinuation<String?, Never>) {
+    let ready: String?? = lock.withLock {
+      if done { return early ?? .some(nil) }
+      self.continuation = continuation
+      return nil
+    }
+    if let ready { continuation.resume(returning: ready) }
+  }
+
+  func hold(_ task: Task<Void, Never>) {
+    let cancel = lock.withLock {
+      if done { return true }
+      tasks.append(task)
+      return false
+    }
+    if cancel { task.cancel() }
+  }
+
+  func finish(_ value: String?) {
+    let (waiting, losers): (CheckedContinuation<String?, Never>?, [Task<Void, Never>]) = lock.withLock {
+      guard !done else { return (nil, []) }
+      done = true
+      early = .some(value)
+      defer { continuation = nil; tasks = [] }
+      return (continuation, tasks)
+    }
+    losers.forEach { $0.cancel() }
+    waiting?.resume(returning: value)
   }
 }
 
@@ -121,7 +165,8 @@ public final class ScribeVoiceListener: VoiceListening {
   private let ready: @MainActor () -> Bool
   private let send: @MainActor (VoiceTranscribeRequest) async throws -> String?
   private let deadline: @Sendable () async -> Void
-  private var cancelled = false
+  /// The listen in progress; a cancel clears it, so a late answer is dropped.
+  private var turn: UUID?
   private var pending: Task<String?, Never>?
 
   public init(
@@ -141,7 +186,8 @@ public final class ScribeVoiceListener: VoiceListening {
   }
 
   public func listen(locale: Locale, hints: [String]) async throws -> String {
-    cancelled = false
+    let id = UUID()
+    turn = id
     recorder.begin(capturing: capture())
     let apple: String
     do { apple = try await inner.listen(locale: locale, hints: hints) } catch {
@@ -149,8 +195,9 @@ public final class ScribeVoiceListener: VoiceListening {
       throw error
     }
     let audio = recorder.take()
-    guard !cancelled, ScribeChoice.sends(enabled: capture(), available: ready(), appleText: apple, audioBytes: audio.count) else { return apple }
-    let request = VoiceTranscribeRequest(pcm: audio, language: locale.identifier)
+    guard turn == id, ScribeChoice.sends(enabled: capture(), available: ready(), appleText: apple, audioBytes: audio.count) else { return apple }
+    // The language alone: a full identifier can carry `@` keywords.
+    let request = VoiceTranscribeRequest(pcm: audio, language: locale.language.languageCode?.identifier)
     let send = self.send
     let deadline = self.deadline
     let task = Task { @MainActor in
@@ -158,14 +205,16 @@ public final class ScribeVoiceListener: VoiceListening {
     }
     pending = task
     let scribe = await task.value
+    guard turn == id else { return "" }
     pending = nil
-    guard !cancelled else { return "" }
+    turn = nil
     return ScribeChoice.words(apple: apple, scribe: scribe)
   }
 
   public func cancel() {
-    cancelled = true
+    turn = nil
     pending?.cancel()
+    pending = nil
     _ = recorder.take()
     inner.cancel()
   }

@@ -50,6 +50,38 @@ import SWCWire
     #expect(await ScribeChoice.race(send: { throw CancellationError() }, deadline: { try? await Task.sleep(for: .seconds(600)) }) == nil)
   }
 
+  /// A send that ignores cancellation still loses to the deadline, and a
+  /// turn cancelled while it waits gives Persi nothing.
+  @Test func aStuckSendNeverHoldsTheTurn() async throws {
+    let gate = Gate()
+    #expect(await ScribeChoice.race(send: { await gate.wait(); return "late" }, deadline: {}) == nil)
+
+    let apple = FakeListener()
+    apple.phrases = ["ship the bill", "ship the bill"]
+    let recorder = UtteranceRecorder()
+    var sends = 0
+    let deadline = Gate()
+    let listener = ScribeVoiceListener(inner: FeedingListener(apple, recorder: recorder), recorder: recorder, capture: { true }, ready: { true }, deadline: {
+      await deadline.wait()
+    }) { _ in
+      sends += 1
+      await gate.wait()
+      return "late"
+    }
+    // The deadline comes first: Apple's words.
+    async let first = listener.listen(locale: Locale(identifier: "en_US"), hints: [])
+    await Task.yield()
+    deadline.release()
+    #expect(try await first == "ship the bill")
+    // Cancelled while Scribe is out: nothing goes to Persi.
+    async let second = listener.listen(locale: Locale(identifier: "en_US"), hints: [])
+    while sends < 2 { await Task.yield() }
+    listener.cancel()
+    #expect(try await second == "")
+    #expect(sends == 2)
+    gate.release()
+  }
+
   @Test func theRecorderKeeps16kHzPcmOnlyWhileCapturing() {
     let recorder = UtteranceRecorder()
     let input = [Float](repeating: 0.5, count: 48_000)
@@ -81,7 +113,7 @@ import SWCWire
     #expect(words == "Ship the build.")
     #expect(sent.count == 1)
     #expect(sent.first?.pcm.count == 32_000)
-    #expect(sent.first?.language == "en_US")
+    #expect(sent.first?.language == "en")
   }
 
   @Test func listenerKeepsAppleWordsWhenNotReadyOrSilent() async throws {
@@ -116,4 +148,29 @@ import SWCWire
     return try await inner.listen(locale: locale, hints: hints)
   }
   func cancel() { inner.cancel() }
+}
+
+/// Opens once `release` is called, whether or not the waiter was cancelled.
+final class Gate: @unchecked Sendable {
+  private let lock = NSLock()
+  private var open = false
+  private var waiters: [CheckedContinuation<Void, Never>] = []
+  func wait() async {
+    await withCheckedContinuation { continuation in
+      let now = lock.withLock {
+        if open { return true }
+        waiters.append(continuation)
+        return false
+      }
+      if now { continuation.resume() }
+    }
+  }
+  func release() {
+    let all = lock.withLock {
+      open = true
+      defer { waiters = [] }
+      return waiters
+    }
+    all.forEach { $0.resume() }
+  }
 }
