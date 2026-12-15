@@ -1,6 +1,16 @@
 import Foundation
 import SWCWire
 
+extension MachineEntry {
+  /// A saved choice takes priority over this fallback. Do not guess a
+  /// provider when only the host can resolve the remaining defaults.
+  func inheritedCoordinatorModel(for project: ProjectShell) -> ModelSelection? {
+    let threads = (snapshot ?? cachedSnapshot)?.threads
+    let thread = threads?.first { $0.id == project.coordinatorThreadId && $0.projectId == project.id }
+    return thread?.modelSelection ?? project.defaultModelSelection
+  }
+}
+
 extension ModelChoice {
   /// An omitted tool flag is allowed by coordinatorSelectionProblem.
   static func coordinators(providers: [ServerProviderSummary]) -> [ModelChoice] {
@@ -14,13 +24,13 @@ extension ModelChoice {
 
 extension ProjectSettingsDraft {
   public var coordinatorSelection: ModelSelection? {
-    pickedCoordinatorSelection ?? savedCoordinatorSelection ?? runningCoordinatorSelection
+    pickedCoordinatorSelection ?? savedCoordinatorSelection ?? inheritedCoordinatorSelection
   }
 
   public mutating func setCoordinatorOption(_ id: String, to value: ModelOption.Value) {
     guard let selection = coordinatorSelection, let traits = selectedChoice?.traits(for: selection) else { return }
     let next = traits.setting(id, to: value).selection
-    pickedCoordinatorSelection = ModelChoice.sameSelection(next, savedCoordinatorSelection ?? runningCoordinatorSelection) ? nil : next
+    pickedCoordinatorSelection = ModelChoice.sameSelection(next, savedCoordinatorSelection ?? inheritedCoordinatorSelection) ? nil : next
   }
 
   /// Mirror coordinatorRunSelection for display. Never write a display

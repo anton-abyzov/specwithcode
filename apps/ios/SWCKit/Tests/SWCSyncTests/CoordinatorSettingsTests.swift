@@ -14,7 +14,7 @@ import SWCWire
     ])
     var value = ProjectSettingsDraft(title: "Test", goal: "", instructions: "", paused: false, archived: false, coordinatorModel: nil, revision: 4)
     value.coordinatorChoices = [choice, ModelChoice(instanceId: "b", provider: "Two", slug: "test", name: "Test")]
-    value.runningCoordinatorSelection = choice.selection
+    value.inheritedCoordinatorSelection = choice.selection
     return value
   }
 

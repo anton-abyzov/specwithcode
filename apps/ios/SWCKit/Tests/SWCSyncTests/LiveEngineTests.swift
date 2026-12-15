@@ -332,6 +332,27 @@ import SWCWire
     }
   }
 
+  @Test func inheritedCoordinatorModelFollowsTheThreadBeforeTheProjectDefault() async throws {
+    let h = try await harness()
+    defer { h.engine.setActive(false) }
+    #expect(await loaded(h))
+    let entry = try #require(h.engine.machines[env])
+    let ref = ProjectRef(environmentId: env, projectId: "proj_1")
+    var project = try TestData.project()
+    let fallback = ModelSelection(instanceId: "provider", model: "fallback")
+    project.defaultModelSelection = fallback
+    entry.snapshot = ShellSnapshot(projects: [project])
+    #expect(entry.inheritedCoordinatorModel(for: project) == fallback)
+    let thread = try TestData.thread(id: project.coordinatorThreadId)
+    entry.snapshot = ShellSnapshot(threads: [thread], projects: [project])
+    #expect(entry.inheritedCoordinatorModel(for: project) == thread.modelSelection)
+    project.workspaceSettings?.coordinatorModelSelection = fallback
+    entry.snapshot = ShellSnapshot(threads: [thread], projects: [project])
+    let draft = try #require(h.engine.coordinatorSettings(ref))
+    #expect(draft.coordinatorSelection == fallback)
+    #expect(draft.pickedCoordinatorSelection == nil)
+  }
+
   @Test func coordinatorEditOnlySendsTheRevisionAndSelectionAndRequiresOperate() async throws {
     let h = try await harness()
     #expect(await loaded(h))
@@ -346,6 +367,15 @@ import SWCWire
     #expect(sent["workspaceSettings"] == expected)
     #expect(sent["projectId"] == .string(ref.projectId))
     #expect(sent["title"] == nil && sent["defaultModelSelection"] == nil)
+    h.machine.fail("projects.mutate", with: #"{"_tag":"ProjectMutationError","commandId":"c","message":"Project settings changed elsewhere. Reload before saving."}"#)
+    do {
+      try await h.engine.saveCoordinatorModel(draft, for: ref)
+      Issue.record("Expected a conflict without overwriting a concurrent edit")
+    } catch let error as SyncError {
+      guard case .projectConflict = error else { throw error }
+      #expect(draft.pickedCoordinatorSelection == selection)
+      #expect(h.machine.payloads("projects.mutate").count == 2)
+    }
     let readOnly = try await harness(permissions: ["orchestration:read"])
     #expect(await loaded(readOnly))
     await #expect(throws: SyncError.sendBlocked(LiveEngine.readOnlyReason)) {

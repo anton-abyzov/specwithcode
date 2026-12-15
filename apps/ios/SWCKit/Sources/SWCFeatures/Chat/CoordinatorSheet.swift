@@ -33,7 +33,7 @@ struct CoordinatorButton: View {
 
   var body: some View {
     let machine = session.machineLabel.isEmpty ? "Machine" : session.machineLabel
-    let model = session.coordinatorModel ?? "Model"
+    let model = session.coordinatorModel ?? "Automatic"
     Button(action: open) {
       HStack(spacing: WeaveSpacing.s2) {
         Image(systemName: "slider.horizontal.3")

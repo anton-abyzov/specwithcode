@@ -579,7 +579,7 @@ public struct ProjectSettingsDraft: Hashable, Sendable {
   public var archived: Bool
   public var coordinatorChoices: [ModelChoice] = []
   public var savedCoordinatorSelection: ModelSelection?
-  public var runningCoordinatorSelection: ModelSelection?
+  public var inheritedCoordinatorSelection: ModelSelection?
   public var pickedCoordinatorSelection: ModelSelection?
 
   public var selectedChoice: ModelChoice? {
@@ -589,7 +589,7 @@ public struct ProjectSettingsDraft: Hashable, Sendable {
 
   public mutating func pickCoordinatorModel(_ choice: ModelChoice) {
     guard selectedChoice?.id != choice.id else { return }
-    pickedCoordinatorSelection = (savedCoordinatorSelection ?? runningCoordinatorSelection).map(choice.matches) == true ? nil : choice.selection
+    pickedCoordinatorSelection = (savedCoordinatorSelection ?? inheritedCoordinatorSelection).map(choice.matches) == true ? nil : choice.selection
   }
 
   /// Name of the saved coordinator model, including a model no longer listed.

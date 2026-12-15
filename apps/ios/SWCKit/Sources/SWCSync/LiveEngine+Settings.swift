@@ -177,7 +177,7 @@ extension LiveEngine {
     )
     draft.savedCoordinatorSelection = settings.coordinatorModelSelection
     if settings.coordinatorModelSelection == nil, let shell {
-      draft.runningCoordinatorSelection = entry.thread(shell.coordinatorThreadId)?.modelSelection
+      draft.inheritedCoordinatorSelection = entry.inheritedCoordinatorModel(for: shell)
     }
     if entry.canOperate {
       draft.coordinatorChoices = ModelChoice.coordinators(providers: entry.config?.providers ?? [])

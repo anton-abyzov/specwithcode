@@ -470,8 +470,9 @@ extension LiveEngine {
         let title = project.displayTitle.trimmingCharacters(in: .whitespacesAndNewlines)
         if !title.isEmpty { assign(session, \.title, title) }
       }
-      let cached = controller.projectId.flatMap { id in entry.cachedSnapshot?.projects.first { $0.id == id } }
-      let selection = (project ?? cached)?.workspaceSettings?.coordinatorModelSelection ?? shell?.modelSelection
+      let displayed = project ?? controller.projectId.flatMap { id in entry.cachedSnapshot?.projects.first { $0.id == id } }
+      let selection = displayed?.workspaceSettings?.coordinatorModelSelection
+        ?? shell?.modelSelection ?? displayed.flatMap { entry.inheritedCoordinatorModel(for: $0) }
       if let selection {
         assign(session, \.coordinatorModel, modelName(selection, on: entry))
       } else if project != nil {
