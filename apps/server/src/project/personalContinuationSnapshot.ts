@@ -2,6 +2,9 @@ import {
   type OrchestrationV2ConversationMessage,
   FileContextRecord,
   ImageContextRecord,
+  MessageId,
+  OrchestrationV2RunStatus,
+  RunId,
   type PersonalContinuationPlan,
   type ProjectId,
   type ThreadId,
@@ -32,6 +35,14 @@ export const changed = () =>
     "This conversation or its machine changed. Return to it and confirm again.",
     "stale_plan",
   );
+const encodeRevision = Schema.encodeEffect(
+  Schema.fromJsonString(
+    Schema.Tuple([
+      Schema.Array(Schema.Tuple([MessageId, Schema.String])),
+      Schema.Array(Schema.Tuple([RunId, OrchestrationV2RunStatus])),
+    ]),
+  ),
+);
 const isSnapshot = Schema.is(ConversationSnapshot);
 const encode = Schema.encodeEffect(Schema.fromJsonString(ConversationSnapshot));
 
@@ -196,15 +207,11 @@ export function readSnapshot(
       );
     // Bind the confirmation to the underlying records, including any omitted
     // automated messages, without making those IDs or contents portable.
-    const revision = sha256(
-      [
-        JSON.stringify([
-          messages.map((message) => [message.id, DateTime.formatIso(message.updatedAt)]),
-          runs.map((run) => [run.id, run.status]),
-        ]),
-      ],
-      "hex",
-    );
+    const records = yield* encodeRevision([
+      messages.map((message) => [message.id, DateTime.formatIso(message.updatedAt)] as const),
+      runs.map((run) => [run.id, run.status] as const),
+    ]).pipe(Effect.mapError(changed));
+    const revision = sha256([records], "hex");
     const snapshot = { title: thread.title, revision, messages: portable };
     const { digest, attachmentCount } = yield* checkSnapshot(snapshot);
     return {

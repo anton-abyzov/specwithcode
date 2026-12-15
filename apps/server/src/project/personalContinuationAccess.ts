@@ -180,4 +180,4 @@ export class PersonalContinuation extends Context.Service<
       request: PersonalContinuationRequest,
     ) => Effect.Effect<PersonalContinuationResponse, PersonalLinkError>;
   }
->()("persi/project/PersonalContinuation") {}
+>()("specweave-studio/project/personalContinuationAccess/PersonalContinuation") {}
