@@ -53,6 +53,7 @@ private struct ChatScreen: View {
   @State private var openingLink: Task<Void, Never>?
   @State private var confirmDelete = false
   @State private var showingHandoff = false
+  @State private var showingPersonalContinuation = false
   @State private var showingIncrement = false
   @State private var savingModel = false
   @State private var showingModelPicker = false
@@ -117,6 +118,9 @@ private struct ChatScreen: View {
       // Whole points only, so a sub-point change never starts another pass.
       .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.trailing.rounded() } action: { railWidth = $0 }
       .onGeometryChange(for: CGFloat.self) { max(0, $0.size.height - $0.safeAreaInsets.top - $0.safeAreaInsets.bottom).rounded() } action: { availableHeight = $0 }
+      .sheet(isPresented: $showingPersonalContinuation) {
+        PersonalContinuationSheet(target: target, session: session) { next in nav.push(.chat(.thread(next))) }
+      }
       .sheet(isPresented: $showingHandoff) {
         if let thread = target.threadRef {
           HandoffSheet(thread: thread) { next in nav.push(.chat(.thread(next))) }
@@ -613,7 +617,7 @@ private struct ChatScreen: View {
         }
         switch target {
         case let .aide(ref), let .project(ref):
-          ChatShowMenuButton(target: target)
+          ChatShowMenuButton(target: target) { showingPersonalContinuation = true }
             .weaveGlass(in: Capsule(), interactive: true)
           WeaveIconButton("gearshape", label: "Project settings") { router.sheet = .projectSettings(LinkedProjectState.settingsTarget(ref, in: model)) }
             .accessibilityIdentifier("column.project-settings")
@@ -667,7 +671,7 @@ private struct ChatScreen: View {
     } trailing: {
       if session.showsMachineOffline && target.threadRef == nil {
         HStack(spacing: WeaveSpacing.s2) {
-          ChatShowMenuButton(target: target)
+          ChatShowMenuButton(target: target) { showingPersonalContinuation = true }
             .weaveGlass(in: Capsule(), interactive: true)
           WeaveIconButton("laptopcomputer", label: "Connection options") {
             nav.push(.machine(target.environmentId))
@@ -704,7 +708,7 @@ private struct ChatScreen: View {
                 .frame(width: WeaveSize.hairline, height: 20)
                 .accessibilityHidden(true)
             }
-            ChatShowMenuButton(target: target)
+            ChatShowMenuButton(target: target) { showingPersonalContinuation = true }
           }
           .weaveGlass(in: Capsule(), interactive: true)
         case let .thread(thread):
@@ -817,38 +821,16 @@ private struct ChatScreen: View {
 
   @ViewBuilder private func threadControlButtons(_ ref: ThreadRef) -> some View {
     let summary = model.thread(ref)
-    let machine = model.machine(ref.environmentId)
-    let status = machine?.status.weaveStatus ?? (session.machineOnline ? .online : .offline)
-    let name = machine?.displayName ?? session.machineLabel
+    let personal = summary?.projectRef.flatMap({ model.project($0) })?.kind == .personal
     deviceButton(ref)
-    Button {
-      nav.push(.machine(ref.environmentId))
-    } label: {
-      // The name says which machine runs the thread; the glyph joins it only where the header
-      // has room. In the narrow status rail the name shrinks to fit the rail's width.
-      MachineBadge(
-        status: status,
-        label: name.isEmpty ? nil : name,
-        size: 17,
-        showsIcon: !usesRail && layoutClass >= .large,
-        lineLimit: 1
-      )
-      .minimumScaleFactor(usesRail ? 0.6 : 1)
-      .frame(maxWidth: usesRail ? WeaveSize.minTap - 4 : WeaveSize.machineNameMaxWidth)
-      .padding(.horizontal, usesRail || name.isEmpty ? 0 : WeaveSpacing.s2)
-      .frame(minWidth: WeaveSize.minTap, minHeight: WeaveSize.minTap)
-      .contentShape(Rectangle())
+    ThreadMachineControl(ref: ref, session: session, usesRail: usesRail, personal: personal) {
+      showingPersonalContinuation = true
     }
-    .buttonStyle(PressableStyle())
-    .accessibilityLabel(session.machineOnline ? "\(session.machineLabel), \(status.label)" : "Connection options")
-    .accessibilityHint("Shows the machine")
-    .accessibilityIdentifier(session.machineOnline ? "chat.machine" : "chat.connection-options")
-
     ThreadActionsMenu(
       thread: ref,
       isPinned: summary?.isPinned ?? false,
       isResolved: summary?.isResolved ?? false,
-      offersHandoff: summary?.projectRef.flatMap({ model.project($0) })?.kind != .personal
+      offersHandoff: !personal
     ) { threadMenuAction($0, on: ref) }
     .equatable()
   }
@@ -889,6 +871,7 @@ private struct ChatScreen: View {
   private func threadMenuAction(_ action: ThreadMenuAction, on ref: ThreadRef) {
     switch action {
     case .handoff: showingHandoff = true
+    case .continuePersonal: showingPersonalContinuation = true
     case .copyId:
       WeaveClipboard.copy(ref.threadId)
       router.toast = WeaveToastMessage("Copied", kind: .pass, systemImage: "doc.on.doc")

@@ -65,3 +65,62 @@ final class OnePercyUITests: SWCUITestCase {
     attachScreenshot("Persi chats with Laptop offline")
   }
 }
+
+extension OnePercyUITests {
+  func testContinueMainPersiOnLaptop() throws {
+    launch(fixture: "one-percy")
+    waitForHome()
+    let unsent = "What should we book next?"
+    tap(composer)
+    composer.typeText(unsent)
+    tap(app.buttons["chat.show-menu"])
+    tap(hittableButton("Continue on another machine…"))
+    let laptop = app.buttons["personal.machine.env-laptop"]
+    waitForHittable(laptop)
+    XCTAssertFalse(app.buttons["personal.machine.env-desktop"].exists)
+    tap(laptop)
+    waitFor(text(startingWith: "Replies may contain private information."))
+    waitForHittable(app.buttons["personal.confirm"])
+    attachScreenshot("Main Persi confirmation on Laptop")
+    tap(app.buttons["personal.confirm"])
+    waitForHittable(hittableButton("Thread actions"))
+    waitFor(button("Morning plans"))
+    XCTAssertTrue(app.buttons["chat.machine"].label.hasPrefix("Laptop,"))
+    XCTAssertEqual(composer.value as? String, unsent)
+    attachScreenshot("Laptop topic with editable draft")
+  }
+
+  func testContinuePersonalTopicOnStudio() throws {
+    launch(fixture: "one-percy")
+    waitForHome()
+    tap(hittableButton("Topics"))
+    tap(button(startingWith: "Book flights to Lisbon"))
+    tap(hittableButton("Thread actions"))
+    waitFor(button("Continue on another machine…"))
+    XCTAssertFalse(app.buttons["thread.handoff"].exists)
+    tap(hittableButton("Continue on another machine…"))
+    tap(app.buttons["personal.machine.env-studio"])
+    waitForHittable(app.buttons["personal.confirm"])
+    attachScreenshot("Personal topic confirmation on Studio")
+    tap(app.buttons["personal.confirm"])
+    let badge = app.buttons.matching(NSPredicate(format: "identifier == %@ AND label BEGINSWITH %@", "chat.machine", "Studio,")).firstMatch
+    waitForHittable(badge, "The continued topic should open on Studio")
+    attachScreenshot("Studio topic after copy")
+    tap(badge)
+    waitFor(button("Continue on another machine…"))
+    waitFor(button("Machine details"))
+  }
+
+  func testOfflineDestinationCannotContinue() throws {
+    launch(fixture: "one-percy-away")
+    waitForHome()
+    tap(app.buttons["chat.show-menu"])
+    tap(hittableButton("Continue on another machine…"))
+    let laptop = app.buttons["personal.machine.env-laptop"]
+    waitFor(laptop)
+    XCTAssertFalse(laptop.isEnabled)
+    XCTAssertFalse(app.buttons["personal.confirm"].exists)
+    waitFor(text(startingWith: "Reconnect Laptop"))
+    attachScreenshot("Offline machine recovery")
+  }
+}

@@ -701,6 +701,8 @@ public protocol AppEngine: AnyObject {
   func answerAccess(_ request: AccessRequestRow, in target: ChatTarget, answer: AccessAnswer) async throws
 
   func perform(_ action: ThreadAction, on thread: ThreadRef) async throws
+  func previewPersonalContinuation(_ route: PersonalContinuationRoute) async throws -> PersonalContinuationPreview
+  func sendPersonalContinuation(_ route: PersonalContinuationRoute, preview: PersonalContinuationPreview, requestId: String) async throws -> PersonalContinuationReceipt
   func handoffOptions(for thread: ThreadRef) async throws -> HandoffOptions
   func checkHandoff(_ thread: ThreadRef, destination: HandoffDestination) async throws -> HandoffCheck
   func continueThread(_ thread: ThreadRef, destination: HandoffDestination) async throws -> ThreadRef
@@ -880,6 +882,7 @@ public final class AppModel {
   public var replyStyles: [String: MachineReplyStyles] = [:]
 
   @ObservationIgnored public let engine: AppEngine
+  @ObservationIgnored let personalRequests: PersonalContinuationRequests
   @ObservationIgnored private let defaults: UserDefaults
   @ObservationIgnored private var sessions: [ChatTarget: ChatSession] = [:]
   @ObservationIgnored private var sessionViewers: [ChatTarget: Int] = [:]
@@ -887,6 +890,7 @@ public final class AppModel {
   public init(engine: AppEngine, defaults: UserDefaults = .standard) {
     self.engine = engine
     self.defaults = defaults
+    self.personalRequests = PersonalContinuationRequests(defaults: defaults)
     self.appearance = defaults.string(forKey: "appearance").flatMap(AppearancePreference.init) ?? .system
     self.timelineDetail = TimelineDetail.stored(in: defaults)
     self.threadTimelineDetails = ThreadDetailStore.stored(in: defaults)

@@ -1273,7 +1273,7 @@ import SWCWire
   }
 
   @Test func wordingSaysWhatAChatDoes() {
-    #expect(AideLink.sameOnEachMachine == "Persi is the same on each machine where you turned it on. A chat stays on the machine it was started on.")
-    #expect(AideLink.chatStaysOnItsMachine == "A chat with Persi stays on the machine it was started on, so it cannot be handed off.")
+    #expect(AideLink.sameOnEachMachine == "Persi is the same on each machine where you turned it on. Choose Continue on another machine to copy a chat into a new topic.")
+    #expect(AideLink.chatStaysOnItsMachine == "Use Continue on another machine to start a new topic with this history. The original stays here.")
   }
 }
