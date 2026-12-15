@@ -445,14 +445,18 @@ final class WatchStore {
     guard session.state.phase != .listening, session.state.phase != .needsYou, !session.isSending, !opensMicrophone else { return }
     opensMicrophone = true
     defer { opensMicrophone = false }
-    guard await comesToFront() else { return }
     session.listenTurn += 1
     let turn = session.listenTurn
-    let opened = await recorder.start()
-    // The wrist dropped while the microphone was opening: close it again.
-    guard await comesToFront() else { recorder.cancel(); return }
-    // Asking for the microphone took time: the chat may have closed, a request
-    // may have come, or another tap may have started over.
+    var refused = false
+    let opened = await recorder.start {
+      // Asked while the microphone is still closed. The permission question took
+      // time: the wrist may be down, the chat closed, or a request on screen (1883).
+      let wanted = await self.comesToFront() && self.session === session && session.listenTurn == turn
+        && session.state.phase != .needsYou && !session.isSending
+      refused = !wanted
+      return wanted
+    }
+    if refused { return }
     guard self.session === session, session.listenTurn == turn, session.state.conversation?.approval == nil else {
       if self.session !== session || session.listenTurn == turn { recorder.cancel() }
       return

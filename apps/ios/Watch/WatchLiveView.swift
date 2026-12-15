@@ -8,6 +8,7 @@ struct WatchLiveView: View {
   /// Starts the conversation as the view opens: one tap from Home (1719).
   var startsAtOnce = false
   @Environment(\.scenePhase) private var phase
+  @Environment(\.isLuminanceReduced) private var dimmed
   @State private var run = WatchLiveRun()
   @State private var started = false
 
@@ -33,8 +34,9 @@ struct WatchLiveView: View {
     .onDisappear { run.end(.leftScreen) }
     // Audio can keep running after the companion stops accepting messages.
     .onChange(of: phase, initial: true) { _, value in
-      run.sceneChanged(value)
+      run.sceneChanged(value, dimmed: dimmed)
     }
+    .onChange(of: dimmed) { _, value in run.sceneChanged(phase, dimmed: value) }
     // The system posts this on its own thread; the closure runs on the main actor.
     .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification).receive(on: DispatchQueue.main)) { note in
       // Only an interruption that begins ends it, not the note that one is over.
@@ -165,8 +167,8 @@ private final class WatchLiveRun {
     status = active ? "Reconnecting. Microphone paused." : "Raise your wrist to continue. Microphone paused."
   }
 
-  func sceneChanged(_ phase: ScenePhase) {
-    active = phase == .active
+  func sceneChanged(_ phase: ScenePhase, dimmed: Bool) {
+    active = phase == .active && !dimmed
     trace?.add(.scene, active ? 1 : phase == .background ? 0 : 2)
     channel?.sceneChanged(active: active)
     guard busy else { return }
