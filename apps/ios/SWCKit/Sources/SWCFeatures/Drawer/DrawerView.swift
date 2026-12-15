@@ -1,5 +1,6 @@
 import SwiftUI
 import SWCSync
+import SWCVoice
 import Weave
 
 /// The side drawer: Persi, projects, recent threads, machines, settings and a
@@ -127,6 +128,7 @@ struct DrawerView: View {
       // The Talk button sits beside the row, never inside its button, and
       // only on the Persi that voice talks to (the phone's own Persi).
       if seat.ref == model.aide?.ref {
+        voiceMenu
         talkButton.padding(.trailing, WeaveSpacing.s2)
       }
     }
@@ -143,6 +145,37 @@ struct DrawerView: View {
     .accessibilityValue(ProjectStatusGlyphs.spoken(seat))
     .accessibilityIdentifier("drawer.percy.\(seat.ref.environmentId)")
     .drawerSelection(router.main.path.isEmpty && router.showsAide(seat, in: model))
+  }
+
+  /// Persi's voice, one tap from Talk (1886 AC-13). It says when the last
+  /// session spoke in another voice than the one chosen.
+  @ViewBuilder private var voiceMenu: some View {
+    let settings = VoiceSettings.shared
+    let talk = VoiceTalk.shared
+    if settings.engine == .gptLive, !settings.voices.isEmpty {
+      Menu {
+        if let used = talk.voiceSubstitute {
+          Section("Last talk used \(used). \(settings.liveVoiceLabel) is not on the computer that answered.") {}
+        }
+        Picker("Persi's voice", selection: Bindable(settings).liveVoiceId) {
+          ForEach(LiveVoicePicker.sections(settings.voices), id: \.title) { section in
+            Section(section.title) {
+              ForEach(section.voices) { voice in
+                LiveVoicePicker.label(voice).tag(Optional(voice.id))
+              }
+            }
+          }
+        }
+      } label: {
+        Image(systemName: talk.voiceSubstitute == nil ? "person.wave.2" : "exclamationmark.bubble")
+          .font(.system(size: 14, weight: .medium))
+          .foregroundStyle(talk.voiceSubstitute == nil ? Color.weave.muted : Color.weave.warn)
+          .frame(width: 32, height: 32)
+          .contentShape(Rectangle())
+      }
+      .accessibilityLabel(talk.voiceSubstitute.map { "Persi's voice, \(settings.liveVoiceLabel). Last talk used \($0)." } ?? "Persi's voice, \(settings.liveVoiceLabel)")
+      .accessibilityIdentifier("drawer.percy.voice")
+    }
   }
 
   /// Talk to Persi by voice (1690). Its value is the turn's phase, spoken by VoiceOver.

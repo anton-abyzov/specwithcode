@@ -149,8 +149,11 @@ export const makeVoiceOut = (): VoiceOut => {
   return {
     epoch: () => epoch,
     gptAudio: (pcm, at, squelched) => {
+      // Dropped output belongs to the answer that was interrupted: it must
+      // not start, or mark as GPT-Live's own, the answer that comes next.
+      if (squelched) return [];
       const answer = output(at);
-      if (squelched || answer.phase === "eleven" || answer.phase === "ended") return [];
+      if (answer.phase === "eleven" || answer.phase === "ended") return [];
       if (answer.heldBytes + pcm.length <= HELD_MAX_BYTES) {
         answer.held.push(pcm);
         answer.heldBytes += pcm.length;
@@ -159,13 +162,9 @@ export const makeVoiceOut = (): VoiceOut => {
       return pump([]);
     },
     gptText: (text, at, squelched) => {
-      if (text === "") return [];
+      if (text === "" || squelched) return [];
       const answer = output(at);
       if (answers.length > ANSWERS_KEPT) return fallBack("behind");
-      if (squelched) {
-        if (answer.phase === "pending" && answer.pushes === 0) answer.phase = "own";
-        return pump([]);
-      }
       if (answer.phase !== "pending" && answer.phase !== "eleven") return [];
       answer.pushes += 1;
       answer.busy = true;

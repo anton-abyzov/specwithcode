@@ -14,7 +14,7 @@ import type * as ServerSecretStore from "../../auth/ServerSecretStore.ts";
 import { VoiceOnlyCaller } from "../../auth/voiceOnlyCaller.ts";
 import { makeKeychainToken } from "../../cloudEnvironments/keychainToken.ts";
 import { GptLiveError, type GptLiveServerEvent, type GptLiveShape } from "./gptLivePort.ts";
-import { NEEDS_YOU_LINE } from "./liveConversation.ts";
+import { NEEDS_YOU_LINE, QUEUED_LINE } from "./liveConversation.ts";
 import { asksForDetail } from "./percyLink.ts";
 import { GRACE_MS, LIMIT_MARGIN_MS } from "./liveSession.ts";
 import { VoiceBridge } from "./VoiceBridge.ts";
@@ -377,10 +377,10 @@ describe("GPT-Live: starting a session", () => {
           bridge.liveStart(PHONE, { ...START, turnId: "turn-000002" }),
         );
         yield* tick(0);
+        // Dropped at once: the new start never waits for OpenAI to confirm (1886 AC-07).
         expect(harness.toOpenAi).toEqual([
-          { type: "session.close", event_id: "close_1", socket: 1 },
+          { type: "session.close", event_id: "stop_live_session_1", socket: 1 },
         ]);
-        yield* openAiCloses(harness);
         const opened = yield* Fiber.join(second);
         expect(opened.sessionId).toBe("live_session_2");
         expect(harness.closedSockets).toEqual([1]);
@@ -543,6 +543,8 @@ describe("GPT-Live: what the phone hears", () => {
         );
         const heard = (delta: string) =>
           Queue.offer(harness.openAi(), event({ type: "session.input_transcript.delta", delta }));
+        // The phone has finished playing it before the driver speaks.
+        yield* tick(300);
         yield* heard("Is CI");
         yield* heard(" green?");
         yield* tick(0);
@@ -553,6 +555,49 @@ describe("GPT-Live: what the phone hears", () => {
           { heard: { text: "Is CI" } },
           { heard: { text: "green?" } },
         ]);
+      }).pipe(Effect.provide(harness.layer));
+    }),
+  );
+
+  it.effect("words heard while the answer still plays stop it, phone or no phone (1886)", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness({});
+      yield* Effect.gen(function* () {
+        const bridge = yield* VoiceBridge;
+        const { sessionId } = yield* bridge.liveStart(PHONE, START);
+        const phone = yield* listen(bridge, sessionId);
+        // Two seconds of answer: still playing on the phone when the words arrive.
+        const piece = base64(new Uint8Array(4_800).fill(3));
+        const answer = Queue.offer(
+          harness.openAi(),
+          event({ type: "session.output_audio.delta", delta: base64(new Uint8Array(96_000)) }),
+        );
+        yield* answer;
+        yield* tick(500);
+        const before = phone.heard.length;
+        yield* Queue.offer(
+          harness.openAi(),
+          event({ type: "session.input_transcript.delta", delta: "Wait" }),
+        );
+        // The model has not stopped yet: this piece of the old answer is dropped.
+        yield* Queue.offer(
+          harness.openAi(),
+          event({ type: "session.output_audio.delta", delta: piece }),
+        );
+        yield* tick(0);
+        expect(phone.heard.slice(before)).toEqual([
+          { speechStarted: {} },
+          { interrupted: {} },
+          { heard: { text: "Wait" } },
+        ]);
+        // Quiet, then the answer to the new words plays.
+        yield* tick(200);
+        yield* Queue.offer(
+          harness.openAi(),
+          event({ type: "session.output_audio.delta", delta: piece }),
+        );
+        yield* tick(0);
+        expect(phone.heard.at(-1)).toEqual({ audio: { pcm: piece } });
       }).pipe(Effect.provide(harness.layer));
     }),
   );
@@ -572,14 +617,22 @@ describe("GPT-Live: what the phone hears", () => {
         yield* answer;
         yield* tick(0);
         yield* bridge.liveSend(PHONE, { sessionId, messages: [{ interrupt: {} }] });
-        // The model takes about a second to stop; what it still sends is dropped.
-        yield* answer;
-        yield* tick(900);
-        yield* answer;
-        yield* tick(200);
+        // The model talks on for two seconds: all of it is dropped, however long
+        // it takes to stop (1886 AC-06; a fixed second let the rest be heard).
+        for (let spoken = 0; spoken < 2_000; spoken += 200) {
+          yield* answer;
+          yield* tick(200);
+        }
+        expect(phone.heard).toEqual([{ audio: { pcm: piece } }, { interrupted: {} }]);
+        // It went quiet; what it says next is the new answer.
+        yield* tick(400);
         yield* answer;
         yield* tick(0);
-        expect(phone.heard).toEqual([{ audio: { pcm: piece } }, { audio: { pcm: piece } }]);
+        expect(phone.heard).toEqual([
+          { audio: { pcm: piece } },
+          { interrupted: {} },
+          { audio: { pcm: piece } },
+        ]);
       }).pipe(Effect.provide(harness.layer));
     }),
   );
@@ -658,7 +711,11 @@ describe("GPT-Live: Persi behind the voice", () => {
         harness.percyAnswers(harness.sent[0]!.messageId, "CI is green.");
         harness.percyAnswers(harness.sent[1]!.messageId, "The watch build passed.");
         yield* tick(5_000);
-        expect(said(harness).map((sent) => sent.content)).toEqual(["The watch build passed."]);
+        // The second request waits behind the first one's run, and says so once.
+        expect(said(harness).map((sent) => sent.content)).toEqual([
+          QUEUED_LINE,
+          "The watch build passed.",
+        ]);
       }).pipe(Effect.provide(harness.layer));
     }),
   );

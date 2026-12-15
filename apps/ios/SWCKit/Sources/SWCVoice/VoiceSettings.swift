@@ -118,6 +118,9 @@ public final class VoiceSettings {
   /// (`explicit: false`) never does (1795 AC-02).
   public func apply(_ status: VoiceStatus, explicit: Bool = true) {
     self.status = status
+    // Never chosen: GPT-Live once the computer has it ready (1886 AC-01). A
+    // person who picked Built-in keeps it.
+    if !engineChosen, status.gptLiveReady { engine = .gptLive }
     if explicit, !status.lockedPhoneVoice, worksWhenLocked { worksWhenLocked = false }
   }
 
@@ -125,6 +128,11 @@ public final class VoiceSettings {
     guard let source else { return apply(.unavailable, explicit: false) }
     let answer = await source.voiceAnswer()
     guard !Task.isCancelled else { return }
+    take(answer)
+  }
+
+  /// Takes one answer to a status read.
+  public func take(_ answer: VoiceStatusAnswer) {
     switch answer {
     case let .answered(status): apply(status)
     // A failed call is not a "no" from the owner: keep the switch.
@@ -137,8 +145,15 @@ public final class VoiceSettings {
   @ObservationIgnored private let defaults: UserDefaults
 
   public var engine: VoiceEngineChoice {
-    didSet { defaults.set(engine.rawValue, forKey: Self.engineKey) }
+    didSet {
+      engineChosen = true
+      defaults.set(engine.rawValue, forKey: Self.engineKey)
+    }
   }
+
+  /// False until an engine was saved, by the person or by the first ready
+  /// answer: an unset engine means "GPT-Live when the computer has it".
+  public private(set) var engineChosen: Bool
 
   /// Off by default (1690 D-02).
   public var worksWhenLocked: Bool {
@@ -152,6 +167,7 @@ public final class VoiceSettings {
 
   public init(defaults: UserDefaults = VoiceSettings.sharedDefaults()) {
     self.defaults = defaults
+    engineChosen = defaults.string(forKey: Self.engineKey).flatMap(VoiceEngineChoice.init(rawValue:)) != nil
     engine = defaults.string(forKey: Self.engineKey).flatMap(VoiceEngineChoice.init(rawValue:)) ?? .builtIn
     worksWhenLocked = defaults.bool(forKey: Self.lockedKey)
     liveVoiceId = defaults.string(forKey: Self.liveVoiceKey)

@@ -1,4 +1,5 @@
 import Foundation
+import SWCWatchCore
 import SWCWire
 
 /// What a transcript shows for a message the server stored with a routing
@@ -78,6 +79,8 @@ public enum RoutedMessageDisplay {
   /// machine name instead of their IDs.
   public static func text(_ text: String, messageId: String, createdBy: ActorKind, senderThreadId: String?, machineLabel: ((String) -> String)?) -> String {
     guard createdBy == .user else { return text }
+    // The note a voice message carries for the agent is not the person's words.
+    let text = SpokenText.withoutListeningNote(text)
     if let sender = senderThreadId, messageId.hasPrefix(coordinatorSendPrefix) {
       if let routed = parseRoutedMessage(text), routed.threadId == sender { return routed.words }
       if !messageId.dropFirst(coordinatorSendPrefix.count).trimmingCharacters(in: .whitespaces).isEmpty,

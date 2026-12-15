@@ -99,11 +99,21 @@ import SWCWire
   var streams: [AsyncThrowingStream<JSONValue, Error>.Continuation] = []
   var startedSurface: String?
   var duringStart: (() throws -> Void)?
+  /// While set, `voice.status` waits until `releaseStatus()`.
+  var statusNeverAnswers = false
+  private var waitingStatus: [CheckedContinuation<Void, Never>] = []
+  func releaseStatus() {
+    statusNeverAnswers = false
+    let waiting = waitingStatus
+    waitingStatus = []
+    for continuation in waiting { continuation.resume() }
+  }
 
   func call(_ method: String, _ payload: JSONValue) async throws -> JSONValue {
     methods.append(method)
     switch method {
     case VoiceMethod.status:
+      if statusNeverAnswers { await withCheckedContinuation { waitingStatus.append($0) } }
       return try .from(VoiceStatus(liveKeySaved: true, liveAvailable: live, monthlySpentUsd: 1, monthlyCapUsd: 10, sessionLimitMinutes: 20, lockedPhoneVoice: true))
     case VoiceMethod.liveStart:
       try duringStart?()
@@ -123,13 +133,16 @@ import SWCWire
 }
 
 @MainActor final class SilentLiveAudio: LiveMicrophone, LivePlayback {
-  var isPlaying: Bool { false }
+  /// Set by a test to stand for Persi's reply playing.
+  var speaking = false
+  var flushes = 0
+  var isPlaying: Bool { speaking }
   var listening = false
   var starts = 0
   func start(_ onSamples: @escaping @MainActor ([Int16]) -> Void) throws { starts += 1; listening = true }
   func stop() { listening = false }
   func play(_ pcm: Data) {}
-  func flush() {}
+  func flush() { flushes += 1; speaking = false }
 }
 
 @MainActor @Suite struct VoiceTalkLiveTests {
@@ -157,8 +170,10 @@ import SWCWire
     let talk = talk(rpc, audio: audio)
     rpc.duringStart = { [weak talk] in talk?.stop() }
     _ = await talk.talk(model: await model())
+    // The microphone opens at the tap (1886 AC-11); a stop while the session
+    // opens closes it again and it is never opened a second time.
     #expect(!talk.isRunning && !audio.listening)
-    #expect(audio.starts == 0)
+    #expect(audio.starts <= 1)
     for _ in 0..<1000 where !rpc.methods.contains(VoiceMethod.liveSend) { await Task.yield() }
     #expect(rpc.methods.contains(VoiceMethod.liveSend))
   }
@@ -200,6 +215,85 @@ import SWCWire
     #expect(!talk.isRunning && !audio.listening)
     for _ in 0..<1000 where !rpc.methods.contains(VoiceMethod.liveSend) { await Task.yield() }
     #expect(rpc.methods.contains(VoiceMethod.liveSend), "close goes up on the uplink")
+  }
+
+  @Test func aTapDuringALiveReplyStopsTheReplyAndKeepsTheSession() async throws {
+    let rpc = ScriptedVoiceRpc()
+    let audio = SilentLiveAudio()
+    let talk = talk(rpc, audio: audio)
+    let model = await model()
+    _ = await talk.talk(model: model)
+    audio.speaking = true
+    _ = await talk.talk(model: model)
+    #expect(audio.flushes == 1 && !audio.speaking, "the reply stops")
+    #expect(talk.isRunning && audio.listening, "the conversation stays open")
+    for _ in 0..<1000 where !rpc.methods.contains(VoiceMethod.liveSend) { await Task.yield() }
+    #expect(rpc.methods.contains(VoiceMethod.liveSend), "the interrupt goes up")
+    // Nothing plays now: the next tap hangs up, as before.
+    _ = await talk.talk(model: model)
+    #expect(!talk.isRunning && !audio.listening)
+  }
+
+  @Test func anEngineNeverChosenRunsLiveWhenTheMachineHasIt() async {
+    let rpc = ScriptedVoiceRpc()
+    let audio = SilentLiveAudio()
+    let talk = talk(rpc, audio: audio)
+    talk.settings = VoiceSettings(defaults: UserDefaults(suiteName: "voice-live-unset-\(UUID().uuidString)")!)
+    #expect(!talk.settings.engineChosen)
+    _ = await talk.talk(model: await model())
+    #expect(talk.lastPath == "live" && rpc.methods.contains(VoiceMethod.liveStart))
+    #expect(talk.settings.engine == .gptLive && talk.settings.engineChosen, "saved, so Settings shows it")
+    talk.stop()
+  }
+
+  @Test func anEngineNeverChosenStaysBuiltInWithoutAWordWhenTheMachineLacksLive() async {
+    let rpc = ScriptedVoiceRpc()
+    rpc.live = false
+    let talk = talk(rpc, audio: SilentLiveAudio())
+    talk.settings = VoiceSettings(defaults: UserDefaults(suiteName: "voice-live-unset-\(UUID().uuidString)")!)
+    let said = spoken(talk)
+    _ = await talk.talk(model: await model())
+    #expect(talk.lastPath.hasPrefix("built-in") && !rpc.methods.contains(VoiceMethod.liveStart))
+    #expect(!said().contains { $0.contains("GPT-Live") }, "no notice for a choice nobody made")
+    #expect(!talk.settings.engineChosen)
+    await talk.waitUntilDone()
+  }
+
+  @Test func aChosenBuiltInNeverAsksTheMachineForLive() async {
+    let rpc = ScriptedVoiceRpc()
+    let talk = talk(rpc, audio: SilentLiveAudio())
+    talk.settings.engine = .builtIn
+    _ = await talk.talk(model: await model())
+    #expect(talk.lastPath == "built-in: chosen")
+    #expect(!rpc.methods.contains(VoiceMethod.status) && !rpc.methods.contains(VoiceMethod.liveStart))
+    await talk.waitUntilDone()
+  }
+
+  @Test func aStatusReadWithNoAnswerInTimeStillStartsLive() async {
+    let rpc = ScriptedVoiceRpc()
+    rpc.statusNeverAnswers = true
+    let audio = SilentLiveAudio()
+    let talk = talk(rpc, audio: audio)
+    talk.statusWait = .milliseconds(30)
+    _ = await talk.talk(model: await model())
+    #expect(talk.lastPath == "live" && audio.listening, "the start went out without the status")
+    #expect(rpc.methods.filter { $0 == VoiceMethod.status }.count == 1, "one wait, not a second read of the same computer")
+    talk.stop()
+    rpc.releaseStatus()
+  }
+
+  @Test func aSecondTurnSoonAfterSkipsTheStatusWait() async throws {
+    let rpc = ScriptedVoiceRpc()
+    let talk = talk(rpc, audio: SilentLiveAudio())
+    let model = await model()
+    _ = await talk.talk(model: model)
+    talk.stop()
+    rpc.methods = []
+    rpc.statusNeverAnswers = true
+    _ = await talk.talk(model: model)
+    #expect(talk.lastPath == "live" && rpc.methods.contains(VoiceMethod.liveStart), "started on the status read a moment ago")
+    talk.stop()
+    rpc.releaseStatus()
   }
 
   @Test func aMachineWithoutLiveFallsBackToBuiltIn() async {
@@ -566,6 +660,19 @@ import SWCWire
     #expect(answers.decide(ids, waiting: true) == .machine("m4"))
     answers.ready["own"] = true
     #expect(answers.decide(ids, waiting: true) == .machine("own"))
+    // A chosen voice: a ready machine without it waits for one that has it.
+    let voiced = VoiceMachineAnswers()
+    voiced.ready["own"] = true; voiced.voiced["own"] = false
+    #expect(voiced.decide(ids, waiting: true) == nil, "the others may have the voice")
+    #expect(voiced.decide(ids, waiting: false) == .machine("own"), "out of time: ready beats nothing")
+    voiced.ready["m4"] = true; voiced.voiced["m4"] = true
+    #expect(voiced.decide(ids, waiting: true) == .machine("m4"), "the one with the voice wins over the first ready")
+    // A faster peer never takes Persi's own place before it has answered.
+    let fast = VoiceMachineAnswers()
+    fast.ready["m4"] = true; fast.voiced["m4"] = true
+    #expect(fast.decide(ids, waiting: true) == nil, "Persi's own machine has not answered yet")
+    fast.ready["own"] = true; fast.voiced["own"] = true
+    #expect(fast.decide(ids, waiting: true) == .machine("own"))
     let none = VoiceMachineAnswers()
     none.ready = ["own": false, "m4": false, "m3": false]
     #expect(none.decide(ids, waiting: true) == .noneReady)

@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import OSLog
 import SWCSync
 import SWCVoice
 import SWCWatchCore
@@ -59,9 +60,21 @@ public final class VoiceTalk {
   @discardableResult
   public func talk(model: AppModel, surface: VoiceSurface = .phone) async -> String {
     self.surface = surface
+    // A tap while Persi's live reply plays stops the reply and keeps the
+    // conversation open (1886 AC-03).
+    if isRunning, let liveTurn, liveTurn.isSpeaking {
+      liveTurn.interrupt()
+      return ""
+    }
     // A second tap while the microphone is open ends the turn; during a
-    // reply it speaks over it and starts a new one.
+    // built-in reply it stops the reply and starts a new turn.
     if isRunning, phase == .listening || liveTurn != nil || starting != nil { stop(); return "" }
+    if isRunning, phase == .talking {
+      controller?.interrupt()
+      lockedVoice?.controller.interrupt()
+    }
+    tappedAt = ContinuousClock.now
+    trace = TurnTrace()
     let attempt = UUID()
     starting = attempt
     defer { if starting == attempt { starting = nil } }
@@ -150,36 +163,163 @@ public final class VoiceTalk {
   private func startLive(_ model: AppModel, locked: Bool, attempt: UUID) async -> LiveStart {
     if locked {
       let start = lockedStart(model)
-      guard case let .lockedBuiltIn(rpc, _) = start, settings.engine == .gptLive else { return start }
+      guard case let .lockedBuiltIn(rpc, _) = start, settings.engine == .gptLive else {
+        lastPath = "built-in: locked"
+        Self.log.info("turn path: built-in (locked) after \(self.sinceTap, privacy: .public) ms")
+        return start
+      }
       // No status read: the Mac answers liveStart with the reason if it can't.
       switch await runLive(rpc, model: model, locked: true) {
       case nil: return .running
       case let problem? where problem == .notSetUp || problem == .spendLimit || problem == .unsupported:
         // GPT-Live cannot run, built-in can: carry on over the same login.
+        lastPath = "built-in: locked, start failed: \(problem.rawValue)"
+        Self.log.info("turn path: built-in (locked, start failed: \(problem.rawValue, privacy: .public)) after \(self.sinceTap, privacy: .public) ms")
         return .lockedBuiltIn(rpc, notice: Self.notice(problem))
       case let problem?:
         lockedEnded(model, problem)
         return .stopped(notice: VoiceEngineResolver.endNotice(for: problem) ?? VoiceLockedPhone.renewNotice)
       }
     }
-    guard settings.engine == .gptLive else { return .builtIn(notice: nil) }
+    // The person picked Built-in. Never chosen means GPT-Live when the
+    // computer has it ready, and Built-in without a word otherwise (1886 AC-01).
+    let chosen = settings.engineChosen
+    guard settings.engine == .gptLive || !chosen else { return builtIn("chosen", notice: nil) }
     var rpc = liveRoute(model)
-    if let rpc { await settings.refresh(from: RpcVoiceStatusSource(rpc: rpc)) }
-    guard starting == attempt else { return .running }
-    // Persi's machine cannot run it: another of its machines may (1719).
-    if !settings.gptLiveReady {
-      await pickVoiceMachine(model)
-      rpc = liveRoute(model)
-      if let rpc { await settings.refresh(from: RpcVoiceStatusSource(rpc: rpc)) }
+    // Which computer that is: a status read for another one is not this one's.
+    var route = Self.voiceEnvironment(model)
+    statusModel = model
+    var answered = false
+    if settings.gptLiveReady, statusReadMachine == route, let readAt = statusReadAt, Date().timeIntervalSince(readAt) < 300 {
+      // Read moments ago: start now, and read again beside the turn. The
+      // computer answers the start itself with the reason if that changed.
+      answered = true
+      if let rpc { Task { [route] in _ = await self.readStatus(rpc, machine: route) } }
+    } else if let rpc {
+      answered = await readStatus(rpc, machine: route)
     }
     guard starting == attempt else { return .running }
+    // Persi's machine said it cannot run it: another of its machines may
+    // (1719). One that did not answer in time is not asked twice: the start
+    // goes out after the one wait (1886 AC-02).
+    if (!settings.gptLiveReady && (answered || rpc == nil)) || (settings.gptLiveReady && lacksChosenVoice) {
+      // Looking for the voice is worth one search, not one per turn.
+      await pickVoiceMachine(model, ifOlderThan: settings.gptLiveReady ? 600 : 0)
+      // The route can also have moved while the status was read (another
+      // pick finished, Persi's seat changed): compare where it points now.
+      if rpc == nil || Self.voiceEnvironment(model) != route {
+        rpc = liveRoute(model)
+        route = Self.voiceEnvironment(model)
+        if let rpc { answered = await readStatus(rpc, machine: route) }
+      }
+    }
+    guard starting == attempt else { return .running }
+    guard settings.engine == .gptLive else { return builtIn("not ready, never chosen", notice: nil) }
     // The computer said GPT-Live is not ready: say why without trying it.
-    guard settings.gptLiveReady else {
-      return .builtIn(notice: Self.notice(settings.status.gptLiveProblem ?? .unsupported))
+    if answered, !settings.gptLiveReady {
+      return builtIn("computer not ready", notice: chosen ? Self.notice(settings.status.gptLiveProblem ?? .unsupported) : nil)
     }
-    guard let rpc else { return .builtIn(notice: Self.notice(.unsupported)) }
-    if let problem = await runLive(rpc, model: model, locked: false) { return .builtIn(notice: Self.notice(problem)) }
+    guard let rpc else { return builtIn("no computer", notice: chosen ? Self.notice(.unsupported) : nil) }
+    // Ready, or no answer in time: the start goes out either way, and the
+    // computer says why if it cannot run it (1886 AC-02).
+    turnMachine = route
+    if let problem = await runLive(rpc, model: model, locked: false) {
+      return builtIn("start failed: \(problem.rawValue)", notice: Self.notice(problem))
+    }
     return .running
+  }
+
+  private static let log = Logger(subsystem: "com.specwithcode.live", category: "talk")
+  @ObservationIgnored private var tappedAt: ContinuousClock.Instant?
+  @ObservationIgnored private var statusReadAt: Date?
+  @ObservationIgnored private var statusReadMachine: String?
+  @ObservationIgnored private weak var statusModel: AppModel?
+  /// The computer the turn in progress runs on, for the trace.
+  @ObservationIgnored private var turnMachine: String?
+  /// How long a turn waits for the computer's voice status before it sends
+  /// the start anyway.
+  @ObservationIgnored public var statusWait: Duration = .milliseconds(2500)
+  /// What the last turn ran on and why, for tests and the log (1886 AC-09).
+  public private(set) var lastPath = ""
+
+  /// The voice the computer said the live session speaks in; nil before one
+  /// started and from an older computer.
+  public private(set) var voiceInUse: String?
+
+  /// The computer that would run the turn listed its voices and the chosen
+  /// ElevenLabs voice is not among them.
+  private var lacksChosenVoice: Bool {
+    guard let id = settings.liveVoiceId, id.hasPrefix("elevenlabs:"), !settings.voices.isEmpty else { return false }
+    return !settings.voices.contains { $0.id == id }
+  }
+
+  /// Set when the last live session spoke in another voice than the one
+  /// chosen: the name it used. Shown beside Talk, never silent (1886 AC-13).
+  public private(set) var voiceSubstitute: String?
+
+  /// One line per turn, kept on the phone for the last 20: which path ran,
+  /// which voice, and how long each step took. No words, no audio (1886 AC-09).
+  struct TurnTrace: Codable {
+    var at = Date()
+    var path = ""
+    var machine = ""
+    var voiceAsked = ""
+    var voiceUsed: String?
+    var readyMs = -1
+    var firstAudioMs = -1
+    var interrupts: [String] = []
+  }
+  static let traceKey = "swc.voice.talkTrace"
+  @ObservationIgnored private var trace = TurnTrace()
+  private func record(_ change: (inout TurnTrace) -> Void) {
+    change(&trace)
+    trace.path = lastPath
+    let defaults = UserDefaults.standard
+    var turns = (defaults.data(forKey: Self.traceKey)).flatMap { try? JSONDecoder().decode([TurnTrace].self, from: $0) } ?? []
+    if turns.last?.at == trace.at { turns.removeLast() }
+    turns.append(trace)
+    if let data = try? JSONEncoder().encode(Array(turns.suffix(20))) { defaults.set(data, forKey: Self.traceKey) }
+  }
+
+  private func builtIn(_ why: String, notice: String?) -> LiveStart {
+    lastPath = "built-in: \(why)"
+    record { $0.readyMs = self.sinceTap }
+    Self.log.info("turn path: built-in (\(why, privacy: .public)) after \(self.sinceTap, privacy: .public) ms")
+    return .builtIn(notice: notice)
+  }
+
+  private var sinceTap: Int {
+    guard let tappedAt else { return -1 }
+    let passed = ContinuousClock.now - tappedAt
+    return Int(passed.components.seconds * 1000 + passed.components.attoseconds / 1_000_000_000_000_000)
+  }
+
+  /// Reads the computer's voice status, for at most `statusWait`. False when
+  /// it did not answer in time: its last known status stays.
+  private func readStatus(_ rpc: any VoiceRpc, machine: String?) async -> Bool {
+    let source = RpcVoiceStatusSource(rpc: rpc)
+    let answer = StatusAnswerBox()
+    let read = Task { answer.value = await source.voiceAnswer() }
+    let clock = ContinuousClock()
+    let deadline = clock.now.advanced(by: statusWait)
+    while answer.value == nil, clock.now < deadline, !Task.isCancelled {
+      try? await Task.sleep(for: .milliseconds(20))
+    }
+    guard let value = answer.value else {
+      // A late answer still updates the settings for the next turn.
+      Task { [weak self, settings] in
+        await read.value
+        // Only while voice still talks to the computer that answered.
+        guard let self, let late = answer.value, let model = self.statusModel, Self.voiceEnvironment(model) == machine else { return }
+        settings.take(late)
+      }
+      return false
+    }
+    settings.take(value)
+    if case .none = value { return false }
+    statusReadAt = Date()
+    statusReadMachine = machine
+    return true
   }
 
   /// Opens the live turn; nil once it runs, else why it could not.
@@ -187,6 +327,7 @@ public final class VoiceTalk {
     guard let attempt = starting, let audio = liveAudio() else { return .unsupported }
     defer { if starting == attempt { releaseOpeningAudio = nil } }
     let turn = LiveTurn(transport: RelayLiveTransport(channel: RpcLiveRelayChannel(rpc: rpc)), microphone: audio, playback: audio)
+    turn.captureEarly = true
     turn.onEnd = { [weak self, weak turn] problem in
       guard let self, self.liveTurn === turn else { return }
       self.liveEnded(problem, model: model, locked: locked)
@@ -198,10 +339,13 @@ public final class VoiceTalk {
       )
       let task = Task {
         try Task.checkCancellation()
-        _ = try await turn.start(request, canCapture: { self.starting == attempt })
+        let info = try await turn.start(request, canCapture: { self.starting == attempt })
+        self.voiceInUse = info.voice
       }
-      releaseOpeningAudio = { [weak self] in
+      releaseOpeningAudio = { [weak self, weak turn] in
         task.cancel()
+        // The microphone closes before the audio session is given back.
+        turn?.stop()
         #if os(iOS)
         try? VoiceAudioPolicy.apply(.idle)
         #endif
@@ -222,6 +366,31 @@ public final class VoiceTalk {
       return error as? LiveUnavailable ?? .unreachable
     }
     liveTurn = turn
+    lastPath = "live"
+    let voice = settings.liveVoiceId ?? "default"
+    Self.log.info("turn path: live, voice \(voice, privacy: .public), listening after \(self.sinceTap, privacy: .public) ms")
+    record { $0.voiceAsked = voice; $0.voiceUsed = self.voiceInUse; $0.machine = self.turnMachine ?? "unknown"; $0.readyMs = self.sinceTap }
+    if let used = voiceInUse, let asked = settings.liveVoiceId, used != asked {
+      voiceSubstitute = settings.voices.first { $0.id == used }?.name ?? "the default voice"
+      Self.log.error("voice substituted: asked \(asked, privacy: .public), used \(used, privacy: .public)")
+    } else if voiceInUse != nil {
+      voiceSubstitute = nil
+    }
+    var first = true
+    turn.onReplyStarted = { [weak self] in
+      guard let self, first else { return }
+      first = false
+      Self.log.info("first reply audio \(self.sinceTap, privacy: .public) ms after the tap")
+      self.record { $0.firstAudioMs = self.sinceTap }
+    }
+    turn.onInterrupt = { [weak self, weak turn] local in
+      // Silence follows the flush at once; for speech the time is from the
+      // first loud frame to the flush (1886 AC-09).
+      let delay = turn?.lastInterruptDelay.map { Int($0.components.seconds * 1000 + $0.components.attoseconds / 1_000_000_000_000_000) }
+      let source = !local ? "computer heard speech" : delay == 0 ? "tap" : "speech"
+      Self.log.info("interrupt: \(source, privacy: .public), silent after \(delay ?? -1, privacy: .public) ms")
+      self?.record { $0.interrupts.append("\(source):\(delay ?? -1)") }
+    }
     setPhase(.listening)
     return nil
   }
@@ -323,9 +492,16 @@ public final class VoiceTalk {
     let ids = [own] + others.filter(\.machineOnline).map(\.ref.environmentId)
     let everyoneAsked = others.allSatisfy(\.machineOnline)
     let answers = VoiceMachineAnswers()
+    // A chosen ElevenLabs voice lives on the computers that have its key: one
+    // of those is preferred to a ready one that would speak in another voice.
+    let wanted = settings.liveVoiceId.flatMap { $0.hasPrefix("elevenlabs:") ? $0 : nil }
     let probes = ids.map { id in
       let rpc = engine.voiceRpc(id)
-      return Task { answers.ready[id] = await RpcVoiceStatusSource(rpc: rpc).voiceStatus()?.gptLiveReady ?? false }
+      return Task {
+        let status = await RpcVoiceStatusSource(rpc: rpc).voiceStatus()
+        answers.ready[id] = status?.gptLiveReady ?? false
+        answers.voiced[id] = wanted.map { voice in status?.voices?.contains { $0.id == voice } ?? false } ?? true
+      }
     }
     defer { probes.forEach { $0.cancel() } }
     let deadline = Date().addingTimeInterval(3)
@@ -572,10 +748,18 @@ final class QuietSpeaker: VoiceSpeaking {
   }
 }
 
+/// One status read's answer, while its wait runs.
+@MainActor
+final class StatusAnswerBox {
+  var value: VoiceStatusAnswer?
+}
+
 /// What each machine said when asked for live voice, while a pick runs.
 @MainActor
 final class VoiceMachineAnswers {
   var ready: [String: Bool] = [:]
+  /// Whether a ready machine offers the chosen voice; true when none is chosen.
+  var voiced: [String: Bool] = [:]
 
   /// The pick once it is clear: the first ready machine in order, with every
   /// one before it answered no. `waiting` holds out for unanswered ones; nil
@@ -583,6 +767,14 @@ final class VoiceMachineAnswers {
   enum Pick: Equatable { case machine(String), noneReady }
 
   func decide(_ ids: [String], waiting: Bool) -> Pick? {
+    // The first machine that is ready and has the voice wins, once every one
+    // before it has answered: a faster peer never takes Persi's own place.
+    if let id = ids.first(where: { ready[$0] == true && voiced[$0] == true }) {
+      if !waiting || ids.prefix(while: { $0 != id }).allSatisfy({ ready[$0] != nil }) { return .machine(id) }
+      return nil
+    }
+    // A ready one without the voice is second best: wait for the others first.
+    if waiting, ids.contains(where: { ready[$0] == nil }), ids.contains(where: { ready[$0] == true && voiced[$0] == false }) { return nil }
     for id in ids {
       switch ready[id] {
       case true?: return .machine(id)

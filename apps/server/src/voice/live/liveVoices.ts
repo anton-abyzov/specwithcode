@@ -236,15 +236,33 @@ export const makeLiveVoices = (
 
     const elevenLabsKey = Effect.map(readKey, (key) => (key === null ? null : Redacted.make(key)));
 
+    let refreshing = false;
+    const fetchInto = (key: string, at: number, beside: boolean) =>
+      fetchElevenLabsVoices(key, request).then((voices) => {
+        // A refresh that ran beside the call never replaces a newer key's list.
+        if (beside && cache?.key !== key) return voices;
+        // A failed refresh keeps the good list it had, and is tried again soon.
+        const kept = voices.length === 0 && cache?.key === key ? cache.voices : voices;
+        cache = { key, at, ttl: voices.length > 0 ? LIST_TTL_MS : FAILED_TTL_MS, voices: kept };
+        return kept;
+      });
+
     const list = Effect.gen(function* () {
       const key = yield* readKey;
       if (key === null) return gptLiveVoices;
       const now = yield* Clock.currentTimeMillis;
-      if (cache === null || cache.key !== key || now - cache.at > cache.ttl) {
-        const voices = yield* Effect.promise(() => fetchElevenLabsVoices(key, request));
-        cache = { key, at: now, ttl: voices.length > 0 ? LIST_TTL_MS : FAILED_TTL_MS, voices };
+      if (cache === null || cache.key !== key) {
+        // Its own read's answer: another caller may be reading for another key.
+        return [...gptLiveVoices, ...(yield* Effect.promise(() => fetchInto(key, now, false)))];
+      } else if (now - cache.at > cache.ttl && !refreshing) {
+        // An old list answers at once and is read again beside the call: a
+        // session start never waits on ElevenLabs for it (1886 AC-12).
+        refreshing = true;
+        void fetchInto(key, now, true).finally(() => {
+          refreshing = false;
+        });
       }
-      return [...gptLiveVoices, ...cache.voices];
+      return [...gptLiveVoices, ...(cache?.voices ?? [])];
     });
 
     return { list, elevenLabsKey, request };

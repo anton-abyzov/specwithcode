@@ -119,14 +119,18 @@ export type VoiceLiveEndReason = typeof VoiceLiveEndReason.Type;
 /**
  * What the machine sends back on `voice.liveStream`, in the phone's
  * `LiveDownlink` `Codable` shape: `{"audio":{"pcm":"..."}}`,
- * `{"speechStarted":{}}`, `{"heard":{"text":"..."}}`, `{"ended":{}}` or
- * `{"ended":{"reason":"spendLimit"}}`. `heard` carries transcript fragments in
- * order; `ended` is always the last value.
+ * `{"speechStarted":{}}`, `{"heard":{"text":"..."}}`, `{"interrupted":{}}`,
+ * `{"ended":{}}` or `{"ended":{"reason":"spendLimit"}}`. `heard` carries
+ * transcript fragments in order; `ended` is always the last value.
+ * `interrupted` (1886) confirms an interrupt: the machine dropped what it had
+ * queued, and audio after it belongs to a new answer. A phone that does not
+ * know it skips it.
  */
 export const VoiceLiveDownlink = Schema.Union([
   Schema.Struct({ audio: Schema.Struct({ pcm: VoicePcm }) }),
   Schema.Struct({ speechStarted: Empty }),
   Schema.Struct({ heard: Schema.Struct({ text: bounded(1, 2_000) }) }),
+  Schema.Struct({ interrupted: Empty }),
   Schema.Struct({ ended: Schema.Struct({ reason: Schema.optionalKey(VoiceLiveEndReason) }) }),
 ]);
 export type VoiceLiveDownlink = typeof VoiceLiveDownlink.Type;

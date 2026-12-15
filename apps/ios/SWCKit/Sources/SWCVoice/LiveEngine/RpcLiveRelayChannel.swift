@@ -59,10 +59,40 @@ public final class RpcLiveRelayChannel: LiveRelayChannel {
   public func send(_ message: LiveUplink) {
     guard sessionId != nil, !ended, !closing else { return }
     if case .close = message { closing = true }
-    queue.append(message)
+    if case .interrupt = message {
+      // Ahead of queued audio, and never behind a send in flight (1886 AC-04).
+      if sending, let id = sessionId { return sendInterrupt(id) }
+      queue.insert(message, at: 0)
+    } else {
+      queue.append(message)
+    }
     trim()
     pump()
   }
+
+  /// An interrupt on its own call while audio is in flight. One that fails
+  /// is tried again only while it is still about the same reply: a late one
+  /// would stop the answer that came after.
+  private func sendInterrupt(_ id: String) {
+    let asked = ContinuousClock.now
+    Task { [weak self, rpc] in
+      do {
+        _ = try await rpc.call(VoiceMethod.liveSend, LiveSendInput(sessionId: id, messages: [.interrupt]), as: LiveSendResult.self)
+      } catch {
+        guard let self, self.sessionId == id, !self.ended, !self.closing else { return }
+        switch error {
+        case is CancellationError: self.endAfterCancellation()
+        case let error as ServerError: self.deliver(.ended(reason: Self.cause(error).rawValue))
+        case TransportError.needsRepair: self.deliver(.ended(reason: LiveUnavailable.needsUnlock.rawValue))
+        default:
+          guard ContinuousClock.now - asked < Self.interruptRetryWindow else { return }
+          self.queue.insert(.interrupt, at: 0)
+          self.pump()
+        }
+      }
+    }
+  }
+  static let interruptRetryWindow: Duration = .seconds(1)
 
   public func cancel() {
     finish()

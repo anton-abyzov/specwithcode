@@ -68,11 +68,38 @@ public enum SpokenText {
     return cyrillic * 2 > letters.count || (opensInCyrillic && cyrillic * 4 >= letters.count) ? moreInRussian : more
   }
 
+  /// A voice message as the person said it: without the note for the agent
+  /// that it carries at its end, from any surface, in English or Russian.
+  public static func withoutListeningNote(_ text: String) -> String {
+    // Found from the end and matched once there: a long message costs no scan.
+    guard let open = text.range(of: "(Sent by voice from ", options: .backwards) ?? text.range(of: "(Сказано голосом с ", options: .backwards),
+          text[open.lowerBound...].wholeMatch(of: /\((Sent by voice from [^.()]+|Сказано голосом с [^.()]+)\. [^()]*\)\s*/) != nil
+    else { return text }
+    var words = text[..<open.lowerBound]
+    while words.last?.isWhitespace == true { words.removeLast() }
+    return String(words)
+  }
+
   /// What a spoken message carries so the answer suits the ear, in the language of the message.
   public static func listeningNote(for text: String) -> String {
     more(for: text) == moreInRussian
       ? "(Сказано голосом с Apple Watch. Сначала ответь двумя-тремя короткими фразами, которые удобно слушать; подробности давай, только когда попросят. Если просят найти тред или проект, найди его и назови лучшее совпадение или задай один уточняющий вопрос.)"
       : listeningNote
+  }
+
+  /// A line without the marks a voice would read out as symbols: headings,
+  /// list bullets, quotes, emphasis, code ticks and link syntax (1886 AC-14).
+  static func withoutMarks(_ raw: String) -> String {
+    var line = raw
+    // A rule or a code fence carries no words.
+    if line.wholeMatch(of: /[-*_=`~\s]{3,}/) != nil || line.hasPrefix("```") { return "" }
+    line = line.replacing(/^(#{1,6}|>+|[-*+]|\d{1,2}[.)])\s+/, with: "")
+    line = line.replacing(/^\[[ xX]\]\s+/, with: "")
+    line = line.replacing(/!?\[([^\]]*)\]\([^)]*\)/) { String($0.1) }
+    line = line.replacing(/(\*\*|__|~~|`)/, with: "")
+    // A lone * or _ around a word is emphasis; inside a word (snake_case) it stays.
+    line = line.replacing(/(^|\s)[*_]([^*_\s][^*_]*)[*_](?=\s|[.,!?:;]|$)/) { String($0.1) + String($0.2) }
+    return line.trimmingCharacters(in: .whitespaces)
   }
 
   /// Whole sentences up to `limit` characters. Code blocks and link addresses
@@ -89,6 +116,7 @@ public enum SpokenText {
       // A table row does not work by ear.
       if line.hasPrefix("|") { cut = true; continue }
       if line.hasPrefix("• ") { line = String(line.dropFirst(2)) }
+      line = withoutMarks(line)
       line = line.replacing(/https?:\/\/\S+/, with: russian ? "ссылка" : "a link")
       guard !line.isEmpty else { continue }
       if let last = line.last, !".!?:;…".contains(last) { line += "." }

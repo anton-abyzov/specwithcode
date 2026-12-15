@@ -8,6 +8,7 @@ import {
   type LiveConversationState,
   NEEDS_YOU_LINE,
   NOT_HEARD_LINE,
+  QUEUED_LINE,
   SETTLE_CAP_MS,
   stepLiveConversation,
 } from "./liveConversation.ts";
@@ -282,5 +283,36 @@ describe("needs you, limits and closing", () => {
       { type: "usage", usage: { active_seconds: 10 } },
       { type: "usage", usage: { active_seconds: 12 } },
     ]);
+  });
+});
+
+describe("a request queued behind Persi's other work (1886 AC-08)", () => {
+  const queued = (at: number, delegationId: string) =>
+    ({ type: "queued", at, delegationId }) as const;
+  const asked = [heard(0, "Is CI green?"), delegated(100, "dlg_1"), settle(700, "dlg_1")];
+
+  it("says so once, and still speaks the answer when it comes", () => {
+    const run = drive([
+      ...asked,
+      queued(800, "dlg_1"),
+      queued(900, "dlg_1"),
+      answer(30_000, "dlg_1", "CI is green."),
+    ]);
+    expect(spoken(run.commands).map((event) => [event.delegation_id, event.content])).toEqual([
+      ["dlg_1", QUEUED_LINE],
+      ["dlg_1", "CI is green."],
+    ]);
+  });
+
+  it("says nothing for a request the driver already replaced, or after the close", () => {
+    const replaced = drive([
+      ...asked,
+      heard(1_000, "No, the watch build."),
+      delegated(1_100, "dlg_2"),
+      queued(1_200, "dlg_1"),
+    ]);
+    expect(spoken(replaced.commands)).toEqual([]);
+    const closed = drive([...asked, { type: "close", at: 800 }, queued(900, "dlg_1")]);
+    expect(spoken(closed.commands)).toEqual([]);
   });
 });

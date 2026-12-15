@@ -162,6 +162,21 @@ import SWCWire
     await settings.refresh(from: nil)
     #expect(settings.status == .unavailable)
   }
+
+  @Test func anEngineNeverChosenBecomesLiveOnceTheComputerHasItAndAChoiceStays() {
+    let ready = VoiceStatus(liveKeySaved: true, liveAvailable: true, monthlySpentUsd: 0, monthlyCapUsd: 10, sessionLimitMinutes: 20, lockedPhoneVoice: false)
+    let fresh = VoiceSettings(defaults: UserDefaults(suiteName: "voice-unset-\(UUID().uuidString)")!)
+    #expect(!fresh.engineChosen && fresh.engine == .builtIn)
+    fresh.apply(ready)
+    #expect(fresh.engineChosen && fresh.engine == .gptLive)
+
+    let suite = "voice-kept-\(UUID().uuidString)"
+    let chosen = VoiceSettings(defaults: UserDefaults(suiteName: suite)!)
+    chosen.engine = .builtIn
+    chosen.apply(ready)
+    #expect(chosen.engine == .builtIn, "a person's Built-in choice stays")
+    #expect(VoiceSettings(defaults: UserDefaults(suiteName: suite)!).engineChosen)
+  }
 }
 
 @MainActor final class FixedStatus: VoiceStatusSource {
@@ -174,4 +189,5 @@ import SWCWire
 @MainActor final class FailingStatus: VoiceStatusSource {
   func voiceStatus() async -> VoiceStatus? { .unavailable }
   func voiceAnswer() async -> VoiceStatusAnswer { .failed }
+
 }
