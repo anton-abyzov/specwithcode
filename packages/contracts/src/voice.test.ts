@@ -77,6 +77,7 @@ describe("voice:converse scope (1690 AC-02)", () => {
     for (const method of Object.values(VOICE_RPC_METHODS))
       expect(rpcAllowedByVoiceScope(method)).toBe(VOICE_CONVERSE_RPC_METHODS.has(method));
     expect(rpcAllowedByVoiceScope("voice.synthesize")).toBe(false);
+    expect(rpcAllowedByVoiceScope("voice.transcribe")).toBe(false);
     expect(rpcAllowedByVoiceScope("voice.ask2")).toBe(false);
     expect(rpcAllowedByVoiceScope("orchestration.dispatchCommand")).toBe(false);
   });

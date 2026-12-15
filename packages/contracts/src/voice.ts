@@ -260,6 +260,11 @@ export const VoiceStatus = Schema.Struct({
   percy: VoicePercyState,
   /** Voices a live session can use, GPT-Live's first (1705 AC-01). */
   voices: Schema.optionalKey(Schema.Array(VoiceLiveVoice).check(Schema.isMaxLength(200))),
+  /**
+   * `voice.transcribe` can run here: an ElevenLabs key is saved and team rules
+   * allow ElevenLabs (1886). Absent from an older computer, which reads as no.
+   */
+  transcribeAvailable: Schema.optionalKey(Schema.Boolean),
 });
 export type VoiceStatus = typeof VoiceStatus.Type;
 

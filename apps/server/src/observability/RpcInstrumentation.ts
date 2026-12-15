@@ -297,6 +297,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.statusPageSnapshot]: "statusPage",
   [WS_METHODS.statusPageRefresh]: "statusPage",
   [WS_METHODS.voiceSynthesize]: "voice",
+  [WS_METHODS.voiceTranscribe]: "voice",
   [VOICE_RPC_METHODS.ask]: "voice",
   [VOICE_RPC_METHODS.reply]: "voice",
   [VOICE_RPC_METHODS.liveStart]: "voice",

@@ -278,6 +278,8 @@ const make = Effect.gen(function* () {
         lockedPhoneVoice: snapshot.preferences.lockedPhoneVoice,
         percy,
         voices: liveVoices === null ? gptLiveVoices : yield* liveVoices.list,
+        // The same key test `voice.transcribe` makes (1886).
+        transcribeAvailable: liveVoices !== null && (yield* liveVoices.elevenLabsKey) !== null,
       } satisfies VoiceStatus;
     }),
   );

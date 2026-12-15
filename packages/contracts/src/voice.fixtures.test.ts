@@ -23,6 +23,7 @@ import {
   VoiceReplyResult,
   VoiceStatus,
 } from "./voice.ts";
+import { VoiceTranscribeError, VoiceTranscribeInput, VoiceTranscribeResult } from "./desktopVoice.ts";
 import askRequest from "./voice.fixtures/ask.request.json" with { type: "json" };
 import askResult from "./voice.fixtures/ask.result.json" with { type: "json" };
 import downlinkAudio from "./voice.fixtures/downlink.audio.json" with { type: "json" };
@@ -48,6 +49,10 @@ import replyRequest from "./voice.fixtures/reply.request.json" with { type: "jso
 import replyResult from "./voice.fixtures/reply.result.json" with { type: "json" };
 import statusResult from "./voice.fixtures/status.result.json" with { type: "json" };
 import statusResultVoices from "./voice.fixtures/status.result.voices.json" with { type: "json" };
+import statusResultTranscribe from "./voice.fixtures/status.result.transcribe.json" with { type: "json" };
+import transcribeErrorUnavailable from "./voice.fixtures/transcribe.error.unavailable.json" with { type: "json" };
+import transcribeRequest from "./voice.fixtures/transcribe.request.json" with { type: "json" };
+import transcribeResult from "./voice.fixtures/transcribe.result.json" with { type: "json" };
 import uplinkAudio from "./voice.fixtures/uplink.audio.json" with { type: "json" };
 import uplinkClose from "./voice.fixtures/uplink.close.json" with { type: "json" };
 import uplinkInterrupt from "./voice.fixtures/uplink.interrupt.json" with { type: "json" };
@@ -78,6 +83,10 @@ const fixtures: ReadonlyArray<readonly [string, Schema.Top, unknown]> = [
   ["reply.result.json", VoiceReplyResult, replyResult],
   ["status.result.json", VoiceStatus, statusResult],
   ["status.result.voices.json", VoiceStatus, statusResultVoices],
+  ["status.result.transcribe.json", VoiceStatus, statusResultTranscribe],
+  ["transcribe.request.json", VoiceTranscribeInput, transcribeRequest],
+  ["transcribe.result.json", VoiceTranscribeResult, transcribeResult],
+  ["transcribe.error.unavailable.json", VoiceTranscribeError, transcribeErrorUnavailable],
   ["uplink.audio.json", VoiceLiveUplink, uplinkAudio],
   ["uplink.close.json", VoiceLiveUplink, uplinkClose],
   ["uplink.interrupt.json", VoiceLiveUplink, uplinkInterrupt],
@@ -99,6 +108,17 @@ describe("voice wire fixtures", () => {
     expect(new Set(kinds("downlink."))).toEqual(
       new Set(["audio", "speechStarted", "heard", "voice", "ended"]),
     );
+  });
+
+  it("takes one utterance of 100 ms to 60 s of 16 kHz PCM for transcription", () => {
+    expect(atob(transcribeRequest.pcm)).toHaveLength(3_200);
+    const decodes = (pcm: string) =>
+      Schema.decodeUnknownExit(VoiceTranscribeInput)({ pcm })._tag === "Success";
+    const base64Of = (bytes: number) => btoa("\0".repeat(bytes));
+    expect(decodes(base64Of(60 * 32_000))).toBe(true);
+    expect(decodes(base64Of(60 * 32_000 + 3))).toBe(false);
+    expect(decodes(base64Of(3_197))).toBe(false);
+    expect(decodes("not base64!")).toBe(false);
   });
 
   it("carries one 20 ms frame per uplink audio message and at most 100 ms down", () => {

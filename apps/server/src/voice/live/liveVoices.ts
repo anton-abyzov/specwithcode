@@ -268,8 +268,12 @@ export const makeLiveVoices = (
     return { list, elevenLabsKey, request };
   });
 
-/** The ElevenLabs key from the composer's voice settings, when one is saved and team rules allow it. */
-const settingsKey = Effect.gen(function* () {
+/**
+ * The ElevenLabs key from the composer's voice settings, when one is saved and
+ * team rules allow it. Live voices, and Scribe transcription with the flag
+ * `voice.status` reports for it (1886), share this one test.
+ */
+export const elevenLabsSettingsKey = Effect.gen(function* () {
   const settings = yield* (yield* ServerSettings.ServerSettingsService).getSettings;
   if (!teamRulesProviderAllowed(yield* currentTeamRules, "elevenLabs")) return null;
   const key = settings.voice.elevenLabsApiKey.trim();
@@ -281,7 +285,7 @@ export const layer = Layer.effect(
   Effect.gen(function* () {
     const settings = yield* ServerSettings.ServerSettingsService;
     return yield* makeLiveVoices(
-      settingsKey.pipe(Effect.provideService(ServerSettings.ServerSettingsService, settings)),
+      elevenLabsSettingsKey.pipe(Effect.provideService(ServerSettings.ServerSettingsService, settings)),
     );
   }),
 );

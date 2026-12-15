@@ -89,6 +89,18 @@ describe("live voices", () => {
           provider: "elevenLabs",
         });
         expect(JSON.stringify(status)).not.toContain(ELEVEN_KEY);
+        expect(status.transcribeAvailable).toBe(true);
+      }).pipe(Effect.provide(harness.layer));
+    }),
+  );
+
+  it.effect("status says transcription is off without a usable ElevenLabs key", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness({
+        liveVoices: { list: Effect.succeed(gptLiveVoices), elevenLabsKey: Effect.succeed(null) },
+      });
+      yield* Effect.gen(function* () {
+        expect((yield* (yield* VoiceBridge).status).transcribeAvailable).toBe(false);
       }).pipe(Effect.provide(harness.layer));
     }),
   );

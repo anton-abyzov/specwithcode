@@ -1,0 +1,11 @@
+{
+  "liveKeySaved": false,
+  "liveAvailable": false,
+  "unavailable": "no-live-key",
+  "monthlySpentUsd": 0,
+  "monthlyCapUsd": 10,
+  "sessionLimitMinutes": 20,
+  "lockedPhoneVoice": false,
+  "percy": "ready",
+  "transcribeAvailable": true
+}
