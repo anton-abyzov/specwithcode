@@ -15,6 +15,18 @@ const base = {
 };
 
 describe("threadMachinePresentation", () => {
+  it("offers only personal continuation to an operator of a private conversation", () => {
+    const personal = { ...base, handoff: "private" } as const;
+    expect(threadMachinePresentation(personal)).toMatchObject({
+      canMove: false,
+      canContinuePersonal: true,
+    });
+    expect(threadMachinePresentation({ ...personal, canOperate: false })).toMatchObject({
+      canMove: false,
+      canContinuePersonal: false,
+    });
+    expect(threadMachinePresentation(base).canContinuePersonal).toBe(false);
+  });
 
   it("does not offer a handoff the menu greys out or lacks", () => {
     const continued = threadMachinePresentation({ ...base, handoff: "continued" });

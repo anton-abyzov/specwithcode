@@ -39,6 +39,7 @@ import { ChatSettingsDialogHost } from "../components/chat/ChatSettingsDialog";
 import { UsageSheetHost } from "../components/usage/UsageSheet";
 import { HandoffDesktopBridge } from "../components/handoff/HandoffDesktopBridge";
 import { HandOffMachineDialogHost } from "../components/handoff/HandOffMachineDialog";
+import { PersonalContinuationDialogHost } from "../components/chat/PersonalContinuationDialog";
 import { HandOffThreadDialogHost } from "../components/handoff/HandOffThreadDialog";
 import { AwayDialogHost } from "../components/away/AwayDialog";
 import { MachineToolInstallDialogHost } from "../components/machineTools/MachineToolInstallDialog";
@@ -310,6 +311,7 @@ function RootRouteView() {
           <ThreadMoveDialogHost />
           <ChatSettingsDialogHost />
           <HandOffThreadDialogHost />
+          <PersonalContinuationDialogHost />
           <HandOffMachineDialogHost />
           <AwayDialogHost />
           {/* Setup can start Restart to update, which asks before stopping running work. */}
@@ -402,6 +404,7 @@ function RootRouteView() {
           <ThreadMoveDialogHost />
           <ChatSettingsDialogHost />
           <HandOffThreadDialogHost />
+          <PersonalContinuationDialogHost />
           <HandOffMachineDialogHost />
           <AwayDialogHost />
           <MachineToolInstallDialogHost />

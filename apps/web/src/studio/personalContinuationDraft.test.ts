@@ -1,0 +1,116 @@
+import { describe, expect, it } from "vite-plus/test";
+import { checkDraftSnapshot, prepareDraftCopy, type LocalDraft } from "./personalContinuationDraft";
+
+const image = {
+  type: "image" as const,
+  id: "old",
+  name: "paste.png",
+  mimeType: "image/png",
+  sizeBytes: 3,
+  file: new File([new Uint8Array([1, 2, 3])], "paste.png"),
+  source: { accessibleText: "do not copy" },
+};
+const file = {
+  type: "file" as const,
+  id: "note",
+  name: "note.txt",
+  mimeType: "text/plain",
+  sizeBytes: 2,
+  file: new File(["hi"], "note.txt"),
+  uploadedAttachmentId: "private",
+  uploadEnvironmentId: "old",
+};
+const draft: LocalDraft = {
+  prompt:
+    "Check ![paste](studio-context://v1/image/image_old) and [note](studio-context://v1/file/file_note)",
+  attachments: [image, file],
+  pending: false,
+  hasLocalReferences: false,
+  missingImage: false,
+};
+const host = {
+  key: "thread:source",
+  prompt: draft.prompt,
+  attachments: draft.attachments.map((a) => ({ ...a, dataBase64: "" })),
+  revision: 2,
+  editedAt: 11,
+};
+
+describe("portable personal composer drafts", () => {
+  it("rewrites both attachment references and copies the bytes without capture or upload metadata", async () => {
+    checkDraftSnapshot(draft, host);
+    const copied = await prepareDraftCopy(draft);
+    expect(copied?.attachments).toEqual([
+      {
+        id: expect.any(String),
+        type: "image",
+        name: "paste.png",
+        mimeType: "image/png",
+        sizeBytes: 3,
+        dataBase64: "AQID",
+      },
+      {
+        id: expect.any(String),
+        type: "file",
+        name: "note.txt",
+        mimeType: "text/plain",
+        sizeBytes: 2,
+        dataBase64: "aGk=",
+      },
+    ]);
+    expect(copied?.prompt).toContain("image_" + copied!.attachments[0]!.id);
+    expect(copied?.prompt).toContain("file_" + copied!.attachments[1]!.id);
+    expect(copied?.prompt).not.toBe(draft.prompt);
+    expect(image.source.accessibleText).toBe("do not copy");
+    expect(file.uploadedAttachmentId).toBe("private");
+  });
+
+  it("rejects an edit, a missing byte source, or a partially restored draft", () => {
+    expect(() => checkDraftSnapshot(draft, null)).toThrow();
+    expect(() => checkDraftSnapshot(draft, { ...host, prompt: "newer" })).toThrow();
+    expect(() => checkDraftSnapshot(draft, host, { ...draft, prompt: "older" })).toThrow();
+    expect(() => checkDraftSnapshot({ ...draft, pending: true }, host)).toThrow();
+    expect(() => checkDraftSnapshot({ ...draft, missingImage: true }, host)).toThrow();
+    expect(() =>
+      checkDraftSnapshot({ ...draft, attachments: [image, { ...file, file: null }] }, host),
+    ).toThrow();
+    expect(() => checkDraftSnapshot({ ...draft, hasLocalReferences: true }, host)).toThrow();
+    expect(() =>
+      checkDraftSnapshot({ ...draft, attachments: Array.from({ length: 41 }, () => file) }, host),
+    ).toThrow(/40/);
+  });
+
+  it.each([
+    "Look at @docs/a.md",
+    "Read /Users/example/plan",
+    "Open file:///a",
+    "[here](studio-context://v1/terminal/terminal_old)",
+    "![lost](studio-context://v1/image/image_missing)",
+  ])("rejects a source-only reference %s", async (prompt) => {
+    await expect(prepareDraftCopy({ ...draft, prompt })).rejects.toThrow();
+  });
+  it("keeps credential-like draft text, names and file contents on the source", async () => {
+    const value = "TOKEN=" + "a".repeat(18);
+    await expect(prepareDraftCopy({ ...draft, prompt: value })).rejects.toThrow(/credentials/);
+    await expect(
+      prepareDraftCopy({ ...draft, attachments: [{ ...image, name: value }] }),
+    ).rejects.toThrow(/credentials/);
+    const data = new File([value], "example.txt");
+    await expect(
+      prepareDraftCopy({ ...draft, attachments: [{ ...file, file: data, sizeBytes: data.size }] }),
+    ).rejects.toThrow(/credentials/);
+    await expect(
+      prepareDraftCopy({
+        ...draft,
+        attachments: [{ ...file, mimeType: "application/octet-stream" }],
+      }),
+    ).rejects.toThrow(/supported/);
+  });
+  it("does not seed a composer without user content", async () => {
+    expect(await prepareDraftCopy({ ...draft, attachments: [], prompt: "" })).toBeNull();
+    expect(await prepareDraftCopy({ ...draft, attachments: [], prompt: "Hi" })).toEqual({
+      prompt: "Hi",
+      attachments: [],
+    });
+  });
+});

@@ -10,6 +10,8 @@ import {
   WS_METHODS,
   type ComposerDraftKey,
   type EnvironmentId,
+  type ProjectId,
+  type ScopedThreadRef,
 } from "@specweave-studio/contracts";
 import { parseScopedThreadKey } from "@specweave-studio/client-runtime/environment";
 import {
@@ -22,6 +24,7 @@ import { AsyncResult } from "effect/reactivity";
 import { useEffect } from "react";
 
 import {
+  composerDraftHasUserContent,
   composerTargetKey,
   useComposerDraftStore,
   type ComposerFileAttachment,
@@ -33,8 +36,21 @@ import { connectionAtomRuntime } from "../connection/runtime";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { environmentCatalog } from "../connection/catalog";
 import { environmentSession, readEnvironmentScope } from "../state/session";
-import type { ProjectCoordinatorComposer } from "../studio/projectCoordinatorComposer";
-import { releaseDraftAttachment, startAttachmentUpload } from "./attachmentUploadQueue";
+import {
+  getProjectCoordinatorComposer,
+  type ProjectCoordinatorComposer,
+} from "../studio/projectCoordinatorComposer";
+import { pendingDraftWork } from "../components/chat/pendingDraftWork";
+import type { LocalDraft, PortableDraft } from "../studio/personalContinuationDraft";
+import {
+  getPendingSnapShotAnimations,
+  pendingSnapShotAnimationIdsForTarget,
+} from "./snapShotAnimation";
+import {
+  readAttachmentUpload,
+  releaseDraftAttachment,
+  startAttachmentUpload,
+} from "./attachmentUploadQueue";
 import { createIndexedDbDraftJournal } from "./durableComposerDraftJournal";
 import {
   createDurableDraftSync,
@@ -545,4 +561,94 @@ if (typeof window !== "undefined" && typeof window.addEventListener === "functio
   });
   // Back in front: a draft shown here may have been sent from another window or machine.
   window.addEventListener("focus", refreshOpenComposers);
+}
+
+// A personal continuation snapshots the visible editor but never clears or transfers its
+// ownership. Keep both the topic key and the main assistant's project key on their host.
+export async function readContinuationDraft(ref: ScopedThreadRef, main: ProjectId | null) {
+  const key = main ? coordinatorKey(main) : asDraftKey("thread:" + ref.threadId);
+  if (!key || !readEnvironmentScope(ref.environmentId, AuthOrchestrationOperateScope)) {
+    throw new Error("Reconnect to the original conversation with permission to use it.");
+  }
+  const result = await runAtomCommand(
+    appAtomRegistry,
+    commands.get,
+    {
+      environmentId: ref.environmentId,
+      input: { key, metadataOnly: true },
+    },
+    quiet,
+  );
+  if (result._tag !== "Success")
+    throw new Error("Open the original conversation and check its saved draft, then try again.");
+  const host = result.value.draft;
+  const store = useComposerDraftStore.getState();
+  const storeKey = composerTargetKey(ref);
+  const topic = main ? undefined : store.draftsByThreadKey[storeKey];
+  const composer = main ? getProjectCoordinatorComposer(ref.environmentId, main) : null;
+  const assistant = composer?.getSnapshot();
+  const attachments = assistant?.attachments ?? [...(topic?.images ?? []), ...(topic?.files ?? [])];
+  const pending = assistant
+    ? assistant.submitting ||
+      !!assistant.problem ||
+      !!assistant.preparing.length ||
+      !!composer?.outgoing.size
+    : !!store.backgroundSubmissionThreadKeys[storeKey] ||
+      pendingDraftWork.has(storeKey) ||
+      !!pendingSnapShotAnimationIdsForTarget(getPendingSnapShotAnimations(), ref).length;
+  const local: LocalDraft = {
+    prompt: assistant?.prompt ?? topic?.prompt ?? "",
+    attachments,
+    pending:
+      pending ||
+      attachments.some(({ id }) => {
+        const upload = readAttachmentUpload(id);
+        return (
+          !!upload && (upload.status !== "ready" || upload.environmentId !== ref.environmentId)
+        );
+      }),
+    hasLocalReferences: !!(
+      topic?.terminalContexts.length ||
+      topic?.threadContexts.length ||
+      topic?.reviewComments.length ||
+      topic?.previewAnnotations.length
+    ),
+    missingImage: !!topic?.persistedAttachments.some(
+      ({ id }) => !topic.images.some((image) => image.id === id),
+    ),
+  };
+  return { local, host };
+}
+
+/** Save before navigating so the existing topic restore hydrates real File objects and
+ * starts fresh uploads. The host checks createOnly under its per-composer write lease. */
+export async function createContinuationDraft(
+  ref: ScopedThreadRef,
+  draft: PortableDraft,
+): Promise<boolean> {
+  const key = asDraftKey("thread:" + ref.threadId);
+  const storeKey = composerTargetKey(ref);
+  const state = useComposerDraftStore.getState();
+  if (
+    !key ||
+    !readEnvironmentScope(ref.environmentId, AuthOrchestrationOperateScope) ||
+    state.backgroundSubmissionThreadKeys[storeKey] ||
+    pendingDraftWork.has(storeKey) ||
+    composerDraftHasUserContent(state.draftsByThreadKey[storeKey])
+  )
+    return false;
+  const result = await runAtomCommand(
+    appAtomRegistry,
+    commands.put,
+    {
+      environmentId: ref.environmentId,
+      input: { key, createOnly: true, editedAt: Date.now(), ...draft },
+    },
+    quiet,
+  );
+  return (
+    result._tag === "Success" &&
+    result.value.revision === 1 &&
+    !result.value.missingAttachmentIds.length
+  );
 }

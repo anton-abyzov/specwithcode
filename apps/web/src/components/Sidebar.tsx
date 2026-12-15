@@ -12,6 +12,7 @@ import {
 } from "./chat/threadContextDrag";
 import { discardComposerDraft } from "../lib/discardComposerDraft";
 import { requestCustomSnooze } from "./CustomSnoozeDialog";
+import { requestPersonalContinuation } from "./chat/PersonalContinuationDialog";
 import { requestThreadMove } from "./ThreadMoveDialog";
 import {
   readHandoffModeSnapshot,
@@ -5034,6 +5035,9 @@ export default function Sidebar() {
               });
             return;
           }
+          case "continue-personal":
+            requestPersonalContinuation(threadRef);
+            return;
           case "hand-off":
             requestHandOffThread(threadRef);
             return;
