@@ -13,6 +13,7 @@ import {
   continuationOwner,
   continuationSeat,
   makeContinuationPermits,
+  operationDigest,
   matchesSeat,
 } from "./personalContinuationAccess.ts";
 import { personalLinkIdForAccount } from "./personalLinkId.ts";
@@ -76,6 +77,13 @@ it.effect(
     Effect.gen(function* () {
       const store = makeContinuationPermits();
       const request = { ...input, ...(yield* store.issue(input, Effect.void)) };
+      const withDraft = { ...input, draftDigest: "c".repeat(64) };
+      const permission = yield* store.issue(withDraft, Effect.void);
+      expect(permission.draftDigest).toBe(withDraft.draftDigest);
+      expect(operationDigest(withDraft)).toBe(operationDigest(input));
+      yield* store.verify({ ...withDraft, ...permission });
+      yield* Effect.flip(store.verify({ ...input, permit: permission.permit }));
+      yield* Effect.flip(store.verify({ ...request, draftDigest: withDraft.draftDigest }));
       for (const mismatch of [
         { plan: { ...plan, targetEnvironmentId: sourceEnvironmentId } },
         { plan: { ...plan, threadId: ThreadId.make("elsewhere") } },

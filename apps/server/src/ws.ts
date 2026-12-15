@@ -3,7 +3,8 @@ import { runtimeRootOf } from "./project/ProjectRuntimeRoot.ts";
 import * as ProjectPathRpc from "./project/ProjectPathRpc.ts";
 import * as LooseFileGrants from "./project/LooseFileGrants.ts";
 import { SharedProjectPathResolver } from "./project/SharedProjectPathResolver.ts";
-import { continuationOwner } from "./project/personalContinuationAccess.ts";
+import { bindContinuationSession } from "./project/personalContinuationSession.ts";
+import * as AuthSessions from "./persistence/AuthSessions.ts";
 import { approvedNameFrom, isOwnAppSession } from "./auth/personDevice.ts";
 import * as OfficeWriteRoots from "./workspace/OfficeWriteRoots.ts";
 import { officeWriteRefusalOf } from "./workspace/OfficeWriteRoots.ts";
@@ -4139,6 +4140,7 @@ const inferredWebSocketLayer = Layer.unwrap(
     const answerProvenanceOf = yield* CardAnswerIntake.makeAnswerProvenanceResolver;
     // The real device list, in context here as for card answers: voice-only calls check it (1690).
     const deviceTrust = yield* ConnectDeviceTrust.ConnectDeviceTrust;
+    const continuationSessions = yield* AuthSessions.make;
     // One list of project folders for the server (1728): the file writer asks it before a
     // sheet, whiteboard or form is saved, and `projects.resolvePath` answers from it.
     const projectPathResolver = yield* ProjectPathRpc.makeServerProjectPathResolver;
@@ -4208,8 +4210,14 @@ const inferredWebSocketLayer = Layer.unwrap(
                     grants: looseFileGrants,
                     caller: { sessionId: session.sessionId, ownAppHere },
                   }),
-                  PersonalShare.layerRpcHandlers(
-                    continuationOwner(session, ownAppHere, approvedNameFrom(deviceTrust)),
+                  Layer.unwrap(
+                    bindContinuationSession(
+                      session,
+                      ownAppHere,
+                      continuationSessions,
+                      deviceTrust,
+                      approvedNameFrom(deviceTrust),
+                    ).pipe(Effect.map(({ check }) => PersonalShare.layerRpcHandlers(check))),
                   ),
                   ProjectWorkspaceRpc.layerPlanningRpcHandlers,
                   designLayers.layerRpcHandlers(session),

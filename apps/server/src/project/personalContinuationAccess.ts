@@ -126,6 +126,11 @@ export function operationDigest({ plan, requestId }: PersonalContinuationPrepare
   );
 }
 
+/** Include the unsent draft only in the permission. Retrying an existing
+ * conversation with another draft must never redirect it to a new topic. */
+export const confirmationDigest = (input: PersonalContinuationPrepareInput) =>
+  sha256([operationDigest(input), ":", input.draftDigest ?? ""], "hex");
+
 /** A peer credential alone can never mint a permit. A retry may acquire
  * another for the same operation without changing its durable receipt. */
 export const makeContinuationPermits = () => {
@@ -138,8 +143,8 @@ export const makeContinuationPermits = () => {
       if (entries.size >= 128)
         return yield* refused("Too many pending copies. Try again in a few minutes.");
       const permit = randomBytes(32).toString("hex");
-      entries.set(permit, { digest: operationDigest(input), expires: now + 3 * 60_000, owner });
-      return { permit };
+      entries.set(permit, { digest: confirmationDigest(input), expires: now + 3 * 60_000, owner });
+      return { permit, ...(input.draftDigest ? { draftDigest: input.draftDigest } : {}) };
     });
   const verify = (input: PersonalContinuationSendInput) =>
     Effect.gen(function* () {
@@ -147,7 +152,7 @@ export const makeContinuationPermits = () => {
       if (
         !entry ||
         entry.expires <= (yield* Clock.currentTimeMillis) ||
-        entry.digest !== operationDigest(input)
+        entry.digest !== confirmationDigest(input)
       ) {
         return yield* refused(
           "The confirmation for this conversation expired or changed. Confirm it again.",
@@ -170,7 +175,7 @@ export class PersonalContinuation extends Context.Service<
     readonly prepare: (
       input: PersonalContinuationPrepareInput,
       owner: OwnerCheck,
-    ) => Effect.Effect<{ permit: string }, PersonalLinkError>;
+    ) => Effect.Effect<{ permit: string; draftDigest?: string }, PersonalLinkError>;
     readonly send: (
       input: PersonalContinuationSendInput,
       owner: OwnerCheck,
