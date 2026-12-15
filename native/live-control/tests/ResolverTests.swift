@@ -38,6 +38,21 @@ struct ResolverTests {
       _ = try await LiveResolver.choose("do not press plus", from: controls, useModel: false)
       fatalError("No substring matching")
     } catch LiveResolver.Failure.missing {}
+    let preview = [target("AA", "Rotate Left"), target("BB", "Print"), target("CC", "Agrandir")]
+    for request in [
+      "Rotate left then print", "Rotate left AND print", "Rotate left. Print.", "press both",
+      "Rotate left, print", "Rotate left; print", "don't print", "Don’t press Print", "do not rotate",
+      "Never print", "Rotate left twice", "Print or rotate", "Rotate left followed by print",
+    ] {
+      do {
+        _ = try await LiveResolver.choose(request, from: preview, useModel: true)
+        fatalError("A compound or negated request reached model selection")
+      } catch LiveResolver.Failure.invalid {}
+      precondition(LiveResolver.question(request, targets: preview).isEmpty)
+    }
+    let localized = try await LiveResolver.choose("Agrandir", from: preview, useModel: true)
+    precondition(localized.id == "CC")
+    precondition(!LiveResolver.question("Turn the page sideways?", targets: preview).isEmpty)
     let selection = Task {
       withUnsafeCurrentTask { $0?.cancel() }
       return try await LiveResolver.choose("1", from: controls, useModel: false)
