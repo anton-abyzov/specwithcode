@@ -10,6 +10,9 @@
 import type { EnvironmentProject } from "@specweave-studio/client-runtime/state/shell";
 import type { LogicalProjectMember } from "@specweave-studio/contracts";
 import { COORDINATOR_PENDING_PROBLEM, copyRoles, logicalCoordinators } from "./projectDomain";
+import { deriveLogicalProjectKey } from "../logicalProject";
+import { isOrdinaryProjectChoice } from "./projectListVisibility";
+import { isProjectFolder } from "./projectMachineFolders";
 import type { MachineRowRole } from "./machineRowState";
 import type { CopyRoleText } from "./workersOnlyCopy";
 
@@ -23,6 +26,51 @@ export interface CoordinatorMachineMember {
 /** The saved form of a checkout: `environmentId:projectId`. */
 export function coordinatorMachineKey(member: CoordinatorMachineMember): string {
   return `${member.environmentId}:${member.id}`;
+}
+
+/**
+ * An independent checkout can open a separate linked project for the same
+ * repository and subfolder. Keep these destinations out of the checkout
+ * list so navigation never writes a foreign key to the current project.
+ */
+export function linkedCoordinatorProjects(
+  viewed: EnvironmentProject,
+  projects: readonly EnvironmentProject[],
+  placeOf: (project: EnvironmentProject) => string | null,
+) {
+  const eligible = (project: EnvironmentProject) =>
+    !!project.workspaceRoot &&
+    isProjectFolder(project.workspaceRoot, project.id) &&
+    isOrdinaryProjectChoice(project, () => null, "code");
+  if (viewed.workspaceSettings?.logicalProject || !eligible(viewed)) return [];
+  const place = placeOf(viewed);
+  if (place === null) return [];
+  const groups = new Map<string, EnvironmentProject[]>();
+  for (const candidate of projects) {
+    if (
+      !candidate.workspaceSettings?.logicalProject ||
+      !eligible(candidate) ||
+      placeOf(candidate) !== place
+    )
+      continue;
+    const key = deriveLogicalProjectKey(candidate);
+    const members = groups.get(key) ?? [];
+    members.push(candidate);
+    groups.set(key, members);
+  }
+  return [...groups]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([key, members]) => {
+      const sorted = members.toSorted((a, b) =>
+        coordinatorMachineKey(a).localeCompare(coordinatorMachineKey(b)),
+      );
+      const main = logicalCoordinators(sorted)?.coordinators[0] ?? sorted[0]!;
+      return {
+        key,
+        title: main.workspaceSettings?.logicalProject?.title || main.title,
+        machines: [...new Set([main, ...sorted].map((member) => member.environmentId))],
+      };
+    });
 }
 
 /** A machine on a version from before every machine ran its own coordinator. */

@@ -4,7 +4,11 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import type { EnvironmentProject } from "@specweave-studio/client-runtime/state/shell";
 import type { MachineRowRole } from "../../studio/machineRowState";
-import type { OrchestratorCopy } from "../../studio/projectCoordinatorMachine";
+import {
+  linkedCoordinatorProjects,
+  type OrchestratorCopy,
+} from "../../studio/projectCoordinatorMachine";
+import { sameRepositoryPlaceKey } from "../../studio/projectLink";
 import {
   forgetLinkRefusal,
   rememberLinkRefusal,
@@ -117,7 +121,6 @@ type SwitcherProps = Parameters<typeof OrchestratorSwitcher>[0];
 async function renderSwitcher(
   props: Partial<SwitcherProps> & Pick<SwitcherProps, "onView" | "onAllowWorkers">,
 ) {
-  const label = props.label ?? "Laptop E";
   await act(async () =>
     root.render(
       <OrchestratorSwitcher
@@ -134,7 +137,7 @@ async function renderSwitcher(
     ),
   );
   await act(async () =>
-    container.querySelector<HTMLButtonElement>(`[aria-label^="Viewing ${label}"]`)!.click(),
+    container.querySelector<HTMLButtonElement>("[data-coordinator-machine]")!.click(),
   );
 }
 const item = (role: string, text: string) =>
@@ -440,6 +443,7 @@ it("keeps what viewing means behind the label's info button, opened without clos
   expect(document.querySelector("[data-orchestrator-note]")).toBeNull();
   expect(unlinkedNote()).toBeNull();
   await showInfo();
+  expect(menuText()).toContain("This device remembers the last machine you view for this project.");
   expect(menuOpen()).toBe(true);
   expect(button?.getAttribute("aria-expanded")).toBe("true");
   expect(document.querySelector("[data-orchestrator-note]")?.textContent).toBe(
@@ -594,6 +598,61 @@ it("offers no link where linking is not allowed or nothing matches", async () =>
   await act(async () => root.render(<></>));
   await renderSwitcher({ ...calls, onLink: vi.fn<(key: string) => void>() });
   expect(document.querySelector("[data-orchestrator-link]")).toBeNull();
+});
+
+it("opens the linked project after closing a single-checkout menu without changing the view preference", async () => {
+  const open = vi.fn(() => expect(menuOpen()).toBe(false));
+  const calls = handlers();
+  await renderSwitcher({
+    ...calls,
+    copies: [copy(CURRENT, "Laptop E", "single")],
+    destinations: [
+      { key: "logical-project:one", title: "Atlas", machines: "Tower H · Rack F", open },
+    ],
+  });
+  expect(rows()).toHaveLength(0);
+  expect(menuText()).toContain("Separate conversation on Tower H · Rack F");
+  expect(open).not.toHaveBeenCalled();
+  await act(async () => item("menuitem", "Open Atlas")!.click());
+  await vi.waitFor(() => expect(open).toHaveBeenCalledTimes(1));
+  expect(calls.onView).not.toHaveBeenCalled();
+});
+
+it("only suggests a checkout with the same origin and folder inside the repository", () => {
+  const repo = { canonicalKey: "example.org/team/atlas", rootPath: "/code/atlas" };
+  const source = {
+    environmentId: "here",
+    id: "s",
+    title: "Atlas",
+    workspaceRoot: "/code/atlas/app",
+    repositoryIdentity: repo,
+  };
+  const match = {
+    ...source,
+    environmentId: "there",
+    id: "p",
+    workspaceSettings: {
+      logicalProject: { id: "one", title: "Atlas" },
+      coordinatorBinding: { state: "active", epoch: 0 },
+    },
+  };
+  const candidates = [
+    { ...match, environmentId: "sibling", workspaceRoot: "/code/atlas/api" },
+    {
+      ...match,
+      environmentId: "fork",
+      repositoryIdentity: { ...repo, origin: { canonicalKey: "example.org/other/atlas" } },
+    },
+    { ...match, environmentId: "unknown", repositoryIdentity: { ...repo, rootPath: null } },
+    match,
+  ];
+  expect(
+    linkedCoordinatorProjects(
+      source as unknown as EnvironmentProject,
+      candidates as unknown as EnvironmentProject[],
+      sameRepositoryPlaceKey,
+    ),
+  ).toEqual([{ key: "logical-project:one", title: "Atlas", machines: ["there"] }]);
 });
 
 it("stays a plain label with one machine and no machine actions", async () => {
