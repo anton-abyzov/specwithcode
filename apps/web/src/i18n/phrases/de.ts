@@ -4032,8 +4032,9 @@ export const de: PhraseCatalog = {
   "Signed in": "Angemeldet",
   "Not reported": "Nicht gemeldet",
   "Set up here": "Hier einrichten",
-  "Persi is the same on each machine where you turned it on. A chat stays on the machine it was started on.":
-    "Persi ist auf jedem Rechner derselbe, auf dem Sie ihn eingeschaltet haben. Ein Chat bleibt auf dem Rechner, auf dem er begonnen wurde.",
+  "Continue on…": "Fortsetzen auf…",
+  "Persi is the same on each machine where you turned it on. Use Continue on… to copy a conversation into a new topic. The original stays here.":
+    "Persi ist auf allen Rechnern gleich, auf denen Sie ihn aktiviert haben. Mit „Fortsetzen auf…“ kopieren Sie ein Gespräch in ein neues Thema. Das Original bleibt hier.",
   "This assistant lives on {name}.": "Dieser Assistent lebt auf {name}.",
   "Open this machine's assistant": "Assistenten dieses Rechners öffnen",
   "Optional. Reach this computer from your phone and other machines.":

@@ -4013,8 +4013,9 @@ export const ja: PhraseCatalog = {
   "Signed in": "サインイン済み",
   "Not reported": "報告なし",
   "Set up here": "ここで設定",
-  "Persi is the same on each machine where you turned it on. A chat stays on the machine it was started on.":
-    "Persi は、オンにした各マシンで同じです。チャットは開始したマシンに残ります。",
+  "Continue on…": "別のマシンで続ける…",
+  "Persi is the same on each machine where you turned it on. Use Continue on… to copy a conversation into a new topic. The original stays here.":
+    "Persi を有効にしたすべてのマシンで、同じ Persi を使えます。「別のマシンで続ける…」で会話を新しいトピックにコピーできます。元の会話はここに残ります。",
   "This assistant lives on {name}.": "このアシスタントは{name}にあります。",
   "Open this machine's assistant": "このマシンのアシスタントを開く",
   "Optional. Reach this computer from your phone and other machines.":

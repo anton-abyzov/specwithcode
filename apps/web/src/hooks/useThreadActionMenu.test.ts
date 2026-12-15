@@ -20,6 +20,8 @@ function deferred<T>() {
 const state = vi.hoisted(() => ({
   granted: new Set<string>(),
   missing: false,
+  personal: false,
+  continuePersonal: vi.fn((_ref: typeof target) => recordEffect("continue-personal")),
   pinnedAt: null as string | null,
   effects: [] as string[],
   completed: deferred<void>(),
@@ -36,6 +38,9 @@ function recordEffect(action: string) {
   state.completed.resolve();
 }
 
+vi.mock("../components/chat/PersonalContinuationDialog", () => ({
+  requestPersonalContinuation: state.continuePersonal,
+}));
 vi.mock("../components/CustomSnoozeDialog", () => ({ requestCustomSnooze: vi.fn() }));
 vi.mock("../components/ThreadMoveDialog", () => ({ requestThreadMove: vi.fn() }));
 vi.mock("../components/handoff/HandOffThreadDialog", () => ({
@@ -79,7 +84,13 @@ vi.mock("../state/entities", () => ({
           latestRun: null,
           pinnedAt: state.pinnedAt,
         },
-  useProjects: () => [{ id: "project", environmentId: "secondary" }],
+  useProjects: () => [
+    {
+      id: "project",
+      environmentId: "secondary",
+      workspaceSettings: { kind: state.personal ? "personal" : "code" },
+    },
+  ],
   useServerConfigs: () => new Map(),
 }));
 vi.mock("../state/environments", () => ({ usePrimaryEnvironmentId: () => "primary" }));
@@ -182,6 +193,8 @@ const createMenu = () =>
 beforeEach(() => {
   state.granted = new Set(["primary"]);
   state.missing = false;
+  state.personal = false;
+  state.continuePersonal.mockClear();
   state.pinnedAt = null;
   state.effects = [];
   state.completed = deferred<void>();
@@ -244,6 +257,32 @@ describe("thread menu permissions", () => {
 });
 
 describe("thread menu machine moves", () => {
+  it("opens Continue on… for the selected Persi topic on its own machine", async () => {
+    state.personal = true;
+    state.granted.add("secondary");
+    state.show.mockResolvedValue("continue-personal");
+    createMenu().openMenu(position);
+    const actions = state.show.mock.calls[0]![0].map((item) => item.id);
+    expect(actions).toContain("continue-personal");
+    expect(actions).not.toContain("hand-off");
+    await state.completed.promise;
+    expect(state.continuePersonal).toHaveBeenCalledExactlyOnceWith(target);
+    expect(state.effects).toEqual(["continue-personal"]);
+  });
+
+  it("rechecks access when the personal topic menu closes", async () => {
+    state.personal = true;
+    state.granted.add("secondary");
+    const choice = deferred<ThreadActionMenuId | null>();
+    state.show.mockReturnValue(choice.promise);
+    createMenu().openMenu(position);
+    state.granted.delete("secondary");
+    choice.resolve("continue-personal");
+    await state.completed.promise;
+    expect(state.continuePersonal).not.toHaveBeenCalled();
+    expect(state.effects).toEqual([]);
+  });
+
   it.each([
     ["hand-off", "hand-off"],
     ["switch-model", "switch-model"],

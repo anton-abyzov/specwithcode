@@ -3867,8 +3867,9 @@ export const zh: PhraseCatalog = {
   "Signed in": "已登录",
   "Not reported": "未报告",
   "Set up here": "在此设置",
-  "Persi is the same on each machine where you turned it on. A chat stays on the machine it was started on.":
-    "在每台已开启的机器上，Persi 都是同一个。聊天会留在开始它的那台机器上。",
+  "Continue on…": "在其他设备上继续…",
+  "Persi is the same on each machine where you turned it on. Use Continue on… to copy a conversation into a new topic. The original stays here.":
+    "你在各台设备上启用的都是同一个 Persi。选择“在其他设备上继续…”即可将对话复制到新话题。原对话会保留在这里。",
   "This assistant lives on {name}.": "此助手位于 {name}。",
   "Open this machine's assistant": "打开本机的助手",
   "Optional. Reach this computer from your phone and other machines.":

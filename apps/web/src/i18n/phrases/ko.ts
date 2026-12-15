@@ -3974,8 +3974,9 @@ export const ko: PhraseCatalog = {
   "Signed in": "로그인됨",
   "Not reported": "보고되지 않음",
   "Set up here": "여기에서 설정",
-  "Persi is the same on each machine where you turned it on. A chat stays on the machine it was started on.":
-    "Persi는 켜 둔 모든 컴퓨터에서 동일합니다. 채팅은 시작한 컴퓨터에 남습니다.",
+  "Continue on…": "다른 컴퓨터에서 계속…",
+  "Persi is the same on each machine where you turned it on. Use Continue on… to copy a conversation into a new topic. The original stays here.":
+    "Persi를 켜 둔 모든 컴퓨터에서 같은 Persi를 사용할 수 있습니다. ‘다른 컴퓨터에서 계속…’을 선택하면 대화를 새 주제로 복사할 수 있습니다. 원래 대화는 여기에 남습니다.",
   "This assistant lives on {name}.": "이 어시스턴트는 {name}에 있습니다.",
   "Open this machine's assistant": "이 컴퓨터의 어시스턴트 열기",
   "Optional. Reach this computer from your phone and other machines.":
