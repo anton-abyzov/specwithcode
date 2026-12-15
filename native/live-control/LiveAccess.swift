@@ -103,10 +103,27 @@ struct LiveSurface {
   let frame: CGRect
   let title: String
 
+  // On macOS 27 both agents own a transparent surface as large as the display.
+  // Their actual menus and tiles still block access through the global AX hit test.
+  static func displayBackdrop(layer: Int, executable: String?, frame: CGRect, displays: [CGRect]) -> Bool {
+    guard displays.contains(frame) else { return false }
+    switch layer {
+    case 26: return executable == "/System/Library/CoreServices/MenuBarAgent.app/Contents/MacOS/MenuBarAgent"
+    case 20: return executable == "/System/Library/CoreServices/Dock.app/Contents/MacOS/Dock"
+    default: return false
+    }
+  }
+
   static func visible() -> [LiveSurface] {
     guard let rows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], .zero)
       as? [[String: Any]] else { return [] }
     let overlays = Set(NSApp.windows.filter { $0.ignoresMouseEvents }.map { $0.windowNumber })
+    let screens = NSScreen.screens
+    let primaryTop = screens.first?.frame.maxY ?? 0
+    let displays = screens.map { screen in
+      CGRect(x: screen.frame.minX, y: primaryTop - screen.frame.maxY,
+             width: screen.frame.width, height: screen.frame.height)
+    }
     return rows.compactMap { row in
       guard let pid = row[kCGWindowOwnerPID as String] as? pid_t,
         let id = row[kCGWindowNumber as String] as? CGWindowID,
@@ -116,6 +133,9 @@ struct LiveSurface {
         let frame = CGRect(dictionaryRepresentation: bounds), !frame.isEmpty,
         !(pid == getpid() && overlays.contains(Int(id)))
       else { return nil }
+      if (layer == 20 || layer == 26),
+         displayBackdrop(layer: layer, executable: NSRunningApplication(processIdentifier: pid)?.executableURL?.path,
+                         frame: frame, displays: displays) { return nil }
       return LiveSurface(
         pid: pid, id: id, layer: layer, frame: frame,
         title: row[kCGWindowName as String] as? String ?? "")
@@ -185,7 +205,9 @@ private struct AXRead {
       guard !expired else { break }
       var values: CFArray?
       let result = AXUIElementCopyAttributeValues(element, key as CFString, 0, 64, &values)
-      if result == .attributeUnsupported || result == .noValue { continue }
+      // Calculator's SwiftUI keypad returns illegalArgument for AXVisibleChildren.
+      // Its ordinary AXChildren still require visibility and a system hit below.
+      if result == .attributeUnsupported || result == .noValue || result == .illegalArgument { continue }
       guard result == .success, let array = values as? [AXUIElement] else { return [] }
       return array
     }
@@ -238,12 +260,14 @@ private struct Focus {
     self.surfaces = surfaces
   }
 
-  /// Check within the app after the system-wide window check. The hit can be
+  /// Verify the system-wide hit after the window check. The hit can be
   /// the button's label or icon. Never dispatch to the hit or to coordinates.
   func hits(_ element: AXUIElement, at rect: CGRect) -> Bool {
     var hit: AXUIElement?
     guard !read.expired,
-      AXUIElementCopyElementAtPosition(application, Float(rect.midX), Float(rect.midY), &hit) == .success
+      AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(rect.midX),
+                                       Float(rect.midY), &hit) == .success,
+      let first = hit, belongsToApplication(first)
     else { return false }
     for _ in 0..<4 {
       guard let item = hit else { return false }
@@ -251,6 +275,13 @@ private struct Focus {
       hit = read.related(item, kAXParentAttribute)
     }
     return false
+  }
+
+  private func belongsToApplication(_ element: AXUIElement) -> Bool {
+    var expected: pid_t = 0
+    var actual: pid_t = 0
+    return AXUIElementGetPid(application, &expected) == .success
+      && AXUIElementGetPid(element, &actual) == .success && actual == expected
   }
 
   // A document, sidebar or calendar entry may itself have a name like “Today”.

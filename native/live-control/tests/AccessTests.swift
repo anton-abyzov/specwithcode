@@ -51,6 +51,16 @@ enum AccessTests {
   }
 
   private static func geometry() {
+    let display = CGRect(x: 0, y: 0, width: 1512, height: 993)
+    let menu = "/System/Library/CoreServices/MenuBarAgent.app/Contents/MacOS/MenuBarAgent"
+    let dock = "/System/Library/CoreServices/Dock.app/Contents/MacOS/Dock"
+    func backdrop(_ layer: Int, _ executable: String?, _ surface: CGRect) -> Bool {
+      LiveSurface.displayBackdrop(layer: layer, executable: executable, frame: surface, displays: [display])
+    }
+    precondition(backdrop(26, menu, display) && backdrop(20, dock, display))
+    precondition(!backdrop(20, menu, display) && !backdrop(26, dock, display))
+    precondition(!backdrop(26, "/Applications/MenuBarAgent", display) && !backdrop(20, nil, display))
+    precondition(!backdrop(20, dock, display.insetBy(dx: 0, dy: 10)))
     let frame = CGRect(x: -800, y: -40, width: 400, height: 700)
     let window = LiveWindow(pid: 10, id: 11, app: "Calculator", title: "Calc", frame: frame)
     let button = CGRect(x: -680, y: 210, width: 60, height: 60)
