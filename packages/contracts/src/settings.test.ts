@@ -425,8 +425,8 @@ describe("ClientSettings browser recording frame rate", () => {
 });
 
 describe("ClientSettings ambient glow", () => {
-  it("keeps existing profiles off and validates each preference", () => {
-    expect(decodeClientSettings({}).ambientGlow).toBe("off");
+  it("defaults to subtle and validates each preference", () => {
+    expect(decodeClientSettings({}).ambientGlow).toBe("subtle");
     for (const ambientGlow of ["off", "subtle", "rich"]) {
       expect(decodeClientSettings({ ambientGlow }).ambientGlow).toBe(ambientGlow);
       expect(decodeClientSettingsPatch({ ambientGlow }).ambientGlow).toBe(ambientGlow);

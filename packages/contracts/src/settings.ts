@@ -650,7 +650,7 @@ export const ClientSettingsSchema = Schema.Struct({
   projectCoordinatorMachines: ProjectCoordinatorMachines.pipe(
     Schema.withDecodingDefault(Effect.succeed({})),
   ),
-  ambientGlow: AmbientGlow.pipe(Schema.withDecodingDefault(Effect.succeed("off" as const))),
+  ambientGlow: AmbientGlow.pipe(Schema.withDecodingDefault(Effect.succeed("subtle" as const))),
   appearanceContrast: AppearanceContrast.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_APPEARANCE_CONTRAST)),
   ),
