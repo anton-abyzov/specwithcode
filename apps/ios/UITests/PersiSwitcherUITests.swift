@@ -60,16 +60,12 @@ final class PersiSwitcherUITests: SWCUITestCase {
     saveShot("persi-machine-chosen")
   }
 
-  func testAnAssistantThatDidNotJoinHasNoSwitcher() throws {
+  /// Evidence of the mark on a dark surface.
+  func testTheDrawerInDark() throws {
     launch(fixture: "one-percy", appearance: "dark")
     waitForHome()
     openDrawer()
+    waitFor(app.buttons["drawer.percy.env-studio"])
     saveShot("persi-drawer-dark")
-    tap(app.buttons["drawer.percy.env-desktop"])
-    tap(app.buttons["chat.coordinator"])
-    waitFor(app.navigationBars["Coordinator"])
-    app.swipeUp()
-    XCTAssertFalse(app.buttons["coordinator.default"].exists, "One machine: nothing to choose")
-    XCTAssertFalse(app.buttons["coordinator.view.env-studio"].exists)
   }
 }

@@ -132,7 +132,9 @@ struct OnePercyFeatureTests {
     router.settleAideSeat(in: model)
     #expect(router.root == .aide(laptop))
 
-    // Studio is back and runs the routines again: the open chat stays on Laptop.
+    // The phone talks to Studio again (a choice made on the phone; since 1885
+    // a returning routine owner alone no longer takes the seat): the open
+    // chat stays on Laptop.
     show(row(talk: studio), in: model)
     router.settleAideSeat(in: model)
     #expect(router.landing(in: model) == .aide(laptop))

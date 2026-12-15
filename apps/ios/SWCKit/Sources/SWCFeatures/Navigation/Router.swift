@@ -234,8 +234,8 @@ final class AppRouter {
   }
 
   func defaultCoordinator(for project: ProjectSummary) -> ProjectRef? {
-    // A linked Persi's choice lives with the seat the phone talks to, so
-    // voice and the Watch follow it too (see `AideLink.talkSeat`).
+    // A linked Persi's choice lives with the seat the phone talks to, so the
+    // row, a restore and a new chat all follow it (see `AideLink.talkSeat`).
     if project.isLinkedAide {
       guard let ref = project.logicalProjectId.flatMap({ model?.aideSeatPicks[$0] }), project.contains(ref) else { return nil }
       return ref
@@ -579,6 +579,13 @@ final class AppRouter {
   /// when the seat the phone talks to changes while its own machine is still
   /// reachable. Called when Persi's rows change; never counts as navigating.
   func settleAideSeat(in model: AppModel) {
+    // A seat viewed beside a thread settles the same way: once its machine is
+    // offline the column shows the seat that answers, and stays on it when
+    // the first machine is back.
+    if let chosen = chosenCoordinator, let row = model.project(chosen), row.isLinkedAide {
+      let seat = row.aideSeat(showing: chosen)
+      if seat != chosen { chosenCoordinator = seat }
+    }
     guard pendingRestore == nil, !model.isLoading, case let .aide(shown)? = landing(in: model),
           root != .aide(shown), model.project(shown)?.isLinkedAide == true else { return }
     isRestoring = true

@@ -106,7 +106,7 @@ struct OrchestratorSwitcher: View {
 
   static let persiLead = "New chats start here"
   static let persiDefaultTitle = "New chats start on"
-  static let persiFooter = "Persi is the same on each machine. A chat stays on the machine it started on. New chats, voice and your Watch use the machine chosen here; Automatic keeps one machine while it is reachable."
+  static let persiFooter = "Persi is the same on each machine. A chat stays on the machine it started on. New chats start on the machine chosen here. Automatic keeps one machine while it is reachable and accepts messages."
 
   /// One entry per folder on each machine: same-folder copies on one machine
   /// would otherwise list that machine twice, while separate checkouts of the

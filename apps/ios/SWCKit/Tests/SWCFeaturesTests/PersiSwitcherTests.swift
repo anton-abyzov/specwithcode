@@ -113,6 +113,29 @@ struct PersiSwitcherTests {
     #expect(router.landing(in: model) == .aide(laptop))
   }
 
+  @Test func aSeatViewedBesideAThreadDoesNotComeBackWhenItsMachineReturns() throws {
+    let model = model()
+    let router = AppRouter(model: model)
+    let chat = try #require(model.threads(in: studio).first)
+    router.push(.chat(.thread(chat.ref)))
+    CoordinatorDestination.view(laptop).open(from: studio, beside: true, router: router, model: model)
+    var row = try #require(model.aide)
+
+    // Laptop drops: the column shows Studio, which answers.
+    for index in row.members.indices where row.members[index].ref == laptop { row.members[index].machineOnline = false }
+    model.aide = row
+    model.aideSeats = [row] + model.aideSeats.dropFirst()
+    router.settleAideSeat(in: model)
+    #expect(router.openThreadCoordinator(in: model) == .aide(studio))
+
+    // Laptop is back while the person is on Studio: the column stays there.
+    for index in row.members.indices where row.members[index].ref == laptop { row.members[index].machineOnline = true }
+    model.aide = row
+    model.aideSeats = [row] + model.aideSeats.dropFirst()
+    router.settleAideSeat(in: model)
+    #expect(router.openThreadCoordinator(in: model) == .aide(studio))
+  }
+
   @Test func aChosenMachineThatIsOfflineFallsBackAndComesBack() throws {
     let model = model(.onePercyAway)
     let router = AppRouter(model: model)

@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- **Choose which machine Persi uses on iPhone.** When Persi is linked across machines, the button beside the message field now lists them. **New chats start on** sets the machine Persi opens on from this phone, for chats, voice and the Watch. **Automatic** keeps one machine while it is reachable, so Persi no longer moves because another machine answered a few seconds later. An open chat stays on its machine. Persi also shows its own mark on iPhone in place of a person with a check.
+- **Choose which machine Persi uses on iPhone.** When Persi is linked across machines, the button beside the message field now lists them. **New chats start on** sets the machine Persi opens on from this phone. **Automatic** keeps one machine while it is reachable and accepts messages, so Persi no longer moves because another machine answered a few seconds later. An open chat stays on its machine. Persi also shows its own mark on iPhone in place of a person with a check.
 
 - **Ask Persi to work in a project.** Start a separate conversation alongside the coordinator. Type a task or enable calls for spoken answers. On Mac, a floating capsule shows which project is listening. Use Stop anywhere or Escape in the calling Persi window to hang up.
 
