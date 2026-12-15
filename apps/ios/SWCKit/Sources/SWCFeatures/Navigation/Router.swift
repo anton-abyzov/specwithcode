@@ -69,9 +69,9 @@ final class AppRouter {
   /// Remembers the root and its thread across launches. nil in tests and
   /// sample data, so they never write it.
   @ObservationIgnored let lastOpenedStore: LastOpenedStore?
-  /// The machine whose coordinator each project last showed. nil in tests
-  /// and sample data, so they never write it.
+  /// The default for each project. Sample data keeps its choices in memory.
   @ObservationIgnored let coordinatorPicks: CoordinatorPickStore?
+  private var samplePicks: [String: ProjectRef] = [:]
   /// The model the router belongs to, read for the default landing when a
   /// thread opened over it is saved.
   @ObservationIgnored weak var model: AppModel?
@@ -213,10 +213,14 @@ final class AppRouter {
 
   /// Shows a chat at the root of the main stack and closes the drawer.
   func open(_ target: ChatTarget) {
+    openExact(remembered(target))
+  }
+
+  func openExact(_ target: ChatTarget) {
     sidebarShowsAllProjects = false
     linkedThread = nil
     if target.threadRef == nil { chosenCoordinator = nil } else { isDetailCollapsed = false }
-    root = remembered(target)
+    root = target
     main.path = []
     isDrawerOpen = false
   }
@@ -225,16 +229,38 @@ final class AppRouter {
   /// the desktop; a copy opened by name stays that copy.
   private func remembered(_ target: ChatTarget) -> ChatTarget {
     guard case let .project(ref) = target, let model, let project = model.project(ref),
-          project.ref == ref, let pick = coordinatorPicks?.pick(for: project) else { return target }
+          project.ref == ref, let pick = defaultCoordinator(for: project) else { return target }
     return .project(pick)
   }
 
-  /// Shows another machine's coordinator for a project on several machines
-  /// and remembers it. Beside a thread only the column changes. Viewing never
-  /// moves the coordinator.
+  func defaultCoordinator(for project: ProjectSummary) -> ProjectRef? {
+    if let coordinatorPicks { return coordinatorPicks.pick(for: project) }
+    guard let ref = samplePicks[CoordinatorPickStore.projectKey(project)], project.contains(ref) else { return nil }
+    return ref
+  }
+
+  func clearCoordinatorDefault(for project: ProjectSummary) {
+    coordinatorPicks?.clear(for: project)
+    samplePicks[CoordinatorPickStore.projectKey(project)] = nil
+  }
+
+  /// Explicitly make this the default and show it now.
   func chooseCoordinator(_ ref: ProjectRef, besideThread: Bool, in model: AppModel) {
-    if let project = model.project(ref) { coordinatorPicks?.save(ref, for: project) }
-    if besideThread { chosenCoordinator = ref } else { open(.project(ref)) }
+    guard let project = model.project(ref),
+          project.members.contains(where: { $0.ref == ref && !$0.isUnreached }) else { return }
+    if let coordinatorPicks { coordinatorPicks.save(ref, for: project) }
+    else { samplePicks[CoordinatorPickStore.projectKey(project)] = ref }
+    viewCoordinator(ref, besideThread: besideThread)
+  }
+
+  func viewCoordinator(_ ref: ProjectRef, besideThread: Bool) {
+    guard besideThread else { return openExact(.project(ref)) }
+    chosenCoordinator = ref
+    // A project behind the thread is also the screen shown on folding.
+    // Change only that root. Never pop or replace the adjacent thread.
+    if let model, case let .project(current)? = landing(in: model), model.project(current)?.contains(ref) == true {
+      root = .project(ref)
+    }
   }
 
   /// Pushes a screen onto the main stack and closes the drawer.
@@ -311,7 +337,7 @@ final class AppRouter {
     if model.isAideSeat(project.ref) { return aideChat(of: project) }
     if let chosen = chosenCoordinator, project.contains(chosen) { return .project(chosen) }
     if case let .project(chosen)? = root, project.contains(chosen) { return .project(chosen) }
-    if let pick = coordinatorPicks?.pick(for: project) { return .project(pick) }
+    if let pick = defaultCoordinator(for: project) { return .project(pick) }
     if let active = project.members.first(where: \.isCoordinator) { return .project(active.ref) }
     return .project(projectRef)
   }
@@ -344,7 +370,7 @@ final class AppRouter {
       main.path = []
       return
     }
-    open(coordinator)
+    openExact(coordinator)
   }
 
   /// Opens a thread from a chat, unless it is already the one on screen: a
@@ -508,7 +534,7 @@ final class AppRouter {
       if case let .thread(ref) = saved.root { return model.thread(ref) != nil ? saved.root : nil }
       return Self.isValid(saved.root, in: model) ? Self.onTalkSeat(saved.root, in: model) : nil
     }
-    return Self.defaultLanding(aide: model.aide, projects: model.projects)
+    return Self.defaultLanding(aide: model.aide, projects: model.projects).map(remembered)
   }
 
   /// A linked Persi's open chat stays on the seat it shows while that machine
@@ -541,6 +567,12 @@ final class AppRouter {
   static func defaultLanding(aide: ProjectSummary?, projects: [ProjectSummary]) -> ChatTarget? {
     if let aide, !aide.archived { return .aide(aide.ref) }
     if let first = projects.first(where: { !$0.archived && !$0.isAutomated }) {
+      // Only an automatic landing may prefer a linked project. A named
+      // checkout, restored chat or thread always keeps its own destination.
+      let linked = first.linkedAlternatives(to: first.ref, in: projects)
+      if linked.count == 1, let preferred = linked.first, !first.isPinned, preferred.members.contains(where: \.isCoordinator) {
+        return .project(preferred.ref)
+      }
       return .project(first.ref)
     }
     return nil
@@ -693,7 +725,7 @@ final class AppRouter {
         return true
       case .ready:
         isRestoring = true
-        open(Self.onTalkSeat(saved.root, in: model))
+        openExact(Self.onTalkSeat(saved.root, in: model))
         isRestoring = false
       }
     }

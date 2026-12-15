@@ -12,6 +12,15 @@ The design is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). In short, `App/` 
 | `Weave`        | Design tokens and components                                                                        |
 | `SWCFeatures`  | Screens                                                                                             |
 
+## Choose a coordinator machine and model
+
+In the project coordinator chat, tap the button that shows the machine and model beside the message field.
+
+- Under **View coordinator**, tap a machine to see its conversation. Drafts stay with their original chats. On a wide screen the thread beside the coordinator stays open.
+- **Default on this phone** sets which machine opens when you select this project. Choose **Automatic** to follow the project's coordinator again. Returning to the last open chat still takes you to that conversation.
+- Under **Model**, choose a provider and model, adjust the options it offers, then tap **Save**. For models with several settings, expand **More model options** to see the rest. The next message on this machine uses the new settings. A read-only or offline connection still lets you see the other machines.
+- If the same repository folder belongs to a separate linked project, **Linked project in this repository** opens that project. The two histories stay separate. On the web, use **Linked projects in this repository** in the machine menu. The web app remembers the last machine you viewed for each project.
+
 ## Requirements
 
 - Xcode 26.3 or later, with the iOS 26 simulator runtime

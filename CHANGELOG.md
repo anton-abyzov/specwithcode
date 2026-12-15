@@ -12,6 +12,8 @@
 
 - **One press from a "needs you" count to the thread that asks.** Each worker that waits for you gets a pill in the threads pane header that opens it, the project row's badge opens the first one, and the coordinator's composer says how many threads need you. A worker on another machine whose thread is not loaded on this one is now counted and gets a pill too, with its machine named, and is noticed about 15 seconds after the next check instead of after a second two-minute wait. Where a machine's workers could not all be read, the header names that machine instead of saying "partial".
 
+- **Choose a coordinator on iPhone and Duo.** One button shows the machine and model. Tap it to change the model, effort or other supported options. View another machine for one conversation or set the default for this project on your phone. On the phone and web, you can open a linked project for the same repository folder without combining its history with the current chat.
+
 - **See which models worked and which reviewed.** Open the sparkles in a thread header to see run counts by model and provider, including fallbacks, alongside the skills used. Linked reviews and advisor runs appear separately. Missing model history is marked.
 
 - **A Slack or Google sign-in is no longer lost after the macOS Keychain refuses a write.** When the login Keychain was locked or denied access while a token changed, the new token went to the app's secret file but the old one stayed in the Keychain, and the next start read the old one. The app now reads the file copy first, moves it into the Keychain when it can, and drops a Keychain copy it could not verify.

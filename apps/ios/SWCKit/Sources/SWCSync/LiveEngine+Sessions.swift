@@ -447,6 +447,7 @@ extension LiveEngine {
     let session = controller.session
     guard let entry = machines[controller.environmentId] else {
       assign(session, \.machineOnline, false)
+      assign(session, \.canEditCoordinatorModel, false)
       assign(session, \.machineSettling, false)
       assign(session, \.sendBlockedReason, SyncError.unknownMachine.localizedDescription)
       assign(session, \.teamRulesNotice, nil)
@@ -469,8 +470,14 @@ extension LiveEngine {
         let title = project.displayTitle.trimmingCharacters(in: .whitespacesAndNewlines)
         if !title.isEmpty { assign(session, \.title, title) }
       }
-      let selection = project?.workspaceSettings?.coordinatorModelSelection ?? shell?.modelSelection
-      assign(session, \.coordinatorModel, selection.map { modelName($0, on: entry) })
+      let displayed = project ?? controller.projectId.flatMap { id in entry.cachedSnapshot?.projects.first { $0.id == id } }
+      let selection = displayed?.workspaceSettings?.coordinatorModelSelection
+        ?? shell?.modelSelection ?? displayed.flatMap { entry.inheritedCoordinatorModel(for: $0) }
+      if let selection {
+        assign(session, \.coordinatorModel, modelName(selection, on: entry))
+      } else if project != nil {
+        assign(session, \.coordinatorModel, nil)
+      }
       assign(session, \.canEditCoordinatorModel, online && entry.canOperate)
       assign(session, \.subtitle, "Coordinator · \(name)")
     case .thread:

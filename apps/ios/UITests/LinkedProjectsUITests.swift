@@ -31,6 +31,67 @@ final class LinkedProjectsUITests: SWCUITestCase {
     }
   }
 
+  func testCoordinatorModelAndEffort() throws {
+    launchLinked("live", route: "coordinator")
+    let chip = app.buttons["chat.coordinator"]
+    waitForHittable(chip)
+    XCTAssertTrue(chip.label.contains("M4") && chip.label.contains("Fable"), chip.label)
+    settle()
+    capture("coordinator-phone")
+    tap(chip)
+    let model = app.buttons["coordinator.model"]
+    waitForHittable(model)
+    settle()
+    capture("coordinator-controls")
+    tap(model)
+    let search = app.searchFields.firstMatch
+    tap(search)
+    search.typeText("opus")
+    tap(app.buttons["model-picker.search.claudeAgent/claude-opus-5-5"])
+    let effort = app.buttons["coordinator.option.effort"]
+    tap(effort)
+    tap(button("High"))
+    tap(app.buttons["coordinator.save"])
+    XCTAssertTrue(waitUntil { chip.isHittable && chip.label.contains("Opus") })
+    tap(chip)
+    waitForHittable(effort)
+    XCTAssertTrue(effort.label.contains("High") || (effort.value as? String)?.contains("High") == true)
+    settle()
+    capture("coordinator-saved")
+    tap(app.buttons["coordinator.more"])
+    waitForHittable(app.buttons["coordinator.option.contextWindow"])
+    settle()
+    capture("coordinator-extra-options")
+  }
+
+  func testCoordinatorDefaultAndSeparateView() throws {
+    launchLinked("live", route: "coordinator")
+    let chip = app.buttons["chat.coordinator"]
+    tap(chip)
+    waitForHittable(app.buttons["coordinator.model"])
+    let picker = app.buttons["coordinator.default"]
+    // The default must be discoverable at first glance, including on
+    // the open Duo where the window is wider but significantly shorter.
+    waitForHittable(picker)
+    tap(picker)
+    settle()
+    capture("coordinator-default")
+    tap(button("Minis"))
+    XCTAssertTrue(waitUntil { chip.isHittable && chip.label.contains("Minis") })
+    tap(chip)
+    waitForHittable(app.buttons["coordinator.model"])
+    let main = app.buttons["coordinator.view.env-m4"]
+    waitForHittable(main)
+    tap(main)
+    XCTAssertTrue(waitUntil { chip.isHittable && chip.label.contains("M4") })
+    tap(chip)
+    waitForHittable(app.buttons["coordinator.model"])
+    waitForHittable(picker)
+    XCTAssertTrue(picker.label.contains("Minis") || (picker.value as? String)?.contains("Minis") == true)
+    settle()
+    capture("coordinator-view")
+  }
+
   func testMachinesAreListedAsEqualsWithNoWayToMoveACoordinator() throws {
     launchLinked("coordinator-away")
     let machines = element(containing: "Runs its own coordinator for this project.")

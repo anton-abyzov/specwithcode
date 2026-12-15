@@ -10,6 +10,9 @@
 import type { EnvironmentProject } from "@specweave-studio/client-runtime/state/shell";
 import type { LogicalProjectMember } from "@specweave-studio/contracts";
 import { COORDINATOR_PENDING_PROBLEM, copyRoles, logicalCoordinators } from "./projectDomain";
+import { deriveLogicalProjectKey } from "../logicalProject";
+import { isOrdinaryProjectChoice } from "./projectListVisibility";
+import { isProjectFolder } from "./projectMachineFolders";
 import type { MachineRowRole } from "./machineRowState";
 import type { CopyRoleText } from "./workersOnlyCopy";
 
@@ -23,6 +26,65 @@ export interface CoordinatorMachineMember {
 /** The saved form of a checkout: `environmentId:projectId`. */
 export function coordinatorMachineKey(member: CoordinatorMachineMember): string {
   return `${member.environmentId}:${member.id}`;
+}
+
+/**
+ * An independent checkout can open a separate linked project for the same
+ * repository and subfolder. Keep these destinations out of the checkout
+ * list so navigation never writes a foreign key to the current project.
+ */
+export function linkedCoordinatorProjects(
+  viewed: EnvironmentProject,
+  projects: readonly EnvironmentProject[],
+  placeOf: (project: EnvironmentProject) => string | null,
+  retired?: { has(environmentId: string): boolean },
+) {
+  const eligible = (project: EnvironmentProject) =>
+    !!project.workspaceRoot &&
+    isProjectFolder(project.workspaceRoot, project.id) &&
+    isOrdinaryProjectChoice(project, () => null, "code");
+  if (viewed.workspaceSettings?.logicalProject || !eligible(viewed)) return [];
+  const place = placeOf(viewed);
+  if (place === null) return [];
+  const groups = new Map<string, EnvironmentProject[]>();
+  const matched = new Set<string>();
+  for (const candidate of projects) {
+    if (
+      !candidate.workspaceSettings?.logicalProject ||
+      !eligible(candidate) ||
+      retired?.has(candidate.environmentId)
+    )
+      continue;
+    const key = deriveLogicalProjectKey(candidate);
+    if (placeOf(candidate) === place) matched.add(key);
+    const members = groups.get(key) ?? [];
+    members.push(candidate);
+    groups.set(key, members);
+  }
+  return [...groups]
+    .filter(([key]) => matched.has(key))
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([key, members]) => {
+      const sorted = members.toSorted((a, b) =>
+        coordinatorMachineKey(a).localeCompare(coordinatorMachineKey(b)),
+      );
+      const main = logicalCoordinators(sorted, retired)?.coordinators[0] ?? sorted[0]!;
+      const unseen = unloadedMachineRefs(sorted)
+        .map((member) => member.environmentId)
+        .filter((id) => !retired?.has(id))
+        .sort();
+      return {
+        key,
+        title: main.workspaceSettings?.logicalProject?.title || main.title,
+        machines: [
+          ...new Set([
+            main.environmentId,
+            ...sorted.map((member) => member.environmentId),
+            ...unseen,
+          ]),
+        ],
+      };
+    });
 }
 
 /** A machine on a version from before every machine ran its own coordinator. */

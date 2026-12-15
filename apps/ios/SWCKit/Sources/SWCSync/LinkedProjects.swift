@@ -68,7 +68,7 @@ public enum LinkedProjectResolver {
   // MARK: - Which copy coordinates
 
   public struct Coordinators<T> {
-    /// Every copy that coordinates now: newest epoch first, then by machine.
+    /// Every live coordinator, with the one named by the link first.
     public var coordinators: [T]
     /// Copies mid-handoff that nothing has superseded yet.
     public var pending: [T]
@@ -106,8 +106,38 @@ public enum LinkedProjectResolver {
         predecessor = ancestor.candidateBinding?.predecessor
       }
     }
+    // Match the desktop's endorsedCoordinators. A machine that merely
+    // started another coordinator did not take over from the named one.
+    var named: [String: Int] = [:]
+    var gaveWay = Set<String>()
+    var tookOver: [String: Int] = [:]
+    for copy in copies {
+      guard var binding = copy.candidateBinding else { continue }
+      if binding.state == .active, let previous = binding.predecessor {
+        tookOver[copy.candidateKey] = binding.epoch
+        let key = "\(previous.environmentId):\(previous.projectId)"
+        if key != copy.candidateKey { gaveWay.insert(key) }
+      }
+      var seen: Set<String> = [copy.candidateKey]
+      while binding.state == .transferred, let next = binding.successor {
+        let key = "\(next.environmentId):\(next.projectId)"
+        guard seen.insert(key).inserted else { break }
+        guard let later = byKey[key]?.candidateBinding, later.state == .transferred, later.successor != nil else {
+          named[key] = max(named[key] ?? Int.min, binding.epoch)
+          break
+        }
+        binding = later
+      }
+    }
+    for key in gaveWay { named[key] = nil }
+    named.merge(tookOver, uniquingKeysWith: max)
     func sorted(_ items: [T]) -> [T] {
-      items.sorted { epoch($0) != epoch($1) ? epoch($0) > epoch($1) : $0.candidateKey < $1.candidateKey }
+      items.sorted { a, b in
+        let left = named[a.candidateKey] ?? Int.min
+        let right = named[b.candidateKey] ?? Int.min
+        if left != right { return left > right }
+        return epoch(a) != epoch(b) ? epoch(a) > epoch(b) : a.candidateKey.utf16.lexicographicallyPrecedes(b.candidateKey.utf16)
+      }
     }
     let live = { (copy: T) in !superseded.contains(copy.candidateKey) }
     return Coordinators(
@@ -118,8 +148,7 @@ public enum LinkedProjectResolver {
     )
   }
 
-  /// The copy a linked project opens on: the active coordinator with the
-  /// highest epoch, else a copy mid-handoff, else none.
+  /// The named live coordinator, then the newest, then a pending handoff.
   public static func coordinator<T: CoordinatorCandidate>(_ copies: [T]) -> T? {
     let found = coordinators(copies)
     return found.coordinators.first ?? found.pending.first

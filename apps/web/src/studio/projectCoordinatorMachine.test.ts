@@ -7,6 +7,7 @@ import {
   coordinatorElsewhere,
   coordinatorMachineKey,
   heldCheckoutKey,
+  linkedCoordinatorProjects,
   keptCoordinatorCopies,
   orchestratorCopies,
   COORDINATOR_NEEDS_UPDATE_PROBLEM,
@@ -40,6 +41,64 @@ const linked = (
       coordinatorBinding: { epoch, state, ...(predecessor ? { predecessor } : {}) },
     },
   }) as unknown as EnvironmentProject;
+
+describe("linkedCoordinatorProjects", () => {
+  const atRoot = (copy: EnvironmentProject) => ({ ...copy, workspaceRoot: "/team/app" });
+  const source = atRoot(plain("local", "solo"));
+  const first = atRoot(linked("alpha", "p", "active"));
+  const second = atRoot(linked("beta", "p", "active"));
+  const same = () => "example.org/team/app";
+
+  it("offers one route per link, in the same order whichever machine answered first", () => {
+    for (const projects of [
+      [first, second],
+      [second, first],
+    ]) {
+      expect(linkedCoordinatorProjects(source, [source, ...projects], same)).toEqual([
+        { key: "logical-project:logical:one", title: "One", machines: ["alpha", "beta"] },
+      ]);
+    }
+    expect(linkedCoordinatorProjects(first, [first, second], same)).toEqual([]);
+    expect(linkedCoordinatorProjects(source, [first], () => null)).toEqual([]);
+  });
+
+  it("follows a matched link to unresolved and unloaded members except retired records", () => {
+    const copy = {
+      ...second,
+      workspaceSettings: {
+        ...second.workspaceSettings,
+        logicalProject: {
+          ...second.workspaceSettings?.logicalProject,
+          members: [
+            { environmentId: "gamma", projectId: "p" },
+            { environmentId: "old", projectId: "p" },
+          ],
+        },
+      },
+    } as unknown as EnvironmentProject;
+    const place = (p: EnvironmentProject) => (p === first ? null : same());
+    const retired = new Set(["old"]);
+    expect(linkedCoordinatorProjects(source, [copy, first], place, retired)).toEqual([
+      { key: "logical-project:logical:one", title: "One", machines: ["alpha", "beta", "gamma"] },
+    ]);
+    retired.add("beta");
+    expect(linkedCoordinatorProjects(source, [copy, first], place, retired)).toEqual([]);
+  });
+
+  it("excludes other places, scratch folders, assistants, archived and automated projects", () => {
+    for (const flags of [{ archived: true }, { kind: "personal" }, { origin: "automated" }]) {
+      const excluded = {
+        ...first,
+        workspaceSettings: { ...first.workspaceSettings, ...flags },
+      } as EnvironmentProject;
+      expect(linkedCoordinatorProjects(source, [excluded], same)).toEqual([]);
+    }
+    expect(linkedCoordinatorProjects(source, [{ ...first, scratch: true }], same)).toEqual([]);
+    expect(
+      linkedCoordinatorProjects(source, [first], (p) => (p === source ? same() : "other")),
+    ).toEqual([]);
+  });
+});
 
 describe("chooseCoordinatorView", () => {
   it("shows the last viewed checkout when it is listed", () => {

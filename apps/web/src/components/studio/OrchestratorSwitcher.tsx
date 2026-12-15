@@ -25,9 +25,12 @@ import {
 import { useAccountAutoConnectStates } from "../../studio/grantedAccountMachines";
 import { machineLastSeenAt, useMachineLastSeenVersion } from "../../lib/machineLastSeen";
 import { formatAgo } from "../../studio/hostLimitsModel";
-import { sameRepositoryLinkOffers } from "../../studio/projectLink";
+import { projectWorkspaceSearch } from "../../studio/projectPaneThreads";
+import { useRetiredMachineRecords } from "../settings/useReplacedMachineRecords";
+import { sameRepositoryPlaceKey, sameRepositoryLinkOffers } from "../../studio/projectLink";
 import {
   checkoutKeyEnvironmentId,
+  linkedCoordinatorProjects,
   type OrchestratorCopy,
 } from "../../studio/projectCoordinatorMachine";
 import { isProjectFolder } from "../../studio/projectMachineFolders";
@@ -155,6 +158,7 @@ export function OrchestratorSwitcher({
   onAdd = null,
   syncOf = () => NO_SYNC,
   onOpenChange,
+  destinations = [],
   links = [],
   onLink = null,
   onLeave = null,
@@ -206,6 +210,8 @@ export function OrchestratorSwitcher({
    * one, at most one per machine: each gets "Link X to this project…".
    */
   links?: ReadonlyArray<{ key: string; machine: string }>;
+  /** Open the other project without linking projects or changing the current machine. */
+  destinations?: ReadonlyArray<{ key: string; title: string; machines: string; open: () => void }>;
   /** Opens the link dialog on that project; null when linking cannot be offered. */
   onLink?: ((key: string) => void) | null;
   /** "Leave this machine…": Away mode for everything live here. */
@@ -245,7 +251,11 @@ export function OrchestratorSwitcher({
   const listed = copies.filter((copy) => copy.folder === null || isProjectFolder(copy.folder));
   const viewable = (listed.length >= 2 || unknown.length > 0) && onView !== null;
   const machineActions =
-    onSync !== null || onAdd !== null || onLeave !== null || (onLink !== null && links.length > 0);
+    destinations.length > 0 ||
+    onSync !== null ||
+    onAdd !== null ||
+    onLeave !== null ||
+    (onLink !== null && links.length > 0);
   if (!viewable && !machineActions)
     return (
       <span
@@ -367,6 +377,9 @@ export function OrchestratorSwitcher({
                     "Pick a machine to see its threads and files. Nothing moves until you sync or hand off.",
                   )}
                 </MenuHint>
+                <MenuHint>
+                  {tx("This device remembers the last machine you view for this project.")}
+                </MenuHint>
                 {allSeparate ? (
                   <MenuHint data-orchestrator-unlinked-note="">
                     {tx(
@@ -472,6 +485,28 @@ export function OrchestratorSwitcher({
             </MenuRadioGroup>
           </MenuInfoGroup>
         ) : null}
+        {destinations.length > 0 ? (
+          <MenuGroup>
+            <MenuGroupLabel>{tx("Linked projects in this repository")}</MenuGroupLabel>
+            {destinations.map((destination) => (
+              <MenuItem
+                key={destination.key}
+                data-open-linked-project={destination.key}
+                onClick={() => {
+                  pendingView.current = destination.open;
+                }}
+              >
+                <MessageSquareShareIcon aria-hidden />
+                <span className="flex min-w-0 flex-col wrap-anywhere">
+                  <span>{tx("Open {project}", { project: destination.title })}</span>
+                  <span className="text-xs text-muted-foreground">
+                    {tx("Separate conversation on {machines}", { machines: destination.machines })}
+                  </span>
+                </span>
+              </MenuItem>
+            ))}
+          </MenuGroup>
+        ) : null}
         {projectActions ? (
           <MenuGroup>
             {onSync ? (
@@ -536,7 +571,7 @@ export function OrchestratorSwitcher({
             ))}
           </MenuGroup>
         ) : null}
-        {viewable || projectActions ? <MenuSeparator /> : null}
+        {viewable || projectActions || destinations.length > 0 ? <MenuSeparator /> : null}
         <MenuGroup>
           <MenuGroupLabel>{tx("Work on {machine}", { machine: label })}</MenuGroupLabel>
           <MenuItem
@@ -704,6 +739,11 @@ export function ProjectOrchestratorSwitcher({
   };
   const [linkTarget, setLinkTarget] = useState<ProjectLinkTarget | null>(null);
   const projects = useProjects();
+  const retired = useRetiredMachineRecords();
+  const related = useMemo(
+    () => linkedCoordinatorProjects(project, projects, sameRepositoryPlaceKey, retired),
+    [project, projects, retired],
+  );
   // Linking needs what copying needs: a project this person can operate, not a private one.
   const offers = useMemo(
     // A machine's "No project" folder has no repository, so it never matches: no lookup needed.
@@ -751,6 +791,19 @@ export function ProjectOrchestratorSwitcher({
         onAdd={files.onAdd}
         syncOf={files.syncOf}
         onOpenChange={files.onMenuOpenChange}
+        destinations={related.map((other) => ({
+          key: other.key,
+          title: other.title,
+          machines: other.machines.map((id) => nickname(id)).join(" · "),
+          // No checkout or thread from this project. The linked project
+          // resolves its own saved choice and machine availability.
+          open: () =>
+            void navigate({
+              to: "/projects/$projectKey",
+              params: { projectKey: other.key },
+              search: projectWorkspaceSearch(null),
+            }),
+        }))}
         links={linkOffers.map((offer) => ({
           key: `${offer.environmentId}:${offer.id}`,
           machine: nickname(offer.environmentId),

@@ -90,6 +90,49 @@ import SWCWire
     #expect(row.members.first?.isCoordinator == true)
   }
 
+  @Test func theNamedCoordinatorBeatsANewerIndependentStart() {
+    var old = copy("old", epoch: 3, state: .transferred)
+    old.binding?.successor = member("main")
+    let main = copy("main", epoch: 3)
+    let extra = copy("extra", epoch: 8)
+    for copies in [[extra, old, main], [main, extra, old]] {
+      #expect(LinkedProjectResolver.coordinator(copies)?.ref == main.ref)
+    }
+  }
+
+  @Test func matchingLinkIsReachableFromAStandaloneHomeWithoutMergingHistory() throws {
+    var repo = RepositoryIdentity(canonicalKey: "example.org/team/app")
+    repo.rootPath = "/work/app"
+    func host(_ id: String, linked: Bool) throws -> ShellSummaries.Machine {
+      var project = try TestData.project(id: id, title: "App", root: "/work/app", identity: id == "a" ? nil : repo)
+      if linked {
+        project.workspaceSettings?.logicalProject = LogicalProject(id: "link", title: "App", coordinatorId: "shared")
+        project.workspaceSettings?.coordinatorBinding = CoordinatorBinding(epoch: 0, state: .active)
+      }
+      var records = [project]
+      if linked { records.append(try TestData.project(id: "private", title: "Other")) }
+      var threads = [try TestData.thread(id: "thread-\(id)", projectId: id)]
+      if id == "b" {
+        var source = try TestData.thread(id: "source", projectId: id)
+        source.movedTo = ThreadMoveLink(threadId: "thread-a", projectId: "a", kind: "handoff", environmentId: "a")
+        threads.append(source)
+        threads.append(try TestData.thread(id: "hidden", projectId: "private"))
+      }
+      return .init(environmentId: id, label: id, online: true, snapshot: ShellSnapshot(threads: threads, projects: records))
+    }
+    let hosts = try [host("solo", linked: false), host("b", linked: true), host("a", linked: true)]
+    for machines in [hosts, Array(hosts.reversed())] {
+      let output = ShellSummaries.build(machines, home: ["solo"])
+      #expect(output.projects.count == 2)
+      let main = try #require(output.projects.first { $0.logicalProjectId == "link" })
+      #expect(main.ref.environmentId == "a")
+      #expect(Set(main.members.map(\.ref.environmentId)) == ["a", "b"])
+      #expect(output.threadsByProject[main.ref]?.count == 2)
+      #expect(!output.recentThreads.contains { ["source", "hidden"].contains($0.ref.threadId) })
+      #expect(output.threadsByProject[ProjectRef(environmentId: "solo", projectId: "solo")]?.count == 1)
+    }
+  }
+
   // MARK: Unreachable and takeover
 
   @Test func takeoverWaitsTenMinutesFromWhenTheMachineWasLastSeen() {

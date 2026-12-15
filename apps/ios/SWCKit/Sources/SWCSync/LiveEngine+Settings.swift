@@ -154,8 +154,42 @@ extension LiveEngine {
     let result = try await withRetry(project.environmentId) { socket in
       try await Self.decode(WorkspaceReadResult.self, from: socket.call(tag: RpcMethod.workspaceRead.rawValue, payload: JSONValue.from(input)))
     }
-    let settings = result.settings
-    let shell = entry.project(project.projectId)
+    return settingsDraft(result.settings, shell: entry.project(project.projectId), on: entry)
+  }
+
+  /// An explicit refresh must also refresh the provider catalog. A
+  /// workspace read alone cannot recover from an empty startup catalog.
+  public func reloadCoordinatorSettings(_ project: ProjectRef) async throws -> ProjectSettingsDraft {
+    guard let entry = machines[project.environmentId] else { throw SyncError.unknownMachine }
+    if entry.canOperate {
+      try await withRetry(project.environmentId) { socket in
+        let generation = entry.catalogGeneration
+        let value = try await socket.call(tag: RpcMethod.serverGetConfig.rawValue)
+        let config = try await Self.decode(ServerConfig.self, from: value)
+        guard entry.socket === socket, entry.catalogGeneration == generation else { return }
+        applyCatalog(config, on: entry)
+      }
+    }
+    return try await loadProjectSettings(project)
+  }
+
+  private func applyCatalog(_ config: ServerConfig, on entry: MachineEntry) {
+    let changed = entry.config?.providers != config.providers
+    entry.catalogGeneration += 1
+    entry.config = config
+    teamRulesChanged(entry, config.teamRules)
+    if changed { schedulePublish() }
+  }
+
+  /// The shell already carries the revision and model. The machine list and
+  /// picker can open without waiting for a separate workspace round trip.
+  public func coordinatorSettings(_ project: ProjectRef) -> ProjectSettingsDraft? {
+    guard let entry = machines[project.environmentId], let shell = entry.project(project.projectId),
+          let settings = shell.workspaceSettings, entry.config != nil else { return nil }
+    return settingsDraft(settings, shell: shell, on: entry)
+  }
+
+  private func settingsDraft(_ settings: ProjectWorkspaceSettings, shell: ProjectShell?, on entry: MachineEntry) -> ProjectSettingsDraft {
     var draft = ProjectSettingsDraft(
       title: shell?.displayTitle ?? "",
       goal: settings.goal,
@@ -166,8 +200,11 @@ extension LiveEngine {
       revision: settings.revision
     )
     draft.savedCoordinatorSelection = settings.coordinatorModelSelection
+    if settings.coordinatorModelSelection == nil, let shell {
+      draft.inheritedCoordinatorSelection = entry.inheritedCoordinatorModel(for: shell)
+    }
     if entry.canOperate {
-      draft.coordinatorChoices = ModelChoice.available(providers: entry.config?.providers ?? [], current: settings.coordinatorModelSelection)
+      draft.coordinatorChoices = ModelChoice.coordinators(providers: entry.config?.providers ?? [])
     }
     return draft
   }
@@ -192,10 +229,36 @@ extension LiveEngine {
       ),
       projectIcon: draft.icon.map(Self.iconOverride)
     )
+    try await updateSettings(command, for: project)
+  }
+
+  public func saveCoordinatorModel(_ draft: ProjectSettingsDraft, for project: ProjectRef) async throws {
+    guard let entry = machines[project.environmentId] else { throw SyncError.unknownMachine }
+    guard entry.isOnline else { throw SyncError.machineOffline(label: displayName(entry)) }
+    guard entry.canOperate else { throw SyncError.sendBlocked(Self.readOnlyReason) }
+    guard let selection = draft.pickedCoordinatorSelection else { return }
+    let command = ProjectUpdateCommand(
+      commandId: Self.newId(), projectId: project.projectId,
+      workspaceSettings: WorkspacePatch(expectedRevision: draft.revision, coordinatorModelSelection: .value(selection))
+    )
+    try await updateSettings(command, for: project)
+  }
+
+  private func updateSettings(_ command: ProjectUpdateCommand, for project: ProjectRef) async throws {
     let payload = try JSONValue.from(command)
     do {
-      _ = try await withRetry(project.environmentId) { socket in
+      let reply = try await withRetry(project.environmentId) { socket in
         try await socket.call(tag: RpcMethod.projectsMutate.rawValue, payload: payload)
+      }
+      if command.workspaceSettings?.coordinatorModelSelection != nil,
+         reply["id"]?.stringValue == project.projectId, let value = reply["workspaceSettings"],
+         let settings = try? await Self.decode(ProjectWorkspaceSettings.self, from: value),
+         let entry = machines[project.environmentId],
+         (entry.project(project.projectId)?.workspaceSettings?.revision ?? -1) < settings.revision,
+         (entry.confirmedSettings[project.projectId]?.revision ?? -1) < settings.revision {
+        entry.confirmedSettings[project.projectId] = settings
+        entry.reconcileConfirmedSettings(for: project.projectId)
+        schedulePublish()
       }
     } catch let error as SyncError where Self.isRevisionConflict(error) {
       let latest = try? await loadProjectSettings(project)
@@ -342,16 +405,22 @@ extension LiveEngine {
         for try await chunk in stream {
           failures = 0
           for value in chunk.values {
-            switch try? await Self.decode(ServerConfigStreamItem.self, from: value) {
+            let item = try? await Self.decode(ServerConfigStreamItem.self, from: value)
+            guard machines[entry.environmentId] === entry, entry.socket === socket else { return }
+            switch item {
             case let .snapshot(config)?:
               if let settings = config.settings { settingsChanged(entry, settings) }
-              teamRulesChanged(entry, config.teamRules)
+              applyCatalog(config, on: entry)
             case let .settingsUpdated(settings)?:
               settingsChanged(entry, settings)
             case let .providerStatuses(providers, teamRules)?:
-              // Rules decide what the machine offers, so the list changes with them.
-              if entry.teamRules != teamRules { entry.config?.providers = providers }
-              teamRulesChanged(entry, teamRules)
+              if var config = entry.config {
+                config.providers = providers
+                config.teamRules = teamRules
+                applyCatalog(config, on: entry)
+              } else {
+                teamRulesChanged(entry, teamRules)
+              }
             case .other?, nil:
               break
             }

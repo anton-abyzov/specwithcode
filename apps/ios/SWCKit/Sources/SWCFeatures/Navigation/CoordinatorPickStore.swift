@@ -1,9 +1,8 @@
 import Foundation
 import SWCSync
 
-/// The machine whose coordinator this phone last viewed, per project on
-/// several machines, as the desktop's `projectCoordinatorMachines` keeps it.
-/// Viewing a copy never moves the coordinator; only a takeover does.
+/// Which coordinator the project's row opens on this phone. A separate view
+/// or a restored chat never changes this preference.
 struct CoordinatorPickStore {
   static let key = "swc.coordinatorMachines"
   let defaults: UserDefaults
@@ -17,7 +16,7 @@ struct CoordinatorPickStore {
     guard project.members.count > 1,
           let saved = picks()[Self.projectKey(project)],
           let ref = Self.ref(saved),
-          project.members.contains(where: { $0.ref == ref && !$0.isUnreached }) else { return nil }
+          project.contains(ref) else { return nil }
     return ref
   }
 
@@ -25,6 +24,12 @@ struct CoordinatorPickStore {
     guard project.members.count > 1, project.contains(ref) else { return }
     var all = picks()
     all[Self.projectKey(project)] = "\(ref.environmentId)\n\(ref.projectId)"
+    defaults.set(all, forKey: Self.key)
+  }
+
+  func clear(for project: ProjectSummary) {
+    var all = picks()
+    all[Self.projectKey(project)] = nil
     defaults.set(all, forKey: Self.key)
   }
 
@@ -44,5 +49,16 @@ struct CoordinatorPickStore {
     let parts = saved.split(separator: "\n", maxSplits: 1).map(String.init)
     guard parts.count == 2 else { return nil }
     return ProjectRef(environmentId: parts[0], projectId: parts[1])
+  }
+}
+
+extension ProjectSummary {
+  /// Navigation only. These projects keep their own settings, drafts and history.
+  func linkedAlternatives(to current: ProjectRef, in projects: [ProjectSummary]) -> [ProjectSummary] {
+    guard logicalProjectId == nil, !isAutomated, !archived, let place = repositoryPlaces[current] else { return [] }
+    return projects.filter { other in
+      other.logicalProjectId != nil && !other.isAutomated && !other.archived &&
+        other.members.contains { $0.isLinked && other.repositoryPlaces[$0.ref] == place }
+    }
   }
 }

@@ -56,6 +56,7 @@ private struct ChatScreen: View {
   @State private var showingIncrement = false
   @State private var savingModel = false
   @State private var showingModelPicker = false
+  @State private var destination: CoordinatorDestination?
   @State private var deviceViewer: DeviceViewerRoute?
   /// A file a reply linked to, open in the viewer.
   @State private var hostFile: HostFileRoute?
@@ -122,9 +123,14 @@ private struct ChatScreen: View {
         }
       }
       .sheet(isPresented: $showingIncrement) { IncrementSheet(target: target) }
-      .sheet(isPresented: $showingModelPicker) {
+      .sheet(isPresented: $showingModelPicker, onDismiss: {
+        if let destination, let project = target.projectRef {
+          self.destination = nil
+          destination.open(from: project, beside: isBesideCoordinator, router: router, model: model)
+        }
+      }) {
         if let project = target.projectRef {
-          CoordinatorPicker(project: project, saving: $savingModel, session: session)
+          CoordinatorSheet(project: project, session: session, saving: $savingModel, destination: $destination)
         } else {
           ModelPickerSheet(
             models: threadSummary?.modelChoices ?? [],
@@ -200,7 +206,7 @@ private struct ChatScreen: View {
   /// Beside a thread, another machine's coordinator replaces only this column.
   private func showOrchestrator(_ ref: ProjectRef) {
     router.carryDraft(from: target, to: .project(ref))
-    router.chooseCoordinator(ref, besideThread: isBesideCoordinator, in: model)
+    router.viewCoordinator(ref, besideThread: isBesideCoordinator)
   }
 
   // MARK: Transcript
@@ -599,10 +605,6 @@ private struct ChatScreen: View {
       ColumnHeader {
         ColumnActions()
       } modeTrailing: {
-        if case let .project(project) = target, OrchestratorSwitcher.choices(model.project(project)?.members ?? [], current: project).count > 1 {
-          OrchestratorSwitcher(current: project)
-            .weaveGlass(in: Capsule(), interactive: true)
-        }
         if session.showsMachineOffline {
           WeaveIconButton("laptopcomputer", label: "Connection options") {
             nav.push(.machine(target.environmentId))
@@ -646,7 +648,7 @@ private struct ChatScreen: View {
       } else if !isBesideCoordinator, target.threadRef != nil, let coordinator = router.besideCoordinator(in: model) {
         // The coordinator stays in the column; this returns the screen to its threads.
         Button {
-          withAnimation(.snappy) { router.open(coordinator) }
+          withAnimation(.snappy) { router.openExact(coordinator) }
         } label: {
           Label("Threads", systemImage: "chevron.left")
             .font(.weave(.callout, weight: .semibold))
@@ -678,25 +680,8 @@ private struct ChatScreen: View {
           let needsYou = model.threads(in: project).contains { $0.needsAttention }
           // The personal assistant says topics; a project says threads.
           let listName = model.project(project)?.kind == .personal ? "Topics" : "Threads"
-          // One glass capsule: the machine this coordinator runs on, a
-          // hairline, the project's threads, which the list beside it
-          // already shows on a wide screen, then Show, since a coordinator
-          // has no thread menu to hold it.
-          let switches: Bool = {
-            guard case .project = target else { return false }
-            return OrchestratorSwitcher.choices(model.project(project)?.members ?? [], current: project).count > 1
-          }()
           let showsThreads = !threadsOnScreen(project)
           HStack(spacing: 0) {
-            if switches {
-              OrchestratorSwitcher(current: project)
-              if showsThreads {
-                Rectangle()
-                  .fill(Color.weave.line)
-                  .frame(width: WeaveSize.hairline, height: 20)
-                  .accessibilityHidden(true)
-              }
-            }
             if showsThreads {
               Button {
                 showThreads(of: project)
@@ -713,7 +698,7 @@ private struct ChatScreen: View {
               .accessibilityLabel(listName)
               .accessibilityIdentifier("chat.threads")
             }
-            if switches || showsThreads {
+            if showsThreads {
               Rectangle()
                 .fill(Color.weave.line)
                 .frame(width: WeaveSize.hairline, height: 20)
@@ -970,20 +955,22 @@ private struct ChatScreen: View {
       }
       // Only a worker thread with a bound SpecWeave increment shows it; a
       // coordinator or Persi chat never does.
-      if !(isShort && composerFocused), increment != nil || session.plan != nil || showsModelOptions {
+      if target.projectRef != nil || (!(isShort && composerFocused) && (increment != nil || session.plan != nil || showsModelOptions)) {
         HStack {
           if let increment {
             TaskProgressPill(settled: increment.settledCount, total: increment.tasks.count) { showingIncrement = true }
               .accessibilityIdentifier("chat.increment")
               .transition(.opacity.combined(with: .scale(scale: 0.9)))
           }
-          if showsModelOptions {
+          if target.projectRef != nil {
+            CoordinatorButton(session: session) { showingModelPicker = true }
+          } else if showsModelOptions {
             ModelOptionsMenu(
-              model: session.coordinatorModel ?? chosenModelName ?? "Model",
+              model: chosenModelName ?? "Model",
               brand: chosenBrand,
               traits: chosenTraits,
               runtimeMode: threadSummary?.runtimeMode,
-              canChooseModel: session.canEditCoordinatorModel || canChooseModel,
+              canChooseModel: canChooseModel,
               hasPendingChanges: !(router.optionDrafts[target] ?? []).isEmpty || router.modelDrafts[target] != nil,
               hasPendingModel: router.modelDrafts[target] != nil,
               onSet: setOption,
@@ -1258,7 +1245,6 @@ private struct ChatScreen: View {
   }
 
   private var showsModelOptions: Bool {
-    if target.projectRef != nil { return session.machineOnline && session.canEditCoordinatorModel && !savingModel }
     guard let thread = threadSummary, session.sendBlockedReason == nil else { return false }
     return thread.traits?.isEmpty == false || thread.runtimeMode != nil || canChooseModel
   }

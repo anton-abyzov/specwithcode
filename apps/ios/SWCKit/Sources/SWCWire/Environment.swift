@@ -234,19 +234,21 @@ public struct ServerProviderModel: Codable, Hashable, Sendable {
   public var aliases: [String]?
   public var badge: String?
   public var isCustom: Bool?
+  public var toolCalls: Bool?
   /// The options the model takes, such as effort, Ultracode or fast mode.
   public var optionDescriptors: [ProviderOptionDescriptor]
 
-  public init(slug: String, name: String, aliases: [String]? = nil, badge: String? = nil, isCustom: Bool? = nil, optionDescriptors: [ProviderOptionDescriptor] = []) {
+  public init(slug: String, name: String, aliases: [String]? = nil, badge: String? = nil, isCustom: Bool? = nil, toolCalls: Bool? = nil, optionDescriptors: [ProviderOptionDescriptor] = []) {
     self.slug = slug
     self.name = name
     self.aliases = aliases
     self.badge = badge
     self.isCustom = isCustom
+    self.toolCalls = toolCalls
     self.optionDescriptors = optionDescriptors
   }
 
-  enum CodingKeys: String, CodingKey { case slug, name, aliases, badge, isCustom, capabilities }
+  enum CodingKeys: String, CodingKey { case slug, name, aliases, badge, isCustom, toolCalls, capabilities }
   enum CapabilityKeys: String, CodingKey { case optionDescriptors }
 
   public init(from decoder: Decoder) throws {
@@ -256,6 +258,7 @@ public struct ServerProviderModel: Codable, Hashable, Sendable {
     aliases = try? c.decodeIfPresent([String].self, forKey: .aliases)
     badge = try? c.decodeIfPresent(String.self, forKey: .badge)
     isCustom = try? c.decodeIfPresent(Bool.self, forKey: .isCustom)
+    toolCalls = try? c.decodeIfPresent(Bool.self, forKey: .toolCalls)
     if let caps = try? c.nestedContainer(keyedBy: CapabilityKeys.self, forKey: .capabilities) {
       optionDescriptors = (try? caps.decodeLossyArray(ProviderOptionDescriptor.self, forKey: .optionDescriptors)) ?? []
     } else {
@@ -270,6 +273,7 @@ public struct ServerProviderModel: Codable, Hashable, Sendable {
     try c.encodeIfPresent(aliases, forKey: .aliases)
     try c.encodeIfPresent(badge, forKey: .badge)
     try c.encodeIfPresent(isCustom, forKey: .isCustom)
+    try c.encodeIfPresent(toolCalls, forKey: .toolCalls)
     if !optionDescriptors.isEmpty {
       var caps = c.nestedContainer(keyedBy: CapabilityKeys.self, forKey: .capabilities)
       try caps.encode(optionDescriptors, forKey: .optionDescriptors)
