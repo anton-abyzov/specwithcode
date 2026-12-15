@@ -3865,18 +3865,6 @@ const make = Effect.gen(function* () {
               : verdict.message,
           );
         }
-        // The answer to a card is the label picked: two options with one
-        // label would both tick on a press of either, and the answer could
-        // not say which was meant.
-        for (const [index, question] of input.questions.entries()) {
-          const repeated = repeatedOptionValue(question.options);
-          if (repeated !== null) {
-            return yield* failure(
-              "invalid_request",
-              `Question ${index + 1} has two options labelled "${repeated.value}" (options ${repeated.first + 1} and ${repeated.second + 1}). Give every option its own label, then ask again.`,
-            );
-          }
-        }
         const key = yield* requestKey(input.clientRequestId);
         // Ids are global; scope the key to this thread so a retry finds its card.
         const suffix = `${stablePart(threadId)}:${stablePart(key)}`;
@@ -3893,6 +3881,19 @@ const make = Effect.gen(function* () {
                   ? ("answered" as const)
                   : ("dismissed" as const),
           };
+        }
+        // Checked after the retry lookup, so a card already on screen is still
+        // found. The answer to a card is the label picked: two options with one
+        // label would both tick on a press of either, and the answer could
+        // not say which was meant.
+        for (const [index, question] of input.questions.entries()) {
+          const repeated = repeatedOptionValue(question.options);
+          if (repeated !== null) {
+            return yield* failure(
+              "invalid_request",
+              `Question ${index + 1} has two options labelled "${repeated.value}" (options ${repeated.first + 1} and ${repeated.second + 1}). Give every option its own label, then ask again.`,
+            );
+          }
         }
         yield* threadManagement
           .dispatch({

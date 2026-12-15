@@ -58,33 +58,50 @@ export function questionOptionIndexForKey(key: string, optionCount: number): num
 }
 
 /**
- * How long a card ignores pointer presses after it moved on to another
- * question. A double click, or a second click sent before the eye caught up,
- * would otherwise land on whatever now sits under the pointer: the next
- * question's option in the same row, or the next waiting card's.
+ * How long a card ignores presses after another question appeared in it. A
+ * double click, or a second press sent before the eye caught up, would
+ * otherwise land on whatever now sits under the pointer: the next question's
+ * option in the same row, or the next waiting card's.
  */
 export const QUESTION_STEP_GUARD_MS = 400;
 
-let lastQuestionStep: { readonly from: string; readonly at: number } | null = null;
+/**
+ * What one card slot last showed and since when. It belongs to the slot, so
+ * it outlives the swap from one request to the next waiting one, and a step
+ * in one card never silences another card on screen.
+ */
+export interface QuestionStepGuard {
+  shown: string | null;
+  since: number;
+}
 
-/** Records that the card showing `from` (request and question) just moved on. */
-export function noteQuestionStep(from: string, at: number): void {
-  lastQuestionStep = { from, at };
+export function newQuestionStepGuard(): QuestionStepGuard {
+  return { shown: null, since: Number.NEGATIVE_INFINITY };
 }
 
 /**
- * Whether a pointer press on `target` (request and question) is the tail of
- * the press that answered the question before it, not a choice made here.
+ * Records the request and question now on screen. The clock starts when a
+ * different one replaces what was shown, however it came to change (a pick,
+ * the step button, a reply in chat, an answer the server took a while over),
+ * and not for the first question a slot ever shows.
  */
-export function isCarriedOverQuestionPress(target: string, at: number): boolean {
-  if (lastQuestionStep === null || lastQuestionStep.from === target) return false;
-  const elapsed = at - lastQuestionStep.at;
+export function noteQuestionShown(guard: QuestionStepGuard, shown: string, at: number): void {
+  if (guard.shown === shown) return;
+  if (guard.shown !== null) guard.since = at;
+  guard.shown = shown;
+}
+
+/**
+ * Whether a press is the tail of the one that answered the question before,
+ * not a choice made on the question now shown.
+ */
+export function isCarriedOverQuestionPress(guard: QuestionStepGuard, at: number): boolean {
+  const elapsed = at - guard.since;
   return elapsed >= 0 && elapsed < QUESTION_STEP_GUARD_MS;
 }
 
-/** Tests only: forgets the last step. */
-export function resetQuestionStepGuard(): void {
-  lastQuestionStep = null;
+/** Tests only: forgets which card was last used. */
+export function resetQuestionCardUse(): void {
   lastUsedQuestionCard = null;
 }
 

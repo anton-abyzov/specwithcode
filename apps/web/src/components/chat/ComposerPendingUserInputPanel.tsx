@@ -9,6 +9,7 @@ import {
   memo,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -39,8 +40,10 @@ import {
   blockedPreviewCard,
   deriveQuestionStep,
   isCarriedOverQuestionPress,
+  newQuestionStepGuard,
   noteQuestionCardUse,
-  noteQuestionStep,
+  noteQuestionShown,
+  type QuestionStepGuard,
   ownsQuestionShortcut,
   presentQuestionOption,
   questionOptionIndexForKey,
@@ -100,6 +103,10 @@ export const ComposerPendingUserInputPanel = memo(function ComposerPendingUserIn
   renderText = renderPlainQuestionText,
   collapseKey,
 }: PendingUserInputPanelProps) {
+  // Kept here, not in the card: the card remounts for each request, and the
+  // guard must see the swap from one request to the next waiting one.
+  const stepGuardRef = useRef<QuestionStepGuard | null>(null);
+  stepGuardRef.current ??= newQuestionStepGuard();
   if (pendingUserInputs.length === 0) return null;
   const activePrompt = pendingUserInputs[0];
   if (!activePrompt) return null;
@@ -111,6 +118,7 @@ export const ComposerPendingUserInputPanel = memo(function ComposerPendingUserIn
   return (
     <ComposerPendingUserInputCard
       key={activePrompt.requestId}
+      stepGuard={stepGuardRef.current}
       prompt={blocked ? { ...activePrompt, questions: [blocked] } : activePrompt}
       blockedIds={blockedIds}
       blockedBusy={blockedIds.some((id) => respondingRequestIds.includes(id))}
@@ -150,8 +158,10 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
   machine,
   renderText,
   collapseKey,
+  stepGuard,
 }: {
   prompt: PendingUserInput;
+  stepGuard: QuestionStepGuard;
   blockedIds: RuntimeRequestId[];
   blockedBusy: boolean;
   /** Requests queued behind this one; each shows after this one is answered. */
@@ -197,18 +207,17 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
     for (const id of ids) onDismiss(id);
   };
   const onAdvanceRef = useRef(onAdvance);
-  // This request and question: what a press on the card answers.
+  // This request and question: what a press on the card answers. Noted before
+  // paint, so no press can reach a new question ahead of its guard.
   const stepKey = `${prompt.requestId}\u0000${activeQuestion?.id ?? ""}`;
-  const stepKeyRef = useRef(stepKey);
-  useEffect(() => {
-    stepKeyRef.current = stepKey;
-  }, [stepKey]);
-  // Every way the card moves on goes through here, so a press that follows
-  // too closely is known to belong to the question that was just answered.
-  const advanceFromCard = useCallback(() => {
-    noteQuestionStep(stepKeyRef.current, performance.now());
-    onAdvanceRef.current();
-  }, []);
+  useLayoutEffect(() => {
+    noteQuestionShown(stepGuard, stepKey, performance.now());
+  }, [stepGuard, stepKey]);
+  const carriedOver = useCallback(
+    () => isCarriedOverQuestionPress(stepGuard, performance.now()),
+    [stepGuard],
+  );
+  const advanceFromCard = useCallback(() => onAdvanceRef.current(), []);
   const [optimisticSingleSelect, setOptimisticSingleSelect] = useState<{
     questionId: string;
     optionValue: string;
@@ -408,12 +417,12 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
       if (!ownsQuestionShortcut(rootRef.current, target)) return;
       event.preventDefault();
       // A second press of the key that answered the last question.
-      if (isCarriedOverQuestionPress(stepKey, performance.now())) return;
+      if (carriedOver()) return;
       handleOptionSelection(activeQuestion.id, option.value ?? option.label);
     };
     document.addEventListener("keydown", handler);
     return () => document.removeEventListener("keydown", handler);
-  }, [activeQuestion, handleOptionSelection, isCollapsed, responseDisabled, stepKey]);
+  }, [activeQuestion, carriedOver, handleOptionSelection, isCollapsed, responseDisabled]);
 
   const showStepFooter = Boolean(onPrevious && activeQuestion?.multiSelect);
   const step = deriveQuestionStep({
@@ -454,11 +463,13 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
       }
       if (!ownsQuestionShortcut(rootRef.current, target)) return;
       event.preventDefault();
+      // A second press of the shortcut that sent the last question.
+      if (carriedOver()) return;
       advanceFromCard();
     };
     document.addEventListener("keydown", handler);
     return () => document.removeEventListener("keydown", handler);
-  }, [advanceFromCard, canStep, isCollapsed]);
+  }, [advanceFromCard, carriedOver, canStep, isCollapsed]);
 
   // Arrow keys move between options like a list; Enter or Space picks one.
   const moveOptionFocus = useCallback((event: ReactKeyboardEvent<HTMLDivElement>) => {
@@ -718,7 +729,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
                     onClick={(event) => {
                       if ((event.target as HTMLElement).closest("a,button")) return;
                       // The tail of the press that answered the last question.
-                      if (isCarriedOverQuestionPress(stepKey, performance.now())) return;
+                      if (carriedOver()) return;
                       handleOptionSelection(activeQuestion.id, optionValue);
                     }}
                     onKeyDown={(event) => {
@@ -937,11 +948,9 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
               data-question-step-next={step.isSubmit ? "submit" : "next"}
               disabled={!canStep}
               aria-keyshortcuts={isMac ? "Meta+Enter" : "Control+Enter"}
-              onClick={(event) => {
-                // A second click of a double click on the last question's step.
-                if (event.detail > 0 && isCarriedOverQuestionPress(stepKey, performance.now())) {
-                  return;
-                }
+              onClick={() => {
+                // A second click, or a second Enter, meant for the last step.
+                if (carriedOver()) return;
                 advanceFromCard();
               }}
               className="inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-full bg-message-action pr-1.5 pl-3 text-xs font-medium text-message-action-foreground shadow-xs shadow-message-action/24 outline-none transition-colors hover:bg-message-action-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-(--disabled-opacity) disabled:shadow-none"

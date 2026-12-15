@@ -46,15 +46,21 @@ function setUserInputDraftOption(
   requestKey: string,
   question: ThreadUserInputQuestion,
   value: string,
+  shownAttachmentCount: number,
 ): void {
   const current = appAtomRegistry.get(userInputDraftsByRequestKeyAtom);
   appAtomRegistry.set(userInputDraftsByRequestKeyAtom, {
     ...current,
     [requestKey]: {
       ...current[requestKey],
+      // The stored draft with the attachment state the card showed, so the
+      // tap starts from the ticks that were on screen.
       [question.id]: togglePendingUserInputOptionSelection(
         question,
-        current[requestKey]?.[question.id],
+        {
+          ...current[requestKey]?.[question.id],
+          ...(shownAttachmentCount > 0 ? { attachmentCount: shownAttachmentCount } : {}),
+        },
         value,
       ),
     },
@@ -184,6 +190,12 @@ export function useSelectedThreadRequests() {
     ? buildPendingUserInputAnswers(activePendingUserInput.questions, activePendingUserInputDrafts)
     : null;
 
+  // What the card shows for each question, for the tap that follows.
+  const shownUserInputDraftsRef = useRef<Record<string, PendingUserInputDraftAnswer>>({});
+  useEffect(() => {
+    shownUserInputDraftsRef.current = activePendingUserInputDrafts;
+  });
+
   const onSelectUserInputOption = useCallback(
     (requestId: RuntimeRequestId, question: ThreadUserInputQuestion, value: string) => {
       if (!selectedThreadShell) {
@@ -191,7 +203,12 @@ export function useSelectedThreadRequests() {
       }
 
       const requestKey = scopedRequestKey(selectedThreadShell.environmentId, requestId);
-      setUserInputDraftOption(requestKey, question, value);
+      setUserInputDraftOption(
+        requestKey,
+        question,
+        value,
+        shownUserInputDraftsRef.current[question.id]?.attachmentCount ?? 0,
+      );
     },
     [selectedThreadShell],
   );

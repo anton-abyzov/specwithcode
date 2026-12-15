@@ -1935,6 +1935,14 @@ describe("pending user input answers", () => {
     expect(buildPendingUserInputAnswers([optional], {})).toEqual({ scope: ["Orders", "Listings"] });
     const untickedOrders = togglePendingUserInputOptionSelection(optional, undefined, "Orders");
     expect(untickedOrders).toEqual({ customAnswer: "", selectedOptionValues: ["Listings"] });
+    // With a file attached the card shows no opening ticks, so a tap ticks
+    // only what was tapped (the host passes the attachment state it showed).
+    const attached = { attachmentCount: 1 };
+    expect(isPendingUserInputOptionSelected(optional, attached, "Listings")).toBe(false);
+    expect(togglePendingUserInputOptionSelection(optional, attached, "Orders")).toEqual({
+      customAnswer: "",
+      selectedOptionValues: ["Orders"],
+    });
     const untickedAll = togglePendingUserInputOptionSelection(optional, untickedOrders, "Listings");
     expect(isPendingUserInputOptionSelected(optional, untickedAll, "Orders")).toBe(false);
     expect(buildPendingUserInputAnswers([optional], { scope: untickedAll })).toEqual({ scope: [] });

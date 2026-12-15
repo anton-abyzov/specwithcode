@@ -6,7 +6,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { ComposerPendingUserInputPanel } from "./ComposerPendingUserInputPanel";
-import { QUESTION_STEP_GUARD_MS, resetQuestionStepGuard } from "./questionCard.logic";
+import { QUESTION_STEP_GUARD_MS, resetQuestionCardUse } from "./questionCard.logic";
 import {
   togglePendingUserInputOptionSelection,
   type PendingUserInputDraftAnswer,
@@ -108,7 +108,7 @@ beforeEach(() => {
   vi.useFakeTimers({
     toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date", "performance"],
   });
-  resetQuestionStepGuard();
+  resetQuestionCardUse();
   localStorage.clear();
   container = document.createElement("div");
   document.body.append(container);
@@ -202,6 +202,52 @@ describe("a click made for one question never answers the next", () => {
     await wait(250);
     expect(checked()).toEqual([]);
     expect(advances).toBe(1);
+  });
+
+  it("guards a question that arrived by a reply in chat, and the step button and shortcut too", async () => {
+    const optional = request("request-optional", [
+      { ...nudges.questions[0]!, id: "q1", required: false },
+      { ...nudges.questions[0]!, id: "q2", required: false },
+    ]);
+    await act(async () => root.render(<Host requests={[optional]} />));
+    // The host moves the card on, as a reply typed in chat does.
+    await act(async () => setHostIndex(1));
+    const next = container.querySelector<HTMLElement>("[data-question-step-next]")!;
+    await wait(60);
+    await press(option("A"));
+    await press(next);
+    await act(async () => {
+      next.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 0 }));
+      document.body.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", metaKey: true, bubbles: true }),
+      );
+    });
+    // An optional multi-select: its opening ticks are untouched and unsent.
+    expect(checked()).toEqual(["A", "B"]);
+    expect(advances).toBe(0);
+
+    await wait(QUESTION_STEP_GUARD_MS);
+    await press(option("A"));
+    expect(checked()).toEqual(["B"]);
+    await press(container.querySelector<HTMLElement>("[data-question-step-next]")!);
+    expect(advances).toBe(1);
+  });
+
+  it("does not silence another card on screen when one card moves on", async () => {
+    await act(async () =>
+      root.render(
+        <>
+          <Host requests={[twoSteps]} />
+          <Host requests={[nudges]} />
+        </>,
+      ),
+    );
+    const cards = container.querySelectorAll<HTMLElement>("[data-question-card-root]");
+    await press(cards[0]!.querySelector<HTMLElement>('[data-question-option="A"]')!);
+    await wait(260);
+    const other = cards[1]!.querySelector<HTMLElement>('[data-question-option="C"]')!;
+    await press(other);
+    expect(other.getAttribute("aria-checked")).toBe("true");
   });
 
   it("drops a pending auto-advance when the question changed by another route", async () => {
