@@ -216,7 +216,7 @@ final class AppRouter {
     openExact(remembered(target))
   }
 
-  private func openExact(_ target: ChatTarget) {
+  func openExact(_ target: ChatTarget) {
     sidebarShowsAllProjects = false
     linkedThread = nil
     if target.threadRef == nil { chosenCoordinator = nil } else { isDetailCollapsed = false }
@@ -254,7 +254,13 @@ final class AppRouter {
   }
 
   func viewCoordinator(_ ref: ProjectRef, besideThread: Bool) {
-    if besideThread { chosenCoordinator = ref } else { openExact(.project(ref)) }
+    guard besideThread else { return openExact(.project(ref)) }
+    chosenCoordinator = ref
+    // A project behind the thread is also the screen shown on folding.
+    // Change only that root. Never pop or replace the adjacent thread.
+    if let model, case let .project(current)? = landing(in: model), model.project(current)?.contains(ref) == true {
+      root = .project(ref)
+    }
   }
 
   /// Pushes a screen onto the main stack and closes the drawer.

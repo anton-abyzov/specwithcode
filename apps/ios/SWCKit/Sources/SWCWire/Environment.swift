@@ -238,12 +238,13 @@ public struct ServerProviderModel: Codable, Hashable, Sendable {
   /// The options the model takes, such as effort, Ultracode or fast mode.
   public var optionDescriptors: [ProviderOptionDescriptor]
 
-  public init(slug: String, name: String, aliases: [String]? = nil, badge: String? = nil, isCustom: Bool? = nil, optionDescriptors: [ProviderOptionDescriptor] = []) {
+  public init(slug: String, name: String, aliases: [String]? = nil, badge: String? = nil, isCustom: Bool? = nil, toolCalls: Bool? = nil, optionDescriptors: [ProviderOptionDescriptor] = []) {
     self.slug = slug
     self.name = name
     self.aliases = aliases
     self.badge = badge
     self.isCustom = isCustom
+    self.toolCalls = toolCalls
     self.optionDescriptors = optionDescriptors
   }
 

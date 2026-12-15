@@ -37,6 +37,7 @@ export function linkedCoordinatorProjects(
   viewed: EnvironmentProject,
   projects: readonly EnvironmentProject[],
   placeOf: (project: EnvironmentProject) => string | null,
+  retired?: { has(environmentId: string): boolean },
 ) {
   const eligible = (project: EnvironmentProject) =>
     !!project.workspaceRoot &&
@@ -46,29 +47,42 @@ export function linkedCoordinatorProjects(
   const place = placeOf(viewed);
   if (place === null) return [];
   const groups = new Map<string, EnvironmentProject[]>();
+  const matched = new Set<string>();
   for (const candidate of projects) {
     if (
       !candidate.workspaceSettings?.logicalProject ||
       !eligible(candidate) ||
-      placeOf(candidate) !== place
+      retired?.has(candidate.environmentId)
     )
       continue;
     const key = deriveLogicalProjectKey(candidate);
+    if (placeOf(candidate) === place) matched.add(key);
     const members = groups.get(key) ?? [];
     members.push(candidate);
     groups.set(key, members);
   }
   return [...groups]
+    .filter(([key]) => matched.has(key))
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([key, members]) => {
       const sorted = members.toSorted((a, b) =>
         coordinatorMachineKey(a).localeCompare(coordinatorMachineKey(b)),
       );
-      const main = logicalCoordinators(sorted)?.coordinators[0] ?? sorted[0]!;
+      const main = logicalCoordinators(sorted, retired)?.coordinators[0] ?? sorted[0]!;
+      const unseen = unloadedMachineRefs(sorted)
+        .map((member) => member.environmentId)
+        .filter((id) => !retired?.has(id))
+        .sort();
       return {
         key,
         title: main.workspaceSettings?.logicalProject?.title || main.title,
-        machines: [...new Set([main, ...sorted].map((member) => member.environmentId))],
+        machines: [
+          ...new Set([
+            main.environmentId,
+            ...sorted.map((member) => member.environmentId),
+            ...unseen,
+          ]),
+        ],
       };
     });
 }

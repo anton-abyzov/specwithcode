@@ -2,6 +2,21 @@ import Foundation
 import SWCWire
 
 extension MachineEntry {
+  /// Keep an acknowledged edit visible through unrelated shell updates.
+  /// The stream takes over as soon as its revision catches up or the
+  /// project disappears. Never synthesize a revision on the client.
+  func reconcileConfirmedSettings() {
+    guard snapshot != nil, !confirmedSettings.isEmpty else { return }
+    for (id, settings) in confirmedSettings {
+      guard let index = snapshot?.projects.firstIndex(where: { $0.id == id && $0.deletedAt == nil }),
+            (snapshot?.projects[index].workspaceSettings?.revision ?? -1) < settings.revision else {
+        confirmedSettings[id] = nil
+        continue
+      }
+      snapshot?.projects[index].workspaceSettings = settings
+    }
+  }
+
   /// A saved choice takes priority over this fallback. Do not guess a
   /// provider when only the host can resolve the remaining defaults.
   func inheritedCoordinatorModel(for project: ProjectShell) -> ModelSelection? {

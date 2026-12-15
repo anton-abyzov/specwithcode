@@ -648,7 +648,7 @@ private struct ChatScreen: View {
       } else if !isBesideCoordinator, target.threadRef != nil, let coordinator = router.besideCoordinator(in: model) {
         // The coordinator stays in the column; this returns the screen to its threads.
         Button {
-          withAnimation(.snappy) { router.open(coordinator) }
+          withAnimation(.snappy) { router.openExact(coordinator) }
         } label: {
           Label("Threads", systemImage: "chevron.left")
             .font(.weave(.callout, weight: .semibold))

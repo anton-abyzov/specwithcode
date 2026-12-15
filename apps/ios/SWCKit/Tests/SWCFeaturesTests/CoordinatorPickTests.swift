@@ -78,6 +78,29 @@ struct CoordinatorPickTests {
     #expect(router.besideCoordinator(in: model) == .project(other.ref))
   }
 
+  @Test func foldingAndReturningToThreadsKeepTheViewedCopy() throws {
+    let model = fleet()
+    let (project, other) = try linked(model)
+    let picks = try store()
+    let router = AppRouter(coordinatorPicks: picks, model: model)
+    let thread = try #require(model.threads(in: project.ref).first)
+    router.showsCoordinatorBeside = true
+    router.open(.project(project.ref))
+    router.chooseCoordinator(other.ref, besideThread: true, in: model)
+    #expect(router.landing(in: model) == .project(other.ref))
+    router.viewCoordinator(project.ref, besideThread: true)
+    router.showsCoordinatorBeside = false
+    #expect(router.landing(in: model) == .project(project.ref))
+    router.showsCoordinatorBeside = true
+    router.open(.thread(thread.ref))
+    router.viewCoordinator(project.ref, besideThread: true)
+    #expect(router.root == .thread(thread.ref))
+    let viewed = try #require(router.besideCoordinator(in: model))
+    router.openExact(viewed)
+    #expect(router.landing(in: model) == .project(project.ref))
+    #expect(picks.pick(for: project) == other.ref)
+  }
+
   @Test func aCopyThatLeftTheProjectFallsBack() throws {
     let model = fleet()
     var (project, other) = try linked(model)

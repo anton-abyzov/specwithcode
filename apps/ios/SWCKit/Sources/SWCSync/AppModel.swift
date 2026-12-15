@@ -708,6 +708,7 @@ public protocol AppEngine: AnyObject {
   func setupAide() async throws -> ProjectRef
 
   func coordinatorSettings(_ project: ProjectRef) -> ProjectSettingsDraft?
+  func reloadCoordinatorSettings(_ project: ProjectRef) async throws -> ProjectSettingsDraft
   func saveCoordinatorModel(_ draft: ProjectSettingsDraft, for project: ProjectRef) async throws
   func loadProjectSettings(_ project: ProjectRef) async throws -> ProjectSettingsDraft
   func saveProjectSettings(_ draft: ProjectSettingsDraft, for project: ProjectRef) async throws
@@ -746,6 +747,9 @@ public protocol AppEngine: AnyObject {
 
 extension AppEngine {
   public func coordinatorSettings(_ project: ProjectRef) -> ProjectSettingsDraft? { nil }
+  public func reloadCoordinatorSettings(_ project: ProjectRef) async throws -> ProjectSettingsDraft {
+    try await loadProjectSettings(project)
+  }
   public func saveCoordinatorModel(_ draft: ProjectSettingsDraft, for project: ProjectRef) async throws {
     try await saveProjectSettings(draft, for: project)
   }

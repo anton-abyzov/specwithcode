@@ -174,7 +174,7 @@ struct CoordinatorSheet: View {
     do {
       if !fresh, let current = model.engine.coordinatorSettings(project) { draft = current }
       else {
-        var latest = try await model.engine.loadProjectSettings(project)
+        var latest = try await model.engine.reloadCoordinatorSettings(project)
         latest.restoreCoordinatorEdit(draft?.pickedCoordinatorSelection)
         draft = latest
       }

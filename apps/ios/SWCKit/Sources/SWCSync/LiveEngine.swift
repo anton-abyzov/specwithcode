@@ -396,10 +396,15 @@ public final class LiveEngine: AppEngine {
   }
 
   func loadConfig(_ entry: MachineEntry, _ socket: RpcSocket) async {
+    let generation = entry.catalogGeneration
     do {
       let value = try await socket.call(tag: RpcMethod.serverGetConfig.rawValue)
-      let config = try await Self.decode(ServerConfig.self, from: value)
-      guard machines[entry.environmentId] === entry else { return }
+      var config = try await Self.decode(ServerConfig.self, from: value)
+      guard machines[entry.environmentId] === entry, entry.socket === socket else { return }
+      if entry.catalogGeneration != generation, let current = entry.config {
+        config.providers = current.providers
+        config.teamRules = entry.teamRules
+      }
       entry.config = config
       teamRulesChanged(entry, config.teamRules)
       if let settings = config.settings, entry.socket === socket { adopt(settings, for: entry) }
@@ -479,6 +484,7 @@ public final class LiveEngine: AppEngine {
     guard machines[entry.environmentId] === entry else { return }
     let first = entry.snapshot == nil && update.snapshot != nil
     entry.snapshot = update.snapshot
+    entry.reconcileConfirmedSettings()
     if update.snapshot != nil { entry.cachedSnapshot = nil }
     entry.isSynchronized = update.isSynchronized
     if update.caughtUp { entry.caughtUpAt = Date() }
@@ -704,6 +710,10 @@ final class MachineEntry {
   let shell = ShellSync()
   var status = MachineConnection.Status(state: .offline)
   var config: ServerConfig?
+  /// A provider event can arrive before an older getConfig reply.
+  var catalogGeneration = 0
+  /// Mutation responses received ahead of the shell stream, keyed by project.
+  var confirmedSettings: [String: ProjectWorkspaceSettings] = [:]
   var settings: ServerSettings?
   /// `settings` came over the current socket.
   var settingsAreLive = false

@@ -62,6 +62,29 @@ describe("linkedCoordinatorProjects", () => {
     expect(linkedCoordinatorProjects(source, [first], () => null)).toEqual([]);
   });
 
+  it("follows a matched link to unresolved and unloaded members except retired records", () => {
+    const copy = {
+      ...second,
+      workspaceSettings: {
+        ...second.workspaceSettings,
+        logicalProject: {
+          ...second.workspaceSettings?.logicalProject,
+          members: [
+            { environmentId: "gamma", projectId: "p" },
+            { environmentId: "old", projectId: "p" },
+          ],
+        },
+      },
+    } as unknown as EnvironmentProject;
+    const place = (p: EnvironmentProject) => (p === first ? null : same());
+    const retired = new Set(["old"]);
+    expect(linkedCoordinatorProjects(source, [copy, first], place, retired)).toEqual([
+      { key: "logical-project:logical:one", title: "One", machines: ["alpha", "beta", "gamma"] },
+    ]);
+    retired.add("beta");
+    expect(linkedCoordinatorProjects(source, [copy, first], place, retired)).toEqual([]);
+  });
+
   it("excludes other places, scratch folders, assistants, archived and automated projects", () => {
     for (const flags of [{ archived: true }, { kind: "personal" }, { origin: "automated" }]) {
       const excluded = {

@@ -85,7 +85,6 @@ public enum ShellSummaries {
       .first { !$0.pinned.isEmpty || !$0.unpinned.isEmpty }
     // Every known machine still names threads that run on it.
     let directory = Directory(machines: known, names: names, nicknames: nicknames, colors: colors)
-    let listed = Set(ordered.flatMap { machine in (machine.snapshot?.threads ?? []).map { "\(machine.environmentId)/\($0.id)" } })
     var seats: [AideLink.Seat] = []
     var projects: [ProjectSummary] = []
     var copies: [LinkedCopy] = []
@@ -102,21 +101,51 @@ public enum ShellSummaries {
         return repositoryPlace(project)
       }
     })
+    // Match a link once, then follow its identity. A sibling may not
+    // have resolved the root of its checkout yet.
+    func linkedId(_ project: ProjectShell, on machine: Machine) -> String? {
+      guard project.deletedAt == nil, !project.isAutomated, !project.isPersonal, !project.isArchived,
+            !isScratch(project, scratchWorkspaceRoot: machine.scratchWorkspaceRoot) else { return nil }
+      return project.workspaceSettings?.logicalProject?.id
+    }
+    var links = Set<String>()
+    if !places.isEmpty {
+      for machine in known {
+        for project in machine.snapshot?.projects ?? [] {
+          if let id = linkedId(project, on: machine), let place = repositoryPlace(project), places.contains(place) {
+            links.insert(id)
+          }
+        }
+      }
+    }
+    var visible: [(Machine, [ProjectShell], ProjectFilter)] = []
+    var listed = Set<String>()
     for machine in known {
       guard let snapshot = machine.snapshot else { continue }
-      let listedHere = listedIds.contains(machine.environmentId)
-      let matching = listedHere ? [] : snapshot.projects.filter { project in
-        guard project.deletedAt == nil, !project.isAutomated, !project.isPersonal, !project.isArchived,
-              project.workspaceSettings?.logicalProject != nil, let place = repositoryPlace(project) else { return false }
-        return places.contains(place)
+      let projects: [ProjectShell]
+      let filter: ProjectFilter
+      if listedIds.contains(machine.environmentId) {
+        projects = snapshot.projects
+        filter = .excluding(includeAide ? [] : Set(projects.filter(\.isPersonal).map(\.id)))
+      } else {
+        guard !links.isEmpty else { continue }
+        projects = snapshot.projects.filter { project in
+          guard let id = linkedId(project, on: machine) else { return false }
+          return links.contains(id)
+        }
+        guard !projects.isEmpty else { continue }
+        filter = .only(Set(projects.map(\.id)))
       }
-      guard listedHere || !matching.isEmpty else { continue }
-      let personalIds = Set(snapshot.projects.filter(\.isPersonal).map(\.id))
-      let filter: ProjectFilter = listedHere ? .excluding(includeAide ? [] : personalIds) : .only(Set(matching.map(\.id)))
+      visible.append((machine, projects, filter))
+      for thread in snapshot.threads where filter.includes(thread.projectId) {
+        listed.insert("\(machine.environmentId)/\(thread.id)")
+      }
+    }
+    for (machine, records, filter) in visible {
       let byProject = topLevelThreads(on: machine, directory: directory, listed: listed, filter: filter, cache: cache)
       all += byProject.values.joined()
 
-      for project in (listedHere ? snapshot.projects : matching) where project.deletedAt == nil {
+      for project in records where project.deletedAt == nil {
         let ref = ProjectRef(environmentId: machine.environmentId, projectId: project.id)
         if project.isPersonal && !includeAide { continue }
         let threads = sortThreads(byProject[project.id] ?? [])

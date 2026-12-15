@@ -636,14 +636,23 @@ it("only suggests a checkout with the same origin and folder inside the reposito
       coordinatorBinding: { state: "active", epoch: 0 },
     },
   };
+  // Each negative example must have its own identity. Once one copy
+  // matches, its already-linked peers are listed by project id.
+  const differentProject = (environmentId: string) => ({
+    ...match,
+    environmentId,
+    workspaceSettings: {
+      ...match.workspaceSettings,
+      logicalProject: { id: environmentId, title: "Atlas" },
+    },
+  });
   const candidates = [
-    { ...match, environmentId: "sibling", workspaceRoot: "/code/atlas/api" },
+    { ...differentProject("sibling"), workspaceRoot: "/code/atlas/api" },
     {
-      ...match,
-      environmentId: "fork",
+      ...differentProject("fork"),
       repositoryIdentity: { ...repo, origin: { canonicalKey: "example.org/other/atlas" } },
     },
-    { ...match, environmentId: "unknown", repositoryIdentity: { ...repo, rootPath: null } },
+    { ...differentProject("unknown"), repositoryIdentity: { ...repo, rootPath: null } },
     match,
   ];
   expect(

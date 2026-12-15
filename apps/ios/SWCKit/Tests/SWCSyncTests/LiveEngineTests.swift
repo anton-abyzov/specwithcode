@@ -168,6 +168,23 @@ import SWCWire
     #expect(session.teamRulesNotice == nil)
   }
 
+  @Test func coordinatorModelsFollowProvidersWithoutARulesChangeAndCanReload() async throws {
+    let h = try await harness()
+    #expect(await loaded(h))
+    let ref = ProjectRef(environmentId: env, projectId: "proj_1")
+    #expect(await until { h.machine.requests("subscribeServerConfig").count == 1 && h.engine.coordinatorSettings(ref) != nil })
+    let streamId = try #require(h.machine.requests("subscribeServerConfig").last?["id"]?.intValue)
+    let socket = try #require(h.connector.connections.values.last)
+    let providers = #"[{"instanceId":"a","driver":"codex","enabled":true,"installed":true,"status":"ready","models":[{"slug":"test","name":"Test"}]}]"#
+    socket.push(FakeMachine.chunk(streamId, #"{"version":1,"type":"providerStatuses","payload":{"providers":\#(providers)}}"#))
+    #expect(await until { h.engine.coordinatorSettings(ref)?.coordinatorChoices.first?.id == "a/test" })
+    socket.push(FakeMachine.chunk(streamId, #"{"version":1,"type":"providerStatuses","payload":{"providers":[]}}"#))
+    #expect(await until { h.engine.coordinatorSettings(ref)?.coordinatorChoices.isEmpty == true })
+    h.machine.answer("server.getConfig", with: FakeMachine.config.replacingOccurrences(of: #""providers":[]"#, with: #""providers":\#(providers)"#))
+    let refreshed = try await h.engine.reloadCoordinatorSettings(ref)
+    #expect(refreshed.coordinatorChoices.first?.id == "a/test")
+  }
+
   @Test func rulesFollowProviderStatuses() async throws {
     let h = try await harness()
     #expect(await loaded(h))
@@ -360,7 +377,16 @@ import SWCWire
     var draft = try await h.engine.loadProjectSettings(ref)
     let selection = ModelSelection(instanceId: "provider", model: "model", options: [.init(id: "effort", value: .string("high"))])
     draft.pickedCoordinatorSelection = selection
+    let entry = try #require(h.engine.machines[env])
+    let before = try #require(entry.snapshot)
+    h.machine.answer("projects.mutate", with: #"{"id":"proj_1","workspaceSettings":{"revision":100,"coordinatorModelSelection":{"instanceId":"provider","model":"model","options":[{"id":"effort","value":"high"}]}}}"#)
     try await h.engine.saveCoordinatorModel(draft, for: ref)
+    #expect(h.engine.coordinatorSettings(ref)?.revision == 100)
+    entry.snapshot = before
+    entry.reconcileConfirmedSettings()
+    #expect(h.engine.coordinatorSettings(ref)?.savedCoordinatorSelection == selection)
+    entry.reconcileConfirmedSettings()
+    #expect(entry.confirmedSettings.isEmpty)
     let sent = try #require(h.machine.payloads("projects.mutate").last)
     let patch = WorkspacePatch(expectedRevision: draft.revision, coordinatorModelSelection: .value(selection))
     let expected = try JSONValue.from(patch)

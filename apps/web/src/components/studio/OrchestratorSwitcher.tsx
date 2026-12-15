@@ -26,6 +26,7 @@ import { useAccountAutoConnectStates } from "../../studio/grantedAccountMachines
 import { machineLastSeenAt, useMachineLastSeenVersion } from "../../lib/machineLastSeen";
 import { formatAgo } from "../../studio/hostLimitsModel";
 import { projectWorkspaceSearch } from "../../studio/projectPaneThreads";
+import { useRetiredMachineRecords } from "../settings/useReplacedMachineRecords";
 import { sameRepositoryPlaceKey, sameRepositoryLinkOffers } from "../../studio/projectLink";
 import {
   checkoutKeyEnvironmentId,
@@ -570,7 +571,7 @@ export function OrchestratorSwitcher({
             ))}
           </MenuGroup>
         ) : null}
-        {viewable || projectActions ? <MenuSeparator /> : null}
+        {viewable || projectActions || destinations.length > 0 ? <MenuSeparator /> : null}
         <MenuGroup>
           <MenuGroupLabel>{tx("Work on {machine}", { machine: label })}</MenuGroupLabel>
           <MenuItem
@@ -738,9 +739,10 @@ export function ProjectOrchestratorSwitcher({
   };
   const [linkTarget, setLinkTarget] = useState<ProjectLinkTarget | null>(null);
   const projects = useProjects();
+  const retired = useRetiredMachineRecords();
   const related = useMemo(
-    () => linkedCoordinatorProjects(project, projects, sameRepositoryPlaceKey),
-    [project, projects],
+    () => linkedCoordinatorProjects(project, projects, sameRepositoryPlaceKey, retired),
+    [project, projects, retired],
   );
   // Linking needs what copying needs: a project this person can operate, not a private one.
   const offers = useMemo(
