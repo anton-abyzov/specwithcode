@@ -76,6 +76,11 @@ enum LiveControlPolicy {
     String(UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(12))
   }
 
+  static func sheetFree(count: Int, roles: [String?], expired: Bool) -> Bool {
+    !expired && (1...64).contains(count) && roles.count == count &&
+      roles.allSatisfy { $0 != nil && $0 != kAXSheetRole }
+  }
+
   private static let arithmetic: Set<String> = [
     "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "zero", "one", "two", "three",
     "four", "five", "six", "seven", "eight", "nine", ".", "decimal", "decimal point",
@@ -117,7 +122,7 @@ struct LiveSurface {
   static func visible() -> [LiveSurface] {
     guard let rows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], .zero)
       as? [[String: Any]] else { return [] }
-    let overlays = Set(NSApp.windows.filter { $0.ignoresMouseEvents }.map { $0.windowNumber })
+    let overlays = Set(NSApplication.shared.windows.filter { $0.ignoresMouseEvents }.map { $0.windowNumber })
     let screens = NSScreen.screens
     let primaryTop = screens.first?.frame.maxY ?? 0
     let displays = screens.map { screen in
@@ -200,6 +205,25 @@ private struct AXRead {
     return (value as! AXUIElement)
   }
 
+  // Require an entire list for decisions about sheets or ambiguous windows.
+  // The bounded content traversal below is allowed to be partial.
+  func complete(_ element: AXUIElement, _ key: String) -> [AXUIElement]? {
+    var count = 0
+    var values: CFArray?
+    guard !expired, AXUIElementGetAttributeValueCount(element, key as CFString, &count) == .success,
+      (1...64).contains(count), !expired,
+      AXUIElementCopyAttributeValues(element, key as CFString, 0, 65, &values) == .success,
+      let elements = values as? [AXUIElement], elements.count == count, !expired
+    else { return nil }
+    return elements
+  }
+
+  func clearWindow(_ window: AXUIElement) -> [AXUIElement]? {
+    guard let direct = complete(window, kAXChildrenAttribute) else { return nil }
+    let roles = direct.map { attribute($0, kAXRoleAttribute) as? String }
+    return LiveControlPolicy.sheetFree(count: direct.count, roles: roles, expired: expired) ? direct : nil
+  }
+
   func children(_ element: AXUIElement) -> [AXUIElement] {
     for key in [kAXVisibleChildrenAttribute, kAXChildrenAttribute] {
       guard !expired else { break }
@@ -234,6 +258,7 @@ private struct Focus {
   let title: String
   let bundle: String
   let surfaces: [LiveSurface]
+  let direct: [AXUIElement]
 
   init(_ selected: LiveWindow, budget: TimeInterval) throws {
     let read = AXRead(until: ProcessInfo.processInfo.systemUptime + budget)
@@ -250,7 +275,8 @@ private struct Focus {
       read.attribute(window, kAXSubroleAttribute) as? String == kAXStandardWindowSubrole,
       read.attribute(window, kAXModalAttribute) as? Bool == false,
       let frame = rectangle(read.attribute(window, kAXPositionAttribute), read.attribute(window, kAXSizeAttribute)),
-      LiveSurface.focused(selected, frame: frame, in: surfaces)
+      LiveSurface.focused(selected, frame: frame, in: surfaces),
+      let direct = read.clearWindow(window)
     else { throw LiveAccessError.changed }
     self.read = read
     self.application = app
@@ -258,6 +284,7 @@ private struct Focus {
     self.title = read.attribute(window, kAXTitleAttribute) as? String ?? ""
     self.bundle = bundle
     self.surfaces = surfaces
+    self.direct = direct
   }
 
   /// Verify the system-wide hit after the window check. The hit can be
@@ -388,13 +415,56 @@ final class LiveAccess {
     offer = LiveOffer()
   }
 
+  func isFocused(_ window: LiveWindow) -> Bool {
+    bounded && (try? Focus(window, budget: 0.20)) != nil
+  }
+
+  // Only the user-facing window picker and Show action call this. Raising a
+  // matching window is a request. The caller must verify the resulting focus.
+  func raiseWindow(_ window: LiveWindow) {
+    guard bounded, AXIsProcessTrusted(), readableDesktop(), trustedApp(window.pid) != nil else { return }
+    let read = AXRead(until: ProcessInfo.processInfo.systemUptime + 0.20)
+    let app = AXUIElementCreateApplication(window.pid)
+    let surfaces = LiveSurface.visible()
+    guard let windows = read.complete(app, kAXWindowsAttribute) else { return }
+    let matches = windows.filter { candidate in
+      guard let rect = rectangle(read.attribute(candidate, kAXPositionAttribute),
+                                 read.attribute(candidate, kAXSizeAttribute)) else { return false }
+      return LiveSurface.focused(window, frame: rect, in: surfaces)
+    }
+    guard matches.count == 1, let match = matches.first,
+          read.attribute(match, kAXSubroleAttribute) as? String == kAXStandardWindowSubrole,
+          read.attribute(match, kAXModalAttribute) as? Bool == false,
+          read.clearWindow(match) != nil, !read.expired else { return }
+    _ = AXUIElementPerformAction(match, kAXRaiseAction as CFString)
+  }
+
+  // An outline may go stale while an app is rendering. Keep interprocess AX
+  // reads off the main run loop. This observation can only withdraw a mark.
+  func checkOutline(_ target: LiveTarget, completion: @escaping (Bool) -> Void) {
+    guard let selected, let control = offer.lookup(target),
+          NSWorkspace.shared.frontmostApplication?.processIdentifier == selected.window.pid,
+          LiveSurface.visible(target.frame, in: selected.window, surfaces: LiveSurface.visible())
+    else { completion(false); return }
+    let focus = selected.focus
+    DispatchQueue.global(qos: .utility).async {
+      let read = AXRead(until: ProcessInfo.processInfo.systemUptime + 0.15)
+      let valid = read.related(focus.application, kAXFocusedWindowAttribute).map { CFEqual($0, focus.window) } == true
+        && read.clearWindow(focus.window) != nil
+        && rectangle(read.attribute(control.element, kAXPositionAttribute),
+                     read.attribute(control.element, kAXSizeAttribute)) == target.frame
+        && !read.expired
+      DispatchQueue.main.async { completion(valid) }
+    }
+  }
+
   func scan(_ window: LiveWindow) throws -> [LiveTarget] {
     clear()
     guard bounded else { throw LiveAccessError.unavailable }
     let focus = try Focus(window, budget: 0.40)
     var next = LiveOffer<Control>()
     var targets: [LiveTarget] = []
-    var pending = focus.read.children(focus.window)
+    var pending = focus.direct
     var visited = Set<AXUIElement>()
     var index = 0
     while index < pending.count, targets.count < 64, !focus.read.expired {
@@ -426,7 +496,7 @@ final class LiveAccess {
       readableDesktop(), NSWorkspace.shared.frontmostApplication?.processIdentifier == selected.window.pid,
       fresh.read.attribute(fresh.application, kAXFrontmostAttribute) as? Bool == true,
       let currentWindow = fresh.read.related(fresh.application, kAXFocusedWindowAttribute),
-      CFEqual(currentWindow, fresh.window),
+      CFEqual(currentWindow, fresh.window), fresh.read.clearWindow(currentWindow) != nil,
       !fresh.read.expired
     else { return false }
     return true

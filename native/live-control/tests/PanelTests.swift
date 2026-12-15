@@ -94,7 +94,7 @@ struct PanelTests {
     precondition(!click.begin(sample(2), now: 2.3))
     precondition(!click.end(sample(2.1), now: 2.1))
     for invalid in [sample(2.1, number: 13), sample(2.1, count: 2), sample(2.1, hardware: false),
-                    sample(2.1, x: 48), sample(2.001), sample(4)] {
+                    sample(2.1, x: 48), sample(1.99), sample(4)] {
       precondition(click.begin(sample(2), now: 2))
       precondition(!click.end(invalid, now: invalid.time))
       precondition(!click.end(sample(2.1), now: 2.1))
@@ -107,6 +107,12 @@ struct PanelTests {
     precondition(click.begin(sample(5), now: 5.01))
     precondition(click.end(sample(5.1), now: 5.1))
     precondition(!click.end(sample(5.1), now: 5.1))
+    precondition(click.begin(sample(6), now: 6))
+    precondition(click.end(sample(6.0005), now: 6.001)) // trackpad tap
+    click.arm(now: 7, delay: 0)
+    precondition(click.begin(sample(7.001), now: 7.002))
+    click.arm(now: 7.01) // drag-off or movement retires the pair
+    precondition(!click.tracking && !click.end(sample(7.04), now: 7.04))
   }
 
   static func testLayout() {
@@ -166,6 +172,12 @@ struct PanelTests {
     body.input.stringValue = "Zoom in"
     body.model.state = .on
     body.mark(target)
+    body.rejectedClick()
+    precondition(body.press.confirmation && !body.press.isHidden)
+    body.status("Permission", "Allow access.", action: body.allow)
+    body.rejectedClick()
+    precondition(!body.allow.isHidden)
+    body.mark(target)
     precondition(!panel.isVisible && !body.press.isHidden)
     for button in [body.press, body.microphone, body.copyQuestion] {
       button.clicked = { preconditionFailure("AX or performClick must never reach a physical handler") }
@@ -184,6 +196,10 @@ struct PanelTests {
       body.model.isEnabled = false
       body.find.isEnabled = false
       body.microphone.isEnabled = false
+      body.rejectedClick()
+      precondition(!body.copyQuestion.isHidden)
+      body.status("Review before copying", "Check for private details. Paste this into your model and return within two minutes.",
+                  icon: "doc.text", color: .systemIndigo)
       precondition(panel.frame.height == LivePanel.size.height + LivePanel.extra)
       precondition(body.bounds.contains(body.preview.frame))
       precondition(!body.question.string.isEmpty && body.press.isHidden)

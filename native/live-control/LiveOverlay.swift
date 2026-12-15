@@ -85,9 +85,11 @@ struct LocalClick {
   private var down: Sample?
   private var armedAt: TimeInterval = .infinity
 
-  mutating func arm(now: TimeInterval) {
+  var tracking: Bool { down != nil }
+
+  mutating func arm(now: TimeInterval, delay: TimeInterval = 0.50) {
     down = nil
-    armedAt = now + 0.50
+    armedAt = now + delay
   }
 
   private func fresh(_ sample: Sample, now: TimeInterval) -> Bool {
@@ -103,7 +105,7 @@ struct LocalClick {
   mutating func end(_ sample: Sample, now: TimeInterval) -> Bool {
     defer { down = nil }
     guard let down, fresh(sample, now: now), sample.number == down.number,
-          (0.015...1.25).contains(sample.time - down.time) else { return false }
+          (0...1.25).contains(sample.time - down.time) else { return false }
     return hypot(sample.point.x - down.point.x, sample.point.y - down.point.y) <= 8
   }
 }
@@ -113,6 +115,8 @@ struct LocalClick {
 final class LocalButton: NSButton {
   var clicked: (() -> Void)?
   var rejected: (() -> Void)?
+  var stopOnDown: (() -> Bool)?
+  var confirmation = false
   private var click = LocalClick()
 
   override func performClick(_ sender: Any?) {}
@@ -122,7 +126,7 @@ final class LocalButton: NSButton {
 
   func arm() {
     highlight(false)
-    click.arm(now: ProcessInfo.processInfo.systemUptime)
+    click.arm(now: ProcessInfo.processInfo.systemUptime, delay: confirmation ? 0.50 : 0)
   }
 
   private func sample(_ event: NSEvent) -> LocalClick.Sample? {
@@ -139,6 +143,7 @@ final class LocalButton: NSButton {
   }
 
   override func mouseDown(with event: NSEvent) {
+    if stopOnDown?() == true { arm(); return }
     guard event.type == .leftMouseDown, let down = sample(event),
           click.begin(down, now: ProcessInfo.processInfo.systemUptime)
     else { arm(); rejected?(); return }
@@ -151,6 +156,9 @@ final class LocalButton: NSButton {
 
   override func mouseUp(with event: NSEvent) {
     highlight(false)
+    // An already refused down, drag off, or re-layout cancelled this pair.
+    guard click.tracking else { return }
+    guard bounds.contains(convert(event.locationInWindow, from: nil)) else { arm(); return }
     guard event.type == .leftMouseUp, let up = sample(event),
           click.end(up, now: ProcessInfo.processInfo.systemUptime)
     else { arm(); rejected?(); return }

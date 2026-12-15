@@ -21,7 +21,7 @@ type Host = Pick<
 >;
 
 // Only an unpackaged checkout needs a compiler. Never fall back to checkout code in a release.
-async function developmentHelper(root: string): Promise<string> {
+async function developmentHelper(root: string, signal: AbortSignal): Promise<string> {
   const directory = NodePath.join(root, "apps/desktop/build/native");
   const executable = NodePath.join(directory, MAC_LIVE_CONTROL_NAME);
   const sources = MAC_LIVE_CONTROL_SOURCES.map((file) => NodePath.join(root, file));
@@ -29,14 +29,24 @@ async function developmentHelper(root: string): Promise<string> {
   const inputs = await Promise.all(sources.map((source) => NodeFSP.stat(source)));
   if (built && inputs.every((source) => source.mtimeMs <= built.mtimeMs)) return executable;
   await NodeFSP.mkdir(directory, { recursive: true });
-  await new Promise<void>((resolve, reject) => {
-    NodeChildProcess.execFile(
-      "/usr/bin/xcrun",
-      ["--sdk", "macosx", "swiftc", "-swift-version", "5", "-o", executable, ...sources],
-      { timeout: 180_000 },
-      (error) => (error ? reject(error) : resolve()),
-    );
-  });
+  // An aborted compile must never become the cached executable.
+  const staging = await NodeFSP.mkdtemp(NodePath.join(directory, "live-build-"));
+  const output = NodePath.join(staging, MAC_LIVE_CONTROL_NAME);
+  try {
+    signal.throwIfAborted();
+    await new Promise<void>((resolve, reject) => {
+      NodeChildProcess.execFile(
+        "/usr/bin/xcrun",
+        ["--sdk", "macosx", "swiftc", "-swift-version", "5", "-o", output, ...sources],
+        { timeout: 180_000, signal },
+        (error) => (error ? reject(error) : resolve()),
+      );
+    });
+    signal.throwIfAborted();
+    await NodeFSP.rename(output, executable);
+  } finally {
+    await NodeFSP.rm(staging, { recursive: true, force: true });
+  }
   return executable;
 }
 
@@ -69,13 +79,24 @@ export async function openLiveControl(host: Host, notify: (reason: string) => vo
   }
 
   let stopped = false;
+  const build = new AbortController();
+  let forceExit: ReturnType<typeof setTimeout> | undefined;
   let child: NodeChildProcess.ChildProcessByStdio<NodeStream.Writable, null, null> | undefined;
   const stop = () => {
     if (stopped) return;
     stopped = true;
+    build.abort();
     child?.stdin?.end();
+    const process = child;
+    if (!process?.pid || process.exitCode !== null || process.signalCode !== null) return;
+    // Cover a helper stuck during startup before the pipe reader exists.
+    forceExit = setTimeout(() => {
+      if (process.exitCode === null && process.signalCode === null) process.kill("SIGKILL");
+    }, 1_000);
+    process.kill("SIGTERM");
   };
   const release = () => {
+    clearTimeout(forceExit);
     Electron.powerMonitor.removeListener("lock-screen", stop);
     Electron.powerMonitor.removeListener("suspend", stop);
     Electron.powerMonitor.removeListener("user-did-resign-active", stop);
@@ -89,7 +110,7 @@ export async function openLiveControl(host: Host, notify: (reason: string) => vo
   try {
     const path = host.isPackaged
       ? NodePath.join(host.resourcesPath, "voice", MAC_LIVE_CONTROL_NAME)
-      : await developmentHelper(host.rootDir);
+      : await developmentHelper(host.rootDir, build.signal);
     // A development compile can span a lock, user switch or new remote view.
     const reason = unavailable();
     if (stopped || reason) {

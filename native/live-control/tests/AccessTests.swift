@@ -13,6 +13,12 @@ enum AccessTests {
   private static func policy() {
     typealias Policy = LiveControlPolicy
     let calculator = "com.apple.calculator"
+    precondition(Policy.sheetFree(count: 2, roles: ["AXToolbar", "AXGroup"], expired: false))
+    precondition(!Policy.sheetFree(count: 2, roles: ["AXToolbar", "AXSheet"], expired: false))
+    precondition(!Policy.sheetFree(count: 2, roles: ["AXToolbar", nil], expired: false))
+    precondition(!Policy.sheetFree(count: 2, roles: ["AXToolbar"], expired: false))
+    precondition(!Policy.sheetFree(count: 1, roles: ["AXToolbar"], expired: true))
+    precondition(!Policy.sheetFree(count: 65, roles: Array(repeating: "AXGroup", count: 65), expired: false))
     let binary = "/System/Applications/Calculator.app/Contents/MacOS/Calculator"
     precondition(Policy.trusted(calculator, executable: binary))
     precondition(!Policy.trusted(calculator, executable: "/Applications/Calculator.app/Contents/MacOS/Calculator"))

@@ -16,13 +16,14 @@ struct ResolverTests {
     for (request, expected) in [
       ("Where is the zoom in button?", zoom), ("Please press one.", one),
       ("CLICK ON Plus", plus), ("tap decimal point", dot), ("highlight Local control", custom),
-      (".", dot), ("can you show me the Zoom In button", zoom),
+      (".", dot), ("can you show me the Zoom In button", zoom), ("Where’s Zoom In?", zoom),
     ] {
       let actual = try await LiveResolver.choose(request, from: controls, useModel: false)
       precondition(actual == expected)
     }
 
     let duplicate = controls + [target("3C", "One")]
+    precondition(!LiveResolver.question("Enlarge to 1.5 times", targets: controls).isEmpty)
     do {
       _ = try await LiveResolver.choose("one", from: duplicate, useModel: true)
       fatalError("Aliases must not allow a model to resolve an ambiguous target")
@@ -98,14 +99,16 @@ struct ResolverTests {
     let unexpected: (String) -> Void = { _ in fatalError("Stale speech callback") }
     speech.start(partial: unexpected, final: unexpected, failure: unexpected)
     let stale = release
+    precondition(speech.authorizing)
     speech.stop()
+    precondition(!speech.authorizing)
     speech.start(partial: unexpected, final: unexpected, failure: { _ in failures += 1 })
     stale?(true)
     release?(false)
     await withCheckedContinuation { continuation in
       DispatchQueue.main.async { continuation.resume() }
     }
-    precondition(failures == 1)
+    precondition(failures == 1 && !speech.authorizing)
     speech.stop()
     print("Live Control resolver and speech cancellation checks passed")
   }

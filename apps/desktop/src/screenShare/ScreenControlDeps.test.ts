@@ -166,6 +166,21 @@ describe("Live Control admission on this Mac", () => {
     liveControlGate.end();
   });
 
+  it("retires the reservation even when the exit promise reports an error", async () => {
+    const exit = Promise.withResolvers<void>();
+    vi.mocked(startScreenControlHelper).mockResolvedValueOnce({
+      kind: "unavailable",
+      exited: exit.promise,
+    });
+    const result = await remote().start(events);
+    if (result.kind !== "unavailable") throw new Error("unexpected start");
+    expect(liveControlGate.begin()).toBe(false);
+    exit.reject(new Error("failed cleanup"));
+    await expect(result.exited).rejects.toThrow("failed cleanup");
+    expect(liveControlGate.begin()).toBe(true);
+    liveControlGate.end();
+  });
+
   it("releases failed starts only once the spawned process has exited", async () => {
     const controls = remote();
     const exit = Promise.withResolvers<void>();

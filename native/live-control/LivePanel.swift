@@ -108,9 +108,9 @@ final class LivePanel: NSPanel {
   }
 
   override func performKeyEquivalent(with event: NSEvent) -> Bool {
-    if event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
+    if event.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting(.capsLock) == .command,
        let text = firstResponder as? NSText {
-      switch event.charactersIgnoringModifiers {
+      switch event.charactersIgnoringModifiers?.lowercased() {
       case "v": text.paste(nil)
       case "x": text.cut(nil)
       case "a": text.selectAll(nil)
@@ -236,6 +236,7 @@ final class LiveControls: NSView {
     detail.textColor = .secondaryLabelColor
     detail.maximumNumberOfLines = 2
     place(detail, 46, 197, 420, 34)
+    press.confirmation = true
     button(press, "Press", "hand.tap", "Press once with a direct click on this Mac")
     press.bezelColor = .controlAccentColor
     place(press, 367, 182, 100, 36)
@@ -301,6 +302,12 @@ final class LiveControls: NSView {
       : "Guidance only. Use this control yourself in the app."
     status(target.name, message, icon: "scope", color: .systemIndigo, action: target.canPress ? press : nil)
   }
+
+  func rejectedClick() {
+    // Keep the control name, Allow button and single-use challenge intact.
+    detail.stringValue = "Try one direct click on this Mac. Remapped clicks may be blocked."
+    detail.toolTip = detail.stringValue
+  }
 }
 
 /// No agent IPC. All callbacks end at this main-thread controller.
@@ -314,6 +321,8 @@ final class LiveController: NSObject, NSWindowDelegate, NSTextFieldDelegate {
   private var cycle = LiveCycle()
   private var selected: LiveWindow?
   private var work: Task<Void, Never>?
+  private var activation: DispatchWorkItem?
+  private var checkingOutline = false
   private var timer: Timer?
   private var localEscape: Any?
   private var globalEscape: Any?
@@ -369,6 +378,11 @@ final class LiveController: NSObject, NSWindowDelegate, NSTextFieldDelegate {
     ui.stop.target = self
     ui.stop.action = #selector(stop)
     ui.microphone.clicked = { [weak self] in self?.listen() }
+    ui.microphone.stopOnDown = { [weak self] in
+      guard let self, self.cycle.phase == .listening else { return false }
+      self.listen()
+      return true
+    }
     ui.find.target = self
     ui.find.action = #selector(find)
     ui.model.target = self
@@ -380,7 +394,7 @@ final class LiveController: NSObject, NSWindowDelegate, NSTextFieldDelegate {
     ui.allow.clicked = { [weak self] in self?.allow() }
     for button in [ui.microphone, ui.show, ui.allow, ui.copyQuestion, ui.press] {
       button.arm()
-      button.rejected = { [weak self] in self?.rejectedClick() }
+      button.rejected = { [weak self] in self?.ui.rejectedClick() }
     }
     useAppleModel = LiveResolver.modelAvailable
     if !useAppleModel { ui.model.title = "On-device model unavailable" }
@@ -420,6 +434,7 @@ final class LiveController: NSObject, NSWindowDelegate, NSTextFieldDelegate {
   @objc private func stop() {
     guard !stopped else { return }
     stopped = true
+    activation?.cancel()
     timer?.invalidate()
     if let localEscape { NSEvent.removeMonitor(localEscape) }
     if let globalEscape { NSEvent.removeMonitor(globalEscape) }
@@ -457,6 +472,8 @@ final class LiveController: NSObject, NSWindowDelegate, NSTextFieldDelegate {
   }
 
   private func reset() {
+    activation?.cancel()
+    activation = nil
     cycle.reset()
     work?.cancel()
     work = nil
@@ -471,11 +488,6 @@ final class LiveController: NSObject, NSWindowDelegate, NSTextFieldDelegate {
   private func retry(_ message: String, title: String = "Try again") {
     reset()
     ui.status(title, message, icon: "exclamationmark.circle", color: .systemOrange)
-  }
-
-  private func rejectedClick() {
-    retry("Use a single direct click on this Mac. Remapped clicks may be blocked.",
-          title: "Click not accepted")
   }
 
   @objc private func refresh() {
@@ -539,10 +551,31 @@ final class LiveController: NSObject, NSWindowDelegate, NSTextFieldDelegate {
       retry("Refresh the list and select the window again.", title: "Window changed")
       return
     }
-    if !app.isActive {
-      if #available(macOS 14, *) { _ = app.activate() }
-      else { _ = app.activate(options: [.activateIgnoringOtherApps]) }
+    guard AXIsProcessTrusted() else { needPermission(); return }
+    activation?.cancel()
+    let requested: Bool
+    if app.isActive { requested = true }
+    else if #available(macOS 14, *) { requested = app.activate() }
+    else { requested = app.activate(options: [.activateIgnoringOtherApps]) }
+    access.raiseWindow(selected)
+    let revision = cycle.revision
+    let finish = DispatchWorkItem { [weak self] in
+      guard let self, self.active(), self.selected == selected, self.cycle.revision == revision else { return }
+      guard self.access.isFocused(selected) else { self.askForFocus(); return }
+      self.focusInput()
     }
+    activation = finish
+    if !requested { askForFocus() }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.18, execute: finish)
+  }
+
+  private func askForFocus() {
+    ui.status("Bring the selected window forward",
+              "Click the original window, close any dialog, then choose Show.",
+              icon: "macwindow", color: .systemOrange)
+  }
+
+  private func focusInput() {
     panel.makeKey()
     panel.makeFirstResponder(ui.input)
     if !AXIsProcessTrusted() { needPermission() }
@@ -583,7 +616,11 @@ final class LiveController: NSObject, NSWindowDelegate, NSTextFieldDelegate {
     update()
     ui.status("Listening on this Mac", "Say one request. Speech can point to a control but cannot press it.",
               icon: "waveform", color: .systemRed)
-    speech.start(partial: { [weak self] text in
+    speech.start(canListen: { [weak self] in
+      guard let self, self.active(), self.cycle.current(token, now: self.now),
+            let selected = self.selected else { return false }
+      return self.access.isFocused(selected)
+    }, partial: { [weak self] text in
       guard let self, self.cycle.current(token, now: self.now) else { return }
       self.ui.input.stringValue = text
     }, final: { [weak self] text in
@@ -597,8 +634,10 @@ final class LiveController: NSObject, NSWindowDelegate, NSTextFieldDelegate {
   }
 
   @objc private func find() {
-    guard active(), cycle.phase != .listening, cycle.phase != .preview, selected != nil else { return }
+    guard active(), cycle.phase != .listening, cycle.phase != .preview, let selected else { return }
     if cycle.phase == .reply {
+      // A refused activation must not spend the user's single submission.
+      guard access.isFocused(selected) else { askForFocus(); return }
       guard let match = cycle.answer(ui.input.stringValue, now: now) else {
         retry("This reply is invalid or expired. Review a new question and try again.")
         return
@@ -717,7 +756,9 @@ final class LiveController: NSObject, NSWindowDelegate, NSTextFieldDelegate {
   @objc private func appChanged(_ notification: Notification) {
     guard let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
           app.processIdentifier != selected?.pid else { return }
-    if cycle.phase == .marked || cycle.phase == .searching || cycle.phase == .listening {
+    // The system can take focus while asking for speech/microphone access.
+    // Before the tap starts, canListen rechecks the original window.
+    if cycle.phase == .marked || cycle.phase == .searching || (cycle.phase == .listening && !speech.authorizing) {
       retry("Use Show to bring the original app forward and try again.", title: "App changed")
     }
   }
@@ -733,9 +774,20 @@ final class LiveController: NSObject, NSWindowDelegate, NSTextFieldDelegate {
     installEscape()
     if cycle.expires <= now {
       retry("Start a new request to continue.", title: "Request expired")
-    } else if let target = cycle.target,
-              !ring.isVisible || ring.frame.intersects(panel.frame) || !access.valid(target) {
-      retry("Bring the window forward and find the control again.", title: "Control changed")
+    } else if let target = cycle.target {
+      guard ring.isVisible, !ring.frame.intersects(panel.frame) else {
+        retry("Move the panel away from the control and try again.")
+        return
+      }
+      guard !checkingOutline else { return }
+      checkingOutline = true
+      let token = cycle.revision
+      access.checkOutline(target) { [weak self] valid in
+        guard let self else { return }
+        self.checkingOutline = false
+        guard !valid, self.cycle.current(token, now: self.now) else { return }
+        self.retry("Bring the window forward and find the control again.", title: "Control changed")
+      }
     }
   }
 }

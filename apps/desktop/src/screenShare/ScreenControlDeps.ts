@@ -123,9 +123,9 @@ export function makeScreenControlDeps(input: {
         // can still post releases until it and any rescue have really exited.
         if (started.kind === "ok") {
           const { link } = started;
-          return { kind: "ok", link: { ...link, stop: () => link.stop().then(release) } };
+          return { kind: "ok", link: { ...link, stop: () => link.stop().finally(release) } };
         }
-        if (started.exited) return { ...started, exited: started.exited.then(release) };
+        if (started.exited) return { ...started, exited: started.exited.finally(release) };
         release();
         return started;
       } catch (error) {

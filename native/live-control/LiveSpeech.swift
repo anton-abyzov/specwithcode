@@ -9,6 +9,7 @@ final class LiveSpeech {
   private let authorizeSpeech: Authorization
   private let authorizeMic: Authorization
   private var generation = 0
+  private(set) var authorizing = false
   private var recognizer: SFSpeechRecognizer?
   private var engine: AVAudioEngine?
   private var request: SFSpeechAudioBufferRecognitionRequest?
@@ -29,11 +30,13 @@ final class LiveSpeech {
   }
 
   func start(
+    canListen: @escaping () -> Bool = { true },
     partial: @escaping (String) -> Void, final: @escaping (String) -> Void,
     failure: @escaping (String) -> Void
   ) {
     stop()
     let token = generation
+    authorizing = true
     authorizeSpeech { [weak self] authorized in
       DispatchQueue.main.async {
         guard let self, self.generation == token else { return }
@@ -42,8 +45,8 @@ final class LiveSpeech {
           failure("Allow Speech Recognition in System Settings or type your request.")
           return
         }
-        guard let recognizer = SFSpeechRecognizer(locale: .current),
-          recognizer.supportsOnDeviceRecognition, recognizer.isAvailable
+        guard let recognizer = [SFSpeechRecognizer(locale: .current), SFSpeechRecognizer()]
+          .compactMap({ $0 }).first(where: { $0.supportsOnDeviceRecognition && $0.isAvailable })
         else {
           self.stop()
           failure("On-device recognition is unavailable for this language. Type your request.")
@@ -56,6 +59,14 @@ final class LiveSpeech {
             guard authorized else {
               self.stop()
               failure("Allow Microphone in System Settings or type your request.")
+              return
+            }
+            self.authorizing = false
+            guard canListen(), self.generation == token else {
+              if self.generation == token {
+                self.stop()
+                failure("Bring the selected window forward and click the microphone again.")
+              }
               return
             }
             self.listen(token, partial, final, failure)
@@ -132,8 +143,8 @@ final class LiveSpeech {
 
   private func finishAudio() {
     if let engine {
-      engine.inputNode.removeTap(onBus: 0)
       engine.stop()
+      engine.inputNode.removeTap(onBus: 0)
       self.engine = nil
     }
     request?.endAudio()
@@ -142,6 +153,7 @@ final class LiveSpeech {
 
   func stop() {
     generation &+= 1
+    authorizing = false
     timeout?.cancel()
     timeout = nil
     silence?.cancel()

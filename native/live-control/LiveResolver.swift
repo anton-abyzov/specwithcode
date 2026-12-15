@@ -74,7 +74,7 @@ enum LiveResolver {
     let request = normalized(text).replacingOccurrences(of: "’", with: "'")
     let separators = CharacterSet(charactersIn: ",;:&|→，；、")
     guard request.rangeOfCharacter(from: separators) == nil,
-      request.range(of: #"[.!?]\s*\S"#, options: .regularExpression) == nil
+      request.range(of: #"(?:[!?]|\.(?!\d))\s*\S"#, options: .regularExpression) == nil
     else { return false }
     let words = request.split { !$0.isLetter && $0 != "'" }
     let blocked: Set<Substring> = [
@@ -86,7 +86,7 @@ enum LiveResolver {
   }
 
   private static func spokenLabel(_ text: String) -> String {
-    var label = normalized(text)
+    var label = normalized(text).replacingOccurrences(of: "’", with: "'")
     for prefix in [
       "can you ", "could you ", "please ", "where is ", "where's ", "show me ", "point to ",
       "highlight ", "find ", "locate ", "click on ", "click ", "press ", "tap ", "select ", "the ",

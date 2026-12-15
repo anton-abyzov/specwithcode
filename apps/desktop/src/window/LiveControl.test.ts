@@ -7,12 +7,22 @@ import { screenViewing } from "../screenShare/screenViewing.logic.ts";
 import { liveControlGate } from "./liveControlGate.ts";
 
 const spawn = vi.fn();
+const execFile = vi.fn();
+const rename = vi.fn();
+const remove = vi.fn();
 const app = new NodeEvents.EventEmitter();
 const power = Object.assign(new NodeEvents.EventEmitter(), {
   getSystemIdleState: vi.fn(() => "active"),
 });
 vi.mock("electron", () => ({ app, powerMonitor: power }));
-vi.mock("node:child_process", () => ({ spawn }));
+vi.mock("node:child_process", () => ({ spawn, execFile }));
+vi.mock("node:fs/promises", () => ({
+  stat: async (file: string) => ({ mtimeMs: file.endsWith(".swift") ? 2 : 1 }),
+  mkdir: async () => {},
+  mkdtemp: async () => "/mock/live-build",
+  rename,
+  rm: remove,
+}));
 vi.mock("../electron/DesktopOffscreen.ts", () => ({ isDesktopOffscreenTest: () => false }));
 const { openLiveControl } = await import("./LiveControl.ts");
 
@@ -25,6 +35,10 @@ const mac = {
 const notify = vi.fn();
 const helper = () =>
   Object.assign(new NodeEvents.EventEmitter(), {
+    pid: 12345,
+    kill: vi.fn(),
+    exitCode: null,
+    signalCode: null,
     stdin: Object.assign(new NodeEvents.EventEmitter(), { end: vi.fn() }),
   });
 
@@ -38,12 +52,49 @@ describe("Live Control in the main process", () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     screenControlled.set(false);
     screenViewing.release(71);
     child.emit("close", 0);
     expect(liveControlGate.active).toBe(false);
     expect(power.eventNames()).toEqual([]);
     expect(app.eventNames()).toEqual([]);
+  });
+
+  it("escalates a hung launch, but only admits the next controller after close", async () => {
+    vi.useFakeTimers();
+    await openLiveControl(mac, notify);
+    power.emit("lock-screen");
+    expect(child.kill).toHaveBeenCalledWith("SIGTERM");
+    vi.advanceTimersByTime(1_000);
+    expect(child.kill).toHaveBeenLastCalledWith("SIGKILL");
+    expect(liveControlGate.begin()).toBe(false);
+    child.emit("close", null);
+    expect(liveControlGate.active).toBe(false);
+    expect(notify).not.toHaveBeenCalled();
+  });
+
+  it("cancels escalation on close and aborts an in-progress development build", async () => {
+    vi.useFakeTimers();
+    await openLiveControl(mac, notify);
+    app.emit("before-quit");
+    child.emit("close", 0);
+    vi.advanceTimersByTime(2_000);
+    expect(child.kill).toHaveBeenCalledTimes(1);
+    const building = Promise.withResolvers<AbortSignal>();
+    execFile.mockImplementationOnce((_file, _args, options, done) => {
+      options.signal.addEventListener("abort", () => done(new Error("Stopped")));
+      building.resolve(options.signal);
+    });
+    const starting = openLiveControl({ ...mac, isPackaged: false }, notify);
+    const signal = await building.promise;
+    power.emit("suspend");
+    await starting;
+    expect(signal.aborted).toBe(true);
+    expect(rename).not.toHaveBeenCalled();
+    expect(remove).toHaveBeenCalledWith("/mock/live-build", { recursive: true, force: true });
+    expect(spawn).toHaveBeenCalledTimes(1);
+    expect(notify).not.toHaveBeenCalled();
   });
 
   it("ships a separate Mac executable and launches it without arguments, logs or provider credentials", async () => {
