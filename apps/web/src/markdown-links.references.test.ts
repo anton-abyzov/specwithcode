@@ -1,9 +1,77 @@
+import { isInlineCodeFileReference } from "@specweave-studio/shared/markdownFilePaths";
 import { describe, expect, it } from "vite-plus/test";
 
-import { resolveInlineCodeFileLinkMeta, resolveInlineCodeFileLinks } from "./markdown-links";
+import {
+  expandBraceShorthand,
+  pathListLines,
+  resolveInlineCodeFileLinkMeta,
+  resolveInlineCodeFileLinks,
+} from "./markdown-links";
 
 const CWD = "/Users/me/Projects/specweave";
 const LOGO = "/Users/me/Projects/swc-logo";
+
+describe("cross-machine file classification", () => {
+  it("covers every active inline and path-list target, with or without a workspace", () => {
+    const spans = new Set([
+      "\\tmp\\itinerary.png#map",
+      "\\etc\\hosts",
+      "\\etc\\hosts?color=blue",
+      "README",
+      "Dockerfile",
+      "trip.pdf",
+      "assets/",
+      "{README,LICENSE}",
+      "{docs,dist}/",
+      "day-{01..03}.pdf",
+      "photos/day-?.png",
+      "trip.pdf:4 – 9",
+    ]);
+    for (const root of ["/", "\\", "~/", "~\\", ".\\", "../", "C:\\", ""]) {
+      for (const separator of ["/", "\\"]) {
+        for (const name of ["map.png", "hosts", "README", "day-*.jpg", ""]) {
+          for (const suffix of ["", "#map", "#L14", "?x=1", ":9", ":12-17"]) {
+            spans.add(root + "etc" + separator + name + suffix);
+          }
+        }
+      }
+    }
+    for (const cwd of [undefined, CWD]) {
+      let resolved = 0;
+      let lists = 0;
+      for (const span of spans) {
+        const meta = resolveInlineCodeFileLinkMeta(span, cwd);
+        const linked = resolveInlineCodeFileLinks([span], cwd).get(span);
+        if (!meta && !linked) continue;
+        resolved++;
+        expect(isInlineCodeFileReference(span), span).toBe(true);
+        const lines = pathListLines(span, "text");
+        if (!lines) continue;
+        lists++;
+        expect(lines.every(isInlineCodeFileReference), span).toBe(true);
+      }
+      expect(resolved).toBeGreaterThan(100);
+      expect(lists).toBeGreaterThan(100);
+    }
+  });
+
+  it("keeps non-file code inert and bounds numeric and nested brace expansion", () => {
+    for (const code of [
+      "/compact",
+      "/boot",
+      "gpt-6.3",
+      "run.ts",
+      "#one",
+      "https://example.org/media/Travel%20photos/file.jpg",
+      "https://example.org/%2e%2e/x.png",
+    ]) {
+      expect(resolveInlineCodeFileLinkMeta(code, CWD), code).toBeNull();
+      expect(isInlineCodeFileReference(code), code).toBe(false);
+    }
+    expect(expandBraceShorthand("item-{9007199254740992..9007199254740996}.png")).toEqual([]);
+    expect(expandBraceShorthand("{1..1}".repeat(500) + ".png")).toEqual([]);
+  });
+});
 
 describe("resolveInlineCodeFileLinkMeta", () => {
   it("links folders written with a trailing slash", () => {

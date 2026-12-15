@@ -1,4 +1,8 @@
 import {
+  isExtensionlessFileName,
+  isInlineCodeFileReference,
+} from "@specweave-studio/shared/markdownFilePaths";
+import {
   hasLocalMarkdownReference,
   isPortableDestination,
 } from "./personalContinuationMarkdown.ts";
@@ -66,8 +70,43 @@ function unsafeDestination(text: string) {
 
 const hostScheme =
   /\b(?:file|filesystem|blob|sandbox|attachments?|assets?|media-file|(?:studio|swc|persi|specwithcode|local|app)(?:-[\w-]{1,48})?|x-apple\.systempreferences):(?=\S)/i;
-const loopback =
-  /(?:^|[\s(<"'`])(?:https?:)?\/\/(?:localhost|127(?:\.\d+){3}|0\.0\.0\.0|\[::1\])(?=[:/?#\s)]|$)/i;
+// CommonMark may split off a link's closing delimiter and turn the next
+// text node into a file chip. Keep markup and its neighbours intact. Never
+// decode the path/query of a remote URL into new words like "photos/file.jpg".
+// Scheme-relative URLs require an explicit domain. Leave "// comment" alone.
+// Keep parenthesized words and array query keys inside the URL. A closing
+// Markdown delimiter or the start of a new link ends it.
+const externalUrl =
+  /(?:\bhttps?:|(?<![\w.:/\\])(?=\/\/[\w%[-]))\/\/(?:\[[^\]\s<>()"'`\\]*\])?(?:[^\s<>()[\]"'`\\]|\([^()\s<>"'`\\[\]]*\)|\[\d*\](?==)|'(?=[\w%]))*/gi;
+
+function remoteUrl(value: string): boolean {
+  if (!isPortableDestination(value)) return false;
+  try {
+    const url = new URL(value, "https://example.invalid");
+    if (url.username || url.password || url.hostname.length > 254) return false;
+    // The URL parser canonicalizes encoded, integer, octal and abbreviated
+    // IPv4 hosts and compressed IPv6 literals before this check.
+    const host = url.hostname.replace(/[.,;:!?_*~]+$/, "");
+    return (
+      host.length > 0 &&
+      !/(?:^|\.)localhost$|^127\.|^0\.0\.0\.0$|^\[::(?:1|ffff:(?:7f[\da-f]{2}:[\da-f]+|0:0))?\]$/i.test(
+        host,
+      )
+    );
+  } catch {
+    return false;
+  }
+}
+
+function maskRemoteUrls(text: string): string | null {
+  if (!text.includes("//")) return text;
+  let safe = true;
+  const masked = text.replace(externalUrl, (url) => {
+    if (!remoteUrl(url)) safe = false;
+    return "https://example.invalid";
+  });
+  return safe ? masked : null;
+}
 
 // Absolute, home-relative, explicit relative, drive, UNC and prose paths.
 // Leave dates, fractions and standalone slash commands such as /compact alone.
@@ -88,9 +127,6 @@ function relativeFile(text: string) {
 
 const documentName =
   /^[\w*?{}.,-]+\.(?:mdx?|txt|pdf|html?|csv|log|png|jpe?g|gif|webp|svg|ico|icns|mp4|mov|webm|mp3|wav|m4a|zip|tgz|gz|dmg|pkg|crx|docx|xlsx|pptx)(?:$|[:#?])/i;
-const extensionless =
-  /^(?:GNUmakefile|[Mm]akefile|Dockerfile|Containerfile|[Jj]ustfile|Rakefile|Gemfile|Brewfile|Caddyfile|Vagrantfile|Jenkinsfile|Podfile|Fastfile|Procfile|BUILD|WORKSPACE|LICEN[CS]E|COPYING|NOTICE|AUTHORS|CONTRIBUTORS|CHANGELOG|README|CODEOWNERS)$/;
-
 function codeReference(text: string) {
   // A backticked absolute path also triggers the media fallback, including
   // names with spaces. Bare names are file chips in code, not in prose.
@@ -104,17 +140,19 @@ function codeReference(text: string) {
     if (
       isPortableDestination(word) ||
       (/^\/[a-z][\w-]*$/i.test(word) &&
-        !extensionless.test(word.slice(1)) &&
+        !isExtensionlessFileName(word.slice(1)) &&
         text[match.index + match[0].length] === "`")
     )
       continue;
     if (
+      word.length > 4096 ||
+      isInlineCodeFileReference(word) ||
       word.startsWith("/") ||
       word.endsWith("/") ||
       documentName.test(word) ||
       ((word.includes("/") || word.includes("\\")) && /\.[\w-]+(?::\d+)?$/.test(word)) ||
       (word.includes("{") && word.includes("}") && word.includes(".")) ||
-      extensionless.test(word.split(":", 1)[0]!) ||
+      isExtensionlessFileName(word.split(":", 1)[0]!) ||
       (/[\\/]/.test(word) && /:\d+/.test(word)) ||
       /^[\w.-]+\.\w+:\d+/.test(word)
     )
@@ -132,11 +170,15 @@ function unsafeText(text: string): boolean {
   // CommonMark and the URL/file resolvers decode at different stages.
   // Bound the passes and fail closed on deeper layers of escaping.
   for (let depth = 0; depth < 4; depth++) {
+    // A drive prefix can begin directly against a URL. The backslash
+    // terminates the URL, so check the prefix before masking any part of it.
+    if (windowsDrive.test(text)) return true;
+    const masked = maskRemoteUrls(text);
+    if (masked === null) return true;
+    text = masked;
     if (
       unsafeDestination(text) ||
       hostScheme.test(text) ||
-      windowsDrive.test(text) ||
-      loopback.test(text) ||
       localPath.test(text) ||
       relativeFile(text) ||
       codeReference(text)

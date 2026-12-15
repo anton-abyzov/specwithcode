@@ -24,14 +24,17 @@ const snapshot = (text: string) => ({
 
 // Real projection payloads from a prior copy. Preview must validate its visible
 // item text, even when the backing message row still has a different answer.
-function records(text: string): ConversationRecords {
+function records(text: string, turns = 1): ConversationRecords {
   const events = personalContinuationEvents({
     threadId,
     projectId,
     title,
     now,
     modelSelection: { model: "source", instanceId: ProviderInstanceId.make("codex") },
-    messages: snapshot(text).messages,
+    messages: Array.from(
+      { length: turns },
+      (_, index) => snapshot(index === 0 ? text : "Saturday").messages,
+    ).flat(),
   });
   const created = events[0];
   if (created?.type !== "thread.created") throw new Error("Missing thread");
@@ -50,6 +53,56 @@ function records(text: string): ConversationRecords {
 }
 
 const local = [
+  "See `\\tmp\\itinerary.png#map`",
+  "See `\\etc\\hosts`",
+  "See `\\etc\\hosts?color=blue`",
+  "See `\\tmp/mixed\\report.pdf#L12`",
+  "See `` \\tmp\\trip.png#map ``",
+  "See `\\etc\\hosts:3 – 5`",
+  "See `\\var\\log\\today`, `:12-17`",
+  "See `photos/`, `trip-?.png`",
+  "See `{README,LICENSE}`",
+  "See `{dist,output}/`",
+  "See `README` or `CODEOWNERS`",
+  "See `{diary,itinerary}.pdf`",
+  "See `day-{01..04}.pdf`",
+  "```text\n\\tmp\\itinerary.png#map\n\\etc\\hosts\n```",
+  "~~~plaintext\n\\etc\\ho\u200Bsts\n~~~",
+  "    \\etc\\hosts",
+  "> ```txt\n> \\etc\\hosts\n> ```",
+  "-       `\\etc\\hosts`",
+  "`~\\private\\hosts`",
+  "`docs\\plans.md#here`",
+  "`plan.pdf:14 – 20`",
+  "`\\tmp\\Caf%C3%A9.png#preview`",
+  "[`\\etc\\hosts`](https://example.org/media/Travel%20photos/file.jpg)",
+  "[~~/tmp/map.png~~](https://example.org/photos/a%20b/c.jpg)",
+  "![~~/tmp/label.png~~](https://example.org/photos/a%20b/c.jpg)",
+  "![~~/tmp/label.png~~][trip]\n\n[trip]: https://example.org/Travel%20photos/a.jpg",
+  "[~~/tmp/label.png~~][trip]\n\n[trip]: https://example.org/Travel%20photos/a.jpg",
+  "https://example.org/photos/a%20b/c.jpg `\\etc\\hosts`",
+  "https://example.org/photos/a%20b/c.jpg /tmp/after.png",
+  "[trip](https://example.org/photos/a%20b/c.jpg)/tmp/after.png",
+  "[trip](https://example.org/photos/a%20b/c.jpg)~~/tmp/after.png~~",
+  "[trip](https://example.org/photos/a%20b/c.jpg)![other](relative.png)",
+  "<https://example.org/photos/a%20b/c.jpg>~/Photos/after.png",
+  "[report](https://localhost.:4500/photos/a%20b/c.jpg)",
+  "[report](https://assets.localhost/photos/a%20b/c.jpg)",
+  "//cdn.example.org/Travel%20photos/file.jpg(/tmp/after.png)",
+  "//cdn.example.org/Travel%20photos/file.jpg~~C:\\+photos\\@today.png~~",
+  "http://127.1/private.png",
+  "See http://localhost, then reload.",
+  "https://127.8.9.10:3000/private.png",
+  "https://%31%32%37.0.0.1/photos/a%20b/c.jpg",
+  "http://2130706433/local",
+  "http://0x7f000001/local",
+  "https://0.0.0.0/local",
+  "https://[::1]/photos/a%20b/c.jpg",
+  "https://[::ffff:127.0.0.1]/photos/a%20b/c.jpg",
+  "![map](https://example.org@localhost/photos/a%20b/c.jpg)",
+  "![map](//127.0.0.1/photos/a%20b/c.jpg)",
+  "![map](//server/share/map.png)",
+  "![map](https:///tmp/local.png)",
   "~~/tmp/itinerary.png~~",
   "[link](https://persi.dev)/tmp/after.png",
   "[x](https://example.org)~~/tmp/a.png~~",
@@ -199,6 +252,30 @@ it.effect("retains ordinary conversation, external links, and the actual attachm
   }),
 );
 
+it.effect("retains 376 messages with an encoded external URL and unchanged query text", () =>
+  Effect.gen(function* () {
+    const text = [
+      "https://example.org/media/Travel%20photos/file.jpg",
+      "[Map](https://example.org/media/Travel%20photos/file.jpg?q=NY%20times&src=photos/a.jpg)",
+      "![Photo](https://example.org/%2e%2e/x.png)",
+      "![Photo](//cdn.example.org/Travel%20photos/room.jpg)",
+      "`https://example.org/media/Travel%20photos/file.jpg`",
+      "https://example.org/map?q=one%20two&next=%2Fnew%2Ftrip.png#gallery",
+      "https://example.org:443/photos/?date=12%2F14&crop=100x100",
+      "https://example.org/room_(hotel)/map%20file/new.jpg",
+      "https://example.org/?filters[0]=2026-12-14&src=photos/a.png",
+      "https://example.org/search?img=(room)&src=folder/img.png",
+      "https://example.org/Travel%20photos/Joe's%20trip/file.jpg",
+      "`/compact`, `/boot`, `gpt-6.3` and `run.ts`",
+    ].join("\n");
+    const preview = yield* readSnapshot(records(text, 188), threadId, projectId, "unused");
+    expect(preview.messageCount).toBe(376);
+    expect(preview.skippedCount).toBe(0);
+    expect(preview.snapshot.messages[1]?.text).toBe(text);
+    expect((yield* checkSnapshot(preview.snapshot)).digest).toBe(preview.digest);
+  }),
+);
+
 it("handles long messages and deeply encoded targets conservatively", () => {
   for (const delimiter of ["a", "`", "_", "=a/b", "studio-"]) {
     expect(hasLocalContinuationReference(delimiter.repeat(500_000))).toBe(false);
@@ -210,6 +287,10 @@ it("handles long messages and deeply encoded targets conservatively", () => {
       "a thought ".repeat(80_000) + "[map](https://example.org/map.png)",
     ),
   ).toBe(false);
+  expect(hasLocalContinuationReference("https://example.org" + ".".repeat(50_000) + "x")).toBe(
+    true,
+  );
+  expect(hasLocalContinuationReference("today // tomorrow")).toBe(false);
   expect(hasLocalContinuationReference("[".repeat(200_000) + "~~/tmp/hidden.png~~")).toBe(true);
   expect(hasLocalContinuationReference("~~/folder/a" + ".".repeat(320_000) + "x~~")).toBe(true);
 });

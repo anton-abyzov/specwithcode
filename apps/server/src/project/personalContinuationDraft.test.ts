@@ -184,6 +184,29 @@ it.effect(
           "[x](https://example.org)~~/tmp/a.png~~",
           "~~%2Ftmp%2Fhotel.png~~",
           "~~`photo.png`~~",
+          "`\\tmp\\itinerary.png#map`",
+          "`\\etc\\hosts`",
+          "`\\etc\\hosts?color=blue`",
+          "See `\\var/log\\today:3–5`",
+          "```text\n\\tmp\\itinerary.png#map\n\\etc\\hosts\n```",
+          "~~~plain\n\\etc\\ho\u200Bsts\n~~~",
+          "`{README,LICENSE}`",
+          "`{dist,output}/`",
+          "`trip-{01..03}.pdf`",
+          "`docs/` and `plans-?.png`",
+          "`plan.pdf:10 – 15`",
+          "`CODEOWNERS`",
+          "[link](https://example.org/Travel%20photos/file.jpg)`\\etc\\hosts`",
+          "[link](https://example.org/Travel%20photos/file.jpg)/tmp/after.png",
+          "[~~/tmp/label.png~~](https://example.org/Travel%20photos/file.jpg)",
+          "https://example.org/Travel%20photos/file.jpg ![local](./trip.png)",
+          "https://example.org@localhost/photos/a%20b/c.jpg",
+          "https://[::1]/photos/a%20b/c.jpg",
+          "http://127.1/photos/a%20b/c.jpg",
+          "//cdn.example.org/Travel%20photos/file.jpg(/tmp/after.png)",
+          "//cdn.example.org/Travel%20photos/file.jpg~~C:\\+photos\\@today.png~~",
+          "http://2130706433/photos/a%20b/c.jpg",
+          "https://%31%32%37.0.0.1/photos/a%20b/c.jpg",
           "https://example.org![trip](studio-context://v1/image/image_" +
             imageId +
             ")/tmp/separate.png",
@@ -218,6 +241,24 @@ it.effect(
       }
       expect(yield* files(dir)).toEqual([]);
     }),
+);
+
+it.effect("keeps external URLs, encoded path segments and queries editable on the target", () =>
+  Effect.gen(function* () {
+    const dir = yield* temp;
+    const prompt = [
+      "https://example.org/media/Travel%20photos/file.jpg",
+      "[Map](https://example.org/media/Travel%20photos/file.jpg?src=one/two.png&q=two%20words)",
+      "![Photo](https://example.org/%2e%2e/x.png)",
+      "https://example.org/trip?next=%2Fphotos%2Fnew.jpg&room=102",
+      "`/compact` or `run.ts`",
+    ].join("\n");
+    const portable = { prompt, attachments: [] };
+    yield* validate(portable);
+    expect(yield* save({ ...normal, dir, draft: portable })).toBe(true);
+    const restored = yield* makeComposerDrafts(dir).get({ key });
+    expect(restored.draft?.prompt).toBe(prompt);
+  }),
 );
 
 it.effect("allows plain text and actual portable documents with no embedded context link", () =>

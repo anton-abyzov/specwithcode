@@ -332,6 +332,10 @@
       "types": "./src/dailyContinuation.ts",
       "import": "./src/dailyContinuation.ts"
     },
+    "./markdownFilePaths": {
+      "types": "./src/markdownFilePaths.ts",
+      "import": "./src/markdownFilePaths.ts"
+    },
     "./proseFilePaths": {
       "types": "./src/proseFilePaths.ts",
       "import": "./src/proseFilePaths.ts"

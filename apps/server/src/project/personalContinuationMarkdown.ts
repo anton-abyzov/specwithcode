@@ -1,3 +1,7 @@
+import {
+  isInlineCodeFileReference,
+  pathListLines,
+} from "@specweave-studio/shared/markdownFilePaths";
 import { prosePathMatches } from "@specweave-studio/shared/proseFilePaths";
 import type { Nodes } from "mdast";
 import remarkGfm from "remark-gfm";
@@ -15,7 +19,10 @@ export function isPortableDestination(target: string): boolean {
 // Bound both document size and syntax density before invoking the parser on
 // untrusted peer input. Plain long messages never enter the parser.
 function needsParsing(text: string): boolean {
-  const possibleTarget = /[/\\%&[<>:]/.test(text) || (text.includes(".") && /`|~~~/.test(text));
+  // A scheme-relative URL can remain prose, including a parenthesized
+  // path immediately after it. Inspect the unmasked text on the same nodes.
+  if (text.includes("//") && text.includes("(")) return true;
+  const possibleTarget = /[/\\%&[<>:]/.test(text) || /`[^`\s]|~~~[^~\s]/.test(text);
   return possibleTarget && /[\\~*_`|&[<>\r\n]/.test(text);
 }
 
@@ -73,16 +80,28 @@ export function hasLocalMarkdownReference(
         case "definition":
           // Reference links and images resolve through their definition.
           if (!isPortableDestination(node.url) || unsafeText(node.url)) return true;
+          if (node.type === "link") {
+            for (const child of node.children) pending.push({ node: child, source });
+          } else if (node.type === "image" && node.alt && unsafeText(node.alt)) return true;
+          break;
+        case "imageReference":
+          if (node.alt && unsafeText(node.alt)) return true;
           break;
         case "linkReference":
-          // The renderer leaves labels inside links alone.
+          for (const child of node.children) pending.push({ node: child, source });
           break;
-        case "inlineCode":
-          if (unsafeText("`" + node.value + "`")) return true;
+        case "inlineCode": {
+          // Match chat's inline whitespace folding before path classification.
+          const span = node.value.replace(/[ \t]*\r?\n[ \t]*/g, " ").trim();
+          if (isInlineCodeFileReference(span) || unsafeText("`" + span + "`")) return true;
           break;
-        case "code":
-          if (unsafeText("```\n" + node.value + "\n```")) return true;
+        }
+        case "code": {
+          const paths = pathListLines(node.value, node.lang ?? "");
+          if (paths?.some(isInlineCodeFileReference) || unsafeText("```\n" + node.value + "\n```"))
+            return true;
           break;
+        }
         case "html":
           if (unsafeText(node.value)) return true;
           break;
