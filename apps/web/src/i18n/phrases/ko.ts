@@ -1985,11 +1985,8 @@ export const ko: PhraseCatalog = {
   "Stopped with an error: {runtimeError}": "오류로 중지됨: {runtimeError}",
   "Mods add commands, panes and status to the workbench. Each runs in a sandbox with no network, files or credentials, and only after you approve its exact contents. Any edit pauses it until you approve again.":
     "모드는 작업대에 명령, 창, 상태를 추가합니다. 각 모드는 네트워크, 파일, 자격 증명이 없는 샌드박스에서, 그리고 정확한 내용을 승인한 후에만 실행됩니다. 수정하면 다시 승인할 때까지 일시 중지됩니다.",
-  "{value} {span}. Check a mod with {span2}.": "{value} {span}. {span2}(으)로 모드를 확인하세요.",
-  "Folder on this host:": "이 호스트의 폴더:",
   "The Persi service this app is connected to{value} is older than Mods, so it has no mods to show. Update that service to list, approve and run mods.":
     "이 앱이 연결된 Persi 서비스{value}는 모드 이전 버전이어서 표시할 모드가 없습니다. 모드를 나열, 승인, 실행하려면 해당 서비스를 업데이트하세요.",
-  "No mods on this host yet.": "이 호스트에는 아직 모드가 없습니다.",
   "Approve {name}?": "{name}을(를) 승인할까요?",
   "Read the files in {value}/{name} first. This approves exactly the contents with this fingerprint; the CLI's validate command prints the same one.":
     "먼저 {value}/{name}의 파일을 읽어 보세요. 이 지문을 가진 내용만 정확히 승인합니다. CLI의 validate 명령도 같은 지문을 출력합니다.",

@@ -44,7 +44,9 @@ const resolveModsPaths = Effect.fn(function* (explicitBaseDir: Option.Option<str
 });
 
 const modsListCommand = Command.make("list", { baseDir: baseDirFlag }).pipe(
-  Command.withDescription("List the mods installed on this machine and whether each runs."),
+  Command.withDescription(
+    "List local mods and bundled starters on this machine and whether each runs.",
+  ),
   Command.withHandler((flags) =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -64,7 +66,9 @@ const modsListCommand = Command.make("list", { baseDir: baseDirFlag }).pipe(
       for (const mod of mods) {
         const version = mod.version === undefined ? "" : ` ${mod.version}`;
         const permissions = mod.permissions.length === 0 ? "none" : mod.permissions.join(", ");
-        yield* Console.log(`${mod.name}${version}: ${mod.status} (permissions: ${permissions})`);
+        yield* Console.log(
+          `${mod.name}${version}${mod.starter ? " (Persi starter)" : ""}: ${mod.status} (permissions: ${permissions})`,
+        );
         for (const problem of mod.problems) yield* Console.log(`  - ${problem}`);
       }
       yield* Console.log("");

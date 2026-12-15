@@ -1929,11 +1929,8 @@ export const zh: PhraseCatalog = {
   "Stopped with an error: {runtimeError}": "因错误停止：{runtimeError}",
   "Mods add commands, panes and status to the workbench. Each runs in a sandbox with no network, files or credentials, and only after you approve its exact contents. Any edit pauses it until you approve again.":
     "模组为工作台添加命令、面板和状态。每个模组都在没有网络、文件或凭据的沙盒中运行，并且只有在你批准其确切内容后才运行。任何编辑都会让它暂停，直到你再次批准。",
-  "{value} {span}. Check a mod with {span2}.": "{value} {span}。用 {span2} 检查模组。",
-  "Folder on this host:": "此主机上的文件夹：",
   "The Persi service this app is connected to{value} is older than Mods, so it has no mods to show. Update that service to list, approve and run mods.":
     "此应用连接的 Persi 服务{value}早于模组功能，因此没有可显示的模组。请更新该服务以列出、批准和运行模组。",
-  "No mods on this host yet.": "此主机上还没有模组。",
   "Approve {name}?": "批准 {name}？",
   "Read the files in {value}/{name} first. This approves exactly the contents with this fingerprint; the CLI's validate command prints the same one.":
     "请先阅读 {value}/{name} 中的文件。此操作只批准具有此指纹的确切内容；CLI 的 validate 命令会输出相同的指纹。",

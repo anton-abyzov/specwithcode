@@ -106,8 +106,8 @@ const recordModMessages = () => {
   if (window !== window.top) return;
   window.__modLog = [];
   const modOf = (source) => {
-    for (const frame of document.querySelectorAll('iframe[title^="SpecWithCode mod "]')) {
-      if (frame.contentWindow === source) return frame.title.slice("SpecWithCode mod ".length);
+    for (const frame of document.querySelectorAll('iframe[title^="Persi mod "]')) {
+      if (frame.contentWindow === source) return frame.title.slice("Persi mod ".length);
     }
     return null;
   };
@@ -117,7 +117,7 @@ const recordModMessages = () => {
   });
   // The app posts events to a mod's frame from this window; so does a fixture.
   window.__modPost = (mod, message) => {
-    const frame = document.querySelector(`iframe[title="SpecWithCode mod ${mod}"]`);
+    const frame = document.querySelector(`iframe[title="Persi mod ${mod}"]`);
     if (!frame || !frame.contentWindow) throw new Error(`No frame for ${mod}`);
     frame.contentWindow.postMessage(message, "*");
   };

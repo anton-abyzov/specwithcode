@@ -52,6 +52,8 @@ export const ModEntry = Schema.Struct({
   /** The folder name; equals the manifest name for a valid mod. */
   name: Schema.String,
   status: ModStatus,
+  /** Set by the host only for its bundled examples. */
+  starter: Schema.optionalKey(Schema.Boolean),
   version: Schema.optionalKey(Schema.String),
   description: Schema.optionalKey(Schema.String),
   permissions: Schema.Array(ModPermission),

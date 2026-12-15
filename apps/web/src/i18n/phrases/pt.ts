@@ -2005,11 +2005,8 @@ export const pt: PhraseCatalog = {
   "Stopped with an error: {runtimeError}": "Parou com um erro: {runtimeError}",
   "Mods add commands, panes and status to the workbench. Each runs in a sandbox with no network, files or credentials, and only after you approve its exact contents. Any edit pauses it until you approve again.":
     "Mods adicionam comandos, painéis e status à bancada. Cada um roda em uma sandbox sem rede, arquivos ou credenciais, e só depois que você aprova o conteúdo exato. Qualquer edição o pausa até você aprovar de novo.",
-  "{value} {span}. Check a mod with {span2}.": "{value} {span}. Verifique um mod com {span2}.",
-  "Folder on this host:": "Pasta neste host:",
   "The Persi service this app is connected to{value} is older than Mods, so it has no mods to show. Update that service to list, approve and run mods.":
     "O serviço Persi ao qual o app está conectado{value} é mais antigo que os Mods, então não há mods para mostrar. Atualize esse serviço para listar, aprovar e executar mods.",
-  "No mods on this host yet.": "Nenhum mod neste host ainda.",
   "Approve {name}?": "Aprovar {name}?",
   "Read the files in {value}/{name} first. This approves exactly the contents with this fingerprint; the CLI's validate command prints the same one.":
     "Leia primeiro os arquivos em {value}/{name}. Isso aprova exatamente o conteúdo com esta impressão digital; o comando validate da CLI mostra a mesma.",
