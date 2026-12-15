@@ -7,14 +7,17 @@ import Weave
 /// the choice looks the same on every device.
 struct ProjectIconPicker: View {
   let title: String
+  /// The personal assistant: its bell and sparkles draw as the Persi mark.
+  let personal: Bool
   let onPick: (ProjectIcon) -> Void
 
   @Environment(\.dismiss) private var dismiss
   @State private var icon: ProjectIcon
   @State private var color: String
 
-  init(title: String, current: ProjectIcon, onPick: @escaping (ProjectIcon) -> Void) {
+  init(title: String, current: ProjectIcon, personal: Bool = false, onPick: @escaping (ProjectIcon) -> Void) {
     self.title = title
+    self.personal = personal
     self.onPick = onPick
     _icon = State(initialValue: current)
     _color = State(initialValue: Self.color(of: current) ?? ProjectAvatar.tintName(for: title))
@@ -30,12 +33,15 @@ struct ProjectIconPicker: View {
     "trophy", "target", "heart", "house", "leaf", "map", "plane", "dumbbell",
   ]
 
+  /// Persi also offers its own bell, the lavender mark it starts with.
+  static func glyphs(personal: Bool) -> [String] { personal ? ["concierge-bell"] + glyphs : glyphs }
+
   static let emoji = ["🚀", "⚡️", "🧪", "🛠️", "🎯", "🏆", "📚", "🎨", "🎬", "🎵", "⚽️", "🌱", "🏠", "💡", "🔥", "✨"]
 
   var body: some View {
     ScrollView {
       VStack(alignment: .leading, spacing: WeaveSpacing.s6) {
-        ProjectAvatar(icon: preview.avatarIcon, title: title, size: 72)
+        ProjectAvatar(icon: preview.avatarIcon(personal: personal), title: title, size: 72)
           .frame(maxWidth: .infinity)
           .padding(.top, WeaveSpacing.s2)
           .animation(.spring(duration: 0.3, bounce: 0.2), value: preview)
@@ -63,14 +69,14 @@ struct ProjectIconPicker: View {
               .accessibilityAddTraits(color == name ? .isSelected : [])
             }
           }
-          .disabled(isEmoji)
-          .opacity(isEmoji ? 0.4 : 1)
+          .disabled(isEmoji || isMark)
+          .opacity(isEmoji || isMark ? 0.4 : 1)
         }
 
         section("Icon") {
           LazyVGrid(columns: columns, spacing: WeaveSpacing.s2) {
             cell(.monogram(text: "", color: color), label: "Initials")
-            ForEach(Self.glyphs, id: \.self) { name in
+            ForEach(Self.glyphs(personal: personal), id: \.self) { name in
               cell(.symbol(name: name, color: color), label: name.replacingOccurrences(of: "-", with: " "))
             }
           }
@@ -110,6 +116,12 @@ struct ProjectIconPicker: View {
     return false
   }
 
+  /// The Persi mark keeps its brand colors, whatever color is stored.
+  private var isMark: Bool {
+    if case .mark = icon.avatarIcon(personal: personal) { return true }
+    return false
+  }
+
   /// Initials without text use the project name.
   private var preview: ProjectIcon {
     // The server keeps at most two characters of a monogram.
@@ -130,7 +142,7 @@ struct ProjectIconPicker: View {
     let selected = Self.sameShape(option, icon)
     let shown: ProjectIcon = if case .monogram = option { .monogram(text: ProjectAvatar.identityMonogram(title), color: color) } else { option }
     return Button { icon = option } label: {
-      ProjectAvatar(icon: shown.avatarIcon, title: title, size: 36)
+      ProjectAvatar(icon: shown.avatarIcon(personal: personal), title: title, size: 36)
         .frame(maxWidth: .infinity, minHeight: 52)
         .background(
           RoundedRectangle(cornerRadius: WeaveRadius.md, style: .continuous)

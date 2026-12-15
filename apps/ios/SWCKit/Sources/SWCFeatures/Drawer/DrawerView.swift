@@ -88,7 +88,7 @@ struct DrawerView: View {
     } else if model.allMachinesLoaded {
       // Only once every machine has answered: an offline one may hold Persi.
       WeaveRow("Set up Persi", subtitle: "Your personal assistant", action: setUpAide) {
-        ProjectAvatar(icon: .lucide(name: "concierge-bell", tint: "violet"), title: "Persi", size: 24, style: .plain)
+        ProjectAvatar(icon: .mark(.lavender), title: "Persi", size: 24, style: .plain)
           .frame(width: 28)
           .accessibilityHidden(true)
       } trailing: {
@@ -104,7 +104,7 @@ struct DrawerView: View {
       .disabled(settingUpAide)
     } else if !model.machines.isEmpty, !model.isLoading, model.aide == nil {
       HStack(spacing: WeaveSpacing.s3) {
-        ProjectAvatar(icon: .lucide(name: "concierge-bell", tint: "violet"), title: "Persi", size: 24, style: .plain)
+        ProjectAvatar(icon: .mark(.lavender), title: "Persi", size: 24, style: .plain)
           .frame(width: 28)
           .opacity(0.5)
           .accessibilityHidden(true)
@@ -134,7 +134,7 @@ struct DrawerView: View {
 
   private func aideSeatLink(_ seat: ProjectSummary, target: ChatTarget) -> some View {
     WeaveRow(seat.aideRowTitle, subtitle: seat.aideRowSubtitle, titleLineLimit: 1, action: { router.open(target) }) {
-      ProjectAvatar(icon: seat.icon.avatarIcon, title: seat.title, size: 24, style: .plain)
+      ProjectAvatar(icon: seat.avatarIcon, title: seat.title, size: 24, style: .plain)
         .frame(width: 28)
         .accessibilityHidden(true)
     } trailing: {
@@ -228,7 +228,7 @@ struct DrawerView: View {
       ? MachineMark.text(project.machineLabel, model.machineColors[project.ref.environmentId])
       : MachineMark.joined(machines.map { MachineMark.text($0.name, $0.color) })
     return WeaveRow(project.title, subtitle: subtitle, styledSubtitle: styled, titleLineLimit: 1, subtitleLineLimit: machines.count > 1 ? 2 : 1, action: { router.open(target) }) {
-      ProjectAvatar(icon: project.icon.avatarIcon, title: project.title, size: 24, style: .plain)
+      ProjectAvatar(icon: project.avatarIcon, title: project.title, size: 24, style: .plain)
         .frame(width: 28)
         .accessibilityHidden(true)
     } trailing: {

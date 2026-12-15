@@ -17,11 +17,12 @@ struct OrchestratorSwitcher: View {
     let missing = project.linkedMachineIds.filter { id in !project.members.contains { $0.ref.environmentId == id } }
     let preferred = router.defaultCoordinator(for: project)
     let related = project.linkedAlternatives(to: current, in: model.projects)
+    let persi = project.isLinkedAide
     if members.count > 1 || !missing.isEmpty {
       Section {
         ForEach(members) { member in
           let name = Self.title(member, among: members)
-          let status = Self.detail(member, approvalCode: model.machine(member.ref.environmentId)?.deviceApprovalCode)
+          let status = Self.detail(member, approvalCode: model.machine(member.ref.environmentId)?.deviceApprovalCode, lead: persi ? Self.persiLead : "Coordinator")
           Button {
             if member.isUnreached { navigate(.connection(member.ref.environmentId)) }
             else if member.ref != current { navigate(.view(member.ref)) }
@@ -40,7 +41,10 @@ struct OrchestratorSwitcher: View {
             .frame(minHeight: WeaveSize.minTap)
             .contentShape(Rectangle())
           }
-          .accessibilityLabel("View \(name), \(status)")
+          // An offline seat has no chat to open: Persi answers from another
+          // machine. A machine not reached yet still opens its connection.
+          .disabled(persi && !member.isUnreached && member.showsMachineOffline)
+          .accessibilityLabel(persi ? "Open Persi on \(name), \(status)" : "View \(name), \(status)")
           .accessibilityAddTraits(member.ref == current ? .isSelected : [])
           .accessibilityIdentifier("coordinator.view.\(member.ref.environmentId)")
         }
@@ -54,7 +58,7 @@ struct OrchestratorSwitcher: View {
         if members.count > 1 {
           let automatic = "Automatic · \(project.machineLabel)"
           let saved = members.first { $0.ref == preferred }.map { Self.title($0, among: members) }
-          CoordinatorMenu(title: "Default on this phone", value: saved ?? automatic) {
+          CoordinatorMenu(title: persi ? Self.persiDefaultTitle : "Default on this phone", value: saved ?? automatic) {
             Button { navigate(.automatic) } label: {
               if preferred == nil { Label(automatic, systemImage: "checkmark") }
               else { Text(automatic) }
@@ -71,9 +75,9 @@ struct OrchestratorSwitcher: View {
           .accessibilityIdentifier("coordinator.default")
         }
       } header: {
-        Text("View coordinator")
+        Text(persi ? "Persi on" : "View coordinator")
       } footer: {
-        Text("Each machine has its own conversation. Switching keeps your threads and drafts in place.")
+        Text(persi ? Self.persiFooter : "Each machine has its own conversation. Switching keeps your threads and drafts in place.")
       }
     }
     if !related.isEmpty {
@@ -100,6 +104,10 @@ struct OrchestratorSwitcher: View {
       }
     }
   }
+
+  static let persiLead = "New chats start here"
+  static let persiDefaultTitle = "New chats start on"
+  static let persiFooter = "Persi is the same on each machine. A chat stays on the machine it started on. New chats start on the machine chosen here. Automatic keeps one machine while it is reachable and accepts messages."
 
   /// One entry per folder on each machine: same-folder copies on one machine
   /// would otherwise list that machine twice, while separate checkouts of the
@@ -131,8 +139,9 @@ struct OrchestratorSwitcher: View {
     return "\(member.machineLabel) · \(folder)"
   }
 
-  /// "Coordinator", "Offline · last seen 2:05 PM", or "Online".
-  static func detail(_ member: ProjectMember, approvalCode: String? = nil, now: Date = .now) -> String {
+  /// "Coordinator", "Offline · last seen 2:05 PM", or "Online". `lead` names
+  /// the member the row leads with: the coordinator, or Persi's machine.
+  static func detail(_ member: ProjectMember, approvalCode: String? = nil, now: Date = .now, lead: String = "Coordinator") -> String {
     if member.isUnreached {
       if let approvalCode, !approvalCode.isEmpty {
         return "Waiting for approval · type \(approvalCode) on \(member.machineLabel)"
@@ -140,7 +149,7 @@ struct OrchestratorSwitcher: View {
       return member.machineSettling ? "Connecting" : "Not reached yet"
     }
     var parts: [String] = []
-    if member.isCoordinator { parts.append("Coordinator") }
+    if member.isCoordinator { parts.append(lead) }
     if member.machineOnline {
       if parts.isEmpty { parts.append("Online") }
     } else if member.machineSettling {

@@ -80,6 +80,8 @@ private struct AppScreens: View {
     }
     // A linked Persi's open chat stays on the seat it shows (see `settleAideSeat`).
     .onChange(of: model.aideSeats) { router.settleAideSeat(in: model) }
+    .onChange(of: router.main.path) { router.pinAideSeatBesideThread(in: model) }
+    .onChange(of: router.root) { router.pinAideSeatBesideThread(in: model) }
   }
 
   /// The drawer and the main stack. At regular width with room for both,
@@ -304,7 +306,7 @@ private struct SetUpAideView: View {
   var body: some View {
     ScrollView {
       EmptyState(
-        systemName: WeaveLucide.assistantSystemName,
+        mark: .lavender,
         title: "Set up Persi",
         message: "Persi is your personal assistant. It answers questions and starts work in your projects on \(machineName).",
         actionTitle: working ? nil : "Set up Persi",

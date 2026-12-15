@@ -129,6 +129,13 @@ extension LiveEngine {
   /// Machines can disagree on the switch, so it goes to the lowest id whose
   /// own setting has Persi on; a machine whose settings have not arrived yet
   /// makes this wait rather than refuse.
+  public func chooseAideSeat(_ seat: ProjectRef?, link: String) {
+    var choice = aideSeats.choice
+    choice.picks[link] = seat
+    aideSeats.save(choice)
+    publishNow()
+  }
+
   public func setupAide() async throws -> ProjectRef {
     if model?.aideEnabled == true, let aide = model?.aide { return aide.ref }
     let enabled = machines.values.filter(\.record.enabled).sorted { $0.environmentId < $1.environmentId }

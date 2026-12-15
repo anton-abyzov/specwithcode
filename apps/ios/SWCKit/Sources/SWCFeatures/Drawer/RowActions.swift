@@ -95,7 +95,7 @@ struct ProjectRowActions: ViewModifier {
         Button("Rename or change icon…", systemImage: "pencil") { router.sheet = .projectSettings(project.ref) }
       } preview: {
         HStack(spacing: WeaveSpacing.s3) {
-          ProjectAvatar(icon: project.icon.avatarIcon, title: project.title, size: 44)
+          ProjectAvatar(icon: project.avatarIcon, title: project.title, size: 44)
           VStack(alignment: .leading, spacing: 2) {
             Text(project.title)
               .font(.weave(.headline, weight: .semibold))

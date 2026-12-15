@@ -1,11 +1,13 @@
 import SwiftUI
 
-/// A project's icon: an SF Symbol (or a Lucide name mapped to one), an emoji or
-/// a monogram, on a tinted tile or bare.
+/// A project's icon: an SF Symbol (or a Lucide name mapped to one), an emoji,
+/// a monogram or the Persi mark, on a tinted tile or bare.
 public struct ProjectAvatar: View {
   public enum Icon: Hashable, Sendable {
-    /// A Lucide icon name from Persi ("concierge-bell") and a tint name or hex.
+    /// A Lucide icon name a project stores ("rocket") and a tint name or hex.
     case lucide(name: String, tint: String?)
+    /// The Persi mark, for the personal assistant.
+    case mark(PersiMark.Tone)
     /// An SF Symbol name and a tint name or hex.
     case symbol(systemName: String, tint: String?)
     case emoji(String)
@@ -59,6 +61,9 @@ public struct ProjectAvatar: View {
       glyph(WeaveLucide.systemName(for: name))
     case let .symbol(systemName, _):
       glyph(systemName)
+    case let .mark(tone):
+      PersiMark(tone)
+        .frame(width: size * (style == .tile ? 0.66 : 0.88), height: size * (style == .tile ? 0.66 : 0.88))
     case let .emoji(emoji):
       Text(Self.displayEmoji(emoji))
         .font(.system(size: size * (style == .tile ? 0.6 : 0.8)))
@@ -92,6 +97,7 @@ public struct ProjectAvatar: View {
     switch icon {
     case let .lucide(_, tint), let .symbol(_, tint), let .monogram(_, tint): WeaveTint.color(tint)
     case .none: WeaveTint.color(Self.tintName(for: title))
+    case .mark: WeaveTint.color("violet")
     case .emoji: .weave.muted
     }
   }
@@ -154,13 +160,10 @@ public struct ProjectAvatar: View {
   }
 }
 
-/// Maps the Lucide icon names Persi stores for projects to SF Symbols.
+/// Maps the Lucide icon names Persi stores for projects to SF Symbols. The
+/// personal assistant's bell and sparkles never get here: they draw as the
+/// Persi mark (`PersiMark.tone(forAssistantIcon:)`).
 public nonisolated enum WeaveLucide {
-  /// Persi's glyph. Persi stores Persi's icon as Lucide "concierge-bell";
-  /// SF Symbols has no concierge bell, and a plain bell reads as notifications,
-  /// so the personal assistant gets a person with a check instead.
-  public static let assistantSystemName = "person.crop.circle.badge.checkmark"
-
   /// The SF Symbol for a Lucide name; "folder" when there is no close match.
   public static func systemName(for lucideName: String) -> String {
     map[lucideName.lowercased()] ?? "folder"
@@ -217,7 +220,7 @@ public nonisolated enum WeaveLucide {
     "handshake": "person.2", "users": "person.2", "user": "person", "contact": "person.crop.rectangle",
     "mail": "envelope", "inbox": "tray", "send": "paperplane", "message-square": "message",
     "messages-square": "bubble.left.and.bubble.right", "phone": "phone", "bell": "bell",
-    "megaphone": "megaphone", "concierge-bell": assistantSystemName,
+    "megaphone": "megaphone", "concierge-bell": "bell",
     // Life and places
     "house": "house", "heart": "heart", "star": "star", "smile": "face.smiling", "coffee": "cup.and.saucer",
     "utensils": "fork.knife", "pizza": "fork.knife", "apple": "leaf", "leaf": "leaf", "sprout": "leaf",
@@ -251,7 +254,8 @@ private struct ProjectAvatarPreview: View {
   var body: some View {
     VStack(alignment: .leading, spacing: WeaveSpacing.s4) {
       HStack(spacing: WeaveSpacing.s3) {
-        ProjectAvatar(icon: .lucide(name: "concierge-bell", tint: "violet"), title: "Persi")
+        ProjectAvatar(icon: .mark(.lavender), title: "Persi")
+        ProjectAvatar(icon: .mark(.gold), title: "Persi")
         ProjectAvatar(icon: .lucide(name: "dna", tint: "amber"), title: "specweave")
         ProjectAvatar(icon: .lucide(name: "globe", tint: "violet"), title: "Site")
         ProjectAvatar(icon: .lucide(name: "wrench", tint: "red"), title: "Tools")
@@ -261,6 +265,7 @@ private struct ProjectAvatarPreview: View {
         ProjectAvatar(icon: .none, title: "Untitled")
       }
       HStack(spacing: WeaveSpacing.s3) {
+        ProjectAvatar(icon: .mark(.lavender), title: "Persi", size: 22, style: .plain)
         ProjectAvatar(icon: .lucide(name: "rocket", tint: "blue"), title: "Rocket", size: 22, style: .plain)
         ProjectAvatar(icon: .lucide(name: "unknown-icon", tint: nil), title: "Fallback", size: 22, style: .plain)
       }

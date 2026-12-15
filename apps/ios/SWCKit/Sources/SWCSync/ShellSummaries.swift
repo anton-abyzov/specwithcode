@@ -52,6 +52,8 @@ public enum ShellSummaries {
     public var projects: [ProjectSummary]
     public var threadsByProject: [ProjectRef: [ThreadSummary]]
     public var recentThreads: [ThreadSummary]
+    /// The seat each linked Persi talks to, by link id, once it is online.
+    public var aideTalk: [String: ProjectRef] = [:]
   }
 
   public static let recentLimit = 30
@@ -65,9 +67,11 @@ public enum ShellSummaries {
   ///     its own machine's (see `listedMachines`). Empty lists every machine.
   ///   - includeAide: False hides Persi: no `aide`, and its chats are left out
   ///     of recents and `threadsByProject`. Nothing on the machines changes.
+  ///   - aideChoice: The seat of each linked Persi chosen on this phone, and
+  ///     the one automatic used last (see `AideLink.talkSeat`).
   ///   - cache: Each machine's rows from the previous build, reused for a
   ///     machine whose rows would come out the same.
-  public static func build(_ machines: [Machine], names: [String: String] = [:], nicknames: [String: String] = [:], colors: [String: MachineColor] = [:], home: Set<String> = [], includeAide: Bool = true, cache: Cache? = nil) -> Output {
+  public static func build(_ machines: [Machine], names: [String: String] = [:], nicknames: [String: String] = [:], colors: [String: MachineColor] = [:], home: Set<String> = [], includeAide: Bool = true, aideChoice: AideLink.Choice = AideLink.Choice(), cache: Cache? = nil) -> Output {
     let known = machines.map { machine in
       var machine = machine
       if machine.nickname == nil { machine.nickname = nicknames[machine.environmentId] }
@@ -182,7 +186,7 @@ public enum ShellSummaries {
       }
     }
     // Linked seats are one Persi; the rest keep a row each (see `AideLink`).
-    let percy = AideLink.rows(seats, machines: known)
+    let percy = AideLink.rows(seats, machines: known, choice: aideChoice)
     for (ref, threads) in percy.threads { threadsByProject[ref] = threads }
     // A shown seat on a machine the desktop does not list brings its chats along.
     for seat in seats where !seat.listed && percy.threads[seat.ref] != nil { all += seat.threads }
@@ -217,7 +221,7 @@ public enum ShellSummaries {
       return ($0.ref.environmentId, $0.ref.threadId) < ($1.ref.environmentId, $1.ref.threadId)
     }.prefix(recentLimit))
     cache?.finish()
-    return Output(aide: percy.aide, aideSeats: percy.rows, projects: projects, threadsByProject: threadsByProject, recentThreads: recent)
+    return Output(aide: percy.aide, aideSeats: percy.rows, projects: projects, threadsByProject: threadsByProject, recentThreads: recent, aideTalk: percy.talk)
   }
 
   // MARK: - Machines

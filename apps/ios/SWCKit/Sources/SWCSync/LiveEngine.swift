@@ -90,6 +90,8 @@ public final class LiveEngine: AppEngine {
   let options: Options
 
   weak var model: AppModel?
+  /// The machine each linked Persi opens on from this phone.
+  var aideSeats: AideSeatStore
   var machines: [String: MachineEntry] = [:]
   /// Pairing order, for the machines list.
   var machineOrder: [String] = []
@@ -145,7 +147,8 @@ public final class LiveEngine: AppEngine {
     options: Options = Options(),
     connect: ConnectRuntime? = nil,
     fleetCache: FleetCache? = nil,
-    handoffDefaults: UserDefaults? = nil
+    handoffDefaults: UserDefaults? = nil,
+    aideSeatDefaults: UserDefaults? = nil
   ) {
     self.registry = registry
     self.credentials = credentials
@@ -155,6 +158,7 @@ public final class LiveEngine: AppEngine {
     self.connect = connect
     self.fleetCache = fleetCache
     self.handoffJournal = HandoffJournal(defaults: handoffDefaults)
+    self.aideSeats = AideSeatStore(defaults: aideSeatDefaults)
   }
 
   /// The engine the app uses: the registry in Application Support and tokens in the Keychain.
@@ -169,7 +173,7 @@ public final class LiveEngine: AppEngine {
     let credentials = KeychainCredentialStore()
     let connect = account.map { ConnectRuntime(account: $0, credentials: credentials, clientLabel: clientLabel(), device: .current(label: clientLabel())) }
     let cache = FleetCache(directory: url.deletingLastPathComponent().appendingPathComponent("Fleet", isDirectory: true))
-    self.init(registry: MachineRegistry(fileURL: url), credentials: credentials, options: Options(clientLabel: clientLabel), connect: connect, fleetCache: cache, handoffDefaults: .standard)
+    self.init(registry: MachineRegistry(fileURL: url), credentials: credentials, options: Options(clientLabel: clientLabel), connect: connect, fleetCache: cache, handoffDefaults: .standard, aideSeatDefaults: .standard)
   }
 
   // MARK: - Lifecycle
@@ -572,7 +576,12 @@ public final class LiveEngine: AppEngine {
     let output = ShellSummaries.build(entries.map { entry in
       // A live list replaces the saved one wholesale, so a reconnect never doubles rows.
       ShellSummaries.Machine(environmentId: entry.environmentId, label: entry.label, online: entry.isOnline, canOperate: entry.canOperate, settling: entry.isSettling(at: now), snapshot: entry.snapshot ?? entry.cachedSnapshot, projectOrder: entry.settings?.sidebarProjectOrder, scratchWorkspaceRoot: entry.config?.scratchWorkspaceRoot, lastSeenAt: entry.lastSeenAt, providers: entry.config?.providers ?? [])
-    }, names: fleetNames, nicknames: nicknames, colors: colors, home: fleetHome, includeAide: aideEnabled, cache: summaryCache)
+    }, names: fleetNames, nicknames: nicknames, colors: colors, home: fleetHome, includeAide: aideEnabled, aideChoice: aideSeats.choice, cache: summaryCache)
+    // Automatic keeps the seat it talks to: remember it once its machine is online.
+    var choice = aideSeats.choice
+    choice.last.merge(output.aideTalk) { _, talk in talk }
+    aideSeats.save(choice)
+    assign(model, \.aideSeatPicks, choice.picks)
     assign(model, \.aide, output.aide)
     assign(model, \.aideSeats, output.aideSeats)
     assign(model, \.projects, output.projects)

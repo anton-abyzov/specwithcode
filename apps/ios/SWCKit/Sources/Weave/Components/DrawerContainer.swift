@@ -431,7 +431,7 @@ private struct DrawerContainerPreview: View {
           .padding(.vertical, WeaveSpacing.s4)
         SectionHeader("Pinned").padding(.horizontal, WeaveSpacing.gutter)
         WeaveRow("Persi", action: { open = false }) {
-          ProjectAvatar(icon: .lucide(name: "concierge-bell", tint: "violet"), title: "Persi", size: 24, style: .plain)
+          ProjectAvatar(icon: .mark(.lavender), title: "Persi", size: 24, style: .plain)
         } trailing: {
           StatusDot(.working)
         }

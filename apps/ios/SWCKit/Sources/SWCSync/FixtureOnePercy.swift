@@ -20,7 +20,7 @@ enum FixtureOnePercy {
     ]
   }
 
-  static func output(now: Date, away: Bool, includeAide: Bool = true) -> ShellSummaries.Output {
+  static func output(now: Date, away: Bool, includeAide: Bool = true, choice: AideLink.Choice = AideLink.Choice()) -> ShellSummaries.Output {
     func ago(_ minutes: Double) -> Date { now.addingTimeInterval(-minutes * 60) }
     let members = [(studio, "percy"), (laptop, "percy")]
     return ShellSummaries.build([
@@ -43,7 +43,7 @@ enum FixtureOnePercy {
       ], projects: [
         assistant("assistant", members: [], routineOwner: nil),
       ])),
-    ], includeAide: includeAide)
+    ], includeAide: includeAide, aideChoice: choice)
   }
 
   static let transcript: [TranscriptRow.Kind] = [
