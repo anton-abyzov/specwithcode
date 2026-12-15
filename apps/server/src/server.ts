@@ -301,6 +301,10 @@ import * as ScheduledTaskRunReactor from "./scheduledTasks/ScheduledTaskRunReact
 import * as AideBriefingSetup from "./project/AideBriefingSetup.ts";
 import * as MemoryDreamSetup from "./project/MemoryDreamSetup.ts";
 import * as PersonalShare from "./project/PersonalShare.ts";
+import * as PersonalContinuation from "./project/PersonalContinuation.ts";
+import * as ProjectAdmission from "./project/ProjectAdmission.ts";
+import * as CommandReceiptsV2 from "./orchestration-v2/CommandReceiptStore.ts";
+import * as EventStoreV2 from "./orchestration-v2/EventStore.ts";
 import * as LaunchedWorkerWake from "./project/LaunchedWorkerWake.ts";
 import * as ImportedThreadTitleRepair from "./project/ImportedThreadTitleRepair.ts";
 import * as HandoffBatch from "./handoff/HandoffBatch.ts";
@@ -927,6 +931,20 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   LinkedMemoryPeers.layerReceiver,
   // Answers the personal-share path and links the one Persi; PersonalShare reads its states.
   layerPersonalShareProvided,
+  // One permit registry shared by owner RPCs and the paired delivery route.
+  PersonalContinuation.layer.pipe(
+    Layer.provide(HandoffPeers.layer),
+    Layer.provide(
+      Layer.mergeAll(
+        RemoteWorkers.layerFleetWorkers,
+        ProjectAdmission.layer,
+        ProjectionStoreV2.layer,
+        RuntimeLayer.layerEventSink,
+        CommandReceiptsV2.layer,
+        EventStoreV2.layer,
+      ),
+    ),
+  ),
   CoordinatorMessageReceiver.layerLive.pipe(Layer.provide(ThreadManagementService.layer)),
   LinkedPeerRoute.layer.pipe(
     Layer.provide(layerCoordinatorLease),
