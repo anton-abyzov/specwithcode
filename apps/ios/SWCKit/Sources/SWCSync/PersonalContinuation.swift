@@ -219,8 +219,7 @@ public struct PersonalConversationDraft: Equatable, Sendable {
 
   public init(text: String, photos: [OutgoingImage], preparingPhotos: Bool) throws {
     guard !preparingPhotos else { throw SyncError.sendBlocked("Wait for your photos to finish preparing, then try again.") }
-    let localPath = #"(?:^|[\s("'\x60])(?:file://|~/|\.{1,2}/|/(?:Users|Volumes|home|tmp|private|mnt)/|[a-z]:[\\/]|\\\\)"#
-    guard text.range(of: localPath, options: [.regularExpression, .caseInsensitive]) == nil else {
+    guard !PersonalDraftReferences.containsLocalReference(text) else {
       throw SyncError.sendBlocked("Your draft points to a local file. Remove the path or attach the photo, then try again.")
     }
     guard photos.allSatisfy({ !$0.data.isEmpty && $0.data.count <= PhotoAttachmentEncoder.maximumBytes }),
@@ -238,5 +237,90 @@ public struct PersonalConversationDraft: Equatable, Sendable {
     return try Self(text: text, photos: photos.map {
       OutgoingImage(id: UUID().uuidString, name: $0.name, data: $0.data, preview: $0.preview)
     }, preparingPhotos: false)
+  }
+}
+
+/// Check both the written destinations and the text produced by Markdown.
+/// Formatting can expose a path, while a link can hide one behind a label.
+/// Only inspect the text. Do not open a URL or read a file during confirmation.
+private enum PersonalDraftReferences {
+  private static let localPath = #"(?i)(?:^|[\s(\[{"'`<>=:«“‘*_~|@])(?:[a-z]:[\\/]|\\\\|(?:~|\.{1,2})[\\/]|/(?!/)[^\s`/<>]*(?:/|\.[\w-])|[\p{L}\p{M}\p{N}._%+-]+[\\/][^\s(\["'`<>=:«“‘*|@]*\.[a-z])"#
+  private static let localScheme = #"(?i)\b(?:file|filesystem|blob|sandbox|attachments?|assets?|media-file|(?:studio|swc|persi|specwithcode|local|app)(?:-[\w-]+)?):(?=\S)"#
+  private static let loopback = #"(?i)(?:^|[\s(<"'`])(?:https?:)?//(?:localhost|127(?:\.\d+){3}|0\.0\.0\.0|\[::1\])(?=[:/?#\s)]|$)"#
+  private static let remote = #"(?i)(?:https?://|(?<![:/])//[\w-]+\.[\w-]+|(?:^|\s)(?:[\w-]+\.)+(?:com|org|net|io|dev|ai|app|co|sh|so|gg|me|xyz|tech|cloud|site|page|run|ly)/)[^\s<>"'`()]*"#
+  private static let fileNameInCode = #"(?im)^\s*(?:/README\b|(?:GNUmakefile|Makefile|Dockerfile|README|LICENSE|NOTICE|CHANGELOG|CODEOWNERS)\b|[^\s/\\]+\.(?:mdx?|txt|pdf|html?|csv|log|png|jpe?g|gif|webp|svg|ico|mp4|mov|webm|mp3|wav|m4a|zip|docx|xlsx|pptx)(?:$|[:#?\s]))"#
+  // Also guard HTML attributes and reference definitions that a parser can
+  // leave untouched, including links whose target starts on the next line.
+  private static let unsafeTarget = #"(?i)(?:\]\s*+\(\s*+<?+|\]:\s*+<?+|(?:^|[\s/"'])(?:href|(?:data-local-)?src|poster|datalocalsrc|xlink:href)\s*+=\s*+["']?+)(?!(?:https?://[^\s/\\<>]|//[\w-]+\.[\w-]+|mailto:|tel:|#))|(?:^|[\s/])srcset\s*=|:codex-(?:file-citation|artifact-template)\b"#
+
+  private static func containsPath(_ text: String) -> Bool {
+    if text.range(of: loopback, options: .regularExpression) != nil { return true }
+    // A path or an encoded query inside an external URL stays remote.
+    let prose = text.replacingOccurrences(of: remote, with: " ", options: .regularExpression)
+    return prose.range(of: localPath, options: .regularExpression) != nil ||
+      prose.range(of: localScheme, options: .regularExpression) != nil
+  }
+
+  private static func external(_ url: URL) -> Bool {
+    switch url.scheme?.lowercased() {
+    case "https", "http": return url.host?.isEmpty == false
+    case "mailto", "tel": return true
+    case nil: return url.absoluteString.hasPrefix("#") || url.host?.contains(".") == true
+    default: return false
+    }
+  }
+
+  private static func markdownHasLocalTarget(_ text: String) -> Bool {
+    guard text.range(of: unsafeTarget, options: .regularExpression) == nil,
+          let parsed = try? AttributedString(markdown: text) else { return true }
+    if containsPath(String(parsed.characters)) { return true }
+    for run in parsed.runs {
+      if let url = run.link, !external(url) { return true }
+      if let url = run.imageURL, !external(url) { return true }
+      let code = run.inlinePresentationIntent?.contains(.code) == true ||
+        run.presentationIntent?.components.contains { component in
+          if case .codeBlock = component.kind { return true }
+          return false
+        } == true
+      if code, String(parsed[run.range].characters).range(of: fileNameInCode, options: .regularExpression) != nil {
+        return true
+      }
+    }
+    return false
+  }
+
+  private static func decoded(_ text: String) -> String {
+    // Decode ASCII syntax independently, even next to a stray percent sign.
+    // CommonMark handles named entities in ordinary prose, but not in code.
+    // Keep encoded spaces and slashes inside remote URL paths out of the
+    // next pass. Leave the authority intact so encoded loopback hosts fail.
+    let protected = text.replacingOccurrences(
+      of: #"(?i)((?:https?:)?//[\w.%:\[\]-]+/)[^\s<>"'`()]*"#, with: "$1", options: .regularExpression)
+    let syntax = protected.replacing(#/%([0-7][0-9a-fA-F])/#) { match in
+      String(Unicode.Scalar(UInt8(match.1, radix: 16)!))
+    }.replacing(#/&#(x[\da-fA-F]{1,6}|\d{1,7});/#.ignoresCase()) { match in
+      let digits = match.1
+      let hex = digits.first?.lowercased() == "x"
+      guard let value = UInt32(hex ? digits.dropFirst() : digits, radix: hex ? 16 : 10),
+            let scalar = Unicode.Scalar(value) else { return String(match.0) }
+      return String(scalar)
+    }
+    let entities = ["sol": "/", "bsol": "\\", "colon": ":", "period": ".", "percnt": "%", "amp": "&"]
+    return syntax.replacing(#/&([a-z]{2,8});/#.ignoresCase()) { match in
+      entities[match.1.lowercased()] ?? String(match.0)
+    }.replacingOccurrences(of: #"\\([/.:])"#, with: "$1", options: .regularExpression)
+      .replacingOccurrences(of: #"[\x{200B}\x{2060}\x{FEFF}\x{00AD}]"#, with: "", options: .regularExpression)
+  }
+
+  static func containsLocalReference(_ text: String) -> Bool {
+    guard !text.isEmpty else { return false }
+    var candidate = text
+    for _ in 0..<4 {
+      if containsPath(candidate) || markdownHasLocalTarget(candidate) { return true }
+      let next = decoded(candidate)
+      if next == candidate { return false }
+      candidate = next
+    }
+    return true
   }
 }

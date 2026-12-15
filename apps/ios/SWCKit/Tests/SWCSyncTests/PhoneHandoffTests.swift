@@ -273,6 +273,45 @@ extension PhoneHandoffTests {
     _ = try PersonalConversationDraft(text: "https://example.org/Users/me", photos: [], preparingPhotos: false)
   }
 
+  @Test func personalDraftRefusesLocalLinksAndHiddenReferences() throws {
+    let references = [
+      "![Trip](/var/tmp/itinerary.png)", "[route](<report/our trip.pdf>)",
+      "![photo](booking.jpg)", "[map](..\\files\\route)", "[link](notes)",
+      "![picture][tag]\n\n[tag]:\n  <trip.jpg>", "[map](%2e%2e%2Ftrip.jpg)",
+      "See /etc/hosts", "Open /opt/reports/route", "See trip/photos/hotel.jpg",
+      "~~/tmp/itinerary.png~~", "**/var/tmp/map.png**", "`report.pdf`",
+      "```text\ntravel.png\n```", "See \\/var\\/tmp\\/trip.png",
+      "50% done, see %252Fvar%252Ftmp%252Fphoto.png", "Open &#47;tmp&#x2f;day.png",
+      "fi&#108;e&colon;photo", "fi\u{200b}le:///private/report", "`&sol;var&sol;tmp&sol;day.jpg`",
+      "%5Bphoto%5D%28trip.png%29", "[map](https%3A%2F%2Fexample.org%2Froute.png)",
+      "![image](http://localhost:8312/api/assets/12)", "[ref](http://%31%32%37.0.0.1/files)",
+      "studio-context://v1/image/other", "<img src='trip.jpg'>", "attachment:old-photo",
+    ]
+    for reference in references {
+      #expect(throws: SyncError.self) {
+        try PersonalConversationDraft(text: reference, photos: [], preparingPhotos: false)
+      }
+    }
+  }
+
+  @Test func personalDraftPreservesRemoteLinksAndPastedPhotos() throws {
+    let image = OutgoingImage(id: "pasted", name: "trip.jpg", data: Data([1, 2]), preview: Data([1]))
+    let empty = try PersonalConversationDraft(text: "", photos: [], preparingPhotos: false)
+    for text in [
+      "How about 12/14/2026? A/B and 24/7, or use `/compact`.",
+      "![map](https://example.org/our%20hotel/day2.png) and https://example.org/Users/me",
+      "[map](https://example.org/route?next=%2Fvar%2Ftmp%2Fphoto.png)",
+      "![map](//cdn.example.org/images/image.png)", "See persi.dev/photos/route.png",
+      "[Email](mailto:test@example.org) or [call](tel:123456789) or [above](#start)",
+      "Pasted photo and 100% ordinary text", "",
+    ] {
+      let saved = try PersonalConversationDraft(text: text, photos: [image], preparingPhotos: false)
+      let copy = try saved.copyIfUnchanged(current: saved, destination: empty)
+      #expect(copy.text == text && copy.photos.first?.data == image.data)
+      #expect(copy.photos.first?.id != image.id && saved.photos == [image])
+    }
+  }
+
   @Test func personalRetryUsesSameReceiptAcrossRestarts() throws {
     let suite = "personal-retry-" + UUID().uuidString
     let defaults = try #require(UserDefaults(suiteName: suite))
