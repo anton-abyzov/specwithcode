@@ -5,6 +5,7 @@ import Foundation
 enum AccessTests {
   static func main() throws {
     policy()
+    toolbarQueue()
     geometry()
     try offers()
     print("Live Control access: app identity, button scope, geometry and single-use approval passed")
@@ -33,13 +34,6 @@ enum AccessTests {
       precondition(!Policy.descend(role, browser: true))
     }
     precondition(Policy.descend("AXToolbar", browser: true))
-    var queue = Array(0..<320)
-    Policy.enqueue([701, 702], in: &queue, next: 8, toolbar: true)
-    precondition(queue.count == 320 && Array(queue[7...10]) == [7, 701, 702, 8])
-    Policy.enqueue([703, 704], in: &queue, next: 319, toolbar: true)
-    precondition(queue.count == 320 && queue.last == 703)
-    Policy.enqueue([705], in: &queue, next: 320, toolbar: true)
-    precondition(queue.count == 320 && queue.last == 703)
     precondition(Policy.chromeLabel("Reload this page") == "Reload")
     precondition(Policy.chromeLabel("Home · private title") == nil)
     precondition(Policy.chromeLabel("Open saved password") == nil)
@@ -79,6 +73,28 @@ enum AccessTests {
     precondition(!press("com.apple.iCal", "Today"))
     precondition(press("com.apple.iCal", "Today", toolbar: true))
     precondition(!press("com.apple.TextEdit", "Today", toolbar: true))
+  }
+
+  private static func toolbarQueue() {
+    var queue = (0..<320).map { LiveScanEntry($0) }
+    func children(_ next: Int, _ role: String, _ values: [Int], browser: Bool = true) {
+      let parent = queue[next - 1]
+      parent.enqueue(values, role: role, browser: browser, in: &queue, next: next)
+      precondition(queue.count == 320)
+    }
+    children(8, "AXToolbar", [701, 702])
+    children(9, "AXGroup", [703])
+    children(10, "AXGroup", [704])
+    precondition(queue[7...12].map(\.element) == [7, 701, 703, 704, 702, 8])
+    func forbiddenRead() -> [Int] { fatalError("Blocked content must never be read") }
+    let entry = queue[10]
+    entry.enqueue(forbiddenRead(), role: "AXWebArea", browser: true, in: &queue, next: 11)
+    children(13, "AXGroup", [705]) // Unrelated group has no priority.
+    children(14, "AXToolbar", [705], browser: false)
+    precondition(!queue.contains { $0.element == 705 })
+    children(319, "AXToolbar", [706, 707])
+    children(320, "AXGroup", [708])
+    precondition(queue.last?.element == 706)
   }
 
   private static func geometry() {

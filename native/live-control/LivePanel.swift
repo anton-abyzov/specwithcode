@@ -759,6 +759,9 @@ final class LiveController: NSObject, NSWindowDelegate, NSTextFieldDelegate {
           self.retry("Click the microphone to begin again.", title: "Request expired")
           return
         }
+      } else if !self.cycle.current(token, now: self.now) {
+        // Silence can arrive between expiry and the next HUD timer tick.
+        return
       }
       self.showHUD(recording ? .hearing : .finishing)
       self.ui.status(recording ? "Listening on this Mac" : "Microphone off",

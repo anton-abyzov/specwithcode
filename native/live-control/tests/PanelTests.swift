@@ -44,6 +44,9 @@ struct PanelTests {
     var cycle = LiveCycle()
     cycle.begin(.listening, now: 0)
     let voice = cycle.revision
+    precondition(cycle.beganAudio(voice, now: 1))
+    precondition(cycle.current(voice, now: 15.99))
+    precondition(!cycle.current(voice, now: 16)) // Expiry can precede the timer's reset.
     cycle.reset()
     precondition(!cycle.current(voice, now: 1))
     cycle.begin(.searching, now: 2)

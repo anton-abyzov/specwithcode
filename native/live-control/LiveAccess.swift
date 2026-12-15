@@ -35,6 +35,35 @@ enum LiveAccessError: LocalizedError {
   }
 }
 
+/// Scheduling only. A priority entry must still pass Focus.inToolbar, the
+/// control allowlist and hit testing before it can supply a Chrome label.
+struct LiveScanEntry<Element> {
+  let element: Element
+  private let priority: Bool
+
+  init(_ element: Element, priority: Bool = false) {
+    self.element = element
+    self.priority = priority
+  }
+
+  /// A toolbar often wraps its buttons in groups. Keep the whole branch
+  /// ahead of unrelated entries even if those entries filled the queue.
+  func enqueue(_ children: @autoclosure () -> [Element], role: String, browser: Bool,
+               in pending: inout [Self], next: Int) {
+    guard LiveControlPolicy.descend(role, browser: browser) else { return }
+    let first = browser && (priority || role == kAXToolbarRole)
+    let room = 320 - (first ? next : pending.count)
+    guard room > 0 else { return }
+    let entries = children().prefix(room).map { Self($0, priority: first) }
+    if first {
+      pending.insert(contentsOf: entries, at: next)
+      if pending.count > 320 { pending.removeLast(pending.count - 320) }
+    } else {
+      pending.append(contentsOf: entries)
+    }
+  }
+}
+
 /// Match both the bundle id and the executable on the sealed system volume.
 /// A third-party app can advertise a familiar bundle id or display name.
 enum LiveControlPolicy {
@@ -78,18 +107,6 @@ enum LiveControlPolicy {
 
   static func descend(_ role: String, browser: Bool) -> Bool {
     browser ? (role == "AXToolbar" || role == "AXGroup") : containers.contains(role)
-  }
-
-  /// Once Chrome exposes a toolbar, inspect its children before spending
-  /// the rest of the same 320-node budget on unrelated groups.
-  static func enqueue<Element>(_ children: @autoclosure () -> [Element], in pending: inout [Element],
-                               next: Int, toolbar: Bool) {
-    if toolbar && next < 320 {
-      pending.insert(contentsOf: children().prefix(320 - next), at: next)
-      if pending.count > 320 { pending.removeLast(pending.count - 320) }
-    } else if pending.count < 320 {
-      pending += children().prefix(320 - pending.count)
-    }
   }
 
   private static let applications = [
@@ -552,19 +569,19 @@ final class LiveAccess {
     let focus = try Focus(window, budget: 0.40)
     var next = LiveOffer<Control>()
     var targets: [LiveTarget] = []
-    var pending = focus.direct
+    var pending = focus.direct.map { LiveScanEntry($0) }
     var visited = Set<AXUIElement>()
     var index = 0
     while index < pending.count, targets.count < 64, !focus.read.expired {
-      let element = pending[index]
+      let entry = pending[index]
+      let element = entry.element
       index += 1
       guard visited.insert(element).inserted,
         let role = focus.read.attribute(element, kAXRoleAttribute) as? String else { continue }
       if LiveControlPolicy.blocksWindow(role) { throw LiveAccessError.changed }
       let browser = focus.bundle == LiveControlPolicy.chrome
       if LiveControlPolicy.descend(role, browser: browser) {
-        LiveControlPolicy.enqueue(focus.read.children(element), in: &pending, next: index,
-                                  toolbar: browser && role == kAXToolbarRole)
+        entry.enqueue(focus.read.children(element), role: role, browser: browser, in: &pending, next: index)
       } else if let control = Control(element, role: role, window: window, focus: focus) {
         try next.insert(control.target, control)
         targets.append(control.target)
