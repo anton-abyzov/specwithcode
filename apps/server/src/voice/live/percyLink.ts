@@ -89,7 +89,8 @@ export const asksForDetail = (text: string): boolean => {
 };
 
 const commandIdOf = (key: string) => CommandId.make(`voice:${key}`);
-const messageIdOf = (key: string) => MessageId.make(`voice-message:${key}`);
+/** The id of a request posted to Percy; `observePercy` finds the request by it. */
+export const percyMessageIdOf = (key: string) => MessageId.make(`voice-message:${key}`);
 
 type PercyLookup =
   | { readonly state: "ready"; readonly target: PercyTarget }
@@ -135,7 +136,7 @@ export const sendToPercy = (
         projectId: target.projectId,
         threadId: target.threadId,
         commandId: commandIdOf(input.key),
-        messageId: messageIdOf(input.key),
+        messageId: percyMessageIdOf(input.key),
         text: asksForDetail(input.text)
           ? input.text
           : `${input.text}\n\n${listeningNote(input.surface)}`,
@@ -238,7 +239,7 @@ export const observePercy = (
   Effect.gen(function* () {
     const threads = yield* ThreadManagementService;
     const sent = yield* threads
-      .getProjectThreadRecords(target, ["messages"], { messageIds: [messageIdOf(input.key)] })
+      .getProjectThreadRecords(target, ["messages"], { messageIds: [percyMessageIdOf(input.key)] })
       .pipe(Effect.mapError(() => voiceRefusal("not-found")));
     const question = sent.messages[0];
     const runId: RunId | null = question?.runId ?? null;

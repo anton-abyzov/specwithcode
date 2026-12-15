@@ -1,0 +1,561 @@
+// @effect-diagnostics nodeBuiltinImport:off -- The helper's fd 3 socket and the local timing log.
+// @effect-diagnostics globalTimers:off -- Session bounds run outside any Effect fiber.
+/**
+ * One Persi Hands session on this Mac (AC-01, AC-08).
+ *
+ * - Opens through the Live Control overlay lifecycle: the `agent` gate kind is taken before the
+ *   helper starts and is released only when the helper process closed.
+ * - Hello first, with a version check. Then the permission checklist until every permission the
+ *   mode needs is granted, then the server's grant and consent, then `start`. Only then does the
+ *   loop hear speech or capture anything.
+ * - A second start focuses the running session. Lock, sleep, a user switch, quitting, the helper's
+ *   own stop, a closed pipe and a lost grant each stop it.
+ * - Stop: the loop is closed, the grant revoked, the helper asked to cancel and release its keys
+ *   and buttons (waited on for 400 ms), then stdin ends, SIGTERM, and SIGKILL after 1 s.
+ */
+import * as NodeCrypto from "node:crypto";
+import * as NodeFSP from "node:fs/promises";
+import * as NodePath from "node:path";
+import type * as NodeStream from "node:stream";
+
+import {
+  LIVE_AGENT_PERMISSION_NAMES,
+  LIVE_AGENT_PROTOCOL_VERSION,
+  LIVE_AGENT_REVEAL_PERMISSIONS,
+  consentCovers,
+  isCompatibleHello,
+  narrowerMode,
+  permissionsReady,
+  possibleModes,
+  requiredPermissions,
+  type HelperEvent,
+  type LiveAgentBridgeError,
+  type LiveAgentBridgeResult,
+  type LiveAgentConfig,
+  type LiveAgentGrant,
+  type LiveAgentMode,
+  type LiveAgentPermissionName,
+  type LiveAgentPermissionReport,
+  type LiveAgentPermissions,
+  type LiveAgentStartRefusal,
+  type LiveAgentStartResult,
+  type LiveAgentState,
+  type LiveAgentStatusReason,
+} from "@specweave-studio/shared/liveAgent/protocol";
+
+import { openAgentOverlay, type AgentOverlay } from "../window/LiveControl.ts";
+import { LiveAgentLoop, type LoopServer, type TimingRow } from "./liveAgentLoop.ts";
+import { LiveAgentPipe } from "./LiveAgentPipe.ts";
+import { GrantKeeper, type LiveAgentServer } from "./LiveAgentServer.ts";
+
+export type StartResult = LiveAgentBridgeResult<
+  LiveAgentStartResult,
+  LiveAgentStartRefusal | LiveAgentBridgeError
+>;
+
+type Host = Parameters<typeof openAgentOverlay>[0];
+
+export type SessionServer = Pick<
+  LiveAgentServer,
+  "getConfig" | "status" | "startSession" | "endSession"
+> &
+  LoopServer;
+
+export interface LiveAgentSessionDeps {
+  readonly host: Host;
+  readonly server: SessionServer;
+  /** A plain message for the person, for failures after the panel is up. */
+  readonly notify: (message: string) => void;
+  /** Where each finished request's numbers go. */
+  readonly record: (row: TimingRow) => void;
+  readonly open?: (host: Host, agent: AgentOverlay) => Promise<void>;
+  readonly now?: () => number;
+  readonly after?: (ms: number, run: () => void) => () => void;
+}
+
+/** Speech or typing the helper sends in the moment between its start reply and the loop. */
+const MAX_EARLY_EVENTS = 32;
+
+/** How long the first-run checklist may stay open before the session gives up. */
+export const CHECKLIST_MAX_MS = 10 * 60_000;
+
+const timer = (ms: number, run: () => void) => {
+  const handle = setTimeout(run, ms);
+  return () => clearTimeout(handle);
+};
+
+function refusalFor(reason: LiveAgentStatusReason | undefined): LiveAgentStartRefusal {
+  if (reason === "disabled") return "disabled";
+  if (reason === "consent_required") return "consent_required";
+  if (reason === "unsupported_os") return "not_macos";
+  return "not_configured";
+}
+
+interface Live {
+  readonly controller: AbortController;
+  readonly grants: GrantKeeper;
+  readonly probe: boolean;
+  config: LiveAgentConfig | null;
+  pipe: LiveAgentPipe | null;
+  loop: LiveAgentLoop | null;
+  /** The mode the person last chose; the loop never plans in more than this. */
+  mode: LiveAgentMode;
+  /** The mode of the grant the helper runs with; null before the first start. */
+  applied: LiveAgentMode | null;
+  /** A mode change is being granted; later changes join it instead of racing it. */
+  reconciling: boolean;
+  permissions: LiveAgentPermissions | null;
+  /** Wakes the checklist wait on every permissions or mode event. */
+  changed: (() => void) | null;
+  state: LiveAgentState;
+  halted: boolean;
+  /**
+   * Events between the `start` request and the loop's creation: the helper starts listening and
+   * shows its panel just before it answers, so a request can arrive in the same read as the reply.
+   */
+  early: HelperEvent[] | null;
+}
+
+export class LiveAgentSessions {
+  readonly #deps: LiveAgentSessionDeps;
+  readonly #now: () => number;
+  readonly #after: (ms: number, run: () => void) => () => void;
+  #live: Live | null = null;
+
+  constructor(deps: LiveAgentSessionDeps) {
+    this.#deps = deps;
+    this.#now = deps.now ?? (() => performance.now());
+    this.#after = deps.after ?? timer;
+  }
+
+  get running(): boolean {
+    return this.#live !== null && !this.#live.probe;
+  }
+
+  /** The shortcut or the menu while a session runs: bring its panel forward, never a second one. */
+  focus(): boolean {
+    const live = this.#live;
+    if (!live || live.probe || !live.pipe || live.halted) return false;
+    live.pipe.notify({ op: "state", state: live.state });
+    return true;
+  }
+
+  async start(): Promise<StartResult> {
+    if (this.#live) {
+      if (this.focus()) return { ok: true, value: { state: "focused" } };
+      return { ok: false, error: "gate_busy" };
+    }
+    if (this.#deps.host.platform !== "darwin") return { ok: false, error: "not_macos" };
+    // Taken before the first await, so two starts never both reach the helper.
+    const live = this.#newLive(false);
+    const refuse = (error: LiveAgentStartRefusal | LiveAgentBridgeError): StartResult => {
+      if (this.#live === live && live.pipe === null) this.#live = null;
+      return { ok: false, error };
+    };
+    const config = await this.#deps.server.getConfig(live.controller.signal);
+    if (!config.ok) return refuse(config.error);
+    if (!config.value.enabled) return refuse("disabled");
+    const status = await this.#deps.server.status(live.controller.signal);
+    if (!status.ok) return refuse(status.error);
+    if (!status.value.ready) return refuse(refusalFor(status.value.reason));
+    live.config = config.value;
+    live.mode = config.value.mode;
+    const opened = await this.#open(live);
+    if (opened !== null) return refuse(opened);
+    const hello = await this.#hello(live);
+    if (!hello) {
+      this.stop();
+      return { ok: false, error: "unavailable" };
+    }
+    void this.#continue(live);
+    return { ok: true, value: { state: "started" } };
+  }
+
+  /** The checklist rows for the settings page; a short probe helper when no session runs. */
+  permissions(): Promise<LiveAgentBridgeResult<LiveAgentPermissionReport>> {
+    return this.#permissions(null);
+  }
+
+  /**
+   * A permission row's button in Settings: ask macOS (`request`), open its System Settings pane
+   * (`openPane`) or show the running app in Finder (`reveal`). The helper does it, never the page,
+   * and nothing is granted automatically. Answers the rows as they are afterwards.
+   */
+  permissionAction(
+    name: unknown,
+    action: unknown,
+  ): Promise<LiveAgentBridgeResult<LiveAgentPermissionReport>> {
+    const known =
+      typeof name === "string" &&
+      (LIVE_AGENT_PERMISSION_NAMES as readonly string[]).includes(name) &&
+      (action === "request" || action === "openPane" || action === "reveal") &&
+      (action !== "reveal" || LIVE_AGENT_REVEAL_PERMISSIONS.includes(name as never));
+    if (!known) return Promise.resolve({ ok: false, error: "bad_request" });
+    return this.#permissions({ name: name as LiveAgentPermissionName, action });
+  }
+
+  async #permissions(
+    ask: {
+      readonly name: LiveAgentPermissionName;
+      readonly action: "request" | "openPane" | "reveal";
+    } | null,
+  ): Promise<LiveAgentBridgeResult<LiveAgentPermissionReport>> {
+    if (this.#deps.host.platform !== "darwin") return { ok: false, error: "not_macos" };
+    const running = this.#live;
+    if (running) {
+      if (!running.permissions) return { ok: false, error: "busy" };
+      if (ask === null || !running.pipe || running.probe || running.halted)
+        return ask === null
+          ? { ok: true, value: this.#report(running.mode, running.permissions) }
+          : { ok: false, error: "busy" };
+      const reply = await running.pipe
+        .request({ op: "permissions", action: ask.action, name: ask.name })
+        .catch(() => null);
+      if (reply && !("error" in reply)) running.permissions = reply.permissions;
+      return { ok: true, value: this.#report(running.mode, running.permissions) };
+    }
+    const live = this.#newLive(true);
+    const config = await this.#deps.server.getConfig(live.controller.signal);
+    live.mode = config.ok ? config.value.mode : "guide";
+    const opened = await this.#open(live);
+    if (opened !== null) {
+      if (this.#live === live) this.#live = null;
+      return { ok: false, error: "busy" };
+    }
+    let hello = await this.#hello(live);
+    if (hello && ask !== null && live.pipe && !live.halted) {
+      const reply = await live.pipe
+        .request({ op: "permissions", action: ask.action, name: ask.name })
+        .catch(() => null);
+      if (!reply) hello = false;
+      else if (!("error" in reply)) live.permissions = reply.permissions;
+    }
+    this.stop();
+    return hello && live.permissions
+      ? { ok: true, value: this.#report(live.mode, live.permissions) }
+      : { ok: false, error: "unavailable" };
+  }
+
+  stop(): void {
+    const live = this.#live;
+    if (!live) return;
+    this.#halt(live);
+    live.controller.abort();
+  }
+
+  #newLive(probe: boolean): Live {
+    const live: Live = {
+      controller: new AbortController(),
+      grants: new GrantKeeper(this.#deps.server, this.#now),
+      probe,
+      config: null,
+      pipe: null,
+      loop: null,
+      mode: "guide",
+      applied: null,
+      reconciling: false,
+      permissions: null,
+      changed: null,
+      state: "idle",
+      halted: false,
+      early: null,
+    };
+    this.#live = live;
+    return live;
+  }
+
+  #report(mode: LiveAgentMode, permissions: LiveAgentPermissions): LiveAgentPermissionReport {
+    return {
+      permissions,
+      required: requiredPermissions(mode),
+      ready: permissionsReady(mode, permissions),
+      modes: possibleModes(permissions),
+    };
+  }
+
+  /** Nothing more runs: the loop is closed and the grant revoked, before the helper is told. */
+  #halt(live: Live): void {
+    if (live.halted) return;
+    live.halted = true;
+    live.loop?.close();
+    const grant = live.grants.grant;
+    live.grants.revoke();
+    live.changed?.();
+    if (grant) void this.#deps.server.endSession(grant.session).catch(() => undefined);
+  }
+
+  /** Null once the helper runs and its socket is attached; otherwise why it did not start. */
+  #open(live: Live): Promise<LiveAgentStartRefusal | LiveAgentBridgeError | null> {
+    const open = this.#deps.open ?? openAgentOverlay;
+    return new Promise((resolve) => {
+      let settled = false;
+      const settle = (value: LiveAgentStartRefusal | LiveAgentBridgeError | null) => {
+        if (settled) return;
+        settled = true;
+        resolve(value);
+      };
+      void open(this.#deps.host, {
+        signal: live.controller.signal,
+        attach: (socket: NodeStream.Duplex) => {
+          live.pipe = new LiveAgentPipe(socket, {
+            onEvent: (event) => this.#event(live, event),
+            onClose: () => {
+              if (this.#live === live) this.stop();
+            },
+          });
+          settle(null);
+        },
+        release: () => this.#release(live),
+        refused: (reason) => settle(reason),
+        closed: () => {
+          live.pipe?.close();
+          if (this.#live === live) this.#live = null;
+          settle("unavailable");
+        },
+        notify: (message) => {
+          if (!live.probe) this.#deps.notify(message);
+        },
+      }).catch(() => settle("unavailable"));
+    });
+  }
+
+  /** Lock, sleep, quit, a stop request: stop work, then ask the helper to let go of input. */
+  async #release(live: Live): Promise<void> {
+    const generation = live.loop?.generation ?? 0;
+    this.#halt(live);
+    const pipe = live.pipe;
+    if (!pipe || pipe.closed) return;
+    await pipe.request({ op: "cancel", generation }).catch(() => null);
+  }
+
+  async #hello(live: Live): Promise<boolean> {
+    const pipe = live.pipe;
+    if (!pipe) return false;
+    const reply = await pipe
+      .request({ op: "hello", version: LIVE_AGENT_PROTOCOL_VERSION, mode: live.mode })
+      .catch(() => null);
+    if (!reply || "error" in reply || !isCompatibleHello(reply) || live.halted) return false;
+    live.permissions = reply.permissions;
+    return true;
+  }
+
+  #event(live: Live, event: HelperEvent): void {
+    if (live.halted) return;
+    switch (event.event) {
+      case "stop":
+        if (this.#live === live) this.stop();
+        return;
+      case "permissions":
+        live.permissions = event.permissions;
+        live.changed?.();
+        // A permission taken away while running: the helper stops too; the desktop does not wait.
+        if (live.loop && live.applied && !permissionsReady(live.applied, event.permissions))
+          this.stop();
+        // A permission just granted may let a pending wider mode start.
+        else if (live.loop && live.mode !== live.applied) void this.#reconcile(live);
+        return;
+      case "mode":
+        if (!live.loop) {
+          live.mode = event.mode;
+          live.changed?.();
+          return;
+        }
+        live.loop.handle(event);
+        return;
+      default:
+        if (live.loop) live.loop.handle(event);
+        else if (live.early && live.early.length < MAX_EARLY_EVENTS) live.early.push(event);
+    }
+  }
+
+  /**
+   * Waits until every permission `mode` needs is granted: "ready", or "changed" when the person
+   * picked another mode meanwhile, or "over" on stop or time out.
+   */
+  async #ready(live: Live, mode: LiveAgentMode): Promise<"ready" | "changed" | "over"> {
+    const deadline = this.#now() + CHECKLIST_MAX_MS;
+    while (!live.halted) {
+      if (live.mode !== mode) return "changed";
+      if (live.permissions && permissionsReady(mode, live.permissions)) return "ready";
+      const left = deadline - this.#now();
+      if (left <= 0) return "over";
+      await new Promise<void>((resolve) => {
+        const cancel = this.#after(left, resolve);
+        const previous = live.changed;
+        live.changed = () => {
+          cancel();
+          live.changed = null;
+          previous?.();
+          resolve();
+        };
+      });
+    }
+    return "over";
+  }
+
+  /** The grant for the mode, checked against the consent on file. Null stops the session. */
+  #grant(live: Live, mode: LiveAgentMode): Promise<LiveAgentGrant | null> {
+    // Checks wait while the server swaps grants: it ends the old one as it issues the new one.
+    return live.grants.during(this.#newGrant(live, mode));
+  }
+
+  async #newGrant(live: Live, mode: LiveAgentMode): Promise<LiveAgentGrant | null> {
+    const previous = live.grants.grant?.session;
+    const grant = await this.#deps.server.startSession(mode, live.controller.signal, previous);
+    if (live.halted) return null;
+    if (!grant.ok) {
+      this.#deps.notify(
+        grant.error === "consent_required"
+          ? "Confirm who receives the screen in Settings first."
+          : "This Mac's Persi service did not allow the session.",
+      );
+      return null;
+    }
+    let config = live.config;
+    if (config === null || grant.value.configVersion !== config.version) {
+      const fresh = await this.#deps.server.getConfig(live.controller.signal);
+      if (live.halted || !fresh.ok) return null;
+      config = fresh.value;
+      live.config = config;
+    }
+    if (!consentCovers(config, grant.value.recipients)) {
+      this.#deps.notify("Confirm who receives the screen in Settings first.");
+      return null;
+    }
+    live.grants.set(grant.value);
+    return grant.value;
+  }
+
+  async #continue(live: Live): Promise<void> {
+    const pipe = live.pipe;
+    if (!pipe) return;
+    if (!live.permissions || !permissionsReady(live.mode, live.permissions)) {
+      // The helper shows its first-run checklist only when asked; a settings probe never asks.
+      const checked = await pipe.request({ op: "permissions", action: "check" }).catch(() => null);
+      if (live.halted) return;
+      if (!checked || "error" in checked) return this.stop();
+      live.permissions = checked.permissions;
+    }
+    for (;;) {
+      const ready = await this.#ready(live, live.mode);
+      if (ready === "over") return this.stop();
+      if (ready === "ready") break;
+    }
+    const grant = await this.#grant(live, live.mode);
+    if (!grant) return this.stop();
+    const config = live.config!;
+    live.early = [];
+    const started = await this.#startHelper(live, pipe, grant);
+    if (live.halted) return;
+    if (!started) return this.stop();
+    // The person may have picked another mode while the grant was on its way: the helper keeps
+    // the narrower one, and so does the loop until a grant for the choice arrives.
+    live.applied = grant.mode;
+    live.loop = new LiveAgentLoop(
+      {
+        helper: {
+          request: (body) => pipe.request(body),
+          notify: (body) => {
+            live.state = body.state;
+            return pipe.notify(body);
+          },
+        },
+        server: this.#deps.server,
+        grants: live.grants,
+        speak: config.speak,
+        confirmSeconds: config.confirmSeconds,
+        now: this.#now,
+        after: this.#after,
+        record: this.#deps.record,
+        lost: () => {
+          if (this.#live === live) {
+            this.#deps.notify("The session ended because its permission from Persi ended.");
+            this.stop();
+          }
+        },
+        modeChanged: (mode) => this.#modeChanged(live, mode),
+        requestId: () => `req-${NodeCrypto.randomBytes(16).toString("hex")}`,
+      },
+      narrowerMode(grant.mode, live.mode),
+      undefined,
+      live.mode,
+    );
+    const early = live.early;
+    live.early = null;
+    for (const event of early) live.loop.handle(event);
+    if (live.mode !== live.applied) void this.#reconcile(live);
+  }
+
+  /** `start` with the grant's mode and recipients; a running helper takes it as a mode change. */
+  async #startHelper(live: Live, pipe: LiveAgentPipe, grant: LiveAgentGrant): Promise<boolean> {
+    const started = await pipe
+      .request({
+        op: "start",
+        mode: grant.mode,
+        speak: live.config?.speak ?? true,
+        recipients: grant.recipients,
+      })
+      .catch(() => null);
+    return !live.halted && !!started && !("error" in started) && started.started;
+  }
+
+  /** The person picked a mode in the panel: acting less applies at once, more needs a grant. */
+  #modeChanged(live: Live, mode: LiveAgentMode): void {
+    live.mode = mode;
+    if (live.applied) live.loop?.setMode(narrowerMode(live.applied, mode));
+    live.changed?.();
+    void this.#reconcile(live);
+  }
+
+  /**
+   * Brings the grant and the helper to the person's latest choice, one change at a time. The
+   * current grant keeps working meanwhile in the narrower of the two modes, so a request made
+   * while Act waits for a permission still runs in Guide. Each round takes the latest choice, a
+   * grant is only ever replaced by a newer start, and the helper widens only on a new `start`.
+   */
+  async #reconcile(live: Live): Promise<void> {
+    if (live.reconciling) return;
+    live.reconciling = true;
+    try {
+      while (!live.halted && live.loop && live.pipe && live.applied && live.mode !== live.applied) {
+        const want = live.mode;
+        live.loop.setMode(narrowerMode(live.applied, want));
+        const ready = await this.#ready(live, want);
+        if (live.halted) return;
+        if (ready === "changed") continue;
+        if (ready === "over") {
+          // Stay in the mode that works; a later choice or permission tries again.
+          this.#deps.notify("That mode needs permissions this Mac has not given Persi yet.");
+          return;
+        }
+        const grant = await this.#grant(live, want);
+        if (live.halted) return;
+        if (!grant) return this.stop();
+        if (!(await this.#startHelper(live, live.pipe, grant))) {
+          if (live.halted) return;
+          this.#deps.notify("This mode needs permissions the session does not have. Start again.");
+          return this.stop();
+        }
+        live.applied = grant.mode;
+        live.loop.setMode(narrowerMode(grant.mode, live.mode));
+      }
+    } finally {
+      live.reconciling = false;
+    }
+  }
+}
+
+/** Appends finished requests to a private JSONL file: numbers and verbs, never content. */
+export function timingLog(file: string): (row: TimingRow) => void {
+  let queue: Promise<void> = Promise.resolve();
+  return (row) => {
+    const line = `${JSON.stringify({ v: 1, ...row })}\n`;
+    queue = queue
+      .then(async () => {
+        await NodeFSP.mkdir(NodePath.dirname(file), { recursive: true, mode: 0o700 });
+        await NodeFSP.appendFile(file, line, { mode: 0o600 });
+        await NodeFSP.chmod(file, 0o600);
+      })
+      .catch(() => undefined);
+  };
+}

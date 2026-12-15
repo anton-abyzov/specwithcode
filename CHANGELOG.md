@@ -3,6 +3,7 @@
 ## Unreleased
 
 - **Choose which machine Persi uses on iPhone.** When Persi is linked across machines, the button beside the message field now lists them. **New chats start on** sets the machine Persi opens on from this phone. **Automatic** keeps one machine while it is reachable and accepts messages, so Persi no longer moves because another machine answered a few seconds later. An open chat stays on its machine. Persi also shows its own mark on iPhone in place of a person with a check.
+- **Talk to Persi on Mac while it sees your screen.** Turn on **Persi Hands** in **Settings → Models**, then choose **File → Persi Hands…** or press Control+Option+H, which you can change there. Guide mode, the default, explains and points without acting. Act clicks and types after you finish speaking and asks before sending, deleting or paying. Dry run shows each step without doing it. Use your own OpenAI key, an OpenAI-compatible server or your ChatGPT plan through the signed-in Codex CLI, which uses your plan limits and is slower. Before the first start, Persi names every company that receives the screen picture. Press Esc twice or click Stop to end a session. Needs macOS 14 or later.
 
 - **Ask Persi to work in a project.** Start a separate conversation alongside the coordinator. Type a task or enable calls for spoken answers. On Mac, a floating capsule shows which project is listening. Use Stop anywhere or Escape in the calling Persi window to hang up.
 

@@ -8,6 +8,7 @@ import {
   SLACK_OAUTH_CALLBACK_PATH,
 } from "@specweave-studio/contracts";
 import { isDevProxiedPath } from "@specweave-studio/shared/devProxy";
+import { LIVE_AGENT_ROUTES } from "@specweave-studio/shared/liveAgent/protocol";
 import { LIVE_SELECTION_PATH } from "@specweave-studio/shared/liveSelection";
 import { decodeOtlpTraceRecords } from "@specweave-studio/shared/observability";
 import * as Data from "effect/Data";
@@ -355,10 +356,15 @@ const routeMatcher = (paths: ReadonlyArray<`/${string}`>) => {
 };
 
 /**
- * Paths no page may call: the MCP transport (McpHttpServer) and the loose-file grant route,
- * which only the desktop app's own process uses.
+ * Paths no page may call: the MCP transport (McpHttpServer), and the loose-file grant, live
+ * selection and Persi Hands routes, which only the desktop app's own process uses.
  */
-const isMcpRequest = routeMatcher(["/mcp", LOOSE_FILE_GRANT_PATH, LIVE_SELECTION_PATH]);
+const isMcpRequest = routeMatcher([
+  "/mcp",
+  LOOSE_FILE_GRANT_PATH,
+  LIVE_SELECTION_PATH,
+  ...Object.values(LIVE_AGENT_ROUTES),
+]);
 const isSnapshotRequest = routeMatcher(["/api/snapshots/*"]);
 
 export const layerHttpCompression = HttpRouter.middleware(HttpMiddleware.compression(), {

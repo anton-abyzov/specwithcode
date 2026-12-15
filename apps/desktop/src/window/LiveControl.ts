@@ -10,6 +10,9 @@ import {
   MAC_LIVE_CONTROL_NAME,
   MAC_LIVE_CONTROL_SOURCES,
 } from "../../../../scripts/lib/mac-live-control.ts";
+import type { LiveAgentStartRefusal } from "@specweave-studio/shared/liveAgent/protocol";
+import { LIVE_AGENT_NAME } from "@specweave-studio/shared/liveAgent/names";
+
 import type { DesktopEnvironment } from "../app/DesktopEnvironment.ts";
 import { isDesktopOffscreenTest } from "../electron/DesktopOffscreen.ts";
 import { screenControlled } from "../screenShare/screenControl.logic.ts";
@@ -65,7 +68,26 @@ function unavailable(): string | null {
   return null;
 }
 
+/** The same checks for Persi Hands, as a reason the settings page and the menu can name. */
+function agentUnavailable(): LiveAgentStartRefusal | null {
+  let state: string;
+  try {
+    state = Electron.powerMonitor.getSystemIdleState(1);
+  } catch {
+    return "locked";
+  }
+  if (state !== "active" && state !== "idle") return "locked";
+  if (screenControlled.active) return "remote_control";
+  if (liveControlGate.viewing) return "remote_view";
+  if (screenViewing.active()) return "showing_remote";
+  return null;
+}
+
 const failed = "Couldn’t open Live Control. Check your Persi installation and try again.";
+const agentFailed = `Couldn’t open ${LIVE_AGENT_NAME}. Check your Persi installation and try again.`;
+
+/** Lets the helper cancel its work and release its input before stdin closes. */
+export const AGENT_RELEASE_WAIT_MS = 400;
 
 /** Called only by the File menu. Stdin never carries input or commands. */
 export async function openLiveControl(
@@ -87,41 +109,73 @@ export function openCallDisplay(host: Host, display: CallDisplay) {
   return openOverlay(host, display.closed, { kind: "display", ...display });
 }
 
+/** Persi Hands: one helper in agent mode, its fd 3 a duplex socket for the versioned protocol. */
+export interface AgentOverlay {
+  /** Aborting it stops the helper: release first, then end stdin, SIGTERM and SIGKILL. */
+  signal: AbortSignal;
+  /** The fd 3 socket, once, right after spawn. */
+  attach: (socket: NodeStream.Duplex) => void;
+  /** Asks the helper to cancel and release its keys and buttons; waited on for at most 400 ms. */
+  release: () => Promise<void>;
+  /** Start was refused before the helper ran. `closed` follows only when the gate was taken. */
+  refused: (reason: LiveAgentStartRefusal) => void;
+  /** The helper exited and the gate is free again. */
+  closed: () => void;
+  /** A plain reason for a failure after the gate was taken. */
+  notify: (reason: string) => void;
+}
+
+export function openAgentOverlay(host: Host, agent: AgentOverlay) {
+  return openOverlay(host, agent.notify, { kind: "agent", ...agent });
+}
+
 async function openOverlay(
   host: Host,
   notify: (reason: string) => void,
   mode:
     | { kind: "controls"; ask: SelectControl | undefined; askProject: (() => void) | undefined }
-    | ({ kind: "display" } & CallDisplay),
+    | ({ kind: "display" } & CallDisplay)
+    | ({ kind: "agent" } & AgentOverlay),
 ): Promise<void> {
   const display = mode.kind === "display" ? mode : undefined;
+  const agent = mode.kind === "agent" ? mode : undefined;
+  const owner = display ?? agent;
   const ask = mode.kind === "controls" ? mode.ask : undefined;
-  if (host.platform !== "darwin" || isDesktopOffscreenTest() || display?.signal.aborted) {
-    display?.closed();
-    return;
-  }
-  const blocked = unavailable();
-  if (blocked) return notify(blocked);
-  if (!liveControlGate.begin(mode.kind)) {
-    if (liveControlGate.displayingCall)
-      return notify("End the project call before opening Live Control.");
-    return notify(
-      liveControlGate.active
-        ? "Live Control is already open."
-        : "Wait for computer control to finish and try again.",
-    );
+  if (agent) {
+    if (host.platform !== "darwin" || isDesktopOffscreenTest()) return agent.refused("not_macos");
+    if (agent.signal.aborted) return agent.closed();
+    const reason = agentUnavailable();
+    if (reason) return agent.refused(reason);
+    // Synchronous with the checks above: no viewer or controller can slip in between.
+    if (!liveControlGate.begin("agent")) return agent.refused("gate_busy");
+  } else {
+    if (host.platform !== "darwin" || isDesktopOffscreenTest() || display?.signal.aborted) {
+      display?.closed();
+      return;
+    }
+    const blocked = unavailable();
+    if (blocked) return notify(blocked);
+    if (!liveControlGate.begin(mode.kind)) {
+      if (liveControlGate.displayingCall)
+        return notify("End the project call before opening Live Control.");
+      if (liveControlGate.agentRunning)
+        return notify(`Stop ${LIVE_AGENT_NAME} before opening Live Control.`);
+      return notify(
+        liveControlGate.active
+          ? "Live Control is already open."
+          : "Wait for computer control to finish and try again.",
+      );
+    }
   }
 
   let stopped = false;
   const build = new AbortController();
   let forceExit: ReturnType<typeof setTimeout> | undefined;
+  let releaseWait: ReturnType<typeof setTimeout> | undefined;
   let child: NodeChildProcess.ChildProcess | undefined;
   let detach: (() => void) | undefined;
-  const stop = () => {
-    if (stopped) return;
-    stopped = true;
-    detach?.();
-    build.abort();
+  const terminate = () => {
+    clearTimeout(releaseWait);
     child?.stdin?.end();
     const process = child;
     if (!process?.pid || process.exitCode !== null || process.signalCode !== null) return;
@@ -131,18 +185,38 @@ async function openOverlay(
     }, 1_000);
     process.kill("SIGTERM");
   };
+  const stop = () => {
+    if (stopped) return;
+    stopped = true;
+    detach?.();
+    build.abort();
+    const running = child;
+    if (!agent || !running?.pid || running.exitCode !== null || running.signalCode !== null)
+      return terminate();
+    // The helper cancels, releases every key and button it pressed and says so. A slow or
+    // silent helper gets 400 ms; its own stdin EOF latch releases them too.
+    let ended = false;
+    const next = () => {
+      if (ended) return;
+      ended = true;
+      terminate();
+    };
+    releaseWait = setTimeout(next, AGENT_RELEASE_WAIT_MS);
+    agent.release().then(next, next);
+  };
   const release = () => {
     detach?.();
     clearTimeout(forceExit);
+    clearTimeout(releaseWait);
     Electron.powerMonitor.removeListener("lock-screen", stop);
     Electron.powerMonitor.removeListener("suspend", stop);
     Electron.powerMonitor.removeListener("user-did-resign-active", stop);
     Electron.app.removeListener("before-quit", stop);
     liveControlGate.end();
-    display?.signal.removeEventListener("abort", stop);
-    display?.closed();
+    owner?.signal.removeEventListener("abort", stop);
+    owner?.closed();
   };
-  display?.signal.addEventListener("abort", stop, { once: true });
+  owner?.signal.addEventListener("abort", stop, { once: true });
   Electron.powerMonitor.on("lock-screen", stop);
   Electron.powerMonitor.on("suspend", stop);
   Electron.powerMonitor.on("user-did-resign-active", stop);
@@ -152,27 +226,37 @@ async function openOverlay(
       ? NodePath.join(host.resourcesPath, "voice", MAC_LIVE_CONTROL_NAME)
       : await developmentHelper(host.rootDir, build.signal);
     // A development compile can span a lock, user switch or new remote view.
-    const reason = unavailable();
-    if (stopped || reason) {
-      release();
-      if (!stopped && reason) notify(reason);
-      return;
+    if (agent) {
+      const reason = agentUnavailable();
+      if (stopped || reason) {
+        if (!stopped && reason) agent.refused(reason);
+        release();
+        return;
+      }
+    } else {
+      const reason = unavailable();
+      if (stopped || reason) {
+        release();
+        if (!stopped && reason) notify(reason);
+        return;
+      }
     }
-    child = NodeChildProcess.spawn(path, display ? ["--project-call"] : [], {
+    child = NodeChildProcess.spawn(path, display ? ["--project-call"] : agent ? ["--agent"] : [], {
       stdio: display
         ? ["pipe", "ignore", "ignore", "ignore", "pipe"]
-        : ["pipe", "ignore", "ignore", ask ? "pipe" : "ignore"],
+        : ["pipe", "ignore", "ignore", ask || agent ? "pipe" : "ignore"],
       env: {
         HOME: process.env.HOME,
         TMPDIR: process.env.TMPDIR,
         LANG: process.env.LANG,
         ...(ask ? { PERSI_SELECTION_PIPE: "3" } : {}),
+        ...(agent ? { PERSI_AGENT_PIPE: "3" } : {}),
       },
     });
     // Node can report a failed spawn with no stdin stream.
     child.stdin?.on("error", stop);
     child.on("error", () => {
-      if (!stopped) notify(failed);
+      if (!stopped) notify(agent ? agentFailed : failed);
       stop();
     });
     // Even after EOF or a spawn error, Node reports close last. Releasing on the
@@ -180,8 +264,14 @@ async function openOverlay(
     child.once("close", (code) => {
       release();
       if (mode.kind === "controls" && code === 42 && !stopped && mode.askProject) mode.askProject();
-      else if (code !== 0 && !stopped && !display) notify(failed);
+      else if (code !== 0 && !stopped && !display) notify(agent ? agentFailed : failed);
     });
+    if (agent) {
+      const channel = child.stdio?.[3];
+      if (!(channel instanceof NodeStream.Duplex)) return stop();
+      agent.attach(channel);
+      return;
+    }
     if (display) {
       const status = child.stdio?.[4];
       if (!(status instanceof NodeStream.Duplex)) return stop();
@@ -194,6 +284,6 @@ async function openOverlay(
     if (ask && channel instanceof NodeStream.Duplex) detach = attachSelectionPipe(channel, ask);
   } catch {
     release();
-    if (!stopped) notify(failed);
+    if (!stopped) notify(agent ? agentFailed : failed);
   }
 }

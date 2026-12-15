@@ -21,6 +21,8 @@ import * as DesktopUpdates from "../updates/DesktopUpdates.ts";
 import * as DesktopWindow from "./DesktopWindow.ts";
 import { openLiveControl } from "./LiveControl.ts";
 import { DesktopLiveSelection } from "../app/DesktopLiveSelection.ts";
+import { DesktopLiveAgent } from "../liveAgent/liveAgentIpc.ts";
+import { LIVE_AGENT_MENU_LABEL } from "@specweave-studio/shared/liveAgent/names";
 import * as QuickEntry from "../quickEntry/QuickEntryWindow.ts";
 
 export class DesktopApplicationMenuActionError extends Schema.TaggedError<DesktopApplicationMenuActionError>()(
@@ -120,6 +122,7 @@ export const make = Effect.gen(function* () {
   const connectedSelection = Option.getOrUndefined(
     yield* Effect.serviceOption(DesktopLiveSelection),
   );
+  const liveAgent = Option.getOrUndefined(yield* Effect.serviceOption(DesktopLiveAgent));
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
   // Off macOS Electron's app name stays on the pre-rename identity (see
   // DesktopEnvironment), so the menu names the product from the display name.
@@ -272,6 +275,11 @@ export const make = Effect.gen(function* () {
                   accelerator: "Control+Command+L",
                   click: liveControlClick,
                 },
+                // No accelerator: its shortcut is global, from its settings, and a menu chord
+                // would keep the registry from taking it.
+                ...(liveAgent
+                  ? [{ label: LIVE_AGENT_MENU_LABEL, click: () => liveAgent.open() }]
+                  : []),
               ]
             : []),
           { type: "separator" as const },

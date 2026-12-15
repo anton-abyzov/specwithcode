@@ -83,6 +83,8 @@ export function rig(options?: {
   readonly helper?: (
     events: Parameters<NonNullable<ScreenShareSessionDeps["control"]>["start"]>[0],
   ) => Promise<ScreenControlStart>;
+  /** 1884: whether Persi Hands holds the screen, as the main process's gate says. */
+  readonly viewerBusy?: () => boolean;
 }) {
   let now = START;
   const timers: Array<{ at: number; run: () => void; live: boolean }> = [];
@@ -255,6 +257,7 @@ export function rig(options?: {
     changed: () => {
       published.push(sessions.status().busy);
     },
+    ...(options?.viewerBusy === undefined ? {} : { viewerBusy: options.viewerBusy }),
     ...(options?.control === undefined
       ? {}
       : {

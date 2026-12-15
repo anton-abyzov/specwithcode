@@ -216,3 +216,10 @@ export const SET_QUICK_ASK_HELD_CHANNEL = "desktop:set-quick-ask-held";
 export const OPEN_QUICK_ASK_IN_APP_CHANNEL = "desktop:open-quick-ask-in-app";
 export const QUICK_ASK_SHOWN_CHANNEL = "desktop:quick-ask-shown";
 export const QUICK_ASK_STATE_CHANGED_CHANNEL = "desktop:quick-ask-state-changed";
+// Persi Hands settings (macOS only). Each call goes main -> this Mac's server with the owner proof.
+export const LIVE_AGENT_GET_CONFIG_CHANNEL = "desktop:live-agent-get-config";
+export const LIVE_AGENT_SAVE_CONFIG_CHANNEL = "desktop:live-agent-save-config";
+export const LIVE_AGENT_STATUS_CHANNEL = "desktop:live-agent-status";
+export const LIVE_AGENT_PERMISSIONS_CHANNEL = "desktop:live-agent-permissions";
+export const LIVE_AGENT_PERMISSION_ACTION_CHANNEL = "desktop:live-agent-permission-action";
+export const LIVE_AGENT_START_CHANNEL = "desktop:live-agent-start";

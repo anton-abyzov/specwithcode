@@ -1,0 +1,1034 @@
+import {
+  LIVE_AGENT_NAME,
+  LIVE_AGENT_SETTINGS_LABEL,
+} from "@specweave-studio/shared/liveAgent/names";
+import {
+  LIVE_AGENT_CAP_USD,
+  LIVE_AGENT_CONSENT_VERSION,
+  LIVE_AGENT_PERMISSION_NAMES,
+  LIVE_AGENT_REVEAL_PERMISSIONS,
+  consentCovers,
+  isAllowedBaseUrl,
+  parseConfigPatch,
+  type LiveAgentBridge,
+  type LiveAgentBridgeResult,
+  type LiveAgentConfig,
+  type LiveAgentConfigPatch,
+  type LiveAgentDecider,
+  type LiveAgentMode,
+  type LiveAgentPermissionAction,
+  type LiveAgentPermissionName,
+  type LiveAgentPermissionReport,
+  type LiveAgentPermissionState,
+  type LiveAgentProvider,
+  type LiveAgentStatus,
+  type LiveAgentStatusReason,
+} from "@specweave-studio/shared/liveAgent/protocol";
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
+
+import { useTx } from "../../i18n";
+import { Button } from "../ui/button";
+import { Input } from "../ui/input";
+import { Radio, RadioGroup } from "../ui/radio-group";
+import { Switch } from "../ui/switch";
+import { SettingsRow, SettingsSection } from "./settingsLayout";
+
+type Tx = ReturnType<typeof useTx>;
+
+/**
+ * An optional bridge method for the permission buttons. The frozen bridge only checks; when the
+ * desktop preload also offers this, each row gets Allow, Open System Settings and Show in Finder.
+ */
+type PermissionActions = {
+  readonly permissionAction?: (
+    name: LiveAgentPermissionName,
+    action: Exclude<LiveAgentPermissionAction, "check">,
+  ) => Promise<LiveAgentBridgeResult<LiveAgentPermissionReport>>;
+};
+
+const BRIDGE_METHODS = ["getConfig", "saveConfig", "status", "permissions", "start"] as const;
+
+/** The bridge the desktop preload exposes on macOS, or null anywhere else. */
+export function readLiveAgentBridge(): (LiveAgentBridge & PermissionActions) | null {
+  if (typeof window === "undefined") return null;
+  const candidate = (window.desktopBridge as { readonly liveAgent?: unknown } | undefined)
+    ?.liveAgent;
+  if (typeof candidate !== "object" || candidate === null) return null;
+  const methods = candidate as Record<string, unknown>;
+  return BRIDGE_METHODS.every((name) => typeof methods[name] === "function")
+    ? (candidate as LiveAgentBridge & PermissionActions)
+    : null;
+}
+
+const PROVIDERS: ReadonlyArray<{
+  readonly value: LiveAgentProvider;
+  readonly label: string;
+  readonly hint: string;
+}> = [
+  {
+    value: "openai",
+    label: "OpenAI key",
+    hint: "Your own OpenAI API key. OpenAI bills your API account.",
+  },
+  {
+    value: "openai-compatible",
+    label: "OpenAI-compatible server",
+    hint: "A server you choose, such as one that runs on this Mac.",
+  },
+  {
+    value: "codex-plan",
+    label: "Your ChatGPT plan (signed-in Codex CLI)",
+    hint: "Uses your plan limits and is slower.",
+  },
+];
+
+const DECIDERS: ReadonlyArray<{
+  readonly value: LiveAgentDecider;
+  readonly label: string;
+  readonly hint: string;
+}> = [
+  {
+    value: "planner",
+    label: "Planner model",
+    hint: "The planner's company also gets each check.",
+  },
+  {
+    value: "openai-decisions",
+    label: "OpenAI Decisions",
+    hint: "OpenAI gets the step, the name of its target and your request.",
+  },
+  {
+    value: "jev",
+    label: "Jev",
+    hint: "TypeSafe or OpenRouter, as set for Jev, gets the step, the name of its target and your request.",
+  },
+  {
+    value: "off",
+    label: "Off",
+    hint: "Nothing is sent for checks. The built-in rules still ask before risky steps.",
+  },
+];
+
+const MODES: ReadonlyArray<{
+  readonly value: LiveAgentMode;
+  readonly label: string;
+  readonly hint: string;
+}> = [
+  {
+    value: "guide",
+    label: "Guide",
+    hint: "Explains, points and highlights. Never clicks or types.",
+  },
+  {
+    value: "act",
+    label: "Act",
+    hint: "Clicks, types and presses keys after you finish speaking. Risky steps wait for your click.",
+  },
+  { value: "dry-run", label: "Dry run", hint: "Plans each step and shows it without doing it." },
+];
+
+const PERMISSION_LABELS: Readonly<Record<LiveAgentPermissionName, string>> = {
+  microphone: "Microphone",
+  speech: "Speech Recognition",
+  screen: "Screen Recording",
+  accessibility: "Accessibility",
+  inputMonitoring: "Input Monitoring",
+};
+
+const PERMISSION_STATES: Readonly<Record<LiveAgentPermissionState, string>> = {
+  missing: "Not allowed yet",
+  denied: "Turned off",
+  granted: "Allowed",
+  restricted: "Blocked by this Mac's management",
+  relaunch: "Quit and reopen Persi to apply",
+  notRequired: "Not needed",
+};
+
+function statusReasonText(reason: LiveAgentStatusReason, tx: Tx): string {
+  const name = LIVE_AGENT_NAME;
+  switch (reason) {
+    case "disabled":
+      return tx("Turn on {name} to start.", { name });
+    case "no_model":
+      return tx("Enter a model name.");
+    case "no_key":
+      return tx("Add an API key.");
+    case "no_base_url":
+      return tx("Enter the server address.");
+    case "no_price":
+      return tx("Enter both prices. A paid server without prices is refused.");
+    case "no_decision_price":
+      return tx(
+        "OpenAI Decisions has no reviewed price yet, so it is refused. Pick another check.",
+      );
+    case "consent_required":
+      return tx("Review who receives your screen, then agree.");
+    case "rules_hold":
+      return tx("Your team's rules hold {name} on this Mac.", { name });
+    case "codex_unavailable":
+      return tx("Sign in to the Codex CLI on this Mac to use your ChatGPT plan.");
+    case "unsupported_os":
+      return tx("{name} needs macOS 14 or later.", { name });
+  }
+}
+
+/** Every bridge, route and start refusal as one plain sentence. Unknown codes get a generic one. */
+export function liveAgentErrorText(error: string, tx: Tx): string {
+  const name = LIVE_AGENT_NAME;
+  switch (error) {
+    case "unavailable":
+      return tx("The Persi app could not reach {name}. Try again.", { name });
+    case "not_macos":
+      return tx("{name} works only on a Mac.", { name });
+    case "timeout":
+      return tx("The Persi app did not answer in time. Try again.");
+    case "unauthorized":
+    case "forbidden":
+      return tx("Only the Persi app on this Mac can change {name}.", { name });
+    case "bad_request":
+      return tx("That value was not accepted. Check it and try again.");
+    case "too_large":
+      return tx("That value is too long.");
+    case "not_found":
+      return tx("This Persi service does not have {name} yet. Update Persi.", { name });
+    case "disabled":
+      return tx("Turn on {name} first.", { name });
+    case "not_configured":
+      return tx("Finish the setup above first.");
+    case "consent_required":
+      return tx("Agree to who receives your screen first.");
+    case "grant_expired":
+    case "grant_revoked":
+      return tx("The session ended. Start again.");
+    case "rules_hold":
+      return tx("Your team's rules hold {name} on this Mac.", { name });
+    case "budget":
+      return tx("The spend cap is used up.");
+    case "busy":
+      return tx("{name} is busy. Try again in a moment.", { name });
+    case "permissions":
+      return tx("Allow the permissions listed here, then start again.");
+    case "locked":
+      return tx("Unlock this Mac, then start again.");
+    case "remote_control":
+      return tx("End remote control of this Mac first.");
+    case "remote_view":
+      return tx("Close every view of this Mac's screen first.");
+    case "showing_remote":
+      return tx("Close the window that shows another machine's screen first.");
+    case "gate_busy":
+      return tx(
+        "Live Control, a project call or an agent's computer action is running. Wait for it to end.",
+      );
+    default:
+      return tx("Something went wrong in {name}. Try again.", { name });
+  }
+}
+
+const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
+
+/**
+ * Persi Hands settings for this Mac. Every read and change goes through the desktop bridge, which
+ * talks to the owner-proved route; the generic settings patch never carries these values. The key
+ * is write-only: the bridge only says whether one is saved.
+ */
+export function LiveAgentSettings(props: { readonly onThisMac: boolean }) {
+  const tx = useTx();
+  const bridge = props.onThisMac ? readLiveAgentBridge() : null;
+  return (
+    <SettingsSection id="live-agent" title={LIVE_AGENT_SETTINGS_LABEL} literal>
+      {bridge === null ? (
+        <SettingsRow
+          title={LIVE_AGENT_NAME}
+          literal
+          description={tx("{name} is set up in the Persi app on your Mac.", {
+            name: LIVE_AGENT_NAME,
+          })}
+        />
+      ) : (
+        <LiveAgentControls bridge={bridge} />
+      )}
+    </SettingsSection>
+  );
+}
+
+function LiveAgentControls({ bridge }: { readonly bridge: LiveAgentBridge & PermissionActions }) {
+  const tx = useTx();
+  // Callbacks read the translator through a ref, so a language change never reloads the bridge.
+  const txRef = useRef(tx);
+  useEffect(() => {
+    txRef.current = tx;
+  }, [tx]);
+  const errorText = useCallback((error: string) => liveAgentErrorText(error, txRef.current), []);
+  const [config, setConfig] = useState<LiveAgentConfig | null>(null);
+  const [status, setStatus] = useState<LiveAgentStatus | null>(null);
+  const [permissions, setPermissions] = useState<LiveAgentPermissionReport | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const alive = useRef(true);
+
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+
+  const refreshStatus = useCallback(async () => {
+    const result = await bridge.status();
+    if (!alive.current) return;
+    setStatus(result.ok ? result.value : null);
+    if (!result.ok) setError(errorText(result.error));
+  }, [bridge, errorText]);
+
+  const refreshPermissions = useCallback(async () => {
+    const result = await bridge.permissions();
+    if (!alive.current) return;
+    if (result.ok) setPermissions(result.value);
+    else setError(errorText(result.error));
+  }, [bridge, errorText]);
+
+  const load = useCallback(async () => {
+    const [read] = await Promise.all([bridge.getConfig(), refreshStatus(), refreshPermissions()]);
+    if (!alive.current) return;
+    if (read.ok) setConfig(read.value);
+    else {
+      setLoadFailed(true);
+      setError(errorText(read.error));
+    }
+  }, [bridge, errorText, refreshPermissions, refreshStatus]);
+
+  useEffect(() => {
+    // oxlint-disable-next-line react/set-state-in-effect -- state changes only after the bridge answers.
+    void load();
+  }, [load]);
+
+  // Coming back from System Settings: read the permissions again.
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.addEventListener !== "function") return;
+    const onFocus = () => void refreshPermissions();
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [refreshPermissions]);
+
+  const save = useCallback(
+    async (patch: LiveAgentConfigPatch): Promise<boolean> => {
+      if (parseConfigPatch(patch) === null) {
+        setError(txRef.current("That value is not valid. Check it and try again."));
+        return false;
+      }
+      setBusy(true);
+      setNotice(null);
+      try {
+        const result = await bridge.saveConfig(patch);
+        if (!alive.current) return false;
+        if (!result.ok) {
+          setError(errorText(result.error));
+          return false;
+        }
+        setError(null);
+        setConfig(result.value);
+        await refreshStatus();
+        return true;
+      } finally {
+        if (alive.current) setBusy(false);
+      }
+    },
+    [bridge, errorText, refreshStatus],
+  );
+
+  const runPermissionAction = useCallback(
+    async (name: LiveAgentPermissionName, action: Exclude<LiveAgentPermissionAction, "check">) => {
+      if (bridge.permissionAction === undefined) return;
+      const result = await bridge.permissionAction(name, action);
+      if (!alive.current) return;
+      if (result.ok) setPermissions(result.value);
+      else setError(errorText(result.error));
+    },
+    [bridge, errorText],
+  );
+
+  const start = useCallback(async () => {
+    setBusy(true);
+    setNotice(null);
+    try {
+      const result = await bridge.start();
+      if (!alive.current) return;
+      if (result.ok) {
+        setError(null);
+        setNotice(
+          result.value.state === "focused"
+            ? txRef.current("{name} is already running. It is in front now.", {
+                name: LIVE_AGENT_NAME,
+              })
+            : txRef.current("{name} started.", { name: LIVE_AGENT_NAME }),
+        );
+      } else setError(errorText(result.error));
+    } finally {
+      if (alive.current) setBusy(false);
+    }
+  }, [bridge, errorText]);
+
+  if (config === null) {
+    return (
+      <SettingsRow
+        title={LIVE_AGENT_NAME}
+        literal
+        description={
+          loadFailed ? (
+            <span role="alert" className="flex flex-wrap items-center gap-2">
+              {error}
+              <Button
+                size="xs"
+                variant="outline"
+                onClick={() => {
+                  setLoadFailed(false);
+                  setError(null);
+                  void load();
+                }}
+              >
+                {tx("Try again")}
+              </Button>
+            </span>
+          ) : (
+            <span role="status">{tx("Reading settings…")}</span>
+          )
+        }
+      />
+    );
+  }
+
+  const recipients = status?.recipients ?? [];
+  const consented = recipients.length > 0 && consentCovers(config, recipients);
+  const blockingReason =
+    status !== null && !status.ready && status.reason !== "consent_required"
+      ? status.reason
+      : undefined;
+
+  return (
+    <>
+      <SettingsRow
+        id="live-agent-enabled"
+        title={tx("Use {name}", { name: LIVE_AGENT_NAME })}
+        literal
+        description={tx(
+          "Talk to Persi while it sees your screen. It explains, points and, in Act mode, clicks and types for you. Off until you turn it on.",
+        )}
+        control={
+          <Switch
+            checked={config.enabled}
+            disabled={busy}
+            aria-label={tx("Use {name}", { name: LIVE_AGENT_NAME })}
+            onCheckedChange={(enabled) => void save({ enabled })}
+          />
+        }
+      />
+
+      <ChoiceRow
+        id="live-agent-provider"
+        title={tx("Planner")}
+        description={tx("The model that sees your screen and plans each step.")}
+        value={config.provider}
+        options={PROVIDERS}
+        disabled={busy}
+        onChange={(provider) => void save({ provider })}
+      />
+
+      <TextRow
+        id="live-agent-model"
+        title={tx("Model")}
+        description={
+          config.provider === "codex-plan"
+            ? tx("A model your plan offers. It must accept images.")
+            : tx("The exact model name. It must accept images.")
+        }
+        key={config.model}
+        saved={config.model}
+        placeholder={tx("Model name")}
+        disabled={busy}
+        valid={(value) => parseConfigPatch({ model: value }) !== null}
+        onSave={(model) => save({ model })}
+      />
+
+      {config.provider === "openai-compatible" ? (
+        <TextRow
+          id="live-agent-endpoint"
+          title={tx("Server address")}
+          description={tx("Use https, or http only for a server on this Mac.")}
+          key={config.baseUrl}
+          saved={config.baseUrl}
+          placeholder="https://api.example.com/v1"
+          disabled={busy}
+          valid={(value) => value === "" || isAllowedBaseUrl(value)}
+          onSave={(baseUrl) => save({ baseUrl })}
+        />
+      ) : null}
+
+      {config.provider === "codex-plan" ? null : (
+        <KeyRow hasKey={config.hasKey} disabled={busy} onSave={(apiKey) => save({ apiKey })} />
+      )}
+
+      {config.provider === "codex-plan" ? null : (
+        <PricesRow
+          key={
+            config.prices === null
+              ? "none"
+              : `${config.prices.inputPerM}/${config.prices.outputPerM}`
+          }
+          saved={config.prices}
+          disabled={busy}
+          onSave={(prices) => save({ prices })}
+        />
+      )}
+
+      <ChoiceRow
+        id="live-agent-decider"
+        title={tx("Quick risk checks")}
+        description={tx(
+          "A second model scores each click, typing and key press. A high score asks you first.",
+        )}
+        value={config.decider}
+        options={DECIDERS}
+        disabled={busy}
+        onChange={(decider) => void save({ decider })}
+      />
+
+      <ChoiceRow
+        id="live-agent-mode"
+        title={tx("Starts in")}
+        description={tx("You can switch modes in the panel while a session runs.")}
+        value={config.mode}
+        options={MODES}
+        disabled={busy}
+        onChange={(mode) => void save({ mode })}
+      />
+
+      <SettingsRow
+        id="live-agent-speak"
+        title={tx("Spoken replies")}
+        description={tx("Reads short replies aloud on this Mac. Listening pauses while it speaks.")}
+        control={
+          <Switch
+            checked={config.speak}
+            disabled={busy}
+            aria-label={tx("Spoken replies")}
+            onCheckedChange={(speak) => void save({ speak })}
+          />
+        }
+      />
+
+      <TextRow
+        id="live-agent-cap"
+        title={tx("Spend cap per session")}
+        description={
+          status === null
+            ? tx("In US dollars, from {min} to {max}. A session stops when it is reached.", {
+                min: usd.format(LIVE_AGENT_CAP_USD.min),
+                max: usd.format(LIVE_AGENT_CAP_USD.max),
+              })
+            : tx("{spent} of {cap} spent. A session stops when it reaches the cap.", {
+                spent: usd.format(status.spentUsd),
+                cap: usd.format(status.capUsd),
+              })
+        }
+        key={String(config.capUsd)}
+        saved={String(config.capUsd)}
+        inputMode="decimal"
+        disabled={busy}
+        valid={(value) => parseConfigPatch({ capUsd: Number(value) }) !== null && value !== ""}
+        onSave={(value) => save({ capUsd: Number(value) })}
+      />
+
+      <TextRow
+        id="live-agent-shortcut"
+        title={tx("Shortcut")}
+        description={tx("Starts {name} from any app. The default is Control+Alt+H.", {
+          name: LIVE_AGENT_NAME,
+        })}
+        key={config.shortcut}
+        saved={config.shortcut}
+        mono
+        disabled={busy}
+        valid={(value) => parseConfigPatch({ shortcut: value }) !== null}
+        onSave={(shortcut) => save({ shortcut })}
+      />
+
+      <PermissionsRow
+        report={permissions}
+        canAct={bridge.permissionAction !== undefined}
+        onCheck={() => void refreshPermissions()}
+        onAction={(name, action) => void runPermissionAction(name, action)}
+      />
+
+      <ConsentRow
+        recipients={recipients}
+        consented={consented}
+        changed={config.consent !== null && !consented}
+        statusRead={status !== null}
+        disabled={busy}
+        onRetry={() => void refreshStatus()}
+        onAgree={() =>
+          void save({
+            consent: { recipients: [...recipients], version: LIVE_AGENT_CONSENT_VERSION },
+          })
+        }
+      />
+
+      <SettingsRow
+        id="live-agent-start"
+        title={tx("Start {name}", { name: LIVE_AGENT_NAME })}
+        literal
+        description={
+          <span className="grid gap-1">
+            {blockingReason !== undefined ? (
+              <span>{statusReasonText(blockingReason, tx)}</span>
+            ) : null}
+            {error !== null ? (
+              <span role="alert" className="text-error-foreground">
+                {error}
+              </span>
+            ) : null}
+            {notice !== null ? <span role="status">{notice}</span> : null}
+            {error === null && notice === null && blockingReason === undefined ? (
+              <span>{tx("Esc twice or Stop ends a session at once.")}</span>
+            ) : null}
+          </span>
+        }
+        control={
+          <Button
+            size="sm"
+            disabled={busy || !config.enabled || !consented}
+            onClick={() => void start()}
+          >
+            {tx("Start")}
+          </Button>
+        }
+      />
+    </>
+  );
+}
+
+function ChoiceRow<Value extends string>(props: {
+  readonly id: string;
+  readonly title: string;
+  readonly description: string;
+  readonly value: Value;
+  readonly options: ReadonlyArray<{
+    readonly value: Value;
+    readonly label: string;
+    readonly hint: string;
+  }>;
+  readonly disabled: boolean;
+  readonly onChange: (value: Value) => void;
+}) {
+  const tx = useTx();
+  return (
+    <SettingsRow id={props.id} title={props.title} literal description={props.description}>
+      <div className="pb-2">
+        <RadioGroup
+          aria-label={props.title}
+          value={props.value}
+          disabled={props.disabled}
+          onValueChange={(next) => {
+            if (typeof next === "string" && next !== props.value) props.onChange(next as Value);
+          }}
+        >
+          {props.options.map((option) => (
+            <label
+              key={option.value}
+              className="flex cursor-pointer items-start gap-3 rounded-md border border-border/60 px-3 py-2"
+            >
+              <Radio value={option.value} className="mt-0.5" />
+              <span className="grid gap-0.5">
+                <span className="text-sm font-medium">{tx(option.label)}</span>
+                <span className="text-xs text-muted-foreground">{tx(option.hint)}</span>
+              </span>
+            </label>
+          ))}
+        </RadioGroup>
+      </div>
+    </SettingsRow>
+  );
+}
+
+function TextRow(props: {
+  readonly id: string;
+  readonly title: string;
+  readonly description: ReactNode;
+  readonly saved: string;
+  readonly placeholder?: string;
+  readonly inputMode?: "decimal";
+  readonly mono?: boolean;
+  readonly disabled: boolean;
+  readonly valid: (value: string) => boolean;
+  readonly onSave: (value: string) => Promise<boolean>;
+}) {
+  const tx = useTx();
+  const [draft, setDraft] = useState(props.saved);
+  const errorId = useId();
+  const value = draft.trim();
+  const invalid = value !== props.saved && !props.valid(value);
+  const commit = () => {
+    if (value === props.saved || invalid) return;
+    void props.onSave(value);
+  };
+  return (
+    <SettingsRow
+      id={props.id}
+      title={props.title}
+      literal
+      description={
+        <>
+          {props.description}
+          {invalid ? (
+            <span id={errorId} className="block text-error-foreground">
+              {tx("That value is not valid.")}
+            </span>
+          ) : null}
+        </>
+      }
+      control={
+        <Input
+          aria-label={props.title}
+          aria-invalid={invalid || undefined}
+          aria-describedby={invalid ? errorId : undefined}
+          size="sm"
+          className="w-56"
+          font={props.mono === true ? "mono" : "default"}
+          autoComplete="off"
+          spellCheck={false}
+          inputMode={props.inputMode}
+          placeholder={props.placeholder}
+          value={draft}
+          disabled={props.disabled}
+          onChange={(event) => setDraft(event.target.value)}
+          onBlur={commit}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") commit();
+          }}
+        />
+      }
+    />
+  );
+}
+
+function KeyRow(props: {
+  readonly hasKey: boolean;
+  readonly disabled: boolean;
+  readonly onSave: (apiKey: string) => Promise<boolean>;
+}) {
+  const tx = useTx();
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState("");
+  const inputId = useId();
+  const key = draft.trim();
+  const valid = key.length > 0 && parseConfigPatch({ apiKey: key }) !== null;
+  const close = () => {
+    setDraft("");
+    setEditing(false);
+  };
+  const submit = async () => {
+    if (!valid) return;
+    // The field is cleared before the answer comes back, so the value never stays on screen.
+    setDraft("");
+    setEditing(false);
+    await props.onSave(key);
+  };
+  return (
+    <SettingsRow
+      id="live-agent-key"
+      title={tx("API key")}
+      literal
+      description={tx(
+        "Kept in this Mac's secret store and sent only to the planner. It is never shown again.",
+      )}
+    >
+      {editing ? (
+        <form
+          className="flex flex-wrap items-center gap-2 pb-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void submit();
+          }}
+        >
+          <label htmlFor={inputId} className="sr-only">
+            {tx("API key")}
+          </label>
+          <Input
+            id={inputId}
+            type="password"
+            size="sm"
+            className="w-56"
+            autoComplete="off"
+            autoCapitalize="none"
+            spellCheck={false}
+            value={draft}
+            onChange={(event) => setDraft(event.target.value)}
+          />
+          <Button type="submit" size="xs" disabled={props.disabled || !valid}>
+            {tx("Save key")}
+          </Button>
+          <Button type="button" size="xs" variant="outline" onClick={close}>
+            {tx("Cancel")}
+          </Button>
+        </form>
+      ) : (
+        <div className="flex flex-wrap items-center gap-2 pb-2">
+          <span role="status" className="text-sm font-medium">
+            {props.hasKey ? tx("Saved") : tx("No key saved")}
+          </span>
+          <Button
+            size="xs"
+            variant="outline"
+            disabled={props.disabled}
+            onClick={() => setEditing(true)}
+          >
+            {props.hasKey ? tx("Replace") : tx("Add key")}
+          </Button>
+          {props.hasKey ? (
+            <Button
+              size="xs"
+              variant="destructive-outline"
+              disabled={props.disabled}
+              onClick={() => void props.onSave("")}
+            >
+              {tx("Remove")}
+            </Button>
+          ) : null}
+        </div>
+      )}
+    </SettingsRow>
+  );
+}
+
+function PricesRow(props: {
+  readonly saved: LiveAgentConfig["prices"];
+  readonly disabled: boolean;
+  readonly onSave: (prices: LiveAgentConfig["prices"]) => Promise<boolean>;
+}) {
+  const tx = useTx();
+  const initial = (field: "inputPerM" | "outputPerM") =>
+    props.saved === null ? "" : String(props.saved[field]);
+  const [input, setInput] = useState(initial("inputPerM"));
+  const [output, setOutput] = useState(initial("outputPerM"));
+  const next =
+    input.trim() === "" && output.trim() === ""
+      ? null
+      : { inputPerM: Number(input.trim()), outputPerM: Number(output.trim()) };
+  const valid =
+    next === null ||
+    (input.trim() !== "" && output.trim() !== "" && parseConfigPatch({ prices: next }) !== null);
+  const unchanged =
+    next === null
+      ? props.saved === null
+      : props.saved !== null &&
+        props.saved.inputPerM === next.inputPerM &&
+        props.saved.outputPerM === next.outputPerM;
+  const commit = () => {
+    if (!valid || unchanged) return;
+    void props.onSave(next);
+  };
+  const field = (label: string, value: string, set: (value: string) => void) => (
+    <Input
+      aria-label={label}
+      size="sm"
+      className="w-28"
+      inputMode="decimal"
+      autoComplete="off"
+      placeholder={tx("USD")}
+      value={value}
+      disabled={props.disabled}
+      aria-invalid={!valid || undefined}
+      onChange={(event) => set(event.target.value)}
+      onBlur={commit}
+      onKeyDown={(event) => {
+        if (event.key === "Enter") commit();
+      }}
+    />
+  );
+  return (
+    <SettingsRow
+      id="live-agent-prices"
+      title={tx("Prices per million tokens")}
+      literal
+      description={
+        <>
+          {tx(
+            "Copy both prices from your provider's price page. A paid model without prices is refused. Leave both empty only for a free server on this Mac.",
+          )}
+          {valid ? null : (
+            <span className="block text-error-foreground">
+              {tx("Enter both prices, from 0 to 1000.")}
+            </span>
+          )}
+        </>
+      }
+    >
+      <div className="flex flex-wrap items-center gap-2 pb-2">
+        {field(tx("Input price, USD per million tokens"), input, setInput)}
+        {field(tx("Output price, USD per million tokens"), output, setOutput)}
+      </div>
+    </SettingsRow>
+  );
+}
+
+function PermissionsRow(props: {
+  readonly report: LiveAgentPermissionReport | null;
+  readonly canAct: boolean;
+  readonly onCheck: () => void;
+  readonly onAction: (
+    name: LiveAgentPermissionName,
+    action: Exclude<LiveAgentPermissionAction, "check">,
+  ) => void;
+}) {
+  const tx = useTx();
+  const { report } = props;
+  const reveal: ReadonlyArray<LiveAgentPermissionName> = LIVE_AGENT_REVEAL_PERMISSIONS;
+  return (
+    <SettingsRow
+      id="live-agent-permissions"
+      title={tx("Permissions")}
+      literal
+      description={tx(
+        "macOS asks you, never Persi. The first start shows a checklist for the mode you chose.",
+      )}
+      control={
+        <Button size="sm" variant="outline" onClick={props.onCheck}>
+          {tx("Check again")}
+        </Button>
+      }
+    >
+      {report === null ? (
+        <p className="pb-2 text-xs text-muted-foreground">{tx("Could not read permissions.")}</p>
+      ) : (
+        <ul className="grid gap-1.5 pb-2" aria-label={tx("Permissions")}>
+          {LIVE_AGENT_PERMISSION_NAMES.map((name) => {
+            const state = report.permissions[name];
+            const needed = report.required.includes(name);
+            const met = state === "granted" || state === "notRequired";
+            return (
+              <li key={name} className="flex flex-wrap items-center gap-2 text-sm">
+                <span className="min-w-40 font-medium">{tx(PERMISSION_LABELS[name])}</span>
+                <span
+                  className={
+                    met
+                      ? "text-xs text-success-foreground"
+                      : needed
+                        ? "text-xs text-warning-foreground"
+                        : "text-xs text-muted-foreground"
+                  }
+                >
+                  {tx(PERMISSION_STATES[state])}
+                  {!met && !needed ? ` · ${tx("Not needed for this mode")}` : ""}
+                </span>
+                {props.canAct && !met && state !== "relaunch" ? (
+                  <span className="flex flex-wrap gap-1.5">
+                    {state === "missing" ? (
+                      <Button
+                        size="xs"
+                        variant="outline"
+                        onClick={() => props.onAction(name, "request")}
+                      >
+                        {tx("Allow")}
+                      </Button>
+                    ) : null}
+                    <Button
+                      size="xs"
+                      variant="outline"
+                      onClick={() => props.onAction(name, "openPane")}
+                    >
+                      {tx("Open System Settings")}
+                    </Button>
+                    {reveal.includes(name) ? (
+                      <Button
+                        size="xs"
+                        variant="outline"
+                        onClick={() => props.onAction(name, "reveal")}
+                      >
+                        {tx("Show Persi in Finder")}
+                      </Button>
+                    ) : null}
+                  </span>
+                ) : null}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {report !== null && !report.ready ? (
+        <p className="pb-2 text-xs text-muted-foreground">
+          {report.modes.length === 0
+            ? tx("No mode can start with these permissions yet.")
+            : tx("With these permissions you can start in: {modes}.", {
+                modes: report.modes
+                  .map((mode) => tx(MODES.find((option) => option.value === mode)?.label ?? mode))
+                  .join(", "),
+              })}
+        </p>
+      ) : null}
+    </SettingsRow>
+  );
+}
+
+function ConsentRow(props: {
+  readonly recipients: readonly string[];
+  readonly consented: boolean;
+  readonly changed: boolean;
+  readonly statusRead: boolean;
+  readonly disabled: boolean;
+  readonly onRetry: () => void;
+  readonly onAgree: () => void;
+}) {
+  const tx = useTx();
+  return (
+    <SettingsRow
+      id="live-agent-consent"
+      title={tx("Who receives your screen")}
+      literal
+      description={tx(
+        "While a session runs, each request sends a picture of the screen, the words of your request and the names of controls on screen. Audio, Persi's own windows and password fields are never sent.",
+      )}
+    >
+      <div className="grid gap-2 pb-2">
+        {!props.statusRead ? (
+          <p className="flex flex-wrap items-center gap-2 text-xs">
+            {tx("Could not read who receives your screen.")}
+            <Button size="xs" variant="outline" onClick={props.onRetry}>
+              {tx("Check again")}
+            </Button>
+          </p>
+        ) : (
+          <>
+            <ul aria-label={tx("Recipients")} className="grid gap-1 text-sm font-medium">
+              {props.recipients.map((name) => (
+                <li key={name}>{name}</li>
+              ))}
+            </ul>
+            {props.consented ? (
+              <p role="status" className="text-xs text-success-foreground">
+                {tx("You agreed to send to these companies.")}
+              </p>
+            ) : (
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="text-xs text-warning-foreground">
+                  {props.changed
+                    ? tx("Who receives your screen changed. Agree again before the next start.")
+                    : tx("Agree before the first start.")}
+                </p>
+                <Button
+                  size="xs"
+                  disabled={props.disabled || props.recipients.length === 0}
+                  onClick={props.onAgree}
+                >
+                  {tx("Agree and allow")}
+                </Button>
+              </div>
+            )}
+          </>
+        )}
+      </div>
+    </SettingsRow>
+  );
+}

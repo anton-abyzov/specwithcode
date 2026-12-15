@@ -1,6 +1,8 @@
 import type {
   DesktopArtifactAppPowerEvent,
   DesktopBridge,
+  DesktopLiveAgentBridge,
+  DesktopLiveAgentResult,
   ScreenCaptureKeyMessage,
   DesktopConnectSignInState,
   DesktopPreviewPointerEvent,
@@ -172,6 +174,21 @@ function takeThreadNotificationOpen() {
 ipcRenderer.on(IpcChannels.THREAD_NOTIFICATION_OPEN_CHANNEL, takeThreadNotificationOpen);
 takeThreadNotificationOpen();
 
+/** One Persi Hands call; anything but a well-formed answer reads as unavailable. */
+async function liveAgentCall(channel: string, payload?: unknown): Promise<DesktopLiveAgentResult> {
+  try {
+    const result: unknown = await ipcRenderer.invoke(channel, payload);
+    if (typeof result === "object" && result !== null && "ok" in result) {
+      if (result.ok === true && "value" in result) return { ok: true, value: result.value };
+      if (result.ok === false && "error" in result && typeof result.error === "string")
+        return { ok: false, error: result.error };
+    }
+  } catch {
+    // The main process refused the sender or the call failed.
+  }
+  return { ok: false, error: "unavailable" };
+}
+
 contextBridge.exposeInMainWorld("desktopBridge", {
   getAppBranding: () => {
     const result = ipcRenderer.sendSync(IpcChannels.GET_APP_BRANDING_CHANNEL);
@@ -222,6 +239,20 @@ contextBridge.exposeInMainWorld("desktopBridge", {
     keysToMachine: (on) => ipcRenderer.invoke(IpcChannels.SCREEN_SHARE_KEYS_TO_MACHINE_CHANNEL, on),
   },
   commandLineTool: (action) => ipcRenderer.invoke(IpcChannels.COMMAND_LINE_TOOL_CHANNEL, action),
+  // Persi Hands settings: the main process asks this Mac's server; no key reaches this page.
+  ...(clientPlatform === "darwin"
+    ? {
+        liveAgent: {
+          getConfig: () => liveAgentCall(IpcChannels.LIVE_AGENT_GET_CONFIG_CHANNEL),
+          saveConfig: (patch) => liveAgentCall(IpcChannels.LIVE_AGENT_SAVE_CONFIG_CHANNEL, patch),
+          status: () => liveAgentCall(IpcChannels.LIVE_AGENT_STATUS_CHANNEL),
+          permissions: () => liveAgentCall(IpcChannels.LIVE_AGENT_PERMISSIONS_CHANNEL),
+          permissionAction: (name, action) =>
+            liveAgentCall(IpcChannels.LIVE_AGENT_PERMISSION_ACTION_CHANNEL, { name, action }),
+          start: () => liveAgentCall(IpcChannels.LIVE_AGENT_START_CHANNEL),
+        } satisfies DesktopLiveAgentBridge,
+      }
+    : {}),
   ...(clientPlatform === "darwin"
     ? {
         runComputerUseAction: async (action) => {

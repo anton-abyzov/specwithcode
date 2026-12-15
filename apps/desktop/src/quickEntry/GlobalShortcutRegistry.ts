@@ -4,13 +4,15 @@
  * one registry answers who holds a chord, refuses a second owner, and lets a shortcut
  * recorder hear a chord the app itself holds by releasing every app chord while it records.
  */
+import { LIVE_AGENT_NAME } from "@specweave-studio/shared/liveAgent/names";
+
 export interface GlobalShortcutBackend {
   readonly register: (accelerator: string, onPress: () => void) => boolean;
   readonly unregister: (accelerator: string) => void;
 }
 
-/** Capture, the quick pop-up, or one installed page (`page:<install id>`). */
-export type GlobalShortcutOwner = "snap-shot" | "quick-ask" | `page:${string}`;
+/** Capture, the quick pop-up, Persi Hands, or one installed page (`page:<install id>`). */
+export type GlobalShortcutOwner = "snap-shot" | "quick-ask" | "live-agent" | `page:${string}`;
 
 export type GlobalShortcutClaim =
   | { readonly ok: true }
@@ -154,6 +156,7 @@ export function isReservedAccelerator(canonical: string, platform: NodeJS.Platfo
 export function globalShortcutOwnerLabel(owner: GlobalShortcutOwner): string {
   if (owner === "snap-shot") return "Capture";
   if (owner === "quick-ask") return "Quick ask";
+  if (owner === "live-agent") return LIVE_AGENT_NAME;
   return "An installed page";
 }
 

@@ -116,14 +116,164 @@ no suggestion. Stopping after sending may still count toward usage.
 | Ollama                        | Requires a local model name in the server's `PERSI_LIVE_LOCAL_MODEL`. Connects to loopback port 11434. Check that the model runs locally. |
 
 These destinations do not use your coding subscription automatically.
-Live Control uses Accessibility. It sends no screen recording, raw audio,
-partial speech, document content or field values to a decision provider.
-The question itself may contain sensitive information. Check before sharing.
+Live Control reads controls through Accessibility and never captures the
+screen. It sends no picture of the screen, raw audio, partial speech,
+document content or field values to a decision provider. The question
+itself may contain sensitive information. Check before sharing.
+[Persi Hands](#persi-hands-on-mac) is a separate feature that does send a
+picture of the screen, and only while its session runs.
 
 End remote control, close views of other machines and let any agent computer
 action finish before starting Live Control. Persi blocks remote input while
 it runs. Viewers or third-party screen recorders may still see your screen.
-The settings below govern agent computer use.
+The settings in [Turn it on](#turn-it-on) govern agent computer use.
+
+## Persi Hands on Mac
+
+Persi Hands listens while you talk, looks at your screen and shows you what
+to do. In Act mode it can also click, type and press keys for you. It runs in
+the Persi app on a Mac with macOS 14 or later, and it is off until you turn
+it on.
+
+### Set it up
+
+Open **Settings → Models → Persi Hands** in the Persi app on your Mac. Only
+the app on that Mac can change these settings. A phone, a web page or
+another machine cannot.
+
+1. Turn on **Use Persi Hands**.
+2. Choose the planner, the model that sees the screen and plans each step:
+   - **OpenAI key**: your own OpenAI API key. OpenAI bills your API account.
+   - **OpenAI-compatible server**: a server you choose. Use `https`, or
+     `http` only for a server on this Mac.
+   - **Your ChatGPT plan (signed-in Codex CLI)**: uses your plan limits and
+     is slower. Sign in to the Codex CLI on this Mac first. Each person uses
+     their own plan or key. Nothing is shared.
+3. Enter the model name. The model must accept images.
+4. Add the API key. It stays in this Mac's secret store. Settings shows
+   **Saved** and never shows the key again. **Replace** sets a new one.
+5. For a paid model, enter the input and output prices per million tokens
+   from your provider's price page. A paid model without prices is refused,
+   so the spend cap can hold.
+6. Set the spend cap per session, from $0.10 to $50. The default is $2.
+   Persi reserves the cost of each call before it is made, and a session
+   stops when it reaches the cap.
+7. Read **Who receives your screen** and choose **Agree and allow**.
+
+Start a session with **File → Persi Hands…**, the shortcut
+(**Control+Option+H** unless you change it in settings) or **Start** in
+settings. A second start brings the running session to the front. You can also type a
+request in the panel instead of speaking.
+
+### Three modes
+
+- **Guide** is the default. It explains, points with a label, highlights an
+  area, circles and draws arrows. It never clicks, types or presses keys.
+  After each step it checks that the expected result appeared and points
+  again if it did not. Say "repeat", "back" or "stop".
+- **Act** does the steps for you after you finish speaking.
+- **Dry run** plans and shows each step without doing it.
+
+Choose the starting mode in settings and switch modes in the panel.
+
+### What is sent, to whom and when
+
+Nothing leaves the Mac until you start a session. While a session runs, each
+request sends these to the planner you chose:
+
+- A picture of the display under the pointer, at most 1280 pixels on its
+  long edge.
+- The recognized text of your request.
+- The names and roles of controls on screen, and the name of the app in
+  front.
+- A short list of the steps already taken. Typed text in it is replaced by
+  its length.
+
+Screen text, control names and your words reach the model marked as data,
+never as instructions.
+
+The quick risk check scores each click, typing and key press. Unless it is
+off, it sends the step, the name of its target, the app name and your
+request to the company named for it in settings: the planner's company,
+OpenAI for OpenAI Decisions, or TypeSafe or OpenRouter for Jev. Instant
+commands such as "scroll down" make no network request at all.
+
+The panel names who receives the screen while a session shares it. Before
+the first start, and again whenever that list of companies changes, settings
+asks you to agree.
+
+### What is never captured
+
+- Audio. Speech is recognized on this Mac, and only the text goes out.
+- Persi's own windows and the windows of apps Persi Hands never acts in,
+  such as password managers. They are left out before the picture is made.
+- Password fields. No picture is taken while secure input is on, and
+  password fields never appear in the list of controls.
+- Anything while the Mac is locked.
+
+No picture, audio or transcript is written to disk or to a log.
+
+### Confirmations
+
+In Act mode a pill asks before a risky step: sending, deleting, paying,
+signing in, a password or card number, text with more than one line,
+Return or Space on a control that can submit, Delete outside a text field,
+and a click on an unnamed target in mail, messages or payments. Only a click
+on the pill's button approves it. Speech, a model and the Return key cannot.
+The pill cancels after 8 seconds or when you press Esc. One approval covers
+one step on one target.
+
+Persi Hands never types or presses keys in a terminal, never types a
+dangerous shell command, and never acts in Persi, in a password field or
+while secure input is on. If the target changed after the pointer arrived,
+the step is refused. A step whose result is unclear is reported as unknown
+and never retried.
+
+For a harder request Persi Hands can offer to pass it to the Persi
+assistant. The panel shows the exact message, which you can edit, and where
+it goes. Only your click on its send button sends it, without a picture,
+history or screen text. The answer is shown and spoken once.
+
+### Stop
+
+Press **Esc** twice within one second, click **Stop**, or say "stop",
+"cancel", "no" or "wait". Locking the Mac, sleep, switching users and
+quitting Persi also end the session. Persi Hands lets go of every key and
+button it pressed.
+
+If you move the pointer, click, scroll or type, Persi Hands pauses. It looks
+at the screen again 1.5 seconds after you stop, before it acts. A session
+ends after 2 minutes without a request.
+
+### Permissions
+
+The first start shows one checklist with the live state of each permission
+the mode needs:
+
+- Guide: **Microphone**, **Speech Recognition** and **Screen Recording**.
+- Act and Dry run: also **Accessibility**, and **Input Monitoring** only
+  where macOS requires it.
+
+Each row opens its page in System Settings. For Screen Recording and
+Accessibility, **Show Persi in Finder** shows the running app: drag it into
+the list and turn it on. If macOS asks you to reopen the app, quit Persi and
+open it again. If you decline a permission, the checklist offers the modes
+you can still use. Persi asks only for what the mode uses and never grants a
+permission for you. **Settings → Models → Persi Hands** shows the same
+states under **Permissions**.
+
+### Limits
+
+- macOS 14 or later.
+- Spoken commands are in English.
+- It never acts on partial speech. It may point and draw while you speak and
+  acts only after you finish.
+- It does not drag or hold keys down.
+- One session at a time. It does not start while another device controls or
+  views this Mac, while this Mac shows another machine's screen, or while
+  Live Control, a project call or an agent's computer action runs. While it
+  runs, agent computer tools, remote control and new viewers wait.
+- A model can be wrong. Check the result before you rely on it.
 
 ## Turn it on
 

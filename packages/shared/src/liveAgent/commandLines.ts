@@ -1,0 +1,1031 @@
+/**
+ * The planner writes one command per line. This module holds the line grammar, a lenient parser
+ * for what models actually write, and a streaming `LineParser` that hands out each line as soon as
+ * its newline arrives. A line is an `AgentCommand` (input), an `InkCommand` (drawing only), a
+ * hand-off offer, `say`, `done` or a note. The parser never lets a cut-off quoted string, an
+ * off-frame point or an unknown key through, and drag, held keys and releases are not supported.
+ */
+import type {
+  AgentCommand,
+  HistoryOutcome,
+  InkCommand,
+  LiveAgentHistoryLine,
+  LiveAgentMode,
+  MouseButton,
+} from "./protocol.ts";
+import {
+  LIVE_AGENT_GRID,
+  LIVE_AGENT_MAX_COMMAND_LINE,
+  LIVE_AGENT_MAX_HANDOFF_TEXT,
+  LIVE_AGENT_MAX_HISTORY_LINE,
+  LIVE_AGENT_MAX_INK_LABEL,
+  LIVE_AGENT_MAX_INK_RADIUS,
+  LIVE_AGENT_MAX_OPEN_NAME,
+  LIVE_AGENT_MAX_SAY_TEXT,
+  LIVE_AGENT_MAX_SCROLL_PX,
+  LIVE_AGENT_MAX_TURN_LINES,
+  LIVE_AGENT_MAX_TURN_TEXT,
+  LIVE_AGENT_MAX_TYPE_TEXT,
+  LIVE_AGENT_MAX_WAIT_MS,
+} from "./limits.ts";
+
+export {
+  LIVE_AGENT_GRID,
+  LIVE_AGENT_MAX_COMMAND_LINE,
+  LIVE_AGENT_MAX_HANDOFF_TEXT,
+  LIVE_AGENT_MAX_INK_LABEL,
+  LIVE_AGENT_MAX_OPEN_NAME,
+  LIVE_AGENT_MAX_SAY_TEXT,
+  LIVE_AGENT_MAX_SCROLL_PX,
+  LIVE_AGENT_MAX_TURN_LINES,
+  LIVE_AGENT_MAX_TURN_TEXT,
+  LIVE_AGENT_MAX_TYPE_TEXT,
+  LIVE_AGENT_MAX_WAIT_MS,
+} from "./limits.ts";
+
+export interface FrameSize {
+  readonly width: number;
+  readonly height: number;
+}
+
+export interface ParseOptions {
+  /** The model writes coordinates on a 0-1000 grid; they are converted to frame pixels. */
+  readonly grid?: boolean;
+  /** Element ids offered this turn. Absent means no table was offered. */
+  readonly elements?: ReadonlySet<number> | readonly number[];
+}
+
+export type LineResult =
+  | {
+      readonly kind: "command";
+      readonly command: AgentCommand;
+      /** The command in frame pixels, as the gate, executor and history see it. */
+      readonly canonical: string;
+      /** The line as the model wrote it after cleanup, in its own coordinate space. */
+      readonly written: string;
+    }
+  | { readonly kind: "ink"; readonly ink: InkCommand; readonly canonical: string }
+  /** An offer only: the person edits it and a physical click sends it. */
+  | { readonly kind: "handoff"; readonly text: string }
+  | { readonly kind: "say"; readonly text: string }
+  | { readonly kind: "done"; readonly summary: string }
+  | { readonly kind: "note" }
+  | { readonly kind: "prose" }
+  | { readonly kind: "reject"; readonly reason: string };
+
+export type ParsedLine = LineResult & { readonly line: string };
+
+// ---------------------------------------------------------------------------------------------
+// Keys
+
+export const MODIFIER_KEYS = ["cmd", "ctrl", "alt", "shift", "fn"] as const;
+export type ModifierKey = (typeof MODIFIER_KEYS)[number];
+const NAMED_KEYS = [
+  "return",
+  "enter",
+  "tab",
+  "space",
+  "escape",
+  "delete",
+  "backspace",
+  "up",
+  "down",
+  "left",
+  "right",
+  "home",
+  "end",
+  "pageup",
+  "pagedown",
+  ...Array.from({ length: 12 }, (_, i) => `f${i + 1}`),
+] as const;
+
+const KEY_ALIASES: Readonly<Record<string, string>> = {
+  cmd: "cmd",
+  command: "cmd",
+  meta: "cmd",
+  "⌘": "cmd",
+  ctrl: "ctrl",
+  control: "ctrl",
+  "⌃": "ctrl",
+  alt: "alt",
+  option: "alt",
+  opt: "alt",
+  "⌥": "alt",
+  shift: "shift",
+  "⇧": "shift",
+  fn: "fn",
+  esc: "escape",
+  spacebar: "space",
+  arrowup: "up",
+  uparrow: "up",
+  arrowdown: "down",
+  downarrow: "down",
+  arrowleft: "left",
+  leftarrow: "left",
+  arrowright: "right",
+  rightarrow: "right",
+  pgup: "pageup",
+  pgdn: "pagedown",
+  plus: "+",
+  minus: "-",
+  equals: "=",
+};
+const NAMED = new Set<string>([...MODIFIER_KEYS, ...NAMED_KEYS]);
+const MODIFIER_ORDER = new Map<string, number>(MODIFIER_KEYS.map((key, i) => [key, i]));
+
+const printable = (key: string): boolean => {
+  if (key.length !== 1) return false;
+  const code = key.charCodeAt(0);
+  return code >= 0x21 && code <= 0x7e;
+};
+
+/** A canonical key name: a modifier, a named key, or one printable ASCII character in lower case. */
+export function isCanonicalKey(key: string): boolean {
+  return NAMED.has(key) || (printable(key) && key === key.toLowerCase());
+}
+
+export function isModifierKey(key: string): key is ModifierKey {
+  return MODIFIER_ORDER.has(key);
+}
+
+/** One spoken or written key name to its canonical form, or null when it is not a key. */
+export function normalizeKey(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (printable(trimmed)) return trimmed.toLowerCase();
+  const lower = trimmed.toLowerCase().replace(/[\s_-]+/g, "");
+  const key = KEY_ALIASES[lower] ?? lower;
+  return isCanonicalKey(key) ? key : null;
+}
+
+/**
+ * `cmd+shift+t` style chord to canonical keys (modifiers first), or null. The plus key itself is
+ * written `plus` (`cmd+plus`); a trailing `++` (`cmd++`) or a bare `+` also reads as that key.
+ */
+export function parseChord(text: string): readonly string[] | null {
+  const spelled = text.trim() === "+" ? "plus" : text.replace(/\+\s*\+\s*$/, "+plus");
+  const parts = spelled.split("+").map((part) => part.trim());
+  if (parts.length === 0 || parts.length > 5) return null;
+  const modifiers: string[] = [];
+  let main: string | null = null;
+  for (const part of parts) {
+    if (!part) return null;
+    const key = normalizeKey(part);
+    if (!key) return null;
+    if (isModifierKey(key)) {
+      if (modifiers.includes(key)) return null;
+      modifiers.push(key);
+    } else {
+      if (main !== null) return null;
+      main = key;
+    }
+  }
+  modifiers.sort((a, b) => (MODIFIER_ORDER.get(a) ?? 0) - (MODIFIER_ORDER.get(b) ?? 0));
+  return main === null ? modifiers : [...modifiers, main];
+}
+
+// ---------------------------------------------------------------------------------------------
+// Formatting
+
+/** Canonical keys as one chord; the plus key is written `plus` so `parseChord` reads it back. */
+export function formatKeys(keys: readonly string[]): string {
+  return keys.map((key) => (key === "+" ? "plus" : key)).join("+");
+}
+
+export function quoteText(text: string): string {
+  return `"${text
+    .replace(/\\/g, "\\\\")
+    .replace(/"/g, '\\"')
+    .replace(/\n/g, "\\n")
+    .replace(/\r/g, "\\r")
+    .replace(/\t/g, "\\t")}"`;
+}
+
+/** One command as a canonical line. `parseCommandLine` reads it back to the same command. */
+export function formatCommand(command: AgentCommand): string {
+  switch (command.verb) {
+    case "move":
+      return `move ${command.x} ${command.y}`;
+    case "click":
+      if (command.button === "left" && command.count === 2)
+        return `double ${command.x} ${command.y}`;
+      return [
+        `click ${command.x} ${command.y}`,
+        ...(command.button === "left" ? [] : [command.button]),
+        ...(command.count > 1 ? [`x${command.count}`] : []),
+      ].join(" ");
+    case "scroll":
+      return `scroll ${command.x} ${command.y} ${command.dx} ${command.dy}`;
+    case "type":
+      return `type ${quoteText(command.text)}`;
+    case "press":
+      return `press ${formatKeys(command.keys)}`;
+    case "wait":
+      return `wait ${command.ms}`;
+    case "open":
+      return `open ${quoteText(command.name)}`;
+    case "pressElement":
+      return `press #${command.n}`;
+    case "typeElement":
+      return `type #${command.n} ${quoteText(command.text)}`;
+    case "focusElement":
+      return `focus #${command.n}`;
+  }
+}
+
+const withLabel = (line: string, label: string | undefined) =>
+  label === undefined ? line : `${line} ${quoteText(label)}`;
+
+/** One ink command as a canonical line. `parseCommandLine` reads it back to the same ink. */
+export function formatInk(ink: InkCommand): string {
+  switch (ink.shape) {
+    case "point":
+      return withLabel(`point ${ink.x} ${ink.y}`, ink.label);
+    case "pointElement":
+      return withLabel(`point #${ink.n}`, ink.label);
+    case "highlight":
+      return withLabel(`highlight ${ink.x} ${ink.y} ${ink.w} ${ink.h}`, ink.label);
+    case "circle":
+      return `circle ${ink.x} ${ink.y} ${ink.r}`;
+    case "arrow":
+      return `arrow ${ink.x1} ${ink.y1} ${ink.x2} ${ink.y2}`;
+    case "clear":
+      return "clear";
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Parsing one line
+
+type Verb =
+  | "move"
+  | "click"
+  | "double"
+  | "rightclick"
+  | "scroll"
+  | "type"
+  | "press"
+  | "wait"
+  | "open"
+  | "focus"
+  | "point"
+  | "highlight"
+  | "circle"
+  | "arrow"
+  | "clear"
+  | "handoff"
+  | "unsupported"
+  | "say"
+  | "done"
+  | "note";
+
+const VERBS: Readonly<Record<string, Verb>> = {
+  move: "move",
+  hover: "move",
+  mouse_move: "move",
+  click: "click",
+  double: "double",
+  doubleclick: "double",
+  double_click: "double",
+  dblclick: "double",
+  rightclick: "rightclick",
+  right_click: "rightclick",
+  scroll: "scroll",
+  type: "type",
+  write: "type",
+  press: "press",
+  key: "press",
+  hotkey: "press",
+  keypress: "press",
+  wait: "wait",
+  sleep: "wait",
+  open: "open",
+  launch: "open",
+  focus: "focus",
+  point: "point",
+  highlight: "highlight",
+  circle: "circle",
+  arrow: "arrow",
+  clear: "clear",
+  // Held and drag gestures under the spellings models use; rejected so the next turn hears why.
+  drag: "unsupported",
+  drag_to: "unsupported",
+  dragto: "unsupported",
+  drag_and_drop: "unsupported",
+  hold: "unsupported",
+  release: "unsupported",
+  mousedown: "unsupported",
+  mouse_down: "unsupported",
+  mouseup: "unsupported",
+  mouse_up: "unsupported",
+  left_mouse_down: "unsupported",
+  left_mouse_up: "unsupported",
+  keydown: "unsupported",
+  key_down: "unsupported",
+  keyup: "unsupported",
+  key_up: "unsupported",
+  say: "say",
+  done: "done",
+  /** Only with a quoted summary or nothing; `finish typing ...` is narration. */
+  finish: "done",
+  note: "note",
+};
+
+/** Verbs whose argument is free text; written with a capital letter they need quotes. */
+const TEXT_VERBS = new Set<Verb>(["say", "done", "note", "open", "handoff"]);
+
+class LineError {
+  readonly reason: string;
+  /** Rejected even on a capitalised line, which otherwise reads as prose. */
+  readonly always: boolean;
+  constructor(reason: string, always = false) {
+    this.reason = reason;
+    this.always = always;
+  }
+}
+
+const UNTERMINATED = "unterminated quoted string";
+
+interface Token {
+  readonly text: string;
+  readonly quoted: boolean;
+}
+
+function readQuoted(source: string, start: number): { text: string; end: number } {
+  let text = "";
+  for (let i = start + 1; i < source.length; i += 1) {
+    const ch = source[i]!;
+    if (ch === "\\" && i + 1 < source.length) {
+      const next = source[i + 1]!;
+      text += next === "n" ? "\n" : next === "t" ? "\t" : next === "r" ? "\r" : next;
+      i += 1;
+    } else if (ch === '"') {
+      return { text, end: i + 1 };
+    } else {
+      text += ch;
+    }
+  }
+  throw new LineError(UNTERMINATED, true);
+}
+
+/** Splits arguments on spaces and commas outside quotes. */
+function tokenize(source: string): Token[] {
+  const tokens: Token[] = [];
+  let i = 0;
+  while (i < source.length) {
+    const ch = source[i]!;
+    if (ch === " " || ch === "\t" || ch === ",") {
+      i += 1;
+    } else if (ch === '"') {
+      const { text, end } = readQuoted(source, i);
+      tokens.push({ text, quoted: true });
+      i = end;
+    } else {
+      let j = i;
+      while (j < source.length && !' \t,"'.includes(source[j]!)) j += 1;
+      tokens.push({ text: source.slice(i, j), quoted: false });
+      i = j;
+    }
+  }
+  return tokens;
+}
+
+const CONTROL = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u;
+const CONTROL_EXCEPT_WHITESPACE = /(?![\t\n\r])[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u;
+
+/** A free-text argument: one quoted string, or (lower-case lines only) the raw remainder. */
+function textArgument(rest: string, capital: boolean, verb: string): string | null {
+  const trimmed = rest.trim();
+  if (!trimmed) return null;
+  if (trimmed.startsWith('"')) {
+    const { text, end } = readQuoted(trimmed, 0);
+    if (trimmed.slice(end).trim()) throw new LineError(`unexpected text after ${verb} string`);
+    return text;
+  }
+  if (trimmed.includes('"')) {
+    // An odd quote anywhere in a free-text argument means the stream cut it off.
+    if ((trimmed.match(/(?<!\\)"/g) ?? []).length % 2 === 1)
+      throw new LineError(UNTERMINATED, true);
+  }
+  if (capital) throw new LineError(`${verb} needs quoted text`);
+  return trimmed;
+}
+
+/** A number as written. Callers check its range before they round it. */
+function number(token: Token | undefined, what: string): number {
+  if (!token || token.quoted || !/^[-+]?\d+(?:\.\d+)?$/.test(token.text))
+    throw new LineError(`${what} must be a number`);
+  const value = Number(token.text);
+  if (!Number.isFinite(value) || Math.abs(value) > 2 ** 31)
+    throw new LineError(`${what} is out of range`);
+  return value;
+}
+
+function elementId(token: Token | undefined, opts: ParseOptions): number | null {
+  if (!token || token.quoted) return null;
+  const match = /^#(\d{1,6})$/.exec(token.text);
+  if (!match) return null;
+  const n = Number(match[1]);
+  const offered = opts.elements;
+  if (offered === undefined) throw new LineError("no element table this turn; use coordinates");
+  const has = Array.isArray(offered)
+    ? offered.includes(n)
+    : (offered as ReadonlySet<number>).has(n);
+  if (!has) throw new LineError(`#${n} is not in this turn's element table`);
+  return n;
+}
+
+function noMore(tokens: readonly Token[], from: number): void {
+  const extra = tokens[from];
+  if (extra) throw new LineError(`unexpected '${extra.text.slice(0, 20)}'`);
+}
+
+class PointReader {
+  readonly frame: FrameSize;
+  readonly grid: boolean;
+  constructor(frame: FrameSize, grid: boolean) {
+    this.frame = frame;
+    this.grid = grid;
+  }
+
+  /** The range is checked on the written value, so -0.4 is refused rather than rounded to 0. */
+  axis(value: number, size: number, what: string): number {
+    if (this.grid) {
+      if (value < 0 || value > LIVE_AGENT_GRID)
+        throw new LineError(`${what} is outside the 0-${LIVE_AGENT_GRID} grid`);
+      return Math.min(size - 1, Math.floor((value / LIVE_AGENT_GRID) * size));
+    }
+    const rounded = Math.round(value);
+    if (value < 0 || value >= size || rounded >= size)
+      throw new LineError(`${what} is outside the screenshot`);
+    return rounded;
+  }
+
+  point(tokens: readonly Token[], at: number): { x: number; y: number } {
+    const x = number(tokens[at], "X");
+    const y = number(tokens[at + 1], "Y");
+    return {
+      x: this.axis(x, this.frame.width, "X"),
+      y: this.axis(y, this.frame.height, "Y"),
+    };
+  }
+
+  /** A width, height or radius of at least one pixel. */
+  length(token: Token | undefined, size: number, what: string): number {
+    const value = number(token, what);
+    const max = this.grid ? LIVE_AGENT_GRID : size;
+    if (value <= 0 || value > max) throw new LineError(`${what} must be 1 to ${max}`);
+    const px = Math.round(this.grid ? (value / LIVE_AGENT_GRID) * size : value);
+    if (px < 1) throw new LineError(`${what} must be at least one pixel`);
+    return px;
+  }
+}
+
+/** An optional quoted label after the geometry. */
+function inkLabel(tokens: readonly Token[], at: number): string | undefined {
+  const token = tokens[at];
+  if (!token) return undefined;
+  if (!token.quoted) throw new LineError("an ink label must be quoted");
+  noMore(tokens, at + 1);
+  if (token.text.length === 0) throw new LineError("an ink label needs text");
+  if (token.text.length > LIVE_AGENT_MAX_INK_LABEL)
+    throw new LineError(`an ink label is at most ${LIVE_AGENT_MAX_INK_LABEL} characters`);
+  if (CONTROL.test(token.text)) throw new LineError("an ink label must be one line");
+  return token.text;
+}
+
+const labelled = <T extends InkCommand>(ink: T, label: string | undefined): T =>
+  label === undefined ? ink : { ...ink, label };
+
+function boundedText(text: string | null, max: number, verb: string): string {
+  if (text === null || text.length === 0) throw new LineError(`${verb} needs text`);
+  if (text.length > max) throw new LineError(`${verb} text is longer than ${max} characters`);
+  if (CONTROL_EXCEPT_WHITESPACE.test(text))
+    throw new LineError(`${verb} text has control characters`);
+  return text;
+}
+
+/** `say` and `done` text is one line, as the helper wire requires. */
+function oneLine(text: string, verb: string): string {
+  if (CONTROL.test(text)) throw new LineError(`${verb} text must be one line`);
+  return text;
+}
+
+function parseVerb(
+  verb: Verb,
+  rest: string,
+  capital: boolean,
+  frame: FrameSize,
+  opts: ParseOptions,
+): AgentCommand | LineResult {
+  const points = new PointReader(frame, opts.grid === true);
+  switch (verb) {
+    case "say": {
+      const text = boundedText(textArgument(rest, capital, verb), LIVE_AGENT_MAX_SAY_TEXT, verb);
+      return { kind: "say", text: oneLine(text, verb) };
+    }
+    case "done": {
+      const text = rest.trim() ? textArgument(rest, capital, verb) : capital ? null : "";
+      if (text === null) throw new LineError("done needs a quoted summary");
+      if (text.length > LIVE_AGENT_MAX_SAY_TEXT) throw new LineError("done summary is too long");
+      return { kind: "done", summary: oneLine(text, "done") };
+    }
+    case "handoff": {
+      const text = boundedText(
+        textArgument(rest, capital, "ask persi"),
+        LIVE_AGENT_MAX_HANDOFF_TEXT,
+        "ask persi",
+      );
+      if (!text.trim()) throw new LineError("ask persi needs text");
+      return { kind: "handoff", text };
+    }
+    case "note":
+      textArgument(rest, capital, verb);
+      return { kind: "note" };
+    case "open": {
+      const name = boundedText(textArgument(rest, capital, verb), LIVE_AGENT_MAX_OPEN_NAME, verb);
+      if (CONTROL.test(name)) throw new LineError("open name has control characters");
+      return { verb: "open", name };
+    }
+    default:
+      break;
+  }
+  const tokens = tokenize(rest);
+  switch (verb) {
+    case "move": {
+      const p = points.point(tokens, 0);
+      noMore(tokens, 2);
+      return { verb: "move", ...p };
+    }
+    case "click": {
+      const n = elementId(tokens[0], opts);
+      if (n !== null) {
+        noMore(tokens, 1);
+        return { verb: "pressElement", n };
+      }
+      const p = points.point(tokens, 0);
+      let button: MouseButton = "left";
+      let count: 1 | 2 | 3 = 1;
+      let at = 2;
+      const named = tokens[at]?.text.toLowerCase();
+      if (named === "left" || named === "right" || named === "middle") {
+        button = named;
+        at += 1;
+      }
+      const extra = tokens[at];
+      if (extra) {
+        const times = /^(?:[x\u00d7]([1-3])|([1-3])x)$/i.exec(extra.text);
+        if (!times || extra.quoted)
+          throw new LineError(
+            at === 2 && !/\d/.test(extra.text)
+              ? `unknown button '${extra.text.slice(0, 20)}'`
+              : "click count must be x1, x2 or x3",
+          );
+        count = Number(times[1] ?? times[2]) as 1 | 2 | 3;
+        at += 1;
+      }
+      noMore(tokens, at);
+      return { verb: "click", ...p, button, count };
+    }
+    case "double":
+    case "rightclick": {
+      const p = points.point(tokens, 0);
+      noMore(tokens, 2);
+      return verb === "double"
+        ? { verb: "click", ...p, button: "left", count: 2 }
+        : { verb: "click", ...p, button: "right", count: 1 };
+    }
+    case "scroll": {
+      const p = points.point(tokens, 0);
+      const dx = number(tokens[2], "DX");
+      const dy = number(tokens[3], "DY");
+      if (Math.abs(dx) > LIVE_AGENT_MAX_SCROLL_PX || Math.abs(dy) > LIVE_AGENT_MAX_SCROLL_PX)
+        throw new LineError(`scroll is at most ${LIVE_AGENT_MAX_SCROLL_PX} px`);
+      noMore(tokens, 4);
+      return { verb: "scroll", ...p, dx: Math.round(dx), dy: Math.round(dy) };
+    }
+    case "type": {
+      const n = elementId(tokens[0], opts);
+      const textToken = tokens[n === null ? 0 : 1];
+      if (!textToken || !textToken.quoted) throw new LineError("type needs quoted text");
+      noMore(tokens, n === null ? 1 : 2);
+      const text = boundedText(textToken.text, LIVE_AGENT_MAX_TYPE_TEXT, verb);
+      return n === null ? { verb: "type", text } : { verb: "typeElement", n, text };
+    }
+    case "press": {
+      const n = elementId(tokens[0], opts);
+      if (n !== null) {
+        noMore(tokens, 1);
+        return { verb: "pressElement", n };
+      }
+      const chordText =
+        tokens.length === 1 && tokens[0]!.quoted
+          ? tokens[0]!.text
+          : rest.trim().replace(/\s*\+\s*/g, "+");
+      if (!chordText) throw new LineError("press needs a key");
+      if (/\s/.test(chordText) || chordText.includes('"'))
+        throw new LineError("press takes one chord like cmd+l");
+      const keys = parseChord(chordText);
+      if (!keys) throw new LineError(`unknown key '${chordText.slice(0, 30)}'`);
+      return { verb: "press", keys };
+    }
+    case "wait": {
+      const token = tokens[0];
+      const stripped = token && /^(\d+(?:\.\d+)?)ms$/i.exec(token.text);
+      const ms = number(stripped ? { text: stripped[1]!, quoted: false } : token, "MS");
+      noMore(tokens, 1);
+      if (ms < 0 || ms > LIVE_AGENT_MAX_WAIT_MS)
+        throw new LineError(`wait is 0 to ${LIVE_AGENT_MAX_WAIT_MS} ms`);
+      return { verb: "wait", ms: Math.round(ms) };
+    }
+    case "focus": {
+      const n = elementId(tokens[0], opts);
+      if (n === null) throw new LineError("focus needs an element like #3");
+      noMore(tokens, 1);
+      return { verb: "focusElement", n };
+    }
+    case "point": {
+      const n = elementId(tokens[0], opts);
+      if (n !== null) return inkResult(labelled({ shape: "pointElement", n }, inkLabel(tokens, 1)));
+      const p = points.point(tokens, 0);
+      return inkResult(labelled({ shape: "point", ...p }, inkLabel(tokens, 2)));
+    }
+    case "highlight": {
+      const p = points.point(tokens, 0);
+      const w = points.length(tokens[2], frame.width, "W");
+      const h = points.length(tokens[3], frame.height, "H");
+      if (p.x + w > frame.width || p.y + h > frame.height)
+        throw new LineError("the highlight goes outside the screenshot");
+      return inkResult(labelled({ shape: "highlight", ...p, w, h }, inkLabel(tokens, 4)));
+    }
+    case "circle": {
+      const p = points.point(tokens, 0);
+      const r = points.length(tokens[2], Math.min(frame.width, frame.height), "R");
+      noMore(tokens, 3);
+      if (
+        r > LIVE_AGENT_MAX_INK_RADIUS ||
+        p.x - r < 0 ||
+        p.y - r < 0 ||
+        p.x + r >= frame.width ||
+        p.y + r >= frame.height
+      )
+        throw new LineError("the circle goes outside the screenshot");
+      return inkResult({ shape: "circle", ...p, r });
+    }
+    case "arrow": {
+      const a = points.point(tokens, 0);
+      const b = points.point(tokens, 2);
+      noMore(tokens, 4);
+      if (a.x === b.x && a.y === b.y) throw new LineError("an arrow needs two different points");
+      return inkResult({ shape: "arrow", x1: a.x, y1: a.y, x2: b.x, y2: b.y });
+    }
+    case "clear":
+      noMore(tokens, 0);
+      return inkResult({ shape: "clear" });
+    case "unsupported":
+      throw new LineError("not supported: drag, hold and release are not in this version");
+    default:
+      throw new LineError("unknown command");
+  }
+}
+
+const inkResult = (ink: InkCommand): LineResult => ({
+  kind: "ink",
+  ink,
+  canonical: formatInk(ink),
+});
+
+const BULLET = /^(?:[-*\u2022>]+\s+|\d{1,3}[.)]\s+)/;
+
+const QUOTE_LIKE = /["\u201c\u201d\u201e\u201f\u2033]/g;
+
+/**
+ * Turns curly double quotes into straight ones only where they delimit the argument: the first
+ * quote-like mark on the line and the last one. Quotes and apostrophes inside the text are kept, so
+ * typed content is never changed.
+ */
+export function straightenDelimiterQuotes(line: string): string {
+  const marks = [...line.matchAll(QUOTE_LIKE)].map((match) => match.index);
+  if (marks.length === 0) return line;
+  // Every quote-like mark is one UTF-16 unit, so string indexes are safe here.
+  let out = line;
+  for (const index of [marks[0]!, marks[marks.length - 1]!])
+    out = `${out.slice(0, index)}"${out.slice(index + 1)}`;
+  return out;
+}
+
+/** Removes the decoration models add around a command. */
+function clean(line: string): string {
+  let s = straightenDelimiterQuotes(line).trim();
+  s = s.replace(BULLET, "");
+  const inline = /^`{1,3}([^`].*?)`{1,3}$/.exec(s);
+  if (inline) s = inline[1]!.trim();
+  s = s.replace(BULLET, "");
+  s = s.replace(/;+\s*$/, "").trim();
+  // click(10, 20) and type("hi") call syntax.
+  const call = /^([A-Za-z_]+)\s*\((.*)\)$/.exec(s);
+  if (call) s = `${call[1]} ${call[2]}`;
+  return s;
+}
+
+/**
+ * Parses one planner line against the frame the model saw. A capitalised sentence that is not a
+ * command is prose; a lower-case line that starts with a verb but does not parse is rejected with a
+ * short reason; a cut-off quoted string is always rejected.
+ */
+export function parseCommandLine(
+  line: string,
+  frame: FrameSize,
+  opts: ParseOptions = {},
+): LineResult {
+  if (line.length > LIVE_AGENT_MAX_COMMAND_LINE) return { kind: "reject", reason: "line too long" };
+  const s = clean(line);
+  if (!s || s.startsWith("#") || s.startsWith("//")) return { kind: "note" };
+  // A bare "Done", "done." or "Finished!" ends the task with no summary.
+  if (/^(?:done|finish|finished)[.!]*$/i.test(s)) return { kind: "done", summary: "" };
+  const capital = /^[A-Z]/.test(s);
+  let verb: Verb | undefined;
+  let rest: string;
+  // "double click", "double-click", "right-click" and "left click" before the one-word verbs.
+  const compound = /^(left|right|double)(?:-|\s+)click(?=$|[\s"])/i.exec(s);
+  const ask = /^ask\s+persi(?=$|[\s"])/i.exec(s);
+  if (ask) {
+    verb = "handoff";
+    rest = s.slice(ask[0].length);
+  } else if (compound) {
+    const first = compound[1]!.toLowerCase();
+    verb = first === "left" ? "click" : first === "right" ? "rightclick" : "double";
+    rest = s.slice(compound[0].length);
+  } else {
+    const word = /^[A-Za-z_]+/.exec(s)?.[0];
+    if (!word) return { kind: "prose" };
+    rest = s.slice(word.length);
+    if (rest && !/^[\s"]/.test(rest)) return { kind: "prose" };
+    verb = VERBS[word.toLowerCase()];
+    // "finish typing the address" is narration; the alias takes a quoted summary or nothing.
+    if (word.toLowerCase() === "finish" && rest.trim() && !rest.trim().startsWith('"'))
+      return { kind: "prose" };
+  }
+  if (!verb) return { kind: "prose" };
+  if (
+    !Number.isInteger(frame.width) ||
+    !Number.isInteger(frame.height) ||
+    frame.width < 1 ||
+    frame.height < 1
+  )
+    return { kind: "reject", reason: "no frame size" };
+  if (capital && TEXT_VERBS.has(verb) && !rest.trim().startsWith('"')) {
+    // "Open the settings page to ..." is narration, unless a quote was cut off.
+    if ((rest.match(/"/g) ?? []).length % 2 === 1) return { kind: "reject", reason: UNTERMINATED };
+    return { kind: "prose" };
+  }
+  try {
+    const parsed = parseVerb(verb, rest, capital, frame, opts);
+    if ("kind" in parsed) return parsed;
+    return { kind: "command", command: parsed, canonical: formatCommand(parsed), written: s };
+  } catch (error) {
+    if (!(error instanceof LineError)) throw error;
+    if (error.always || !capital) return { kind: "reject", reason: error.reason };
+    return { kind: "prose" };
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Streaming
+
+/** Double quote marks, straight or curly, that are not escaped by a backslash. */
+const unescapedQuotes = (line: string): number =>
+  (line.match(/(?<!\\)["\u201c\u201d\u201e\u201f\u2033]/g) ?? []).length;
+
+export const INSIDE_UNTERMINATED = "inside an unterminated quoted string";
+
+/**
+ * Feeds planner text in chunks and emits each newline-terminated line as soon as it is complete,
+ * so the first command can run while the model keeps writing. Lines after `done` are dropped.
+ *
+ * A quoted string that runs past its newline is rejected, and every following line up to and
+ * including the one that closes the quote (an odd number of unescaped quotes) is rejected with
+ * `INSIDE_UNTERMINATED`: those lines are the model's text, never commands to run.
+ *
+ * A last line with no newline is released only by `end({ clean: true })`, after the stream ended
+ * with a normal stop. A broken, over-length, refused or cancelled stream discards it: `click 3 4`
+ * cut from `click 3 400` must never run.
+ *
+ * One turn may write `LIVE_AGENT_MAX_TURN_LINES` non-blank lines and `LIVE_AGENT_MAX_TURN_TEXT`
+ * characters. Past either, the parser emits one reject (`too many lines` or `turn text too long`),
+ * sets `overLimit` and ignores everything after it, the tail included; the caller cancels the turn.
+ */
+export class LineParser {
+  #buffer = "";
+  #done = false;
+  #ended = false;
+  #skipping = false;
+  #inQuote = false;
+  #dropped = 0;
+  #discardedTail = false;
+  #received = 0;
+  #lines = 0;
+  #overLimit = false;
+  readonly #frame: FrameSize;
+  readonly #opts: ParseOptions;
+
+  constructor(frame: FrameSize, opts: ParseOptions = {}) {
+    this.#frame = frame;
+    this.#opts = opts;
+  }
+
+  /** Non-blank lines dropped because they came after `done`. */
+  get droppedAfterDone(): number {
+    return this.#dropped;
+  }
+
+  /** `end` threw away an unterminated last line because the stream did not end cleanly. */
+  get discardedTail(): boolean {
+    return this.#discardedTail;
+  }
+
+  get finished(): boolean {
+    return this.#done;
+  }
+
+  /** The turn wrote more lines or text than one turn may; nothing after the limit is emitted. */
+  get overLimit(): boolean {
+    return this.#overLimit;
+  }
+
+  #stopAt(reason: string, line: string, out: ParsedLine[]): void {
+    out.push({ kind: "reject", reason, line: line.slice(0, 80) });
+    this.#overLimit = true;
+    this.#ended = true;
+    this.#buffer = "";
+  }
+
+  push(chunk: string): ParsedLine[] {
+    const out: ParsedLine[] = [];
+    if (this.#ended) return out;
+    if (this.#done) {
+      this.#countDropped(chunk);
+      return out;
+    }
+    this.#received += chunk.length;
+    if (this.#received > LIVE_AGENT_MAX_TURN_TEXT) {
+      this.#stopAt("turn text too long", this.#buffer + chunk, out);
+      return out;
+    }
+    this.#buffer += chunk;
+    for (;;) {
+      const nl = this.#buffer.indexOf("\n");
+      if (nl < 0) break;
+      const line = this.#buffer.slice(0, nl);
+      this.#buffer = this.#buffer.slice(nl + 1);
+      if (this.#skipping) {
+        this.#skipping = false;
+        continue;
+      }
+      this.#handle(line, out);
+      if (this.#overLimit) return out;
+      if (this.#done) {
+        this.#countDropped(this.#buffer);
+        this.#buffer = "";
+        return out;
+      }
+    }
+    if (this.#skipping) {
+      this.#buffer = "";
+    } else if (this.#buffer.length > LIVE_AGENT_MAX_COMMAND_LINE) {
+      out.push({ kind: "reject", reason: "line too long", line: this.#buffer.slice(0, 80) });
+      this.#skipping = true;
+      this.#buffer = "";
+    }
+    return out;
+  }
+
+  /**
+   * The stream ended. `clean` is true only for a normal stop (`end` chunk with reason `stop`);
+   * otherwise the unterminated last line is discarded and nothing is emitted.
+   */
+  end(options: { readonly clean: boolean }): ParsedLine[] {
+    const out: ParsedLine[] = [];
+    if (this.#ended) return out;
+    this.#ended = true;
+    const tail = this.#buffer;
+    this.#buffer = "";
+    if (this.#done) {
+      this.#countDropped(tail);
+      return out;
+    }
+    if (this.#skipping) {
+      this.#skipping = false;
+      return out;
+    }
+    if (!options.clean) {
+      if (tail.trim()) this.#discardedTail = true;
+      return out;
+    }
+    this.#handle(tail, out);
+    return out;
+  }
+
+  #countDropped(text: string): void {
+    this.#dropped += text.split("\n").filter((line) => line.trim()).length;
+  }
+
+  #handle(raw: string, out: ParsedLine[]): void {
+    const line = raw.endsWith("\r") ? raw.slice(0, -1) : raw;
+    const trimmed = line.trim();
+    if (trimmed) {
+      this.#lines += 1;
+      if (this.#lines > LIVE_AGENT_MAX_TURN_LINES) {
+        this.#stopAt("too many lines", line, out);
+        return;
+      }
+    }
+    if (this.#inQuote) {
+      if (unescapedQuotes(line) % 2 === 1) this.#inQuote = false;
+      if (trimmed) out.push({ kind: "reject", reason: INSIDE_UNTERMINATED, line });
+      return;
+    }
+    if (!trimmed) return;
+    // A fence line (with or without a language tag) carries no command.
+    if (/^`{3}[^`]*$/.test(trimmed)) return;
+    const result = parseCommandLine(line, this.#frame, this.#opts);
+    if (result.kind === "done") this.#done = true;
+    if (result.kind === "reject" && result.reason === UNTERMINATED) this.#inQuote = true;
+    out.push({ ...result, line });
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Modes
+
+export type ModeAdmission =
+  | { readonly admit: true; readonly simulated: boolean }
+  | { readonly admit: false; readonly reason: string };
+
+/**
+ * Whether a parsed line may run in a mode. Guide admits only `say`, `done`, notes, ink, a hand-off
+ * offer and `wait`: it never posts input. Dry run admits everything and marks every effect, and
+ * the hand-off offer, as simulated. The helper refuses acting requests in Guide as well.
+ */
+export function allowedInMode(result: LineResult, mode: LiveAgentMode): ModeAdmission {
+  switch (result.kind) {
+    case "reject":
+      return { admit: false, reason: result.reason };
+    case "command":
+      if (result.command.verb === "wait") return { admit: true, simulated: false };
+      if (mode === "guide") return { admit: false, reason: "guide mode never acts" };
+      return { admit: true, simulated: mode === "dry-run" };
+    case "handoff":
+      return { admit: true, simulated: mode === "dry-run" };
+    default:
+      return { admit: true, simulated: false };
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// History
+
+const characters = (n: number) => `[${n} character${n === 1 ? "" : "s"}]`;
+
+function bound(text: string, max: number): string {
+  const flat = text.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+/gu, " ");
+  return flat.length <= max ? flat : `${flat.slice(0, max - 1)}\u2026`;
+}
+
+/**
+ * The bounded, redacted summary of a line for the next turn's history. Typed text and hand-off
+ * text become their length, so a 2,000-character type fits and no typed secret is sent again.
+ */
+export function historyLine(
+  result: LineResult,
+  outcome: HistoryOutcome,
+  reason?: string,
+): LiveAgentHistoryLine {
+  const line = (() => {
+    switch (result.kind) {
+      case "command": {
+        const c = result.command;
+        if (c.verb === "type") return `type ${characters(c.text.length)}`;
+        if (c.verb === "typeElement") return `type #${c.n} ${characters(c.text.length)}`;
+        return result.canonical;
+      }
+      case "ink":
+        return result.canonical;
+      case "handoff":
+        return `ask persi ${characters(result.text.length)}`;
+      case "say":
+        return `say ${quoteText(result.text)}`;
+      case "done":
+        return "done";
+      case "reject":
+        return "rejected line";
+      default:
+        return result.kind;
+    }
+  })();
+  const why = reason ?? (result.kind === "reject" ? result.reason : undefined);
+  const summary = bound(line, LIVE_AGENT_MAX_HISTORY_LINE);
+  const trimmedReason = why === undefined ? "" : bound(why, 200).trim();
+  return trimmedReason
+    ? { line: summary, outcome, reason: trimmedReason }
+    : { line: summary, outcome };
+}

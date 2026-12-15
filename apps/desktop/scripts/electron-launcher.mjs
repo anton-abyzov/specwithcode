@@ -270,7 +270,7 @@ export function resolveMacBundleInfoPlistStrings(executableName) {
     CFBundleExecutable: executableName,
     CFBundleIconFile: "icon.icns",
     NSScreenCaptureUsageDescription:
-      "Persi captures the active window when you use the snapshot shortcut.",
+      "Persi captures the active window when you use the snapshot shortcut, and views the screen while a Persi Hands session is on.",
     NSDocumentsFolderUsageDescription: "Persi reads project files you open in the desktop app.",
   };
 }

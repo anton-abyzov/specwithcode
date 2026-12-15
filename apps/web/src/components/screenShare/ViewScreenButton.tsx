@@ -9,6 +9,7 @@
  * open and shows the view over the page.
  */
 import type { EnvironmentId } from "@specweave-studio/contracts";
+import { LIVE_AGENT_NAME } from "@specweave-studio/shared/liveAgent/names";
 import { ChevronDownIcon, MonitorIcon } from "lucide-react";
 import { useState } from "react";
 
@@ -99,6 +100,14 @@ export function ViewScreenButton({
             type: "info",
             title: tx("Too many screens are open"),
             description: tx("Close one of the screen windows, then open this one again."),
+          });
+        else if (result === "busy")
+          toastManager.add({
+            type: "info",
+            title: tx("{name} is using this screen", { name: LIVE_AGENT_NAME }),
+            description: tx("Stop {name}, then open the screen window again.", {
+              name: LIVE_AGENT_NAME,
+            }),
           });
         else if (result === "failed" || result === "invalid")
           toastManager.add({ type: "error", title: tx("Could not open the screen window") });

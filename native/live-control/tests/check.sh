@@ -5,11 +5,21 @@ root="$(cd "$(dirname "$0")/../../.." && pwd)"
 cd "$root"
 src=native/live-control
 out=$(mktemp "${TMPDIR:-/tmp}/persi-live.XXXXXX")
-trap 'rm -f "$out" "$out.arm64" "$out.x86_64" "$out.aiff"' EXIT
+trap 'rm -f "$out" "$out.arm64" "$out.x86_64" "$out.aiff" "$out.helper" "$out.fixture"' EXIT
 compiler=(xcrun --sdk macosx swiftc -swift-version 5)
 host="$(uname -m)-apple-macos12.0"
 resolver=("$src/LiveAccess.swift" "$src/LiveSpeech.swift" "$src/LiveResolver.swift")
 panel=("${resolver[@]}" "$src/LiveSelection.swift" "$src/LiveHUD.swift" "$src/LivePanel.swift" "$src/LiveOverlay.swift")
+# Agent mode runs on macOS 14 and later; the production binary still targets macOS 12.
+agent=("$src/LiveAgent.swift" "$src/LiveCapture.swift" "$src/LiveElements.swift" "$src/LiveInput.swift"
+  "$src/LiveTakeover.swift" "$src/LiveCompanion.swift" "$src/LiveInk.swift" "$src/LivePermissions.swift"
+  "$src/LiveAgentSpeech.swift")
+agent_host="$(uname -m)-apple-macos14.0"
+
+# The production binary for this Mac, built and never opened.
+helper() {
+  "${compiler[@]}" -O -target "$host" "${panel[@]}" "${agent[@]}" "$src/main.swift" -o "$1"
+}
 
 fixture() {
   local suite=$1
@@ -33,6 +43,32 @@ case "${1:-all}" in
     "${compiler[@]}" -target "$host" -O -parse-as-library "${resolver[@]}" "$src/tests/SelectionBench.swift" -o "$out"
     "$out"
     ;;
+  agent)
+    helper "$out.helper"
+    "${compiler[@]}" -target "$agent_host" -parse-as-library "${panel[@]}" "${agent[@]}" \
+      "$src/tests/AgentTests.swift" -o "$out"
+    "$out" packages/shared/src/liveAgent
+    ;;
+  agent-live)
+    # Opt-in only: it drives the real helper and posts input inside the fixture app.
+    if [[ ${PERSI_AGENT_LIVE:-} != 1 ]]; then
+      echo "agent-live acts on this Mac. Set PERSI_AGENT_LIVE=1 to run it." >&2
+      exit 2
+    fi
+    # It opens a window, takes focus and moves the pointer, so never start while someone is
+    # using this Mac: require the keyboard and pointer to have been idle first.
+    need_idle=${PERSI_AGENT_LIVE_MIN_IDLE:-120}
+    idle=$(ioreg -c IOHIDSystem | awk '/HIDIdleTime/ && !seen { print int($NF / 1000000000); seen = 1 }')
+    if [[ ! $need_idle =~ ^[0-9]+$ || ! ${idle:-} =~ ^[0-9]+$ ]] || ((idle < need_idle)); then
+      echo "agent-live opens a window and takes focus. This Mac was used ${idle:-?} s ago; it needs ${need_idle} s idle. Nothing was opened." >&2
+      exit 3
+    fi
+    helper "$out.helper"
+    "${compiler[@]}" -target "$agent_host" "$src/tests/AgentFixtureApp.swift" -parse-as-library -o "$out.fixture"
+    "${compiler[@]}" -target "$agent_host" -parse-as-library "${panel[@]}" "${agent[@]}" \
+      "$src/tests/AgentTests.swift" -o "$out"
+    "$out" --live "$out.helper" "$out.fixture"
+    ;;
   render)
     shift
     fixture Panel "${panel[@]}"
@@ -54,7 +90,7 @@ case "${1:-all}" in
     lib="$(dirname "$(xcrun --find swiftc)")/../lib/swift/macosx/libswiftCompatibility56.a"
     linked=()
     for arch in arm64 x86_64; do
-      args=(-O -target "$arch-apple-macos12.0" "${panel[@]}" "$src/main.swift" -o "$out.$arch")
+      args=(-O -target "$arch-apple-macos12.0" "${panel[@]}" "${agent[@]}" "$src/main.swift" -o "$out.$arch")
       if [[ $arch != "$(uname -m)" && -f $lib ]] && ! xcrun lipo "$lib" -verify_arch "$arch"; then
         "${compiler[@]}" -emit-object -whole-module-optimization "${args[@]}"
         xcrun lipo "$out.$arch" -verify_arch "$arch"
@@ -78,5 +114,5 @@ case "${1:-all}" in
       apps/desktop/src/screenShare/ScreenControlDeps.test.ts \
       apps/desktop/src/ipc/methods/computerUse.test.ts
     ;;
-  *) echo "Usage: $0 access|resolver|panel|selection|hud|speech|render|bench|all" >&2; exit 2 ;;
+  *) echo "Usage: $0 access|resolver|panel|selection|hud|speech|render|bench|agent|agent-live|all" >&2; exit 2 ;;
 esac

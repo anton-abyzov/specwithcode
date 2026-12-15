@@ -1261,6 +1261,31 @@ export interface FirstRunResumeMarker {
   readonly at: number;
 }
 
+/** Every Persi Hands bridge answer: a value, or a fixed error word. Never a key or a token. */
+export type DesktopLiveAgentResult =
+  | { readonly ok: true; readonly value: unknown }
+  | { readonly ok: false; readonly error: string };
+
+/**
+ * The structural form of `LiveAgentBridge` (shared cannot be a dependency of contracts). Each call
+ * goes from the main process to this Mac's server with the desktop owner proof; values are
+ * already checked there with the shared parsers.
+ */
+export interface DesktopLiveAgentBridge {
+  readonly getConfig: () => Promise<DesktopLiveAgentResult>;
+  readonly saveConfig: (
+    patch: Readonly<Record<string, unknown>>,
+  ) => Promise<DesktopLiveAgentResult>;
+  readonly status: () => Promise<DesktopLiveAgentResult>;
+  readonly permissions: () => Promise<DesktopLiveAgentResult>;
+  /** A permission row's button: ask macOS, open the System Settings pane or show the app in Finder. */
+  readonly permissionAction: (
+    name: string,
+    action: "request" | "openPane" | "reveal",
+  ) => Promise<DesktopLiveAgentResult>;
+  readonly start: () => Promise<DesktopLiveAgentResult>;
+}
+
 export interface DesktopBridge extends DesktopUpdateBridge, DesktopArtifactAppsBridge {
   getAppBranding: () => DesktopAppBranding | null;
   /** Absolute path of a dropped or picked file; absent on desktop builds predating it. */
@@ -1339,6 +1364,12 @@ export interface DesktopBridge extends DesktopUpdateBridge, DesktopArtifactAppsB
   setKeepAwake?: (state: DesktopKeepAwakeReport) => Promise<DesktopKeepAwakeState | void>;
   /** Screen sharing on this machine (1490). Absent on desktop builds predating it. */
   screenShare?: ScreenShareBridge;
+  /**
+   * Persi Hands settings and start (1884), on macOS only. Absent elsewhere and on builds
+   * predating it. The typed shape is `LiveAgentBridge` in
+   * `@specweave-studio/shared/liveAgent/protocol`.
+   */
+  liveAgent?: DesktopLiveAgentBridge;
   /**
    * Performs one computer-use action on this machine's desktop for an agent.
    * Rejects with a message written for the agent. Absent on desktop builds

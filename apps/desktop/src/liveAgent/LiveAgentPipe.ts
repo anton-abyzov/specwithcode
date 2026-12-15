@@ -1,0 +1,255 @@
+// @effect-diagnostics nodeBuiltinImport:off -- The helper's inherited fd 3 is a Node duplex socket.
+// @effect-diagnostics globalTimers:off -- A missing helper reply must end the session even outside any Effect fiber.
+/**
+ * The desktop end of the Persi Hands helper wire (fd 3, one JSON object per line).
+ *
+ * - A record is at most `LIVE_AGENT_MAX_RECORD_BYTES` of UTF-8, its newline included. A partial
+ *   line is kept across chunks as bytes, so a character split between two reads decodes whole.
+ * - Every request gets a fresh id and exactly one reply with the same id and op, within the op's
+ *   time limit. `state` gets none.
+ * - EOF, a malformed record, an unknown or repeated reply id, a reply for another op or a missing
+ *   reply closes the pipe and fails every request still waiting. The session then stops.
+ * - Writes go out one after another and wait for `drain`, so a slow helper never loses a line.
+ */
+import {
+  LIVE_AGENT_MAX_RECORD_BYTES,
+  encodeRequest,
+  parseHelperMessage,
+  type HelperError,
+  type HelperEvent,
+  type HelperReply,
+  type HelperReplyOp,
+  type HelperRequest,
+} from "@specweave-studio/shared/liveAgent/protocol";
+import type * as NodeStream from "node:stream";
+
+type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
+
+export type HelperRequestBody = DistributiveOmit<HelperRequest, "id">;
+/** The reply to one op: its own shape, or the typed error every op except `state` may answer. */
+export type ReplyFor<Op extends HelperReplyOp> =
+  | Extract<HelperReply, { readonly op: Op; readonly error?: never }>
+  | { readonly id: number; readonly op: Op; readonly error: HelperError };
+
+export type PipeCloseReason =
+  | "eof"
+  | "error"
+  | "malformed"
+  | "too_large"
+  | "unknown_reply"
+  | "timeout"
+  | "ids"
+  | "backlog"
+  | "closed";
+
+export class PipeClosedError extends Error {
+  readonly reason: PipeCloseReason;
+  constructor(reason: PipeCloseReason) {
+    super(`The helper pipe closed (${reason}).`);
+    this.reason = reason;
+  }
+}
+
+/** How long each op may take to answer. A person-facing op allows for the person. */
+export function replyTimeoutMs(request: HelperRequestBody): number {
+  switch (request.op) {
+    case "hello":
+      return 5_000;
+    case "permissions":
+      // A system prompt waits on the person.
+      return request.action === "request" ? 120_000 : 10_000;
+    case "start":
+      return 10_000;
+    case "observe":
+      return 5_000;
+    case "act":
+      return 10_000;
+    case "waitChange":
+      return request.timeoutMs + 2_000;
+    case "fly":
+      return 3_000;
+    case "ink":
+      return 2_000;
+    case "confirm":
+      return request.seconds * 1_000 + 3_000;
+    case "handoff":
+      // The person reads and edits the message.
+      return 300_000;
+    case "say":
+      return 60_000;
+    case "cancel":
+      // The helper answers after the input in flight ends; an Accessibility action may wait 1 s.
+      return 3_000;
+    case "state":
+      return 0;
+  }
+}
+
+const MAX_ID = 2 ** 31 - 1;
+/** Requests waiting to be written; the loop sends one at a time, so this only bounds a bug. */
+const MAX_BACKLOG = 64;
+
+interface Waiting {
+  readonly op: HelperReplyOp;
+  readonly resolve: (reply: HelperReply) => void;
+  readonly reject: (error: Error) => void;
+  readonly timer: ReturnType<typeof setTimeout>;
+}
+
+export interface LiveAgentPipeOptions {
+  readonly onEvent: (event: HelperEvent) => void;
+  /** Once, with the first reason. */
+  readonly onClose: (reason: PipeCloseReason) => void;
+}
+
+export class LiveAgentPipe {
+  readonly #socket: NodeStream.Duplex;
+  readonly #options: LiveAgentPipeOptions;
+  readonly #waiting = new Map<number, Waiting>();
+  readonly #decoder = new TextDecoder("utf-8", { fatal: true });
+  #parts: Buffer[] = [];
+  #partBytes = 0;
+  #nextId = 1;
+  #closed = false;
+  #draining = false;
+  #backlog: string[] = [];
+
+  constructor(socket: NodeStream.Duplex, options: LiveAgentPipeOptions) {
+    this.#socket = socket;
+    this.#options = options;
+    socket.on("data", (chunk: Buffer | string) =>
+      this.#receive(typeof chunk === "string" ? Buffer.from(chunk, "utf8") : chunk),
+    );
+    socket.on("end", () => this.close("eof"));
+    socket.on("close", () => this.close("eof"));
+    socket.on("error", () => this.close("error"));
+  }
+
+  get closed(): boolean {
+    return this.#closed;
+  }
+
+  /** One request and its one reply. Rejects with `PipeClosedError` when the pipe closes first. */
+  request<R extends Exclude<HelperRequestBody, { readonly op: "state" }>>(
+    body: R,
+  ): Promise<ReplyFor<R["op"]>> {
+    if (this.#closed) return Promise.reject(new PipeClosedError("closed"));
+    if (this.#nextId > MAX_ID) {
+      this.close("ids");
+      return Promise.reject(new PipeClosedError("ids"));
+    }
+    const id = this.#nextId;
+    const line = encodeRequest({ ...body, id } as HelperRequest);
+    // A request the contract refuses is a desktop bug: it is never sent and the pipe stays up.
+    if (line === null) return Promise.reject(new Error(`Refused to send an invalid ${body.op}.`));
+    this.#nextId++;
+    return new Promise<ReplyFor<R["op"]>>((resolve, reject) => {
+      const timer = setTimeout(() => this.close("timeout"), replyTimeoutMs(body));
+      this.#waiting.set(id, {
+        op: body.op,
+        resolve: resolve as (reply: HelperReply) => void,
+        reject,
+        timer,
+      });
+      this.#write(line);
+    });
+  }
+
+  /** A `state` record: the helper shows it and never answers. */
+  notify(body: Extract<HelperRequestBody, { readonly op: "state" }>): boolean {
+    if (this.#closed || this.#nextId > MAX_ID) return false;
+    const line = encodeRequest({ ...body, id: this.#nextId } as HelperRequest);
+    if (line === null) return false;
+    this.#nextId++;
+    this.#write(line);
+    return true;
+  }
+
+  close(reason: PipeCloseReason = "closed"): void {
+    if (this.#closed) return;
+    this.#closed = true;
+    this.#parts = [];
+    this.#partBytes = 0;
+    this.#backlog = [];
+    const waiting = [...this.#waiting.values()];
+    this.#waiting.clear();
+    for (const item of waiting) {
+      clearTimeout(item.timer);
+      item.reject(new PipeClosedError(reason));
+    }
+    this.#socket.destroy();
+    this.#options.onClose(reason);
+  }
+
+  #write(line: string): void {
+    if (this.#closed) return;
+    if (this.#draining) {
+      if (this.#backlog.length >= MAX_BACKLOG) return this.close("backlog");
+      this.#backlog.push(line);
+      return;
+    }
+    if (this.#socket.write(line)) return;
+    this.#draining = true;
+    this.#socket.once("drain", () => this.#drain());
+  }
+
+  #drain(): void {
+    this.#draining = false;
+    while (!this.#closed && !this.#draining) {
+      const next = this.#backlog.shift();
+      if (next === undefined) return;
+      if (!this.#socket.write(next)) {
+        this.#draining = true;
+        this.#socket.once("drain", () => this.#drain());
+      }
+    }
+  }
+
+  #receive(chunk: Buffer): void {
+    let start = 0;
+    while (!this.#closed) {
+      const end = chunk.indexOf(10, start);
+      if (end === -1) {
+        const rest = chunk.subarray(start);
+        // The unfinished record already passed the cap, newline still to come.
+        if (this.#partBytes + rest.length > LIVE_AGENT_MAX_RECORD_BYTES - 1)
+          return this.close("too_large");
+        if (rest.length > 0) {
+          this.#parts.push(rest);
+          this.#partBytes += rest.length;
+        }
+        return;
+      }
+      const piece = chunk.subarray(start, end);
+      start = end + 1;
+      if (this.#partBytes + piece.length > LIVE_AGENT_MAX_RECORD_BYTES - 1)
+        return this.close("too_large");
+      const record = this.#parts.length === 0 ? piece : Buffer.concat([...this.#parts, piece]);
+      this.#parts = [];
+      this.#partBytes = 0;
+      this.#record(record);
+    }
+  }
+
+  #record(bytes: Buffer): void {
+    let line: string;
+    try {
+      line = this.#decoder.decode(bytes);
+    } catch {
+      return this.close("malformed");
+    }
+    const message = parseHelperMessage(line);
+    if (message === null) return this.close("malformed");
+    if (message.type === "event") {
+      this.#options.onEvent(message.event);
+      return;
+    }
+    const reply = message.reply;
+    const waiting = this.#waiting.get(reply.id);
+    // A reply nobody asked for, a second reply or one for another op: the helper is not trusted.
+    if (waiting === undefined || waiting.op !== reply.op) return this.close("unknown_reply");
+    this.#waiting.delete(reply.id);
+    clearTimeout(waiting.timer);
+    waiting.resolve(reply);
+  }
+}

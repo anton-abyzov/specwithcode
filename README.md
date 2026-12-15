@@ -151,6 +151,10 @@ Open a project and choose **Ask Persi** beside the voice menu. Type a task or en
 
 Open **File → Live Control** (⌃⌘L) on Mac. The floating microphone listens for local commands like “Make it bigger.” Choose a supported window to type instead. Persi points to the match and asks for a separate click before each supported press. [See supported apps, models and privacy](docs/user/computer-use.md#live-control-on-mac).
 
+### Talk to Persi while it sees your screen
+
+On a Mac with macOS 14 or later, turn on **Persi Hands** in **Settings → Models** and start it from **File → Persi Hands…**. Speak or type a request. In Guide mode Persi points and highlights. In Act mode it clicks and types, and asks before risky steps. It uses your own OpenAI key, a compatible server or your ChatGPT plan, within a spend cap. [What is sent, to whom and when](docs/user/computer-use.md#persi-hands-on-mac).
+
 ### The command line
 
 The `thread`, `worktree`, `routine` and `agent-context` commands in this section are on `main` and ship in the release after 1.1.28. The 1.1.28 CLI does not have these commands yet.

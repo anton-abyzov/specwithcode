@@ -372,6 +372,39 @@
       "types": "./src/liveSelection.ts",
       "import": "./src/liveSelection.ts"
     },
+    "./liveAgent/names": {
+      "types": "./src/liveAgent/names.ts",
+      "import": "./src/liveAgent/names.ts"
+    },
+    "./liveAgent/protocol": {
+      "types": "./src/liveAgent/protocol.ts",
+      "import": "./src/liveAgent/protocol.ts"
+    },
+    "./liveAgent/commandLines": {
+      "types": "./src/liveAgent/commandLines.ts",
+      "import": "./src/liveAgent/commandLines.ts"
+    },
+    "./liveAgent/instantCommands": {
+      "types": "./src/liveAgent/instantCommands.ts",
+      "import": "./src/liveAgent/instantCommands.ts"
+    },
+    "./liveAgent/safetyRules": {
+      "types": "./src/liveAgent/safetyRules.ts",
+      "import": "./src/liveAgent/safetyRules.ts"
+    },
+    "./liveAgent/voiceIntent": {
+      "types": "./src/liveAgent/voiceIntent.ts",
+      "import": "./src/liveAgent/voiceIntent.ts"
+    },
+    "./liveAgent/clocks": {
+      "types": "./src/liveAgent/clocks.ts",
+      "import": "./src/liveAgent/clocks.ts"
+    },
+    "./liveAgent/limits": {
+      "types": "./src/liveAgent/limits.ts",
+      "import": "./src/liveAgent/limits.ts"
+    },
+    "./liveAgent/fixtures.json": "./src/liveAgent/fixtures.json",
     "./decisionModel": {
       "types": "./src/decisionModel.ts",
       "import": "./src/decisionModel.ts"

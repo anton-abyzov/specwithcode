@@ -1,0 +1,239 @@
+import AppKit
+import Carbon.HIToolbox
+
+/// Input the person makes while the agent works. Pure; the tap feeds it with its own clock.
+struct TakeoverMachine {
+  enum Input: Equatable {
+    case key(Int64)
+    case click
+    case scroll
+    case move(CGPoint)
+    /// One of this helper's own events; it never counts as the person's input.
+    case tagged(CGPoint)
+  }
+
+  enum Output: Equatable { case escape, stop, takeover, idle, tapLost }
+
+  static let tolerance: CGFloat = 12
+  static let doubleEscape: Double = 1
+  static let idleAfter: Double = 1.5
+
+  private(set) var working = false
+  private(set) var paused = false
+  private var escapeAt: Double?
+  private var anchor: CGPoint?
+  private var lastInput: Double = -.infinity
+
+  mutating func setWorking(_ on: Bool, pointer: CGPoint?) {
+    working = on
+    anchor = pointer
+  }
+
+  private mutating func person(at t: Double) -> [Output] {
+    lastInput = t
+    guard working, !paused else { return [] }
+    paused = true
+    return [.takeover]
+  }
+
+  mutating func feed(_ input: Input, at t: Double) -> [Output] {
+    switch input {
+    case .tagged(let point):
+      anchor = point
+      return []
+    case .key(let code):
+      if code == Int64(kVK_Escape) {
+        if let escapeAt, t - escapeAt <= Self.doubleEscape {
+          self.escapeAt = nil
+          return [.stop]
+        }
+        escapeAt = t
+        return [.escape] + person(at: t)
+      }
+      return person(at: t)
+    case .click, .scroll:
+      return person(at: t)
+    case .move(let point):
+      guard let anchor else {
+        self.anchor = point
+        if paused { lastInput = t }
+        return []
+      }
+      if hypot(point.x - anchor.x, point.y - anchor.y) > Self.tolerance {
+        self.anchor = point
+        return person(at: t)
+      }
+      if paused { lastInput = t }
+      return []
+    }
+  }
+
+  /// Resumes after 1.5 s without input; the desktop observes again before acting.
+  mutating func tick(at t: Double) -> Output? {
+    guard paused, t - lastInput >= Self.idleAfter else { return nil }
+    paused = false
+    anchor = nil
+    return .idle
+  }
+}
+
+private func takeoverCallback(proxy: CGEventTapProxy, type: CGEventType, event: CGEvent,
+                              refcon: UnsafeMutableRawPointer?) -> Unmanaged<CGEvent>? {
+  if let refcon { Unmanaged<LiveTakeover>.fromOpaque(refcon).takeUnretainedValue().handle(type, event) }
+  return Unmanaged.passUnretained(event)
+}
+
+/// A listen-only session tap on its own thread. Callbacks only update the machine and hand
+/// outputs on; Esc twice trips the local stop latch before anything else runs.
+final class LiveTakeover {
+  var onOutput: ((TakeoverMachine.Output) -> Void)?
+  private let lock = NSLock()
+  private var machine = TakeoverMachine()
+  private var tap: CFMachPort?
+  private var loop: CFRunLoop?
+  private var seen: UInt32 = 0
+  private var timeouts: [TimeInterval] = []
+  private var lost = false
+
+  static var mask: CGEventMask {
+    let types: [CGEventType] = [.keyDown, .keyUp, .flagsChanged, .leftMouseDown, .leftMouseUp, .rightMouseDown,
+                                .rightMouseUp, .otherMouseDown, .otherMouseUp, .mouseMoved, .leftMouseDragged,
+                                .rightMouseDragged, .otherMouseDragged, .scrollWheel]
+    return types.reduce(CGEventMask(0)) { $0 | (CGEventMask(1) << CGEventMask($1.rawValue)) }
+  }
+
+  private func locked<T>(_ work: () -> T) -> T {
+    lock.lock()
+    defer { lock.unlock() }
+    return work()
+  }
+
+  var running: Bool { locked { tap != nil } }
+  var paused: Bool { locked { machine.paused } }
+  /// The newest tagged sequence the tap saw pass.
+  var acknowledged: UInt32 { locked { seen } }
+
+  /// Whether a listen-only tap can be created now. Only called once Accessibility is granted.
+  static func probe() -> Bool {
+    guard let tap = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap, options: .listenOnly,
+                                      eventsOfInterest: mask, callback: { _, _, event, _ in
+                                        Unmanaged.passUnretained(event)
+                                      }, userInfo: nil) else { return false }
+    CFMachPortInvalidate(tap)
+    return true
+  }
+
+  func start() -> Bool {
+    if running { return true }
+    let refcon = Unmanaged.passUnretained(self).toOpaque()
+    guard let tap = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap, options: .listenOnly,
+                                      eventsOfInterest: Self.mask, callback: takeoverCallback, userInfo: refcon),
+          let source = CFMachPortCreateRunLoopSource(nil, tap, 0) else { return false }
+    let ready = DispatchSemaphore(value: 0)
+    let thread = Thread { [weak self] in
+      let loop = CFRunLoopGetCurrent()
+      CFRunLoopAddSource(loop, source, .commonModes)
+      let timer = CFRunLoopTimerCreateWithHandler(nil, CFAbsoluteTimeGetCurrent() + 0.1, 0.1, 0, 0) { _ in
+        self?.tick()
+      }
+      CFRunLoopAddTimer(loop, timer, .commonModes)
+      self?.locked { self?.loop = loop }
+      CGEvent.tapEnable(tap: tap, enable: true)
+      ready.signal()
+      CFRunLoopRun()
+    }
+    thread.name = "persi.agent.takeover"
+    thread.qualityOfService = .userInteractive
+    locked {
+      self.tap = tap
+      lost = false
+    }
+    thread.start()
+    ready.wait()
+    return true
+  }
+
+  func stop() {
+    let (tap, loop) = locked { () -> (CFMachPort?, CFRunLoop?) in
+      defer {
+        self.tap = nil
+        self.loop = nil
+      }
+      return (self.tap, self.loop)
+    }
+    if let tap {
+      CGEvent.tapEnable(tap: tap, enable: false)
+      CFMachPortInvalidate(tap)
+    }
+    if let loop { CFRunLoopStop(loop) }
+  }
+
+  func setWorking(_ on: Bool) {
+    let pointer = CGEvent(source: nil)?.location
+    locked { machine.setWorking(on, pointer: pointer) }
+  }
+
+  private func emit(_ outputs: [TakeoverMachine.Output]) {
+    for output in outputs {
+      if output == .stop { AgentStopLatch.shared.trip("escape") }
+      if output == .tapLost { AgentStopLatch.shared.trip("tap_lost") }
+      onOutput?(output)
+    }
+  }
+
+  private func loseTap() {
+    let first = locked { () -> Bool in
+      defer { lost = true }
+      return !lost
+    }
+    if first { emit([.tapLost]) }
+  }
+
+  private func tick() {
+    let now = ProcessInfo.processInfo.systemUptime
+    let (output, tap) = locked { (machine.tick(at: now), self.tap) }
+    if let output { emit([output]) }
+    if let tap, !CGEvent.tapIsEnabled(tap: tap) {
+      CGEvent.tapEnable(tap: tap, enable: true)
+      if !CGEvent.tapIsEnabled(tap: tap) { loseTap() }
+    }
+  }
+
+  fileprivate func handle(_ type: CGEventType, _ event: CGEvent) {
+    let now = ProcessInfo.processInfo.systemUptime
+    switch type {
+    case .tapDisabledByUserInput:
+      loseTap()
+      return
+    case .tapDisabledByTimeout:
+      let again = locked { () -> Bool in
+        timeouts = timeouts.filter { now - $0 < 10 } + [now]
+        if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
+        return timeouts.count >= 3
+      }
+      if again { loseTap() }
+      return
+    default: break
+    }
+    let tag = event.getIntegerValueField(.eventSourceUserData)
+    if LiveInput.isTagged(tag) {
+      let location = event.location
+      locked {
+        seen = max(seen, UInt32(truncatingIfNeeded: tag))
+        _ = machine.feed(.tagged(location), at: now)
+      }
+      return
+    }
+    let input: TakeoverMachine.Input
+    switch type {
+    case .keyDown where event.getIntegerValueField(.keyboardEventAutorepeat) != 0: input = .key(-1)
+    case .keyDown: input = .key(event.getIntegerValueField(.keyboardEventKeycode))
+    case .flagsChanged: input = .key(-1)
+    case .leftMouseDown, .rightMouseDown, .otherMouseDown: input = .click
+    case .scrollWheel: input = .scroll
+    case .mouseMoved, .leftMouseDragged, .rightMouseDragged, .otherMouseDragged: input = .move(event.location)
+    default: return
+    }
+    emit(locked { machine.feed(input, at: now) })
+  }
+}

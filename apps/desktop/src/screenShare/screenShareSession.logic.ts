@@ -136,6 +136,18 @@ import type {
   ScreenShareSessionDeps,
 } from "./screenShareSession.deps.ts";
 
+/**
+ * 1884: the main process's viewer admission. A session takes it when it opens, before anything
+ * awaits, and gives it back once the session and every control helper of it are gone, so Persi
+ * Hands never starts beside a device that views this Mac and none opens while it runs. Null
+ * means a view may not open now. Absent in plain tests: every view is admitted.
+ */
+export interface ScreenShareViewerAdmission {
+  readonly admitViewer?: () => (() => void) | null;
+  /** True while Persi Hands holds the screen: `status().busy`, so the server turns viewers away. */
+  readonly viewerBusy?: () => boolean;
+}
+
 type ControlMode = "off" | "asking" | "authenticating" | "starting" | "on";
 
 interface Control {
@@ -238,6 +250,8 @@ interface Session {
   inboxQueue: Array<Uint8Array>;
   inboxBytes: number;
   inboxRunning: boolean;
+  /** Gives back the viewer admission; called once, after teardown. */
+  releaseViewer: () => void;
 }
 
 const encoder = new TextEncoder();
@@ -304,9 +318,9 @@ export class ScreenShareSessions {
   private readonly updateFences = new Set<symbol>();
   /** The session whose banner goes back to viewing once the helpers are gone (one wait each). */
   private restoreAfterTeardown: Session | null = null;
-  private readonly deps: ScreenShareSessionDeps;
+  private readonly deps: ScreenShareSessionDeps & ScreenShareViewerAdmission;
 
-  constructor(deps: ScreenShareSessionDeps) {
+  constructor(deps: ScreenShareSessionDeps & ScreenShareViewerAdmission) {
     this.deps = deps;
   }
 
@@ -340,7 +354,11 @@ export class ScreenShareSessions {
     return {
       enabled: store.enabled,
       supported: platformSupported && store.supported,
-      busy: this.session !== null || this.teardowns.size > 0 || this.updateFences.size > 0,
+      busy:
+        this.session !== null ||
+        this.teardowns.size > 0 ||
+        this.updateFences.size > 0 ||
+        this.deps.viewerBusy?.() === true,
     };
   }
 
@@ -430,6 +448,9 @@ export class ScreenShareSessions {
     if (!store.enabled) return refuse("off");
     if (!this.deps.screenRecording()) return refuse("no_permission");
     if (store.inCooldown(device.thumbprint)) return refuse("cooldown");
+    // Taken here, synchronously with the checks above: Persi Hands holds the screen.
+    const releaseViewer = this.deps.admitViewer ? this.deps.admitViewer() : () => undefined;
+    if (releaseViewer === null) return this.deps.close(sid, "busy");
 
     const session: Session = {
       sid,
@@ -473,6 +494,7 @@ export class ScreenShareSessions {
       inboxQueue: [],
       inboxBytes: 0,
       inboxRunning: false,
+      releaseViewer,
     };
     this.session = session;
     this.checkControl(session);
@@ -1089,6 +1111,9 @@ export class ScreenShareSessions {
     const wasLive = session.phase === "live";
     // Control ends first: every key let go, computer use back, before the banner goes.
     const helperGone = this.endControl(session);
+    // The view counts until its helpers are gone, like the barrier that keeps new sessions out.
+    if (helperGone === null) session.releaseViewer();
+    else void helperGone.then(session.releaseViewer, session.releaseViewer);
     // The receive queue is dropped, not opened.
     session.inboxQueue.length = 0;
     session.inboxBytes = 0;

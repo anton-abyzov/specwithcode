@@ -1174,8 +1174,11 @@ export const ScreenShareViewReceipt = Schema.Struct({
 });
 export type ScreenShareViewReceipt = typeof ScreenShareViewReceipt.Type;
 
-/** `elsewhere`: another window already shows that machine and was brought forward. */
-export const ScreenShareViewStartResult = Schema.Literals(["ok", "elsewhere", "invalid"]);
+/**
+ * `elsewhere`: another window already shows that machine and was brought forward. `busy`: Persi
+ * Hands is capturing this screen, so no other machine's picture opens on it (1884).
+ */
+export const ScreenShareViewStartResult = Schema.Literals(["ok", "elsewhere", "invalid", "busy"]);
 export type ScreenShareViewStartResult = typeof ScreenShareViewStartResult.Type;
 
 export const ScreenShareOpenViewer = Schema.Struct({
@@ -1185,12 +1188,14 @@ export const ScreenShareOpenViewer = Schema.Struct({
 });
 export type ScreenShareOpenViewer = typeof ScreenShareOpenViewer.Type;
 
+/** `busy`: Persi Hands is capturing this screen, so no viewer window opens (1884). */
 export const ScreenShareOpenViewerResult = Schema.Literals([
   "opened",
   "focused",
   "invalid",
   "limit",
   "failed",
+  "busy",
 ]);
 export type ScreenShareOpenViewerResult = typeof ScreenShareOpenViewerResult.Type;
 

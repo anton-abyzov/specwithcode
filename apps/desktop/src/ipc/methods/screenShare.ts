@@ -71,6 +71,7 @@ import { ScreenShareWindows } from "../../screenShare/ScreenShareWindows.ts";
 import { ScreenViewerWindows } from "../../screenShare/ScreenViewerWindows.ts";
 import { screenViewing } from "../../screenShare/screenViewing.logic.ts";
 import { viewerMenuShortcuts } from "../../screenShare/screenViewerKeys.logic.ts";
+import { liveControlGate } from "../../window/liveControlGate.ts";
 import {
   SCREEN_SHARE_CAPTURE_CHANNEL,
   SCREEN_SHARE_CAPTURE_EVENT,
@@ -200,6 +201,9 @@ export const installScreenShare = Effect.fn("desktop.ipc.installScreenShare")(fu
           const contents =
             event === undefined ? undefined : Electron.webContents.fromId(event.sender.id);
           if (contents === undefined) return "invalid" as const;
+          // 1884: Persi Hands captures this screen; another machine's picture stays off it.
+          if (liveControlGate.agentRunning && !screenViewing.holds(contents.id, input.token))
+            return "busy" as const;
           watch(contents);
           // The receipt kept from the start: replaced by what the page notes as the view goes on.
           const seed =
@@ -272,7 +276,10 @@ export const installScreenShare = Effect.fn("desktop.ipc.installScreenShare")(fu
       handler: (input, event) =>
         event !== undefined && viewerWindows.owns(event.sender.id)
           ? Effect.succeed("invalid" as const)
-          : Effect.promise(() => viewerWindows.open(input.environmentId, input.name)),
+          : // 1884: no new viewer window while Persi Hands captures this screen.
+            liveControlGate.agentRunning
+            ? Effect.succeed("busy" as const)
+            : Effect.promise(() => viewerWindows.open(input.environmentId, input.name)),
     }),
   );
   let captureOwner: {
@@ -562,6 +569,8 @@ export const installScreenShare = Effect.fn("desktop.ipc.installScreenShare")(fu
     capture,
     changed: () => host.publishStatus(),
     control: controlDeps,
+    admitViewer: () => liveControlGate.admitViewer(),
+    viewerBusy: () => liveControlGate.agentRunning,
   });
   const recordLink = (link: ScreenShareHostLink) => {
     if (link !== "refused" && link !== "replaced") return;
@@ -731,6 +740,12 @@ export const installScreenShare = Effect.fn("desktop.ipc.installScreenShare")(fu
       Ref.update(desktopState.updateQuitGuards, (guards) =>
         guards.filter((guard) => guard !== updateQuitGuard),
       ),
+  );
+
+  // 1884: the server hears "busy" as soon as Persi Hands starts, and idle again once it ended.
+  yield* Effect.acquireRelease(
+    Effect.sync(() => liveControlGate.onAgentChange(() => host.publishStatus())),
+    (stopAgentWatch) => Effect.sync(stopAgentWatch),
   );
 
   yield* Effect.acquireRelease(
