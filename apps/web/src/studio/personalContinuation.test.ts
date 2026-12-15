@@ -144,6 +144,70 @@ describe("personal continuation destination", () => {
     expect((await continuationAttempt(plan)).requestId).not.toBe(requestId);
   });
 
+  it("authorizes the draft digest before sending bytes and keeps one topic across a lost reply", async () => {
+    const draft = {
+      prompt: "Check café",
+      attachments: [
+        {
+          id: "fresh",
+          type: "file",
+          name: "notes.txt",
+          mimeType: "text/plain",
+          sizeBytes: 2,
+          dataBase64: "b2s=",
+        },
+      ],
+    } as const;
+    const draftDigest = Hex.encode(
+      sha256(
+        new TextEncoder().encode(
+          JSON.stringify(["Check café", [["fresh", "file", "notes.txt", "text/plain", 2, "b2s="]]]),
+        ),
+      ),
+    );
+    const prepare = vi
+      .fn()
+      .mockResolvedValueOnce({ permit: "d".repeat(64) })
+      .mockResolvedValueOnce({ permit: "d".repeat(64), draftDigest: "e".repeat(64) })
+      .mockResolvedValue({ permit: "d".repeat(64), draftDigest });
+    const send = vi.fn().mockRejectedValueOnce(new Error("lost reply"));
+    const check = vi.fn().mockResolvedValue(plan);
+    const attempt = await continuationAttempt(plan);
+    const { requestId } = attempt;
+    const rpc = { preview, requestId, prepare, send, check, draft };
+    // A legacy or mismatched permission, and a revocation during approval, stop before disclosure.
+    await expect(continuePersonalConversation(rpc)).rejects.toThrow(/Update both machines/);
+    await expect(continuePersonalConversation(rpc)).rejects.toThrow(/Update both machines/);
+    check.mockResolvedValueOnce(plan).mockResolvedValueOnce(null);
+    await expect(continuePersonalConversation(rpc)).rejects.toThrow(/changed/);
+    expect(send).not.toHaveBeenCalled();
+    await expect(continuePersonalConversation(rpc)).rejects.toThrow("lost reply");
+    expect(prepare).toHaveBeenLastCalledWith(dest, { plan, requestId, draftDigest });
+    expect(send).toHaveBeenCalledExactlyOnceWith(source, {
+      plan,
+      requestId,
+      draftDigest,
+      draft,
+      permit: "d".repeat(64),
+    });
+    const retry = await continuationAttempt(plan);
+    expect(retry.requestId).toBe(requestId);
+    const encoded = new TextEncoder().encode(
+      JSON.stringify([source, here, topic, dest, there, plan.linkId, plan.digest, requestId]),
+    );
+    const receipt = {
+      threadId: ThreadId.make("persi-" + Hex.encode(sha256(encoded))),
+      environmentId: dest,
+      reused: true,
+      draftCopied: false,
+    };
+    send.mockResolvedValueOnce(receipt);
+    await expect(
+      continuePersonalConversation({ ...rpc, requestId: retry.requestId }),
+    ).resolves.toEqual(receipt);
+    retry.finish();
+  });
+
   it("does not disclose a permit after revocation or trust a redirected receipt", async () => {
     const prepare = vi.fn().mockResolvedValue({ permit: "c".repeat(64) });
     const send = vi

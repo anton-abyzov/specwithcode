@@ -1,6 +1,7 @@
 import type {
   EnvironmentId,
   LogicalProject,
+  PersonalContinuationDraft,
   PersonalContinuationPlan,
   PersonalContinuationPrepareInput,
   PersonalContinuationPreview,
@@ -10,6 +11,7 @@ import type {
   ScopedThreadRef,
   ThreadId,
 } from "@specweave-studio/contracts";
+import { personalContinuationDraftDigestInput } from "@specweave-studio/contracts";
 import { randomUUID } from "../lib/utils";
 
 interface Seat {
@@ -145,13 +147,10 @@ export function checkPreview(
   }
 }
 
-async function hash(parts: readonly string[]) {
+async function hash(text: string) {
   if (!globalThis.crypto?.subtle)
     throw new Error("Open Persi Connect in a secure window and try again.");
-  const bytes = await crypto.subtle.digest(
-    "SHA-256",
-    new TextEncoder().encode(JSON.stringify(parts)),
-  );
+  const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
   return Array.from(new Uint8Array(bytes), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
@@ -171,7 +170,7 @@ function identity(plan: PersonalContinuationPlan) {
 // hash of the confirmed snapshot. In particular, the single-use permit is never persisted.
 const inFlight = new Map<string, string>();
 export async function continuationAttempt(plan: PersonalContinuationPlan) {
-  const key = "persi:continue:" + (await hash(identity(plan)));
+  const key = "persi:continue:" + (await hash(JSON.stringify(identity(plan))));
   let id = inFlight.get(key);
   try {
     id ??= sessionStorage.getItem(key) ?? undefined;
@@ -207,25 +206,43 @@ export async function continuationAttempt(plan: PersonalContinuationPlan) {
 export async function continuePersonalConversation(input: {
   preview: PersonalContinuationPreview;
   requestId: string;
+  draft?: PersonalContinuationDraft | null;
   check: () => Promise<ContinuationBinding | null>;
   prepare: (
     id: EnvironmentId,
     input: PersonalContinuationPrepareInput,
-  ) => Promise<{ permit: string }>;
+  ) => Promise<{ permit: string; draftDigest?: string }>;
   send: (
     id: EnvironmentId,
     input: PersonalContinuationSendInput,
   ) => Promise<PersonalContinuationResult>;
 }) {
-  const { preview, requestId } = input;
+  const { preview, requestId, draft } = input;
   const { plan } = preview;
-  const expected = "persi-" + (await hash([...identity(plan), requestId]));
+  // A changed draft must never produce a second topic after a lost reply.
+  // Bind the draft to this permit, keeping the copy receipt stable across retries.
+  const expected = "persi-" + (await hash(JSON.stringify([...identity(plan), requestId])));
+  const draftDigest = draft ? await hash(personalContinuationDraftDigestInput(draft)) : undefined;
+  const approval = { plan, requestId, ...(draftDigest ? { draftDigest } : {}) };
   checkPreview(await input.check(), preview);
-  const { permit } = await input.prepare(plan.targetEnvironmentId, { plan, requestId });
-  if (!/^[a-f0-9]{64}$/.test(permit)) throw new Error("Update both machines and try again.");
-  checkPreview(await input.check(), preview);
-  const result = await input.send(plan.sourceEnvironmentId, { plan, requestId, permit });
+  const permission = await input.prepare(plan.targetEnvironmentId, approval);
   if (
+    !permission ||
+    !/^[a-f0-9]{64}$/.test(permission.permit) ||
+    permission.draftDigest !== draftDigest
+  ) {
+    throw new Error(
+      "The destination could not confirm this copy. Update both machines and try again.",
+    );
+  }
+  checkPreview(await input.check(), preview);
+  const result = await input.send(plan.sourceEnvironmentId, {
+    ...approval,
+    permit: permission.permit,
+    ...(draft ? { draft } : {}),
+  });
+  if (
+    !result ||
     result.environmentId !== plan.targetEnvironmentId ||
     result.threadId !== expected ||
     result.threadId === plan.threadId ||

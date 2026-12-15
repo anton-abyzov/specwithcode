@@ -24,7 +24,6 @@ import { AsyncResult } from "effect/reactivity";
 import { useEffect } from "react";
 
 import {
-  composerDraftHasUserContent,
   composerTargetKey,
   useComposerDraftStore,
   type ComposerFileAttachment,
@@ -41,7 +40,7 @@ import {
   type ProjectCoordinatorComposer,
 } from "../studio/projectCoordinatorComposer";
 import { pendingDraftWork } from "../components/chat/pendingDraftWork";
-import type { LocalDraft, PortableDraft } from "../studio/personalContinuationDraft";
+import type { LocalDraft } from "../studio/personalContinuationDraft";
 import {
   getPendingSnapShotAnimations,
   pendingSnapShotAnimationIdsForTarget,
@@ -618,37 +617,4 @@ export async function readContinuationDraft(ref: ScopedThreadRef, main: ProjectI
     ),
   };
   return { local, host };
-}
-
-/** Save before navigating so the existing topic restore hydrates real File objects and
- * starts fresh uploads. The host checks createOnly under its per-composer write lease. */
-export async function createContinuationDraft(
-  ref: ScopedThreadRef,
-  draft: PortableDraft,
-): Promise<boolean> {
-  const key = asDraftKey("thread:" + ref.threadId);
-  const storeKey = composerTargetKey(ref);
-  const state = useComposerDraftStore.getState();
-  if (
-    !key ||
-    !readEnvironmentScope(ref.environmentId, AuthOrchestrationOperateScope) ||
-    state.backgroundSubmissionThreadKeys[storeKey] ||
-    pendingDraftWork.has(storeKey) ||
-    composerDraftHasUserContent(state.draftsByThreadKey[storeKey])
-  )
-    return false;
-  const result = await runAtomCommand(
-    appAtomRegistry,
-    commands.put,
-    {
-      environmentId: ref.environmentId,
-      input: { key, createOnly: true, editedAt: Date.now(), ...draft },
-    },
-    quiet,
-  );
-  return (
-    result._tag === "Success" &&
-    result.value.revision === 1 &&
-    !result.value.missingAttachmentIds.length
-  );
 }

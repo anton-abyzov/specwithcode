@@ -3,7 +3,8 @@ import {
   COMPOSER_DRAFT_MAX_ATTACHMENTS,
   COMPOSER_DRAFT_MAX_PROMPT_LENGTH,
   isProviderSendTurnSupportedImageMimeType,
-  type ComposerDraftPutInput,
+  PERSONAL_CONTINUATION_DRAFT_MAX_BYTES,
+  type PersonalContinuationDraft,
   type ComposerDraftRecord,
 } from "@specweave-studio/contracts";
 import { randomUUID } from "../lib/utils";
@@ -38,7 +39,7 @@ export const reattach =
 const localOnly =
   "Remove local file links, citations and other machine-specific references from the draft, or attach the files instead.";
 
-export type PortableDraft = Pick<ComposerDraftPutInput, "prompt" | "attachments">;
+export type PortableDraft = PersonalContinuationDraft;
 
 /** Recheck the actual editor, not just a persisted prompt. The host may have a newer
  * version, and an unopened conversation may have an unsent draft in another window. */
@@ -61,7 +62,7 @@ export function checkDraftSnapshot(
       COMPOSER_DRAFT_MAX_ATTACHMENT_BYTES ||
     current.prompt.length > COMPOSER_DRAFT_MAX_PROMPT_LENGTH
   ) {
-    throw new Error("Shorten the draft or reduce its attachments to 40 files and 25 MB in total.");
+    throw new Error("Shorten the draft or reduce its attachments to 40 files and 25 MiB in total.");
   }
   if (
     current.prompt.trim() !== (host?.prompt ?? "").trim() ||
@@ -197,5 +198,12 @@ export async function prepareDraftCopy(snapshot: LocalDraft): Promise<PortableDr
   });
   if (prompt.length > COMPOSER_DRAFT_MAX_PROMPT_LENGTH)
     throw new Error("Shorten your draft and try again.");
-  return { prompt, attachments };
+  const draft = { prompt, attachments };
+  if (
+    new TextEncoder().encode(JSON.stringify(draft)).byteLength >
+    PERSONAL_CONTINUATION_DRAFT_MAX_BYTES
+  ) {
+    throw new Error("The encoded draft exceeds 40 MiB. Shorten it or remove large attachments.");
+  }
+  return draft;
 }

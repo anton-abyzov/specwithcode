@@ -42,8 +42,9 @@ stay in the conversation where you send them.
   Automated updates and tool activity stay behind. The transfer allows up to
   4,000 messages and 64 sent attachments within a 24 MiB encoded size limit.
   If the conversation exceeds a limit, start a topic with a shorter excerpt.
-- Your draft stays editable. Desktop and web can copy up to 40 draft
-  attachments totaling 25 MiB. On iPhone, drafts can include photos.
+- Your draft stays editable. Desktop and web include it in the same approved
+  transfer. The draft can include up to 40 attachments totaling 25 MiB, with
+  a separate 40 MiB limit for the encoded draft. On iPhone, drafts can include photos.
   Remove local file references and reattach missing files before copying.
   If the connection drops during confirmation, retry the same copy to open
   the topic without overwriting a newer draft.

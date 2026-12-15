@@ -16,10 +16,7 @@ import { useRouter } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 
 import { connectionAtomRuntime } from "../../connection/runtime";
-import {
-  createContinuationDraft,
-  readContinuationDraft,
-} from "../../lib/durableComposerDraftBindings";
+import { readContinuationDraft } from "../../lib/durableComposerDraftBindings";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import {
   readProjects,
@@ -221,6 +218,7 @@ export default function PersonalContinuationDialogHost({
       const result = await continuePersonalConversation({
         preview,
         requestId: attempt.requestId,
+        draft,
         check,
         prepare: (environmentId, input) => call(prepareRpc, { environmentId, input }),
         send: (environmentId, input) => call(sendRpc, { environmentId, input }, attempt.finish),
@@ -241,16 +239,9 @@ export default function PersonalContinuationDialogHost({
         );
       }
       checkPreview(current(selected).binding, preview);
-      let copied = !draft;
-      if (draft && !result.reused && !shell.latestRun) {
-        try {
-          checkPreview(await check(), preview);
-          copied = await createContinuationDraft(target, draft);
-        } catch {
-          // The history already landed. Preserve both composers and explain what remains.
-        }
-      }
-      if (own !== generation.current) return;
+      // Only the authorized peer push can stage the draft. Opening a topic restores
+      // its host copy through the normal composer path, including any newer edits.
+      const copied = !draft || (!result.reused && result.draftCopied === true);
       await router.navigate({
         to: "/$environmentId/$threadId",
         params: buildThreadRouteParams(target),
@@ -260,11 +251,11 @@ export default function PersonalContinuationDialogHost({
       if (!copied)
         toastManager.add({
           type: "warning",
-          title: "The topic opened without replacing its draft",
+          title: "Check the draft before sending",
           description:
-            "Your original draft is still on " +
+            "Persi could not confirm a new draft copy. Your original draft is still on " +
             name(threadRef.environmentId) +
-            ". Check both drafts before sending.",
+            ".",
         });
     } catch (cause) {
       setReady(null);
