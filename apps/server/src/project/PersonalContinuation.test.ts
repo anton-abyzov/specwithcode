@@ -6,7 +6,16 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Etag from "effect/http/Etag";
 import * as HttpPlatform from "effect/http/HttpPlatform";
 import * as HttpRouter from "effect/http/HttpRouter";
-import { EnvironmentAuth } from "../auth/EnvironmentAuth.ts";
+import {
+  EnvironmentAuth,
+  layer as authLayer,
+  type McpClientSession,
+} from "../auth/EnvironmentAuth.ts";
+import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import * as ServerConfig from "../config.ts";
+import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import { FLEET_INVITE_SCOPES } from "../fleet/fleetRedemption.ts";
+import * as Sqlite from "../persistence/Sqlite.ts";
 import { WorkGrants } from "../fleet/WorkGrants.ts";
 import { HandoffReceiver } from "../handoff/HandoffReceiver.ts";
 import { FolderWorkReceiver } from "../handoff/HandoffBatch.ts";
@@ -22,6 +31,7 @@ import { PersonalShareEngine } from "./PersonalShareEngine.ts";
 import { expect, it } from "@effect/vitest";
 import {
   AuthSessionId,
+  type AuthClientSession,
   ComposerContextId,
   type PersonalContinuationDraft,
   personalContinuationDraftDigestInput,
@@ -67,6 +77,7 @@ import { makeComposerDrafts } from "../composerDrafts/ComposerDrafts.ts";
 import { sha256 } from "../nodeCrypto.ts";
 import { savePersonalContinuationDraft } from "./personalContinuationDraft.ts";
 import { targetId } from "./personalContinuationCommit.ts";
+import { continuationOwnership, type PairedAuth } from "./personalContinuationPeer.ts";
 import { makeContinuation } from "./PersonalContinuation.ts";
 import { fixtureProjectDatabase, projectFixture } from "./ProjectWorkspace.testkit.ts";
 import { continuationSeat, PersonalContinuation } from "./personalContinuationAccess.ts";
@@ -278,7 +289,98 @@ const layer = Sink.layer.pipe(
 const decodeResponse = Schema.decodeUnknownEffect(PersonalContinuationResponse);
 const decode = Schema.decodeUnknownEffect(Schema.fromJsonString(PersonalContinuationRequest));
 
-function fixture() {
+const farFuture = DateTime.makeUnsafe("2070-01-01T00:00:00Z").epochMilliseconds;
+const pair = (peer: EnvironmentId) => ({
+  peer,
+  worker: AuthSessionId.make("worker-" + peer),
+  manager: AuthSessionId.make("management-" + peer),
+  workerEnds: farFuture,
+  managerEnds: farFuture,
+  grantEnds: null as number | null,
+  updatedAt: "2026-12-14T00:00:00Z",
+  approval: "original",
+  revoked: false,
+  managerRevoked: false,
+});
+type Pair = ReturnType<typeof pair>;
+
+const presented = (bound: Pair, credentialExpiresAt = farFuture): McpClientSession => ({
+  sessionId: bound.worker,
+  credentialExpiresAt,
+  label: "machine",
+  access: "auto",
+  principal: { kind: "coordinator", environmentId: bound.peer },
+  device: {
+    proofKeyThumbprint: "proof",
+    boundDevice: { key: "owner-device", approval: bound.approval },
+  },
+});
+
+const pairedAuth = (bound: Pair): PairedAuth => ({
+  listSessions: () =>
+    Effect.sync((): AuthClientSession[] => {
+      const common = {
+        principal: { kind: "coordinator" as const, environmentId: bound.peer },
+        method: "dpop-access-token" as const,
+        client: { deviceType: "desktop" as const },
+        issuedAt: DateTime.makeUnsafe(0),
+        lastConnectedAt: null,
+        connected: true,
+        current: false,
+      };
+      const rows: AuthClientSession[] = [];
+      if (!bound.revoked)
+        rows.push({
+          ...common,
+          sessionId: bound.worker,
+          subject: "mcp-client",
+          scopes: ["orchestration:read", "orchestration:operate"],
+          expiresAt: DateTime.makeUnsafe(bound.workerEnds),
+        });
+      if (!bound.managerRevoked)
+        rows.push({
+          ...common,
+          sessionId: bound.manager,
+          subject: "fleet-invitation",
+          scopes: ["access:write"],
+          expiresAt: DateTime.makeUnsafe(bound.managerEnds),
+        });
+      return rows;
+    }),
+  mcpClientDeviceStands: (device) =>
+    Effect.sync(
+      () =>
+        device.boundDevice?.key === "owner-device" &&
+        device.boundDevice.approval === bound.approval,
+    ),
+  mcpClientDeviceListReadable: () => Effect.succeed(true),
+});
+const own = (bound: Pair, enabled: boolean, auth: PairedAuth) =>
+  continuationOwnership(
+    {
+      enabled,
+      managers: Effect.succeed(new Set([bound.peer])),
+      peekPolicy: () =>
+        Effect.succeed({
+          ...unscopedGrant(bound.peer),
+          legacy: false,
+          createdAt: "2026-12-13T00:00:00Z",
+          updatedAt: bound.updatedAt,
+          endsAt:
+            bound.grantEnds === null
+              ? null
+              : DateTime.formatIso(DateTime.makeUnsafe(bound.grantEnds)),
+          runtimeCap: null,
+          revokedAt: null,
+          interruptAt: null,
+          interruptedAt: null,
+        }),
+    },
+    auth,
+    bound.peer,
+  );
+
+function fixture(targetAuth?: PairedAuth) {
   return Effect.gen(function* () {
     const dir = yield* Effect.acquireRelease(
       Effect.sync(() => NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "persi-copy-"))),
@@ -295,6 +397,14 @@ function fixture() {
     const deliveries = new Set<string>();
     const state = {
       source: original,
+      forward: pair(a),
+      afterStage: Effect.void,
+      reverse: pair(b),
+      onStep: undefined as
+        | undefined
+        | ((
+            step: "preflight" | "transfer" | "received" | "staged" | "commit" | "draft" | "lease",
+          ) => void),
       reverseCredential: Number.MAX_SAFE_INTEGER,
       forwardCredential: Number.MAX_SAFE_INTEGER,
       unavailable: false,
@@ -311,7 +421,9 @@ function fixture() {
       delayPreflight: 0,
       http: undefined as
         | undefined
-        | ((input: PersonalContinuationRequest) => Effect.Effect<PersonalContinuationResponse>),
+        | ((
+            input: PersonalContinuationRequest,
+          ) => Effect.Effect<PersonalContinuationResponse, HandoffPeerError>),
       online: true,
       grant: true,
       archived: false,
@@ -330,8 +442,11 @@ function fixture() {
     };
     const sent: PersonalContinuationRequest[] = [];
     const services = new Map<EnvironmentId, PersonalContinuation["Service"]>();
-    const make = (self: EnvironmentId) =>
-      makeContinuation({
+    const make = (self: EnvironmentId) => {
+      const bound = self === a ? state.reverse : state.forward;
+      const auth = self === b && targetAuth ? targetAuth : pairedAuth(bound);
+      return makeContinuation({
+        auth,
         admission: {
           ...admission,
           withLock: (id, use) =>
@@ -345,32 +460,39 @@ function fixture() {
             ),
         },
         seat: (peer) =>
-          continuationSeat({
-            self,
-            peer,
-            account: "owner",
-            enabled: !state.disabled,
-            allowed: state.grant && (self !== a || state.sourceGrant),
-            assistant: projectFixture(self === a ? first : second, {
-              workspaceRoot: null,
-              workspaceSettings: {
-                ...DEFAULT_PROJECT_WORKSPACE_SETTINGS,
-                kind: "personal",
-                logicalProject: {
-                  id: personalLinkIdForAccount("owner"),
-                  title: "Persi",
-                  coordinatorId: "c",
-                  members: [
-                    { environmentId: a, projectId: first, coordinatorThreadId: threadId },
-                    {
-                      environmentId: b,
-                      projectId: second,
-                      coordinatorThreadId: ThreadId.make("second-main"),
-                    },
-                  ],
+          Effect.gen(function* () {
+            const ownership = yield* own(
+              bound,
+              state.grant && (self !== a || state.sourceGrant),
+              auth,
+            );
+            return yield* continuationSeat({
+              self,
+              peer,
+              account: "owner",
+              enabled: !state.disabled,
+              ownership,
+              assistant: projectFixture(self === a ? first : second, {
+                workspaceRoot: null,
+                workspaceSettings: {
+                  ...DEFAULT_PROJECT_WORKSPACE_SETTINGS,
+                  kind: "personal",
+                  logicalProject: {
+                    id: personalLinkIdForAccount("owner"),
+                    title: "Persi",
+                    coordinatorId: "c",
+                    members: [
+                      { environmentId: a, projectId: first, coordinatorThreadId: threadId },
+                      {
+                        environmentId: b,
+                        projectId: second,
+                        coordinatorThreadId: ThreadId.make("second-main"),
+                      },
+                    ],
+                  },
                 },
-              },
-            }),
+              }),
+            });
           }),
         records: (id) =>
           id === threadId
@@ -406,9 +528,11 @@ function fixture() {
               if (state.delayDelivery) yield* TestClock.adjust(state.delayDelivery);
               deliveries.add(input.challenge!);
               if (state.stopBeforeDelivery) state.disabled = true;
+              state.onStep?.("transfer");
               yield* beforeDelivery;
             }
             sent.push(input);
+            if (input.snapshot) state.onStep?.("received");
             if (input.snapshot && state.delayTransfer) yield* TestClock.adjust(state.delayTransfer);
             if (!state.online)
               return yield* new HandoffPeerError({
@@ -418,7 +542,7 @@ function fixture() {
               });
             if (state.unexpected) return {};
             const preflight = !input.confirmSource && !input.snapshot;
-            if (state.http && preflight) return yield* state.http(input);
+            if (state.http && !input.confirmSource) return yield* state.http(input);
             if ((state.legacy || state.forged) && preflight)
               return {
                 checksSource: true as const,
@@ -439,9 +563,10 @@ function fixture() {
               .receive(
                 {
                   sourceEnvironmentId: self,
-                  credentialExpiresAt: input.confirmSource
-                    ? state.reverseCredential
-                    : state.forwardCredential,
+                  continuationClient: presented(
+                    self === a ? state.forward : state.reverse,
+                    input.confirmSource ? state.reverseCredential : state.forwardCredential,
+                  ),
                   grant: { ...unscopedGrant(self), kind: "own" },
                   cloudUserId: "owner",
                 },
@@ -456,6 +581,11 @@ function fixture() {
                       uncertain: false,
                     }),
                 ),
+              );
+            if (input.confirmSource && deliveries.has(input.challenge!)) yield* state.afterStage;
+            if (input.confirmSource)
+              state.onStep?.(
+                state.confirms === 1 ? "preflight" : state.confirms === 2 ? "staged" : "draft",
               );
             if (preflight && state.delayPreflight) yield* TestClock.adjust(state.delayPreflight);
             if (input.snapshot && state.droppedReply)
@@ -474,9 +604,12 @@ function fixture() {
               : savePersonalContinuationDraft({
                   ...input,
                   dir: folder(self) + "-drafts",
-                  guard: state.delayLease
-                    ? TestClock.adjust(state.delayLease).pipe(Effect.andThen(input.guard))
-                    : input.guard,
+                  guard: Effect.suspend(() => {
+                    state.onStep?.("lease");
+                    return state.delayLease
+                      ? TestClock.adjust(state.delayLease).pipe(Effect.andThen(input.guard))
+                      : input.guard;
+                  }),
                 }),
           receipts,
           projections: {
@@ -494,6 +627,7 @@ function fixture() {
             commitCommand: (command) =>
               Effect.suspend(() => {
                 if (state.denyAtCommit) state.disabled = true;
+                state.onStep?.("commit");
                 return state.delayCommit
                   ? TestClock.adjust(state.delayCommit).pipe(
                       Effect.andThen(sink.commitCommand(command)),
@@ -503,6 +637,7 @@ function fixture() {
           },
         },
       });
+    };
     const source = make(a);
     const target = make(b);
     services.set(a, source);
@@ -602,7 +737,7 @@ it.effect(
       yield* source.send({ ...request, permit: "0".repeat(64) }, owner).pipe(Effect.flip);
       const caller = {
         sourceEnvironmentId: a,
-        credentialExpiresAt: Number.MAX_SAFE_INTEGER,
+        continuationClient: presented(state.forward),
         grant: { ...unscopedGrant(a), kind: "own" as const },
         cloudUserId: "owner",
       };
@@ -712,6 +847,136 @@ it.effect.each([
     }).pipe(Effect.provide(layer)),
 );
 
+it.effect.each([
+  ["preflight", "reverse", "worker"],
+  ["preflight", "forward", "worker"],
+  ["transfer", "reverse", "worker"],
+  ["transfer", "reverse", "device"],
+  ["transfer", "reverse", "manager"],
+  ["transfer", "reverse", "grant"],
+  ["received", "forward", "replacement"],
+  ["received", "reverse", "replacement"],
+  ["received", "forward", "manager"],
+  ["received", "reverse", "manager"],
+  ["received", "forward", "grant"],
+  ["received", "reverse", "grant"],
+  ["staged", "forward", "worker"],
+  ["staged", "forward", "device"],
+  ["staged", "forward", "manager"],
+  ["staged", "forward", "grant"],
+  ["commit", "forward", "worker"],
+  ["commit", "forward", "device"],
+] as const)(
+  "a revoked or replaced authority stops publication at %s (%s %s)",
+  ([stage, side, what]) =>
+    Effect.gen(function* () {
+      const { source, state, sent, prepare, folder, projections } = yield* fixture();
+      const request = yield* prepare;
+      let triggered = false;
+      const bound = state[side];
+      state.onStep = (step) => {
+        if (step !== stage) return;
+        triggered = true;
+        if (what === "worker") bound.revoked = true;
+        if (what === "device") bound.approval = "new approval for the same key";
+        if (what === "manager") bound.manager = AuthSessionId.make("replacement-manager");
+        if (what === "grant") bound.updatedAt = "2026-12-14T01:00:00Z";
+        if (what === "replacement") bound.worker = AuthSessionId.make("replacement-worker");
+      };
+      yield* source.send(request, owner).pipe(Effect.flip);
+      expect(triggered).toBe(true);
+      const sentBody = sent.some((r) => r.snapshot || r.draft);
+      expect(sentBody).toBe(stage !== "preflight" && stage !== "transfer");
+      expect(yield* projections.getThreadShell(targetId(request))).toBeFalsy();
+      if (NodeFS.existsSync(folder(b))) expect(NodeFS.readdirSync(folder(b))).toEqual([]);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect.each(["forward", "reverse"] as const)(
+  "a shorter %s worker, management or grant lifetime stops delivery immediately after discovery",
+  (side) =>
+    Effect.gen(function* () {
+      const { source, state, sent, prepare } = yield* fixture();
+      const bound = state[side];
+      for (const field of ["grantEnds", "managerEnds", "workerEnds"] as const) {
+        const start = (yield* DateTime.now).epochMilliseconds;
+        bound[field] = start + 5_100;
+        const request = yield* prepare;
+        state.delayDelivery = 5_101;
+        yield* source.send(request, owner).pipe(Effect.flip);
+        expect(sent.every((r) => !r.snapshot && !r.draft)).toBe(true);
+        bound[field] = farFuture;
+      }
+      state.delayDelivery = 0;
+      expect((yield* source.send(yield* prepare, owner)).reused).toBe(false);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect.each(["forward", "reverse"] as const)(
+  "a shorter %s worker, management or grant lifetime stops a staged history commit",
+  (side) =>
+    Effect.gen(function* () {
+      const { source, state, sent, prepare, projections, folder } = yield* fixture();
+      const bound = state[side];
+      for (const field of ["grantEnds", "managerEnds", "workerEnds"] as const) {
+        state.confirms = 0;
+        const start = (yield* DateTime.now).epochMilliseconds;
+        bound[field] = start + 5_100;
+        const request = yield* prepare;
+        state.delayAdmission = 5_101;
+        yield* source.send(request, owner).pipe(Effect.flip);
+        expect(state.confirms).toBe(2);
+        expect(yield* projections.getThreadShell(targetId(request))).toBeFalsy();
+        expect(NodeFS.readdirSync(folder(b))).toEqual([]);
+        bound[field] = farFuture;
+      }
+      expect(sent.filter((r) => r.snapshot)).toHaveLength(3);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect.each([
+  ["forward", "workerEnds"],
+  ["reverse", "workerEnds"],
+  ["forward", "managerEnds"],
+  ["reverse", "managerEnds"],
+  ["forward", "grantEnds"],
+  ["reverse", "grantEnds"],
+  ["forward", "revocation"],
+  ["forward", "approval"],
+  ["reverse", "revocation"],
+] as const)(
+  "a %s %s change keeps history but stops publication of a staged draft",
+  ([side, reason]) =>
+    Effect.gen(function* () {
+      const { source, target, state, prepare, folder, projections } = yield* fixture();
+      const bound = state[side];
+      if (reason === "revocation" || reason === "approval") {
+        state.onStep = (step) => {
+          if (step !== (side === "forward" ? "lease" : "staged")) return;
+          if (reason === "revocation") bound.revoked = true;
+          else bound.approval = "reapproved";
+        };
+      } else {
+        bound[reason] = 5_100;
+        state.delayLease = 5_101;
+      }
+      const { plan } = yield* prepare;
+      const draft = { prompt: "Save me for later", attachments: [] };
+      const input = {
+        plan,
+        requestId,
+        draftDigest: sha256([personalContinuationDraftDigestInput(draft)], "hex"),
+      };
+      const request = { ...input, ...(yield* target.prepare(input, owner)), draft };
+      const result = yield* source.send(request, owner);
+      expect(result.draftCopied).toBe(false);
+      expect(state.confirms).toBe(3);
+      expect(yield* projections.getThreadShell(result.threadId)).toBeTruthy();
+      const drafts = makeComposerDrafts(folder(b) + "-drafts");
+      expect((yield* drafts.get({ key: "thread:" + result.threadId })).draft).toBeNull();
+    }).pipe(Effect.provide(layer)),
+);
+
 it.effect("recovers a lost delivery response using only a newly authenticated preflight", () =>
   Effect.gen(function* () {
     const { source, state, sent, prepare, path } = yield* fixture();
@@ -806,7 +1071,7 @@ it.effect(
       const { snapshot } = yield* readSnapshot(state.source, threadId, first, folder(a));
       const caller = {
         sourceEnvironmentId: a,
-        credentialExpiresAt: Number.MAX_SAFE_INTEGER,
+        continuationClient: presented(state.forward),
         cloudUserId: "owner",
         grant: { ...unscopedGrant(a), kind: "own" as const },
       };
@@ -932,92 +1197,134 @@ it.effect.each(["saved", "changed", "offline", "storage", "lease", "reverse expi
     }).pipe(Effect.provide(layer)),
 );
 
-it.live("checks the prepared permit through the actual HTTP route and reads only kept grants", () =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      const { target, source, state, prepare } = yield* fixture();
-      const input = yield* prepare;
-      let kept = true;
-      const route = HandoffRoute.layer.pipe(
-        Layer.provideMerge(
-          Layer.mergeAll(
-            Layer.succeed(PersonalContinuation, target),
-            Layer.mock(EnvironmentAuth)({
-              authenticateMcpClient: () =>
-                Effect.succeed({
-                  sessionId: AuthSessionId.make("paired-session"),
-                  credentialExpiresAt: Number.MAX_SAFE_INTEGER,
-                  label: "machine",
-                  access: "auto" as const,
-                  principal: { kind: "coordinator" as const, environmentId: a },
-                }),
-            }),
-            Layer.succeed(WorkGrants, {
-              ...WorkGrants.defaultValue(),
-              enabled: true,
-              forClient: () => Effect.die("must not mint a grant"),
-            }),
-            Layer.mock(CoordinatorMessageReceiver)({
-              grantFor: () =>
-                Effect.sync(() =>
-                  kept ? { ...unscopedGrant(a), kind: "own" as const } : undefined,
-                ),
-            }),
-            Layer.mock(HandoffReceiver)({}),
-            Layer.mock(ExtrasReceiver)({}),
-            Layer.mock(FolderWorkReceiver)({}),
-            Layer.mock(CoordinatorLeaseReceiver)({}),
-            Layer.mock(LinkedMemoryPeerReceiver)({}),
-            Layer.mock(LinkedPeerReceiver)({}),
-            Layer.mock(PersonalShareEngine)({}),
-          ),
-        ),
-        Layer.provideMerge(
-          HttpPlatform.layer.pipe(
-            Layer.provideMerge(NodeServices.layer),
-            Layer.provideMerge(Etag.layerWeak),
-          ),
-        ),
-        Layer.provide(NodeServices.layer),
-      );
-      const { handler, dispose } = HttpRouter.toWebHandler(route, { disableLogger: true });
-      yield* Effect.addFinalizer(() => Effect.promise(dispose));
-      const post = (request: unknown, account: string, delivery = false, length?: number) =>
-        Effect.promise(() =>
-          handler(
-            new Request("http://target.local" + HANDOFF_PEER_PREFIX + "/personal-continuation", {
-              method: "POST",
-              headers: {
-                "content-type": "application/json",
-                [PEER_CLOUD_USER_HEADER]: account,
-                ...(delivery ? { [CONTINUATION_DELIVERY_HEADER]: "1" } : {}),
-                ...(length === undefined ? {} : { "content-length": String(length) }),
-              },
-              body: JSON.stringify(request),
-            }),
-          ),
-        );
-      expect((yield* post({}, "owner")).status).toBe(400);
-      expect((yield* post(input, "owner", false, CONTINUATION_CONTROL_BYTES + 1)).status).toBe(413);
-      expect((yield* post(input, "owner", true, CONTINUATION_DELIVERY_BYTES + 1)).status).toBe(413);
-      expect((yield* post(input, "owner", true)).status).toBe(400);
-      expect(
-        (yield* post({ ...input, draft: { prompt: "not in preflight", attachments: [] } }, "owner"))
-          .status,
-      ).toBe(400);
-      expect((yield* post(input, "other-user")).status).toBe(409);
-      expect((yield* post(input, "owner")).status).toBe(409);
-      state.http = (control) =>
-        Effect.gen(function* () {
-          const response = yield* post(control, "owner");
-          expect(response.status).toBe(200);
-          return yield* decodeResponse(yield* Effect.promise(() => response.json())).pipe(
-            Effect.orDie,
-          );
+const routeAuth = authLayer.pipe(
+  Layer.provide(Sqlite.layerMemory),
+  Layer.provide(ServerSecretStore.layer),
+  Layer.provide(ServerEnvironment.layerIdentity),
+  Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "persi-personal-route-" })),
+  Layer.provide(NodeServices.layer),
+);
+it.live(
+  "the real HTTP route rechecks the admitting worker session after staging and reads only kept grants",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const auth = yield* EnvironmentAuth;
+        const principal = { kind: "coordinator" as const, environmentId: a };
+        yield* auth.issueSession({
+          subject: "fleet-invitation",
+          principal,
+          scopes: [...FLEET_INVITE_SCOPES],
         });
-      expect((yield* source.send(input, owner)).reused).toBe(false);
-      kept = false;
-      expect((yield* post(input, "owner")).status).toBe(403);
-    }).pipe(Effect.provide(layer)),
-  ),
+        const issue = auth.issueMcpClientSession({
+          principal,
+          label: "Source Machine",
+          access: "auto",
+          client: { deviceType: "bot" },
+        });
+        let worker = yield* issue;
+        const { target, source, state, prepare, projections, folder } = yield* fixture(auth);
+        const input = yield* prepare;
+        let kept = true;
+        const route = HandoffRoute.layer.pipe(
+          Layer.provideMerge(
+            Layer.mergeAll(
+              Layer.succeed(PersonalContinuation, target),
+              Layer.succeed(EnvironmentAuth, auth),
+              Layer.succeed(WorkGrants, {
+                ...WorkGrants.defaultValue(),
+                enabled: true,
+                forClient: () => Effect.die("must not mint a grant"),
+              }),
+              Layer.mock(CoordinatorMessageReceiver)({
+                grantFor: () =>
+                  Effect.sync(() =>
+                    kept ? { ...unscopedGrant(a), kind: "own" as const } : undefined,
+                  ),
+              }),
+              Layer.mock(HandoffReceiver)({}),
+              Layer.mock(ExtrasReceiver)({}),
+              Layer.mock(FolderWorkReceiver)({}),
+              Layer.mock(CoordinatorLeaseReceiver)({}),
+              Layer.mock(LinkedMemoryPeerReceiver)({}),
+              Layer.mock(LinkedPeerReceiver)({}),
+              Layer.mock(PersonalShareEngine)({}),
+            ),
+          ),
+          Layer.provideMerge(
+            HttpPlatform.layer.pipe(
+              Layer.provideMerge(NodeServices.layer),
+              Layer.provideMerge(Etag.layerWeak),
+            ),
+          ),
+          Layer.provide(NodeServices.layer),
+        );
+        const { handler, dispose } = HttpRouter.toWebHandler(route, { disableLogger: true });
+        yield* Effect.addFinalizer(() => Effect.promise(dispose));
+        const post = (request: unknown, account: string, delivery = false, length?: number) =>
+          Effect.promise(() =>
+            handler(
+              new Request("http://target.local" + HANDOFF_PEER_PREFIX + "/personal-continuation", {
+                method: "POST",
+                headers: {
+                  "content-type": "application/json",
+                  authorization: "Bearer " + worker.token,
+                  [PEER_CLOUD_USER_HEADER]: account,
+                  ...(delivery ? { [CONTINUATION_DELIVERY_HEADER]: "1" } : {}),
+                  ...(length === undefined ? {} : { "content-length": String(length) }),
+                },
+                body: JSON.stringify(request),
+              }),
+            ),
+          );
+        expect((yield* post({}, "owner")).status).toBe(400);
+        expect((yield* post(input, "owner", false, CONTINUATION_CONTROL_BYTES + 1)).status).toBe(
+          413,
+        );
+        expect((yield* post(input, "owner", true, CONTINUATION_DELIVERY_BYTES + 1)).status).toBe(
+          413,
+        );
+        expect((yield* post(input, "owner", true)).status).toBe(400);
+        expect(
+          (yield* post(
+            { ...input, draft: { prompt: "not in preflight", attachments: [] } },
+            "owner",
+          )).status,
+        ).toBe(400);
+        expect((yield* post(input, "other-user")).status).toBe(409);
+        expect((yield* post(input, "owner")).status).toBe(409);
+        const statuses: number[] = [];
+        state.http = (request) =>
+          Effect.gen(function* () {
+            const response = yield* post(request, "owner", !!request.snapshot);
+            statuses.push(response.status);
+            if (!response.ok)
+              return yield* new HandoffPeerError({
+                code: "invalid",
+                message: "Copy refused",
+                uncertain: false,
+              });
+            return yield* decodeResponse(yield* Effect.promise(() => response.json())).pipe(
+              Effect.orDie,
+            );
+          });
+        state.afterStage = Effect.gen(function* () {
+          expect(NodeFS.readdirSync(folder(b))).toHaveLength(1);
+          yield* auth.revokeSession(worker.sessionId).pipe(Effect.orDie);
+        });
+        yield* source.send(input, owner).pipe(Effect.flip);
+        expect(statuses).toEqual([200, 409]);
+        expect(NodeFS.readdirSync(folder(b))).toEqual([]);
+        expect(yield* projections.getThreadShell(targetId(input))).toBeFalsy();
+        worker = yield* issue;
+        state.afterStage = Effect.void;
+        yield* source.send(input, owner).pipe(Effect.flip);
+        expect(statuses).toEqual([200, 409, 409]);
+        const fresh = yield* prepare;
+        expect((yield* source.send(fresh, owner)).reused).toBe(false);
+        expect(statuses).toEqual([200, 409, 409, 200, 200]);
+        kept = false;
+        expect((yield* post(input, "owner")).status).toBe(403);
+      }).pipe(Effect.provide(Layer.merge(layer, routeAuth))),
+    ),
 );

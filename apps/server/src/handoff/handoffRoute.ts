@@ -267,8 +267,11 @@ export const layer = HttpRouter.add(
       // From the credential on this request, not the stored policy: a legacy
       // grant has no stored cap until its coordinator calls again.
       runtimeCeiling: clientRuntimeModeCeiling(client.value),
-      ...(path === "personal-continuation" && client.value.credentialExpiresAt !== undefined
-        ? { credentialExpiresAt: client.value.credentialExpiresAt }
+      ...(path === "personal-continuation"
+        ? {
+            continuationClient: client.value,
+            continuationTeamRulesFingerprint: callerFingerprint(request.headers),
+          }
         : {}),
       ...(peerCloudUserId !== null ? { cloudUserId: peerCloudUserId } : {}),
     };

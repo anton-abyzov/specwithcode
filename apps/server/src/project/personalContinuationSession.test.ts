@@ -76,8 +76,10 @@ function prepare(desktop = false) {
       () => Effect.succeed("Same named device"),
     );
     const permits = makeContinuationPermits();
-    const { permit } = yield* permits.issue(request, check);
-    const verify = permits.verify({ ...request, permit });
+    const ownership = { stamp: "manager", expires: Number.MAX_SAFE_INTEGER };
+    const worker = { stamp: "worker", expires: Number.MAX_SAFE_INTEGER };
+    const { permit } = yield* permits.issue(request, check, ownership);
+    const verify = permits.verify({ ...request, permit }, ownership, worker);
     expect(yield* check).toBe(expiresAt.epochMilliseconds);
     expect(yield* verify).toBe(expiresAt.epochMilliseconds);
     return {

@@ -17,6 +17,7 @@ import { resolveProjectSettings } from "@specweave-studio/shared/projectSettings
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import { EnvironmentAuth } from "../auth/EnvironmentAuth.ts";
 import { cloudUserIdOf, connectAccountReaderStored } from "../cloud/connectAccount.ts";
 import { ServerConfig } from "../config.ts";
 import { ServerEnvironment } from "../environment/ServerEnvironment.ts";
@@ -30,7 +31,11 @@ import { EventStoreV2 } from "../orchestration-v2/EventStore.ts";
 import { ProjectionStoreV2 } from "../orchestration-v2/ProjectionStore.ts";
 import { ProviderRegistry } from "../provider/ProviderRegistry.ts";
 import { ServerSettingsService } from "../serverSettings.ts";
-import { personalPeerAllowed } from "./PersonalPeerSync.ts";
+import {
+  continuationOwnership,
+  continuationWorker,
+  type PairedAuth,
+} from "./personalContinuationPeer.ts";
 import { ProjectAdmission } from "./ProjectAdmission.ts";
 import { projectCompatibleProviders } from "./ProjectProviderCompatibility.ts";
 import { ProjectService } from "./ProjectService.ts";
@@ -60,6 +65,7 @@ import { commitCopy, targetId, type CopyStore } from "./personalContinuationComm
 import { changed, readSnapshot, type ConversationRecords } from "./personalContinuationSnapshot.ts";
 
 interface Dependencies {
+  auth: PairedAuth;
   seat: (peer: EnvironmentId) => Effect.Effect<ContinuationSeat, PersonalLinkError>;
   admission: KeyedLock<ProjectId>;
   peer: HandoffPeers["Service"]["personalContinuation"];
@@ -149,23 +155,25 @@ export const makeContinuation = (deps: Dependencies): PersonalContinuation["Serv
     prepare: (input, owner) =>
       Effect.gen(function* () {
         yield* owner;
-        yield* seatFor(input.plan, true);
-        return yield* permits.issue(input, owner);
+        const seat = yield* seatFor(input.plan, true);
+        return yield* permits.issue(input, owner, seat.ownership);
       }),
     send: (input, owner) =>
       Effect.gen(function* () {
         const { plan } = input;
         yield* owner;
-        yield* seatFor(plan, false);
+        const initial = yield* seatFor(plan, false);
         // Never forward unknown client fields or disclose the conversation while
         // checking a permit. A retry may recover a durable result at this point.
         yield* checkCopyDraft(input, validatePersonalContinuationDraft);
         const request = controlOf(input);
         const before = yield* deps.sequence(plan.threadId);
         const authorized = Effect.gen(function* () {
-          yield* seatFor(plan, false);
+          const seat = yield* seatFor(plan, false);
+          if (seat.ownership.stamp !== initial.ownership.stamp)
+            return yield* refused(GRANT_REQUIRED, "approval_required");
           if (before !== (yield* deps.sequence(plan.threadId))) return yield* changed();
-          return yield* owner;
+          return Math.min(initial.ownership.expires, seat.ownership.expires, yield* owner);
         });
         return yield* Effect.acquireUseRelease(
           inFlight.begin(request, authorized),
@@ -245,24 +253,23 @@ export const makeContinuation = (deps: Dependencies): PersonalContinuation["Serv
             plan.linkId,
           );
           if (!access.allowed) return yield* refused(GRANT_REQUIRED, "approval_required");
-          const credentialEnds = caller.credentialExpiresAt;
-          if (
-            !credentialEnds ||
-            !Number.isSafeInteger(credentialEnds) ||
-            credentialEnds <= (yield* Clock.currentTimeMillis)
-          )
-            return yield* refused(GRANT_REQUIRED, "approval_required");
-          return { assistant: seat.assistant, credentialEnds };
+          const worker = yield* continuationWorker(deps.auth, caller);
+          return { assistant: seat.assistant, ownership: seat.ownership, worker };
         });
       if (input.confirmSource)
         return inFlight.confirm(
           caller,
           input,
-          peer(false).pipe(Effect.map(({ credentialEnds }) => credentialEnds)),
+          peer(false).pipe(
+            Effect.map(({ ownership, worker }) => ({
+              stamp: JSON.stringify([ownership.stamp, worker.stamp]),
+              expires: Math.min(ownership.expires, worker.expires),
+            })),
+          ),
         );
       const authorize = Effect.gen(function* () {
-        const { assistant, credentialEnds } = yield* peer(true);
-        const expires = yield* permits.verify(input, credentialEnds);
+        const { assistant, ownership, worker } = yield* peer(true);
+        const expires = yield* permits.verify(input, ownership, worker);
         return { expires, assistant };
       });
       const confirm = Effect.gen(function* () {
@@ -335,6 +342,7 @@ export const layer = Layer.effect(
     const settings = yield* ServerSettingsService;
     const self = yield* (yield* ServerEnvironment).getEnvironmentId;
     const grants = yield* WorkGrants;
+    const auth = yield* EnvironmentAuth;
     const account = yield* connectAccountReaderStored;
     const peers = yield* HandoffPeers;
     const registry = yield* ProviderRegistry;
@@ -343,6 +351,7 @@ export const layer = Layer.effect(
     const receipts = yield* CommandReceiptStoreV2;
     const sink = yield* EventSinkV2;
     return makeContinuation({
+      auth,
       admission,
       peer: peers.personalContinuation,
       records: (threadId) =>
@@ -370,7 +379,7 @@ export const layer = Layer.effect(
             peer,
             assistant,
             account: cloudUserIdOf(yield* account),
-            allowed: yield* personalPeerAllowed(grants, peer),
+            ownership: yield* continuationOwnership(grants, auth, peer),
             enabled: current.aideEnabled && current.personalAssistantShared.enabled,
           });
         }),

@@ -9,7 +9,6 @@ import {
   type Project,
 } from "@specweave-studio/contracts";
 import type { KeyedLock } from "@specweave-studio/shared/KeyedLock";
-import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import { sameModelSelection } from "./projectModelChange.ts";
 import * as Effect from "effect/Effect";
@@ -150,12 +149,15 @@ export function commitCopy(
             });
             const precondition = Effect.gen(function* () {
               const latest = yield* authorize;
-              if (latest.expires < authorityEndsAt)
-                return "The copy approval changed. Confirm it again.";
               if (!sameModelSelection(yield* store.model(latest.assistant), modelSelection)) {
                 return "The destination model changed. Check its settings and try again.";
               }
-              return (yield* shell) ? "This topic already exists." : null;
+              if (yield* shell) return "This topic already exists.";
+              // Model resolution and contention can outlast a local approval.
+              // The final read uses only local stores, never a peer call.
+              if (Math.min(latest.expires, (yield* authorize).expires) < authorityEndsAt)
+                return "The copy approval changed. Confirm it again.";
+              return null;
             }).pipe(Effect.catch((error) => Effect.succeed(error.message)));
             attempted = true;
             const committed = yield* store.sink
@@ -197,16 +199,12 @@ export function commitCopy(
             yield* remainingApproval(draftDeadline);
           });
           const guard = Effect.gen(function* () {
-            draftDeadline = Math.min(draftDeadline, (yield* authorize).expires);
             if (!(yield* prior)) return yield* unavailable();
             const current = yield* shell;
-            if (
-              !current ||
-              current.activeRunId ||
-              current.latestRunId ||
-              (yield* Clock.currentTimeMillis) >= draftDeadline
-            )
-              return yield* unavailable();
+            if (!current || current.activeRunId || current.latestRunId) return yield* unavailable();
+            // Recheck the original local worker and pairing under the lease,
+            // immediately before the atomic rename.
+            yield* remainingApproval(Math.min(draftDeadline, (yield* authorize).expires));
           });
           yield* authorize;
           return yield* store.saveDraft({ draft, threadId, beforePublish, guard });

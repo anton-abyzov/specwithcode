@@ -20,6 +20,7 @@ import {
   remainingApproval,
   type OwnerCheck,
 } from "./personalContinuationAccess.ts";
+import type { PeerApproval } from "./personalContinuationPeer.ts";
 import { changed } from "./personalContinuationSnapshot.ts";
 
 const encode = Schema.encodeEffect(Schema.fromJsonString(PersonalContinuationDraft));
@@ -85,6 +86,7 @@ export const makeSourceChecks = () => {
       expires: number;
       check: OwnerCheck;
       reverseProof?: string;
+      reverse?: { stamp: string; check: Effect.Effect<PeerApproval, PersonalLinkError> };
     }
   >();
   const begin = (input: PersonalContinuationSendInput, check: OwnerCheck) =>
@@ -107,7 +109,11 @@ export const makeSourceChecks = () => {
     Effect.sync(() => {
       pending.delete(challenge);
     });
-  const confirm = (caller: ReceiverCaller, input: PersonalContinuationRequest, peer: OwnerCheck) =>
+  const confirm = (
+    caller: ReceiverCaller,
+    input: PersonalContinuationRequest,
+    peer: Effect.Effect<PeerApproval, PersonalLinkError>,
+  ) =>
     Effect.gen(function* () {
       const { challenge } = input;
       if (
@@ -120,10 +126,12 @@ export const makeSourceChecks = () => {
       const entry = pending.get(challenge);
       if (!entry || entry.permit !== input.permit || entry.digest !== confirmationDigest(input))
         return yield* changed();
-      const credentialEnds = yield* peer;
       const ownerEnds = yield* entry.check;
+      const worker = yield* peer;
       if (pending.get(challenge) !== entry) return yield* changed();
-      entry.expires = Math.min(entry.expires, ownerEnds, credentialEnds);
+      if (entry.reverse && entry.reverse.stamp !== worker.stamp) return yield* changed();
+      entry.reverse ??= { stamp: worker.stamp, check: peer };
+      entry.expires = Math.min(entry.expires, ownerEnds, worker.expires);
       const remainingMs = yield* remainingApproval(entry.expires);
       // This is minted only on the return route. Echoing a visible challenge
       // or the previous protocol's checksSource bit cannot release any data.
@@ -139,14 +147,21 @@ export const makeSourceChecks = () => {
     Effect.gen(function* () {
       const entry = pending.get(challenge);
       if (
-        !entry?.reverseProof ||
+        !entry?.reverse ||
+        !entry.reverseProof ||
         entry.reverseProof !== proof.reverseProof ||
         proof.confirmed !== challenge
       )
         return yield* incompatiblePeer();
       const remoteEnds = yield* proofDeadline(started, proof.remainingMs);
       const ownerEnds = yield* entry.check;
-      const deadline = Math.min(entry.expires, ownerEnds, remoteEnds);
+      // Re-read the exact reverse session accepted during preflight after
+      // discovery and immediately before handing any content to transport.
+      const worker = yield* entry.reverse.check;
+      if (worker.stamp !== entry.reverse.stamp || entry.reverseProof !== proof.reverseProof)
+        return yield* changed();
+      entry.expires = Math.min(entry.expires, ownerEnds, worker.expires);
+      const deadline = Math.min(entry.expires, remoteEnds);
       yield* remainingApproval(deadline);
       return deadline;
     });

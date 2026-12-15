@@ -34,6 +34,8 @@ const plan = {
   digest: "a".repeat(64),
 };
 const input = { plan, requestId: "b28771a3-e77b-43f5-8202-091077b93798" };
+const ownership = { stamp: "management", expires: Number.MAX_SAFE_INTEGER };
+const worker = (expires: number = Number.MAX_SAFE_INTEGER) => ({ stamp: "worker", expires });
 const ownerSession = {
   subject: "cloud-connect",
   proofKeyThumbprint: "owner",
@@ -59,17 +61,17 @@ it.effect(
         const owner = continuationOwner({ ...ownerSession, ...overrides }, false, name).pipe(
           Effect.as(Number.MAX_SAFE_INTEGER),
         );
-        expect(yield* Effect.flip(permitStore.issue(input, owner))).toMatchObject({
+        expect(yield* Effect.flip(permitStore.issue(input, owner, ownership))).toMatchObject({
           code: "approval_required",
         });
       }
       const owner = continuationOwner(ownerSession, false, name).pipe(
         Effect.as(Number.MAX_SAFE_INTEGER),
       );
-      const request = { ...input, ...(yield* permitStore.issue(input, owner)) };
-      yield* permitStore.verify(request);
+      const request = { ...input, ...(yield* permitStore.issue(input, owner, ownership)) };
+      yield* permitStore.verify(request, ownership, worker());
       approved = false;
-      expect(yield* Effect.flip(permitStore.verify(request))).toMatchObject({
+      expect(yield* Effect.flip(permitStore.verify(request, ownership, worker()))).toMatchObject({
         code: "approval_required",
       });
     }),
@@ -82,27 +84,39 @@ it.effect(
       const store = makeContinuationPermits();
       const request = {
         ...input,
-        ...(yield* store.issue(input, Effect.succeed(Number.MAX_SAFE_INTEGER))),
+        ...(yield* store.issue(input, Effect.succeed(Number.MAX_SAFE_INTEGER), ownership)),
       };
       const withDraft = { ...input, draftDigest: "c".repeat(64) };
-      const permission = yield* store.issue(withDraft, Effect.succeed(Number.MAX_SAFE_INTEGER));
+      const permission = yield* store.issue(
+        withDraft,
+        Effect.succeed(Number.MAX_SAFE_INTEGER),
+        ownership,
+      );
       expect(permission.draftDigest).toBe(withDraft.draftDigest);
       expect(operationDigest(withDraft)).toBe(operationDigest(input));
-      yield* store.verify({ ...withDraft, ...permission });
-      yield* Effect.flip(store.verify({ ...input, permit: permission.permit }));
-      yield* Effect.flip(store.verify({ ...request, draftDigest: withDraft.draftDigest }));
+      yield* store.verify({ ...withDraft, ...permission }, ownership, worker());
+      yield* Effect.flip(
+        store.verify({ ...input, permit: permission.permit }, ownership, worker()),
+      );
+      yield* Effect.flip(
+        store.verify({ ...request, draftDigest: withDraft.draftDigest }, ownership, worker()),
+      );
       for (const mismatch of [
         { plan: { ...plan, targetEnvironmentId: sourceEnvironmentId } },
         { plan: { ...plan, threadId: ThreadId.make("elsewhere") } },
         { plan: { ...plan, digest: "b".repeat(64) } },
         { requestId: "aa090b26-ae45-4c89-82b2-fadc2e581dea" },
       ]) {
-        expect(yield* Effect.flip(store.verify({ ...request, ...mismatch }))).toMatchObject({
+        expect(
+          yield* Effect.flip(store.verify({ ...request, ...mismatch }, ownership, worker())),
+        ).toMatchObject({
           code: "stale_plan",
         });
       }
       yield* TestClock.adjust("4 minutes");
-      expect(yield* Effect.flip(store.verify(request))).toMatchObject({ code: "stale_plan" });
+      expect(yield* Effect.flip(store.verify(request, ownership, worker()))).toMatchObject({
+        code: "stale_plan",
+      });
     }),
 );
 
@@ -113,17 +127,21 @@ it.effect(
       const store = makeContinuationPermits();
       let sessionEnds = 100;
       const owner = Effect.sync(() => sessionEnds);
-      const first = { ...input, ...(yield* store.issue(input, owner)) };
+      const first = { ...input, ...(yield* store.issue(input, owner, ownership)) };
       sessionEnds = 3_000;
-      expect(yield* store.verify(first, 2_000)).toBe(100);
-      const second = { ...input, ...(yield* store.issue(input, owner)) };
-      expect(yield* store.verify(second, 50)).toBe(50);
+      expect(yield* store.verify(first, ownership, worker(2_000))).toBe(100);
+      const second = { ...input, ...(yield* store.issue(input, owner, ownership)) };
+      expect(yield* store.verify(second, ownership, worker(50))).toBe(50);
       yield* TestClock.adjust(50);
-      expect((yield* store.verify(second, 2_000).pipe(Effect.flip)).code).toBe("stale_plan");
+      expect((yield* store.verify(second, ownership, worker(2_000)).pipe(Effect.flip)).code).toBe(
+        "stale_plan",
+      );
       yield* TestClock.adjust(50);
-      expect((yield* store.verify(first, 2_000).pipe(Effect.flip)).code).toBe("stale_plan");
-      const fresh = { ...input, ...(yield* store.issue(input, owner)) };
-      expect(yield* store.verify(fresh, 2_000)).toBe(2_000);
+      expect((yield* store.verify(first, ownership, worker(2_000)).pipe(Effect.flip)).code).toBe(
+        "stale_plan",
+      );
+      const fresh = { ...input, ...(yield* store.issue(input, owner, ownership)) };
+      expect(yield* store.verify(fresh, ownership, worker(2_000))).toBe(2_000);
     }),
 );
 
@@ -136,7 +154,7 @@ it.effect(
         peer: targetEnvironmentId,
         account: "owner",
         enabled: true,
-        allowed: true,
+        ownership,
         assistant: {
           id: sourceProjectId,
           title: "Persi",
@@ -174,7 +192,7 @@ it.effect(
       expect(matchesSeat(seat, { ...plan, targetProjectId: sourceProjectId }, false)).toBe(false);
       for (const change of [
         { enabled: false },
-        { allowed: false },
+        { ownership: { ...ownership, expires: 0 } },
         { account: "changed" },
         { peer: sourceEnvironmentId },
       ]) {

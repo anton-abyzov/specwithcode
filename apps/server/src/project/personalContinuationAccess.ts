@@ -21,6 +21,7 @@ import type {
   PersonalContinuationResponse,
 } from "../handoff/personalContinuationWire.ts";
 import { randomBytes, sha256 } from "../nodeCrypto.ts";
+import type { PeerApproval } from "./personalContinuationPeer.ts";
 import { personalLinkIdForAccount } from "./personalLinkId.ts";
 
 export const refused = (message: string, code: PersonalLinkError["code"] = "invalid") =>
@@ -71,10 +72,10 @@ export const continuationSeat = (input: {
   assistant: Project | undefined;
   enabled: boolean;
   account: string | null;
-  allowed: boolean;
+  ownership: PeerApproval;
 }) =>
   Effect.gen(function* () {
-    const { self, peer, assistant, enabled, account, allowed } = input;
+    const { self, peer, assistant, enabled, account, ownership } = input;
     const link = assistant?.workspaceSettings?.logicalProject;
     if (
       !enabled ||
@@ -99,8 +100,8 @@ export const continuationSeat = (input: {
     ) {
       return yield* refused(LINK_REQUIRED, "not_linked");
     }
-    if (!allowed) return yield* refused(GRANT_REQUIRED, "approval_required");
-    return { assistant, self, other, linkId: link.id, account };
+    yield* remainingApproval(ownership.expires);
+    return { assistant, self, other, linkId: link.id, account, ownership };
   });
 
 export type ContinuationSeat = Effect.Success<ReturnType<typeof continuationSeat>>;
@@ -143,10 +144,17 @@ export const confirmationDigest = (input: PersonalContinuationPrepareInput) =>
 /** A peer credential alone can never mint a permit. A retry may acquire
  * another for the same operation without changing its durable receipt. */
 export const makeContinuationPermits = () => {
-  const entries = new Map<string, { digest: string; expires: number; owner: OwnerCheck }>();
-  const issue = (input: PersonalContinuationPrepareInput, owner: OwnerCheck) =>
+  const entries = new Map<
+    string,
+    { digest: string; expires: number; owner: OwnerCheck; ownership: string; worker?: string }
+  >();
+  const issue = (
+    input: PersonalContinuationPrepareInput,
+    owner: OwnerCheck,
+    ownership: PeerApproval,
+  ) =>
     Effect.gen(function* () {
-      const ownerExpires = yield* owner;
+      const ownerExpires = Math.min(yield* owner, ownership.expires);
       yield* remainingApproval(ownerExpires);
       const now = yield* Clock.currentTimeMillis;
       for (const [id, entry] of entries) if (entry.expires <= now) entries.delete(id);
@@ -155,12 +163,17 @@ export const makeContinuationPermits = () => {
       const permit = randomBytes(32).toString("hex");
       entries.set(permit, {
         digest: confirmationDigest(input),
+        ownership: ownership.stamp,
         expires: Math.min(ownerExpires, now + 3 * 60_000),
         owner,
       });
       return { permit, ...(input.draftDigest ? { draftDigest: input.draftDigest } : {}) };
     });
-  const verify = (input: PersonalContinuationSendInput, credentialEnds?: number) =>
+  const verify = (
+    input: PersonalContinuationSendInput,
+    ownership: PeerApproval,
+    worker: PeerApproval,
+  ) =>
     Effect.gen(function* () {
       const entry = entries.get(input.permit);
       if (!entry || entry.digest !== confirmationDigest(input)) {
@@ -170,7 +183,15 @@ export const makeContinuationPermits = () => {
         );
       }
       const ownerEnds = yield* entry.owner;
-      entry.expires = Math.min(entry.expires, ownerEnds, credentialEnds ?? entry.expires);
+      // Pin the original paired worker on preflight. A different session,
+      // reapproval or replacement management pairing requires a new permit.
+      if (
+        entry.ownership !== ownership.stamp ||
+        (entry.worker !== undefined && entry.worker !== worker.stamp)
+      )
+        return yield* refused(GRANT_REQUIRED, "approval_required");
+      entry.worker = worker.stamp;
+      entry.expires = Math.min(entry.expires, ownerEnds, ownership.expires, worker.expires);
       yield* remainingApproval(entry.expires);
       return entry.expires;
     });

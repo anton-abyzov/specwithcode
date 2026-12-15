@@ -17,6 +17,7 @@ import {
   teamRulesClampToCarried,
   teamRulesClampMode,
 } from "@specweave-studio/shared/teamRules";
+import type { McpClientSession } from "../auth/EnvironmentAuth.ts";
 import { teamRulesForFolder } from "../teamRules/TeamRules.ts";
 import { FLEET_ORIGIN_APP_LABEL } from "../mcp/threadOrigin.ts";
 import * as NodeCrypto from "node:crypto";
@@ -200,8 +201,10 @@ export const refusalAnswer = (
 
 /** Who is asking. `grant` is null for a request this machine makes of itself. */
 export interface ReceiverCaller {
-  /** Signed end of this peer credential. A later renewal cannot extend a copy. */
-  readonly credentialExpiresAt?: number;
+  /** Verified at the route and retained only to recheck this same request
+   * at publication. No token, proof or caller-supplied body field is used. */
+  readonly continuationClient?: McpClientSession;
+  readonly continuationTeamRulesFingerprint?: string | undefined;
   readonly sourceEnvironmentId: EnvironmentId;
   readonly grant: EffectiveWorkGrant | null;
   /**
