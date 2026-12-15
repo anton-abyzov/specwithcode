@@ -20,6 +20,7 @@ import { HANDOFF_MACHINE_ACTION } from "../app/DesktopHandoffSleep.ts";
 import * as DesktopUpdates from "../updates/DesktopUpdates.ts";
 import * as DesktopWindow from "./DesktopWindow.ts";
 import { openLiveControl } from "./LiveControl.ts";
+import { DesktopLiveSelection } from "../app/DesktopLiveSelection.ts";
 import * as QuickEntry from "../quickEntry/QuickEntryWindow.ts";
 
 export class DesktopApplicationMenuActionError extends Schema.TaggedError<DesktopApplicationMenuActionError>()(
@@ -116,6 +117,9 @@ const handleCheckForUpdatesMenuClick = Effect.gen(function* () {
 /** @public Service construction is part of the canonical Effect module API. */
 export const make = Effect.gen(function* () {
   const electronMenu = yield* ElectronMenu.ElectronMenu;
+  const connectedSelection = Option.getOrUndefined(
+    yield* Effect.serviceOption(DesktopLiveSelection),
+  );
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
   // Off macOS Electron's app name stays on the pre-rename identity (see
   // DesktopEnvironment), so the menu names the product from the display name.
@@ -159,19 +163,22 @@ export const make = Effect.gen(function* () {
       );
     };
     const liveControlClick = () => {
-      void openLiveControl(environment, (message) =>
-        runMenuEffect(
-          "live-control",
-          Effect.gen(function* () {
-            const dialog = yield* ElectronDialog.ElectronDialog;
-            yield* dialog.showMessageBox({
-              type: "info",
-              title: "Live Control",
-              message,
-              buttons: ["OK"],
-            });
-          }),
-        ),
+      void openLiveControl(
+        environment,
+        (message) =>
+          runMenuEffect(
+            "live-control",
+            Effect.gen(function* () {
+              const dialog = yield* ElectronDialog.ElectronDialog;
+              yield* dialog.showMessageBox({
+                type: "info",
+                title: "Live Control",
+                message,
+                buttons: ["OK"],
+              });
+            }),
+          ),
+        connectedSelection?.ask,
       );
     };
     const settingsClick = () => {

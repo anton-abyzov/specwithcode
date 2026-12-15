@@ -6,6 +6,7 @@ import {
 } from "@specweave-studio/shared/decisionModel";
 
 import { scrubLogSecrets } from "../pullRequest/gitHubCheckFailureLog.ts";
+import { readBoundedJson } from "../studioFleet.ts";
 
 export type JevProvider = "openrouter" | "typesafe";
 
@@ -77,7 +78,7 @@ export function scrubDecisionRequest(request: DecisionRequest, apiKey: string): 
 export async function requestJevDecision(
   config: JevConfig,
   request: DecisionRequest,
-  options: { readonly signal: AbortSignal; readonly timeoutMs: number },
+  options: { readonly signal: AbortSignal; readonly timeoutMs: number; readonly bounded?: boolean },
   send: typeof fetch = fetch,
 ): Promise<DecisionResponse> {
   const label = JEV_PROVIDER_LABELS[config.provider];
@@ -122,7 +123,7 @@ export async function requestJevDecision(
   }
   let body: unknown;
   try {
-    body = await response.json();
+    body = options.bounded ? await readBoundedJson(response) : await response.json();
   } catch {
     throw new Error("Jev returned an answer that is not JSON.");
   }

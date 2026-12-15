@@ -360,6 +360,10 @@
       "types": "./src/fallbackOptions.ts",
       "import": "./src/fallbackOptions.ts"
     },
+    "./liveSelection": {
+      "types": "./src/liveSelection.ts",
+      "import": "./src/liveSelection.ts"
+    },
     "./decisionModel": {
       "types": "./src/decisionModel.ts",
       "import": "./src/decisionModel.ts"

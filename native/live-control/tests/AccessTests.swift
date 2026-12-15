@@ -24,6 +24,18 @@ enum AccessTests {
     precondition(!Policy.sheetFree(count: 65, roles: Array(repeating: "AXGroup", count: 65), expired: false))
     let binary = "/System/Applications/Calculator.app/Contents/MacOS/Calculator"
     precondition(Policy.trusted(calculator, executable: binary))
+    let chrome = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+    precondition(!Policy.trusted(Policy.chrome, executable: chrome))
+    precondition(!Policy.trusted(Policy.chrome, executable: binary, signedChrome: true))
+    precondition(!Policy.verifiedChrome(getpid()))
+    precondition(Policy.trusted(Policy.chrome, executable: chrome, signedChrome: true))
+    for role in ["AXWebArea", "AXTabGroup", "AXScrollArea", "AXTextField", "AXDocument", "AXList"] {
+      precondition(!Policy.descend(role, browser: true))
+    }
+    precondition(Policy.descend("AXToolbar", browser: true))
+    precondition(Policy.chromeLabel("Reload this page") == "Reload")
+    precondition(Policy.chromeLabel("Home · private title") == nil)
+    precondition(Policy.chromeLabel("Open saved password") == nil)
     precondition(!Policy.trusted(calculator, executable: "/Applications/Calculator.app/Contents/MacOS/Calculator"))
     for id in ["com.apple.Preview", "com.apple.systempreferences", "com.apple.Passwords",
                "com.1password.1password", "dev.persi", ""] {
@@ -45,6 +57,9 @@ enum AccessTests {
       Policy.permitsPress(bundle: app, role: role, name: name, subrole: subrole, inToolbar: toolbar)
     }
     for name in ["4", "nine", "÷", "Multiply", "=", "percent"] { precondition(press(calculator, name)) }
+    for name in ["Back", "Reload", "Home", "Extensions", "Zoom In", "Today", "9"] {
+      precondition(!press(Policy.chrome, name, toolbar: true))
+    }
     for name in ["Erase", "Clear History", "Delete", "Copy", "Close", "1. Transfer", ""] {
       precondition(!press(calculator, name))
     }

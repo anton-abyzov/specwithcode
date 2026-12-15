@@ -1,6 +1,7 @@
 import AppKit
 import ApplicationServices
 import Carbon.HIToolbox
+import Security
 
 /// All coordinates are display points from the top left of the primary screen.
 struct LiveWindow: Equatable {
@@ -37,6 +38,48 @@ enum LiveAccessError: LocalizedError {
 /// Match both the bundle id and the executable on the sealed system volume.
 /// A third-party app can advertise a familiar bundle id or display name.
 enum LiveControlPolicy {
+  static let chrome = "com.google.Chrome"
+  private static let chromeRequirement: SecRequirement? = {
+    // Stable Developer ID app only. A bundle name or path alone is not proof.
+    var requirement: SecRequirement?
+    let expression = """
+      identifier "com.google.Chrome" and anchor apple generic and
+      certificate 1[field.1.2.840.113635.100.6.2.6] exists and
+      certificate leaf[field.1.2.840.113635.100.6.1.13] exists and
+      certificate leaf[subject.OU] = EQHXZ8M8AV
+      """
+    guard SecRequirementCreateWithString(expression as CFString, [], &requirement) == errSecSuccess else {
+      return nil
+    }
+    return requirement
+  }()
+
+  static func verifiedChrome(_ pid: pid_t) -> Bool {
+    guard let chromeRequirement else { return false }
+    var code: SecCode?
+    let attributes = [kSecGuestAttributePid as String: NSNumber(value: pid)] as CFDictionary
+    guard SecCodeCopyGuestWithAttributes(nil, attributes, [], &code) == errSecSuccess, let code else {
+      return false
+    }
+    return SecCodeCheckValidity(code, [], chromeRequirement) == errSecSuccess
+  }
+
+  static func chromeLabel(_ label: String) -> String? {
+    switch label.lowercased() {
+    case "back", "go back": return "Back"
+    case "forward", "go forward": return "Forward"
+    case "refresh", "reload", "reload this page": return "Reload"
+    case "home", "open the home page": return "Home"
+    case "extensions": return "Extensions"
+    case "customize and control google chrome": return "Chrome menu"
+    default: return nil
+    }
+  }
+
+  static func descend(_ role: String, browser: Bool) -> Bool {
+    browser ? (role == "AXToolbar" || role == "AXGroup") : containers.contains(role)
+  }
+
   private static let applications = [
     "com.apple.calculator": "Calculator", "com.apple.Preview": "Preview",
     "com.apple.TextEdit": "TextEdit", "com.apple.Maps": "Maps",
@@ -46,7 +89,10 @@ enum LiveControlPolicy {
     "com.apple.FontBook": "Font Book", "com.apple.Notes": "Notes",
   ]
 
-  static func trusted(_ bundle: String, executable: String) -> Bool {
+  static func trusted(_ bundle: String, executable: String, signedChrome: Bool = false) -> Bool {
+    if bundle == chrome {
+      return signedChrome && executable == "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+    }
     guard let name = applications[bundle] else { return false }
     return executable == "/System/Applications/\(name).app/Contents/MacOS/\(name)"
   }
@@ -186,7 +232,9 @@ private func readableDesktop() -> Bool {
 private func trustedApp(_ pid: pid_t) -> NSRunningApplication? {
   guard pid != getpid(), pid != getppid(), let app = NSRunningApplication(processIdentifier: pid),
     !app.isTerminated, !app.isHidden, let bundle = app.bundleIdentifier,
-    let executable = app.executableURL?.path, LiveControlPolicy.trusted(bundle, executable: executable)
+    let executable = app.executableURL?.path,
+    LiveControlPolicy.trusted(bundle, executable: executable,
+      signedChrome: bundle == LiveControlPolicy.chrome && LiveControlPolicy.verifiedChrome(pid))
   else { return nil }
   return app
 }
@@ -285,7 +333,7 @@ private struct Focus {
     self.read = read
     self.application = app
     self.window = window
-    self.title = read.attribute(window, kAXTitleAttribute) as? String ?? ""
+    self.title = bundle == LiveControlPolicy.chrome ? "" : read.attribute(window, kAXTitleAttribute) as? String ?? ""
     self.bundle = bundle
     self.surfaces = surfaces
     self.direct = direct
@@ -341,6 +389,10 @@ private struct Control {
   init?(_ element: AXUIElement, role: String, window: LiveWindow, focus: Focus,
         id: String = LiveControlPolicy.freshID()) {
     let read = focus.read
+    let browser = focus.bundle == LiveControlPolicy.chrome
+    if browser && (!(role == "AXButton" || role == "AXMenuButton") || !focus.inToolbar(element)) {
+      return nil
+    }
     guard LiveControlPolicy.controls.contains(role),
       let owner = read.related(element, kAXWindowAttribute), CFEqual(owner, focus.window),
       let top = read.related(element, kAXTopLevelUIElementAttribute), CFEqual(top, focus.window),
@@ -350,9 +402,10 @@ private struct Control {
     else { return nil }
     let subrole = read.attribute(element, kAXSubroleAttribute) as? String
     guard subrole != kAXSecureTextFieldSubrole,
-      let name = LiveControlPolicy.label(
+      let label = LiveControlPolicy.label(
         (read.attribute(element, kAXTitleAttribute) as? String).flatMap { $0.isEmpty ? nil : $0 }
-          ?? read.attribute(element, kAXDescriptionAttribute) as? String)
+          ?? read.attribute(element, kAXDescriptionAttribute) as? String),
+      let name = browser ? LiveControlPolicy.chromeLabel(label) : label
     else { return nil }
     let allowed = LiveControlPolicy.permitsPress(
       bundle: focus.bundle, role: role, name: name, subrole: subrole,
@@ -477,7 +530,7 @@ final class LiveAccess {
       guard visited.insert(element).inserted,
         let role = focus.read.attribute(element, kAXRoleAttribute) as? String else { continue }
       if LiveControlPolicy.blocksWindow(role) { throw LiveAccessError.changed }
-      if LiveControlPolicy.containers.contains(role) {
+      if LiveControlPolicy.descend(role, browser: focus.bundle == LiveControlPolicy.chrome) {
         if pending.count < 320 { pending += focus.read.children(element).prefix(320 - pending.count) }
       } else if let control = Control(element, role: role, window: window, focus: focus) {
         try next.insert(control.target, control)

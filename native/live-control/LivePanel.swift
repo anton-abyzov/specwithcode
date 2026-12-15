@@ -20,7 +20,7 @@ struct LiveCycle {
   private(set) var phase: Phase = .idle
   private(set) var expires: TimeInterval = .infinity
   private(set) var target: LiveTarget?
-  private var choices: [LiveTarget] = []
+  private(set) var choices: [LiveTarget] = []
 
   mutating func reset() {
     revision += 1
@@ -48,6 +48,15 @@ struct LiveCycle {
     return true
   }
 
+  mutating func sendOnce(now: TimeInterval) -> [LiveTarget]? {
+    guard phase == .preview, now < expires else { reset(); return nil }
+    let offered = choices
+    let deadline = expires
+    begin(.searching, now: now)
+    expires = min(deadline, now + 4)
+    return offered
+  }
+
   mutating func answer(_ text: String, now: TimeInterval) -> LiveTarget? {
     defer { reset() }
     guard phase == .reply, now < expires else { return nil }
@@ -72,7 +81,7 @@ struct LiveCycle {
 /// text. A standalone accessory has no application menu for standard editing.
 final class LivePanel: NSPanel {
   static let size = CGSize(width: 484, height: 236)
-  static let extra: CGFloat = 220
+  static let extra: CGFloat = 228
   let body = LiveControls(frame: CGRect(origin: .zero, size: size))
 
   override var canBecomeKey: Bool { true }
@@ -139,7 +148,10 @@ final class LiveControls: NSView {
   let press = LocalButton()
   let allow = LocalButton()
   let stop = NSButton()
+  let compact = NSButton()
   let copyQuestion = LocalButton()
+  let destination = NSPopUpButton()
+  private(set) var engine = LiveEngine.manual
   let preview = NSScrollView()
   let question = NSTextView()
   private let title = NSTextField(labelWithString: "")
@@ -188,6 +200,9 @@ final class LiveControls: NSView {
     shortcut.textColor = .secondaryLabelColor
     shortcut.toolTip = caption.toolTip
     place(shortcut, 155, 16, 72, 20)
+    button(compact, "Compact", "menubar.arrow.up.rectangle", "Return to the floating voice control")
+    compact.isBordered = false
+    place(compact, 256, 8, 105, 32)
     button(stop, "Stop  esc", "stop.fill", "End Live Control (Escape)")
     stop.contentTintColor = .systemRed
     place(stop, 366, 8, 101, 32)
@@ -210,7 +225,7 @@ final class LiveControls: NSView {
     input.font = .systemFont(ofSize: 14)
     input.isAutomaticTextCompletionEnabled = false
     place(input, 17, 86, 266, 32)
-    button(microphone, "Mic off", "mic.slash", "Listen once using on-device speech")
+    button(microphone, "Speak", "mic", "Listen once using on-device speech")
     place(microphone, 291, 86, 94, 32)
     button(find, "Find", "return", "Point to one control (Return)")
     place(find, 393, 86, 74, 32)
@@ -219,7 +234,7 @@ final class LiveControls: NSView {
     model.font = .systemFont(ofSize: 12)
     model.toolTip = "Use Apple’s on-device model if an exact name does not match."
     place(model, 17, 129, 248, 22)
-    button(other, "Ask another model…", nil, "Preview a question to copy to a model of your choice")
+    button(other, "Ask another model…", nil, "Review a one-time question for another model")
     other.isBordered = false
     other.contentTintColor = .controlAccentColor
     other.alignment = .right
@@ -254,14 +269,17 @@ final class LiveControls: NSView {
     question.autoresizingMask = [.width]
     preview.hasVerticalScroller = true
     preview.borderType = .bezelBorder
-    place(preview, 17, 240, 450, 150)
+    place(preview, 17, 240, 450, 142)
     question.frame = preview.contentView.bounds
     preview.documentView = question
     notice.font = .systemFont(ofSize: 11)
     notice.textColor = .secondaryLabelColor
-    place(notice, 17, 411, 288, 20)
+    place(notice, 18, 388, 448, 20)
+    destination.setAccessibilityLabel("Model for this question")
+    destination.addItem(withTitle: LiveEngine.manual.title)
+    place(destination, 17, 414, 266, 32)
     button(copyQuestion, "Copy question", "doc.on.doc", "Copy this question to the Mac clipboard")
-    place(copyQuestion, 305, 404, 162, 32)
+    place(copyQuestion, 292, 414, 175, 32)
     revealQuestion(false)
     status("Choose a window", "Open Calculator or Preview, then refresh the window list.")
   }
@@ -279,8 +297,22 @@ final class LiveControls: NSView {
   }
 
   func revealQuestion(_ visible: Bool) {
-    for view: NSView in [preview, notice, copyQuestion] { view.isHidden = !visible }
-    if visible { copyQuestion.arm() } else { question.string = "" }
+    for view: NSView in [preview, notice, destination, copyQuestion] { view.isHidden = !visible }
+    if visible { setDestination(.manual) } else { question.string = "" }
+  }
+
+  func setDestination(_ value: LiveEngine) {
+    engine = value
+    destination.selectItem(withTitle: value.title)
+    notice.stringValue = value.notice
+    notice.toolTip = value.notice
+    let manual = value == .manual
+    copyQuestion.title = manual ? "Copy question" : "Send once"
+    copyQuestion.image = NSImage(systemSymbolName: manual ? "doc.on.doc" : "paperplane", accessibilityDescription: nil)
+    copyQuestion.toolTip = value.notice
+    copyQuestion.setAccessibilityLabel(manual ? "Copy question" : "Send once to " + value.title)
+    copyQuestion.confirmation = !manual
+    copyQuestion.arm()
   }
 
   func status(_ heading: String, _ message: String, icon: String = "info.circle",
@@ -314,10 +346,14 @@ final class LiveControls: NSView {
 @MainActor
 final class LiveController: NSObject, NSWindowDelegate, NSTextFieldDelegate {
   private let panel = LivePanel()
+  private let hud = LiveHUD()
+  private var session = LiveVoiceSession()
+  private var previewHint: String?
   private var ui: LiveControls { panel.body }
   private let ring = LiveOverlay()
   private let access = LiveAccess()
   private let speech = LiveSpeech()
+  private let selection = LiveSelection()
   private var cycle = LiveCycle()
   private var selected: LiveWindow?
   private var work: Task<Void, Never>?
@@ -360,6 +396,8 @@ final class LiveController: NSObject, NSWindowDelegate, NSTextFieldDelegate {
                        name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
     center.addObserver(self, selector: #selector(appChanged(_:)),
                        name: NSWorkspace.didActivateApplicationNotification, object: nil)
+    NotificationCenter.default.addObserver(self, selector: #selector(closeSession(_:)),
+      name: NSApplication.didChangeScreenParametersNotification, object: nil)
     localEscape = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
       if event.keyCode == 53 { self?.stop(); return nil }
       return event
@@ -377,6 +415,12 @@ final class LiveController: NSObject, NSWindowDelegate, NSTextFieldDelegate {
     ui.show.clicked = { [weak self] in self?.bringForward() }
     ui.stop.target = self
     ui.stop.action = #selector(stop)
+    ui.compact.target = self
+    ui.compact.action = #selector(compact)
+    hud.onOpen = { [weak self] in self?.expandHUD() }
+    hud.onListen = { [weak self] in self?.startSession() }
+    hud.onStop = { [weak self] in self?.stop() }
+    hud.onReject = { [weak self] in self?.expandHUD(); self?.ui.rejectedClick() }
     ui.microphone.clicked = { [weak self] in self?.listen() }
     ui.microphone.stopOnDown = { [weak self] in
       guard let self, self.cycle.phase == .listening else { return false }
@@ -389,7 +433,12 @@ final class LiveController: NSObject, NSWindowDelegate, NSTextFieldDelegate {
     ui.model.action = #selector(changeModel)
     ui.other.target = self
     ui.other.action = #selector(otherModel)
-    ui.copyQuestion.clicked = { [weak self] in self?.copyQuestion() }
+    if selection.available {
+      ui.destination.addItems(withTitles: LiveEngine.allCases.dropFirst().map(\.title))
+    }
+    ui.destination.target = self
+    ui.destination.action = #selector(changeDestination)
+    ui.copyQuestion.clicked = { [weak self] in self?.submitQuestion() }
     ui.press.clicked = { [weak self] in self?.press() }
     ui.allow.clicked = { [weak self] in self?.allow() }
     for button in [ui.microphone, ui.show, ui.allow, ui.copyQuestion, ui.press] {
@@ -397,17 +446,71 @@ final class LiveController: NSObject, NSWindowDelegate, NSTextFieldDelegate {
       button.rejected = { [weak self] in self?.ui.rejectedClick() }
     }
     useAppleModel = LiveResolver.modelAvailable
+    ui.model.state = useAppleModel ? .on : .off
     if !useAppleModel { ui.model.title = "On-device model unavailable" }
     if let screen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) {
       let area = screen.visibleFrame.insetBy(dx: 18, dy: 18)
       panel.setFrameTopLeftPoint(NSPoint(x: area.maxX - panel.frame.width, y: area.maxY))
     } else { panel.center() }
     refresh()
-    panel.orderFrontRegardless()
-    panel.makeKey()
+    hud.show(.ready)
     timer = Timer(timeInterval: 0.4, target: self, selector: #selector(checkSession),
                   userInfo: nil, repeats: true)
     if let timer { RunLoop.main.add(timer, forMode: .common) }
+  }
+
+  /// Resolve only the current foreground window. Do not activate the first
+  /// window in the list or start capture while a picker or permission is open.
+  private func pinForeground() -> Bool {
+    refresh()
+    guard AXIsProcessTrusted(), let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier else {
+      return false
+    }
+    guard let item = ui.windows.itemArray.first(where: { item in
+      guard let w = item.representedObject as? LiveWindow else { return false }
+      return w.pid == pid
+    }), let window = item.representedObject as? LiveWindow, access.isFocused(window) else { return false }
+    ui.windows.select(item)
+    selected = window
+    update()
+    return true
+  }
+
+  private func expandHUD() {
+    guard active() else { return }
+    if cycle.phase == .marked {
+      panel.orderFrontRegardless()
+      return
+    }
+    if cycle.phase != .idle {
+      retry("Type a request or check the model options.", title: "Microphone off")
+      return
+    }
+    let pinned = pinForeground()
+    panel.orderFrontRegardless()
+    if pinned { focusInput() }
+  }
+
+  private func startSession() {
+    guard active(), cycle.phase == .idle, !panel.isVisible else { return }
+    guard pinForeground(), let selected else {
+      panel.orderFrontRegardless()
+      return
+    }
+    session.start(on: selected, now: now)
+    listen(repeating: true)
+  }
+
+  @objc private func compact() {
+    guard active() else { return }
+    reset()
+    panel.orderOut(nil)
+    hud.show(.ready, window: selected)
+  }
+
+  private func showHUD(_ stage: HUDStage) {
+    let remaining = session.pinned == nil ? nil : Int(ceil(session.deadline - now))
+    hud.show(stage, window: selected, hint: previewHint, remaining: remaining, now: now)
   }
 
   private func installEscape() {
@@ -417,7 +520,7 @@ final class LiveController: NSObject, NSWindowDelegate, NSTextFieldDelegate {
     ) { [weak self] event in
       if event.type == .keyDown && event.keyCode == 53 { self?.stop(); return }
       // A direct click on the highlighted control is already a takeover.
-      if self?.cycle.phase == .marked {
+      if self?.cycle.phase == .marked || (self?.session.pinned != nil && self?.speech.authorizing == false) {
         self?.retry("Start a new request to continue.", title: "You took over")
       }
     }
@@ -439,6 +542,9 @@ final class LiveController: NSObject, NSWindowDelegate, NSTextFieldDelegate {
     if let localEscape { NSEvent.removeMonitor(localEscape) }
     if let globalEscape { NSEvent.removeMonitor(globalEscape) }
     cycle.reset()
+    session.end()
+    hud.hide()
+    selection.cancel()
     work?.cancel()
     speech.stop()
     access.clear()
@@ -457,8 +563,8 @@ final class LiveController: NSObject, NSWindowDelegate, NSTextFieldDelegate {
     ui.input.placeholderString = reply ? "Paste the PICK code here" : "Name a control, like “Zoom In”"
     ui.find.isEnabled = hasWindow && !preview && !listening
     ui.microphone.isEnabled = hasWindow && !preview && !reply
-    ui.microphone.title = listening ? "End mic" : "Mic off"
-    ui.microphone.image = NSImage(systemSymbolName: listening ? "waveform" : "mic.slash",
+    ui.microphone.title = listening ? "End mic" : "Speak"
+    ui.microphone.image = NSImage(systemSymbolName: listening ? "waveform" : "mic",
                                   accessibilityDescription: nil)
     ui.microphone.contentTintColor = listening ? .systemRed : nil
     ui.microphone.toolTip = listening ? "Stop listening and discard this request" : "Listen once on this Mac"
@@ -471,10 +577,14 @@ final class LiveController: NSObject, NSWindowDelegate, NSTextFieldDelegate {
     ui.revealQuestion(preview)
   }
 
-  private func reset() {
+  private func reset(keepSession: Bool = false) {
+    if !keepSession { session.end() }
+    previewHint = nil
+    hud.hide()
     activation?.cancel()
     activation = nil
     cycle.reset()
+    selection.cancel()
     work?.cancel()
     work = nil
     speech.stop()
@@ -487,6 +597,7 @@ final class LiveController: NSObject, NSWindowDelegate, NSTextFieldDelegate {
 
   private func retry(_ message: String, title: String = "Try again") {
     reset()
+    panel.orderFrontRegardless()
     ui.status(title, message, icon: "exclamationmark.circle", color: .systemOrange)
   }
 
@@ -499,7 +610,8 @@ final class LiveController: NSObject, NSWindowDelegate, NSTextFieldDelegate {
     ui.windows.lastItem?.isEnabled = false
     let windows = LiveAccess.windows()
     for (index, window) in windows.enumerated() {
-      let label = window.title.isEmpty ? "\(window.app) · Window \(index + 1)" : "\(window.app) · \(window.title)"
+      let label = window.title.isEmpty || window.app == "Google Chrome"
+        ? "\(window.app) · Window \(index + 1)" : "\(window.app) · \(window.title)"
       // A pop-up ignores duplicate titles. Distinct documents can have the
       // same displayed name, so create each item with a unique initial title.
       ui.windows.addItem(withTitle: String(index))
@@ -512,7 +624,7 @@ final class LiveController: NSObject, NSWindowDelegate, NSTextFieldDelegate {
     else if windows.isEmpty {
       ui.status("No supported windows in view", "Open Calculator or Preview, then refresh the window list.")
     } else {
-      ui.status("Choose a window", "Find a control by name. Nothing is shared unless you copy a question.")
+      ui.status("Choose a window", "Nothing is shared unless you copy or send a reviewed question.")
     }
   }
 
@@ -596,37 +708,56 @@ final class LiveController: NSObject, NSWindowDelegate, NSTextFieldDelegate {
 
   @objc private func changeModel() {
     reset()
-    ui.status(ui.model.state == .on ? "On-device model on" : "Exact names only",
+    ui.status(ui.model.state == .on ? "On-device model on" : "Names and common phrases",
               "Press Return to find a control in the selected window.")
   }
 
-  private func listen() {
-    guard active(), selected != nil else { return }
+  private func listen(repeating: Bool = false) {
+    guard active(), let selected else { return }
     if cycle.phase == .listening {
       reset()
       ui.input.stringValue = ""
       ui.status("Microphone off", "Type a control name or click the microphone to start again.")
       return
     }
-    reset()
-    guard AXIsProcessTrusted() else { needPermission(); return }
+    if repeating && (!session.permits(selected, now: now) || !access.isFocused(selected)) {
+      retry("Click the microphone to begin a new request.", title: "Voice session ended")
+      return
+    }
+    reset(keepSession: repeating)
+    guard AXIsProcessTrusted() else { panel.orderFrontRegardless(); needPermission(); return }
+    if repeating { panel.orderOut(nil) }
     cycle.begin(.listening, now: now)
     let token = cycle.revision
     ui.input.stringValue = ""
     update()
-    ui.status("Listening on this Mac", "Say one request. Speech can point to a control but cannot press it.",
+    showHUD(.starting)
+    ui.status("Starting the microphone", "Say one request. Speech can point to a control but cannot press it.",
               icon: "waveform", color: .systemRed)
     speech.start(canListen: { [weak self] in
       guard let self, self.active(), self.cycle.current(token, now: self.now),
             let selected = self.selected else { return false }
-      return self.access.isFocused(selected)
-    }, partial: { [weak self] text in
+      return (!repeating || self.session.permits(selected, now: self.now)) && self.access.isFocused(selected)
+    }, recording: { [weak self] recording in
       guard let self, self.cycle.current(token, now: self.now) else { return }
+      self.showHUD(recording ? .hearing : .finishing)
+      self.ui.status(recording ? "Listening on this Mac" : "Microphone off",
+                     "Say one request. Only a direct click can approve an action.")
+    }, partial: { [weak self] text in
+      guard let self, self.cycle.phase == .listening, self.cycle.current(token, now: self.now) else { return }
       self.ui.input.stringValue = text
+      let hint = LiveResolver.hint(text)
+      self.previewHint = hint
+      self.showHUD(.hearing)
+      self.ui.status(hint.map { "Hearing “\($0)”" } ?? "Listening on this Mac",
+                     "Keep speaking to correct this. I’ll check the window when you finish.",
+                     icon: "waveform", color: .systemRed)
     }, final: { [weak self] text in
       guard let self, self.cycle.current(token, now: self.now) else { return }
+      if LiveVoiceSession.stopPhrase(text) { self.stop(); return }
+      if repeating && !self.session.permits(selected, now: self.now) { self.stop(); return }
       self.ui.input.stringValue = text
-      self.search(question: false)
+      self.search(question: false, followUp: repeating)
     }, failure: { [weak self] message in
       guard let self, self.cycle.current(token, now: self.now) else { return }
       self.retry(message, title: "Microphone off")
@@ -657,10 +788,10 @@ final class LiveController: NSObject, NSWindowDelegate, NSTextFieldDelegate {
     } else { search(question: true) }
   }
 
-  private func search(question: Bool) {
+  private func search(question: Bool, followUp: Bool = false) {
     guard active(), let selected else { return }
-    reset()
-    guard AXIsProcessTrusted() else { needPermission(); return }
+    reset(keepSession: followUp)
+    guard AXIsProcessTrusted() else { panel.orderFrontRegardless(); needPermission(); return }
     let request = ui.input.stringValue
     guard !request.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
       retry("Type the name of a control or click the microphone first.")
@@ -678,11 +809,12 @@ final class LiveController: NSObject, NSWindowDelegate, NSTextFieldDelegate {
         update()
         ui.question.string = text
         ui.question.scrollToBeginningOfDocument(nil)
-        ui.status("Review before copying", "Check for private details. Paste this into your model and return within two minutes.",
+        ui.status("Review this question", "Check the request and control names. Copy it or choose a model below.",
                   icon: "doc.text", color: .systemIndigo)
         return
       }
       cycle.begin(.searching, now: now)
+      showHUD(.finding)
       let token = cycle.revision
       let useModel = useAppleModel && ui.model.state == .on
       ui.status("Looking in \(selected.app)…", "Edit the request to cancel or press Escape to stop.")
@@ -697,6 +829,45 @@ final class LiveController: NSObject, NSWindowDelegate, NSTextFieldDelegate {
         }
       }
     } catch { retry(error.localizedDescription) }
+  }
+
+  @objc private func changeDestination() {
+    guard cycle.phase == .preview,
+          let engine = LiveEngine.allCases.first(where: { $0.title == ui.destination.titleOfSelectedItem }) else { return }
+    ui.setDestination(engine)
+    ui.question.string = engine == .manual
+      ? LiveResolver.question(ui.input.stringValue, targets: cycle.choices)
+      : LiveQuestion.preview(ui.input.stringValue, choices: cycle.choices)
+    ui.question.scrollToBeginningOfDocument(nil)
+    ui.status(engine == .manual ? "Review this question" : "Review before sending",
+              engine == .manual ? "Copy the question and return one reply within two minutes." :
+                "Only this request and standard control names with temporary IDs will be sent.",
+              icon: "doc.text", color: .systemIndigo)
+  }
+
+  private func submitQuestion() {
+    guard active(), cycle.phase == .preview, ui.destination.titleOfSelectedItem == ui.engine.title else { return }
+    let engine = ui.engine
+    if engine == .manual { copyQuestion(); return }
+    guard let selected, selection.available, access.isFocused(selected),
+          let offered = cycle.sendOnce(now: now),
+          let question = LiveQuestion(engine: engine, text: ui.input.stringValue,
+                                      choices: offered, preview: ui.question.string) else {
+      retry("Check the original window and review a fresh question.")
+      return
+    }
+    let token = cycle.revision
+    update()
+    ui.status("Asking \(engine.title)", "Edit to cancel. A sent request may still count toward usage.")
+    showHUD(.asking(engine))
+    selection.ask(question) { [weak self] id in
+      guard let self, self.active(), self.cycle.current(token, now: self.now) else { return }
+      guard let id, let match = offered.first(where: { $0.id == id }) else {
+        self.retry("Check the model setup or try an exact name. No action was taken.", title: "No confident match")
+        return
+      }
+      self.propose(match)
+    }
   }
 
   private func copyQuestion() {
@@ -717,6 +888,17 @@ final class LiveController: NSObject, NSWindowDelegate, NSTextFieldDelegate {
   }
 
   private func propose(_ match: LiveTarget) {
+    hud.hide()
+    if !panel.isVisible {
+      if let primary = NSScreen.screens.first {
+        let box = LiveLayout.appKit(match.frame, primaryTop: primary.frame.maxY)
+        if let screen = NSScreen.screens.first(where: { $0.frame.contains(box) }),
+           let rect = LiveLayout.beside(box, panel: panel.frame.size, in: screen.visibleFrame) {
+          panel.setFrame(rect, display: true)
+        }
+      }
+      panel.orderFrontRegardless()
+    }
     guard active(), access.valid(match) else {
       retry("Bring the original window forward with Show, then find the control again.", title: "Window changed")
       return
@@ -728,9 +910,27 @@ final class LiveController: NSObject, NSWindowDelegate, NSTextFieldDelegate {
     cycle.mark(match, now: now)
     update()
     ui.mark(match)
+    if session.pinned != nil {
+      if match.canPress {
+        ui.status(match.name, "Press once to confirm and resume listening for the rest of this minute.",
+                  icon: "scope", color: .systemIndigo, action: ui.press)
+      } else {
+        ui.status(match.name, "Guidance only. Listening resumes in three seconds. Escape ends the session.",
+                  icon: "scope", color: .systemIndigo)
+        let token = cycle.revision
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
+          guard let self, self.cycle.current(token, now: self.now) else { return }
+          self.listen(repeating: true)
+        }
+      }
+    }
   }
 
   private func press() {
+    if session.pinned != nil && !session.permits(selected, now: now) {
+      retry("Find this control again to continue.", title: "Voice session ended")
+      return
+    }
     guard active(), let target = cycle.consumePress(now: now), ring.isVisible,
           !panel.frame.intersects(ring.frame), let selected else {
       retry("Find the control again before pressing.")
@@ -747,6 +947,10 @@ final class LiveController: NSObject, NSWindowDelegate, NSTextFieldDelegate {
       return
     }
     let refreshed = (try? access.scan(selected)) != nil
+    if refreshed, session.permits(selected, now: now) {
+      listen(repeating: true)
+      return
+    }
     reset()
     ui.input.stringValue = ""
     ui.status("Pressed \(target.name)", refreshed ? "Ready for your next request." : "Refresh the window list to continue.",
@@ -772,6 +976,17 @@ final class LiveController: NSObject, NSWindowDelegate, NSTextFieldDelegate {
   @objc private func checkSession() {
     guard active() else { return }
     installEscape()
+    if session.pinned != nil && !session.permits(selected, now: now) {
+      retry("Start another session to continue.", title: "Voice session ended")
+      return
+    }
+    if cycle.phase == .listening && !speech.authorizing {
+      guard let selected, access.isFocused(selected) else {
+        retry("Return to the same window and try again.", title: "Microphone off")
+        return
+      }
+      showHUD(hud.stage)
+    } else if cycle.phase == .searching { showHUD(hud.stage) }
     if cycle.expires <= now {
       retry("Start a new request to continue.", title: "Request expired")
     } else if let target = cycle.target {

@@ -220,7 +220,14 @@ struct PanelTests {
       body.microphone.isEnabled = false
       body.rejectedClick()
       precondition(!body.copyQuestion.isHidden)
-      body.status("Review before copying", "Check for private details. Paste this into your model and return within two minutes.",
+      body.destination.addItems(withTitles: LiveEngine.allCases.dropFirst().map(\.title))
+      body.setDestination(.typesafe)
+      body.input.stringValue = "Make the page easier to read"
+      body.question.string = LiveQuestion.preview(body.input.stringValue, choices: [target,
+        LiveTarget(id: "4AE76DC749B2", name: "Zoom Out", role: "AXButton", frame: .zero, canPress: true),
+        LiveTarget(id: "271847AB39CD", name: "Actual Size", role: "AXButton", frame: .zero, canPress: false)])
+      precondition(body.copyQuestion.confirmation && !body.destination.isHidden)
+      body.status("Review before sending", "Only this request and standard control names with temporary IDs will be sent.",
                   icon: "doc.text", color: .systemIndigo)
       precondition(panel.frame.height == LivePanel.size.height + LivePanel.extra)
       precondition(body.bounds.contains(body.preview.frame))

@@ -1,7 +1,7 @@
 import AVFoundation
 import Speech
 
-/// One explicit listen at a time. All state and callbacks belong to the main queue.
+/// One utterance at a time. The controller owns consent and the follow-up deadline.
 /// The audio tap only feeds an on-device request. Never forward a recognition error,
 /// which can include private data, to the panel or a log.
 final class LiveSpeech {
@@ -16,6 +16,7 @@ final class LiveSpeech {
   private var task: SFSpeechRecognitionTask?
   private var timeout: DispatchWorkItem?
   private var silence: DispatchWorkItem?
+  private var routeChange: NSObjectProtocol?
 
   init(
     authorizeSpeech: @escaping Authorization = { done in
@@ -31,6 +32,7 @@ final class LiveSpeech {
 
   func start(
     canListen: @escaping () -> Bool = { true },
+    recording: @escaping (Bool) -> Void = { _ in },
     partial: @escaping (String) -> Void, final: @escaping (String) -> Void,
     failure: @escaping (String) -> Void
   ) {
@@ -69,7 +71,7 @@ final class LiveSpeech {
               }
               return
             }
-            self.listen(token, partial, final, failure)
+            self.listen(token, recording, partial, final, failure)
           }
         }
       }
@@ -77,7 +79,8 @@ final class LiveSpeech {
   }
 
   private func listen(
-    _ token: Int, _ partial: @escaping (String) -> Void, _ final: @escaping (String) -> Void,
+    _ token: Int, _ recording: @escaping (Bool) -> Void,
+    _ partial: @escaping (String) -> Void, _ final: @escaping (String) -> Void,
     _ failure: @escaping (String) -> Void
   ) {
     let engine = AVAudioEngine()
@@ -106,6 +109,14 @@ final class LiveSpeech {
       return
     }
 
+    routeChange = NotificationCenter.default.addObserver(
+      forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main
+    ) { [weak self] _ in
+      guard let self, self.generation == token, self.engine != nil else { return }
+      self.stop()
+      failure("The audio input changed. Check the microphone and start again.")
+    }
+    recording(true)
     let expired = DispatchWorkItem { [weak self] in
       guard let self, self.generation == token else { return }
       self.stop()
@@ -132,9 +143,13 @@ final class LiveSpeech {
           let pause = DispatchWorkItem { [weak self] in
             guard let self, self.generation == token else { return }
             self.finishAudio()
+            recording(false)
           }
           self.silence = pause
-          DispatchQueue.main.asyncAfter(deadline: .now() + 1.2, execute: pause)
+          // Finish early for a complete local alias. A silence timer never
+          // selects a control, only a final recognition result can do that.
+          let delay = LiveResolver.hint(text) == nil ? 1.2 : 0.65
+          DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: pause)
           partial(text)
         }
       }
@@ -142,6 +157,8 @@ final class LiveSpeech {
   }
 
   private func finishAudio() {
+    if let routeChange { NotificationCenter.default.removeObserver(routeChange) }
+    routeChange = nil
     if let engine {
       engine.stop()
       engine.inputNode.removeTap(onBus: 0)

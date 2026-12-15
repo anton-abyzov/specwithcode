@@ -4,6 +4,8 @@ export const MAC_LIVE_CONTROL_SOURCES = [
   "LiveAccess.swift",
   "LiveSpeech.swift",
   "LiveResolver.swift",
+  "LiveSelection.swift",
+  "LiveHUD.swift",
   "LivePanel.swift",
   "LiveOverlay.swift",
   "main.swift",
