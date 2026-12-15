@@ -92,13 +92,31 @@ public enum ShellSummaries {
     var threadsByProject: [ProjectRef: [ThreadSummary]] = [:]
     var all: [ThreadSummary] = []
 
-    for machine in ordered {
+    // A standalone registration on the only home machine may be the
+    // reason we never list its linked counterpart. Include just those
+    // already-synced linked projects, never the peer's unrelated work.
+    let places = Set(ordered.flatMap { machine in
+      (machine.snapshot?.projects ?? []).compactMap { project -> String? in
+        guard project.deletedAt == nil, !project.isAutomated, !project.isPersonal, !project.isArchived,
+              project.workspaceSettings?.logicalProject == nil else { return nil }
+        return repositoryPlace(project)
+      }
+    })
+    for machine in known {
       guard let snapshot = machine.snapshot else { continue }
+      let listedHere = listedIds.contains(machine.environmentId)
+      let matching = listedHere ? [] : snapshot.projects.filter { project in
+        guard project.deletedAt == nil, !project.isAutomated, !project.isPersonal, !project.isArchived,
+              project.workspaceSettings?.logicalProject != nil, let place = repositoryPlace(project) else { return false }
+        return places.contains(place)
+      }
+      guard listedHere || !matching.isEmpty else { continue }
       let personalIds = Set(snapshot.projects.filter(\.isPersonal).map(\.id))
-      let byProject = topLevelThreads(on: machine, directory: directory, listed: listed, filter: .excluding(includeAide ? [] : personalIds), cache: cache)
+      let filter: ProjectFilter = listedHere ? .excluding(includeAide ? [] : personalIds) : .only(Set(matching.map(\.id)))
+      let byProject = topLevelThreads(on: machine, directory: directory, listed: listed, filter: filter, cache: cache)
       all += byProject.values.joined()
 
-      for project in snapshot.projects where project.deletedAt == nil {
+      for project in (listedHere ? snapshot.projects : matching) where project.deletedAt == nil {
         let ref = ProjectRef(environmentId: machine.environmentId, projectId: project.id)
         if project.isPersonal && !includeAide { continue }
         let threads = sortThreads(byProject[project.id] ?? [])
@@ -435,6 +453,20 @@ public enum ShellSummaries {
     var keys: [String] = []
   }
 
+  /// Match the origin and place inside the repository, never just the name.
+  /// A fork, another subfolder or a checkout of unknown depth stays separate.
+  static func repositoryPlace(_ project: ProjectShell) -> String? {
+    guard let repo = project.repositoryIdentity, !repo.groupingKey.isEmpty, let root = repo.rootPath else { return nil }
+    func normalized(_ path: String) -> String {
+      ProjectPinning.normalizePath(path).replacingOccurrences(of: "\\", with: "/")
+    }
+    let base = normalized(root)
+    let folder = normalized(project.workspaceRoot)
+    let prefix = base.hasSuffix("/") ? base : base + "/"
+    guard !base.isEmpty, folder == base || folder.hasPrefix(prefix) else { return nil }
+    return repo.groupingKey.lowercased() + "\n" + folder.dropFirst(prefix.count)
+  }
+
   /// One row for a project linked across machines or registered twice. The row
   /// opens the member whose coordinator is active, chosen as the web's
   /// `logicalCoordinator` does; without one, the online linked copy with the
@@ -466,6 +498,9 @@ public enum ShellSummaries {
     var summary = primary.summary
     summary.title = groupLabel(copies, primary: primary, logicalId: logicalId)
     summary.members = members
+    for copy in copies {
+      summary.repositoryPlaces.merge(copy.summary.repositoryPlaces, uniquingKeysWith: { first, _ in first })
+    }
     var represented = Set(members.map { $0.ref.environmentId })
     for copy in linkedCopies {
       for entry in copy.project.workspaceSettings?.logicalProject?.members ?? [] {
@@ -480,7 +515,7 @@ public enum ShellSummaries {
     summary.logicalProjectId = logicalId
     let here = primary.summary.ref.environmentId
     var named = Set([here])
-    summary.linkedMachineIds = (primary.project.workspaceSettings?.logicalProject?.members ?? []).map(\.environmentId).filter { named.insert($0).inserted }
+    summary.linkedMachineIds = linkedCopies.flatMap { $0.project.workspaceSettings?.logicalProject?.members ?? [] }.map(\.environmentId).filter { named.insert($0).inserted }
     summary.coordinatorElsewhereId = coordinatorElsewhere(primary, among: copies)
     summary.isPinned = copies.contains { $0.summary.isPinned }
     summary.archived = live.isEmpty
@@ -535,7 +570,7 @@ public enum ShellSummaries {
     return successor.environmentId == copy.summary.ref.environmentId ? nil : successor.environmentId
   }
 
-  /// The active coordinator with the highest epoch, as the desktop decides it.
+  /// The coordinator named by the link, with the desktop's tie-breaks.
   static func activeCoordinator(_ copies: [LinkedCopy]) -> LinkedCopy? {
     LinkedProjectResolver.coordinator(copies)
   }
@@ -678,6 +713,7 @@ public enum ShellSummaries {
       workingCount: threads.filter { !$0.isUnknown && ($0.activity == .working || $0.activity == .needsYou || $0.waitReason != nil) }.count,
       hasUnread: threads.contains { $0.isUnread }
     )
+    summary.repositoryPlaces[summary.ref] = repositoryPlace(project)
     summary.machineSettling = machineSettling
     return summary
   }

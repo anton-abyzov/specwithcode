@@ -169,6 +169,8 @@ public struct ProjectSummary: Identifiable, Hashable, Sendable {
   public var coordinatorElsewhereId: String?
   /// The linked project its copies share; nil for an unlinked project.
   public var logicalProjectId: String?
+  /// Navigation hints only. A matching remote never makes two projects members.
+  public var repositoryPlaces: [ProjectRef: String] = [:]
   /// An assistant that is not part of the linked Persi listed beside it, so
   /// its row says which machine it is on.
   public var aideNotJoined = false
@@ -577,15 +579,17 @@ public struct ProjectSettingsDraft: Hashable, Sendable {
   public var archived: Bool
   public var coordinatorChoices: [ModelChoice] = []
   public var savedCoordinatorSelection: ModelSelection?
+  public var runningCoordinatorSelection: ModelSelection?
   public var pickedCoordinatorSelection: ModelSelection?
 
   public var selectedChoice: ModelChoice? {
-    guard let selection = pickedCoordinatorSelection ?? savedCoordinatorSelection else { return nil }
+    guard let selection = coordinatorSelection else { return nil }
     return coordinatorChoices.first { $0.matches(selection) }
   }
 
   public mutating func pickCoordinatorModel(_ choice: ModelChoice) {
-    pickedCoordinatorSelection = savedCoordinatorSelection.map(choice.matches) == true ? nil : choice.selection
+    guard selectedChoice?.id != choice.id else { return }
+    pickedCoordinatorSelection = (savedCoordinatorSelection ?? runningCoordinatorSelection).map(choice.matches) == true ? nil : choice.selection
   }
 
   /// Name of the saved coordinator model, including a model no longer listed.
@@ -703,6 +707,8 @@ public protocol AppEngine: AnyObject {
   func incrementProgress(for target: ChatTarget) async throws -> IncrementRead
   func setupAide() async throws -> ProjectRef
 
+  func coordinatorSettings(_ project: ProjectRef) -> ProjectSettingsDraft?
+  func saveCoordinatorModel(_ draft: ProjectSettingsDraft, for project: ProjectRef) async throws
   func loadProjectSettings(_ project: ProjectRef) async throws -> ProjectSettingsDraft
   func saveProjectSettings(_ draft: ProjectSettingsDraft, for project: ProjectRef) async throws
   func loadMachineSettings(_ machineId: String) async throws -> MachineSettings
@@ -739,6 +745,11 @@ public protocol AppEngine: AnyObject {
 }
 
 extension AppEngine {
+  public func coordinatorSettings(_ project: ProjectRef) -> ProjectSettingsDraft? { nil }
+  public func saveCoordinatorModel(_ draft: ProjectSettingsDraft, for project: ProjectRef) async throws {
+    try await saveProjectSettings(draft, for: project)
+  }
+
   public func send(_ text: String, to target: ChatTarget) async throws {
     try await send(text, images: [], to: target)
   }

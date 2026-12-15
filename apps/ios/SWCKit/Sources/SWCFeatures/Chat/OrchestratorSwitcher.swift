@@ -2,107 +2,99 @@ import SwiftUI
 import SWCSync
 import Weave
 
-/// Picks which machine's orchestrator a project on several machines shows.
-/// Switching only changes the view: messages then go to that machine's
-/// coordinator, and no thread moves.
+/// A view switch is temporary. Only the default picker changes what the
+/// project row opens. A separate project never appears as one of its members.
 struct OrchestratorSwitcher: View {
   let current: ProjectRef
+  let project: ProjectSummary
+  let navigate: (CoordinatorDestination) -> Void
 
   @Environment(AppModel.self) private var model
+  @Environment(AppRouter.self) private var router
 
   var body: some View {
-    let members = Self.choices(model.project(current)?.members ?? [], current: current)
-    if members.count > 1 {
-      let rows = members.map { member in
-        MenuRow(ref: member.ref, title: Self.title(member, among: members),
-                detail: Self.detail(member, approvalCode: model.machine(member.ref.environmentId)?.deviceApprovalCode),
-                isUnreached: member.isUnreached)
-      }
-      let viewing = members.first { $0.ref == current }
-      ChoicesMenu(current: current, rows: rows, label: viewing?.machineLabel ?? "Machine", offline: viewing?.showsMachineOffline == true)
-        .equatable()
-    }
-  }
-
-  private nonisolated struct MenuRow: Equatable {
-    let ref: ProjectRef
-    let title: String
-    let detail: String
-    let isUnreached: Bool
-  }
-
-  private struct ChoicesMenu: View, Equatable {
-    let current: ProjectRef
-    let rows: [MenuRow]
-    let label: String
-    let offline: Bool
-
-    @Environment(AppModel.self) private var model
-    @Environment(AppRouter.self) private var router
-    @Environment(\.isBesideCoordinator) private var isBesideCoordinator
-
-    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
-      lhs.current == rhs.current && lhs.rows == rhs.rows && lhs.label == rhs.label && lhs.offline == rhs.offline
-    }
-
-    var body: some View {
-      Menu {
-        Section("Coordinator runs on") {
-          ForEach(rows, id: \.ref) { member in
-            Button {
-              if member.ref != current {
-                // After the menu closes: the switch replaces the chat that
-                // holds this menu, so it must not happen inside its action.
-                let beside = isBesideCoordinator
-                Task { @MainActor in
-                  await Task.yield()
-                  if member.isUnreached {
-                    router.push(.machine(member.ref.environmentId))
-                    return
-                  }
-                  router.chooseCoordinator(member.ref, besideThread: beside, in: model)
-                }
+    let members = Self.choices(project.members, current: current)
+    let missing = project.linkedMachineIds.filter { id in !project.members.contains { $0.ref.environmentId == id } }
+    let preferred = router.defaultCoordinator(for: project)
+    let related = project.linkedAlternatives(to: current, in: model.projects)
+    if members.count > 1 || !missing.isEmpty {
+      Section {
+        ForEach(members) { member in
+          let name = Self.title(member, among: members)
+          let status = Self.detail(member, approvalCode: model.machine(member.ref.environmentId)?.deviceApprovalCode)
+          Button {
+            if member.isUnreached { navigate(.connection(member.ref.environmentId)) }
+            else if member.ref != current { navigate(.view(member.ref)) }
+          } label: {
+            HStack {
+              Image(systemName: "laptopcomputer").foregroundStyle(Color.weave.muted)
+              VStack(alignment: .leading) {
+                Text(name).foregroundStyle(Color.weave.ink)
+                Text(status).font(.weave(.caption)).foregroundStyle(Color.weave.muted)
               }
-            } label: {
+              Spacer()
               if member.ref == current {
-                Label(member.title, systemImage: "checkmark")
-              } else {
-                Text(member.title)
+                Image(systemName: "checkmark").foregroundStyle(Color.weave.iris)
               }
-              Text(member.detail)
             }
-            .accessibilityIdentifier("orchestrator.member")
+            .frame(minHeight: WeaveSize.minTap)
+            .contentShape(Rectangle())
           }
+          .accessibilityLabel("View \(name), \(status)")
+          .accessibilityAddTraits(member.ref == current ? .isSelected : [])
+          .accessibilityIdentifier("coordinator.view.\(member.ref.environmentId)")
         }
-      } label: {
-        HStack(spacing: 6) {
-          Circle()
-            .fill(offline ? Color.weave.muted : Color.weave.pass)
-            .frame(width: 7, height: 7)
-            .accessibilityHidden(true)
-          // Long machine names keep both ends ("coordinator…M1").
-          Text(label)
-            .font(.weave(.callout, weight: .medium))
-            .lineLimit(1)
-            .truncationMode(.middle)
-            .frame(maxWidth: 120, alignment: .leading)
-            .fixedSize(horizontal: false, vertical: true)
-          Image(systemName: "chevron.down")
-            .font(.system(size: 10, weight: .bold))
-            .foregroundStyle(Color.weave.muted)
-            .accessibilityHidden(true)
+        ForEach(missing, id: \.self) { id in
+          let machine = model.machine(id)
+          Button(machine?.displayName ?? "Unpaired machine · \(id.prefix(6))") {
+            navigate(.connection(id))
+          }
+          .disabled(machine == nil)
         }
-        .foregroundStyle(offline ? Color.weave.muted : Color.weave.ink)
-        .padding(.leading, WeaveSpacing.s3)
-        .padding(.trailing, WeaveSpacing.s2)
-        .frame(height: WeaveSize.minTap)
-        .contentShape(Rectangle())
+        if members.count > 1 {
+          Picker("Default on this phone", selection: Binding<ProjectRef?>(
+            get: { preferred },
+            set: { ref in
+              if let ref { navigate(.makeDefault(ref)) } else { navigate(.automatic) }
+            }
+          )) {
+            Text("Automatic · \(project.machineLabel)").tag(nil as ProjectRef?)
+            ForEach(members) { member in
+              Text(Self.title(member, among: members)).tag(Optional(member.ref))
+                .disabled(member.isUnreached)
+            }
+          }
+          .pickerStyle(.menu)
+          .accessibilityIdentifier("coordinator.default")
+        }
+      } header: {
+        Text("View coordinator")
+      } footer: {
+        Text("Each machine has its own conversation. Switching keeps your threads and drafts in place.")
       }
-      .menuIndicator(.hidden)
-      .buttonStyle(.plain)
-      .accessibilityLabel("Viewing \(label)")
-      .accessibilityHint("Shows another machine's coordinator for this project")
-      .accessibilityIdentifier("orchestrator.switcher")
+    }
+    if !related.isEmpty {
+      Section {
+        ForEach(related) { other in
+          let destination = router.defaultCoordinator(for: other) ?? other.ref
+          let name = other.members.first { $0.ref == destination }?.machineLabel ?? other.machineLabel
+          Button {
+            navigate(.linked(other.ref))
+          } label: {
+            VStack(alignment: .leading) {
+              Text("Open \(other.title) on \(name)")
+              Text(model.machines(of: other).map(\.name).joined(separator: " · "))
+                .font(.weave(.caption)).foregroundStyle(Color.weave.muted)
+            }
+            .frame(minHeight: WeaveSize.minTap)
+          }
+          .accessibilityIdentifier("coordinator.open-linked")
+        }
+      } header: {
+        Text("Linked project in this repository")
+      } footer: {
+        Text("This is a separate project. Opening it keeps both histories intact.")
+      }
     }
   }
 

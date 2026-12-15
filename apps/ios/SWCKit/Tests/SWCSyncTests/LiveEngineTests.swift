@@ -332,6 +332,28 @@ import SWCWire
     }
   }
 
+  @Test func coordinatorEditOnlySendsTheRevisionAndSelectionAndRequiresOperate() async throws {
+    let h = try await harness()
+    #expect(await loaded(h))
+    let ref = ProjectRef(environmentId: env, projectId: "proj_1")
+    var draft = try await h.engine.loadProjectSettings(ref)
+    let selection = ModelSelection(instanceId: "provider", model: "model", options: [.init(id: "effort", value: .string("high"))])
+    draft.pickedCoordinatorSelection = selection
+    try await h.engine.saveCoordinatorModel(draft, for: ref)
+    let sent = try #require(h.machine.payloads("projects.mutate").last)
+    let patch = WorkspacePatch(expectedRevision: draft.revision, coordinatorModelSelection: .value(selection))
+    let expected = try JSONValue.from(patch)
+    #expect(sent["workspaceSettings"] == expected)
+    #expect(sent["projectId"] == .string(ref.projectId))
+    #expect(sent["title"] == nil && sent["defaultModelSelection"] == nil)
+    let readOnly = try await harness(permissions: ["orchestration:read"])
+    #expect(await loaded(readOnly))
+    await #expect(throws: SyncError.sendBlocked(LiveEngine.readOnlyReason)) {
+      try await readOnly.engine.saveCoordinatorModel(draft, for: ref)
+    }
+    #expect(readOnly.machine.payloads("projects.mutate").isEmpty)
+  }
+
   @Test func machineSettingsAndAide() async throws {
     let h = try await harness()
     #expect(await loaded(h))

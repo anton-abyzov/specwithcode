@@ -98,4 +98,48 @@ struct CoordinatorPickTests {
     #expect(CoordinatorPickStore.projectKey(reordered) == CoordinatorPickStore.projectKey(project))
     #expect(picks.pick(for: reordered) == other.ref)
   }
+
+  @Test func viewingTheMainCopyDoesNotChangeTheDefaultOrMoveDrafts() throws {
+    let model = fleet()
+    let (project, other) = try linked(model)
+    let picks = try store()
+    let router = AppRouter(coordinatorPicks: picks, model: model)
+    router.chooseCoordinator(other.ref, besideThread: false, in: model)
+    router.drafts[.project(other.ref)] = "Unsent"
+    router.viewCoordinator(project.ref, besideThread: false)
+    #expect(router.root == .project(project.ref))
+    #expect(router.drafts[.project(other.ref)] == "Unsent")
+    #expect(router.drafts[.project(project.ref)] == nil)
+    router.open(.project(project.ref))
+    #expect(router.root == .project(other.ref))
+    var loading = project
+    loading.members = loading.members.map { item in
+      var copy = item
+      if copy.ref == other.ref { copy.isUnreached = true }
+      return copy
+    }
+    #expect(picks.pick(for: loading) == other.ref)
+    router.clearCoordinatorDefault(for: project)
+    router.open(.project(project.ref))
+    #expect(router.root == .project(project.ref))
+  }
+
+  @Test func onlyAnAutomaticStartPrefersTheMatchingLink() throws {
+    let model = fleet()
+    var (linkedRow, _) = try linked(model)
+    linkedRow.logicalProjectId = "group"
+    linkedRow.repositoryPlaces[linkedRow.ref] = "repo\n"
+    let ref = ProjectRef(environmentId: "solo", projectId: "separate")
+    var solo = ProjectSummary(ref: ref, title: linkedRow.title, machineLabel: "Solo", machineOnline: true)
+    solo.repositoryPlaces[ref] = "repo\n"
+    #expect(AppRouter.defaultLanding(aide: nil, projects: [solo, linkedRow]) == .project(linkedRow.ref))
+    model.projects = [solo, linkedRow]
+    let router = AppRouter(model: model)
+    router.open(.project(ref))
+    #expect(router.root == .project(ref))
+    CoordinatorDestination.linked(linkedRow.ref).open(from: ref, beside: false, router: router, model: model)
+    #expect(router.root == .project(linkedRow.ref))
+    solo.repositoryPlaces[ref] = "repo\napps/other"
+    #expect(AppRouter.defaultLanding(aide: nil, projects: [solo, linkedRow]) == .project(ref))
+  }
 }

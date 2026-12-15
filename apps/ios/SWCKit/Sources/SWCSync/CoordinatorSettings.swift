@@ -1,0 +1,79 @@
+import Foundation
+import SWCWire
+
+extension ModelChoice {
+  /// An omitted tool flag is allowed by coordinatorSelectionProblem.
+  static func coordinators(providers: [ServerProviderSummary]) -> [ModelChoice] {
+    available(providers: providers.map { provider in
+      var ready = provider
+      ready.models.removeAll { $0.toolCalls == false }
+      return ready
+    }, current: nil)
+  }
+}
+
+extension ProjectSettingsDraft {
+  public var coordinatorSelection: ModelSelection? {
+    pickedCoordinatorSelection ?? savedCoordinatorSelection ?? runningCoordinatorSelection
+  }
+
+  public mutating func setCoordinatorOption(_ id: String, to value: ModelOption.Value) {
+    guard let selection = coordinatorSelection, let traits = selectedChoice?.traits(for: selection) else { return }
+    let next = traits.setting(id, to: value).selection
+    pickedCoordinatorSelection = ModelChoice.sameSelection(next, savedCoordinatorSelection ?? runningCoordinatorSelection) ? nil : next
+  }
+
+  /// Mirror coordinatorRunSelection for display. Never write a display
+  /// default or an effort cap back over the person's other saved options.
+  public var coordinatorControls: [ModelTraits.Control] {
+    guard let selection = coordinatorSelection, let traits = selectedChoice?.traits(for: selection) else { return [] }
+    var controls = traits.controls
+    if let index = controls.firstIndex(where: { $0.id == "thinking" }),
+       case .toggle = controls[index].kind, selection.option("thinking") == nil {
+      controls[index].kind = .toggle(current: true)
+    }
+    guard let index = CoordinatorEffort.index(in: controls),
+          case let .select(choices, current) = controls[index].kind else { return controls }
+    let allowed = choices.filter { CoordinatorEffort.rank($0) <= 4 }
+    let levels = allowed.isEmpty ? choices : allowed
+    let value: String?
+    if case let .string(saved)? = selection.option(controls[index].id) {
+      value = levels.contains { $0.id == saved } ? saved : levels.max { CoordinatorEffort.rank($0) < CoordinatorEffort.rank($1) }?.id
+    } else {
+      value = levels.first { CoordinatorEffort.rank($0) == 3 }?.id ?? levels.first { $0.id == current }?.id
+    }
+    controls[index].kind = .select(choices: levels, current: value)
+    return controls
+  }
+}
+
+/// The provider-specific effort ladder in shared/effortLevel.ts.
+private enum CoordinatorEffort {
+  static let ids: Set<String> = ["effort", "reasoning", "reasoningeffort", "thinking", "thinkinglevel", "thoughtlevel", "variant"]
+  static func key(_ text: String) -> String { text.lowercased().filter { $0.isLetter || $0.isNumber } }
+
+  static func rank(_ choice: ModelTraits.Choice) -> Int {
+    for text in [choice.id, choice.label] {
+      switch key(text) {
+      case "off", "none", "no", "disabled", "disable", "zero": return 0
+      case "minimal", "min", "minimum", "lowest", "verylow": return 1
+      case "low": return 2
+      case "medium", "med", "mid", "moderate", "normal", "balanced", "standard": return 3
+      case "high": return 4
+      case "xhigh", "extrahigh", "xhi", "veryhigh", "superhigh", "max", "maximum", "highest", "ultra": return 5
+      default: continue
+      }
+    }
+    return Int.max
+  }
+
+  static func index(in controls: [ModelTraits.Control]) -> Int? {
+    let candidates = controls.indices.filter { i in
+      guard case let .select(choices, _) = controls[i].kind else { return false }
+      return choices.contains { rank($0) != Int.max }
+    }
+    return candidates.first { ids.contains(key(controls[$0].id)) } ?? candidates.first { i in
+      ["effort", "reasoning", "thinking", "thought"].contains { controls[i].label.lowercased().contains($0) }
+    }
+  }
+}

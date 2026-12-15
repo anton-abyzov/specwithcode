@@ -135,6 +135,11 @@ struct ProjectSettingsSheet: View {
         GroupedCard {
           WeaveRow("Coordinator model", symbol: "cpu", trailingText: draft.selectedChoice?.name ?? draft.coordinatorModel ?? "Default", showsChevron: !draft.coordinatorChoices.isEmpty) { pickingModel = true }
             .disabled(draft.coordinatorChoices.isEmpty)
+          if !draft.coordinatorControls.isEmpty {
+            CoordinatorOptions(settings: draft) { id, value in draft.setCoordinatorOption(id, to: value) }
+              .padding(.horizontal, WeaveSpacing.s4)
+              .frame(minHeight: WeaveSize.minTap)
+          }
           WeaveToggleRow("Paused", subtitle: "The coordinator starts no new work", symbol: "pause.circle", isOn: $draft.paused)
         }
         if let summary, summary.isLinkedAide {
