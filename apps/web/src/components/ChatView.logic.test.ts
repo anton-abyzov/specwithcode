@@ -2092,11 +2092,14 @@ describe("accessChangeFailureMessage", () => {
       commandId: CommandId.make("set-access"),
       commandType: "thread.runtime-mode.set",
       message,
+      detail: message,
     });
     expect(accessChangeFailureMessage(Cause.squash(Cause.fail(denial)))).toBe(message);
     const from = EnvironmentId.make("M5");
     const remote = {
       name: "m4",
+      parentThreadId: null,
+      personOnlyMachine: null,
       version: "1.1.85",
       mode: "full-access",
       origin: {
@@ -2107,6 +2110,27 @@ describe("accessChangeFailureMessage", () => {
         carried: { owner: "Persi", from, ceiling: "approval-required" },
       },
     } as const;
+    expect(
+      accessChangeFailureMessage(denial, { ...remote, parentThreadId: ThreadId.make("worker") }),
+    ).toBe(message);
+    for (const version of ["1.1.82", "1.1.86"]) {
+      for (const [mode, label] of [
+        ["auto", "Auto"],
+        ["auto-accept-edits", "Auto-accept edits"],
+        ["full-access", "Full access"],
+      ] as const) {
+        const detail = message.replace("Full access", label);
+        const error = new OrchestrationV2DispatchCommandError({
+          commandId: CommandId.make("set-access"),
+          commandType: "thread.runtime-mode.set",
+          message: detail,
+          detail,
+        });
+        expect(
+          accessChangeFailureMessage(error, { ...remote, mode, version, personOnlyMachine: "m4" }),
+        ).toBe("Choose access over Persi Connect or in m4's own app.");
+      }
+    }
     expect(accessChangeFailureMessage(denial, remote)).toContain("On m4, update Persi from 1.1.85");
     for (const version of ["1.1.86", "1.1.100", undefined, "unknown"]) {
       expect(accessChangeFailureMessage(denial, { ...remote, version })).toBe(message);
@@ -2120,6 +2144,16 @@ describe("accessChangeFailureMessage", () => {
         },
       }),
     ).toBe(message);
+  });
+  it("keeps internal dispatch errors private", () => {
+    const internal = new OrchestrationV2DispatchCommandError({
+      commandId: CommandId.make("set-access"),
+      commandType: "thread.runtime-mode.set",
+      message: "Failed to dispatch orchestration V2 command",
+    });
+    expect(accessChangeFailureMessage(internal)).toBe(
+      "The chat keeps its current access. Try again.",
+    );
   });
   it("keeps transport details private", () => {
     expect(accessChangeFailureMessage(new Error("private route"))).toBe(

@@ -6991,22 +6991,20 @@ function useChatViewActions(
             toastManager.add({
               type: "error",
               title: "Could not change access",
-              description:
-                personOnlyAnswerMachine !== null && mode === "full-access"
-                  ? `Choose access over Persi Connect or in ${personOnlyAnswerMachine}'s own app.`
-                  : accessChangeFailureMessage(
-                      squashAtomCommandFailure(result),
-                      actionMachine
-                        ? {
-                            name: actionMachine.name,
-                            version:
-                              environmentById.get(environmentId)?.serverConfig?.environment
-                                .serverVersion,
-                            origin: serverThread.source?.origin,
-                            mode,
-                          }
-                        : undefined,
-                    ),
+              description: accessChangeFailureMessage(
+                squashAtomCommandFailure(result),
+                actionMachine
+                  ? {
+                      name: actionMachine.name,
+                      parentThreadId: serverThread.lineage.parentThreadId,
+                      personOnlyMachine: personOnlyAnswerMachine,
+                      version:
+                        environmentById.get(environmentId)?.serverConfig?.environment.serverVersion,
+                      origin: serverThread.source?.origin,
+                      mode,
+                    }
+                  : undefined,
+              ),
             });
           }
         });

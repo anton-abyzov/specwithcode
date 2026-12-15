@@ -1516,31 +1516,43 @@ export function accessChangeFailureMessage(
   error: unknown,
   remote?: {
     name: string;
+    parentThreadId: string | null;
+    personOnlyMachine: string | null;
     version: string | null | undefined;
     origin: OrchestrationV2ThreadOrigin | undefined;
     mode: RuntimeMode;
   },
 ): string {
+  const fallback = "The chat keeps its current access. Try again.";
+  const blocked = remote?.personOnlyMachine;
+  const routeHint = () => `Choose access over Persi Connect or in ${blocked}'s own app.`;
+  if (blocked && remote?.mode === "full-access") return routeHint();
+  if (!(error instanceof Error) || !("_tag" in error)) return fallback;
+  if (error._tag === "EnvironmentAuthorizationError") return error.message.trim() || fallback;
+  // Only detail is intended for display. The RPC message can be an internal fallback.
   if (
-    error instanceof Error &&
-    "_tag" in error &&
-    (error._tag === "OrchestrationV2DispatchCommandError" ||
-      error._tag === "EnvironmentAuthorizationError") &&
-    error.message.trim()
+    error._tag !== "OrchestrationV2DispatchCommandError" ||
+    !("detail" in error) ||
+    typeof error.detail !== "string" ||
+    !error.detail.trim()
+  )
+    return fallback;
+  if (
+    remote &&
+    teamRulesCarriedRefusal(remote.origin?.carried, remote.mode)?.message === error.detail &&
+    teamRulesCarriedRefusal(
+      workerPickerCeiling(remote.origin, remote.parentThreadId),
+      remote.mode,
+    ) === null
   ) {
-    // Before 1.1.86 a worker applied the launch ceiling even to the owner.
-    // Match its actual refusal so other errors and real policies stay visible.
+    if (blocked) return routeHint();
     if (
-      error._tag === "OrchestrationV2DispatchCommandError" &&
-      remote?.version &&
+      remote.version &&
       parseSemver(remote.version) &&
-      compareSemverVersions(remote.version, "1.1.86") < 0 &&
-      teamRulesCarriedRefusal(remote.origin?.carried, remote.mode)?.message === error.message &&
-      teamRulesCarriedRefusal(workerPickerCeiling(remote.origin), remote.mode) === null
+      compareSemverVersions(remote.version, "1.1.86") < 0
     ) {
       return `On ${remote.name}, update Persi from ${remote.version} to 1.1.86 or later when idle. Then change access in this chat.`;
     }
-    return error.message;
   }
-  return "The chat keeps its current access. Try again.";
+  return error.detail;
 }

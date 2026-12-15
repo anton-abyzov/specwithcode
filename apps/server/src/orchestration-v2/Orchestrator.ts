@@ -4891,22 +4891,21 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           refusal !== null &&
           command.raisedBy?.presence === "person" &&
           ceiling === origin?.carried &&
-          teamRulesCarriedRefusal(workerPickerCeiling(origin), command.runtimeMode) === null;
-        yield* refuseByTeamRules(
-          command,
-          threadId,
-          unverifiedWorker && refusal !== null
-            ? {
-                ...refusal,
-                message:
-                  "The machine running this chat could not verify its original worker record. Access is unchanged. Keep this chat for its history.",
-              }
-            : refusal,
-        );
+          teamRulesCarriedRefusal(
+            workerPickerCeiling(origin, shell?.lineage.parentThreadId),
+            command.runtimeMode,
+          ) === null;
+        const local = teamRulesModeRefusal(state, command.runtimeMode);
         return yield* refuseByTeamRules(
           command,
           threadId,
-          teamRulesModeRefusal(state, command.runtimeMode),
+          unverifiedWorker && refusal !== null
+            ? (local ?? {
+                ...refusal,
+                message:
+                  "The machine running this chat could not verify its original worker record. Access is unchanged. Keep this chat for its history.",
+              })
+            : (refusal ?? local),
         );
       }
       case "thread.model-selection.set":
