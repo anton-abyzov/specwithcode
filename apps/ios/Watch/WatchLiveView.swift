@@ -168,7 +168,9 @@ private final class WatchLiveRun {
   }
 
   func sceneChanged(_ phase: ScenePhase, dimmed: Bool) {
-    active = phase == .active && !dimmed
+    // A dimmed screen is not a lowered wrist: talking into the Watch tilts it
+    // and dims the display. Only the scene phase pauses the link.
+    active = phase == .active
     trace?.add(.scene, active ? 1 : phase == .background ? 0 : 2)
     channel?.sceneChanged(active: active)
     guard busy else { return }
