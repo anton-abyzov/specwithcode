@@ -370,6 +370,32 @@ import SWCWire
     #expect(draft.pickedCoordinatorSelection == nil)
   }
 
+  @Test func savingAnotherProjectCannotRetireAnEditBeforeItsShellUpdate() async throws {
+    let h = try await harness()
+    #expect(await loaded(h))
+    let entry = try #require(h.engine.machines[env])
+    var before = try #require(entry.snapshot)
+    before.projects.append(try TestData.project(id: "second"))
+    entry.snapshot = before
+    let first = ProjectRef(environmentId: env, projectId: "proj_1")
+    let second = ProjectRef(environmentId: env, projectId: "second")
+    for ref in [first, second] {
+      var draft = try #require(h.engine.coordinatorSettings(ref))
+      draft.pickedCoordinatorSelection = ModelSelection(instanceId: "provider", model: ref.projectId)
+      h.machine.answer("projects.mutate", with: #"{"id":"\#(ref.projectId)","workspaceSettings":{"revision":100,"coordinatorModelSelection":{"instanceId":"provider","model":"\#(ref.projectId)"}}}"#)
+      try await h.engine.saveCoordinatorModel(draft, for: ref)
+    }
+    let confirmed = entry.snapshot
+    entry.snapshot = before
+    entry.reconcileConfirmedSettings()
+    for ref in [first, second] {
+      #expect(h.engine.coordinatorSettings(ref)?.savedCoordinatorSelection?.model == ref.projectId)
+    }
+    entry.snapshot = confirmed
+    entry.reconcileConfirmedSettings()
+    #expect(entry.confirmedSettings.isEmpty)
+  }
+
   @Test func coordinatorEditOnlySendsTheRevisionAndSelectionAndRequiresOperate() async throws {
     let h = try await harness()
     #expect(await loaded(h))

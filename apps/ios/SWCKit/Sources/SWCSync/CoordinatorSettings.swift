@@ -5,9 +5,11 @@ extension MachineEntry {
   /// Keep an acknowledged edit visible through unrelated shell updates.
   /// The stream takes over as soon as its revision catches up or the
   /// project disappears. Never synthesize a revision on the client.
-  func reconcileConfirmedSettings() {
+  /// A mutation confirms only its project. Only a fresh shell snapshot
+  /// can retire the pending updates for other projects on this machine.
+  func reconcileConfirmedSettings(for projectId: String? = nil) {
     guard snapshot != nil, !confirmedSettings.isEmpty else { return }
-    for (id, settings) in confirmedSettings {
+    for (id, settings) in confirmedSettings where projectId == nil || projectId == id {
       guard let index = snapshot?.projects.firstIndex(where: { $0.id == id && $0.deletedAt == nil }),
             (snapshot?.projects[index].workspaceSettings?.revision ?? -1) < settings.revision else {
         confirmedSettings[id] = nil

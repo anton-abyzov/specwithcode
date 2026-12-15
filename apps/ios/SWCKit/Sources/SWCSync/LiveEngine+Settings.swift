@@ -257,7 +257,7 @@ extension LiveEngine {
          (entry.project(project.projectId)?.workspaceSettings?.revision ?? -1) < settings.revision,
          (entry.confirmedSettings[project.projectId]?.revision ?? -1) < settings.revision {
         entry.confirmedSettings[project.projectId] = settings
-        entry.reconcileConfirmedSettings()
+        entry.reconcileConfirmedSettings(for: project.projectId)
         schedulePublish()
       }
     } catch let error as SyncError where Self.isRevisionConflict(error) {
