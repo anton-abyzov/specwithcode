@@ -195,6 +195,32 @@ struct CoordinatorSheet: View {
   }
 }
 
+/// SwiftUI's menu picker in a list exposes the full row to VoiceOver,
+/// but on the phone only the trailing value responds to a touch. Make
+/// the label and the space between the two texts part of the menu too.
+struct CoordinatorMenu<Content: View>: View {
+  let title: String
+  let value: String
+  @ViewBuilder let content: () -> Content
+
+  var body: some View {
+    Menu {
+      content()
+    } label: {
+      HStack(spacing: WeaveSpacing.s2) {
+        Text(title).foregroundStyle(Color.weave.ink)
+        Spacer(minLength: 0)
+        Text(value).multilineTextAlignment(.trailing)
+        Image(systemName: "chevron.up.chevron.down").font(.weave(.caption, weight: .semibold))
+      }
+      .frame(maxWidth: .infinity, minHeight: WeaveSize.minTap)
+      .contentShape(Rectangle())
+    }
+    .accessibilityLabel(title)
+    .accessibilityValue(value)
+  }
+}
+
 struct CoordinatorOptions: View {
   let settings: ProjectSettingsDraft
   let set: (String, ModelOption.Value) -> Void
@@ -203,13 +229,15 @@ struct CoordinatorOptions: View {
     ForEach(settings.coordinatorControls) { control in
       switch control.kind {
       case let .select(choices, current):
-        Picker(control.label, selection: Binding<String?>(
-          get: { current }, set: { if let value = $0 { set(control.id, .string(value)) } }
-        )) {
-          if current == nil { Text("Default").tag(nil as String?).disabled(true) }
-          ForEach(choices) { choice in Text(choice.label).tag(Optional(choice.id)) }
+        let value = choices.first { $0.id == current }?.label ?? "Default"
+        CoordinatorMenu(title: control.label, value: value) {
+          ForEach(choices) { choice in
+            Button { set(control.id, .string(choice.id)) } label: {
+              if choice.id == current { Label(choice.label, systemImage: "checkmark") }
+              else { Text(choice.label) }
+            }
+          }
         }
-        .pickerStyle(.menu)
         .accessibilityIdentifier("coordinator.option.\(control.id)")
       case let .toggle(current):
         Toggle(control.label, isOn: Binding(get: { current == true }, set: { set(control.id, .bool($0)) }))

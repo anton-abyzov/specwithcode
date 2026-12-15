@@ -52,19 +52,22 @@ struct OrchestratorSwitcher: View {
           .disabled(machine == nil)
         }
         if members.count > 1 {
-          Picker("Default on this phone", selection: Binding<ProjectRef?>(
-            get: { preferred },
-            set: { ref in
-              if let ref { navigate(.makeDefault(ref)) } else { navigate(.automatic) }
+          let automatic = "Automatic · \(project.machineLabel)"
+          let saved = members.first { $0.ref == preferred }.map { Self.title($0, among: members) }
+          CoordinatorMenu(title: "Default on this phone", value: saved ?? automatic) {
+            Button { navigate(.automatic) } label: {
+              if preferred == nil { Label(automatic, systemImage: "checkmark") }
+              else { Text(automatic) }
             }
-          )) {
-            Text("Automatic · \(project.machineLabel)").tag(nil as ProjectRef?)
             ForEach(members) { member in
-              Text(Self.title(member, among: members)).tag(Optional(member.ref))
-                .disabled(member.isUnreached)
+              let name = Self.title(member, among: members)
+              Button { navigate(.makeDefault(member.ref)) } label: {
+                if member.ref == preferred { Label(name, systemImage: "checkmark") }
+                else { Text(name) }
+              }
+              .disabled(member.isUnreached)
             }
           }
-          .pickerStyle(.menu)
           .accessibilityIdentifier("coordinator.default")
         }
       } header: {
