@@ -9,9 +9,14 @@ import Testing
   var deliver: (@MainActor (LiveDownlink) -> Void)?
   var nextSeq = 0
   var cancels = 0
+  /// Holds `open` until `releaseOpen()`, like a computer still connecting.
+  var holdOpen = false
+  private var waiting: CheckedContinuation<Void, Never>?
+  func releaseOpen() { holdOpen = false; waiting?.resume(); waiting = nil }
 
   func open(_ request: LiveSessionRequest, onMessage: @escaping @MainActor (LiveDownlink) -> Void) async throws -> LiveSessionInfo {
     requests.append(request)
+    if holdOpen { await withCheckedContinuation { waiting = $0 } }
     if let failure { throw failure }
     deliver = onMessage
     return LiveSessionInfo(sessionId: "live-1", secondsLeft: 900, nextSeq: nextSeq)

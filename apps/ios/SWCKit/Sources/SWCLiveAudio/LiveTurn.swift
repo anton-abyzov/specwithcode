@@ -32,6 +32,10 @@ public final class LiveTurn {
   private var paused = false
   private var capture = 0
   public var allowLevelInterrupt = true
+  /// Opens the microphone before the session is open, so words said right
+  /// after the tap are kept and sent once it is (1886 AC-11).
+  public var captureEarly = false
+  private var opening = false
   public var onInterrupt: ((_ local: Bool) -> Void)?
   /// Called when a reply's first piece of audio starts playing.
   public var onReplyStarted: (() -> Void)?
@@ -86,21 +90,45 @@ public final class LiveTurn {
 
   public func start(_ request: LiveSessionRequest, canCapture: () -> Bool) async throws -> LiveSessionInfo {
     transport.onEvent = { [weak self] event in self?.receive(event) }
-    let info = try await transport.start(request)
+    var early = false
+    if captureEarly, canCapture() {
+      // A microphone that cannot open now is tried again once the session is.
+      early = (try? startCapture()) != nil
+      opening = early
+    }
+    let closeEarly = { [self] in
+      guard early else { return }
+      opening = false
+      capture += 1
+      microphone.stop()
+      framer.reset()
+      gate = QuietFrames()
+    }
+    let info: LiveSessionInfo
+    do {
+      info = try await transport.start(request)
+    } catch {
+      closeEarly()
+      throw error
+    }
     // A late server reply must not reopen the mic after the owner stopped.
     guard canCapture() else {
+      closeEarly()
       transport.onEvent = nil
       transport.stop()
       throw CancellationError()
     }
-    do {
-      try startCapture()
-    } catch {
-      microphoneError = error
-      transport.stop()
-      transport.onEvent = nil
-      throw LiveUnavailable.unsupported
+    if !early {
+      do {
+        try startCapture()
+      } catch {
+        microphoneError = error
+        transport.stop()
+        transport.onEvent = nil
+        throw LiveUnavailable.unsupported
+      }
     }
+    opening = false
     running = true
     return info
   }
@@ -142,7 +170,7 @@ public final class LiveTurn {
   }
 
   private func microphoneSamples(_ samples: [Int16]) {
-    guard running else { return }
+    guard running || opening else { return }
     for frame in framer.push(samples) {
       if allowLevelInterrupt {
         if bargeIn.microphone(frame, duration: PCMFramer.frameDuration) {

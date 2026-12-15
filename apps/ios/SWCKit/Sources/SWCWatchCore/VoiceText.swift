@@ -75,6 +75,21 @@ public enum SpokenText {
       : listeningNote
   }
 
+  /// A line without the marks a voice would read out as symbols: headings,
+  /// list bullets, quotes, emphasis, code ticks and link syntax (1886 AC-14).
+  static func withoutMarks(_ raw: String) -> String {
+    var line = raw
+    // A rule or a code fence carries no words.
+    if line.wholeMatch(of: /[-*_=`~\s]{3,}/) != nil || line.hasPrefix("```") { return "" }
+    line = line.replacing(/^(#{1,6}|>+|[-*+]|\d{1,2}[.)])\s+/, with: "")
+    line = line.replacing(/^\[[ xX]\]\s+/, with: "")
+    line = line.replacing(/!?\[([^\]]*)\]\([^)]*\)/) { String($0.1) }
+    line = line.replacing(/(\*\*|__|~~|`)/, with: "")
+    // A lone * or _ around a word is emphasis; inside a word (snake_case) it stays.
+    line = line.replacing(/(^|\s)[*_]([^*_\s][^*_]*)[*_](?=\s|[.,!?:;]|$)/) { String($0.1) + String($0.2) }
+    return line.trimmingCharacters(in: .whitespaces)
+  }
+
   /// Whole sentences up to `limit` characters. Code blocks and link addresses
   /// are left out; when something was cut, the last sentence says where it is.
   public static func forListening(_ reply: String, limit briefLimit: Int = limit, answering question: String? = nil) -> String {
@@ -89,6 +104,7 @@ public enum SpokenText {
       // A table row does not work by ear.
       if line.hasPrefix("|") { cut = true; continue }
       if line.hasPrefix("• ") { line = String(line.dropFirst(2)) }
+      line = withoutMarks(line)
       line = line.replacing(/https?:\/\/\S+/, with: russian ? "ссылка" : "a link")
       guard !line.isEmpty else { continue }
       if let last = line.last, !".!?:;…".contains(last) { line += "." }

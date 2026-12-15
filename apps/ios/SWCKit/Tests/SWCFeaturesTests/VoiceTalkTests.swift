@@ -170,8 +170,10 @@ import SWCWire
     let talk = talk(rpc, audio: audio)
     rpc.duringStart = { [weak talk] in talk?.stop() }
     _ = await talk.talk(model: await model())
+    // The microphone opens at the tap (1886 AC-11); a stop while the session
+    // opens closes it again and it is never opened a second time.
     #expect(!talk.isRunning && !audio.listening)
-    #expect(audio.starts == 0)
+    #expect(audio.starts <= 1)
     for _ in 0..<1000 where !rpc.methods.contains(VoiceMethod.liveSend) { await Task.yield() }
     #expect(rpc.methods.contains(VoiceMethod.liveSend))
   }
@@ -658,6 +660,13 @@ import SWCWire
     #expect(answers.decide(ids, waiting: true) == .machine("m4"))
     answers.ready["own"] = true
     #expect(answers.decide(ids, waiting: true) == .machine("own"))
+    // A chosen voice: a ready machine without it waits for one that has it.
+    let voiced = VoiceMachineAnswers()
+    voiced.ready["own"] = true; voiced.voiced["own"] = false
+    #expect(voiced.decide(ids, waiting: true) == nil, "the others may have the voice")
+    #expect(voiced.decide(ids, waiting: false) == .machine("own"), "out of time: ready beats nothing")
+    voiced.ready["m4"] = true; voiced.voiced["m4"] = true
+    #expect(voiced.decide(ids, waiting: true) == .machine("m4"), "the one with the voice wins over the first ready")
     let none = VoiceMachineAnswers()
     none.ready = ["own": false, "m4": false, "m3": false]
     #expect(none.decide(ids, waiting: true) == .noneReady)

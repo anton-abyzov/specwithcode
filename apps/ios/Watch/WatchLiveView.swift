@@ -107,7 +107,7 @@ private final class WatchLiveRun {
           } else {
             do { try self.turn?.resumeAfterLink() } catch { return }
             guard self.attempt == id else { return }
-            self.turn?.allowLevelInterrupt = audio?.echoCancelled == true
+            self.turn?.allowLevelInterrupt = Self.levelInterrupt(echoCancelled: audio?.echoCancelled == true)
             self.pausedInBackground = false
             self.listening = true
             self.status = "Listening again. Repeat anything missed."
@@ -128,9 +128,11 @@ private final class WatchLiveRun {
         // the engine would activate the audio session again with nobody to end it.
         _ = try await turn.start(.init(turnId: id.uuidString, locale: Locale.current.identifier, surface: .watch), canCapture: { self.attempt == id })
         guard attempt == id else { turn.stop(); return }
-        // A speaker without echo cancellation can interrupt its own answer.
-        // Keep service speech detection and explicit Stop available.
-        turn.allowLevelInterrupt = audio.echoCancelled
+        // The Watch speaker sits beside its microphone: even with echo
+        // cancellation its own answer reads as speech and cut itself off on a
+        // real wrist (1886). Level interrupts need headphones; the Interrupt
+        // button and the computer hearing speech stay available.
+        turn.allowLevelInterrupt = Self.levelInterrupt(echoCancelled: audio.echoCancelled)
         trace.add(.processing, audio.echoCancelled ? 1 : 0)
         trace.add(.route, session.currentRoute.outputs.first?.portType == .builtInSpeaker ? 1 : 0)
         listening = true
@@ -179,8 +181,14 @@ private final class WatchLiveRun {
     status = active ? "Reconnecting. Microphone paused." : "Raise your wrist to continue. Microphone paused."
   }
 
+  private static func levelInterrupt(echoCancelled: Bool) -> Bool {
+    echoCancelled && AVAudioSession.sharedInstance().currentRoute.outputs.first?.portType != .builtInSpeaker
+  }
+
   func sceneChanged(_ phase: ScenePhase, dimmed: Bool) {
-    active = phase == .active && !dimmed
+    // A dimmed screen is not a lowered wrist: talking into the Watch tilts it
+    // and dims the display. Only the scene phase pauses the link.
+    active = phase == .active
     trace?.add(.scene, active ? 1 : phase == .background ? 0 : 2)
     channel?.sceneChanged(active: active)
     guard busy else { return }

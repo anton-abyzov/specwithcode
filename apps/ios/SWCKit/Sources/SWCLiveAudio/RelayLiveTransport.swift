@@ -20,16 +20,30 @@ public final class RelayLiveTransport: LiveVoiceTransport {
   private let channel: any LiveRelayChannel
   private var seq = 0
   private var open = false
+  /// Speech captured while the session opens, sent as soon as it is open so
+  /// the person can talk from the tap (1886 AC-11). At most 3 s of frames.
+  private var opening = false
+  private var early: [Data] = []
+  static let earlyMax = 150
 
   public init(channel: any LiveRelayChannel) {
     self.channel = channel
   }
 
   public func start(_ request: LiveSessionRequest) async throws -> LiveSessionInfo {
+    opening = true
+    defer {
+      opening = false
+      early.removeAll()
+    }
     do {
       let info = try await channel.open(request) { [weak self] message in self?.receive(message) }
       seq = info.nextSeq
       open = true
+      for audio in early {
+        channel.send(.audio(seq: seq, pcm: audio))
+        seq += 1
+      }
       return info
     } catch let problem as LiveUnavailable {
       throw problem
@@ -39,7 +53,14 @@ public final class RelayLiveTransport: LiveVoiceTransport {
   }
 
   public func send(_ audio: Data) {
-    guard open, !audio.isEmpty else { return }
+    guard !audio.isEmpty else { return }
+    guard open else {
+      if opening {
+        early.append(audio)
+        if early.count > Self.earlyMax { early.removeFirst() }
+      }
+      return
+    }
     channel.send(.audio(seq: seq, pcm: audio))
     seq += 1
   }

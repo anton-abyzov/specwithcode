@@ -148,6 +148,29 @@ import Testing
     #expect(playback.played.count == 1)
   }
 
+  @Test func wordsSaidWhileTheSessionOpensAreSentOnceItIsOpen() async throws {
+    let (channel, mic, _, turn, _) = parts()
+    turn.captureEarly = true
+    channel.holdOpen = true
+    let start = Task { try await turn.start(LiveSessionRequest(turnId: "early", locale: "en-US")) }
+    for _ in 0..<1000 where mic.feed == nil { await Task.yield() }
+    #expect(mic.feed != nil, "the microphone opens before the session does")
+    for _ in 0..<3 { mic.feed?(frame(dbfs: -18)) }
+    #expect(channel.sent.isEmpty)
+    channel.releaseOpen()
+    _ = try await start.value
+    let seqs = channel.sent.compactMap { if case let .audio(seq, _) = $0 { seq } else { nil } }
+    #expect(seqs == [0, 1, 2], "in order, from the first frame")
+  }
+
+  @Test func aSessionThatFailsToOpenClosesTheEarlyMicrophone() async throws {
+    let (channel, mic, _, turn, _) = parts()
+    turn.captureEarly = true
+    channel.failure = LiveUnavailable.unreachable
+    await #expect(throws: LiveUnavailable.self) { try await turn.start(LiveSessionRequest(turnId: "fail", locale: "en-US")) }
+    #expect(mic.stops == 1 && !turn.isRunning)
+  }
+
   @Test func theInterruptedMessageRoundTripsAndOlderMessagesStillRead() throws {
     let data = try WireCoding.encoder.encode(LiveDownlink.interrupted)
     #expect(String(decoding: data, as: UTF8.self) == #"{"interrupted":{}}"#)

@@ -136,4 +136,17 @@ import Testing
     #expect(!WatchQuickQuestions.asksShortAnswer(shortAnswers: true, speaksReplies: false, words: "Tell me more"))
     #expect(WatchQuickQuestions.asksShortAnswer(shortAnswers: true, speaksReplies: false, words: "What needs me?"))
   }
+
+  @Test func marksAVoiceWouldReadAsSymbolsAreLeftOut() {
+    let reply = """
+    ## Board status
+    - **3 items** are idle, see [the board](https://example.com/board).
+    1. `release_build` is _green_.
+    > Nothing needs you.
+    ---
+    ```
+    """
+    #expect(SpokenText.forListening(reply, limit: 700) == "Board status. 3 items are idle, see the board. release_build is green. Nothing needs you.")
+    #expect(SpokenText.withoutMarks("2 * 3 = 6 and a_b_c stay") == "2 * 3 = 6 and a_b_c stay")
+  }
 }

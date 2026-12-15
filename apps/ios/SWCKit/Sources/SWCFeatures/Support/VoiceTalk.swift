@@ -199,9 +199,10 @@ public final class VoiceTalk {
     // Persi's machine said it cannot run it: another of its machines may
     // (1719). One that did not answer in time is not asked twice: the start
     // goes out after the one wait (1886 AC-02).
-    if !settings.gptLiveReady, answered || rpc == nil {
+    if (!settings.gptLiveReady && (answered || rpc == nil)) || (settings.gptLiveReady && lacksChosenVoice) {
       let before = voiceMachineId
-      await pickVoiceMachine(model)
+      // Looking for the voice is worth one search, not one per turn.
+      await pickVoiceMachine(model, ifOlderThan: settings.gptLiveReady ? 600 : 0)
       if rpc == nil || voiceMachineId != before {
         rpc = liveRoute(model)
         if let rpc { answered = await readStatus(rpc) }
@@ -234,6 +235,17 @@ public final class VoiceTalk {
   /// The voice the computer said the live session speaks in; nil before one
   /// started and from an older computer.
   public private(set) var voiceInUse: String?
+
+  /// The computer that would run the turn listed its voices and the chosen
+  /// ElevenLabs voice is not among them.
+  private var lacksChosenVoice: Bool {
+    guard let id = settings.liveVoiceId, id.hasPrefix("elevenlabs:"), !settings.voices.isEmpty else { return false }
+    return !settings.voices.contains { $0.id == id }
+  }
+
+  /// Set when the last live session spoke in another voice than the one
+  /// chosen: the name it used. Shown beside Talk, never silent (1886 AC-13).
+  public private(set) var voiceSubstitute: String?
 
   /// One line per turn, kept on the phone for the last 20: which path ran,
   /// which voice, and how long each step took. No words, no audio (1886 AC-09).
@@ -302,6 +314,7 @@ public final class VoiceTalk {
     guard let attempt = starting, let audio = liveAudio() else { return .unsupported }
     defer { if starting == attempt { releaseOpeningAudio = nil } }
     let turn = LiveTurn(transport: RelayLiveTransport(channel: RpcLiveRelayChannel(rpc: rpc)), microphone: audio, playback: audio)
+    turn.captureEarly = true
     turn.onEnd = { [weak self, weak turn] problem in
       guard let self, self.liveTurn === turn else { return }
       self.liveEnded(problem, model: model, locked: locked)
@@ -342,6 +355,12 @@ public final class VoiceTalk {
     let voice = settings.liveVoiceId ?? "default"
     Self.log.info("turn path: live, voice \(voice, privacy: .public), listening after \(self.sinceTap, privacy: .public) ms")
     record { $0.voiceAsked = voice; $0.voiceUsed = self.voiceInUse; $0.machine = self.voiceMachineId ?? "own"; $0.readyMs = self.sinceTap }
+    if let used = voiceInUse, let asked = settings.liveVoiceId, used != asked {
+      voiceSubstitute = settings.voices.first { $0.id == used }?.name ?? "the default voice"
+      Self.log.error("voice substituted: asked \(asked, privacy: .public), used \(used, privacy: .public)")
+    } else if voiceInUse != nil {
+      voiceSubstitute = nil
+    }
     var first = true
     turn.onReplyStarted = { [weak self] in
       guard let self, first else { return }
@@ -458,9 +477,16 @@ public final class VoiceTalk {
     let ids = [own] + others.filter(\.machineOnline).map(\.ref.environmentId)
     let everyoneAsked = others.allSatisfy(\.machineOnline)
     let answers = VoiceMachineAnswers()
+    // A chosen ElevenLabs voice lives on the computers that have its key: one
+    // of those is preferred to a ready one that would speak in another voice.
+    let wanted = settings.liveVoiceId.flatMap { $0.hasPrefix("elevenlabs:") ? $0 : nil }
     let probes = ids.map { id in
       let rpc = engine.voiceRpc(id)
-      return Task { answers.ready[id] = await RpcVoiceStatusSource(rpc: rpc).voiceStatus()?.gptLiveReady ?? false }
+      return Task {
+        let status = await RpcVoiceStatusSource(rpc: rpc).voiceStatus()
+        answers.ready[id] = status?.gptLiveReady ?? false
+        answers.voiced[id] = wanted.map { voice in status?.voices?.contains { $0.id == voice } ?? false } ?? true
+      }
     }
     defer { probes.forEach { $0.cancel() } }
     let deadline = Date().addingTimeInterval(3)
@@ -717,6 +743,8 @@ final class StatusAnswerBox {
 @MainActor
 final class VoiceMachineAnswers {
   var ready: [String: Bool] = [:]
+  /// Whether a ready machine offers the chosen voice; true when none is chosen.
+  var voiced: [String: Bool] = [:]
 
   /// The pick once it is clear: the first ready machine in order, with every
   /// one before it answered no. `waiting` holds out for unanswered ones; nil
@@ -724,6 +752,10 @@ final class VoiceMachineAnswers {
   enum Pick: Equatable { case machine(String), noneReady }
 
   func decide(_ ids: [String], waiting: Bool) -> Pick? {
+    // The first machine that is ready and has the voice wins outright.
+    if let id = ids.first(where: { ready[$0] == true && voiced[$0] == true }) { return .machine(id) }
+    // A ready one without the voice is second best: wait for the others first.
+    if waiting, ids.contains(where: { ready[$0] == nil }), ids.contains(where: { ready[$0] == true && voiced[$0] == false }) { return nil }
     for id in ids {
       switch ready[id] {
       case true?: return .machine(id)
