@@ -19,6 +19,7 @@ import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import { HANDOFF_MACHINE_ACTION } from "../app/DesktopHandoffSleep.ts";
 import * as DesktopUpdates from "../updates/DesktopUpdates.ts";
 import * as DesktopWindow from "./DesktopWindow.ts";
+import { openLiveControl } from "./LiveControl.ts";
 import * as QuickEntry from "../quickEntry/QuickEntryWindow.ts";
 
 export class DesktopApplicationMenuActionError extends Schema.TaggedError<DesktopApplicationMenuActionError>()(
@@ -157,6 +158,22 @@ export const make = Effect.gen(function* () {
         ),
       );
     };
+    const liveControlClick = () => {
+      void openLiveControl(environment, (message) =>
+        runMenuEffect(
+          "live-control",
+          Effect.gen(function* () {
+            const dialog = yield* ElectronDialog.ElectronDialog;
+            yield* dialog.showMessageBox({
+              type: "info",
+              title: "Live Control",
+              message,
+              buttons: ["OK"],
+            });
+          }),
+        ),
+      );
+    };
     const settingsClick = () => {
       runMenuEffect("open-settings", dispatchMenuAction("open-settings"));
     };
@@ -238,6 +255,15 @@ export const make = Effect.gen(function* () {
                 { type: "separator" as const },
               ]),
           { label: "Quick Ask", click: quickAskClick },
+          ...(environment.platform === "darwin"
+            ? [
+                {
+                  label: "Live Control…",
+                  accelerator: "Control+Command+L",
+                  click: liveControlClick,
+                },
+              ]
+            : []),
           { type: "separator" as const },
           { label: "Move Running Threads...", click: handOffMachineClick },
           { label: "Leave This Machine...", click: awayClick(DESKTOP_AWAY_START_ACTION) },

@@ -36,6 +36,7 @@ import {
   TAKE_FIRST_RUN_RESUME_CHANNEL,
 } from "../channels.ts";
 import * as DesktopIpc from "../DesktopIpc.ts";
+import { liveControlGate } from "../../window/liveControlGate.ts";
 import { screenControlled } from "../../screenShare/screenControl.logic.ts";
 import { screenViewing } from "../../screenShare/screenViewing.logic.ts";
 import { SCREEN_SHARE_CONTROLLED_REFUSAL, SCREEN_SHARE_VIEWING_REFUSAL } from "./screenShare.ts";
@@ -208,7 +209,7 @@ export const installComputerUse = Effect.fn("desktop.ipc.installComputerUse")(fu
                 ? Promise.reject(new Error(SCREEN_SHARE_CONTROLLED_REFUSAL))
                 : screenViewing.active()
                   ? Promise.reject(new Error(SCREEN_SHARE_VIEWING_REFUSAL))
-                  : runComputerUseAction(action, showHelper),
+                  : liveControlGate.withAgent(() => runComputerUseAction(action, showHelper)),
           catch: (error) =>
             new ComputerUseRunFailed({
               reason: error instanceof Error ? error.message : String(error),
