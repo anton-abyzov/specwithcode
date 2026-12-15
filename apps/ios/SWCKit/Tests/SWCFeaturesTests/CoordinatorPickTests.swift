@@ -135,9 +135,11 @@ struct CoordinatorPickTests {
     #expect(AppRouter.defaultLanding(aide: nil, projects: [solo, linkedRow]) == .project(linkedRow.ref))
     model.projects = [solo, linkedRow]
     let router = AppRouter(model: model)
-    router.open(.project(ref))
+    router.pendingRestore = LastOpened(root: .project(ref), thread: nil)
+    #expect(router.applyRestore(in: model))
     #expect(router.root == .project(ref))
-    CoordinatorDestination.linked(linkedRow.ref).open(from: ref, beside: false, router: router, model: model)
+    let offered = try #require(solo.linkedAlternatives(to: ref, in: model.projects).first)
+    CoordinatorDestination.linked(offered.ref).open(from: ref, beside: false, router: router, model: model)
     #expect(router.root == .project(linkedRow.ref))
     solo.repositoryPlaces[ref] = "repo\napps/other"
     #expect(AppRouter.defaultLanding(aide: nil, projects: [solo, linkedRow]) == .project(ref))

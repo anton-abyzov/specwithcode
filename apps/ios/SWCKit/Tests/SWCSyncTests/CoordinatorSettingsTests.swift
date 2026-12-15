@@ -56,6 +56,23 @@ import SWCWire
     #expect(settings.pickedCoordinatorSelection?.option("thinking") == .bool(false))
   }
 
+  @Test func reloadKeepsAnEditOnTheNewRevisionUnlessItAlreadyLanded() throws {
+    var edited = draft()
+    edited.setCoordinatorOption("reasoning_effort", to: .string("high"))
+    let edit = try #require(edited.pickedCoordinatorSelection)
+    var latest = draft()
+    latest.revision = 6
+    latest.goal = "Someone else's goal"
+    latest.savedCoordinatorSelection = latest.coordinatorChoices[1].selection
+    latest.restoreCoordinatorEdit(edit)
+    #expect(latest.selectedChoice?.instanceId == "a")
+    #expect(latest.pickedCoordinatorSelection?.option("reasoning_effort") == .string("high"))
+    #expect(latest.revision == 6 && latest.goal == "Someone else's goal")
+    latest.savedCoordinatorSelection = edit
+    latest.restoreCoordinatorEdit(edit)
+    #expect(latest.pickedCoordinatorSelection == nil)
+  }
+
   @Test func keepLegacyModelsButExcludeUnreadyProvidersAndModelsWithoutTools() throws {
     let json = #"[{"slug":"new","name":"New","toolCalls":true},{"slug":"old","name":"Old"},{"slug":"chat","name":"Chat","toolCalls":false}]"#
     let models = try JSONDecoder().decode([ServerProviderModel].self, from: Data(json.utf8))

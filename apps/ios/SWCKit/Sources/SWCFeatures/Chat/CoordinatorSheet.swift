@@ -33,7 +33,7 @@ struct CoordinatorButton: View {
 
   var body: some View {
     let machine = session.machineLabel.isEmpty ? "Machine" : session.machineLabel
-    let model = session.coordinatorModel ?? "Automatic"
+    let model = session.coordinatorModel ?? (session.machineOnline ? "Automatic" : "Unknown")
     Button(action: open) {
       HStack(spacing: WeaveSpacing.s2) {
         Image(systemName: "slider.horizontal.3")
@@ -81,7 +81,7 @@ struct CoordinatorSheet: View {
           if let problem {
             Text(problem).foregroundStyle(Color.weave.fail)
             if editable {
-              Button(dirty ? "Discard edits and reload" : "Reload") { Task { await load(fresh: true) } }
+              Button(dirty ? "Reload and keep edits" : "Reload") { Task { await load(fresh: true) } }
                 .disabled(loading)
             }
           }
@@ -90,11 +90,16 @@ struct CoordinatorSheet: View {
             Text(session.machineOnline ? "This connection is read-only." : "Reconnect to change the model.")
               .foregroundStyle(Color.weave.muted)
           } else if let settings = draft {
+            if dirty && settings.selectedChoice == nil {
+              Text("This model is no longer available. Choose another model to save.")
+                .foregroundStyle(Color.weave.fail)
+            }
             Button { pickingModel = true } label: {
               HStack(spacing: WeaveSpacing.s3) {
                 ProviderMark(settings.selectedChoice?.brand)
                 VStack(alignment: .leading) {
-                  Text(settings.selectedChoice?.name ?? settings.coordinatorModel ?? session.coordinatorModel ?? "Choose a model")
+                  let fallback = settings.pickedCoordinatorSelection?.model ?? settings.coordinatorModel ?? session.coordinatorModel
+                  Text(settings.selectedChoice?.name ?? fallback ?? "Choose a model")
                     .foregroundStyle(Color.weave.ink)
                   Text(settings.selectedChoice?.provider ?? settings.coordinatorSelection?.instanceId ?? "Available providers")
                     .font(.weave(.caption)).foregroundStyle(Color.weave.muted)
@@ -145,7 +150,7 @@ struct CoordinatorSheet: View {
           if saving { ProgressView("Saving") }
           else if dirty {
             Button("Save") { save() }
-              .disabled(!editable || needsReload || loading)
+              .disabled(!editable || needsReload || loading || draft?.selectedChoice == nil)
               .accessibilityIdentifier("coordinator.save")
           }
         }
@@ -168,7 +173,11 @@ struct CoordinatorSheet: View {
     defer { loading = false }
     do {
       if !fresh, let current = model.engine.coordinatorSettings(project) { draft = current }
-      else { draft = try await model.engine.loadProjectSettings(project) }
+      else {
+        var latest = try await model.engine.loadProjectSettings(project)
+        latest.restoreCoordinatorEdit(draft?.pickedCoordinatorSelection)
+        draft = latest
+      }
       problem = nil
       needsReload = false
     } catch {
@@ -177,7 +186,7 @@ struct CoordinatorSheet: View {
   }
 
   private func save() {
-    guard let draft, dirty, editable, !saving, !needsReload else { return }
+    guard let draft, draft.selectedChoice != nil, dirty, editable, !saving, !needsReload else { return }
     saving = true
     Task {
       defer { saving = false }

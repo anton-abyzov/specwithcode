@@ -27,10 +27,17 @@ extension ProjectSettingsDraft {
     pickedCoordinatorSelection ?? savedCoordinatorSelection ?? inheritedCoordinatorSelection
   }
 
+  /// A reload replaces the revision and catalog, but keeps a pending choice
+  /// until the user saves or cancels. A lost success response can mean the
+  /// server has already applied the edit.
+  public mutating func restoreCoordinatorEdit(_ edit: ModelSelection?) {
+    guard let edit else { return }
+    pickedCoordinatorSelection = ModelChoice.sameSelection(edit, savedCoordinatorSelection ?? inheritedCoordinatorSelection) ? nil : edit
+  }
+
   public mutating func setCoordinatorOption(_ id: String, to value: ModelOption.Value) {
     guard let selection = coordinatorSelection, let traits = selectedChoice?.traits(for: selection) else { return }
-    let next = traits.setting(id, to: value).selection
-    pickedCoordinatorSelection = ModelChoice.sameSelection(next, savedCoordinatorSelection ?? inheritedCoordinatorSelection) ? nil : next
+    restoreCoordinatorEdit(traits.setting(id, to: value).selection)
   }
 
   /// Mirror coordinatorRunSelection for display. Never write a display
