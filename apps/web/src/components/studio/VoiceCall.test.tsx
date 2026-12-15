@@ -286,13 +286,19 @@ it("ends only the matching Mac project call and releases its microphone on HUD S
 
 it("cancels the matching display before readiness without opening a mic or sending an error phase", async () => {
   state.allowed = true;
-  const started = Promise.withResolvers<void>();
-  const pending = Promise.withResolvers<void>();
+  let markStarted!: () => void;
+  let rejectStartup!: (reason: Error) => void;
+  const started = new Promise<void>((resolve) => {
+    markStarted = resolve;
+  });
+  const pending = new Promise<void>((_, reject) => {
+    rejectStartup = reject;
+  });
   const grant = vi.fn(
     async (s: { active: boolean; projectCall?: { id: string; name: string } }) => {
       if (s.active) {
-        started.resolve();
-        await pending.promise;
+        markStarted();
+        await pending;
       }
     },
   );
@@ -303,14 +309,14 @@ it("cancels the matching display before readiness without opening a mic or sendi
   });
   await act(async () => {
     await call.start();
-    await started.promise;
+    await started;
   });
   const identity = grant.mock.calls[0]?.[0].projectCall;
   expect(identity?.name).toBe("a".repeat(79));
   await act(async () => call.end());
   expect(grant).toHaveBeenLastCalledWith({ active: false, projectCall: identity });
   await act(async () => {
-    pending.reject(new Error("ended"));
+    rejectStartup(new Error("ended"));
   });
   expect(state.openMicrophone).not.toHaveBeenCalled();
   expect(call.state.phase).toBe("ended");
