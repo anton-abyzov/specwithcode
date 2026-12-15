@@ -47,8 +47,8 @@ let container: HTMLDivElement;
 let call: VoiceCall;
 let bridge: NonNullable<Window["desktopBridge"]>;
 const ready = { supported: true, microphone: "granted" as const, reason: null };
-function Harness() {
-  call = useVoiceCall(async () => null);
+function Harness({ project }: { project?: string }) {
+  call = useVoiceCall(async () => null, null, project);
   return (
     <>
       <VoiceCallButton call={call} disabled={false} />
@@ -250,4 +250,33 @@ describe("elevenLabsFailureCause", () => {
     expect(cause("Keep the blue branch")).toBe("failed");
     expect(elevenLabsFailureCause(new Error("Keep the blue branch"))).toBe("failed");
   });
+});
+
+it("ends only the matching Mac project call and releases its microphone on HUD Stop", async () => {
+  state.allowed = true;
+  let stop: ((id: string) => void) | undefined;
+  const mirror = vi.fn(async (_frame: { id: string; phase: string; caption: string }) => {});
+  Object.assign(bridge, {
+    updateProjectCall: mirror,
+    onProjectCallStop: (fn: (id: string) => void) => {
+      stop = fn;
+      return () => {
+        stop = undefined;
+      };
+    },
+  });
+  await act(async () => {
+    root.render(<Harness project="Demo" />);
+  });
+  await act(async () => {
+    await call.start();
+  });
+  expect(call.active).toBe(true);
+  const frame = mirror.mock.calls.at(-1)?.[0];
+  expect(frame?.phase).toBe("listening");
+  await act(async () => stop?.("another-session"));
+  expect(call.active).toBe(true);
+  await act(async () => stop?.(frame!.id));
+  expect(call.active).toBe(false);
+  expect(bridge.setVoiceCallActive).toHaveBeenLastCalledWith({ active: false });
 });

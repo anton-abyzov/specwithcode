@@ -37,6 +37,7 @@ export type VoiceCallMicrophone = {
 };
 
 export type VoiceCallDependencies = {
+  readonly projectCall?: boolean;
   /** Opens the microphone and streams mono frames until close(). */
   readonly openMicrophone: (onFrame: (frame: Float32Array) => void) => Promise<VoiceCallMicrophone>;
   /** On-device speech to text for a 16 kHz mono WAV. */
@@ -192,6 +193,9 @@ export class VoiceCallController {
     }
     this.dependencies.onLevel?.(rootMeanSquare(frame));
     const phase = this.state.phase;
+    // Keep a tool-capable conversation half-duplex. The user's speakers must not
+    // turn a spoken answer into another task. Interrupt is still available by click.
+    if (phase === "speaking" && this.dependencies.projectCall) return;
     if (phase !== "listening" && phase !== "speaking") return;
     for (const event of detector.push(frame)) {
       if (event.type === "speech-start") {
@@ -240,6 +244,13 @@ export class VoiceCallController {
       return;
     }
 
+    if (
+      this.dependencies.projectCall &&
+      /^(?:persi[, ]+)?(?:stop|stop listening|end call)[.!?]*$/i.test(heard.trim())
+    ) {
+      this.end();
+      return;
+    }
     this.setState({ phase: "thinking", heard });
     let reply: string | null;
     try {
