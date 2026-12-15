@@ -1,5 +1,5 @@
 #!/bin/bash
-# Ask for a SpecWithCode release, and find out whether a commit is released. For people and agent
+# Ask for a Persi release, and find out whether a commit is released. For people and agent
 # sessions alike: nobody picks a version or checks whether a release is running first.
 #
 #   bash scripts/release/request-release.sh [--by NAME]

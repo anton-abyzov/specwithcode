@@ -355,7 +355,7 @@ finish_ok() {
   # A candidate replaced on --resume left its folders beside the one about to publish.
   mkdir -p "$STAGE/assets-aaaaaaaaaaaa" "$STAGE/runtime-linux-x64-aaaaaaaaaaaa" "$STAGE/google-verify-aaaaaaaaaaaa"
   run 0 1.2.0 --resume || return 1
-  has 'SpecWithCode 1.2.0 is released.' && has 'Stage timings for 1.2.0, compared with 1.1.0' || return 1
+  has 'Persi 1.2.0 is released.' && has 'Stage timings for 1.2.0, compared with 1.1.0' || return 1
   [ "$(stages_after "$BEFORE")" = "publish-private publish-public fleet-m4 desktop fleet-workers merge fleet-linux " ] || return 1
   local order
   order="$(awk -F '\t' -v from="$BEFORE" 'NR > from { printf "%s ", $2 }' "$STUB_LOG")"
@@ -615,7 +615,7 @@ stub_set RELEASE_STUB_OUTPUT=
 BEFORE="$(lines)"
 old_order_finish_ok() {
   run 0 1.4.0 --resume || return 1
-  [ "$(stages_after "$BEFORE")" = "fleet-workers merge fleet-linux " ] && has 'SpecWithCode 1.4.0 is released.'
+  [ "$(stages_after "$BEFORE")" = "fleet-workers merge fleet-linux " ] && has 'Persi 1.4.0 is released.'
 }
 check '... and then finishes with M1 and M3 and merge' old_order_finish_ok
 
@@ -735,7 +735,7 @@ check 'without --ci a machine with no fleet files stops at preflight' ci_refused
 rm -rf "$STAGE"
 ci_release_ok() {
   run 0 1.6.0 --ci || return 1
-  has 'SpecWithCode 1.6.0 is released.' && has 'skipped (--ci)' || return 1
+  has 'Persi 1.6.0 is released.' && has 'skipped (--ci)' || return 1
   [ "$(stages_after 0)" = "prev bump candidate stage1 build bundle sign verify helpers plan drafts publish-private publish-public merge " ] &&
     [ ! -f "$STAGE/markers/fleet-m4" ] && [ ! -f "$STAGE/markers/desktop" ] &&
     has '= rehearsal: skipped (--ci)' && ! grep -q '^rehearsal' "$STUB_LOG" && [ ! -f "$STAGE/markers/rehearsal" ]
@@ -1182,7 +1182,7 @@ use_machine "$F" 1.5.7
 stub_set RELEASE_STUB_OUTPUT=app-version-before=1.5.7
 desktop_kept_ok() {
   run 0 1.5.7 || return 1
-  has 'SpecWithCode 1.5.7 is released.' && has 'is already 1.5.7' && ! logged desktop-install &&
+  has 'Persi 1.5.7 is released.' && has 'is already 1.5.7' && ! logged desktop-install &&
     ! logged desktop-backup && ! logged desktop-prune && ! logged desktop-grants-before && ! logged desktop-grants &&
     logged desktop-codesign && logged desktop-signature && logged desktop-open
 }
@@ -1208,7 +1208,7 @@ stub_set RELEASE_STUB_OUTPUT=app-version-before=1.5.13 RELEASE_STUB_STATUS=deskt
 desktop_partial_ok() {
   local app="$F/Applications/SpecWithCode.app"
   run 0 1.5.13 || return 1
-  has 'fails its signature check; moving it to' && has 'SpecWithCode 1.5.13 is released.' || return 1
+  has 'fails its signature check; moving it to' && has 'Persi 1.5.13 is released.' || return 1
   [ "$(labels_of desktop)" = "desktop-unpack-clear desktop-unpack-dir desktop-install desktop-unpacked-codesign desktop-aside desktop-swap desktop-unpack-done desktop-codesign desktop-signature desktop-open " ] &&
     stage_line desktop desktop-aside | grep -qE "^mv $app $app\.partial-[0-9]{8}T[0-9]{6}Z\$"
 }
@@ -1223,7 +1223,7 @@ desktop_unreadable_ok() {
   local app="$F/Applications/SpecWithCode.app" rc=0
   mkdir -p "$app/Contents/Frameworks"
   { run 0 1.5.18 && has 'has no readable version (an install cut short); moving it to' &&
-    has 'SpecWithCode 1.5.18 is released.' &&
+    has 'Persi 1.5.18 is released.' &&
     [ "$(labels_of desktop)" = "desktop-unpack-clear desktop-unpack-dir desktop-install desktop-unpacked-codesign desktop-aside desktop-swap desktop-unpack-done desktop-codesign desktop-signature desktop-open " ] &&
     ! logged desktop-grants-before && ! logged desktop-backup; } || rc=1
   rm -rf "$app"
@@ -1267,7 +1267,7 @@ desktop_shipit_ok() {
     [ ! -f "$STAGE/markers/desktop" ] || return 1
   # Another app's ShipIt is not this app's update.
   stub_set "RELEASE_STUB_OUTPUT=shipit-pids=4242 shipit-command=/Applications/Other.app/Contents/Frameworks/Squirrel.framework/Resources/ShipIt"
-  run 0 1.5.14 --resume && has 'SpecWithCode 1.5.14 is released.' && logged desktop-install
+  run 0 1.5.14 --resume && has 'Persi 1.5.14 is released.' && logged desktop-install
 }
 check "the desktop stage waits for the app's own ShipIt and stops while it runs; another app's ShipIt is ignored" desktop_shipit_ok
 stub_set RELEASE_STUB_OUTPUT=
@@ -1313,7 +1313,7 @@ use_machine "$MF" 1.5.0
 stub_set RELEASE_STUB_FAIL=merge:pr-create
 merge_failure_ok() {
   run 1 1.5.0 --ci || return 1
-  lacks 'SpecWithCode 1.5.0 is released.' && [ ! -f "$STAGE/markers/merge" ] &&
+  lacks 'Persi 1.5.0 is released.' && [ ! -f "$STAGE/markers/merge" ] &&
     ! awk -F '\t' '$2 == "pr-merge"' "$STUB_LOG" | grep -q .
 }
 check 'a failed pull request stops the merge stage before it merges' merge_failure_ok
@@ -1328,7 +1328,7 @@ stub_set RELEASE_STUB_FAIL=fleet-linux:fleet-linux
 linux_failure_ok() {
   run 0 1.5.1 || return 1
   has 'WARNING: fleet-linux: not every Linux worker runs 1.5.1' && has 'linux_rollout.py --version 1.5.1' &&
-    has 'SpecWithCode 1.5.1 is released.' && [ -f "$STAGE/markers/merge" ] && [ -f "$STAGE/markers/fleet-linux" ] || return 1
+    has 'Persi 1.5.1 is released.' && [ -f "$STAGE/markers/merge" ] && [ -f "$STAGE/markers/fleet-linux" ] || return 1
   [ "$(awk -F '\t' '$2 == "pr-merge" { print NR }' "$STUB_LOG")" -lt \
     "$(awk -F '\t' '$2 == "fleet-linux" { print NR; exit }' "$STUB_LOG")" ]
 }
@@ -1420,7 +1420,7 @@ use_machine "$S" 1.6.2
 stub_set RELEASE_PRIVATE_REPO=anton-abyzov/specwithcode
 single_repo_ok() {
   run 0 1.6.2 --ci || return 1
-  has 'SpecWithCode 1.6.2 is released.' || return 1
+  has 'Persi 1.6.2 is released.' || return 1
   [ "$(stages_after 0)" = "prev bump candidate stage1 build bundle sign verify helpers plan drafts publish-private publish-public merge " ] ||
     return 1
   local label
@@ -1429,6 +1429,8 @@ single_repo_ok() {
     ! awk -F '\t' -v l="$label" '$2 == l' "$STUB_LOG" | grep -q . || return 1
   done
   stage_line drafts draft-public | grep -qF -- "-R anton-abyzov/specwithcode --draft --target $SHA_A " &&
+    stage_line drafts draft-public | grep -qF -- '--title Persi 1.6.2 --notes-file' &&
+    stage_line merge pr-create | grep -qF -- '--title Release Persi 1.6.2 --body Version bump and release fixes for Persi 1.6.2,' &&
     stage_line drafts draft-public | grep -qF 'notes-public.md' &&
     stage_line drafts upload-public | grep -qF '/SpecWithCode-arm64.dmg' &&
     stage_line drafts upload-public | grep -qF '/Persi-arm64.dmg' &&

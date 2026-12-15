@@ -219,7 +219,6 @@ def gather(repo, branch, requested, run=gh):
 
 # ---------------------------------------------------------------- attempt (on the release Mac)
 
-BUMP_SUBJECT = 'Prepare SpecWithCode {version} release'
 # An unchanged candidate is continued this many times by runs that did not ask for it by name.
 # release.sh already retries a flaky job itself, so a candidate that failed, was continued once
 # and failed again needs a fix, not the release Mac for another run.
@@ -285,7 +284,9 @@ def attempt(version, resume, staging_root, trees, url, branch='main', run=git, m
         subjects = run(build, 'log', '--format=%s', f'{base}..{candidate}', '--').splitlines()
     except (RuntimeError, OSError) as error:
         return 'resume', f'could not compare {version} with {branch} ({error}); release.sh decides'
-    fixed = [subject for subject in subjects if subject and subject != BUMP_SUBJECT.format(version=version)]
+    # A failed attempt may predate the rename. Match only this version's automatic bump.
+    bumps = (f'Prepare Persi {version} release', f'Prepare SpecWithCode {version} release')
+    fixed = [subject for subject in subjects if subject and subject not in bumps]
     if not fixed and main != base:
         if not stop_server(stage, version):
             return 'refuse', (f"the server suite of {version}'s earlier attempt is still running "

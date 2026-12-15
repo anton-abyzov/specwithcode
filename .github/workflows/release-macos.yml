@@ -1,7 +1,7 @@
 name: Release macOS
 run-name: Release macOS ${{ inputs.version || 'next' }}${{ inputs.resume && ' (resume)' || '' }}${{ inputs.requested_by && format(' · {0}', inputs.requested_by) || '' }}
 
-# One-button SpecWithCode release on a Mac runner: scripts/release/release.sh --ci, the same
+# One-button Persi release on a Mac runner: scripts/release/release.sh --ci, the same
 # stages the M4 runs (stage 1, server suite, signed and notarized build, bundle, plan, drafts,
 # both feeds, merge) minus the fleet rollout and the desktop swap. The hosts' update agents
 # install the release from the public feed on their next hourly check; on the M4,
@@ -37,7 +37,7 @@ run-name: Release macOS ${{ inputs.version || 'next' }}${{ inputs.resume && ' (r
 #
 # Repository variables (public identifiers; optional): STUDIO_CLERK_PUBLISHABLE_KEY,
 # STUDIO_CLERK_JWT_TEMPLATE, STUDIO_CLERK_CLI_OAUTH_CLIENT_ID, STUDIO_RELAY_URL. With all four
-# set the release ships SpecWithCode Connect on; otherwise it builds without it
+# set the release ships Persi Connect on; otherwise it builds without it
 # (docs/operations/connect-launch.md).
 
 on:
@@ -113,7 +113,7 @@ jobs:
           python3 -B scripts/release/release_plan.py "${args[@]}"
 
   release:
-    name: Release SpecWithCode ${{ needs.plan.outputs.version }}
+    name: Release Persi ${{ needs.plan.outputs.version }}
     needs: [plan]
     if: ${{ needs.plan.outputs.action == 'release' }}
     runs-on: ${{ vars.RELEASE_MACOS_RUNNER || 'swc-release' }}
@@ -374,7 +374,7 @@ jobs:
           # Match this version's own run by title (release-windows-linux.yml's run-name), not by
           # time: release runs overlap, and a build dispatched for another version while this one
           # ran made 1.0.265 skip its own. With RELEASE_WINDOWS_LINUX_ON_PUBLISH on, the release
-          # event's run (titled with the release name, "SpecWithCode X.Y.Z") counts too. Only a run
+          # event's run (titled with the release name, "Persi X.Y.Z") counts too. Only a run
           # still going or one that succeeded counts; a failed, cancelled, timed-out, skipped or
           # never-started one leaves the version to build again.
           started="$(gh run list -R "$GITHUB_REPOSITORY" --workflow release-windows-linux.yml \

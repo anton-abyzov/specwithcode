@@ -279,7 +279,7 @@ class Attempt(unittest.TestCase):
         self.trees.mkdir()
         subprocess.run([*GIT, 'clone', '-q', str(self.origin), str(self.build)], check=True, env=GIT_ENV)
         git(self.build, 'checkout', '-q', '-b', f'release/{VERSION}')
-        self.commit(self.build, f'Prepare SpecWithCode {VERSION} release')
+        self.commit(self.build, f'Prepare Persi {VERSION} release')
         self.stage = self.staging / VERSION
         self.stage.mkdir(parents=True)
         (self.stage / 'release.json').write_text('{}')
@@ -323,6 +323,12 @@ class Attempt(unittest.TestCase):
         import staging_retention
         self.assertEqual(len(self.retired()), 1)
         self.assertTrue(staging_retention.RETIRED.fullmatch(self.retired()[0]))
+
+    def test_main_moving_also_retires_a_bump_from_before_the_rename(self):
+        git(self.build, 'commit', '--amend', '--allow-empty', '-q', '-m', f'Prepare SpecWithCode {VERSION} release')
+        self.commit(self.origin, 'the fix, merged to main')
+        self.assertEqual(self.attempt()[0], 'fresh')
+        self.assertEqual(len(self.retired()), 1)
 
     def test_a_fix_committed_to_the_release_branch_is_kept_and_continued(self):
         self.commit(self.build, 'Fix the startup check')

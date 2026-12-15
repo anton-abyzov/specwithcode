@@ -1,7 +1,7 @@
 name: Release Windows and Linux
 
 # Adds the Windows and Linux desktop apps (x64 and arm64), their update feeds and the Windows CLI
-# zips to a SpecWithCode release that scripts/release/release.sh (release-macos.yml) already published.
+# zips to a Persi release that scripts/release/release.sh (release-macos.yml) already published.
 # release.sh is left alone: it still builds, signs and publishes the macOS app and every asset the
 # fleet reads. This workflow only adds files with names release.sh never uses, and checks after
 # the upload that latest-mac.yml and SHA256SUMS on both releases are unchanged.
@@ -132,7 +132,7 @@ env:
   RELEASE_REPOSITORIES: ${{ github.repository == 'anton-abyzov/specwithcode' && 'anton-abyzov/specwithcode' || format('{0} anton-abyzov/specwithcode', github.repository) }}
   RELEASE_LABELS: ${{ github.repository == 'anton-abyzov/specwithcode' && 'public' || 'private public' }}
   GIT_TERMINAL_PROMPT: "0"
-  # SpecWithCode Connect, as in release-macos.yml and release.sh: the four public identifiers
+  # Persi Connect, as in release-macos.yml and release.sh: the four public identifiers
   # from repository variables, and hosted services on only when all four are set (an https relay).
   # Without them the Windows and Linux apps had no Connect section in Settings > Machines.
   STUDIO_CLERK_PUBLISHABLE_KEY: ${{ vars.STUDIO_CLERK_PUBLISHABLE_KEY }}
@@ -308,7 +308,7 @@ jobs:
             echo "windows_signing=$windows_signing"
           } >> "$GITHUB_OUTPUT"
           {
-            echo "### SpecWithCode $version for Windows and Linux"
+            echo "### Persi $version for Windows and Linux"
             echo ""
             echo "- Source: \`$commit\`${ref:+ ($ref)}"
             echo "- Mode: $([ "$dry_run" = true ] && echo "dry run, nothing is uploaded" || echo "upload to v$version on $GITHUB_REPOSITORY and $FEED_REPOSITORY")"
