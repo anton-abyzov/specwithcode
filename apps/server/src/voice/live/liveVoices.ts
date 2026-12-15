@@ -285,7 +285,9 @@ export const layer = Layer.effect(
   Effect.gen(function* () {
     const settings = yield* ServerSettings.ServerSettingsService;
     return yield* makeLiveVoices(
-      elevenLabsSettingsKey.pipe(Effect.provideService(ServerSettings.ServerSettingsService, settings)),
+      elevenLabsSettingsKey.pipe(
+        Effect.provideService(ServerSettings.ServerSettingsService, settings),
+      ),
     );
   }),
 );

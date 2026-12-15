@@ -16,11 +16,7 @@ import * as Result from "effect/Result";
 import { RpcInstrumentation } from "../observability/RpcInstrumentation.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { elevenLabsConfigFromSettings, synthesizeElevenLabsVoice } from "./elevenLabsVoice.ts";
-import {
-  SCRIBE_TIMEOUT_MS,
-  ScribeFailure,
-  transcribeElevenLabs,
-} from "./elevenLabsTranscribe.ts";
+import { SCRIBE_TIMEOUT_MS, ScribeFailure, transcribeElevenLabs } from "./elevenLabsTranscribe.ts";
 import { elevenLabsSettingsKey } from "./live/liveVoices.ts";
 
 const messageOf = (cause: unknown) =>
@@ -77,7 +73,11 @@ export const transcribeVoiceUtterance = (
   input: VoiceTranscribeInput,
   request: typeof fetch = fetch,
   timeoutMs: number = SCRIBE_TIMEOUT_MS,
-): Effect.Effect<VoiceTranscribeResult, VoiceTranscribeError, ServerSettings.ServerSettingsService> =>
+): Effect.Effect<
+  VoiceTranscribeResult,
+  VoiceTranscribeError,
+  ServerSettings.ServerSettingsService
+> =>
   Effect.gen(function* () {
     // Checked before decoding, so an oversized string is never copied.
     if (input.pcm.length > Math.ceil(VOICE_TRANSCRIBE_MAX_PCM_BYTES / 3) * 4) {

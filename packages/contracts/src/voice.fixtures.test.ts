@@ -23,7 +23,11 @@ import {
   VoiceReplyResult,
   VoiceStatus,
 } from "./voice.ts";
-import { VoiceTranscribeError, VoiceTranscribeInput, VoiceTranscribeResult } from "./desktopVoice.ts";
+import {
+  VoiceTranscribeError,
+  VoiceTranscribeInput,
+  VoiceTranscribeResult,
+} from "./desktopVoice.ts";
 import askRequest from "./voice.fixtures/ask.request.json" with { type: "json" };
 import askResult from "./voice.fixtures/ask.result.json" with { type: "json" };
 import downlinkAudio from "./voice.fixtures/downlink.audio.json" with { type: "json" };

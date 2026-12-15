@@ -15,8 +15,10 @@ const MAX_RESPONSE_BYTES = 1024 * 1024;
 type Reason = VoiceTranscribeError["reason"];
 
 export class ScribeFailure extends Error {
-  constructor(readonly reason: Reason) {
+  readonly reason: Reason;
+  constructor(reason: Reason) {
     super(reason);
+    this.reason = reason;
   }
 }
 
