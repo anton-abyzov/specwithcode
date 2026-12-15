@@ -26,6 +26,7 @@ import {
 import { sha256 } from "../nodeCrypto.ts";
 import { containsMemorySecret } from "./memorySecretScan.ts";
 import { refused } from "./personalContinuationAccess.ts";
+import { hasLocalContinuationReference } from "./personalContinuationReferences.ts";
 import { attachmentReader, secretFound, tooLarge } from "./personalContinuationAttachments.ts";
 import {
   personalConversationMessages,
@@ -47,6 +48,10 @@ const encodeRevision = Schema.encodeEffect(
     ]),
   ),
 );
+const localReference = () =>
+  refused(
+    "This conversation includes local context that could open a different file on another machine. Start a new topic with the relevant text and attach the files directly.",
+  );
 const isSnapshot = Schema.is(ConversationSnapshot);
 const encode = Schema.encodeEffect(Schema.fromJsonString(ConversationSnapshot));
 
@@ -61,9 +66,15 @@ export function checkSnapshot(snapshot: ConversationSnapshot, plan?: PersonalCon
     )
       return yield* changed();
     if (containsMemorySecret(snapshot.title)) return yield* secretFound();
+    if (hasLocalContinuationReference(snapshot.title)) return yield* localReference();
     let count = 0;
     for (const message of snapshot.messages) {
       if (containsMemorySecret(message.text)) return yield* secretFound();
+      if (
+        hasLocalContinuationReference(message.text) ||
+        message.attachments.some((item) => hasLocalContinuationReference(item.name))
+      )
+        return yield* localReference();
       const time = DateTime.make(message.createdAt);
       if (Option.isNone(time) || DateTime.formatIso(time.value) !== message.createdAt)
         return yield* changed();
@@ -166,10 +177,7 @@ export function readSnapshot(
       const { role } = message;
       if (role === "system") continue;
       const text = portableText(message);
-      if (text === null)
-        return yield* refused(
-          "This conversation includes local context that cannot be copied. Start a new topic with the relevant text or files.",
-        );
+      if (text === null) return yield* localReference();
       if ((bytes += Buffer.byteLength(text)) > CONTINUATION_MAX_BYTES) return yield* tooLarge();
       portable.push({
         role,

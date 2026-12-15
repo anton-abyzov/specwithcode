@@ -42,6 +42,10 @@ stay in the conversation where you send them.
   Automated updates and tool activity stay behind. The transfer allows up to
   4,000 messages and 64 sent attachments within a 24 MiB encoded size limit.
   If the conversation exceeds a limit, start a topic with a shorter excerpt.
+- A link or path to a file could open a different file on another machine.
+  Persi stops the copy if it finds one, including in an image or code span.
+  Start a new topic with the text you need and attach the files directly.
+  Ordinary web links and the names of files you attached stay in the conversation.
 - Your draft stays editable. Desktop and web include it in the same approved
   transfer. The draft can include up to 40 attachments totaling 25 MiB, with
   a separate 40 MiB limit for the encoded draft. On iPhone, drafts can include photos.
