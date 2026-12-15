@@ -179,6 +179,15 @@ it.effect(
           "@dir/private.txt",
           "$localSkill",
           "![Trip](./itinerary.png)",
+          "~~/tmp/itinerary.png~~",
+          "[link](https://persi.dev)/tmp/after.png",
+          "[x](https://example.org)~~/tmp/a.png~~",
+          "~~%2Ftmp%2Fhotel.png~~",
+          "~~`photo.png`~~",
+          "https://example.org![trip](studio-context://v1/image/image_" +
+            imageId +
+            ")/tmp/separate.png",
+          "![~~/tmp/label.png~~](studio-context://v1/image/image_" + imageId + ")",
           "[notes](file%3A%2F%2F%2FUsers%2Fme%2Fnotes.txt)",
           "[Assistant quote](studio-citation://v1/abc)",
           secret,
@@ -214,6 +223,10 @@ it.effect(
 it.effect("allows plain text and actual portable documents with no embedded context link", () =>
   Effect.gen(function* () {
     const dir = yield* temp;
+    yield* validate({
+      ...draft,
+      prompt: prompt + " ~~Maybe~~ [Sunday](https://example.org/map.png)",
+    });
     const simple = { prompt: "How much would $20 buy?", attachments: [] };
     yield* validate(simple);
     expect(yield* save({ ...normal, dir, draft: simple })).toBe(true);

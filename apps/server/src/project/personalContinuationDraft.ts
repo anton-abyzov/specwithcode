@@ -15,7 +15,6 @@ import {
 import { collectComposerInlineTokens } from "@specweave-studio/shared/composerInlineTokens";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
-import { hasLocalContinuationReference } from "./personalContinuationReferences.ts";
 import * as Schema from "effect/Schema";
 import {
   acquireDraftLease,
@@ -26,6 +25,7 @@ import {
 import { containsMemorySecret } from "./memorySecretScan.ts";
 import { refused } from "./personalContinuationAccess.ts";
 import { validateBytes } from "./personalContinuationAttachments.ts";
+import { hasLocalContinuationReference } from "./personalContinuationReferences.ts";
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const invalid = () =>
@@ -63,6 +63,7 @@ function checkedDraft(raw: PersonalContinuationDraft, freshIds: boolean) {
       if (
         !uuid.test(id) ||
         ids.has(id.toLowerCase()) ||
+        hasLocalContinuationReference(name) ||
         dataBase64.length !== 4 * Math.ceil(sizeBytes / 3)
       )
         return yield* invalid();
@@ -85,7 +86,9 @@ function checkedDraft(raw: PersonalContinuationDraft, freshIds: boolean) {
     // Reject unresolved references, including malformed ones that our Markdown
     // parser does not recognize. Rewrite only the kind-scoped ID of each match.
     let unresolved = false;
-    const unbound = replaceComposerContextReferences(draft.prompt, () => "");
+    // A chip separates the text nodes on its two sides. Erasing it could
+    // join a following local path to a preceding word or web address.
+    const unbound = replaceComposerContextReferences(draft.prompt, () => " ");
     if (
       hasLocalContinuationReference(unbound) ||
       /studio-(?:context|citation):/i.test(unbound) ||
@@ -100,7 +103,8 @@ function checkedDraft(raw: PersonalContinuationDraft, freshIds: boolean) {
           !next ||
           next.type !== kind ||
           image !== (kind === "image") ||
-          /studio-context:/i.test(label)
+          /studio-context:/i.test(label) ||
+          hasLocalContinuationReference(label)
         ) {
           unresolved = true;
           return "";

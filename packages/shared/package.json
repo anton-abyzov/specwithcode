@@ -332,6 +332,10 @@
       "types": "./src/dailyContinuation.ts",
       "import": "./src/dailyContinuation.ts"
     },
+    "./proseFilePaths": {
+      "types": "./src/proseFilePaths.ts",
+      "import": "./src/proseFilePaths.ts"
+    },
     "./providerFallback": {
       "types": "./src/providerFallback.ts",
       "import": "./src/providerFallback.ts"

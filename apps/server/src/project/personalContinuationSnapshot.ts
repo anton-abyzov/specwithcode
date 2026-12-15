@@ -50,7 +50,7 @@ const encodeRevision = Schema.encodeEffect(
 );
 const localReference = () =>
   refused(
-    "This conversation includes local context that could open a different file on another machine. Start a new topic with the relevant text and attach the files directly.",
+    "Persi found local context or formatting it could not check. A link could open a different file on the other machine. Start a new topic with a shorter excerpt and attach the files directly.",
   );
 const isSnapshot = Schema.is(ConversationSnapshot);
 const encode = Schema.encodeEffect(Schema.fromJsonString(ConversationSnapshot));

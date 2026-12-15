@@ -1,3 +1,8 @@
+import {
+  hasLocalMarkdownReference,
+  isPortableDestination,
+} from "./personalContinuationMarkdown.ts";
+
 /**
  * Plain history is rendered again on the destination. A relative image, a
  * file chip, or a fallback picture in a code span can then open a different
@@ -47,7 +52,6 @@ function decodeSyntax(text: string) {
 // Link destinations are an allowlist: even a bare word can name a file.
 // Inspect the written target too. An encoded "https:" prefix can itself be
 // read as a relative file by a renderer that classifies before decoding.
-const remote = /^(?:https?:\/\/[^\s/\\<>]|\/\/[\w-]+\.[\w-]+|mailto:|tel:|#)/i;
 function unsafeDestination(text: string) {
   // Inline links/images and reference definitions, including angle brackets
   // and destinations on the following line. Quoted HTML attributes are distinct.
@@ -55,7 +59,7 @@ function unsafeDestination(text: string) {
     /\]\s*\(\s*<?|\]:\s*<?|(?:^|[\s/"'])(?:href|(?:data-local-)?src|poster|datalocalsrc|xlink:href)\s*=\s*["']?/gi;
   for (const match of text.matchAll(starts)) {
     const target = text.slice(match.index + match[0].length).trimStart();
-    if (!remote.test(target)) return true;
+    if (!isPortableDestination(target)) return true;
   }
   return /(?:^|[\s/])srcset\s*=|:codex-(?:file-citation|artifact-template)\b/i.test(text);
 }
@@ -98,7 +102,7 @@ function codeReference(text: string) {
   for (const match of text.matchAll(words)) {
     const word = match[1]!;
     if (
-      remote.test(word) ||
+      isPortableDestination(word) ||
       (/^\/[a-z][\w-]*$/i.test(word) &&
         !extensionless.test(word.slice(1)) &&
         text[match.index + match[0].length] === "`")
@@ -119,13 +123,19 @@ function codeReference(text: string) {
   return false;
 }
 
-export function hasLocalContinuationReference(text: string): boolean {
+// Chat preserves drive separators before punctuation. Standard GFM can
+// instead erase both separators and turn the entire path into a mail link.
+// A drive-qualified backslash path is local regardless of Markdown boundaries.
+const windowsDrive = /[a-z]:\\/i;
+
+function unsafeText(text: string): boolean {
   // CommonMark and the URL/file resolvers decode at different stages.
   // Bound the passes and fail closed on deeper layers of escaping.
   for (let depth = 0; depth < 4; depth++) {
     if (
       unsafeDestination(text) ||
       hostScheme.test(text) ||
+      windowsDrive.test(text) ||
       loopback.test(text) ||
       localPath.test(text) ||
       relativeFile(text) ||
@@ -137,4 +147,8 @@ export function hasLocalContinuationReference(text: string): boolean {
     text = decoded;
   }
   return true;
+}
+
+export function hasLocalContinuationReference(text: string): boolean {
+  return unsafeText(text) || hasLocalMarkdownReference(text, unsafeText);
 }

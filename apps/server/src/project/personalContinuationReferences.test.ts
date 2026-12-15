@@ -50,6 +50,19 @@ function records(text: string): ConversationRecords {
 }
 
 const local = [
+  "~~/tmp/itinerary.png~~",
+  "[link](https://persi.dev)/tmp/after.png",
+  "[x](https://example.org)~~/tmp/a.png~~",
+  "![hotel](https://example.org/map.png)/var/tmp/location.pdf",
+  "~~C:\\Users\\me\\day.png~~",
+  "~~C:\\_photo\\-trip.png~~",
+  "[x](https://example.org)C:\\+photos\\@today.png",
+  "~~&#47;tmp&#47;itinerary.png~~",
+  "~~%2Ftmp%2Fhotel.png~~",
+  "~~`/tmp/itinerary.png`~~",
+  "[trip][ref]/tmp/map.png\n\n[ref]: https://example.org",
+  "| Trip | Date |\n| --- | --- |\n| ~~/tmp/booking.png~~ | Sunday |",
+  "-       ~~/tmp/booking.png~~",
   "![Trip](/tmp/itinerary.png)",
   "![Trip](trip.png)",
   "![Trip](example.com/trip.png)",
@@ -151,6 +164,7 @@ it.effect("retains ordinary conversation, external links, and the actual attachm
       "Our plan.png and the file: Trip itinerary.pdf",
       "Choose 12/14/2026 or 12/16? Check A/B and 24/7, then /compact.",
       "See persi.dev/photos/route.png and www.example.com/our/guide.pdf.",
+      "~~Trip postponed~~ and **[hotel](https://example.org/rooms)**",
       "[flight](https://air.example/reservations/today.pdf?view=1)",
       "![map](https://example.org/our%20hotel.png)",
       "[Notes](https://example.org/view?src=booking)",
@@ -189,5 +203,13 @@ it("handles long messages and deeply encoded targets conservatively", () => {
   for (const delimiter of ["a", "`", "_", "=a/b", "studio-"]) {
     expect(hasLocalContinuationReference(delimiter.repeat(500_000))).toBe(false);
   }
+  expect(hasLocalContinuationReference("A short sentence.\n".repeat(80_000))).toBe(false);
   expect(hasLocalContinuationReference("%252525252Fhome/user/photo.jpg")).toBe(true);
+  expect(
+    hasLocalContinuationReference(
+      "a thought ".repeat(80_000) + "[map](https://example.org/map.png)",
+    ),
+  ).toBe(false);
+  expect(hasLocalContinuationReference("[".repeat(200_000) + "~~/tmp/hidden.png~~")).toBe(true);
+  expect(hasLocalContinuationReference("~~/folder/a" + ".".repeat(320_000) + "x~~")).toBe(true);
 });
