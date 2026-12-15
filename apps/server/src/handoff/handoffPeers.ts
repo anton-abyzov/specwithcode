@@ -696,6 +696,15 @@ export const make = Effect.gen(function* () {
         // Credential resolution, discovery, signing and account lookup are all
         // asynchronous. Validate the source after them, just before fetch.
         if (options?.beforeDelivery) yield* options.beforeDelivery;
+        const expires = Date.parse(credential.expiresAt);
+        if (!Number.isFinite(expires) || expires <= (yield* Clock.currentTimeMillis))
+          return yield* new HandoffPeerError({
+            code: "needs_grant",
+            message:
+              "The paired machine credential expired. Check Settings > Machines and try again.",
+            uncertain: false,
+            local: true,
+          });
       }
       // Sent once: a call that may have arrived is never repeated at another address.
       const answer = yield* Effect.tryPromise({

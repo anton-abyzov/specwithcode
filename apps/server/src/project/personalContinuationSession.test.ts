@@ -78,7 +78,8 @@ function prepare(desktop = false) {
     const permits = makeContinuationPermits();
     const { permit } = yield* permits.issue(request, check);
     const verify = permits.verify({ ...request, permit });
-    yield* verify;
+    expect(yield* check).toBe(expiresAt.epochMilliseconds);
+    expect(yield* verify).toBe(expiresAt.epochMilliseconds);
     return {
       check,
       verify,

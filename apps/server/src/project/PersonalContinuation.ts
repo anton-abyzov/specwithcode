@@ -14,6 +14,7 @@ import {
 } from "@specweave-studio/shared/coordinatorDefault";
 import { machineAssistantOf } from "@specweave-studio/shared/personalAssistant";
 import { resolveProjectSettings } from "@specweave-studio/shared/projectSettings";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import { cloudUserIdOf, connectAccountReaderStored } from "../cloud/connectAccount.ts";
@@ -40,9 +41,17 @@ import {
   matchesSeat,
   PersonalContinuation,
   refused,
+  remainingApproval,
   type ContinuationSeat,
 } from "./personalContinuationAccess.ts";
-import { checkCopyDraft, controlOf, makeSourceChecks } from "./personalContinuationReceipt.ts";
+import {
+  checkCopyDraft,
+  controlOf,
+  makeSourceChecks,
+  proofDeadline,
+  proofWindowMs,
+  incompatiblePeer,
+} from "./personalContinuationReceipt.ts";
 import {
   savePersonalContinuationDraft,
   validatePersonalContinuationDraft,
@@ -152,55 +161,67 @@ export const makeContinuation = (deps: Dependencies): PersonalContinuation["Serv
         // checking a permit. A retry may recover a durable result at this point.
         yield* checkCopyDraft(input, validatePersonalContinuationDraft);
         const request = controlOf(input);
-        const check = yield* deps
-          .peer(plan.targetEnvironmentId, request)
-          .pipe(Effect.mapError(peerError));
-        const preflight = yield* verifyResult(input, check);
-        if (preflight.reused) {
-          yield* owner;
-          yield* seatFor(plan, false);
-          return preflight;
-        }
-        const { snapshot, digest, before } = yield* currentSnapshot(
-          plan.threadId,
-          plan.sourceProjectId,
-        ).pipe(Effect.mapError((error) => (error.code === "not_found" ? changed() : error)));
-        if (digest !== plan.digest) return yield* changed();
+        const before = yield* deps.sequence(plan.threadId);
         const authorized = Effect.gen(function* () {
           yield* seatFor(plan, false);
-          yield* owner;
           if (before !== (yield* deps.sequence(plan.threadId))) return yield* changed();
+          return yield* owner;
         });
-        yield* authorized;
-        const beforeDelivery = authorized.pipe(
-          Effect.mapError(
-            (error) =>
-              new HandoffPeerError({
-                code: "invalid",
-                message: error.message,
-                local: true,
-                uncertain: false,
-              }),
-          ),
-        );
-        const saved = yield* Effect.acquireUseRelease(
+        return yield* Effect.acquireUseRelease(
           inFlight.begin(request, authorized),
           (challenge) =>
-            deps
-              .peer(
-                plan.targetEnvironmentId,
-                {
-                  ...request,
-                  snapshot,
-                  challenge,
-                  ...(input.draft ? { draft: input.draft } : {}),
-                },
-                beforeDelivery,
-              )
-              .pipe(Effect.mapError(peerError)),
+            Effect.gen(function* () {
+              const started = yield* Clock.currentTimeMillis;
+              const check = yield* deps
+                .peer(plan.targetEnvironmentId, { ...request, challenge })
+                .pipe(
+                  Effect.timeout(proofWindowMs),
+                  Effect.mapError((error) =>
+                    error._tag === "TimeoutError"
+                      ? refused(
+                          "The destination did not confirm the copy. Wake both machines and retry.",
+                          "not_connected",
+                        )
+                      : peerError(error),
+                  ),
+                );
+              const preflight = yield* verifyResult(input, check);
+              const verify = inFlight.checkPreflight(challenge, check, started);
+              yield* verify;
+              if (preflight.reused) return preflight;
+              const current = yield* currentSnapshot(plan.threadId, plan.sourceProjectId).pipe(
+                Effect.mapError((error) => (error.code === "not_found" ? changed() : error)),
+              );
+              if (current.digest !== plan.digest || current.before !== before)
+                return yield* changed();
+              const beforeDelivery = verify.pipe(
+                Effect.asVoid,
+                Effect.mapError(
+                  (error) =>
+                    new HandoffPeerError({
+                      code: "invalid",
+                      message: error.message,
+                      local: true,
+                      uncertain: false,
+                    }),
+                ),
+              );
+              const saved = yield* deps
+                .peer(
+                  plan.targetEnvironmentId,
+                  {
+                    ...request,
+                    snapshot: current.snapshot,
+                    challenge,
+                    ...(input.draft ? { draft: input.draft } : {}),
+                  },
+                  beforeDelivery,
+                )
+                .pipe(Effect.mapError(peerError));
+              return yield* verifyResult(input, saved);
+            }),
           inFlight.finish,
         );
-        return yield* verifyResult(input, saved);
       }),
     receive: (caller, input) => {
       const { plan } = input;
@@ -224,17 +245,30 @@ export const makeContinuation = (deps: Dependencies): PersonalContinuation["Serv
             plan.linkId,
           );
           if (!access.allowed) return yield* refused(GRANT_REQUIRED, "approval_required");
-          return seat.assistant;
+          const credentialEnds = caller.credentialExpiresAt;
+          if (
+            !credentialEnds ||
+            !Number.isSafeInteger(credentialEnds) ||
+            credentialEnds <= (yield* Clock.currentTimeMillis)
+          )
+            return yield* refused(GRANT_REQUIRED, "approval_required");
+          return { assistant: seat.assistant, credentialEnds };
         });
-      if (input.confirmSource) return inFlight.confirm(caller, input, Effect.asVoid(peer(false)));
+      if (input.confirmSource)
+        return inFlight.confirm(
+          caller,
+          input,
+          peer(false).pipe(Effect.map(({ credentialEnds }) => credentialEnds)),
+        );
       const authorize = Effect.gen(function* () {
-        const expires = yield* permits.verify(input);
-        const assistant = yield* peer(true);
+        const { assistant, credentialEnds } = yield* peer(true);
+        const expires = yield* permits.verify(input, credentialEnds);
         return { expires, assistant };
       });
       const confirm = Effect.gen(function* () {
         const challenge = input.challenge;
         if (!challenge) return yield* changed();
+        const started = yield* Clock.currentTimeMillis;
         const proof = yield* deps
           .peer(plan.sourceEnvironmentId, {
             ...controlOf(input),
@@ -242,7 +276,7 @@ export const makeContinuation = (deps: Dependencies): PersonalContinuation["Serv
             confirmSource: true,
           })
           .pipe(
-            Effect.timeout("10 seconds"),
+            Effect.timeout(proofWindowMs),
             Effect.mapError((error) =>
               error._tag === "TimeoutError"
                 ? refused(
@@ -252,14 +286,30 @@ export const makeContinuation = (deps: Dependencies): PersonalContinuation["Serv
                 : peerError(error),
             ),
           );
-        if (proof.confirmed !== challenge) return yield* changed();
+        if (proof.confirmed !== challenge || !proof.reverseProof) return yield* incompatiblePeer();
+        const deadline = yield* proofDeadline(started, proof.remainingMs);
+        return { deadline, reverseProof: proof.reverseProof };
       });
       return Effect.gen(function* () {
         yield* authorize;
-        if (!!input.snapshot !== !!input.challenge || (!input.snapshot && input.draft))
-          return yield* changed();
+        if (!input.challenge) return yield* incompatiblePeer();
+        if (!input.snapshot && input.draft) return yield* changed();
         if (input.snapshot) yield* checkCopyDraft(input, validatePersonalContinuationDraft);
-        return yield* commitCopy(deps.store, input, deps.admission, confirm, authorize);
+        const result = yield* commitCopy(
+          deps.store,
+          input,
+          deps.admission,
+          confirm.pipe(Effect.map(({ deadline }) => deadline)),
+          authorize,
+        );
+        if (input.snapshot) return result;
+        // Only a control message may reach this point. No lock from the
+        // receipt lookup or model selection is held across the reverse call.
+        yield* authorize;
+        const { reverseProof, deadline } = yield* confirm;
+        const { expires } = yield* authorize;
+        const remainingMs = yield* remainingApproval(Math.min(deadline, expires));
+        return { ...result, confirmed: input.challenge, reverseProof, remainingMs };
       });
     },
   };

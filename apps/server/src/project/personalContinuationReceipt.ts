@@ -9,9 +9,17 @@ import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import type { ReceiverCaller } from "../handoff/HandoffReceiver.ts";
-import type { PersonalContinuationRequest } from "../handoff/personalContinuationWire.ts";
+import type {
+  PersonalContinuationRequest,
+  PersonalContinuationResponse,
+} from "../handoff/personalContinuationWire.ts";
 import { randomBytes, sha256 } from "../nodeCrypto.ts";
-import { confirmationDigest, refused, type OwnerCheck } from "./personalContinuationAccess.ts";
+import {
+  confirmationDigest,
+  refused,
+  remainingApproval,
+  type OwnerCheck,
+} from "./personalContinuationAccess.ts";
 import { changed } from "./personalContinuationSnapshot.ts";
 
 const encode = Schema.encodeEffect(Schema.fromJsonString(PersonalContinuationDraft));
@@ -48,6 +56,24 @@ export const controlOf = ({
   ...(draftDigest ? { draftDigest } : {}),
 });
 
+export const proofWindowMs = 10_000;
+export const incompatiblePeer = () =>
+  refused(
+    "The other machine could not confirm the copy. Update Persi on both machines and retry.",
+    "version_skew",
+  );
+
+/** Never compare timestamps across machines. Start the remote duration on
+ * our clock *before* the request, charging it for the entire round trip. */
+export const proofDeadline = (started: number, remainingMs: number | undefined) =>
+  Effect.gen(function* () {
+    if (!remainingMs || !Number.isSafeInteger(remainingMs) || remainingMs < 1)
+      return yield* incompatiblePeer();
+    const deadline = started + Math.min(proofWindowMs, remainingMs);
+    yield* remainingApproval(deadline);
+    return deadline;
+  });
+
 /** Only the original in-flight send can attest the snapshot. No request can
  * fetch the owner's conversation, mint permission or resume a stopped send. */
 export const makeSourceChecks = () => {
@@ -58,14 +84,17 @@ export const makeSourceChecks = () => {
       permit: string;
       expires: number;
       check: OwnerCheck;
+      reverseProof?: string;
     }
   >();
   const begin = (input: PersonalContinuationSendInput, check: OwnerCheck) =>
     Effect.gen(function* () {
+      const ownerExpires = yield* check;
+      yield* remainingApproval(ownerExpires);
       if (pending.size >= 64)
         return yield* refused("Too many copies are in progress. Try again shortly.");
       const challenge = randomBytes(32).toString("hex");
-      const expires = (yield* Clock.currentTimeMillis) + 120_000;
+      const expires = Math.min(ownerExpires, (yield* Clock.currentTimeMillis) + 120_000);
       pending.set(challenge, {
         expires,
         digest: confirmationDigest(input),
@@ -91,11 +120,35 @@ export const makeSourceChecks = () => {
       const entry = pending.get(challenge);
       if (!entry || entry.permit !== input.permit || entry.digest !== confirmationDigest(input))
         return yield* changed();
-      yield* peer;
-      yield* entry.check;
-      if (pending.get(challenge) !== entry || entry.expires <= (yield* Clock.currentTimeMillis))
-        return yield* changed();
-      return { confirmed: challenge };
+      const credentialEnds = yield* peer;
+      const ownerEnds = yield* entry.check;
+      if (pending.get(challenge) !== entry) return yield* changed();
+      entry.expires = Math.min(entry.expires, ownerEnds, credentialEnds);
+      const remainingMs = yield* remainingApproval(entry.expires);
+      // This is minted only on the return route. Echoing a visible challenge
+      // or the previous protocol's checksSource bit cannot release any data.
+      const reverseProof = randomBytes(32).toString("hex");
+      entry.reverseProof = reverseProof;
+      return { confirmed: challenge, remainingMs, reverseProof };
     });
-  return { begin, finish, confirm };
+  const checkPreflight = (
+    challenge: string,
+    proof: PersonalContinuationResponse,
+    started: number,
+  ) =>
+    Effect.gen(function* () {
+      const entry = pending.get(challenge);
+      if (
+        !entry?.reverseProof ||
+        entry.reverseProof !== proof.reverseProof ||
+        proof.confirmed !== challenge
+      )
+        return yield* incompatiblePeer();
+      const remoteEnds = yield* proofDeadline(started, proof.remainingMs);
+      const ownerEnds = yield* entry.check;
+      const deadline = Math.min(entry.expires, ownerEnds, remoteEnds);
+      yield* remainingApproval(deadline);
+      return deadline;
+    });
+  return { begin, finish, confirm, checkPreflight };
 };

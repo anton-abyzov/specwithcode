@@ -5,9 +5,16 @@
 import {
   PERSONAL_CONTINUATION_DRAFT_MAX_BYTES,
   PersonalContinuationResult,
+  type PersonalLinkError,
   PersonalContinuationSendInput,
 } from "@specweave-studio/contracts";
 import * as Schema from "effect/Schema";
+
+export function continuationRefusalCode(code: PersonalLinkError["code"]) {
+  if (code === "not_found") return "not_found";
+  if (code === "not_connected") return "unreachable";
+  return "invalid";
+}
 
 export const CONTINUATION_MAX_BYTES = 24 * 1024 * 1024;
 export const CONTINUATION_CONTROL_BYTES = 4096;
@@ -43,8 +50,8 @@ export const PersonalContinuationRequest = Schema.Struct({
   ...PersonalContinuationSendInput.fields,
   /** Absent for the authorization check that must succeed before any history is sent. */
   snapshot: Schema.optional(ConversationSnapshot),
-  /** A delivery carries this one-use challenge. A reverse check echoes only
-   * this and the request header, never conversation or draft data. */
+  /** A preflight and its delivery share a per-send challenge. A reverse
+   * check echoes only this and the request header, never chat or draft data. */
   challenge: Schema.optionalKey(challenge),
   confirmSource: Schema.optionalKey(Schema.Literal(true)),
 });
@@ -54,6 +61,10 @@ export const PersonalContinuationResponse = Schema.Struct({
   /** Preflight must acknowledge this protocol before the source sends bytes. */
   checksSource: Schema.optionalKey(Schema.Literal(true)),
   confirmed: Schema.optionalKey(challenge),
+  /** Generated only by the authenticated return call. Preflight echoes it. */
+  reverseProof: Schema.optionalKey(challenge),
+  /** Durations are portable across clocks. The receiver subtracts the full RTT. */
+  remainingMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
   /** Preflight names the reserved topic. A replay can recover an earlier result. */
   result: Schema.optional(PersonalContinuationResult),
 });

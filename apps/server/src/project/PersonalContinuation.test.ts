@@ -42,6 +42,8 @@ import {
   type OrchestrationV2Run,
 } from "@specweave-studio/contracts";
 import * as KeyedLock from "@specweave-studio/shared/KeyedLock";
+import * as Fiber from "effect/Fiber";
+import * as TestClock from "effect/testing/TestClock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -50,10 +52,12 @@ import { createAttachmentId, resolveAttachmentPath } from "../attachmentStore.ts
 import { unscopedGrant } from "../fleet/workGrantPolicy.ts";
 import { HandoffPeerError } from "../handoff/handoffPeers.ts";
 import {
+  continuationRefusalCode,
   CONTINUATION_CONTROL_BYTES,
   CONTINUATION_DELIVERY_BYTES,
   CONTINUATION_DELIVERY_HEADER,
   PersonalContinuationRequest,
+  PersonalContinuationResponse,
 } from "../handoff/personalContinuationWire.ts";
 import * as Receipts from "../orchestration-v2/CommandReceiptStore.ts";
 import * as Sink from "../orchestration-v2/EventSink.ts";
@@ -62,12 +66,14 @@ import * as Projections from "../orchestration-v2/ProjectionStore.ts";
 import { makeComposerDrafts } from "../composerDrafts/ComposerDrafts.ts";
 import { sha256 } from "../nodeCrypto.ts";
 import { savePersonalContinuationDraft } from "./personalContinuationDraft.ts";
+import { targetId } from "./personalContinuationCommit.ts";
 import { makeContinuation } from "./PersonalContinuation.ts";
 import { fixtureProjectDatabase, projectFixture } from "./ProjectWorkspace.testkit.ts";
 import { continuationSeat, PersonalContinuation } from "./personalContinuationAccess.ts";
 import { readSnapshot, type ConversationRecords } from "./personalContinuationSnapshot.ts";
 import { personalLinkIdForAccount } from "./personalLinkId.ts";
 
+const owner = Effect.succeed(Number.MAX_SAFE_INTEGER);
 const a = EnvironmentId.make("first");
 const b = EnvironmentId.make("second");
 const first = ProjectId.make("first-project");
@@ -269,6 +275,7 @@ const layer = Sink.layer.pipe(
   Layer.provideMerge(Layer.mergeAll(Receipts.layer, Projections.layer, Events.layer)),
   Layer.provide(fixtureProjectDatabase([first, second])),
 );
+const decodeResponse = Schema.decodeUnknownEffect(PersonalContinuationResponse);
 const decode = Schema.decodeUnknownEffect(Schema.fromJsonString(PersonalContinuationRequest));
 
 function fixture() {
@@ -285,8 +292,26 @@ function fixture() {
     const receipts = yield* Receipts.CommandReceiptStoreV2;
     const sink = yield* Sink.EventSinkV2;
     const admission = yield* KeyedLock.make<ProjectId>();
+    const deliveries = new Set<string>();
     const state = {
       source: original,
+      reverseCredential: Number.MAX_SAFE_INTEGER,
+      forwardCredential: Number.MAX_SAFE_INTEGER,
+      unavailable: false,
+      forged: false,
+      legacy: false,
+      droppedReply: false,
+      delayAdmission: 0,
+      delayCommit: 0,
+      delayLease: 0,
+      delayDelivery: 0,
+      delayTransfer: 0,
+      hangReverse: false,
+      delayReverse: 0,
+      delayPreflight: 0,
+      http: undefined as
+        | undefined
+        | ((input: PersonalContinuationRequest) => Effect.Effect<PersonalContinuationResponse>),
       online: true,
       grant: true,
       archived: false,
@@ -307,7 +332,18 @@ function fixture() {
     const services = new Map<EnvironmentId, PersonalContinuation["Service"]>();
     const make = (self: EnvironmentId) =>
       makeContinuation({
-        admission,
+        admission: {
+          ...admission,
+          withLock: (id, use) =>
+            admission.withLock(
+              id,
+              Effect.suspend(() =>
+                state.delayAdmission && state.confirms >= 2
+                  ? TestClock.adjust(state.delayAdmission).pipe(Effect.andThen(use))
+                  : use,
+              ),
+            ),
+        },
         seat: (peer) =>
           continuationSeat({
             self,
@@ -348,14 +384,16 @@ function fixture() {
             const input = yield* decode(JSON.stringify(request)).pipe(Effect.orDie);
             if (input.confirmSource) {
               state.confirms++;
-              if (state.startAfterStage) {
+              const staged = deliveries.has(input.challenge!);
+              if (state.startAfterStage && staged) {
                 expect(yield* admission.activeKeys).toEqual([]);
                 state.revision++;
               }
-              if (state.sourceRevokedBeforeDraft && state.confirms > 1) state.sourceGrant = false;
+              if (state.sourceRevokedBeforeDraft && state.confirms > 2) state.sourceGrant = false;
               if (
-                state.sourceOfflineAfterStage ||
-                (state.sourceOfflineBeforeDraft && state.confirms > 1)
+                state.unavailable ||
+                (state.sourceOfflineAfterStage && staged) ||
+                (state.sourceOfflineBeforeDraft && state.confirms > 2)
               ) {
                 return yield* new HandoffPeerError({
                   code: "unreachable",
@@ -365,10 +403,13 @@ function fixture() {
               }
             }
             if (beforeDelivery) {
+              if (state.delayDelivery) yield* TestClock.adjust(state.delayDelivery);
+              deliveries.add(input.challenge!);
               if (state.stopBeforeDelivery) state.disabled = true;
               yield* beforeDelivery;
             }
             sent.push(input);
+            if (input.snapshot && state.delayTransfer) yield* TestClock.adjust(state.delayTransfer);
             if (!state.online)
               return yield* new HandoffPeerError({
                 code: "unreachable",
@@ -376,11 +417,31 @@ function fixture() {
                 uncertain: false,
               });
             if (state.unexpected) return {};
-            return yield* services
+            const preflight = !input.confirmSource && !input.snapshot;
+            if (state.http && preflight) return yield* state.http(input);
+            if ((state.legacy || state.forged) && preflight)
+              return {
+                checksSource: true as const,
+                result: { threadId: targetId(input), environmentId: destination, reused: false },
+                ...(state.forged
+                  ? {
+                      confirmed: input.challenge!,
+                      remainingMs: 10_000,
+                      reverseProof: "0".repeat(64),
+                    }
+                  : {}),
+              };
+            if (input.confirmSource && state.hangReverse) return yield* Effect.never;
+            if (input.confirmSource && state.delayReverse)
+              yield* TestClock.adjust(state.delayReverse);
+            const result = yield* services
               .get(destination)!
               .receive(
                 {
                   sourceEnvironmentId: self,
+                  credentialExpiresAt: input.confirmSource
+                    ? state.reverseCredential
+                    : state.forwardCredential,
                   grant: { ...unscopedGrant(self), kind: "own" },
                   cloudUserId: "owner",
                 },
@@ -390,19 +451,33 @@ function fixture() {
                 Effect.mapError(
                   (error) =>
                     new HandoffPeerError({
-                      code: error.code === "not_found" ? "not_found" : "invalid",
+                      code: continuationRefusalCode(error.code),
                       message: error.message,
                       uncertain: false,
                     }),
                 ),
               );
+            if (preflight && state.delayPreflight) yield* TestClock.adjust(state.delayPreflight);
+            if (input.snapshot && state.droppedReply)
+              return yield* new HandoffPeerError({
+                code: "unreachable",
+                message: "Reply lost",
+                uncertain: true,
+              });
+            return result;
           }),
         store: {
           attachmentsDir: folder(self),
           saveDraft: (input) =>
             state.draftFailed
               ? Effect.succeed(false)
-              : savePersonalContinuationDraft({ ...input, dir: folder(self) + "-drafts" }),
+              : savePersonalContinuationDraft({
+                  ...input,
+                  dir: folder(self) + "-drafts",
+                  guard: state.delayLease
+                    ? TestClock.adjust(state.delayLease).pipe(Effect.andThen(input.guard))
+                    : input.guard,
+                }),
           receipts,
           projections: {
             getThreadShell: (id) =>
@@ -419,7 +494,11 @@ function fixture() {
             commitCommand: (command) =>
               Effect.suspend(() => {
                 if (state.denyAtCommit) state.disabled = true;
-                return sink.commitCommand(command);
+                return state.delayCommit
+                  ? TestClock.adjust(state.delayCommit).pipe(
+                      Effect.andThen(sink.commitCommand(command)),
+                    )
+                  : sink.commitCommand(command);
               }),
           },
         },
@@ -429,9 +508,9 @@ function fixture() {
     services.set(a, source);
     services.set(b, target);
     const prepare = Effect.gen(function* () {
-      const preview = yield* source.preview({ threadId, targetEnvironmentId: b }, Effect.void);
+      const preview = yield* source.preview({ threadId, targetEnvironmentId: b }, owner);
       const input = { plan: preview.plan, requestId };
-      return { ...input, ...(yield* target.prepare(input, Effect.void)) };
+      return { ...input, ...(yield* target.prepare(input, owner)) };
     });
     return { source, target, state, sent, prepare, path, folder, projections };
   });
@@ -442,12 +521,12 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const { source, target, state, sent, prepare, path, folder, projections } = yield* fixture();
-      const preview = yield* source.preview({ threadId, targetEnvironmentId: b }, Effect.void);
+      const preview = yield* source.preview({ threadId, targetEnvironmentId: b }, owner);
       expect(preview).toMatchObject({ messageCount: 2, skippedCount: 2, attachmentCount: 1 });
       expect(JSON.stringify(preview)).not.toContain("Saturday");
       const request = yield* prepare;
       const results = yield* Effect.all(
-        [source.send(request, Effect.void), source.send(request, Effect.void)],
+        [source.send(request, owner), source.send(request, owner)],
         { concurrency: 2 },
       );
       expect(results.map((row) => row.reused).sort()).toEqual([false, true]);
@@ -483,12 +562,12 @@ it.effect(
         ),
       ).toEqual(image);
       NodeFS.unlinkSync(path);
-      const back = yield* target.preview({ threadId: copy, targetEnvironmentId: a }, Effect.void);
+      const back = yield* target.preview({ threadId: copy, targetEnvironmentId: a }, owner);
       expect(back).toMatchObject({ messageCount: 2, attachmentCount: 1, skippedCount: 0 });
       const reverse = { plan: back.plan, requestId };
       const receipt = yield* target.send(
-        { ...reverse, ...(yield* source.prepare(reverse, Effect.void)) },
-        Effect.void,
+        { ...reverse, ...(yield* source.prepare(reverse, owner)) },
+        owner,
       );
       const roundTrip = yield* projections.getThreadRecords(receipt.threadId, ["messages"]);
       expect(roundTrip.messages.map((m) => m.text)).toEqual(["Our plan.png", "Saturday"]);
@@ -498,15 +577,13 @@ it.effect(
           resolveAttachmentPath({ attachmentsDir: folder(a), attachment: returnedPhoto })!,
         ),
       ).toEqual(image);
-      expect(yield* source.send(request, Effect.void)).toMatchObject({
+      expect(yield* source.send(request, owner)).toMatchObject({
         threadId: copy,
         reused: true,
       });
       state.archived = true;
-      expect((yield* source.send(request, Effect.void).pipe(Effect.flip)).code).toBe("not_found");
-      expect((yield* source.send(request, Effect.void).pipe(Effect.flip)).message).toContain(
-        "archived",
-      );
+      expect((yield* source.send(request, owner).pipe(Effect.flip)).code).toBe("not_found");
+      expect((yield* source.send(request, owner).pipe(Effect.flip)).message).toContain("archived");
     }).pipe(Effect.provide(layer)),
 );
 
@@ -517,18 +594,15 @@ it.effect(
       const { source, target, state, sent, prepare } = yield* fixture();
       const request = yield* prepare;
       state.online = false;
-      expect((yield* source.send(request, Effect.void).pipe(Effect.flip)).code).toBe(
-        "not_connected",
-      );
+      expect((yield* source.send(request, owner).pipe(Effect.flip)).code).toBe("not_connected");
       state.online = true;
       state.unexpected = true;
-      expect((yield* source.send(request, Effect.void).pipe(Effect.flip)).code).toBe(
-        "version_skew",
-      );
+      expect((yield* source.send(request, owner).pipe(Effect.flip)).code).toBe("version_skew");
       state.unexpected = false;
-      yield* source.send({ ...request, permit: "0".repeat(64) }, Effect.void).pipe(Effect.flip);
+      yield* source.send({ ...request, permit: "0".repeat(64) }, owner).pipe(Effect.flip);
       const caller = {
         sourceEnvironmentId: a,
+        credentialExpiresAt: Number.MAX_SAFE_INTEGER,
         grant: { ...unscopedGrant(a), kind: "own" as const },
         cloudUserId: "owner",
       };
@@ -541,13 +615,118 @@ it.effect(
       ])
         yield* target.receive(invalid, request).pipe(Effect.flip);
       state.source = { ...original, ...conversation([typed, { ...reply, text: "Changed" }]) };
-      expect((yield* source.send(request, Effect.void).pipe(Effect.flip)).code).toBe("stale_plan");
+      expect((yield* source.send(request, owner).pipe(Effect.flip)).code).toBe("stale_plan");
       state.grant = false;
-      expect((yield* source.send(request, Effect.void).pipe(Effect.flip)).code).toBe(
-        "approval_required",
-      );
+      expect((yield* source.send(request, owner).pipe(Effect.flip)).code).toBe("approval_required");
       expect(sent.every((item) => !item.snapshot)).toBe(true);
     }).pipe(Effect.provide(layer)),
+);
+
+it.effect.each([
+  "expired",
+  "offline",
+  "timeout",
+  "legacy",
+  "forged",
+  "preflight delay",
+  "discovery delay",
+] as const)("no history or draft leaves the source without live reciprocal proof (%s)", (failure) =>
+  Effect.gen(function* () {
+    const { source, target, state, sent, prepare, folder } = yield* fixture();
+    const { plan } = yield* prepare;
+    const draft = { prompt: "My unsent question", attachments: [] };
+    const input = {
+      plan,
+      requestId,
+      draftDigest: sha256([personalContinuationDraftDigestInput(draft)], "hex"),
+    };
+    const permission = yield* target.prepare(
+      input,
+      Effect.succeed(failure === "timeout" ? 30_000 : 100),
+    );
+    const request = { ...input, ...permission, draft };
+    state.unavailable = failure === "offline";
+    state.hangReverse = failure === "timeout";
+    state.legacy = failure === "legacy";
+    state.forged = failure === "forged";
+    if (failure === "expired") {
+      state.reverseCredential = 1;
+      state.delayReverse = 2;
+    }
+    if (failure === "preflight delay") state.delayPreflight = 101;
+    if (failure === "discovery delay") state.delayDelivery = 101;
+    const attempt = source.send(request, owner).pipe(Effect.flip);
+    if (failure === "timeout") {
+      const running = yield* Effect.forkChild(attempt);
+      yield* TestClock.adjust("11 seconds");
+      expect((yield* Fiber.join(running)).code).toBe("not_connected");
+    } else {
+      const error = yield* attempt;
+      if (state.legacy || state.forged) expect(error.code).toBe("version_skew");
+    }
+    expect(sent.every((item) => !item.draft && !item.snapshot)).toBe(true);
+    expect(NodeFS.existsSync(folder(b))).toBe(false);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect.each([
+  "source",
+  "destination",
+  "forward",
+  "reverse",
+  "upper bound",
+  "challenge",
+  "transaction",
+  "round trip",
+] as const)(
+  "history cannot commit after the shortest confirmation deadline during admission (%s)",
+  (limit) =>
+    Effect.gen(function* () {
+      const { source, target, state, sent, prepare, folder } = yield* fixture();
+      const { plan } = yield* prepare;
+      const input = { plan, requestId };
+      const request = {
+        ...input,
+        ...(yield* target.prepare(input, limit === "destination" ? Effect.succeed(100) : owner)),
+      };
+      if (limit === "forward") state.forwardCredential = 100;
+      if (limit === "reverse") state.reverseCredential = 100;
+      if (limit === "challenge") state.delayTransfer = 119_999;
+      const shortSource = ["source", "transaction", "round trip"].includes(limit);
+      // Spend 20 ms on each reverse hop. The commit cannot reclaim time
+      // used by the return trip, even if the machines' wall clocks differ.
+      if (limit === "round trip") state.delayReverse = 20;
+      if (limit === "transaction") state.delayCommit = 101;
+      else
+        state.delayAdmission = limit === "upper bound" ? 10_001 : limit === "round trip" ? 50 : 101;
+      yield* source.send(request, shortSource ? Effect.succeed(100) : owner).pipe(Effect.flip);
+      expect(sent.filter((item) => item.snapshot)).toHaveLength(1);
+      expect(state.confirms).toBe(2);
+      expect(NodeFS.readdirSync(folder(b))).toEqual([]);
+      state.delayAdmission = state.delayCommit = state.delayReverse = state.delayTransfer = 0;
+      state.forwardCredential = state.reverseCredential = Number.MAX_SAFE_INTEGER;
+      // A new owner confirmation can reuse the operation ID, without a duplicate.
+      expect(
+        (yield* source.send({ ...input, ...(yield* target.prepare(input, owner)) }, owner)).reused,
+      ).toBe(false);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect("recovers a lost delivery response using only a newly authenticated preflight", () =>
+  Effect.gen(function* () {
+    const { source, state, sent, prepare, path } = yield* fixture();
+    const request = yield* prepare;
+    state.droppedReply = true;
+    expect((yield* source.send(request, owner).pipe(Effect.flip)).code).toBe("not_connected");
+    NodeFS.unlinkSync(path);
+    state.droppedReply = false;
+    state.unavailable = true;
+    yield* source.send(request, owner).pipe(Effect.flip);
+    state.unavailable = false;
+    const result = yield* source.send(request, owner);
+    expect(result).toMatchObject({ reused: true, threadId: targetId(request) });
+    expect(sent.filter((item) => item.snapshot)).toHaveLength(1);
+  }).pipe(Effect.provide(layer)),
 );
 
 it.effect("rolls back history and removes staged files when access changes at commit", () =>
@@ -555,11 +734,11 @@ it.effect("rolls back history and removes staged files when access changes at co
     const { source, state, folder, prepare } = yield* fixture();
     const request = yield* prepare;
     state.denyAtCommit = true;
-    yield* source.send(request, Effect.void).pipe(Effect.flip);
+    yield* source.send(request, owner).pipe(Effect.flip);
     expect(NodeFS.readdirSync(folder(b))).toEqual([]);
     state.disabled = false;
     state.denyAtCommit = false;
-    expect((yield* source.send(request, Effect.void)).reused).toBe(false);
+    expect((yield* source.send(request, owner)).reused).toBe(false);
     expect(NodeFS.readdirSync(folder(b))).toHaveLength(1);
   }).pipe(Effect.provide(layer)),
 );
@@ -627,6 +806,7 @@ it.effect(
       const { snapshot } = yield* readSnapshot(state.source, threadId, first, folder(a));
       const caller = {
         sourceEnvironmentId: a,
+        credentialExpiresAt: Number.MAX_SAFE_INTEGER,
         cloudUserId: "owner",
         grant: { ...unscopedGrant(a), kind: "own" as const },
       };
@@ -637,7 +817,7 @@ it.effect(
       };
       expect((yield* target.receive(caller, invalid).pipe(Effect.flip)).code).toBe("stale_plan");
       expect(NodeFS.existsSync(folder(b))).toBe(false);
-      const result = yield* source.send(request, Effect.void);
+      const result = yield* source.send(request, owner);
       const imported = yield* projections.getThreadRecords(result.threadId, ["messages"]);
       expect(imported.messages[0]?.text).toBe(text);
       expect(
@@ -659,13 +839,13 @@ it.effect(
       const { source, prepare, state, sent, folder } = yield* fixture();
       const request = yield* prepare;
       state.stopBeforeDelivery = true;
-      yield* source.send(request, Effect.void).pipe(Effect.flip);
+      yield* source.send(request, owner).pipe(Effect.flip);
       expect(sent.some((r) => r.snapshot)).toBe(false);
       state.stopBeforeDelivery = false;
       state.disabled = false;
       state.startAfterStage = true;
-      yield* source.send(request, Effect.void).pipe(Effect.flip);
-      expect(state.confirms).toBe(1);
+      yield* source.send(request, owner).pipe(Effect.flip);
+      expect(state.confirms).toBe(3);
       expect(NodeFS.readdirSync(folder(b))).toEqual([]);
       const confirmation = sent.find((r) => r.confirmSource)!;
       expect(confirmation.snapshot).toBeUndefined();
@@ -682,19 +862,19 @@ it.effect(
       expect(late.code).toBe("stale_plan");
       state.startAfterStage = false;
       state.sourceOfflineAfterStage = true;
-      yield* source.send(request, Effect.void).pipe(Effect.flip);
+      yield* source.send(request, owner).pipe(Effect.flip);
       expect(NodeFS.readdirSync(folder(b))).toEqual([]);
       state.sourceOfflineAfterStage = false;
-      expect((yield* source.send(request, Effect.void)).reused).toBe(false);
+      expect((yield* source.send(request, owner)).reused).toBe(false);
     }).pipe(Effect.provide(layer)),
 );
 
-it.effect.each(["saved", "changed", "offline", "storage"] as const)(
+it.effect.each(["saved", "changed", "offline", "storage", "lease", "reverse expiry"] as const)(
   "an authorized draft copy is separate from idle history and never overwrites it (%s)",
   (outcome) =>
     Effect.gen(function* () {
       const { source, target, state, folder, sent, projections } = yield* fixture();
-      const preview = yield* source.preview({ threadId, targetEnvironmentId: b }, Effect.void);
+      const preview = yield* source.preview({ threadId, targetEnvironmentId: b }, owner);
       const draft: PersonalContinuationDraft = {
         prompt: "What about Sunday?",
         attachments: [
@@ -710,20 +890,19 @@ it.effect.each(["saved", "changed", "offline", "storage"] as const)(
       };
       const draftDigest = sha256([personalContinuationDraftDigestInput(draft)], "hex");
       const input = { plan: preview.plan, requestId, draftDigest };
-      const permission = yield* target.prepare(input, Effect.void);
+      const permission = yield* target.prepare(input, owner);
       expect(permission.draftDigest).toBe(draftDigest);
       const request = { ...input, ...permission, draft };
       yield* source
-        .send(
-          { ...request, draft: { ...draft, prompt: "Changed outside confirmation" } },
-          Effect.void,
-        )
+        .send({ ...request, draft: { ...draft, prompt: "Changed outside confirmation" } }, owner)
         .pipe(Effect.flip);
       expect(sent).toHaveLength(0);
       state.sourceRevokedBeforeDraft = outcome === "changed";
       state.sourceOfflineBeforeDraft = outcome === "offline";
       state.draftFailed = outcome === "storage";
-      const copy = yield* source.send(request, Effect.void);
+      if (outcome === "lease" || outcome === "reverse expiry") state.delayLease = 101;
+      if (outcome === "reverse expiry") state.reverseCredential = 100;
+      const copy = yield* source.send(request, outcome === "lease" ? Effect.succeed(100) : owner);
       expect(copy.draftCopied).toBe(outcome === "saved");
       expect(sent.filter((r) => r.draft)).toHaveLength(1);
       expect(sent.filter((r) => r.confirmSource).every((r) => !r.draft && !r.snapshot)).toBe(true);
@@ -733,7 +912,7 @@ it.effect.each(["saved", "changed", "offline", "storage"] as const)(
       const saved = yield* makeComposerDrafts(folder(b) + "-drafts").get({
         key: "thread:" + copy.threadId,
       });
-      if (outcome !== "storage") expect(state.confirms).toBe(2);
+      if (outcome !== "storage") expect(state.confirms).toBe(3);
       if (outcome === "saved") {
         expect(saved.draft?.prompt).toBe(draft.prompt);
         expect(saved.draft?.attachments[0]?.dataBase64).toBe(image.toString("base64"));
@@ -743,7 +922,8 @@ it.effect.each(["saved", "changed", "offline", "storage"] as const)(
       state.sourceRevokedBeforeDraft = false;
       state.sourceOfflineBeforeDraft = false;
       state.draftFailed = false;
-      expect(yield* source.send(request, Effect.void)).toMatchObject({
+      state.reverseCredential = Number.MAX_SAFE_INTEGER;
+      expect(yield* source.send(request, owner)).toMatchObject({
         threadId: copy.threadId,
         reused: true,
         draftCopied: false,
@@ -755,7 +935,7 @@ it.effect.each(["saved", "changed", "offline", "storage"] as const)(
 it.live("checks the prepared permit through the actual HTTP route and reads only kept grants", () =>
   Effect.scoped(
     Effect.gen(function* () {
-      const { target, prepare } = yield* fixture();
+      const { target, source, state, prepare } = yield* fixture();
       const input = yield* prepare;
       let kept = true;
       const route = HandoffRoute.layer.pipe(
@@ -766,6 +946,7 @@ it.live("checks the prepared permit through the actual HTTP route and reads only
               authenticateMcpClient: () =>
                 Effect.succeed({
                   sessionId: AuthSessionId.make("paired-session"),
+                  credentialExpiresAt: Number.MAX_SAFE_INTEGER,
                   label: "machine",
                   access: "auto" as const,
                   principal: { kind: "coordinator" as const, environmentId: a },
@@ -825,7 +1006,16 @@ it.live("checks the prepared permit through the actual HTTP route and reads only
           .status,
       ).toBe(400);
       expect((yield* post(input, "other-user")).status).toBe(409);
-      expect((yield* post(input, "owner")).status).toBe(200);
+      expect((yield* post(input, "owner")).status).toBe(409);
+      state.http = (control) =>
+        Effect.gen(function* () {
+          const response = yield* post(control, "owner");
+          expect(response.status).toBe(200);
+          return yield* decodeResponse(yield* Effect.promise(() => response.json())).pipe(
+            Effect.orDie,
+          );
+        });
+      expect((yield* source.send(input, owner)).reused).toBe(false);
       kept = false;
       expect((yield* post(input, "owner")).status).toBe(403);
     }).pipe(Effect.provide(layer)),

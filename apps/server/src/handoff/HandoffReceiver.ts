@@ -200,6 +200,8 @@ export const refusalAnswer = (
 
 /** Who is asking. `grant` is null for a request this machine makes of itself. */
 export interface ReceiverCaller {
+  /** Signed end of this peer credential. A later renewal cannot extend a copy. */
+  readonly credentialExpiresAt?: number;
   readonly sourceEnvironmentId: EnvironmentId;
   readonly grant: EffectiveWorkGrant | null;
   /**

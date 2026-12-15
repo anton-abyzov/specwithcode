@@ -178,6 +178,8 @@ it.effect(
           "/Users/owner/private",
           "@dir/private.txt",
           "$localSkill",
+          "![Trip](./itinerary.png)",
+          "[notes](file%3A%2F%2F%2FUsers%2Fme%2Fnotes.txt)",
           "[Assistant quote](studio-citation://v1/abc)",
           secret,
           "[link](studio-context://v1/image/image_" + imageId + ")",

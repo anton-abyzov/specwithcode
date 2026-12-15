@@ -27,7 +27,12 @@ import {
 } from "../orchestration-v2/EventSink.ts";
 import type { ProjectionStoreV2Shape } from "../orchestration-v2/ProjectionStore.ts";
 import { personalContinuationEvents } from "../orchestration-v2/personalContinuationHistory.ts";
-import { operationDigest, refused, type OwnerCheck } from "./personalContinuationAccess.ts";
+import {
+  operationDigest,
+  refused,
+  remainingApproval,
+  type OwnerCheck,
+} from "./personalContinuationAccess.ts";
 import { attachmentWriter } from "./personalContinuationAttachments.ts";
 import { checkSnapshot } from "./personalContinuationSnapshot.ts";
 
@@ -49,8 +54,8 @@ export interface CopyStore {
   readonly saveDraft: (input: {
     draft: PersonalContinuationDraft;
     threadId: ThreadId;
-    beforePublish: OwnerCheck;
-    guard: OwnerCheck;
+    beforePublish: Effect.Effect<void, PersonalLinkError>;
+    guard: Effect.Effect<void, PersonalLinkError>;
   }) => Effect.Effect<boolean, PersonalLinkError>;
   readonly receipts: Pick<CommandReceiptStoreV2Shape, "getByCommandId">;
   readonly projections: Pick<ProjectionStoreV2Shape, "getThreadShell">;
@@ -126,12 +131,14 @@ export function commitCopy(
         );
         // Require a prompt commit after the bounded acknowledgement, even
         // when a busy target delays the admission lock or database writer.
-        yield* restore(confirmSource);
-        const deadline = Math.min(expires, (yield* Clock.currentTimeMillis) + 10_000);
+        const deadline = Math.min(expires, yield* restore(confirmSource));
+        yield* remainingApproval(deadline);
         const imported = yield* admission.withLock(
           plan.targetProjectId,
           Effect.gen(function* () {
             if (yield* prior) return false;
+            const authorityEndsAt = Math.min(deadline, (yield* authorize).expires);
+            yield* remainingApproval(authorityEndsAt);
             const now = yield* DateTime.now;
             const events = personalContinuationEvents({
               threadId,
@@ -143,6 +150,8 @@ export function commitCopy(
             });
             const precondition = Effect.gen(function* () {
               const latest = yield* authorize;
+              if (latest.expires < authorityEndsAt)
+                return "The copy approval changed. Confirm it again.";
               if (!sameModelSelection(yield* store.model(latest.assistant), modelSelection)) {
                 return "The destination model changed. Check its settings and try again.";
               }
@@ -154,7 +163,7 @@ export function commitCopy(
                 commandId,
                 threadId,
                 commandType,
-                authorityEndsAt: deadline,
+                authorityEndsAt,
                 precondition,
                 acceptedAt: now,
                 events,
@@ -184,11 +193,11 @@ export function commitCopy(
         const copied = yield* Effect.gen(function* () {
           let draftDeadline = 0;
           const beforePublish = Effect.gen(function* () {
-            yield* restore(confirmSource);
-            draftDeadline = Math.min(expires, (yield* Clock.currentTimeMillis) + 10_000);
+            draftDeadline = Math.min(expires, yield* restore(confirmSource));
+            yield* remainingApproval(draftDeadline);
           });
           const guard = Effect.gen(function* () {
-            yield* authorize;
+            draftDeadline = Math.min(draftDeadline, (yield* authorize).expires);
             if (!(yield* prior)) return yield* unavailable();
             const current = yield* shell;
             if (

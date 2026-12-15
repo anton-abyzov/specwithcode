@@ -56,12 +56,16 @@ it.effect(
         { boundDevice: { key: "jkt:owner", approval: "delegated" } },
         { scopes: [AuthVoiceConverseScope] },
       ]) {
-        const owner = continuationOwner({ ...ownerSession, ...overrides }, false, name);
+        const owner = continuationOwner({ ...ownerSession, ...overrides }, false, name).pipe(
+          Effect.as(Number.MAX_SAFE_INTEGER),
+        );
         expect(yield* Effect.flip(permitStore.issue(input, owner))).toMatchObject({
           code: "approval_required",
         });
       }
-      const owner = continuationOwner(ownerSession, false, name);
+      const owner = continuationOwner(ownerSession, false, name).pipe(
+        Effect.as(Number.MAX_SAFE_INTEGER),
+      );
       const request = { ...input, ...(yield* permitStore.issue(input, owner)) };
       yield* permitStore.verify(request);
       approved = false;
@@ -76,9 +80,12 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const store = makeContinuationPermits();
-      const request = { ...input, ...(yield* store.issue(input, Effect.void)) };
+      const request = {
+        ...input,
+        ...(yield* store.issue(input, Effect.succeed(Number.MAX_SAFE_INTEGER))),
+      };
       const withDraft = { ...input, draftDigest: "c".repeat(64) };
-      const permission = yield* store.issue(withDraft, Effect.void);
+      const permission = yield* store.issue(withDraft, Effect.succeed(Number.MAX_SAFE_INTEGER));
       expect(permission.draftDigest).toBe(withDraft.draftDigest);
       expect(operationDigest(withDraft)).toBe(operationDigest(input));
       yield* store.verify({ ...withDraft, ...permission });
@@ -96,6 +103,27 @@ it.effect(
       }
       yield* TestClock.adjust("4 minutes");
       expect(yield* Effect.flip(store.verify(request))).toMatchObject({ code: "stale_plan" });
+    }),
+);
+
+it.effect(
+  "an extended session or renewed peer credential cannot prolong the original permission",
+  () =>
+    Effect.gen(function* () {
+      const store = makeContinuationPermits();
+      let sessionEnds = 100;
+      const owner = Effect.sync(() => sessionEnds);
+      const first = { ...input, ...(yield* store.issue(input, owner)) };
+      sessionEnds = 3_000;
+      expect(yield* store.verify(first, 2_000)).toBe(100);
+      const second = { ...input, ...(yield* store.issue(input, owner)) };
+      expect(yield* store.verify(second, 50)).toBe(50);
+      yield* TestClock.adjust(50);
+      expect((yield* store.verify(second, 2_000).pipe(Effect.flip)).code).toBe("stale_plan");
+      yield* TestClock.adjust(50);
+      expect((yield* store.verify(first, 2_000).pipe(Effect.flip)).code).toBe("stale_plan");
+      const fresh = { ...input, ...(yield* store.issue(input, owner)) };
+      expect(yield* store.verify(fresh, 2_000)).toBe(2_000);
     }),
 );
 

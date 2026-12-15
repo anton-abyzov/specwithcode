@@ -26,14 +26,23 @@ import { personalLinkIdForAccount } from "./personalLinkId.ts";
 export const refused = (message: string, code: PersonalLinkError["code"] = "invalid") =>
   new PersonalLinkError({ code, message });
 
-export type OwnerCheck = Effect.Effect<void, PersonalLinkError>;
+/** Absolute end of this approval, measured by this server's clock. */
+export type OwnerCheck = Effect.Effect<number, PersonalLinkError>;
+
+export const remainingApproval = (deadline: number) =>
+  Effect.gen(function* () {
+    const remaining = deadline - (yield* Clock.currentTimeMillis);
+    if (!Number.isSafeInteger(remaining) || remaining <= 0)
+      return yield* refused("The copy confirmation expired. Confirm it again.", "stale_plan");
+    return remaining;
+  });
 
 /** The approved list is read on every use, including the final commit. */
 export const continuationOwner = (
   session: PersonDeviceSession,
   ownAppHere: boolean,
   approved: Parameters<typeof personDeviceOf>[1],
-): OwnerCheck =>
+): Effect.Effect<void, PersonalLinkError> =>
   Effect.gen(function* () {
     const scopes = session.scopes;
     const voiceOnly =
@@ -137,29 +146,32 @@ export const makeContinuationPermits = () => {
   const entries = new Map<string, { digest: string; expires: number; owner: OwnerCheck }>();
   const issue = (input: PersonalContinuationPrepareInput, owner: OwnerCheck) =>
     Effect.gen(function* () {
-      yield* owner;
+      const ownerExpires = yield* owner;
+      yield* remainingApproval(ownerExpires);
       const now = yield* Clock.currentTimeMillis;
       for (const [id, entry] of entries) if (entry.expires <= now) entries.delete(id);
       if (entries.size >= 128)
         return yield* refused("Too many pending copies. Try again in a few minutes.");
       const permit = randomBytes(32).toString("hex");
-      entries.set(permit, { digest: confirmationDigest(input), expires: now + 3 * 60_000, owner });
+      entries.set(permit, {
+        digest: confirmationDigest(input),
+        expires: Math.min(ownerExpires, now + 3 * 60_000),
+        owner,
+      });
       return { permit, ...(input.draftDigest ? { draftDigest: input.draftDigest } : {}) };
     });
-  const verify = (input: PersonalContinuationSendInput) =>
+  const verify = (input: PersonalContinuationSendInput, credentialEnds?: number) =>
     Effect.gen(function* () {
       const entry = entries.get(input.permit);
-      if (
-        !entry ||
-        entry.expires <= (yield* Clock.currentTimeMillis) ||
-        entry.digest !== confirmationDigest(input)
-      ) {
+      if (!entry || entry.digest !== confirmationDigest(input)) {
         return yield* refused(
           "The confirmation for this conversation expired or changed. Confirm it again.",
           "stale_plan",
         );
       }
-      yield* entry.owner;
+      const ownerEnds = yield* entry.owner;
+      entry.expires = Math.min(entry.expires, ownerEnds, credentialEnds ?? entry.expires);
+      yield* remainingApproval(entry.expires);
       return entry.expires;
     });
   return { issue, verify };

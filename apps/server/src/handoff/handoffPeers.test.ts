@@ -8,6 +8,7 @@ import { verifyDpopProof } from "@specweave-studio/shared/dpop";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Result from "effect/Result";
+import * as TestClock from "effect/testing/TestClock";
 
 import { CONNECT_ORIGIN, ORIGIN, studioToken, target } from "../fleet/fleetMachine.testkit.ts";
 import { loadOrCreateFleetProofKey } from "../fleet/fleetProofKey.ts";
@@ -347,6 +348,18 @@ describe("handoff peers over Persi Connect", () => {
             .personalContinuation(machine.environmentId, control)
             .pipe(Effect.flip);
           expect(unsupported.needsUpdate).toBe(true);
+          const before = sent.filter((call) => call.url.endsWith("/personal-continuation")).length;
+          const expired = yield* peers
+            .personalContinuation(
+              machine.environmentId,
+              delivery,
+              TestClock.setTime(Date.parse("2070-01-01T00:00:00.000Z")),
+            )
+            .pipe(Effect.flip);
+          expect(expired.code).toBe("needs_grant");
+          expect(sent.filter((call) => call.url.endsWith("/personal-continuation"))).toHaveLength(
+            before,
+          );
         }),
     ),
   );

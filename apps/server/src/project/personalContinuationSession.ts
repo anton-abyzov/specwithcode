@@ -56,6 +56,10 @@ export function bindContinuationSession(
       ) {
         return yield* signInAgain();
       }
+      return Math.min(
+        row.expiresAt.epochMilliseconds,
+        session.expiresAt?.epochMilliseconds ?? row.expiresAt.epochMilliseconds,
+      );
     });
     return { check };
   });

@@ -26,6 +26,7 @@ import { LinkedPeerReceiver } from "../project/LinkedPeerRoute.ts";
 import { PersonalShareEngine } from "../project/PersonalShareEngine.ts";
 import { PersonalContinuation } from "../project/personalContinuationAccess.ts";
 import {
+  continuationRefusalCode,
   CONTINUATION_CONTROL_BYTES,
   CONTINUATION_DELIVERY_BYTES,
   CONTINUATION_DELIVERY_HEADER,
@@ -266,6 +267,9 @@ export const layer = HttpRouter.add(
       // From the credential on this request, not the stored policy: a legacy
       // grant has no stored cap until its coordinator calls again.
       runtimeCeiling: clientRuntimeModeCeiling(client.value),
+      ...(path === "personal-continuation" && client.value.credentialExpiresAt !== undefined
+        ? { credentialExpiresAt: client.value.credentialExpiresAt }
+        : {}),
       ...(peerCloudUserId !== null ? { cloudUserId: peerCloudUserId } : {}),
     };
 
@@ -482,7 +486,7 @@ export const layer = HttpRouter.add(
           Effect.catch((error) =>
             Effect.succeed(
               refusal(409, error.message, {
-                code: error.code === "not_found" ? "not_found" : "invalid",
+                code: continuationRefusalCode(error.code),
               }),
             ),
           ),

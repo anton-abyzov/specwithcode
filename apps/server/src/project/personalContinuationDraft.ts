@@ -15,6 +15,7 @@ import {
 import { collectComposerInlineTokens } from "@specweave-studio/shared/composerInlineTokens";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
+import { hasLocalContinuationReference } from "./personalContinuationReferences.ts";
 import * as Schema from "effect/Schema";
 import {
   acquireDraftLease,
@@ -86,6 +87,7 @@ function checkedDraft(raw: PersonalContinuationDraft, freshIds: boolean) {
     let unresolved = false;
     const unbound = replaceComposerContextReferences(draft.prompt, () => "");
     if (
+      hasLocalContinuationReference(unbound) ||
       /studio-(?:context|citation):/i.test(unbound) ||
       collectComposerInlineTokens(unbound + " ").length
     )
