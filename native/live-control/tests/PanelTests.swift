@@ -9,6 +9,7 @@ struct PanelTests {
   static func main() throws {
     testSession()
     testGesture()
+    testDisabledButton()
     testLayout()
     testLock()
     testConnection()
@@ -16,6 +17,27 @@ struct PanelTests {
       try render(path: CommandLine.arguments[flag + 1], dark: CommandLine.arguments.contains("--dark"))
     }
     print("Live panel passed: cancellation, expiry, reply/press replay, gestures, displays, lock, parent EOF")
+  }
+
+  @MainActor
+  static func testDisabledButton() {
+    NSApplication.shared.setActivationPolicy(.prohibited)
+    let button = LocalButton(frame: CGRect(x: 0, y: 0, width: 80, height: 28))
+    let down = NSEvent.mouseEvent(with: .leftMouseDown, location: CGPoint(x: 20, y: 10),
+      modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: 0,
+      context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!
+    var refusals = 0
+    button.clicked = { preconditionFailure("An in-memory event cannot approve") }
+    button.rejected = { refusals += 1 }
+    button.isEnabled = false
+    button.mouseDown(with: down)
+    precondition(refusals == 0, "Disabled buttons must preserve instructions")
+    button.isEnabled = true
+    button.mouseDown(with: down)
+    precondition(refusals == 1)
+    button.stopOnDown = { true }
+    button.mouseDown(with: down)
+    precondition(refusals == 1)
   }
 
   static func testSession() {

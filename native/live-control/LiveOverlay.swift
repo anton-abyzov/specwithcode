@@ -143,6 +143,7 @@ final class LocalButton: NSButton {
   }
 
   override func mouseDown(with event: NSEvent) {
+    guard isEnabled else { return }
     if stopOnDown?() == true { arm(); return }
     guard event.type == .leftMouseDown, let down = sample(event),
           click.begin(down, now: ProcessInfo.processInfo.systemUptime)
