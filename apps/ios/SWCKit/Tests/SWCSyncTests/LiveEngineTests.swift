@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import SWCWatchCore
 import SWCTransport
 import SWCWire
 @testable import SWCSync
@@ -138,6 +139,35 @@ import SWCWire
     #expect(send["prompt"] == .string("Plan the week"))
     // The thread the machine answered with becomes the session's thread.
     #expect(await until { h.machine.payloads("orchestration.subscribeThread").last?["threadId"] == .string("thr_coord") })
+  }
+
+  /// 1886: words said aloud go alone only where the machine says it adds the
+  /// short-reply instruction itself; an older machine and a thread get the note.
+  @Test func spokenWordsGoAloneOnlyToAMachineThatKnowsThem() async throws {
+    let spoken = SpokenSend.phone("What is running?")
+    let ref = ProjectRef(environmentId: env, projectId: "proj_1")
+    let thread = ChatTarget.thread(ThreadRef(environmentId: env, threadId: "thr_1"))
+
+    let knows = try await harness(config: FakeMachine.config.replacingOccurrences(of: #""capabilities":{}"#, with: #""capabilities":{"spokenCoordinatorSend":true}"#))
+    #expect(await loaded(knows))
+    try await knows.engine.send("  What is running?  ", utterance: UUID().uuidString, spoken: spoken, to: .project(ref))
+    let sent = try #require(knows.machine.payloads("projects.coordinatorSend").last)
+    #expect(sent["prompt"] == .string("What is running?"))
+    #expect(sent["spoken"] == .object(["surface": .string("phone"), "locale": .string("en"), "reply": .string("short")]))
+    // A thread has no such field: the note stays in the text.
+    try await knows.engine.send("What is running?", utterance: nil, spoken: spoken, to: thread)
+    let dispatch = try #require(knows.machine.payloads("orchestration.dispatchCommand").last)
+    #expect(dispatch["text"] == .string("What is running?\n\n" + PhoneVoiceNote.english))
+
+    let older = try await harness()
+    #expect(await loaded(older))
+    try await older.engine.send("What is running?", utterance: nil, spoken: spoken, to: .project(ref))
+    let legacy = try #require(older.machine.payloads("projects.coordinatorSend").last)
+    #expect(legacy["prompt"] == .string("What is running?\n\n" + PhoneVoiceNote.english))
+    #expect(legacy["spoken"] == nil)
+    // Asked for the full answer: no note anywhere.
+    try await older.engine.send("Tell me more", utterance: nil, spoken: .phone("Tell me more"), to: .project(ref))
+    #expect(older.machine.payloads("projects.coordinatorSend").last?["prompt"] == .string("Tell me more"))
   }
 
   @Test func renamesShowWithoutReconnecting() async throws {

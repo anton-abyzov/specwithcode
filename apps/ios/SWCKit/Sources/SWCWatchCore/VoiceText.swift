@@ -173,3 +173,22 @@ public enum SpokenText {
   /// (1702 AC-07). The same words as the server's `listeningNote` in `percyLink.ts`.
   public static let listeningNote = "(Sent by voice from Apple Watch. Answer first in two or three short sentences that work read aloud; give detail only when asked. To find a thread or project, search for it, then name the best match or ask one clarifying question.)"
 }
+
+/// A note for Persi, added to words said by voice on the phone or in the car,
+/// so the answer is short enough to listen to. Since 1886 only a machine that
+/// does not report `spokenCoordinatorSend`, or a thread, gets it in the text.
+public enum PhoneVoiceNote {
+  public static let english = "(Sent by voice from iPhone. Answer first in two or three short sentences that work read aloud; give detail only when asked. To find a thread or project, search for it, then name the best match or ask one clarifying question.)"
+  public static let russian = "(Сказано голосом с iPhone. Сначала ответь двумя-тремя короткими фразами, которые удобно слушать; подробности давай, только когда попросят. Если просят найти тред или проект, найди его и назови лучшее совпадение или задай один уточняющий вопрос.)"
+
+  public static func note(for words: String) -> String {
+    isRussian(words) ? russian : english
+  }
+
+  /// Mostly Cyrillic letters.
+  public static func isRussian(_ words: String) -> Bool {
+    let letters = words.unicodeScalars.filter { CharacterSet.letters.contains($0) }
+    let cyrillic = letters.filter { (0x0400...0x04FF).contains($0.value) }.count
+    return cyrillic * 2 > letters.count
+  }
+}

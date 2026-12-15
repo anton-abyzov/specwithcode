@@ -682,6 +682,10 @@ public protocol AppEngine: AnyObject {
   /// Sends one utterance under the caller's own id: the same id again, after
   /// an answer that never arrived, runs once on the machine.
   func send(_ text: String, utterance id: String, to target: ChatTarget) async throws
+  /// Sends words said aloud (1886): alone with `spoken.origin` to a machine
+  /// that reports `spokenCoordinatorSend`, else with the written note. Under
+  /// the caller's id when there is one, as above.
+  func send(_ text: String, utterance id: String?, spoken: SpokenSend, to target: ChatTarget) async throws
   /// Where to fetch an attachment shown in the transcript. Nil when it cannot be shown.
   func attachmentURL(_ attachment: TranscriptAttachment, on environmentId: String) async throws -> URL?
   /// A signed URL for a file on the machine of `target`, by absolute path. Nil when it cannot be shown.
