@@ -29,6 +29,7 @@ export interface StoredDraft {
 }
 
 export interface PutDraftInput {
+  readonly createOnly?: true;
   readonly key: string;
   readonly prompt: string;
   readonly attachments: ReadonlyArray<DraftAttachmentMeta & { readonly data?: Uint8Array }>;
@@ -188,6 +189,15 @@ export function putDraft(
 ): Promise<{ readonly revision: number; readonly missingAttachmentIds: ReadonlyArray<string> }> {
   const folder = draftFolder(dir, input.key);
   return exclusive(folder, async () => {
+    // The existence check belongs under the same lease as writes and removals.
+    if (input.createOnly) {
+      if (await hasProtectedDraft(dir, input.key)) {
+        throw new Error("The destination already has a draft.");
+      }
+      if (input.attachments.some((item) => !item.data || item.data.byteLength !== item.sizeBytes)) {
+        throw new Error("A copied draft needs every attachment in full.");
+      }
+    }
     if (draftIsEmpty(input)) {
       await fs.rm(folder, { recursive: true, force: true });
       return { revision: 0, missingAttachmentIds: [] };

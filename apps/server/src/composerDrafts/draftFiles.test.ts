@@ -55,6 +55,44 @@ afterEach(async () => {
 });
 
 describe("composer draft files", () => {
+  it("serializes a copy behind a concurrent edit without touching its text or bytes", async () => {
+    const key = "thread:continued";
+    const original = { key, prompt: "new edit", attachments: [image("a", png(1))], editedAt: 1 };
+    const release = await acquireDraftLease(dir, key);
+    const edit = putDraft(dir, original, 1);
+    const copy = putDraft(
+      dir,
+      {
+        ...original,
+        prompt: "copied",
+        attachments: [image("a", png(3))],
+        createOnly: true,
+      },
+      2,
+    );
+    release();
+    await edit;
+    await expect(copy).rejects.toThrow("already has a draft");
+    const saved = await readDraftWithData(dir, key);
+    expect(saved?.prompt).toBe(original.prompt);
+    expect(saved?.revision).toBe(1);
+    expect([...(saved?.data.get("a") ?? [])]).toEqual([...png(1)]);
+  });
+
+  it("rejects a partial copy and lets exactly one complete copy initialize the destination", async () => {
+    const key = "thread:fresh";
+    const input = { key, prompt: "copy", editedAt: 1, createOnly: true } as const;
+    await expect(putDraft(dir, { ...input, attachments: [image("a")] }, 1)).rejects.toThrow(
+      "in full",
+    );
+    expect(await readDraftWithData(dir, key)).toBeNull();
+    const copy = () => putDraft(dir, { ...input, attachments: [image("a", png(2))] }, 2);
+    const outcomes = await Promise.allSettled([copy(), copy()]);
+    expect(outcomes.map((result) => result.status)).toEqual(["fulfilled", "rejected"]);
+    await putDraft(dir, { key, prompt: "edit", attachments: [], editedAt: 2 }, 3);
+    expect((await readDraftWithData(dir, key))?.prompt).toBe("edit");
+  });
+
   it("preserves snapshot context and coordinates across disk saves without resending bytes", async () => {
     const attachment = { ...image("snapshot", png(1)), source: snapshotSource };
     await putDraft(
