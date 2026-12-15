@@ -52,6 +52,7 @@ curl -fsSL https://specwithcode.com/install.sh | bash
 <td colspan="2">
 <h3>A personal assistant in the same app</h3>
 <p>Persi briefs you each morning on the mail that needs a reply and on your day, with drafts ready, and sends only the replies you approve. Talk to it on the desktop, on your phone (iPhone or Android) or through your own Telegram bot. It runs on your computer, so it answers while that computer is awake.</p>
+<p>While both machines are online, use <a href="docs/studio/aide-chat-separation.md#continue-on-another-machine">Continue on…</a> to copy your main conversation or a topic to another linked machine and keep the original.</p>
 <p><a href="docs/studio/google-account.md">Docs</a> · <a href="docs/studio/telegram-channel.md">Telegram</a> · <a href="docs/studio/slack.md">Slack</a></p>
 </td>
 </tr>
